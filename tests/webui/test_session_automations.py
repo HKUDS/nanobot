@@ -89,7 +89,10 @@ def test_origin_preview_prefers_canonical_model_prompt_over_display_history(tmp_
     session = manager.get_or_create(key)
     session.add_message("user", "Canonical model prompt")
     manager.save(session)
-    manager.append_history(
+    from agent.session_helpers import append_session_history
+
+    append_session_history(
+        manager,
         key,
         [
             HistoryFact(

@@ -1,8 +1,9 @@
 import { useId, useRef, type ReactNode } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { AlertCircle, ArrowLeft, Check, ChevronDown } from "@/icons";
 import { useTranslation } from "react-i18next";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Disclosure, DisclosureContent } from "@/components/ui/disclosure";
@@ -53,7 +54,7 @@ export interface QuickPairSetupState {
   returned: boolean;
 }
 
-export interface QuickPairSetupViewProps {
+interface QuickPairSetupViewProps {
   state: QuickPairSetupState;
   routeSettings: ReactNode;
   onStart: () => void;
@@ -100,21 +101,22 @@ export function QuickPairSetupView({
 
   return <div className="remote-pair flex min-h-0 flex-col">
     <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1">
-      <DialogHeader className={showIllustration ? "space-y-0 text-center sm:text-center" : "pr-5 text-left"}>
+      <Scrollbar />
+      <DialogHeader className={showIllustration ? "space-y-0 pe-0 text-center sm:text-center" : undefined}>
         {showIllustration && <RemoteConnectionIllustration active={showCopied} />}
         <div aria-live="polite" aria-atomic="true" className="space-y-1.5">
           <DialogTitle className={showIllustration ? "flex min-h-5 items-center justify-center gap-2 text-xl leading-snug tracking-normal" : "flex min-h-5 items-center gap-2"}>
             <BlurMorph contentKey={`${title}:${showCopied}`} className="gap-2">
               {showCopied ? (
                 allowed ? (
-                  <motion.span
+                  <m.span
                     initial={{ scale: 0.5, opacity: 0 }}
                     animate={{ scale: 1, opacity: 1 }}
                     transition={MOTION_SPRINGS.bouncy}
                     className="inline-flex shrink-0 text-emerald-600 dark:text-emerald-400"
                   >
                     <Check aria-hidden="true" className="h-5 w-5 shrink-0" />
-                  </motion.span>
+                  </m.span>
                 ) : (
                   <Check aria-hidden="true" className="h-5 w-5 shrink-0" />
                 )
@@ -210,7 +212,7 @@ function RemoteConnectionIllustration({ active = false }: { active?: boolean }) 
   return <svg viewBox="0 0 208 88" width="184" height="78" aria-hidden="true" focusable="false" className="mx-auto mb-4 shrink-0 text-foreground/70" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
     <path d="M78 51 C111 65 114 28 146 36" className="text-muted-foreground/50" strokeWidth="2.5" />
     {animateCable ? (
-      <motion.path
+      <m.path
         d="M78 51 C111 65 114 28 146 36"
         className="text-emerald-500/85 dark:text-emerald-400/85"
         strokeWidth="2.5"
@@ -231,7 +233,7 @@ function RemoteConnectionIllustration({ active = false }: { active?: boolean }) 
     <path d="M146 53 H196 M146 66 H196 M152 60 H177 M152 73 H177 M152 80 V83 H158 V80 M184 80 V83 H190 V80" />
     {animateCable ? (
       <>
-        <motion.circle
+        <m.circle
           cx="188"
           cy="60"
           r="1.8"
@@ -239,7 +241,7 @@ function RemoteConnectionIllustration({ active = false }: { active?: boolean }) 
           animate={{ opacity: [0.4, 1, 0.4] }}
           transition={{ duration: 1.75, repeat: Infinity, ease: "easeInOut" }}
         />
-        <motion.circle
+        <m.circle
           cx="188"
           cy="73"
           r="1.8"

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { BlurMorph, ShakeBox } from "@/components/ui/motion-primitives";
 import type { ChannelConnectPayload } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 import { isVerificationChallenge, WEIXIN_AUTH_EXPIRED_MESSAGE } from "./presentation";
 
@@ -101,7 +102,14 @@ export function WeixinConnectFlowView(props: WeixinConnectFlowViewProps) {
           <div id={verificationTitleId} className="text-[12px] font-semibold text-foreground">
             {tx("custom.verifyTitle", "Verification required")}
           </div>
-          <p id={verificationMessageId} role={connect.verification_failed ? "alert" : undefined} className="text-[12px] leading-5 text-muted-foreground">
+          <p
+            id={verificationMessageId}
+            role={connect.verification_failed ? "alert" : undefined}
+            className={cn(
+              "text-[12px] leading-5",
+              connect.verification_failed ? "text-destructive" : "text-muted-foreground",
+            )}
+          >
             <BlurMorph
               contentKey={connect.verification_failed ? "mismatch" : "prompt"}
               className="justify-start"

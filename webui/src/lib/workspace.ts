@@ -11,6 +11,16 @@ export function scopeWithAccessMode(
   };
 }
 
+export function normalizeWorkspaceScope(scope: WorkspaceScopePayload): WorkspaceScopePayload {
+  const accessMode = scope.access_mode === "restricted" ? "restricted" : "full";
+  return {
+    ...scope,
+    project_name: scope.project_name ?? projectNameFromPath(scope.project_path),
+    access_mode: accessMode,
+    restrict_to_workspace: accessMode === "restricted",
+  };
+}
+
 export function projectNameFromPath(path: string): string {
   const normalized = path.replace(/\\/g, "/").replace(/\/+$/, "");
   return normalized.split("/").filter(Boolean).pop() || path;
@@ -26,14 +36,6 @@ export function isAbsoluteWorkspacePath(path: string): boolean {
     || trimmed.startsWith("\\\\")
     || /^[A-Za-z]:[\\/]/.test(trimmed)
   );
-}
-
-export function selectedProjectScope(
-  scope: WorkspaceScopePayload | null,
-  defaultScope: WorkspaceScopePayload | null,
-): WorkspaceScopePayload | null {
-  if (!scope || !defaultScope) return null;
-  return sameWorkspacePath(scope.project_path, defaultScope.project_path) ? null : scope;
 }
 
 export function normalizeWorkspacePath(path: string | null | undefined): string {
@@ -74,7 +76,6 @@ export function windowsDriveRoot(path: string | null | undefined): string | null
   return match ? `${match[1].toUpperCase()}:\\` : null;
 }
 
-/** Build navigation from the gateway path, never the browser's operating system. */
 export function workspaceBreadcrumbs(path: string): { name: string; path: string }[] {
   const windows = /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\");
   const separator = windows ? "\\" : "/";

@@ -1,12 +1,3 @@
-"""Tests for AgentRunner reasoning extraction and emission.
-
-Covers the three sources of model reasoning (dedicated ``reasoning_content``,
-Anthropic ``thinking_blocks``, inline ``<think>``/``<thought>`` tags) plus
-the streaming interaction: reasoning and answer streams are independent
-channels, gated by ``context.streamed_reasoning`` rather than
-``context.streamed_content``.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -121,7 +112,6 @@ async def _run(chat_fn, hook: AgentHook, prompt: str = "q", max_iterations: int 
 
 @pytest.mark.asyncio
 async def test_runner_reasoning_sources_and_streaming_dedup():
-    # 1. Anthropic thinking_blocks
     async def thinking_blocks_resp(**kwargs):
         return LLMResponse(
             content="The answer is 42.",
@@ -140,7 +130,6 @@ async def test_runner_reasoning_sources_and_streaming_dedup():
     assert "Let me analyze this" in hook.emitted[0]
     assert "After careful consideration" in hook.emitted[0]
 
-    # 2. Inline <think> extracted and stripped from answer
     async def inline_think_resp(**kwargs):
         return LLMResponse(
             content="<think>Let me think about this...\nThe answer is 42.</think>The answer is 42.",
@@ -154,7 +143,6 @@ async def test_runner_reasoning_sources_and_streaming_dedup():
     assert len(hook.emitted) == 1
     assert "Let me think about this" in hook.emitted[0]
 
-    # 3. Dedicated reasoning_content wins over inline <think>, while <think> is still stripped
     async def prefer_reasoning_resp(**kwargs):
         return LLMResponse(
             content="<think>inline thinking</think>The answer.",
@@ -168,7 +156,6 @@ async def test_runner_reasoning_sources_and_streaming_dedup():
     assert res.final_content == "The answer."
     assert hook.emitted == ["dedicated reasoning field"]
 
-    # 4. reasoning_content emitted even when answer was streamed
     async def streamed_answer_with_reasoning(*, on_content_delta=None, **kwargs):
         if on_content_delta:
             await on_content_delta("The ")
@@ -186,7 +173,6 @@ async def test_runner_reasoning_sources_and_streaming_dedup():
     assert shook.streamed == ["The ", "answer."]
     assert shook.emitted == ["step-by-step deduction"]
 
-    # 5. Inline <think> already streamed is not double-emitted from final response
     async def streamed_inline_think(*, on_content_delta=None, **kwargs):
         if on_content_delta:
             await on_content_delta("<think>working...</think>")
@@ -211,7 +197,6 @@ async def test_runner_reasoning_sources_and_streaming_dedup():
     assert res.final_content == "The answer."
     assert reasoning_events == ["working..."]
 
-    # 6. One-shot reasoning_content emits delta and closes stream (end_calls == 1)
     async def one_shot_reasoning(**kwargs):
         return LLMResponse(
             content="answer",
@@ -226,7 +211,6 @@ async def test_runner_reasoning_sources_and_streaming_dedup():
     assert hook.emitted == ["hidden thought"]
     assert hook.end_calls == 1
 
-    # 7. Native thinking deltas stream without post-hoc duplication from thinking_blocks
     async def native_thinking_stream(*, on_content_delta=None, on_thinking_delta=None, **kwargs):
         if on_thinking_delta:
             await on_thinking_delta("part1")
@@ -245,7 +229,6 @@ async def test_runner_reasoning_sources_and_streaming_dedup():
     assert res.final_content == "done"
     assert shook.emitted == ["part1", "part2"]
 
-    # 8. Strips <thinking> tags from native thinking deltas
     async def tagged_native_thinking(*, on_content_delta=None, on_thinking_delta=None, **kwargs):
         if on_thinking_delta:
             await on_thinking_delta("<thinking")
@@ -260,7 +243,6 @@ async def test_runner_reasoning_sources_and_streaming_dedup():
     assert res.final_content == "done"
     assert shook.emitted == ["Preparing final response"]
 
-    # 9. Ignores empty <thinking/> marker so final reasoning_content still emits
     async def empty_marker_then_reasoning(*, on_content_delta=None, on_thinking_delta=None, **kwargs):
         if on_thinking_delta:
             await on_thinking_delta("<thinking/>")
@@ -281,7 +263,6 @@ async def test_runner_reasoning_sources_and_streaming_dedup():
 
 @pytest.mark.asyncio
 async def test_runner_native_reasoning_lifecycle_order():
-    # 1. Closes native reasoning before streaming answer
     async def reasoning_then_answer(*, on_content_delta=None, on_thinking_delta=None, **kwargs):
         if on_thinking_delta:
             await on_thinking_delta("inspect")
@@ -299,7 +280,6 @@ async def test_runner_native_reasoning_lifecycle_order():
         "stream_end:False",
     ]
 
-    # 2. Closes native reasoning before local tool execution
     responses = iter([
         LLMResponse(
             content="",
@@ -334,7 +314,6 @@ async def test_runner_native_reasoning_lifecycle_order():
         "stream_end:False",
     ]
 
-    # 3. Closes native reasoning before hosted tool event
     async def reasoning_then_hosted_tool(
         *, on_content_delta=None, on_thinking_delta=None, on_tool_call_delta=None, **kwargs
     ):
@@ -375,7 +354,6 @@ async def test_runner_native_reasoning_lifecycle_order():
 
 @pytest.mark.asyncio
 async def test_runner_native_reasoning_cancellation_settlement():
-    # 1. Closes native reasoning when stream is cancelled mid-thinking
     reasoning_started = asyncio.Event()
     release_provider = asyncio.Event()
 
@@ -394,7 +372,6 @@ async def test_runner_native_reasoning_cancellation_settlement():
         await task
     assert hook.events == ["reasoning:inspect", "reasoning_end"]
 
-    # 2. Settles in-flight emit_reasoning_end before propagating cancellation
     async def blocking_end_stream(*, on_content_delta=None, on_thinking_delta=None, **kwargs):
         if on_thinking_delta:
             await on_thinking_delta("inspect")

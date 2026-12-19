@@ -1,14 +1,14 @@
 from __future__ import annotations
 
+import ast
 import subprocess
 import sys
 from pathlib import Path
 
-from scripts.check_import_boundaries import Violation, find_violations
+from scripts.check_import_boundaries import IMPORT_RULES, Violation, find_violations
 
 
 def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
-    # Runtime owners do not depend on update policy
     for module in (
         "nanobot.agent.loop",
         "nanobot.session.state",
@@ -20,7 +20,6 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
             Violation("update-policy-direction", "nanobot.update_service.UpdateService", 1),
         ], module
 
-    # Updater uses process contracts, not agent or client implementations
     assert find_violations("from nanobot.agent.loop import AgentLoop", "nanobot.update_stop") == [
         Violation("update-domain", "nanobot.agent.loop.AgentLoop", 1),
     ]
@@ -31,7 +30,6 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
         Violation("update-restart-adapter", "nanobot.agent.loop.AgentLoop", 1),
     ]
 
-    # Core rejects adapter imports in all supported spellings
     adapter_spellings = [
         ("import nanobot.webui.metadata", "nanobot.webui.metadata", 1),
         ("from nanobot import webui", "nanobot.webui", 1),
@@ -63,7 +61,6 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
             Violation("core-execution", target, line),
         ], source
 
-    # Core boundary includes TYPE_CHECKING imports
     for source in (
         "from typing import TYPE_CHECKING as TC\nif TC:\n    from nanobot.webui import metadata",
         "import typing as t\nif t.TYPE_CHECKING:\n    from nanobot.webui import metadata",
@@ -72,7 +69,6 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
             Violation("core-execution", "nanobot.webui.metadata", 3),
         ], source
 
-    # Storage, security, routing, and config modules do not depend on adapters
     for module, rule in (
         ("nanobot.session.manager", "session-storage"),
         ("nanobot.session.recovery", "session-storage"),
@@ -80,11 +76,12 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
         ("nanobot.session.sqlite_catalog", "session-storage"),
         ("nanobot.session.sqlite_archive", "session-storage"),
         ("nanobot.session.state", "session-storage"),
-        ("nanobot.cron.webui_metadata", "cron-services"),
+        ("nanobot.cron.bound_runner", "cron-services"),
         ("nanobot.triggers.local_runner", "trigger-services"),
         ("nanobot.utils.restart", "core-utilities"),
         ("nanobot.security.workspace_policy", "security-primitives"),
         ("nanobot.agent.turn_delivery", "core-execution"),
+        ("nanobot.agent.tool_assembly", "core-execution"),
         ("nanobot.channels.notification_routes", "channel-routing-contracts"),
         ("nanobot.config.schema", "configuration-contracts"),
         ("nanobot.agent.tools.cli_apps_config", "tool-configuration-contracts"),
@@ -94,8 +91,18 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
             Violation(rule, "nanobot.cli.gateway", 1),
         ], module
 
+    for source, target in (
+        ("from nanobot.agent.tools.web_config import WebToolsConfig", "nanobot.agent.tools.web_config.WebToolsConfig"),
+        ("from nanobot.agent.tools.shell_config import ExecToolConfig", "nanobot.agent.tools.shell_config.ExecToolConfig"),
+        ("from nanobot.agent.tools.loader import ToolLoader", "nanobot.agent.tools.loader.ToolLoader"),
+        ("from nanobot.agent.tools.runtime_control import AgentRuntimeControl", "nanobot.agent.tools.runtime_control.AgentRuntimeControl"),
+    ):
+        assert find_violations(source, "nanobot.agent.loop") == [
+            Violation("core-execution-tool-config", target, 1),
+        ], source
+
     for module, rule in (
-        ("nanobot.cron.webui_metadata", "cron-services"),
+        ("nanobot.cron.bound_runner", "cron-services"),
         ("nanobot.triggers.local_runner", "trigger-services"),
         ("nanobot.utils.restart", "core-utilities"),
     ):
@@ -111,7 +118,6 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
         Violation("shared-primitives", "nanobot.cli.gateway", 1),
     ]
 
-    # WebSocket transport leaves event and history policy to outbound delivery
     for dependency in (
         "nanobot.bus.outbound_events.ProgressEvent",
         "nanobot.command.router",
@@ -127,7 +133,6 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
         ], dependency
         assert find_violations(src, "nanobot.webui.outbound_delivery") == []
 
-    # Tool configs import shared Base directly
     for source in (
         "from nanobot.config.schema import Base",
         "from ...config.schema import Base as ConfigBase",
@@ -291,3 +296,52 @@ def test_core_and_session_storage_do_not_load_adapters_at_runtime(tmp_path: Path
         check=True,
     )
     assert loop_result.stdout.strip() == "[]"
+
+
+def _module_or_symbol_exists(repo_root: Path, dotted: str) -> bool:
+    parts = dotted.split(".")
+    for idx in range(len(parts), 0, -1):
+        prefix = Path(*parts[:idx])
+        candidate = (repo_root / prefix).with_suffix(".py")
+        if not candidate.is_file():
+            candidate = repo_root / prefix / "__init__.py"
+        if not candidate.is_file():
+            continue
+        if idx == len(parts):
+            return True
+        if idx != len(parts) - 1:
+            return False
+        symbol = parts[-1]
+        tree = ast.parse(candidate.read_text(encoding="utf-8"), filename=str(candidate))
+        defined: set[str] = set()
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                defined.add(node.name)
+            elif isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        defined.add(target.id)
+            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                defined.add(node.target.id)
+            elif isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    defined.add(alias.asname or alias.name)
+        return symbol in defined
+    return False
+
+
+def test_import_boundary_rules_reference_existing_modules() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    stale: list[str] = []
+    for rule in IMPORT_RULES:
+        for group, entries in (
+            ("sources", rule.sources),
+            ("forbidden", rule.forbidden),
+            ("allowed_targets", rule.allowed_targets),
+        ):
+            for entry in entries:
+                if not (entry == "nanobot" or entry.startswith("nanobot.")):
+                    continue
+                if not _module_or_symbol_exists(repo_root, entry):
+                    stale.append(f"[{rule.name}] {group}: {entry}")
+    assert not stale, "Stale nanobot import boundary entries:\n" + "\n".join(stale)

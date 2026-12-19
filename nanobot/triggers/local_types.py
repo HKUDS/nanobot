@@ -15,12 +15,10 @@ def _route_ids(fields: dict[str, Any]) -> dict[str, str | int]:
 
 
 def _trigger_route(channel: str, source: dict[str, Any]) -> dict[str, Any]:
-    """Retain the durable delivery address, never the command turn's context or controls."""
     kind = channel.split(".", 1)[0]
     if kind == "websocket":
         return {"webui": True} if source.get("webui") is True else {}
     if kind == "linear":
-        # chat_id is the agent session ID; sending after restart also needs its organization.
         linear = source.get(kind)
         if isinstance(linear, dict):
             org = cast(dict[str, Any], linear).get("organization_id")
@@ -36,8 +34,6 @@ def _trigger_route(channel: str, source: dict[str, Any]) -> dict[str, Any]:
 
 @dataclass
 class TriggerRunRecord:
-    """A single local trigger delivery record."""
-
     run_at_ms: int
     status: TriggerStatus
     error: str | None = None
@@ -56,8 +52,6 @@ class TriggerRunRecord:
 
 @dataclass
 class LocalTrigger:
-    """A session-bound local trigger."""
-
     id: str
     name: str
     enabled: bool
@@ -117,8 +111,6 @@ class LocalTrigger:
 
 @dataclass
 class TriggerDelivery:
-    """One pending local trigger delivery written by the CLI."""
-
     id: str
     trigger_id: str
     content: str

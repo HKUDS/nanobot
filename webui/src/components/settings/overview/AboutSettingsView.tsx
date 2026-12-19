@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import { BookOpen, ExternalLink, MessageCircle } from "@/icons";
 import { SettingsGroup } from "@/components/settings/shared/SettingsControls";
 
-/** Official GitHub Invertocat mark (kept outside the custom icon set). */
 function GithubMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" className={className}>
@@ -46,7 +45,7 @@ export function AboutSettingsView({ reportIssueUrl, versionCheck, starLink }: {
         {links.map(({ key, icon: Icon, href }) => (
           <a key={key} href={href} target="_blank" rel="noopener noreferrer"
             data-settings-target={`about:${key}`}
-            className="group settings-list-row flex select-none items-center gap-3 text-[14px] settings-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            className="group settings-list-row flex select-none items-center gap-3 text-[14px] settings-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
             <Icon className="h-4 w-4 text-muted-foreground" aria-hidden />
             <span className="flex-1">{t(`settings.about.${key}`)}</span>
             <ExternalLink className="h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 motion-reduce:transition-none" aria-hidden />

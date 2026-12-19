@@ -1,6 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
 
-/** FLIP surviving rows inside the archived row's list, not the project sections below it. */
 export function useArchiveRowMotion(viewport: RefObject<HTMLElement>) {
   const before = useRef(new Map<HTMLElement, number>());
   const animations = useRef(new Map<HTMLElement, Animation>());
@@ -28,7 +27,6 @@ export function useArchiveRowMotion(viewport: RefObject<HTMLElement>) {
   useLayoutEffect(() => {
     const offsets = before.current;
     if (!offsets.size) return;
-    // On a second archive, capture measured the in-flight pose. Measure the new layout without it.
     for (const row of offsets.keys()) animations.current.get(row)?.cancel();
     for (const [row, top] of offsets) {
       if (!row.isConnected) continue;

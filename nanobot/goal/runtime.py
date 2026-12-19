@@ -1,5 +1,3 @@
-"""Authorization and in-run guidance for sustained goals."""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING

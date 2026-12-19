@@ -1,5 +1,5 @@
 import { memo, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { MarkdownText } from "@/components/MarkdownText";
 import { floatingSurfaceElevationClassName } from "@/components/ui/floating-surface";
@@ -20,13 +20,13 @@ const GAP = 16;
 const EDGE = 20;
 const WIDTHS = [28, 22, 16, 11];
 
-/** Complete logical list; only the visible markers and one preview are mounted. */
 export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToPrompt, scrollRef, navigationFrame }: PromptRailProps) {
   const { t } = useTranslation();
   const motionAllowed = useMotionAllowed();
   const anchorPositions = useMemo(() => new Map(prompts.map((anchor, index) => [anchor.id, index])), [prompts]);
   const railRef = useRef<HTMLDivElement>(null);
-  const frameRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLElement>(null);
+  const programmaticScrollRef = useRef<number | null>(null);
   const [frame, setFrame] = useState<{ center: number; height: number } | null>(null);
   const inside = useRef(false);
   const [height, setHeight] = useState(300);
@@ -41,16 +41,12 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
   useLayoutEffect(() => {
     const rail = railRef.current;
     if (!rail) return;
-    // The rail is a direct child of ThreadViewport. Unlike offsetParent this
-    // remains available while the narrow-pane CSS hides the rail.
     const pane = frameRef.current?.parentElement;
     const measure = () => {
       if (navigationFrame && pane) {
         const target = navigationFrame.getBoundingClientRect();
         const bounds = pane.getBoundingClientRect();
         const center = target.top + target.height / 2 - bounds.top;
-        // Keep the centered rail inside the transcript, even when a shared
-        // composer outside this viewport grows. It must not be clipped below.
         const height = Math.max(0, Math.min(target.height * 0.8, 2 * (Math.min(center, bounds.height - center) - 12)));
         setFrame((previous) => previous?.center === center && previous.height === height ? previous : { center, height });
       } else setFrame(null);
@@ -66,13 +62,20 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
     return () => observer.disconnect();
   }, [prompts.length >= 2, navigationFrame]);
 
+  const showRail = prompts.length >= 2;
   useEffect(() => {
     const scroller = scrollRef.current;
-    if (!scroller) return;
-    // Measure only mounted messages, not the complete navigation index.
+    if (!scroller || !showRail) return;
     let positions: { id: string; top: number }[] = [];
+    let lastPromptElement: HTMLElement | null = null;
+    let lastPromptTop = Number.NaN;
     let frame = 0;
     let dirty = false;
+    const observedWidths = new WeakMap<Element, number>();
+    const readPromptTop = (scrollerTop: number, scrollTop: number, element: HTMLElement) => {
+      const top = element.getBoundingClientRect().top;
+      return (scrollerTop || top ? top - scrollerTop + scrollTop : element.offsetTop) - 16;
+    };
     const update = () => {
       const cursor = scroller.scrollTop + 96;
       let low = 0;
@@ -87,12 +90,21 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
     const measure = () => {
       const scrollerTop = scroller.getBoundingClientRect().top;
       const scrollTop = scroller.scrollTop;
-      positions = Array.from(scroller.querySelectorAll<HTMLElement>("[data-user-prompt-id]"),
-        (element) => {
-          const top = element.getBoundingClientRect().top;
-          return { id: element.dataset.userPromptId!, top: (scrollerTop || top ? top - scrollerTop + scrollTop : element.offsetTop) - 16 };
-        });
+      const elements = scroller.querySelectorAll<HTMLElement>("[data-user-prompt-id]");
+      positions = Array.from(elements, (element) => ({
+        id: element.dataset.userPromptId!,
+        top: readPromptTop(scrollerTop, scrollTop, element),
+      }));
+      lastPromptElement = elements.length > 0 ? elements[elements.length - 1] : null;
+      lastPromptTop = positions.length > 0 ? positions[positions.length - 1].top : Number.NaN;
       update();
+    };
+    const hasLastPromptMoved = () => {
+      if (!lastPromptElement || !lastPromptElement.isConnected || !Number.isFinite(lastPromptTop)) {
+        return true;
+      }
+      const nextTop = readPromptTop(scroller.getBoundingClientRect().top, scroller.scrollTop, lastPromptElement);
+      return Math.abs(nextTop - lastPromptTop) >= 0.5;
     };
     const schedule = () => {
       if (frame) return;
@@ -103,40 +115,76 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
       });
     };
     measure();
-    const observer = new ResizeObserver(() => { dirty = true; schedule(); });
+    const content = scroller.firstElementChild;
+    if (scroller.clientWidth > 0) observedWidths.set(scroller, scroller.clientWidth);
+    if (content instanceof HTMLElement && content.clientWidth > 0) {
+      observedWidths.set(content, content.clientWidth);
+    }
+    const observer = new ResizeObserver((entries) => {
+      let widthChanged = entries.length === 0;
+      let heightChanged = false;
+      for (const entry of entries) {
+        const width = entry.contentRect.width;
+        const previousWidth = observedWidths.get(entry.target);
+        observedWidths.set(entry.target, width);
+        if (previousWidth === undefined || Math.abs(width - previousWidth) >= 0.5) {
+          widthChanged = true;
+        } else {
+          heightChanged = true;
+        }
+      }
+      if (widthChanged) {
+        dirty = true;
+        schedule();
+      } else if (heightChanged && hasLastPromptMoved()) {
+        dirty = true;
+        schedule();
+      }
+    });
     observer.observe(scroller);
-    if (scroller.firstElementChild) observer.observe(scroller.firstElementChild);
+    if (content) observer.observe(content);
     scroller.addEventListener("scroll", schedule, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
       scroller.removeEventListener("scroll", schedule);
     };
-  }, [userIds, scrollRef]);
+  }, [showRail, userIds, scrollRef]);
+
+  const scrollRailTo = (rail: HTMLDivElement, target: number) => {
+    const maxScroll = rail.scrollHeight > rail.clientHeight ? rail.scrollHeight - rail.clientHeight : null;
+    const clamped = maxScroll === null ? Math.max(0, target) : Math.max(0, Math.min(maxScroll, target));
+    if (Math.abs(rail.scrollTop - clamped) > 0.5) {
+      rail.scrollTop = clamped;
+      programmaticScrollRef.current = rail.scrollTop;
+    }
+    setScrollTop(rail.scrollTop);
+  };
 
   useEffect(() => {
     if (inside.current) return;
     const rail = railRef.current;
     const index = activeId ? anchorPositions.get(activeId) : undefined;
     if (rail && index !== undefined) {
-      rail.scrollTop = Math.max(0, padding + index * GAP - height / 2);
-      setScrollTop(rail.scrollTop);
+      scrollRailTo(rail, padding + index * GAP - height / 2);
     }
   }, [activeId, anchorPositions, height, padding]);
 
   if (prompts.length < 2) return null;
   const preview = focused === null ? undefined : prompts[focused];
+  const activeIndex = activeId ? anchorPositions.get(activeId) : undefined;
+  const preferredTabStop = focused ?? activeIndex ?? first;
+  const tabStopIndex = preferredTabStop >= first && preferredTabStop < end ? preferredTabStop : first;
   const moveFocus = (index: number) => {
     const rail = railRef.current;
     if (!rail) return;
     const next = Math.max(0, Math.min(prompts.length - 1, index));
-    rail.scrollTop = Math.max(0, padding + next * GAP - height / 2);
-    setScrollTop(rail.scrollTop);
+    scrollRailTo(rail, padding + next * GAP - height / 2);
     setFocused(next);
     requestAnimationFrame(() => rail.querySelector<HTMLButtonElement>('[data-prompt-index="' + next + '"]')?.focus());
   };
 
-  return <div
+  return <nav
     ref={frameRef}
     aria-label={t("thread.promptNavigator.railAria")}
     className="thread-prompt-rail pointer-events-auto absolute inset-y-[10%] z-20 w-9"
@@ -145,18 +193,32 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
     onPointerLeave={() => { inside.current = false; setFocused(null); }}
   >
     <div ref={railRef} data-testid="prompt-rail-scroll" className="thread-prompt-rail-scroll h-full overflow-y-auto overscroll-contain"
-      onScroll={(event) => { setScrollTop(event.currentTarget.scrollTop); setFocused(null); }}>
+      onScroll={(event) => {
+        const nextTop = event.currentTarget.scrollTop;
+        setScrollTop(nextTop);
+        if (programmaticScrollRef.current !== null) {
+          const expected = programmaticScrollRef.current;
+          programmaticScrollRef.current = null;
+          if (Math.abs(nextTop - expected) <= 1) return;
+        }
+        setFocused(null);
+      }}>
       <div className="relative w-9" style={{ height: contentHeight }}>
         {prompts.slice(first, end).map((anchor, offset) => {
           const index = first + offset;
           const distance = focused === null ? null : Math.abs(index - focused);
           const active = anchor.id === activeId;
           return <button key={anchor.id} type="button" data-prompt-index={index}
+            tabIndex={index === tabStopIndex ? 0 : -1}
             aria-label={t("thread.promptNavigator.jumpTo", { label: anchor.label })}
             aria-current={active ? "location" : undefined}
             onClick={() => onJumpToPrompt(anchor.id)}
             onFocus={() => { inside.current = true; setFocused(index); }}
-            onBlur={() => { inside.current = false; setFocused(null); }}
+            onBlur={(event) => {
+              if (frameRef.current?.contains(event.relatedTarget as Node | null)) return;
+              inside.current = false;
+              setFocused(null);
+            }}
             onPointerEnter={() => setFocused(index)}
             onPointerLeave={() => setFocused(null)}
             onKeyDown={(event) => {
@@ -176,7 +238,7 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
     {motionAllowed ? (
       <AnimatePresence>
         {preview && focused !== null ? (
-          <motion.div
+          <m.div
             key="prompt-rail-preview"
             aria-hidden
             ref={(node) => { if (node) node.inert = true; }}
@@ -195,7 +257,7 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
             {preview.answerPreview ? <div className="mt-1.5 max-h-[4.5rem] overflow-hidden break-words text-sm leading-6 text-muted-foreground">
               <MarkdownText className="max-w-none prose-headings:my-0 prose-p:my-0">{preview.answerPreview}</MarkdownText>
             </div> : null}
-          </motion.div>
+          </m.div>
         ) : null}
       </AnimatePresence>
     ) : preview && focused !== null ? (
@@ -208,5 +270,5 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
         </div> : null}
       </div>
     ) : null}
-  </div>;
+  </nav>;
 });

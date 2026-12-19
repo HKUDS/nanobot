@@ -28,7 +28,9 @@ from nanobot.providers.base import (
     LLMUsage,
     ProviderCallContext,
     ProviderConversationState,
+    resolve_stream_idle_timeout_s,
 )
+from nanobot.providers.codex_persistent import PersistentMode, is_time_reminder
 from nanobot.providers.compaction import (
     NativeCompaction,
     ProviderStateCommitError,
@@ -62,16 +64,16 @@ from nanobot.utils.helpers import estimate_prompt_tokens
 
 DEFAULT_CODEX_URL = "https://chatgpt.com/backend-api/codex/responses"
 DEFAULT_OPENAI_CODEX_MODELS_URL = "https://chatgpt.com/backend-api/codex/models"
-# Avoid restricting model discovery to a pinned Codex client release.
+# A pinned client version can hide newer models from the Codex catalog.
 OPENAI_CODEX_CATALOG_CLIENT_VERSION = "99.99.99"
 DEFAULT_ORIGINATOR = "nanobot"
+CODEX_STREAM_IDLE_TIMEOUT_S = 300.0
 
 
 _LANGFUSE_TRACE_WARNING = "Langfuse tracing failed for Codex request: {}"
 
 
 def _usage_details(usage: LLMUsage | None) -> dict[str, int] | None:
-    """Split inclusive input usage into Langfuse's exclusive token buckets."""
     if usage is None:
         return None
     cached_tokens = (usage.cache_read_tokens or 0) + (usage.cache_write_tokens or 0)
@@ -88,8 +90,6 @@ def _usage_details(usage: LLMUsage | None) -> dict[str, int] | None:
 
 
 class _CodexGenerationTracer:
-    """Best-effort Langfuse updates; the request owns generation closure."""
-
     def __init__(self, generation: Any | None) -> None:
         self._generation = generation
 
@@ -137,11 +137,6 @@ def _start_codex_langfuse_generation(
     model: str,
     body: dict[str, Any],
 ) -> _CodexGenerationTracer:
-    """Start a Langfuse generation for a Codex request, or a no-op tracer.
-
-    Detection and the SDK call share one try/except so a broken
-    ``find_spec`` can't fail the Codex request itself.
-    """
     try:
         if not tracing.requested():
             return _CodexGenerationTracer(None)
@@ -177,8 +172,6 @@ def _start_codex_langfuse_generation(
 
 
 class OpenAICodexProvider(LLMProvider):
-    """Use Codex OAuth to call the Responses API."""
-
     _chat_accepts_provider_context = True
 
     def __init__(
@@ -194,6 +187,9 @@ class OpenAICodexProvider(LLMProvider):
         self.default_model = default_model
         self.proxy = proxy or None
         self._extra_body = dict(extra_body or {})
+        # Match the Codex client even when a preset supplies raw request fields.
+        for field in ("max_output_tokens", "max_completion_tokens", "max_tokens"):
+            self._extra_body.pop(field, None)
         self._fast_mode = fast_mode
         self._responses = ResponsesBackend(websocket_options=ResponsesWebSocketOptions(
             beta_header="responses_websockets=2026-02-06",
@@ -204,11 +200,9 @@ class OpenAICodexProvider(LLMProvider):
         await self._responses.aclose()
 
     def _ssl_context(self) -> ssl.SSLContext:
-        """Reuse synchronous TLS setup across requests on the shared event loop."""
         if self._tls_context is None:
             self._tls_context = httpx.create_ssl_context(
                 verify=True,
-                # CA trust is independent of explicit proxy routing.
                 trust_env=True,
             )
         return self._tls_context
@@ -261,7 +255,6 @@ class OpenAICodexProvider(LLMProvider):
         if reasoning_options:
             body["reasoning"] = reasoning_options
         if self._extra_body:
-            # Keep legacy provider/preset JSON precedence, then apply explicit model options.
             body.update(self._extra_body)
         options = provider_context.model_options if provider_context is not None else None
         if options is not None and options.reasoning_effort is not None:
@@ -285,6 +278,7 @@ class OpenAICodexProvider(LLMProvider):
         raw_effort = catalog.mapping(body.get("reasoning")).get("effort")
         selected_effort = raw_effort.strip().lower() if isinstance(raw_effort, str) else None
         client_mode = selected_effort in ("ultra", "persistent")
+        mode: PersistentMode | None = None
         ultrafast = body.get("service_tier") == "ultrafast"
 
         stage = "oauth_token"
@@ -343,6 +337,8 @@ class OpenAICodexProvider(LLMProvider):
                             finish_reason="error", error_should_retry=False,
                         )
                     body["reasoning"] = {**body["reasoning"], "effort": _codex_wire_effort(selected_effort, metadata)}
+                    if selected_effort == "persistent":
+                        mode = metadata.codex_persistent or PersistentMode.parse(None)
             token = await asyncio.to_thread(get_codex_token, proxy=self.proxy)
             headers = _build_headers(
                 cast(str, token.account_id),
@@ -371,6 +367,7 @@ class OpenAICodexProvider(LLMProvider):
                         result = await self._responses.websocket_request(
                             session_id, DEFAULT_CODEX_URL, headers, wire_body,
                             provider=self._responses_state_provider(),
+                            timeout_s=resolve_stream_idle_timeout_s(default=CODEX_STREAM_IDLE_TIMEOUT_S),
                             verify=self._ssl_context(), proxy=self.proxy,
                             on_content_delta=on_content_delta if emit_deltas else None,
                             on_thinking_delta=on_thinking_delta if emit_deltas else None,
@@ -426,6 +423,10 @@ class OpenAICodexProvider(LLMProvider):
                             provider_context.context_window_tokens if provider_context else None
                         ),
                         max_output_tokens=max_tokens, input_budget=input_budget,
+                        should_retry=lambda exc: (
+                            provider_context is not None and provider_context.retry_available
+                            and self.is_transient_response(_codex_error_response(exc))
+                        ),
                         send=send_compaction,
                     )
                     if compacted_states is not None:
@@ -438,6 +439,10 @@ class OpenAICodexProvider(LLMProvider):
                             provider_context.on_native_compaction if provider_context else None,
                         )
 
+            if mode and provider_context and provider_context.turn_clock:
+                mode.apply(body, provider_context.turn_clock)
+            elif replayed:
+                body["input"] = [item for item in body["input"] if not is_time_reminder(item)]
             if input_budget is not None:
                 estimated = await asyncio.to_thread(estimate_prompt_tokens, [{
                     "role": "user", "content": json.dumps(body, ensure_ascii=False),
@@ -553,7 +558,6 @@ class OpenAICodexProvider(LLMProvider):
         )
 
     def supports_native_compaction(self, model: str | None = None) -> bool:
-        """Use the Codex backend's inline compaction trigger when needed."""
         _ = model
         return self._responses.native_compaction_available
 
@@ -577,7 +581,6 @@ def _build_reasoning_options(reasoning_effort: str | None) -> dict[str, str] | N
 
 
 def _codex_wire_effort(mode: str, metadata: ProviderModelSpec) -> str:
-    # Codex advertises client modes alongside its fixed wire effort levels.
     if mode == "persistent":
         return "disabled"
     fixed = [effort for effort in metadata.reasoning_efforts if effort.lower() not in ("ultra", "persistent")]
@@ -647,6 +650,7 @@ async def _request_codex(
     return await ResponsesBackend.sse_request(
         url, headers, body, provider=f"openai_codex:{url.rstrip('/')}",
         verify=verify, proxy=proxy, error_factory=_build_codex_http_error,
+        timeout_s=resolve_stream_idle_timeout_s(default=CODEX_STREAM_IDLE_TIMEOUT_S),
         on_content_delta=on_content_delta, on_thinking_delta=on_thinking_delta,
         on_tool_call_delta=on_tool_call_delta,
     )
@@ -694,8 +698,6 @@ def _codex_error_details(raw: str) -> tuple[str | None, str | None]:
     fields = cast(dict[str, object], error)
     param = _diagnostic_token(fields.get("param"))
     message = fields.get("message")
-    # Arbitrary upstream messages may contain credentials or user input. Only
-    # retain this bounded rejection template with known reasoning/verbosity values.
     enum = r"'(?:none|minimal|low|medium|high|xhigh|max|ultra|auto|concise|detailed)'"
     if (
         param in {"reasoning.effort", "text.verbosity"}
@@ -808,11 +810,10 @@ def invalidate_openai_codex_model_catalog() -> None:
 
 
 def _codex_login_required(exc: RuntimeError) -> bool:
-    # oauth-cli-kit exposes refresh failures as strings, not typed HTTP errors.
-    # Interpret only its exact envelope; never propagate the raw token response.
     detail = str(exc)
     if detail == "OAuth credentials not found. Please run the login command.":
         return True
+    # oauth-cli-kit embeds refresh failures in exception text, not typed HTTP errors.
     prefix = "Token refresh failed: "
     if detail.startswith(prefix):
         status, _, body = detail[len(prefix):].partition(" ")
@@ -893,6 +894,7 @@ def _parse_openai_codex_models(payload: Any) -> tuple[ProviderModelSpec, ...]:
                         or (fallback.description if fallback is not None else "")
                     ),
                     owned_by="OpenAI Codex",
+                    codex_persistent=PersistentMode.parse(row["model_messages"]) if row.get("model_messages") else None,
                     supports_ultrafast=_catalog_ultrafast(row, fallback),
                     multi_agent_reasoning_effort=(catalog.first_text(row, "multi_agent_reasoning_effort")
                                                   or (fallback.multi_agent_reasoning_effort if fallback else None)),

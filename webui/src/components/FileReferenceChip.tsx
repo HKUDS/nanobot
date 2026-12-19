@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-export type FileReferenceKind =
+type FileReferenceKind =
   | "default"
   | "archive"
   | "audio"
@@ -185,7 +185,6 @@ function StartTruncatedText({ children, className, ...props }: HTMLAttributes<HT
   </span>;
 }
 
-/** Only loads after the normal hover/focus delay, through the session's guarded preview API. */
 function FileImageQuickLook({ path }: { path: string }) {
   const { t } = useTranslation();
   const load = useFilePreviewLoader();
@@ -344,10 +343,6 @@ const FILE_ICONS = {
   typescript: FileCode2,
   video: FileVideo2,
 } satisfies Record<FileReferenceKind, IconComponent>;
-
-export function fileIconForPath(path: string): IconComponent {
-  return FILE_ICONS[fileKindForPath(path)];
-}
 
 export function FileReferenceIcon({ kind, className }: { kind: FileReferenceKind; className?: string }) {
   const Icon = FILE_ICONS[kind];

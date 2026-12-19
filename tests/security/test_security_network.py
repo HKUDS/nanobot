@@ -11,10 +11,9 @@ import pytest
 
 from nanobot.security.network import (
     PinnedDNSAsyncTransport,
+    ProxyRoutes,
     configure_ssrf_whitelist,
     contains_internal_url,
-    env_proxy_applies_to_url,
-    httpx_env_proxy_mounts,
     is_loopback_host,
     pin_resolved_url_dns,
     resolve_url_target,
@@ -28,13 +27,10 @@ _PROXY_ENV_VARS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "http
 def _clear_proxy_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (*_PROXY_ENV_VARS, "NO_PROXY", "no_proxy"):
         monkeypatch.delenv(name, raising=False)
-    # getproxies() falls back to OS-level proxy settings (e.g. the Windows
-    # registry) when no environment variables are set; keep tests hermetic.
     monkeypatch.setattr("nanobot.security.network.getproxies", getproxies_environment)
 
 
 def _fake_resolve(host: str, results: list[str]):
-    """Return a getaddrinfo mock that maps the given host to fake IP results."""
     def _resolver(hostname, port, family=0, type_=0):
         if hostname == host:
             return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", (ip, 0)) for ip in results]
@@ -43,7 +39,6 @@ def _fake_resolve(host: str, results: list[str]):
 
 
 def _fake_resolve_v6(host: str, results: list[str]):
-    """Like _fake_resolve but returns AF_INET6 tuples for IPv6 addresses."""
     def _resolver(hostname, port, family=0, type_=0):
         if hostname == host:
             entries = []
@@ -312,14 +307,20 @@ async def test_pinned_dns_httpx_does_not_connect_to_rebound_loopback(monkeypatch
 def test_env_proxy_helpers_and_contains_internal_url(monkeypatch) -> None:
     with monkeypatch.context() as mp:
         mp.setenv("HTTPS_PROXY", "http://proxy.example:8080")
-        mp.setenv("NO_PROXY", "localhost,127.0.0.1,::1")
+        mp.setenv("NO_PROXY", "localhost,127.0.0.1,::1,0.0.1")
 
-        assert env_proxy_applies_to_url("https://example.com/page")
-        assert not env_proxy_applies_to_url("http://localhost:8765/mcp")
-
-        mounts = httpx_env_proxy_mounts()
-        assert any(transport is None for transport in mounts.values())
-        assert any(transport is not None for transport in mounts.values())
+        routes = ProxyRoutes()
+        assert routes.proxy_for("https://example.com/page") == "http://proxy.example:8080"
+        assert routes.proxy_for("https://example.com:invalid/page") is None
+        assert routes.proxy_for("http://example.com/page") is None
+        mp.setenv("ALL_PROXY", "fallback.example:8080")
+        routes = ProxyRoutes()
+        assert routes.proxy_for("http://example.com/page") == "http://fallback.example:8080"
+        assert routes.proxy_for("https://example.com/page") == "http://proxy.example:8080"
+        assert routes.proxy_for("http://localhost:8765/mcp") is None
+        assert routes.proxy_for("http://[::1]:8765/mcp") is None
+        assert routes.proxy_for("http://127.0.0.1/mcp") is None
+        assert routes.proxy_for("http://11.0.0.1/mcp") == "http://fallback.example:8080"
 
     with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("169.254.169.254", ["169.254.169.254"])):
         assert contains_internal_url("curl -s http://169.254.169.254/computeMetadata/v1/")
@@ -342,7 +343,6 @@ def test_env_proxy_helpers_and_contains_internal_url(monkeypatch) -> None:
 
 
 def test_ssrf_whitelist_cgnat_behavior() -> None:
-    # SSRF whitelist — allow specific CIDR ranges (#2669)
     with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("ts.local", ["100.100.1.1"])):
         ok, _ = validate_url_target("http://ts.local/api")
         assert not ok

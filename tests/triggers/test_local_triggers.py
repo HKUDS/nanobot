@@ -49,7 +49,6 @@ def test_trigger_store_lifecycle_and_atomic_fsync_fallback(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Multiple triggers per session receive unique trg_ IDs.
     multi_dir = tmp_path / "multi"
     multi_dir.mkdir()
     store = LocalTriggerStore(multi_dir)
@@ -71,7 +70,6 @@ def test_trigger_store_lifecycle_and_atomic_fsync_fallback(
     assert second.id.startswith("trg_")
     assert first.id != second.id
 
-    # Atomic writes tolerate unsupported directory fsync (EINVAL on shared filesystems).
     fsync_dir = tmp_path / "fsync"
     fsync_dir.mkdir()
     fsync_store = LocalTriggerStore(fsync_dir)
@@ -110,7 +108,6 @@ def test_trigger_store_lifecycle_and_atomic_fsync_fallback(
         record = _read_run_record(fsync_store, delivery.id)
         assert record["content"] == "queued from shared folder"
 
-    # Deleting a trigger removes its inbox/processing/failed files without affecting others.
     delete_dir = tmp_path / "delete"
     delete_dir.mkdir()
     delete_store = LocalTriggerStore(delete_dir)
@@ -148,7 +145,6 @@ def test_trigger_store_enqueue_audit_truncation_and_rollback(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Disabled trigger rejects enqueue.
     disabled_dir = tmp_path / "disabled"
     disabled_dir.mkdir()
     disabled_store = LocalTriggerStore(disabled_dir)
@@ -162,7 +158,6 @@ def test_trigger_store_enqueue_audit_truncation_and_rollback(
     with pytest.raises(TriggerDisabledError):
         disabled_store.enqueue(disabled_trigger.id, "Review PR #4502")
 
-    # Enqueue writes full trigger run audit record and updates last_message.
     audit_dir = tmp_path / "audit"
     audit_dir.mkdir()
     audit_store = LocalTriggerStore(audit_dir)
@@ -192,7 +187,6 @@ def test_trigger_store_enqueue_audit_truncation_and_rollback(
     assert stored is not None
     assert stored.last_message == "Review PR #4591"
 
-    # Trigger save failure rolls back inbox delivery, run audit record, and last_message.
     rollback_dir = tmp_path / "rollback"
     rollback_dir.mkdir()
     rollback_store = LocalTriggerStore(rollback_dir)
@@ -216,7 +210,6 @@ def test_trigger_store_enqueue_audit_truncation_and_rollback(
     assert reloaded is not None
     assert reloaded.last_message == ""
 
-    # Large content and response are truncated consistently in audit records and last_message.
     trunc_dir = tmp_path / "truncate"
     trunc_dir.mkdir()
     trunc_store = LocalTriggerStore(trunc_dir)
@@ -253,7 +246,6 @@ def test_trigger_store_enqueue_audit_truncation_and_rollback(
 
 @pytest.mark.asyncio
 async def test_trigger_processing_recovery_in_store_and_queue_start(tmp_path: Path) -> None:
-    # Store-level recovery requeues a claimed processing delivery with incremented attempts.
     store_dir = tmp_path / "store"
     store_dir.mkdir()
     store = LocalTriggerStore(store_dir)
@@ -281,7 +273,6 @@ async def test_trigger_processing_recovery_in_store_and_queue_start(tmp_path: Pa
     assert reclaimed[0].attempts == 1
     assert reclaimed[0].last_error == "delivery was recovered from interrupted processing"
 
-    # Queue runner recovers orphaned processing deliveries automatically on startup.
     runner_dir = tmp_path / "runner"
     runner_dir.mkdir()
     runner_store = LocalTriggerStore(runner_dir)
@@ -326,7 +317,6 @@ async def test_trigger_processing_recovery_in_store_and_queue_start(tmp_path: Pa
 
 @pytest.mark.asyncio
 async def test_local_trigger_queue_delivery_and_ack_lifecycle(tmp_path: Path) -> None:
-    # Delivers to the trigger's saved session key even when different from channel:chat_id.
     saved_dir = tmp_path / "saved-session"
     saved_dir.mkdir()
     saved_store = LocalTriggerStore(saved_dir)
@@ -357,7 +347,6 @@ async def test_local_trigger_queue_delivery_and_ack_lifecycle(tmp_path: Path) ->
         with suppress(asyncio.CancelledError):
             await task
 
-    # Submits bound inbound message with fresh turn metadata and records ok status/response.
     bound_dir = tmp_path / "bound"
     bound_dir.mkdir()
     bound_store = LocalTriggerStore(bound_dir)
@@ -421,7 +410,6 @@ async def test_local_trigger_queue_delivery_and_ack_lifecycle(tmp_path: Path) ->
     assert record["response"] == "done"
     assert record["trigger_id"] == bound_trigger.id
 
-    # Waits for submitted turn completion before acknowledging and clearing processing file.
     ack_dir = tmp_path / "wait-ack"
     ack_dir.mkdir()
     ack_store = LocalTriggerStore(ack_dir)
@@ -484,7 +472,6 @@ async def test_local_trigger_queue_delivery_and_ack_lifecycle(tmp_path: Path) ->
 
 @pytest.mark.asyncio
 async def test_local_trigger_queue_error_and_interruption_handling(tmp_path: Path) -> None:
-    # Unavailable target channel records error without submitting a turn.
     unavail_dir = tmp_path / "unavailable"
     unavail_dir.mkdir()
     unavail_store = LocalTriggerStore(unavail_dir)
@@ -530,7 +517,6 @@ async def test_local_trigger_queue_error_and_interruption_handling(tmp_path: Pat
     assert record["status"] == "error"
     assert record["error"] == "target channel is not enabled: telegram"
 
-    # Interrupted turn requeues delivery with attempts=1 and interrupted run status.
     interrupt_dir = tmp_path / "interrupted"
     interrupt_dir.mkdir()
     interrupt_store = LocalTriggerStore(interrupt_dir)
@@ -574,7 +560,6 @@ async def test_local_trigger_queue_error_and_interruption_handling(tmp_path: Pat
         with suppress(asyncio.CancelledError):
             await task
 
-    # Completed AutomationTurnError records error without retrying or leaving failed files.
     fail_dir = tmp_path / "agent-failure"
     fail_dir.mkdir()
     fail_store = LocalTriggerStore(fail_dir)
@@ -624,7 +609,6 @@ async def test_local_trigger_queue_error_and_interruption_handling(tmp_path: Pat
 
 
 def test_local_trigger_types_from_dict_coercion_and_null_defaults() -> None:
-    # Null timestamps and attempt counts coerce to 0.
     trigger = LocalTrigger.from_dict(
         {
             "id": "t1",
@@ -654,7 +638,6 @@ def test_local_trigger_types_from_dict_coercion_and_null_defaults() -> None:
     assert delivery.created_at_ms == 0
     assert delivery.attempts == 0
 
-    # String lastRunAtMs coerces to int; null stays None.
     coerced = LocalTrigger.from_dict(
         {
             "id": "t1",
@@ -684,7 +667,6 @@ def test_local_trigger_types_from_dict_coercion_and_null_defaults() -> None:
     )
     assert trigger_null.last_run_at_ms is None
 
-    # Null runHistory normalizes to an empty list.
     null_history = LocalTrigger.from_dict(
         {
             "id": "t1",

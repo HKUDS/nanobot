@@ -47,7 +47,7 @@ export function SharedProxySetupDialog({ onClose, onSave, busy }: {
         onPointerDownOutside={(event) => { if (saving) event.preventDefault(); }}>
         <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
           <DialogHeader>
-            <DialogTitle className="pr-6 text-base">
+            <DialogTitle className="text-base">
               <SettingsHint description={t("settings.runtimeConfig.fields.network_proxy.help")}>{title}</SettingsHint>
             </DialogTitle>
             <DialogDescription>{t("settings.network.sharedProxyScope")}</DialogDescription>

@@ -143,4 +143,4 @@ async def test_codex_stream_ignores_invalid_idle_timeout_env(monkeypatch) -> Non
         verify=True,
     )
 
-    assert seen["timeout"] == DEFAULT_STREAM_IDLE_TIMEOUT_S
+    assert seen["timeout"] == 300

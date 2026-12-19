@@ -32,6 +32,7 @@ beforeEach(() => {
     "webui/src/channel-plugins/types.ts", "webui/src/channel-plugins/registry.ts",
     "tui/src/client/api.ts", "tui/src/app/app.ts",
     "packages/client-events/notifications.ts", "packages/client-events/delivery.ts",
+    "packages/client-core/ledger.ts",
     "nanobot/channels/example/webui/index.ts",
   ]) write(file);
 });
@@ -72,6 +73,8 @@ test.skipIf(process.platform !== "win32")("checks Windows imports that differ in
 });
 
 test.each([
+  ["packages/client-core/ledger.ts", 'import "../../webui/src/lib/model";', "client-core"],
+  ["packages/client-core/ledger.ts", 'import type { ReactNode } from "react";', "client-core"],
   ["packages/client-events/notifications.ts", 'import "../../webui/src/components/View";', "shared-client-contracts"],
   ["packages/client-events/notifications.ts", 'import type { ReactNode } from "react";', "shared-client-contracts"],
   ["tui/src/client/api.ts", 'export * from "../app/app";', "tui-client"],

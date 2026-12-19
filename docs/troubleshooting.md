@@ -81,7 +81,7 @@ Compare your setup against [Providers and Models](./providers.md) or grab a work
 
 ## Gateway Problems
 
-`nanobot gateway` powers the WebUI, chat apps, automations, heartbeat, and Dream. Run `nanobot gateway --verbose` to inspect live logs.
+`nanobot gateway` powers the WebUI, chat apps, automations, and Dream. Run `nanobot gateway --verbose` to inspect live logs.
 
 Default ports: **WebUI** `http://127.0.0.1:8765` · **Gateway health** `http://127.0.0.1:18790/health`.
 
@@ -91,7 +91,7 @@ Default ports: **WebUI** `http://127.0.0.1:8765` · **Gateway health** `http://1
 | Port `18790` shows no WebUI | Open port `8765`—`18790` is only the health endpoint |
 | Config changes ignored | Restart the gateway (`nanobot gateway restart`) |
 | Startup pauses at `Installing optional feature` | An enabled chat channel is installing its missing Python dependencies; if PyPI is slow, set `PIP_INDEX_URL` to a trusted mirror |
-| Heartbeat never runs | Keep the gateway running, add tasks under `## Active Tasks` in `<workspace>/HEARTBEAT.md`, and verify `gateway.heartbeat.enabled` is `true` |
+| Background check is silent | Check its status and recent runs in **Automations**. A successful check only sends a message if the reporting condition is met. See [imported tasks](./automations.md#existing-heartbeat-instructions) if you upgraded. |
 | Scheduled jobs missing after switching workspaces | Automations are stored per workspace—confirm you are running the intended workspace |
 
 ## WebUI Problems

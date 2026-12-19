@@ -12,7 +12,7 @@ from nanobot.agent.tools import mcp as mcp_mod
 from nanobot.agent.tools.mcp import _probe_http_url, connect_mcp_servers
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.config.schema import MCPServerConfig
-from nanobot.security.network import configure_ssrf_whitelist
+from nanobot.security.network import ProxyRoutes, configure_ssrf_whitelist
 
 _PROXY_ENV_VARS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
 
@@ -21,8 +21,6 @@ _PROXY_ENV_VARS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "http
 def _clear_proxy_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (*_PROXY_ENV_VARS, "NO_PROXY", "no_proxy"):
         monkeypatch.delenv(name, raising=False)
-    # getproxies() falls back to OS-level proxy settings (e.g. the Windows
-    # registry) when no environment variables are set; keep tests hermetic.
     monkeypatch.setattr("nanobot.security.network.getproxies", getproxies_environment)
 
 
@@ -32,7 +30,6 @@ def _make_http_cfg(url: str, transport: str = "streamableHttp"):
 
 @pytest.mark.asyncio
 async def test_probe_http_url_connectivity_and_failover(monkeypatch: pytest.MonkeyPatch):
-    # Open local port returns True when whitelisted.
     async def _close_connection(_reader, writer):
         writer.close()
         await writer.wait_closed()
@@ -47,7 +44,6 @@ async def test_probe_http_url_connectivity_and_failover(monkeypatch: pytest.Monk
         server.close()
         await server.wait_closed()
 
-    # Refused connection returns False and resolves default/explicit ports accurately.
     for url, expected_port in (
         ("http://unreachable-host.test/mcp", 80),
         ("http://unreachable-host.test:19999/mcp", 19999),
@@ -67,7 +63,6 @@ async def test_probe_http_url_connectivity_and_failover(monkeypatch: pytest.Monk
             assert await _probe_http_url(url) is False, f"expected False for {url}"
             assert attempts == [("93.184.216.34", expected_port)]
 
-    # Falls over to the next validated IP when the first IP is unreachable.
     failover_attempts: list[tuple[str, int]] = []
 
     class FakeWriter:
@@ -101,7 +96,6 @@ async def test_probe_http_url_connectivity_and_failover(monkeypatch: pytest.Monk
 
 @pytest.mark.asyncio
 async def test_probe_http_url_ssrf_and_proxy_handling(monkeypatch: pytest.MonkeyPatch):
-    # Public hostname resolving to loopback is rejected with or without explicit proxy.
     def _loopback_resolver(hostname, port, family=0, type_=0):
         return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("127.0.0.1", 0))]
 
@@ -110,10 +104,9 @@ async def test_probe_http_url_ssrf_and_proxy_handling(monkeypatch: pytest.Monkey
             patch("nanobot.security.network.socket.getaddrinfo", _loopback_resolver),
             patch("nanobot.agent.tools.mcp.asyncio.open_connection") as open_connection,
         ):
-            assert await _probe_http_url("http://example.com:8765/mcp", proxy=proxy) is False
+            assert await _probe_http_url("http://example.com:8765/mcp", routes=ProxyRoutes(proxy)) is False
         open_connection.assert_not_called()
 
-    # Global proxy env skips direct TCP probe while still validating target DNS.
     def _public_resolver(hostname, port, family=0, type_=0):
         return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 0))]
 
@@ -127,26 +120,27 @@ async def test_probe_http_url_ssrf_and_proxy_handling(monkeypatch: pytest.Monkey
         with patch("nanobot.security.network.socket.getaddrinfo", _public_resolver):
             assert await _probe_http_url("https://mcp.example.com/mcp") is True
 
-    # Only an explicit proxy can probe an unresolved hostname.
-    for proxy in (None, "http://shared-proxy.example:8080"):
-        with monkeypatch.context() as mp:
-            mp.setenv("HTTPS_PROXY", "http://env-proxy.example:8080")
-            if proxy:
-                mp.setenv("NO_PROXY", "mcp.example.com")
-            with (
-                patch.object(socket, "getaddrinfo", side_effect=socket.gaierror),
-                patch("nanobot.agent.tools.mcp.asyncio.open_connection") as open_connection,
-            ):
-                assert await _probe_http_url("https://mcp.example.com/mcp", proxy=proxy) is bool(proxy)
-            open_connection.assert_not_called()
+    url = "https://mcp.example.com/mcp"
+    monkeypatch.setenv("HTTPS_PROXY", "http://env-proxy.example:8080")
+    with (
+        patch.object(socket, "getaddrinfo", side_effect=socket.gaierror),
+        patch("nanobot.agent.tools.mcp.asyncio.open_connection") as open_connection,
+    ):
+        assert await _probe_http_url(url)
+        monkeypatch.setenv("NO_PROXY", "mcp.example.com")
+        assert not await _probe_http_url(url)
+        assert not await _probe_http_url(url, routes=ProxyRoutes("http://shared-proxy.example:8080"))
+        monkeypatch.setenv("NO_PROXY", "example.com:443")
+        assert not await _probe_http_url(url)
+        assert await _probe_http_url("https://mcp.example.com:8443/mcp")
+    open_connection.assert_not_called()
 
 
 @pytest.mark.asyncio
 async def test_connect_mcp_servers_probe_skip_and_error_isolation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Unreachable streamableHttp and SSE servers are skipped without registering tools.
-    async def _unreachable(_url: str, *, proxy: str | None = None) -> bool:
+    async def _unreachable(_url: str, *, routes: ProxyRoutes) -> bool:
         return False
 
     for url, transport in (
@@ -160,7 +154,6 @@ async def test_connect_mcp_servers_probe_skip_and_error_isolation(
         assert stacks == {}, f"expected empty stacks for {transport}"
         assert len(registry._tools) == 0
 
-    # Stdio servers never invoke HTTP probe.
     called = False
     original_probe = _probe_http_url
 
@@ -174,8 +167,7 @@ async def test_connect_mcp_servers_probe_skip_and_error_isolation(
         await connect_mcp_servers({"s": cfg}, ToolRegistry())
     assert not called, "probe should not be called for stdio transport"
 
-    # StreamableHttp status failures are isolated with no leaked background tasks or unhandled exceptions.
-    async def _reachable(_url: str, *, proxy: str | None = None) -> bool:
+    async def _reachable(_url: str, *, routes: ProxyRoutes) -> bool:
         return True
 
     def _return_http_530(request: httpx.Request) -> httpx.Response:

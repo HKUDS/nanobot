@@ -21,7 +21,6 @@ DISCOVERY_TOOLS = frozenset({"tool_search", "call_tool"})
 
 
 def tool_view(registry: ToolRegistry, *, disabled: frozenset[str] = frozenset()) -> ToolRegistry:
-    """Keep permitted direct tools visible and scope the MCP catalog to this run."""
     source = registry.excluding(disabled) if disabled else registry
     if any(isinstance(source.get(name), MCPTool) for name in source.tool_names):
         return _RunTools(source)
@@ -33,12 +32,10 @@ def _nonblank(text: str | None) -> str | None:
 
 
 def mcp_server_directory(tools: ToolRegistry) -> tuple[MCPServerInfo, ...]:
-    """Describe only servers reachable through this view's discovery bridge."""
     return tools.server_directory() if isinstance(tools, _RunTools) else ()
 
 
 def is_discovery_search(tools: ToolRegistry, tool_name: str) -> bool:
-    """Whether tool_name belongs to this view's MCP discovery search gateway."""
     return isinstance(tools, _RunTools) and tool_name == "tool_search" and tools.bridge_allowed()
 
 
@@ -167,7 +164,6 @@ class _RunTools(ToolRegistry):
         return providers
 
     def excluding(self, disabled: frozenset[str]) -> ToolRegistry:
-        # A new restriction must filter searches and dispatch, not just the visible gateway names.
         return tool_view(self._source, disabled=disabled) if disabled - self.disabled_names else self
 
     def server_directory(self) -> tuple[MCPServerInfo, ...]:
@@ -208,7 +204,6 @@ class _RunTools(ToolRegistry):
 
 
 def discovery_target(tools: ToolRegistry, call: ToolCallRequest) -> tuple[ToolRegistry, ToolCallRequest]:
-    """Keep the wire call intact, but apply normal execution policy and hooks to the MCP operation."""
     if not isinstance(tools, _RunTools) or call.name != "call_tool":
         return tools, call
     payload = parse_tool_arguments(call.arguments)

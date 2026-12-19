@@ -1,5 +1,3 @@
-"""Claude model capability rules shared by the Anthropic and Bedrock providers."""
-
 from __future__ import annotations
 
 import re
@@ -20,9 +18,8 @@ THINKING_DISABLE_MIN_VERSIONS = {
     "opus": (5, 0),
     "sonnet": (5, 0),
 }
-# Claude Sonnet 5.5 turns thinking off with "between_tools" instead of "disabled".
+# On Bedrock, Sonnet 5.5 uses "between_tools" instead of "disabled" to turn thinking off.
 BETWEEN_TOOLS_MIN_VERSIONS = {"sonnet": (5, 5)}
-# These models cannot turn thinking off; the lowest effort is the closest match.
 THINKING_ALWAYS_ON_MIN_VERSIONS = {"opus": (5, 5), "fable": (5, 1), "mythos": (5, 1)}
 
 

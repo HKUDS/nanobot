@@ -16,7 +16,7 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus, ProxyError
 from websockets.protocol import State
 
-from nanobot.providers.base import LLMProvider, LLMResponse, resolve_stream_idle_timeout_s
+from nanobot.providers.base import LLMProvider, LLMResponse
 from nanobot.providers.openai_responses.backend import ResponsesBackend
 from nanobot.providers.openai_responses.errors import (
     COMPACTION_FEATURES,
@@ -28,7 +28,6 @@ _TRANSPORT_FAILURE_LIMIT = 3
 
 
 def _close_reason(reason: str) -> str:
-    # Close frames are untrusted and may echo request contents or credentials.
     return reason if reason in {"", "keepalive ping timeout", "going away", "normal closure"} else "redacted"
 
 
@@ -39,7 +38,6 @@ def _fingerprint(value: object) -> bytes:
 
 
 def _input_fingerprint(items: list[dict[str, Any]]) -> bytes:
-    # Response item IDs and reasoning status are stripped by HTTP history replay.
     return _fingerprint([
         {
             key: value for key, value in item.items()
@@ -56,8 +54,6 @@ def _error_token(value: object) -> str | None:
 
 
 class ResponsesWebSocketError(RuntimeError):
-    """Bounded API error metadata without upstream prompt or credential echoes."""
-
     def __init__(self, event: dict[str, Any], status_code: int | None = None):
         response = event.get("response")
         payload = cast(dict[str, Any], response) if isinstance(response, dict) else event
@@ -72,7 +68,6 @@ class ResponsesWebSocketError(RuntimeError):
         raw_headers = event.get("headers") or fields.get("headers")
         if isinstance(raw_headers, dict):
             self.retry_after = LLMProvider._extract_retry_after_from_headers(raw_headers)
-        # Classify errors without retaining untrusted upstream messages.
         message = fields.get("message")
         error_response = LLMResponse(
             content=" ".join(value for value in (message, self.error_type, self.error_code) if isinstance(value, str)),
@@ -102,8 +97,6 @@ class ResponsesWebSocketError(RuntimeError):
 
 
 class ResponsesWebSocketSession:
-    """Serialize requests and retain continuation only on their authenticated socket."""
-
     def __init__(self, *, beta_header: str | None = None) -> None:
         self.active_requests = 0
         self._beta_header = beta_header
@@ -135,11 +128,11 @@ class ResponsesWebSocketSession:
         provider: str,
         verify: ssl.SSLContext,
         proxy: str | None,
+        timeout_s: float,
         on_content_delta: Callable[[str], Awaitable[None]] | None = None,
         on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
         on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     ) -> LLMResponse | None:
-        """Return None when this session must use the HTTP transport."""
         async with self.lock:
             auth_fingerprint = _fingerprint([provider, url, headers, proxy])
             if auth_fingerprint != self._auth_fingerprint:
@@ -187,7 +180,6 @@ class ResponsesWebSocketSession:
                             self._http_only = True
                             return None
                         except (OSError, TimeoutError, ProxyError, ImportError):
-                            # No model input was sent. The proxy may support HTTP but reject upgrades.
                             self._http_only = True
                             logger.info("Responses WebSocket connection unavailable; using HTTP for this session")
                             return None
@@ -233,7 +225,7 @@ class ResponsesWebSocketSession:
                     try:
                         await self._connection.send(payload_json)
                         result = await ResponsesBackend.consume(
-                            self._events(self._connection), provider=provider, body=body,
+                            self._events(self._connection, timeout_s), provider=provider, body=body,
                             on_content_delta=on_content_delta,
                             on_tool_call_delta=on_tool_call_delta,
                             on_thinking_delta=on_thinking_delta,
@@ -270,8 +262,6 @@ class ResponsesWebSocketSession:
                             _close_reason(sent.reason) if sent is not None else None,
                             direction, self._transport_failures, self._http_only,
                         )
-                        # Let the owning retry policy decide whether to replay. In particular,
-                        # visible partial output and cancellation must not trigger an HTTP replay.
                         if isinstance(exc, TimeoutError):
                             raise
                         raise ConnectionError("Responses WebSocket connection interrupted") from None
@@ -287,14 +277,15 @@ class ResponsesWebSocketSession:
                         self._response_id = None
                     return result
             except BaseException:
-                # An interrupted response must not leave events queued for the next caller.
                 await self.aclose()
                 raise
         raise ConnectionError("Responses WebSocket continuation could not be recovered")
 
-    async def _events(self, connection: ClientConnection) -> AsyncIterator[dict[str, Any]]:
+    async def _events(
+        self, connection: ClientConnection, timeout_s: float,
+    ) -> AsyncIterator[dict[str, Any]]:
         while True:
-            data = await asyncio.wait_for(connection.recv(), resolve_stream_idle_timeout_s())
+            data = await asyncio.wait_for(connection.recv(), timeout_s)
             try:
                 raw: object = json.loads(data)
             except ValueError:

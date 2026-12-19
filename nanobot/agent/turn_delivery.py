@@ -8,7 +8,9 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
-from nanobot.bus.delivery import DeliveryRequest
+from nanobot.agent.context_governance import ContextWindowExceededError
+from nanobot.agent.memory import ArchiveBudgetError
+from nanobot.bus.delivery import DeliveryRequest, is_scheduled_result
 from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.notification_delivery import notification_is_deliverable
 from nanobot.bus.outbound_events import (
@@ -45,6 +47,12 @@ TurnRoutePolicy = Callable[[InboundMessage, str, TurnRoute], TurnRoute]
 TurnRouteAdmission = Callable[[TurnRoute, str, str], Awaitable[TurnRoute]]
 
 
+def failure_notice_for_exception(exc: Exception) -> TurnFailureNotice:
+    if isinstance(exc, (ContextWindowExceededError, ArchiveBudgetError)):
+        return TurnFailureNotice("model", "context_window_exceeded")
+    return TurnFailureNotice("internal")
+
+
 def _bind_events(
     bus: MessageBus, route: TurnRoute, session_key: str,
 ) -> EventSink:
@@ -52,7 +60,6 @@ def _bind_events(
     metadata = deepcopy(route.metadata)
 
     def accepts(event_type: type[AgentEvent]) -> bool:
-        # A maintenance result destination does not own the internal context.
         if is_internal_session(session_key) and issubclass(event_type, ContextCompactionEvent):
             return False
         return notification_is_deliverable(
@@ -70,8 +77,6 @@ def _bind_events(
 
 
 class TurnDeliveryFactory:
-    """Route turn delivery and session-level notifications."""
-
     def __init__(
         self,
         bus: MessageBus,
@@ -106,7 +111,6 @@ class TurnDeliveryFactory:
         )
 
     def unrouted(self, msg: InboundMessage, session_key: str) -> TurnDelivery:
-        """Create a lifecycle fallback without invoking edge routing policy."""
         return TurnDelivery(
             bus=self.bus,
             runtime_event_publisher=self.runtime_event_publisher,
@@ -125,7 +129,6 @@ class TurnDeliveryFactory:
         session_metadata: dict[str, Any],
         *, generation: str,
     ) -> EventSink:
-        """Bind idle notifications to one route without acquiring a turn owner."""
         if is_internal_session(session_key):
             return EventSink()
         saved_route = session_metadata.get("_compaction_route")
@@ -137,12 +140,10 @@ class TurnDeliveryFactory:
                 return EventSink()
             if not isinstance(metadata, dict):
                 return EventSink()
-            metadata = dict(cast(dict[str, Any], metadata))
+            metadata = notification_metadata(channel, cast(dict[str, Any], metadata))
             if isinstance(saved_generation := saved_route.get("generation"), str):
                 metadata[HISTORY_GENERATION_METADATA_KEY] = saved_generation
         else:
-            # Older sessions have no route snapshot. Only direct clients have a
-            # session key that is also an unambiguous delivery address.
             route = session_key.split(":", 1)
             if len(route) != 2 or route[0] not in {"websocket", "cli"}:
                 return EventSink()
@@ -155,14 +156,11 @@ class TurnDeliveryFactory:
 
     @staticmethod
     def input_route(msg: InboundMessage, session_key: str) -> TurnRoute:
-        """Resolve the input's destination without acquiring a turn lifecycle owner."""
-        return input_route(msg.channel, msg.chat_id, msg.metadata, session_key)
+        return input_route(msg.channel, msg.chat_id, msg.metadata, session_key, scheduled=is_scheduled_result(msg.metadata))
 
 
 @dataclass
 class TurnDelivery:
-    """Own routing, callbacks, and lifecycle publication for one turn."""
-
     bus: MessageBus
     runtime_event_publisher: RuntimeEventPublisher
     input_message: InboundMessage
@@ -214,8 +212,15 @@ class TurnDelivery:
     def streaming(self) -> bool:
         return self._stream_base_id is not None
 
+    @property
+    def is_silent_route(self) -> bool:
+        return self.route.channel == "subagent"
+
+    @property
+    def session_generation(self) -> str | None:
+        return self.delivery_message.session_generation
+
     async def bind_session_generation(self, generation: str) -> None:
-        """Admit the destination before publishing any durable turn facts."""
         previous = self.delivery_message.session_generation
         metadata = dict(self.route.metadata)
         stored_generation = metadata.get(HISTORY_GENERATION_METADATA_KEY)
@@ -236,17 +241,15 @@ class TurnDelivery:
         self._routed_events = _bind_events(self.bus, self.route, self.session_key)
 
     def remember_session_route(self, session_metadata: dict[str, Any]) -> None:
-        """Keep only routing fields needed to deliver a later idle notification."""
         if is_internal_session(self.session_key):
             session_metadata.pop("_compaction_route", None)
             return
         if not self.route.persist_notification_route:
             return
-        # Keep the storage key readable by older gateways.
         session_metadata["_compaction_route"] = {
             "channel": self.route.channel,
             "chat_id": self.route.chat_id,
-            "metadata": notification_metadata(self.route.channel, self.route.metadata),
+            "metadata": notification_metadata(self.route.channel, self.route.metadata, scheduled=True),
         }
         if generation := self.route.metadata.get(HISTORY_GENERATION_METADATA_KEY):
             session_metadata["_compaction_route"]["generation"] = generation
@@ -268,7 +271,6 @@ class TurnDelivery:
             )
 
     async def runtime_admitted(self, runtime: LLMRuntime) -> None:
-        """Record the immutable runtime and expose it at the lifecycle seam."""
         if self.route.publish_lifecycle:
             await self.runtime_event_publisher.turn_runtime_admitted(
                 self.delivery_message,
@@ -293,10 +295,10 @@ class TurnDelivery:
         failure_message: str | None = None,
     ) -> TurnFailureNotice | None:
         self._stop_reason = stop_reason
-        self._failure_message = failure_message
         if stop_reason in {"error", "empty_final_response"}:
             error_kind = failure_error_kind or (self._retry_status.error_kind if self._retry_status else None)
             self._failure = TurnFailureNotice("model", error_kind)
+            self._failure_message = None if error_kind == "context_window_exceeded" else failure_message
         else:
             self._failure = None
             self._failure_message = None
@@ -327,13 +329,31 @@ class TurnDelivery:
             event=event,
         )
 
+    def user_response(
+        self,
+        content: str,
+        *,
+        streamed: bool,
+        latency_ms: int | None = None,
+    ) -> OutboundMessage:
+        metadata = dict(self.delivery_message.metadata)
+        if latency_ms is not None:
+            metadata["latency_ms"] = int(latency_ms)
+        event = StreamedResponseEvent() if streamed else None
+        return OutboundMessage(
+            channel=self.delivery_message.channel,
+            chat_id=self.delivery_message.chat_id,
+            content=content,
+            event=event,
+            metadata=metadata,
+        )
+
     async def complete(
         self,
         response: OutboundMessage | None,
         *,
         publish_completion: bool,
     ) -> str | None:
-        """Deliver the response and return the turn failure independently of delivery success."""
         failure = response.event if response and isinstance(response.event, TurnFailureNotice) else self._failure
         destination = response if response is not None else self.lifecycle_message
         completed_channel, completed_chat_id = destination.channel, destination.chat_id
@@ -354,8 +374,6 @@ class TurnDelivery:
                 metadata["response_input_ids"] = list(self._response_input_ids)
             if metadata:
                 response = dataclasses.replace(response, metadata={**response.metadata, **metadata})
-            # A websocket turn_end already carries the failure. A standalone
-            # notice has no such lifecycle event and must reach the destination.
             if not (failure and response.channel == "websocket" and publish_completion):
                 delivery = DeliveryRequest.from_context(
                     self.input_message.metadata, self.session_key,
@@ -391,8 +409,9 @@ class TurnDelivery:
     async def cancelled(self) -> None:
         await self._publish_completion(outcome="cancelled")
 
-    async def fail(self, *, publish_completion: bool) -> None:
-        await self.complete(self.failure_response(TurnFailureNotice("internal")), publish_completion=publish_completion)
+    async def fail(self, exc: Exception, *, publish_completion: bool) -> None:
+        response = self.failure_response(failure_notice_for_exception(exc))
+        await self.complete(response, publish_completion=publish_completion)
 
     async def _publish_completion(
         self, *, outcome: str, channel: str | None = None, chat_id: str | None = None,
@@ -419,13 +438,16 @@ class TurnDelivery:
 
         await shield_and_drain(publish())
 
+    def clear(self) -> None:
+        self.runtime_event_publisher.clear_turn(self.session_key, run_id=self.run_id)
+
     async def idle(self) -> None:
         await self.runtime_event_publisher.run_status_changed(
             self.lifecycle_message,
             self.session_key,
             "idle",
         )
-        self.runtime_event_publisher.clear_turn(self.session_key, run_id=self.run_id)
+        self.clear()
 
     def _stream_id(self) -> str:
         assert self._stream_base_id is not None
@@ -479,6 +501,5 @@ class TurnDelivery:
                 self._stream_source_unknown = False
 
     async def abort_stream(self) -> None:
-        """Close an interrupted stream so stateful channels can release its buffer."""
         if self._stream_open:
             await self._publish_event(StreamEndEvent())

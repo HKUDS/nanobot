@@ -1,13 +1,25 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { RollingNumber } from "@/components/ui/motion-primitives";
 import { SidebarPanel } from "@/components/ui/sidebar-panel";
-import { ContextInspector } from "./ContextInspector";
 import type { ContextSnapshot } from "@/lib/types";
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { cn } from "@/lib/utils";
+
+const ContextInspector = lazyWithPreload(() =>
+  import("./ContextInspector").then(({ ContextInspector: component }) => ({ default: component })),
+);
+
+export async function preloadContextInspector(): Promise<void> {
+  const [mod] = await Promise.all([
+    import("./ContextInspector"),
+    ContextInspector.preload(),
+  ]);
+  await mod.preloadContextGraphScene();
+}
 
 export interface ComposerContextUsage {
   estimated?: boolean;
@@ -57,6 +69,8 @@ export function ComposerUsagePopover({
   const { t } = useTranslation();
   const [localOpen, setLocalOpen] = useState(false);
   const open = controlledOpen ?? localOpen;
+  const [inspectorMounted, setInspectorMounted] = useState(open);
+  if (open && !inspectorMounted) setInspectorMounted(true);
   const interactedOutside = useRef(false);
   const setOpen = useCallback((next: boolean) => {
     if (next) interactedOutside.current = false;
@@ -189,8 +203,12 @@ export function ComposerUsagePopover({
   }, [contextDescription, contextEstimated, contextPercentage, open, panelId, ringLength, setOpen, status, triggerLabel]);
 
   const useDrawer = forceDrawer || narrow;
-  const inspector = <ContextInspector key={sessionKey} sidebar expandable={!useDrawer} context={context} rounds={rounds} snapshots={snapshots}
-    onClose={useDrawer ? undefined : close} onOpenFile={onOpenFile ? (path) => { setOpen(false); onOpenFile(path); } : undefined} />;
+  const inspector = inspectorMounted ? (
+    <Suspense fallback={null}>
+      <ContextInspector key={sessionKey} sidebar expandable={!useDrawer} context={context} rounds={rounds} snapshots={snapshots}
+        onClose={useDrawer ? undefined : close} onOpenFile={onOpenFile ? (path) => { setOpen(false); onOpenFile(path); } : undefined} />
+    </Suspense>
+  ) : null;
   const onPanelKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); close(); }
   };

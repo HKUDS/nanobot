@@ -28,12 +28,10 @@ class _DummyChannel(BaseChannel):
 
 
 def test_is_allowed_policy_and_pairing_fallback(monkeypatch) -> None:
-    # Exact match required
     exact = _DummyChannel(SimpleNamespace(allow_from=["allow@email.com"]), MessageBus())
     assert exact.is_allowed("allow@email.com") is True
     assert exact.is_allowed("attacker|allow@email.com") is False
 
-    # Dict allowFrom alias, empty list, None values, and wildcard
     for config, sender, expected in [
         ({"allowFrom": ["alice"]}, "alice", True),
         ({"allow_from": []}, "alice", False),
@@ -44,7 +42,6 @@ def test_is_allowed_policy_and_pairing_fallback(monkeypatch) -> None:
         channel = _DummyChannel(config, MessageBus())
         assert channel.is_allowed(sender) is expected, (config, sender)
 
-    # Pairing approval fallback
     pairing_channel = _DummyChannel({"allowFrom": []}, MessageBus())
     monkeypatch.setattr(
         "nanobot.channels.base.is_approved", lambda _ch, sid: sid == "paired"
@@ -55,14 +52,12 @@ def test_is_allowed_policy_and_pairing_fallback(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_handle_message_authorization_and_bus_delivery(monkeypatch) -> None:
-    # Group messages from unknown senders are ignored without sending pairing codes
     group_channel = _DummyChannel({"allowFrom": []}, MessageBus())
     await group_channel._handle_message(
         sender_id="stranger", chat_id="chat1", content="hello", is_dm=False
     )
     assert group_channel._sent == []
 
-    # authorization_id allows without rewriting sender_id
     bus_allow = MessageBus()
     allow_channel = _DummyChannel({"allowFrom": ["group@g.us"]}, bus_allow)
     await allow_channel._handle_message(
@@ -75,7 +70,6 @@ async def test_handle_message_authorization_and_bus_delivery(monkeypatch) -> Non
     assert msg.sender_id == "member-lid"
     assert msg.chat_id == "group@g.us"
 
-    # Disallowed authorization_id is rejected even if sender_id is allowed
     bus_deny = MessageBus()
     deny_channel = _DummyChannel({"allowFrom": ["member-lid"]}, bus_deny)
     await deny_channel._handle_message(
@@ -86,7 +80,6 @@ async def test_handle_message_authorization_and_bus_delivery(monkeypatch) -> Non
     )
     assert bus_deny.inbound_size == 0
 
-    # Reports bus acceptance/denial and propagates publish_inbound failures
     bus_status = MessageBus()
     status_channel = _DummyChannel({"allowFrom": ["alice"]}, bus_status)
     monkeypatch.setattr("nanobot.channels.base.is_approved", lambda *_: False)
@@ -109,7 +102,6 @@ async def test_handle_message_dm_pairing_events_and_transient_store_failure(
     from nanobot.pairing import store
     from nanobot.pairing.events import PairingChanged
 
-    # 1. DM from unknown sender sends pairing code with metadata
     with monkeypatch.context() as mp:
         channel = _DummyChannel({"allowFrom": []}, MessageBus())
         mp.setattr(
@@ -124,7 +116,6 @@ async def test_handle_message_dm_pairing_events_and_transient_store_failure(
         assert "ABCD-EFGH" in msg.content
         assert msg.metadata.get("_pairing_code") == "ABCD-EFGH"
 
-    # 2. DM publishes PairingChanged event without a file watcher
     with monkeypatch.context() as mp:
         mp.setattr(store, "_store_path", lambda: tmp_path / "events" / "pairing.json")
         bus = MessageBus()
@@ -137,7 +128,6 @@ async def test_handle_message_dm_pairing_events_and_transient_store_failure(
         assert observed[-1][0]["code"] in channel._sent[0].content
         assert not store.is_approved("dummy", "alice")
 
-    # 3. Unapproved DM during transient pairing.json read error must not wipe approvals
     with monkeypatch.context() as mp:
         path = tmp_path / "transient" / "pairing.json"
         mp.setattr(store, "_store_path", lambda: path)

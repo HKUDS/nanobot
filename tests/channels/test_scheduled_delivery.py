@@ -7,7 +7,7 @@ from functools import partial
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from agent.session_helpers import make_agent_loop
+from agent.session_helpers import make_agent_loop, run_cron_job
 
 from nanobot.agent.tools.context import RequestContext, request_context
 from nanobot.agent.tools.cron import CronTool
@@ -63,7 +63,6 @@ async def drain(manager):
 
 
 async def test_gateway_parking_and_recovery_busy_admission(tmp_path, monkeypatch):
-    # Parked gateway neither initializes nor records scheduled delivery
     c1 = tmp_path / "parked"
     c1.mkdir()
     manager = make_manager(c1)
@@ -83,7 +82,6 @@ async def test_gateway_parking_and_recovery_busy_admission(tmp_path, monkeypatch
     finally:
         await manager.stop_all()
 
-    # Scheduled recovery remains busy while waiting for a send slot
     c2 = tmp_path / "busy_slot"
     c2.mkdir()
     manager2 = make_manager(c2)
@@ -132,10 +130,7 @@ async def test_cron_offline_restart_and_reconnect_do_not_rerun_model(tmp_path, m
         case_dir = tmp_path / f"case_{idx}_{reply_kind}_{one_shot}_{origin}"
         case_dir.mkdir()
         legacy_message = reply_kind == "message_tool"
-        expected = {
-            "empty_final": "The model reached its output limit before returning a final answer.",
-            "billing": "The model provider has no quota available. Check the provider account's billing and try again.",
-        }.get(reply_kind, "Diagnostic result")
+        expected = "Diagnostic result"
         with monkeypatch.context() as mp:
             mp.setattr(outbox_module, "RETRY_SECONDS", 0)
             workspace = case_dir / "workspace"
@@ -157,7 +152,7 @@ async def test_cron_offline_restart_and_reconnect_do_not_rerun_model(tmp_path, m
                     return LLMResponse(content="", finish_reason="length")
                 if reply_kind == "billing":
                     return LLMResponse(content="Private provider account details", finish_reason="error", error_status_code=402)
-                if legacy_message and len(calls) == 1:
+                if legacy_message and len(calls) == 2:
                     arguments = {"content": "Diagnostic result"}
                     if origin == "websocket":
                         arguments.update(channel="whatsapp", chat_id="synthetic")
@@ -200,8 +195,18 @@ async def test_cron_offline_restart_and_reconnect_do_not_rerun_model(tmp_path, m
             def whatsapp_rows():
                 return [row for row in rows(manager._outbox) if row["channel"] == "whatsapp"]
 
+            parent_key = job.payload.session_key
+            await sessions.state.get_header(parent_key)
+            await sessions.state.update_metadata(parent_key, {"title": "Diagnostic reports"})
             try:
-                assert await asyncio.wait_for(cron.run_job(job.id), 15)
+                assert await asyncio.wait_for(run_cron_job(cron, job.id), 15)
+                if reply_kind not in {"empty_final", "billing"}:
+                    notice = await asyncio.wait_for(bus.consume_inbound(), 5)
+                    assert notice.session_key == parent_key
+                    await agent._dispatch_inbound(notice)
+                    async with asyncio.timeout(5):
+                        while parent_key in agent._pending_queues:
+                            await asyncio.sleep(0.01)
                 await drain(manager)
                 if one_shot:
                     assert cron.list_jobs() == []
@@ -215,6 +220,9 @@ async def test_cron_offline_restart_and_reconnect_do_not_rerun_model(tmp_path, m
                         assert (audit["status"], audit["error"], audit["run_id"]) == (
                             "error", state.last_error, state.run_history[-1].run_id,
                         )
+                        assert bus.inbound_size == 0
+                        assert not manager._outbox.path.exists() or not whatsapp_rows()
+                        continue
                     else:
                         assert state.last_status == "ok"
                 assert len(whatsapp_rows()) == 1
@@ -228,8 +236,7 @@ async def test_cron_offline_restart_and_reconnect_do_not_rerun_model(tmp_path, m
                     assert saved["metadata"] == {}
                 channel._client.send_message.assert_not_called()
                 count = len(calls)
-                if reply_kind != "empty_final":
-                    assert count == (2 if legacy_message else 1)
+                assert count == (3 if legacy_message else 2)
                 assert DELIVERY_RUN_META not in json.dumps(calls[0]["messages"])
                 assert "Diagnostic result" not in calls[0]["messages"][0]["content"]
                 await manager.stop_all()
@@ -255,7 +262,6 @@ async def test_cron_offline_restart_and_reconnect_do_not_rerun_model(tmp_path, m
 
 
 async def test_outbox_delivery_semantics_ordering_bounds_and_recovery(tmp_path, monkeypatch):
-    # Uncertain attempts (timeout / cancellation) are marked unknown and not replayed
     for idx, failure in enumerate((TimeoutError("response lost"), asyncio.CancelledError())):
         c_dir = tmp_path / f"uncertain_{idx}"
         c_dir.mkdir()
@@ -273,7 +279,6 @@ async def test_outbox_delivery_semantics_ordering_bounds_and_recovery(tmp_path, 
         assert DeliveryOutbox(manager._outbox.path).ready() == []
         channel.send.assert_awaited_once()
 
-    # Legacy broadcast has independent targets and strips foreign thread metadata
     c_bcast = tmp_path / "broadcast"
     c_bcast.mkdir()
     with monkeypatch.context() as mp:
@@ -297,7 +302,6 @@ async def test_outbox_delivery_semantics_ordering_bounds_and_recovery(tmp_path, 
         assert [row["status"] for row in rows(manager._outbox)] == ["sent", "pending"]
         assert [msg.channel for msg in manager._outbox.ready()] == ["whatsapp"]
 
-    # Queue acceptance survives restart while inflight becomes unknown
     c_restart = tmp_path / "restart"
     c_restart.mkdir()
     manager = make_manager(c_restart)
@@ -313,7 +317,6 @@ async def test_outbox_delivery_semantics_ordering_bounds_and_recovery(tmp_path, 
     assert restored.sent is None and not pending.sent.done()
     assert [row["status"] for row in rows(restarted)] == ["pending", "unknown"]
 
-    # Queue bounds, expiry, file mode, and untracked events
     c_bounds = tmp_path / "bounds"
     c_bounds.mkdir()
     with monkeypatch.context() as mp:
@@ -337,7 +340,6 @@ async def test_outbox_delivery_semantics_ordering_bounds_and_recovery(tmp_path, 
         if os.name != "nt":
             assert manager._outbox.path.stat().st_mode & 0o777 == 0o600
 
-    # Recovery preserves per-destination order without blocking other chats
     c_order = tmp_path / "order"
     c_order.mkdir()
     with monkeypatch.context() as mp:
@@ -361,7 +363,6 @@ async def test_outbox_delivery_semantics_ordering_bounds_and_recovery(tmp_path, 
         manager._outbox.finish(first, "failed", "channel_disabled")
         assert all(row["status"] == "sent" for row in rows(manager._outbox))
 
-    # Relocated instance finds queue and disabled channel fails safely
     original = tmp_path / "original"
     manager = make_manager(original)
     await manager.bus.publish_outbound(message())
@@ -374,7 +375,6 @@ async def test_outbox_delivery_semantics_ordering_bounds_and_recovery(tmp_path, 
 
 
 async def test_scheduled_delivery_security_invariants_and_unavailable_adapters(tmp_path, monkeypatch):
-    # Pending result cannot send after source session is deleted or reset
     for operation in ("delete", "reset"):
         case_dir = tmp_path / f"session_{operation}"
         case_dir.mkdir()
@@ -394,7 +394,6 @@ async def test_scheduled_delivery_security_invariants_and_unavailable_adapters(t
         finally:
             await sessions.state.aclose()
 
-    # Recovery rechecks attachment workspace boundary (junction/symlink escape)
     c_attach = tmp_path / "attachment_boundary"
     c_attach.mkdir()
     workspace = c_attach / "workspace"
@@ -431,11 +430,10 @@ async def test_scheduled_delivery_security_invariants_and_unavailable_adapters(t
     finally:
         await sessions.state.aclose()
 
-    # Every unavailable channel adapter raises ChannelNotReadyError or DeliveryRejectedError
     adapter_names = (
         "whatsapp", "telegram", "discord", "slack", "matrix", "mattermost", "feishu",
         "qq", "wecom", "weixin", "napcat", "msteams", "linear", "signal", "dingtalk",
-        "mochat", "email",
+        "email",
     )
     for name in adapter_names:
         with monkeypatch.context() as mp:

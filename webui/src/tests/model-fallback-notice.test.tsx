@@ -33,10 +33,17 @@ describe("model fallback notice", () => {
     expect(image).toHaveAttribute("src", providerBrand(provider)!.logoUrl);
     expect(image).toHaveAttribute("alt", "");
     expect(tile).toHaveAttribute("aria-hidden", "true");
-    expect(tile).toHaveClass("h-[18px]", "w-[18px]");
+    expect(tile).toHaveClass("h-4", "w-4", "rounded-full");
     fireEvent.load(image);
-    expect(tile).toHaveClass(provider === "xai_grok" ? "bg-transparent" : "bg-white");
-    if (provider === "xai_grok") expect(image).toHaveClass("h-full", "w-full");
+    expect(tile).toHaveClass("bg-transparent");
+    expect(tile).not.toHaveClass("bg-white");
+    if (provider === "xai_grok") {
+      expect(tile).toHaveClass("rounded-full");
+      expect(image).toHaveClass("h-full", "w-full");
+    } else {
+      expect(tile).not.toHaveClass("rounded-full");
+      expect(image).toHaveClass("dark:invert");
+    }
     for (const url of providerBrand(provider)!.logoUrls) {
       expect(tile.querySelector("img")).toHaveAttribute("src", url);
       fireEvent.error(tile.querySelector("img")!);

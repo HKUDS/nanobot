@@ -15,7 +15,6 @@ from loguru import logger
 
 @pytest.fixture(scope="session")
 def byte_encoding() -> tiktoken.Encoding:
-    """Give budget tests a predictable one-token-per-byte encoding."""
     return tiktoken.Encoding(
         name="test-bytes",
         pat_str=r"(?s).",
@@ -38,13 +37,11 @@ def _isolate_tokenizer(monkeypatch: pytest.MonkeyPatch, byte_encoding: tiktoken.
 
 @pytest.fixture(autouse=True)
 def _isolate_tool_entry_points(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Only load external tool plugins explicitly provided by the test."""
     monkeypatch.setattr("nanobot.agent.tools.loader.entry_points", lambda **_kwargs: ())
 
 
 @pytest.fixture(autouse=True)
 def _isolate_nanobot_log_activation() -> Iterator[None]:
-    """Keep CLI log settings from leaking into later tests in the same process."""
     logger.enable("nanobot")
     try:
         yield
@@ -56,14 +53,12 @@ def _isolate_nanobot_log_activation() -> Iterator[None]:
 def _isolate_runtime_stores(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[None]:
-    """Isolate writable stores without making a directory for pure tests."""
     import nanobot.config.paths as config_paths
     import nanobot.llm_usage.service as llm_usage
     import nanobot.pairing.store as pairing_store
     import nanobot.session.location as session_location
-    from nanobot.webui import sidebar_state, star_prompt
+    from nanobot.webui import sidebar_state, star_prompt, workspaces
 
-    # Keep lazy per-test stores outside the test workspace.
     data_root = tmp_path_factory.getbasetemp() / "runtime-data" / uuid4().hex
 
     def data_dir() -> Path:
@@ -78,7 +73,7 @@ def _isolate_runtime_stores(
     original_get_data_dir = config_paths.get_data_dir
     default_data_dir = config_paths.resolve_data_dir()
 
-    def sidebar_webui_dir() -> Path:
+    def webui_dir() -> Path:
         if config_paths.get_data_dir is original_get_data_dir and config_paths.resolve_data_dir() == default_data_dir:
             return runtime_subdir("webui")
         return config_paths.get_webui_dir()
@@ -87,7 +82,8 @@ def _isolate_runtime_stores(
     monkeypatch.setattr(session_location, "get_runtime_subdir", runtime_subdir)
     monkeypatch.setattr("nanobot.utils.image_dimensions._index_path", lambda: data_root / "image-dimensions.sqlite3")
     monkeypatch.setattr("nanobot.session.image_attachments.get_data_dir", data_dir)
-    monkeypatch.setattr(sidebar_state, "get_webui_dir", sidebar_webui_dir)
+    monkeypatch.setattr(sidebar_state, "get_webui_dir", webui_dir)
+    monkeypatch.setattr(workspaces, "get_webui_dir", webui_dir)
     monkeypatch.setattr(star_prompt, "get_webui_dir", lambda: runtime_subdir("webui"))
     monkeypatch.setattr(pairing_store, "_store_path", lambda: data_dir() / "pairing.json")
     monkeypatch.setattr(llm_usage, "get_data_dir", data_dir)
@@ -102,13 +98,6 @@ def _isolate_runtime_stores(
 
 @pytest.fixture(scope="session", autouse=True)
 def _use_windows_system_ca_for_default_http_clients() -> Iterator[None]:
-    """Avoid reparsing certifi's CA bundle for every offline HTTP client.
-
-    Loading certifi takes roughly 0.7 seconds per client on Windows. The test
-    suite constructs hundreds of clients while mocking their I/O. System roots
-    preserve certificate verification for accidental local requests; explicit
-    ``cafile``, ``capath``, and ``cadata`` arguments still use the real loader.
-    """
     if sys.platform != "win32":
         yield
         return
@@ -142,7 +131,6 @@ def _use_windows_system_ca_for_default_http_clients() -> Iterator[None]:
 
 @pytest.fixture(scope="session")
 def create_integration_env(tmp_path_factory: pytest.TempPathFactory) -> Callable[[Path], Path]:
-    """Seed each stdlib-created prefix from private, offline pip images."""
     import ensurepip
     import venv
     from importlib.resources import files
@@ -153,8 +141,6 @@ def create_integration_env(tmp_path_factory: pytest.TempPathFactory) -> Callable
     wheels = seed / "wheels"
     wheels.mkdir()
     versions = {}
-    # Keep the stdlib seed versions, including setuptools on Python 3.11,
-    # rather than silently selecting virtualenv's newer bundled pip.
     for wheel in files("ensurepip").joinpath("_bundled").iterdir():
         if wheel.name.endswith(".whl"):
             name, version, _ = wheel.name.split("-", 2)
@@ -181,10 +167,6 @@ def create_integration_env(tmp_path_factory: pytest.TempPathFactory) -> Callable
     ]
 
     def create(environment: Path) -> Path:
-        # Keep stdlib creation semantics; use virtualenv only for copied seed
-        # packages and prefix-specific launchers, not its runtime import hooks.
-        # Do not request creator --copies: Homebrew disallows copying its Python,
-        # and this creator is never run. The app-data seeder copies by default.
         venv.EnvBuilder(with_pip=False).create(environment)
         with session_via_cli([str(environment), *options], setup_logging=False, env=env) as session:
             session.seeder.run(session.creator)
@@ -195,7 +177,6 @@ def create_integration_env(tmp_path_factory: pytest.TempPathFactory) -> Callable
 
 @pytest.fixture
 def create_symlink():
-    """Create real symlinks, skipping only Windows' missing-privilege error."""
     def create(link: Path, target: Path, *, target_is_directory: bool = False) -> None:
         try:
             link.symlink_to(target, target_is_directory=target_is_directory)
@@ -208,15 +189,10 @@ def create_symlink():
 
 
 class DisplayHistoryFixture:
-    """Explicit offline setup plus snapshot reads for history projection tests."""
-
     def __init__(self, workspace: Path) -> None:
         from nanobot.session.manager import SessionManager
 
         self.sessions = SessionManager(workspace)
-        # Keep one worker connection open for the duration of the fixture so
-        # loops of synchronous appends do not trigger a full WAL checkpoint and
-        # -wal/-shm unlink on every single write (especially slow on Windows NTFS).
         self._conn = self.sessions._store.worker_connection()
 
     def close(self) -> None:
@@ -241,31 +217,43 @@ class DisplayHistoryFixture:
         await getattr(channel, method)(chat_id, *args, **kwargs)
 
     def append(self, key, record):
-        from nanobot.webui.transcript import append_transcript_object
+        from agent.session_helpers import append_transcript_object
 
         append_transcript_object(key, record, sessions=self.sessions)
 
     def _project(self, name, key, *args, **kwargs):
         from nanobot.webui import transcript
 
-        return self.sessions.project_history(key, lambda snapshot: getattr(transcript, name)(
+        return self.sessions._store.project_history(key, lambda snapshot: getattr(transcript, name)(
             key, *args, history=snapshot, **kwargs,
         ))
 
     def read(self, key):
-        return self._project("read_transcript_lines", key)
+        from nanobot.webui.history import record_from_fact
+
+        return self.sessions._store.project_history(
+            key, lambda snapshot: [record_from_fact(fact, key) for fact in snapshot.all_facts()],
+        )
 
     def build(self, key, **kwargs):
         return self._project("build_webui_thread_response", key, **kwargs)
 
     def trace(self, key, detail_ref):
-        return self._project("build_webui_trace_detail_response", key, detail_ref)
+        from nanobot.webui.transcript import build_webui_trace_detail_response
+
+        return self.sessions._store.project_history(
+            key, lambda snapshot: build_webui_trace_detail_response(detail_ref, history=snapshot),
+        )
 
     def revision(self, key, **kwargs):
-        return self._project("webui_transcript_revision", key, **kwargs)
+        from nanobot.webui.transcript import webui_transcript_revision
+
+        return self.sessions._store.project_history(
+            key, lambda snapshot: webui_transcript_revision(history=snapshot, **kwargs),
+        )
 
     def prompts(self, key, **kwargs):
-        return self._project("build_prompt_index", key, **kwargs)
+        return list(self.prompt_response(key, None, **kwargs)["prompts"])
 
     def prompt_response(self, key, previous_revision, **kwargs):
         return self._project("prompt_index_response", key, previous_revision, **kwargs)

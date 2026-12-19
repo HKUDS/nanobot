@@ -6,7 +6,6 @@ type PresentedEdge = ContextGraph["edges"][number] & { presence: number; emphasi
 export type GraphPresentation = { nodes: PresentedNode[]; edges: PresentedEdge[] };
 const edgeKey = (edge: ContextGraph["edges"][number]) => JSON.stringify([edge.source, edge.target]);
 
-/** Mutable animation state; request graphs remain immutable. The caller owns its clock. */
 export function createGraphPresentation() {
   const nodes = new Map<string, PresentedNode>();
   const edges = new Map<string, PresentedEdge>();
@@ -32,7 +31,6 @@ export function createGraphPresentation() {
         const previous = nodes.get(node.path);
         if (previous) {
           if (node.state !== "loaded") previous.labelRemaining = 0;
-          // A replay can reintroduce a node before its exit animation removes it.
           else if (previous.state !== "loaded" || !previouslyWanted.has(node.path)) previous.labelRemaining = 1600;
           Object.assign(previous, node);
         }
@@ -55,7 +53,6 @@ export function createGraphPresentation() {
         return next;
       };
       for (const [path, node] of nodes) {
-        // Keep the clock alive after the layout settles so new labels can fade out.
         node.labelRemaining = Math.max(0, node.labelRemaining - Math.max(0, elapsed));
         if (node.labelRemaining > 0) moving = true;
         node.presence = approach(node.presence, wanted.has(path) ? 1 : 0);

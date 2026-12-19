@@ -1,5 +1,3 @@
-"""Wire-level test: a real ACP client pipe and a loopback-only model."""
-
 import asyncio
 import json
 import os
@@ -11,7 +9,6 @@ from aiohttp.test_utils import TestServer
 
 
 def _child_env(tmp_path: Path) -> dict[str, str]:
-    # Allow OS necessities, not the developer's provider credentials or launch selectors.
     env = {k: v for k, v in os.environ.items() if k.upper() in {"PATH", "SYSTEMROOT", "WINDIR", "LANG"}}
     env.update(dict.fromkeys(("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR"), str(tmp_path)))
     env.update(PYTHONPATH=str(Path(__file__).resolve().parents[2]),
@@ -34,8 +31,6 @@ async def test_acp_stdio_streams_and_keeps_sessions_separate(tmp_path: Path) -> 
                      "model": body["model"], "choices": [choice]}
             await response.write(f"data: {json.dumps(chunk)}\n\n".encode())
             if text == "model" and "Interrupt this turn" in str(body["messages"][-1]["content"]):
-                # The client must receive live text, cancel, and get a stopReason
-                # before this upstream response can finish. No sleep/race window.
                 await cancelled.wait()
                 return response
         await response.write(b"data: [DONE]\n\n")
@@ -71,7 +66,7 @@ async def test_acp_stdio_streams_and_keeps_sessions_separate(tmp_path: Path) -> 
                 while True:
                     line = await process.stdout.readline()
                     assert line, log_path.read_text(encoding="utf-8", errors="replace")
-                    message = json.loads(line)  # no banners or diagnostics allowed on stdout
+                    message = json.loads(line)
                     assert message["jsonrpc"] == "2.0"
                     if "id" in message:
                         assert message["id"] == request_id, message

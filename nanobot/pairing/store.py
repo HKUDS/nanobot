@@ -1,8 +1,3 @@
-"""Pairing store for DM sender approval.
-
-Each instance stores approved senders and pending codes per channel in ``pairing.json``.
-"""
-
 from __future__ import annotations
 
 import json
@@ -19,7 +14,6 @@ from loguru import logger
 from nanobot.config.paths import get_data_dir
 from nanobot.utils.helpers import _write_text_atomic  # pyright: ignore[reportPrivateUsage]
 
-# Both synchronous CLI calls and async channel handlers use this store.
 _LOCK = threading.Lock()
 _ALPHABET = string.ascii_uppercase + string.digits
 _CODE_LENGTH = 8
@@ -41,16 +35,12 @@ def _load() -> dict[str, Any]:
         logger.warning("Corrupted pairing store, resetting")
         return {"approved": {}, "pending": {}}
     except OSError:
-        # A transiently locked or busy file is not corruption. Propagate so
-        # mutating callers fail loudly instead of persisting an empty view
-        # that would erase every approved sender.
         logger.warning("Pairing store temporarily unreadable: {}", path)
         raise
     if not isinstance(data, dict):
         logger.warning("Corrupted pairing store, resetting")
         return {"approved": {}, "pending": {}}
 
-    # JSON stores may contain null or malformed maps after partial edits; treat like {}.
     data = cast(dict[str, Any], data)
     raw_approved = data.get("approved")
     approved = cast(dict[str, Any], raw_approved) if isinstance(raw_approved, dict) else {}
@@ -81,8 +71,6 @@ def _save(data: dict[str, Any]) -> None:
 
 
 def _notify_changed(on_change: Callable[[], object] | None) -> None:
-    # Notification is best-effort and runs outside the domain lock. A consumer
-    # failure must not make an already-persisted mutation appear to have failed.
     if on_change is not None:
         try:
             on_change()
@@ -121,10 +109,6 @@ def generate_code(
     *,
     on_change: Callable[[], object] | None = None,
 ) -> str:
-    """Return an active pairing code for *sender_id* on *channel*.
-
-    Returns the code (e.g. ``"ABCD-EFGH"``).
-    """
     with _LOCK:
         data = _load()
         _gc_pending(data)
@@ -152,12 +136,6 @@ def record_delivery(
     code: str, status: Literal["sending", "sent", "failed"],
     *, on_change: Callable[[], object] | None = None,
 ) -> None:
-    """Record a reply outcome without changing approval or reviving a stale request.
-
-    Once a code has been sent, a failed concurrent retry must not hide it.
-    Delivery bookkeeping is best-effort: a store error must not mask the actual
-    transport result or reset any approvals.
-    """
     try:
         with _LOCK:
             data = _load()
@@ -176,11 +154,6 @@ def record_delivery(
 def approve_code(
     code: str, *, on_change: Callable[[], object] | None = None,
 ) -> tuple[str, str] | None:
-    """Approve a pending pairing code.
-
-    Returns ``(channel, sender_id)`` on success, or ``None`` if the code
-    does not exist or has expired.
-    """
     with _LOCK:
         data = _load()
         _gc_pending(data)
@@ -198,10 +171,6 @@ def approve_code(
 
 
 def deny_code(code: str, *, on_change: Callable[[], object] | None = None) -> bool:
-    """Reject and discard a pending pairing code.
-
-    Returns ``True`` if the code existed and was removed.
-    """
     with _LOCK:
         data = _load()
         _gc_pending(data)
@@ -216,39 +185,28 @@ def deny_code(code: str, *, on_change: Callable[[], object] | None = None) -> bo
 
 
 def is_approved(channel: str, sender_id: str) -> bool:
-    """Check whether *sender_id* has been approved on *channel*."""
     with _LOCK:
         try:
             data = _load()
         except OSError:
-            # Fail closed for this check; the store itself stays untouched.
             return False
         approved: dict[str, set[str]] = data.get("approved", {})
         return str(sender_id) in approved.get(channel, set())
 
 
 def list_pending() -> list[dict[str, Any]]:
-    """Return all non-expired pending pairing requests."""
     with _LOCK:
         try:
             data = _load()
         except OSError:
             return []
         _gc_pending(data)
-        return [
-            {"code": code, **info}
-            for code, info in data.get("pending", {}).items()
-            if isinstance(info, dict)
-        ]
+        return [{"code": code, **info} for code, info in data["pending"].items()]
 
 
 def revoke(
     channel: str, sender_id: str, *, on_change: Callable[[], object] | None = None,
 ) -> bool:
-    """Remove an approved sender from *channel*.
-
-    Returns ``True`` if the sender was present and removed.
-    """
     with _LOCK:
         data = _load()
         approved: dict[str, set[str]] = data.get("approved", {})
@@ -265,24 +223,7 @@ def revoke(
     return True
 
 
-def revoke_channel(channel: str) -> int:
-    """Remove all approved sender IDs for *channel*.
-
-    Returns the number of approved senders that were removed.
-    """
-    with _LOCK:
-        data = _load()
-        approved: dict[str, set[str]] = data.get("approved", {})
-        users = approved.pop(channel, set())
-        if not users:
-            return 0
-        _save(data)
-        logger.info("Revoked {} approved sender(s) from {}", len(users), channel)
-        return len(users)
-
-
 def clear_channel(channel: str) -> dict[str, int]:
-    """Remove approved senders and pending requests for *channel*."""
     with _LOCK:
         data = _load()
         _gc_pending(data)
@@ -311,18 +252,7 @@ def clear_channel(channel: str) -> dict[str, int]:
         return {"approved": len(approved_users), "pending": len(pending_codes)}
 
 
-def get_approved(channel: str) -> list[str]:
-    """Return all approved sender IDs for *channel*."""
-    with _LOCK:
-        try:
-            data = _load()
-        except OSError:
-            return []
-        return sorted(data.get("approved", {}).get(channel, set()))
-
-
 def format_pairing_reply(code: str) -> str:
-    """Return the pairing-code message sent to unrecognised DM senders."""
     return (
         "Hi! This is your private nanobot.\n\n"
         f"Your pairing code is: `{code}`\n\n"
@@ -330,19 +260,3 @@ def format_pairing_reply(code: str) -> str:
         f"Without the WebUI, approve it from an already paired chat with "
         f"`/pairing approve {code}`."
     )
-
-
-def format_expiry(expires_at: float) -> str:
-    """Return a human-readable expiry string (e.g. ``"120s"`` or ``"expired"``)."""
-    remaining = int(expires_at - time.time())
-    return f"{remaining}s" if remaining > 0 else "expired"
-
-
-def handle_pairing_command(
-    channel: str, subcommand_text: str, *, on_change: Callable[[], object] | None = None,
-) -> str:
-    """Run the command and render its English text for text-only callers."""
-    from nanobot.command.results import render
-    from nanobot.pairing.command import pairing_command_lines
-
-    return render(tuple(pairing_command_lines(channel, subcommand_text, on_change=on_change)), "en")

@@ -1,5 +1,3 @@
-"""Admission identity and metadata shared by normal commits and checkpoint recovery."""
-
 from __future__ import annotations
 
 from typing import Any, cast
@@ -15,7 +13,6 @@ from nanobot.session.session_messages import session_message_input, session_mess
 
 
 def input_history_metadata(message: InboundMessage) -> dict[str, Any]:
-    # None marks an input without a public ID; synthetic continuations omit the key.
     extra: dict[str, Any] = {"timestamp": message.timestamp.isoformat(), "input_id": None}
     envelope = session_message_input(message)
     if envelope is not None:
@@ -37,7 +34,6 @@ def input_history_metadata(message: InboundMessage) -> dict[str, Any]:
 
 
 def persisted_message(message: dict[str, Any]) -> dict[str, Any]:
-    """Move internal transcript annotations to their durable history fields."""
     entry = dict(message)
     metadata = entry.pop("_meta", None)
     if not isinstance(metadata, dict):

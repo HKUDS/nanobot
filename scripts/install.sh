@@ -127,8 +127,7 @@ ensure_pip() {
 }
 
 select_installed_python() {
-  # Keep the venv interpreter path (resolving its symlink would select base Python).
-  # Isolated mode also prevents a checkout/PYTHONPATH from shadowing the new package.
+  # Resolving the venv symlink selects base Python. Without -I a checkout can shadow the install.
   nanobot_python="$("$1" -I - "$2" "$expected_version" <<'PY'
 import sys
 from importlib.metadata import distribution
@@ -209,7 +208,6 @@ install_with_pipx() {
   tool_dir="$(pipx environment --value PIPX_LOCAL_VENVS)" || fail "Could not locate the pipx environments directory"
   [ -n "$tool_dir" ] || fail "pipx returned an empty environments directory"
   if [ -f "$tool_dir/$package/pipx_metadata.json" ]; then
-    # Bootstrap must not import the installed application or expose private options.
     "$python_bin" -I - "$tool_dir/$package/pipx_metadata.json" "$expected_version" <<'PY' || fail "Review the original pipx installation settings; no installation was attempted."
 import json
 import re
@@ -224,8 +222,6 @@ try:
     main = record["main_package"]
     name = r"(?i)nanobot[-_.]ai(?:\[[a-z0-9_., -]+\])?"
     spec = main["package_or_url"]
-    # An explicit wheel may replace an earlier wheel source, but not discard
-    # registry constraints, lock workflows or recorded installer options.
     allowed = re.fullmatch(name, spec) or (sys.argv[2] and re.fullmatch(name + r"\s*@\s*\S+\.whl", spec))
     if record["pipx_metadata_version"] not in {"0.5", "0.12"} or not allowed or main.get("pip_args") or main.get("lock_file"):
         raise ValueError
@@ -280,8 +276,6 @@ install_with_managed_venv() {
   if [ ! -x "$venv_python" ]; then
     info "Creating a dedicated virtual environment at $venv_dir..."
     mkdir -p "$(dirname "$venv_dir")"
-    # Persist selection before venv/pip work, so a failed first install can
-    # resume as the same managed environment. This is not an installed claim.
     "$python_bin" -I - "$venv_dir" <<'PY' || return 1
 import json, os, sys
 from pathlib import Path
@@ -403,8 +397,6 @@ import tempfile
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-# Bootstrap has no installed nanobot/packaging dependency. This closed platform
-# set matches the five published wheel tags; the owner still checks compatibility.
 def native_platform():
     if struct.calcsize("P") != 8:
         raise SystemExit("No native release wheel is available for 32-bit Python")

@@ -40,7 +40,11 @@
         "placeholder": "Linear user IDs, comma separated"
       },
       "showReasoning": {
-        "label": "Show reasoning"
+        "label": "Show reasoning",
+        "choices": {
+          "true": "On",
+          "false": "Off"
+        }
       }
     }
   },
@@ -94,7 +98,17 @@
     "resetInspectFailed": "Could not verify connected workspaces. App settings were kept.",
     "resetChanged": "Another workspace was connected. Review the connections and try again.",
     "resetStopFailed": "The Linear channel could not be stopped. App settings were kept.",
-    "resetSaveFailed": "Could not clear the app settings. Please retry."
+    "resetSaveFailed": "Could not clear the app settings. Please retry.",
+    "requiredScopes": "required scopes",
+    "webhookUrl": "Webhook URL",
+    "redirectUri": "OAuth callback URL",
+    "copyUrl": "Copy",
+    "copyWebhookUrl": "Copy webhook URL",
+    "copyRedirectUri": "Copy OAuth callback URL",
+    "unsavedSecretTitle": "Unsaved secret draft",
+    "unsavedSecretDescription": "You entered a secret that has not been saved yet. Stay to save it, or discard the draft.",
+    "keepEditing": "Keep editing",
+    "discardDraft": "Discard draft"
   },
   "members": {
     "title": "Member access",

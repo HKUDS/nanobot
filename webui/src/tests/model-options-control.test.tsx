@@ -96,3 +96,55 @@ it("keeps an out-of-catalog preset selectable without claiming thinking is off",
   expect(screen.getByRole("menuitemradio", { checked: true })).toHaveAccessibleName("none");
   expect(screen.queryByText("Answers without extra thinking")).not.toBeInTheDocument();
 });
+
+it("keeps the popover open with a loading ring while efforts are pending and exposes retry UI on catalog failure", () => {
+  const onRetryEfforts = vi.fn();
+  const baseValue: SessionModelOptions = { reasoning_effort: null, codex_fast_mode: null };
+  const { rerender } = render(
+    <ModelPresetBadge
+      label="Model"
+      modelPreset="Model"
+      isHero
+      modelOptionsControl={{
+        data: {
+          value: baseValue,
+          efforts: [],
+          effortsPending: true,
+          capability: { reasoning_effort: { default: "high", values: [] } },
+        },
+        onChange: vi.fn(),
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Model" }));
+  const option = screen.getByRole("option", { selected: true });
+  expect(option).toHaveAttribute("aria-busy", "true");
+  expect(option.querySelector(".thinking-summary")).toHaveAttribute("data-pending", "true");
+  expect(option.querySelector("svg")).not.toBeNull();
+  fireEvent.click(option);
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+  rerender(
+    <ModelPresetBadge
+      label="Model"
+      modelPreset="Model"
+      isHero
+      modelOptionsControl={{
+        data: {
+          value: baseValue,
+          efforts: [],
+          effortsPending: false,
+          effortsFailed: true,
+          onRetryEfforts,
+          capability: { reasoning_effort: { default: "high", values: [] } },
+        },
+        onChange: vi.fn(),
+      }}
+    />,
+  );
+  expect(screen.getByRole("option", { selected: true }).querySelector(".thinking-summary")).toHaveAttribute("data-failed", "true");
+  expect(screen.getByRole("alert")).toHaveTextContent("Refresh failed. Click to retry");
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(onRetryEfforts).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+});

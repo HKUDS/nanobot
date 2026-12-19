@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { useTranslation } from "react-i18next";
 
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
@@ -101,7 +101,7 @@ export function TokenUsageDailyComposition({ days }: { days: DailySlot[] }) {
                           isDimmed && "opacity-40",
                         )}
                       >
-                        <motion.span
+                        <m.span
                           initial={motionAllowed ? { scaleY: 0, opacity: 0.4 } : false}
                           animate={motionAllowed ? { scaleY: 1, opacity: 1 } : undefined}
                           transition={{
@@ -125,7 +125,7 @@ export function TokenUsageDailyComposition({ days }: { days: DailySlot[] }) {
                               style={{ height: `${(value / tokens) * 100}%` }}
                             />
                           ))}
-                        </motion.span>
+                        </m.span>
                       </span>
                     </TooltipTrigger>
                     <TooltipContent className="min-w-56 select-none p-3">
@@ -186,19 +186,24 @@ export function TokenUsageDailyComposition({ days }: { days: DailySlot[] }) {
           const segTotal = segmentTotals[index];
           if (segTotal <= 0) return null;
           return (
-            <span
+            <button
               key={label}
+              type="button"
+              aria-pressed={hoveredSegment === index}
+              onClick={() => setHoveredSegment((current) => (current === index ? null : index))}
               onPointerEnter={() => setHoveredSegment(index)}
               onPointerLeave={() => setHoveredSegment((current) => (current === index ? null : current))}
+              onFocus={() => setHoveredSegment(index)}
+              onBlur={() => setHoveredSegment((current) => (current === index ? null : current))}
               className={cn(
-                "inline-flex cursor-default items-center gap-1.5 rounded-full bg-foreground/[0.04] px-2.5 py-0.5 transition-[opacity,background-color] duration-150 hover:bg-foreground/[0.07]",
+                "inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-foreground/[0.04] px-2.5 py-0.5 transition-[opacity,background-color] duration-150 hover:bg-foreground/[0.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 hoveredSegment !== null && hoveredSegment !== index && "opacity-40",
               )}
             >
               <span aria-hidden className={cn("size-2 shrink-0 rounded-full", SEGMENT_CLASSES[index])} />
               <span>{label}</span>
               <span className="tabular-nums text-foreground/75">{formatSharePercent(segTotal / total, percent)}</span>
-            </span>
+            </button>
           );
         })}
       </div>

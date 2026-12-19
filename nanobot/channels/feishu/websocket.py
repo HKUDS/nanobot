@@ -1,12 +1,4 @@
 # pyright: reportMissingTypeStubs=false, reportPrivateUsage=false
-"""Shared Feishu/Lark WebSocket runtime.
-
-The official lark_oapi websocket client stores an asyncio loop in a module-level
-variable.  Running one blocking ``Client.start()`` per assistant would make
-multiple Feishu instances fragile, so this module centralizes the loop patch and
-starts each client through the SDK's async primitives on one dedicated loop.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -20,8 +12,6 @@ from loguru import logger
 
 
 class _LarkWsClient(Protocol):
-    """Private SDK surface isolated behind the Feishu runtime adapter."""
-
     _auto_reconnect: bool
     _receive_message_loop: Callable[[], Awaitable[None]]
 
@@ -43,8 +33,6 @@ class _ClientRuntime:
 
 
 class FeishuWsRunner:
-    """Run multiple lark_oapi websocket clients on one dedicated event loop."""
-
     def __init__(self) -> None:
         self._thread: threading.Thread | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -53,14 +41,12 @@ class FeishuWsRunner:
         self._clients: dict[str, _ClientRuntime] = {}
 
     async def start_client(self, key: str, client: _LarkWsClient) -> None:
-        """Start or replace one client runtime."""
         loop = self._ensure_loop()
         await asyncio.wrap_future(
             asyncio.run_coroutine_threadsafe(self._start_client(key, client), loop)
         )
 
     async def stop_client(self, key: str) -> None:
-        """Stop one client runtime if it is active."""
         loop = self._loop
         if loop is None or loop.is_closed():
             return
@@ -83,6 +69,7 @@ class FeishuWsRunner:
         try:
             import lark_oapi.ws.client as lark_ws_client
 
+            # All SDK clients share this module global, even across different bot instances.
             lark_ws_client.loop = loop
             self._loop = loop
             self._ready.set()
@@ -104,9 +91,8 @@ class FeishuWsRunner:
             auto_reconnect=client._auto_reconnect,
         )
 
-        # The SDK discards this task handle. Track it at the adapter boundary so
-        # an intentional stop can cancel recv() before closing the socket; otherwise
-        # the SDK logs close code 1000 as an error and starts an unwanted reconnect.
+        # The SDK discards the task handle. Closing with recv() pending makes it treat
+        # even a normal close (1000) as an error and reconnect during shutdown.
         async def tracked_receive_loop() -> None:
             if stop_event.is_set():
                 return
@@ -127,6 +113,8 @@ class FeishuWsRunner:
         runtime = self._clients.pop(key, None)
         if runtime is None:
             return
+        # lark.ws.Client exposes no public stop method.
+        # https://github.com/larksuite/oapi-sdk-python/blob/v2_main/lark_oapi/ws/client.py#L86
         runtime.stop_event.set()
         runtime.client._auto_reconnect = False
         try:
@@ -176,7 +164,6 @@ _runner: FeishuWsRunner | None = None
 
 
 def get_feishu_ws_runner() -> FeishuWsRunner:
-    """Return the process-wide Feishu WebSocket runner."""
     global _runner
     if _runner is None:
         _runner = FeishuWsRunner()

@@ -4,7 +4,7 @@ from importlib.metadata import version as _pkg_version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-_FALLBACK_VERSION = "0.5.0"
+_FALLBACK_VERSION = "0.5.1"
 
 if TYPE_CHECKING:
     from .agent.tools.context import RequestContext
@@ -45,7 +45,6 @@ def _read_pyproject_version() -> str | None:
 
 
 def _resolve_version() -> str:
-    # Prefer a sibling source checkout's pyproject.toml over stale editable dist-info.
     if version := _read_pyproject_version():
         return version
     try:

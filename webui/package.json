@@ -9,7 +9,7 @@
     "gallery": "vite --open /gallery.html",
     "build": "tsc -p tsconfig.build.json && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p ../packages/client-core && tsc -p tsconfig.json",
     "typecheck:browser": "tsc -p tsconfig.browser.json",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
@@ -19,13 +19,14 @@
     "test:browser:shard": "bun scripts/run-browser-shard.mjs",
     "check:imports": "bun ../scripts/check_client_import_boundaries.mjs --project webui",
     "test:imports": "bun test ../scripts/check_client_import_boundaries.test.mjs",
-    "lint": "cd .. && eslint --config webui/eslint.config.js webui/src webui/browser \"nanobot/channels/*/webui/**/*.{ts,tsx}\" \"nanobot/channels/*/tests/webui/**/*.{ts,tsx}\" \"scripts/check_client_import_boundaries*.mjs\" \"webui/scripts/**/*.mjs\" --max-warnings 0 && bun webui/scripts/check-locale-copy.mjs"
+    "lint": "cd .. && eslint --config webui/eslint.config.js packages/client-core webui/src webui/browser \"nanobot/channels/*/webui/**/*.{ts,tsx}\" \"nanobot/channels/*/tests/webui/**/*.{ts,tsx}\" \"scripts/check_client_import_boundaries*.mjs\" \"webui/scripts/**/*.mjs\" --max-warnings 0 && bun webui/scripts/check-locale-copy.mjs && bun webui/scripts/check-focus-modality.mjs"
   },
   "dependencies": {
     "@pierre/diffs": "1.6.4",
     "@pierre/highlights": "0.4.0",
     "@radix-ui/react-alert-dialog": "^1.1.4",
     "@radix-ui/react-dialog": "^1.1.4",
+    "@radix-ui/react-direction": "1.1.1",
     "@radix-ui/react-dropdown-menu": "^2.1.4",
     "@radix-ui/react-menu": "2.1.16",
     "@radix-ui/react-popover": "1.1.15",

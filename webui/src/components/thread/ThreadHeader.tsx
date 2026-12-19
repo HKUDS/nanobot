@@ -15,7 +15,7 @@ const controlsClassName = cn(
   "forced-colors:bg-[Canvas] forced-colors:outline forced-colors:outline-1 forced-colors:outline-[ButtonText]",
 );
 
-export interface ThreadHeaderActionsProps {
+interface ThreadHeaderActionsProps {
   actions?: ReactNode;
   promptNavigatorAction?: ReactNode;
   sessionInfoAction?: ReactNode;

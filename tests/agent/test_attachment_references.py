@@ -120,7 +120,7 @@ async def test_document_reference_survives_session_reload(tmp_path: Path) -> Non
         await loop._process_message(msg)
 
     session_key = "websocket:persisted-attachment"
-    loop.sessions.invalidate(session_key)
+    loop.sessions.state.forget_transient(session_key)
     persisted = loop.sessions.get_or_create(session_key)
 
     assert [message["role"] for message in persisted.messages] == ["user"]
@@ -148,7 +148,7 @@ async def test_pending_document_attachment_keeps_body_out_of_prompt(
         return LLMResponse(content=f"answer-{call_count}", tool_calls=[], usage=None)
 
     loop = _make_loop(workspace)
-    loop.provider.chat_stream_with_retry = chat_stream_with_retry
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat_stream_with_retry
     loop.tools.get_definitions = MagicMock(return_value=[])
 
     pending_queue: asyncio.Queue[InboundMessage] = asyncio.Queue()
@@ -245,8 +245,6 @@ def test_same_named_documents_match_their_verified_paths_not_caption_order(tmp_p
 
 @pytest.mark.asyncio
 async def test_borrowed_image_origin_survives_canonical_reload(tmp_path: Path) -> None:
-    from nanobot.webui.transcript import build_session_thread_response
-
     source = tmp_path / "borrowed.png"
     source.write_bytes(base64.b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF9kAAAAASUVORK5CYII="
@@ -259,14 +257,9 @@ async def test_borrowed_image_origin_survives_canonical_reload(tmp_path: Path) -
     )
     with pytest.raises(RuntimeError, match="interrupt"):
         await loop._process_message(message)
-    loop.sessions.invalidate(message.session_key)
+    loop.sessions.state.forget_transient(message.session_key)
     persisted = loop.sessions.get_or_create(message.session_key)
     assert persisted.messages[0]["local_media_paths"] == [str(source)]
-    augment = MagicMock(return_value=[{"kind": "image", "url": "/borrowed"}])
-    response = build_session_thread_response(persisted, augment_user_media=augment)
-    augment.assert_called_once_with([str(source)], [str(source)])
-    assert response["events"][0]["text"] == "look"
-    assert response["events"][0]["media_urls"][0]["url"] == "/borrowed"
 
 
 @pytest.mark.asyncio
@@ -316,7 +309,6 @@ async def test_user_images_replay_in_order_after_cold_reload(tmp_path: Path, pro
     finally:
         await loop.aclose()
 
-    # Changes on disk must not rewrite a previously sent model prefix.
     first.unlink()
     second.write_bytes(b"GIF89a" + bytes(second.stat().st_size - 6))
     cold = new_loop()

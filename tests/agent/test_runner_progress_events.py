@@ -1,6 +1,6 @@
 import asyncio
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import ANY, AsyncMock, MagicMock
 
 import pytest
 
@@ -102,6 +102,7 @@ async def test_start_and_finish_events_emitted() -> None:
                 "files": [],
                 "embeds": [],
                 "working_directory": str(Path.cwd()),
+                "started_at_ms": ANY,
             }],
         ),
         (
@@ -118,9 +119,16 @@ async def test_start_and_finish_events_emitted() -> None:
                 "files": [],
                 "embeds": [],
                 "working_directory": str(Path.cwd()),
+                "started_at_ms": ANY,
+                "elapsed_ms": ANY,
             }],
         ),
     ]
+    start_event = progress[1][2][0]
+    end_event = progress[2][2][0]
+    assert isinstance(start_event["started_at_ms"], int)
+    assert end_event["started_at_ms"] == start_event["started_at_ms"]
+    assert isinstance(end_event["elapsed_ms"], int) and end_event["elapsed_ms"] >= 0
 
 
 @pytest.mark.asyncio
@@ -180,6 +188,7 @@ async def test_streamed_content_is_not_repeated_before_tool_execution() -> None:
         "version": 1, "phase": "start", "call_id": "call1", "name": "custom_tool",
         "arguments": {"path": "foo.txt"}, "result": None, "error": None,
         "files": [], "embeds": [], "working_directory": str(Path.cwd()),
+        "started_at_ms": ANY,
     }])
     assert all(item[0] != "I will inspect it." for item in progress)
 
@@ -379,7 +388,6 @@ async def test_tool_cancellation_does_not_wait_for_blocked_progress(cancel_durin
         elif cancel_during == "execution":
             assert stopped.is_set()
     finally:
-        # Keep the failure reproduction bounded even with the old shielded send.
         if not queue.empty():
             queue.get_nowait()
         release.set()
@@ -466,4 +474,5 @@ async def test_concurrent_tool_batch_emits_shared_batch_id_while_serial_calls_om
     batch_c2 = {e.get("batch_id") for e in by_call["c2"]}
     assert batch_c1 == batch_c2 == {"i0:b0"}
     assert all("batch_id" not in e for e in by_call["c3"])
+
 

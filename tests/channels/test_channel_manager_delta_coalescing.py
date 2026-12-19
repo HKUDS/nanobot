@@ -10,6 +10,7 @@ from nanobot.bus.outbound_events import (
     ProgressEvent,
     RetryWaitEvent,
     StreamDeltaEvent,
+    StreamedResponseEvent,
     StreamEndEvent,
     outbound_message_for_event,
 )
@@ -21,8 +22,6 @@ from nanobot.config.schema import Config
 
 
 class MockChannel(BaseChannel):
-    """Mock channel for testing."""
-
     name = "mock"
     display_name = "Mock"
 
@@ -253,6 +252,37 @@ class TestDispatchOutboundWithCoalescing:
             assert not manager._outbound_tails
 
 
+    @pytest.mark.parametrize("streaming", [False, True])
+    async def test_local_reply_images_are_sent_once_without_streaming_paths(self, tmp_path, streaming):
+        manager, _ = _build_manager(tmp_path, "images")
+        channel = manager.channels["mock"]
+        root = tmp_path / "images" / "media" / "generated"
+        root.mkdir(parents=True)
+        image = root / "blue cat.png"
+        image.touch()
+        outside = tmp_path / "outside.png"
+        outside.touch()
+        (root / "link.png").symlink_to(outside)
+        example = f"`![example]({outside})` ![remote](https://example.org/cat.png)"
+        chunks = [f"{example}\n!", "[cat](<", str(image), ">)", f"![](<{image}>)", f"![blocked]({root / 'link.png'})"]
+        answer = OutboundMessage(
+            channel="mock", chat_id="chat1", content="".join(chunks), metadata={"response_input_ids": ["i"]},
+            event=StreamedResponseEvent() if streaming else None,
+        )
+        if streaming:
+            for text in chunks:
+                await manager._queue_outbound(channel, _delta(text))
+            await manager._queue_outbound(channel, _end())
+        await manager._queue_outbound(channel, answer)
+        await asyncio.gather(*manager._outbound_tasks)
+        channel._send_mock.assert_awaited_once()
+        sent = channel._send_mock.await_args.args[0]
+        assert sent.media == [str(image)]
+        streamed = "".join(call.args[1] for call in channel._send_delta_mock.await_args_list)
+        assert streamed + sent.content == f"{example}\nblocked"
+        assert answer.content == "".join(chunks) and not answer.media
+
+
 class TestProgressFiltering:
 
     def test_progress_visibility_policy_and_overrides(self, tmp_path):
@@ -290,7 +320,6 @@ class TestProgressFiltering:
 
     @pytest.mark.asyncio
     async def test_dispatch_filters_progress_tool_hints_and_retry_wait(self, tmp_path):
-        # Channel override can drop progress message while still delivering final answer.
         manager, bus = _build_manager(tmp_path, "drop_progress")
         manager.channels["mock"].send_progress = False
         final = OutboundMessage(channel="mock", chat_id="chat1", content="final answer")
@@ -311,7 +340,6 @@ class TestProgressFiltering:
         assert send_mock.await_count == 1
         assert send_mock.await_args_list[0].args[0].content == "final answer"
 
-        # Tool starts and terminal tool events follow separate visibility settings.
         for send_progress, send_tool_hints, expected_indices, expected_contents in (
             (False, True, [1, 3], ["read foo.py", "read missing.py", "final answer"]),
             (True, False, [0, 2, 4], ["thinking", "", "", "final answer"]),
@@ -365,7 +393,6 @@ class TestProgressFiltering:
             assert messages[1].content == ""
             assert events[1].content == ""
 
-        # RetryWaitEvent messages are dropped before delivery.
         manager, bus = _build_manager(tmp_path, "retry_wait")
         retry_msg = outbound_message_for_event(
             channel="mock",

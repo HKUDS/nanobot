@@ -16,7 +16,6 @@ it.each([
   expect(cache.get("large")).toBeUndefined();
   expect(cache.get("small")).toBe(snapshot);
 
-  // A saved transcript can share mutable collections with its next snapshot.
   if (small instanceof Map) small.set("turn", "x".repeat(64));
   else small.add("x".repeat(64));
   cache.set("small", snapshot);

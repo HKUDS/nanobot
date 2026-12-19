@@ -32,7 +32,7 @@ from nanobot.providers.request_body import merge_request_body
 _IMAGE_DATA_URL = re.compile(r"^data:image/([a-zA-Z0-9.+-]+);base64,(.*)$", re.DOTALL)
 _TEXT_BLOCK_TYPES = {"text", "input_text", "output_text"}
 _NOOP_TOOL_NAME = "nanobot_noop"
-# Bedrock models supporting four explicit checkpoints across tools, system and messages.
+# These models share a limit of four explicit cache points across tools, system and messages.
 # https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html
 _CACHE_POINT_MODELS = {
     "claude-opus-4-1-20250805-v1:0", "claude-sonnet-4-5-20250929-v1:0",
@@ -53,8 +53,6 @@ def _next_or_none(iterator: Iterator[dict[str, Any]]) -> dict[str, Any] | None:
 
 
 class BedrockProvider(LLMProvider):
-    """LLM provider using AWS Bedrock Runtime's Converse APIs."""
-
     def __init__(
         self,
         api_key: str | None = None,
@@ -112,8 +110,6 @@ class BedrockProvider(LLMProvider):
 
     @staticmethod
     def _uses_adaptive_thinking_only(model: str) -> bool:
-        # Same model rule as AnthropicProvider: these models reject sampling
-        # parameters and manual thinking budgets.
         return model_version_at_least(model, ADAPTIVE_ONLY_MIN_VERSIONS)
 
     @staticmethod
@@ -255,39 +251,7 @@ class BedrockProvider(LLMProvider):
 
     @staticmethod
     def _has_tool_use(msg: dict[str, Any]) -> bool:
-        content = msg.get("content")
-        return isinstance(content, list) and any(
-            isinstance(block, dict) and "toolUse" in block
-            for block in cast(list[object], content)
-        )
-
-    @staticmethod
-    def _merge_consecutive(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        merged: list[dict[str, Any]] = []
-        for msg in messages:
-            if merged and merged[-1].get("role") == msg.get("role"):
-                prev = merged[-1].setdefault("content", [])
-                cur: Any = msg.get("content") or []
-                if not isinstance(prev, list):
-                    prev = [{"text": str(prev)}]
-                    merged[-1]["content"] = prev
-                else:
-                    prev = cast(list[Any], prev)
-                if isinstance(cur, list):
-                    prev.extend(cast(list[Any], cur))
-                else:
-                    prev.append({"text": str(cur)})
-            else:
-                merged.append(msg)
-
-        last_popped: dict[str, Any] | None = None
-        while merged and merged[-1].get("role") == "assistant":
-            last_popped = merged.pop()
-        if not merged and last_popped is not None and not BedrockProvider._has_tool_use(last_popped):
-            merged.append({"role": "user", "content": last_popped.get("content") or [{"text": "(empty)"}]})
-        if merged and merged[0].get("role") == "assistant" and not BedrockProvider._has_tool_use(merged[0]):
-            merged.insert(0, {"role": "user", "content": [{"text": "(conversation continued)"}]})
-        return merged
+        return any("toolUse" in block for block in msg["content"])
 
     def _convert_messages(
         self,
@@ -303,19 +267,28 @@ class BedrockProvider(LLMProvider):
                 system.extend(self._system_blocks(content))
                 continue
             if role == "tool":
-                block = self._tool_result_block(msg)
-                if converted and converted[-1].get("role") == "user":
-                    converted[-1].setdefault("content", []).append(block)
-                else:
-                    converted.append({"role": "user", "content": [block]})
+                role = "user"
+                blocks = [self._tool_result_block(msg)]
+            elif role == "assistant":
+                blocks = self._assistant_blocks(msg)
+            elif role == "user":
+                blocks = self._content_blocks(content)
+            else:
                 continue
-            if role == "assistant":
-                converted.append({"role": "assistant", "content": self._assistant_blocks(msg)})
-                continue
-            if role == "user":
-                converted.append({"role": "user", "content": self._content_blocks(content)})
 
-        return system, self._merge_consecutive(converted)
+            if converted and converted[-1]["role"] == role:
+                converted[-1]["content"].extend(blocks)
+            else:
+                converted.append({"role": role, "content": blocks})
+
+        # Roles now alternate. Bedrock requires the conversation to end with a user turn.
+        if converted and converted[-1]["role"] == "assistant":
+            last = converted.pop()
+            if not converted and not self._has_tool_use(last):
+                converted.append({"role": "user", "content": last["content"]})
+        if converted and converted[0]["role"] == "assistant" and not self._has_tool_use(converted[0]):
+            converted.insert(0, {"role": "user", "content": [{"text": "(conversation continued)"}]})
+        return system, converted
 
     @staticmethod
     def _convert_tools(tools: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
@@ -393,8 +366,6 @@ class BedrockProvider(LLMProvider):
             return {}
         effort = reasoning_effort.lower()
         if effort == "none":
-            # These models think by default, so omission would not honor an
-            # explicit request to disable thinking.
             if model_version_at_least(model, THINKING_ALWAYS_ON_MIN_VERSIONS):
                 return {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}
             if model_version_at_least(model, BETWEEN_TOOLS_MIN_VERSIONS):
@@ -404,7 +375,6 @@ class BedrockProvider(LLMProvider):
             return {}
         if effort == "adaptive":
             return {"thinking": {"type": "adaptive"}}
-        # Effort is a separate output setting, not a thinking field.
         return {"thinking": {"type": "adaptive"}, "output_config": {"effort": effort}}
 
     def _build_kwargs(
@@ -461,14 +431,12 @@ class BedrockProvider(LLMProvider):
 
     @staticmethod
     def _supports_cache_points(model_id: str) -> bool:
-        # Foundation model and inference profile ARNs end in the same ID as short names.
         resource = model_id.rsplit("/", 1)[-1]
         provider, _, model = resource.rpartition(".")
         return provider.rsplit(".", 1)[-1] == "anthropic" and model in _CACHE_POINT_MODELS
 
     @classmethod
     def _apply_cache_points(cls, kwargs: dict[str, Any]) -> None:
-        """Mirror AnthropicProvider._apply_cache_control with Converse cachePoint blocks."""
         system = cast(list[dict[str, Any]], kwargs.get("system") or [])
         if system:
             kwargs["system"] = [*system, dict(_CACHE_POINT)]

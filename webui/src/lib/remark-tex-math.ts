@@ -59,7 +59,6 @@ function texMathSyntax(allowUnclosedFlow: boolean): Extension {
 }
 
 interface TexMathOptions {
-  /** Keep an unfinished display formula together when locating streaming block boundaries. */
   allowUnclosedFlow?: boolean;
 }
 
@@ -121,7 +120,6 @@ const nonLazyContinuation: Construct = {
   },
 };
 
-// Model output commonly uses `$...$`; numeric-only spans are usually prices, not formulas.
 function tokenizeGuardedDollarMathText(
   this: TokenizeContext, effects: Effects, ok: State, nok: State,
 ): State {
@@ -169,8 +167,6 @@ function tokenizeGuardedDollarMathText(
     }
 
     if (code === DOLLAR) {
-      // A single-dollar formula cannot end inside a complete Markdown code span.
-      // Formulas with crossing backticks can use the explicit TeX delimiters.
       if (currentOffset() < codeSpanEnd) return nok(code);
       effects.exit("mathTextData");
       effects.enter("mathTextSequence");
@@ -251,8 +247,7 @@ function tokenizeTexMathText(effects: Effects, ok: State, nok: State): State {
       return between;
     }
 
-    // Commands can immediately follow the opening delimiter. Only enter a data
-    // token when there is a character to consume; micromark rejects empty tokens.
+    // A TeX command can immediately follow the opener. Micromark rejects empty data tokens.
     effects.enter("mathTextData");
     effects.consume(code);
     return data;
@@ -289,7 +284,6 @@ function tokenizeTexMathFlow(
   );
 }
 
-// Treat text after an opening $$ as formula content, not Markdown fence metadata.
 function tokenizeDollarMathFlow(
   effects: Effects, ok: State, nok: State, allowUnclosedFlow: boolean,
 ): State {
@@ -322,7 +316,6 @@ function tokenizeMathFlow(
   }
 
   function afterOpen(code: Code): State | undefined {
-    // Leave longer dollar fences to remark-math.
     if (openingTail === DOLLAR && code === DOLLAR) return nok(code);
     return contentStart(code);
   }
@@ -361,7 +354,6 @@ function tokenizeMathFlow(
   }
 
   function beforeLineEnding(code: Code): State | undefined {
-    // A pending formula must end with its list/quote, not absorb following root blocks.
     return allowUnclosedFlow
       ? effects.check(nonLazyContinuation, consumeLineEnding, done)(code)
       : consumeLineEnding(code);
@@ -388,12 +380,11 @@ function tokenizeMathFlow(
 
   function done(code: Code): State | undefined {
     effects.exit("mathFlow");
-    // Flow constructs must finish at EOL/EOF, including Remend's synthetic link suffixes.
     return factorySpace(effects, afterClose, "whitespace")(code);
   }
 
+  // Micromark flow constructs must end at EOL or EOF, even with Remend's synthetic link suffixes.
   function afterClose(code: Code): State | undefined {
-    // Reject suffixes that would leave the flow tokenizer in the middle of a line.
     return code === null || isLineEnding(code) ? ok(code) : nok(code);
   }
 }

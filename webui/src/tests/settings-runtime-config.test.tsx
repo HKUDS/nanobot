@@ -16,7 +16,6 @@ function runtimeSettings() {
     "agents.defaults.timezone": "UTC",
     "agents.defaults.dream.enabled": true,
     "agents.defaults.session_ttl_minutes": 15,
-    "gateway.heartbeat.enabled": true,
     "tools.exec.timeout": 60,
     "tools.exec.allowed_env_keys": ["TERM"],
     "tools.exec.allow_patterns": [],
@@ -215,8 +214,8 @@ describe("Runtime configuration settings", () => {
     renderSettingsView({ initialSection: "advanced", initialSettings: runtimeSettings() });
     const invalidField = screen.getByRole("spinbutton", { name: "Custom runtime (seconds)" });
     fireEvent.change(invalidField, { target: { value: "-1" } });
-    await waitFor(() => expect(invalidField).toHaveFocus());
-    expect(invalidField).toHaveAttribute("aria-invalid", "true");
+    await waitFor(() => expect(invalidField).toHaveAttribute("aria-invalid", "true"));
+    expect(screen.getByRole("alert")).toHaveTextContent("1 to 86,400");
     expect(requestMutationMock).not.toHaveBeenCalled();
     fireEvent.change(invalidField, { target: { value: "17" } });
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not save settings");
@@ -245,7 +244,6 @@ describe("Runtime configuration settings", () => {
       resetSubtest();
     }
 
-    // Rejects over-limit custom input without clamping or saving it.
     const overLimitPayload = runtimeSettings();
     overLimitPayload.runtime_config["tools.exec.timeout"] = 3600;
     requestMutationMock.mockResolvedValue({ ...overLimitPayload, runtime_config: {
@@ -278,7 +276,6 @@ describe("Runtime configuration settings", () => {
   });
 
   it("supports custom duration from unlimited and respects configured or absent runtime limit metadata", async () => {
-    // Starts a custom duration from No time limit without saving an empty value.
     const unlimitedPayload = runtimeSettings();
     unlimitedPayload.runtime_config["tools.exec.timeout"] = 0;
     requestMutationMock.mockResolvedValue({ ...unlimitedPayload, runtime_config: {
@@ -296,7 +293,6 @@ describe("Runtime configuration settings", () => {
     ));
     resetSubtest();
 
-    // Uses the gateway's configured runtime limit for presets and custom input.
     const cappedPayload = runtimeSettings();
     cappedPayload.advanced.exec_max_runtime_limit = 7200;
     renderSettingsView({ initialSection: "advanced", initialSettings: cappedPayload });
@@ -307,7 +303,6 @@ describe("Runtime configuration settings", () => {
     expect(screen.queryByRole("option", { name: "24 hours" })).not.toBeInTheDocument();
     resetSubtest();
 
-    // Keeps runtime editing available on a host without limit metadata.
     const noMetaPayload = runtimeSettings();
     requestMutationMock.mockResolvedValue({ ...noMetaPayload, runtime_config: {
       ...noMetaPayload.runtime_config, "tools.exec.timeout": 90,
@@ -504,7 +499,6 @@ describe("Runtime configuration settings", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     resetSubtest();
 
-    // Discards unsaved manual runtime config edits when choosing Discard changes.
     const discardPayload = runtimeSettings();
     const leaveDiscard = vi.fn();
     renderSettingsView({ initialSection: "advanced", initialSettings: discardPayload, onBackToChat: leaveDiscard });
@@ -518,7 +512,6 @@ describe("Runtime configuration settings", () => {
     expect(requestMutationMock).not.toHaveBeenCalled();
     resetSubtest();
 
-    // Guards unsaved idle timeout and sandbox launcher manual drafts on exit.
     const draftPayload = runtimeSettings();
     draftPayload.runtime_config!["tools.exec.enable"] = true;
     draftPayload.runtime_config!["tools.exec.sandbox"] = "bwrap";
@@ -547,5 +540,44 @@ describe("Runtime configuration settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
     expect(screen.getByRole("dialog", { name: "Unsaved changes" })).toBeVisible();
     expect(leaveDrafts).toHaveBeenCalledTimes(1);
+  });
+
+  it("auto-saves shell edits alongside dirty launcher drafts, interpolates numeric ranges, and avoids mid-typing focus steals", async () => {
+    const payload = runtimeSettings();
+    payload.runtime_config!["tools.exec.enable"] = true;
+    payload.runtime_config!["tools.exec.sandbox"] = "bwrap";
+    payload.runtime_config!["tools.exec.sandbox_launcher"] = "";
+    payload.runtime_config!["tools.exec.path_prepend"] = "";
+    payload.runtime_config!["agents.defaults.tool_hint_max_length"] = 80;
+    payload.advanced.exec_sandbox_status = {
+      state: "unavailable", reason: "launcher_missing", launcher: null, revision: "r1", supported_backend: "bwrap",
+    };
+    requestMutationMock.mockImplementation(async (_method, { values }) => ({
+      ...payload,
+      runtime_config: { ...payload.runtime_config, ...values },
+    }));
+    renderSettingsView({
+      initialSection: "advanced",
+      initialSettings: payload,
+      webuiCapabilities: ["webui.sandbox-settings.v1"],
+    });
+
+    const sandbox = within(screen.getByRole("region", { name: "Command sandbox" }));
+    fireEvent.click(sandbox.getByRole("button", { name: "Advanced options" }));
+    fireEvent.change(sandbox.getByRole("textbox", { name: "Trusted launcher path" }), { target: { value: "/usr/bin/bwrap" } });
+    fireEvent.change(sandbox.getByRole("textbox", { name: "PATH priority" }), { target: { value: "/opt/bin" } });
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.runtime_config.update", { values: { "tools.exec.path_prepend": "/opt/bin" } }, 20_000,
+    ), { timeout: 2000 });
+    expect(await sandbox.findByText("Saved.")).toBeVisible();
+
+    const summaryLen = screen.getByRole("spinbutton", { name: "Summary length" });
+    const toolRounds = screen.getByRole("spinbutton", { name: "Tool rounds" });
+    fireEvent.change(summaryLen, { target: { value: "5" } });
+    toolRounds.focus();
+    expect(toolRounds).toHaveFocus();
+    expect(await screen.findByRole("alert", {}, { timeout: 2000 })).toHaveTextContent("Enter a whole number from 20 to 500.");
+    expect(summaryLen).toHaveAttribute("aria-invalid", "true");
+    expect(toolRounds).toHaveFocus();
   });
 });

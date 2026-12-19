@@ -1,10 +1,9 @@
 import { useId, useState, type ComponentProps } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { BLUR_MORPH_TRANSITION } from "@/components/ui/motion-presets";
 import { ShakeBox, useMotionAllowed } from "@/components/ui/motion-primitives";
 
-/** For settings actions outside a form: keep validation reachable by keyboard and pointer. */
 export function SettingsSaveButton({ reason, onSave, ...props }: Omit<ComponentProps<typeof Button>, "onClick" | "asChild"> & {
   reason?: string | false | null;
   onSave: () => void;
@@ -18,7 +17,7 @@ export function SettingsSaveButton({ reason, onSave, ...props }: Omit<ComponentP
     {motionAllowed ? (
       <AnimatePresence mode="popLayout" initial={false}>
         {attemptedReason ? (
-          <motion.span
+          <m.span
             key={attemptedReason}
             id={id}
             role="alert"
@@ -29,7 +28,7 @@ export function SettingsSaveButton({ reason, onSave, ...props }: Omit<ComponentP
             className="min-w-0 text-[13px] text-destructive"
           >
             {attemptedReason}
-          </motion.span>
+          </m.span>
         ) : null}
       </AnimatePresence>
     ) : (

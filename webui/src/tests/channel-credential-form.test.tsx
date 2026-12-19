@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -82,6 +83,48 @@ describe("CredentialForm", () => {
     }
   });
 
+  it("renders a select without adding a default or treating 'auto' as an empty value", async () => {
+    const user = userEvent.setup();
+    const field: ChannelConfigField = {
+      key: "channels.example.mode", label: "Mode", control: "select",
+      options: [{ value: "manual", label: "Manual" }, { value: "auto", label: "Automatic" }],
+    };
+    const onChange = vi.fn();
+    render(<CredentialForm fields={[field]} values={{}} visibleSecrets={{}}
+      onChange={onChange} onToggleSecret={vi.fn()} />);
+    await user.click(screen.getByRole("combobox", { name: "Mode" }));
+    expect(screen.getAllByRole("option")).toHaveLength(2);
+    await user.click(screen.getByRole("option", { name: "Automatic" }));
+    expect(onChange).toHaveBeenCalledWith(field.key, "auto");
+  });
+
+  it("offers only the host's command languages and lets Telegram follow the user again", async () => {
+    const user = userEvent.setup();
+    const key = "channels.telegram.language";
+    const setup = channelSetup({
+      name: "telegram", display_name: "Telegram", type: "channel", enabled: true,
+      webui: "webui/index.ts", installed: true, ready: true, status: "enabled",
+      install_supported: true, requires_restart: false,
+      setup: { fields: [{ key, field: "language", kind: "enum", choices: ["ja", "zh-TW"],
+        required: false, default_value: "", inheritable: true }] },
+    });
+    const props = { fields: setup.fields!, visibleSecrets: {}, onChange: vi.fn(), onToggleSecret: vi.fn() };
+    const { rerender } = render(<CredentialForm {...props} values={{}} />);
+    const picker = screen.getByRole("combobox", { name: "Command language" });
+    expect(picker).toHaveTextContent("Follow Telegram");
+    await user.click(picker);
+    expect(screen.getAllByRole("option").map((item) => item.textContent)).toEqual([
+      "Follow Telegram", "日本語", "繁體中文",
+    ]);
+    await user.click(screen.getByRole("option", { name: "繁體中文" }));
+    expect(props.onChange).toHaveBeenCalledWith(key, "zh-TW");
+    rerender(<CredentialForm {...props} values={{ [key]: "zh-TW" }} />);
+    expect(picker).toHaveTextContent("繁體中文");
+    await user.click(picker);
+    await user.click(screen.getByRole("option", { name: "Follow Telegram" }));
+    expect(props.onChange).toHaveBeenLastCalledWith(key, "");
+  });
+
   it("uses native radio semantics, associates option errors, and exposes a stable focus target", () => {
     const onChange = vi.fn();
     const { rerender } = render(
@@ -152,5 +195,77 @@ describe("CredentialForm", () => {
       ),
     ).toEqual({ "channels.matrix.password": null });
     expect(channelValuesForSubmit(fields, {}, new Set())).toEqual({});
+  });
+
+  it("stacks narrow rows, wraps long radio labels, uses Select for 4+ options, and supports float inputs and field descriptions", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const formFields: ChannelConfigField[] = [
+      {
+        key: "channels.telegram.streamingInterval",
+        label: "Streaming interval",
+        kind: "float",
+        inputType: "number",
+        defaultValue: "0.5",
+      },
+      {
+        key: "channels.whatsapp_agent.token",
+        label: "API token",
+        secret: true,
+        placeholder: "Paste agent API key",
+        description: "Open Settings -> Agents to copy the key.",
+      },
+      {
+        key: "channels.email.postAction",
+        label: "After processing",
+        kind: "enum",
+        optional: true,
+        options: [
+          { value: "delete", label: "Delete" },
+          { value: "move", label: "Move" },
+        ],
+      },
+      {
+        key: "channels.example.level",
+        label: "Level",
+        kind: "enum",
+        options: [
+          { value: "a", label: "Alpha" },
+          { value: "b", label: "Beta" },
+          { value: "c", label: "Gamma" },
+          { value: "d", label: "Delta" },
+        ],
+      },
+    ];
+
+    expect(defaultChannelFieldValues([formFields[2]!])).toEqual({
+      "channels.email.postAction": "",
+    });
+
+    render(
+      <CredentialForm
+        fields={formFields}
+        values={{ "channels.telegram.streamingInterval": "0.5", "channels.example.level": "a" }}
+        visibleSecrets={{}}
+        onChange={onChange}
+        onToggleSecret={vi.fn()}
+      />,
+    );
+
+    const floatInput = screen.getByLabelText("Streaming interval");
+    expect(floatInput).toHaveAttribute("type", "number");
+    expect(floatInput).toHaveAttribute("step", "any");
+    expect(floatInput).toHaveAttribute("inputmode", "decimal");
+    expect(floatInput.closest(".grid")).toHaveClass("grid-cols-1", "sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]");
+
+    const tokenInput = screen.getByLabelText("API token");
+    expect(tokenInput).toHaveAttribute("placeholder", "Paste agent API key");
+    expect(tokenInput).toHaveAccessibleDescription("Open Settings -> Agents to copy the key.");
+
+    const levelPicker = screen.getByRole("combobox", { name: "Level" });
+    await user.click(levelPicker);
+    expect(screen.getAllByRole("option")).toHaveLength(4);
+    await user.click(screen.getByRole("option", { name: "Delta" }));
+    expect(onChange).toHaveBeenCalledWith("channels.example.level", "d");
   });
 });

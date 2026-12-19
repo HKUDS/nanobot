@@ -26,6 +26,9 @@
           "markdown": "Markdown"
         }
       },
+      "streaming": {
+        "label": "Потоковый вывод текстовых ответов в личных сообщениях в Markdown"
+      },
       "ackMessage": {
         "label": "Сообщение о подтверждении"
       },

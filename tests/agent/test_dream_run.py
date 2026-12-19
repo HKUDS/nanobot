@@ -33,7 +33,6 @@ async def test_one_dream_reads_full_pages_and_defers_new_history(tmp_path):
 
     provider = MagicMock()
     provider.get_default_model.return_value = "test-model"
-    provider.supports_tools = True
     provider.generation = GenerationSettings()
     provider.estimate_prompt_tokens.return_value = (200_000, "test-provider")
     loop = make_agent_loop(

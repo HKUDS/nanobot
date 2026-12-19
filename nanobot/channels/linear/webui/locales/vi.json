@@ -40,7 +40,11 @@
         "placeholder": "ID người dùng Linear, phân tách bằng dấu phẩy"
       },
       "showReasoning": {
-        "label": "Hiện suy luận"
+        "label": "Hiện suy luận",
+        "choices": {
+          "true": "Bật",
+          "false": "Tắt"
+        }
       }
     }
   },
@@ -94,7 +98,17 @@
     "resetInspectFailed": "Không thể xác minh các kết nối. Cấu hình ứng dụng được giữ lại.",
     "resetChanged": "Một không gian khác vừa được kết nối. Kiểm tra rồi thử lại.",
     "resetStopFailed": "Không thể dừng kênh Linear. Cấu hình được giữ lại.",
-    "resetSaveFailed": "Không thể xóa cấu hình ứng dụng. Hãy thử lại."
+    "resetSaveFailed": "Không thể xóa cấu hình ứng dụng. Hãy thử lại.",
+    "requiredScopes": "phạm vi quyền cần thiết",
+    "webhookUrl": "URL webhook",
+    "redirectUri": "URL gọi lại OAuth",
+    "copyUrl": "Sao chép",
+    "copyWebhookUrl": "Sao chép URL webhook",
+    "copyRedirectUri": "Sao chép URL gọi lại OAuth",
+    "unsavedSecretTitle": "Bản nháp khóa bí mật chưa lưu",
+    "unsavedSecretDescription": "Bạn đã nhập khóa bí mật nhưng chưa lưu. Ở lại để lưu hoặc bỏ bản nháp.",
+    "keepEditing": "Tiếp tục chỉnh sửa",
+    "discardDraft": "Bỏ bản nháp"
   },
   "members": {
     "title": "Quyền truy cập của thành viên",

@@ -1,11 +1,3 @@
-"""Prepare exact offline jobs and hand them to the standalone installer worker.
-
-The gateway controller keeps authenticated staging separate from execution consent.
-The caller owns explicit shutdown/restart selection. A detached worker revalidates,
-stops reviewed idle gateways, backs up data, installs, and restarts selected runtimes.
-Confirmed execution is idempotent; managed installs have bounded detached recovery.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -61,12 +53,10 @@ from nanobot.utils.cancellation import shield_and_drain
 
 
 class UpdateJobNotFoundError(FileNotFoundError):
-    """No saved preparation or execution status exists for this installation."""
+    pass
 
 
 class UpdateJobView(ReleaseRecord):
-    """Last durable facts only: not proof of a live worker or authority to retry."""
-
     id: str
     installation_id: str
     host: str
@@ -86,13 +76,9 @@ class UpdateJobView(ReleaseRecord):
 
 
 def _recovery_command(plan_id: str) -> str:
-    # The installer accepts py or an explicit Python path. Neither guarantees
-    # python/python3 is on PATH after failure. Use the base interpreter outside
-    # the mutable venv, quoted for the operator's platform shell.
     python: object = getattr(sys, "_base_executable")
     if not isinstance(python, str):
         raise ValueError("Recovery needs a known base Python")
-    # The operator's shell may have a different HOME from the gateway.
     launcher = str(installation_state_dir().parent / "recover.py")
     if platform.system() == "Windows":
         quoted = "'" + python.replace("'", "''") + "'"
@@ -102,13 +88,6 @@ def _recovery_command(plan_id: str) -> str:
 
 
 def read_update_job(plan_id: str) -> UpdateJobView:
-    """Read the journal scoped to this environment path, without probing Python.
-
-    No interpreter probe, network request or runtime lease is required. A failed
-    installation and an active writer must not hide its last recorded state.
-    This does not validate continued release eligibility, worker liveness or
-    that an environment reinstalled at this path is still the reviewed one.
-    """
     UpdatePlan.canonical_id(plan_id)
     directory = installation_state_dir() / "jobs" / plan_id
     if directory.is_symlink():
@@ -121,8 +100,6 @@ def read_update_job(plan_id: str) -> UpdateJobView:
     if plan.id != plan_id or plan.installation.installation_id != installation_id():
         raise ValueError("Update job belongs to a different installation or plan")
     confirmation = ExecutionConfirmation.read(directory)
-    # Local diagnostic messages may contain paths or exception details. Clients
-    # receive typed facts and can localize phases, never raw journal messages.
     from nanobot import __version__
 
     recovery_active = False
@@ -142,8 +119,6 @@ def read_update_job(plan_id: str) -> UpdateJobView:
     return UpdateJobView(
         id=plan_id, installation_id=plan.installation.installation_id, host=platform.node(),
         previous_version=plan.installation.installed_version, target_version=plan.target.version,
-        # Older clients know FAILED and must not display a rolled-back update
-        # as successful. New clients use the additive service result below.
         channel=plan.channel, recorded_phase=Phase.FAILED if status.phase == Phase.RESTORED or recovery_failed else status.phase,
         attempt=status.attempt,
         mutation_started=status.mutation_started, updated_at=status.updated_at,
@@ -188,16 +163,11 @@ class _Report(BaseModel):
 def _pip(process: PreparationProcess, python: str, *arguments: str) -> None:
     result = process.run(python, ["-m", "pip", "--disable-pip-version-check", "--no-input", *arguments])
     if result.returncode:
-        # Index URLs and resolver output may contain credentials. Do not put them
-        # in the durable job or the WebUI response.
         raise ValueError("Could not prepare the pip transaction; check the installation's package-manager configuration")
 
 
 def _worker_archive(path: Path) -> str:
     sources = Path(__file__).parent
-    # The frozen worker must not shadow the newly installed application when
-    # handing off to its runtime. Keep only the copied stdlib helpers in this
-    # private namespace; intentional application imports retain `nanobot`.
     modules = ("update_worker", "update_uv", "update_process", "update_backup", "update_fallback",
                "update_restart", "data_access", "installation_lock", "utils.atomic_file", "utils.windows_security")
     with ZipFile(path, "x") as bundle:
@@ -303,7 +273,6 @@ def _prepare_transaction(plan: UpdatePlan, app_wheel: Path, directory: Path,
 
 
 def validate_preparation(plan: UpdatePlan) -> None:
-    """Check the supported preparation contract, without touching the environment."""
     if plan.installation.owner not in {"venv", "uv"} or plan.extras is None:
         raise ValueError("The worker requires a supported dedicated environment and explicitly confirmed extras")
     if plan.installation.owner == "uv" and (os.name != "posix" or plan.installation.manager is None):
@@ -316,12 +285,9 @@ def validate_preparation(plan: UpdatePlan) -> None:
 
 
 async def prepare_job(plan: UpdatePlan, feed: ReleaseFeed) -> Path:
-    """Stage a supported job without granting execution or changing installed files."""
     validate_preparation(plan)
     native_uv = plan.installation.owner == "uv"
     root = installation_state_dir(plan.installation.environment)
-    # A stable stdlib-only entrypoint survives missing application dependencies.
-    # It selects the immutable per-job worker, not code in site-packages.
     recovery = root.parent / "recover.py"
     source = Path(__file__).with_name("update_recovery.py").read_text()
     if recovery.exists() and (recovery.is_symlink() or not recovery.read_text().startswith(
@@ -342,8 +308,6 @@ async def prepare_job(plan: UpdatePlan, feed: ReleaseFeed) -> Path:
                 raise ValueError("This job already belongs to another approved plan")
             return directory
         if (directory / "status.json").exists() and JobStatus.read(directory).phase == Phase.PREPARING:
-            # A crashed preparer may have left a native child writing staging.
-            # Absence of its Python task/lease is not proof that child exited.
             raise ValueError("A previous preparation did not settle; inspect this job before retrying or cleaning it up")
         plan_path = directory / "plan.json"
         if plan_path.exists() and UpdatePlan.model_validate_json(plan_path.read_bytes()) != plan:
@@ -351,8 +315,6 @@ async def prepare_job(plan: UpdatePlan, feed: ReleaseFeed) -> Path:
         if not plan_path.exists():
             atomic_write_lines(plan_path, [plan.model_dump_json()])
             plan_path.chmod(0o600)
-        # An orphan native command retains this installation-wide lease. Never
-        # replace its archive or begin another preparation while it is active.
         with file_access(root / "prepare-native.lock", exclusive=True):
             archive = directory / "worker.pyz"
             archive.unlink(missing_ok=True)
@@ -368,7 +330,6 @@ async def prepare_job(plan: UpdatePlan, feed: ReleaseFeed) -> Path:
                       int(time.time())).save(directory)
             raise
         except Exception as exc:
-            # Resolver/network exceptions can contain index credentials or paths.
             JobStatus(plan.id, Phase.PREPARATION_FAILED, 0, False,
                       f"Preparation failed ({type(exc).__name__}); no installation was started",
                       int(time.time())).save(directory)
@@ -419,18 +380,11 @@ async def _prepare_inputs(plan: UpdatePlan, feed: ReleaseFeed, root: Path, direc
         with path.open("r+b") as stream:
             os.fsync(stream.fileno())
     JobStatus(plan.id, Phase.READY, 0, False, "Files prepared; not installed", int(time.time())).save(directory)
-    # The immutable request is the commit record: its presence means every
-    # input and the initial status were flushed successfully.
     spec.save(directory)
     return directory
 
 
 def settle_interrupted_preparation(directory: Path) -> JobStatus:
-    """Revoke an abandoned, uncommitted preparation after its real child exits.
-
-    Internal recovery only: no install, directory deletion or automatic retry.
-    A record from the older parent-only lease scheme cannot establish this proof.
-    """
     directory = directory.resolve()
     process = PreparationProcess.load(directory)
     root = installation_state_dir(process.environment)
@@ -448,12 +402,6 @@ def settle_interrupted_preparation(directory: Path) -> JobStatus:
 
 
 async def start_job(directory: Path, feed: ReleaseFeed, *, repair: bool = False) -> subprocess.Popen[bytes]:
-    """Approve the exact staged job and start its detached worker.
-
-    Not called by a client route yet. The caller must quiesce/stop old runtimes;
-    the worker rechecks their leases before installation. Only explicitly saved
-    background participants may be restarted, never an external supervisor.
-    """
     spec = WorkerSpec.read(directory)
     plan = UpdatePlan.model_validate_json((directory / "plan.json").read_bytes())
     runtime_phases = {Phase.RESTARTING, Phase.ACTIVATING, Phase.FINALIZING, Phase.RESTART_FAILED}
@@ -489,23 +437,10 @@ async def start_job(directory: Path, feed: ReleaseFeed, *, repair: bool = False)
 
 
 def start_handoff(directory: Path, *, once: bool = False) -> subprocess.Popen[bytes] | None:
-    """Confirm an exact prepared plan and detach before the requesting gateway exits.
-
-    Unlike start_job (already-stopped installations/repair), release revalidation
-    and cooperative shutdown run independently of the caller. No installation
-    approval is written until that child exits and exclusive leases are held.
-    With once=True, persist one confirmation and never launch again for a repeated
-    request. A missing response, failed launch or failed job is not retry authority.
-    """
     return _start_handoff(directory, once=once)
 
 
 def retry_handoff(directory: Path, previous_confirmation_id: str) -> subprocess.Popen[bytes] | None:
-    """Consume explicit recovery consent for one unmodified handoff generation.
-
-    A stale predecessor is a read, not another retry. A live owner, surviving
-    preflight child, expired plan or package mutation requires a different action.
-    """
     if UUID(previous_confirmation_id).hex != previous_confirmation_id:
         raise ValueError("Invalid previous execution confirmation")
     return _start_handoff(directory, once=True, previous_confirmation_id=previous_confirmation_id)
@@ -554,19 +489,13 @@ def _start_handoff(directory: Path, *, once: bool,
                 uuid4().hex, spec.plan_id, hashlib.sha256((directory / "request.json").read_bytes()).hexdigest(),
                 now, min(plan.expires_at, now + 900),
             )
-            # Persist before any launch. If the requester dies here, repeated
-            # submissions read this record; recovery needs explicit new consent.
             confirmation.save(directory)
             approval["confirmation_id"] = confirmation.id
-            # Both owner leases are held. Revoking the old confirmation first
-            # makes its delayed launchers harmless, even across a crash here.
             (directory / "confirmation-claimed.json").unlink(missing_ok=True)
         write_record(directory / "handoff-approval.json", approval)
         (directory / "approval.json").unlink(missing_ok=True)
         JobStatus(spec.plan_id, Phase.CHECKING, state.attempt, False,
                   "Starting an independent update handoff", now).save(directory)
-    # Release the ownership lease before spawning: a fast child must be able to
-    # take it immediately. Duplicate launches still serialize in run_job.
     try:
         return _spawn_worker(directory, spec, handoff=True, confirmation_id=confirmation.id if confirmation else None)
     except OSError:
@@ -591,8 +520,7 @@ def _spawn_worker(directory: Path, spec: WorkerSpec, *, handoff: bool = False,
     else:
         command.extend(["--handoff", str(directory)] if handoff else [str(directory)])
     if os.name == "nt":
-        # Give descendants a windowless console to inherit. DETACHED_PROCESS leaves
-        # the worker without a console, so Windows opens one for its first console child.
+        # DETACHED_PROCESS can make Windows open a visible console for the worker's first child.
         return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                 cwd=directory, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW)
     return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

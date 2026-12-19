@@ -92,7 +92,6 @@ export function useTheme(): {
     const next = resolveTheme(value, systemDark);
     const changesPalette = next !== resolveTheme(selected, systemDark);
     const root = document.documentElement;
-    // Same-palette choices, such as switching to System, must remain selectable.
     if (changesPalette) {
       if (switchTimer.current !== null || viewTransition.current !== null) return;
       finishSessionTransition();
@@ -105,7 +104,6 @@ export function useTheme(): {
     }
 
     if (pending) {
-      // A native capture defers the React commit; retain the latest accepted preference.
       pending.value = value;
     } else if (changesPalette && document.startViewTransition
       && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -118,7 +116,7 @@ export function useTheme(): {
         flushSync(() => setPreference(update.value));
       });
       viewTransition.current = transition;
-      // Browser-skipped captures still apply their update and must release the owner.
+      // A skipped view transition rejects ready but still runs the DOM update.
       void transition.ready.catch(() => {});
       const release = () => {
         if (viewTransition.current !== transition) return;
@@ -131,7 +129,6 @@ export function useTheme(): {
       if (changesPalette) root.dataset.themeFade = next;
       setPreference(value);
     }
-    // Only user choices persist. Resolved system changes and other tabs never write back.
     try {
       localStorage.setItem(STORAGE_KEY, value);
     } catch {

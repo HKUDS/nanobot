@@ -32,8 +32,6 @@ class _FakeResponse:
 
 
 class _FakeHTTPClient:
-    """Minimal httpx.AsyncClient stand-in that records requests."""
-
     def __init__(self, *, default_response: dict | None = None) -> None:
         self.posts: list[dict] = []
         self.gets: list[str] = []
@@ -53,8 +51,6 @@ class _FakeHTTPClient:
 
 
 class _FakeSSEResponse:
-    """Minimal stand-in for httpx Response under stream()."""
-
     def __init__(self, lines: list[str], status_code: int = 200) -> None:
         self.status_code = status_code
         self._lines = lines
@@ -177,7 +173,6 @@ def _group_envelope(
 
 
 def test_signal_id_normalization_and_sender_id_extraction() -> None:
-    # _normalize_signal_id
     phone = SignalChannel._normalize_signal_id("+12345678901")
     assert "+12345678901" in phone and "12345678901" in phone
     assert "+12345678901" in SignalChannel._normalize_signal_id("12345678901")
@@ -185,7 +180,6 @@ def test_signal_id_normalization_and_sender_id_extraction() -> None:
     assert SignalChannel._normalize_signal_id("") == []
     assert "+1234" in SignalChannel._normalize_signal_id("  +1234  ")
 
-    # _collect_sender_id_parts
     parts = SignalChannel._collect_sender_id_parts({"sourceNumber": "+15551234567", "sourceUuid": "uuid-abc"})
     assert "+15551234567" in parts and "uuid-abc" in parts
     deduped = SignalChannel._collect_sender_id_parts({"sourceNumber": "+15551234567", "source": "+15551234567"})
@@ -193,34 +187,29 @@ def test_signal_id_normalization_and_sender_id_extraction() -> None:
     assert SignalChannel._collect_sender_id_parts({"sourceNumber": 12345, "sourceUuid": None}) == []
     assert SignalChannel._collect_sender_id_parts({}) == []
 
-    # _primary_sender_id
     assert SignalChannel._primary_sender_id(["+1234", "uuid-abc"]) == "+1234"
     assert SignalChannel._primary_sender_id(["1234567890", "uuid-abc"]) == "1234567890"
     assert SignalChannel._primary_sender_id(["uuid-abc", "other"]) == "uuid-abc"
 
 
 def test_group_id_extraction_detection_and_recipient_params() -> None:
-    # _extract_group_id
     assert SignalChannel._extract_group_id({"groupId": "abc=="}, None) == "abc=="
     assert SignalChannel._extract_group_id(None, {"id": "xyz=="}) == "xyz=="
     assert SignalChannel._extract_group_id({"groupId": "first"}, {"groupId": "second"}) == "first"
     assert SignalChannel._extract_group_id(None, None) is None
     assert SignalChannel._extract_group_id("bad", 123) is None
 
-    # _is_group_chat_id
     assert SignalChannel._is_group_chat_id("abc==") is True
     assert SignalChannel._is_group_chat_id("a" * 41) is True
     assert SignalChannel._is_group_chat_id("+12345678901") is False
     assert SignalChannel._is_group_chat_id("550e8400-e29b-41d4-a716-446655440000") is False
 
-    # _recipient_params
     ch = _make_channel()
     assert ch._recipient_params("abc==") == {"groupId": "abc=="}
     assert ch._recipient_params("+12345678901") == {"recipient": ["+12345678901"]}
 
 
 def test_mention_helpers_and_account_id_aliases() -> None:
-    # _mention_id_candidates, _mention_span, _leading_placeholder_span
     assert "+1234567890" in SignalChannel._mention_id_candidates({"number": "+1234567890"})
     assert "some-uuid" in SignalChannel._mention_id_candidates({"uuid": "some-uuid"})
     assert SignalChannel._mention_span({"start": 0, "length": 5}) == (0, 5)
@@ -232,7 +221,6 @@ def test_mention_helpers_and_account_id_aliases() -> None:
     assert SignalChannel._leading_placeholder_span("") is None
     assert SignalChannel._leading_placeholder_span("hello") is None
 
-    # Account ID aliases
     ch = _make_channel(phone_number="+10000000000")
     assert ch._id_matches_account("+10000000000")
     assert ch._id_matches_account("10000000000")
@@ -243,7 +231,6 @@ def test_mention_helpers_and_account_id_aliases() -> None:
 
 
 def test_group_mention_detection_and_stripping() -> None:
-    # _should_respond_in_group
     ch_no_req = _make_channel(phone_number="+10000000000", group_enabled=True, require_mention=False)
     assert ch_no_req._should_respond_in_group("anything", []) is True
 
@@ -257,7 +244,6 @@ def test_group_mention_detection_and_stripping() -> None:
     assert ch._should_respond_in_group("\ufffc hello", []) is True
     assert ch._should_respond_in_group("hey +10000000000 help", []) is True
 
-    # _strip_bot_mention
     assert ch._strip_bot_mention("\ufffc hello", [{"number": "+10000000000", "start": 0, "length": 1}]) == "hello"
     assert ch._strip_bot_mention("\ufffc hello", [{"start": 0, "length": 1}]) == "hello"
     assert ch._strip_bot_mention("\ufffc hello", []) == "hello"
@@ -269,15 +255,15 @@ def test_group_buffer_context_size_validation_and_truncation() -> None:
     ch = _make_channel(group_buffer_size=5)
     assert ch._get_group_buffer_context("unknown") == ""
 
-    ch._add_to_group_buffer("g1", "Alice", "+1111", "first msg", 1000)
+    ch._add_to_group_buffer("g1", "Alice", "first msg")
     assert ch._get_group_buffer_context("g1") == ""
-    ch._add_to_group_buffer("g1", "Bob", "+2222", "second msg", 2000)
+    ch._add_to_group_buffer("g1", "Bob", "second msg")
     ctx = ch._get_group_buffer_context("g1")
     assert "first msg" in ctx and "second msg" not in ctx
 
     ch_small = _make_channel(group_buffer_size=3)
     for i in range(10):
-        ch_small._add_to_group_buffer("g1", "Alice", "+1111", f"msg{i}", i)
+        ch_small._add_to_group_buffer("g1", "Alice", f"msg{i}")
     assert len(ch_small._group_buffers["g1"]) == 3
 
     for bad_size in (0, -1):
@@ -285,13 +271,12 @@ def test_group_buffer_context_size_validation_and_truncation() -> None:
             _make_channel(group_buffer_size=bad_size)
 
     ch_trunc = _make_channel(group_buffer_size=5)
-    ch_trunc._add_to_group_buffer("g1", "Alice", "+1111", "x" * 500, 1000)
-    ch_trunc._add_to_group_buffer("g1", "Bob", "+2222", "short", 2000)
+    ch_trunc._add_to_group_buffer("g1", "Alice", "x" * 500)
+    ch_trunc._add_to_group_buffer("g1", "Bob", "short")
     assert len(ch_trunc._get_group_buffer_context("g1").split("Alice: ", 1)[1]) <= 200
 
 
 def test_allowlist_config_defaults_and_attachments_dir(tmp_path: Path) -> None:
-    # is_allowed matrix
     assert _make_channel(dm_enabled=True, dm_policy="allowlist").is_allowed("+19995550001") is False
     assert _make_channel(dm_enabled=False, group_enabled=False).is_allowed("+19995550001") is False
     for expected, sender_id, allowed_id in [
@@ -309,7 +294,6 @@ def test_allowlist_config_defaults_and_attachments_dir(tmp_path: Path) -> None:
     ch_grp = _make_channel(group_enabled=True, group_policy="allowlist", group_allow_from=["group-id-base64=="])
     assert "group-id-base64==" in ch_grp.config.allow_from
 
-    # Config defaults and allow_from aggregation
     default_cfg = SignalConfig(phone_number="+10000000000")
     assert default_cfg.dm.enabled is True
     assert default_cfg.dm.policy == "allowlist"
@@ -333,7 +317,6 @@ def test_allowlist_config_defaults_and_attachments_dir(tmp_path: Path) -> None:
     )
     assert "*" in wildcard_cfg.allow_from
 
-    # Attachments directory resolution
     assert _make_channel()._signal_attachments_dir() == Path.home() / ".local/share/signal-cli/attachments"
     assert _make_channel(attachments_dir=str(tmp_path / "custom"))._signal_attachments_dir() == tmp_path / "custom"
     assert _make_channel(attachments_dir="~/signal-attachments")._signal_attachments_dir() == Path.home() / "signal-attachments"
@@ -344,7 +327,6 @@ async def test_end_to_end_dm_and_group_bus_routing() -> None:
     async def noop_typing(chat_id):
         pass
 
-    # 1. Open DM policy publishes to bus
     ch1 = _make_channel(dm_enabled=True, dm_policy="open")
     ch1._start_typing = noop_typing  # type: ignore[method-assign]
     pub1: list[InboundMessage] = []
@@ -352,7 +334,6 @@ async def test_end_to_end_dm_and_group_bus_routing() -> None:
     await ch1._handle_receive_notification(_dm_envelope(source_number="+19995550001", message="hello"))
     assert len(pub1) == 1 and pub1[0].content == "hello" and pub1[0].sender_id == "+19995550001"
 
-    # 2. Denied allowlist DM triggers pairing (both alone and with group_policy="open")
     for group_open in (False, True):
         ch2 = _make_channel(
             dm_enabled=True, dm_policy="allowlist", dm_allow_from=[],
@@ -368,7 +349,6 @@ async def test_end_to_end_dm_and_group_bus_routing() -> None:
         sent_text = ch2._http.posts[0]["json"]["params"]["message"]  # type: ignore[attr-defined]
         assert "pairing" in sent_text.lower() or "pair" in sent_text.lower()
 
-    # 3. Open group policy publishes to bus
     ch3 = _make_channel(group_enabled=True, group_policy="open", require_mention=False)
     ch3._start_typing = noop_typing  # type: ignore[method-assign]
     pub3: list[InboundMessage] = []
@@ -388,12 +368,11 @@ def test_inbound_policy_dm_group_mention_and_buffer() -> None:
         message_text: str = "hi",
         mentions: list | None = None,
         sender_name: str | None = "Alice",
-        timestamp: int | None = 1000,
     ) -> tuple[bool, str]:
         return ch._check_inbound_policy(
             sender_id=sender_id, sender_number=sender_number, group_id=group_id,
             is_group_message=is_group_message, message_text=message_text,
-            mentions=mentions or [], sender_name=sender_name, timestamp=timestamp,
+            mentions=mentions or [], sender_name=sender_name,
         )
 
     assert call(_make_channel(dm_enabled=True, dm_policy="open")) == (True, "+19995550001")
@@ -422,12 +401,10 @@ def test_inbound_policy_dm_group_mention_and_buffer() -> None:
 
 @pytest.mark.asyncio
 async def test_dm_receive_policies_allowlist_variants_and_pairing(monkeypatch: pytest.MonkeyPatch) -> None:
-    # 1. Open DM accepted
     ch, handled = _make_channel_with_capture(dm_enabled=True, dm_policy="open")
     await ch._handle_receive_notification(_dm_envelope(source_number="+19995550001", message="hi"))
     assert len(handled) == 1 and handled[0]["chat_id"] == "+19995550001" and handled[0]["content"] == "hi"
 
-    # 2. Allowlist exact, wildcard, without-plus, with-plus, case-insensitive UUID, composite phone|uuid
     ch_exact, h_exact = _make_channel_with_capture(dm_enabled=True, dm_policy="allowlist", dm_allow_from=["+19995550001"])
     await ch_exact._handle_receive_notification(_dm_envelope(source_number="+19995550001"))
     assert len(h_exact) == 1
@@ -458,7 +435,6 @@ async def test_dm_receive_policies_allowlist_variants_and_pairing(monkeypatch: p
     ))
     assert len(h_comp) == 1
 
-    # 3. Rejected DM triggers pairing; approved paired sender allowed without allowlist entry
     ch_rej, h_rej = _make_channel_with_capture(dm_enabled=True, dm_policy="allowlist", dm_allow_from=["+10000000001"])
     ch_rej._http = _FakeHTTPClient()  # type: ignore[assignment]
     await ch_rej._handle_receive_notification(_dm_envelope(source_number="+19995550002"))
@@ -474,7 +450,6 @@ async def test_dm_receive_policies_allowlist_variants_and_pairing(monkeypatch: p
         assert ch_paired.is_allowed("19995550002") is True
         assert ch_paired.is_allowed("+19995559999") is False
 
-        # End-to-end paired DM delivers real message content through the bus
         bus_paired = MessageBus()
         published_paired: list[InboundMessage] = []
 
@@ -498,7 +473,6 @@ async def test_dm_receive_policies_allowlist_variants_and_pairing(monkeypatch: p
         assert published_paired[0].content == "hello paired"
         assert published_paired[0].chat_id == "+19995550002"
 
-    # 4. group.allow_from=['*'] must not bypass DM allowlist or suppress DM pairing reply
     bus_denied = MessageBus()
     published_denied: list[InboundMessage] = []
 
@@ -527,7 +501,6 @@ async def test_dm_receive_policies_allowlist_variants_and_pairing(monkeypatch: p
 
 @pytest.mark.asyncio
 async def test_dm_receive_ignored_envelopes_metadata_and_error_cleanup() -> None:
-    # 1. Disabled DM and ignored notification types produce no messages
     ch_dis, h_dis = _make_channel_with_capture(dm_enabled=False)
     await ch_dis._handle_receive_notification(_dm_envelope(source_number="+19995550001"))
     assert h_dis == []
@@ -548,7 +521,6 @@ async def test_dm_receive_ignored_envelopes_metadata_and_error_cleanup() -> None
         await ch._handle_receive_notification(ignored)
     assert handled == []
 
-    # 2. Metadata and UUID sender_id variant forwarded
     await ch._handle_receive_notification(_dm_envelope(
         source_number="+19995550001", source_uuid="uuid-abc", source_name="Alice", timestamp=9999,
     ))
@@ -557,7 +529,6 @@ async def test_dm_receive_ignored_envelopes_metadata_and_error_cleanup() -> None
     assert meta["sender_name"] == "Alice" and meta["timestamp"] == 9999 and meta["is_group"] is False
     assert "+19995550001" in handled[0]["sender_id"] and "uuid-abc" in handled[0]["sender_id"]
 
-    # 3. _stop_typing called when message handler raises
     ch_err = _make_channel(dm_enabled=True, dm_policy="open")
     typing_stopped: list[str] = []
 
@@ -579,7 +550,6 @@ async def test_dm_receive_ignored_envelopes_metadata_and_error_cleanup() -> None
 
 @pytest.mark.asyncio
 async def test_group_receive_policies_context_metadata_and_commands() -> None:
-    # 1. Disabled group and missing mention rejected
     ch_dis, h_dis = _make_channel_with_capture(group_enabled=False)
     await ch_dis._handle_receive_notification(_group_envelope(group_id="grp==", message="hi"))
     assert h_dis == []
@@ -588,7 +558,6 @@ async def test_group_receive_policies_context_metadata_and_commands() -> None:
     await ch_req._handle_receive_notification(_group_envelope(group_id="grp==", message="hey everyone"))
     assert h_req == []
 
-    # Mention triggers response
     ch_req._remember_account_id_alias("+10000000000")
     await ch_req._handle_receive_notification(_group_envelope(
         group_id="grp==", message="\ufffc hello",
@@ -596,7 +565,6 @@ async def test_group_receive_policies_context_metadata_and_commands() -> None:
     ))
     assert len(h_req) == 1
 
-    # 2. Allowlist exact, wildcard, and rejected
     ch_allow, h_allow = _make_channel_with_capture(
         group_enabled=True, group_policy="allowlist", group_allow_from=["grp=="], require_mention=False,
     )
@@ -615,7 +583,6 @@ async def test_group_receive_policies_context_metadata_and_commands() -> None:
     await ch_deny._handle_receive_notification(_group_envelope(group_id="grp==", message="hi"))
     assert h_deny == []
 
-    # 3. Group v2 ID, sender prefix, context prepending, metadata, and bot alias learning
     ch_open, h_open = _make_channel_with_capture(group_enabled=True, group_policy="open", require_mention=False)
     await ch_open._handle_receive_notification(_group_envelope(group_id="grpV2==", message="hi", use_v2=True))
     assert len(h_open) == 1 and h_open[0]["chat_id"] == "grpV2=="
@@ -630,7 +597,6 @@ async def test_group_receive_policies_context_metadata_and_commands() -> None:
     await ch_open._handle_receive_notification(_dm_envelope(source_number="+10000000000", source_uuid="new-bot-uuid"))
     assert ch_open._id_matches_account("new-bot-uuid")
 
-    # 4. Command forwarding in DM, group (bypasses mention requirement), and denied DM
     ch_cmd_dm, h_cmd_dm = _make_channel_with_capture(dm_enabled=True, dm_policy="open")
     await ch_cmd_dm._handle_receive_notification(_dm_envelope(source_number="+19995550001", message="/reset"))
     assert len(h_cmd_dm) == 1 and h_cmd_dm[0]["content"].strip() == "/reset"
@@ -648,12 +614,10 @@ async def test_group_receive_policies_context_metadata_and_commands() -> None:
 
 @pytest.mark.asyncio
 async def test_lifecycle_start_stop_and_sse_receive_loop() -> None:
-    # 1. start returns early when phone_number missing
     ch_missing = _make_channel(phone_number="")
     await ch_missing.start()
     assert ch_missing._running is False and ch_missing._http is None and ch_missing._sse_task is None
 
-    # 2. SSE dispatches valid envelope, skips invalid JSON frames, errors on non-200 or missing client
     ch_sse = _make_channel()
     ch_sse._running = True
     captured: list[dict] = []
@@ -684,7 +648,6 @@ async def test_lifecycle_start_stop_and_sse_receive_loop() -> None:
     with pytest.raises(RuntimeError, match="HTTP client not initialized"):
         await ch_sse._sse_receive_loop()
 
-    # 3. stop cancels SSE task, closes HTTP client, and is safe without SSE task
     ch_stop = _make_channel()
     cancelled = False
 
@@ -718,7 +681,6 @@ async def test_send_rpc_formatting_splitting_typing_and_errors() -> None:
         ch._http = client  # type: ignore[assignment]
         return ch, client
 
-    # 1. Plain text, DM recipient, group recipient, media attachments, empty skip
     ch, client = make_send()
     await ch.send(OutboundMessage(channel="signal", chat_id="+19995550001", content="hello"))
     assert len(client.posts) == 1
@@ -739,7 +701,6 @@ async def test_send_rpc_formatting_splitting_typing_and_errors() -> None:
     await ch.send(OutboundMessage(channel="signal", chat_id="+19995550001", content=""))
     assert len(client.posts) == before
 
-    # 2. Markdown textStyle and split-message style rebasing
     ch_md, client_md = make_send()
     await ch_md.send(OutboundMessage(channel="signal", chat_id="+19995550001", content="**bold**"))
     assert any("BOLD" in s for s in client_md.posts[0]["json"]["params"].get("textStyle", []))
@@ -761,7 +722,6 @@ async def test_send_rpc_formatting_splitting_typing_and_errors() -> None:
             s, ln, _ = entry.split(":", 2)
             assert int(s) + int(ln) <= len(chunk_text.encode("utf-16-le")) // 2
 
-    # 3. Progress message preserves typing; final message stops typing
     ch_type, _ = make_send()
     stopped: list[str] = []
 
@@ -777,7 +737,6 @@ async def test_send_rpc_formatting_splitting_typing_and_errors() -> None:
     await ch_type.send(OutboundMessage(channel="signal", chat_id="+19995550001", content="done"))
     assert "+19995550001" in stopped
 
-    # 4. Daemon error raises, _send_request increments ID, disconnected raises
     ch_err = _make_channel()
     ch_err._http = _FakeHTTPClient(default_response={"error": {"message": "fail"}})  # type: ignore[assignment]
     with pytest.raises(RuntimeError, match="signal-cli send failed"):

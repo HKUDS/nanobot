@@ -153,6 +153,61 @@ def _tool_message(result, tool_call_id: str) -> dict:
     ][0]
 
 
+async def _run_status_checks(name, arguments, outputs, *, followup=False):
+    provider, tools = MagicMock(), MagicMock()
+    tools.get_definitions.return_value = []
+    tools.execute = AsyncMock(side_effect=outputs)
+    replies = [
+        LLMResponse(content=None, tool_calls=[ToolCallRequest(id=str(i), name=name, arguments=args)])
+        for i, args in enumerate(arguments)
+    ]
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[*replies, LLMResponse(content="done")])
+
+    async def drain():
+        if followup and tools.execute.await_count == 3:
+            return [{"role": "user", "content": "Check again now.", "_meta": {"input_id": "followup"}}]
+        return []
+
+    result = await AgentRunner().run(make_run_spec(
+        provider, tools=tools, model="test-model", max_iterations=len(replies) + 1,
+        initial_messages=[{"role": "user", "content": "Check the status.", "_meta": {"input_id": "start"}}],
+        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS, injection_callback=drain,
+    ))
+    assert tools.execute.await_count == len(outputs)
+    requests = [call.kwargs["messages"] for call in provider.chat_stream_with_retry.await_args_list]
+    assert all(new[:len(old)] == old for old, new in zip(requests, requests[1:]))
+    return result, requests
+
+
+@pytest.mark.parametrize("followup", [False, True])
+async def test_repeated_command_adds_one_notice_without_interrupting_polling(followup):
+    result, requests = await _run_status_checks(
+        "exec", [{"command": "status"}] * 6, ["waiting"] * 6, followup=followup,
+    )
+    assert [_tool_message(result, str(i))["content"] for i in range(6)] == ["waiting"] * 6
+    (notice,) = [m for m in result.messages if m.get("_hidden_history")]
+    assert requests[6 if followup else 3][-1]["content"] == notice["content"]
+    assert result.messages[-1]["_meta"]["response_input_ids"] == ["followup" if followup else "start"]
+    if followup:
+        assert requests[3][-1]["content"] == "Check again now."
+
+
+@pytest.mark.parametrize(
+    "name, arguments, outputs",
+    [
+        ("exec", [{"command": "status"}] * 3, ["waiting", "waiting", "done"]),
+        ("exec", [{"command": f"status job-{i}"} for i in range(3)], ["waiting"] * 3),
+        ("exec_session", [{"session_id": "job"}] * 3, ["waiting"] * 3),
+        ("exec", [{"command": "status"}] * 3, [ToolResult.error("Error: permission denied")] * 3),
+    ],
+    ids=["progress", "different_commands", "session_poll", "denied"],
+)
+async def test_other_status_checks_leave_the_tool_result_last(name, arguments, outputs):
+    _, requests = await _run_status_checks(name, arguments, outputs)
+    assert requests[-1][-1]["role"] == "tool"
+    assert requests[-1][-1]["content"].startswith(outputs[-1])
+
+
 @pytest.mark.asyncio
 async def test_mcp_arguments_can_be_corrected_without_rewriting_model_history():
     from mcp.server.lowlevel import Server
@@ -235,7 +290,6 @@ async def test_mcp_arguments_can_be_corrected_without_rewriting_model_history():
 
 @pytest.mark.asyncio
 async def test_execute_tool_calls_errors_and_concurrency_batching():
-    # Preparation failure propagates without executing
     prep_tools = MagicMock()
     prep_tools.prepare_call.side_effect = RuntimeError("tool preparation failed")
     prep_tools.execute = AsyncMock()
@@ -251,7 +305,6 @@ async def test_execute_tool_calls_errors_and_concurrency_batching():
         )
     prep_tools.execute.assert_not_awaited()
 
-    # Cancellation propagates without firing on_execute_tool_error
     cancel_tools = MagicMock()
     cancel_tools.prepare_call.return_value = (None, {}, None)
     cancel_tools.execute = AsyncMock(side_effect=asyncio.CancelledError)
@@ -289,7 +342,6 @@ async def test_execute_tool_calls_errors_and_concurrency_batching():
         )
     assert hook_events == ["before"]
 
-    # Batches concurrent read-only tools before non-read-only work
     batch_tools = ToolRegistry()
     batch_events: list[str] = []
     batch_tools.register(_DelayTool("read_a", delay=0.05, read_only=True, shared_events=batch_events))
@@ -314,7 +366,6 @@ async def test_execute_tool_calls_errors_and_concurrency_batching():
     assert batch_events.index("end:read_b") < batch_events.index("start:write_a")
     assert batch_events[-2:] == ["start:write_a", "end:write_a"]
 
-    # Exclusive read-only tools are never batched with sibling read-only calls
     excl_tools = ToolRegistry()
     excl_events: list[str] = []
     excl_tools.register(_DelayTool("read_a", delay=0.03, read_only=True, shared_events=excl_events))
@@ -342,7 +393,6 @@ async def test_execute_tool_calls_errors_and_concurrency_batching():
 
 @pytest.mark.asyncio
 async def test_runner_rejects_near_miss_tool_names_and_invalid_provider_arguments():
-    # Near-miss tool name is rejected without executing and preserved in history
     provider = MagicMock()
     call_count = {"n": 0}
     captured_second_call: list[dict] = []
@@ -392,7 +442,6 @@ async def test_runner_rejects_near_miss_tool_names_and_invalid_provider_argument
     ][0]
     assert replayed_assistant["tool_calls"][0]["function"]["name"] == "readFile"
 
-    # OpenAI-compat invalid/non-object arguments are rejected without executing
     for arguments in ('{path:"notes.txt"}', "null"):
         with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
             parsed = OpenAICompatProvider()._parse({
@@ -418,7 +467,6 @@ async def test_runner_rejects_near_miss_tool_names_and_invalid_provider_argument
         assert events == []
         assert "parameters must be a JSON object" in _tool_message(res, "call_1")["content"]
 
-    # OpenAI Responses malformed string and array arguments are rejected without executing
     for bad_args in ("{bad", []):
         parsed = parse_response_output({
             "output": [{
@@ -441,7 +489,6 @@ async def test_runner_rejects_near_miss_tool_names_and_invalid_provider_argument
 
 @pytest.mark.asyncio
 async def test_runner_plugin_results_and_repeated_external_fetch_guard(tmp_path):
-    # Legacy entry-point string error plugin surfaces as error event
     legacy_dir = tmp_path / "legacy"
     legacy_dir.mkdir()
     legacy_provider = MagicMock()
@@ -467,7 +514,6 @@ async def test_runner_plugin_results_and_repeated_external_fetch_guard(tmp_path)
         {"name": "legacy_plugin", "status": "error", "detail": "Error: legacy plugin failed"}
     ]
 
-    # Structured ToolResult starting with "Error:" stays status="ok"
     structured_dir = tmp_path / "structured"
     structured_dir.mkdir()
     structured_provider = MagicMock()
@@ -498,7 +544,6 @@ async def test_runner_plugin_results_and_repeated_external_fetch_guard(tmp_path)
         }
     ]
 
-    # Repeated external fetch blocking preserves case sensitivity in path and query
     fetch_cases = [
         (["https://example.com"] * 3, 2),
         ([f"https://example.com/{path}" for path in ("API", "Api", "api")], 3),

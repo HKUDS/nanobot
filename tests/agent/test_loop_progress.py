@@ -4,11 +4,10 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from agent.session_helpers import make_agent_loop, run_session, save_completed_subagent
+from agent.session_helpers import make_agent_loop, run_session
 from nanobot.agent.context import TranscriptInput
 from nanobot.agent.hooks import create_file_edit_activity_hook
 from nanobot.agent.loop import AgentLoop
-from nanobot.agent.tools.context import current_request_context
 from nanobot.agent.tools.filesystem import WriteFileTool
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import (
@@ -23,10 +22,6 @@ from nanobot.bus.queue import MessageBus
 from nanobot.providers.base import LLMResponse, ToolCallRequest
 from nanobot.session.webui_turns import WebuiTurnCoordinator, WebuiTurnRoutePolicy
 from nanobot.utils.progress_events import output_events
-from nanobot.webui.metadata import (
-    WEBSOCKET_TURN_OWNER_METADATA_KEY,
-    WEBUI_TURN_METADATA_KEY,
-)
 
 
 def _make_loop(tmp_path: Path) -> AgentLoop:
@@ -72,7 +67,6 @@ class TestToolEventProgress:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        # 1. write_file and workspace_write emit start + end file edit events with unified diff
         for tool_name in ("write_file", "workspace_write"):
             ws = _case_dir(tmp_path, f"emit_{tool_name}")
             loop = _make_loop(ws)
@@ -94,7 +88,7 @@ class TestToolEventProgress:
                 LLMResponse(content="", tool_calls=[tool_call]),
                 LLMResponse(content="Done", tool_calls=[]),
             ])
-            loop.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, c=calls, **kw: next(c))
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, c=calls, **kw: next(c))
             file_events: list[dict] = []
 
             async def on_progress(
@@ -134,7 +128,6 @@ class TestToolEventProgress:
             assert (file_events[1]["added"], file_events[1]["deleted"]) == (2, 1)
             assert file_events[1]["diff"]["format"] == "unified"
 
-        # 2. Snapshot preparation is skipped when progress callback cannot emit file edits
         skip_ws = _case_dir(tmp_path, "skip_snapshot")
         loop = _make_loop(skip_ws)
         target = skip_ws / "foo.txt"
@@ -158,7 +151,7 @@ class TestToolEventProgress:
             LLMResponse(content="", tool_calls=[tool_call]),
             LLMResponse(content="Done", tool_calls=[]),
         ])
-        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
         loop.tools.get_definitions = MagicMock(return_value=[])
         loop.tools.prepare_call = MagicMock(
             return_value=(tool, {"path": "foo.txt", "content": "new\n"}, None),
@@ -187,7 +180,6 @@ class TestToolEventProgress:
         assert target.read_text(encoding="utf-8") == "new\n"
         prepare_file_edit_trackers.assert_not_called()
 
-        # 3. exec does not emit file edit progress events
         exec_ws = _case_dir(tmp_path, "exec_no_edit")
         exec_loop = _make_loop(exec_ws)
         exec_call = ToolCallRequest(
@@ -199,7 +191,7 @@ class TestToolEventProgress:
             LLMResponse(content="", tool_calls=[exec_call]),
             LLMResponse(content="Done", tool_calls=[]),
         ])
-        exec_loop.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(exec_calls))
+        exec_loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(exec_calls))
         exec_loop.tools.get_definitions = MagicMock(return_value=[])
         exec_loop.tools.prepare_call = MagicMock(
             return_value=(None, {"command": "printf hi > foo.txt"}, None),
@@ -226,7 +218,6 @@ class TestToolEventProgress:
 
     @pytest.mark.asyncio
     async def test_bus_tool_and_goal_progress_delivery(self, tmp_path: Path) -> None:
-        # 1. Bus progress delivers start and end tool activity events
         bus1 = MessageBus()
         provider1 = MagicMock()
         provider1.get_default_model.return_value = "test-model"
@@ -238,7 +229,7 @@ class TestToolEventProgress:
             LLMResponse(content="", tool_calls=[tool_call]),
             LLMResponse(content="Done", tool_calls=[]),
         ])
-        loop1.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
+        loop1.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
         loop1.tools.get_definitions = MagicMock(return_value=[])
         loop1.tools.prepare_call = MagicMock(return_value=(None, {"command": "ls"}, None))
         loop1.tools.execute = AsyncMock(return_value="file.txt")
@@ -276,7 +267,6 @@ class TestToolEventProgress:
         assert finish["phase"] == "end"
         assert finish["result"] == "file.txt"
 
-        # 2. Bus progress forwards file_edit_events without channel-specific branching
         bus2 = MessageBus()
         provider2 = MagicMock()
         provider2.get_default_model.return_value = "test-model"
@@ -301,7 +291,6 @@ class TestToolEventProgress:
         assert isinstance(forwarded.event, ProgressEvent)
         assert forwarded.event.file_edit_events == edit_events
 
-        # 3. /goal turn keeps file edit progress for WebUI
         from nanobot.goal.assembly import install_goal
 
         goal_ws = _case_dir(tmp_path, "goal_turn")
@@ -376,7 +365,6 @@ class TestToolEventProgress:
     async def test_streaming_channel_deltas_non_streaming_and_timeout_recovery(
         self, tmp_path: Path,
     ) -> None:
-        # 1. Non-streaming channel does not publish codex progress deltas
         bus1 = MessageBus()
         p1 = MagicMock()
         p1.get_default_model.return_value = "openai-codex/gpt-5.5"
@@ -396,7 +384,6 @@ class TestToolEventProgress:
         p1.chat_with_retry.assert_not_awaited()
         p1.chat_stream_with_retry.assert_awaited_once()
 
-        # 2. Streaming channel streams provider deltas for codex-style provider
         bus2 = MessageBus()
         p2 = MagicMock()
         p2.get_default_model.return_value = "openai-codex/gpt-5.5"
@@ -434,7 +421,6 @@ class TestToolEventProgress:
         assert turn_end_msgs[0].content == ""
         p2.chat_with_retry.assert_not_awaited()
 
-        # 3. Non-streamed finalization is delivered as regular message
         bus3 = MessageBus()
         p3 = MagicMock()
         p3.get_default_model.return_value = "openai-codex/gpt-5.5"
@@ -460,7 +446,6 @@ class TestToolEventProgress:
         assert regular_final[0].event is None
         assert p3.chat_stream_with_retry.await_count == 3
 
-        # 4. Stream timeout recovery continues in a new segment with a distinct stream_id
         bus4 = MessageBus()
         p4 = MagicMock()
         p4.get_default_model.return_value = "openai-codex/gpt-5.5"
@@ -505,7 +490,6 @@ class TestToolEventProgress:
 
     @pytest.mark.asyncio
     async def test_length_recovery_streaming_and_cancellation(self, tmp_path: Path) -> None:
-        # 1. Length recovery keeps one user-visible stream
         bus1 = MessageBus()
         p1 = MagicMock()
         p1.get_default_model.return_value = "test-model"
@@ -538,7 +522,6 @@ class TestToolEventProgress:
         assert [event.merge_next for event in endings1] == [True, False]
         assert {event.stream_id for event in [*deltas1, *endings1]} == {deltas1[0].stream_id}
 
-        # 2. Length recovery streams a non-delta terminal segment
         bus2 = MessageBus()
         p2 = MagicMock()
         p2.get_default_model.return_value = "test-model"
@@ -572,7 +555,6 @@ class TestToolEventProgress:
         assert len(final2) == 1
         assert isinstance(final2[0].event, StreamedResponseEvent)
 
-        # 3. Length recovery at max_tool_iterations=1 streams only the missing tail
         bus3 = MessageBus()
         p3 = MagicMock()
         p3.get_default_model.return_value = "test-model"
@@ -603,7 +585,6 @@ class TestToolEventProgress:
         assert {event.stream_id for event in [*deltas3, *endings3]} == {deltas3[0].stream_id}
         assert [message.content for message in final3] == ["partial\n\nsummary"]
 
-        # 4. Cancelled length recovery closes the merged stream
         bus4 = MessageBus()
         p4 = MagicMock()
         p4.get_default_model.return_value = "test-model"
@@ -632,8 +613,7 @@ class TestToolEventProgress:
         assert endings4[0].stream_id == endings4[1].stream_id
 
     @pytest.mark.asyncio
-    async def test_followup_after_truncation_and_late_subagent_turn(self, tmp_path: Path) -> None:
-        # 1. Followup after truncation starts a new stream (max_tool_iterations=1 and 2)
+    async def test_followup_after_truncation(self, tmp_path: Path) -> None:
         for max_iterations in (1, 2):
             ws = _case_dir(tmp_path, f"followup_iter_{max_iterations}")
             loop = _make_loop(ws)
@@ -661,7 +641,7 @@ class TestToolEventProgress:
                     await on_content_delta(answer)
                 return LLMResponse(content=answer, finish_reason="stop")
 
-            loop.provider.chat_stream_with_retry = chat
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat
             try:
                 await run_session(loop, InboundMessage(
                     channel="websocket", sender_id="u", chat_id="test", content="old question",
@@ -696,151 +676,10 @@ class TestToolEventProgress:
             finally:
                 await loop.aclose()
 
-        # 2. Independent late subagent result with queued websocket followup gets a complete WebUI turn
-        sub_ws = _case_dir(tmp_path, "late_subagent")
-        bus = MessageBus()
-        provider = MagicMock()
-        provider.get_default_model.return_value = "openai-codex/gpt-5.5"
-        first_request_started = asyncio.Event()
-        release_first_request = asyncio.Event()
-        requests: list[list[dict]] = []
-        request_contexts = []
-        tool_call = ToolCallRequest(id="call1", name="custom_tool", arguments={})
-        responses = iter([
-            LLMResponse(content="Checking", tool_calls=[tool_call]),
-            LLMResponse(content="The late result is ready", tool_calls=[]),
-        ])
-
-        async def subagent_chat(messages, on_content_delta=None, **kwargs):
-            requests.append([dict(message) for message in messages])
-            response = next(responses)
-            if len(requests) == 1:
-                first_request_started.set()
-                await release_first_request.wait()
-            await on_content_delta(response.content or "")
-            return response
-
-        provider.chat_stream_with_retry = subagent_chat
-        provider.chat_with_retry = AsyncMock()
-        sub_loop = make_agent_loop(
-            bus=bus, provider=provider, workspace=sub_ws, model="openai-codex/gpt-5.5",
-        )
-        _attach_webui_runtime_events(sub_loop, bus)
-        sub_loop.tools.get_definitions = MagicMock(return_value=[])
-        sub_loop.tools.prepare_call = MagicMock(return_value=(None, {}, None))
-
-        async def execute_tool(*args, **kwargs):
-            request_contexts.append(current_request_context())
-            return "ok"
-
-        sub_loop.tools.execute = execute_tool
-
-        session_key = "websocket:chat-a"
-        session = sub_loop.sessions.get_or_create(session_key)
-        session.add_message("user", "Run this in the background")
-        session.metadata["webui"] = True
-        sub_loop.sessions.save(session)
-        await save_completed_subagent(sub_loop, "sub-1", session_key)
-        dispatch = asyncio.create_task(run_session(sub_loop, InboundMessage(
-            channel="system",
-            sender_id="subagent",
-            chat_id=session_key,
-            content="Background research completed",
-            session_key_override=session_key,
-            metadata={
-                "injected_event": "subagent_result",
-                "subagent_task_id": "sub-1",
-            },
-        )))
-
-        await asyncio.wait_for(first_request_started.wait(), timeout=5)
-        await sub_loop._pending_queues[session_key].put(InboundMessage(
-            channel="websocket",
-            sender_id="user",
-            chat_id="chat-a",
-            content="Can you include the key detail?",
-            session_key_override=session_key,
-            metadata={WEBUI_TURN_METADATA_KEY: "followup"},
-        ))
-        release_first_request.set()
-        await asyncio.wait_for(dispatch, timeout=5)
-
-        outbound = await _drain_outbound(bus)
-        assert len(requests) == 2
-        assert requests[0][-1]["role"] == "user"
-        assert requests[0][-1]["content"].endswith("Background research completed")
-        assert any(
-            message.get("role") == "user"
-            and str(message.get("content")).startswith("Can you include the key detail?\n\n")
-            for message in requests[1]
-        )
-        assert len(request_contexts) == 1
-        request_ctx = request_contexts[0]
-        assert request_ctx is not None
-        assert request_ctx.metadata == {
-            "injected_event": "subagent_result",
-            "subagent_task_id": "sub-1",
-            "_history_generation": request_ctx.session_generation,
-        }
-        statuses = [
-            message.event.status for message in outbound if isinstance(message.event, GoalStatusEvent)
-        ]
-        assert statuses == ["running", "idle"]
-        assert [
-            message.content for message in outbound if isinstance(message.event, StreamDeltaEvent)
-        ] == ["Checking", "The late result is ready"]
-        assert [
-            message.metadata["response_input_ids"]
-            for message in outbound
-            if isinstance(message.event, StreamDeltaEvent)
-        ] == [[], ["user:followup"]]
-        assert any(isinstance(message.event, ProgressEvent) for message in outbound)
-        assert len([m for m in outbound if isinstance(m.event, TurnEndEvent)]) == 1
-        assert len([m for m in outbound if isinstance(m.event, StreamedResponseEvent)]) == 1
-        visible_events = [
-            message
-            for message in outbound
-            if isinstance(
-                message.event,
-                GoalStatusEvent
-                | ProgressEvent
-                | StreamDeltaEvent
-                | StreamEndEvent
-                | StreamedResponseEvent
-                | TurnEndEvent,
-            )
-        ]
-        assert visible_events
-        turn_ids = {message.metadata.get(WEBUI_TURN_METADATA_KEY) for message in visible_events}
-        assert len(turn_ids) == 1
-        turn_id = turn_ids.pop()
-        assert isinstance(turn_id, str)
-        assert turn_id.startswith("subagent:")
-        owners = {message.metadata.get(WEBSOCKET_TURN_OWNER_METADATA_KEY) for message in visible_events}
-        assert len(owners) == 1
-        assert isinstance(owners.pop(), str)
-        assert all(
-            (message.channel, message.chat_id) == ("websocket", "chat-a")
-            and message.metadata.get("webui") is True
-            and message.metadata.get("_wants_stream") is True
-            and set(message.metadata) <= {
-                "webui",
-                "_wants_stream",
-                WEBSOCKET_TURN_OWNER_METADATA_KEY,
-                WEBUI_TURN_METADATA_KEY,
-                "_history_generation",
-                "latency_ms",
-                "response_input_ids",
-            }
-            for message in visible_events
-        )
-        provider.chat_with_retry.assert_not_awaited()
-
     @pytest.mark.asyncio
     async def test_turn_end_marker_on_websocket_error_and_other_channels(
         self, tmp_path: Path,
     ) -> None:
-        # 1. Websocket dispatch publishes final turn end marker after response
         bus1 = MessageBus()
         p1 = MagicMock()
         p1.get_default_model.return_value = "test-model"
@@ -863,7 +702,6 @@ class TestToolEventProgress:
         assert turn_end_msgs[0].chat_id == "chat1"
         assert out1.index(done_msgs[0]) < out1.index(turn_end_msgs[0])
 
-        # 2. Websocket dispatch publishes failed TurnEndEvent before idle status after error
         bus2 = MessageBus()
         p2 = MagicMock()
         p2.get_default_model.return_value = "test-model"
@@ -891,7 +729,6 @@ class TestToolEventProgress:
         assert [m.event.status for m in statuses if isinstance(m.event, GoalStatusEvent)] == ["idle"]
         assert out2.index(err_turn_ends[0]) < out2.index(statuses[-1])
 
-        # 3. Non-websocket dispatch does not publish turn end marker
         bus3 = MessageBus()
         p3 = MagicMock()
         p3.get_default_model.return_value = "test-model"

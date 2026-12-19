@@ -2,24 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import json
-from unittest.mock import MagicMock
 
 import pytest
 
 from nanobot.agent.tools.context import RequestContext, request_context
 from nanobot.agent.tools.cron import CronTool
 from nanobot.agent.tools.message import MessageTool
-from nanobot.agent.tools.subagent import SubagentTool
 from nanobot.cron.service import CronService
-from nanobot.providers.base import GenerationSettings, LLMProvider
 from nanobot.runtime_context import RUNTIME_CONTEXT_INPUT_META, RuntimeContextBlock
-from nanobot.utils.llm_runtime import LLMRuntime
-
-
-def _runtime(model: str = "test-model") -> LLMRuntime:
-    provider = MagicMock(spec=LLMProvider)
-    provider.generation = GenerationSettings()
-    return LLMRuntime.capture(provider, model, context_window_tokens=128_000)
 
 
 @pytest.mark.asyncio
@@ -53,74 +43,6 @@ async def test_message_tool_keeps_task_local_context() -> None:
     assert len(seen) == 2
     assert ("feishu", "chat-a", "one") in seen
     assert ("email", "chat-b", "two") in seen
-
-
-@pytest.mark.asyncio
-async def test_subagent_tool_keeps_task_local_context() -> None:
-    seen: list[tuple[str, str, str, str | None, str | None, str | None]] = []
-    entered = asyncio.Event()
-    release = asyncio.Event()
-
-    class _Manager:
-        max_concurrent_subagents = 1
-
-        def get_running_count(self) -> int:
-            return 0
-
-        async def spawn(
-            self,
-            *,
-            task: str,
-            runtime: LLMRuntime,
-            label: str | None,
-            origin_channel: str,
-            origin_chat_id: str,
-            session_key: str,
-            origin_message_id: str | None = None,
-            origin_turn_id: str | None = None,
-            session_generation: str | None = None,
-            temperature: float | None = None,
-            workspace_scope=None,
-            session_policy=None,
-        ) -> str:
-            seen.append((origin_channel, origin_chat_id, session_key, origin_message_id, origin_turn_id, session_generation))
-            return f"{origin_channel}:{origin_chat_id}:{task}"
-
-    tool = SubagentTool(_Manager())
-
-    async def task_one() -> str:
-        with request_context(RequestContext(
-            channel="whatsapp",
-            chat_id="chat-a",
-            message_id="msg-a",
-            turn_id="turn-a",
-            session_generation="generation-a",
-            runtime=_runtime("model-a"),
-        )):
-            entered.set()
-            await release.wait()
-            return await tool.execute(action="create", task="one")
-
-    async def task_two() -> str:
-        await entered.wait()
-        with request_context(RequestContext(
-            channel="telegram",
-            chat_id="chat-b",
-            message_id="msg-b",
-            turn_id="turn-b",
-            session_generation="generation-b",
-            runtime=_runtime("model-b"),
-        )):
-            release.set()
-            return await tool.execute(action="create", task="two")
-
-    result_one, result_two = await asyncio.gather(task_one(), task_two())
-
-    assert result_one == "whatsapp:chat-a:one"
-    assert result_two == "telegram:chat-b:two"
-    assert len(seen) == 2
-    assert ("whatsapp", "chat-a", "whatsapp:chat-a", "msg-a", "turn-a", "generation-a") in seen
-    assert ("telegram", "chat-b", "telegram:chat-b", "msg-b", "turn-b", "generation-b") in seen
 
 
 @pytest.mark.asyncio
@@ -175,41 +97,6 @@ async def test_message_tool_default_values_without_request_context() -> None:
     result = await tool.execute(content="hi")
     assert result == "Message sent to discord:general"
     assert seen == [("discord", "general", "hi")]
-
-
-@pytest.mark.asyncio
-async def test_subagent_tool_rejects_missing_request_runtime() -> None:
-    seen: list[tuple[str, str, str]] = []
-
-    class _Manager:
-        max_concurrent_subagents = 1
-
-        def get_running_count(self) -> int:
-            return 0
-
-        async def spawn(
-            self,
-            *,
-            task,
-            runtime,
-            label,
-            origin_channel,
-            origin_chat_id,
-            session_key,
-            origin_message_id=None,
-            temperature=None,
-            workspace_scope=None,
-            session_policy=None,
-        ):
-            seen.append((origin_channel, origin_chat_id, session_key))
-            return "ok"
-
-    tool = SubagentTool(_Manager())
-
-    result = await tool.execute(action="create", task="test")
-    assert result == "Error: create requires an active model runtime"
-    assert result.is_error
-    assert seen == []
 
 
 @pytest.mark.asyncio

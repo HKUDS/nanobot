@@ -1,11 +1,10 @@
-import type { CanonicalRunSnapshot } from "./nanobot-client";
+import type { CanonicalRunSnapshot } from "../../../packages/client-core/client-run-ledger";
 import type { WebuiThreadPersistedPayload } from "./types";
 
 export function persistedCanonicalRunState(body: WebuiThreadPersistedPayload): {
   completedTurnIds: string[];
   snapshot: CanonicalRunSnapshot;
 } {
-  // User identities and explicit completion are wire facts, not rendered messages.
   const snapshot: CanonicalRunSnapshot = {
     observedTurnIds: Array.from(new Set(body.events.flatMap((event) => (
       event.event === "user_message" && event.turn_id ? [event.turn_id] : []

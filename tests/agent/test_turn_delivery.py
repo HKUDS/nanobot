@@ -51,7 +51,16 @@ async def test_internal_compaction_suppression_and_legacy_websocket_delivery() -
                         "user-compact", "succeeded",
                     )
 
-    # Automatic compaction reaches a legacy websocket session without saved route metadata
+    factory = TurnDeliveryFactory(MessageBus())
+    email = InboundMessage(channel="email", sender_id="user", chat_id="chat", content="report",
+                           metadata={"subject": "Status", "force_send": True})
+    metadata = {}
+    factory.create(email, email.session_key).remember_session_route(metadata)
+    assert metadata["_compaction_route"]["metadata"] == email.metadata
+    idle = factory.session_events(email.session_key, metadata, generation="generation")
+    await idle.emit(ContextCompactionEvent("email-compact", "succeeded"))
+    assert "force_send" not in factory.bus.outbound.get_nowait().metadata
+
     legacy_factory = TurnDeliveryFactory(MessageBus())
     event = ContextCompactionEvent(compaction_id="compact-1", phase="succeeded")
     sink = legacy_factory.session_events("websocket:chat", {}, generation="generation")
@@ -99,7 +108,6 @@ async def test_session_route_compaction_delivery_and_route_stickiness() -> None:
         ] * 2, key
         assert [outbound.event for outbound in outbounds] == [automatic, notified], key
 
-    # Idle compaction keeps its original route even when the saved session route changes
     sticky_factory = TurnDeliveryFactory(MessageBus())
     sticky_key = "sdk:workflow"
     sticky_metadata: dict = {}
@@ -126,7 +134,6 @@ async def test_session_route_compaction_delivery_and_route_stickiness() -> None:
 
 @pytest.mark.asyncio
 async def test_retry_status_delivery_and_turn_completion_isolation() -> None:
-    # Scoped channel retry event delivery
     scoped_bus = MessageBus()
     scoped_msg = InboundMessage(
         channel="websocket",
@@ -150,7 +157,6 @@ async def test_retry_status_delivery_and_turn_completion_isolation() -> None:
     assert outbound.event.next_retry_at == 123.5
     assert outbound.metadata[WEBUI_TURN_METADATA_KEY] == "turn-1"
 
-    # Background retry status is suppressed across channels
     for channel in ("telegram", "cli", "websocket"):
         bg_factory = TurnDeliveryFactory(MessageBus())
         bg_delivery = bg_factory.create(
@@ -161,7 +167,6 @@ async def test_retry_status_delivery_and_turn_completion_isolation() -> None:
         await bg_delivery.events.emit(RetryStatusEvent("waiting", 1, 4, "connection"))
         assert bg_factory.bus.outbound.empty(), channel
 
-    # Model error maps to failed TurnCompleted without outbound message
     err_bus = MessageBus()
     err_seen: list[TurnCompleted] = []
     err_bus.subscribe(err_seen.append, TurnCompleted)
@@ -175,7 +180,6 @@ async def test_retry_status_delivery_and_turn_completion_isolation() -> None:
     assert err_seen[0].failure_error_kind == "billing"
     assert err_bus.outbound_size == 0
 
-    # Retry exhaustion completion is isolated between turns in one session
     iso_bus = MessageBus()
     iso_seen: list[TurnCompleted] = []
     iso_bus.subscribe(iso_seen.append, TurnCompleted)
@@ -199,7 +203,6 @@ async def test_retry_status_delivery_and_turn_completion_isolation() -> None:
         for event in iso_seen
     ] == [("second", None), ("first", 4)]
 
-    # Next model request clears prior retry exhaustion within the same turn
     class Provider(LLMProvider):
         async def chat(self, **kwargs):
             return LLMResponse(content="payment required", finish_reason="error", error_status_code=402)
@@ -228,7 +231,6 @@ async def test_retry_status_delivery_and_turn_completion_isolation() -> None:
 async def test_websocket_turn_ownership_and_active_projection_stack(tmp_path: Path) -> None:
     from nanobot.session import webui_turns as wth
 
-    # Distinct internal owners replace spoofed metadata
     distinct_factory = TurnDeliveryFactory(
         MessageBus(),
         route_policy=WebuiTurnRoutePolicy(SessionManager(tmp_path / "distinct" / "sessions")),
@@ -259,7 +261,6 @@ async def test_websocket_turn_ownership_and_active_projection_stack(tmp_path: Pa
     assert first_spoofed.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY] == first_owner
     assert second_spoofed.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY] == second_owner
 
-    # Registered ingress owner is reused
     queued_owner = wth.register_queued_websocket_turn_if_idle("chat-queued", "turn-queued")
     assert queued_owner is not None
     queued_msg = InboundMessage(
@@ -283,7 +284,6 @@ async def test_websocket_turn_ownership_and_active_projection_stack(tmp_path: Pa
     finally:
         wth.clear_websocket_turn_if_current("chat-queued", queued_owner)
 
-    # Same chat across different sessions restores previous active projection on pop
     proj_factory = TurnDeliveryFactory(
         MessageBus(),
         route_policy=WebuiTurnRoutePolicy(SessionManager(tmp_path / "projection" / "sessions")),
@@ -333,14 +333,13 @@ async def test_websocket_turn_ownership_and_active_projection_stack(tmp_path: Pa
 
 
 @pytest.mark.asyncio
-async def test_webui_route_policy_internal_inputs_subagents_and_stale_generation(
+async def test_webui_route_policy_internal_inputs_and_stale_generation(
     tmp_path: Path,
 ) -> None:
     from nanobot.session import webui_turns as wth
     from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
     from nanobot.session.sqlite_store import SessionConflictError
 
-    # Internal user input uses the persisted webui route
     internal_sessions = SessionManager(tmp_path / "internal_user" / "sessions")
     target_session = internal_sessions.get_or_create("websocket:target")
     target_session.metadata["webui"] = True
@@ -367,63 +366,6 @@ async def test_webui_route_policy_internal_inputs_subagents_and_stale_generation
     )
     await internal_sessions.state.aclose()
 
-    # Late subagent route requires webui-owned session
-    subagent_dir = tmp_path / "late_subagent"
-    subagent_dir.mkdir()
-    subagent_sessions = SessionManager(subagent_dir)
-    subagent_factory = TurnDeliveryFactory(
-        MessageBus(),
-        route_policy=WebuiTurnRoutePolicy(subagent_sessions),
-    )
-    session_key = "websocket:chat-a"
-    sub_msg = InboundMessage(
-        channel="system",
-        sender_id="subagent",
-        chat_id=session_key,
-        content="Background research completed",
-        session_key_override=session_key,
-        metadata={
-            "injected_event": "subagent_result",
-            "subagent_task_id": "sub-1",
-        },
-    )
-    hidden_route = subagent_factory.create(sub_msg, session_key).route
-    assert hidden_route.channel == "websocket"
-    assert hidden_route.chat_id == "chat-a"
-    assert hidden_route.metadata == {}
-    assert hidden_route.publish_lifecycle is False
-
-    owned_session = subagent_sessions.get_or_create(session_key)
-    owned_session.metadata["webui"] = True
-    subagent_sessions.save(owned_session)
-    await subagent_sessions.state.read(session_key)
-    first_visible_route = subagent_factory.create(sub_msg, session_key).route
-    second_visible_route = subagent_factory.create(sub_msg, session_key).route
-    assert first_visible_route.publish_lifecycle is True
-    assert set(first_visible_route.metadata) == {
-        "webui",
-        "_wants_stream",
-        WEBSOCKET_TURN_OWNER_METADATA_KEY,
-        WEBUI_TURN_METADATA_KEY,
-    }
-    assert first_visible_route.metadata["webui"] is True
-    assert first_visible_route.metadata["_wants_stream"] is True
-    first_turn_id = first_visible_route.metadata[WEBUI_TURN_METADATA_KEY]
-    second_turn_id = second_visible_route.metadata[WEBUI_TURN_METADATA_KEY]
-    assert first_turn_id.startswith("subagent:")
-    assert second_turn_id.startswith("subagent:")
-    assert first_turn_id != second_turn_id
-    assert (
-        first_visible_route.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY]
-        != second_visible_route.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY]
-    )
-    assert sub_msg.metadata == {
-        "injected_event": "subagent_result",
-        "subagent_task_id": "sub-1",
-    }
-    await subagent_sessions.state.aclose()
-
-    # Cross-session display route binds target history generation and rejects stale lifetime
     stale_dir = tmp_path / "stale_gen"
     stale_dir.mkdir()
     stale_sessions = SessionManager(stale_dir)

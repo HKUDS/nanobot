@@ -48,7 +48,6 @@ describe("completed turn event ordering", () => {
   afterEach(cleanup);
 
   it("handles stale pending history, optimistic activity clocks, canonical owner restore, and steering-settled guesses", () => {
-    // Does not restore busy state from pending history delivered after completion.
     {
       const { socket, client, wrapper, running } = setup();
       const staleHistory: UIMessage[] = [{
@@ -79,7 +78,6 @@ describe("completed turn event ordering", () => {
       cleanup();
     }
 
-    // Shares optimistic activity before a gateway start clock exists.
     {
       const { socket, client, wrapper } = setup();
       const status = vi.fn();
@@ -104,7 +102,6 @@ describe("completed turn event ordering", () => {
       cleanup();
     }
 
-    // Restores the canonical owner rather than a steering input at the history tail.
     {
       const { socket, client, wrapper } = setup();
       const initial: UIMessage[] = [{
@@ -123,7 +120,6 @@ describe("completed turn event ordering", () => {
       cleanup();
     }
 
-    // Settles a local new-run guess admitted as steering of an already completed owner.
     {
       const { socket, client, wrapper, running } = setup();
       const { result, unmount } = renderHook(
@@ -148,6 +144,26 @@ describe("completed turn event ordering", () => {
       client.close();
       cleanup();
     }
+  });
+
+  it("keeps a stop pending across navigation until the run ends or the connection closes", () => {
+    const { socket, client, wrapper, running } = setup();
+    const send = vi.spyOn(client, "sendMessage");
+    const { result, rerender, unmount } = renderHook((chat) => useNanobotStream(chat, EMPTY_MESSAGES), {
+      wrapper, initialProps: CHAT_ID,
+    });
+    act(() => socket.receive(running));
+    act(() => result.current.stop());
+    rerender("other");
+    expect(result.current.stopPending).toBe(false);
+    rerender(CHAT_ID);
+    expect(result.current.stopPending).toBe(true);
+    act(() => result.current.stop());
+    expect(send).toHaveBeenCalledTimes(1);
+    act(() => client.close());
+    expect(result.current.stopPending).toBe(false);
+    expect(result.current.isStreaming).toBe(true);
+    unmount();
   });
 
   it("keeps all terminal completion kinds durable despite late lifecycle and ownership frames", () => {
@@ -221,7 +237,6 @@ describe("completed turn event ordering", () => {
   });
 
   it("preserves final answers arriving after idle and sends queued composer guidance once when completion is batched", () => {
-    // Preserves a final answer and turn outcome arriving after idle.
     {
       const { socket, client, wrapper, running } = setup();
       const onTurnEnd = vi.fn();
@@ -243,7 +258,6 @@ describe("completed turn event ordering", () => {
       cleanup();
     }
 
-    // Sends queued guidance once when completion and an old broadcast are batched.
     {
       const { socket, client, running } = setup();
       const onSend = vi.fn();

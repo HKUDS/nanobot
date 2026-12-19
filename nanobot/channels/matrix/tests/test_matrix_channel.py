@@ -109,7 +109,6 @@ class _FakeAsyncClient:
         self.join_calls.append(room_id)
 
     async def _send(self, response_class, method, path, data=None, **kwargs):
-        """Minimal mock for nio's ``_send`` used by ``_join_room_safe``."""
         if response_class is JoinResponse and method == "POST" and "/join/" in path:
             encoded = path.split("/join/")[1].split("?")[0]
             room_id = unquote(encoded)
@@ -372,7 +371,6 @@ async def test_start_and_stop_lifecycle(monkeypatch, tmp_path) -> None:
         coro.close()
         return _DummyTask()
 
-    # Start with E2EE + proxy enabled and missing device_id skips load_store.
     case_e2ee = tmp_path / "e2ee"
     case_e2ee.mkdir()
     clients: list[_FakeAsyncClient] = []
@@ -407,7 +405,6 @@ async def test_start_and_stop_lifecycle(monkeypatch, tmp_path) -> None:
         assert len(clients[0].response_callbacks) == 4
         await channel.stop()
 
-    # Start with E2EE explicitly disabled.
     case_no_e2ee = tmp_path / "no_e2ee"
     case_no_e2ee.mkdir()
     clients.clear()
@@ -427,7 +424,6 @@ async def test_start_and_stop_lifecycle(monkeypatch, tmp_path) -> None:
         assert clients[0].config.encryption_enabled is False
         await channel.stop()
 
-    # Stop halts sync_forever before closing without cancelling task directly.
     channel, client = _make_channel(device_id="DEVICE")
     task = _DummyTask()
     channel._sync_task = task
@@ -502,7 +498,6 @@ async def test_sync_error_handling_and_loop_backoff(monkeypatch) -> None:
 async def test_sas_verification_start_authorization_and_device_binding(monkeypatch) -> None:
     _patch_key_verification_events(monkeypatch)
 
-    # Allowed sender accepted without eagerly sharing key.
     channel, client = _make_channel(
         allow_from=["@alice:matrix.org"], e2ee_enabled=True, sas_verification=True
     )
@@ -513,7 +508,6 @@ async def test_sas_verification_start_authorization_and_device_binding(monkeypat
     assert sas.share_key_called is False
     assert client.to_device_calls == []
 
-    # Denied sender ignored.
     channel, client = _make_channel(
         allow_from=["@alice:matrix.org"], e2ee_enabled=True, sas_verification=True
     )
@@ -524,14 +518,12 @@ async def test_sas_verification_start_authorization_and_device_binding(monkeypat
     assert client.accept_key_verification_calls == []
     assert client.to_device_calls == []
 
-    # Ignored when sas_verification disabled.
     channel, client = _make_channel(allow_from=["@alice:matrix.org"], sas_verification=False)
     client.key_verifications["tx1"] = _FakeSas()
     await channel._handle_key_verification_event(_FakeKeyVerificationStart())
     assert client.accept_key_verification_calls == []
     assert client.to_device_calls == []
 
-    # Start must match requested device_id when preceded by a request.
     monkeypatch.setattr(matrix_module.time, "time", lambda: 1_000.0)
     channel, client = _make_channel(
         allow_from=["@alice:matrix.org"], e2ee_enabled=True, sas_verification=True
@@ -556,7 +548,6 @@ async def test_sas_verification_start_authorization_and_device_binding(monkeypat
 async def test_sas_verification_request_ready_validation_and_bounds(monkeypatch) -> None:
     monkeypatch.setattr(matrix_module.time, "time", lambda: 1_000.0)
 
-    # Allowed request sends ready to requesting device and records pending entry.
     channel, client = _make_channel(
         allow_from=["@alice:matrix.org"], e2ee_enabled=True, sas_verification=True
     )
@@ -581,7 +572,6 @@ async def test_sas_verification_request_ready_validation_and_bounds(monkeypatch)
     }
     assert channel._sas_verification_requests["tx1"].device_id == "ALICEDEVICE"
 
-    # Untrusted sender, unsupported method, stale timestamp, and future timestamp are rejected.
     invalid_cases = [
         ("@mallory:matrix.org", ["m.sas.v1"], 1_000_000),
         ("@alice:matrix.org", ["m.qr_code.scan.v1"], 1_000_000),
@@ -605,7 +595,6 @@ async def test_sas_verification_request_ready_validation_and_bounds(monkeypatch)
         assert client.to_device_calls == [], (sender, methods, timestamp)
         assert channel._sas_verification_requests == {}, (sender, methods, timestamp)
 
-    # Unsolicited ready event without bot-initiated flow is ignored.
     channel, client = _make_channel(allow_from=["@alice:matrix.org"], sas_verification=True)
     await channel._handle_key_verification_event(
         _unknown_verification_event(
@@ -617,7 +606,6 @@ async def test_sas_verification_request_ready_validation_and_bounds(monkeypatch)
     assert client.to_device_calls == []
     assert channel._sas_verification_requests == {}
 
-    # Pending requests map is bounded and evicts oldest entry.
     channel, client = _make_channel(
         allow_from=["@alice:matrix.org"], e2ee_enabled=True, sas_verification=True
     )
@@ -642,7 +630,6 @@ async def test_sas_verification_key_mac_and_done_flow(monkeypatch) -> None:
     _patch_key_verification_events(monkeypatch)
     monkeypatch.setattr(matrix_module.time, "time", lambda: 1_000.0)
 
-    # Key event flushes pending to-device messages then confirms SAS.
     channel, client = _make_channel(
         allow_from=["@alice:matrix.org"], e2ee_enabled=True, sas_verification=True
     )
@@ -651,7 +638,6 @@ async def test_sas_verification_key_mac_and_done_flow(monkeypatch) -> None:
     assert client.confirm_short_auth_string_calls == ["tx1"]
     assert client.operation_calls == ["send_pending", "confirm:tx1"]
 
-    # MAC event without Element request does not resend MAC.
     channel, client = _make_channel(allow_from=["@alice:matrix.org"], sas_verification=True)
     sas = _FakeSas(verified=True)
     client.key_verifications["tx1"] = sas
@@ -659,7 +645,6 @@ async def test_sas_verification_key_mac_and_done_flow(monkeypatch) -> None:
     assert sas.get_mac_called is False
     assert client.to_device_calls == []
 
-    # MAC event following an Element request sends done and clears pending request.
     channel, client = _make_channel(
         allow_from=["@alice:matrix.org"], e2ee_enabled=True, sas_verification=True
     )
@@ -684,7 +669,6 @@ async def test_sas_verification_key_mac_and_done_flow(monkeypatch) -> None:
     assert done.content == {"transaction_id": "tx1"}
     assert channel._sas_verification_requests == {}
 
-    # Done event clears matching pending request without sending another message.
     channel, client = _make_channel(
         allow_from=["@alice:matrix.org"], e2ee_enabled=True, sas_verification=True
     )
@@ -736,7 +720,6 @@ async def test_room_invites_and_sync_fallback_authorization() -> None:
 async def test_inbound_message_filtering_and_typing_triggers() -> None:
     room = SimpleNamespace(room_id="!room:matrix.org", display_name="Test room")
 
-    # Allowed sender sets typing and dispatches.
     channel, client = _make_channel()
     handled = _attach_handle_spy(channel)
     await channel._on_message(
@@ -745,14 +728,12 @@ async def test_inbound_message_filtering_and_typing_triggers() -> None:
     assert [entry["sender_id"] for entry in handled] == ["@alice:matrix.org"]
     assert client.typing_calls == [("!room:matrix.org", True, TYPING_NOTICE_TIMEOUT_MS)]
 
-    # Self message skipped without typing.
     channel, client = _make_channel()
     await channel._on_message(
         room, SimpleNamespace(sender="@bot:matrix.org", body="Hello", source={})
     )
     assert client.typing_calls == []
 
-    # Denied sender skipped without typing.
     channel, client = _make_channel(allow_from=["@bob:matrix.org"])
     handled = _attach_handle_spy(channel)
     await channel._on_message(
@@ -761,7 +742,6 @@ async def test_inbound_message_filtering_and_typing_triggers() -> None:
     assert handled == []
     assert client.typing_calls == []
 
-    # Pre-startup text event skipped while post-startup event processed.
     channel, client = _make_channel()
     channel._started_at_ms = 1_000_000
     handled = _attach_handle_spy(channel)
@@ -776,7 +756,6 @@ async def test_inbound_message_filtering_and_typing_triggers() -> None:
     assert [entry["sender_id"] for entry in handled] == ["@alice:matrix.org"]
     assert client.typing_calls == [("!room:matrix.org", True, TYPING_NOTICE_TIMEOUT_MS)]
 
-    # Pre-startup media event skipped without typing.
     channel, client = _make_channel()
     channel._started_at_ms = 1_000_000
     handled = _attach_handle_spy(channel)
@@ -818,7 +797,6 @@ async def test_typing_keepalive_refreshes_periodically(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_send_typing_keepalive_and_error_cleanup() -> None:
-    # Regular send with E2EE sends ignore_unverified_devices=True and clears typing.
     channel, client = _make_channel(e2ee_enabled=True)
     await channel.send(OutboundMessage(channel="matrix", chat_id="!room:matrix.org", content="Hi"))
     assert len(client.room_send_calls) == 1
@@ -830,7 +808,6 @@ async def test_send_typing_keepalive_and_error_cleanup() -> None:
     assert client.room_send_calls[0]["ignore_unverified_devices"] is True
     assert client.typing_calls[-1] == ("!room:matrix.org", False, TYPING_NOTICE_TIMEOUT_MS)
 
-    # Regular send stops an active typing keepalive task.
     channel, client = _make_channel()
     channel._running = True
     await channel._start_typing_keepalive("!room:matrix.org")
@@ -839,7 +816,6 @@ async def test_send_typing_keepalive_and_error_cleanup() -> None:
     assert "!room:matrix.org" not in channel._typing_tasks
     assert client.typing_calls[-1] == ("!room:matrix.org", False, TYPING_NOTICE_TIMEOUT_MS)
 
-    # Progress send keeps typing keepalive running until stop.
     channel, client = _make_channel()
     channel._running = True
     await channel._start_typing_keepalive("!room:matrix.org")
@@ -856,7 +832,6 @@ async def test_send_typing_keepalive_and_error_cleanup() -> None:
     assert client.typing_calls[-1] == ("!room:matrix.org", True, TYPING_NOTICE_TIMEOUT_MS)
     await channel.stop()
 
-    # Failed send still clears typing before propagating exception.
     channel, client = _make_channel()
     client.raise_on_send = True
     with pytest.raises(RuntimeError, match="send failed"):
@@ -882,7 +857,6 @@ async def test_group_policies_mention_allowlist_and_room_mentions() -> None:
         source={"content": {"m.mentions": {"room": True}}},
     )
 
-    # Mention policy rejects plain group message, accepts bot mention, allows DMs.
     channel, client = _make_channel(group_policy="mention")
     handled = _attach_handle_spy(channel)
     await channel._on_message(group_room, plain_event)
@@ -899,7 +873,6 @@ async def test_group_policies_mention_allowlist_and_room_mentions() -> None:
     assert [entry["sender_id"] for entry in handled] == ["@alice:matrix.org"]
     assert client.typing_calls == [("!dm:matrix.org", True, TYPING_NOTICE_TIMEOUT_MS)]
 
-    # Room mention requires allow_room_mentions opt-in.
     channel, client = _make_channel(group_policy="mention")
     handled = _attach_handle_spy(channel)
     channel.config.allow_room_mentions = False
@@ -912,7 +885,6 @@ async def test_group_policies_mention_allowlist_and_room_mentions() -> None:
     assert [entry["sender_id"] for entry in handled] == ["@alice:matrix.org"]
     assert client.typing_calls == [("!room:matrix.org", True, TYPING_NOTICE_TIMEOUT_MS)]
 
-    # Allowlist policy filters by room_id.
     channel, client = _make_channel(
         group_policy="allowlist", group_allow_from=["!allowed:matrix.org"]
     )
@@ -936,7 +908,6 @@ async def test_group_policy_room_overrides() -> None:
         source={"content": {"m.mentions": {"user_ids": ["@bot:matrix.org"]}}},
     )
 
-    # Open default with mention override: quiet room needs mention, open room does not.
     channel, client = _make_channel(
         group_policy="open",
         group_policy_overrides={"!quiet:matrix.org": "mention"},
@@ -952,7 +923,6 @@ async def test_group_policy_room_overrides() -> None:
     assert [entry["sender_id"] for entry in handled] == ["@alice:matrix.org"]
     assert client.typing_calls == [("!room:matrix.org", True, TYPING_NOTICE_TIMEOUT_MS)]
 
-    # Mention override honors bot mentions.
     channel, client = _make_channel(
         group_policy="open",
         group_policy_overrides={"!quiet:matrix.org": "mention"},
@@ -962,7 +932,6 @@ async def test_group_policy_room_overrides() -> None:
     assert [entry["sender_id"] for entry in handled] == ["@alice:matrix.org"]
     assert client.typing_calls == [("!quiet:matrix.org", True, TYPING_NOTICE_TIMEOUT_MS)]
 
-    # Mention override leaves 2-member direct rooms untouched.
     channel, client = _make_channel(
         group_policy="open",
         group_policy_overrides={"!quiet:matrix.org": "mention"},
@@ -973,7 +942,6 @@ async def test_group_policy_room_overrides() -> None:
     assert [entry["sender_id"] for entry in handled] == ["@alice:matrix.org"]
     assert client.typing_calls == [("!quiet:matrix.org", True, TYPING_NOTICE_TIMEOUT_MS)]
 
-    # Mention default with open override opens that room.
     channel, client = _make_channel(
         group_policy="mention",
         group_policy_overrides={"!dev:matrix.org": "open"},
@@ -984,7 +952,6 @@ async def test_group_policy_room_overrides() -> None:
     assert [entry["sender_id"] for entry in handled] == ["@alice:matrix.org"]
     assert client.typing_calls == [("!dev:matrix.org", True, TYPING_NOTICE_TIMEOUT_MS)]
 
-    # Allowlist override checks group_allow_from.
     channel, client = _make_channel(
         group_policy="open",
         group_allow_from=["!dev:matrix.org"],
@@ -1022,7 +989,6 @@ async def test_on_message_thread_and_room_metadata_and_sessions() -> None:
             },
         )
 
-    # Single threaded event populates thread metadata and thread session key.
     channel, _ = _make_channel()
     handled = _attach_handle_spy(channel)
     await channel._on_message(room, _thread_event("Hello", "$reply1", "$root1"))
@@ -1034,7 +1000,6 @@ async def test_on_message_thread_and_room_metadata_and_sessions() -> None:
     assert metadata["message_id"] == "$reply1"
     assert handled[0]["session_key"] == "matrix:!room:matrix.org:thread:$root1"
 
-    # Separate threads in the same room maintain independent session keys.
     channel, _ = _make_channel()
     handled = _attach_handle_spy(channel)
     await channel._on_message(room, _thread_event("Plan the wedding", "$reply1", "$root1"))
@@ -1052,7 +1017,6 @@ async def test_on_message_thread_and_room_metadata_and_sessions() -> None:
     ]
     assert handled[2]["content"] == "/new"
 
-    # Room-level non-threaded event sets message_id/event_id and leaves session_key None.
     channel, _ = _make_channel()
     handled = _attach_handle_spy(channel)
     await channel._on_message(
@@ -1076,7 +1040,6 @@ async def test_on_message_thread_and_room_metadata_and_sessions() -> None:
 async def test_on_media_message_download_threading_and_decryption(monkeypatch, tmp_path) -> None:
     room = SimpleNamespace(room_id="!room:matrix.org", display_name="Test room", member_count=2)
 
-    # Plain image attachment downloads, writes bytes, sets metadata and typing.
     plain_dir = tmp_path / "plain"
     plain_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1120,7 +1083,6 @@ async def test_on_media_message_download_threading_and_decryption(monkeypatch, t
         assert attachments[0]["path"] == str(media_path)
         assert "[attachment: " in handled[0]["content"]
 
-    # Threaded media event preserves thread metadata and thread session key.
     thread_dir = tmp_path / "threaded"
     thread_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1166,7 +1128,6 @@ async def test_on_media_message_download_threading_and_decryption(monkeypatch, t
         assert metadata["event_id"] == "$event1"
         assert handled[0]["session_key"] == "matrix:!room:matrix.org:thread:$root1"
 
-    # Encrypted media attachment is decrypted before writing.
     enc_dir = tmp_path / "encrypted"
     enc_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1209,7 +1170,6 @@ async def test_on_media_message_download_threading_and_decryption(monkeypatch, t
 async def test_on_media_message_size_limits_and_errors(monkeypatch, tmp_path) -> None:
     room = SimpleNamespace(room_id="!room:matrix.org", display_name="Test room", member_count=2)
 
-    # Local declared size limit and smaller server limit both reject before download.
     for idx, (max_bytes, server_limit, declared_size, event_id) in enumerate(
         [
             (3, None, 10, "$event2"),
@@ -1238,7 +1198,6 @@ async def test_on_media_message_size_limits_and_errors(monkeypatch, tmp_path) ->
             assert handled[0]["metadata"]["attachments"] == []
             assert "[attachment: large.bin - too large]" in handled[0]["content"]
 
-    # Download returning None produces download failed marker.
     dl_err_dir = tmp_path / "dl_err"
     dl_err_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1266,7 +1225,6 @@ async def test_on_media_message_size_limits_and_errors(monkeypatch, tmp_path) ->
         assert handled[0]["metadata"]["attachments"] == []
         assert "[attachment: photo.png - download failed]" in handled[0]["content"]
 
-    # Decryption failure produces download failed marker.
     dec_err_dir = tmp_path / "dec_err"
     dec_err_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1308,7 +1266,6 @@ async def test_on_media_message_size_limits_and_errors(monkeypatch, tmp_path) ->
 async def test_fetch_media_attachment_size_validation_and_streaming_cap(
     monkeypatch, tmp_path
 ) -> None:
-    # Missing, boolean, or oversized declared sizes are rejected before download.
     invalid_contents = [
         ("missing_size", {"msgtype": "m.file"}),
         ("bool_size", {"msgtype": "m.file", "info": {"size": True}}),
@@ -1336,7 +1293,6 @@ async def test_fetch_media_attachment_size_validation_and_streaming_cap(
             assert attachment is None, label
             assert marker == "[attachment: payload.bin - too large]", label
 
-    # Streaming size overflow maps _MediaTooLargeError to too-large marker.
     stream_dir = tmp_path / "streaming_cap"
     stream_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1362,7 +1318,6 @@ async def test_fetch_media_attachment_size_validation_and_streaming_cap(
 
 @pytest.mark.asyncio
 async def test_send_media_upload_encryption_and_plain_options(tmp_path) -> None:
-    # Plain upload streams file-like provider and sends file event then text body.
     channel, client = _make_channel()
     plain_file = tmp_path / "test.txt"
     plain_file.write_text("hello", encoding="utf-8")
@@ -1384,7 +1339,6 @@ async def test_send_media_upload_encryption_and_plain_options(tmp_path) -> None:
     assert client.room_send_calls[0]["content"]["url"] == "mxc://example.org/uploaded"
     assert client.room_send_calls[1]["content"]["body"] == "Please review."
 
-    # Encrypted room uploads encrypted media payload without plaintext url field.
     channel, client = _make_channel(e2ee_enabled=True)
     client.rooms["!encrypted:matrix.org"] = SimpleNamespace(encrypted=True)
     secret_file = tmp_path / "secret.txt"
@@ -1407,7 +1361,6 @@ async def test_send_media_upload_encryption_and_plain_options(tmp_path) -> None:
     assert enc_content["file"]["url"] == "mxc://example.org/uploaded"
     assert enc_content["file"]["hashes"]["sha256"] == "hash"
 
-    # Literal [attachment: ...] marker in content without media is sent as plain text.
     channel, client = _make_channel()
     missing_path = tmp_path / "missing.txt"
     await channel.send(
@@ -1421,7 +1374,6 @@ async def test_send_media_upload_encryption_and_plain_options(tmp_path) -> None:
     assert len(client.room_send_calls) == 1
     assert client.room_send_calls[0]["content"]["body"] == f"[attachment: {missing_path}]"
 
-    # E2EE disabled omits ignore_unverified_devices kwarg on room_send.
     channel, client = _make_channel(e2ee_enabled=False)
     await channel.send(OutboundMessage(channel="matrix", chat_id="!room:matrix.org", content="Hi"))
     assert len(client.room_send_calls) == 1
@@ -1430,7 +1382,6 @@ async def test_send_media_upload_encryption_and_plain_options(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_send_media_restrictions_limits_and_error_reporting(tmp_path) -> None:
-    # Workspace restriction blocks attachment outside workspace.
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     external_file = tmp_path / "external.txt"
@@ -1452,7 +1403,6 @@ async def test_send_media_restrictions_limits_and_error_reporting(tmp_path) -> N
     assert len(client.room_send_calls) == 1
     assert client.room_send_calls[0]["content"]["body"] == "[attachment: external.txt - upload failed]"
 
-    # Upload exception logs error and appends failure notice to body.
     channel, client = _make_channel()
     channel.logger = MagicMock()
     client.raise_on_upload = True
@@ -1477,7 +1427,6 @@ async def test_send_media_restrictions_limits_and_error_reporting(tmp_path) -> N
         "Matrix media upload failed for {}", "broken.txt"
     )
 
-    # Attachment room_send exception logs room_id and returns failure marker.
     channel, client = _make_channel()
     channel.logger = MagicMock()
     client.raise_on_send = True
@@ -1493,7 +1442,6 @@ async def test_send_media_restrictions_limits_and_error_reporting(tmp_path) -> N
         "!room:matrix.org",
     )
 
-    # Server upload limit smaller than local limit blocks upload as too large.
     channel, client = _make_channel(max_media_bytes=10)
     client.content_repository_config_response = SimpleNamespace(upload_size=3)
     tiny_file = tmp_path / "tiny.txt"
@@ -1507,7 +1455,6 @@ async def test_send_media_restrictions_limits_and_error_reporting(tmp_path) -> N
     assert len(client.room_send_calls) == 1
     assert client.room_send_calls[0]["content"]["body"] == "[attachment: tiny.txt - too large]"
 
-    # Zero max_media_bytes blocks even empty attachments.
     channel, client = _make_channel(max_media_bytes=0)
     empty_file = tmp_path / "empty.txt"
     empty_file.write_bytes(b"")
@@ -1523,7 +1470,6 @@ async def test_send_media_restrictions_limits_and_error_reporting(tmp_path) -> N
 
 @pytest.mark.asyncio
 async def test_send_noop_content_and_room_send_responses(monkeypatch) -> None:
-    # Empty and whitespace-only progress messages do not invoke room_send.
     for content in ("", "   \n\n  "):
         channel, client = _make_channel()
         await channel.send(
@@ -1536,14 +1482,12 @@ async def test_send_noop_content_and_room_send_responses(monkeypatch) -> None:
         )
         assert client.room_send_calls == [], repr(content)
 
-    # _send_room_content returns the underlying room_send response.
     channel, client = _make_channel()
     result = await channel._send_room_content(
         "!test_room:matrix.org", {"msgtype": "m.text", "body": "Hello World"}
     )
     assert result is client.room_send_response
 
-    # RoomSendError response raises RuntimeError with server message.
     channel, client = _make_channel()
     client.room_send_response = _FakeRoomSendError()
     monkeypatch.setattr(matrix_module, "RoomSendError", _FakeRoomSendError)
@@ -1562,7 +1506,6 @@ async def test_send_reply_and_thread_relations() -> None:
         "is_falling_back": True,
     }
 
-    # Room-level reply respects reply_to_message across valid metadata shapes.
     for reply_to_message in (True, False):
         for metadata in (
             {"message_id": "$user1", "event_id": "$user1"},
@@ -1585,7 +1528,6 @@ async def test_send_reply_and_thread_relations() -> None:
             else:
                 assert "m.relates_to" not in content, metadata
 
-    # Missing/invalid reply target stays top-level.
     for metadata in ({}, {"message_id": ""}, {"event_id": 123}):
         channel, client = _make_channel()
         await channel.send(
@@ -1598,7 +1540,6 @@ async def test_send_reply_and_thread_relations() -> None:
         )
         assert "m.relates_to" not in client.room_send_calls[0]["content"], metadata
 
-    # Thread metadata sets m.thread relation.
     channel, client = _make_channel()
     await channel.send(
         OutboundMessage(
@@ -1613,7 +1554,6 @@ async def test_send_reply_and_thread_relations() -> None:
     )
     assert client.room_send_calls[0]["content"]["m.relates_to"] == expected_thread_rel
 
-    # Thread relation takes precedence over plain reply regardless of reply_to_message.
     for reply_to_message in (True, False):
         channel, client = _make_channel(reply_to_message=reply_to_message)
         await channel.send(
@@ -1636,7 +1576,6 @@ async def test_send_reply_and_thread_relations() -> None:
 
 @pytest.mark.asyncio
 async def test_send_attachment_reply_and_thread_relations(monkeypatch, tmp_path) -> None:
-    # Attachment + caption respect reply_to_message in both plain and encrypted rooms.
     for idx, (encrypted, reply_to_message) in enumerate(
         [(False, True), (False, False), (True, True), (True, False)]
     ):
@@ -1666,7 +1605,6 @@ async def test_send_attachment_reply_and_thread_relations(monkeypatch, tmp_path)
             else:
                 assert "m.relates_to" not in call["content"]
 
-    # Thread relation is forwarded to _upload_and_send_attachment regardless of reply_to_message.
     for reply_to_message in (True, False):
         with monkeypatch.context() as mp:
             channel, _ = _make_channel(reply_to_message=reply_to_message)
@@ -1750,7 +1688,6 @@ async def test_message_tool_scopes_reply_to_source_room(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_send_markdown_rendering_sanitization_and_fallback(monkeypatch) -> None:
-    # Headings, task list, and tables produce Matrix HTML formatted_body.
     channel, client = _make_channel()
     markdown_text = "# Headline\n\n- [x] done\n\n| A | B |\n| - | - |\n| 1 | 2 |"
     await channel.send(
@@ -1765,7 +1702,6 @@ async def test_send_markdown_rendering_sanitization_and_fallback(monkeypatch) ->
     assert "<table>" in str(content["formatted_body"])
     assert "<li>[x] done</li>" in str(content["formatted_body"])
 
-    # Inline URLs, superscript, and subscript render properly.
     channel, client = _make_channel()
     inline_md = "Visit https://example.com and x^2^ plus H~2~O."
     await channel.send(
@@ -1782,7 +1718,6 @@ async def test_send_markdown_rendering_sanitization_and_fallback(monkeypatch) ->
     assert "<sup>2</sup>" in str(content["formatted_body"])
     assert "<sub>2</sub>" in str(content["formatted_body"])
 
-    # Disallowed link schemes are stripped.
     channel, client = _make_channel()
     await channel.send(
         OutboundMessage(
@@ -1794,14 +1729,12 @@ async def test_send_markdown_rendering_sanitization_and_fallback(monkeypatch) ->
     assert "<a" in formatted_body
     assert "href=" not in formatted_body
 
-    # HTML cleaner strips script tags and inline event handlers.
     dirty_html = '<a href="https://example.com" onclick="evil()">x</a><script>alert(1)</script>'
     cleaned_html = matrix_module.MATRIX_HTML_CLEANER.clean(dirty_html)
     assert "<script" not in cleaned_html
     assert "onclick=" not in cleaned_html
     assert '<a href="https://example.com"' in cleaned_html
 
-    # Only mxc:// image sources are preserved.
     channel, client = _make_channel()
     await channel.send(
         OutboundMessage(
@@ -1814,7 +1747,6 @@ async def test_send_markdown_rendering_sanitization_and_fallback(monkeypatch) ->
     assert 'src="mxc://example.org/mediaid"' in formatted_body
     assert 'src="https://example.com/a.png"' not in formatted_body
 
-    # Plain text without markdown stays plaintext only.
     channel, client = _make_channel()
     plain_text = "just a normal sentence without markdown markers"
     await channel.send(
@@ -1826,7 +1758,6 @@ async def test_send_markdown_rendering_sanitization_and_fallback(monkeypatch) ->
         "m.mentions": {},
     }
 
-    # Markdown renderer exception falls back to plaintext.
     with monkeypatch.context() as mp:
         channel, client = _make_channel()
 
@@ -1885,7 +1816,6 @@ def test_build_matrix_text_content_variants() -> None:
 async def test_send_delta_buffering_editing_merging_and_stream_ids(monkeypatch) -> None:
     event_id = "$8E2XVyINbEhcuAxvxd1d9JhQosNPzkVoU8TrbCAvyHo"
 
-    # Initial delta creates buffer and sends initial message.
     channel, client = _make_channel()
     client.room_send_response.event_id = event_id
     await channel.send_delta("!room:matrix.org", "Hello")
@@ -1896,7 +1826,6 @@ async def test_send_delta_buffering_editing_merging_and_stream_ids(monkeypatch) 
     assert len(client.room_send_calls) == 1
     assert client.room_send_calls[0]["content"]["body"] == "Hello"
 
-    # Subsequent delta before edit interval appends without sending.
     with monkeypatch.context() as mp:
         channel, client = _make_channel()
         client.room_send_response.event_id = event_id
@@ -1909,7 +1838,6 @@ async def test_send_delta_buffering_editing_merging_and_stream_ids(monkeypatch) 
         assert buf.text == "Hello world"
         assert buf.event_id == event_id
 
-    # Delta after edit interval sends m.replace edit.
     with monkeypatch.context() as mp:
         channel, client = _make_channel()
         client.room_send_response.event_id = event_id
@@ -1928,7 +1856,6 @@ async def test_send_delta_buffering_editing_merging_and_stream_ids(monkeypatch) 
             "event_id": event_id,
         }
 
-    # stream_end replaces existing message, clears buffer, and clears typing.
     channel, client = _make_channel()
     channel._stream_bufs["!room:matrix.org"] = matrix_module._StreamBuf(
         text="Final text", event_id="event-1", last_edit=100.0
@@ -1943,7 +1870,6 @@ async def test_send_delta_buffering_editing_merging_and_stream_ids(monkeypatch) 
         "event_id": "event-1",
     }
 
-    # stream_end with merge_next=True appends and keeps buffer open without sending.
     channel, client = _make_channel()
     channel._stream_bufs["!room:matrix.org"] = matrix_module._StreamBuf(
         text="first-", event_id="event-1", last_edit=100.0
@@ -1953,7 +1879,6 @@ async def test_send_delta_buffering_editing_merging_and_stream_ids(monkeypatch) 
     assert channel._stream_bufs["!room:matrix.org"].text == "first-boundary"
     assert client.room_send_calls == []
 
-    # Distinct stream_ids in the same room edit independently.
     with monkeypatch.context() as mp:
         channel, client = _make_channel()
         event_ids = ["event-a", "event-b"]
@@ -1987,7 +1912,6 @@ async def test_send_delta_thread_and_room_reply_relations(monkeypatch) -> None:
         "is_falling_back": True,
     }
 
-    # Threaded stream starts inside thread and keeps replace + thread relation on edits/final.
     for reply_to_message in (True, False):
         with monkeypatch.context() as mp:
             channel, client = _make_channel(reply_to_message=reply_to_message)
@@ -2017,7 +1941,6 @@ async def test_send_delta_thread_and_room_reply_relations(monkeypatch) -> None:
                     reply_to_message
                 )
 
-    # Room-level reply stream edits the bot event and toggles m.in_reply_to by config.
     for reply_to_message in (True, False):
         with monkeypatch.context() as mp:
             channel, client = _make_channel(reply_to_message=reply_to_message)
@@ -2053,13 +1976,11 @@ async def test_send_delta_thread_and_room_reply_relations(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_send_delta_edge_cases_and_error_recovery(monkeypatch) -> None:
-    # stream_end without an active buffer is a noop.
     channel, client = _make_channel()
     await channel.send_delta("!room:matrix.org", "", stream_end=True)
     assert client.room_send_calls == []
     assert client.typing_calls == []
 
-    # Whitespace-only delta is buffered without sending.
     with monkeypatch.context() as mp:
         channel, _ = _make_channel()
         mp.setattr(channel, "monotonic_time", lambda: 100.0)
@@ -2067,7 +1988,6 @@ async def test_send_delta_edge_cases_and_error_recovery(monkeypatch) -> None:
         assert "!room:matrix.org" in channel._stream_bufs
         assert channel._stream_bufs["!room:matrix.org"].text == "   "
 
-    # Exception on initial send logs, clears buffer, raises, and allows subsequent recovery.
     with monkeypatch.context() as mp:
         channel, client = _make_channel()
         channel.logger = MagicMock()
@@ -2088,7 +2008,6 @@ async def test_send_delta_edge_cases_and_error_recovery(monkeypatch) -> None:
         await channel.send_delta("!room:matrix.org", "Hello")
         assert channel._stream_bufs["!room:matrix.org"].text == "Hello"
 
-    # RoomSendError on initial delta raises without creating buffer.
     with monkeypatch.context() as mp:
         channel, client = _make_channel()
         client.room_send_response = _FakeRoomSendError()
@@ -2097,7 +2016,6 @@ async def test_send_delta_edge_cases_and_error_recovery(monkeypatch) -> None:
             await channel.send_delta("!room:matrix.org", "Hello")
         assert "!room:matrix.org" not in channel._stream_bufs
 
-    # RoomSendError on stream_end raises while preserving the existing buffer.
     with monkeypatch.context() as mp:
         channel, client = _make_channel()
         client.room_send_response = _FakeRoomSendError()
@@ -2128,7 +2046,6 @@ async def test_listen_buffer_bounds_truncation_and_dropped_notice() -> None:
     assert len(capped) < 20
     assert sum(len(entry) for entry in capped) <= matrix_module._LISTEN_BUFFER_MAX_CHARS
 
-    # Dropped lines are noted once on mention and cleared afterward.
     bus = MessageBus()
     channel = MatrixChannel(_make_config(group_policy="listen"), bus)
     for index in range(34):
@@ -2149,7 +2066,6 @@ async def test_listen_buffer_bounds_truncation_and_dropped_notice() -> None:
 async def test_listen_policy_routing_and_media_caption_buffering() -> None:
     room = SimpleNamespace(room_id="!room:matrix.org", display_name="Room", member_count=3)
 
-    # Buffers plain group messages, serves transcript context on mention, then clears buffer.
     channel, client = _make_channel(group_policy="listen")
     calls = _attach_handle_spy(channel)
     plain = SimpleNamespace(
@@ -2181,7 +2097,6 @@ async def test_listen_policy_routing_and_media_caption_buffering() -> None:
     assert len(calls) == 2
     assert RUNTIME_CONTEXT_INPUT_META not in calls[1]["metadata"]
 
-    # Denied sender is neither handled nor buffered.
     channel, _ = _make_channel(group_policy="listen", allow_from=[])
     calls = _attach_handle_spy(channel)
     await channel._on_message(
@@ -2190,7 +2105,6 @@ async def test_listen_policy_routing_and_media_caption_buffering() -> None:
     assert calls == []
     assert channel._listen_buffers == {}
 
-    # Direct rooms bypass listen buffering.
     channel, _ = _make_channel(group_policy="listen")
     calls = _attach_handle_spy(channel)
     dm = SimpleNamespace(room_id="!dm:matrix.org", display_name="Alice & bot", member_count=2)
@@ -2201,7 +2115,6 @@ async def test_listen_policy_routing_and_media_caption_buffering() -> None:
     assert RUNTIME_CONTEXT_INPUT_META not in calls[0]["metadata"]
     assert channel._listen_buffers == {}
 
-    # Open policy handles directly without buffering.
     channel, _ = _make_channel(group_policy="open")
     calls = _attach_handle_spy(channel)
     await channel._on_message(
@@ -2210,7 +2123,6 @@ async def test_listen_policy_routing_and_media_caption_buffering() -> None:
     assert [entry["sender_id"] for entry in calls] == ["@alice:matrix.org"]
     assert channel._listen_buffers == {}
 
-    # Media message under listen policy buffers its caption.
     channel = MatrixChannel(_make_config(group_policy="listen"), MessageBus())
     media_event = SimpleNamespace(
         sender="@alice:matrix.org",
@@ -2229,7 +2141,6 @@ async def test_listen_policy_routing_and_media_caption_buffering() -> None:
 async def test_listen_policy_command_and_slash_input_handling() -> None:
     room = SimpleNamespace(room_id="!room:matrix.org", member_count=3)
 
-    # Control commands do not consume discussion context; next question receives it.
     for command in ("/status", "/model other", "/help extra", "/goal"):
         bus = MessageBus()
         channel = MatrixChannel(_make_config(group_policy="listen"), bus)
@@ -2246,7 +2157,6 @@ async def test_listen_policy_command_and_slash_input_handling() -> None:
         assert "the picnic is on Sunday" in blocks[0].content, command
         assert "!room:matrix.org" not in channel._listen_buffers
 
-    # Goal-with-args and slash-prefixed paths are treated as agent inputs and consume context.
     for content in ("/goal prepare a picnic plan", "/tmp/notes.md"):
         bus = MessageBus()
         channel = MatrixChannel(_make_config(group_policy="listen"), bus)
@@ -2258,7 +2168,6 @@ async def test_listen_policy_command_and_slash_input_handling() -> None:
         assert "the picnic is on Sunday" in question.metadata[RUNTIME_CONTEXT_INPUT_META][0].content
         assert "!room:matrix.org" not in channel._listen_buffers
 
-    # /new clears discussion buffer without attaching it to either message.
     bus = MessageBus()
     channel = MatrixChannel(_make_config(group_policy="listen"), bus)
     await channel._on_message(room, _listen_event("old discussion"))
@@ -2322,7 +2231,6 @@ async def test_listen_media_error_and_control_command_preserve_context(
 ) -> None:
     room = SimpleNamespace(room_id="!room:matrix.org", member_count=3)
 
-    # Media directory OSError preserves full discussion (including dropped count) for next question.
     err_dir = tmp_path / "media_err"
     err_dir.mkdir()
     media_dir = err_dir / "media"
@@ -2350,7 +2258,6 @@ async def test_listen_media_error_and_control_command_preserve_context(
         assert "@alice:matrix.org: discussion 33" in block.content
         assert "!room:matrix.org" not in channel._listen_buffers
 
-    # Media message with control command caption preserves discussion for next question.
     with monkeypatch.context() as mp:
         bus = MessageBus()
         channel = MatrixChannel(_make_config(group_policy="listen"), bus)

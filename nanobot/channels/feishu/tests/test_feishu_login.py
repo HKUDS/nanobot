@@ -16,7 +16,6 @@ def _default_feishu_instance(data: dict) -> dict:
 
 @pytest.mark.asyncio
 async def test_feishu_login_writes_and_creates_active_config(monkeypatch, tmp_path):
-    # 1. Existing active config is updated with credentials, domain, and fetched identity metadata.
     existing_dir = tmp_path / "existing"
     existing_dir.mkdir()
     config_path = existing_dir / "config.json"
@@ -59,7 +58,6 @@ async def test_feishu_login_writes_and_creates_active_config(monkeypatch, tmp_pa
     assert instance["avatarUrl"] == "https://example.com/avatar.png"
     assert instance["identityFetchedAt"] == "2026-07-06T00:00:00Z"
 
-    # 2. Missing active config file is created on login.
     missing_dir = tmp_path / "missing"
     missing_dir.mkdir()
     missing_config = missing_dir / "missing.json"
@@ -85,7 +83,6 @@ async def test_feishu_login_writes_and_creates_active_config(monkeypatch, tmp_pa
 
 
 def test_registration_endpoints_and_network_errors(monkeypatch):
-    # 1. Missing verification_uri_complete raises RuntimeError mentioning login URL.
     with monkeypatch.context() as mp:
         mp.setattr(
             feishu_module,
@@ -95,7 +92,6 @@ def test_registration_endpoints_and_network_errors(monkeypatch):
         with pytest.raises(RuntimeError, match="login URL"):
             feishu_module._begin_registration()
 
-    # 2. Returned verification_uri_complete is preserved as qr_url.
     login_url = "https://accounts.feishu.cn/login?device_code=device"
     with monkeypatch.context() as mp:
         mp.setattr(
@@ -108,7 +104,6 @@ def test_registration_endpoints_and_network_errors(monkeypatch):
         )
         assert feishu_module._begin_registration()["qr_url"] == login_url
 
-    # 3. Network error during qr_register degrades cleanly to None.
     def raise_connect_error(_base_url, _body):
         raise httpx.ConnectError("network down")
 
@@ -118,7 +113,6 @@ def test_registration_endpoints_and_network_errors(monkeypatch):
 
 
 def test_save_registration_result_identity_fallback_and_instance_reuse(monkeypatch, tmp_path):
-    # 1. Credentials are persisted even when app identity metadata fetch fails.
     fallback_dir = tmp_path / "identity_fail"
     fallback_dir.mkdir()
     config_path = fallback_dir / "config.json"
@@ -144,7 +138,6 @@ def test_save_registration_result_identity_fallback_and_instance_reuse(monkeypat
     assert "displayName" not in instance
     assert "avatarUrl" not in instance
 
-    # 2. Re-registering an existing app identity reuses that instance instead of duplicating it.
     reuse_dir = tmp_path / "reuse"
     reuse_dir.mkdir()
     config_path = reuse_dir / "config.json"
@@ -190,7 +183,6 @@ def test_save_registration_result_identity_fallback_and_instance_reuse(monkeypat
 
 
 def test_save_registration_result_access_reset_boundaries(monkeypatch, tmp_path):
-    # 1. Changing appId on an instance resets allowlists and pairing approvals/pending codes.
     app_change_dir = tmp_path / "app_change"
     app_change_dir.mkdir()
     config_path = app_change_dir / "config.json"
@@ -237,7 +229,6 @@ def test_save_registration_result_access_reset_boundaries(monkeypatch, tmp_path)
         assert pairing_store.is_approved("feishu.assistant-test", "paired-user") is False
         assert pairing_store.approve_code(pending_code) is None
 
-    # 2. Rotating only the secret preserves allowlists, approved users, and pending pairing codes.
     secret_dir = tmp_path / "secret_rotate"
     secret_dir.mkdir()
     config_path = secret_dir / "config.json"
@@ -282,7 +273,6 @@ def test_save_registration_result_access_reset_boundaries(monkeypatch, tmp_path)
         assert pairing_store.is_approved("feishu.assistant-test", "paired-user") is True
         assert pairing_store.approve_code(pending_code) == ("feishu.assistant-test", "pending-user")
 
-    # 3. Changing domain with the same appId resets allowlists and pairing approvals.
     domain_dir = tmp_path / "domain_change"
     domain_dir.mkdir()
     config_path = domain_dir / "config.json"
@@ -327,7 +317,6 @@ def test_save_registration_result_access_reset_boundaries(monkeypatch, tmp_path)
 
 
 def test_sync_saved_identity_boundary_contracts(monkeypatch, tmp_path):
-    # 1. Manual app change against a recorded identityKey resets allowlists and pairings.
     manual_dir = tmp_path / "manual_change"
     manual_dir.mkdir()
     config_path = manual_dir / "config.json"
@@ -375,7 +364,6 @@ def test_sync_saved_identity_boundary_contracts(monkeypatch, tmp_path):
         assert pairing_store.is_approved("feishu.assistant-test", "paired-user") is False
         assert pairing_store.approve_code(pending_code) is None
 
-    # 2. Missing identityKey marker is backfilled without resetting existing access.
     backfill_dir = tmp_path / "backfill"
     backfill_dir.mkdir()
     config_path = backfill_dir / "config.json"
@@ -418,7 +406,6 @@ def test_sync_saved_identity_boundary_contracts(monkeypatch, tmp_path):
         assert instance["allowFrom"] == ["old-open-id"]
         assert pairing_store.is_approved("feishu.assistant-test", "paired-user") is True
 
-    # 3. Legacy flat config layout is preserved without synthesizing `instances`.
     flat_dir = tmp_path / "legacy_flat"
     flat_dir.mkdir()
     config_path = flat_dir / "config.json"

@@ -8,7 +8,6 @@ test("About current-version feedback keeps its initial row height with wider sys
   for (const state of ["loaded", "loading"]) {
     await page.goto(`/browser/fixture.html?case=skeleton-additions&surface=settings&state=${state}&section=about`);
     await page.addStyleTag({ content: "body { font-family: monospace; }" });
-    // Wait for the lazy About panel before measuring the row.
     if (state === "loaded") await page.getByText("You're up to date", { exact: true }).waitFor();
     const row = page.locator("[data-settings-section] .settings-list-row").first();
     await row.waitFor();

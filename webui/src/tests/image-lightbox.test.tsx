@@ -147,17 +147,91 @@ describe("image zoom", () => {
     expect(wheel(viewport, -50)).toBe(true);
   });
 
-  it("preserves left/right gallery navigation from the focused, zoomed photo viewport", () => {
+  it("navigates at 1x, pans with arrow keys when zoomed, keeps +/-/0 active after toolbar focus, and ignores modifier navigation combos", () => {
     const images = [{ url: "data:image/png;base64,a", name: "A" }, { url: "data:image/png;base64,b", name: "B" }, { url: "data:image/png;base64,c", name: "C" }];
     const onIndexChange = vi.fn();
     render(<ImageLightbox images={images} index={1} onIndexChange={onIndexChange} onOpenChange={() => {}} />);
     const viewport = screen.getByTestId("image-zoom-viewport");
-    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
-    viewport.focus();
-    fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
-    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    const image = within(screen.getByRole("dialog")).getByRole("img", { name: "B" });
+    Object.defineProperties(viewport, { clientWidth: { value: 800, configurable: true }, clientHeight: { value: 600, configurable: true } });
+    Object.defineProperties(image, { offsetWidth: { value: 800, configurable: true }, offsetHeight: { value: 600, configurable: true } });
+
+    fireEvent.keyDown(window, { key: "ArrowLeft", altKey: true });
+    fireEvent.keyDown(window, { key: "ArrowRight", metaKey: true });
+    expect(onIndexChange).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    fireEvent.keyDown(window, { key: "ArrowRight" });
     expect(onIndexChange.mock.calls).toEqual([[0], [2]]);
+    onIndexChange.mockClear();
+
+    const zoomIn = screen.getByRole("button", { name: "Zoom in" });
+    zoomIn.focus();
+    fireEvent.click(zoomIn);
     expect(screen.getByRole("button", { name: "Fit image" })).toHaveTextContent("150%");
+
+    fireEvent.keyDown(zoomIn, { key: "ArrowRight" });
+    fireEvent.keyDown(zoomIn, { key: "ArrowDown" });
+    expect(onIndexChange).not.toHaveBeenCalled();
+    expect(image.style.transform).toBe("translate3d(-40px, -40px, 0) scale(1.5)");
+
+    fireEvent.keyDown(zoomIn, { key: "+" });
+    expect(screen.getByRole("button", { name: "Fit image" })).toHaveTextContent("225%");
+    fireEvent.keyDown(zoomIn, { key: "-" });
+    expect(screen.getByRole("button", { name: "Fit image" })).toHaveTextContent("150%");
+    fireEvent.keyDown(zoomIn, { key: "0" });
+    expect(screen.getByRole("button", { name: "Fit image" })).toHaveTextContent("100%");
+  });
+
+  it("shows loading, error, and retry states, disables zoom controls on error, and closes on unzoomed backdrop clicks", () => {
+    const onOpenChange = vi.fn();
+    render(
+      <ImageLightbox
+        images={[{ url: "/api/media/sign/broken.png", name: "broken.png" }]}
+        index={0}
+        onIndexChange={() => {}}
+        onOpenChange={onOpenChange}
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("status")).toBeInTheDocument();
+
+    const img = within(dialog).getByRole("img", { name: "broken.png" });
+    fireEvent.error(img);
+
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("Attachment unavailable");
+    expect(within(dialog).getByRole("button", { name: "Zoom in" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Zoom out" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Fit image" })).toBeDisabled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Retry" }));
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("status")).toBeInTheDocument();
+
+    const retriedImg = within(dialog).getByRole("img", { name: "broken.png" });
+    fireEvent.load(retriedImg);
+    expect(within(dialog).queryByRole("status")).not.toBeInTheDocument();
+
+    fireEvent.click(retriedImg);
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    const viewport = screen.getByTestId("image-zoom-viewport");
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    fireEvent.click(viewport);
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Fit image" }));
+    fireEvent.pointerDown(viewport, { pointerId: 1, button: 0, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(viewport, { pointerId: 1, clientX: 40, clientY: 10 });
+    fireEvent.pointerUp(viewport, { pointerId: 1, clientX: 40, clientY: 10 });
+    fireEvent.click(viewport);
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(viewport, { pointerId: 2, button: 0, clientX: 10, clientY: 10 });
+    fireEvent.pointerUp(viewport, { pointerId: 2, clientX: 10, clientY: 10 });
+    fireEvent.click(viewport);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it("resets zoom when switching images and reopening the lightbox", () => {

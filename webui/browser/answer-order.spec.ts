@@ -35,7 +35,6 @@ async function openThread(page: Page, events: ThreadProjectionEvent[] = [], loca
     });
   });
   await page.goto(`/browser/fixture.html?case=answer-order${reconnect ? "&reconnect=1" : ""}`);
-  // The load event does not await the fixture module's asynchronous startup.
   await page.evaluate(async (entry) => { await import(entry); }, "/browser/fixture.tsx");
   await expect.poll(() => attached.has(chatId)).toBe(true);
   await expect(page.getByRole("status", { name: "Loading conversation…" })).toHaveCount(0);
@@ -91,7 +90,7 @@ test.describe("answer order", () => {
   test.use({ viewport: { width: 1440, height: 1000 } });
 
   for (const width of [1440, 390]) {
-    test(`copies a closed answer while the turn continues at ${width}px`, async ({ page }) => {
+    test(`copies and quotes a closed answer while the turn continues at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
       const { emit, errors } = await openThread(page);
@@ -105,6 +104,7 @@ test.describe("answer order", () => {
       const copy = row.getByRole("button", { name: "Copy", exact: true });
       await first.hover();
       await expect(copy).toHaveCount(0);
+      await expect(row.locator("[data-assistant-selectable]")).toHaveCount(0);
       emit({ event: "stream_end", ...base, stream_id: "first", turn_seq: 3, resuming: true });
       if (width >= 768) await expect(row.locator("[data-message-side-actions]")).toHaveCSS("opacity", "1");
       await expect(copy).toBeVisible();
@@ -116,6 +116,14 @@ test.describe("answer order", () => {
       await expect(page.getByRole("button", { name: "Stop response" })).toBeVisible();
       await copy.click();
       await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("First answer");
+      // The reveal animation replaces its temporary spans with text nodes, clearing a selection on them.
+      await expect(row.locator("[data-stream-blur-unit]")).toHaveCount(0);
+      await first.dblclick({ position: { x: 10, y: 10 } });
+      expect(await page.evaluate(() => getSelection()?.toString().trim())).toBe("First");
+      const addQuote = page.getByRole("button", { name: "Add quote and keep reading" });
+      await expect(addQuote).toBeVisible();
+      await addQuote.click();
+      await expect(page.getByLabel("Quoted context")).toHaveText("First");
       expect(errors).toEqual([]);
     });
   }
@@ -147,7 +155,6 @@ test.describe("answer order", () => {
           { event: "stream_end", ...base, stream_id: "empty-two", turn_seq: 8, resuming: true, response_sources: [source] },
         );
         if (path === "cached return") await page.getByRole("button", { name: "Switch topic" }).click();
-        // The late final snapshot belongs to the first row, not the latest row.
         emit({ event: "stream_end", ...base, stream_id: "first", turn_seq: 9, text: "Earlier answer", response_sources: [] });
         await expectAnswerOrder(page);
         await expect(page.getByRole("button", { name: "Stop response" })).toBeVisible();
@@ -155,7 +162,6 @@ test.describe("answer order", () => {
         emit({ event: "turn_end", ...base, turn_seq: 10 });
         await expect(page.getByRole("button", { name: "Stop response" })).toHaveCount(0);
         emit({ event: "delta", ...base, stream_id: "late", turn_seq: 11, text: "Obsolete answer" });
-        // Ordered WebSocket processing: a subsequent new-turn frame is the barrier.
         emit({ event: "message", chat_id: chatId, turn_id: "new-turn", text: "Next turn" });
         await expect(page.getByText("Next turn", { exact: true })).toBeVisible();
         await expect(page.getByText("Obsolete answer", { exact: true })).toHaveCount(0);
@@ -439,8 +445,6 @@ test.describe("answer order", () => {
         await context.close();
       }
     }
-    // Exercise the socket projection as well as the row: the content can change
-    // while the net counters stay exactly the same.
     {
       const context = await browser.newContext({ baseURL });
       try {
@@ -455,7 +459,6 @@ test.describe("answer order", () => {
         await toggle.click();
         const diff = page.getByTestId("file-edit-diff");
         await expect(diff.getByText("timeout = 10", { exact: true })).toBeVisible();
-        // An interim answer separates activity surfaces, but does not start a new turn.
         emit({ event: "delta", ...base, stream_id: "progress", turn_seq: 3, text: "Checking the timeout." },
           { event: "stream_end", ...base, stream_id: "progress", turn_seq: 4, resuming: true });
         await expect(page.getByText("Checking the timeout.", { exact: true })).toBeVisible();

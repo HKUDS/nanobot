@@ -1,12 +1,9 @@
-import codecs
 import mimetypes
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from zipfile import BadZipFile, ZipFile
-
-from loguru import logger
 
 from nanobot.utils.helpers import detect_image_mime
 
@@ -25,8 +22,6 @@ _MAX_PDF_ATTACHMENT_PAGES = 100
 
 
 class _TextCollector:
-    """Build bounded parser output without retaining the full document text."""
-
     def __init__(self, limit: int) -> None:
         self.limit = limit
         self.parts: list[str] = []
@@ -57,19 +52,19 @@ class _TextCollector:
 
 
 class PdfSafetyError(Exception):
-    """Raised when a PDF exceeds a parser safety boundary."""
+    pass
 
 
 class PdfPageRangeError(Exception):
-    """Raised when a requested PDF page range is invalid."""
+    pass
 
 
 class DocxSafetyError(Exception):
-    """Raised when a DOCX table exceeds a parser safety boundary."""
+    pass
 
 
 class DocumentExtractionError(Exception):
-    """Raised when a document cannot be opened for incremental extraction."""
+    pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,20 +78,15 @@ class PdfExtraction:
 
 @dataclass(frozen=True, slots=True)
 class LocatedDocumentLine:
-    """One searchable document line with a stable, human-readable locator."""
-
     text: str
     extracted_line: int
     locator: str
     searchable: bool = True
-    # XLSX cell offsets in text: a tab inside a cell is not a column separator.
     column_starts: tuple[int, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class DocumentLineSource:
-    """Incremental document lines plus an optional next PDF page range."""
-
     lines: Iterator[LocatedDocumentLine]
     continuation: str | None = None
 
@@ -106,51 +96,12 @@ class DocumentLineSource:
             close()
 
 
-def extract_text(path: str | Path) -> str | None:
-    """Extract text from a file.
-
-    Args:
-        path: Path to the file.
-
-    Returns:
-        Extracted text as string, None for unsupported types,
-        or error string for failures.
-    """
-    path = Path(path)
-    if error := _extraction_path_error(path):
-        return error
-
-    ext = path.suffix.lower()
-
-    # Parsers stay lazy even though they are bundled so idle processes do not
-    # retain their import cost (see issue #3422).
-    if ext == ".pdf":
-        return _extract_pdf(path)
-    elif ext in _OFFICE_LINE_READERS:
-        return _extract_office(path, ext)
-    elif _is_text_extension(ext):
-        return _extract_text_file(path)
-    elif ext in {".png", ".jpg", ".jpeg", ".gif", ".webp"}:
-        return f"[image: {path.name}]"
-    else:
-        return None
-
-
 def open_document_line_source(
     path: str | Path,
     *,
     pages: str | None = None,
     suffix: str | None = None,
 ) -> DocumentLineSource | None:
-    """Open a document as an incremental stream of extracted lines.
-
-    Unlike :func:`extract_text`, this interface does not apply the attachment
-    text preview limit. Parser/file safety limits still apply. Lines that are
-    useful only for the rendered document view (for example sheet headers and
-    blank separators) have ``searchable=False`` so range reads can retain them
-    without making grep match synthetic text.
-    """
-    # Format can come from a displayed name; all I/O uses the supplied path.
     path = Path(path)
     ext = (path.suffix if suffix is None else suffix).lower()
     if ext != ".pdf" and ext not in _OFFICE_LINE_READERS:
@@ -245,7 +196,6 @@ def _open_xlsx_line_source(path: Path) -> DocumentLineSource:
     except ImportError as e:
         raise DocumentExtractionError("openpyxl not installed") from e
     def iter_lines() -> Iterator[LocatedDocumentLine]:
-        # Let openpyxl parse the authorized file even if its real name has no suffix.
         with path.open("rb") as source:
             try:
                 workbook = load_workbook(source, read_only=True, data_only=True)
@@ -256,7 +206,6 @@ def _open_xlsx_line_source(path: Path) -> DocumentLineSource:
             try:
                 for worksheet in workbook.worksheets:
                     sheet_name = worksheet.title
-                    # Producer-supplied dimensions can omit cells that are present in the XML.
                     worksheet.reset_dimensions()
                     wrote_header = False
                     for row_index, row in enumerate(worksheet.iter_rows(values_only=True), 1):
@@ -440,22 +389,6 @@ def _extraction_path_error(path: Path) -> str | None:
     return None
 
 
-def _extract_pdf(path: Path) -> str:
-    try:
-        result = extract_pdf_pages(
-            path,
-            max_pages=_MAX_PDF_ATTACHMENT_PAGES,
-            max_chars=_MAX_TEXT_LENGTH,
-        )
-        text = result.text
-        if result.end_page < result.total_pages - 1:
-            text += f"\n\n(Showing pages 1-{result.end_page + 1} of {result.total_pages}.)"
-        return text
-    except Exception as e:
-        logger.exception("Failed to extract PDF {}", path)
-        return f"[error: failed to extract PDF: {e!s}]"
-
-
 def extract_pdf_pages(
     path: Path,
     *,
@@ -463,7 +396,6 @@ def extract_pdf_pages(
     max_pages: int = _MAX_PDF_ATTACHMENT_PAGES,
     max_chars: int = _MAX_TEXT_LENGTH,
 ) -> PdfExtraction:
-    """Extract a bounded PDF page range using the bundled pypdf reader."""
     from pypdf import PdfReader
 
     reader = PdfReader(path, strict=False)
@@ -477,7 +409,6 @@ def extract_pdf_pages(
     for index, text in _iter_pdf_page_text(reader, start, end):
         page_text = f"--- Page {index + 1} ---\n{text}"
         if collector.parts and collector.length + 2 + len(page_text) > max_chars:
-            # Leave this page for the next read instead of returning only its prefix.
             end = index - 1
             break
         if not collector.add(page_text, separator="\n\n"):
@@ -507,21 +438,6 @@ def _parse_pdf_page_range(pages: str | None, total_pages: int) -> tuple[int, int
     return start - 1, min(end, total_pages) - 1
 
 
-def _render_document_preview(source: DocumentLineSource) -> str:
-    collector = _TextCollector(_MAX_TEXT_LENGTH)
-    first_line = True
-    try:
-        for line in source.lines:
-            if not first_line and not collector.add("\n"):
-                break
-            first_line = False
-            if line.text and not collector.add(line.text):
-                break
-        return collector.render()
-    finally:
-        source.close()
-
-
 _OFFICE_LINE_READERS = {
     ".docx": _open_docx_line_source,
     ".xlsx": _open_xlsx_line_source,
@@ -529,25 +445,7 @@ _OFFICE_LINE_READERS = {
 }
 
 
-def _extract_office(path: Path, suffix: str) -> str:
-    try:
-        return _render_document_preview(_OFFICE_LINE_READERS[suffix](path))
-    except DocxSafetyError as e:
-        return f"[error: unsafe DOCX: {e!s}]"
-    except DocumentExtractionError as e:
-        return f"[error: {e!s}]"
-    except Exception as e:
-        format_name = suffix[1:].upper()
-        logger.exception("Failed to extract {} {}", format_name, path)
-        return f"[error: failed to extract {format_name}: {e!s}]"
-
-
 def _collect_pptx_shape_text(shape: Any, out: list[str]) -> None:
-    """Collect text from a PPTX shape, recursing into groups and tables.
-
-    Groups have ``has_text_frame=False`` and must be walked via ``.shapes``;
-    tables are GraphicFrame objects whose cell text lives under ``.table``.
-    """
     sub_shapes = getattr(shape, "shapes", None)
     if sub_shapes is not None:
         for sub in sub_shapes:
@@ -587,64 +485,7 @@ def _office_archive_error(path: Path) -> str | None:
     return None
 
 
-def _decode_bom_text(raw: bytes) -> str | None:
-    if raw.startswith(codecs.BOM_UTF8):
-        return raw.decode("utf-8-sig")
-    # UTF-32 LE starts with the UTF-16 LE BOM, so check UTF-32 first.
-    if raw.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
-        return raw.decode("utf-32")
-    if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-        return raw.decode("utf-16")
-    return None
-
-
-def _extract_text_file(path: Path) -> str:
-    try:
-        raw = path.read_bytes()
-        content = _decode_bom_text(raw)
-        if content is None:
-            try:
-                content = raw.decode("utf-8")
-            except UnicodeDecodeError:
-                content = raw.decode("latin-1")
-        content = content.replace("\r\n", "\n").replace("\r", "\n")
-        return _truncate(content, _MAX_TEXT_LENGTH)
-    except Exception as e:
-        logger.exception("Failed to read text file {}", path)
-        return f"[error: failed to read file: {e!s}]"
-
-
-def _truncate(text: str, max_length: int) -> str:
-    if len(text) <= max_length:
-        return text
-    return text[:max_length] + f"... (truncated, {len(text)} chars total)"
-
-
-def _is_text_extension(ext: str) -> bool:
-    return ext in {
-        ".txt",
-        ".md",
-        ".csv",
-        ".json",
-        ".xml",
-        ".svg",
-        ".html",
-        ".htm",
-        ".log",
-        ".yaml",
-        ".yml",
-        ".toml",
-        ".ini",
-        ".cfg",
-    }
-
-
 def is_image_file(path: str) -> bool:
-    """Check whether *path* looks like an image file.
-
-    Uses magic-byte detection (reads first 16 bytes) with a ``mimetypes``
-    extension-based fallback.
-    """
     p = Path(path)
     mime: str | None = None
     if p.is_file():
@@ -671,13 +512,6 @@ def _canonical_local_media_path(path: str) -> str:
 def reference_non_image_attachments(
     content: str, media: list[str],
 ) -> tuple[str, list[str]]:
-    """Reference non-image attachments without reading file content.
-
-    Image paths are preserved for downstream vision-block construction.
-    Non-image paths are appended as ``[Attachment: path]`` references so the
-    model can inspect them on demand with ``read_file`` or pass the original
-    path to another tool that needs exact file bytes.
-    """
     image_paths: list[str] = []
     attachment_refs: list[str] = []
     counts = {"File": 0, "Video": 0}

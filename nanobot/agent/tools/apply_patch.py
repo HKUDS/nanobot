@@ -66,8 +66,7 @@ def _validate_patch_path(path: object) -> str:
     )
 )
 class ApplyPatchTool(_WritableFsTool):
-    """Apply file edits by providing structured edit instructions."""
-    _scopes = {"core", "subagent", "memory"}
+    _scopes = {"core", "memory"}
 
     @property
     def name(self) -> str:
@@ -185,7 +184,5 @@ class ApplyPatchTool(_WritableFsTool):
             )
         except PermissionError as exc:
             return ToolResult.error(f"Error: {exc}")
-        except _PatchError as exc:
-            return ToolResult.error(f"Error applying patch: {exc}")
         except Exception as exc:
             return ToolResult.error(f"Error applying patch: {exc}")

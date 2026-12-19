@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from agent.session_helpers import run_cron_job
 
 from nanobot.agent.tools.cron import CronTool
 from nanobot.agent.tools.registry import ToolRegistry
@@ -35,7 +36,7 @@ async def test_update_text_keeps_schedule_routing_and_history(tmp_path: Path):
     path = tmp_path / "jobs.json"
     service = CronService(path, on_job=run)
     job = _job(service)
-    await service.run_job(job.id, force=True)
+    await run_cron_job(service, job.id, force=True)
     before = service.get_job(job.id)
     identity = (before.id, asdict(before.schedule), before.state.next_run_at_ms, list(before.state.run_history))
     route = (before.payload.session_key, before.payload.origin_channel, before.payload.origin_chat_id)
@@ -94,7 +95,7 @@ async def test_update_preserves_existing_one_time_deletion_policy(tmp_path: Path
     })
     assert "Updated" in result
     assert service.get_job(job.id).delete_after_run == delete_after_run
-    await service.run_job(job.id, force=True)
+    await run_cron_job(service, job.id, force=True)
     saved = service.get_job(job.id)
     if delete_after_run:
         assert saved is None

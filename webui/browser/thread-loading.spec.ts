@@ -57,6 +57,7 @@ for (const width of [314, 390, 1440]) for (const dark of [false, true]) {
     await expect(loading).toHaveCount(0);
     expect(await page.evaluate(() => (window as Window & { loadingLayoutTransitions?: (string | null)[] }).loadingLayoutTransitions)).not.toContain("hero");
     await expect(page.getByRole("textbox", { name: "Message input" })).toHaveValue("Draft survives loading");
+    await expect(page.getByRole("textbox", { name: "Message input" })).toBeFocused();
     const after = (await composer.boundingBox())!;
     for (const dimension of ["x", "y", "width", "height"] as const) {
       expect(Math.abs(before[dimension] - after[dimension]), dimension).toBeLessThanOrEqual(1);
@@ -66,3 +67,25 @@ for (const width of [314, 390, 1440]) for (const dark of [false, true]) {
     expect(errors).toEqual([]);
   });
 }
+
+test("keeps the loading layout and focused draft when history arrives before the viewport", async ({ page }) => {
+  let releaseViewport!: () => void;
+  const viewportGate = new Promise<void>((resolve) => { releaseViewport = resolve; });
+  await page.route("**/components/thread/ThreadConversationViewport.tsx*", async (route) => {
+    await viewportGate;
+    await route.continue();
+  });
+  await page.route("**/api/commands", (route) => route.fulfill({ json: { commands: [] } }));
+  await page.route("**/api/sessions/*/webui-thread?*", (route) => route.fulfill({ json: history }));
+  const historyResponse = page.waitForResponse("**/api/sessions/*/webui-thread?*");
+  await page.goto("/browser/fixture.html?case=thread-loading");
+  await (await historyResponse).finished();
+  const input = page.getByRole("textbox", { name: "Message input" });
+  await input.fill("Draft before the viewport");
+  await expect(page.locator(".thread-layout")).toHaveAttribute("data-layout", "thread");
+  await expect(page.getByRole("status", { name: "Loading conversation" })).toBeVisible();
+  releaseViewport();
+  await expect(page.getByText("Preview answer", { exact: true })).toBeVisible();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("Draft before the viewport");
+});

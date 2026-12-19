@@ -17,13 +17,12 @@ from websockets.http11 import Request
 import nanobot.webui.session_list_index as session_list_index
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket.runtime import WebSocketConfig
-from nanobot.cron.session_turns import CRON_HISTORY_META
 from nanobot.providers.base import ProviderConversationState
 from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY
-from nanobot.session.automation_turns import AUTOMATION_HISTORY_META
+from nanobot.session.automation_turns import AUTOMATION_HISTORY_META, CRON_HISTORY_META
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META
 from nanobot.session.manager import SessionManager
-from nanobot.session.model_selection import SESSION_MODEL_PRESET_METADATA_KEY
+from nanobot.session.model_selection import SESSION_LOCAL_PRESET_KEY, SessionModelPreset
 from nanobot.session.recovery import RECOVERY_METADATA_KEY
 from nanobot.session.types import SESSION_TYPE_KEY, SessionType
 from nanobot.webui import session_identity
@@ -75,7 +74,7 @@ def test_webui_session_list_cache_projection_and_exact_metadata_keys(tmp_path: P
     cached_dir.mkdir()
     manager = SessionManager(cached_dir)
     session = manager.get_or_create("websocket:indexed")
-    session.metadata[SESSION_MODEL_PRESET_METADATA_KEY] = "fast"
+    session.metadata.update(SessionModelPreset("fast").metadata_update())
     session.add_message("user", "indexed preview")
     manager.save(session)
     assert list_webui_sessions(manager)[0]["preview"] == "indexed preview"
@@ -95,16 +94,13 @@ def test_webui_session_list_cache_projection_and_exact_metadata_keys(tmp_path: P
     projected_dir.mkdir()
     projected_manager = SessionManager(projected_dir)
     key = "websocket:projected"
-    public_fields = {WORKSPACE_SCOPE_METADATA_KEY: None, SESSION_MODEL_PRESET_METADATA_KEY: "fast"}
+    public_fields = {WORKSPACE_SCOPE_METADATA_KEY: None, **SessionModelPreset("fast").metadata_update()}
     channel_key = "telegram:projected"
     for session_key in (key, channel_key, "cli:foreign"):
         item = projected_manager.get_or_create(session_key)
         item.metadata.update(public_fields, extension_state="x" * 65_536)
         projected_manager.save(item)
 
-    # A complete metadata blob cannot cross SQLite's result boundary. This
-    # catches selecting it then trimming in Python, without timing queries or
-    # coupling the test to a specific query plan or index name.
     store = projected_manager._store
     patterns = session_catalog_key_patterns()
     with store.transaction(write=False) as db:
@@ -123,7 +119,7 @@ def test_webui_session_list_cache_projection_and_exact_metadata_keys(tmp_path: P
     exact_store = exact_manager._store
     ext_session = exact_manager.get_or_create("websocket:extension")
     ext_session.metadata = {
-        SESSION_MODEL_PRESET_METADATA_KEY + "\0extension": "not-a-preset",
+        SESSION_LOCAL_PRESET_KEY + "\0extension": {"base_preset": "not-a-preset", "overrides": {}},
         SESSION_TYPE_KEY + "\0extension": "custom-extension",
         "session_handle\0extension": "other",
         "session_handle": "luma",
@@ -138,7 +134,7 @@ def test_webui_session_list_cache_projection_and_exact_metadata_keys(tmp_path: P
     header, = exact_store.list_handle_metadata()
     assert header["metadata"] == {"session_handle": "luma", SESSION_TYPE_KEY: "conversation"}
 
-    exact_manager.update_session_metadata(ext_session.key, {SESSION_MODEL_PRESET_METADATA_KEY: "real"})
+    exact_manager.update_session_metadata(ext_session.key, SessionModelPreset("real").metadata_update())
     row, = session_list_index.list_webui_sessions(
         exact_manager, exact_store.list_webui_metadata(key_patterns=patterns, keys=[ext_session.key]),
     )
@@ -150,7 +146,7 @@ def test_webui_session_list_metadata_fields_mutations_and_validation(tmp_path: P
     rename_dir.mkdir()
     manager = SessionManager(rename_dir)
     renamed = manager.get_or_create("websocket:renamed-preset")
-    renamed.metadata[SESSION_MODEL_PRESET_METADATA_KEY] = "openai"
+    renamed.metadata.update(SessionModelPreset("openai").metadata_update())
     renamed.add_message("user", "hello")
     manager.save(renamed)
     assert list_webui_sessions(manager)[0]["model_preset"] == "openai"
@@ -215,7 +211,7 @@ def test_webui_session_list_metadata_fields_mutations_and_validation(tmp_path: P
     invalid_manager = SessionManager(invalid_dir)
     bad = invalid_manager.get_or_create("websocket:custom-metadata")
     bad.metadata["model_preset"] = 7
-    bad.metadata[SESSION_MODEL_PRESET_METADATA_KEY] = {"invalid": True}
+    bad.metadata[SESSION_LOCAL_PRESET_KEY] = {"base_preset": {"invalid": True}}
     bad.add_message("user", "custom metadata")
     invalid_manager.save(bad)
     with pytest.raises(ValueError, match="session model preset must be a non-empty string"):
@@ -238,9 +234,9 @@ def test_webui_session_list_metadata_fields_mutations_and_validation(tmp_path: P
     mutation_manager.save(second)
     assert {row["preview"] for row in list_webui_sessions(mutation_manager)} == {"first", "second after"}
 
-    assert mutation_manager.delete_session("websocket:first") is True
+    assert mutation_manager._store.delete("websocket:first") is True
     assert [row["key"] for row in list_webui_sessions(mutation_manager)] == ["websocket:second"]
-    assert mutation_manager.delete_session("websocket:second") is True
+    assert mutation_manager._store.delete("websocket:second") is True
     assert list_webui_sessions(mutation_manager) == []
 
 
@@ -382,7 +378,7 @@ def test_sidebar_uses_durable_display_summary_and_filters_private_sessions(histo
     assert datetime.fromisoformat(rows[0]["updated_at"]).timestamp() == 1760000002
     history.append("websocket:visible", {"event": "turn_end", "created_at_ms": 1760000003000})
     assert datetime.fromisoformat(list_webui_sessions(sessions)[0]["updated_at"]).timestamp() == 1760000003
-    sessions.delete_session("websocket:visible")
+    sessions._store.delete("websocket:visible")
     assert list_webui_sessions(sessions) == []
 
 
@@ -410,7 +406,13 @@ async def test_api_session_list_activity_and_concurrent_handle_allocation(tmp_pa
         response = await get()
         assert scan_threads and loop_thread not in scan_threads
         assert response.status_code == 200
-        activity = {row["key"]: row["conversation_activity_ms"] for row in json.loads(response.body)["sessions"]}
+        rows_by_key = {row["key"]: row for row in json.loads(response.body)["sessions"]}
+        assert set(rows_by_key) == {"websocket:talked", "websocket:empty"}
+        assert all("conversation_activity_ms" not in row for row in rows_by_key.values())
+        activity = {
+            row["key"]: session_list_index.conversation_activity_ms(row) or None
+            for row in manager.list_session_metadata()
+        }
         assert activity == {
             "websocket:talked": int(datetime.fromisoformat(timestamp).timestamp() * 1000),
             "websocket:empty": None,
@@ -454,7 +456,6 @@ async def test_api_archive_filtering_and_invisible_handle_repair(tmp_path: Path,
         active, archived = "websocket:active", "websocket:archived"
         for key in (active, archived):
             await manager.state.import_messages(key, [{"role": "user", "content": key}])
-            # A legacy import can reuse a name across the two partitions.
             await manager.state.update_metadata(key, {"session_handle": "luma" if key == active else "@LUMA"})
         legacy = webui_sidebar_state_path()
         legacy.parent.mkdir(parents=True, exist_ok=True)
@@ -484,7 +485,6 @@ async def test_api_archive_filtering_and_invisible_handle_repair(tmp_path: Path,
             private, other = "websocket:private", "cli:other"
             active, archived = "websocket:active", "websocket:archived"
             manager.types.register(SessionType("private", needs_handle=True, public_history=False))
-            # The first two (older) sessions own these names, but neither is visible.
             for key, metadata in (
                 (private, {SESSION_TYPE_KEY: "private", "session_handle": "luma"}),
                 (other, {"session_handle": "sora"}),
@@ -515,7 +515,7 @@ async def test_catalog_refreshes_membership_and_workbench_reads_only_keys(tmp_pa
             (chat, {"title": "Original"}),
             (draft, {WEBUI_PRESET_DRAFT_KEY: True}),
             (private, {SESSION_TYPE_KEY: "extension", "title": "Now visible"}),
-            ("websocket:null-type", {SESSION_TYPE_KEY: None}),  # Unlike a missing type, this is private.
+            ("websocket:null-type", {SESSION_TYPE_KEY: None}),
             ("websocket:unknown-type", {SESSION_TYPE_KEY: "conversation\0private"}),
             ("WebSocket:case-sensitive", {}),
         ):
@@ -537,7 +537,6 @@ async def test_catalog_refreshes_membership_and_workbench_reads_only_keys(tmp_pa
             assert response.status_code == 200
             return json.loads(response.body)["keys"]
 
-        # A preset-only draft is valid for an open pane, but not sidebar history.
         assert await workbench_keys() == [chat, draft]
         assert await list_titles("?archived=false") == {chat: "Original"}
         await state.set_archived([chat], True)
@@ -556,3 +555,90 @@ async def test_catalog_refreshes_membership_and_workbench_reads_only_keys(tmp_pa
         assert await state.delete(chat)
         assert await workbench_keys() == [draft, private]
         assert await list_titles("") == {draft: "Published", private: "Now visible"}
+
+
+def test_catalog_and_handle_queries_exclude_subagents_in_sql_and_keep_promoted(tmp_path: Path) -> None:
+    from nanobot.agent.subagent import SUBAGENT, SUBAGENT_METADATA_KEY
+    from nanobot.session import sqlite_catalog, sqlite_store
+    from nanobot.session.types import PARENT_SESSION_KEY
+
+    manager = SessionManager(tmp_path)
+    manager.types.register(SUBAGENT)
+    store = manager._store
+
+    parent = manager.get_or_create("websocket:parent")
+    parent.metadata["title"] = "Parent"
+    manager.save(parent)
+
+    promoted = manager.get_or_create("websocket:promoted-child")
+    promoted.metadata.update({
+        PARENT_SESSION_KEY: "websocket:parent",
+        "webui": True,
+        "title": "Promoted Check",
+        SUBAGENT_METADATA_KEY: {"task_id": "promoted-child", "state": "done", "scheduled": True, "created_at": 10.0},
+    })
+    manager.save(promoted)
+
+    nul_escaped = manager.get_or_create("websocket:nul-escaped")
+    nul_escaped.metadata = {
+        SESSION_TYPE_KEY + "\0suffix": SUBAGENT.name,
+        "title": "Not a subagent",
+    }
+    manager.save(nul_escaped)
+
+    for i in range(50):
+        child = manager.get_or_create(f"websocket:sub-{i}")
+        child.metadata.update({
+            SESSION_TYPE_KEY: SUBAGENT.name,
+            PARENT_SESSION_KEY: "websocket:parent",
+            "webui": True,
+            "extension_state": "x" * 32_768 if i == 0 else "",
+            SUBAGENT_METADATA_KEY: {
+                "task_id": f"sub-{i}",
+                "state": "running" if i == 0 else "done",
+                "scheduled": True,
+                "created_at": float(i),
+            },
+        })
+        manager.save(child)
+
+    patterns = session_catalog_key_patterns()
+    expected_public = {"websocket:parent", "websocket:promoted-child", "websocket:nul-escaped"}
+    with store.transaction(write=False) as db:
+        db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 16_384)
+        webui_rows = store.list_webui_metadata(key_patterns=patterns)
+        assert {row["key"] for row in webui_rows} == expected_public
+        handle_rows = store.list_handle_metadata()
+        assert {row["key"] for row in handle_rows} == expected_public
+        key_types = store.list_webui_key_types(WEBUI_SESSION_STORAGE_PREFIX)
+        assert {key for key, _ in key_types} == expected_public
+
+        handle_plan = "\n".join(
+            row[3] for row in db.execute(
+                f"EXPLAIN QUERY PLAN SELECT key, created_at, "
+                f"{sqlite_catalog._exact_or(sqlite_catalog._HANDLE)}, "
+                f"{sqlite_catalog._exact_or(sqlite_catalog._KIND)} "
+                f"{sqlite_catalog._HANDLE_SOURCE} WHERE {sqlite_catalog._NOT_SUBAGENT}"
+            )
+        )
+        assert sqlite_catalog._HANDLE_INDEX in handle_plan
+
+        active_plan = "\n".join(
+            row[3] for row in db.execute(
+                f"EXPLAIN QUERY PLAN SELECT key, metadata FROM sessions "
+                f"WHERE {sqlite_store._ACTIVE_SUBAGENT_FILTER} ORDER BY updated_at DESC, rowid"
+            )
+        )
+        assert "sessions_active_subagents" in active_plan
+
+        recovery_plan = "\n".join(
+            row[3] for row in db.execute(
+                f"EXPLAIN QUERY PLAN SELECT key FROM sessions "
+                f"WHERE key GLOB ? AND ({sqlite_store._RECOVERY_JOURNALED_FILTER})",
+                ("websocket:*",),
+            )
+        )
+        assert "sessions_recovery_journaled" in recovery_plan
+
+    assert len(store.list_metadata()) == 53
+    assert [key for key, _ in store.active_subagent_headers()] == ["websocket:sub-0"]

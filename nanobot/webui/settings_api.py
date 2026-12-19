@@ -1,10 +1,3 @@
-"""Stable compatibility facade for WebUI settings.
-
-The gateway owns serialization and the explicit config path. Business DTOs,
-validation, and updates live in the model/provider, capability, and system
-domains; this module preserves the established Python and HTTP-facing seams.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
@@ -29,22 +22,10 @@ if TYPE_CHECKING:
 
 RuntimeSurface = Literal["browser", "native"]
 
-# Preserve established direct imports of focused helpers.
-_query_first = contracts.query_first
 _oauth_provider_status = models.oauth_provider_status
 
 
 _NATIVE_CAPABILITIES = ("can_restart_engine", "can_open_logs", "can_export_diagnostics")
-_RESTART_BEHAVIOR_BY_SECTION = {
-    "appearance": "none",
-    "models": "none",
-    "providers": "none",
-    "runtime": "engineRestart",
-    "browser": "engineRestart",
-    "image": "engineRestart",
-    "apps": "engineRestart",
-    "advanced": "appRestart",
-}
 
 
 def _load_settings_config(config_path: Path | None) -> Config:
@@ -78,10 +59,6 @@ def runtime_capabilities(
     return result
 
 
-def restart_behavior_by_section() -> dict[str, str]:
-    return dict(_RESTART_BEHAVIOR_BY_SECTION)
-
-
 def decorate_settings_payload(
     payload: dict[str, Any],
     *,
@@ -90,7 +67,6 @@ def decorate_settings_payload(
     restart_required_sections: list[str] | None = None,
     apply_state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Attach runtime-surface metadata without changing the core settings shape."""
     surface_value = _normalize_surface(surface)
     sections = restart_required_sections
     if sections is None:
@@ -108,7 +84,6 @@ def decorate_settings_payload(
         surface_value,
         runtime_capability_overrides,
     )
-    result["restart_behavior_by_section"] = restart_behavior_by_section()
     result["restart_required_sections"] = sections
     if sections:
         result["requires_restart"] = True

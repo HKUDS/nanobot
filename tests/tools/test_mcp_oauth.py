@@ -45,7 +45,6 @@ async def test_mcp_oauth_config_storage_isolation_reset_and_redirect_changes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Explicit oauth config schema validation.
     config = MCPServerConfig.model_validate({
         "type": "streamableHttp",
         "url": "https://mcp.example.com/mcp",
@@ -60,7 +59,6 @@ async def test_mcp_oauth_config_storage_isolation_reset_and_redirect_changes(
         with pytest.raises(ValueError, match="oauthClientMetadataUrl"):
             MCPServerConfig.model_validate({"oauthClientMetadataUrl": invalid})
 
-    # Storage isolates credentials by server name and URL without leaking server URL in file.
     with monkeypatch.context() as mp:
         case_dir = _use_data_dir(tmp_path / "isolation", mp)
         storage = MCPOAuthStorage("notion-work", "https://mcp.example.com/mcp")
@@ -85,7 +83,6 @@ async def test_mcp_oauth_config_storage_isolation_reset_and_redirect_changes(
         assert "https://mcp.example.com/mcp" not in str(payload)
         assert "access-secret" in str(payload)
 
-    # Changed redirect URI discards dynamic client registration while keeping tokens.
     with monkeypatch.context() as mp:
         _use_data_dir(tmp_path / "redirect_change", mp)
         storage = MCPOAuthStorage("linear", "https://mcp.linear.example/mcp")
@@ -99,7 +96,6 @@ async def test_mcp_oauth_config_storage_isolation_reset_and_redirect_changes(
         assert await storage.get_tokens() is not None
         assert await storage.get_client_info() is None
 
-    # Reset and delete operations are scoped to a single server.
     with monkeypatch.context() as mp:
         _use_data_dir(tmp_path / "reset_delete", mp)
         first = MCPOAuthStorage("first", "https://mcp.example.com/mcp")
@@ -126,7 +122,6 @@ async def test_deleted_and_unclaimed_credentials_reject_late_stale_writes(
 ) -> None:
     server_url = "https://mcp.linear.example/mcp"
 
-    # Deleting after claim rejects late writes both before and after replacement.
     with monkeypatch.context() as mp:
         _use_data_dir(tmp_path / "delete_after_claim", mp)
         stale = MCPOAuthStorage("linear", server_url)
@@ -148,7 +143,6 @@ async def test_deleted_and_unclaimed_credentials_reject_late_stale_writes(
         assert stored is not None
         assert stored.access_token == "fresh-token"
 
-    # Deleting before claim cancels claim and rejects late credential writes.
     with monkeypatch.context() as mp:
         _use_data_dir(tmp_path / "delete_before_claim", mp)
         stale = MCPOAuthStorage("linear", server_url)
@@ -169,7 +163,6 @@ async def test_mcp_oauth_auth_creation_and_background_authorization_guards(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Browser handlers and metadata are wired and redirect URI is persisted.
     with monkeypatch.context() as mp:
         _use_data_dir(tmp_path / "browser_handlers", mp)
 
@@ -198,14 +191,12 @@ async def test_mcp_oauth_auth_creation_and_background_authorization_guards(
         storage = MCPOAuthStorage("xmind", "https://app.xmind.example/api/mcp")
         assert await storage.redirect_uri() == "https://agent.example/auth/mcp/callback"
 
-    # Background auth without stored tokens fails locally without writing auth file.
     with monkeypatch.context() as mp:
         case_dir = _use_data_dir(tmp_path / "bg_no_tokens", mp)
         with pytest.raises(MCPAuthorizationRequiredError):
             await create_mcp_oauth_auth("notion", "https://mcp.notion.example/mcp")
         assert not (case_dir / "auth" / "mcp.json").exists()
 
-    # Background auth redirect clears rejected tokens while preserving client registration.
     with monkeypatch.context() as mp:
         _use_data_dir(tmp_path / "bg_clear_rejected", mp)
         server_url = "https://mcp.example.com/mcp"
@@ -225,7 +216,6 @@ async def test_mcp_oauth_auth_creation_and_background_authorization_guards(
         assert await storage.get_tokens() is None
         assert await storage.get_client_info() == client_info
 
-    # Stale background auth redirect does not wipe newer replacement credentials.
     with monkeypatch.context() as mp:
         _use_data_dir(tmp_path / "bg_stale_redirect", mp)
         server_url = "https://mcp.example.com/mcp"
@@ -250,7 +240,6 @@ async def test_token_refresh_from_persisted_metadata_401_discovery_and_rediscove
 ) -> None:
     server_url = "https://mcp.example.com/mcp"
 
-    # Expired token refreshes from persisted metadata after restart and releases lock.
     with monkeypatch.context() as mp:
         _use_data_dir(tmp_path / "persisted_refresh", mp)
         storage = MCPOAuthStorage("linear", server_url)
@@ -273,7 +262,7 @@ async def test_token_refresh_from_persisted_metadata_401_discovery_and_rediscove
                 form = parse_qs(request.content.decode())
                 assert form["grant_type"] == ["refresh_token"]
                 assert form["refresh_token"] == ["refresh-token"]
-                assert "resource" not in form  # Legacy grant with no recorded resource.
+                assert "resource" not in form
                 return httpx.Response(200, json={
                     "access_token": "fresh-access",
                     "refresh_token": "rotated-refresh",
@@ -303,7 +292,6 @@ async def test_token_refresh_from_persisted_metadata_401_discovery_and_rediscove
         await asyncio.wait_for(lock.acquire(), timeout=1)
         await lock.release()
 
-    # Issuer-bound token refreshes after 401 discovers endpoint across resource paths.
     for idx, message_path in enumerate(("/mcp", "/messages?session_id=123")):
         with monkeypatch.context() as mp:
             _use_data_dir(tmp_path / f"discover_401_{idx}", mp)
@@ -363,7 +351,6 @@ async def test_token_refresh_from_persisted_metadata_401_discovery_and_rediscove
             stored = await reloaded.get_tokens()
             assert stored is not None and stored.refresh_token == "rotated-refresh", message_path
 
-    # Stale token endpoint (404) is rediscovered once across immediate, retry, and restart flows.
     for recovery in ("immediate", "retry", "restart"):
         with monkeypatch.context() as mp:
             _use_data_dir(tmp_path / f"rediscover_{recovery}", mp)
@@ -455,7 +442,6 @@ async def test_untrusted_issuer_transient_and_unrecoverable_refresh_errors(
 ) -> None:
     server_url = "https://mcp.example.com/mcp"
 
-    # Untrusted issuer (legacy unbound or issuer changed) never receives refresh token.
     for label, bound in (("legacy-unbound", False), ("issuer-changed", True)):
         with monkeypatch.context() as mp:
             _use_data_dir(tmp_path / f"untrusted_{label}", mp)
@@ -524,7 +510,6 @@ async def test_untrusted_issuer_transient_and_unrecoverable_refresh_errors(
             assert snapshot.tokens is None, label
             assert snapshot.token_issuer is None, label
 
-    # Transient refresh failure (503) preserves stored credentials.
     with monkeypatch.context() as mp:
         _use_data_dir(tmp_path / "transient_503", mp)
         storage = MCPOAuthStorage("linear", server_url)
@@ -554,7 +539,6 @@ async def test_untrusted_issuer_transient_and_unrecoverable_refresh_errors(
         stored = await MCPOAuthStorage("linear", server_url).get_tokens()
         assert stored == original
 
-    # Unrecoverable refresh errors require re-authorization or surface unexpected redirect failures.
     for error, clears_client in (("invalid_grant", False), ("invalid_client", True)):
         for unexpected_failure in (False, True):
             caplog.clear()
@@ -645,7 +629,6 @@ async def test_concurrent_refresh_locking(
 ) -> None:
     server_url = "https://mcp.example.com/mcp"
 
-    # Concurrent expired requests on one auth provider share a single refresh.
     with monkeypatch.context() as mp:
         _use_data_dir(tmp_path / "concurrent_single", mp)
         storage = MCPOAuthStorage("linear", server_url)
@@ -685,7 +668,6 @@ async def test_concurrent_refresh_locking(
         assert [response.status_code for response in responses] == [200, 200]
         assert refresh_requests == 1
 
-    # Separate auth provider instances share the storage refresh lock.
     with monkeypatch.context() as mp:
         _use_data_dir(tmp_path / "concurrent_separate", mp)
         storage = MCPOAuthStorage("linear", server_url)
@@ -850,7 +832,6 @@ async def test_full_sdk_oauth_flow(
         assert snapshot.token_issuer == "https://auth.example.com"
         assert snapshot.oauth_issuer == "https://auth.example.com"
 
-        # A fresh provider must refresh before discovery, using the grant's parent resource.
         assert snapshot.expires_at is not None
         after_expiry = snapshot.expires_at + 1
         mp.setattr("time.time", lambda: after_expiry)
@@ -864,7 +845,6 @@ async def test_full_sdk_oauth_flow(
             assert (await client.get(server_url)).status_code == 200
         assert requests == [("POST", "https://auth.example.com/token"), ("GET", server_url)]
 
-        # Apps → Connect resets saved credentials, including the previous client ID.
         authorization_url = ""
         reconnect = await create_mcp_oauth_auth(
             "company-mcp", server_url, replace(handlers, reset_credentials=True),

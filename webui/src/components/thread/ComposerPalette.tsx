@@ -40,6 +40,7 @@ import { logoFallbackUrls } from "@/lib/provider-brand";
 import { sessionHandleColor } from "@/lib/session-handle";
 import type { SessionMention } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import "./composer-palette.css";
 
 const PALETTE_CHROME_PX = 12;
@@ -57,13 +58,13 @@ const BUILTIN_COMMAND_ICONS: Record<string, IconComponent> = {
   "/restart": RestartIcon, "/status": StatusIcon, "/model": ModelsIcon,
   "/goal": GoalIcon, "/trigger": TriggerIcon,
   "/dream": DreamIcon, "/dream-log": DreamLogIcon, "/dream-restore": RestoreMemoryIcon,
-  "/dream-prompt": PromptTemplateIcon, "/evaluator-prompt": PromptTemplateIcon,
+  "/dream-prompt": PromptTemplateIcon,
   "/help": HelpIcon, "/pairing": PairingIcon,
 };
 
 export type SlashPalettePlacement = "above" | "below" | "beside";
 export interface SlashPaletteLayout { placement: SlashPalettePlacement; maxHeight: number; }
-export type SkillSourceBucket = "workspace" | "builtin" | "other";
+type SkillSourceBucket = "workspace" | "builtin" | "other";
 
 export interface SlashPaletteCommand {
   command: string;
@@ -182,8 +183,9 @@ function PalettePreviewShell({
     <>
       <div
         key={itemKey}
-        className="composer-palette-preview-body inset-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-5 py-4"
+        className="composer-palette-preview-body min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-5 py-4"
       >
+        <Scrollbar compact />
         <div className={cn("flex gap-3", alignIcon === "start" ? "items-start" : "items-center")}>
           <span className={cn(
             "flex h-9 w-9 shrink-0 items-center justify-center rounded-control bg-background text-foreground ring-1 ring-border/70 shadow-[0_1px_2px_rgba(15,23,42,0.05)] dark:bg-white/[0.06] dark:ring-white/[0.09] dark:shadow-none",
@@ -205,6 +207,7 @@ function PalettePreviewShell({
 }
 
 function PaletteOption({
+  id,
   index,
   selected,
   ariaLabel,
@@ -213,6 +216,7 @@ function PaletteOption({
   onChoose,
   children,
 }: {
+  id?: string;
   index: number;
   selected: boolean;
   ariaLabel: string;
@@ -223,16 +227,18 @@ function PaletteOption({
 }) {
   return (
     <button
+      id={id}
       type="button"
       role="option"
+      tabIndex={-1}
       data-palette-index={index}
       aria-selected={selected}
       aria-label={ariaLabel}
       onMouseEnter={() => onHover(index)}
       onMouseDown={(e) => {
         e.preventDefault();
-        onChoose();
       }}
+      onClick={onChoose}
       className={cn(
         floatingItemClassName,
         floatingItemFocusClassName,
@@ -249,6 +255,7 @@ function PaletteOption({
 }
 
 function ComposerPaletteSurface({
+  listboxId,
   ariaLabel,
   layout,
   isHero,
@@ -256,6 +263,7 @@ function ComposerPaletteSurface({
   preview,
   children,
 }: {
+  listboxId?: string;
   ariaLabel: string;
   layout: SlashPaletteLayout;
   isHero: boolean;
@@ -276,6 +284,7 @@ function ComposerPaletteSurface({
   return (
     <div
       ref={surfaceRef}
+      id={listboxId}
       role="listbox"
       aria-label={ariaLabel}
       data-placement={layout.placement}
@@ -300,11 +309,12 @@ function ComposerPaletteSurface({
       <div
         ref={listRef}
         className={cn(
-          "inset-scrollbar min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain",
+          "min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain",
           showSplitPreview && "p-1.5",
         )}
         style={{ maxHeight: listMaxHeight }}
       >
+        <Scrollbar compact />
         {children}
       </div>
       {showSplitPreview ? (
@@ -322,6 +332,7 @@ function ComposerPaletteSurface({
 }
 
 interface SharedPaletteProps<T> {
+  listboxId?: string;
   query: string;
   selectedIndex: number;
   layout: SlashPaletteLayout;
@@ -331,6 +342,7 @@ interface SharedPaletteProps<T> {
 }
 
 export function SlashCommandPalette({
+  listboxId,
   commands,
   query,
   selectedIndex,
@@ -342,7 +354,8 @@ export function SlashCommandPalette({
   const { t } = useTranslation();
   const groupLabel = t("thread.composer.slash.ariaLabel");
   const resolved = commands.map((command) => ({ command, ...resolveSlashCommand(command, t) }));
-  const active = resolved[selectedIndex] ?? resolved[0];
+  const activeIndex = resolved.length > 0 ? Math.min(Math.max(selectedIndex, 0), resolved.length - 1) : 0;
+  const active = resolved[activeIndex] ?? resolved[0];
   const activePreview = active ? (
     <PalettePreviewShell
       itemKey={active.command.command}
@@ -381,20 +394,22 @@ export function SlashCommandPalette({
 
   return (
     <ComposerPaletteSurface
+      listboxId={listboxId}
       ariaLabel={groupLabel}
       layout={layout}
       isHero={isHero}
-      selectedIndex={selectedIndex}
+      selectedIndex={activeIndex}
       preview={activePreview}
     >
       <div role="group" aria-label={groupLabel}>
         <div className={groupHeaderClass}>{groupLabel}</div>
         {resolved.map(({ command, Icon, title, detail, showDetail, badgeLabel, commandLabel }, index) => {
-          const selected = index === selectedIndex;
+          const selected = index === activeIndex;
           const ariaLabel = [commandLabel, title, showDetail ? detail : null, badgeLabel].filter(Boolean).join(" ");
           return (
             <PaletteOption
               key={command.command}
+              id={listboxId ? `${listboxId}-option-${index}` : undefined}
               index={index}
               selected={selected}
               ariaLabel={ariaLabel}
@@ -450,6 +465,7 @@ interface SkillGroup {
 }
 
 export function SkillPalette({
+  listboxId,
   skills,
   query,
   selectedIndex,
@@ -460,7 +476,8 @@ export function SkillPalette({
 }: SharedPaletteProps<SkillPaletteItem> & { skills: SkillPaletteItem[] }) {
   const { t } = useTranslation();
   const ariaLabel = t("settings.skills.featured", { defaultValue: "Skills" });
-  const activeSkill = skills[selectedIndex] ?? skills[0];
+  const activeIndex = skills.length > 0 ? Math.min(Math.max(selectedIndex, 0), skills.length - 1) : 0;
+  const activeSkill = skills[activeIndex] ?? skills[0];
 
   const groups = useMemo<SkillGroup[]>(() => {
     const indexed = skills.map((skill, index) => ({ skill, index }));
@@ -510,17 +527,18 @@ export function SkillPalette({
 
   return (
     <ComposerPaletteSurface
+      listboxId={listboxId}
       ariaLabel={ariaLabel}
       layout={layout}
       isHero={isHero}
-      selectedIndex={selectedIndex}
+      selectedIndex={activeIndex}
       preview={activePreview}
     >
       {groups.map((group) => (
         <div key={group.key} role="group" aria-label={group.label} className="mt-1.5 first:mt-0">
           <div className={groupHeaderClass}>{group.label}</div>
           {group.items.map(({ skill, index }) => {
-            const selected = index === selectedIndex;
+            const selected = index === activeIndex;
             const showDescription = Boolean(skill.description && skill.description !== skill.name);
             const recentLabel = group.showRecentPill && skill.recent ? t("thread.composer.slash.badges.recent") : null;
             const sourceText = group.showSourceLabel ? skillBucketText(skill.source, "sourceKey", t) : null;
@@ -528,6 +546,7 @@ export function SkillPalette({
             return (
               <PaletteOption
                 key={skill.command}
+                id={listboxId ? `${listboxId}-option-${index}` : undefined}
                 index={index}
                 selected={selected}
                 ariaLabel={optionAriaLabel}
@@ -565,6 +584,7 @@ export function SkillPalette({
 }
 
 export function CliAppMentionPalette({
+  listboxId,
   candidates,
   query,
   selectedIndex,
@@ -574,6 +594,7 @@ export function CliAppMentionPalette({
   onChoose,
 }: SharedPaletteProps<MentionCandidate> & { candidates: MentionCandidate[] }) {
   const { t } = useTranslation();
+  const activeIndex = candidates.length > 0 ? Math.min(Math.max(selectedIndex, 0), candidates.length - 1) : 0;
   const groupedCandidates = (["session", "cli", "mcp"] as const)
     .map((kind) => ({
       kind,
@@ -584,16 +605,17 @@ export function CliAppMentionPalette({
 
   return (
     <ComposerPaletteSurface
+      listboxId={listboxId}
       ariaLabel={t("thread.composer.mentions.ariaLabel")}
       layout={layout}
       isHero={isHero}
-      selectedIndex={selectedIndex}
+      selectedIndex={activeIndex}
     >
       {groupedCandidates.map((group) => (
         <div key={group.kind} role="group" aria-label={group.label} className="mt-1.5 first:mt-0">
           <div className={groupHeaderClass}>{group.label}</div>
           {group.items.map(({ candidate, index }) => {
-            const selected = index === selectedIndex;
+            const selected = index === activeIndex;
             const { name, kind } = candidate;
             const handleColor = kind === "session"
               ? candidate.mention.id ? sessionHandleColor(candidate.mention.id) : INLINE_TOKEN_HIGHLIGHT_COLOR
@@ -604,6 +626,7 @@ export function CliAppMentionPalette({
             return (
               <PaletteOption
                 key={`${kind}-${name}`}
+                id={listboxId ? `${listboxId}-option-${index}` : undefined}
                 index={index}
                 selected={selected}
                 ariaLabel={`@${name} ${candidate.displayName} ${ariaDescription} ${typeLabel}`}

@@ -73,7 +73,6 @@ test("anchors submitted prompt smoothly at the top inset on send and with reduce
       await openThread(page, true, false, {
         shortHistory: true,
         beforeSend: async () => {
-          // Control animation time rather than requiring a minimum CI runner frame rate.
           await page.clock.pauseAt(new Date("2026-01-01T00:01:00Z"));
           await page.evaluate(() => {
             const samples: number[] = [];
@@ -144,7 +143,6 @@ test("anchors submitted prompts without following streamed text across widths an
         await expect.poll(anchoredInset).toBe(width === 390 ? 48 : desktopPromptInset);
         if (width === 1440 && withHistory) {
           const beforeResize = await viewport.evaluate((node) => node.scrollTop);
-          // A taller window must not move the prompt before the transcript rewraps.
           await page.setViewportSize({ width, height: 1000 });
           await expect.poll(anchoredInset).toBe(desktopPromptInset);
           expect(await viewport.evaluate((node) => node.scrollTop)).toBe(beforeResize);
@@ -244,7 +242,6 @@ test("keeps prompt anchored through immediate completion/lazy layout and clears 
       await expect(page.getByText("My anchored question", { exact: true })).toHaveCount(1);
       await expect(viewport).toContainText("Output while away.");
       await expect.poll(() => viewport.evaluate((node) => node.clientHeight)).toBeLessThan(800);
-      // The composer footer also transitions on return and changes the scrollport's height.
       await expect.poll(() => page.locator(".thread-layout").evaluate((node) =>
         node.getAnimations({ subtree: true }).some((animation) => animation instanceof CSSTransition && animation.playState === "running"),
       )).toBe(false);
@@ -277,7 +274,6 @@ test("can scroll the latest prompt back to its send position after reopening a s
   await expect(prompt).toHaveCount(0);
   await switchTopic.click();
   await expect(prompt).toHaveCount(1);
-  // Reopening still lands at the answer; only a fresh send auto-aligns the question.
   await expect.poll(offset).toBeGreaterThan(inset + 100);
   await viewport.hover();
   await page.mouse.wheel(0, -600);
@@ -299,9 +295,10 @@ test("keeps anchored prompts reachable around the floating chat topbar as its co
     { event: "turn_end" as const, chat_id: chatId, turn_seq: 3, turn_id: `old-${index}` },
   ]).flat();
 
+  const title = "Review the release notes and prepare the deployment checklist";
   for (const { viewport, hasTouch } of [
     { viewport: { width: 390, height: 844 }, hasTouch: true },
-    { viewport: { width: 960, height: 760 }, hasTouch: false },
+    { viewport: { width: 1440, height: 760 }, hasTouch: false },
   ]) {
     const context = await browser.newContext({
       baseURL,
@@ -314,7 +311,10 @@ test("keeps anchored prompts reachable around the floating chat topbar as its co
       const page = await context.newPage();
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
-      await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
+      await page.addInitScript(() => {
+        localStorage.setItem("nanobot.locale", "en");
+        localStorage.setItem("nanobot-webui.active-dialogues-panel", JSON.stringify({ pinned: true }));
+      });
       await page.route("**/webui/bootstrap*", (route) => route.fulfill({
         json: {
           token: "fixture",
@@ -341,7 +341,7 @@ test("keeps anchored prompts reachable around the floating chat topbar as its co
         const url = new URL(route.request().url());
         if (url.pathname === "/api/sessions") {
           const list = [
-            { key: `websocket:${chatId}`, title: "1", handle: { id: "handle_0123456789abcdef0123456789abcdef", name: "fima" }, updated_at: "2026-12-08T10:00:00Z", preview: "Earlier question 3" },
+            { key: `websocket:${chatId}`, title, handle: { id: "handle_0123456789abcdef0123456789abcdef", name: "fima" }, updated_at: "2026-12-08T10:00:00Z", preview: "Earlier question 3" },
             { key: "websocket:other-1", title: "2", handle: { id: "handle_0123456789abcdef0123456789abcde0", name: "alpha" }, updated_at: "2026-12-08T09:59:00Z", preview: "Other" },
           ];
           return route.fulfill({
@@ -369,7 +369,6 @@ test("keeps anchored prompts reachable around the floating chat topbar as its co
               channels: [],
               model_presets: [{
                 name: "default",
-                label: "Default",
                 active: true,
                 is_default: true,
                 model: "gpt-5.4",
@@ -402,7 +401,7 @@ test("keeps anchored prompts reachable around the floating chat topbar as its co
       await page.goto(`/#/chat/${encodeURIComponent(`websocket:${chatId}`)}`);
       await expect.poll(() => attached).toBe(true);
       await expect(page.getByTestId("workspace-top-bar")).toHaveAttribute("data-topbar-overlay", "");
-      const input = page.getByRole("textbox", { name: "Message 1" });
+      const input = page.getByRole("textbox", { name: `Message ${title}` });
       await input.fill("u");
       await page.getByRole("button", { name: "Send message" }).click();
       await expect.poll(() => sent.length).toBeGreaterThan(0);
@@ -412,16 +411,8 @@ test("keeps anchored prompts reachable around the floating chat topbar as its co
       const bubble = prompt.locator("[data-user-text-bubble]");
       await expect(bubble).toContainText("u");
 
-      // Wait for the anchor animation to move the new prompt to the top and settle.
-      await expect.poll(() => prompt.evaluate((node) => {
-        const region = node.closest('[data-testid="thread-message-region"]')!;
-        return node.getBoundingClientRect().top - region.getBoundingClientRect().top;
-      })).toBeLessThan(80);
-      await expect.poll(async () => viewportRegion.evaluate((node) => new Promise<boolean>((resolve) => {
-        const before = node.scrollTop;
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve(Math.abs(node.scrollTop - before) < 0.5)));
-      }))).toBe(true);
-
+      const promptInset = () => prompt.evaluate((node) => Math.floor(node.getBoundingClientRect().top
+        - node.closest('[data-testid="thread-message-region"]')!.getBoundingClientRect().top));
       const readHit = () => bubble.evaluate((node) => {
         const rect = node.getBoundingClientRect();
         const bar = document.querySelector<HTMLElement>("[data-workspace-topbar]")!;
@@ -440,16 +431,23 @@ test("keeps anchored prompts reachable around the floating chat topbar as its co
         };
       });
       const clearOfControls = { capsuleOverlaps: true, belowBar: true, topHitInsideBubble: true };
-      await expect.poll(readHit).toEqual(clearOfControls);
       if (!hasTouch) {
+        const detail = page.locator(".session-crumb-detail");
+        await expect(detail).toHaveCSS("opacity", "0");
+        await expect.poll(promptInset).toBe(desktopPromptInset);
+        await expect.poll(readHit).toEqual({ capsuleOverlaps: true, belowBar: false, topHitInsideBubble: true });
+        await page.getByRole("button", { name: "Unpin panel" }).click();
+        await expect(detail).toHaveCSS("opacity", "1");
+        await expect.poll(promptInset).toBe(48);
+        await expect.poll(readHit).toEqual(clearOfControls);
         await page.setViewportSize({ width: 1920, height: viewport.height });
         await expect(viewportRegion).toHaveCSS("scroll-padding-top", `${desktopPromptInset}px`);
-        await expect.poll(() => prompt.evaluate((node) => Math.floor(node.getBoundingClientRect().top
-          - node.closest('[data-testid="thread-message-region"]')!.getBoundingClientRect().top))).toBe(desktopPromptInset);
+        await expect.poll(promptInset).toBe(desktopPromptInset);
         await expect.poll(readHit).toEqual({ capsuleOverlaps: false, belowBar: false, topHitInsideBubble: true });
-        await page.setViewportSize(viewport);
-        await expect.poll(readHit).toEqual(clearOfControls);
+        await page.setViewportSize({ width: 960, height: viewport.height });
       }
+      await expect.poll(promptInset).toBe(48);
+      await expect.poll(readHit).toEqual(clearOfControls);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

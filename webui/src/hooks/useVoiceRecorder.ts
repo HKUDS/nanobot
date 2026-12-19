@@ -44,7 +44,6 @@ interface VoiceRecorderOptions {
   onError: (key: VoiceRecorderErrorKey) => void;
   onTranscript: (text: string) => void;
   onTranscribeAudio?: (dataUrl: string, options?: { durationMs?: number }) => Promise<string>;
-  /** When true, convert recorded audio to WAV before sending (needed for providers that don't support WebM). */
   wantsWav?: boolean;
 }
 
@@ -67,6 +66,10 @@ export function useVoiceRecorder({
   const suppressClickRef = useRef(false);
   const suppressClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shortcutActiveRef = useRef(false);
+  const mountedRef = useRef(true);
+  const runIdRef = useRef(0);
+  const disabledRef = useRef(Boolean(disabled));
+  disabledRef.current = Boolean(disabled);
   const [session, setSession] = useState<"idle" | "transcribing" | VoiceRecording>("idle");
   const state = typeof session === "string" ? session : "recording" as const;
 
@@ -115,12 +118,38 @@ export function useVoiceRecorder({
     clearTimer(holdTimerRef);
     clearTimer(maxTimerRef);
     stopWaveform();
+    const recorder = mediaRecorderRef.current;
+    mediaRecorderRef.current = null;
+    if (recorder) {
+      recorder.ondataavailable = null;
+      recorder.onstop = null;
+      if (recorder.state !== "inactive") {
+        try {
+          recorder.stop();
+        } catch {
+          // Recorder may already have stopped.
+        }
+      }
+    }
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
-    mediaRecorderRef.current = null;
+    chunksRef.current = [];
     startPendingRef.current = false;
+    stopAfterStartRef.current = false;
+    holdActiveRef.current = false;
     shortcutActiveRef.current = false;
   }, [stopWaveform]);
+
+  const cancelPress = useCallback(() => {
+    clearTimer(holdTimerRef);
+    holdActiveRef.current = false;
+  }, []);
+
+  const cancelRecording = useCallback(() => {
+    runIdRef.current += 1;
+    cleanupRecording();
+    if (mountedRef.current) setSession("idle");
+  }, [cleanupRecording]);
 
   const stopRecording = useCallback(() => {
     const recorder = mediaRecorderRef.current;
@@ -138,7 +167,7 @@ export function useVoiceRecorder({
   }, [stopRecording]);
 
   const startRecording = useCallback(async () => {
-    if (!onTranscribeAudio || state !== "idle" || startPendingRef.current) return;
+    if (disabled || disabledRef.current || !onTranscribeAudio || state !== "idle" || startPendingRef.current) return;
     if (window.isSecureContext === false) {
       onError("insecureContext");
       return;
@@ -149,9 +178,14 @@ export function useVoiceRecorder({
       onError("unsupported");
       return;
     }
+    const runId = ++runIdRef.current;
     startPendingRef.current = true;
     try {
       const stream = await mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current || runId !== runIdRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       const recorder = new MediaRecorderCtor(stream, mediaRecorderOptions(MediaRecorderCtor));
       chunksRef.current = [];
       streamRef.current = stream;
@@ -162,6 +196,7 @@ export function useVoiceRecorder({
         if (event.data.size > 0) chunksRef.current.push(event.data);
       };
       recorder.onstop = () => {
+        if (!mountedRef.current || runId !== runIdRef.current) return;
         const chunks = chunksRef.current.splice(0);
         const durationMs = Math.max(0, Date.now() - startedAt);
         const mimeType = recorder.mimeType || "audio/webm";
@@ -179,21 +214,34 @@ export function useVoiceRecorder({
         const blob = new Blob(chunks, { type: mimeType });
         const audioPromise = wantsWav ? convertBlobToWav(blob) : blobToDataUrl(blob);
         void audioPromise
-          .then((dataUrl) => onTranscribeAudio(dataUrl, { durationMs }))
-          .then(onTranscript)
-          .catch((error) => onError(transcriptionErrorKey(error)))
-          .finally(() => setSession("idle"));
+          .then((dataUrl) => {
+            if (!mountedRef.current || runId !== runIdRef.current) return null;
+            return onTranscribeAudio(dataUrl, { durationMs });
+          })
+          .then((transcript) => {
+            if (transcript === null || !mountedRef.current || runId !== runIdRef.current) return;
+            onTranscript(transcript);
+          })
+          .catch((error) => {
+            if (!mountedRef.current || runId !== runIdRef.current) return;
+            onError(transcriptionErrorKey(error));
+          })
+          .finally(() => {
+            if (mountedRef.current && runId === runIdRef.current) setSession("idle");
+          });
       };
       recorder.start();
       setSession({ startedAt, audio });
       maxTimerRef.current = setTimeout(stopRecording, VOICE_RECORDING_MAX_MS);
     } catch (error) {
+      if (!mountedRef.current || runId !== runIdRef.current) return;
       cleanupRecording();
       setSession("idle");
       onError(recordingErrorKey(error));
     }
   }, [
     cleanupRecording,
+    disabled,
     onError,
     onTranscribeAudio,
     onTranscript,
@@ -223,6 +271,7 @@ export function useVoiceRecorder({
     }
     holdTimerRef.current = setTimeout(() => {
       holdTimerRef.current = null;
+      if (disabledRef.current) return;
       holdActiveRef.current = true;
       suppressNextClick();
       startRecordingWithDeferredStop();
@@ -248,8 +297,8 @@ export function useVoiceRecorder({
   const handleClick = useCallback(() => {
     if (consumeSuppressedClick()) return;
     if (state === "recording") stopRecording();
-    else void startRecording();
-  }, [consumeSuppressedClick, startRecording, state, stopRecording]);
+    else if (!disabled && state === "idle") void startRecording();
+  }, [consumeSuppressedClick, disabled, startRecording, state, stopRecording]);
 
   const beginShortcutHold = useCallback(() => {
     if (!onTranscribeAudio || disabled || state !== "idle" || shortcutActiveRef.current) return;
@@ -263,13 +312,25 @@ export function useVoiceRecorder({
     stopRecordingWhenReady();
   }, [stopRecordingWhenReady]);
 
-  useEffect(() => cleanupRecording, [cleanupRecording]);
+  useEffect(() => {
+    if (disabled) cancelPress();
+  }, [cancelPress, disabled]);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      runIdRef.current += 1;
+      cleanupRecording();
+    };
+  }, [cleanupRecording]);
   useEffect(() => () => clearSuppressClickTimer(), [clearSuppressClickTimer]);
 
   return {
     beginShortcutHold,
     beginPress,
-    buttonDisabled: disabled || state === "transcribing",
+    buttonDisabled: (Boolean(disabled) && state === "idle") || state === "transcribing",
+    cancelPress,
+    cancelRecording,
     consumeSuppressedClick,
     endShortcutHold,
     endPress,
@@ -285,7 +346,6 @@ interface VoiceAudioState {
   source: MediaStreamAudioSourceNode;
 }
 
-/** The visual meter samples the active analyser; its frames do not update the composer. */
 export function useVoiceRecordingMeter({ audio, startedAt }: VoiceRecording) {
   const [levels, setLevels] = useState(VOICE_WAVEFORM_IDLE_LEVELS);
   const [elapsedLabel, setElapsedLabel] = useState(() => formatVoiceElapsed(Date.now() - startedAt));
@@ -380,11 +440,6 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-/**
- * Convert any browser-recorded audio blob (typically webm/opus) to WAV
- * using the Web Audio API. This avoids sending unsupported formats
- * (e.g. webm) to ASR providers that only accept wav/mp3/mpeg.
- */
 async function convertBlobToWav(blob: Blob): Promise<string> {
   const AudioCtx = audioContextConstructor();
   if (!AudioCtx) return blobToDataUrl(blob);
@@ -403,7 +458,7 @@ async function convertBlobToWav(blob: Blob): Promise<string> {
 function audioBufferToWav(buffer: AudioBuffer): Blob {
   const numChannels = buffer.numberOfChannels;
   const sampleRate = buffer.sampleRate;
-  const format = 1; // PCM
+  const format = 1;
   const bitsPerSample = 16;
 
   const channels: Float32Array[] = [];
@@ -435,7 +490,7 @@ function audioBufferToWav(buffer: AudioBuffer): Blob {
   writeString(view, 8, "WAVE");
 
   writeString(view, 12, "fmt ");
-  view.setUint32(16, 16, true); // sub-chunk size
+  view.setUint32(16, 16, true);
   view.setUint16(20, format, true);
   view.setUint16(22, numChannels, true);
   view.setUint32(24, sampleRate, true);

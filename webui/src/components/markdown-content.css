@@ -60,17 +60,7 @@
     text-wrap: balance;
   }
 
-  /*
-   * Mobile responsive safety net — keep the chat viewport + composer inside a
-   * narrow viewport (see #4693). These are containment rules: long markdown
-   * (URLs, branch names, file paths, code, tables) wraps or scrolls inside its
-   * own box instead of forcing the whole column — and thus the page — wider
-   * than 100vw. Desktop layout is unchanged; the rules only engage when content
-   * would otherwise overflow. Fenced code blocks keep their own internal
-   * horizontal scroll (CodeBlock and the markdown <pre> wrappers already set
-   * overflow-x: auto), so clipping the thread column horizontally is safe.
-   */
-
+  /* A single unbroken URL can widen the whole thread and push the composer offscreen (#4693). */
   .markdown-content {
     min-width: 0;
     max-width: 100%;
@@ -84,14 +74,24 @@
     word-wrap: break-word;
   }
 
+  .markdown-content :not(.katex-display) > .katex {
+    display: inline-block;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    vertical-align: text-bottom;
+    -webkit-overflow-scrolling: touch;
+  }
+
   .markdown-content > p code.markdown-inline-code,
-  .markdown-content > p code.markdown-wide-inline-code {
+  .markdown-content code.markdown-wide-inline-code {
     white-space: break-spaces;
   }
 
-  .markdown-content > p code.markdown-wide-inline-code {
+  .markdown-content code.markdown-wide-inline-code {
     display: inline;
     overflow: visible;
+    overflow-wrap: anywhere;
   }
 
   .markdown-content pre,
@@ -114,8 +114,58 @@ html[data-custom-background] .markdown-inline-code {
   }
 }
 
+/*
+ * Blur-in reveal for streamed units (adapted from kubai087).
+ * Over 400ms opacity eases out 0 -> 1 while the 0.09em blur clears within the
+ * first 60% (240ms) and drops the filter immediately so text is sharp while
+ * finishing its fade-in.
+ */
+@keyframes nanobot-stream-blur-in {
+  0% {
+    opacity: 0;
+    filter: blur(0.09375em);
+  }
+  60% {
+    filter: blur(0);
+  }
+  60.01% {
+    filter: none;
+  }
+  100% {
+    opacity: 1;
+    filter: none;
+  }
+}
+
+@keyframes nanobot-stream-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.stream-blur-unit {
+  animation: nanobot-stream-blur-in 400ms cubic-bezier(0, 0, 0.2, 1) both;
+}
+
+.stream-blur-unit-reduced {
+  animation: nanobot-stream-fade-in 150ms cubic-bezier(0, 0, 0.2, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stream-blur-unit {
+    animation: nanobot-stream-fade-in 150ms cubic-bezier(0, 0, 0.2, 1) both;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  .markdown-content.markdown-streaming > :is(p, ul, ol, blockquote, pre, h1, h2, h3, h4, table) {
+  .markdown-content.markdown-streaming:not(.markdown-blur-in) > :is(p, ul, ol, blockquote, pre, h1, h2, h3, h4, table) {
+    animation: markdown-stream-block-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .markdown-content.markdown-blur-in > :is(pre, table) {
     animation: markdown-stream-block-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 }

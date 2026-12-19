@@ -9,10 +9,7 @@ import httpx
 from loguru import logger
 
 from nanobot.providers.base import LLMResponse, LLMUsage, ToolCallRequest, parse_tool_arguments
-from nanobot.providers.openai_responses.state import (
-    REPLAYABLE_FINISH_REASONS,
-    attach_responses_state,
-)
+from nanobot.providers.openai_responses.state import attach_responses_state
 
 FINISH_REASON_MAP = {
     "completed": "stop",
@@ -24,8 +21,6 @@ FINISH_REASON_MAP = {
 
 @dataclass(slots=True)
 class ResponsesStreamCapture:
-    """Losslessly capture terminal output items without changing stream results."""
-
     completed: bool = False
     response: dict[str, Any] | None = field(default=None, repr=False)
     _items_by_index: dict[int, dict[str, Any]] = field(default_factory=dict, repr=False)
@@ -157,13 +152,7 @@ def _hosted_web_search_event(
 
 
 def map_finish_reason(status: str | None) -> str:
-    """Map a Responses API status string to a Chat-Completions-style finish_reason."""
     return FINISH_REASON_MAP.get(status or "completed", "stop")
-
-
-def is_replayable_finish_reason(finish_reason: str) -> bool:
-    """Return whether a response can safely advance opaque conversation state."""
-    return finish_reason in REPLAYABLE_FINISH_REASONS
 
 
 def _response_finish_reason(
@@ -299,7 +288,6 @@ def _extract_refusal_text_from_output(output: object) -> tuple[bool, str]:
 
 
 async def iter_sse(response: httpx.Response) -> AsyncGenerator[dict[str, Any], None]:
-    """Yield parsed JSON events from a Responses API SSE stream."""
     buffer: list[str] = []
     first_line = True
 
@@ -319,7 +307,7 @@ async def iter_sse(response: httpx.Response) -> AsyncGenerator[dict[str, Any], N
 
     async for line in response.aiter_lines():
         if first_line:
-            # SSE permits one UTF-8 BOM at the beginning of the stream.
+            # SSE permits a single UTF-8 BOM before the first field name.
             line = line.removeprefix("\ufeff")
             first_line = False
         if line == "":
@@ -330,44 +318,11 @@ async def iter_sse(response: httpx.Response) -> AsyncGenerator[dict[str, Any], N
             continue
         buffer.append(line)
 
-    # Flush any remaining buffer at EOF (#10)
+    # EOF without a final blank line would otherwise lose the last event (#10).
     if buffer:
         event = _flush()
         if event is not None:
             yield event
-
-
-async def consume_sse(
-    response: httpx.Response,
-    on_content_delta: Callable[[str], Awaitable[None]] | None = None,
-    on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
-) -> tuple[str, list[ToolCallRequest], str]:
-    """Consume a Responses API SSE stream into ``(content, tool_calls, finish_reason)``."""
-    content, tool_calls, finish_reason, _, _ = await consume_sse_with_reasoning(
-        response,
-        on_content_delta=on_content_delta,
-        on_tool_call_delta=on_tool_call_delta,
-    )
-    return content, tool_calls, finish_reason
-
-
-async def consume_sse_with_reasoning(
-    response: httpx.Response,
-    on_content_delta: Callable[[str], Awaitable[None]] | None = None,
-    on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
-    on_reasoning_delta: Callable[[str], Awaitable[None]] | None = None,
-    on_response_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
-    capture: ResponsesStreamCapture | None = None,
-) -> tuple[str, list[ToolCallRequest], str, LLMUsage | None, str | None]:
-    """Consume a Responses API SSE stream, including reasoning text and summaries."""
-    return await consume_responses_events(
-        iter_sse(response),
-        on_content_delta=on_content_delta,
-        on_tool_call_delta=on_tool_call_delta,
-        on_reasoning_delta=on_reasoning_delta,
-        on_response_event=on_response_event,
-        capture=capture,
-    )
 
 
 async def consume_responses_events(
@@ -378,7 +333,6 @@ async def consume_responses_events(
     on_response_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     capture: ResponsesStreamCapture | None = None,
 ) -> tuple[str, list[ToolCallRequest], str, LLMUsage | None, str | None]:
-    """Consume the Responses event protocol independently of its transport."""
     content = ""
     tool_calls: list[ToolCallRequest] = []
     tool_call_buffers: dict[str, dict[str, Any]] = {}
@@ -616,7 +570,6 @@ def parse_response_output(
     state_model: str | None = None,
     state_input_items: list[dict[str, Any]] | None = None,
 ) -> LLMResponse:
-    """Parse an SDK ``Response`` object into an ``LLMResponse``."""
     response_object = _response_object(response) or {}
 
     output = _response_object_list(response_object.get("output"))
@@ -680,7 +633,6 @@ def parse_response_output(
 
 
 async def iter_sdk_events(stream: AsyncIterable[object]) -> AsyncGenerator[dict[str, Any], None]:
-    """Normalize SDK models at the transport boundary before protocol handling."""
     async for raw in stream:
         event = _response_object(raw)
         if event is None:
@@ -690,18 +642,3 @@ async def iter_sdk_events(stream: AsyncIterable[object]) -> AsyncGenerator[dict[
             if key in event:
                 event[key] = _response_object(event[key])
         yield event
-
-
-async def consume_sdk_stream(
-    stream: AsyncIterable[object],
-    on_content_delta: Callable[[str], Awaitable[None]] | None = None,
-    on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
-    on_reasoning_delta: Callable[[str], Awaitable[None]] | None = None,
-    capture: ResponsesStreamCapture | None = None,
-) -> tuple[str, list[ToolCallRequest], str, LLMUsage | None, str | None]:
-    """Consume SDK events with the same protocol handler as SSE and WebSocket."""
-    return await consume_responses_events(
-        iter_sdk_events(stream), on_content_delta=on_content_delta,
-        on_tool_call_delta=on_tool_call_delta, on_reasoning_delta=on_reasoning_delta,
-        capture=capture,
-    )

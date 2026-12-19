@@ -19,7 +19,7 @@ const WORKBENCH_LAYOUTS = [
   "main-stack",
 ] as const;
 
-export interface WorkbenchTabMatch {
+interface WorkbenchTabMatch {
   tabKey: string;
   tab: WorkbenchTabState;
 }
@@ -212,7 +212,6 @@ export function detachWorkbenchPane(
   }));
 }
 
-/** Detach archive targets; Undo must not overwrite a group edited or regrouped in the meantime. */
 export function detachArchivePanes(before: WorkbenchState, keys: readonly string[]) {
   let state = before;
   const changed = Object.entries(before.tabs).filter(([, tab]) => tab.paneKeys.some(key => keys.includes(key)));

@@ -31,7 +31,7 @@ from nanobot.session.history_visibility import is_hidden_history_message
 
 
 @asynccontextmanager
-async def _make_loop(workspace: Path):
+async def _make_loop(workspace: Path, *, context_window_tokens: int = 128_000):
     workspace.mkdir(parents=True, exist_ok=True)
     bus = MessageBus()
     provider = MagicMock(aclose=AsyncMock())
@@ -47,7 +47,7 @@ async def _make_loop(workspace: Path):
         provider=provider,
         workspace=workspace,
         model="test-model",
-        context_window_tokens=128_000,
+        context_window_tokens=context_window_tokens,
     )
     loop.tools.get_definitions = MagicMock(return_value=[])
     loop.commands.exact("/summarize", cmd_compact, session_queue=True)
@@ -58,7 +58,6 @@ async def _make_loop(workspace: Path):
 
 
 async def test_compact_session_io_thread_offload_and_lock_contention(tmp_path, monkeypatch) -> None:
-    # Session load/save runs outside the event loop thread
     async with _make_loop(tmp_path / "io_thread") as loop:
         key = "cli:test"
         session = loop.sessions.get_or_create(key)
@@ -93,7 +92,6 @@ async def test_compact_session_io_thread_offload_and_lock_contention(tmp_path, m
         assert "load" in calls and "save" in calls
         assert loop.sessions.get_or_create(key).provider_state is None
 
-    # Lock contention keeps event loop heartbeat running
     async with _make_loop(tmp_path / "lock_contention") as loop:
         key = "cli:test"
         session = loop.sessions.get_or_create(key)
@@ -118,7 +116,6 @@ async def test_compact_session_io_thread_offload_and_lock_contention(tmp_path, m
 
 @pytest.mark.asyncio
 async def test_compact_lifecycle_aliases_noop_and_shared_checkpoint(tmp_path) -> None:
-    # Emits one lifecycle, keeps session, and second call reports nothing to compact
     for i, command in enumerate(("/compact", " /COMPACT@nanobot ", "/summarize")):
         async with _make_loop(tmp_path / f"lifecycle_{i}") as loop:
             bus = loop.bus
@@ -148,7 +145,7 @@ async def test_compact_lifecycle_aliases_noop_and_shared_checkpoint(tmp_path) ->
             assert started.reason == completed.reason == "manual"
             assert started.notify is True and completed.notify is True
 
-            loop.sessions.invalidate("cli:test")
+            loop.sessions.state.forget_transient("cli:test")
             reloaded = loop.sessions.get_or_create("cli:test")
             assert reloaded.provider_state is None
             assert reloaded.messages[:-1] == session.messages
@@ -161,9 +158,8 @@ async def test_compact_lifecycle_aliases_noop_and_shared_checkpoint(tmp_path) ->
             second = await loop._process_message(msg, runtime=loop.llm_runtime())
             assert message_text(second) == "Nothing to compact."
             assert bus.outbound_size == 0
-            loop.provider.chat_stream_with_retry.assert_awaited_once()
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_awaited_once()
 
-    # Empty compact explains noop and does not schedule idle archive
     for legacy_commands in (False, True):
         async with _make_loop(tmp_path / f"noop_{legacy_commands}") as loop:
             key = "websocket:test"
@@ -190,7 +186,7 @@ async def test_compact_lifecycle_aliases_noop_and_shared_checkpoint(tmp_path) ->
             assert receipt.event.command == "/compact" and message_text(receipt) == "Nothing to compact."
             assert len(completions) == 1
             assert completions[0].context.metadata["webui_turn_id"] == "compact-turn"
-            loop.sessions.invalidate(key)
+            loop.sessions.state.forget_transient(key)
             reloaded = loop.sessions.get_or_create(key)
             assert reloaded.messages == session.messages
             assert reloaded.last_archived == 2
@@ -202,9 +198,8 @@ async def test_compact_lifecycle_aliases_noop_and_shared_checkpoint(tmp_path) ->
             await loop.auto_compact.check_expired(schedule, loop.runtime_for_session)
             schedule.assert_not_called()
 
-    # Idle and manual compact share persisted checkpoint
     async with _make_loop(tmp_path / "shared_checkpoint") as loop:
-        loop.provider.estimate_prompt_tokens.return_value = (100, "test")
+        loop.runtime_resolver.runtime.provider.estimate_prompt_tokens.return_value = (100, "test")
         key = "cli:test"
         session = loop.sessions.get_or_create(key)
         session.add_message("user", "large tool turn")
@@ -224,9 +219,9 @@ async def test_compact_lifecycle_aliases_noop_and_shared_checkpoint(tmp_path) ->
             InboundMessage(channel="cli", sender_id="user", chat_id="test", content="/compact"),
             runtime=runtime,
         )
-        loop.provider.chat_stream_with_retry.assert_awaited_once()
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_awaited_once()
         assert loop.bus.outbound_size == 0
-        loop.sessions.invalidate(key)
+        loop.sessions.state.forget_transient(key)
         reloaded = loop.sessions.get_or_create(key)
         assert len(reloaded.messages) == 43
         assert is_hidden_history_message(reloaded.messages[-1])
@@ -238,7 +233,7 @@ async def test_compact_lifecycle_aliases_noop_and_shared_checkpoint(tmp_path) ->
         reloaded.add_message("assistant", "next answer")
         await loop.sessions.state.finish_turn(reloaded)
         await loop.consolidator.compact_idle_session(key, runtime=runtime)
-        loop.sessions.invalidate(key)
+        loop.sessions.state.forget_transient(key)
         assert loop.sessions.get_or_create(key).get_history() == []
 
 
@@ -265,7 +260,7 @@ async def test_same_archive_cut_and_replay_after_restart(tmp_path, trigger, adja
             too_long = "listing b" in str(messages) or "second input" in str(messages)
             return (130_000 if "first checkpoint" in str(messages[0]) and too_long else 100), "test"
 
-        loop.provider.estimate_prompt_tokens.side_effect = estimate
+        loop.runtime_resolver.runtime.provider.estimate_prompt_tokens.side_effect = estimate
         if trigger == "idle":
             loop.settings_store.update(session_ttl_minutes=15)
             jobs = []
@@ -278,7 +273,7 @@ async def test_same_archive_cut_and_replay_after_restart(tmp_path, trigger, adja
             await RuntimeClient(loop).compact_idle_session(key)
         else:
             await loop.process_direct("/compact" if trigger == "manual" else "continue", session_key=key)
-        requests = loop.provider.chat_stream_with_retry.await_args_list
+        requests = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args_list
         assert len(requests) == (2 if trigger == "pressure" else 1)
         assert requests[0].kwargs["provider_context"].session_id == key
         archive = requests[0].kwargs["messages"]
@@ -289,11 +284,57 @@ async def test_same_archive_cut_and_replay_after_restart(tmp_path, trigger, adja
     async with _make_loop(tmp_path) as loop:
         assert (await loop.sessions.state.get(key)).last_archived == 4
         await loop.process_direct("follow up", session_key=key)
-        replay = loop.provider.chat_stream_with_retry.await_args.kwargs["messages"]
+        replay = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args.kwargs["messages"]
         assert "Portable checkpoint." in replay[0]["content"]
         assert replay[1] == {"role": "user", "content": "second input" if adjacent else SYNTHETIC_USER_CONTENT}
         assert replay[2]["tool_calls"] == calls
         assert [(m["tool_call_id"], m["content"]) for m in replay[3:5]] == [("a", "listing a"), ("b", "listing b")]
+
+
+@pytest.mark.parametrize("command", ["/compact", "continue"])
+async def test_compact_across_multiple_windows(tmp_path, command):
+    key = "cli:rolling"
+    async with _make_loop(tmp_path, context_window_tokens=32_768) as loop:
+        loop.runtime_resolver.runtime.provider.generation = GenerationSettings(max_tokens=8192)
+        session = loop.sessions.get_or_create(key)
+        session.add_message("user", "older context")
+        session.commit_summary_checkpoint("original checkpoint")
+        parts = [f"part {i}" for i in range(12)]
+        for i, part in enumerate(parts):
+            session.add_message("assistant" if i % 2 else "user", part)
+        loop.sessions.save(session)
+
+        def estimate(messages, *_):
+            overhead = 2313 if "original checkpoint" in messages[0]["content"] else 1000
+            return overhead + 11_000 * sum(m["content"] in parts for m in messages), "test"
+
+        loop.runtime_resolver.runtime.provider.estimate_prompt_tokens.side_effect = estimate
+        chat = loop.runtime_resolver.runtime.provider.chat_stream_with_retry
+        if command == "/compact":
+            chat.side_effect = [LLMResponse(content="partial"), LLMResponse(content=None, finish_reason="error")]
+            await loop.process_direct(command, session_key=key)
+            assert chat.await_count == 2
+            saved = await loop.sessions.state.get(key)
+            assert saved.metadata["_last_summary"]["text"] == "original checkpoint"
+            assert saved.last_archived == 1
+            assert loop.context.memory.read_unprocessed_history(0) == []
+            chat.reset_mock()
+
+        chat.side_effect = [LLMResponse(content=f"checkpoint {i}") for i in range(1, 6)] + [LLMResponse(content="done")]
+        await loop.process_direct(command, session_key=key)
+        requests = [call.kwargs["messages"] for call in chat.await_args_list]
+        assert len(requests) == (5 if command == "/compact" else 6)
+        for i, request in enumerate(requests[:5]):
+            if i:
+                assert f"checkpoint {i}" in request[0]["content"]
+            assert [m["content"] for m in request[1:-1]] == parts[2 * i:2 * i + 2]
+        assert [e["content"] for e in loop.context.memory.read_unprocessed_history(0)] == ["checkpoint 5"]
+
+    async with _make_loop(tmp_path) as loop:
+        await loop.process_direct("follow up", session_key=key)
+        replay = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args.kwargs["messages"]
+        assert "checkpoint 5" in replay[0]["content"]
+        assert [m["content"] for m in replay[1:3]] == parts[-2:]
 
 
 @pytest.mark.parametrize("command", ["/compact", "resume listings"])
@@ -309,11 +350,11 @@ async def test_stored_and_live_tool_history_use_the_same_projection(tmp_path, co
         session.add_message("tool", body, name="list_dir", tool_call_id="long")
         session.add_message("assistant", "done")
         loop.sessions.save(session)
-        loop.provider.estimate_prompt_tokens.side_effect = lambda m, *_: (
+        loop.runtime_resolver.runtime.provider.estimate_prompt_tokens.side_effect = lambda m, *_: (
             130_000 if "inspect files" in str(m) and "resume listings" in str(m[-1]) else 100, "test",
         )
         await loop.process_direct(command, session_key=session.key)
-        archive = loop.provider.chat_stream_with_retry.await_args_list[0].kwargs["messages"]
+        archive = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args_list[0].kwargs["messages"]
         results = {m["tool_call_id"]: m["content"] for m in archive if m["role"] == "tool"}
         assert 0 < len(results["long"]) <= loop.settings_store.current.max_tool_result_chars < len(body)
         assert results["missing"] == BACKFILL_CONTENT
@@ -322,7 +363,6 @@ async def test_stored_and_live_tool_history_use_the_same_projection(tmp_path, co
 
 @pytest.mark.asyncio
 async def test_compact_failure_recovery_and_checkpoint_resume(tmp_path) -> None:
-    # Next message after failed compact uses normal budget
     for over_budget in (False, True):
         async with _make_loop(tmp_path / f"failed_compact_{over_budget}") as loop:
             key = "cli:compact-retry"
@@ -336,8 +376,8 @@ async def test_compact_failure_recovery_and_checkpoint_resume(tmp_path) -> None:
                 new_question = "My new question" in str(messages[-1].get("content"))
                 return (150_000 if _ob and has_history and new_question else 100), "test-counter"
 
-            loop.provider.estimate_prompt_tokens.side_effect = estimate
-            loop.provider.chat_stream_with_retry.side_effect = [
+            loop.runtime_resolver.runtime.provider.estimate_prompt_tokens.side_effect = estimate
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry.side_effect = [
                 LLMResponse(content=None, finish_reason="error"),
                 *([LLMResponse(content="The archive policy was discussed.")] if over_budget else []),
                 LLMResponse(content="The answer to the new question."),
@@ -350,7 +390,7 @@ async def test_compact_failure_recovery_and_checkpoint_resume(tmp_path) -> None:
 
             response = await loop.process_direct("My new question", session_key=key)
             assert message_text(response) == "The answer to the new question."
-            calls = loop.provider.chat_stream_with_retry.await_args_list
+            calls = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args_list
             assert len(calls) == (3 if over_budget else 2)
             answer_messages = calls[-1].kwargs["messages"]
             assert "My new question" in answer_messages[-1]["content"]
@@ -359,7 +399,6 @@ async def test_compact_failure_recovery_and_checkpoint_resume(tmp_path) -> None:
             else:
                 assert "Remember the archive policy." in str(answer_messages)
 
-    # Compacted session waits for new input without continuation
     for trigger, summary in (
         ("manual", "The checkpoint inspection is complete."),
         ("idle", "(nothing)"),
@@ -373,8 +412,8 @@ async def test_compact_failure_recovery_and_checkpoint_resume(tmp_path) -> None:
                 loop.settings_store.update(session_ttl_minutes=15)
                 session.updated_at = datetime.now() - timedelta(minutes=20)
             loop.sessions.save(session)
-            loop.provider.estimate_prompt_tokens.return_value = (100, "test")
-            loop.provider.chat_stream_with_retry.return_value = LLMResponse(content=summary)
+            loop.runtime_resolver.runtime.provider.estimate_prompt_tokens.return_value = (100, "test")
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry.return_value = LLMResponse(content=summary)
 
             if trigger == "manual":
                 await loop._process_message(
@@ -384,20 +423,20 @@ async def test_compact_failure_recovery_and_checkpoint_resume(tmp_path) -> None:
             else:
                 await loop.auto_compact._archive(key, runtime=loop.llm_runtime())
 
-            loop.sessions.invalidate(key)
+            loop.sessions.state.forget_transient(key)
             reloaded = loop.sessions.get_or_create(key)
             assert reloaded.metadata["_last_summary"]["text"] == summary
             assert reloaded.last_archived == 2
             assert reloaded.get_history() == []
-            loop.provider.chat_stream_with_retry.assert_awaited_once()
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_awaited_once()
             assert loop.bus.inbound_size == 0
 
-            loop.provider.chat_stream_with_retry.reset_mock()
-            loop.provider.chat_stream_with_retry.return_value = LLMResponse(content="Hello!")
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry.reset_mock()
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry.return_value = LLMResponse(content="Hello!")
             response = await loop.process_direct("hi", session_key=key)
             assert message_text(response) == "Hello!"
-            loop.provider.chat_stream_with_retry.assert_awaited_once()
-            sent = loop.provider.chat_stream_with_retry.call_args.kwargs["messages"]
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_awaited_once()
+            sent = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.call_args.kwargs["messages"]
             assert [m["role"] for m in sent] == ["system", "user"]
             expected_summary = reloaded.metadata["_last_summary"] if summary != "(nothing)" else None
             assert sent[0]["content"] == loop.context.build_system_prompt(
@@ -409,7 +448,7 @@ async def test_compact_failure_recovery_and_checkpoint_resume(tmp_path) -> None:
                 in sent[1]["content"]
             )
 
-            loop.sessions.invalidate(key)
+            loop.sessions.state.forget_transient(key)
             resumed = loop.sessions.get_or_create(key)
             assert resumed.get_history(include_runtime_context=False) == [
                 {"role": "user", "content": "hi"},
@@ -419,7 +458,6 @@ async def test_compact_failure_recovery_and_checkpoint_resume(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_compact_active_turn_locking_and_fifo_barrier(tmp_path) -> None:
-    # Waits for active session lock
     for i, command in enumerate(("/COMPACT@nanobot", "/summarize")):
         async with _make_loop(tmp_path / f"lock_{i}") as loop:
             key = "websocket:test"
@@ -445,9 +483,8 @@ async def test_compact_active_turn_locking_and_fifo_barrier(tmp_path) -> None:
             assert isinstance(sources, PromptSourcesEvent) and sources.system_sources is not None
             assert isinstance(succeeded, ContextCompactionEvent) and succeeded.phase == "succeeded"
             assert loop.sessions.get_or_create(key).last_archived == 2
-            loop.provider.chat_stream_with_retry.assert_awaited_once()
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_awaited_once()
 
-    # Acts as FIFO barrier during active turn
     for i, command_text in enumerate(("/compact", "/summarize")):
         async with _make_loop(tmp_path / f"fifo_{i}") as loop:
             key = "cli:test"
@@ -470,7 +507,7 @@ async def test_compact_active_turn_locking_and_fifo_barrier(tmp_path) -> None:
                     await _rel.wait()
                 return LLMResponse(content="answer", finish_reason="stop")
 
-            loop.provider.chat_stream_with_retry = chat
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat
             task = asyncio.create_task(run_session(loop, InboundMessage(
                 channel="cli", sender_id="u", chat_id="test", content="initial question",
             )))
@@ -506,7 +543,6 @@ async def test_compact_active_turn_locking_and_fifo_barrier(tmp_path) -> None:
 @pytest.mark.asyncio
 async def test_stop_cancels_waiting_queued_and_inflight_compaction(tmp_path) -> None:
     for i, command in enumerate(("/compact", "/summarize")):
-        # Waiting for session lock
         async with _make_loop(tmp_path / f"stop_lock_{i}") as loop:
             key = "websocket:test"
             msg = InboundMessage(
@@ -522,7 +558,6 @@ async def test_stop_cancels_waiting_queued_and_inflight_compaction(tmp_path) -> 
             assert len(completions) == 1
             assert completions[0].context.metadata["webui_turn_id"] == "queued-compact"
 
-        # Queued behind an active turn
         async with _make_loop(tmp_path / f"stop_queued_{i}") as loop:
             key = "websocket:test"
             started = asyncio.Event()
@@ -531,7 +566,7 @@ async def test_stop_cancels_waiting_queued_and_inflight_compaction(tmp_path) -> 
                 _st.set()
                 await asyncio.Event().wait()
 
-            loop.provider.chat_stream_with_retry = blocking_chat
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = blocking_chat
             completions = []
             loop.bus.subscribe(completions.append, TurnCompleted)
             await loop._enqueue_session_message(InboundMessage(
@@ -549,7 +584,6 @@ async def test_stop_cancels_waiting_queued_and_inflight_compaction(tmp_path) -> 
             assert sum(ev.context.metadata.get("webui_turn_id") == "queued-compact" for ev in completions) == 1
             assert key not in loop._pending_queues
 
-        # In-flight compaction cancelled cleanly
         async with _make_loop(tmp_path / f"stop_inflight_{i}") as loop:
             key = "websocket:test"
             session = loop.sessions.get_or_create(key)
@@ -562,7 +596,7 @@ async def test_stop_cancels_waiting_queued_and_inflight_compaction(tmp_path) -> 
                 _ent.set()
                 await asyncio.Event().wait()
 
-            loop.provider.chat_stream_with_retry.side_effect = wait_for_cancel
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry.side_effect = wait_for_cancel
             completions = []
             loop.bus.subscribe(completions.append, TurnCompleted)
             msg = InboundMessage(
@@ -582,7 +616,7 @@ async def test_stop_cancels_waiting_queued_and_inflight_compaction(tmp_path) -> 
             assert [ev.phase for ev in events] == ["started", "cancelled"]
             assert [ev.reason for ev in events] == ["manual", "manual"]
             assert events[0].compaction_id == events[1].compaction_id
-            loop.sessions.invalidate(key)
+            loop.sessions.state.forget_transient(key)
             reloaded = loop.sessions.get_or_create(key)
             assert reloaded.messages == session.messages
             assert reloaded.last_archived == 0

@@ -1,6 +1,36 @@
 import { expect, test } from "@playwright/test";
 
 for (const theme of ["light", "dark"] as const) {
+  test(`the fold and pull tab follow the message color in ${theme} mode`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/browser/fixture.html?case=long-user-message${theme === "dark" ? "&dark" : ""}`);
+    await page.evaluate(() => { document.documentElement.dataset.themeStyle = "paper"; });
+    const bubble = page.locator("[data-user-text-bubble]").last();
+    const toggle = bubble.locator("[data-user-message-toggle]");
+    const tab = toggle.locator("[data-user-message-pull-tab]");
+    const checkFold = async () => {
+      const [first, second, pull] = await toggle.evaluate(el => {
+        const parts = el.querySelectorAll(".user-message-stack-sheet, [data-user-message-pull-tab]");
+        const colors = () => Array.from(parts, part => getComputedStyle(part).backgroundColor);
+        const themed = colors();
+        el.style.setProperty("--style-message", "initial");
+        const plain = colors();
+        el.style.removeProperty("--style-message");
+        return themed.map((fill, i) => ({ fill, plain: plain[i] }));
+      });
+      expect(first.fill).not.toBe(first.plain);
+      expect(second.fill).not.toBe(second.plain);
+      expect(pull.fill).toBe(second.fill);
+    };
+
+    await checkFold();
+    await toggle.hover();
+    await checkFold();
+    await toggle.click();
+    const message = await bubble.locator(".user-message-surface").evaluate(node => getComputedStyle(node).backgroundColor);
+    await expect(tab).toHaveCSS("background-color", message);
+  });
+
   for (const width of [1280, 390]) {
     test(`collapses user messages exceeding half viewport height at ${width}px in ${theme}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
@@ -58,6 +88,10 @@ for (const theme of ["light", "dark"] as const) {
           maskImage: clipStyle.maskImage || clipStyle.webkitMaskImage,
           toggleBelowPill: toggleRect.top >= pillRect.bottom - 1,
           pullTabHeight: pullTabRect.height,
+          tabTop: pullTabRect.top,
+          tabBottom: pullTabRect.bottom,
+          tabFill: getComputedStyle(pullTabEl).backgroundColor,
+          sheetFill: getComputedStyle(sheet2El).backgroundColor,
           clearsMobileActions: mobileActionsEl
             ? toggleRect.bottom <= mobileActionsEl.getBoundingClientRect().top + 1
             : true,
@@ -74,6 +108,9 @@ for (const theme of ["light", "dark"] as const) {
       expect(collapsedMetrics.maskImage).toContain("linear-gradient");
       expect(collapsedMetrics.toggleBelowPill).toBe(true);
       expect(collapsedMetrics.pullTabHeight).toBeLessThanOrEqual(22);
+      expect(collapsedMetrics.tabTop).toBeLessThan(collapsedMetrics.sheet2Bottom);
+      expect(collapsedMetrics.tabBottom).toBeGreaterThan(collapsedMetrics.sheet2Bottom + 16);
+      expect(collapsedMetrics.tabFill).toBe(collapsedMetrics.sheetFill);
       expect(collapsedMetrics.clearsMobileActions).toBe(true);
       await expect(toggle.locator("svg")).toBeVisible();
 
@@ -83,13 +120,30 @@ for (const theme of ["light", "dark"] as const) {
           return longBubble.evaluate((el, baselineBottom) => {
             const sheet2El = el.querySelector<HTMLElement>(".user-message-stack-sheet-second")!;
             const labelWrap = el.querySelector<HTMLElement>(".user-message-pull-label-wrap")!;
+            const tab = el.querySelector<HTMLElement>("[data-user-message-pull-tab]")!;
+            const sheetBottom = sheet2El.getBoundingClientRect().bottom;
             return (
-              sheet2El.getBoundingClientRect().bottom > baselineBottom + 4
+              sheetBottom > baselineBottom + 4
+              && tab.getBoundingClientRect().top < sheetBottom
+              && getComputedStyle(tab).backgroundColor === getComputedStyle(sheet2El).backgroundColor
               && (Number.parseFloat(getComputedStyle(labelWrap).opacity) || 0) > 0.95
               && labelWrap.getBoundingClientRect().width > 20
             );
           }, collapsedMetrics.sheet2Bottom);
         }).toBe(true);
+
+        const sheet = await stack.locator(".user-message-stack-sheet-second").screenshot({ scale: "css" });
+        const [paper, tab] = await page.evaluate(async (png) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${png}`;
+          await image.decode();
+          const ctx = document.createElement("canvas").getContext("2d")!;
+          ctx.canvas.width = image.width;
+          ctx.drawImage(image, 0, 0);
+          const pixel = (x: number) => Array.from(ctx.getImageData(x, image.height - 3, 1, 1).data);
+          return [pixel(image.width / 4), pixel(image.width / 2)];
+        }, sheet.toString("base64"));
+        expect(tab).toEqual(paper);
 
         const nextRowTop = await longBubble.evaluate((el) => {
           const nextRow = el.closest<HTMLElement>("[data-thread-display-unit]")?.nextElementSibling as HTMLElement | null;
@@ -99,7 +153,6 @@ for (const theme of ["light", "dark"] as const) {
       }
 
       await toggle.click();
-      // Read the first layout after the click, without polling through a height transition.
       const heightError = await longBubble.evaluate((el) => {
         const clip = el.querySelector<HTMLElement>("[data-user-message-clip]")!;
         const stackEl = el.querySelector<HTMLElement>("[data-user-message-stack]")!;
@@ -166,7 +219,6 @@ test("copies full user message text while collapsed and anchors scroll when coll
     });
   }).toBeLessThan(2);
 
-  // Scroll the expanded bubble's top above the viewport, then collapse from the bottom toggle.
   await page.evaluate(() => {
     const scroller = document.querySelector<HTMLElement>("[data-testid='thread-message-region']")!;
     const pill = document.querySelector<HTMLElement>("[data-user-prompt-id='long-user'] [data-user-message-body]")!;

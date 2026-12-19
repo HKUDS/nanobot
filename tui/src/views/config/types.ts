@@ -31,7 +31,6 @@ export interface ConfigEditorTheme {
   text: ColorInput
   muted: ColorInput
   faint: ColorInput
-  border: ColorInput
   accent: ColorInput
   success: ColorInput
   warning: ColorInput
@@ -68,6 +67,7 @@ export interface SetupContext {
 }
 
 export type ProviderTestNotice = { tone: "success" | "warning" | "error"; text: string }
+export type SandboxCheckNotice = { tone: "success" | "warning" | "error"; text: string }
 
 export interface ProviderDraft {
   displayName: string
@@ -92,7 +92,7 @@ export interface PresetDraft {
   nameTouched: boolean
   provider: string
   model: string
-  maxTokens: number
+  maxTokens: number | "auto"
   maxTokensTouched: boolean
   contextWindowTokens: number
   contextTouched: boolean

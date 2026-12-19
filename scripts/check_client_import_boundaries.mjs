@@ -109,6 +109,10 @@ export function findViolations(compiler, root, file, source, options, project) {
   function check(specifier, target, node) {
     const rules = [];
     const targetPath = target === null ? null : sourcePath(root, target);
+    if (within(relative, "packages/client-core")
+      && (uiPackage(specifier) || (targetPath !== null && !within(targetPath, "packages/client-core") && !within(targetPath, "packages/client-events")))) {
+      rules.push("client-core");
+    }
     if (within(relative, "packages/client-events")) {
       const commandCopy = relative === "packages/client-events/command-result.ts"
         && /^nanobot\/command\/locales\/[\w-]+\.json$/.test(targetPath ?? "");
@@ -217,7 +221,6 @@ function findRuntimeCycles(compiler, root, project, files, options) {
   const graph = new Map(files.map((file) => [key(file), new Set()]));
 
   for (const file of files) {
-    // TypeScript's emitter removes type-only dependencies, including value-spelled type imports.
     const { outputText } = compiler.transpileModule(readFileSync(file, "utf8"), {
       fileName: file,
       compilerOptions: { ...options, noEmit: false, module: compiler.ModuleKind.ESNext },
@@ -285,6 +288,7 @@ function checkRepository(compiler, root, project) {
     ...productionSources(path.join(root, "packages/client-events")),
   ];
   if (project === "webui") {
+    files.push(...productionSources(path.join(root, "packages/client-core")));
     const channels = path.join(root, "nanobot/channels");
     for (const entry of readdirSync(channels, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;

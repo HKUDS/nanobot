@@ -15,6 +15,7 @@ from nanobot.bus.events import OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent, TurnEndEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket.runtime import WebSocketChannel, WebSocketConfig
+from nanobot.security.workspace_access import default_workspace_scope
 from nanobot.session.manager import SessionManager
 from nanobot.webui import transcript
 from nanobot.webui.gateway_services import build_gateway_services
@@ -59,20 +60,123 @@ def _stored_records(sessions):
 
 
 @pytest.mark.asyncio
+async def test_desktop_document_resolves_the_original_not_the_download(history, tmp_path, monkeypatch):
+    monkeypatch.setenv("NANOBOT_DESKTOP_DOCUMENTS", "1")
+    gateway, channel = _gateway(history, tmp_path, monkeypatch)
+    gateway.http.config.token_issue_secret = "desktop-test"
+    source = tmp_path / "花城 广州.pptx"
+    source.write_bytes(b"slides")
+    ws = AsyncMock()
+    channel._attach(ws, "slides")
+    metadata = await history.metadata("slides", {WEBUI_TURN_METADATA_KEY: "turn-one"})
+    await gateway.transcripts.append_user_message("slides", "slides", metadata=metadata)
+    await channel.send(OutboundMessage(
+        channel="websocket", chat_id="slides", content="ready", media=[str(source)], metadata=metadata,
+    ))
+    live = next(event for event in _frames(ws) if event["event"] == "message")
+    replay = next(event for event in (await _http_thread(gateway, "slides"))["events"] if event["event"] == "message")
+    stored = next(e for e in history.read("websocket:slides") if e["event"] == "message")
+    assert "document" not in stored["media_urls"][0]
+
+    async def resolve(ticket, *, secret="desktop-test", peer="127.0.0.1", duplicate=False):
+        headers = Headers({"Host": "127.0.0.1", "X-Nanobot-Auth": secret, "X-Nanobot-Document": ticket})
+        if duplicate:
+            headers["X-Nanobot-Auth"] = secret
+        request = Request("/api/webui/local-document", headers)
+        return await gateway.http.dispatch(SimpleNamespace(remote_address=(peer, 2345)), request)
+
+    for event in (live, replay):
+        item, = event["media_urls"]
+        assert str(source) not in json.dumps(item, ensure_ascii=False)
+        ticket = item["document"]
+        response = await resolve(ticket)
+        assert response.status_code == 200
+        assert json.loads(response.body) == {"path": str(source.resolve())}
+        assert "no-store" in response.headers["Cache-Control"]
+    assert (await resolve(ticket, secret="wrong")).status_code == 401
+    assert (await resolve(ticket, secret="错误")).status_code == 401
+    assert (await resolve(ticket, duplicate=True)).status_code == 401
+    assert (await resolve(ticket, peer="192.0.2.1")).status_code == 403
+    assert (await resolve("invalid")).status_code == 404
+    with monkeypatch.context() as patch:
+        other = default_workspace_scope(tmp_path / "other", False)
+        patch.setattr(gateway.workspaces, "existing_scope_for_session_key", lambda _: other)
+        assert (await resolve(ticket)).status_code == 404
+    async def replay_item(owner, limit):
+        page = await _http_thread(owner, "slides", f"?limit={limit}")
+        return next(e for e in page["events"] if e["event"] == "message")["media_urls"][0]
+
+    restarted, _ = _gateway(history, tmp_path, monkeypatch)
+    fresh = await replay_item(restarted, 9)
+    assert fresh["document"] != ticket
+    assert restarted.media.resolve_document(
+        fresh["document"], restarted.workspaces.existing_scope_for_session_key,
+    ) == source.resolve()
+    source.write_bytes(b"edited in place")
+    assert (await resolve(ticket)).status_code == 404
+    source.rename(tmp_path / "original.pptx")
+    source.write_bytes(b"not the original")
+    assert (await resolve(ticket)).status_code == 404
+    for owner, limit in ((gateway, 10), (restarted, 11)):
+        saved = await replay_item(owner, limit)
+        assert "document" not in saved
+        sig, payload = saved["url"].split("/")[-2:]
+        assert bytes(owner.media.serve_signed_media(sig, payload).body) == b"slides"
+    source.unlink()
+    assert (await resolve(ticket)).status_code == 404
+    saved = await replay_item(gateway, 12)
+    assert "document" not in saved
+    sig, payload = saved["url"].split("/")[-2:]
+    assert bytes(gateway.media.serve_signed_media(sig, payload).body) == b"slides"
+    snapshot, = (tmp_path / "media" / "websocket").glob("*.pptx")
+    snapshot.unlink()
+    source.write_bytes(b"different file")
+    assert await replay_item(gateway, 13) == {"kind": "file", "name": source.name, "url": ""}
+
+
+@pytest.mark.asyncio
+async def test_desktop_document_outside_project_is_download_only(history, tmp_path, monkeypatch):
+    monkeypatch.setenv("NANOBOT_DESKTOP_DOCUMENTS", "1")
+    project = tmp_path / "project"
+    project.mkdir()
+    gateway, channel = _gateway(history, project, monkeypatch)
+    source = tmp_path / "outside.pdf"
+    source.write_bytes(b"report")
+    ws = AsyncMock()
+    channel._attach(ws, "report")
+    metadata = await history.metadata("report", {WEBUI_TURN_METADATA_KEY: "report"})
+    await gateway.transcripts.append_user_message("report", "report", metadata=metadata)
+    await channel.send(OutboundMessage(
+        channel="websocket", chat_id="report", content="done", media=[str(source)], metadata=metadata,
+    ))
+    for events in (_frames(ws), (await _http_thread(gateway, "report"))["events"]):
+        item, = next(e for e in events if e["event"] == "message")["media_urls"]
+        assert "document" not in item
+        sig, payload = item["url"].split("/")[-2:]
+        assert bytes(gateway.media.serve_signed_media(sig, payload).body) == b"report"
+
+
+@pytest.mark.asyncio
 async def test_inline_image_and_attachment_share_a_sized_url_live_and_in_history(history, tmp_path, monkeypatch):
     source = tmp_path / "plot.png"
     Image.new("RGB", (13, 7)).save(source)
     gateway, channel = _gateway(history, tmp_path, monkeypatch)
+    project = tmp_path / "project"
+    project.mkdir()
+    await gateway.workspaces.persist_scope("images", default_workspace_scope(project, False))
     ws = AsyncMock()
     channel._attach(ws, "images")
     metadata = await history.metadata("images", {WEBUI_TURN_METADATA_KEY: "turn-one"})
     await gateway.transcripts.append_user_message("images", "draw it", metadata=metadata)
     await channel.send(OutboundMessage(
-        channel="websocket", chat_id="images", content="![plot](plot.png)", media=[str(source)], metadata=metadata,
+        channel="websocket", chat_id="images", content=f"![plot](<{source.as_posix()}>)",
+        media=[str(source)], metadata=metadata,
     ))
 
     live = next(event for event in _frames(ws) if event["event"] == "message")
-    replay = next(event for event in (await _http_thread(gateway, "images"))["events"] if event["event"] == "message")
+    thread = await _http_thread(gateway, "images")
+    assert thread["workspace_scope"]["project_path"] == str(project.resolve())
+    replay = next(event for event in thread["events"] if event["event"] == "message")
     url = live["media_urls"][0]["url"]
     assert urlsplit(url).fragment == "nb-size=13x7"
     assert replay["media_urls"][0]["url"] == url
@@ -83,6 +187,10 @@ async def test_inline_image_and_attachment_share_a_sized_url_live_and_in_history
 async def test_signed_snapshots_survive_http_pagination_and_restart_without_rewriting_history(history, tmp_path, monkeypatch):
     Image.new("RGB", (18, 5)).save(tmp_path / "diagram.png")
     gateway, channel = _gateway(history, tmp_path, monkeypatch)
+    project = tmp_path / "project"
+    project.mkdir()
+    Image.new("RGB", (3, 2)).save(project / "diagram.png")
+    await gateway.workspaces.persist_scope("snapshots", default_workspace_scope(project, False))
     ws = AsyncMock()
     channel._attach(ws, "snapshots")
     metadata = await history.metadata("snapshots", {WEBUI_TURN_METADATA_KEY: "turn-one"})
@@ -97,7 +205,6 @@ async def test_signed_snapshots_survive_http_pagination_and_restart_without_rewr
     await channel.send_reasoning_delta("snapshots", "thinking", metadata, stream_id="primary")
     await delta(".png)")
 
-    # A second tab attaches before either stream ends. Nothing has been sealed yet.
     await channel.send_delta("elsewhere", "different chat", metadata, stream_id="primary")
     tab = AsyncMock()
     channel._webui_connections.add(tab)
@@ -129,24 +236,32 @@ async def test_signed_snapshots_survive_http_pagination_and_restart_without_rewr
     assert "/api/media/" in first["text"] and second["text"] == first["text"] + " more"
     stored = history.read("websocket:snapshots")
     ends = [row for row in stored if row["event"] == "stream_end"]
-    assert [row["text"] for row in ends] == [first["text"], second["text"], "unrelated"]
+    assert [row["text"] for row in ends] == ["![plot](diagram.png)", "![plot](diagram.png) more", "unrelated"]
     reasoning = next(row for row in stored if row["event"] == "reasoning_end")
     assert reasoning["text"] == "thinking"
     assert [row["text_from_seq"] for row in ends] == [frames[0]["turn_seq"], frames[0]["turn_seq"], frames[2]["turn_seq"]]
     assert reasoning["text_from_seq"] == next(frame["turn_seq"] for frame in live if frame["event"] == "reasoning_delta")
     assert all(row["event"] not in {"delta", "reasoning_delta"} for row in stored)
     records = _stored_records(history.sessions)
-    assert "diagram.png" not in json.dumps(records)
+    assert "/api/media/" not in json.dumps(records)
     complete = await _http_thread(gateway, "snapshots")
     projected = [event for event in complete["events"] if event["event"] == "stream_end"]
-    assert [(event["stream_id"], event["turn_seq"], event["text"]) for event in projected] == [
-        (row["stream_id"], row["turn_seq"], row["text"]) for row in ends
+    assert [(event["stream_id"], event["turn_seq"]) for event in projected] == [
+        (row["stream_id"], row["turn_seq"]) for row in ends
     ]
-    signed_url = first["text"].split("(", 1)[1].split(")", 1)[0]
-    parsed = urlsplit(signed_url)
-    assert parsed.fragment == "nb-size=18x5"
-    _, _, _, signature, signed_payload = parsed.path.split("/")
-    assert gateway.media.serve_signed_media(signature, signed_payload).status_code == 200
+    assert [event["text"] for event in projected] == [first["text"], second["text"], "unrelated"]
+
+    def check_image(owner, text):
+        url = text.removeprefix("![plot](").removesuffix(")")
+        parsed = urlsplit(url)
+        assert parsed.fragment == "nb-size=18x5"
+        _, _, _, signature, payload = parsed.path.split("/")
+        response = owner.media.serve_signed_media(signature, payload)
+        assert response.status_code == 200
+        assert response.body == (tmp_path / "diagram.png").read_bytes()
+        return url
+
+    signed_url = check_image(gateway, first["text"])
 
     monkeypatch.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 2)
 
@@ -159,18 +274,24 @@ async def test_signed_snapshots_survive_http_pagination_and_restart_without_rewr
         ranges = [page["page"]["record_range"] for page in pages]
         assert ranges[0]["start"] == 0 and ranges[-1]["end"] == len(stored)
         assert all(left["end"] == right["start"] for left, right in zip(ranges, ranges[1:]))
-        assert [event for page in pages for event in page["events"]] == complete["events"]
         assert pages[-1]["completed_turn_ids"] == ["turn-one"]
-        return pages
+        return pages, [event for page in pages for event in page["events"]]
 
-    pages = await all_pages(gateway)
+    pages, events = await all_pages(gateway)
+    assert events == complete["events"]
     assert _stored_records(history.sessions) == records
     await history.sessions.state.aclose()
     restarted_sessions = SessionManager(tmp_path)
     try:
         restarted, _ = _gateway(SimpleNamespace(sessions=restarted_sessions), tmp_path, monkeypatch)
-        restarted_pages = await all_pages(restarted)
+        restarted_pages, replay = await all_pages(restarted)
         assert [page["page"] for page in restarted_pages] == [page["page"] for page in pages]
+        new_url = check_image(restarted, next(e["text"] for e in replay if e["event"] == "stream_end"))
+        assert new_url != signed_url
+        assert replay == [
+            {**e, "text": e["text"].replace(signed_url, new_url)} if e["event"] == "stream_end" else e
+            for e in events
+        ]
         assert _stored_records(restarted_sessions) == records
     finally:
         await restarted_sessions.state.aclose()

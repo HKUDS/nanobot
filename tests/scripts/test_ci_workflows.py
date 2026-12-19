@@ -20,7 +20,6 @@ def test_release_candidate_and_native_acceptance_contracts():
     native_wf = workflow("native-acceptance.yml")
     native_jobs = native_wf["jobs"]
 
-    # Native consumers receive immutable producer artifact IDs.
     key = "candidate_artifact_id"
     step = "native_input"
     producer = rc_jobs["candidate"]
@@ -34,7 +33,6 @@ def test_release_candidate_and_native_acceptance_contracts():
     assert "name" not in download["with"]
     assert download["with"]["merge-multiple"] == "true"
 
-    # Candidate runs all five native wheels without expanding PR default matrix.
     assert native_jobs["native"]["strategy"]["matrix"]["include"] == "${{ fromJSON(inputs.platforms) }}"
     defaults = json.loads(native_wf["on"]["workflow_call"]["inputs"]["platforms"]["default"])
     assert {item["target"] for item in defaults} == {"linux-x64", "win32-x64"}
@@ -48,7 +46,6 @@ def test_release_candidate_and_native_acceptance_contracts():
         ("macos-15-intel", "darwin-x64", "macosx_13_0_x86_64"),
     }
 
-    # Accepted handoff uses prepared artifact ID and gates on build + native success.
     assert rc_jobs["candidate"]["outputs"]["prepared_artifact_id"] == "${{ steps.prepared.outputs.artifact-id }}"
     verified = rc_jobs["verified"]
     assert set(verified["needs"]) == {"plan", "candidate", "native"}
@@ -60,7 +57,6 @@ def test_release_candidate_and_native_acceptance_contracts():
     assert verified_dl["with"]["merge-multiple"] == "true"
     assert "name" not in verified_dl["with"]
 
-    # Native acceptance shards cover every packaged update scenario exactly once.
     assigned = []
     for name in ("native", "native_updates_1", "native_updates_2", "native_updates_3"):
         job = native_jobs[name]
@@ -72,16 +68,20 @@ def test_release_candidate_and_native_acceptance_contracts():
     assert set(assigned) == set(SCENARIOS)
 
 
-def test_ci_concurrency_windows_jobs_and_sharding():
+def test_ci_concurrency_only_groups_first_pr_attempts_across_revisions():
     ci = workflow("ci.yml")
-    jobs = ci["jobs"]
-
-    # Distinct revisions do not cancel each other.
     concurrency = ci["concurrency"]
-    assert concurrency["group"] == "${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}"
+    assert concurrency["group"] == (
+        "${{ github.workflow }}-${{ github.ref }}-"
+        "${{ github.event_name == 'pull_request' && github.run_attempt == '1' && 'auto' || github.sha }}"
+    )
     assert concurrency["cancel-in-progress"] == "true"
+    assert ci["jobs"]["required"]["if"] == "${{ github.event_name != 'pull_request' || !cancelled() }}"
 
-    # Windows installer matrix is an independent required job.
+
+def test_ci_windows_jobs_and_sharding():
+    jobs = workflow("ci.yml")["jobs"]
+
     installer = jobs["windows_installers"]
     assert installer["runs-on"] == "windows-latest"
     assert "native_required" in installer["if"] and "python_required" in installer["if"]
@@ -94,7 +94,6 @@ def test_ci_concurrency_windows_jobs_and_sharding():
     )
     assert "windows_installers" in jobs["required"]["needs"]
 
-    # Windows gateway stop checks run serially without losing coverage.
     test_job = jobs["test"]
     stop_path = "tests/test_update_stop.py"
     entries = test_job["strategy"]["matrix"]["include"]
@@ -106,7 +105,6 @@ def test_ci_concurrency_windows_jobs_and_sharding():
     assert stop_steps[0]["if"] == "runner.os == 'Windows' && !matrix.windows_clients"
     assert "-n" not in stop_steps[0]["run"].split()
 
-    # Windows update jobs and installers are sharded and required.
     for job_name, test_file, shard_count in (
         ("windows_installers", "tests/test_install_scripts.py", 3),
         ("windows_update_jobs", "tests/test_update_jobs.py", 2),
@@ -122,7 +120,6 @@ def test_ci_concurrency_windows_jobs_and_sharding():
 def test_ci_webui_lanes_coverage_and_tia_contracts():
     jobs = workflow("ci.yml")["jobs"]
 
-    # WebUI full suite lanes run in parallel and are all required.
     lanes = {"webui_checks", "webui_unit", "webui_browser"}
     assert any(step.get("run") == "bun run build" for step in jobs["webui_checks"]["steps"])
     assert lanes <= set(jobs["required"]["needs"])
@@ -132,7 +129,6 @@ def test_ci_webui_lanes_coverage_and_tia_contracts():
     assert strategy["fail-fast"] == "false"
     assert strategy["matrix"]["shard"] == ["1", "2", "3", "4"]
 
-    # WebUI coverage runs full suite and retains native reports.
     unit_steps = jobs["webui_unit"]["steps"]
     run = next(step for step in unit_steps if step.get("name") == "Run all unit tests with original coverage thresholds")
     assert run["run"] == (
@@ -144,7 +140,6 @@ def test_ci_webui_lanes_coverage_and_tia_contracts():
     assert "webui/coverage/coverage-summary.json" in upload["with"]["path"].splitlines()
     assert upload["with"]["if-no-files-found"] == "error"
 
-    # TIA workflow exports coverage map on main push and defaults fail-closed.
     changes = jobs["changes"]
     assert changes["outputs"]["python_impact_mode"].endswith("|| 'full' }}")
     for lane_out in (
@@ -177,13 +172,10 @@ def test_ci_pytest_shard_collection_and_partitioning(tmp_path, monkeypatch):
     monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
     monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
 
-    # Windows pytest shards collect each root exactly once.
     roots_dir = tmp_path / "roots"
     roots_dir.mkdir()
     jobs = workflow("ci.yml")["jobs"]
     windows = [item for item in jobs["test"]["strategy"]["matrix"]["include"] if item["os"] == "windows-latest"]
-    # An ini testpaths root behaves like an explicit CLI argument: --ignore on
-    # the channels root itself doesn't stop pytest from collecting its tests.
     (roots_dir / "pytest.ini").write_text("[pytest]\ntestpaths = tests nanobot/channels\n")
     files = {"tests/test_core.py", "tests/webui/test_webui.py", "nanobot/channels/demo/tests/test_demo.py"}
     for file in files:
@@ -203,7 +195,6 @@ def test_ci_pytest_shard_collection_and_partitioning(tmp_path, monkeypatch):
         collected_files.extend(line.split("::")[0] for line in result.stdout.splitlines() if "::test_example" in line)
     assert sorted(collected_files) == sorted(files)
 
-    # Pytest --shard partitions collected items without loss or duplication.
     shard_dir = tmp_path / "shards"
     shard_dir.mkdir()
     test_file = shard_dir / "test_sample.py"

@@ -3,7 +3,7 @@ import type { TFunction } from "i18next";
 import { compactActivityPath, redactActivityText } from "./activity-text";
 
 export type GenericToolStatus = "running" | "done" | "error";
-export type ToolFamily = "content-search" | "file-search" | "list" | "read" | "memory" | "generic";
+type ToolFamily = "content-search" | "file-search" | "list" | "read" | "memory" | "generic";
 
 interface ToolField {
   key:
@@ -17,6 +17,7 @@ interface ToolField {
     | "action"
     | "key"
     | "label"
+    | "task"
     | "name"
     | "channel"
     | "chat_id"
@@ -27,7 +28,7 @@ interface ToolField {
   value: string;
 }
 
-export interface GenericToolTrace {
+interface GenericToolTrace {
   name: string;
   family: ToolFamily;
   groupKey: string;
@@ -41,7 +42,7 @@ export interface GenericToolRunItem {
   error?: string;
 }
 
-export interface GenericToolPresentation {
+interface GenericToolPresentation {
   status: GenericToolStatus;
   label: string;
   detail: string;
@@ -71,6 +72,7 @@ const EXCLUDED_TOOL_PREFIXES = ["mcp_"];
 const EXCLUDED_TOOLS = new Set([
   "apply_patch",
   "cli_anything_run",
+  "clock",
   "edit_file",
   "exec",
   "exec_session",
@@ -186,6 +188,7 @@ function safeFields(args: unknown): ToolField[] {
     "action",
     "key",
     "label",
+    "task",
     "name",
     "channel",
     "chat_id",
@@ -350,7 +353,7 @@ function activityDetail(items: GenericToolRunItem[], family: ToolFamily, name: s
   switch (name) {
     case "spawn":
     case "subagent":
-      return safeText(fieldValue(trace, "label"));
+      return safeText(fieldValue(trace, "label") || compactDetail(fieldValue(trace, "task")));
     case "message":
       return safeText(fieldValue(trace, "channel"));
     case "learn_about_runtime":

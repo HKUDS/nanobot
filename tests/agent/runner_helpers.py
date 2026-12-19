@@ -13,17 +13,10 @@ async def failed_test_consolidator(
     _messages: list[dict[str, Any]],
     _prefix: MeasuredArchivePrefix | None,
 ) -> None:
-    """Return no summary in tests that do not exercise compaction."""
+    pass
 
 
 def make_run_spec(provider: LLMProvider, **kwargs: Any) -> AgentRunSpec:
-    """Build a run spec from the pre-runtime test arguments.
-
-    Keeping this translation in test support makes production's execution
-    contract strict while avoiding irrelevant setup noise in runner behavior
-    tests.  New tests should pass ``runtime`` to ``AgentRunSpec`` directly when
-    runtime identity is itself under test.
-    """
     model = kwargs.pop("model")
     context_window_tokens = kwargs.pop(
         "context_window_tokens",

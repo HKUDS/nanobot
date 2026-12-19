@@ -3,13 +3,15 @@ import deepseekLogo from "@/assets/providers/deepseek-color.svg";
 import geminiLogo from "@/assets/providers/gemini-color.svg";
 import openaiLogo from "@/assets/providers/openai.svg";
 
-export interface ProviderBrand {
+type ProviderLogoLayout = "tile" | "monochrome" | "mark";
+type ProviderLogoSurface = ProviderLogoLayout | "plate";
+
+interface ProviderBrand {
   logoUrl: string;
   logoUrls: string[];
   color: string;
   initials: string;
-  /** The primary asset already includes its own background and safe area. */
-  logoLayout?: "tile";
+  logoLayout?: ProviderLogoLayout;
 }
 
 function officialFaviconUrl(domain: string): string {
@@ -37,12 +39,7 @@ export function faviconUrls(domain: string): string[] {
   ];
 }
 
-/**
- * Cross-origin page favicons commonly opt into same-origin resource policy.
- * Prefer image proxies for arbitrary links while retaining the official icon
- * as a final fallback. Explicit first-party brand assets remain first when a
- * provider supplies them.
- */
+// Many sites serve favicons with Cross-Origin-Resource-Policy: same-origin.
 export function browserSafeFaviconUrls(domain: string): string[] {
   const faviconDomain = faviconDomainFromValue(domain);
   return [
@@ -96,11 +93,6 @@ function domainFromLogoUrl(url: string): string | null {
   }
 }
 
-/**
- * A repository favicon identifies the hosting service, not the app itself.
- * Apps backed by GitHub repositories should keep their distinct initials
- * instead of appearing to share one GitHub identity.
- */
 export function isGenericRepositoryLogoUrl(logoUrl: string | null | undefined): boolean {
   const value = logoUrl?.trim();
   if (!value) return false;
@@ -161,7 +153,7 @@ const PROVIDER_BRANDS: Record<string, ProviderBrand> = {
   aihubmix: { ...brand("aihubmix.com", "#111827", "AH"), logoLayout: "tile" },
   aimlapi_gateway: { ...brand("aimlapi.com", "#111827", "AM"), logoLayout: "tile" },
   ant_ling: brand("ant-ling.com", "#7C3AED", "AL"),
-  anthropic: brand("anthropic.com", "#D97757", "A", [anthropicLogo]),
+  anthropic: { ...brand("anthropic.com", "#D97757", "A", [anthropicLogo]), logoLayout: "monochrome" },
   assemblyai: brand("assemblyai.com", "#111827", "AA"),
   atomic_chat: brand("atomic.chat", "#111827", "AC"),
   azure_openai: brand("azure.microsoft.com", "#0078D4", "AZ"),
@@ -170,16 +162,19 @@ const PROVIDER_BRANDS: Record<string, ProviderBrand> = {
   brave: brand("brave.com", "#FB542B", "B"),
   byteplus: brand("byteplus.com", "#325CFF", "BP"),
   dashscope: brand("dashscope.aliyun.com", "#FF6A00", "DS"),
-  deepseek: brand("deepseek.com", "#4D6BFE", "DS", [deepseekLogo]),
+  deepseek: { ...brand("deepseek.com", "#4D6BFE", "DS", [deepseekLogo]), logoLayout: "mark" },
   duckduckgo: brand("duckduckgo.com", "#DE5833", "DDG"),
   edenai: brand("edenai.co", "#080F35", "EA", [
     "https://cdn.prod.website-files.com/61e7d259b7746e2d1df0b68d/6a63231f5c459827c2d18d7a_eden%20ai%20logo%20light.png",
   ]),
   exa: { ...brand("exa.ai", "#5B5BF6", "E"), logoLayout: "tile" },
-  gemini: brand("gemini.google.com", "#4285F4", "G", [geminiLogo]),
-  github_copilot: brand("github.com", "#24292F", "GH", [
-    "https://raw.githubusercontent.com/primer/octicons/main/icons/copilot-24.svg",
-  ]),
+  gemini: { ...brand("gemini.google.com", "#4285F4", "G", [geminiLogo]), logoLayout: "mark" },
+  github_copilot: {
+    ...brand("github.com", "#24292F", "GH", [
+      "https://raw.githubusercontent.com/primer/octicons/main/icons/copilot-24.svg",
+    ]),
+    logoLayout: "monochrome",
+  },
   groq: {
     ...brand("groq.com", "#F55036", "GQ", ["https://groq.com/favicon.svg"]),
     logoLayout: "tile",
@@ -208,20 +203,22 @@ const PROVIDER_BRANDS: Record<string, ProviderBrand> = {
   olostep: { ...brand("olostep.com", "#111827", "O"), logoLayout: "tile" },
   nvidia: brand("nvidia.com", "#76B900", "NV"),
   ollama: brand("ollama.com", "#111827", "O"),
-  openai: brand("openai.com", "#111827", "AI", [openaiLogo]),
+  openai: { ...brand("openai.com", "#111827", "AI", [openaiLogo]), logoLayout: "monochrome" },
   opencode: {
     ...brand("opencode.ai", "#111827", "OC", [
       "https://opencode.ai/favicon-96x96-v3.png",
     ]),
     logoLayout: "tile",
   },
-  openrouter: brand("openrouter.ai", "#111827", "OR", [
-    "https://openrouter.ai/brand/logos/transparent/glyph/svg/glyph-grape.svg",
-  ]),
+  openrouter: {
+    ...brand("openrouter.ai", "#111827", "OR", [
+      "https://openrouter.ai/brand/logos/transparent/glyph/svg/glyph-grape.svg",
+    ]),
+    logoLayout: "mark",
+  },
   orcarouter: brand("orcarouter.ai", "#111827", "OR"),
   ovms: brand("openvino.ai", "#0071C5", "OV"),
   qianfan: brand("cloud.baidu.com", "#2932E1", "QF"),
-  // Its landing page redirects without an icon; favicon proxies return their own placeholder.
   searxng: {
     logoUrl: "https://raw.githubusercontent.com/searxng/searxng/master/searx/static/themes/simple/img/favicon.svg",
     logoUrls: [
@@ -263,6 +260,16 @@ export function providerBrand(provider: string | null | undefined): ProviderBran
   if (!provider) return null;
   const key = PROVIDER_BRAND_ALIASES[provider] ?? provider;
   return PROVIDER_BRANDS[key] ?? null;
+}
+
+export function providerLogoSurface(
+  brandInfo: ProviderBrand | null | undefined,
+  logoUrl: string | null | undefined,
+): ProviderLogoSurface {
+  if (brandInfo?.logoLayout && logoUrl === brandInfo.logoUrl) {
+    return brandInfo.logoLayout;
+  }
+  return "plate";
 }
 
 export function providerDisplayLabel(

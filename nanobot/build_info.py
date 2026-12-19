@@ -6,7 +6,6 @@ from pathlib import Path
 
 
 def read_commit(root: Path) -> str | None:
-    """Read this checkout's HEAD, or the revision recorded when packaging it."""
     if (root / ".git").exists():
         try:
             commit = subprocess.run(

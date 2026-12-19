@@ -48,7 +48,7 @@ test("a link preview uses the room below the link and shrinks its banner before 
   await expect(surface).toHaveAttribute("data-side", "bottom");
   await expect(surface).toBeInViewport({ ratio: 1 });
   await expect.poll(overflow).toBe(0);
-  const fullHeight = await banner.evaluate(el => el.clientWidth / 2); // Default canvas is 300 × 150.
+  const fullHeight = await banner.evaluate(el => el.clientWidth / 2);
   await expect.poll(bannerHeight).toBe(fullHeight);
 
   await page.setViewportSize({ width: 540, height: 450 });

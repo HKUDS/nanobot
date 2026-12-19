@@ -1,4 +1,5 @@
 import json
+import os
 import shlex
 import sys
 
@@ -57,6 +58,23 @@ async def test_exec_child_receives_filtered_env(monkeypatch, allowed_env_keys, e
 
 @_UNIX_ONLY
 @pytest.mark.asyncio
+async def test_exec_exports_a_clean_search_path_to_shell_children(monkeypatch, tmp_path):
+    parent_path = os.pathsep.join((str(tmp_path), os.defpath))
+    monkeypatch.setenv("PATH", parent_path)
+    result = await ExecTool().execute_to_completion("printenv PATH", str(tmp_path))
+    assert "Exit code: 0" in result, result
+    paths = result.splitlines()[0].split(os.pathsep)
+    assert all(os.path.isabs(path) for path in paths)
+    assert "/usr/local/bin" in paths
+    assert str(tmp_path) not in paths
+
+    configured = ExecTool(allowed_env_keys=["PATH"])
+    result = await configured.execute_to_completion("printenv PATH", str(tmp_path))
+    assert result.splitlines()[0] == parent_path
+
+
+@_UNIX_ONLY
+@pytest.mark.asyncio
 async def test_exec_path_append():
     tool = ExecTool(path_append="/opt/custom/bin")
     result = await tool.execute(command="echo $PATH")
@@ -86,7 +104,7 @@ async def test_exec_path_prepend_takes_lookup_precedence(tmp_path):
     fallback_tool.chmod(0o755)
 
     tool = ExecTool(path_prepend=str(preferred), path_append=str(fallback))
-    result = await tool.execute(command="pathprobe")
+    result = await tool.execute(command="pathprobe", yield_time_ms=5000)
 
     assert "preferred" in result
     assert "fallback" not in result
@@ -107,13 +125,6 @@ async def test_exec_path_prepend_takes_lookup_precedence(tmp_path):
     ],
 )
 async def test_exec_path_append_shell_metacharacters_not_executed(malicious_path, tmp_path):
-    """Shell metacharacters in path_append must NOT be interpreted as commands.
-
-    Regression test for: path_append was previously concatenated into a shell
-    command string via f'export PATH="$PATH:{path_append}"; {command}', which
-    allowed shell injection.  After the fix, path_append is passed through the
-    env dict so metacharacters are treated as literal path characters.
-    """
     tool = ExecTool(path_append=malicious_path)
     result = await tool.execute(command="echo SAFE_OUTPUT")
 
@@ -126,11 +137,6 @@ async def test_exec_path_append_shell_metacharacters_not_executed(malicious_path
 @_UNIX_ONLY
 @pytest.mark.asyncio
 async def test_exec_path_append_command_substitution_does_not_execute(tmp_path):
-    """$() in path_append must not trigger command substitution.
-
-    We create a marker file and try to read it via $(cat ...).  If command
-    substitution works, the marker content appears in output.
-    """
     marker = tmp_path / "secret_marker.txt"
     marker.write_text("SHOULD_NOT_APPEAR")
 

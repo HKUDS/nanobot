@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from agent.session_helpers import make_agent_loop
+from agent.session_helpers import make_agent_loop, set_session_policy
 from nanobot.agent.loop import AgentLoop
 from nanobot.agent.tools.context import RequestContext, request_context
 from nanobot.agent.tools.session_messages import SendSessionMessageTool
@@ -25,7 +25,7 @@ from nanobot.session.session_messages import SESSION_MESSAGE_METADATA_KEY
 from nanobot.session.webui_turns import WebuiTurnCoordinator, WebuiTurnRoutePolicy
 from nanobot.webui.gateway_services import build_gateway_services
 from nanobot.webui.history import record_from_fact
-from nanobot.webui.transcript import build_prompt_index, build_webui_thread_response
+from nanobot.webui.transcript import build_webui_thread_response, prompt_index_response
 
 
 @pytest.fixture
@@ -84,7 +84,7 @@ async def test_session_message_runs_as_user_input_and_replies_on_target_route(
         "target",
         "Reviewed",
     )
-    provider_messages = loop.provider.chat_stream_with_retry.await_args.kwargs["messages"]
+    provider_messages = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args.kwargs["messages"]
     provider_input = next(
         row for row in reversed(provider_messages) if row.get("role") == "user"
     )
@@ -103,14 +103,13 @@ async def test_session_message_text_is_not_dispatched_as_a_slash_command(
     loop: AgentLoop,
 ) -> None:
     loop.sessions.save(loop.sessions.get_or_create("telegram:target"))
-    # Bound hangs without imposing a tight deadline on SQLite checkpoint writes.
     async with asyncio.timeout(10):
         await loop._dispatch_inbound(_message("/stop"))
         await asyncio.gather(*loop._active_tasks["telegram:target"])
     response = loop.bus.outbound.get_nowait()
 
     assert response.content == "Reviewed"
-    loop.provider.chat_stream_with_retry.assert_awaited_once()
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_awaited_once()
 
 
 async def test_path_followup_reaches_running_turn(loop: AgentLoop) -> None:
@@ -126,7 +125,7 @@ async def test_path_followup_reaches_running_turn(loop: AgentLoop) -> None:
             await release.wait()
         return LLMResponse(content="Reviewed")
 
-    loop.provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
     run = asyncio.create_task(loop.run())
     try:
         await loop.bus.publish_inbound(InboundMessage(
@@ -191,7 +190,7 @@ async def test_cross_session_input_preserves_source_in_live_events_and_history(
         return LLMResponse(content="Reviewed", tool_calls=[], usage=None)
 
     loop.runner.run = AsyncMock(wraps=loop.runner.run)
-    loop.provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
     run = asyncio.create_task(loop.run())
     try:
         for index in range(message_count):
@@ -304,7 +303,7 @@ async def test_busy_cross_session_input_uses_target_scope_and_keeps_its_answer(l
             await release.wait()
         return LLMResponse(content=content, tool_calls=[], usage=None)
 
-    loop.provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
     run = asyncio.create_task(loop.run())
     try:
         await loop.bus.publish_inbound(InboundMessage(
@@ -338,7 +337,7 @@ async def test_busy_cross_session_input_uses_target_scope_and_keeps_its_answer(l
         answers = [row for row in records if row.get("event") == "stream_end"]
         assert [row["response_input_ids"] for row in answers] == [[row["input_id"]] for row in stored]
         prompts, page = await loop.sessions.state.project_history(target_key, lambda history: (
-            build_prompt_index(target_key, history=history, session_messages_loader=lambda: session.messages),
+            list(prompt_index_response(target_key, None, history=history, session_messages_loader=lambda: session.messages)["prompts"]),
             build_webui_thread_response(target_key, history=history, session_messages=session.messages),
         ))
         assert [prompt["answerPreview"] for prompt in prompts] == ["Answer 1", "Answer 2"]
@@ -364,14 +363,15 @@ async def test_session_message_source_context_independent_of_tool_policy(
 
     session = loop.sessions.get_or_create("telegram:target")
     loop.sessions.save(session)
-    await loop.sessions.state.set_policy(
+    await set_session_policy(
+        loop.sessions.state,
         "telegram:target",
         SessionPolicy(disabled_tools=frozenset({"send_session_message"}) if disabled else frozenset()),
     )
     msg = _message("Please review this")
     msg.metadata[SESSION_MESSAGE_METADATA_KEY]["expect_reply"] = expect_reply
     await loop._process_message(msg)
-    messages = loop.provider.chat_stream_with_retry.await_args.kwargs["messages"]
+    messages = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args.kwargs["messages"]
     content = next(row["content"] for row in reversed(messages) if row.get("role") == "user")
     assert content.startswith("Please review this")
     assert content.count("Message from @luma.") == 1

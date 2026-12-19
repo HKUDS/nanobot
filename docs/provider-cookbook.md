@@ -604,8 +604,6 @@ This recipe applies when one provider sometimes rate-limits, one model is expens
 
 `fallbackModels` belongs under `agents.defaults`. String entries are preset names, not raw model names. nanobot tries the active preset first, then the fallback presets in order.
 
-Keep fallback candidates realistic. If the local fallback has a smaller context window, nanobot must build context that fits the smallest window in the active chain.
-
 ## Recipe: Langfuse Tracing
 
 This recipe applies after the agent works and you want observability for OpenAI-compatible provider calls, or for the Codex OAuth provider.

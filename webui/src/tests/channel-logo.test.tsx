@@ -86,14 +86,6 @@ describe("channel logos", () => {
     expect(tile.querySelector("img")).toBeNull();
   });
 
-  it("keeps the MoChat initials without a logo", () => {
-    const { container } = render(<ChannelLogo feature={feature("mochat")} showBrandLogos />);
-    const tile = container.firstElementChild!;
-    expectFootprint(tile);
-    expect(tile).toHaveTextContent("MC");
-    expect(tile.querySelector("img, svg")).toBeNull();
-  });
-
   it("falls back cleanly when a bundled SVG fails and respects the brand logo toggle for cached images", () => {
     const qq = render(<ChannelLogo feature={feature("qq")} showBrandLogos />);
     const qqIcon = qq.container.firstElementChild!;

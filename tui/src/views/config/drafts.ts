@@ -1,5 +1,7 @@
 import type {
   ChannelFeatureInfo,
+  ChannelSetupField,
+  ChannelValidationResult,
   ModelAPIConfig,
   ProviderModelItem,
   SettingsModelPreset,
@@ -9,12 +11,12 @@ import type {
 import { suggestedPresetName } from "./provider-catalog"
 import type { ChannelDraft, PresetDraft, ProviderDraft } from "./types"
 
-export function jsonObjectToText(value: Record<string, unknown> | null | undefined): string {
+function jsonObjectToText(value: Record<string, unknown> | null | undefined): string {
   if (!value || Object.keys(value).length === 0) return ""
   return JSON.stringify(value, null, 2)
 }
 
-export function parseOptionalJsonObject(
+function parseOptionalJsonObject(
   raw: string,
   fieldLabel: string,
 ): { ok: true; value: Record<string, unknown> | null } | { ok: false; error: string } {
@@ -39,7 +41,6 @@ export function providerDraftFromRow(provider: SettingsProvider): ProviderDraft 
     displayName: provider.label,
     apiKey: "",
     apiKeyEdited: false,
-    // Pre-fill local provider default API base so accepting defaults persists it cleanly.
     apiBase: provider.apiBase ?? (provider.isLocal ? provider.defaultApiBase ?? "" : ""),
     thinkingStyle: provider.thinkingStyle ?? "",
     region: provider.region ?? "",
@@ -257,7 +258,7 @@ export function applySelectedModelToPresetDraft(
   if (draft.creating && !draft.contextTouched && info?.contextWindow && info.contextWindow > 0) {
     next.contextWindowTokens = info.contextWindow
   }
-  if (draft.creating && !draft.maxTokensTouched && info?.maxOutputTokens && info.maxOutputTokens > 0) {
+  if (draft.creating && !draft.maxTokensTouched && draft.maxTokens !== "auto" && info?.maxOutputTokens && info.maxOutputTokens > 0) {
     next.maxTokens = Math.min(draft.maxTokens, info.maxOutputTokens)
   }
   if (draft.creating && info?.inputModalities) {
@@ -274,7 +275,7 @@ export function applySelectedModelToPresetDraft(
   return next
 }
 
-export function validatePresetDraft(
+function validatePresetDraft(
   draft: PresetDraft,
   existingPresetNames: string[],
 ): string | null {
@@ -288,7 +289,7 @@ export function validatePresetDraft(
   if (conflict) return `A preset named "${name}" already exists.`
   if (!draft.provider.trim()) return "Choose a provider first."
   if (!draft.model.trim()) return "Choose or enter a model ID first."
-  if (!Number.isSafeInteger(draft.maxTokens) || draft.maxTokens <= 0) {
+  if (draft.maxTokens !== "auto" && (!Number.isSafeInteger(draft.maxTokens) || draft.maxTokens <= 0)) {
     return "Max output tokens must be a positive integer."
   }
   if (!Number.isSafeInteger(draft.contextWindowTokens) || draft.contextWindowTokens <= 0) {
@@ -327,11 +328,9 @@ export function buildPresetMutationPayload(
   }
   if (draft.codexFastMode !== null) base.codex_fast_mode = draft.codexFastMode
   if (draft.api !== null) base.api = JSON.stringify(draft.api)
-  if (settings.modelRequestOverridesSupported) {
-    if (draft.extraHeaders.trim()) base.extra_headers = JSON.stringify(headers.value)
-    if (draft.extraQuery.trim()) base.extra_query = JSON.stringify(query.value)
-    if (draft.extraBody.trim()) base.extra_body = JSON.stringify(body.value)
-  }
+  if (draft.extraHeaders.trim()) base.extra_headers = JSON.stringify(headers.value)
+  if (draft.extraQuery.trim()) base.extra_query = JSON.stringify(query.value)
+  if (draft.extraBody.trim()) base.extra_body = JSON.stringify(body.value)
 
   if (draft.creating) {
     return {
@@ -351,11 +350,9 @@ export function buildPresetMutationPayload(
     ...(draft.name.trim() !== original ? { new_name: draft.name.trim() } : {}),
     ...(draft.api === null ? { api: "" } : {}),
     ...(draft.codexFastMode === null ? { codex_fast_mode: "" } : {}),
-  }
-  if (settings.modelRequestOverridesSupported) {
-    payload.extra_headers = draft.extraHeaders.trim() ? JSON.stringify(headers.value) : ""
-    payload.extra_query = draft.extraQuery.trim() ? JSON.stringify(query.value) : ""
-    payload.extra_body = draft.extraBody.trim() ? JSON.stringify(body.value) : ""
+    extra_headers: draft.extraHeaders.trim() ? JSON.stringify(headers.value) : "",
+    extra_query: draft.extraQuery.trim() ? JSON.stringify(query.value) : "",
+    extra_body: draft.extraBody.trim() ? JSON.stringify(body.value) : "",
   }
   return {
     ok: true,
@@ -397,6 +394,85 @@ export function buildChannelSubmitValues(
     }
   }
   return out
+}
+
+interface ParsedValidationCheck {
+  id: string
+  status: string
+  message: string
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function findSetupField(
+  setupFields: readonly ChannelSetupField[],
+  target: string,
+): ChannelSetupField | undefined {
+  return setupFields.find((field) => field.key === target || field.field === target)
+}
+
+export function decodeChannelValidationResult(
+  payload: unknown,
+  setupFields: readonly ChannelSetupField[],
+): ChannelValidationResult {
+  if (!isRecord(payload) || typeof payload.status !== "string" || !payload.status.trim()) {
+    return { ok: false, message: "Unexpected validation response.", fieldErrors: {} }
+  }
+  const status = payload.status.trim()
+  const canEnable = typeof payload.can_enable === "boolean"
+    ? payload.can_enable
+    : (status === "connected" || status === "configured")
+  const ok = canEnable && (status === "connected" || status === "configured")
+
+  const checks: ParsedValidationCheck[] = Array.isArray(payload.checks)
+    ? payload.checks.flatMap((item): ParsedValidationCheck[] => {
+        if (!isRecord(item) || typeof item.id !== "string" || typeof item.status !== "string") return []
+        return [{
+          id: item.id,
+          status: item.status,
+          message: typeof item.message === "string" ? item.message.trim() : "",
+        }]
+      })
+    : []
+
+  const fieldErrors: Record<string, string> = {}
+  const missingFields = Array.isArray(payload.missing_fields)
+    ? payload.missing_fields.filter((entry): entry is string => typeof entry === "string" && entry.length > 0)
+    : []
+  for (const missing of missingFields) {
+    const matched = findSetupField(setupFields, missing)
+    if (matched) fieldErrors[matched.key] = "Required."
+  }
+  for (const check of checks) {
+    if (check.status !== "fail" || !check.id.startsWith("field:")) continue
+    const target = check.id.slice("field:".length)
+    const matched = findSetupField(setupFields, target)
+    if (matched) fieldErrors[matched.key] = check.message || "Required."
+  }
+
+  const serverMessage = typeof payload.message === "string" ? payload.message.trim() : ""
+  const identityName = isRecord(payload.identity) && typeof payload.identity.name === "string"
+    ? payload.identity.name.trim()
+    : ""
+
+  let message: string
+  if (ok) {
+    if (status === "connected" && identityName) {
+      message = serverMessage && serverMessage !== "Connection verified."
+        ? `${serverMessage} (${identityName})`
+        : `Connected as ${identityName}.`
+    } else {
+      message = serverMessage || (status === "connected" ? "Connection verified." : "Configuration looks valid.")
+    }
+  } else {
+    const failedDetail = checks.find((check) => check.status === "fail" && !check.id.startsWith("field:") && check.message)
+    const anyFailed = checks.find((check) => check.status === "fail" && check.message)
+    message = failedDetail?.message || serverMessage || anyFailed?.message || "Validation failed."
+  }
+
+  return { ok, message, fieldErrors }
 }
 
 export function cycleModelApi(

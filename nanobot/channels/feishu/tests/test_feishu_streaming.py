@@ -74,7 +74,6 @@ class TestFeishuStreamingConfig:
 
 class TestCreateStreamingCard:
     def test_create_streaming_card_outcomes(self):
-        # Success creates and sends the card.
         ch = _make_channel()
         ch._client.cardkit.v1.card.create.return_value = _mock_create_card_response("card_123")
         ch._client.im.v1.message.create.return_value = _mock_send_response()
@@ -82,17 +81,14 @@ class TestCreateStreamingCard:
         ch._client.cardkit.v1.card.create.assert_called_once()
         ch._client.im.v1.message.create.assert_called_once()
 
-        # API failure on card creation returns None.
         ch = _make_channel()
         ch._client.cardkit.v1.card.create.return_value = _mock_failure_response()
         assert ch._create_streaming_card_sync("chat_id", "oc_chat1") is None
 
-        # Exception on card creation returns None.
         ch = _make_channel()
         ch._client.cardkit.v1.card.create.side_effect = RuntimeError("network")
         assert ch._create_streaming_card_sync("chat_id", "oc_chat1") is None
 
-        # Card created but message send fails returns None.
         ch = _make_channel()
         ch._client.cardkit.v1.card.create.return_value = _mock_create_card_response("card_123")
         ch._client.im.v1.message.create.return_value = _mock_failure_response(with_log_id=True)
@@ -126,7 +122,6 @@ class TestStreamingCardUpdates:
                 ch._client.cardkit.v1.card_element.content.return_value = outcome
             assert ch._stream_update_text_sync("card_1", "hello", 1) is expected
 
-        # Reopen streaming mode and retry update after initial content failure.
         ch = _make_channel()
         ch._client.cardkit.v1.card_element.content.side_effect = [
             _mock_content_response(False),
@@ -144,7 +139,6 @@ class TestStreamingCardUpdates:
 class TestSendDelta:
     @pytest.mark.asyncio
     async def test_first_delta_creation_and_blank_card_cleanup(self):
-        # Normal first delta creates card, sends message, and updates content.
         ch = _make_channel()
         ch._client.cardkit.v1.card.create.return_value = _mock_create_card_response("card_new")
         ch._client.im.v1.message.create.return_value = _mock_send_response("om_new")
@@ -161,7 +155,6 @@ class TestSendDelta:
         ch._client.im.v1.message.create.assert_called_once()
         ch._client.cardkit.v1.card_element.content.assert_called_once()
 
-        # When initial update fails even after reopen, close blank card and clear card_id.
         ch = _make_channel()
         ch._client.cardkit.v1.card.create.return_value = _mock_create_card_response("card_new")
         ch._client.im.v1.message.create.return_value = _mock_send_response("om_new")
@@ -225,7 +218,6 @@ class TestSendDelta:
 
     @pytest.mark.asyncio
     async def test_delta_throttling_sequence_and_noop_guards(self):
-        # Second delta within throttle interval buffers without updating card.
         ch = _make_channel()
         buf = _FeishuStreamBuf(
             text="Hello ", card_id="card_1", sequence=1, last_edit=time.monotonic(),
@@ -235,7 +227,6 @@ class TestSendDelta:
         assert buf.text == "Hello world"
         ch._client.cardkit.v1.card_element.content.assert_not_called()
 
-        # Delta after throttle interval updates card and increments sequence.
         ch = _make_channel()
         buf = _FeishuStreamBuf(
             text="Hello ", card_id="card_1", sequence=1, last_edit=time.monotonic() - 1.0,
@@ -247,7 +238,6 @@ class TestSendDelta:
         assert buf.sequence == 2
         ch._client.cardkit.v1.card_element.content.assert_called_once()
 
-        # Repeated updates keep incrementing sequence monotonically.
         ch = _make_channel()
         buf = _FeishuStreamBuf(text="a", card_id="card_1", sequence=5, last_edit=0.0)
         ch._stream_bufs["oc_chat1"] = buf
@@ -258,18 +248,15 @@ class TestSendDelta:
         await ch.send_delta("oc_chat1", "c")
         assert buf.sequence == 7
 
-        # stream_end without an active buffer is a no-op.
         ch = _make_channel()
         await ch.send_delta("oc_chat1", "", stream_end=True)
         ch._client.cardkit.v1.card_element.content.assert_not_called()
 
-        # Whitespace-only delta buffers without creating a card.
         ch = _make_channel()
         await ch.send_delta("oc_chat1", "   ")
         assert "oc_chat1" in ch._stream_bufs
         ch._client.cardkit.v1.card.create.assert_not_called()
 
-        # Missing client returns early without allocating a buffer.
         ch = _make_channel()
         ch._client = None
         await ch.send_delta("oc_chat1", "text")
@@ -277,7 +264,6 @@ class TestSendDelta:
 
     @pytest.mark.asyncio
     async def test_stream_end_final_update_reopen_fallback_and_merge_next(self):
-        # Normal stream_end sends final content update and closes streaming mode.
         ch = _make_channel()
         ch._stream_bufs["oc_chat1"] = _FeishuStreamBuf(
             text="Final content", card_id="card_1", sequence=3, last_edit=0.0,
@@ -291,7 +277,6 @@ class TestSendDelta:
         settings_call = ch._client.cardkit.v1.card.settings.call_args[0][0]
         assert settings_call.body.sequence == 5
 
-        # merge_next preserves buffer without finalizing or closing the card.
         ch = _make_channel()
         ch._stream_bufs["oc_chat1"] = _FeishuStreamBuf(
             text="first-", card_id="card_1", sequence=3, last_edit=time.monotonic(),
@@ -301,7 +286,6 @@ class TestSendDelta:
         ch._client.cardkit.v1.card_element.content.assert_not_called()
         ch._client.cardkit.v1.card.settings.assert_not_called()
 
-        # Reopen succeeds before falling back to a new message.
         ch = _make_channel()
         ch._stream_bufs["oc_chat1"] = _FeishuStreamBuf(
             text="Recovered content", card_id="card_1", sequence=3, last_edit=0.0,
@@ -317,7 +301,6 @@ class TestSendDelta:
         assert ch._client.cardkit.v1.card.settings.call_count == 2
         ch._client.im.v1.message.create.assert_not_called()
 
-        # Final update still fails after reopen -> falls back to creating a message.
         ch = _make_channel()
         ch._stream_bufs["oc_chat1"] = _FeishuStreamBuf(
             text="Lost content", card_id="card_1", sequence=3, last_edit=0.0,
@@ -331,7 +314,6 @@ class TestSendDelta:
 
     @pytest.mark.asyncio
     async def test_stream_end_fallback_without_card_id_and_group_routing(self):
-        # Direct chat fallback when card_id is None.
         ch = _make_channel()
         ch._stream_bufs["oc_chat1"] = _FeishuStreamBuf(
             text="Fallback content", card_id=None, sequence=0, last_edit=0.0,
@@ -342,7 +324,6 @@ class TestSendDelta:
         ch._client.cardkit.v1.card_element.content.assert_not_called()
         ch._client.im.v1.message.create.assert_called_once()
 
-        # Group fallback routing across reply_to_message and existing thread_id combinations.
         cases = [
             (
                 False,
@@ -391,7 +372,6 @@ class TestSendDelta:
 class TestToolHintInlineStreaming:
     @pytest.mark.asyncio
     async def test_tool_hint_inlining_chaining_stream_end_and_empty_noop(self):
-        # Tool hint is inlined into an active stream buffer.
         ch = _make_channel()
         ch._stream_bufs["oc_chat1"] = _FeishuStreamBuf(
             text="Partial answer", card_id="card_1", sequence=2, last_edit=0.0,
@@ -410,7 +390,6 @@ class TestToolHintInlineStreaming:
         ch._client.cardkit.v1.card_element.content.assert_called_once()
         ch._client.im.v1.message.create.assert_not_called()
 
-        # Subsequent delta preserves previously inlined tool hint.
         ch = _make_channel()
         ch._stream_bufs["oc_chat1"] = _FeishuStreamBuf(
             text='Partial answer\n\n🔧 web_fetch("url")\n\n',
@@ -425,7 +404,6 @@ class TestToolHintInlineStreaming:
         assert "🔧 web_fetch" in buf.text
         assert buf.text.endswith(" continued")
 
-        # Consecutive tool hints append in order after initial text.
         ch = _make_channel()
         ch._stream_bufs["oc_chat1"] = _FeishuStreamBuf(
             text="Partial answer", card_id="card_1", sequence=2, last_edit=0.0,
@@ -445,7 +423,6 @@ class TestToolHintInlineStreaming:
         assert "🔧 $ cd /project" in buf.text
         assert "🔧 $ git status" in buf.text
 
-        # Tool hint is preserved in the final stream_end content update.
         ch = _make_channel()
         ch._stream_bufs["oc_chat1"] = _FeishuStreamBuf(
             text='Final content\n\n🔧 web_fetch("url")\n\n',
@@ -460,7 +437,6 @@ class TestToolHintInlineStreaming:
         update_call = ch._client.cardkit.v1.card_element.content.call_args[0][0]
         assert "🔧" in update_call.body.content
 
-        # Empty or whitespace-only tool hints are no-ops.
         ch = _make_channel()
         ch._stream_bufs["oc_chat1"] = _FeishuStreamBuf(
             text="Partial answer", card_id="card_1", sequence=2, last_edit=0.0,
@@ -481,7 +457,6 @@ class TestToolHintInlineStreaming:
 
     @pytest.mark.asyncio
     async def test_tool_hint_fallback_and_group_topic_routing(self):
-        # Without an active stream, tool hint falls back to sending a standalone message.
         ch = _make_channel()
         ch._client.im.v1.message.create.return_value = _mock_send_response("om_hint")
         await ch.send(
@@ -495,7 +470,6 @@ class TestToolHintInlineStreaming:
         assert "oc_chat1" not in ch._stream_bufs
         ch._client.im.v1.message.create.assert_called_once()
 
-        # Group with reply disabled uses create.
         ch = _make_channel(reply_to_message=False)
         ch._client.im.v1.message.create.return_value = _mock_send_response("om_hint")
         await ch.send(
@@ -510,7 +484,6 @@ class TestToolHintInlineStreaming:
         ch._client.im.v1.message.create.assert_called_once()
         ch._client.im.v1.message.reply.assert_not_called()
 
-        # Existing topic stays in topic even with reply disabled, and formats tool_events cleanly.
         ch = _make_channel(reply_to_message=False)
         ch.bind_settings(SettingsStore.from_defaults(AgentDefaults(tool_hint_max_length=20)))
         reply_resp = MagicMock()
@@ -548,7 +521,6 @@ class TestToolHintInlineStreaming:
         assert msg.content == ""
         assert msg.event.content == ""
 
-        # Group with reply enabled replies in thread.
         ch = _make_channel(reply_to_message=True)
         reply_resp = MagicMock()
         reply_resp.success.return_value = True

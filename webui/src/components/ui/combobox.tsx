@@ -141,7 +141,7 @@ const ComboboxOption = React.forwardRef<
     className={cn(
       floatingItemClassName,
       floatingItemFocusClassName,
-      "w-full cursor-default text-left settings-hover data-[highlighted]:bg-[var(--control-hover-fill)] data-[highlighted]:text-foreground",
+      "w-full cursor-default text-start settings-hover data-[highlighted]:bg-[var(--control-hover-fill)] data-[highlighted]:text-foreground",
       className,
     )}
     {...props}

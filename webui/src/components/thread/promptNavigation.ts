@@ -1,3 +1,4 @@
+import i18n from "i18next";
 import type { UIMessage } from "@/lib/types";
 
 export interface PromptAnchor {
@@ -15,6 +16,7 @@ export interface PromptAnchor {
 export interface PromptAnchorCache {
   users: UIMessage[];
   settledAnswers: string;
+  locale: string;
   prompts: PromptAnchor[];
 }
 
@@ -31,6 +33,7 @@ export function samePromptUserMessage(left: UIMessage, right: UIMessage): boolea
 export function cachedUserPromptAnchors(
   cache: { current: PromptAnchorCache | null },
   messages: UIMessage[],
+  locale = i18n.resolvedLanguage || i18n.language || "",
 ): PromptAnchor[] {
   const users: UIMessage[] = [];
   let settledAnswers = "";
@@ -45,6 +48,7 @@ export function cachedUserPromptAnchors(
   const previous = cache.current;
   if (
     previous
+    && previous.locale === locale
     && previous.settledAnswers === settledAnswers
     && previous.users.length === users.length
     && previous.users.every((user, index) => samePromptUserMessage(user, users[index]))
@@ -52,7 +56,7 @@ export function cachedUserPromptAnchors(
     return previous.prompts;
   }
   const prompts = userPromptAnchors(messages);
-  cache.current = { users, settledAnswers, prompts };
+  cache.current = { users, settledAnswers, locale, prompts };
   return prompts;
 }
 
@@ -83,15 +87,22 @@ export function userPromptAnchors(messages: UIMessage[]): PromptAnchor[] {
   });
 }
 
+function promptFallback(index: number): string {
+  return i18n.t("thread.promptNavigator.promptFallback", {
+    index: index + 1,
+    defaultValue: `Prompt ${index + 1}`,
+  });
+}
+
 function promptLabel(content: string, index: number): string {
   const text = content.replace(/\s+/g, " ").trim();
-  if (!text) return `Prompt ${index + 1}`;
+  if (!text) return promptFallback(index);
   return truncatePreview(text, 80);
 }
 
 function promptPreview(content: string, index: number): string {
   const text = compactPreview(content);
-  if (!text) return `Prompt ${index + 1}`;
+  if (!text) return promptFallback(index);
   return truncatePreview(text, 320);
 }
 

@@ -49,7 +49,6 @@ it.each(entrypoints)("keeps multiline search summaries single-line with full hov
   expect(detail.textContent).toBe(query);
   expect(searchLabel).toHaveClass("truncate");
 
-  // Model truncation only; the browser check proves actual layout and available width.
   for (const text of [searchLabel, detail]) {
     Object.defineProperties(text, {
       scrollWidth: { value: 480 },

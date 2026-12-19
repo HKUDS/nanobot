@@ -33,7 +33,6 @@ function completed(turnId: string, fields: Record<string, unknown>) {
 
 describe("fetchSessionUsage", () => {
   test("extracts latest deduplicated rounds, ignores invalid aggregates/noise, and picks latest valid context", async () => {
-    // Latest eight logical rounds chronologically across deduplicated turns
     {
       const rounds = Array.from({ length: 11 }, (_, index) => ({
         prompt_tokens: (index + 1) * 100,
@@ -57,7 +56,6 @@ describe("fetchSessionUsage", () => {
         .toBe(`Bearer ${apiToken}`)
     }
 
-    // Never substitutes aggregate prompt usage for missing or invalid round samples
     {
       mockResponses(thread([
         completed("aggregate-only", { usage: { prompt_tokens: 90_000, total_tokens: 91_000 } }),
@@ -75,7 +73,6 @@ describe("fetchSessionUsage", () => {
       })
     }
 
-    // Takes context and capacity from the latest completed turn with context usage
     {
       const round = { prompt_tokens: 70, context_tokens: 999 }
       mockResponses(thread([
@@ -97,7 +94,6 @@ describe("fetchSessionUsage", () => {
       })
     }
 
-    // Reads completed usage while ignoring unfinished streams, tools and user events
     {
       const rounds = [{ prompt_tokens: 80 }, { prompt_tokens: 160, cached_tokens: 40 }]
       const noise = { usage: { context_tokens: 999 }, round_usages: [{ prompt_tokens: 999 }] }
@@ -169,7 +165,6 @@ describe("fetchSessionUsage", () => {
   })
 
   test("handles 404, missing credentials, and bounded 401 reauthentication retries", async () => {
-    // 404 or missing credentials returns empty without reauthentication
     {
       const fetchMock = mockResponses(new Response("missing", { status: 404 }))
       const reauthenticate = mock(async () => ({ apiUrl, apiToken: "fresh" }))
@@ -182,7 +177,6 @@ describe("fetchSessionUsage", () => {
       expect(reauthenticate).not.toHaveBeenCalled()
     }
 
-    // 401 retries once with refreshed endpoint and token
     {
       const fresh = { apiUrl: "http://refreshed.test", apiToken: "fresh-token" }
       const fetchMock = mockResponses(
@@ -204,7 +198,6 @@ describe("fetchSessionUsage", () => {
       ])
     }
 
-    // Rejects 401 without reauthentication and stops after one rejected refresh
     {
       const fetchMock = mockResponses(...Array.from({ length: 3 }, () =>
         new Response("unauthorized", { status: 401 })))
@@ -220,7 +213,6 @@ describe("fetchSessionUsage", () => {
   })
 
   test("respects AbortSignal before request, across 401 retry, before 401 handling, and during refresh", async () => {
-    // Already aborted before request
     {
       const controller = new AbortController()
       controller.abort()
@@ -232,7 +224,6 @@ describe("fetchSessionUsage", () => {
       expect(reauthenticate).not.toHaveBeenCalled()
     }
 
-    // Preserves abort signal through authenticated retry
     {
       const controller = new AbortController()
       const fetchMock = mockResponses(new Response(null, { status: 401 }), thread([]))
@@ -243,7 +234,6 @@ describe("fetchSessionUsage", () => {
         .toEqual([controller.signal, controller.signal])
     }
 
-    // Does not reauthenticate a request cancelled before its 401 arrives
     {
       const controller = new AbortController()
       const fetchMock = mockResponses(new Response(null, { status: 401 }))
@@ -255,7 +245,6 @@ describe("fetchSessionUsage", () => {
       expect(reauthenticate).not.toHaveBeenCalled()
     }
 
-    // Does not retry when cancelled during shared reauthentication
     {
       const controller = new AbortController()
       const fetchMock = mockResponses(new Response(null, { status: 401 }))

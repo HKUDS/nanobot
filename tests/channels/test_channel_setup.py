@@ -20,7 +20,6 @@ EXPECTED_CHANNELS = {
     "linear",
     "matrix",
     "mattermost",
-    "mochat",
     "msteams",
     "napcat",
     "qq",
@@ -75,7 +74,6 @@ def _flatten_channel_fields(value: object, prefix: str = "") -> set[str]:
 
 
 def test_channel_setup_specs_metadata_login_and_field_visibility() -> None:
-    # Route/secret metadata and defaults (slack)
     slack = channel_setup_spec("slack")
     assert slack is not None
     assert slack.secrets == {"appToken", "botToken"}
@@ -94,7 +92,6 @@ def test_channel_setup_specs_metadata_login_and_field_visibility() -> None:
     )
     assert group_policy["default_value"] == "mention"
 
-    # Matrix login method validation and writable vs snapshot field separation
     matrix = channel_setup_spec("matrix")
     discord = channel_setup_spec("discord")
     assert matrix is not None
@@ -114,7 +111,6 @@ def test_channel_setup_specs_metadata_login_and_field_visibility() -> None:
     assert "allowFrom" in discord.route_field_types
     assert "allowFrom" not in discord.snapshot_fields
 
-    # Writable WebUI contracts for mattermost and whatsapp
     mattermost = channel_setup_spec("mattermost")
     whatsapp = channel_setup_spec("whatsapp")
     assert mattermost is not None
@@ -128,7 +124,6 @@ def test_channel_setup_specs_metadata_login_and_field_visibility() -> None:
         {"mention", "open"},
     )
 
-    # Weixin token is managed only by QR login
     weixin = channel_setup_spec("weixin")
     assert weixin is not None
     assert weixin.simple_required_fields == ("token",)
@@ -160,7 +155,6 @@ def test_channel_packages_manifests_and_default_enabled() -> None:
         if plugin.webui is not None:
             assert (package_dir / plugin.webui).is_file()
 
-    # Package-specific manifest contracts
     feishu = load_channel_package("feishu")
     assert feishu is not None
     assert feishu.runtime == "nanobot.channels.feishu.runtime:FeishuChannel"
@@ -181,14 +175,6 @@ def test_channel_packages_manifests_and_default_enabled() -> None:
     assert whatsapp.connector == "nanobot.channels.whatsapp.connect:WhatsAppConnectStore"
     assert whatsapp.webui == "webui/index.tsx"
 
-    mochat = load_channel_package("mochat")
-    assert mochat is not None
-    assert mochat.webui == "webui/index.ts"
-    assert mochat.settings_visible is True
-    assert mochat.setup is not None
-    assert mochat.setup.simple_required_fields == ("clawToken",)
-
-    # Only websocket is default-enabled
     enabled = {
         name
         for name in EXPECTED_CHANNELS

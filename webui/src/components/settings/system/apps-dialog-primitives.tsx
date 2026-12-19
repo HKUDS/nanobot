@@ -1,8 +1,6 @@
 import type { ReactNode } from "react";
-import { X } from "@/icons";
 
-import { Button } from "@/components/ui/button";
-import { DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { DialogCloseButton, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { BlurMorph, RollingNumber } from "@/components/ui/motion-primitives";
 import { cn } from "@/lib/utils";
 
@@ -44,16 +42,7 @@ export function AppsDialogHeader({
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <AppsDialogStatusPill tone={statusTone}>{statusLabel}</AppsDialogStatusPill>
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            aria-label={closeLabel}
-            onClick={onClose}
-            className="-mr-1 h-8 w-8 shrink-0 rounded-full text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.08]"
-          >
-            <X className="h-4 w-4" aria-hidden />
-          </Button>
+          <DialogCloseButton onClick={onClose} label={closeLabel} className="-me-2" />
         </div>
       </div>
       {children ? <div className="mt-3.5">{children}</div> : null}

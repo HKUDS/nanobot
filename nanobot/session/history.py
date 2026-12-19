@@ -4,7 +4,7 @@ import asyncio
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import CancelledError
-from typing import Any, TypedDict, TypeVar, cast
+from typing import Any, NotRequired, TypedDict, TypeVar, cast
 
 from nanobot.runtime_context import public_history_message
 from nanobot.session.history_visibility import is_hidden_history_message
@@ -14,6 +14,7 @@ from nanobot.session.session_handles import (
     SessionHandleResolver,
     normalize_session_handle,
 )
+from nanobot.session.types import PARENT_SESSION_KEY
 
 _T = TypeVar("_T")
 
@@ -31,6 +32,9 @@ class SessionMatch(TypedDict):
     title: str
     updated_at: str | None
     messages: list[SessionMessage]
+    task_state: NotRequired[str]
+    stop_reason: NotRequired[str]
+    error: NotRequired[str]
 
 
 def _check_cancelled(cancelled: threading.Event | None) -> None:
@@ -39,15 +43,12 @@ def _check_cancelled(cancelled: threading.Event | None) -> None:
 
 
 async def _run_cancellable(operation: Callable[[threading.Event], _T]) -> _T:
-    """Cancel queued work immediately; drain a started transaction before returning."""
     cancelled = threading.Event()
     start_lock = threading.Lock()
     started = False
 
     def run() -> _T:
         nonlocal started
-        # Cancellation and entry into the operation have one atomic ownership
-        # handoff. A dequeued worker may not touch the database after cancellation.
         with start_lock:
             if cancelled.is_set():
                 raise CancelledError()
@@ -68,7 +69,6 @@ async def _run_cancellable(operation: Callable[[threading.Event], _T]) -> _T:
             try:
                 await asyncio.shield(worker)
             except asyncio.CancelledError:
-                # Repeated caller cancellation must not orphan an active reader.
                 continue
             except BaseException:
                 break
@@ -77,7 +77,6 @@ async def _run_cancellable(operation: Callable[[threading.Event], _T]) -> _T:
         except (CancelledError, asyncio.CancelledError):
             pass
         except BaseException as exc:
-            # Preserve unexpected worker failures while cancellation still wins.
             raise cancellation from exc
         raise
 
@@ -155,8 +154,6 @@ _SearchMatch = tuple[int, int, SessionMatch]
 
 
 class SessionHistoryReader:
-    """Search full persisted history, including messages before summary checkpoints."""
-
     def __init__(self, sessions: SessionManager) -> None:
         self._sessions = sessions
 
@@ -175,13 +172,6 @@ class SessionHistoryReader:
             lambda: self._complete_search(query, candidates, matches, names, limit, cancelled),
         ))
 
-    def search(
-        self, query: str, limit: int, *, exclude_session_key: str | None = None,
-        cancelled: threading.Event | None = None,
-    ) -> list[SessionMatch]:
-        _, matches = self._start_search(query, limit, exclude_session_key, cancelled)
-        return [match for _, _, match in matches]
-
     def _start_search(
         self, query: str, limit: int, exclude_session_key: str | None,
         cancelled: threading.Event | None,
@@ -190,8 +180,6 @@ class SessionHistoryReader:
         needle = query.casefold()
 
         def headers() -> None:
-            # Capture ranking and visibility together, then release the snapshot
-            # before scanning any history. The last candidate is the next to visit.
             for position, row in enumerate(self._sessions.list_sessions()):
                 _check_cancelled(cancelled)
                 key = row.get("key")
@@ -232,7 +220,6 @@ class SessionHistoryReader:
             _check_cancelled(cancelled)
             rank, position, candidate = candidates.pop()
             if isinstance(candidate, str):
-                # A body match needs a fresh header and history from one snapshot.
                 match = self.read(candidate, query=query, limit=2, cancelled=cancelled, _for_search=True)
                 if match is None:
                     continue
@@ -266,12 +253,21 @@ class SessionHistoryReader:
             matches.extend(self._take_matches(query, candidates, limit - len(matches), cancelled))
             matches.sort(key=lambda item: (item[0], item[1]))
 
+    def _can_read(self, metadata: Mapping[str, Any], *, allow_owned_by: str | None = None) -> bool:
+        if self._sessions.types.public_history(metadata):
+            return True
+        return allow_owned_by is not None and metadata.get(PARENT_SESSION_KEY) == allow_owned_by
+
     async def aread(
         self, session_key: str, *, query: str, limit: int,
         exclude_session_key: str | None = None,
+        allow_owned_by: str | None = None,
     ) -> SessionMatch | None:
         return await _run_cancellable(lambda cancelled: self.read(
-            session_key, query=query, limit=limit, exclude_session_key=exclude_session_key, cancelled=cancelled,
+            session_key, query=query, limit=limit,
+            exclude_session_key=exclude_session_key,
+            allow_owned_by=allow_owned_by,
+            cancelled=cancelled,
         ))
 
     def read(
@@ -281,6 +277,7 @@ class SessionHistoryReader:
         query: str,
         limit: int,
         exclude_session_key: str | None = None,
+        allow_owned_by: str | None = None,
         cancelled: threading.Event | None = None,
         _for_search: bool = False,
     ) -> SessionMatch | None:
@@ -292,18 +289,29 @@ class SessionHistoryReader:
         ) -> SessionMatch | None:
             _check_cancelled(cancelled)
             metadata = payload["metadata"]
-            if not self._sessions.types.public_history(metadata):
+            if not self._can_read(metadata, allow_owned_by=allow_owned_by):
                 return None
             updated = payload.get("updated_at")
-            return {
+            raw_title = metadata_title(metadata) if _for_search else metadata.get("title")
+            task = metadata.get("subagent_task") if not _for_search else None
+            task_map = cast(Mapping[str, object], task) if isinstance(task, Mapping) else None
+            match: SessionMatch = {
                 "session_key": session_key,
                 "generation": payload["generation"],
-                "title": _text(metadata_title(metadata) if _for_search else metadata.get("title")),
+                "title": _text(raw_title),
                 "updated_at": updated if isinstance(updated, str) else None,
                 "messages": _matching_messages(
                     messages, needle=query.casefold(), limit=limit, cancelled=cancelled,
                 ),
             }
+            if task_map is not None:
+                if isinstance(state := task_map.get("state"), str):
+                    match["task_state"] = state
+                if isinstance(reason := task_map.get("stop_reason"), str) and reason:
+                    match["stop_reason"] = reason
+                if isinstance(err := task_map.get("error"), str) and err:
+                    match["error"] = err
+            return match
 
         return self._sessions.read_consistently(
             lambda: self._sessions.project_session_messages(session_key, project), cancelled=cancelled,
@@ -311,12 +319,15 @@ class SessionHistoryReader:
 
     async def avalidate(
         self, matches: list[SessionMatch], handles: Mapping[str, str],
+        *, allow_owned_by: str | None = None,
     ) -> list[tuple[SessionMatch, str | None]]:
-        return await _run_cancellable(lambda cancelled: self._validate(matches, handles, cancelled))
+        return await _run_cancellable(
+            lambda cancelled: self._validate(matches, handles, cancelled, allow_owned_by=allow_owned_by),
+        )
 
     def _validate(
         self, matches: list[SessionMatch], handles: Mapping[str, str], cancelled: threading.Event,
-        *, conflict_minimum: int = 0,
+        *, conflict_minimum: int = 0, allow_owned_by: str | None = None,
     ) -> list[tuple[SessionMatch, str | None]]:
         def validate() -> list[tuple[SessionMatch, str | None]]:
             valid: list[tuple[SessionMatch, str | None]] = []
@@ -327,7 +338,7 @@ class SessionHistoryReader:
                 if payload is None or payload["generation"] != match["generation"]:
                     continue
                 metadata = payload["metadata"]
-                if not self._sessions.types.public_history(metadata):
+                if not self._can_read(metadata, allow_owned_by=allow_owned_by):
                     continue
                 handle = handles.get(key)
                 if (
@@ -360,8 +371,6 @@ class SessionHistoryReader:
                         seen.add(name)
                 return ambiguous
 
-            # Another process may have imported a duplicate name after the
-            # resolver snapshot. Do not return a handle that could route away.
             ambiguous = self._sessions.project_session_handle_names(conflicts)
             return [(match, None if handle in ambiguous else handle) for match, handle in valid]
 

@@ -1,4 +1,22 @@
 {
+  "profileImport": {
+    "other": "其他来源",
+    "section": "本机数据",
+    "skipped": "已存在 {{total}} 个对话，将跳过",
+    "source": "数据来源",
+    "saved": "导入完成。",
+    "title": "导入 nanobot 数据",
+    "summary": "从本机复制历史对话或模型配置。",
+    "chooseSource": "选择来源",
+    "action": "导入",
+    "hint": "请选择可信的 nanobot 数据来源。原数据保留，已有内容不会被覆盖。",
+    "chats": "历史对话（{{total}}）",
+    "models": "模型配置和 API 密钥",
+    "browse": "选择数据文件夹",
+    "empty": "未找到可导入的数据。请选择包含 config.json 的文件夹。",
+    "done": "已导入，新增 {{total}} 个对话。",
+    "failed": "导入未完成，请刷新后重试。"
+  },
   "updates": {
     "guide": {
       "entry": "通过{{method}}更新",
@@ -346,7 +364,11 @@
     },
     "error": {
       "title": "无法连接到 nanobot",
-      "gatewayHint": "请确认网关已启动（`nanobot gateway`），并且当前浏览器可以访问它的 WebUI 地址。"
+      "gatewayHint": "请确认网关已启动（`nanobot gateway`），并且当前浏览器可以访问它的 WebUI 地址。",
+      "signIn": "登录",
+      "sessionsLoadFailed": "无法加载话题列表。",
+      "sidebarStateLoadFailed": "无法加载工作区偏好设置。",
+      "sidebarStateSaveFailed": "无法保存工作区偏好设置。"
     },
     "auth": {
       "title": "连接到 nanobot",
@@ -359,7 +381,8 @@
       "submit": "连接",
       "required": "请输入密码",
       "invalid": "密码不正确，请重试",
-      "helpLoginLink": "在终端运行以下命令获取免登链接，粘贴到本页即可自动登录："
+      "helpLoginLink": "在终端运行以下命令获取免登链接，粘贴到本页即可自动登录：",
+      "sessionExpired": "登录已过期，请重新登录以继续。"
     },
     "account": {
       "logout": "退出登录"
@@ -377,7 +400,8 @@
       "restartingEngine": "正在重启引擎"
     },
     "restart": {
-      "completed": "重启已完成，用时 {{seconds}} 秒。"
+      "completed": "重启已完成，用时 {{seconds}} 秒。",
+      "failed": "无法重启 nanobot。"
     },
     "documentTitle": {
       "base": "nanobot",
@@ -399,7 +423,15 @@
       "noMatch": "没有待处理请求与此配对码匹配。",
       "deny": "拒绝",
       "snooze": "稍后处理",
-      "pendingBadge": "待配对 ({{count}})"
+      "pendingBadge": "待配对 ({{count}})",
+      "expiresSoon": "很快",
+      "codeExpired": "配对码已过期。",
+      "expiresSeconds": "{{count}} 秒后",
+      "expiresMinutes": "{{count}} 分钟后",
+      "previousRequest": "上一条配对请求",
+      "nextRequest": "下一条配对请求",
+      "queuePosition": "{{current}} / {{total}}",
+      "confirmDeny": "确认拒绝"
     }
   },
   "temporaryChat": {
@@ -410,7 +442,8 @@
     "sectionTitle": "临时聊天",
     "closeAction": "关闭临时聊天：{{title}}",
     "disconnectedToast": "连接已中断，当前临时聊天已保留为只读态，便于复制内容。",
-    "disconnectedPlaceholder": "连接已中断，可复制所需内容，或关闭此临时聊天。"
+    "disconnectedPlaceholder": "连接已中断，可复制所需内容，或关闭此临时聊天。",
+    "closingToast": "临时对话即将关闭"
   },
   "sidebar": {
     "newChat": "新建话题",
@@ -423,14 +456,17 @@
       "ariaLabel": "切换语言"
     },
     "apps": "应用",
-    "automations": "任务"
+    "automations": "任务",
+    "searchFilterPlaceholder": "in:项目 is:已归档 is:进行中 @用户名",
+    "includeArchived": "包含已归档会话"
   },
   "settings": {
     "timezoneNoMatches": "没有匹配的时区",
     "configure": "配置",
     "exit": {
       "unsavedTitle": "有未保存的更改",
-      "unsavedDescription": "离开前请保存或放弃尚未保存的设置。"
+      "unsavedDescription": "离开前请保存或放弃尚未保存的设置。",
+      "incompleteDescription": "部分设置不完整或无效，未能保存。放弃这些更改以继续，或留在此处修正。"
     },
     "network": {
       "useProxy": "使用代理",
@@ -523,14 +559,6 @@
           "label": "记忆整理",
           "help": "自动整理记忆；关闭后仍可用已有记忆\n\n自动整理对话中的有用信息。关闭后停止整理，已有记忆仍可使用。"
         },
-        "gateway_heartbeat_enabled": {
-          "label": "心跳任务",
-          "help": "定期检查 HEARTBEAT.md 任务\n\n定期检查 HEARTBEAT.md 中的任务。"
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "检查间隔",
-          "help": "心跳任务的检查间隔，单位秒"
-        },
         "agents_defaults_max_tool_iterations": {
           "label": "交互上限",
           "help": "每次回复最多与工具交互多少轮\n\n每次回复中，模型与工具最多可以交互多少轮。"
@@ -566,10 +594,6 @@
         "tools_web_enable": {
           "label": "网页访问",
           "help": "允许搜索网页和读取网页内容"
-        },
-        "tools_cli_apps_enable": {
-          "label": "CLI 应用",
-          "help": "允许安装、管理和运行 CLI 应用"
         },
         "tools_exec_timeout": {
           "label": "运行上限",
@@ -662,82 +686,51 @@
       },
       "groups": {
         "chat": {
-          "title": "WebUI 权限",
-          "help": "设置对话的本机服务访问和默认权限\n\nWebUI 会话的本地服务访问和默认权限。"
+          "title": "WebUI 权限"
         },
         "identity": {
-          "title": "时区",
-          "help": "选择计划任务使用的时区"
+          "title": "时区"
         },
         "memory": {
-          "title": "记忆",
-          "help": "开启或关闭自动记忆整理"
-        },
-        "heartbeat": {
-          "title": "心跳计划",
-          "help": "设置定期任务检查"
+          "title": "记忆"
         },
         "execution": {
-          "title": "运行限制",
-          "help": "设置工具上限和请求重试方式"
+          "title": "运行限制"
         },
         "sessions": {
-          "title": "会话",
-          "help": "设置跨平台对话共享"
+          "title": "会话"
         },
         "tools": {
-          "title": "内置工具",
-          "help": "选择智能体可以使用的工具"
+          "title": "内置工具"
         },
         "shell": {
-          "title": "Shell 与沙箱",
-          "help": "设置命令超时、环境和访问规则"
+          "title": "Shell 与沙箱"
         },
         "proxy": {
-          "title": "共享代理",
-          "help": "为使用代理的功能设置共享地址。"
+          "title": "共享代理"
         },
         "network": {
-          "title": "网页连接",
-          "help": "设置网页请求的代理开关和 User-Agent。"
+          "title": "网页连接"
         },
         "safety": {
-          "title": "全局权限",
-          "help": "设置目录限制、网络例外和远程安装\n\n设置工作区访问限制、网络访问例外和远程安装权限。"
+          "title": "全局权限"
         },
         "cli": {
-          "title": "CLI 限制",
-          "help": "设置安装、运行超时和列表缓存\n\n设置安装和运行超时，以及应用列表的缓存时长。"
+          "title": "CLI 限制"
         },
         "gateway": {
-          "title": "网关",
-          "help": "设置部署和重启方式"
+          "title": "网关"
         },
         "storage": {
-          "title": "图片存储",
-          "help": "选择生成图片的保存位置"
-        },
-        "maintenance": {
-          "title": "记忆整理",
-          "help": ""
+          "title": "图片存储"
         },
         "web": {
-          "title": "网页访问",
-          "help": ""
-        },
-        "applications": {
-          "title": "CLI 应用",
-          "help": ""
+          "title": "网页访问"
         }
       },
       "save": "保存修改",
-      "saving": "正在保存",
       "discard": "放弃修改",
       "saved": "已保存。",
-      "restart": "重启 nanobot",
-      "search": "搜索高级设置",
-      "noResults": "没有匹配的设置",
-      "pending": "有未保存的修改",
       "idleCompaction": {
         "label": "空闲自动压缩",
         "help": "空闲超时后压缩上下文，减少后续用量。",
@@ -746,14 +739,12 @@
         "numberError": "请输入非负整数分钟数。"
       },
       "numberError": "请输入允许范围内的有效数字。",
-      "activeModel": "使用当前模型",
       "none": "无",
       "auto": "自动",
-      "manual": "手动",
-      "standard": "标准",
-      "persistent": "持续",
       "unavailable": "更新网关后可编辑这些设置。",
-      "advancedOptions": "高级选项"
+      "advancedOptions": "高级选项",
+      "numberMinError": "请输入不小于 {{min}} 的整数。",
+      "numberRangeError": "请输入 {{min}} 到 {{max}} 之间的整数。"
     },
     "backToChat": "返回对话",
     "sidebar": {
@@ -837,7 +828,6 @@
       "convertHelp": "将主模型和备用模型转为预设",
       "converting": "正在转换",
       "convertAction": "转为预设",
-      "dragToReorder": "拖动调整顺序",
       "removeFromOrder": "停用预设",
       "disabled": "未启用",
       "removeBeforeDelete": "无法删除主模型",
@@ -855,7 +845,17 @@
       "autoProviderCustomOnly": "自动选择提供商时，请手动输入模型 ID。",
       "availableCount": "可用模型：{{count}} 个",
       "catalogAuthError": "鉴权失败，请检查 API 密钥。",
-      "presetCreated": "预设已保存"
+      "presetCreated": "预设已保存",
+      "modelRequired": "请选择或输入一个模型。",
+      "presetNameRequired": "请输入预设名称。",
+      "presetNameReserved": "“default”为保留预设名称，无法使用。",
+      "presetNameTooLong": "预设名称不能超过 48 个字符。",
+      "presetNameUnsupported": "预设名称包含不支持的字符。",
+      "reorderPreset": "调整 {{name}} 顺序。请使用上下方向键。",
+      "reorderedAnnouncement": "已将 {{name}} 移至第 {{position}} 位（共 {{total}} 项）。",
+      "savePresetBeforeParameters": "请先保存当前的预设更改，再编辑请求参数。",
+      "temperatureError": "请输入 {{min}} 到 {{max}} 之间的温度值。",
+      "temperatureHint": "允许范围：{{min}} 到 {{max}}。"
     },
     "notifications": {
       "scope": "本浏览器",
@@ -890,6 +890,15 @@
     "appearance": {
       "background": "背景图片",
       "backgroundChoose": "选择图片",
+      "style": "风格",
+      "paper": "纸张",
+      "sunset": "日落",
+      "customStyle": "自定义风格",
+      "texture": "主题纹理",
+      "wallpaper": "全局壁纸",
+      "wallpaperHelp": "铺满整个窗口。此实例的所有设备共用壁纸、模糊和淡化设置。",
+      "customStyleHelp": "新对话显示全图，聊天时只保留两侧纹理。可共用一张图，仅保存在此浏览器中。",
+      "invalidArtwork": "请选择有效的 PNG、JPEG 或 WebP 图片",
       "backgroundTooLarge": "图片不能超过 6 MiB",
       "backgroundFade": "背景淡化",
       "backgroundBlur": "模糊程度",
@@ -904,7 +913,7 @@
       "customSize": "自定义字号",
       "customRange": "支持 {{min}}–{{max}} px 整数。\n代码随正文缩放，输入框最小 16px。",
       "customInvalid": "请输入 {{min}}–{{max}} px 的整数。\n当前仍使用 {{size}} px。",
-      "previewText": "清晰的文字，舒服的节奏。让每一个想法，都有自在展开的空间。",
+      "previewText": "那座灯塔已经四十年没有亮过了，但每晚九点，守塔人依然会沿着旋梯走上去。他擦净玻璃，检查黄铜灯座，望向漆黑的海面，等待一艘从未归来的船。今晚，遥远的海平线上，有一束光回应了他。",
       "previewPlaceholder": "接下来，想聊点什么？",
       "process": "过程展示",
       "processHelp": "选择 nanobot 工作时展示多少细节。",
@@ -912,7 +921,16 @@
       "expandedHelp": "默认展开工具活动与子任务详情。",
       "summaryHelp": "显示修改文件和增删行数。",
       "diffHelp": "在对话中直接展示代码差异。",
-      "collapsedHelp": "默认收起代码差异，需要时点开。"
+      "collapsedHelp": "默认收起代码差异，需要时点开。",
+      "streamWordHelp": "流式回复平滑按词淡入（中文自动按字），贴近阅读节奏。",
+      "streamLetterHelp": "流式回复平滑逐字淡入，响应细密连贯。",
+      "streamPhraseHelp": "等每个短句完整到达后整体柔化淡入；代码块仍按字平滑显示。",
+      "streamPreviewPrompt": "写一段关于灯塔的故事开头。",
+      "streamPlay": "播放预览",
+      "streamPause": "暂停预览",
+      "backgroundSampleTitle": "示例对话文本",
+      "backgroundSampleBody": "检查消息在当前背景下是否依然清晰易读。",
+      "backgroundLowFadeWarning": "较低的背景淡化可能会降低文字可读性。"
     },
     "readingTextSize": {
       "small": "阅读字号：小",
@@ -962,7 +980,8 @@
       "transcriptionModel": "模型",
       "transcriptionLanguage": "语言",
       "voiceDuration": "最长时长（秒）",
-      "voiceUpload": "最大上传大小（MB）"
+      "voiceUpload": "最大上传大小（MB）",
+      "streamingText": "流式文字"
     },
     "help": {
       "codeWrap": "长代码自动换行，方便阅读",
@@ -996,7 +1015,9 @@
       "readyCopied": "已复制",
       "readyPrompt": "让 nanobot 在这个任务中使用 @{{name}}。",
       "openChat": "返回聊天",
-      "unavailable": "不可用"
+      "unavailable": "不可用",
+      "uninstallConfirmTitle": "卸载 {{name}}？",
+      "uninstallConfirmDescription": "这将从 nanobot 中卸载 {{name}} CLI 应用。"
     },
     "about": {
       "updateNotice": "有可用更新",
@@ -1114,7 +1135,12 @@
         "linear": "查找和管理任务、项目及评论",
         "github": "管理仓库、Issue 和 PR",
         "supabase": "查看和管理项目"
-      }
+      },
+      "removeConfirmTitle": "移除 {{name}}？",
+      "removeConfirmDescription": "这将断开 {{name}} 的连接并移除已保存的 MCP 配置。",
+      "saveAndReconnect": "保存并重连",
+      "unsavedToolsTitle": "工具更改尚未保存",
+      "unsavedToolsDescription": "您对已启用的工具有尚未保存的更改。要在继续前保存还是放弃这些更改？"
     },
     "values": {
       "light": "浅色",
@@ -1138,7 +1164,10 @@
       "notConfigured": "未配置",
       "pending": "等待中",
       "restartingEngine": "正在重启",
-      "needsSetup": "需要设置"
+      "needsSetup": "需要设置",
+      "streamWord": "按词",
+      "streamLetter": "按字",
+      "streamPhrase": "按句"
     },
     "status": {
       "loading": "正在加载设置",
@@ -1164,7 +1193,9 @@
       "open": "打开",
       "export": "导出",
       "opening": "正在打开",
-      "exporting": "正在导出"
+      "exporting": "正在导出",
+      "copyPath": "复制路径",
+      "discardChanges": "放弃更改"
     },
     "byok": {
       "apiKey": "API 密钥",
@@ -1188,7 +1219,9 @@
         "baseUrlPlaceholder": "https://search.example.com",
         "missingCredential": "请填写所需凭据后再保存。",
         "saveHint": "改动会应用到新的网络搜索请求。"
-      }
+      },
+      "editApiKey": "编辑 API 密钥",
+      "keepExistingKey": "保留原密钥"
     },
     "overview": {
       "model": "当前模型",
@@ -1262,7 +1295,22 @@
       },
       "mostUsedBadge": "最常用",
       "showMoreModels": "展开其余 {{count}} 个模型",
-      "showFewerModels": "收起"
+      "showFewerModels": "收起",
+      "detailsUnavailable": "无法加载详细用量明细。",
+      "weeklyBarLabel": "{{start}} – {{end}}：{{tokens}} Token",
+      "total30dAria": "过去 30 天共 {{tokens}} Token",
+      "tokensCount": "{{tokens}} Token",
+      "cachedTokensCount": "缓存命中 {{tokens}} Token",
+      "peakDayTokensCount": "单日峰值 {{tokens}} Token",
+      "throughputValue": "{{value}} Token/秒",
+      "ttftValue": "首字延迟 {{seconds}}秒",
+      "throughputUnit": "Token/秒",
+      "secondsUnit": "秒",
+      "ttftShort": "首字延迟",
+      "tokensUnit": "Token",
+      "ttftSpoken": "首字延迟 {{seconds}}秒",
+      "cacheHitSpoken": "缓存命中 {{percent}}",
+      "modelDayLabel": "{{date}}：{{tokens}} Token"
     },
     "providers": {
       "manageProviders": "管理提供商",
@@ -1405,7 +1453,8 @@
       "pluginSkillCount": "包含 {{count}} 个",
       "searchPluginSkills": "搜索技能",
       "noMatchingPluginSkills": "没有匹配的技能",
-      "viewAllSkills": "查看全部"
+      "viewAllSkills": "查看全部",
+      "loadFailed": "无法加载工具列表。"
     },
     "channels": {
       "loading": "正在加载聊天平台",
@@ -1457,7 +1506,8 @@
         "connection": "连接",
         "access": "访问权限",
         "behavior": "行为",
-        "security": "安全"
+        "security": "安全",
+        "advanced": "高级"
       },
       "validation": {
         "connected": "已连接",
@@ -1474,7 +1524,77 @@
         "unsupported": "此渠道暂不支持连接检测",
         "present": "已填写",
         "required": "必填",
-        "manual": "此渠道暂不支持连接检测"
+        "manual": "此渠道暂不支持连接检测",
+        "checkMailboxConsent": "邮箱读写授权",
+        "consentEnabled": "已授予此邮箱读写权限。",
+        "consentRequired": "请在 nanobot 读取此邮箱前先授予权限。",
+        "checkTrustedAuthservIds": "可信邮件认证服务",
+        "trustedAuthservIdsOk": "已按配置的 authserv-id 限制 Authentication-Results。",
+        "trustedAuthservIdsMissing": "开启 SPF 或 DKIM 验证时，请填写可信邮件认证服务（trustedAuthservIds）。",
+        "trustedAuthservIdsInvalid": "请填写精确的 authserv-id（不要使用通配符、URL 或空项）。",
+        "checkImapSettings": "IMAP 设置",
+        "checkImapReachability": "IMAP 连通性",
+        "checkImapAccount": "IMAP 账号",
+        "checkImapPort": "IMAP 端口",
+        "checkSmtpSettings": "SMTP 设置",
+        "checkSmtpReachability": "SMTP 连通性",
+        "checkSmtpAccount": "SMTP 账号",
+        "checkSmtpPort": "SMTP 端口",
+        "tcpAccepted": "服务器已接受 TCP 连接。",
+        "invalidPort": "端口必须在 1 到 65535 之间。",
+        "imapAccountOk": "IMAP 已通过账号凭据验证。",
+        "smtpAccountOk": "SMTP 已通过账号凭据验证。",
+        "imapMailboxFailed": "IMAP 已连接，但无法打开指定的邮箱文件夹。",
+        "imapAuthFailed": "IMAP 拒绝了用户名或密码。",
+        "smtpAuthFailed": "SMTP 拒绝了用户名或密码。",
+        "imapSecurityFailed": "服务器不接受当前的 IMAP 安全设置。",
+        "smtpSecurityFailed": "服务器不接受当前的 SMTP 安全设置。",
+        "imapRejected": "IMAP 拒绝了连接设置。",
+        "smtpRejected": "SMTP 拒绝了连接设置。",
+        "imapUnreachable": "暂时无法连接到 IMAP，请稍后重试。",
+        "smtpUnreachable": "暂时无法连接到 SMTP，请稍后重试。",
+        "imapVerifyFailed": "暂时无法验证 IMAP，请稍后重试。",
+        "smtpVerifyFailed": "暂时无法验证 SMTP，请稍后重试。",
+        "imapEnvMissing": "请设置 IMAP 配置中引用的全部环境变量。",
+        "smtpEnvMissing": "请设置 SMTP 配置中引用的全部环境变量。",
+        "checkNetworkProxy": "网络代理",
+        "checkBotToken": "机器人令牌",
+        "checkTokenFormat": "令牌格式",
+        "checkBotIdentity": "机器人身份",
+        "checkServerInvite": "服务器邀请",
+        "checkSlackAppToken": "Socket Mode 应用令牌",
+        "checkWorkspaceIdentity": "工作区身份",
+        "checkLoginCredentials": "登录凭据",
+        "checkApiToken": "API 令牌",
+        "checkLocalLoginState": "本地登录状态",
+        "checkTerminalLogin": "扫码登录",
+        "checkRequiredSetup": "必需配置",
+        "checkPublicCallbacks": "公网回调地址",
+        "checkLinearOAuthApp": "Linear OAuth 应用",
+        "checkTokenEnv": "令牌环境变量",
+        "telegramTokenFormatOk": "符合 BotFather 令牌格式。",
+        "telegramTokenFormatInvalid": "Telegram 令牌格式应类似 123456:ABC...",
+        "telegramAccepted": "Telegram 已验证机器人令牌。",
+        "telegramRejected": "Telegram 拒绝了该令牌。",
+        "telegramUnreachable": "暂时无法连接 Telegram，请稍后重试。",
+        "telegramProxyUnreachable": "无法通过网络代理连接到 Telegram。",
+        "telegramVerifyFailed": "暂时无法验证 Telegram，请稍后重试。",
+        "discordAccepted": "Discord 已验证机器人令牌。",
+        "discordUnreachable": "暂时无法连接 Discord，请稍后重试。",
+        "slackAccepted": "Slack 已验证机器人令牌。",
+        "slackRejected": "Slack 拒绝了该机器人令牌。",
+        "slackUnreachable": "暂时无法连接 Slack，请稍后重试。",
+        "localStateDetected": "已检测到本地保存的登录状态。",
+        "terminalLoginFlow": "此渠道需要先完成二维码扫码登录。",
+        "whatsappFinishing": "正在完成 WhatsApp 连接……",
+        "whatsappConnected": "WhatsApp 已连接。",
+        "whatsappExpired": "此次 WhatsApp 登录已过期，请重新开始。",
+        "feishuConnected": "飞书已连接。",
+        "feishuExpired": "此次飞书连接已过期，请重新开始。",
+        "feishuAuthFailed": "授权已取消或已过期。",
+        "feishuCancelled": "已取消飞书连接。",
+        "linearConnected": "Linear 已连接。",
+        "linearCancelled": "已取消 Linear 授权。"
       },
       "search": "搜索聊天平台",
       "filterEnabled": "已启用",
@@ -1487,7 +1607,20 @@
       "requiredPackages": "将安装的依赖包",
       "installDependenciesHint": "安装所需依赖后即可配置并连接 {{name}}。",
       "restartAfterInstall": "依赖已安装，重启 nanobot 后可继续配置。",
-      "restartShort": "重启"
+      "restartShort": "重启",
+      "scanAgain": "重新扫码",
+      "officialSetup": "打开官方配置",
+      "qrLoadFailed": "无法生成二维码。",
+      "retry": "重试",
+      "manualInstallHint": "当前环境不支持自动安装，请手动安装上方依赖包后重启 nanobot。",
+      "manualInstallShort": "当前环境不支持自动安装，请点击渠道查看所需依赖包。",
+      "saveAndEnable": "保存并启用",
+      "applySecretRemoval": "确认移除凭据",
+      "confirmRemoveSecretTitle": "移除已保存的凭据？",
+      "confirmRemoveSecretDescription": "此操作将永久删除以下已保存的密钥：{{fields}}。",
+      "confirmRemoveSecretAction": "移除凭据",
+      "disabledMatchesHidden": "有 {{count}} 个匹配的未启用渠道被筛选隐藏。",
+      "showAllMatching": "显示全部匹配项（{{count}}）"
     },
     "nanobotFeatures": {
       "enabled": "已启用",
@@ -1510,14 +1643,14 @@
         "conflict": "任务已在别处修改，草稿已保留。请重新打开任务，核对最新设置后再更换。",
         "unavailable": "这个聊天已不可用，或工作目录、权限已改变。请选择其他聊天。",
         "schedulerBusy": "有任务正在执行或排队。请等任务结束后再试。",
-        "label": "运行对话",
+        "label": "关联对话",
         "new": "更换为",
         "current": "当前聊天",
         "web": "网页聊天",
         "change": "更换聊天",
         "previous": "当前",
-        "hint": "在此对话执行，结果默认发到这里",
-        "effect": "下次起参考新聊天，并在新聊天回复",
+        "hint": "任务不读取聊天记录，结果发到这里",
+        "effect": "下次起，结果发到新对话。请把任务所需的信息写进指令",
         "message": "任务说明",
         "review": "请检查说明中的收件人，更换聊天不会自动修改。新聊天的成员可见任务内容和结果。",
         "history": "旧消息不转移，执行时间不变",
@@ -1664,7 +1797,8 @@
         "intervalRequired": "请输入大于 0 的整数作为运行间隔。",
         "cronRequired": "请输入 Cron 表达式。",
         "timeRequired": "请选择运行时间。",
-        "futureRequired": "请选择当前时间之后的运行时间。"
+        "futureRequired": "请选择当前时间之后的运行时间。",
+        "cronInvalid": "请输入有效的 5 段式 Cron 表达式（例如 0 9 * * *）。"
       }
     },
     "oauth": {
@@ -1693,7 +1827,10 @@
       "openChatGPT": "打开 ChatGPT",
       "pasteCallbackToContinue": "粘贴回调 URL 以继续。",
       "waitingForCallback": "等待完成登录",
-      "finishSignIn": "完成登录"
+      "finishSignIn": "完成登录",
+      "signOutConfirmTitle": "退出 {{provider}} 登录？",
+      "signOutConfirmDescription": "已保存的 {{provider}} OAuth 凭证将被吊销。如需继续使用该供应商的模型，需要重新登录。",
+      "signingOut": "正在退出"
     },
     "skills": {
       "views": "技能视图",
@@ -1776,6 +1913,9 @@
       "configureProvider": "配置提供商",
       "languageAuto": "自动",
       "invalidLanguage": "用 2–3 个英文字母，如 zh"
+    },
+    "validation": {
+      "numberRange": "请输入 {{min}} 到 {{max}} 之间的数字。"
     }
   },
   "chat": {
@@ -1812,7 +1952,9 @@
       "project": "项目",
       "clearFilters": "清除筛选",
       "filteredEmpty": "没有符合条件的活跃话题",
-      "backToGroups": "返回分组"
+      "backToGroups": "返回分组",
+      "expandGroup": "展开 {{title}}",
+      "collapseGroup": "收起 {{title}}"
     },
     "activity": {
       "waiting": "待确认",
@@ -1862,7 +2004,10 @@
     "removeFromGroup": "移出分组",
     "removeFromGroupNamed": "移出分组：{{title}}",
     "group": "分组",
-    "groupNamed": "分组：{{title}}"
+    "groupNamed": "分组：{{title}}",
+    "select": "选择",
+    "deselect": "取消选择",
+    "batchCheckFailed": "无法检查关联的自动化。"
   },
   "connection": {
     "idle": "空闲",
@@ -1879,6 +2024,9 @@
     "subagents": {
       "stopFailed": "无法停止此任务。",
       "stopTask": "停止 {{label}}",
+      "openAsChat": "在对话中打开",
+      "openAsChatFailed": "无法在对话中打开此任务。",
+      "fromParent": "来自 {{parent}}",
       "states": {
         "queued": "排队中",
         "running": "执行中",
@@ -2037,7 +2185,8 @@
         "contextTitle": "上下文",
         "cacheHitRate": "缓存命中率",
         "tokenUsage": "{{used}} / {{limit}}",
-        "duration": "生成耗时"
+        "duration": "生成耗时",
+        "resetZoom": "重置缩放"
       },
       "queued": {
         "label": "等待发送",
@@ -2122,10 +2271,25 @@
       "pasteOutsideWorkspace": "路径不在当前工作目录内，保留为纯文本。"
     },
     "scrollToBottom": "滚动到底部",
+    "returnToLive": "回到实时对话",
     "history": {
       "loading": "正在加载更早的消息",
       "exhausted": "没有更早的消息",
-      "retryLabel": "加载失败，重试"
+      "retryLabel": "加载失败，重试",
+      "loadingNewer": "正在加载更新的消息",
+      "jumping": "正在跳转到消息",
+      "loadFailed": "无法加载会话历史",
+      "errors": {
+        "changed": "历史记录已变更，请重新选择该消息",
+        "unavailable": "历史记录已不可用",
+        "cursorStalled": "历史分页游标未前进",
+        "placeEvent": "无法定位更早的会话记录事件",
+        "missingCursor": "更早的历史记录缺少分页游标",
+        "earlierCursorStalled": "更早历史记录的分页游标未前进",
+        "changedDuringLoad": "加载期间历史记录已变更",
+        "bridgeMissing": "无法衔接缺失的历史记录",
+        "placeHistory": "无法定位更早的历史记录"
+      }
     },
     "forkedFromHistory": "从历史消息分叉",
     "promptNavigator": {
@@ -2134,7 +2298,8 @@
       "search": "搜索消息",
       "noResults": "没有匹配的消息",
       "jumpTo": "跳转到消息：{{label}}",
-      "railAria": "我的消息导航"
+      "railAria": "我的消息导航",
+      "promptFallback": "第 {{index}} 条消息"
     }
   },
   "message": {
@@ -2163,6 +2328,7 @@
       "cli": "运行 {{name}}",
       "parallel": "并行执行",
       "image": "生成图片",
+      "waiting": "等待中",
       "working": "执行中"
     },
     "agentActivity": {
@@ -2315,9 +2481,16 @@
       "working": "执行中",
       "completedStep": "完成",
       "stepFailed": "执行失败",
-      "checkingCurrentTime": "获取时间",
-      "checkedCurrentTime": "获取时间",
-      "checkCurrentTimeFailed": "获取时间失败",
+      "checkingCurrentTime": "查看时间",
+      "checkedCurrentTime": "查看时间",
+      "checkCurrentTimeFailed": "查看时间失败",
+      "waitingTime": "等待",
+      "waitedTime": "等待",
+      "waitTimeFailed": "等待失败",
+      "waitRemaining": "剩余 {{duration}}",
+      "waitInterrupted": "等待中断",
+      "waitInterruptedDetail": "已等待 {{actual}} / {{target}} 收到新消息中断",
+      "waitInterruptibleHint": "发送新消息可提前继续",
       "runningCommand": "运行命令",
       "ranCommand": "命令",
       "commandFailed": "执行失败",
@@ -2404,7 +2577,6 @@
     "fileEditPreparing": "准备编辑文件",
     "openLink": "打开链接：{{label}}",
     "automationSourceFallback": "自动化",
-    "automationTriggered": "自动触发",
     "addQuote": "加入引用，继续阅读",
     "quoteCount": "已引用 {{count}} 处",
     "quoteUnavailable": "暂时找不到原文",
@@ -2436,13 +2608,12 @@
     "collapseUserMessage": "收起",
     "fileEditDiffUnavailable": "暂无差异",
     "fileEditNoNetChanges": "无净变化",
-    "fileEditViewDiff": "查看修改",
-    "fileEditViewLargeDiff": "展开修改",
     "fileEditUnchangedLinesHidden": "已隐藏 {{count}} 行未修改内容",
     "fileEditShowMoreLines": "显示剩余 {{count}} 行",
     "fileEditShowFewerLines": "收起部分行",
     "fileEditOpenFile": "打开文件",
-    "fileEditDiffTruncated": "仅显示部分差异，打开文件可查看完整内容。"
+    "fileEditDiffTruncated": "仅显示部分差异，打开文件可查看完整内容。",
+    "assistantAnswerReady": "助手回复已完成"
   },
   "recovery": {
     "details": "详情",
@@ -2549,7 +2720,8 @@
       "rows": "上下排列",
       "grid": "网格",
       "bsp": "二分平铺",
-      "main-stack": "主次排列"
+      "main-stack": "主次排列",
+      "columnsConstrained": "需要更宽窗口"
     }
   },
   "toast": {
@@ -2568,7 +2740,9 @@
     "automationCount": "{{count}} 个任务",
     "excludeSession": "保留",
     "excludeSessionAria": "从本次删除中移除「{{title}}」",
-    "triggerCreated": "已创建触发器：{{name}}"
+    "triggerCreated": "已创建触发器：{{name}}",
+    "deleteFailedMany": "无法删除 {{count}} 个话题",
+    "confirmDeleteAutomationsMany": "删除 {{count}} 个话题及关联的自动化？"
   },
   "common": {
     "copyCommand": "复制命令",

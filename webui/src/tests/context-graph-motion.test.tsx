@@ -41,7 +41,6 @@ describe("context graph continuity", () => {
     presentation.update(loaded, "b.md");
     presentation.advance(300, false);
     expect(presentation.frame.nodes[1].labelRemaining).toBe(1000);
-    // Replaying an earlier, unloaded state ends the automatic label reveal.
     presentation.update(next, null);
     expect(presentation.advance(0, true).moving).toBe(false);
     expect(presentation.frame.nodes.map((node) => node.labelRemaining)).toEqual([0, 0]);
@@ -92,7 +91,6 @@ describe("context graph continuity", () => {
     const fast = simulate(1000 / 60), slow = simulate(50);
     expect(slow.positions).toEqual(fast.positions);
     expect(Math.abs(slow.elapsed - fast.elapsed)).toBeLessThan(51);
-    // A constrained frame still makes progress, rather than queuing an unbounded catch-up.
     const bounded = createGraphSimulation(next, previous, 600, 300).stop();
     const reference = createGraphSimulation(next, previous, 600, 300).stop().tick();
     advanceGraphSimulation(bounded, 10_000, 0);

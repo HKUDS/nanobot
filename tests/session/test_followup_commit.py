@@ -3,7 +3,7 @@ from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from agent.session_helpers import make_agent_loop
+from agent.session_helpers import make_agent_loop, peek_session
 
 from nanobot.agent.context import TranscriptInput
 from nanobot.agent.loop import AgentLoop
@@ -113,7 +113,7 @@ async def test_failed_followup_commit_rolls_back_history_and_ack_then_can_retry(
                           BEGIN SELECT RAISE(ABORT, 'failed follow-up commit'); END""")
         with pytest.raises(sqlite3.IntegrityError, match="failed follow-up commit"):
             await state.finish_turn(draft)
-        for stored in (sessions.read_session_snapshot(draft.key), state.peek(draft.key)):
+        for stored in (sessions.read_session_snapshot(draft.key), peek_session(state, draft.key)):
             assert [row["content"] for row in stored.messages] == ["initial input"]
             assert [item.content for item in pending_followups(stored)] == ["consumed input"]
             assert (RUNTIME_CHECKPOINT_KEY in stored.metadata) is recover_checkpoint
@@ -159,7 +159,6 @@ async def test_injected_inputs_keep_their_own_identity_through_runner_and_commit
     provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="completed answer"))
     loop = make_agent_loop(bus=MessageBus(), provider=provider, workspace=tmp_path / "workspace", model="test-model")
     loop.sessions = SessionManager(tmp_path / "workspace", sessions_root=tmp_path / "sessions")
-    # Plain-text inputs are valid without extension-provided runtime context.
     monkeypatch.setattr(loop, "_resolve_runtime_context_for_request", AsyncMock(return_value=[]))
     checkpoint_saved = asyncio.Event()
     checkpoint = loop._set_runtime_checkpoint

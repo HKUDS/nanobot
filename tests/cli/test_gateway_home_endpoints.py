@@ -1,5 +1,3 @@
-"""Port selection and cleanup at the socket reservation boundary."""
-
 import errno
 import socket
 
@@ -12,7 +10,6 @@ HOST = "127.0.0.1"
 
 @pytest.fixture(params=["health", "webui"])
 def port_conflict(request):
-    """Exactly one preferred port is occupied for the duration of the test."""
     busy_role = request.param
     with socket.create_server((HOST, 0)) as busy:
         with socket.socket() as free:
@@ -24,7 +21,6 @@ def port_conflict(request):
 
 def test_only_conflicting_port_falls_back(port_conflict):
     ports, busy = port_conflict
-    # Pinning the other listener must not disable fallback for this one.
     specs = {role: ListenerSpec(HOST, port, pinned=role != busy) for role, port in ports.items()}
     with reserve_home_endpoints(**specs) as endpoints:
         chosen = {role: getattr(endpoints, role).getsockname()[1] for role in specs}

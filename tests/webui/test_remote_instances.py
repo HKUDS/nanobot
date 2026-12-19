@@ -109,7 +109,6 @@ def gateway(tmp_path):
 
 
 async def test_profile_save_dedup_validation_and_corrupt_store(tmp_path, monkeypatch):
-    # Save survives restart without credentials and rejects forbidden fields
     manager = make_manager(tmp_path, "restart")
     key = await save(manager)
     assert RemoteInstances(manager.path.parent).snapshot()["profiles"][0]["id"] == key
@@ -117,7 +116,6 @@ async def test_profile_save_dedup_validation_and_corrupt_store(tmp_path, monkeyp
     with pytest.raises(ValidationError):
         await save(manager, private_key="must-never-save")
 
-    # Unchanged save allows retry without rewriting file or pausing live tunnel
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "unchanged_save")
         ssh = make_ssh(mp)
@@ -131,7 +129,6 @@ async def test_profile_save_dedup_validation_and_corrupt_store(tmp_path, monkeyp
         assert manager.path.read_bytes() == before
         ssh.tunnel.pause.assert_not_awaited()
 
-    # Re-adding exact destination reuses entry without renaming or disconnecting
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "readd_exact")
         ssh = make_ssh(mp)
@@ -148,7 +145,6 @@ async def test_profile_save_dedup_validation_and_corrupt_store(tmp_path, monkeyp
         ssh.tunnel.pause.assert_not_awaited()
         ssh.tunnel.close.assert_not_awaited()
 
-    # Different destinations are not collapsed before connecting
     for i, change in enumerate([
         {"host": "another-alias"}, {"port": 2222}, {"identity_file": "/other/key"},
         {"runtime_user": "nanobot"}, {"ssh_config": "/other/config"},
@@ -159,7 +155,6 @@ async def test_profile_save_dedup_validation_and_corrupt_store(tmp_path, monkeyp
         assert await save(manager, **change) != first, f"change={change!r}"
         assert len(manager.snapshot()["profiles"]) == 2, f"change={change!r}"
 
-    # Corrupt profile store is never overwritten
     manager = make_manager(tmp_path, "corrupt_store")
     manager.path.write_text("corrupt")
     with pytest.raises(RemoteError, match="profile_store_invalid"):
@@ -168,7 +163,6 @@ async def test_profile_save_dedup_validation_and_corrupt_store(tmp_path, monkeyp
 
 
 async def test_profile_rename_preserves_connection_and_validates_inputs(tmp_path, monkeypatch):
-    # Renaming a connected profile only changes display name without touching tunnel
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "rename_connected")
         ssh = make_ssh(mp)
@@ -187,7 +181,6 @@ async def test_profile_rename_preserves_connection_and_validates_inputs(tmp_path
         ssh.tunnel.close.assert_not_awaited()
         assert ssh.probe.await_count == 1
 
-    # Invalid names are rejected without changing saved profile bytes
     manager = make_manager(tmp_path, "rename_invalid")
     key = await save(manager)
     before = manager.path.read_bytes()
@@ -196,7 +189,6 @@ async def test_profile_rename_preserves_connection_and_validates_inputs(tmp_path
             await manager.action("rename", {"id": key, "name": name})
         assert manager.path.read_bytes() == before, f"name={name!r}"
 
-    # Rename validates id and does not merge profiles with matching names
     manager = make_manager(tmp_path, "rename_id")
     first = await save(manager)
     second = await save(manager, host="other-host")
@@ -207,7 +199,6 @@ async def test_profile_rename_preserves_connection_and_validates_inputs(tmp_path
 
 
 async def test_webui_contract_compatibility_and_upgrade_lifecycle(tmp_path, monkeypatch):
-    # Contract failures keep profile and report the right update target
     for i, (contract, code) in enumerate([
         (None, "webui_compatibility_unknown"),
         ({**webui_contract(), "min_protocol": 2, "max_protocol": 2}, "client_update_required"),
@@ -229,7 +220,6 @@ async def test_webui_contract_compatibility_and_upgrade_lifecycle(tmp_path, monk
             assert snapshot["profiles"][0]["compatibility"]["status"] != "compatible"
             assert not manager.connections
 
-    # Server upgrade rechecks compatibility without new pairing
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "upgrade_recheck")
         ssh = make_ssh(mp)
@@ -243,7 +233,6 @@ async def test_webui_contract_compatibility_and_upgrade_lifecycle(tmp_path, monk
         assert manager.snapshot()["profiles"][0]["compatibility"]["status"] == "compatible"
         assert set(json.loads(manager.path.read_text(encoding="utf-8"))) == set(json.loads(saved))
 
-    # Host contract change during health invalidates live proxy
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "contract_change_live")
         ssh = make_ssh(mp)
@@ -256,7 +245,6 @@ async def test_webui_contract_compatibility_and_upgrade_lifecycle(tmp_path, monk
 
 
 async def test_connect_disconnect_refresh_reconnect_and_view_identity(tmp_path, monkeypatch):
-    # Connect checks protocol, never leaks remote secret, and disconnect only pauses tunnel
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "connect_disconnect")
         ssh = make_ssh(mp)
@@ -274,7 +262,6 @@ async def test_connect_disconnect_refresh_reconnect_and_view_identity(tmp_path, 
         assert not manager.snapshot()["profiles"][0]["connected"]
         assert len(manager.snapshot()["profiles"]) == 1
 
-    # New local manager gets a new view_id for the same remote while reconnect keeps view_id
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "view_identity")
         make_ssh(mp)
@@ -290,7 +277,6 @@ async def test_connect_disconnect_refresh_reconnect_and_view_identity(tmp_path, 
         assert restarted.snapshot()["profiles"][0]["view_id"] == second["view_id"]
         assert "view_id" not in manager.path.read_text()
 
-    # Refresh reuses a healthy tunnel without re-probing
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "refresh")
         ssh = make_ssh(mp)
@@ -301,7 +287,6 @@ async def test_connect_disconnect_refresh_reconnect_and_view_identity(tmp_path, 
         ssh.probe.assert_awaited_once()
         ssh.tunnel.close.assert_not_awaited()
 
-    # Reconnect resumes reserved listener without reopening tunnel
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "reconnect_resume")
         ssh = make_ssh(mp)
@@ -314,7 +299,6 @@ async def test_connect_disconnect_refresh_reconnect_and_view_identity(tmp_path, 
         ssh.tunnel.resume.assert_called_once()
         ssh.tunnel.close.assert_not_awaited()
 
-    # Explicit disconnect reports disconnected rather than a network failure, and clears on reconnect
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "explicit_disconnect")
         make_ssh(mp)
@@ -329,7 +313,6 @@ async def test_connect_disconnect_refresh_reconnect_and_view_identity(tmp_path, 
 
 
 async def test_connect_target_errors_listener_cleanup_and_pair_rejection(tmp_path, monkeypatch):
-    # Bad target closes tunnel and never returns a launch URL
     for i, (status, identity, error) in enumerate([
         (401, {}, "remote_auth_failed"),
         (404, {}, "incompatible_gateway"),
@@ -346,7 +329,6 @@ async def test_connect_target_errors_listener_cleanup_and_pair_rejection(tmp_pat
             ssh.tunnel.close.assert_awaited_once()
             assert not manager.connections
 
-    # Failed initial retries do not accumulate listeners
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "failed_retries")
         ssh = make_ssh(mp)
@@ -360,7 +342,6 @@ async def test_connect_target_errors_listener_cleanup_and_pair_rejection(tmp_pat
             assert not manager._proxies
             assert json.loads(manager.path.read_text())[key]["local_port"] == 0
 
-    # Failed reconnect retains published origin proxy without closing tunnel
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "failed_reconnect")
         ssh = make_ssh(mp)
@@ -373,7 +354,6 @@ async def test_connect_target_errors_listener_cleanup_and_pair_rejection(tmp_pat
         assert manager._proxies == {23456: ssh.proxy}
         ssh.tunnel.close.assert_not_awaited()
 
-    # Rejected pair key reports pair_authorization_rejected vs ssh_auth_failed
     for paired in (False, True):
         with monkeypatch.context() as mp:
             manager = make_manager(tmp_path, f"pair_reject_{paired}")
@@ -399,7 +379,6 @@ async def test_connect_target_errors_listener_cleanup_and_pair_rejection(tmp_pat
 
 
 async def test_gateway_dedup_self_connect_and_offline_alias_replacement(tmp_path, monkeypatch):
-    # Connecting to own gateway is rejected without nesting
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "own_gateway")
         ssh = make_ssh(mp)
@@ -410,7 +389,6 @@ async def test_gateway_dedup_self_connect_and_offline_alias_replacement(tmp_path
         ssh.tunnel.close.assert_awaited_once()
         assert not manager.connections
 
-    # Aliases cannot open duplicate views for the same gateway, but distinct gateways can
     for gateway_id in ("remote-one", "another-instance"):
         with monkeypatch.context() as mp:
             manager = make_manager(tmp_path, f"alias_{gateway_id}")
@@ -437,7 +415,6 @@ async def test_gateway_dedup_self_connect_and_offline_alias_replacement(tmp_path
             ssh.tunnel.pause.assert_not_awaited()
             ssh.tunnel.close.assert_not_awaited()
 
-    # Offline alias does not block a working replacement connection to the same gateway
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "offline_alias")
         ssh = make_ssh(mp)
@@ -459,7 +436,6 @@ async def test_gateway_dedup_self_connect_and_offline_alias_replacement(tmp_path
 
 
 async def test_profile_edit_origin_retention_and_offline_edit_rules(tmp_path, monkeypatch):
-    # Reconnect keeps origin across rename, while changing target drops origin and compatibility
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "origin_retention")
         make_ssh(mp)
@@ -478,7 +454,6 @@ async def test_profile_edit_origin_retention_and_offline_edit_rules(tmp_path, mo
         assert json.loads(manager.path.read_text())[key]["local_port"] == 0
         assert "compatibility" not in manager.snapshot()["profiles"][0]
 
-    # Editing a failed target clears its compatibility diagnosis
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "edit_failed_target")
         ssh = make_ssh(mp)
@@ -492,7 +467,6 @@ async def test_profile_edit_origin_retention_and_offline_edit_rules(tmp_path, mo
         assert result["profiles"][0]["connection_error"] == "disconnected"
         assert "compatibility" not in result["profiles"][0]
 
-    # Changing instance selectors drops origin port but keeps server host key trust
     for i, change in enumerate([
         {"config_path": "/srv/other-bot/config.json"},
         {"runtime_user": "other-bot"},
@@ -513,7 +487,6 @@ async def test_profile_edit_origin_retention_and_offline_edit_rules(tmp_path, mo
             assert json.loads(manager.path.read_text())[key]["local_port"] == 0, f"change={change!r}"
             assert known_hosts.read_text() == "nanobot-remote ssh-ed25519 fixture\n", f"change={change!r}"
 
-    # Offline profiles (process exit or health error) can be edited without hidden disconnect
     for failure in ("process-exit", "health-error"):
         with monkeypatch.context() as mp:
             manager = make_manager(tmp_path, f"offline_edit_{failure}")
@@ -530,7 +503,6 @@ async def test_profile_edit_origin_retention_and_offline_edit_rules(tmp_path, mo
             assert key not in manager.connections
             assert manager.snapshot()["profiles"][0]["host"] == "fixed.example.test"
 
-    # Live connected profile still requires explicit disconnect before edit
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "live_edit_blocked")
         ssh = make_ssh(mp)
@@ -542,7 +514,6 @@ async def test_profile_edit_origin_retention_and_offline_edit_rules(tmp_path, mo
 
 
 async def test_origin_port_ledger_retirement_legacy_migration_and_corruption(tmp_path, monkeypatch):
-    # Retired origins survive edit, forget, and restart without storing secrets
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "retired_origins")
         ssh = make_ssh(mp)
@@ -568,7 +539,6 @@ async def test_origin_port_ledger_retirement_legacy_migration_and_corruption(tmp
         assert restarted_again._remember_origins({}) == {23456, 23457}
         assert "private-webui-secret" not in (manager.path.parent / "remote-origin-ports.json").read_text()
 
-    # Old profile local_port is remembered in ledger before first edit
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "old_origin")
         make_ssh(mp)
@@ -581,7 +551,6 @@ async def test_origin_port_ledger_retirement_legacy_migration_and_corruption(tmp
         }})
         assert RemoteInstances(manager.path.parent)._remember_origins({}) == {23456}
 
-    # Legacy transparent or remote-code origin is never reused
     for proxy_origin in (False, True):
         with monkeypatch.context() as mp:
             manager = make_manager(tmp_path, f"legacy_origin_{proxy_origin}")
@@ -599,7 +568,6 @@ async def test_origin_port_ledger_retirement_legacy_migration_and_corruption(tmp
             assert json.loads(manager.path.read_text())[key]["local_client_origin"] is True
             assert "proxy_origin" not in manager.snapshot()["profiles"][0]
 
-    # Invalid origin ledger blocks target change without losing saved profile or host pin
     manager = make_manager(tmp_path, "invalid_ledger")
     key = await save(manager)
     before = manager.path.read_bytes()
@@ -615,7 +583,6 @@ async def test_origin_port_ledger_retirement_legacy_migration_and_corruption(tmp
 
 
 async def test_forget_shutdown_and_close_lifecycle(tmp_path, monkeypatch):
-    # Forget removes saved profile and pauses tunnel without releasing origin
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "forget")
         ssh = make_ssh(mp)
@@ -626,7 +593,6 @@ async def test_forget_shutdown_and_close_lifecycle(tmp_path, monkeypatch):
         ssh.tunnel.pause.assert_awaited_once()
         ssh.tunnel.close.assert_not_awaited()
 
-    # Closing local manager reaps SSH tunnels while keeping saved profile
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "close_reaps")
         ssh = make_ssh(mp)
@@ -636,7 +602,6 @@ async def test_forget_shutdown_and_close_lifecycle(tmp_path, monkeypatch):
         ssh.tunnel.close.assert_awaited_once()
         assert len(manager.snapshot()["profiles"]) == 1
 
-    # Shutdown prevents opening new tunnels
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "shutdown_blocks")
         ssh = make_ssh(mp)
@@ -646,7 +611,6 @@ async def test_forget_shutdown_and_close_lifecycle(tmp_path, monkeypatch):
             await manager.action("connect", {"id": key})
         ssh.probe.assert_not_awaited()
 
-    # Shutdown waits for in-flight health request before releasing origin
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "shutdown_health_wait")
         ssh = make_ssh(mp)
@@ -678,7 +642,6 @@ async def test_forget_shutdown_and_close_lifecycle(tmp_path, monkeypatch):
 
 
 async def test_host_key_trust_and_changed_host_protection(tmp_path, monkeypatch):
-    # New host trust is explicit, scoped per profile, and one-use
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "new_host_trust")
         ssh = make_ssh(mp)
@@ -697,7 +660,6 @@ async def test_host_key_trust_and_changed_host_protection(tmp_path, monkeypatch)
         with pytest.raises(RemoteError, match="host_key_changed"):
             await manager.action("fingerprint", {"id": key})
 
-    # Changed known host cannot be overridden via connect or fingerprint
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "changed_known_host")
         ssh = make_ssh(mp)
@@ -710,7 +672,6 @@ async def test_host_key_trust_and_changed_host_protection(tmp_path, monkeypatch)
 
 
 async def test_health_errors_restart_detection_and_timeout_budgets(tmp_path, monkeypatch):
-    # Server restart requires reconnect rather than silent fallback
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "server_restart")
         ssh = make_ssh(mp)
@@ -724,7 +685,6 @@ async def test_health_errors_restart_detection_and_timeout_budgets(tmp_path, mon
         assert key in manager.connections
         ssh.tunnel.close.assert_not_awaited()
 
-    # Health reports actionable safe errors without leaking secrets
     for i, (status, identity, error) in enumerate([
         (401, {}, "remote_auth_failed"),
         (403, {}, "remote_auth_failed"),
@@ -743,7 +703,6 @@ async def test_health_errors_restart_detection_and_timeout_budgets(tmp_path, mon
             assert not profile["connected"]
             assert "private-webui-secret" not in json.dumps(profile)
 
-    # Health deadline returns editable offline directory and deduplicates recent failure
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "health_deadline")
         ssh = make_ssh(mp)
@@ -775,7 +734,6 @@ async def test_health_errors_restart_detection_and_timeout_budgets(tmp_path, mon
         }})
         assert manager.snapshot()["profiles"][0]["name"] == "Repaired"
 
-    # Health timeout budget includes waiting for connection lock
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "health_lock_budget")
         ssh = make_ssh(mp)
@@ -786,11 +744,10 @@ async def test_health_errors_restart_detection_and_timeout_budgets(tmp_path, mon
             directory = await asyncio.wait_for(manager.health(), 1)
         assert directory["profiles"][0]["id"] == key
         assert "health_check" not in directory["profiles"][0]
-        assert ssh.requests == [23455]  # Only the initial connection verification.
+        assert ssh.requests == [23455]
 
 
 async def test_directory_snapshot_selective_checks_and_query_validation(tmp_path, monkeypatch):
-    # Directory snapshot does not probe or wait for health lock
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "dir_snapshot")
         ssh = make_ssh(mp)
@@ -809,7 +766,6 @@ async def test_directory_snapshot_selective_checks_and_query_validation(tmp_path
         assert ssh.requests == []
         ssh.probe.assert_awaited_once()
 
-    # Directory checks only requested existing connections
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "dir_selective")
         ssh = make_ssh(mp)
@@ -831,7 +787,6 @@ async def test_directory_snapshot_selective_checks_and_query_validation(tmp_path
         assert ssh.requests == [23455]
         assert ssh.probe.await_count == 2
 
-    # Invalid health queries are rejected before probing, while 20 duplicate checks probe once
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "dir_query_validation")
         ssh = make_ssh(mp)
@@ -861,7 +816,6 @@ async def test_directory_snapshot_selective_checks_and_query_validation(tmp_path
 
 
 async def test_overlapping_and_recent_directory_checks_share_results(tmp_path, monkeypatch):
-    # Overlapping and recent directory checks share results for both healthy and failing statuses
     for status in (200, 503):
         with monkeypatch.context() as mp:
             manager = make_manager(tmp_path, f"overlap_{status}")
@@ -914,7 +868,6 @@ async def test_overlapping_and_recent_directory_checks_share_results(tmp_path, m
             assert all(new["health_check"] != old["health_check"] for new, old in zip(refreshed, profiles))
             assert checked == [23455, 23457, 23455, 23457]
 
-    # Overlapping check is reused even if another host holds the lock past the freshness window
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "overlap_lock_held")
         ssh = make_ssh(mp)
@@ -958,7 +911,6 @@ async def test_overlapping_and_recent_directory_checks_share_results(tmp_path, m
 
 
 async def test_queued_and_cancelled_health_check_concurrency(tmp_path, monkeypatch):
-    # Queued health check does not probe a replaced connection
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "queued_replaced")
         ssh = make_ssh(mp)
@@ -978,12 +930,11 @@ async def test_queued_and_cancelled_health_check_concurrency(tmp_path, monkeypat
         assert "health_check" not in disconnected["profiles"][0]
         assert manager.connections[key] is not previous
         assert "health_check" not in json.loads(response.body)["profiles"][0]
-        assert ssh.requests == [23455]  # Reconnect verification, not the obsolete demand.
+        assert ssh.requests == [23455]
         refreshed = json.loads((await read_directory(f"check={key}")).body)["profiles"][0]
         assert refreshed["health_check"] != first["health_check"]
         assert ssh.requests == [23455, 23455]
 
-    # Cancelled health retains lifetime lock until request cleanup completes
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "cancelled_health")
         ssh = make_ssh(mp)
@@ -1026,14 +977,12 @@ async def test_queued_and_cancelled_health_check_concurrency(tmp_path, monkeypat
 
 
 async def test_http_access_control_and_method_restrictions(gateway):
-    # HTTP mutations are not GETtable even with token
     for action in ("save", "discover", "inspect", "pick_file", "connect", "remove", "trust"):
         request = Request(f"/api/remote-instances/{action}", Headers())
         connection = SimpleNamespace(remote_address=("127.0.0.1", 10000))
         result = await gateway.http.dispatch(connection, request)
         assert result.status_code == 405, f"action={action}"
 
-    # SSH directory access requires local peer/host/origin and valid bearer auth
     token = gateway.tokens.issue_api_token(60)
     for query in ("", "?check=00000000-0000-0000-0000-000000000000"):
         for peer, host, origin, status in (
@@ -1055,7 +1004,6 @@ async def test_http_access_control_and_method_restrictions(gateway):
 async def test_native_file_picker_behavior_errors_locking_and_local_only(tmp_path, gateway, monkeypatch):
     from nanobot.webui import native_file_picker
 
-    # File picker returns selected path or None without creating profile file
     for i, path in enumerate(("/local/ssh-config", None)):
         with monkeypatch.context() as mp:
             manager = make_manager(tmp_path, f"picker_{i}")
@@ -1065,7 +1013,6 @@ async def test_native_file_picker_behavior_errors_locking_and_local_only(tmp_pat
             assert not manager.path.exists()
             choose.assert_awaited_once_with()
 
-    # File picker failure redacts native error diagnostic
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "picker_error")
         mp.setattr(native_file_picker, "pick_native_file", AsyncMock(
@@ -1074,7 +1021,6 @@ async def test_native_file_picker_behavior_errors_locking_and_local_only(tmp_pat
         with pytest.raises(RemoteError, match="^file_picker_unavailable$"):
             await manager.action("pick_file", {})
 
-    # File picker lock prevents opening multiple concurrent system dialogs
     with monkeypatch.context() as mp:
         manager = make_manager(tmp_path, "picker_lock")
         choose = AsyncMock()
@@ -1084,7 +1030,6 @@ async def test_native_file_picker_behavior_errors_locking_and_local_only(tmp_pat
                 await manager.action("pick_file", {})
         choose.assert_not_awaited()
 
-    # Remote / non-local clients cannot open local file picker
     for peer, host, origin in (
         ("203.0.113.1", "127.0.0.1:8765", "http://127.0.0.1:8765"),
         ("127.0.0.1", "bot.example.com", "https://bot.example.com"),
@@ -1103,12 +1048,10 @@ async def test_native_file_picker_behavior_errors_locking_and_local_only(tmp_pat
 
 
 def test_ssh_host_validation_arguments_and_error_redaction(monkeypatch):
-    # Hosts cannot be shell metacharacters or SSH options
     for host in ("-oProxyCommand=evil", "user@host;whoami", "a\nb", "$(id)", "host name"):
         with pytest.raises(ValidationError):
             RemoteProfile(name="Team", host=host)
 
-    # Strict SSH options without agent forwarding
     with monkeypatch.context() as mp:
         mp.setattr(remote_ssh.shutil, "which", lambda _: "/usr/bin/ssh")
         args = ssh_arguments(RemoteProfile(name="Team", host="my-alias"))
@@ -1119,7 +1062,6 @@ def test_ssh_host_validation_arguments_and_error_redaction(monkeypatch):
             assert option in args
         assert "StrictHostKeyChecking=no" not in args
 
-    # Errors never echo raw SSH stderr output
     for stderr, code in (
         (b"WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED", "host_key_changed"),
         (b"Host key verification failed", "host_key_unknown"),
@@ -1136,7 +1078,6 @@ def test_ssh_host_validation_arguments_and_error_redaction(monkeypatch):
 
 
 async def test_ssh_probe_protocol_banners_retries_and_cancellation(monkeypatch):
-    # Cancellation reaps in-flight probe subprocess
     with monkeypatch.context() as mp:
         process = MagicMock(returncode=None)
         process.communicate = AsyncMock(side_effect=asyncio.CancelledError)
@@ -1146,7 +1087,6 @@ async def test_ssh_probe_protocol_banners_retries_and_cancellation(monkeypatch):
             await remote_ssh.probe(RemoteProfile(name="Test", host="example.test"))
         process.terminate.assert_called_once()
 
-    # Probe ignores shell banners without exposing them
     data = {"port": 8765, "secret": "synthetic-root"}
     for banner in (b"", b"Welcome to the server\n", b'{"port": 1}\nWelcome without newline'):
         with monkeypatch.context() as mp:
@@ -1157,7 +1097,6 @@ async def test_ssh_probe_protocol_banners_retries_and_cancellation(monkeypatch):
             mp.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=process))
             assert await remote_ssh.probe(RemoteProfile(name="Test", host="example.test")) == data, f"banner={banner!r}"
 
-    # Probe only retries with fallback python when remote interpreter is missing
     for returncode, stderr, expected_error in (
         (127, b"python3: not found", ""),
         (49, b"'python3' is not recognized as an internal or external command", ""),
@@ -1187,7 +1126,6 @@ async def test_ssh_probe_protocol_banners_retries_and_cancellation(monkeypatch):
                 assert [call.args[-1] for call in spawn.await_args_list] == ["python3 -", "python -"]
                 assert attempt.communicate.await_args == fallback.communicate.await_args
 
-    # Invalid probe protocol output reports probe_failed, never config_invalid
     for output in (
         b"Welcome. Password required for private-user.",
         b'\x1eNANOBOT_REMOTE:{"port": 8765, "secret": "s"}\n\x1eNANOBOT_REMOTE:{}',
@@ -1202,7 +1140,6 @@ async def test_ssh_probe_protocol_banners_retries_and_cancellation(monkeypatch):
 
 
 def test_ssh_probe_config_parsing_utf8_and_gateway_requirements(tmp_path, monkeypatch):
-    # Probe enforces gateway requirements even when publicWsUrl is set
     for i, (overrides, error) in enumerate([
         ({"trustedProxyAuth": {"assertionHeader": "X-User", "trustedPeerCidrs": ["127.0.0.1/32"]}},
          "incompatible_gateway"),
@@ -1223,7 +1160,6 @@ def test_ssh_probe_config_parsing_utf8_and_gateway_requirements(tmp_path, monkey
                                 capture_output=True, text=True, check=True)
         assert json.loads(result.stdout.split("NANOBOT_REMOTE:")[1]) == {"error": error}, f"overrides={overrides!r}"
 
-    # Probe reports malformed config payloads as config_invalid
     for i, config in enumerate([
         b"invalid JSON", b"[]", b'{"channels": null}', b'{"channels": {"websocket": []}}', b'{"name":"\xff"}',
     ]):
@@ -1235,7 +1171,6 @@ def test_ssh_probe_config_parsing_utf8_and_gateway_requirements(tmp_path, monkey
                                 capture_output=True, text=True, check=True)
         assert json.loads(result.stdout.split("NANOBOT_REMOTE:")[1]) == {"error": "config_invalid"}, f"config={config!r}"
 
-    # Probe reads UTF-8 config under C locale for both publicWsUrl and public_ws_url
     for i, field in enumerate(("publicWsUrl", "public_ws_url")):
         case_dir = tmp_path / f"utf8_{i}"
         case_dir.mkdir()
@@ -1280,7 +1215,7 @@ async def test_tunnel_reuses_closed_port_with_time_wait():
         port = listener.getsockname()[1]
         with socket.create_connection(("127.0.0.1", port), timeout=1) as peer:
             accepted, _ = listener.accept()
-            accepted.close()  # Server-side active close leaves TIME_WAIT after peer closes.
+            accepted.close()
             assert peer.recv(1) == b""
     tunnel = await remote_ssh.open_tunnel(
         RemoteProfile(name="Test", host="example.test"), 8765, local_port=port,

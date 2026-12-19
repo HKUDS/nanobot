@@ -1,5 +1,3 @@
-"""Reply conventions shared by media with the same presentation constraints."""
-
 MESSAGING = (
     "This conversation is on a messaging app. Use short paragraphs. Avoid large headings (#, ##). "
     "Use **bold** sparingly. No tables — use plain lists."

@@ -33,16 +33,14 @@ from nanobot.webui.http_utils import (
 )
 
 MediaDirProvider = Callable[[str | None], Path]
-SignedMediaPath = Callable[[Path], dict[str, str] | None]
+SignedMediaPath = Callable[[Path, str], dict[str, str] | None]
 
 
 def b64url_encode(data: bytes) -> str:
-    """URL-safe base64 without padding."""
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
 def b64url_decode(value: str) -> bytes:
-    """Reverse of :func:`b64url_encode`; caller handles decode errors."""
     pad = "=" * (-len(value) % 4)
     return base64.urlsafe_b64decode(value + pad)
 
@@ -51,10 +49,6 @@ def _default_media_dir(channel: str | None = None) -> Path:
     return get_media_dir(channel)
 
 
-# Allowed MIME types we actually serve from the media endpoint. Anything
-# outside this set is degraded to ``application/octet-stream`` so an
-# attacker who somehow gets a signed URL for an unexpected file type can't
-# trick the browser into sniffing executable content.
 _MEDIA_ALLOWED_MIMES: frozenset[str] = frozenset({
     "image/png",
     "image/jpeg",
@@ -105,7 +99,6 @@ def sign_media_path(
     secret: bytes,
     media_dir: MediaDirProvider = _default_media_dir,
 ) -> str | None:
-    """Return a signed ``/api/media/<sig>/<payload>`` URL for a media-root path."""
     try:
         media_root = media_dir(None).resolve()
         resolved = abs_path.resolve()
@@ -122,10 +115,22 @@ def sign_media_path(
 
 
 def sign_local_attachment(path: str, *, session_key: str, secret: bytes) -> str:
-    """Bind a borrowed path to its session; serving rechecks the current scope."""
     payload = b64url_encode(b"\0" + json.dumps([session_key, path], ensure_ascii=False).encode("utf-8"))
     mac = hmac.new(secret, payload.encode("ascii"), hashlib.sha256).digest()[:16]
     return f"/api/media/{b64url_encode(mac)}/{payload}"
+
+
+def _saved_snapshot(url: str, name: str, media_dir: MediaDirProvider) -> Path | None:
+    match = re.fullmatch(r"/api/media/[\w-]+/([\w-]+)", url, re.ASCII)
+    if not match:
+        return None
+    try:
+        relative = b64url_decode(match[1]).decode()
+    except ValueError:
+        return None
+    if not re.fullmatch(r"websocket/[0-9a-f]{20}-" + re.escape(name), relative):
+        return None
+    return media_dir("websocket") / relative.removeprefix("websocket/")
 
 
 def sign_or_stage_media_path(
@@ -134,19 +139,36 @@ def sign_or_stage_media_path(
     secret: bytes,
     media_dir: MediaDirProvider = _default_media_dir,
     logger: Any | None = None,
+    document_ticket: Callable[[Path, os.stat_result], str | None] | None = None,
+    saved_url: str | None = None,
 ) -> dict[str, str] | None:
-    """Sign an existing media-root path, or stage an arbitrary file before signing."""
-    signed = sign_media_path(path, secret=secret, media_dir=media_dir)
-    if signed is not None:
-        return {"url": signed, "name": path.name}
+    safe_name = safe_filename(path.name) or "attachment"
+    snapshot = None
+    if saved_url is not None:
+        if document_ticket and media_attachment_kind(path.name) == "file":
+            snapshot = _saved_snapshot(saved_url, safe_name, media_dir)
+        if not snapshot:
+            document_ticket = None
+            if not path.is_file():
+                return None
+    if not snapshot:
+        signed = sign_media_path(path, secret=secret, media_dir=media_dir)
+        if signed is not None:
+            return {"url": signed, "name": path.name}
+
+    def sign_snapshot() -> dict[str, str] | None:
+        if not snapshot or snapshot.is_symlink() or not snapshot.is_file():
+            return None
+        url = sign_media_path(snapshot, secret=secret, media_dir=media_dir)
+        return {"url": url, "name": path.name} if url else None
+
     staged_tmp: Path | None = None
     try:
-        resolved = path.resolve(strict=True)
+        resolved = path.resolve()
         if not resolved.is_file():
-            return None
+            return sign_snapshot()
         source_stat = resolved.stat()
         target_dir = media_dir("websocket")
-        safe_name = safe_filename(path.name) or "attachment"
         source_version = "\0".join((
             os.path.normcase(str(resolved)),
             str(source_stat.st_size),
@@ -155,6 +177,8 @@ def sign_or_stage_media_path(
         ))
         source_digest = hashlib.sha256(source_version.encode("utf-8")).hexdigest()[:20]
         staged = target_dir / f"{source_digest}-{safe_name}"
+        if snapshot and (snapshot != staged or snapshot.is_symlink()):
+            return sign_snapshot()
         if not staged.is_file() or staged.stat().st_size != source_stat.st_size:
             staged_tmp = target_dir / f".{source_digest}-{uuid.uuid4().hex}.tmp"
             shutil.copyfile(resolved, staged_tmp)
@@ -170,11 +194,14 @@ def sign_or_stage_media_path(
     signed = sign_media_path(staged, secret=secret, media_dir=media_dir)
     if signed is None:
         return None
-    return {"url": signed, "name": path.name}
+    item = {"url": signed, "name": path.name}
+    if document_ticket and resolved.name == path.name and media_attachment_kind(path.name) == "file":
+        if ticket := document_ticket(resolved, source_stat):
+            item["document"] = ticket
+    return item
 
 
 def media_attachment_kind(name: str) -> str:
-    """Infer the WebUI media attachment kind from a filename."""
     mime, _ = mimetypes.guess_type(name)
     if mime and mime.startswith("video/"):
         return "video"
@@ -186,19 +213,23 @@ def media_attachment_kind(name: str) -> str:
 def signed_media_attachments(
     paths: list[str],
     *,
+    saved_urls: list[str] | None,
     sign_path: SignedMediaPath,
 ) -> list[dict[str, Any]]:
-    """Keep every attachment in order, signing only files available at projection time."""
     out: list[dict[str, Any]] = []
-    for pstr in paths:
+    aligned = saved_urls if saved_urls and len(saved_urls) == len(paths) else None
+    for index, pstr in enumerate(paths):
         path = Path(pstr)
         try:
-            att = sign_path(path) if path.is_file() else None
+            att = sign_path(path, aligned[index] if aligned else "")
         except OSError:
             att = None
         name = (att.get("name") if att else None) or path.name
         url = (att.get("url") if att else None) or ""
-        out.append({"kind": media_attachment_kind(name), "url": url, "name": name})
+        item = {"kind": media_attachment_kind(name), "url": url, "name": name}
+        if att and "document" in att:
+            item["document"] = att["document"]
+        out.append(item)
     return out
 
 
@@ -211,7 +242,6 @@ def serve_signed_media(
     media_dir: MediaDirProvider = _default_media_dir,
     scope_for_session: Callable[[str], WorkspaceScope | None] | None = None,
 ) -> Response:
-    """Serve a signed media URL, including browser-friendly byte ranges."""
     try:
         provided_mac = b64url_decode(sig)
     except (ValueError, binascii.Error):
@@ -224,7 +254,6 @@ def serve_signed_media(
         rel_str = rel_bytes.decode("utf-8")
     except (ValueError, binascii.Error, UnicodeDecodeError):
         return _http_error(400, "invalid payload")
-    # NUL cannot start a legacy filesystem-relative path.
     borrowed = rel_str.startswith("\0")
     if borrowed:
         try:

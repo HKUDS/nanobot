@@ -7,19 +7,15 @@ from typing import Any, cast
 
 @dataclass
 class SearchUsageInfo:
-    """Structured usage info returned by a provider fetcher."""
-
     provider: str
     supported: bool = False
     error: str | None = None
 
-    # Usage counters (None = not available for this provider)
     used: int | None = None
     limit: int | None = None
     remaining: int | None = None
-    reset_date: str | None = None    # ISO date string, e.g. "2026-05-01"
+    reset_date: str | None = None
 
-    # Tavily-specific breakdown
     search_used: int | None = None
     extract_used: int | None = None
     crawl_used: int | None = None
@@ -29,22 +25,11 @@ async def fetch_search_usage(
     provider: str,
     api_key: str | None = None,
 ) -> SearchUsageInfo:
-    """
-    Fetch usage info for the configured web search provider.
-
-    Args:
-        provider: Provider name (e.g. "tavily", "brave", "duckduckgo").
-        api_key:  API key for the provider (falls back to env vars).
-
-    Returns:
-        SearchUsageInfo with populated fields where available.
-    """
     p = (provider or "duckduckgo").strip().lower()
 
     if p == "tavily":
         return await _fetch_tavily_usage(api_key)
     else:
-        # brave, duckduckgo, searxng, jina, unknown — no usage API
         return SearchUsageInfo(provider=p, supported=False)
 
 

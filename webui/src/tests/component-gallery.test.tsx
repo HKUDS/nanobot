@@ -53,7 +53,6 @@ it("indexes shared components, foundations, and registered channels in the galle
 });
 
 it("handles gallery search, failed inventory retry, source-only inspection, and bookmarks", async () => {
-  // 1. Search shared component and render working variants
   {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => inventory }));
     render(<Gallery />);
@@ -66,7 +65,6 @@ it("handles gallery search, failed inventory retry, source-only inspection, and 
     cleanup();
   }
 
-  // 2. Retry failed inventory request
   {
     window.history.replaceState({}, "", "/gallery.html");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: false })
@@ -78,7 +76,6 @@ it("handles gallery search, failed inventory retry, source-only inspection, and 
     cleanup();
   }
 
-  // 3. Switch between working previews and source-only modules
   {
     window.history.replaceState({}, "", "/gallery.html");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => inventory }));
@@ -88,7 +85,6 @@ it("handles gallery search, failed inventory retry, source-only inspection, and 
 
     await userEvent.click(screen.getByRole("button", { name: "All source" }));
     const sourceLink = screen.getByRole("link", { name: /SettingsPage Source only/ });
-    // happy-dom does not follow anchor navigation or emit the browser's hashchange.
     act(() => {
       window.location.hash = sourceLink.getAttribute("href")!;
       window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -102,7 +98,6 @@ it("handles gallery search, failed inventory retry, source-only inspection, and 
     cleanup();
   }
 
-  // 4. Open bookmarked source entry and offer all source on empty preview search
   {
     const source = "webui/src/components/settings/SettingsView.tsx";
     window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
@@ -120,7 +115,6 @@ it("handles gallery search, failed inventory retry, source-only inspection, and 
 });
 
 it("previews composer, pairing route, and provider manager entirely in local state", async () => {
-  // 1. ThreadComposer
   {
     const source = "webui/src/components/thread/ThreadComposer.tsx";
     window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
@@ -136,7 +130,6 @@ it("previews composer, pairing route, and provider manager entirely in local sta
     cleanup();
   }
 
-  // 2. PairRouteSettingsView
   {
     const source = "webui/src/components/remote/PairRouteSettingsView.tsx";
     window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
@@ -156,7 +149,6 @@ it("previews composer, pairing route, and provider manager entirely in local sta
     cleanup();
   }
 
-  // 3. ProviderSettings
   {
     const source = "webui/src/components/settings/models/ProviderSettings.tsx";
     window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
@@ -192,7 +184,6 @@ it("previews composer, pairing route, and provider manager entirely in local sta
 });
 
 it("previews registered Telegram and QQ channel setups without a gateway", async () => {
-  // 1. Telegram secret fields, validation, enable toggle, and advanced options
   {
     const source = "nanobot/channels/telegram/webui/index.ts";
     window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
@@ -217,7 +208,6 @@ it("previews registered Telegram and QQ channel setups without a gateway", async
     cleanup();
   }
 
-  // 2. QQ QR states, retries, and rebind confirmation
   {
     const source = "nanobot/channels/qq/webui/index.tsx";
     window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);

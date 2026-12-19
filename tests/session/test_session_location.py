@@ -16,7 +16,6 @@ def test_session_storage_isolation_and_config_root(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Stored outside workspace with workspace-id marker and reloadable messages.
     workspace = tmp_path / "outside" / "workspace"
     manager = SessionManager(workspace=workspace)
     session = manager.get_or_create("telegram:1")
@@ -32,7 +31,6 @@ def test_session_storage_isolation_and_config_root(
     reloaded = SessionManager(workspace=workspace).get_or_create("telegram:1")
     assert reloaded.messages[-1]["content"] == "hello"
 
-    # Workspace identity marker and files contain no session content.
     secret_ws = tmp_path / "secret" / "workspace"
     secret = f"session-secret-{uuid.uuid4()}"
     secret_mgr = SessionManager(workspace=secret_ws)
@@ -48,7 +46,6 @@ def test_session_storage_isolation_and_config_root(
         if path.is_file()
     )
 
-    # Different workspaces are isolated.
     workspace_a = tmp_path / "iso" / "ws_a"
     workspace_b = tmp_path / "iso" / "ws_b"
     manager_a = SessionManager(workspace=workspace_a)
@@ -58,7 +55,6 @@ def test_session_storage_isolation_and_config_root(
     assert manager_a.sessions_dir != SessionManager(workspace=workspace_b).sessions_dir
     assert SessionManager(workspace=workspace_b).get_or_create("telegram:1").messages == []
 
-    # Sessions follow active custom config data root without touching default HOME.
     custom_dir = tmp_path / "custom_root"
     custom_instance = custom_dir / "instance-b"
     custom_config = custom_instance / "config.json"
@@ -81,14 +77,12 @@ def test_session_storage_isolation_and_config_root(
         assert (custom_mgr.sessions_dir / "sessions.sqlite3").exists()
         assert not (default_home / ".nanobot" / "sessions").exists()
 
-    # Session root inside workspace fails closed.
     bad_ws = tmp_path / "fail_closed" / "workspace"
     with pytest.raises(RuntimeError, match="must be outside the agent workspace"):
         SessionManager(workspace=bad_ws, sessions_root=bad_ws / "sessions")
 
 
 def test_workspace_lifecycle_move_cleanup_and_copy(tmp_path: Path) -> None:
-    # Moving workspace preserves session identity and updates .workspace pointer.
     move_root = tmp_path / "move"
     original = move_root / "project-old"
     manager = SessionManager(workspace=original)
@@ -105,7 +99,6 @@ def test_workspace_lifecycle_move_cleanup_and_copy(tmp_path: Path) -> None:
         moved.resolve()
     )
 
-    # Deleting .nanobot marker recovers existing session store and recreates marker.
     cleanup_ws = tmp_path / "cleanup" / "project"
     cleanup_mgr = SessionManager(workspace=cleanup_ws)
     cleanup_session = cleanup_mgr.get_or_create("telegram:1")
@@ -119,7 +112,6 @@ def test_workspace_lifecycle_move_cleanup_and_copy(tmp_path: Path) -> None:
         cleanup_mgr.sessions_dir.name
     )
 
-    # Copying workspace allocates an isolated session identity.
     copy_root = tmp_path / "copy"
     src_ws = copy_root / "project-a"
     src_ws.mkdir(parents=True)

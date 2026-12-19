@@ -111,7 +111,6 @@ async def test_restart_completion_after_gateway_start(history, tmp_path, monkeyp
             await task
         frames = _sent_ws_payloads(subscriber)
         if scenario in {"busy", "reset_during_retry"}:
-            # A retry for a reset chat is rejected before the next history append.
             generation = message.metadata[HISTORY_GENERATION_METADATA_KEY]
             assert [call.args[0].metadata[HISTORY_GENERATION_METADATA_KEY] for call in send.await_args_list] == [
                 generation, generation,
@@ -178,7 +177,7 @@ async def test_settings_restart_does_not_create_or_change_chat_history(history, 
     fresh = SessionManager(sessions.workspace)
     assert list_webui_sessions(fresh) == before_rows
     if existing in {"canonical", "both"}:
-        restored = fresh.get_existing(key)
+        restored = fresh.read_session_snapshot(key)
         assert restored is not None and restored.messages[0]["content"] == "Keep my conversation"
         assert restored.metadata["title"] == "Keep this title"
     await channel._cleanup_connection(connection)

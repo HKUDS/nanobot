@@ -1,4 +1,3 @@
-"""Gateway-local record of saved settings not yet adopted by their consumer."""
 from __future__ import annotations
 
 import asyncio
@@ -17,7 +16,6 @@ ReloadImage = Callable[[], Awaitable[dict[str, Any]]]
 
 IMAGE_PREFIX = "tools.image_generation."
 JINA_READER = "tools.web.fetch.use_jina_reader"
-# These policies are consulted on config load or at the next permission check.
 READ_THROUGH = frozenset({"tools.ssrf_whitelist", "tools.webui_allow_remote_package_install"})
 
 
@@ -32,7 +30,6 @@ def tracked_values(config: Config) -> dict[str, object]:
     for key, value in image.model_dump(mode="json").items():
         values[IMAGE_PREFIX + key] = value
     provider: object = getattr(config.providers, image.provider, None) if image.enabled else None
-    # A change that *removes* an image-capable connection must also retire the old tool.
     values[IMAGE_PREFIX + "connection"] = sha256(provider.model_dump_json().encode()).digest() if isinstance(provider, ProviderConfig) else None
     return values
 
@@ -42,8 +39,6 @@ def _image_fields(values: dict[str, object]) -> dict[str, object]:
 
 
 class SettingsApplyState:
-    """Coordinate WebUI saves against the running gateway, independently of the form used."""
-
     def __init__(self, initial: Config | None = None, *apply_fields: ApplyRuntimeFields) -> None:
         self._active = tracked_values(initial) if initial is not None else None
         self._apply_fields = apply_fields
@@ -55,7 +50,6 @@ class SettingsApplyState:
         self, load: Callable[[], Config], mutation: Callable[[], Awaitable[SettingsRouteResult]],
         reload_image: ReloadImage, *, retry_image: bool,
     ) -> SettingsRouteResult:
-        # Keep the write and consumer acknowledgement ordered across WebUI clients.
         async with self._lock:
             if self._active is None:
                 self._active = tracked_values(await asyncio.to_thread(load))
@@ -87,7 +81,6 @@ class SettingsApplyState:
                 except Exception:
                     logger.exception("Settings saved but runtime apply failed")
         ack = None
-        # A watcher must not repeat a failed image save; an explicit image save may retry it.
         if image != _image_fields(self._pending) or (retry_image and image):
             ack = await reload_image()
             if ack.get("ok") and not ack.get("requires_restart"):

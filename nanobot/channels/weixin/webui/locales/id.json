@@ -70,6 +70,7 @@
     "expired": "Login WeChat telah kedaluwarsa. Pindai lagi untuk menghubungkan kembali.",
     "failed": "Tidak dapat menghubungkan WeChat. Coba lagi.",
     "verifyPlaceholder": "Kode",
-    "verifySubmit": "Verifikasi"
+    "verifySubmit": "Verifikasi",
+    "switchAccount": "Ganti / Hubungkan ulang"
   }
 }

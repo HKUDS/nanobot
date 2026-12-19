@@ -40,7 +40,11 @@
         "placeholder": "מזהי משתמשים ב־Linear בהפרדה בפסיקים"
       },
       "showReasoning": {
-        "label": "הצגת הנימוקים"
+        "label": "הצגת הנימוקים",
+        "choices": {
+          "true": "פעיל",
+          "false": "כבוי"
+        }
       }
     }
   },
@@ -94,7 +98,17 @@
     "resetInspectFailed": "לא ניתן לוודא אילו סביבות עבודה מחוברות. הגדרות האפליקציה נשמרו.",
     "resetChanged": "חוברה סביבת עבודה נוספת. יש לבדוק את רשימת החיבורים ולנסות שוב.",
     "resetStopFailed": "לא ניתן לעצור את הערוץ של Linear. הגדרות האפליקציה נשמרו.",
-    "resetSaveFailed": "לא ניתן למחוק את הגדרות האפליקציה. אפשר לנסות שוב."
+    "resetSaveFailed": "לא ניתן למחוק את הגדרות האפליקציה. אפשר לנסות שוב.",
+    "requiredScopes": "הרשאות נדרשות",
+    "webhookUrl": "כתובת Webhook",
+    "redirectUri": "כתובת חזרה OAuth",
+    "copyUrl": "העתק",
+    "copyWebhookUrl": "העתק כתובת Webhook",
+    "copyRedirectUri": "העתק כתובת חזרה OAuth",
+    "unsavedSecretTitle": "טיוטת סוד שלא נשמרה",
+    "unsavedSecretDescription": "הזנת סוד שטרם נשמר. הישאר כדי לשמור אותו או מחק את הטיוטה.",
+    "keepEditing": "המשך לערוך",
+    "discardDraft": "בטל טיוטה"
   },
   "members": {
     "title": "גישה לחברי סביבת העבודה",

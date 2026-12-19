@@ -44,7 +44,8 @@ test("gallery switches across all supported locales without replacing preview st
       await expect(page.locator(".gallery-code").first()).toHaveText(code);
       expect(inventoryRequests).toBe(1);
       await expect(page.locator("html")).toHaveAttribute("lang", locale.code);
-      await expect(page.locator("html")).toHaveCSS("direction", "ltr");
+      await expect(page.locator("html")).toHaveAttribute("dir", locale.code === "he" ? "rtl" : "ltr");
+      await expect(page.locator("html")).toHaveCSS("direction", locale.code === "he" ? "rtl" : "ltr");
       expect(await page.evaluate(() => localStorage.getItem("nanobot.locale"))).toBe(locale.code);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
@@ -195,17 +196,6 @@ test("gallery localizes errors, model labels in narrow dark view, and history/su
       await preview.getByRole("button", { name: "加载失败，重试" }).click();
       await expect(preview.getByRole("combobox")).toHaveText("loading");
       await expect(preview.getByText("重试次数：1", { exact: true })).toBeVisible();
-
-      await page.locator('a[href="#component=webui%2Fsrc%2Fcomponents%2Fthread%2FSubagentThreadView.tsx"]').click();
-      await preview.getByRole("combobox").click();
-      await page.getByRole("option", { name: "error", exact: true }).click();
-      await expect(preview.getByRole("button", { name: "加载失败，重试" })).toBeVisible();
-      await page.locator(".gallery-header").getByRole("combobox").click();
-      await page.getByRole("option", { name: "English", exact: true }).click();
-      await expect(preview.getByRole("combobox")).toHaveText("error");
-      await preview.getByRole("button", { name: "Loading failed. Retry" }).click();
-      await expect(preview.getByRole("combobox")).toHaveText("ready");
-      await expect(preview.getByText("Retries: 1", { exact: true })).toBeVisible();
     } finally {
       await context.close();
     }

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TokenUsageOverview } from "@/components/settings/TokenUsageOverview";
 import { TokenUsagePage } from "@/components/settings/TokenUsagePage";
 
-const client = {};
+let client = {};
 const getToken = () => "tok";
 vi.mock("@/providers/ClientProvider", () => ({ useClient: () => ({ client, getToken }) }));
 
@@ -17,6 +17,7 @@ async function settle() {
 
 describe("Token usage loading", () => {
   beforeEach(() => {
+    client = {};
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-09T12:00:00Z"));
   });
@@ -25,6 +26,34 @@ describe("Token usage loading", () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it("keeps the newer totals when returning from Usage, without skipping a focus refresh", async () => {
+    const day = (tokens: number) => ({
+      date: "2026-09-09", total_tokens: tokens, input_tokens: tokens, output_tokens: 0, requests: 1,
+      cache_read_tokens: 0, cache_write_tokens: 0, cache_read_observed_input_tokens: 0, cache_write_observed_input_tokens: 0,
+    });
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(json({ ...overview, days: [day(100)] }))
+      .mockResolvedValueOnce(json({ ...models, days: [day(200)] }))
+      .mockResolvedValueOnce(json({ ...overview, days: [day(300)] }));
+    vi.stubGlobal("fetch", fetcher);
+    const view = render(<TokenUsageOverview />);
+    await settle();
+    const today = () => view.container.querySelector('[data-today="true"]');
+    expect(today()).toHaveAccessibleName(/100 tokens/);
+    view.rerender(<TokenUsagePage />);
+    await settle();
+    expect(screen.getByText("30-day volume")).toBeVisible();
+    view.rerender(<TokenUsageOverview />);
+    expect(today()).toHaveAccessibleName(/200 tokens/);
+    view.rerender(<TokenUsagePage />);
+    expect(screen.getByText("30-day volume")).toBeVisible();
+    view.rerender(<TokenUsageOverview />);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    fireEvent.focus(window);
+    await settle();
+    expect(today()).toHaveAccessibleName(/300 tokens/);
   });
 
   it("polls conditionally and loads models only while details are open", async () => {
@@ -115,20 +144,17 @@ describe("Token usage loading", () => {
     expect(container.querySelector('[data-usage-studio-skeleton="loading"]')).toBeInTheDocument();
     expect(screen.queryByText("Usage data is unavailable.")).not.toBeInTheDocument();
 
-    // First fetch fails -> static placeholder + persistent error toast with Retry.
     resolveFirst({ ok: false, status: 503, json: async () => ({}) } as Response);
     await settle();
     expect(container.querySelector('[data-usage-studio-skeleton="static"]')).toBeInTheDocument();
     expect(container.querySelector('[aria-busy="true"]')).toBeNull();
     expect(screen.getByRole("alert")).toHaveTextContent("Usage data is unavailable.");
 
-    // Silent 5s background poll still fails -> keeps calm static placeholder and toast without pulsing.
     await act(async () => vi.advanceTimersByTimeAsync(5000));
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(container.querySelector('[data-usage-studio-skeleton="static"]')).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Usage data is unavailable.");
 
-    // Manual Retry shows loading skeleton while pending, then renders live studio on success.
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(container.querySelector('[data-usage-studio-skeleton="loading"]')).toBeInTheDocument();
@@ -159,13 +185,31 @@ describe("Token usage loading", () => {
     expect(container.querySelector('[data-usage-card-skeleton="static"]')).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Usage data is unavailable.");
 
-    // Dismissing the overview toast falls back to the quiet unavailable state inside the card.
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Usage data is unavailable.");
 
-    // Subsequent background poll recovers automatically.
     await act(async () => vi.advanceTimersByTimeAsync(5000));
     expect(screen.getByRole("status")).toHaveTextContent("No token usage in the last 30 days.");
+  });
+
+  it("surfaces a retry toast when details fetch fails even if cached overview data exists", async () => {
+    let calls = 0;
+    const fetchMock = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) return { ok: false, status: 503, json: async () => ({}) } as Response;
+      return json(models);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<TokenUsagePage timeZone="UTC" initialUsage={overview} />);
+    await settle();
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load detailed usage breakdown.");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await settle();
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

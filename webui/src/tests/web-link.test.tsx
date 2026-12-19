@@ -19,12 +19,25 @@ describe("browser-owned web links", () => {
       "http://127.1:4173/page?q=one#two",
       "/api/media/report.pdf",
       "./notes.html",
+    ]) {
+      render(<WebLink href={value}>Example</WebLink>);
+      const externalLink = screen.getByRole("link", { name: "Example" });
+      expect(externalLink, value).toHaveAttribute("href", value);
+      expect(externalLink, value).toHaveAttribute("target", "_blank");
+      expect(externalLink, value).toHaveAttribute("rel", "noreferrer noopener");
+      cleanup();
+    }
+
+    for (const value of [
       "mailto:test@example.com",
       "tel:+1234567",
       "#section",
     ]) {
-      render(<WebLink href={value}>Example</WebLink>);
-      expect(screen.getByRole("link", { name: "Example" }), value).toHaveAttribute("href", value);
+      render(<WebLink href={value} target="_blank" rel="noreferrer noopener">Example</WebLink>);
+      const inPlaceLink = screen.getByRole("link", { name: "Example" });
+      expect(inPlaceLink, value).toHaveAttribute("href", value);
+      expect(inPlaceLink, value).not.toHaveAttribute("target");
+      expect(inPlaceLink, value).not.toHaveAttribute("rel");
       cleanup();
     }
   });

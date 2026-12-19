@@ -7,17 +7,12 @@ async function installPreview(page: Page) {
   await page.route("**/api/commands", route => route.fulfill({ json: { commands: [] } }));
   await page.route("**/api/sessions/*/webui-thread?*", route => {
     const topic = decodeURIComponent(new URL(route.request().url()).pathname.split("/")[3]).split(":")[1];
-    return route.fulfill({ json: { schemaVersion: 3, projection: "events", events: [
+    return route.fulfill({ json: { schemaVersion: 3, projection: "events",
+      page: { user_message_offset: 0, has_more_before: false, has_more_after: false, history_generation: "g" }, events: [
       { event: "user_message", chat_id: topic, projection_id: `${topic}-prompt`, turn_id: "fixture-turn", starts_turn: true, text: `Question for ${topic}` },
       { event: "message", chat_id: topic, projection_id: `${topic}-answer`, turn_id: "fixture-turn", text: `Answer for ${topic}\n\n` + "A long conversation stays at its reading position.\n\n".repeat(25) },
     ] } });
   });
-  await page.route("**/api/sessions/*/subagents?*", route => route.fulfill({ json: { tasks: /tasks|together|blocked/.test(route.request().url()) ? [{
-    task_id: "preview-task", revision: 1, label: "Check navigation", task_description: "Synthetic preview task",
-    origin_turn_id: "fixture-turn", origin_message_id: "tasks-prompt", created_at: Date.now() / 1000, completed_at: null,
-    state: "running", phase: "awaiting_model", elapsed_seconds: 12, iteration: 1, tool_events: [],
-    usage: null, receipts: {}, result: null, partial: false, stop_reason: null, error: null,
-  }] : [] } }));
 }
 
 async function select(page: Page, topic: string) {
@@ -26,6 +21,32 @@ async function select(page: Page, topic: string) {
   await expect(page.getByText(`Question for ${topic}`, { exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-session-transition"))).toBe(false);
 }
+
+test("rounds the selection during a drag but waits for release to offer quoting", async ({ page }) => {
+  await installPreview(page);
+  await page.goto("/browser/fixture.html?case=session-transition");
+  const paragraphs = page.locator("[data-assistant-selectable] p");
+  const start = paragraphs.nth(20);
+  const end = paragraphs.nth(22);
+  const add = page.getByRole("button", { name: "Add quote and keep reading" });
+  await expect(start).toBeInViewport();
+  await start.hover({ position: { x: 24, y: 10 } });
+  await page.mouse.down();
+  await start.hover({ position: { x: 120, y: 10 } });
+  await expect(start.locator('[data-ink="selection"] rect')).toHaveAttribute("rx", "4");
+  await expect(add).toBeHidden();
+  await end.hover({ position: { x: 120, y: 10 } });
+  const ink = page.locator('[data-ink="selection"] rect');
+  await expect(ink).toHaveCount(3);
+  await expect(add).toBeHidden();
+  await page.mouse.up();
+  await expect(add).toBeVisible();
+  await expect(ink).toHaveCount(3);
+  const middle = paragraphs.nth(21);
+  expect((await ink.nth(1).boundingBox())!.width).toBeLessThan((await middle.boundingBox())!.width);
+  await add.click();
+  await expect(page.locator('[data-ink="quote"] rect')).toHaveCount(3);
+});
 
 test("collects passages in reading order without losing the draft or the source position", async ({ page }) => {
   await installPreview(page);
@@ -63,15 +84,66 @@ test("collects passages in reading order without losing the draft or the source 
   await expect(lines.nth(24)).toBeInViewport();
 });
 
-test.describe("touch message search", () => {
+test.describe("touch message actions", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("keeps quote actions in the toolbar while adjusting a selection or scrolling", async ({ page }) => {
+    await installPreview(page);
+    await page.goto("/browser/fixture.html?case=session-transition");
+    const line = page.locator("[data-assistant-selectable] p").nth(20);
+    const input = page.getByLabel("Message input");
+    const toolbar = page.locator(".thread-composer-meta");
+    const ask = toolbar.getByRole("button", { name: "Ask about selection" });
+    const model = toolbar.getByText("Set up model");
+    await expect(line).toBeInViewport();
+    await expect(model).toBeVisible();
+    const before = await input.boundingBox();
+    const selectText = (end: number) => line.evaluate((p, n) => {
+      const text = p.firstChild!;
+      window.getSelection()!.setBaseAndExtent(text, 0, text, n);
+    }, end);
+    await selectText(6);
+    await expect(ask).toBeVisible();
+    await expect(model).toBeHidden();
+    const capsule = toolbar.locator("[data-selection-follow-up]");
+    await expect(capsule).toHaveCSS("backdrop-filter", /blur\(/);
+    await expect(capsule).toHaveAttribute("data-lg-refract", "");
+    expect(await input.boundingBox()).toEqual(before);
+    await selectText(19);
+    const top = (await line.boundingBox())!.y;
+    await page.mouse.move(170, 350);
+    await page.mouse.wheel(0, -50);
+    await expect.poll(async () => (await line.boundingBox())!.y).toBeGreaterThan(top);
+    await page.setViewportSize({ width: 390, height: 839 });
+    await toolbar.getByRole("button", { name: "Add quote and keep reading" }).tap();
+    await expect(input).not.toBeFocused();
+    await expect(page.getByLabel("Quoted context")).toContainText("A long conversation");
+    await expect(ask).toBeHidden();
+    await expect(model).toBeVisible();
+    await selectText(6);
+    await expect(ask).toBeVisible();
+    await page.evaluate(() => getSelection()?.removeAllRanges());
+    await expect(ask).toBeHidden();
+    await expect(model).toBeVisible();
+    await selectText(6);
+    await ask.tap();
+    await expect(input).toBeFocused();
+    await expect(ask).toBeHidden();
+  });
+
   test("opens message navigation without a hardware keyboard", async ({ page }) => {
     await installPreview(page);
+    await page.route("**/api/session-search", route => {
+      expect(route.request().postDataJSON()).toEqual({ query: "question for plain", chatIds: ["plain"], mode: "messages" });
+      return route.fulfill({ json: { matches: [
+        { chatId: "plain", messageId: "plain-prompt", preview: "Question for plain", cursor: "c", generation: "g" },
+      ] } });
+    });
     await page.goto("/browser/fixture.html?case=session-transition");
     await page.getByRole("button", { name: "Message navigation" }).tap();
     const dialog = page.getByRole("dialog", { name: "My messages" });
-    await dialog.getByRole("textbox", { name: "Search messages" }).fill("Question for plain");
-    await dialog.getByRole("button", { name: /Jump to message: Question for plain/ }).tap();
+    await dialog.getByRole("combobox", { name: "Search messages" }).fill("Question for plain");
+    await dialog.getByRole("option", { name: /Jump to message: Question for plain/ }).tap();
     await expect(dialog).not.toBeVisible();
     await expect(page.getByText("Question for plain", { exact: true })).toBeInViewport();
   });
@@ -101,7 +173,6 @@ test("blocked goal, goal cancellation, and long goal summaries stay readable acr
       const body = dialog.locator(".goal-island-body");
       await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
       expect(await body.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
-      // Emit a live goal event without an outside pointer click dismissing the open panel.
       await page.getByRole("button", { name: "Block goal" }).evaluate(button => (button as HTMLButtonElement).click());
       await expect(page.getByRole("status", { name: "Blocked: Waiting for a workspace permission decision." })).toBeVisible();
       await expect.poll(() => body.evaluate(el => el.scrollTop)).toBe(0);
@@ -196,7 +267,6 @@ for (const dark of [false, true]) {
         await select(page, "goal");
         await expect(page.getByRole("status", { name: "Goal: Keep the composer stable", exact: true })).toBeVisible();
         await select(page, "tasks");
-        await expect(page.getByTestId("subagent-task-dock")).toBeVisible();
         await select(page, "plain");
         await page.getByRole("textbox").fill("Plain draft");
         const composer = await page.locator(".thread-composer-surface").boundingBox();
@@ -260,7 +330,6 @@ for (const dark of [false, true]) {
         expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
 
         await select(page, "together");
-        await expect(page.getByTestId("subagent-task-dock")).toBeVisible();
         await page.getByRole("textbox").fill("Draft beside a running task");
         const beforeOpen = await page.locator(".thread-composer-surface").boundingBox();
         const goalTrigger = page.getByRole("button", { name: "Show full goal" });
@@ -321,7 +390,6 @@ for (const dark of [false, true]) {
         await expect(dialog.locator(".goal-island-reason p")).toHaveText("Waiting for a workspace permission decision.");
         const reasonColor = await dialog.locator(".goal-island-reason p").evaluate(el => getComputedStyle(el).color);
         expect(await dialog.locator(".goal-island-status-icon").evaluate(el => getComputedStyle(el).color)).toBe(reasonColor);
-        // The footer popover opens above its trigger, over the mobile text field.
         if (footerGoal) await goalTrigger.click();
         else await page.getByRole("textbox").click();
         await expect(dialog).not.toBeVisible();
@@ -477,7 +545,6 @@ test("goal notch follows workbench pane, collapses smoothly across widths, and r
         const compact = await trigger.boundingBox();
         await trigger.click();
         if (width < 768) {
-          // The mobile goal is a popover above the composer, not a morphing header notch.
           const details = page.getByRole("dialog", { name: "Goal", exact: true });
           await expect(details).toBeVisible();
           await page.keyboard.press("Escape");
@@ -496,7 +563,6 @@ test("goal notch follows workbench pane, collapses smoothly across widths, and r
           await panel.evaluate(el => { for (const animation of el.getAnimations({ subtree: true })) animation.currentTime = 120; });
           const surface = panel.locator(":scope > .goal-island-surface");
           const middle = await surface.boundingBox();
-          // The visual notch shrinks, not the laid-out surface under its scrollable document.
           const layout = await surface.evaluate(el => ({ width: el.clientWidth, height: el.clientHeight }));
           expect(Math.abs(layout.width - expanded!.width)).toBeLessThan(1);
           expect(Math.abs(layout.height - expanded!.height)).toBeLessThan(1);

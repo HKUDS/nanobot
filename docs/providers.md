@@ -715,7 +715,9 @@ Pin `provider` in presets when using gateway catalog IDs such as `anthropic/clau
 
 Model presets are the recommended model configuration surface. Use them when you want named model choices, runtime `/model` switching, or reusable fallback targets.
 
-When available, the selected provider's model catalog supplies reasoning-effort suggestions; you can still enter a custom value. Choosing a catalog model for a new preset can initialize its context window. Existing presets and manually entered context values are preserved, and catalog output limits do not raise the preset's output budget. See [preset fields](./configuration.md#model-presets) for configuration details.
+When available, the selected provider's model catalog supplies reasoning-effort suggestions; you can still enter a custom value. Choosing a catalog model for a new preset can initialize its context window. Existing presets and manually entered context values are preserved. If reasoning or tool calls keep hitting a saved limit such as `8192`, enter `auto` in **Max output tokens** or set `"maxTokens": "auto"` in the active preset. Larger responses can take longer and cost more. If your endpoint has a lower limit than nanobot expects, set that number instead. See [preset fields](./configuration.md#model-presets).
+
+Codex OAuth handles response length itself. nanobot omits output limits even if you set `maxTokens` or supply `max_output_tokens`, `max_completion_tokens` or `max_tokens` in `extraBody`. This does not affect the OpenAI API provider.
 
 Direct OpenAI Responses, OpenAI Codex, Azure OpenAI Responses, and eligible GitHub Copilot models can retain server-provided conversation state; [native context compaction](./configuration.md#responses-state-and-compaction) depends on provider support. The WebUI offers switches for OpenAI web search, Codex Fast mode, and Grok X Search.
 
@@ -830,7 +832,7 @@ Use inline fallback objects only when a model is not worth naming as a preset:
 
 </details>
 
-`fallbackModels` belongs under `agents.defaults`, not inside each preset. If fallback candidates use smaller context windows, nanobot builds context using the smallest window in the active chain so every candidate can receive the same prompt. See [`configuration.md#model-fallbacks`](./configuration.md#model-fallbacks) for failure conditions.
+`fallbackModels` belongs under `agents.defaults`, not inside each preset. See [`configuration.md#model-fallbacks`](./configuration.md#model-fallbacks) for failure conditions.
 
 ## Quick Checks
 

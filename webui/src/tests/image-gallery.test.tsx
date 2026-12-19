@@ -45,6 +45,38 @@ describe("image presentation", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
+  it("opens 5th+ inline image reference without reopening in a loop on close and restores focus to the trigger", async () => {
+    const user = userEvent.setup();
+    render(
+      <MessageBubble
+        message={{
+          id: "overflow-ref",
+          role: "user",
+          content: "Please check [Image #5: 4.png] carefully",
+          createdAt: 1,
+          media: images.slice(0, 6).map((item) => ({ kind: "image" as const, ...item })),
+        }}
+      />,
+    );
+
+    const refButton = screen.getByRole("button", { name: "[Image #5: 4.png]" });
+    await user.click(refButton);
+
+    const dialog = screen.getByRole("dialog");
+    expect(screen.getByText("5 / 6")).toBeVisible();
+    expect(within(dialog).getByRole("img", { name: "4.png" })).toBeVisible();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(refButton).toHaveFocus();
+
+    await user.click(refButton);
+    expect(screen.getByRole("dialog")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Close image preview" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(refButton).toHaveFocus();
+  });
+
   it("deduplicates rendered inline images while keeping code, link, namesake, and unrendered references intact", async () => {
     const user = userEvent.setup();
     const { container, rerender } = render(<MessageBubble message={{ ...message,
@@ -55,7 +87,6 @@ describe("image presentation", () => {
     await user.click(screen.getByRole("button", { name: "View image: Trend" }));
     expect(await screen.findByRole("button", { name: "Zoom in" })).toBeVisible();
     await user.keyboard("{Escape}");
-    // Removing inline content must restore the attachment; no global remembered suppression.
     rerender(<MessageBubble message={{ ...message, content: "File ready" }} />);
     expect(await screen.findByRole("button", { name: "View image: chart.png" })).toBeVisible();
     cleanup();
@@ -155,7 +186,6 @@ describe("image presentation", () => {
           images={[{ url: "/api/media/sig/swap.png#nb-size=600x900", name: "swap.png" }]}
         />,
       );
-      // Same DOM node stays mounted with the decoded data: preview and exact #nb-size frame while remote media pre-decodes.
       expect(screen.getByRole("button", { name: "View image: swap.png" })).toBe(swapButton);
       expect(screen.getByRole("img", { name: "swap.png" })).toBe(swapImg);
       expect(Number.parseFloat(swapButton.style.width)).toBeCloseTo(320 * 2 / 3);

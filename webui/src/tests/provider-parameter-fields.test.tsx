@@ -95,3 +95,21 @@ it("waits for persistence, keeps errors and drafts in place, and lets users canc
   fireEvent.click(screen.getByRole("button", { name: "Body parameters Use provider settings Edit" }));
   expect(screen.getByRole("textbox")).toHaveValue("{}");
 });
+
+it("visually disables parameter triggers and explains why when disabledReason is provided", () => {
+  render(
+    <ProviderParameterFields
+      inherit
+      disabled
+      disabledReason="Save pending preset changes before editing request parameters."
+      fields={["extra_headers"]}
+      form={form}
+      onChange={vi.fn()}
+    />,
+  );
+  const trigger = screen.getByRole("button", { name: "Headers Use provider settings Edit" });
+  expect(trigger).toBeDisabled();
+  expect(trigger).toHaveClass("disabled:opacity-50", "disabled:cursor-not-allowed");
+  expect(trigger).toHaveAccessibleDescription("Save pending preset changes before editing request parameters.");
+  expect(screen.getByText("Save pending preset changes before editing request parameters.")).toBeVisible();
+});

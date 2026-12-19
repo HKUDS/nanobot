@@ -4,7 +4,6 @@ import { selectionInk } from "./SelectionInk";
 
 const HIGHLIGHT = "draft-quote";
 
-// DOM text offsets survive line wrapping and distinguish repeated phrases in the same answer.
 function quoteRange(root: HTMLElement, { source, text }: DraftQuote): Range | undefined {
   if (!source || source.start < 0 || source.end <= source.start) return;
   const answer = root.querySelector(
@@ -19,7 +18,7 @@ function quoteRange(root: HTMLElement, { source, text }: DraftQuote): Range | un
     if (source.start >= offset && source.start < next) range.setStart(node, source.start - offset);
     if (source.end <= next) {
       range.setEnd(node, source.end - offset);
-      // Native selection inserts extra line breaks between rendered blocks.
+      // Native selection text can include line breaks between blocks that Range.toString() omits.
       if (range.toString().replace(/\s/g, "") === text.replace(/\s/g, "")) return range;
       return;
     }
@@ -27,7 +26,6 @@ function quoteRange(root: HTMLElement, { source, text }: DraftQuote): Range | un
   }
 }
 
-// The native registry spans panes. Only remove ranges belonging to this draft.
 function removeNativeHighlight(range: Range) {
   const highlight = CSS.highlights?.get(HIGHLIGHT);
   if (highlight?.delete(range) && !highlight.size) CSS.highlights.delete(HIGHLIGHT);
@@ -43,10 +41,11 @@ export function QuoteHighlights({ root, quotes }: { root: HTMLElement; quotes: D
         const ink = selectionInk(range, "quote", next.length);
         if (ink) {
           removeNativeHighlight(range);
-          resize.observe(ink.block);
-          next.push(ink.overlay);
+          for (const { block, overlay } of ink) {
+            resize.observe(block);
+            next.push(overlay);
+          }
         } else if (CSS.highlights) {
-          // Cross-block selections and complex Markdown still need native highlighting.
           const highlight = CSS.highlights.get(HIGHLIGHT) ?? new Highlight();
           CSS.highlights.set(HIGHLIGHT, highlight.add(range));
         }
@@ -74,7 +73,6 @@ export function QuoteHighlights({ root, quotes }: { root: HTMLElement; quotes: D
     };
     refresh();
     draw();
-    // Restored drafts can render before their Markdown arrives.
     const observer = new MutationObserver(() => { if (refresh()) draw(); });
     observer.observe(root, { childList: true, subtree: true });
     return () => {

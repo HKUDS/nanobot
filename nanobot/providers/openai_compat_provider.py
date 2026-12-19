@@ -56,9 +56,6 @@ if TYPE_CHECKING:
 
     from nanobot.providers.registry import ProviderSpec
 
-# Module-level placeholder — set lazily by _ensure_client on first real
-# use, or replaced by tests via ``patch(...)``.  Kept as a plain name so
-# that ``unittest.mock.patch`` can find and replace it.
 AsyncOpenAI: Any = None
 
 _GEMINI_SKIP_THOUGHT_SIGNATURE = "skip_thought_signature_validator"
@@ -104,10 +101,8 @@ _KIMI_SERVER_MANAGED_TEMPERATURE_MODELS: frozenset[str] = frozenset({
     "kimi-k2.5",
     "kimi-k2.6",
 })
-# Thinking-capable MiMo models per Xiaomi docs (see
-# tests/providers/test_xiaomi_mimo_thinking.py). mimo-v2-flash is omitted
-# because it does not support thinking.
 _MIMO_V26_MODELS = frozenset({"mimo-v2.6-pro", "mimo-v2.6-flash", "mimo-v2.6-pro-ultraspeed"})
+# mimo-v2-flash lacks the v2.6 thinking toggle (tests/providers/test_xiaomi_mimo_thinking.py).
 _MIMO_THINKING_MODELS: frozenset[str] = frozenset({
     *_MIMO_V26_MODELS,
     "mimo-v2.5-pro",
@@ -120,7 +115,7 @@ _PERSISTENT_REASONING_TIMEOUT_S = 24 * 60 * 60.0
 
 
 class _ChatStreamCloseError(Exception):
-    """A stream finished without a primary error, but its cleanup failed."""
+    pass
 
 
 class _ChatStreamCallbackError(Exception):
@@ -159,7 +154,6 @@ async def _managed_chat_stream(chat_stream: Any) -> AsyncGenerator[Any, None]:
             raise _ChatStreamCloseError(str(close_error)) from close_error
 
 
-# Maps ProviderSpec.thinking_style → extra_body builder.
 _THINKING_STYLE_MAP: dict[
     str,
     Callable[[bool], dict[str, Any]],
@@ -211,9 +205,9 @@ def _thinking_styles_for(spec: ProviderSpec | None, model_name: str) -> list[str
     if spec and spec.thinking_style:
         styles.append(spec.thinking_style)
     elif spec and spec.name == "zhipu" and _model_slug(model_name) in {
+        # GLM-5.3 cannot disable thinking, so a GLM-5 prefix match would be too broad.
         "glm-4.6", "glm-4.7", "glm-5", "glm-5.1", "glm-5.2",
     }:
-        # Keep this model-specific: GLM-5.3 requires thinking and cannot disable it.
         styles.append("thinking_type")
     model_style = _model_thinking_style(model_name)
     if model_style and model_style not in styles:
@@ -253,7 +247,7 @@ def _float_env(name: str, default: float) -> float:
 
 
 def _short_tool_id() -> str:
-    """9-char alphanumeric ID compatible with all providers (incl. Mistral)."""
+    # Mistral requires exactly nine alphanumeric characters in a tool call ID.
     return "".join(secrets.choice(_ALNUM) for _ in range(9))
 
 
@@ -361,6 +355,7 @@ def _responses_circuit_key(
 def _apply_extra_tools(merged: dict[str, Any], extra_body: dict[str, Any]) -> None:
     if "tools" not in extra_body:
         return
+    # The OpenAI SDK lets extra_body.tools replace the entire top-level function list.
     current = merged.get("tools")
     configured = extra_body["tools"]
     merged["tools"] = [*current, *configured] if isinstance(current, list) and isinstance(configured, list) else configured
@@ -422,14 +417,11 @@ async def _chat_completion(client: AsyncOpenAIType, **body: Any) -> object:
     from openai import AsyncStream, RequestOptions
     from openai.types.chat import ChatCompletion
 
-    # Langfuse can wrap create process-wide without changing the client class.
-    # A proxy can pass isinstance checks, so require an ordinary bound method.
     create = client.chat.completions.create
+    # Langfuse can wrap create process-wide without changing the client class or failing isinstance.
     if type(client) is not StandardClient or type(create) is not MethodType or tracing.requested():
         return cast(object, await create(**body))
 
-    # Messages and tools are already JSON. Keep the SDK's transport and SSE
-    # decoder, without walking the entire history through its typed parameter schema.
     options: RequestOptions = {"security": {"bearer_auth": True}}
     if "extra_headers" in body:
         options["headers"] = body.pop("extra_headers")
@@ -437,7 +429,6 @@ async def _chat_completion(client: AsyncOpenAIType, **body: Any) -> object:
         options["extra_json"] = body.pop("extra_body")
     if "timeout" in body:
         options["timeout"] = body.pop("timeout")
-    # The accumulator consumes each JSON event directly, including vendor fields.
     stream = body.get("stream", False)
     return await client.post(
         "/chat/completions", body=body, options=options, cast_to=object if stream else ChatCompletion,
@@ -446,12 +437,6 @@ async def _chat_completion(client: AsyncOpenAIType, **body: Any) -> object:
 
 
 class OpenAICompatProvider(LLMProvider):
-    """Provider for OpenAI-compatible Chat Completions and Responses endpoints.
-
-    Receives a resolved ``ProviderSpec`` from the caller — no internal
-    registry lookups needed.
-    """
-
     _chat_accepts_provider_context = True
 
     def __init__(
@@ -493,18 +478,13 @@ class OpenAICompatProvider(LLMProvider):
             name.lower() == "x-opencode-session" for name in self.extra_headers
         )
         if self._opencode_session_affinity:
-            # Calls without conversation context still need a stable routing header.
             self._default_headers["x-opencode-session"] = uuid.uuid4().hex
         self._api_key_for_client = api_key or "no-key"
         self._is_local = _is_local_endpoint(spec, effective_base)
 
-        # Lazy-init: the OpenAI client and its httpx transport are expensive
-        # to create (~700 ms on Windows). Defer until first use.
         self._client: AsyncOpenAIType | None = None
         self._client_lock = asyncio.Lock()
 
-        # Responses API circuit breaker: skip after repeated failures,
-        # probe again after _RESPONSES_PROBE_INTERVAL_S seconds.
         self._responses_failures: dict[str, int] = {}
         self._responses_tripped_at: dict[str, float] = {}
 
@@ -521,27 +501,14 @@ class OpenAICompatProvider(LLMProvider):
                 follow_redirects=True,
             )
         elif self._is_local:
-            # Local model servers (Ollama, llama.cpp, vLLM) often close idle
-            # HTTP connections before the client-side keepalive expires. When
-            # two LLM calls happen seconds apart, the second may grab a dead
-            # pooled connection, causing a transient APIConnectionError on every first
-            # attempt. Disabling keepalive for local endpoints avoids this by
-            # opening a fresh connection for each request, which is cheap on a
-            # LAN. Cloud providers benefit from keepalive, so we leave the
-            # default pool settings for them.
-            # Also disable proxy for local endpoints: when the host has
-            # HTTP_PROXY / HTTPS_PROXY / ALL_PROXY set, httpx would try to
-            # route local traffic through the proxy, which typically cannot
-            # reach localhost or LAN addresses.
+            # Local servers such as Ollama can close idle sockets before httpx expires them,
+            # causing APIConnectionError on the first request after a pause.
             _local_limits = httpx.Limits(keepalive_expiry=0)
             http_client = httpx.AsyncClient(
                 limits=_local_limits,
                 timeout=timeout_s,
                 transport=httpx.AsyncHTTPTransport(proxy=None, limits=_local_limits),
             )
-        # else: http_client stays None → SDK creates DefaultAsyncHttpxClient
-        # which already reads proxy env vars via trust_env=True, has proper
-        # connection limits, and follows redirects.
         self._client = AsyncOpenAI(
             api_key=self._api_key_for_client,
             base_url=self._effective_base,
@@ -591,7 +558,6 @@ class OpenAICompatProvider(LLMProvider):
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]] | None]:
-        """Inject cache_control markers for prompt caching."""
         cache_marker = {"type": "ephemeral"}
         new_messages = list(messages)
 
@@ -610,7 +576,6 @@ class OpenAICompatProvider(LLMProvider):
         if new_messages and new_messages[0].get("role") == "system":
             new_messages[0] = _mark(new_messages[0])
         if len(new_messages) >= 3:
-            # A textless call has no content block; mark its tool result instead.
             use_result = new_messages[-1].get("role") == "tool" and not new_messages[-2].get("content")
             index = -1 if use_result else -2
             new_messages[index] = _mark(new_messages[index])
@@ -623,10 +588,7 @@ class OpenAICompatProvider(LLMProvider):
         return new_messages, new_tools
 
     @staticmethod
-    def _normalize_tool_call_id(tool_call_id: Any) -> Any:
-        """Normalize to a provider-safe 9-char alphanumeric form."""
-        if not isinstance(tool_call_id, str):
-            return tool_call_id
+    def _normalize_tool_call_id(tool_call_id: str) -> str:
         if len(tool_call_id) == 9 and tool_call_id.isalnum():
             return tool_call_id
         return hashlib.sha1(tool_call_id.encode()).hexdigest()[:9]
@@ -636,7 +598,6 @@ class OpenAICompatProvider(LLMProvider):
 
     @staticmethod
     def _coerce_content_to_string(content: Any) -> str | None:
-        """Coerce block/list content into plain text for strict string-only APIs."""
         if content is None or isinstance(content, str):
             return content
         text = OpenAICompatProvider._extract_text_content(content)
@@ -672,9 +633,7 @@ class OpenAICompatProvider(LLMProvider):
         if is_gemini:
             sanitized = self._ensure_gemini_thought_signatures(sanitized)
 
-        def map_id(value: Any) -> Any:
-            if not isinstance(value, str):
-                return value
+        def map_id(value: str) -> str:
             if not normalize_tool_ids:
                 return value
             return id_map.setdefault(value, self._normalize_tool_call_id(value))
@@ -684,15 +643,13 @@ class OpenAICompatProvider(LLMProvider):
                 base = map_id(value)
             else:
                 base = _short_tool_id()
-            if not isinstance(base, str) or not base:
-                base = _short_tool_id()
             if base not in used_ids:
                 return base
             seed = value if isinstance(value, str) and value else base
             salt = 1
             while True:
                 candidate = self._normalize_tool_call_id(f"{seed}:{idx}:{salt}")
-                if isinstance(candidate, str) and candidate not in used_ids:
+                if candidate not in used_ids:
                     return candidate
                 salt += 1
 
@@ -745,7 +702,6 @@ class OpenAICompatProvider(LLMProvider):
                 clean["content"] = self._coerce_content_to_string(clean.get("content"))
         messages = self._enforce_role_alternation(sanitized)
         if is_gemini:
-            # A checkpoint can leave an intact call/result pair as the first turn.
             for i, msg in enumerate(messages):
                 if msg.get("role") != "system":
                     if msg.get("role") == "assistant" and msg.get("tool_calls"):
@@ -755,14 +711,6 @@ class OpenAICompatProvider(LLMProvider):
 
     @staticmethod
     def _gemini_thought_signature(tool_call: dict[str, Any]) -> str | None:
-        """Return Gemini's thought signature attached to a tool call, if any.
-
-        Gemini's OpenAI-compatible endpoint returns tool calls with an
-        ``extra_content`` field: ``{"google": {"thought_signature": "..."}}``.
-        nanobot preserves it through the parse -> serialize round-trip so
-        replayed calls stay valid. Calls produced by other providers (e.g.
-        after a mid-conversation model switch) carry no signature.
-        """
         extra = tool_call.get("extra_content")
         if not isinstance(extra, dict):
             return None
@@ -777,14 +725,6 @@ class OpenAICompatProvider(LLMProvider):
     def _ensure_gemini_thought_signatures(
         self, messages: list[dict[str, Any]]
     ) -> list[dict[str, Any]]:
-        """Keep migrated tool history wire-valid without losing tool context.
-
-        Gemini requires the first call in each function-call step to carry a
-        thought signature. Native parallel calls intentionally leave later
-        calls unsigned, so they must remain in their original order. For a
-        fully unsigned step imported from another provider, Google documents
-        ``skip_thought_signature_validator`` as a last-resort migration value.
-        """
         kept: list[dict[str, Any]] = []
         for msg in messages:
             role = msg.get("role")
@@ -807,6 +747,8 @@ class OpenAICompatProvider(LLMProvider):
                 continue
 
             clean_calls = typed_calls
+            # Gemini signs only the first parallel call. Reordering breaks validation;
+            # Google documents the skip marker for imported history without a signature.
             if self._gemini_thought_signature(typed_calls[0]) is None:
                 first = dict(typed_calls[0])
                 extra_value = first.get("extra_content")
@@ -837,16 +779,11 @@ class OpenAICompatProvider(LLMProvider):
         model_name: str,
         reasoning_effort: str | None = None,
     ) -> bool:
-        """Return True when the model accepts a temperature parameter.
-
-        Temperature is omitted for fixed-temperature Kimi K3, GPT-5, and
-        o-series models. GPT-6 requires explicit ``"none"`` effort; its
-        default enables reasoning.
-        """
         if _model_slug(model_name) in KIMI_K3_MODELS:
             return False
         name = model_name.lower()
         if "gpt-6" in name:
+            # GPT-6 defaults to reasoning, so omitting effort doesn't allow temperature.
             return bool(reasoning_effort and reasoning_effort.lower() == "none")
         return not any(token in name for token in ("gpt-5", "o1", "o3", "o4"))
 
@@ -905,19 +842,14 @@ class OpenAICompatProvider(LLMProvider):
                     kwargs.update(overrides)
                     break
 
-        # Moonshot selects the only valid temperature from the K2.5/K2.6 thinking mode:
-        # 1.0 when enabled and 0.6 when disabled. Omitting the parameter lets the API
-        # apply the matching value for both its default and explicit thinking controls.
         if (
             spec
             and spec.name == "moonshot"
             and _model_slug(model_name) in _KIMI_SERVER_MANAGED_TEMPERATURE_MODELS
         ):
+            # Moonshot accepts only 1.0 with thinking and 0.6 without it on K2.5/K2.6.
             kwargs.pop("temperature", None)
 
-        # Normalize reasoning_effort into a semantic form (OpenAI vocab)
-        # used for internal decisions, and a wire form actually sent out.
-        # "minimum" is accepted as a DashScope-native alias for "minimal".
         semantic_effort: str | None = None
         if isinstance(reasoning_effort, str):
             semantic_effort = reasoning_effort.lower()
@@ -930,12 +862,9 @@ class OpenAICompatProvider(LLMProvider):
             spec and spec.name == "xiaomi_mimo" and slug in _MIMO_V26_MODELS
             and semantic_effort not in ("none", "minimal")
         ):
-            # MiMo 2.6 enables thinking by default and controls its own temperature.
             kwargs.pop("temperature", None)
+        # Kimi K3 always reasons and accepts only low, high or max effort.
         if slug in KIMI_K3_MODELS and semantic_effort is not None:
-            # K3 always reasons and accepts top-level low/high/max effort.
-            # Keep disabled presets on the default and normalize other legacy
-            # enabled values to "max".
             if semantic_effort in ("none", "minimal"):
                 wire_effort = None
             else:
@@ -943,15 +872,11 @@ class OpenAICompatProvider(LLMProvider):
                     semantic_effort = "max"
                 wire_effort = semantic_effort
         if spec and spec.name == "dashscope" and semantic_effort == "minimal":
-            # DashScope accepts none/minimum/low/medium/high/xhigh; "minimal" 400s.
+            # DashScope returns HTTP 400 for OpenAI's spelling "minimal".
             wire_effort = "minimum"
         elif spec and spec.name == "deepseek" and semantic_effort == "minimal":
-            # DeepSeek's minimal alias enables low-effort thinking.
             semantic_effort = wire_effort = "low"
 
-        # Magistral and other providers where reasoning is implicit reject the
-        # reasoning_effort kwarg entirely. Strip it before the remap so we don't
-        # accidentally send "none"/"high" to a model that always reasons.
         strip_effort = False
         if spec and getattr(spec, "implicit_reasoning_models", ()):
             model_lower = model_name.lower()
@@ -959,9 +884,6 @@ class OpenAICompatProvider(LLMProvider):
                 pat in model_lower for pat in spec.implicit_reasoning_models
             )
 
-        # Some providers accept a constrained reasoning_effort vocabulary
-        # (Mistral: only "high"/"none"). Remap from OpenAI vocab to the
-        # provider's accepted set; an empty mapped value means "omit".
         if (
             not strip_effort
             and spec
@@ -977,8 +899,6 @@ class OpenAICompatProvider(LLMProvider):
         if not strip_effort and wire_effort and semantic_effort != "none":
             kwargs["reasoning_effort"] = wire_effort
 
-        # Only send thinking controls when reasoning_effort is explicit so
-        # omitting the config preserves each provider's default.
         if reasoning_effort is not None:
             thinking_enabled = semantic_effort not in ("none", "minimal")
             for thinking_style in _thinking_styles_for(spec, model_name):
@@ -997,11 +917,7 @@ class OpenAICompatProvider(LLMProvider):
                 if extra:
                     kwargs.setdefault("extra_body", {}).update(extra)
 
-            # Moonshot rejects requests that carry both 'reasoning_effort'
-            # and the native 'thinking' param.  We already expressed the
-            # user's intent via the provider-native shape, so drop the
-            # redundant wire-level kwarg.  Only kimi models need this —
-            # Xiaomi's API accepts both params.
+            # Moonshot rejects requests with both thinking and reasoning_effort.
             if slug in _KIMI_THINKING_MODELS:
                 kwargs.pop("reasoning_effort", None)
 
@@ -1009,10 +925,6 @@ class OpenAICompatProvider(LLMProvider):
             kwargs["tools"] = tools
             kwargs["tool_choice"] = tool_choice or "auto"
 
-        # Backfill reasoning_content="" on assistants missing it: DeepSeek
-        # thinking mode rejects history otherwise (#3554, #3584); "" reads
-        # as "no thinking that turn". DeepSeek Flash/V4/reasoner reason natively,
-        # so backfill even without explicit reasoning_effort.
         explicit_thinking = (
             reasoning_effort is not None
             and semantic_effort not in ("none", "minimal")
@@ -1030,14 +942,13 @@ class OpenAICompatProvider(LLMProvider):
                 or any(t in model_name.lower() for t in ("deepseek-v4", "deepseek-reasoner"))
             )
         )
+        # DeepSeek thinking mode rejects assistant history missing reasoning_content;
+        # an empty string means the turn had no reasoning (#3554, #3584).
         if explicit_thinking or implicit_deepseek_thinking:
             for msg in kwargs["messages"]:
                 if msg.get("role") == "assistant" and "reasoning_content" not in msg:
                     msg["reasoning_content"] = ""
 
-        # Merge user-configured extra_body last so ordinary fields can override
-        # provider defaults. Keep configured tools at the top level: the SDK
-        # otherwise lets extra_body.tools replace nanobot's generated functions.
         if self._extra_body:
             kwargs = _merge_chat_extra_body(kwargs, self._extra_body)
         if extra_headers:
@@ -1065,7 +976,7 @@ class OpenAICompatProvider(LLMProvider):
     def _validate_persistent_request(
         self, model: str | None, reasoning_effort: str | None, api: ModelAPICapabilities,
     ) -> None:
-        # Check the actual SDK destination: OPENAI_BASE_URL can override its default.
+        # OPENAI_BASE_URL can change the SDK's destination even without a configured endpoint.
         base = str(self._client.base_url) if self._client else self._effective_base
         if (
             not self._spec or self._spec.name != "openai"
@@ -1140,7 +1051,6 @@ class OpenAICompatProvider(LLMProvider):
         )
 
     def supports_native_compaction(self, model: str | None = None) -> bool:
-        """Enable server compaction only on direct OpenAI Responses endpoints."""
         capabilities = self._responses_capabilities()
         if (
             not self._responses.native_compaction_available
@@ -1191,7 +1101,6 @@ class OpenAICompatProvider(LLMProvider):
 
     @staticmethod
     def _should_fallback_from_responses_error(e: Exception) -> bool:
-        """Fallback only when the endpoint rejects a Responses API feature."""
         status, body = response_error_details(e)
         return is_unsupported_feature_error(status, body, RESPONSES_FEATURES)
 
@@ -1249,7 +1158,7 @@ class OpenAICompatProvider(LLMProvider):
         if self.supports_native_compaction(model_name):
             self._responses.add_compaction(
                 body, provider_context.context_window_tokens if provider_context else None,
-                max_tokens,
+                (provider_context.output_reserve if provider_context else None) or max_tokens,
             )
 
         supports_temperature = self._supports_temperature(model_name, reasoning_effort)
@@ -1276,7 +1185,10 @@ class OpenAICompatProvider(LLMProvider):
             configured = body.get("tools", [])
             if not isinstance(configured, list):
                 raise ValueError("Persistent reasoning requires tools to be a list.")
-            body["tools"] = [tool for tool in cast(list[object], configured) if _get(tool, "type") != "clock"]
+            body["tools"] = [
+                tool for tool in cast(list[object], configured)
+                if _get(tool, "type") != "clock" and not _is_named_function_tool(tool, "clock")
+            ]
             body["tools"].append({"type": "clock"})
 
         if self._hosted_web_search_enabled():
@@ -1344,14 +1256,6 @@ class OpenAICompatProvider(LLMProvider):
 
     @classmethod
     def _extract_thinking_content(cls, value: object) -> str | None:
-        """Extract reasoning text from Mistral-style thinking blocks.
-
-        Mistral returns content as a list mixing
-        ``{"type":"thinking","thinking":[{"type":"text","text":...}]}`` and
-        ``{"type":"text","text":...}``. The thinking text belongs in
-        ``reasoning_content`` so the agent can surface it as a reasoning
-        trace rather than as the assistant's reply.
-        """
         if not isinstance(value, list):
             return None
         parts: list[str] = []
@@ -1369,12 +1273,6 @@ class OpenAICompatProvider(LLMProvider):
 
     @classmethod
     def _extract_usage(cls, response: Any) -> LLMUsage | None:
-        """Extract token usage from an OpenAI-compatible response.
-
-        Handles both dict-based (raw JSON) and object-based (SDK Pydantic)
-        responses. Provider-specific cache fields are normalized once at
-        this Chat Completions wire boundary.
-        """
         usage_obj = None
         response_map = cls._maybe_mapping(response)
         if response_map is not None:
@@ -1395,11 +1293,10 @@ class OpenAICompatProvider(LLMProvider):
         wire_total = cls._get_nested_int(usage_obj, ("total_tokens",))
 
         cache_read: int | None = None
-        # Priority order ensures the most specific field wins.
         for path in (
-            ("prompt_tokens_details", "cached_tokens"),  # OpenAI/Zhipu/MiniMax/Qwen/Mistral/xAI
-            ("cached_tokens",),                          # StepFun/Moonshot (top-level)
-            ("prompt_cache_hit_tokens",),                # DeepSeek/SiliconFlow
+            ("prompt_tokens_details", "cached_tokens"),
+            ("cached_tokens",),
+            ("prompt_cache_hit_tokens",),
         ):
             cached = cls._get_nested_int(usage_map, path)
             if cached is None and usage_obj:
@@ -1412,7 +1309,6 @@ class OpenAICompatProvider(LLMProvider):
             usage_obj,
             ("prompt_tokens_details", "cache_write_tokens"),
         )
-        # An inconsistent cache breakdown must not invalidate a completed reply.
         if (cache_read or 0) + (cache_write or 0) > input_tokens:
             cache_read = cache_write = None
 
@@ -1426,11 +1322,6 @@ class OpenAICompatProvider(LLMProvider):
 
     @staticmethod
     def _get_nested_int(obj: object, path: tuple[str, ...]) -> int | None:
-        """Return a present usage count while preserving explicit zero.
-
-        Supports both dict-key access and attribute access so it works
-        uniformly with raw JSON dicts **and** SDK Pydantic models.
-        """
         current: object = obj
         for segment in path:
             if current is None:
@@ -1506,8 +1397,6 @@ class OpenAICompatProvider(LLMProvider):
             if reasoning_content is None:
                 reasoning_content = m.get("reasoning_content")
 
-        # Deduplicate tool call IDs (same pattern as streaming path)
-        # Some providers reuse the same ID for parallel tool calls.
         _seen_tc_ids: set[str] = set()
         parsed_tool_calls: list[ToolCallRequest] = []
         for tc in raw_tool_calls:
@@ -1665,10 +1554,7 @@ class OpenAICompatProvider(LLMProvider):
             )
             kwargs = await prepare_inline_images(kwargs)
             if self._spec and self._spec.name == "zhipu" and tools and on_tool_call_delta:
-                # Z.AI/GLM keeps streaming tool-call arguments behind an
-                # explicit provider flag.  Pass it through the OpenAI SDK's
-                # extra_body escape hatch so the usual delta.tool_calls path
-                # can surface live file-edit progress.
+                # GLM withholds argument deltas by default, even with stream=True.
                 kwargs.setdefault("extra_body", {})["tool_stream"] = True
             kwargs["stream"] = True
             kwargs["timeout"] = idle_timeout_s
@@ -1699,8 +1585,6 @@ class OpenAICompatProvider(LLMProvider):
                             reasoning = _get(delta_obj, "reasoning_content") or _get(delta_obj, "reasoning")
                             r_text = self._extract_text_content(reasoning)
                             if not r_text:
-                                # Mistral keeps the thinking trace inside the
-                                # content array rather than a separate field.
                                 r_text = self._extract_thinking_content(raw_delta_content)
                             if r_text:
                                 await _emit_chat_delta(on_thinking_delta, r_text)
@@ -1732,9 +1616,6 @@ class OpenAICompatProvider(LLMProvider):
                         try:
                             accumulator.add(chunk, indexed_calls)
                         except Exception as e:
-                            # The old parser ran after streaming: keep its first error,
-                            # but let later callbacks and stream failures take priority.
-                            # A traceback would retain the failed SDK chunk until EOF.
                             parse_error = e.with_traceback(None)
                 if not completed:
                     raise ConnectionError("Model stream ended before a finish reason was received")
@@ -1775,8 +1656,6 @@ class OpenAICompatProvider(LLMProvider):
 
 
     class _ChatStreamAccumulator:
-        """Build one response without retaining the SDK's completed chunks."""
-
         def __init__(self, parser: type[OpenAICompatProvider]) -> None:
             self._parser = parser
             self._content_parts: list[str] = []
@@ -1794,7 +1673,6 @@ class OpenAICompatProvider(LLMProvider):
             })
 
         def indexed_calls(self, calls: list[object]) -> list[tuple[int, object]]:
-            """Keep wire slots; identify fragments by ID, batch position, or last active call."""
             taken = {i for tc in calls if isinstance(i := _get(tc, "index"), int)}
             resolved: list[tuple[int, object]] = []
             for pos, tc in enumerate(calls):
@@ -1887,7 +1765,6 @@ class OpenAICompatProvider(LLMProvider):
             self._usage = cls._extract_usage(chunk_map) or self._usage
 
         def finish(self) -> LLMResponse:
-            # Some providers reuse the same ID for parallel calls.
             seen_ids: set[str] = set()
             for buf in self._tool_calls.values():
                 if not buf["id"] or buf["id"] in seen_ids:

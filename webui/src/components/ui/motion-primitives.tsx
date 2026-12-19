@@ -2,8 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import {
   AnimatePresence,
   MotionGlobalConfig,
-  motion,
-  useAnimationControls,
+  m,
   useReducedMotion,
   type Transition,
 } from "motion/react";
@@ -15,16 +14,17 @@ import {
   MOTION_EASE,
   MOTION_SPRINGS,
   SHAKE_KEYFRAMES,
-  SHAKE_TRANSITION,
 } from "@/components/ui/motion-presets";
 
-/** True when interactive Motion transitions should animate (respects OS reduced-motion). */
+export const loadMotionFeatures = () =>
+  import("@/components/ui/motion-features").then((module) => module.default);
+
 export function useMotionAllowed(): boolean {
   const reduced = useReducedMotion();
   return !reduced && !MotionGlobalConfig.skipAnimations;
 }
 
-export interface BlurMorphProps {
+interface BlurMorphProps {
   contentKey: string | number;
   children: ReactNode;
   className?: string;
@@ -33,10 +33,6 @@ export interface BlurMorphProps {
   transition?: Transition;
 }
 
-/**
- * Crisp blur + scale + opacity crossfade for state labels, icons, and compact panels.
- * Falls back to a direct static wrapper when reduced motion is enabled.
- */
 export function BlurMorph({
   contentKey,
   children,
@@ -60,7 +56,7 @@ export function BlurMorph({
     );
   }
 
-  const Tag = inline ? motion.span : motion.div;
+  const Tag = inline ? m.span : m.div;
   return (
     <AnimatePresence mode="popLayout" initial={false}>
       <Tag
@@ -77,13 +73,12 @@ export function BlurMorph({
   );
 }
 
-export interface MorphCopyIconProps {
+interface MorphCopyIconProps {
   copied: boolean;
   icon?: IconComponent;
   className?: string;
 }
 
-/** Animated Copy/Clipboard <-> Check icon swap with crisp blur/scale confirmation. */
 export function MorphCopyIcon({
   copied,
   icon: IdleIcon = Copy,
@@ -115,17 +110,12 @@ function parseNumericValue(value: number | string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-export interface RollingNumberProps {
+interface RollingNumberProps {
   value: number | string;
-  /** Optional explicit numeric value to decide up/down roll direction for formatted strings like "1.4M". */
   numericValue?: number;
   className?: string;
 }
 
-/**
- * Digit-by-digit vertically rolling numeric readout with tabular alignment and zero
- * horizontal jitter. Preserves exact single-copy textContent for screen readers and tests.
- */
 export function RollingNumber({ value, numericValue, className }: RollingNumberProps) {
   const allowed = useMotionAllowed();
   const display = String(value);
@@ -172,7 +162,7 @@ export function RollingNumber({ value, numericValue, className }: RollingNumberP
             className="relative inline-flex overflow-hidden align-baseline"
           >
             <AnimatePresence mode="popLayout" initial={false}>
-              <motion.span
+              <m.span
                 key={char}
                 initial={{
                   y: direction > 0 ? "80%" : "-80%",
@@ -189,7 +179,7 @@ export function RollingNumber({ value, numericValue, className }: RollingNumberP
                 className="inline-block"
               >
                 {char}
-              </motion.span>
+              </m.span>
             </AnimatePresence>
           </span>
         );
@@ -198,17 +188,13 @@ export function RollingNumber({ value, numericValue, className }: RollingNumberP
   );
 }
 
-export interface AnimatedPresencePanelProps {
+interface AnimatedPresencePanelProps {
   open: boolean;
   children: ReactNode;
   className?: string;
   innerClassName?: string;
 }
 
-/**
- * Smooth height + opacity + slight y reveal for conditional forms, alerts, and sections.
- * Unmounts cleanly when closed; skips animation when reduced motion is active.
- */
 export function AnimatedPresencePanel({
   open,
   children,
@@ -222,7 +208,7 @@ export function AnimatedPresencePanel({
   return (
     <AnimatePresence initial={false}>
       {open ? (
-        <motion.div
+        <m.div
           initial={{ height: 0, opacity: 0, y: -4 }}
           animate={{ height: "auto", opacity: 1, y: 0 }}
           exit={{ height: 0, opacity: 0, y: -4 }}
@@ -230,49 +216,51 @@ export function AnimatedPresencePanel({
           className={cn("overflow-hidden", className)}
         >
           <div className={innerClassName}>{children}</div>
-        </motion.div>
+        </m.div>
       ) : null}
     </AnimatePresence>
   );
 }
 
-export interface ShakeBoxProps {
-  /** Incrementing counter or truthy error string/boolean that triggers a horizontal spring shake. */
+interface ShakeBoxProps {
   trigger: number | string | boolean | null | undefined;
   children: ReactNode;
   className?: string;
 }
 
-/** Tactile horizontal shake container for invalid OTP codes, blocked saves, and form errors. */
 export function ShakeBox({ trigger, children, className }: ShakeBoxProps) {
   const allowed = useMotionAllowed();
-  const controls = useAnimationControls();
+  const boxRef = useRef<HTMLDivElement>(null);
   const prevTrigger = useRef(trigger);
 
   useEffect(() => {
     const changed = prevTrigger.current !== trigger;
     prevTrigger.current = trigger;
     if (!changed || !trigger || !allowed) return;
-    void controls.start({
-      x: [...SHAKE_KEYFRAMES],
-      transition: SHAKE_TRANSITION,
-    });
-  }, [allowed, controls, trigger]);
+    const node = boxRef.current;
+    if (!node || typeof node.animate !== "function") return;
+    const animation = node.animate(
+      SHAKE_KEYFRAMES.map((x) => ({ transform: `translateX(${x}px)` })),
+      { duration: 340, easing: "ease-in-out" },
+    );
+    return () => {
+      animation.cancel();
+    };
+  }, [allowed, trigger]);
 
   return (
-    <motion.div animate={controls} className={className}>
+    <div ref={boxRef} className={className}>
       {children}
-    </motion.div>
+    </div>
   );
 }
 
-export interface SegmentedHighlightProps {
+interface SegmentedHighlightProps {
   layoutId: string;
   className?: string;
   transition?: Transition;
 }
 
-/** Shared-element sliding pill or underline highlight backed by Motion spring layoutId. */
 export function SegmentedHighlight({
   layoutId,
   className,
@@ -283,7 +271,7 @@ export function SegmentedHighlight({
     return <span aria-hidden className={className} />;
   }
   return (
-    <motion.span
+    <m.span
       aria-hidden
       layoutId={layoutId}
       transition={transition}
@@ -292,14 +280,13 @@ export function SegmentedHighlight({
   );
 }
 
-export interface SlideSwapProps {
+interface SlideSwapProps {
   contentKey: string | number;
   direction?: number;
   children: ReactNode;
   className?: string;
 }
 
-/** Directional horizontal slide + subtle blur crossfade for stepped wizards, tabs, and calendars. */
 export function SlideSwap({
   contentKey,
   direction = 1,
@@ -314,7 +301,7 @@ export function SlideSwap({
   return (
     <div className="relative overflow-x-clip">
       <AnimatePresence mode="popLayout" initial={false}>
-        <motion.div
+        <m.div
           key={contentKey}
           initial={{ opacity: 0, x: shift, filter: "blur(2px)" }}
           animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
@@ -323,7 +310,7 @@ export function SlideSwap({
           className={className}
         >
           {children}
-        </motion.div>
+        </m.div>
       </AnimatePresence>
     </div>
   );

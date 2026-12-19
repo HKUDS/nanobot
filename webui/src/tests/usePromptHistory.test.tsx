@@ -10,6 +10,8 @@ import { ThreadViewport, type ThreadViewportHandle } from "@/components/thread/T
 import { ThreadMessages } from "@/components/thread/ThreadMessages";
 import { projectThreadEvents } from "@/lib/thread-event-projection";
 import { projectWebuiThreadMessages } from "@/lib/thread-display-projection";
+import { userPromptAnchors } from "@/components/thread/promptNavigation";
+import { setAppLanguage } from "@/i18n";
 
 vi.mock("@/lib/api", async (original) => ({ ...await original<typeof api>(), fetchPromptIndex: vi.fn(), fetchWebuiThread: vi.fn() }));
 const index = Array.from({ length: 2000 }, (_, i) => ({
@@ -50,7 +52,6 @@ it("opens a cold assistant search hit with one bounded read and keeps the live t
     const navigation = usePromptHistory("a", 1, messages, undefined, selection);
     return <ThreadViewport messages={messages} navigation={navigation} isStreaming />;
   }
-  // Search cursors don't depend on downloading a prompt directory.
   const view = render(<Conversation messages={latest} />, { wrapper: wrapper(false) });
   const region = screen.getByTestId("thread-message-region");
   Object.defineProperties(region, {
@@ -118,7 +119,6 @@ it("marks the folded bubble for a matching live answer slice without reading his
   const messages: UIMessage[] = [latest[0],
     { id: "a", role: "assistant", content: "first part", createdAt: 2001 },
     { id: "b", role: "assistant", content: "second part", createdAt: 2002 },
-    // The selected slice is outside the viewport's initial tail window.
     ...Array.from({ length: 125 }, (_, i) => ({ id: `later-${i}`, role: "user" as const, content: `Later ${i}`, createdAt: 2003 + i })),
   ];
   const selection = { messageId: "b" };
@@ -234,7 +234,7 @@ it("filters silent preset switches, loads bounded windows, and respects host cap
   expect(api.fetchWebuiThread).not.toHaveBeenCalled();
 });
 
-it("reprojects long turns, shows subagent-create fragments, and scans past telemetry-only fragments", async () => {
+it("reprojects long turns, shows tool-progress fragments, and scans past telemetry-only fragments", async () => {
   const events = [
     { event: "user_message" as const, chat_id: "a", projection_id: "u10", turn_id: "long", turn_seq: 1, text: "question", starts_turn: true },
     { event: "stream_end" as const, chat_id: "a", projection_id: "answer-1", turn_id: "long", turn_seq: 2, stream_id: "wire", text: "First", resuming: true, merge_next: true },
@@ -298,12 +298,12 @@ it("reprojects long turns, shows subagent-create fragments, and scans past telem
   const initial = page(10);
   initial.events = [{ event: "user_message", chat_id: "a", projection_id: "u10", turn_id: "long", turn_seq: 1, text: "question", starts_turn: true }];
   initial.page = { ...initial.page, record_range: { turn: 0, start: 0, end: 1 } };
-  const subagentCreate: WebuiThreadPersistedPayload = {
+  const toolProgress: WebuiThreadPersistedPayload = {
     ...page(11),
     events: [{
-      event: "message", chat_id: "a", projection_id: "create", turn_id: "long", turn_seq: 2,
-      kind: "progress", text: 'subagent({"action":"create"})',
-      tool_events: [{ call_id: "create", name: "subagent", phase: "end", arguments: { action: "create" } }],
+      event: "message", chat_id: "a", projection_id: "read-1", turn_id: "long", turn_seq: 2,
+      kind: "progress", text: 'read_file({"path":"notes.md"})',
+      tool_events: [{ call_id: "read-1", name: "read_file", phase: "end", arguments: { path: "notes.md" } }],
     }],
     page: { ...page(11).page, record_range: { turn: 0, start: 1, end: 2 } },
   };
@@ -318,32 +318,32 @@ it("reprojects long turns, shows subagent-create fragments, and scans past telem
   let finish!: (body: WebuiThreadPersistedPayload) => void;
   vi.mocked(api.fetchWebuiThread)
     .mockResolvedValueOnce(initial)
-    .mockResolvedValueOnce(subagentCreate)
+    .mockResolvedValueOnce(toolProgress)
     .mockResolvedValueOnce(hidden)
     .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
-  const taskCreate = renderHook(() => usePromptHistory("a", 1, latest), { wrapper: wrapper() });
-  await waitFor(() => expect(taskCreate.result.current.prompts).toHaveLength(2000));
-  await act(async () => taskCreate.result.current.jump("u10"));
-  const list = render(<ThreadMessages messages={taskCreate.result.current.window!.messages} />);
-  await act(async () => taskCreate.result.current.newer());
-  list.rerender(<ThreadMessages messages={taskCreate.result.current.window!.messages} />);
-  expect(list.getByRole("button", { name: /^Worked/ })).toHaveTextContent(/1 subtask/);
-  expect(taskCreate.result.current.loading).toBe(false);
+  const progressTurn = renderHook(() => usePromptHistory("a", 1, latest), { wrapper: wrapper() });
+  await waitFor(() => expect(progressTurn.result.current.prompts).toHaveLength(2000));
+  await act(async () => progressTurn.result.current.jump("u10"));
+  const list = render(<ThreadMessages messages={progressTurn.result.current.window!.messages} />);
+  await act(async () => progressTurn.result.current.newer());
+  list.rerender(<ThreadMessages messages={progressTurn.result.current.window!.messages} />);
+  expect(list.getByRole("button", { name: /^Worked/ })).toHaveTextContent(/1 lookup/);
+  expect(progressTurn.result.current.loading).toBe(false);
   expect(api.fetchWebuiThread).toHaveBeenLastCalledWith("test", "a", expect.objectContaining({ after: "11" }));
-  const textWithCreate = list.container.textContent;
-  await act(async () => taskCreate.result.current.newer());
-  list.rerender(<ThreadMessages messages={taskCreate.result.current.window!.messages} />);
-  expect(list.container.textContent).toBe(textWithCreate);
-  expect(taskCreate.result.current.loading).toBe(true);
+  const textWithProgress = list.container.textContent;
+  await act(async () => progressTurn.result.current.newer());
+  list.rerender(<ThreadMessages messages={progressTurn.result.current.window!.messages} />);
+  expect(list.container.textContent).toBe(textWithProgress);
+  expect(progressTurn.result.current.loading).toBe(true);
   expect(api.fetchWebuiThread).toHaveBeenLastCalledWith("test", "a", expect.objectContaining({ after: "13" }));
   await act(async () => finish({
     ...page(13),
     events: [{ event: "message", chat_id: "a", projection_id: "answer", turn_id: "long", turn_seq: 4, text: "Visible answer" }],
     page: { has_more_after: false, record_range: { turn: 0, start: 3, end: 4 } },
   }));
-  list.rerender(<ThreadMessages messages={taskCreate.result.current.window!.messages} />);
+  list.rerender(<ThreadMessages messages={progressTurn.result.current.window!.messages} />);
   expect(list.getByText("Visible answer")).toBeVisible();
-  expect(taskCreate.result.current.loading).toBe(false);
+  expect(progressTurn.result.current.loading).toBe(false);
 });
 
 it("retains completion metadata across forward and backward bookkeeping scans", async () => {
@@ -767,4 +767,27 @@ it("reuses the directory across streaming updates and merges legacy, transport, 
   byInput.rerender({ messages, version: 2 });
   await waitFor(() => expect(byInput.result.current.prompts.map((prompt) => prompt.id)).toEqual(["persisted-0", "persisted-1"]));
   expect(byInput.result.current.prompts.map((prompt) => prompt.answerPreview)).toEqual(["Original answer", "Session answer"]);
+});
+
+it("localizes history errors and empty prompt fallback labels in non-English locales", async () => {
+  try {
+    await act(async () => { await setAppLanguage("zh-CN"); });
+    vi.mocked(api.fetchPromptIndex).mockResolvedValueOnce({
+      prompts: [{ id: "blank-1", preview: "   ", answerPreview: "", createdAt: 1, cursor: "0", turnId: "turn-blank-1" }],
+      revision: "localized",
+    });
+    const { result } = renderHook(() => usePromptHistory("a", 1, []), { wrapper: wrapper() });
+    await waitFor(() => expect(result.current.prompts).toHaveLength(1));
+    expect(result.current.prompts[0].label).toBe("第 1 条消息");
+
+    vi.mocked(api.fetchWebuiThread).mockResolvedValueOnce(null);
+    await act(async () => result.current.jump("blank-1"));
+    expect(result.current.error).toBe("历史记录已不可用");
+
+    const localAnchors = userPromptAnchors([{ id: "u-empty", role: "user", content: "", createdAt: 1 }]);
+    expect(localAnchors[0].label).toBe("第 1 条消息");
+    expect(localAnchors[0].preview).toBe("第 1 条消息");
+  } finally {
+    await act(async () => { await setAppLanguage("en"); });
+  }
 });

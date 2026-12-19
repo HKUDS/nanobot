@@ -8,7 +8,6 @@ from nanobot.cli import stream
 
 @pytest.fixture(autouse=True)
 def fixed_arrival_time():
-    # Keep a burst inside one refresh window without changing asyncio's timer clock.
     with patch.object(stream, "time") as clock:
         clock.monotonic.return_value = 0.0
         yield

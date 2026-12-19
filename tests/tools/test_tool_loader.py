@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import shutil
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -36,7 +35,6 @@ def test_tool_base_defaults_and_context_defaults():
 
     ctx = ToolContext(config=None, workspace="/tmp")
     assert ctx.bus is None
-    assert ctx.subagent_manager is None
     assert ctx.cron_service is None
     assert ctx.exec_session_manager is None
     assert ctx.provider_snapshot_loader is None
@@ -52,12 +50,11 @@ def test_tool_discovery_and_loader_wiring(tmp_path):
     from nanobot.agent.tools.shell import ExecToolConfig
     from nanobot.config.schema import ToolsConfig
 
-    # 1. Discovery finds concrete tools and excludes abstract, MCP, and private classes
     discovered = ToolLoader().discover()
     class_names = {cls.__name__ for cls in discovered}
     for expected in (
         "ApplyPatchTool", "ExecTool", "CliAppsTool", "MessageTool",
-        "LearnAboutRuntimeTool", "SubagentTool", "ExecSessionTool",
+        "LearnAboutRuntimeTool", "ExecSessionTool",
     ):
         assert expected in class_names
     for excluded in ("_FsTool", "_SearchTool", "MCPToolWrapper", "MCPResourceWrapper", "MCPPromptWrapper"):
@@ -65,13 +62,11 @@ def test_tool_discovery_and_loader_wiring(tmp_path):
     for cls in discovered:
         assert not cls.__name__.startswith("_")
 
-    # 2. Loader registers exec with real ToolsConfig and wires shared ExecSessionManager
     manager = ExecSessionManager()
     ctx = ToolContext(
         config=ToolsConfig(),
         workspace=str(tmp_path),
         bus=None,
-        subagent_manager=SimpleNamespace(get_running_count=lambda: 0, max_concurrent_subagents=4),
         cron_service=None,
         exec_session_manager=manager,
         timezone="UTC",
@@ -86,7 +81,6 @@ def test_tool_discovery_and_loader_wiring(tmp_path):
     definition_names = {d["function"]["name"] for d in registry.get_definitions()}
     assert "exec_session" in definition_names and "write_stdin" not in definition_names
 
-    # 3. Loader preserves caller-supplied tool instance
     custom_tool = ReadFileTool(workspace=tmp_path / "custom-root")
     reg_custom = ToolRegistry()
     reg_custom.register(custom_tool)
@@ -96,7 +90,6 @@ def test_tool_discovery_and_loader_wiring(tmp_path):
     assert reg_custom.get("read_file") is custom_tool
     assert "read_file" not in reg_custom_names
 
-    # 4. Loader registers full builtin set when dependencies are provided
     mock_config = MagicMock()
     mock_config.exec = ExecToolConfig(max_runtime=60)
     mock_config.restrict_to_workspace = False
@@ -110,7 +103,6 @@ def test_tool_discovery_and_loader_wiring(tmp_path):
         config=mock_config,
         workspace="/tmp",
         bus=MagicMock(),
-        subagent_manager=MagicMock(),
         cron_service=MagicMock(),
         timezone="UTC",
         runtime_control=MagicMock(),
@@ -120,7 +112,7 @@ def test_tool_discovery_and_loader_wiring(tmp_path):
         "read_file", "write_file", "apply_patch", "list_dir",
         "exec", "exec_session", "list_exec_sessions",
         "web_search", "web_fetch",
-        "message", "subagent", "cron", "learn_about_runtime",
+        "message", "cron", "learn_about_runtime",
     }
     expected_tools.update({"rg"} if shutil.which("rg") else {"find_files", "grep"})
     assert expected_tools <= set(full_registered), f"Missing tools: {expected_tools - set(full_registered)}"
@@ -154,18 +146,11 @@ async def test_builtin_tool_config_enablement_and_factories():
     from nanobot.agent.tools.learn_about_runtime import LearnAboutRuntimeTool
     from nanobot.agent.tools.message import MessageTool
     from nanobot.agent.tools.shell import ExecTool, ExecToolConfig
-    from nanobot.agent.tools.subagent import SubagentTool
     from nanobot.agent.tools.web import WebFetchTool, WebSearchTool, WebToolsConfig
     from nanobot.config.schema import ProviderConfig, ProvidersConfig, ToolsConfig
 
-    # Message & Subagent
     assert isinstance(MessageTool.create(ToolContext(config=MagicMock(), workspace="/tmp", bus=MagicMock())), MessageTool)
-    assert isinstance(
-        SubagentTool.create(ToolContext(config=MagicMock(), workspace="/tmp", subagent_manager=MagicMock())),
-        SubagentTool,
-    )
 
-    # Cron
     assert CronTool.enabled(ToolContext(config=MagicMock(), workspace="/tmp", cron_service=None)) is False
     cron_ctx = ToolContext(
         config=MagicMock(), workspace="/tmp", cron_service=MagicMock(), timezone="Asia/Shanghai",
@@ -173,7 +158,6 @@ async def test_builtin_tool_config_enablement_and_factories():
     assert CronTool.enabled(cron_ctx) is True
     assert isinstance(CronTool.create(cron_ctx), CronTool)
 
-    # Exec
     assert ExecTool.config_cls() is ExecToolConfig and ExecTool.config_key == "exec"
     exec_cfg = MagicMock()
     exec_cfg.exec.enable = True
@@ -193,7 +177,6 @@ async def test_builtin_tool_config_enablement_and_factories():
     for name in ("max_runtime", "timeout"):
         assert real_exec.parameters["properties"][name]["maximum"] == 900
 
-    # Web search & fetch
     assert WebSearchTool.config_key == "web" and WebSearchTool.config_cls() is WebToolsConfig
     assert WebFetchTool.config_key == "web" and WebFetchTool.config_cls() is WebToolsConfig
     web_cfg = MagicMock()
@@ -209,7 +192,6 @@ async def test_builtin_tool_config_enablement_and_factories():
     web_cfg.web.enable = False
     assert WebSearchTool.enabled(web_ctx) is False
 
-    # Image generation
     assert ImageGenerationTool.config_key == "image_generation"
     assert ImageGenerationTool.config_cls() is ImageGenerationToolConfig
     img_cfg = MagicMock()
@@ -225,7 +207,6 @@ async def test_builtin_tool_config_enablement_and_factories():
     img_cfg.image_generation.enabled = False
     assert ImageGenerationTool.enabled(img_ctx) is False
 
-    # Only the host's snapshot capability controls availability, not old profile flags.
     config = ToolsConfig.model_validate({"my": {"enable": False}, "learnAboutRuntime": {"enable": False}})
     assert not LearnAboutRuntimeTool.enabled(ToolContext(config=config, workspace="/tmp"))
     ctx = ToolContext(config=config, workspace="/tmp", runtime_control=MagicMock())

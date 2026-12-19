@@ -6,6 +6,7 @@ import {
   isGenericRepositoryLogoUrl,
   logoFallbackUrls,
   providerBrand,
+  providerLogoSurface,
 } from "@/lib/provider-brand";
 
 describe("provider brand logos", () => {
@@ -106,5 +107,25 @@ describe("provider brand logos", () => {
     expect(isGenericRepositoryLogoUrl("https://github.com/favicon.ico")).toBe(true);
     expect(isGenericRepositoryLogoUrl("https://raw.githubusercontent.com/org/repo/logo.svg")).toBe(false);
     expect(isGenericRepositoryLogoUrl("https://blender.org/favicon.ico")).toBe(false);
+  });
+
+  it("classifies primary brand logo surfaces and falls back to plate on proxy URLs", () => {
+    for (const provider of ["openai", "openai_codex", "anthropic", "github_copilot"]) {
+      const brand = providerBrand(provider)!;
+      expect(providerLogoSurface(brand, brand.logoUrl), provider).toBe("monochrome");
+      expect(providerLogoSurface(brand, brand.logoUrls[1]), `${provider} fallback`).toBe("plate");
+    }
+    for (const provider of ["deepseek", "gemini", "openrouter"]) {
+      const brand = providerBrand(provider)!;
+      expect(providerLogoSurface(brand, brand.logoUrl), provider).toBe("mark");
+      expect(providerLogoSurface(brand, brand.logoUrls[1]), `${provider} fallback`).toBe("plate");
+    }
+    const moonshot = providerBrand("moonshot")!;
+    expect(providerLogoSurface(moonshot, moonshot.logoUrl)).toBe("tile");
+    expect(providerLogoSurface(moonshot, moonshot.logoUrls[1])).toBe("plate");
+
+    const kimi = providerBrand("kimi_coding")!;
+    expect(providerLogoSurface(kimi, kimi.logoUrl)).toBe("plate");
+    expect(providerLogoSurface(null, null)).toBe("plate");
   });
 });

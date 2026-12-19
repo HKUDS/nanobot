@@ -53,4 +53,40 @@ describe("tool renderers", () => {
       arguments: { task: "Simplify the fallback provider implementation" },
     })).toBe("  ✓ Delegated  Simplify the fallback provider implementation")
   })
+
+  test("formats clock read, wait, early wakeup, and error phases with local time", () => {
+    const readDate = new Date(2026, 11, 18, 17, 52, 12)
+    const utc = `${readDate.toISOString().slice(0, 19).replace("T", " ")} UTC`
+    expect(renderToolEvent({ phase: "start", name: "clock", arguments: {} }))
+      .toBe("  › Checking time")
+    expect(renderToolEvent({
+      phase: "end",
+      name: "clock",
+      arguments: {},
+      result: utc,
+    })).toBe("  ✓ Checked time  17:52:12")
+
+    expect(renderToolEvent({ phase: "start", name: "clock", arguments: { sleep_seconds: 30 } }))
+      .toBe("  › Waiting  30s")
+    expect(renderToolEvent({
+      phase: "end",
+      name: "clock",
+      arguments: { sleep_seconds: 30 },
+      result: utc,
+      elapsed_ms: 30_000,
+    })).toBe("  ✓ Waited  30s")
+    expect(renderToolEvent({
+      phase: "end",
+      name: "clock",
+      arguments: { sleep_seconds: 60 },
+      result: `Interrupted by pending input at ${utc}`,
+      elapsed_ms: 8_140,
+    })).toBe("  ✓ Wait interrupted  8s")
+    expect(renderToolEvent({
+      phase: "error",
+      name: "clock",
+      arguments: { sleep_seconds: 9999 },
+      error: "sleep_seconds must be <= 3600",
+    })).toBe("  × Wait failed  sleep_seconds must be <= 3600")
+  })
 })

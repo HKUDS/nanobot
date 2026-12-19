@@ -1,5 +1,3 @@
-"""TTY repair shared by foreground launchers without loading the interactive CLI."""
-
 import os
 import sys
 from contextlib import suppress
@@ -8,7 +6,6 @@ from loguru import logger
 
 
 def ensure_interactive_tty_mode() -> None:
-    """Restore interactive line input after a raw-mode TTY leak."""
     try:
         fd = sys.stdin.fileno()
         if not os.isatty(fd):

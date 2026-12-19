@@ -43,6 +43,20 @@ def test_nested_parameter_names_and_descriptions_are_searchable() -> None:
     assert index.search("zipcode") == [tool.name]
 
 
+def test_search_finds_fields_in_the_condition_and_both_branches() -> None:
+    tool = _tool("mcp_shop_quote", mode={"enum": ["delivery", "pickup"]})
+    tool.parameters.update({
+        "if": {"properties": {"mode": {"const": "delivery", "description": "Fulfillment method"}}},
+        "then": {"properties": {"postalCode": {"description": "Recipient zipcode"}}},
+        "else": {"properties": {"lockerId": {"type": "string"}}},
+    })
+    index = ToolSearchIndex([tool])
+
+    for query in ("mode", "postalCode", "zipcode", "lockerId", "fulfillment"):
+        assert index.search(query) == [tool.name], query
+    assert index.search("pickup") == []
+
+
 def test_rare_term_outweighs_common_server_name_and_ties_are_stable() -> None:
     tools = [_tool(f"mcp_docs_{verb}") for verb in ("add", "get", "list", "put", "read")]
     ledger = _tool("mcp_bank_lookup", "Retrieve the ledger")

@@ -26,24 +26,18 @@ def _display_location_part(part: ConfigPathPart) -> str:
 
 @dataclass(frozen=True)
 class ConfigIssue:
-    """One actionable configuration problem."""
-
     path: tuple[ConfigPathPart, ...]
     message: str
 
     @property
     def location(self) -> str:
-        # Pydantic locations can contain user-controlled mapping keys. Only
-        # render conventional config identifiers so credential-bearing URLs
-        # and other free-form values cannot leak through a redacted error.
         if not self.path:
             return "<root>"
+        # Pydantic locations can include arbitrary mapping keys, even URLs with credentials.
         return ".".join(_display_location_part(part) for part in self.path)
 
 
 class ConfigLoadError(ValueError):
-    """A structured, user-safe configuration loading failure."""
-
     def __init__(
         self,
         path: Path,
@@ -71,7 +65,6 @@ class ConfigLoadError(ValueError):
 def validation_issues(
     error: ValidationError,
 ) -> tuple[ConfigIssue, ...]:
-    """Convert Pydantic details to actionable messages without exposing input values."""
     issues: list[ConfigIssue] = []
     for detail in error.errors(
         include_url=False,
@@ -93,10 +86,8 @@ def _friendly_validation_message(message: str, code: str) -> str:
         return "Unknown setting."
     if code == "missing":
         return "This setting is required."
+    # include_input=False doesn't redact a value interpolated into a validator's message.
     if code in {"assertion_error", "value_error"}:
-        # Custom ValueError/AssertionError validators may interpolate the
-        # rejected value. Static user-safe rules should raise
-        # PydanticCustomError with a dedicated code instead.
         return "Value does not satisfy this setting's requirements."
     if message.startswith("Value error, "):
         message = message.removeprefix("Value error, ")

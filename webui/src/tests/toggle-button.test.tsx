@@ -13,7 +13,14 @@ describe("ToggleButton", () => {
     const toggle = screen.getByRole("switch", { name: "Feature" });
     expect(toggle).toBeChecked();
     expect(toggle).toHaveClass("h-5", "w-9", "bg-foreground", "after:h-11", "after:w-11");
-    expect(toggle.firstElementChild).toHaveClass("h-4", "w-4", "bg-background", "translate-x-[16px]");
+    expect(toggle.firstElementChild).toHaveClass(
+      "h-4",
+      "w-4",
+      "bg-background",
+      "translate-x-[16px]",
+      "rtl:-translate-x-[16px]",
+      "rtl:origin-left",
+    );
 
     fireEvent.click(toggle);
     expect(onChange).toHaveBeenLastCalledWith(false);
@@ -21,7 +28,7 @@ describe("ToggleButton", () => {
     expect(toggle).not.toBeChecked();
     expect(toggle).toHaveClass("h-5", "w-9", "bg-muted-foreground/25");
     expect(toggle).not.toHaveClass("bg-foreground");
-    expect(toggle.firstElementChild).toHaveClass("translate-x-0");
+    expect(toggle.firstElementChild).toHaveClass("translate-x-0", "rtl:origin-right");
     fireEvent.click(toggle);
     expect(onChange).toHaveBeenLastCalledWith(true);
   });

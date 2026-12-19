@@ -40,8 +40,6 @@ async def test_exec_session_hard_timeout_kills_process_tree_without_polling(tmp_
         sid = _session_id(initial)
         session = manager._sessions[sid]
 
-        # Waiting on the OS process must not need another nanobot tool call to enforce
-        # the deadline. The child inherits the pipes, so an orphan would also delay EOF.
         await asyncio.wait_for(session.process.wait(), timeout=6)
         await asyncio.wait_for(
             asyncio.gather(session._stdout_task, session._stderr_task), timeout=2,

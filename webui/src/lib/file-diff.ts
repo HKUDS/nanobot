@@ -9,7 +9,7 @@ export interface RenderableFileDiffLine {
   content: string;
 }
 
-export interface RenderableFileDiffHunk {
+interface RenderableFileDiffHunk {
   old_start: number;
   old_lines: number;
   new_start: number;

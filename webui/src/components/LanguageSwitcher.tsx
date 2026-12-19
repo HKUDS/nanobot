@@ -30,7 +30,7 @@ export function LanguageSwitcher({ className }: { className?: string }) {
               if (option.code !== currentLocale()) return;
               if (event.key === "Enter") persistLocale(option.code);
               if (event.key === " ") {
-                // Radix prevents the space key only when it selects, not during typeahead.
+                // Radix prevents Space for selection but not for typeahead.
                 queueMicrotask(() => { if (event.defaultPrevented) persistLocale(option.code); });
               }
             }}

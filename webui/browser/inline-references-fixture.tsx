@@ -80,7 +80,7 @@ export function InlineReferencesFixture() {
   return <ThemeProvider theme={theme}>
     <main className="mx-auto h-full max-w-[var(--content-column-width)] space-y-6 overflow-y-auto p-4">
       {[answer, ...sent].map(message => <MessageBubble key={message.id} message={message} slashCommands={commands} />)}
-      <ThreadComposer compactWhenIdle sessions={[session, longSession]} cliApps={cliApps} mcpPresets={mcpPresets} modelLabel="Fixture" persistDraft={false} slashCommands={commands} skills={skills}
+      <ThreadComposer autoFocus={false} sessions={[session, longSession]} cliApps={cliApps} mcpPresets={mcpPresets} modelLabel="Fixture" persistDraft={false} slashCommands={commands} skills={skills}
         onSend={(text, _media, options) => setSent(current => [...current, {
           id: `sent-${current.length}`, role: "user", content: text, createdAt: current.length + 2,
         }, ...(options?.userShell ? [{

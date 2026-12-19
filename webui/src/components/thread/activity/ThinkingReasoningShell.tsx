@@ -14,6 +14,7 @@ import {
 } from "react";
 import { ChevronRight } from "@/icons";
 
+import { RollingNumber } from "@/components/ui/motion-primitives";
 import { cn } from "@/lib/utils";
 import { DiffViewportContext } from "./DiffViewportContext";
 import { TrajectoryMiniGraph } from "./TrajectoryMiniGraph";
@@ -23,7 +24,9 @@ export type ThinkingReasoningStatus = "active" | "done" | "stopped" | "error";
 
 export interface ThinkingReasoningHeaderSnapshot {
   label: string;
+  elapsed?: { text: string; ms: number };
   accessibleLabel?: string;
+  announcement?: string;
   summary?: ReactNode;
 }
 
@@ -97,6 +100,12 @@ export const ThinkingReasoningShell = memo(function ThinkingReasoningShell({
   const scrollRafRef = useRef<number | null>(null);
   const scrollLastTsRef = useRef<number>(0);
   const triggerFollowRef = useRef<(() => void) | null>(null);
+  const userScrollPauseRef = useRef<(() => void) | null>(null);
+  const railDraggingRef = useRef(false);
+  const onRailUserScroll = useCallback(() => userScrollPauseRef.current?.(), []);
+  const onRailDraggingChange = useCallback((nextDragging: boolean) => {
+    railDraggingRef.current = nextDragging;
+  }, []);
   if (expanded && !hasExpanded) setHasExpanded(true);
 
   const status: ThinkingReasoningStatus = providedStatus ?? (active ? "active" : "done");
@@ -157,7 +166,6 @@ export const ThinkingReasoningShell = memo(function ThinkingReasoningShell({
       const prevTs = scrollLastTsRef.current || now - 16;
       const dt = Math.min(48, Math.max(4, now - prevTs));
       scrollLastTsRef.current = now;
-      // Critically damped exponential glide (~270ms settle) paced to match incremental graph growth.
       const factor = 1 - Math.exp(-dt / 90);
       const nextTop = scrollNode.scrollTop + Math.max(0.85, remaining * factor);
       setScrollPosition(Math.min(maxScroll, nextTop));
@@ -172,7 +180,6 @@ export const ThinkingReasoningShell = memo(function ThinkingReasoningShell({
         syncMetrics();
         return;
       }
-      // Instant snap under reduced motion or non-browser test environments (e.g. jsdom).
       if (prefersReducedMotion() || typeof ResizeObserver === "undefined") {
         cancelGlide();
         setScrollPosition(maxScroll);
@@ -194,6 +201,13 @@ export const ThinkingReasoningShell = memo(function ThinkingReasoningShell({
       programmaticScrollTopRef.current = null;
     };
 
+    const handleRailUserScroll = () => {
+      followBottomRef.current = false;
+      pinOnceOnCompletionRef.current = false;
+      handleUserInterrupt();
+    };
+    userScrollPauseRef.current = handleRailUserScroll;
+
     const handleWheel = (event: WheelEvent) => {
       if (event.deltaY < 0) {
         followBottomRef.current = false;
@@ -214,7 +228,7 @@ export const ThinkingReasoningShell = memo(function ThinkingReasoningShell({
         }
       }
       const distFromBottom = scrollHeight - clientHeight - scrollTop;
-      if (distFromBottom <= STICKY_BOTTOM_THRESHOLD_PX) {
+      if (!railDraggingRef.current && distFromBottom <= STICKY_BOTTOM_THRESHOLD_PX) {
         followBottomRef.current = true;
       } else if (scrollTop < lastScrollTopRef.current - 1) {
         followBottomRef.current = false;
@@ -234,6 +248,8 @@ export const ThinkingReasoningShell = memo(function ThinkingReasoningShell({
     scrollNode.addEventListener("touchstart", handleUserInterrupt, { passive: true });
     return () => {
       triggerFollowRef.current = null;
+      userScrollPauseRef.current = null;
+      railDraggingRef.current = false;
       cancelGlide();
       observer?.disconnect();
       scrollNode.removeEventListener("scroll", handleScroll);
@@ -344,6 +360,8 @@ export const ThinkingReasoningShell = memo(function ThinkingReasoningShell({
                 scrollHeight={scrollMetrics.scrollHeight}
                 clientHeight={scrollMetrics.clientHeight}
                 markers={minimapMarkers ?? EMPTY_MINIMAP_MARKERS}
+                onUserScroll={onRailUserScroll}
+                onDraggingChange={onRailDraggingChange}
               />
             ) : null}
           </div>
@@ -409,30 +427,47 @@ const ThinkingReasoningHeaderTrigger = memo(function ThinkingReasoningHeaderTrig
   const resolvedLabel = resolvedHeader ? resolvedHeader.label : (label ?? "");
   const resolvedAccessibleLabel = resolvedHeader ? resolvedHeader.accessibleLabel : accessibleLabel;
   const resolvedSummary = resolvedHeader ? resolvedHeader.summary : summary;
+  const elapsed = resolvedHeader?.elapsed;
+  const liveAnnouncement = active ? (resolvedHeader?.announcement ?? resolvedLabel) : "";
+  const prevAnnouncementRef = useRef(liveAnnouncement);
+  const [announcedStatus, setAnnouncedStatus] = useState("");
+
+  useEffect(() => {
+    if (!active) {
+      prevAnnouncementRef.current = "";
+      setAnnouncedStatus("");
+      return;
+    }
+    if (liveAnnouncement && liveAnnouncement !== prevAnnouncementRef.current) {
+      prevAnnouncementRef.current = liveAnnouncement;
+      setAnnouncedStatus(liveAnnouncement);
+    }
+  }, [active, liveAnnouncement]);
 
   const headerClassName = cn(
     "group/activity-trigger touch-target inline-flex h-7 min-w-0 max-w-full items-center gap-2 rounded-compact px-1.5",
     compactPreview && "col-start-1 row-start-1",
   );
-  const labelClassName = "min-w-0 overflow-clip text-ellipsis whitespace-nowrap text-[12.5px] font-medium leading-4 tracking-[-0.005em] tabular-nums";
+  const labelTone = cn(
+    "transition-colors duration-150",
+    status === "error"
+      ? "text-destructive/85"
+      : status === "stopped"
+        ? "text-[var(--traj-stopped)]"
+        : expanded && !active
+          ? "text-foreground/80 group-hover/activity-trigger:text-foreground"
+          : "text-muted-foreground group-hover/activity-trigger:text-foreground",
+  );
 
   const headerLabel = (
-    <span
-      data-sheen-text={active ? resolvedLabel : undefined}
-      className={cn(
-        labelClassName,
-        "transition-colors duration-150",
-        status === "error"
-          ? "text-destructive/85"
-          : status === "stopped"
-            ? "text-[var(--traj-stopped)]"
-            : expanded
-              ? "text-foreground/80 group-hover/activity-trigger:text-foreground"
-              : "text-muted-foreground group-hover/activity-trigger:text-foreground",
-        active && "streaming-text-sheen",
-      )}
-    >
-      {resolvedLabel}
+    <span className="min-w-0 overflow-clip text-ellipsis whitespace-nowrap text-[12.5px] font-medium leading-4 tracking-[-0.005em] tabular-nums">
+      <span
+        data-sheen-text={active ? resolvedLabel : undefined}
+        className={cn("inline-block max-w-full truncate align-bottom", labelTone, active && "streaming-text-sheen")}
+      >
+        {resolvedLabel}
+      </span>
+      {elapsed && <> <RollingNumber className={labelTone} value={elapsed.text} numericValue={elapsed.ms} /></>}
     </span>
   );
 
@@ -464,38 +499,48 @@ const ThinkingReasoningHeaderTrigger = memo(function ThinkingReasoningHeaderTrig
     </>
   );
 
-  const resolvedAriaLabel = resolvedAccessibleLabel ?? resolvedLabel;
+  const resolvedAriaLabel = resolvedAccessibleLabel ?? (elapsed ? `${resolvedLabel} ${elapsed.text}` : resolvedLabel);
+  const liveRegion = (
+    <span className="sr-only" aria-live="polite" aria-atomic="true">
+      {announcedStatus}
+    </span>
+  );
 
   if (hasDetails) {
     return (
-      <button
-        type="button"
-        data-thread-disclosure=""
-        data-expanded={expanded || undefined}
-        className={cn(
-          "activity-shell-trigger",
-          headerClassName,
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        )}
-        onClick={onToggle}
-        aria-expanded={expanded}
-        aria-controls={contentId}
-        aria-label={expanded && collapseLabel ? `${resolvedAriaLabel}, ${collapseLabel}` : resolvedAriaLabel}
-        aria-live={active ? "polite" : undefined}
-      >
-        {headerContent}
-      </button>
+      <>
+        <button
+          type="button"
+          data-thread-disclosure=""
+          data-expanded={expanded || undefined}
+          className={cn(
+            "activity-shell-trigger",
+            headerClassName,
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          )}
+          onClick={onToggle}
+          aria-expanded={expanded}
+          aria-controls={contentId}
+          aria-label={expanded && collapseLabel ? `${resolvedAriaLabel}, ${collapseLabel}` : resolvedAriaLabel}
+        >
+          {headerContent}
+        </button>
+        {liveRegion}
+      </>
     );
   }
 
   return (
-    <div
-      className={headerClassName}
-      role="status"
-      aria-label={resolvedAriaLabel}
-      aria-live={active ? "polite" : undefined}
-    >
-      {headerContent}
-    </div>
+    <>
+      <div
+        className={headerClassName}
+        role="status"
+        aria-live="off"
+        aria-label={resolvedAriaLabel}
+      >
+        {headerContent}
+      </div>
+      {liveRegion}
+    </>
   );
 });

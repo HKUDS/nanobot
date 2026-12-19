@@ -15,13 +15,6 @@ def convert_messages(
     *,
     preserve_reasoning: bool = False,
 ) -> tuple[str, list[dict[str, Any]]]:
-    """Convert Chat Completions messages to Responses API input items.
-
-    Returns ``(system_prompt, input_items)`` where *system_prompt* is extracted
-    from any ``system`` role message and *input_items* is the Responses API
-    ``input`` array. Provider-generated item IDs are deliberately omitted:
-    Chat history may be replayed through a different provider connection.
-    """
     system_prompt = ""
     input_items: list[dict[str, Any]] = []
     for idx, msg in enumerate(messages):
@@ -73,11 +66,6 @@ def convert_messages(
 
 
 def convert_user_message(content: Any) -> dict[str, Any]:
-    """Convert a user message's content to Responses API format.
-
-    Handles plain strings, ``text`` blocks -> ``input_text``, and
-    ``image_url`` blocks -> ``input_image``.
-    """
     if isinstance(content, str):
         return {"role": "user", "content": [{"type": "input_text", "text": content}]}
     if isinstance(content, list):
@@ -106,14 +94,6 @@ def convert_user_message(content: Any) -> dict[str, Any]:
 
 
 def convert_tool_output(content: Any) -> str | list[dict[str, Any]]:
-    """Convert a tool result to Responses API function-call output content.
-
-    The Responses API accepts text, image, and file blocks as function tool
-    output. Nanobot's file tools use Chat Completions-style ``text`` and
-    ``image_url`` blocks for image reads; serializing those blocks as JSON
-    turns the image into inert text and can make the request unnecessarily
-    large. Preserve supported multimodal blocks and strip internal metadata.
-    """
     if isinstance(content, str):
         return content
     if isinstance(content, list):
@@ -180,7 +160,6 @@ def convert_tool_output(content: Any) -> str | list[dict[str, Any]]:
 
 
 def convert_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Convert OpenAI function-calling tool schema to Responses API flat format."""
     converted: list[dict[str, Any]] = []
     for tool in tools:
         fn = _as_json_object(tool.get("function")) or {} if tool.get("type") == "function" else tool
@@ -194,17 +173,13 @@ def convert_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "name": name,
             "description": fn.get("description") or "",
             "parameters": params if isinstance(params, dict) else {},
-            # Responses may make optional fields required when strict is omitted.
+            # Omitting strict lets Responses turn optional parameters into required ones.
             "strict": strict if isinstance(strict, bool) else False,
         })
     return converted
 
 
 def split_tool_call_id(tool_call_id: Any) -> tuple[str, str | None]:
-    """Split a compound ``call_id|item_id`` string.
-
-    Returns ``(call_id, item_id)`` where *item_id* may be ``None``.
-    """
     if isinstance(tool_call_id, str) and tool_call_id:
         if "|" in tool_call_id:
             call_id, item_id = tool_call_id.split("|", 1)

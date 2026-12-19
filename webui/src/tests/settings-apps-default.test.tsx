@@ -73,6 +73,9 @@ describe("Apps default filter", () => {
     expect(mcpHeading).toBeInTheDocument();
     expect(mcpHeading.closest("article")).toHaveClass("settings-hover");
     expect(screen.getByRole("heading", { name: "Example Plugin" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Example Plugin" }).parentElement).toHaveClass(
+      "flex-col", "items-start", "sm:flex-row", "sm:items-baseline",
+    );
   });
 
   it("preserves a manual choice while MCP loads, then defaults to the cached Ready items on re-entry", async () => {

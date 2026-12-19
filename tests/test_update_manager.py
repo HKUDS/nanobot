@@ -65,7 +65,7 @@ def test_pipx_named_wheel_preserves_extras_without_recording_credential_url(tmp_
 def test_older_pipx_receipt_keeps_extras_and_pin_without_metadata_migration(tmp_path):
     record = pipx_record(pinned=True, package_or_url="nanobot-ai[webui] @ file:///private/nanobot.whl")
     record["pipx_metadata_version"] = "0.5"
-    del record["backend"]  # pipx 1.7.1 only had the pip backend.
+    del record["backend"]
     policy = read(tmp_path, "pipx", record)
     assert policy.backend == "pip"
     assert policy.extras == ["webui"]
@@ -112,8 +112,6 @@ requirements = [{ name = "nanobot-ai", directory = "/private/checkout", editable
 
 
 def test_uv_wheel_url_is_not_misrepresented_as_an_overridable_registry_requirement(tmp_path):
-    # A real uv tool upgrade retains this URL even when a newer wheel is passed.
-    # Refuse before shutdown instead of discovering an offline-cache miss afterwards.
     policy = read(tmp_path, "uv", '''[tool]
 requirements = [{ name = "nanobot-ai", url = "https://example.invalid/nanobot_ai-0.3.5-py3-none-any.whl" }]
 ''')

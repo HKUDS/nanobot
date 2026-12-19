@@ -13,7 +13,7 @@ import pytest
 from nanobot.agent.tools import web as web_module
 from nanobot.agent.tools.registry import is_tool_error_result
 from nanobot.agent.tools.web import WebFetchTool
-from nanobot.config.schema import WebFetchConfig
+from nanobot.agent.tools.web_config import WebFetchConfig
 from nanobot.execution.http import open_redirected_get
 from nanobot.security.network import PinnedDNSAsyncTransport, validate_url_target
 from nanobot.security.workspace_access import (
@@ -30,8 +30,6 @@ _PROXY_ENV_VARS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "http
 def _clear_proxy_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (*_PROXY_ENV_VARS, "NO_PROXY", "no_proxy"):
         monkeypatch.delenv(name, raising=False)
-    # getproxies() falls back to OS-level proxy settings (e.g. the Windows
-    # registry) when no environment variables are set; keep tests hermetic.
     monkeypatch.setattr("nanobot.security.network.getproxies", getproxies_environment)
 
 
@@ -43,8 +41,7 @@ def _fake_resolve_public(hostname, port, family=0, type_=0):
     return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 0))]
 
 
-def _patch_web_fetch_fake_client(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
-    client_kwargs: list[dict] = []
+def _patch_web_fetch_fake_client(monkeypatch: pytest.MonkeyPatch) -> None:
     client_type = httpx.AsyncClient
 
     def reply(request: httpx.Request) -> httpx.Response:
@@ -55,17 +52,14 @@ def _patch_web_fetch_fake_client(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
         return httpx.Response(200, text="# Example\n\nHello")
 
     def client(**kwargs):
-        client_kwargs.append(kwargs)
         return client_type(transport=httpx.MockTransport(reply))
 
     monkeypatch.setattr(web_module.httpx, "AsyncClient", client)
     monkeypatch.setattr(web_module, "PinnedDNSAsyncTransport", lambda: object())
-    return client_kwargs
 
 
 @pytest.mark.asyncio
 async def test_web_fetch_blocks_private_ips_localhost_and_dns_rebind(tmp_path, monkeypatch):
-    # Private IP blocked both directly and with configured proxy
     for proxy in (None, "http://config-proxy.example:7890"):
         tool = WebFetchTool(proxy=proxy)
         with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_private):
@@ -75,7 +69,6 @@ async def test_web_fetch_blocks_private_ips_localhost_and_dns_rebind(tmp_path, m
         assert "error" in data
         assert "private" in data["error"].lower() or "blocked" in data["error"].lower()
 
-    # Localhost blocked both in default and full workspace scopes
     def _resolve_localhost(hostname, port, family=0, type_=0):
         return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("127.0.0.1", 0))]
 
@@ -92,7 +85,6 @@ async def test_web_fetch_blocks_private_ips_localhost_and_dns_rebind(tmp_path, m
         reset_workspace_scope(token)
     assert is_tool_error_result(result) and "error" in json.loads(result)
 
-    # Concurrent safe redirect requests use independent pinned DNS
     public_ips = {"a.example": "93.184.216.34", "b.example": "93.184.216.35"}
     concurrent_calls: dict[str, int] = {host: 0 for host in public_ips}
     seen: dict[str, str] = {}
@@ -126,7 +118,6 @@ async def test_web_fetch_blocks_private_ips_localhost_and_dns_rebind(tmp_path, m
     assert seen == {"https://a.example/": "93.184.216.34", "https://b.example/": "93.184.216.35"}
     assert concurrent_calls == {"a.example": 2, "b.example": 2}
 
-    # No fallback to Jina/Readability after pinned DNS rebind rejection
     rebind_calls = {"evil.example": 0}
 
     def _rebinding_resolver(hostname, port, family=0, type_=0, proto=0, flags=0):
@@ -157,56 +148,82 @@ async def test_web_fetch_blocks_private_ips_localhost_and_dns_rebind(tmp_path, m
     assert rebind_calls["evil.example"] == 3
 
 
-@pytest.mark.asyncio
-async def test_web_fetch_proxy_resolution_and_no_proxy_routing(monkeypatch):
-    # Shared configured proxy resolves public hostname even when local DNS fails
-    with monkeypatch.context() as mp:
-        tool = WebFetchTool(proxy="http://config-proxy.example:7890")
-        client_kwargs = _patch_web_fetch_fake_client(mp)
-        mp.setenv("HTTPS_PROXY", "http://env-proxy.example:8080")
-        mp.setenv("NO_PROXY", "example.com")
-        with patch("nanobot.security.network.socket.getaddrinfo", side_effect=socket.gaierror):
-            result = await tool.execute(url="https://example.com/page")
-        data = json.loads(result)
-        assert data["extractor"] == "jina"
-        assert all(kwargs["proxy"] == "http://config-proxy.example:7890" for kwargs in client_kwargs)
-        assert all(kwargs.get("mounts") is None for kwargs in client_kwargs)
-        assert all(kwargs.get("transport") is None for kwargs in client_kwargs)
+@pytest.mark.parametrize("shared_proxy", [None, "http://config-proxy.example:7890"])
+async def test_web_fetch_proxy_resolution_and_no_proxy_routing(monkeypatch, shared_proxy):
+    tool = WebFetchTool(proxy=shared_proxy)
+    monkeypatch.setenv("HTTPS_PROXY", "http://env-proxy.example:8080")
+    monkeypatch.setenv("NO_PROXY", "example.com")
+    seen = []
 
-    # Env proxy alone still requires local DNS resolution
-    with monkeypatch.context() as mp:
-        mp.setenv("HTTPS_PROXY", "http://env-proxy.example:8080")
-        with patch("nanobot.security.network.socket.getaddrinfo", side_effect=socket.gaierror):
-            result = await WebFetchTool().execute(url="https://example.com/page")
-        assert is_tool_error_result(result)
-        assert "Cannot resolve hostname" in json.loads(result)["error"]
+    async def respond(self, request):
+        seen.append(request.url.host)
+        return httpx.Response(200, json={"data": {"content": "Hello"}})
 
-    # NO_PROXY hosts route directly while others route via proxy
-    with monkeypatch.context() as mp:
-        mp.setenv("HTTPS_PROXY", "http://proxy.example:8080")
-        mp.setenv("NO_PROXY", "example.com")
-        routes: list[str] = []
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", respond)
+    with patch("nanobot.security.network.socket.getaddrinfo", side_effect=socket.gaierror):
+        result = await tool.execute(url="https://other.example/page")
+        assert json.loads(result)["extractor"] == "jina"
+        excluded = await tool.execute(url="https://example.com/page")
+        assert is_tool_error_result(excluded)
+        assert "Cannot resolve hostname" in json.loads(excluded)["error"]
+        if not shared_proxy:
+            direct = await tool.execute(url="http://other.example/page")
+            assert "Cannot resolve hostname" in json.loads(direct)["error"]
+    assert seen == ["other.example", "r.jina.ai"]
 
-        def reply(route):
-            def handle(request):
-                routes.append(route)
-                return httpx.Response(200, text=route, request=request)
-            return httpx.MockTransport(handle)
 
-        mp.setattr(web_module, "PinnedDNSAsyncTransport", lambda: reply("direct"))
-        mp.setattr("nanobot.security.network.httpx.AsyncHTTPTransport", lambda **_kwargs: reply("proxy"))
-        tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False))
-        with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_public):
-            direct = json.loads(await tool.execute(url="https://example.com/page"))
-            proxied = json.loads(await tool.execute(url="https://other.example/page"))
-        assert direct["text"].endswith("direct")
-        assert proxied["text"].endswith("proxy")
-        assert routes == ["direct", "direct", "proxy", "proxy"]
+@pytest.mark.parametrize("shared_proxy", [None, "http://shared.example:7890"])
+async def test_web_fetch_rechecks_no_proxy_on_redirects(monkeypatch, shared_proxy):
+    monkeypatch.setenv("HTTPS_PROXY", "http://env.example:8080")
+    monkeypatch.setenv("NO_PROXY", "example.com")
+    monkeypatch.setattr(socket, "getaddrinfo", _fake_resolve_public)
+    routes = []
+
+    def transport(*, proxy=None, **kwargs):
+        def handle(request):
+            routes.append((request.url.host, proxy.url.host if proxy else "direct"))
+            if request.url.path == "/start":
+                return httpx.Response(302, headers={"Location": "https://sub.example.com/page"})
+            if request.url.host == "r.jina.ai":
+                return httpx.Response(200, json={"data": {"content": "Hello"}})
+            return httpx.Response(200, text="Hello")
+        return httpx.MockTransport(handle)
+
+    monkeypatch.setattr(httpx, "AsyncHTTPTransport", transport)
+    tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False), proxy=shared_proxy)
+    result = await tool.execute(url="https://other.example/start")
+    assert json.loads(result)["text"].endswith("Hello")
+    proxy_host = "shared.example" if shared_proxy else "env.example"
+    assert routes == [("other.example", proxy_host), ("sub.example.com", "direct")] * 2
+
+    for rule, url, expected in (
+        (".example.com", "https://example.com/page", "direct"),
+        (".example.com", "https://notexample.com/page", proxy_host),
+        ("example.com:443", "https://example.com/page", "direct"),
+        ("example.com:443", "https://example.com:443/page", "direct"),
+        ("example.com:443", "https://example.com:8443/page", proxy_host),
+    ):
+        routes.clear()
+        monkeypatch.setenv("NO_PROXY", rule)
+        await tool.execute(url=url)
+        assert routes == [(httpx.URL(url).host, expected)] * 2, (rule, url)
+
+    routes.clear()
+    monkeypatch.setenv("NO_PROXY", "*")
+    await tool.execute(url="https://other.example/page")
+    assert routes == [("other.example", "direct")] * 2
+
+    if shared_proxy:
+        routes.clear()
+        monkeypatch.delenv("HTTPS_PROXY")
+        monkeypatch.setenv("NO_PROXY", "r.jina.ai")
+        result = await WebFetchTool(proxy=shared_proxy).execute(url="https://other.example/page")
+        assert json.loads(result)["extractor"] == "jina"
+        assert routes == [("other.example", "shared.example"), ("r.jina.ai", "direct")]
 
 
 @pytest.mark.asyncio
 async def test_web_fetch_text_contract_extractors_and_redirects(monkeypatch):
-    # Text result contract for Jina vs local extractor
     for use_jina in (True, False):
         with monkeypatch.context() as mp:
             tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=use_jina))
@@ -221,7 +238,6 @@ async def test_web_fetch_text_contract_extractors_and_redirects(monkeypatch):
                 "truncated": True, "length": len(text), "untrusted": True, "text": text,
             }
 
-    # Skip Jina and propagate custom User-Agent
     with monkeypatch.context() as mp:
         tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False), user_agent="nanobot-test-agent")
         seen_headers: list[str] = []
@@ -248,7 +264,6 @@ async def test_web_fetch_text_contract_extractors_and_redirects(monkeypatch):
         assert seen_headers == ["nanobot-test-agent", "nanobot-test-agent"]
         assert bodies_read == [2]
 
-    # Closes redirect bodies without reading them
     with monkeypatch.context() as mp:
         tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False))
         events: list[str] = []
@@ -276,7 +291,6 @@ async def test_web_fetch_text_contract_extractors_and_redirects(monkeypatch):
         assert "page contents" in data["text"]
         assert events == ["start", "closed redirect", "end"] * 2
 
-    # Falls back to raw html extractor when readability dependency is missing
     with monkeypatch.context() as mp:
         tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False))
 
@@ -295,7 +309,6 @@ async def test_web_fetch_text_contract_extractors_and_redirects(monkeypatch):
         assert data["untrusted"] is True
         assert "Hello world" in data["text"]
 
-    # Jina fallback keeps JSON payload with an "error" key as a successful document
     with monkeypatch.context() as mp:
         url = "https://93.184.216.34/page"
         tool = WebFetchTool()
@@ -326,7 +339,6 @@ async def test_web_fetch_blocks_private_redirects_across_paths(monkeypatch):
             return _REAL_GETADDRINFO(hostname, port, family, type_)
         return _resolve
 
-    # 1. Blocks private redirect before readability request
     with monkeypatch.context() as mp:
         tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False))
         requested: list[str] = []
@@ -345,7 +357,6 @@ async def test_web_fetch_blocks_private_redirects_across_paths(monkeypatch):
         assert "redirect blocked" in data["error"].lower()
         assert requested == ["https://attacker.example/start"] * 2
 
-    # 2. Blocks private redirect before returning image
     with monkeypatch.context() as mp:
         tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False))
 
@@ -373,7 +384,6 @@ async def test_web_fetch_blocks_private_redirects_across_paths(monkeypatch):
         assert is_tool_error_result(result)
         assert "redirect blocked" in data["error"].lower()
 
-    # 3. Does not even issue HTTP request to private redirect target
     with monkeypatch.context() as mp:
         tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False))
         requested3: list[str] = []
@@ -406,7 +416,6 @@ async def test_web_fetch_blocks_private_redirects_across_paths(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_web_fetch_image_media_types_and_terminal_failures(monkeypatch):
-    # Case-insensitive image media types across stream & preflight-fallback paths
     png = base64.b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/"
         "iZk9HQAAAABJRU5ErkJggg=="
@@ -449,7 +458,6 @@ async def test_web_fetch_image_media_types_and_terminal_failures(monkeypatch):
                 assert base64.b64decode(encoded, validate=True) == png
                 assert len(requests) == (2 if preflight_fails else 1)
 
-    # Terminal HTTP / timeout / proxy failures marked as tool errors
     url = "https://93.184.216.34/page"
     for failure, error_text in (
         ("http", "404"),

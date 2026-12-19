@@ -92,18 +92,17 @@ export function SettingsFeature({
         </SettingsRow>
       </SettingsGroup>
       {children ? <DialogContent aria-describedby={undefined} onCloseAutoFocus={(event) => {
+        // Saving on close can disable the switch before Radix attempts to restore focus.
         const fallback = opener.current?.isConnected && !opener.current.matches(":disabled")
           ? opener.current
           : configureButton.current;
         if (fallback?.isConnected && !fallback.matches(":disabled")) {
           fallback.focus({ preventScroll: true });
-          // Saving on close can disable the switch that opened this dialog.
-          // Let Radix restore its Configure trigger if the opener cannot focus.
           if (document.activeElement === fallback) event.preventDefault();
         }
       }} className="settings-grid max-h-[85dvh] w-[min(calc(100vw-2rem),40rem)] max-w-none overflow-y-auto p-0">
         <DialogTitle className="sr-only">{title}</DialogTitle>
-        <div className="pb-4 pt-8">{children}</div>
+        <div className="pb-4 pt-11">{children}</div>
       </DialogContent> : null}
       </Dialog>
       {error && !open ? <p role="alert" className="settings-list-inset pt-2 text-[13px] leading-5 text-destructive">{error}</p> : null}

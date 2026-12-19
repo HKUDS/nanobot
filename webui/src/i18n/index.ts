@@ -5,6 +5,7 @@ import {
   channelLocaleNamespaces,
   channelLocaleResources,
 } from "@/channel-plugins/locale-registry";
+import { loadCommandPaletteLocale } from "./command-palette";
 
 import {
   applyDocumentLocale,
@@ -34,9 +35,6 @@ for (const [modulePath, loader] of Object.entries(commonModules)) {
   commonLoaders.set(match[1] as SupportedLocale, loader);
 }
 
-// Tests and validation tooling inspect this registry after explicitly loading
-// every locale. Production startup populates only the current and fallback
-// entries, keeping all other translation JSON out of the initial graph.
 export const resources = {} as Record<SupportedLocale, LocaleResource>;
 
 let initialization: Promise<typeof i18n> | undefined;
@@ -55,7 +53,7 @@ export async function loadLocaleResources(
   const loader = commonLoaders.get(locale);
   if (!loader) throw new Error(`No common locale loader registered for '${locale}'`);
 
-  const pending = Promise.all([loader(), channelLocaleResources(locale)])
+  const pending = Promise.all([loader(), channelLocaleResources(locale), loadCommandPaletteLocale(locale)])
     .then(([common, channels]) => {
       const resource: LocaleResource = { common: common.default, ...channels };
       resources[locale] = resource;
@@ -103,7 +101,6 @@ export async function initializeI18n(): Promise<typeof i18n> {
       });
 
     if (initialLocale !== fallbackLocale) {
-      // Load the English fallback asynchronously so non-English startup never blocks on two full locale chunks.
       void loadLocaleResources(fallbackLocale).catch(() => {});
     }
 

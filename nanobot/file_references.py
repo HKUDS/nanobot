@@ -1,5 +1,3 @@
-"""Analyze bounded file reads; syntax support is registered by suffix."""
-
 from __future__ import annotations
 
 from collections import OrderedDict
@@ -28,9 +26,6 @@ class MarkdownReferences:
                         yield href
 
 
-# Bound retained source text, rather than evicting a normal prompt's working set
-# after sixteen files. Results contain unresolved links so directory/symlink
-# changes still take effect on every observation.
 _ANALYSIS_SOURCE_BYTES = 4 * 1024 * 1024
 _ANALYSIS_ENTRIES = 256
 _analysis_cache: OrderedDict[
@@ -53,7 +48,6 @@ def _analyze_source(content: str, parser: ReferenceParser | None) -> tuple[int, 
     tokens = len(get_token_encoding().encode_ordinary(content))
     if source_bytes <= _ANALYSIS_SOURCE_BYTES:
         with _analysis_lock:
-            # Concurrent observers may have analyzed the same content meanwhile.
             if key not in _analysis_cache:
                 while _analysis_cache and (
                     _analysis_bytes + source_bytes > _ANALYSIS_SOURCE_BYTES
@@ -70,17 +64,12 @@ REFERENCE_PARSERS: dict[str, ReferenceParser] = {
     ".markdown": MarkdownReferences(),
 }
 def source_receipt(path: Path, content: str, *, loaded: bool = True) -> SourceReceipt:
-    """Discover links without opening, checking, or fetching their targets."""
     path = path.resolve()
     links: list[str] = []
     parser = REFERENCE_PARSERS.get(path.suffix.lower()) if loaded else None
     tokens, references = _analyze_source(content, parser) if loaded else (0, ())
     if parser:
-        seen: set[str] = set()
         for href in references:
-            if href in seen:
-                continue
-            seen.add(href)
             try:
                 parsed = urlsplit(href)
                 if parsed.scheme or parsed.netloc or not parsed.path:
@@ -90,7 +79,6 @@ def source_receipt(path: Path, content: str, *, loaded: bool = True) -> SourceRe
                     continue
                 target = str((path.parent / decoded_path).resolve())
             except (ValueError, OSError, RuntimeError):
-                # Link text is untrusted; invalid paths must not break prompt assembly.
                 continue
             if target != str(path) and target not in links:
                 links.append(target)

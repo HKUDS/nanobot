@@ -14,7 +14,7 @@ from nanobot.bus.queue import MessageBus
 from nanobot.config.loader import load_config, save_config
 from nanobot.config.schema import Config, ModelPresetConfig, ProviderConfig
 from nanobot.providers.factory import load_provider_snapshot
-from nanobot.session.model_selection import SESSION_MODEL_PRESET_METADATA_KEY
+from nanobot.session.model_selection import SessionModelPreset
 from nanobot.webui import settings_api
 from nanobot.webui.http_utils import http_json_response
 from nanobot.webui.settings_contracts import MutationParams
@@ -81,7 +81,7 @@ async def test_model_save_commits_before_refreshing_next_session_admission(
     async def admit(name: str, *, explicit_preset: bool = False):
         session = agent.sessions.get_or_create(f"websocket:{name}")
         if explicit_preset:
-            session.metadata[SESSION_MODEL_PRESET_METADATA_KEY] = "chat"
+            session.metadata.update(SessionModelPreset("chat").metadata_update())
         return await agent.runtime_for_session(session)
 
     def disk_window() -> int:

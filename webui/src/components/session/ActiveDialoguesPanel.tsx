@@ -28,9 +28,10 @@ import {
 import { HoverHint } from "@/components/ui/hover-hint";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { RollingNumber, SlideSwap } from "@/components/ui/motion-primitives";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useHasOpenSidebarPanel } from "@/components/ui/sidebar-panel";
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
 import {
@@ -327,10 +328,6 @@ type PanelEntry =
   | { kind: "single"; item: ActiveDialogue }
   | { kind: "group"; tabKey: string; title: string; items: ActiveDialogue[]; reason: ActiveDialogue["reason"] };
 
-/**
- * Fold split-pane siblings into the slot of the earliest-joined session in the group,
- * preserving append-only order stability for all top-level rows.
- */
 function groupActiveDialogues(items: readonly ActiveDialogue[]): PanelEntry[] {
   const counts = new Map<string, number>();
   for (const item of items) {
@@ -385,7 +382,13 @@ function GroupCascadingRow({
   suspendSubmenus?: boolean;
 }) {
   const { t } = useTranslation();
+  const coarsePointer = useMediaQuery("(pointer: coarse)");
   const [open, setOpen] = useState(false);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const focusFirstRef = useRef(false);
+  const returnFocusRef = useRef(false);
   const submenuRef = useRef<HTMLDivElement>(null);
   useLiquidGlass(submenuRef, { rim: "diagonal", refract: true, enabled: !mobile && open });
   const closeTimer = useRef<number | null>(null);
@@ -498,19 +501,31 @@ function GroupCascadingRow({
     );
   }
 
+  const onSubmenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "ArrowLeft" || event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      returnFocusRef.current = true;
+      setOpen(false);
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const buttons = Array.from(
+        listRef.current?.querySelectorAll<HTMLButtonElement>("button[data-active-dialogue-item]") ?? [],
+      );
+      if (!buttons.length) return;
+      event.preventDefault();
+      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      buttons[(index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+    }
+  };
+
   return (
     <li>
       <Popover modal={false} open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            tabIndex={tabIndex}
-            data-active-dialogue-item=""
-            data-testid={`active-dialogue-group-${entry.tabKey}`}
-            aria-current={isActive ? "page" : undefined}
-            data-pane-state={isActive ? "active" : isVisible ? "visible" : undefined}
+        <PopoverAnchor asChild>
+          <div
+            ref={rowRef}
             className={cn(
-              panelRow,
+              "group/row relative flex items-center rounded-control transition-colors",
               isActive ? "bg-foreground/[0.06] text-foreground" : "text-foreground/85 hover:text-foreground",
               open && !isActive && "bg-foreground/[0.045]",
             )}
@@ -523,37 +538,96 @@ function GroupCascadingRow({
             onPointerLeave={(event) => {
               if (event.pointerType === "mouse") scheduleClose();
             }}
-            onClick={() => {
-              setOpen(false);
-              onSelectSession(targetKey);
-            }}
           >
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span
-                className={cn(
-                  "block truncate text-[13px] leading-[1.35]",
-                  isActive ? "font-medium text-foreground" : "font-normal",
+            <button
+              ref={triggerRef}
+              type="button"
+              tabIndex={tabIndex}
+              data-active-dialogue-item=""
+              data-testid={`active-dialogue-group-${entry.tabKey}`}
+              aria-haspopup="menu"
+              aria-expanded={open}
+              aria-current={isActive ? "page" : undefined}
+              data-pane-state={isActive ? "active" : isVisible ? "visible" : undefined}
+              className={cn(
+                panelRow,
+                coarsePointer ? "min-w-0 flex-1 hover:bg-transparent" : "",
+                !coarsePointer && (isActive ? "bg-transparent text-foreground" : "text-foreground/85 hover:text-foreground"),
+              )}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowRight") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  cancelClose();
+                  if (open) {
+                    listRef.current?.querySelector<HTMLButtonElement>("button[data-active-dialogue-item]")?.focus();
+                  } else {
+                    focusFirstRef.current = true;
+                    setOpen(true);
+                  }
+                } else if (event.key === "Escape" && open) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setOpen(false);
+                }
+              }}
+              onClick={() => {
+                setOpen(false);
+                onSelectSession(targetKey);
+              }}
+            >
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span
+                  className={cn(
+                    "block truncate text-[13px] leading-[1.35]",
+                    isActive ? "font-medium text-foreground" : "font-normal",
+                  )}
+                >
+                  {entry.title}
+                </span>
+                <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] leading-[1.3] text-muted-foreground/65">
+                  <Columns2 className={cn("h-3 w-3 shrink-0", metaEmphasis)} aria-hidden />
+                  <span className={cn("shrink-0", metaEmphasis)}>{paneCountLabel}</span>
+                  {anchor.handle ? (
+                    <SessionHandleLabel id={anchor.handle.id} className="min-w-0 truncate font-normal">
+                      @{anchor.handle.name}
+                    </SessionHandleLabel>
+                  ) : null}
+                </span>
+              </span>
+              <span className="flex shrink-0 items-center gap-1">
+                {hasPinned && <Pin size={12} fill="currentColor" className="shrink-0 text-foreground/55" aria-hidden />}
+                <StatusGlyph reason={entry.reason} />
+                {!coarsePointer && (
+                  <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/65 transition-transform duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-safe:group-hover/row:translate-x-0.5 motion-reduce:transition-none" aria-hidden />
                 )}
+              </span>
+            </button>
+            {coarsePointer ? (
+              <button
+                type="button"
+                aria-expanded={open}
+                aria-label={open
+                  ? t("chat.activePanel.collapseGroup", { title: entry.title })
+                  : t("chat.activePanel.expandGroup", { title: entry.title })}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  cancelClose();
+                  setOpen((current) => !current);
+                }}
+                className="host-no-drag mr-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-control text-muted-foreground/75 transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                {entry.title}
-              </span>
-              <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] leading-[1.3] text-muted-foreground/65">
-                <Columns2 className={cn("h-3 w-3 shrink-0", metaEmphasis)} aria-hidden />
-                <span className={cn("shrink-0", metaEmphasis)}>{paneCountLabel}</span>
-                {anchor.handle ? (
-                  <SessionHandleLabel id={anchor.handle.id} className="min-w-0 truncate font-normal">
-                    @{anchor.handle.name}
-                  </SessionHandleLabel>
-                ) : null}
-              </span>
-            </span>
-            <span className="flex shrink-0 items-center gap-1">
-              {hasPinned && <Pin size={12} fill="currentColor" className="shrink-0 text-foreground/55" aria-hidden />}
-              <StatusGlyph reason={entry.reason} />
-              <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/65 transition-transform duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-safe:group-hover/row:translate-x-0.5 motion-reduce:transition-none" aria-hidden />
-            </span>
-          </button>
-        </PopoverTrigger>
+                <ChevronRight
+                  className={cn(
+                    "h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none",
+                    open && "rotate-90",
+                  )}
+                  aria-hidden
+                />
+              </button>
+            ) : null}
+          </div>
+        </PopoverAnchor>
         <PopoverContent
           ref={submenuRef}
           side="right"
@@ -563,8 +637,24 @@ function GroupCascadingRow({
           collisionPadding={8}
           data-active-dialogue-submenu=""
           data-testid={`active-dialogue-group-menu-${entry.tabKey}`}
-          onOpenAutoFocus={(event) => event.preventDefault()}
-          onCloseAutoFocus={(event) => event.preventDefault()}
+          onPointerDownOutside={(event) => {
+            if (rowRef.current?.contains(event.target as Node)) event.preventDefault();
+          }}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            if (focusFirstRef.current) {
+              focusFirstRef.current = false;
+              listRef.current?.querySelector<HTMLButtonElement>("button[data-active-dialogue-item]")?.focus();
+            }
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (returnFocusRef.current) {
+              returnFocusRef.current = false;
+              triggerRef.current?.focus({ preventScroll: true });
+            }
+          }}
+          onKeyDown={onSubmenuKeyDown}
           onPointerEnter={(event) => {
             if (event.pointerType === "mouse") cancelClose();
           }}
@@ -576,7 +666,7 @@ function GroupCascadingRow({
             "before:absolute before:inset-y-0 before:w-[14px] data-[side=right]:before:right-full data-[side=left]:before:left-full",
           )}
         >
-          <div className="space-y-0.5">
+          <div ref={listRef} className="space-y-0.5">
             {entry.items.map(renderChildButton)}
           </div>
         </PopoverContent>
@@ -681,7 +771,6 @@ function GroupRowSummary({ group }: { group: ActiveDialogueGroup }) {
   </>;
 }
 
-/** Coordinates single-open desktop group submenus with a diagonal pointer grace polygon. */
 function useDimensionSubmenu(controls: ViewControls) {
   const [openGroup, setOpenGroup] = useState<{ id: string; focusFirst: boolean; pinnedOpen: boolean } | null>(null);
   const ctrlRef = useRef(controls);
@@ -994,7 +1083,7 @@ function FloatingPanel({ position, onMove, onUnpin, gripRef, controls, ...action
         className={cn(floatingPanelHeaderClassName, "touch-none cursor-grab select-none active:cursor-grabbing")}
         {...dragHandle}
       >
-        <HoverHint content={t("chat.activePanel.move")}>
+        <HoverHint content={t("chat.activePanel.move")} showOnFocus>
           <button ref={gripRef} type="button" aria-label={t("chat.activePanel.move")}
             aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown" onKeyDown={onGripKeyDown}
             className={cn(control, "cursor-grab active:cursor-grabbing")}>
@@ -1052,9 +1141,8 @@ function Panel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSes
     if (panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
   }
   const setOpen = useCallback((nextOpen: boolean) => {
-    // Radix restores focus after closing; remember if this was only a preview.
     setPanel(last => nextOpen ? { open: nextOpen, preview: false } : { ...last, open: nextOpen });
-    if (nextOpen) focusPopover(); // A preview can still be mounted during its exit animation.
+    if (nextOpen) focusPopover();
   }, []);
   const adoptPreview = useCallback(() => setPanel(last => last.open && last.preview ? { open: true, preview: false } : last), []);
   const closePreviewIfHovering = useCallback(() => setPanel(last => last.open && last.preview ? { ...last, open: false } : last), []);
@@ -1129,7 +1217,7 @@ function Panel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSes
     )}
   </button>;
 
-  // Explicit tab stops keep the desktop popover's actions reachable in WebKit.
+  // WebKit can skip the desktop popover's actions without explicit tab stops.
   const list = <PanelList controls={controls} items={items} activeKey={activeKey} visibleKeys={visibleKeys} mobile={mobile}
     mobileGroupId={mobileGroupId} onSelectMobileGroup={setMobileGroupId} tabIndex={mobile ? undefined : 0}
     onSelectSession={key => { setOpen(false); onSelectSession(key); }}
@@ -1197,7 +1285,7 @@ function Panel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSes
         if (event.pointerType === "mouse" && !open) setPanel({ open: true, preview: true });
       }} onClick={event => {
         if (!open || !preview) return;
-        event.preventDefault(); // A click keeps an already previewed panel open.
+        event.preventDefault();
         setOpen(true);
       }}>{trigger}</PopoverTrigger>
       <PopoverContent ref={popoverRef} align="start" sideOffset={8} collisionPadding={8} aria-label={t("chat.activePanel.title")}
@@ -1207,7 +1295,6 @@ function Panel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSes
         }}
         onCloseAutoFocus={event => { if (preview) event.preventDefault(); }}
         onInteractOutside={event => {
-          // Clicking the trigger adopts the preview; clicking portaled toolbars/submenus stays within the panel.
           if (event.target instanceof Node && (triggerRef.current?.contains(event.target)
             || (event.target instanceof Element && Boolean(event.target.closest("[data-active-dialogue-submenu]"))))) {
             event.preventDefault();
@@ -1215,7 +1302,6 @@ function Panel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSes
         }}
         onFocusCapture={() => { if (open && preview) setOpen(true); }}
         className={cn(floatingPanelClassName, "liquid-glass-panel group/panel relative max-h-[var(--radix-popover-content-available-height)] overflow-visible data-[state=closed]:pointer-events-none",
-          // Keep the visual gap traversable even if the pointer stops halfway.
           "before:absolute before:inset-x-0 before:h-[8px] data-[side=bottom]:before:bottom-full data-[side=top]:before:top-full")}>
         <header className={cn(floatingPanelHeaderClassName, "ps-2.5")}>
           <span className={floatingPanelTitleClassName}>{t("chat.activePanel.title")}</span>

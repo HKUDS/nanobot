@@ -1,7 +1,7 @@
 import { readLocalPreferences, writeLocalPreferences } from "./local-preferences";
 import { bounded, NOTIFICATION_STATUS_EVENT, openNotification, type ShowNotificationOptions } from "./task-notifications";
 
-export type NotificationProblem = "insecure" | "unsupported" | "denied" | "revoked" | "dismissed" | "permissionFailed" | "workerUnavailable" | "displayFailed";
+type NotificationProblem = "insecure" | "unsupported" | "denied" | "revoked" | "dismissed" | "permissionFailed" | "workerUnavailable" | "displayFailed";
 export type NotificationResult = "submitted" | "skipped" | NotificationProblem;
 export function browserPermissionGranted() {
   return typeof Notification !== "undefined" && Notification.permission === "granted";
@@ -9,7 +9,6 @@ export function browserPermissionGranted() {
 let lastProblem: NotificationProblem | null = null;
 export function lastNotificationProblem() { return lastProblem; }
 
-// Do not infer browser support from its user agent (including embedded browsers).
 export function notificationProblem(): NotificationProblem | null {
   if (!window.isSecureContext) return "insecure";
   if (typeof Notification === "undefined") return "unsupported";
@@ -49,8 +48,7 @@ export function watchBrowserNotifications() {
 }
 
 async function activeWorker(): Promise<ServiceWorker | null> {
-  // `ready` can wait forever when registration is blocked. An absent or still
-  // installing worker is retryable; it must not leave the settings switch busy.
+  // navigator.serviceWorker.ready can stay pending forever when registration is blocked.
   const registration = await bounded(navigator.serviceWorker.getRegistration());
   return registration?.active ?? null;
 }
@@ -76,7 +74,6 @@ export async function notificationWorkerProblem(): Promise<"workerUnavailable" |
 export async function enableBrowserNotifications(): Promise<NotificationProblem | null> {
   const problem = notificationProblem();
   if (problem) return problem;
-  // Request permission before the first await to preserve the user gesture.
   try {
     const permission = Notification.permission === "granted"
       ? "granted" : await bounded(Notification.requestPermission(), 60_000);

@@ -10,7 +10,6 @@ function stripCodeForMarkupCheck(text: string): string {
   return text.replace(FENCED_CODE, "$1").replace(/`[^`\n]+`/g, " ");
 }
 
-/** Prefer a generic notification to guessing what an unfinished tag or link would display. */
 export function notificationExcerpt(
   raw: string | undefined,
   options: { maxLines?: number; maxChars?: number } = {},

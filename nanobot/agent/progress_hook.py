@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +19,6 @@ from nanobot.utils.progress_events import (
 
 
 class AgentProgressHook(AgentHook):
-    """Translate runner lifecycle events into user-visible progress signals."""
-
     def __init__(
         self,
         events: EventSink = NO_EVENTS,
@@ -36,7 +35,9 @@ class AgentProgressHook(AgentHook):
         self._log_content = log_content
         self._workspace = workspace
         self._tool_workspaces: dict[str, str] = {}
+        self._tool_started: dict[str, tuple[int, float]] = {}
         self._stream_buf = ""
+        self._published_chars = 0
         self._think_extractor = IncrementalThinkExtractor()
         self._reasoning_open = False
 
@@ -50,18 +51,18 @@ class AgentProgressHook(AgentHook):
         return strip_think(text) or None
 
     async def on_stream(self, context: AgentHookContext, delta: str) -> None:
-        prev_clean = strip_think(self._stream_buf)
         self._stream_buf += delta
         new_clean = strip_think(self._stream_buf)
-        incremental = new_clean[len(prev_clean) :]
+        incremental = new_clean[self._published_chars:]
 
         if await self._think_extractor.feed(self._stream_buf, self.emit_reasoning):
             context.streamed_reasoning = True
 
         if incremental:
-            # Answer text has started; close the reasoning segment so the UI can
-            # lock the bubble before the answer renders below it.
             await self.emit_reasoning_end()
+            if not self._published_chars and any(text.startswith(new_clean) for text in context.sent_texts):
+                return
+            self._published_chars = len(new_clean)
             if self._publish and self._streaming:
                 await self._publish(StreamDeltaEvent(content=incremental))
 
@@ -73,6 +74,7 @@ class AgentProgressHook(AgentHook):
             ))
         if not context.stream_continues_current_message:
             self._stream_buf = ""
+            self._published_chars = 0
             self._think_extractor.reset()
 
     async def before_iteration(self, context: AgentHookContext) -> None:
@@ -140,13 +142,11 @@ class AgentProgressHook(AgentHook):
             logger.info("Tool call: {}({})", tc.name, args_str)
 
     async def emit_reasoning(self, reasoning_content: str | None) -> None:
-        """Publish a reasoning chunk; channel plugins decide whether to render."""
         if self._publish and reasoning_content:
             self._reasoning_open = True
             await self._publish(ProgressEvent(content=reasoning_content, reasoning_delta=True))
 
     async def emit_reasoning_end(self) -> None:
-        """Close the current reasoning stream segment, if any was open."""
         if self._reasoning_open and self._publish:
             self._reasoning_open = False
             await self._publish(ProgressEvent(reasoning_end=True))
@@ -158,8 +158,11 @@ class AgentProgressHook(AgentHook):
             finished = bool(context.tool_events)
             if not finished:
                 directory = str(current_tool_workspace(self._workspace).project_path or Path.cwd())
+                started_at_ms = int(time.time() * 1000)
+                started_mono = time.monotonic()
                 for call in context.tool_calls:
                     self._tool_workspaces[call.id] = directory
+                    self._tool_started[call.id] = (started_at_ms, started_mono)
             payloads = (
                 build_tool_event_finish_payloads(context) if finished
                 else [
@@ -172,6 +175,12 @@ class AgentProgressHook(AgentHook):
                 directory = self._tool_workspaces.pop(call_id, None) if finished else self._tool_workspaces.get(call_id)
                 if directory is not None:
                     payload["working_directory"] = directory
+                timing = self._tool_started.pop(call_id, None) if finished else self._tool_started.get(call_id)
+                if timing is not None:
+                    started_at_ms, started_mono = timing
+                    payload["started_at_ms"] = started_at_ms
+                    if finished:
+                        payload["elapsed_ms"] = max(0, round((time.monotonic() - started_mono) * 1000))
             await self._publish(ProgressEvent(tool_hint=not finished, tool_events=payloads))
 
     async def after_iteration(self, context: AgentHookContext) -> None:

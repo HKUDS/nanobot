@@ -3,14 +3,13 @@ export interface ImageDimensions {
   height: number;
 }
 
-// The gateway appends this display hint only to owned media; external URLs keep their own fragment semantics.
 export function signedImageDimensions(url?: string): ImageDimensions | undefined {
   if (!url?.startsWith("/api/media/")) return;
   const match = /^\/api\/media\/[^/?#]+\/[^/?#]+#nb-size=([1-9]\d{0,8})x([1-9]\d{0,8})$/.exec(url);
   if (match) return { width: Number(match[1]), height: Number(match[2]) };
 }
 
-export interface ImageRow {
+interface ImageRow {
   start: number;
   widths: number[];
   height: number;
@@ -18,14 +17,12 @@ export interface ImageRow {
 
 export const IMAGE_GAP = 8;
 
-// Only multi-image galleries need bounded ratios to keep neighboring tiles readable.
 export function imageFrameRatio(image: ImageDimensions | null, gallerySize: number): number {
   if (!image) return 1.5;
   const ratio = image.width / image.height;
   return gallerySize === 1 ? ratio : Math.max(0.5, Math.min(3, ratio));
 }
 
-/** Choose ordered, equal-height rows for the gallery's at most four previews. */
 export function layoutImageRows(
   images: (ImageDimensions | null)[],
   width: number,

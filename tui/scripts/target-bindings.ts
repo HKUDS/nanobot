@@ -4,8 +4,7 @@ import { dirname, join, resolve } from "node:path"
 import type { BunPlugin } from "bun"
 import type { TargetPlan } from "./targets"
 
-// This adapter replaces only the generated loader, not resvg's public options wrapper.
-// Review the loader contract and these identities together when updating resvg.
+// With both Linux bindings installed, Bun bundles both through resvg's generated loader.
 const resvgVersion = "2.6.2"
 const resvgSources = {
   "index.js": "b670803d88b380b0610edf743d8b74dcc132d9e2aa6aaa04cfaa06b2fcad397d",
@@ -23,7 +22,6 @@ export async function targetBindings(plan: TargetPlan, root: string): Promise<Bu
     if (digest !== expected) throw new Error(`review resvg target bindings: ${name} changed`)
   }
 
-  // Absolute resolutions keep the virtual module independent of the build host's cwd.
   const binding = (name: string) => `require(${JSON.stringify(require.resolve(name))})`
   const load = plan.platform === "linux"
     ? `

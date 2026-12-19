@@ -10,13 +10,11 @@ if (process.argv.slice(2).join(" ") === "--desktop-protocol") {
   process.stdout.write("1\n")
   process.exit(0)
 }
-// Initialize OpenTUI before the UI graph: compiled async cycles otherwise expose an
-// uninitialized CliRenderer binding. Raster children never enter this graph.
+// In Bun's compiled async import cycle, loading the app first can expose an uninitialized CliRenderer.
 await import("@opentui/core")
 const { NanobotTui, sessionExitMessage } = await import("./app")
 const desktop = desktopConnectionSource()
 
-// Keep in sync with _TUI_DETACH_EXIT_CODE in nanobot/cli/tui_launcher.py.
 const TUI_DETACH_EXIT_CODE = 90
 
 function themePreference(): AppOptions["theme"] {

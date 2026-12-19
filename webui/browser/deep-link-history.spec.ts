@@ -38,7 +38,6 @@ test("a saved chat renders authenticated history before its catalog row arrives"
   const composer = page.getByTestId("active-pane-composer").getByRole("textbox");
   let readingRow: { id: string; y: number };
   try {
-    // Cold lazy-module loading must not consume the history-render assertion budget.
     await historyResponse;
     await expect(region.getByText("Saved prompt 39", { exact: true })).toBeVisible();
     expect(catalogRequested).toBe(true);
@@ -61,7 +60,6 @@ test("a saved chat renders authenticated history before its catalog row arrives"
   await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByText(title)).toBeVisible();
   await expect(composer).toBeEditable();
   await expect(region.getByText("Saved prompt 39", { exact: true })).toBeAttached();
-  // The arriving breadcrumb can change top clearance, but not the text being read.
   const row = region.locator(`[data-user-prompt-id="${readingRow.id}"]`);
   await expect.poll(() => row.evaluate(el => el.getBoundingClientRect().top)).toBeCloseTo(readingRow.y, 0);
   expect(historyAuth).toEqual(["Bearer test-api"]);

@@ -14,7 +14,6 @@ const AutomationDeletion = createContext<DeletionQueue>({
 });
 export const useAutomationDeletion = () => useContext(AutomationDeletion);
 
-/** Keep the Undo window on its host even when the user leaves the originating view. */
 export function AutomationDeletionProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const showToast = useToast()!;

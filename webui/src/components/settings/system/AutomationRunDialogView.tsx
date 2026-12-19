@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { MarkdownText } from "@/components/MarkdownText";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { BlurMorph } from "@/components/ui/motion-primitives";
 import type { SessionAutomationJob } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -39,11 +39,13 @@ export function AutomationRunDialogView({ job, run, locale, open, result, onRetr
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        padding="none"
+        showCloseButton={false}
         {...(!open ? { inert: "", "aria-hidden": true } : {})}
-        className="flex max-h-[calc(100dvh-2rem)] max-w-[520px] flex-col gap-0 p-0 text-sm font-normal leading-normal text-foreground"
+        className="flex max-h-[calc(100dvh-2rem)] max-w-[520px] flex-col text-sm font-normal leading-normal text-foreground"
         onCloseAutoFocus={onCloseAutoFocus}
       >
-        <DialogHeader className="shrink-0 px-6 pb-4 pr-14 pt-5 text-left">
+        <DialogHeader chrome showCloseButton className="pb-4">
           <DialogTitle className="min-w-0 break-words text-lg font-medium leading-snug tracking-normal text-balance">
             {job.name || job.id}
           </DialogTitle>
@@ -82,7 +84,7 @@ export function AutomationRunDialogView({ job, run, locale, open, result, onRetr
             ) : result.status === "error" ? (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p role="alert" className="text-muted-foreground">{t("settings.automations.runDetails.loadError")}</p>
-                <Button variant="ghost" size="sm" onClick={onRetry}>
+                <Button variant="secondary" size="sm" onClick={onRetry}>
                   {t("settings.automations.runDetails.retry")}
                 </Button>
               </div>
@@ -96,11 +98,11 @@ export function AutomationRunDialogView({ job, run, locale, open, result, onRetr
           </BlurMorph>
         </div>
         {chatHref ? (
-          <div className="flex shrink-0 justify-end border-t border-border/45 px-6 py-3">
-            <Button asChild variant="ghost" size="sm" className="font-normal text-muted-foreground">
+          <DialogFooter chrome className="justify-end">
+            <Button asChild variant="secondary" size="sm" className="font-normal">
               <a href={chatHref}>{t("settings.automations.emptyAction")}</a>
             </Button>
-          </div>
+          </DialogFooter>
         ) : null}
       </DialogContent>
     </Dialog>

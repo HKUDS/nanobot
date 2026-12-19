@@ -6,8 +6,6 @@ from loguru import logger
 
 
 class _LoguruBridge(logging.Handler):
-    """Route stdlib log records into loguru with consistent formatting."""
-
     _LEVEL_MAP: dict[int, str] = {
         logging.DEBUG: "DEBUG",
         logging.INFO: "INFO",
@@ -31,12 +29,6 @@ class _LoguruBridge(logging.Handler):
 
 
 def redirect_lib_logging(name: str, level: str | None = None) -> None:
-    """Redirect stdlib logging from *name* into loguru.
-
-    Adds a bridge handler if one is not already present and disables
-    propagation so messages are not duplicated.  When *level* is None the
-    handler does not filter — loguru's own level controls visibility.
-    """
     lib_logger = logging.getLogger(name)
     if not any(isinstance(h, _LoguruBridge) for h in lib_logger.handlers):
         handler = _LoguruBridge(name)

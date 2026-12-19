@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { PersistentToast } from "@/components/ui/toast";
 import {
-  emptyFinalMessageKey,
+  modelFailureLine,
   isConfigModelRequestFailure,
   isImageRequestFailure,
   resolveModelRequestFailureCopy,
@@ -23,8 +23,6 @@ interface RecoveryNoticeProps {
 
 export function RecoveryNotice(props: RecoveryNoticeProps) {
   const { status, recovery_id } = props.state;
-  // A resuming or resolved task is no longer a decision. If it is interrupted
-  // again, even with the same ID, start with a fresh pair of actions.
   if (status !== "awaiting_user" && status !== "failed") return null;
   return <RecoveryDecision key={`${recovery_id}:${status}`} {...props} />;
 }
@@ -38,13 +36,13 @@ function RecoveryDecision({
   imageInputBlocked,
   providerLabel,
 }: RecoveryNoticeProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [submitted, setSubmitted] = useState(false);
   const [actionFailed, setActionFailed] = useState(false);
   if (submitted) return null;
 
-  const emptyFinalKey = state.reason === "model_request_failed" && emptyFinalMessageKey(state.failure_error_kind);
-  const modelFailure = state.reason === "model_request_failed" && !emptyFinalKey
+  const failureLine = state.reason === "model_request_failed" && modelFailureLine(state.failure_error_kind, i18n);
+  const modelFailure = state.reason === "model_request_failed" && !failureLine
     ? resolveModelRequestFailureCopy({ errorKind: state.failure_error_kind }, t) : null;
   const imageFailure = modelFailure !== null && isImageRequestFailure(state.failure_error_kind);
   const configFailure = modelFailure !== null && isConfigModelRequestFailure(state.failure_error_kind);
@@ -55,10 +53,10 @@ function RecoveryDecision({
     : state.reason === "tool_state_unknown" ? "recovery.uncertainTool"
     : state.reason === "loop_guard" ? "recovery.interruptedAgain"
     : state.status === "failed" || state.reason === "checkpoint_invalid" ? "recovery.failed" : "recovery.interrupted";
-  const title = emptyFinalKey ? t(emptyFinalKey) : modelFailure?.title ?? t(reasonKey);
+  const title = failureLine || modelFailure?.title || t(reasonKey);
   const detail = state.can_continue === false || state.status === "failed" ? t("recovery.failedHelp")
     : modelFailure && !imageFailure && state.reply_preserved ? t("recovery.replyPreserved")
-    : emptyFinalKey ? null : modelFailure?.body ?? t("recovery.review");
+    : failureLine ? null : modelFailure?.body ?? t("recovery.review");
 
   const diagnosticProvider = providerLabel?.trim() || state.failure_provider?.trim() || null;
   const diagnosticModel = state.failure_model?.trim() || null;

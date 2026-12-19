@@ -1,5 +1,5 @@
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { IconSearchField } from "@/components/ui/search";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { BLUR_MORPH_TRANSITION, MOTION_SPRINGS } from "@/components/ui/motion-presets";
@@ -22,14 +22,14 @@ export function CatalogAnimatedBody({
     return <div className={cn("catalog-body min-w-0", className)}>{children}</div>;
   }
   return (
-    <motion.div
+    <m.div
       initial={{ opacity: 0, scale: 0.985, filter: "blur(3px)" }}
       animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
       transition={BLUR_MORPH_TRANSITION}
       className={cn("catalog-body min-w-0", className)}
     >
       {children}
-    </motion.div>
+    </m.div>
   );
 }
 
@@ -120,7 +120,7 @@ export function CatalogFilter<T extends string>({ label, value, options, onChang
     <div ref={rootRef} className="catalog-choices relative isolate" role="radiogroup" aria-label={label}>
       {pill ? (
         motionAllowed ? (
-          <motion.span
+          <m.span
             aria-hidden
             initial={false}
             animate={{ x: pill.left, y: pill.top, width: pill.width, height: pill.height }}

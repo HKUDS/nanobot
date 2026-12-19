@@ -2,7 +2,9 @@ import { useEffect, type Dispatch, type SetStateAction } from "react";
 
 import type { ApplySettingsPayload } from "@/components/settings/contracts";
 import { providerFormFromRow } from "@/components/settings/models/providerForm";
+import { emitProviderToast } from "@/components/settings/models/providerToast";
 import type { ModelSettingsState } from "@/components/settings/models/useModelSettingsState";
+import { useToast } from "@/components/ui/toast";
 import { cancelProviderOAuth, completeProviderOAuth } from "@/lib/api";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import type {
@@ -36,6 +38,7 @@ export function useProviderOAuthPolling({
     providerOAuthFlow,
     providerOAuthFlowRef,
   } = state;
+  const showToast = useToast();
 
   useEffect(() => {
     if (!providerOAuthFlow) return;
@@ -64,7 +67,14 @@ export function useProviderOAuthPolling({
           cancelled
           || providerOAuthFlowRef.current?.flow_id !== providerOAuthFlow.flow_id
         ) return;
-        setError((err as Error).message);
+        const message = (err as Error).message;
+        if (!emitProviderToast({
+          tone: "error",
+          message,
+          dedupeKey: `settings:provider:oauth:${providerOAuthFlow.provider}`,
+        }, showToast)) {
+          setError(message);
+        }
         closeProviderOAuthFlow();
       }
     };
@@ -79,7 +89,7 @@ export function useProviderOAuthPolling({
           .catch(() => {});
       }
     };
-  }, [applyPayload, client, closeProviderOAuthFlow, providerOAuthFlow]);
+  }, [applyPayload, client, closeProviderOAuthFlow, providerOAuthFlow, setError, showToast]);
 }
 
 export function useProviderFormsSync(

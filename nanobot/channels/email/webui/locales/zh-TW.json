@@ -120,6 +120,7 @@
       "postAction": {
         "label": "處理後",
         "choices": {
+          "": "保留在收件匣",
           "delete": "刪除",
           "move": "移動"
         }
@@ -158,7 +159,8 @@
       },
       "trustedAuthservIds": {
         "label": "可信郵件驗證服務",
-        "placeholder": "mx.google.com，以逗號分隔"
+        "placeholder": "mx.google.com，以逗號分隔",
+        "description": "開啟 DKIM 或 SPF 驗證時為必填（例如 mx.google.com）。若郵件服務商未提供 Authentication-Results 標頭，請在「進階」中關閉驗證 DKIM 與驗證 SPF。"
       }
     }
   }

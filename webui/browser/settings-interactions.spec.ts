@@ -18,7 +18,6 @@ test("manual timezone search works across browser policies and full list stays k
           await route.fulfill({ response, headers: { ...response.headers(), "content-security-policy": "worker-src 'none'" } });
         });
       }
-      // This fixture shows the real System form already set to a manual timezone.
       await page.addInitScript(() => localStorage.setItem("nanobot.locale", "zh-CN"));
       await page.goto("/browser/fixture.html?case=idle-compaction");
       await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
@@ -73,7 +72,6 @@ test("manual timezone search works across browser policies and full list stays k
       await list.hover();
       await page.mouse.wheel(0, -1000);
       await expect.poll(() => list.evaluate(node => node.scrollTop)).toBeLessThan(bottom - 50);
-      // Pick the row actually under the pointer, not an offscreen node scrolled into view by the test.
       const hits = await list.evaluate(async node => {
         const result = [];
         for (let frame = 0; frame < 4; frame++) {
@@ -134,6 +132,11 @@ test("tooltips honor hover delay and focus, and settings form rows highlight onl
       await page.keyboard.press("Escape");
       await expect(page.getByRole("tooltip")).toHaveCount(0);
       await trigger.focus();
+      await expect(trigger).toBeFocused();
+      await expect(trigger).toHaveAttribute("data-state", "closed");
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Tab");
+      await expect(trigger).toBeFocused();
       await expect(trigger).toHaveAttribute("data-state", "instant-open");
     } finally {
       await page.close();
@@ -236,11 +239,10 @@ test.describe("settings shell exit guard, restart notice, and narrow sign out", 
     await expect(page.getByRole("listbox", { name: "Search settings" })).toHaveCount(0);
     await page.getByRole("button", { name: "Search settings" }).click();
 
-    const searchInput = page.getByRole("textbox", { name: "Search settings" });
+    const searchInput = page.getByRole("combobox", { name: "Search settings" });
     await expect(searchInput).toBeVisible();
     await expect(page.getByRole("listbox", { name: "Search settings" })).toHaveCount(0);
 
-    // Continuous typing keeps the exact same popup instance mounted without closing/reopening between keystrokes.
     await searchInput.pressSequentially("C");
     const popup = page.getByRole("listbox", { name: "Search settings" });
     await expect(popup).toBeVisible();
@@ -266,9 +268,8 @@ test.describe("settings shell exit guard, restart notice, and narrow sign out", 
     await expect(codeWrapSwitch).toBeVisible();
     await expect(codeWrapSwitch).toBeFocused();
 
-    // Nested capability dialog jump
     await page.getByRole("button", { name: "Search settings" }).click();
-    await page.getByRole("textbox", { name: "Search settings" }).fill("Jina reader");
+    await page.getByRole("combobox", { name: "Search settings" }).fill("Jina reader");
     await page.getByRole("listbox", { name: "Search settings" }).getByRole("option", { name: /Jina reader/ }).click();
 
     const jinaSwitch = page.getByRole("switch", { name: "Jina reader" });
@@ -277,10 +278,9 @@ test.describe("settings shell exit guard, restart notice, and narrow sign out", 
     await page.keyboard.press("Escape");
     await expect(jinaSwitch).toHaveCount(0);
 
-    // Mobile header search popover
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("button", { name: "Search settings" }).click();
-    const mobileInput = page.getByRole("textbox", { name: "Search settings" });
+    const mobileInput = page.getByRole("combobox", { name: "Search settings" });
     await expect(mobileInput).toBeVisible();
     await mobileInput.fill("gateway.port");
     await page.getByRole("listbox", { name: "Search settings" }).getByRole("option", { name: /Gateway port/ }).click();
@@ -289,4 +289,38 @@ test.describe("settings shell exit guard, restart notice, and narrow sign out", 
     await expect(portInput).toBeVisible();
     await expect(portInput).toBeFocused();
   });
+});
+
+test("a short timezone list keeps a draggable thumb without taking width from options", async ({ page }) => {
+  await page.goto("/browser/fixture.html?case=idle-compaction");
+  await page.locator('button[id="runtime-agents.defaults.timezone"]').click();
+  const input = page.getByRole("combobox", { name: "Search", exact: true });
+  const list = page.getByRole("listbox", { name: "Timezone" });
+  const rail = list.locator('[data-scrollbar="y"]');
+  const thumb = rail.locator("div");
+  await expect(thumb).toHaveCSS("height", "28px");
+  const width = await list.evaluate(node => node.clientWidth);
+  await input.fill("Africa/B");
+  await expect(list.getByRole("option").first()).toContainText("Africa/B");
+  await expect.poll(async () => (await thumb.boundingBox())!.height / (await rail.boundingBox())!.height).toBeCloseTo(0.6, 2);
+  await list.hover();
+  await page.mouse.wheel(0, 15);
+  await expect(rail).toHaveCSS("opacity", "1");
+  await thumb.hover();
+  await expect(rail).toHaveCSS("--thumb-inset", "3px");
+  await page.mouse.down();
+  await expect(rail).toHaveAttribute("data-dragging", "");
+  const box = (await rail.boundingBox())!;
+  await page.mouse.move(box.x + 5, box.y + box.height);
+  await page.mouse.up();
+  await expect.poll(() => list.evaluate(n => n.scrollHeight - n.scrollTop - n.clientHeight)).toBeLessThan(2);
+  await expect(input).toBeFocused();
+  await page.mouse.move(0, 0);
+  const autoHide = await page.locator("html").evaluate(n => n.hasAttribute("data-auto-hide-scrollbars"));
+  await expect(rail).toHaveCSS("opacity", autoHide ? "0" : "1");
+  await input.fill("Africa/Bamako");
+  await expect(rail).toBeHidden();
+  expect(await list.evaluate(node => node.clientWidth)).toBe(width);
+  await page.emulateMedia({ forcedColors: "active" });
+  await expect(list).toHaveCSS("scrollbar-width", "auto");
 });

@@ -16,7 +16,6 @@ from nanobot.providers.base import LLMResponse, ProviderCallContext
 
 
 def _install_fake_azure_identity(monkeypatch, credential_factory):
-    """Install a fake ``azure.identity.aio`` module exposing ``DefaultAzureCredential``."""
     azure_mod = sys.modules.get("azure") or SimpleNamespace()
     identity_mod = SimpleNamespace()
     aio_mod = SimpleNamespace(DefaultAzureCredential=credential_factory)
@@ -30,7 +29,6 @@ def _install_fake_azure_identity(monkeypatch, credential_factory):
 
 @pytest.fixture
 async def azure_wire_requests(monkeypatch):
-    """Inject only the HTTP transport; keep the SDK's request/auth path real."""
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -66,7 +64,6 @@ async def azure_wire_requests(monkeypatch):
 
 
 def _make_sdk_response(content="Hello!", tool_calls=None):
-    """Build a mock that quacks like an openai Response object."""
     resp = MagicMock()
     resp.model_dump = MagicMock(return_value={
         "output": [
@@ -120,7 +117,6 @@ def test_init_base_url_validation_and_default_model() -> None:
 
 @pytest.mark.asyncio
 async def test_aad_and_api_key_authentication_wire_contracts(monkeypatch, azure_wire_requests) -> None:
-    # AAD rotating bearer tokens
     with monkeypatch.context() as mp:
         credential_instance = MagicMock()
         credential_instance.get_token = AsyncMock(side_effect=[
@@ -161,7 +157,6 @@ async def test_aad_and_api_key_authentication_wire_contracts(monkeypatch, azure_
             call("https://cognitiveservices.azure.com/.default"),
         ]
 
-    # Explicit API key never constructs DefaultAzureCredential
     azure_wire_requests.clear()
     with monkeypatch.context() as mp:
         fail_factory = MagicMock(side_effect=AssertionError(
@@ -179,7 +174,6 @@ async def test_aad_and_api_key_authentication_wire_contracts(monkeypatch, azure_
         assert azure_wire_requests[0].headers["Authorization"] == "Bearer real-key"
         fail_factory.assert_not_called()
 
-    # _AzureTokenProvider delegates every call to Azure SDK without client-side cache
     with monkeypatch.context() as mp:
         access_token = SimpleNamespace(token="token-A", expires_on=time.time() + 3600)
         cred = MagicMock()
@@ -215,23 +209,21 @@ def test_supports_temperature_and_build_body_variants() -> None:
     assert "include" not in basic
     assert any(item.get("role") == "user" for item in basic["input"])
 
-    # Server compaction
     compact_provider = AzureOpenAIProvider(
         api_key="k", api_base="https://res.openai.azure.com", default_model="gpt-5.6",
     )
     compact_body = compact_provider._build_body(
         [{"role": "user", "content": "hello"}],
-        None, None, 10_000, 0.1, "high", None,
-        provider_context=ProviderCallContext(context_window_tokens=200_000),
+        None, None, 32_768, 0.1, "high", None,
+        provider_context=ProviderCallContext(context_window_tokens=200_000, output_reserve=8192),
     )
+    assert compact_body["max_output_tokens"] == 32_768
     assert compact_body["context_management"] == [{"type": "compaction", "compact_threshold": 180_000}]
 
-    # Max tokens minimum clamped to 1
     assert provider._build_body([{"role": "user", "content": "x"}], None, None, 0, 0.7, None, None)[
         "max_output_tokens"
     ] == 1
 
-    # Tools
     with_tools = provider._build_body(
         [{"role": "user", "content": "weather?"}],
         [{"type": "function", "function": {"name": "get_weather", "parameters": {}}}],
@@ -242,7 +234,6 @@ def test_supports_temperature_and_build_body_variants() -> None:
     ]
     assert with_tools["tool_choice"] == "auto"
 
-    # Reasoning effort vs "none"
     reasoning_body = provider._build_body(
         [{"role": "user", "content": "think"}], None, "gpt-5-chat", 4096, 0.7, "medium", None,
     )
@@ -256,7 +247,6 @@ def test_supports_temperature_and_build_body_variants() -> None:
     assert "reasoning" not in none_reasoning
     assert none_reasoning["temperature"] == 0.7
 
-    # Image conversion and single dict content sanitization
     img_body = provider._build_body(
         [{
             "role": "user",
@@ -281,7 +271,6 @@ def test_supports_temperature_and_build_body_variants() -> None:
 
 @pytest.mark.asyncio
 async def test_chat_requests_models_tools_reasoning_compaction_and_errors() -> None:
-    # Basic success, default model, custom model, reasoning param format
     provider = AzureOpenAIProvider(
         api_key="test-key", api_base="https://test.openai.azure.com", default_model="my-deployment",
     )
@@ -303,7 +292,6 @@ async def test_chat_requests_models_tools_reasoning_compaction_and_errors() -> N
     assert call_kwargs["reasoning"] == {"effort": "medium"}
     assert "reasoning_effort" not in call_kwargs
 
-    # Tool calls
     provider._client.responses.create = AsyncMock(return_value=_make_sdk_response(
         content=None,
         tool_calls=[{
@@ -322,7 +310,6 @@ async def test_chat_requests_models_tools_reasoning_compaction_and_errors() -> N
     assert tc_res.tool_calls[0].arguments == {"location": "SF"}
     assert tc_res.provider_state is not None
 
-    # Retries without unsupported server compaction
     compact_provider = AzureOpenAIProvider(
         api_key="test-key", api_base="https://test.openai.azure.com", default_model="gpt-5.6",
     )
@@ -348,7 +335,6 @@ async def test_chat_requests_models_tools_reasoning_compaction_and_errors() -> N
     assert "context_management" not in create.call_args_list[1].kwargs
     assert compact_provider.supports_native_compaction() is False
 
-    # Error handling
     provider._client.responses.create = AsyncMock(side_effect=Exception("Connection failed"))
     err_res = await provider.chat([{"role": "user", "content": "Hi"}])
     assert isinstance(err_res, LLMResponse)
@@ -363,7 +349,6 @@ async def test_chat_stream_text_tool_calls_and_errors() -> None:
     )
     provider._client.responses = MagicMock()
 
-    # Streaming text with delta callback
     events = [
         MagicMock(type="response.output_text.delta", delta="Hello"),
         MagicMock(type="response.output_text.delta", delta=" world"),
@@ -388,7 +373,6 @@ async def test_chat_stream_text_tool_calls_and_errors() -> None:
     assert deltas == ["Hello", " world"]
     stream_obj.__aexit__.assert_awaited_once()
 
-    # Streaming tool calls
     item_added = MagicMock(type="function_call", call_id="call_1", id="fc_1", arguments="")
     item_added.name = "get_weather"
     item_done = MagicMock(type="function_call", call_id="call_1", id="fc_1", arguments='{"location":"SF"}')
@@ -419,7 +403,6 @@ async def test_chat_stream_text_tool_calls_and_errors() -> None:
     assert tc_res.tool_calls[0].arguments == {"location": "SF"}
     assert tc_res.provider_state is not None
 
-    # Streaming error
     provider._client.responses.create = AsyncMock(side_effect=Exception("Connection failed"))
     err_res = await provider.chat_stream([{"role": "user", "content": "Hi"}])
     assert "Connection failed" in err_res.content

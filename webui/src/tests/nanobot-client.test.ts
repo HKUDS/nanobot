@@ -127,7 +127,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Explicit turn_id, quotedContext, intent, CLI apps, MCP presets, session mentions, and media.
     {
       const { client, socket } = openClient();
       client.sendMessage("chat-x", "hello");
@@ -220,7 +219,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Omits model options for Temporary Chats and shell commands.
     {
       const { client, socket } = openClient();
       const created = client.newTemporaryChat();
@@ -236,7 +234,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Sends current language with each slash command on the same connection.
     {
       const original = currentLocale();
       const { client, socket } = openClient();
@@ -318,8 +315,94 @@ describe("NanobotClient", () => {
     }
   });
 
+  it.each(["closing", "write failed", "retry"])("never delivers an old stop to the next connection (%s)", async failure => {
+    const { client, socket } = openClient({ reconnect: true, onReauth: async () => "ws://renewed" });
+    if (failure !== "write failed") socket.readyState = FakeSocket.CLOSING;
+    else vi.spyOn(socket, "send").mockImplementationOnce(() => { throw new Error("write failed"); });
+    const sent = client.sendMessage("same", "/stop");
+    if (failure === "retry") client.reconnectNow();
+    else socket.close();
+    client.sendMessage("same", "next");
+    await vi.advanceTimersByTimeAsync(500);
+    lastSocket().fakeOpen();
+    const messages = lastSocket().sent.map(frame => JSON.parse(frame)).filter(frame => frame.type === "message");
+    expect(messages.map(frame => frame.content)).toEqual(["next"]);
+    expect(sent).toBe(false);
+    client.close();
+  });
+
+  it("settles the old request when Retry replaces a closing socket before its close event", async () => {
+    const { client, socket } = openClient({ reconnect: true });
+    const rejected = vi.fn();
+    const request = client.newChat().catch(rejected);
+    socket.readyState = FakeSocket.CLOSING;
+    client.reconnectNow();
+    lastSocket().fakeOpen();
+    socket.onclose?.();
+    await Promise.resolve();
+    expect(rejected).toHaveBeenCalledWith(new Error("socket closed"));
+    await request;
+    expect(client.status).toBe("open");
+    client.close();
+  });
+
+  it.each(["events first", "open first", "close first"])("owns the native socket while waiting for its ID (%s)", async order => {
+    let identify!: (id: string) => void;
+    const closeSocket = vi.fn(async () => {});
+    const unsubscribe = vi.fn();
+    let emit!: (event: { id: string; type: string; data?: string }) => void;
+    Object.defineProperty(window, "nanobotHost", { configurable: true, value: {
+      openSocket: () => new Promise<string>(resolve => { identify = resolve; }),
+      onSocketEvent: (handler: typeof emit) => { emit = handler; return unsubscribe; },
+      closeSocket, sendSocket: vi.fn(async () => {}),
+    } });
+    const client = new NanobotClient({ url: "nanobot-host://engine/", reconnect: false });
+    client.connect();
+    const ready = { id: "ours", type: "message", data: JSON.stringify({ event: "ready", chat_id: "correct" }) };
+    if (order === "close first") client.close();
+    else emit({ id: "ours", type: "open" });
+    if (order === "events first") emit(ready);
+    emit({ id: "other", type: "message", data: JSON.stringify({ event: "ready", chat_id: "foreign" }) });
+    identify("ours");
+    await Promise.resolve();
+    if (order === "open first") emit(ready);
+    if (order !== "close first") {
+      expect(client.status).toBe("open");
+      expect(client.defaultChatId).toBe("correct");
+      client.close();
+    }
+    expect(closeSocket).toHaveBeenCalledOnce();
+    expect(closeSocket).toHaveBeenCalledWith("ours");
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    expect(client.status).toBe("closed");
+  });
+
+  it("releases a failed native write and ignores the previous socket's late close", async () => {
+    const closeSocket = vi.fn(async () => {});
+    const sendSocket = vi.fn().mockRejectedValueOnce(new Error("pipe closed")).mockResolvedValue(undefined);
+    let emit!: (event: { id: string; type: string }) => void;
+    Object.defineProperty(window, "nanobotHost", { configurable: true, value: {
+      openSocket: vi.fn().mockResolvedValueOnce("old").mockResolvedValueOnce("current"),
+      onSocketEvent: (handler: typeof emit) => { emit = handler; return vi.fn(); },
+      closeSocket, sendSocket,
+    } });
+    const client = new NanobotClient({ url: "nanobot-host://engine/" });
+    client.connect();
+    await Promise.resolve();
+    emit({ id: "old", type: "open" });
+    client.sendMessage("same", "/STOP@nanobot");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(closeSocket).toHaveBeenCalledWith("old");
+    emit({ id: "current", type: "open" });
+    emit({ id: "old", type: "close" });
+    expect(client.status).toBe("open");
+    expect(sendSocket.mock.calls.map(([id, data]) => [id, JSON.parse(data).type])).toEqual([
+      ["old", "message"], ["current", "attach"],
+    ]);
+    client.close();
+  });
+
   it("reports connection status transitions, queues sends, suppresses reconnect on close, and re-attaches on drop", async () => {
-    // Status transitions & vanilla close without stream errors.
     {
       const client = createClient();
       const seen: string[] = [];
@@ -334,7 +417,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Queues sends while connecting and flushes on open.
     {
       const client = createClient();
       client.connect();
@@ -348,7 +430,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Explicit close() does not schedule reconnect.
     {
       const client = createClient({ reconnect: true, maxBackoffMs: 10 });
       const seen: string[] = [];
@@ -363,7 +444,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Unexpected drop enters 'reconnecting' and re-attaches known chats after reconnect.
     {
       const client = createClient({ reconnect: true, maxBackoffMs: 10 });
       const seen: string[] = [];
@@ -376,7 +456,6 @@ describe("NanobotClient", () => {
       expect(lastSocket().sent).toContain(resume);
       expect(lastSocket().sent).toContain(JSON.stringify({ type: "attach", chat_id: "chat-z" }));
 
-      // Live observers and session list refreshes must not request the prefix again.
       client.onChat("mounted", () => {});
       client.attach("mounted");
       expect(lastSocket().sent.filter(frame => frame === resume)).toHaveLength(1);
@@ -396,6 +475,53 @@ describe("NanobotClient", () => {
       expect(reconnected.sent.filter(frame => frame === resume)).toHaveLength(1);
       client.close();
     }
+  });
+
+  it("keeps unwritten messages in submit order without replaying a lost acknowledgement", async () => {
+    const { client, socket } = openClient({ reconnect: true });
+    client.sendMessage("a", "already written", undefined, { turnId: "uncertain" });
+    socket.close();
+    const apps = [{ name: "original" }];
+    client.sendMessage("b", "first", undefined, { turnId: "one", cliApps: apps });
+    apps[0].name = "edited";
+    client.setWorkspaceScope("b", { project_path: "/work", access_mode: "restricted", restrict_to_workspace: true });
+    client.onStatus(status => {
+      if (status === "open") client.sendMessage("b", "second", undefined, { turnId: "two" });
+    });
+    await vi.advanceTimersByTimeAsync(500);
+    const next = lastSocket();
+    next.fakeOpen();
+    expect(next.sent.map(raw => JSON.parse(raw)).filter(frame => frame.type !== "attach")).toEqual([
+      expect.objectContaining({ content: "first", cli_apps: [{ name: "original" }] }),
+      expect.objectContaining({ type: "set_workspace_scope", chat_id: "b" }),
+      expect.objectContaining({ content: "second" }),
+    ]);
+    expect(client.hasUnsettledRun("a")).toBe(true);
+    next.fakeMessage({ event: "turn_end", chat_id: "a", turn_id: "uncertain" });
+    expect(client.hasUnsettledRun("a")).toBe(false);
+    expect(client.getRunState("b").latestTurnId).toBe("two");
+    client.close();
+  });
+
+  it("does not retry input already acknowledged after a failed write or abandoned on close", async () => {
+    const { client, socket } = openClient({ reconnect: true });
+    vi.spyOn(socket, "send").mockImplementationOnce(() => { throw new Error("write failed"); });
+    client.sendMessage("a", "accepted elsewhere", undefined, { turnId: "same" });
+    socket.fakeMessage({ event: "message_accepted", chat_id: "a", turn_id: "same" });
+    socket.close();
+    client.sendMessage("b", "keep", undefined, { turnId: "same" });
+    await vi.advanceTimersByTimeAsync(500);
+    lastSocket().fakeOpen();
+    const messages = () => lastSocket().sent.map(raw => JSON.parse(raw)).filter(frame => frame.type === "message");
+    expect(messages().map(frame => frame.content)).toEqual(["keep"]);
+    lastSocket().close();
+    client.sendMessage("b", "abandon", undefined, { turnId: "discard" });
+    client.close();
+    expect(client.sendMessage("b", "after close")).toBe(false);
+    client.connect();
+    lastSocket().fakeOpen();
+    expect(messages()).toEqual([]);
+    client.close();
   });
 
   it("notifies ready consumers across reconnects and suppresses reconnect if closed during pending reauth", async () => {
@@ -482,7 +608,6 @@ describe("NanobotClient", () => {
       const temporary = type === "new_temporary_chat";
       socket.fakeMessage({ event: "attached", chat_id: "old", temporary, request_id: oldFrame.request_id });
       socket.fakeMessage({ event: "error", detail: "workspace_scope_rejected", request_id: oldFrame.request_id });
-      // Ordinary attachment responses do not complete a creation request.
       socket.fakeMessage({ event: "attached", chat_id: "unrelated", temporary });
       socket.fakeMessage({ event: "error", detail: "fork_chat_failed" });
       socket.fakeMessage({ event: "error", detail: "workspace_scope_rejected", chat_id: "another", turn_id: "turn" });
@@ -500,7 +625,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Plain newChat and workspace-scoped newChat + message serialization.
     {
       const { client, socket } = openClient();
       const plain = client.newChat(1_000);
@@ -535,7 +659,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Workspace scope rejection rejects pending newChat without settling an unrelated sent turn.
     {
       const { client, socket } = openClient();
       client.sendMessage("chat-unrelated-scope", "question", undefined, {
@@ -559,7 +682,6 @@ describe("NanobotClient", () => {
   });
 
   it("handles chat creation across disconnects, reconnects, and socket replacement", async () => {
-    // Expired queued creation is not sent after reconnect.
     {
       const { client } = openClient({ reconnect: true });
       lastSocket().close();
@@ -574,7 +696,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Reconnect attachment is not confused with fork creation.
     {
       const { client } = openClient({ reconnect: true });
       client.attach("existing");
@@ -594,7 +715,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Sent chat request is not replayed after reauth reconnect; next request correlates cleanly.
     {
       const { client } = openClient({ reconnect: true, onReauth: async () => "ws://refreshed" });
       lastSocket().fakeMessage({ event: "ready", chat_id: "default", client_id: "webui" });
@@ -617,12 +737,10 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Queued creation settles on explicit close and ignores callbacks from replaced socket.
     {
       const client = createClient({ reconnect: true });
       client.connect();
       const previous = lastSocket();
-      // Browser close() returns before its queued close event is delivered.
       previous.close = () => { previous.readyState = FakeSocket.CLOSING; };
       const closed = expect(client.newChat()).rejects.toThrow("socket closed");
       client.close();
@@ -648,7 +766,6 @@ describe("NanobotClient", () => {
   });
 
   it("manages temporary chat creation, attachment isolation, discard, and socket-drop cleanup", async () => {
-    // Waits for temporary attachment, stays out of unsettled runs, and discards explicitly.
     {
       const { client, socket } = openClient();
       const creation = client.newTemporaryChat();
@@ -691,7 +808,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Forgets every temporary chat when the socket drops.
     {
       const { client } = openClient({ reconnect: true, maxBackoffMs: 1 });
       const firstHandler = vi.fn();
@@ -726,7 +842,6 @@ describe("NanobotClient", () => {
   });
 
   it("retains larger replay tails for temporary chats and suppresses notices and replay on discard", async () => {
-    // Ignores in-flight task notices after discard while delivering regular chat notices.
     {
       const { client, socket } = openClient();
       const created = client.newTemporaryChat();
@@ -751,7 +866,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Retains 20k replay tail for temporary chats vs 2k for regular chats and clears on discard.
     {
       const { client, socket } = openClient();
       const created = client.newTemporaryChat();
@@ -787,7 +901,6 @@ describe("NanobotClient", () => {
   });
 
   it("emits live task notices and previews unmounted turn replies across missing chunks and disconnects", () => {
-    // Live task notices, listener isolation, complete unmounted reply preview, no notice on replay.
     {
       const { client, socket } = openClient();
       const broken = client.onTaskNotice(() => { throw new Error("optional notification failed"); });
@@ -815,7 +928,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Falls back on missed first chunk, resuming preamble, and progress message; accepts final message.
     {
       const { client, socket } = openClient();
       client.attach("away");
@@ -833,13 +945,11 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Falls back when an unmounted stream spans a disconnect without an authoritative final snapshot.
     {
       const { client } = openClient({ reconnect: true });
       client.attach("away");
       const first = { chat_id: "away", turn_id: "turn-1", stream_id: "answer-1" };
       lastSocket().fakeMessage({ ...first, event: "delta", turn_seq: 3, text: "Do " });
-      // A re-attach on a healthy socket does not break the stream.
       lastSocket().fakeMessage({ ...first, event: "delta", turn_seq: 3, text_from_seq: 3, text: "Do " });
       lastSocket().fakeMessage({ event: "attached", chat_id: "away" });
       lastSocket().fakeMessage({ ...first, event: "delta", turn_seq: 4, text: "keep." });
@@ -853,23 +963,19 @@ describe("NanobotClient", () => {
       vi.advanceTimersByTime(600);
       lastSocket().fakeOpen();
       lastSocket().fakeMessage({ event: "attached", chat_id: "away" });
-      // Middle chunk (turn_seq 4: "not ") was lost during disconnect.
       lastSocket().fakeMessage({ ...broken, event: "delta", turn_seq: 5, text: "delete." });
       lastSocket().fakeMessage({ ...broken, event: "stream_end", text_from_seq: 3, turn_seq: 6 });
       expect(client.readTurnReply("away", "turn-2")).toBeUndefined();
-      // Mounting the chat before turn_end still receives the disconnected-stream marker.
       const readMounted = vi.fn((_turnId: string, disconnected?: ReadonlySet<string>) =>
         disconnected?.has("turn-2\0answer-2") ? undefined : () => "spliced");
       const unsub = client.onTranscript("away", () => {}, readMounted);
       expect(client.readTurnReply("away", "turn-2")).toBeUndefined();
       expect(readMounted).toHaveBeenCalledOnce();
       unsub();
-      // An authoritative snapshot on stream_end is still trusted.
       lastSocket().fakeMessage({ ...broken, event: "stream_end", text: "Do not delete.", text_from_seq: 3, turn_seq: 7 });
       expect(client.readTurnReply("away", "turn-2")).toBe("Do not delete.");
       lastSocket().fakeMessage({ event: "turn_end", chat_id: "away", turn_id: "turn-2", outcome: "completed" });
 
-      // A new stream started after reconnect previews normally.
       const fresh = { chat_id: "away", turn_id: "turn-3", stream_id: "answer-3" };
       lastSocket().fakeMessage({ ...fresh, event: "delta", turn_seq: 1, text: "Fresh." });
       lastSocket().fakeMessage({ ...fresh, event: "stream_end", text_from_seq: 1, turn_seq: 2 });
@@ -889,13 +995,11 @@ describe("NanobotClient", () => {
     });
     client.sendMessage("away", "What is the weather in Nanjing?", undefined, { turnId: "turn-1" });
     expect(client.readTurnPrompt("away", "turn-1")).toBe("What is the weather in Nanjing?");
-    // Cross-session messages do not overwrite the user's prompt.
     socket.fakeMessage({
       event: "user_message", chat_id: "away", turn_id: "turn-1", text: "Remote session note",
       provenance: { session_message: { message_id: "m1", source_key: "other", source_label: "Other" } },
     });
     expect(client.readTurnPrompt("away", "turn-1")).toBe("What is the weather in Nanjing?");
-    // Injected follow-up guidance updates the prompt for the active turn.
     socket.fakeMessage({
       event: "user_message", chat_id: "away", turn_id: "follow-up", active_turn_id: "turn-1", text: "Include wind speed too",
     });
@@ -907,7 +1011,6 @@ describe("NanobotClient", () => {
   });
 
   it("routes chat messages and ACKs, and buffers transcript replay across subscribe/unsubscribe", () => {
-    // Routes messages and message_accepted ACKs to the matching chat handler.
     {
       const client = createClient();
       const handlerA = vi.fn();
@@ -931,7 +1034,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Buffers transcript events independently of live observers.
     {
       const { client, socket } = openClient();
       socket.fakeMessage({ event: "delta", chat_id: "chat-queue", text: "a" });
@@ -956,7 +1058,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Buffers after unsubscribe until the chat is subscribed again.
     {
       const client = createClient();
       const observer = vi.fn();
@@ -1058,7 +1159,7 @@ describe("NanobotClient", () => {
     client.close();
   });
 
-  it("records goal_state per chat from goal_state and turn_end frames without a subscriber", () => {
+  it("records goal_state per chat before notifying completion, without a transcript subscriber", () => {
     const { client, socket } = openClient();
     socket.fakeMessage({
       event: "goal_state",
@@ -1080,17 +1181,17 @@ describe("NanobotClient", () => {
     });
     expect(client.getGoalState("chat-goal-a")).toEqual({ active: false });
 
-    socket.fakeMessage({
-      event: "turn_end",
-      chat_id: "chat-te",
-      goal_state: { active: true, objective: "Long task" },
-    });
-    expect(client.getGoalState("chat-te")).toEqual({ active: true, objective: "Long task" });
+    socket.fakeMessage({ event: "goal_status", chat_id: "chat-goal-b", status: "running", started_at: 123 });
+    const atCompletion = vi.fn();
+    client.onRunCompletion((id) => atCompletion(client.getRunState(id).active, client.getGoalState(id)));
+    const goal = { active: false, status: "blocked", recap: "Waiting for approval" };
+    socket.fakeMessage({ event: "turn_end", chat_id: "chat-goal-b", goal_state: goal });
+    expect(atCompletion).toHaveBeenCalledWith(false, goal);
+    expect(client.getGoalState("chat-goal-b")).toEqual(goal);
     client.close();
   });
 
   it("correlates WebUI mutation replies, errors, timeouts, and closed-socket rejections", async () => {
-    // Rejects before the authenticated socket opens without queuing.
     {
       const client = createClient();
       client.connect();
@@ -1103,7 +1204,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Correlates successful replies, error replies, timeouts, and close rejections.
     {
       const { client, socket } = openClient();
       const okPending = client.requestMutation<{ saved: boolean }>(
@@ -1152,16 +1252,54 @@ describe("NanobotClient", () => {
     }
   });
 
-  it("does not replay an unacknowledged gateway stop after reconnect", async () => {
+  it.each(["gateway.stop", "attachment.inspect", "temporary_chat.file_preview"])(
+    "does not replay connection-owned %s after reconnect", async (action) => {
+      const { client, socket } = openClient({ reconnect: true, maxBackoffMs: 10 });
+      const result = client.requestMutation(action).catch(error => error);
+      expect(JSON.parse(socket.sent.at(-1)!)).toMatchObject({ type: "webui_request", action, payload: {} });
+      socket.fakeCloseWithCode(1006);
+      await vi.advanceTimersByTimeAsync(20);
+      const next = lastSocket();
+      next.fakeOpen();
+      expect(next.sent).toEqual([]);
+      await expect(result).resolves.toMatchObject({ status: 503 });
+      client.close();
+    },
+  );
+
+  it("sends a sidebar write from an open listener only once alongside a pending archive", async () => {
     const { client, socket } = openClient({ reconnect: true, maxBackoffMs: 10 });
-    const pending = expect(client.requestMutation("gateway.stop", {})).rejects.toMatchObject({ status: 503 });
-    expect(JSON.parse(socket.sent.at(-1)!)).toMatchObject({ type: "webui_request", action: "gateway.stop", payload: {} });
-    socket.fakeCloseWithCode(1006);
-    await pending;
+    const archive = client.archiveSessions(["websocket:a"], true);
+    socket.close();
+    let sidebar: Promise<unknown> | undefined;
+    client.onStatus(status => {
+      if (status === "open") sidebar = client.requestMutation("sidebar.update");
+    });
+    await vi.advanceTimersByTimeAsync(20);
+    const next = lastSocket();
+    next.fakeOpen();
+    expect(next.sent).toHaveLength(2);
+    expect(next.sent).toContain(socket.sent[0]);
+    const fresh = next.sent.map(raw => JSON.parse(raw)).find(frame => frame.action === "sidebar.update");
+    next.fakeMessage({ event: "webui_response", request_id: fresh.request_id, ok: true, result: "saved" });
+    next.fakeMessage({ event: "webui_response", request_id: lastRequestId(socket), ok: true, result: { ok: true } });
+    await expect(sidebar).resolves.toBe("saved");
+    await expect(archive).resolves.toEqual({ ok: true });
+    client.close();
+  });
+
+  it("checks the same bytes it sends against the current transport limit on every attempt", async () => {
+    const { client, socket } = openClient({ reconnect: true, maxBackoffMs: 10, maxFrameBytes: 1024 });
+    const toJSON = vi.fn(() => ({ name: "中".repeat(80) }));
+    const result = client.requestMutation("sidebar.update", { toJSON }).catch(error => error);
+    expect(toJSON).toHaveBeenCalledTimes(1);
+    socket.close();
+    client.updateMaxFrameBytes(200);
     await vi.advanceTimersByTimeAsync(20);
     const next = lastSocket();
     next.fakeOpen();
     expect(next.sent).toEqual([]);
+    await expect(result).resolves.toMatchObject({ status: 413 });
     client.close();
   });
 
@@ -1288,7 +1426,6 @@ describe("NanobotClient", () => {
   });
 
   it("handles user shell (bang) commands with receipts, rejections, and no reconnect queueing", async () => {
-    // Receipt without taking over an active run or replaying on reconnect.
     {
       const { client, socket } = openClient({ reconnect: true });
       socket.fakeMessage({ event: "goal_status", chat_id: "shell", status: "running", turn_id: "agent", started_at: 12_345 });
@@ -1309,7 +1446,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Does not queue a failed bang command for reconnect (disconnected or write failure).
     for (const failure of ["disconnected", "write failure"] as const) {
       const client = createClient({ reconnect: true });
       client.connect();
@@ -1328,7 +1464,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Reports a gateway-rejected bang command to its receipt waiter.
     {
       const { client, socket } = openClient({ reconnect: true });
       const pending = client.sendUserShellCommand("shell", "!pwd", { turnId: "bang" });
@@ -1384,6 +1519,23 @@ describe("NanobotClient", () => {
     }
   });
 
+  it("does not upload expired audio or run a timed-out silent command when the socket opens", async () => {
+    const client = createClient();
+    client.connect();
+    const audio = expect(client.transcribeAudio("data:audio/webm;base64,AAAA", { timeoutMs: 20 })).rejects.toThrow("timed out");
+    const command = expect(client.sendSystemCommand("chat", "/model fast", { timeoutMs: 20 })).rejects.toThrow("timed out");
+    client.sendMessage("chat", "keep me");
+    await vi.advanceTimersByTimeAsync(20);
+    await Promise.all([audio, command]);
+    const socket = lastSocket();
+    socket.fakeOpen();
+    expect(socket.sent.map(raw => JSON.parse(raw))).toEqual([
+      { type: "attach", chat_id: "chat" },
+      expect.objectContaining({ type: "message", content: "keep me" }),
+    ]);
+    client.close();
+  });
+
   it("handles audio transcription requests, results outside chat dispatch, errors, and socket close", async () => {
     const client = createClient();
     const handler = vi.fn();
@@ -1416,7 +1568,6 @@ describe("NanobotClient", () => {
   });
 
   it("tracks run status, subscribers, local stop, turn_end, and reconnect persistence", async () => {
-    // Records goal_status without onChat, notifies subscribers, and replays running/idle state.
     {
       const client = createClient();
       const handler = vi.fn();
@@ -1444,7 +1595,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Clears local run strip immediately on finishRunLocally and on turn_end without idle.
     {
       const client = createClient();
       const handler = vi.fn();
@@ -1470,7 +1620,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Preserves durable run clocks and identities through transport reconnect.
     {
       const client = createClient({ reconnect: true, maxBackoffMs: 10 });
       const handler = vi.fn();
@@ -1506,7 +1655,6 @@ describe("NanobotClient", () => {
   });
 
   it("reconciles simultaneous submissions, timestamp-less running, delayed idle, and post-completion messages", () => {
-    // Reconciles simultaneous client submissions to the gateway-owned turn.
     {
       const { client, socket } = openClient();
       client.sendMessage("shared-chat", "from terminal B", undefined, { turnId: "turn-b" });
@@ -1526,7 +1674,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Settles running status without a start timestamp.
     {
       const { client, socket } = openClient();
       client.sendMessage("chat-legacy", "task", undefined, { turnId: "turn-legacy" });
@@ -1542,7 +1689,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Ignores a delayed idle event from an older turn after a new run starts.
     {
       const client = createClient();
       const chatHandler = vi.fn();
@@ -1572,7 +1718,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Delivers delayed progress, tool_hint, and reasoning messages after completion without reopening the turn.
     for (const kind of ["progress", "tool_hint", "reasoning"] as const) {
       const client = createClient();
       const handler = vi.fn();
@@ -1599,7 +1744,6 @@ describe("NanobotClient", () => {
 
   it("handles recovery_state and attached recovery identities and Continue after loop guard", () => {
     for (const event of ["recovery_state", "attached"] as const) {
-      // Waits for a canonical running identity after unscoped recovery starts.
       {
         const { client, socket } = openClient();
         socket.fakeMessage({ event: "goal_status", chat_id: "chat", turn_id: "recovery:old-recovery", status: "running", started_at: 100 });
@@ -1619,7 +1763,6 @@ describe("NanobotClient", () => {
         resetScenario();
       }
 
-      // Prefers an explicit turn_id over recovery_id.
       {
         const { client, socket } = openClient();
         socket.fakeMessage({ event: "goal_status", chat_id: "chat", turn_id: "turn-explicit", status: "running", started_at: 100 });
@@ -1634,7 +1777,6 @@ describe("NanobotClient", () => {
       }
     }
 
-    // Delivers a recovered state after the recovery turn ends.
     {
       const { client, socket } = openClient();
       const received = vi.fn();
@@ -1649,7 +1791,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Allows Continue after fragment completion and loop guard, preserving reused canonical id live content.
     {
       const { client, socket } = openClient();
       socket.fakeMessage({ event: "recovery_state", chat_id: "chat", status: "resuming", recovery_id: "r1", attempts: 1 });
@@ -1675,7 +1816,6 @@ describe("NanobotClient", () => {
   });
 
   it("reconciles canonical completion for submitted, guidance, delayed, and preflighted turns", () => {
-    // Rejects completed snapshot missing a newer run.
     {
       const { client, socket } = openClient();
       const requestGeneration = client.getRunGeneration("chat-race");
@@ -1688,7 +1828,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Rejects user-only snapshot for incomplete submitted turn; accepts explicitly completed turn with no assistant row.
     {
       const { client } = openClient();
       client.sendMessage("chat-submitted", "question", undefined, { turnId: "turn-submitted" });
@@ -1702,7 +1841,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Injected guidance (startsNewRun: false) does not register as an independently unsettled run.
     {
       const { client, socket } = openClient();
       socket.fakeMessage({
@@ -1721,7 +1859,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Accepts a completed snapshot representing a delayed running frame.
     {
       const { client, socket } = openClient();
       const requestGeneration = client.getRunGeneration("chat-delayed-run");
@@ -1734,7 +1871,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Preflights canonical completion without fencing or settling the turn.
     {
       const client = createClient();
       const chatHandler = vi.fn();
@@ -1754,7 +1890,6 @@ describe("NanobotClient", () => {
   });
 
   it("reconciles supplement sends, stale-idle snapshots, and authority-required lifecycle turns", () => {
-    // Unknown or observed supplement sends settle and discard queued frames on an idle canonical snapshot.
     {
       const { client, socket } = openClient();
       client.sendMessage("chat-never-arrived", "guidance", undefined, { turnId: "turn-never-arrived", startsNewRun: false });
@@ -1773,7 +1908,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Requires a supplied completion identity before closing an observed or unacknowledged lifecycle turn.
     {
       const client = createClient();
       const received = vi.fn();
@@ -1802,7 +1936,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Rejects pre-send idle snapshot for a newly accepted turn.
     {
       const { client, socket } = openClient();
       const staleGen = client.getRunGeneration("chat-stale-idle");
@@ -1817,7 +1950,6 @@ describe("NanobotClient", () => {
   });
 
   it("fences completed turns without disrupting newer owners and bounds lifecycle tombstones", () => {
-    // Settles an older completed turn without stopping its newer owner via canonical or fence.
     for (const source of ["canonical", "fence"] as const) {
       const { client, socket } = openClient();
       socket.fakeMessage({ event: "goal_status", chat_id: "chat-race", turn_id: "old", status: "running", started_at: 100 });
@@ -1849,7 +1981,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Notifies subscribers when a completion fence settles the latest run without its terminal frame.
     {
       const { client, socket } = openClient();
       socket.fakeMessage({ event: "goal_status", chat_id: "chat", turn_id: "done", status: "running", started_at: 100 });
@@ -1864,7 +1995,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Clears run cache and fences delayed frames after canonical completion while still delivering subagent_task.
     {
       const client = createClient();
       const chatHandler = vi.fn();
@@ -1892,13 +2022,12 @@ describe("NanobotClient", () => {
 
       const otherChat = vi.fn();
       client.onChat("other-chat", otherChat);
-      const taskUpdate = {
-        event: "subagent_task",
+      const chatEvent = {
+        event: "history_invalidated",
         chat_id: "chat-canonical",
-        task: { task_id: "child", origin_turn_id: "turn-canonical", state: "done", revision: 4 },
       };
-      socket.fakeMessage(taskUpdate);
-      expect(chatHandler).toHaveBeenLastCalledWith(taskUpdate);
+      socket.fakeMessage(chatEvent);
+      expect(chatHandler).toHaveBeenLastCalledWith(chatEvent);
       expect(chatHandler).toHaveBeenCalledTimes(deliveredBeforeLateFrames + 1);
       expect(otherChat).not.toHaveBeenCalled();
       expect(client.hasUnsettledRun("chat-canonical")).toBe(false);
@@ -1907,7 +2036,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Bounds fragment lifecycle tombstones without pruning buffered content or releasing the latest owner.
     {
       const { client, socket } = openClient();
       socket.fakeMessage({ event: "goal_status", chat_id: "chat", turn_id: "current", status: "running", started_at: 100 });
@@ -1951,7 +2079,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Older rejection does not settle or stop a newer run.
     {
       const { client, socket } = openClient();
       client.sendMessage("chat-rejection-race", "first", undefined, { turnId: "turn-old" });
@@ -1969,7 +2096,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Restores previous turn clock when the newer running turn is rejected.
     {
       const { client, socket } = openClient();
       client.sendMessage("chat-reject-newer-clock", "first", undefined, { turnId: "turn-clock-first" });
@@ -1989,7 +2115,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Emits chat-level workspace scope rejection errors without disturbing unsettled turns.
     {
       const client = createClient();
       const errors: Array<{ kind: string; reason?: string; chatId?: string; turnId?: string }> = [];
@@ -2013,7 +2138,6 @@ describe("NanobotClient", () => {
   });
 
   it("preflights frame byte limits and attributes or rolls back 1009 closes safely", async () => {
-    // Plain 1009 close emits message_too_big.
     {
       const client = createClient();
       const errors: Array<{ kind: string }> = [];
@@ -2026,7 +2150,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Preflights exact websocket frame bytes and rejects only the oversized turn.
     {
       const client = createClient({ maxFrameBytes: 180 });
       const errors: Array<{ kind: string; chatId?: string; turnId?: string }> = [];
@@ -2045,7 +2168,24 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Rolls back unacknowledged send on 1009 close before server acceptance.
+    {
+      const client = createClient({ maxFrameBytes: 1024 });
+      const error = vi.fn();
+      client.onError(error);
+      client.connect();
+      client.sendMessage("a", "猫".repeat(60), undefined, { turnId: "large" });
+      client.sendMessage("b", "small", undefined, { turnId: "small" });
+      client.updateMaxFrameBytes(180);
+      lastSocket().fakeOpen();
+      const messages = lastSocket().sent.map(raw => JSON.parse(raw)).filter(frame => frame.type === "message");
+      expect(messages.map(frame => frame.turn_id)).toEqual(["small"]);
+      expect(error.mock.calls).toEqual([[{ kind: "message_too_big", chatId: "a", turnId: "large" }]]);
+      expect(client.hasUnsettledRun("a")).toBe(false);
+      expect(client.hasUnsettledRun("b")).toBe(true);
+      client.close();
+      resetScenario();
+    }
+
     {
       const client = createClient();
       const errors: Array<{ kind: string; chatId?: string; turnId?: string }> = [];
@@ -2062,7 +2202,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Preserves an accepted older run when a newer send closes 1009.
     {
       const client = createClient();
       const errors: Array<{ kind: string; chatId?: string; turnId?: string }> = [];
@@ -2085,7 +2224,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Does not roll back a lifecycle send after its acceptance ACK.
     {
       const { client, socket } = openClient();
       client.sendMessage("chat-accepted", "question", undefined, { turnId: "turn-accepted" });
@@ -2097,7 +2235,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Does not attribute fallback 1009 across multiple unacknowledged chats.
     {
       const client = createClient();
       const errors: Array<{ kind: string; chatId?: string; turnId?: string }> = [];
@@ -2115,7 +2252,6 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Does not attribute 1009 to an unacknowledged message when another frame followed it.
     {
       const client = createClient();
       const errors: Array<{ kind: string; chatId?: string; turnId?: string }> = [];
@@ -2136,7 +2272,6 @@ describe("NanobotClient", () => {
 
 describe("binary attachment transport", () => {
   it("uploads binary attachments over HTTP (including >65s progress and >1 MiB) and waits for WS ACK", async () => {
-    // Keeps a progressing HTTP upload alive beyond the old 65-second limit.
     {
       const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((milliseconds) => {
         const controller = new AbortController();
@@ -2168,7 +2303,6 @@ describe("binary attachment transport", () => {
       }
     }
 
-    // Uploads >1 MiB as HTTP bytes and waits for a small WS reference ACK.
     {
       const fetchMock = vi.fn().mockResolvedValue(Response.json({ reference: "opaque-ref" }, { status: 201 }));
       vi.stubGlobal("fetch", fetchMock);
@@ -2205,7 +2339,6 @@ describe("binary attachment transport", () => {
   });
 
   it("rejects oversized envelopes, HTTP upload errors, and connection changes while retaining drafts", async () => {
-    // Rejects an oversized message envelope without waiting for an ACK and retains the draft.
     {
       vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ reference: "ref" }, { status: 201 })));
       const { client, socket } = openClient({ maxFrameBytes: 256 });
@@ -2224,7 +2357,6 @@ describe("binary attachment transport", () => {
       }
     }
 
-    // Does not send a message after HTTP rejection or a connection change.
     {
       const fetchMock = vi.fn().mockResolvedValue(new Response("denied", { status: 401 }));
       vi.stubGlobal("fetch", fetchMock);

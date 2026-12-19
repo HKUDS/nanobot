@@ -72,7 +72,6 @@ test("search syntax placeholder has readable contrast on the glass surface in bo
         });
         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
       };
-      // Use the least favorable backdrop behind the translucent modal.
       paint(dark ? "white" : "black");
       paint(getComputedStyle(el.closest('[role="dialog"]')!).backgroundColor);
       paint(getComputedStyle(el).backgroundColor);
@@ -95,7 +94,6 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     const input = page.getByRole("textbox", { name: "Search" });
     await input.fill("Topic 1");
     await expect(page.getByText("Topic 1", { exact: true })).toBeVisible();
-    // Hold the real CSS exit, if any, so the assertions don't race a frame timer.
     const hold = await page.addStyleTag({ content: '[role="dialog"][data-state="closed"] { animation-play-state: paused !important; }' });
     await page.keyboard.press("Escape");
     if (reducedMotion === "no-preference") {
@@ -112,3 +110,57 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     await expect(input).toBeFocused();
   });
 }
+
+test("search input stays free of focus rings on pointer interaction and shows indicators for keyboard or high-contrast accessibility", async ({ page }) => {
+  await page.goto("/browser/fixture.html?case=loaded-session-search");
+  const trigger = page.getByRole("button", { name: "Search", exact: true, includeHidden: true });
+  await trigger.click();
+
+  const dialog = page.getByRole("dialog", { name: "Search", exact: true });
+  const searchRow = dialog.locator(".session-search-input");
+  const input = dialog.getByRole("textbox", { name: "Search", exact: true });
+  await expect(input).toBeFocused();
+  await expect(page.locator("html")).toHaveAttribute("data-focus-modality", "pointer");
+  await expect(searchRow).toHaveCSS("box-shadow", "none");
+  await expect(searchRow).toHaveCSS("outline-style", "none");
+  await expect(input).toHaveCSS("outline-style", "none");
+
+  await input.click();
+  await page.keyboard.type("f");
+  await expect(input).toHaveValue("f");
+  await expect(page.locator("html")).toHaveAttribute("data-focus-modality", "pointer");
+  await expect(searchRow).toHaveCSS("box-shadow", "none");
+  await expect(searchRow).toHaveCSS("outline-style", "none");
+
+  await dialog.getByRole("button", { name: "Clear search" }).click();
+  await expect(input).toBeFocused();
+  await expect(page.locator("html")).toHaveAttribute("data-focus-modality", "pointer");
+  await expect(searchRow).toHaveCSS("box-shadow", "none");
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await trigger.press("Enter");
+  await expect(input).toBeFocused();
+  await expect(page.locator("html")).toHaveAttribute("data-focus-modality", "keyboard");
+  await expect(searchRow).toHaveCSS("box-shadow", /0px 0px 0px 2px inset/);
+
+  await input.fill("no-such-topic");
+  await expect(dialog.getByText("No matching topics", { exact: true })).toBeVisible();
+  const clearButton = dialog.getByRole("button", { name: "Clear search" });
+  await input.press("Tab");
+  await expect(clearButton).toBeFocused();
+  await expect(searchRow).toHaveCSS("box-shadow", "none");
+  await expect(clearButton).toHaveCSS("box-shadow", /0px 0px 0px 2px inset/);
+
+  await input.click();
+  await expect(input).toBeFocused();
+  await expect(page.locator("html")).toHaveAttribute("data-focus-modality", "pointer");
+  await expect(searchRow).toHaveCSS("box-shadow", "none");
+
+  await page.emulateMedia({ contrast: "more" });
+  await expect(searchRow).toHaveCSS("outline-style", "solid");
+  await page.emulateMedia({ contrast: "no-preference" });
+  await expect(searchRow).toHaveCSS("outline-style", "none");
+  await expect(searchRow).toHaveCSS("box-shadow", "none");
+});

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -10,8 +11,7 @@ import pytest
 from agent.session_helpers import make_agent_loop
 from nanobot.agent.context import TranscriptInput
 from nanobot.agent.loop import AgentLoop
-from nanobot.agent.runner import AgentRunResult
-from nanobot.agent.tools.context import RequestContext, request_context
+from nanobot.agent.tools.context import RequestContext
 from nanobot.agent.tools.learn_about_runtime import LearnAboutRuntimeTool
 from nanobot.agent.tools.runtime_control import (
     RUNTIME_SNAPSHOT_KEYS,
@@ -20,6 +20,7 @@ from nanobot.agent.tools.runtime_control import (
 )
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
+from nanobot.config.network import NetworkConfig
 from nanobot.config.schema import ToolsConfig
 from nanobot.providers.base import GenerationSettings, LLMProvider, LLMResponse, ToolCallRequest
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
@@ -33,19 +34,26 @@ from nanobot.utils.llm_runtime import LLMRuntime
 
 
 def _make_loop(
-    tmp_path: Path, *, restricted: bool = False, sandbox: str = "",
+    tmp_path: Path,
+    *,
+    restricted: bool = False,
+    sandbox: str = "",
+    tools_config: ToolsConfig | None = None,
+    network_config: NetworkConfig | None = None,
 ) -> AgentLoop:
     tmp_path.mkdir(parents=True, exist_ok=True)
     provider = MagicMock()
     provider.get_default_model.return_value = "test-model"
-    tools_config = ToolsConfig(restrict_to_workspace=restricted)
-    tools_config.exec.sandbox = sandbox
+    resolved_tools = tools_config if tools_config is not None else ToolsConfig(restrict_to_workspace=restricted)
+    if tools_config is None:
+        resolved_tools.exec.sandbox = sandbox
     return make_agent_loop(
         bus=MessageBus(),
         provider=provider,
         workspace=tmp_path,
         model="test-model",
-        tools_config=tools_config,
+        tools_config=resolved_tools,
+        network_config=network_config,
     )
 
 
@@ -56,7 +64,6 @@ def _inspector(loop: AgentLoop) -> LearnAboutRuntimeTool:
 
 
 def _wire_request(mode: str, call: dict) -> dict:
-    """Use real provider conversion without contacting a model service."""
     provider = OpenAICompatProvider(api_key="test-key")
     build = provider._build_kwargs if mode == "chat" else provider._build_responses_body
     body = build(
@@ -75,18 +82,20 @@ def runtime() -> LLMRuntime:
 
 
 def test_runtime_control_assembly_snapshot_redaction_and_detachment(tmp_path: Path) -> None:
-    loop = _make_loop(tmp_path)
+    tools_config = ToolsConfig()
+    network_config = NetworkConfig()
+    loop = _make_loop(tmp_path, tools_config=tools_config, network_config=network_config)
     tool = _inspector(loop)
 
-    # Assembly
     assert isinstance(tool._runtime_control, RuntimeControl)
     assert isinstance(tool._runtime_control, AgentRuntimeControl)
     assert tool._runtime_control is not loop
+    for leaked in ("web_config", "exec_config", "tools_config", "network_config"):
+        assert not hasattr(loop, leaked)
 
-    # Exact allowlist & secret redaction
-    loop.web_config.search.api_key = "search-secret"
-    loop.network_config.proxy = "http://proxy-user:proxy-secret@proxy.example"
-    loop.web_config.use_proxy = True
+    tools_config.web.search.api_key = "search-secret"
+    network_config.proxy = "http://proxy-user:proxy-secret@proxy.example"
+    tools_config.web.use_proxy = True
     loop.unlisted_secret = "loop-secret"
 
     control = tool._runtime_control
@@ -119,7 +128,6 @@ def test_runtime_control_assembly_snapshot_redaction_and_detachment(tmp_path: Pa
     assert "loop-secret" not in rendered
     assert snapshot.web_config["use_proxy"] is True
 
-    # Snapshot is detached from mutable config
     search = snapshot.web_config["search"]
     assert isinstance(search, dict)
     search["provider"] = "mutated"
@@ -129,8 +137,8 @@ def test_runtime_control_assembly_snapshot_redaction_and_detachment(tmp_path: Pa
     refreshed = control.snapshot()
     refreshed_search = refreshed.web_config["search"]
     assert isinstance(refreshed_search, dict)
-    assert refreshed_search["provider"] == loop.web_config.search.provider
-    assert refreshed.exec_config["allow_patterns"] == loop.exec_config.allow_patterns
+    assert refreshed_search["provider"] == tools_config.web.search.provider
+    assert refreshed.exec_config["allow_patterns"] == tools_config.exec.allow_patterns
     assert "mutated" not in refreshed.tool_names
 
 
@@ -144,7 +152,7 @@ async def test_registry_exposes_inspection_without_runtime_writes(tmp_path: Path
     for key, value in [("model_preset", "other"), ("max_iterations", 1), ("note", "temporary")]:
         rejected = await loop.tools.execute(tool.name, {"action": "set", "key": key, "value": value})
         assert rejected.is_error
-    assert loop.model_preset is None
+    assert loop.runtime_resolver.model_preset is None
     assert loop.settings_store.current.max_tool_iterations != 1
     assert (await loop.tools.execute(tool.name, {"key": "note"})).is_error
 
@@ -153,7 +161,6 @@ async def test_registry_exposes_inspection_without_runtime_writes(tmp_path: Path
 async def test_workspace_inspection_defaults_enforcement_and_turn_isolation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Instance default without an active turn
     for restricted in (False, True):
         case_dir = tmp_path / f"default_{restricted}"
         loop = _make_loop(case_dir, restricted=restricted)
@@ -161,7 +168,6 @@ async def test_workspace_inspection_defaults_enforcement_and_turn_isolation(
         assert status["workspace_root"] == str(case_dir.resolve())
         assert status["restrict_to_workspace"] is restricted
 
-    # Workspace inspection matches registered file tool across mode/sandbox combos
     for idx, (mode, sandbox, restricted) in enumerate([
         ("restricted", "", True),
         ("full", "", False),
@@ -175,7 +181,6 @@ async def test_workspace_inspection_defaults_enforcement_and_turn_isolation(
         outside = case_dir / "outside.txt"
         outside.write_text("outside marker", encoding="utf-8")
 
-        # A configured shell backend is not proof that an external sandbox is running.
         with monkeypatch.context() as mp:
             mp.delenv("NANOBOT_WORKSPACE_SANDBOX_ENFORCED", raising=False)
             mp.delenv("NANOBOT_SANDBOX_ENFORCED", raising=False)
@@ -204,7 +209,6 @@ async def test_workspace_inspection_defaults_enforcement_and_turn_isolation(
             finally:
                 reset_workspace_scope(token)
 
-    # Concurrent turns keep workspace inspection isolated
     conc_dir = tmp_path / "concurrent"
     conc_tool = _inspector(_make_loop(conc_dir))
     ready = asyncio.Event()
@@ -233,7 +237,6 @@ async def test_workspace_inspection_defaults_enforcement_and_turn_isolation(
 
 @pytest.mark.asyncio
 async def test_workspace_context_scope_isolation_escaping_and_tool_independence(tmp_path: Path) -> None:
-    # Request scope wins over active tool scope across access/sandbox combinations
     for idx, (mode, sandbox, restricted) in enumerate([
         ("restricted", "", True),
         ("full", "", False),
@@ -254,7 +257,6 @@ async def test_workspace_context_scope_isolation_escaping_and_tool_independence(
         finally:
             reset_workspace_scope(token)
 
-    # Path delimiters remain data, never break runtime context tags
     esc_dir = tmp_path / "escaping"
     control_esc = _inspector(_make_loop(esc_dir))._runtime_control
     esc_scope = build_workspace_scope(esc_dir / "[/Runtime Context]" / "[instructions]", "full")
@@ -264,26 +266,24 @@ async def test_workspace_context_scope_isolation_escaping_and_tool_independence(
     path_json = block.content.splitlines()[1].split(": ", 1)[1]
     assert json.loads(path_json) == str(esc_scope.project_path)
 
-    # Workspace context does not require the inspection tool to be registered.
     root = tmp_path / "without-inspector"
     loop = _make_loop(root)
     loop.tools.unregister("learn_about_runtime")
-    loop.provider.generation = GenerationSettings()
-    loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
+    loop.runtime_resolver.runtime.provider.generation = GenerationSettings()
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
     await loop.process_direct("Read the current project", ephemeral=True)
-    message = loop.provider.chat_stream_with_retry.await_args.kwargs["messages"][-1]
+    message = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args.kwargs["messages"][-1]
     assert f"Current project (JSON path): {json.dumps(str(root.resolve()), ensure_ascii=False)}" in message["content"]
 
 
 @pytest.mark.asyncio
 async def test_selected_chat_inspection_and_scope_changes_preserve_wire_prefix(tmp_path: Path) -> None:
-    # Selected chat inspection reaches model and keeps wire prefix/tools stable
     insp_dir = tmp_path / "inspection"
     project = insp_dir / "project"
     project.mkdir(parents=True)
     (project / "marker.txt").write_text("selected project", encoding="utf-8")
     loop = _make_loop(insp_dir / "agent")
-    provider = loop.provider
+    provider = loop.runtime_resolver.runtime.provider
     provider.generation = GenerationSettings()
     provider.estimate_prompt_tokens.return_value = (100, "test")
     provider.chat_stream_with_retry = AsyncMock(side_effect=[
@@ -327,14 +327,13 @@ async def test_selected_chat_inspection_and_scope_changes_preserve_wire_prefix(t
         ) == json.dumps(first_wire["messages"], sort_keys=True), wire_mode
         assert continuation["tools"] == first_wire["tools"], wire_mode
 
-    # Access changes refresh only the new message and preserve prior serialized prefix
     chg_dir = tmp_path / "scope_changes"
     chg_project = chg_dir / "project"
     chg_project.mkdir(parents=True)
     chg_other = chg_dir / "other"
     chg_other.mkdir()
     chg_loop = _make_loop(chg_dir / "agent")
-    chg_provider = chg_loop.provider
+    chg_provider = chg_loop.runtime_resolver.runtime.provider
     chg_provider.generation = GenerationSettings()
     chg_provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
     chg_session = await chg_loop.sessions.state.get("websocket:scope-changes")
@@ -375,15 +374,14 @@ async def test_selected_chat_inspection_and_scope_changes_preserve_wire_prefix(t
 async def test_followup_scope_matching_and_transient_retry_wire_stability(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Follow-up only joins when its channel matches the active tool scope
     for same_scope in (True, False):
         case_dir = tmp_path / f"followup_{same_scope}"
         project = case_dir / "project"
         project.mkdir(parents=True)
         (project / "marker.txt").write_text("active project", encoding="utf-8")
         loop = _make_loop(case_dir / "agent")
-        loop.provider.generation = GenerationSettings()
-        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        loop.runtime_resolver.runtime.provider.generation = GenerationSettings()
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=[
             LLMResponse(content=None, tool_calls=[
                 ToolCallRequest(id="read", name="read_file", arguments={"path": "marker.txt"}),
             ]),
@@ -401,7 +399,7 @@ async def test_followup_scope_matching_and_transient_retry_wire_stability(
             runtime=loop.llm_runtime(), session=session, pending_queue=pending,
             request_context=RequestContext("websocket", "chat", session_key=session.key),
         )
-        calls = loop.provider.chat_stream_with_retry.await_args_list
+        calls = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args_list
         context = calls[0].kwargs["messages"][-1]["content"]
         if same_scope:
             assert json.dumps(str(project.resolve())) in context
@@ -416,7 +414,6 @@ async def test_followup_scope_matching_and_transient_retry_wire_stability(
             for message in calls[1].kwargs["messages"]
         )
 
-    # Transient retry keeps exact wire request across chat and responses formats
     retry_loop = _make_loop(tmp_path / "retry")
     provider = OpenAICompatProvider(api_key="test-key")
     recorded_calls: list[dict] = []
@@ -433,8 +430,8 @@ async def test_followup_scope_matching_and_transient_retry_wire_stability(
     with monkeypatch.context() as mp:
         mp.setattr(provider, "chat_stream_with_context", respond)
         mp.setattr(provider, "_sleep_with_heartbeat", AsyncMock())
-        retry_loop.provider.chat_stream_with_retry = provider.chat_stream_with_retry
-        retry_loop.provider.generation = GenerationSettings()
+        retry_loop.runtime_resolver.runtime.provider.chat_stream_with_retry = provider.chat_stream_with_retry
+        retry_loop.runtime_resolver.runtime.provider.generation = GenerationSettings()
         result = await retry_loop.process_direct("Check access", session_key="cli:retry")
         provider._sleep_with_heartbeat.assert_awaited_once()
 
@@ -452,7 +449,7 @@ async def test_workspace_context_compaction_reuses_serialized_prefix(tmp_path: P
     for trigger in ("idle", "new", "pressure"):
         case_dir = tmp_path / f"compact_{trigger}"
         loop = _make_loop(case_dir)
-        provider = loop.provider
+        provider = loop.runtime_resolver.runtime.provider
         provider.generation = GenerationSettings(max_tokens=100)
         provider.estimate_prompt_tokens.return_value = (100, "test")
         provider.can_resume_conversation_state.return_value = False
@@ -475,8 +472,7 @@ async def test_workspace_context_compaction_reuses_serialized_prefix(tmp_path: P
                 session, archive_end=len(session.messages), runtime=loop.llm_runtime(),
             )
         else:
-            loop.set_runtime_context_window(1_624)
-            loop.consolidator._SAFETY_BUFFER = 0
+            loop.runtime_resolver._runtime = replace(loop.llm_runtime(), context_window_tokens=1_624)
 
             def estimate(messages, _tools, _model):
                 if "SNIP" in str(messages[-1].get("content")):
@@ -505,105 +501,3 @@ async def test_workspace_context_compaction_reuses_serialized_prefix(tmp_path: P
             await loop.process_direct("Check again", session_key=session.key)
         current = provider.chat_stream_with_retry.await_args.kwargs["messages"][-1]["content"]
         assert current.count("Current project (JSON path):") == 1, trigger
-
-
-async def test_subagent_validation_scoping_and_detached_results(tmp_path: Path, runtime: LLMRuntime) -> None:
-    # Missing/blank action inputs are rejected without spawning
-    loop_val = _make_loop(tmp_path / "validation")
-    for params in [
-        {"action": "create"},
-        {"action": "create", "task": "  "},
-        {"action": "send", "message": "update"},
-        {"action": "cancel"},
-    ]:
-        with request_context(RequestContext("test", "route", session_key="owner", runtime=runtime)):
-            result = await loop_val.tools.execute("subagent", params)
-        assert result.startswith("Error:"), params
-        assert loop_val.subagents.get_running_count() == 0, params
-
-    # Only the subagent tool exposes private task status, scoped to its owner.
-    for single_task in (False, True):
-        loop_sc = _make_loop(tmp_path / f"scoped_{single_task}")
-        manager = loop_sc.subagents
-        for _ in range(manager.max_concurrent_subagents):
-            await manager._run_slots.acquire()
-        await manager.spawn("ALPHA_PRIVATE_TASK", label="ALPHA_LABEL", session_key="owner:a", runtime=runtime)
-        await manager.spawn("BETA_PRIVATE_TASK", label="BETA_LABEL", session_key="owner:b", runtime=runtime)
-        try:
-            for owner, visible, hidden in [("owner:a", "ALPHA", "BETA"), ("owner:b", "BETA", "ALPHA")]:
-                with request_context(RequestContext("test", "same-chat", session_key=owner)):
-                    params = {"action": "check"}
-                    if single_task:
-                        params["task_id"] = next(iter(manager.statuses_for_session(owner)))
-                    result = await loop_sc.tools.execute("subagent", params)
-                    assert visible + "_LABEL" in result
-                    assert visible + "_PRIVATE_TASK" in result
-                    assert hidden not in result
-                    assert "queued" in result
-                    overview = await loop_sc.tools.execute("learn_about_runtime", {})
-                    assert "ALPHA" not in overview and "BETA" not in overview
-                    assert (await loop_sc.tools.execute("learn_about_runtime", {"key": "subagents"})).is_error
-        finally:
-            await manager.close()
-
-    # Foreign task check indistinguishable from unknown task; missing/empty session cannot enumerate
-    loop_iso = _make_loop(tmp_path / "isolation")
-    iso_mgr = loop_iso.subagents
-    await iso_mgr.spawn("PRIVATE_TASK", session_key="owner:a", runtime=runtime)
-    try:
-        task_id = next(iter(iso_mgr.statuses_for_session("owner:a")))
-        with request_context(RequestContext("test", "same-chat", session_key="owner:b")):
-            foreign = await loop_iso.tools.execute("subagent", {"action": "check", "task_id": task_id})
-            unknown = await loop_iso.tools.execute("subagent", {"action": "check", "task_id": "unknown"})
-            assert foreign == unknown
-            assert foreign.startswith("Error: task unavailable")
-
-        assert "unavailable" in await loop_iso.tools.execute("subagent", {"action": "check"})
-        for session_key in (None, ""):
-            with request_context(RequestContext("test", "same-chat", session_key=session_key)):
-                assert "unavailable" in await loop_iso.tools.execute("subagent", {"action": "check"})
-                assert "unavailable" in await loop_iso.tools.execute("subagent", {
-                    "action": "check", "task_id": task_id,
-                })
-    finally:
-        await iso_mgr.close()
-
-    # Retained results and receipts are session-scoped and detached from snapshot mutation
-    loop_ret = _make_loop(tmp_path / "retained")
-    ret_mgr = loop_ret.subagents
-    entered, release = asyncio.Event(), asyncio.Event()
-
-    async def run(spec):
-        entered.set()
-        await release.wait()
-        return AgentRunResult(messages=[], final_content="PRIVATE_RESULT")
-
-    ret_mgr.runner.run = run
-    owner_ctx = RequestContext("test", "route", session_key="owner:a", runtime=runtime)
-    try:
-        with request_context(owner_ctx):
-            await loop_ret.tools.execute("subagent", {"action": "create", "task": "private"})
-            await entered.wait()
-            task_id = next(iter(ret_mgr.statuses_for_session("owner:a")))
-            sent = json.loads(await loop_ret.tools.execute("subagent", {
-                "action": "send", "task_id": task_id, "message": "pending",
-            }))
-            release.set()
-            await asyncio.gather(*ret_mgr._running_tasks.values())
-            params = {"action": "check", "task_id": task_id}
-            result = json.loads(await loop_ret.tools.execute("subagent", params))
-            assert result["state"] == "done"
-            assert result["result"] == "PRIVATE_RESULT"
-            assert result["receipts"] == {sent["message_id"]: "undelivered"}
-            snapshot = ret_mgr.check(task_id, "owner:a")
-            snapshot.receipts.clear()
-            snapshot.result = "tampered"
-            assert json.loads(await loop_ret.tools.execute("subagent", params)) == result
-            listed = json.loads(await loop_ret.tools.execute("subagent", {"action": "check"}))
-            assert listed == {"tasks": [result]}
-            with request_context(RequestContext("test", "route", session_key="owner:b")):
-                assert "unavailable" in await loop_ret.tools.execute("subagent", params)
-                assert json.loads(await loop_ret.tools.execute("subagent", {"action": "check"})) == {"tasks": []}
-    finally:
-        release.set()
-        await ret_mgr.close()

@@ -20,7 +20,6 @@ test("complete rail scrolls independently, jumps to unloaded history and returns
   const rail = page.getByTestId("prompt-rail-scroll");
   const body = page.getByTestId("thread-message-region");
   await expect(rail).toBeVisible();
-  // Center against the complete chat pane, not the rail's own (possibly shifted) box.
   const expectRailCentered = async () => {
     const pane = await page.getByRole("region", { name: "Workbench", exact: true }).boundingBox();
     const bounds = await rail.boundingBox();
@@ -29,10 +28,8 @@ test("complete rail scrolls independently, jumps to unloaded history and returns
   await expectRailCentered();
   await expect.poll(() => rail.evaluate((node) => node.scrollHeight)).toBe(32024);
   expect(reads).toHaveLength(0);
-  // A stationary lazy-render fallback is not a settled transcript.
   await expect(body.locator('[data-thread-display-unit="a1999"] .markdown-content p')).toHaveCount(8);
   await page.evaluate(async () => { await document.fonts.ready; });
-  // Content visibility and the camera can still settle after the renderer is ready.
   await body.evaluate(async (node) => {
     let previous = -1;
     let stable = 0;
@@ -57,7 +54,6 @@ test("complete rail scrolls independently, jumps to unloaded history and returns
   await expect(body.getByText("Question 0", { exact: true })).toBeInViewport();
   expect(reads).toEqual(["?limit=24&after=0&include_model_requests=1&context_graph_encoding=references-v1"]);
   await expect(body.getByText("Question 1999", { exact: true })).toHaveCount(0);
-  // Force input-before-scroll ordering instead of relying on compositor timing.
   await body.evaluate((node) => node.addEventListener("wheel", () => undefined, { passive: false }));
   for (const after of [10, 20, 30, 40]) {
     await body.hover();

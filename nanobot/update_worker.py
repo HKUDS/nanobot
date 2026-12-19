@@ -1,12 +1,3 @@
-"""Standalone, offline installer worker for an already prepared update.
-
-This file and its stdlib-only helpers are copied to an immutable zipapp outside
-site-packages before mutation. The coordinator uses the base Python. Its installer and
-verification children own their runtime leases, so coordinator loss cannot release a
-lease while they are still using the installation. Only lease-protected child entrypoints
-import the installed nanobot runtime for shutdown, verification or restart.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -134,12 +125,6 @@ def write_record(path: Path, record: object, *, max_bytes: int = 1024 * 1024) ->
 
 
 def verify_target_handoff(wheel: ZipFile) -> None:
-    """Read the target's declared restart contract without executing its code.
-
-    Protocol 1 covers request schema 4, protected -I -S gateway startup, scoped
-    data grants and exact-run activation. A matching package version or Python
-    filename does not establish that contract. See docs/releasing.md.
-    """
     message = ("This release cannot use this updater's protected restart. "
                "Use the installation owner's external update procedure instead.")
     try:
@@ -189,8 +174,6 @@ class EnvironmentSnapshot:
 
 
 def inspect_environment(python: str, *, uv: bool = False, process: PreparationProcess | None = None) -> EnvironmentSnapshot:
-    # Raw metadata diagnostics may inspect an interrupted installation, but
-    # never run concurrently with a package writer. Preparation is stricter.
     probe = "manager = __import__('sys').argv[1]\n" + _PROBE + "\nprint(json.dumps(snapshot))\n"
     arguments = ["-c", probe, "uv" if uv else "pip"]
     result = (process.run(python, arguments, timeout=15) if process is not None else
@@ -202,7 +185,6 @@ def inspect_environment(python: str, *, uv: bool = False, process: PreparationPr
 
 
 def current_environment(*, uv: bool = False) -> EnvironmentSnapshot:
-    """Inspect in an already initialized, lease-owning target child, without a grandchild."""
     scope: dict[str, object] = {"manager": "uv" if uv else "pip"}
     exec(compile(_PROBE, "<update environment probe>", "exec"), scope)
     return EnvironmentSnapshot.parse(scope["snapshot"])
@@ -262,11 +244,10 @@ class WorkerSpec:
 
     @staticmethod
     def recovery_selected(directory: Path) -> bool:
-        """Read the frozen selection for status, without probing damaged inputs."""
         try:
             data = read_record(directory / "request.json", max_bytes=_MAX_REQUEST_BYTES)
         except FileNotFoundError:
-            return False  # Preparation has not committed a worker request.
+            return False
         if data.get("plan_id") != directory.name:
             raise ValueError("Update job identity mismatch")
         return data.get("automatic_recovery") is True
@@ -324,8 +305,6 @@ class WorkerSpec:
         return spec
 
     def save(self, directory: Path) -> None:
-        # Expanded profile stores may exceed the small journal/approval limit.
-        # Keep the writer and standalone reader on the same bounded contract.
         write_record(directory / "request.json", {"schema_version": _REQUEST_SCHEMA_VERSION, **asdict(self)},
                      max_bytes=_MAX_REQUEST_BYTES)
 
@@ -340,7 +319,6 @@ class WorkerSpec:
 
     @contextmanager
     def mutation_access(self) -> Generator[tuple[FileLease, DataLease]]:
-        """Hold this job's installation and data leases, in acquisition order."""
         with (installation_access(updating=True, environment=self.baseline.environment) as installation,
               data_access((source.path for source in self.backup_sources), updating=True, job_id=self.plan_id) as data):
             yield installation, data
@@ -391,7 +369,6 @@ class JobStatus:
 
     def advance(self, directory: Path, phase: Phase, message: str, *,
                 mutation_started: bool | None = None, attempt: int | None = None) -> JobStatus:
-        """Publish a phase without reconstructing the job's execution history."""
         status = JobStatus(self.plan_id, phase, self.attempt if attempt is None else attempt,
                            self.mutation_started if mutation_started is None else mutation_started,
                            message, int(time.time()))
@@ -401,8 +378,6 @@ class JobStatus:
 
 @dataclass(frozen=True)
 class ExecutionConfirmation:
-    """One durable user confirmation; not proof that a worker is currently alive."""
-
     id: str
     plan_id: str
     request_sha256: str
@@ -449,9 +424,6 @@ def check_approval(directory: Path, spec: WorkerSpec, *, handoff: bool = False,
 
 def _prepare_handoff_child(directory: Path, confirmation_id: str | None = None) -> None:
     spec = WorkerSpec.read(directory)
-    # The child imports the old application, but keeps a shared lease until it
-    # actually exits. Parent loss cannot allow another installer to replace its
-    # imports. The base-Python parent waits for this exit before changing files.
     child_leases.enter_context(file_access(
         installation_state_dir(spec.baseline.environment) / "handoff-child.lock", exclusive=True))
     child_leases.enter_context(installation_access(environment=spec.baseline.environment))
@@ -474,8 +446,6 @@ def _handoff(directory: Path, spec: WorkerSpec, confirmation_id: str | None = No
     with spec.mutation_access():
         check_environment(spec, repairing=False, current=current)
         spec.verify_inputs(directory)
-        # Stopping a process did not grant installation authority. Only successful
-        # preflight, child exit and exclusive installation/data leases get here.
         write_record(directory / "approval.json", approval)
 
 
@@ -510,13 +480,6 @@ def require_pending_owner(spec: WorkerSpec) -> None:
 
 
 def inspect_job_environment(directory: Path, spec: WorkerSpec) -> EnvironmentSnapshot:
-    """Inspect a staged job without borrowing its caller's runtime/data leases.
-
-    Call with the worker lease held, but not exclusive runtime/data leases. The
-    child owns those while loading site and retains them through exit cleanup.
-    The caller still checks the snapshot under its final admission leases, and
-    the installer repeats that check in-process immediately before mutation.
-    """
     result = subprocess.run([spec.baseline.python, "-I", "-S", str(directory / "worker.pyz"),
                              "--inspect", str(directory)], capture_output=True, text=True, timeout=15)
     if result.returncode == 11:
@@ -532,8 +495,6 @@ def _inspection_child(directory: Path) -> None:
     restarting = status.phase in {Phase.RESTARTING, Phase.ACTIVATING, Phase.FINALIZING, Phase.RESTART_FAILED}
     child_leases.enter_context(installation_access(
         updating=not restarting, allow_incomplete=restarting, environment=spec.baseline.environment))
-    # Finalization can already have released the data reservation while the
-    # verified gateway is serving requests. It only needs the runtime read lease.
     if status.phase != Phase.FINALIZING:
         child_leases.enter_context(data_access(
             (source.path for source in spec.backup_sources), updating=not restarting, job_id=spec.plan_id))
@@ -569,8 +530,6 @@ def _installer_child(directory: Path, confirmation_id: str | None = None) -> Non
     status.advance(directory, Phase.INSTALLING, "Installing the verified package files",
                    mutation_started=True, attempt=status.attempt + 1)
     if spec.uv is not None and uv_cache is not None:
-        # Exact-wheel override is one operation, not a rewrite of the saved
-        # requirement. Even --no-build would persist in the user's receipt.
         plan = read_record(directory / "plan.json", max_bytes=_MAX_REQUEST_BYTES)
         extras = plan.get("extras")
         if not isinstance(extras, list):
@@ -584,26 +543,19 @@ def _installer_child(directory: Path, confirmation_id: str | None = None) -> Non
         target = "nanobot-ai" + suffix + " @ " + (directory / "wheels" / app.filename).as_uri()
         env = uv_environment(tools=Path(spec.baseline.environment).parent,
                              binaries=Path(spec.uv.binaries), cache=uv_cache)
+        # Adding --no-build to the real upgrade would persist it in the user's uv tool receipt.
         arguments = [spec.uv.executable, "tool", "upgrade", "--no-config", "--offline", "--reinstall", target]
         with installation.inherit_for_exec(), data.inherit_for_exec():
             os.execve(spec.uv.executable, arguments, env)
-    # Keep pip in this lease-owning process on every platform. Inherited Windows
-    # handles cannot transfer byte-range locks; a POSIX wrapper can also die
-    # before a spawned installer. Only verified local wheels are accepted, so
-    # no build child can outlive it. A separate protected child verifies afterwards.
+    # A pip subprocess could outlive this lease owner. Windows handle inheritance doesn't transfer locks.
     arguments = ["--disable-pip-version-check", "--no-input", "install",
                  "--no-index", "--no-deps", "--only-binary=:all:", "--no-compile",
                  "--force-reinstall", *wheels]
-    # A dedicated CLI, ending in pip's SystemExit; no application or second pip
-    # call runs afterwards. Process-owned leases remain held during atexit.
     sys.argv = ["pip", *arguments]
     runpy.run_module("pip", run_name="__main__")
 
 
 def _verify(spec: WorkerSpec, directory: Path) -> None:
-    # The coordinator must not hold the runtime/data leases here: this child
-    # acquires its own before site/imports and keeps them through dependency
-    # checks and atexit, even if the coordinator disappears.
     verification_id = uuid4().hex
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith("PIP_")}
     env["PIP_CONFIG_FILE"] = os.devnull
@@ -637,8 +589,6 @@ def _verification_child(directory: Path, verification_id: str) -> None:
     try:
         import nanobot
     except Exception:
-        # A dedicated exit code preserves an actionable diagnosis without
-        # persisting arbitrary import exceptions, paths or package output.
         raise SystemExit(10) from None
     package = Path(nanobot.__file__).resolve()
     if nanobot.__version__ != spec.version or not package.is_relative_to(spec.baseline.environment):
@@ -670,13 +620,9 @@ def _verification_child(directory: Path, verification_id: str) -> None:
         command = [spec.uv.executable, "pip", "check", "--no-config", "--no-cache", "--offline", "--python", spec.baseline.python]
         env = uv_environment(tools=Path(spec.baseline.environment).parent,
                              binaries=Path(spec.uv.binaries), cache=directory / ".uv-check-cache")
-        # This checkpoint plus the native command's successful exit proves the
-        # verification path ran. Exit 0 from site/import hooks alone does not.
         write_record(directory / "verification.json", {"id": verification_id}, max_bytes=2048)
         with installation.inherit_for_exec(), data.inherit_for_exec():
             os.execve(spec.uv.executable, command, env)
-    # Like installation, pip check runs in the same process that owns the
-    # leases, not in an unprotected subprocess of a protected wrapper.
     sys.argv = ["pip", "check"]
     try:
         runpy.run_module("pip", run_name="__main__")
@@ -687,12 +633,6 @@ def _verification_child(directory: Path, verification_id: str) -> None:
 
 
 def _approve_recovery(directory: Path, spec: WorkerSpec, status: JobStatus) -> None:
-    """Fresh local consent resumes only a previously admitted, immutable job.
-
-    Never repeats shutdown or resolves a release. Before mutation, the original
-    handoff must already have admitted this worker (approval.json). After mutation
-    the same installation/data reservation and backup remain authoritative.
-    """
     if status.phase in {Phase.CANCELLED, Phase.PREPARATION_FAILED, Phase.PREPARING, Phase.PREPARATION_REQUESTED}:
         raise ValueError("This job cannot be repaired; no installation was admitted")
     check_approval(directory, spec, check_expiry=False)
@@ -712,7 +652,6 @@ def _approve_recovery(directory: Path, spec: WorkerSpec, status: JobStatus) -> N
 
 def run_job(directory: Path, *, handoff: bool = False, confirmation_id: str | None = None,
             recover: bool = False) -> JobStatus:
-    """Execute one approved offline job. 'installed' does not mean restarted."""
     spec = WorkerSpec.read(directory)
     root = installation_state_dir(spec.baseline.environment)
     with file_access(root / "worker.lock", exclusive=True):
@@ -728,14 +667,10 @@ def run_job(directory: Path, *, handoff: bool = False, confirmation_id: str | No
             if claimed.exists():
                 if read_record(claimed, max_bytes=2048).get("id") != confirmation_id:
                     raise ValueError("Another execution confirmation owns this job")
-                # A duplicate or delayed launcher is history, not a retry, even
-                # if the first worker exited before updating its journal.
                 return JobStatus.read(directory)
             check_approval(directory, spec, handoff=True, confirmation_id=confirmation_id)
             write_record(claimed, {"id": confirmation_id}, max_bytes=2048)
         if handoff:
-            # An orphan preflight child may still own the old runtime. Refuse a
-            # competing handoff without rewriting its durable progress.
             with file_access(root / "handoff-child.lock", exclusive=True):
                 pass
         status = JobStatus.read(directory)
@@ -759,8 +694,6 @@ def run_job(directory: Path, *, handoff: bool = False, confirmation_id: str | No
             if status.phase in {Phase.RESTARTING, Phase.ACTIVATING, Phase.FINALIZING, Phase.RESTART_FAILED, Phase.SUCCEEDED}:
                 return restart_runtime(directory, spec, confirmation_id)
             if status.phase == Phase.INSTALLED:
-                # Recover a crash after saving the result but before removing
-                # the startup fence. Verification owns independent leases.
                 with spec.mutation_access():
                     require_pending_owner(spec)
                     needs_verification = pending_update_path(spec.baseline.environment).exists()
@@ -786,8 +719,6 @@ def run_job(directory: Path, *, handoff: bool = False, confirmation_id: str | No
                 ensure_backup(directory, spec.backup_sources,
                               hashlib.sha256((directory / "request.json").read_bytes()).hexdigest(),
                               mutated=status.mutation_started)
-                # Block shared-data writers too, including a different Python
-                # installation, across handoff and interrupted-job recovery.
                 data.reserve()
                 pending = pending_update_path(spec.baseline.environment)
                 pending.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -811,8 +742,6 @@ def run_job(directory: Path, *, handoff: bool = False, confirmation_id: str | No
                     return status
             return restart_runtime(directory, spec, confirmation_id)
         except InstallationBusyError:
-            # An orphan pip child may still be alive. Do not turn its ongoing
-            # installation into a terminal failure or overwrite its journal.
             current = JobStatus.read(directory)
             if handoff and current.phase in {Phase.CHECKING, Phase.STOPPING} and not current.mutation_started:
                 current.advance(directory, Phase.HANDOFF_FAILED,
@@ -821,17 +750,13 @@ def run_job(directory: Path, *, handoff: bool = False, confirmation_id: str | No
         except Exception as exc:
             status = JobStatus.read(directory)
             if status.phase in {Phase.FINALIZING, Phase.SUCCEEDED}:
-                # Runtime success was durably verified. Retry only final cleanup,
-                # never demote it to a restart or package-repair transaction.
                 raise
-            # Do not persist arbitrary package-manager output, URLs or credentials.
-            message = str(exc) if isinstance(exc, (ValueError, InstallationBusyError)) else f"Update failed ({type(exc).__name__})"
             handoff_failed = status.phase in {Phase.CHECKING, Phase.STOPPING, Phase.HANDOFF_FAILED}
             if handoff_failed:
-                # The old runtime may already have exited. Never imply that a
-                # pre-install failure undoes a durable shutdown commitment.
                 message = (status.message if status.phase == Phase.HANDOFF_FAILED else
                            "Update handoff did not finish; review the saved shutdown state before retrying")
+            else:
+                message = str(exc) if isinstance(exc, ValueError) else f"Update failed ({type(exc).__name__})"
             phase = Phase.HANDOFF_FAILED if handoff_failed else (
                 Phase.RESTART_FAILED if status.phase in {
                     Phase.RESTARTING, Phase.ACTIVATING, Phase.RESTART_FAILED,
@@ -847,8 +772,6 @@ def run_job(directory: Path, *, handoff: bool = False, confirmation_id: str | No
 
 
 def restart_runtime(directory: Path, spec: WorkerSpec, confirmation_id: str | None = None) -> JobStatus:
-    # Use the target Python, but enter through frozen stdlib code so its shared
-    # installation lease is held before importing the mutable target runtime.
     subprocess.run([spec.baseline.python, "-I", "-S", str(directory / "worker.pyz"),
                     "--restart", str(directory), *([confirmation_id] if confirmation_id else [])], check=True, timeout=300,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -865,14 +788,9 @@ def _runtime_child(directory: Path, participant: str | None = None, confirmation
     child_leases.enter_context(installation_access(allow_incomplete=True, environment=spec.baseline.environment))
     require_pending_owner(spec)
     if confirmation_id is not None:
-        # Completion can take longer than consent's launch window. Bind the
-        # identity, without treating elapsed time as a reason to reinstall.
         check_approval(directory, spec, confirmation_id=confirmation_id, check_expiry=False)
     initialize_runtime(spec.baseline.python, spec.baseline.environment)
-    # Deliberately import the installed application, not a frozen stub.
     if (directory / "restoration.json").exists():
-        # Recovery uses the original frozen restart implementation. An older
-        # installed package need not understand the newer recovery journal.
         from .update_restart import run_gateway, run_restarts
     else:
         import importlib
@@ -887,7 +805,6 @@ def _runtime_child(directory: Path, participant: str | None = None, confirmation
 
 
 def cancel_job(directory: Path) -> JobStatus:
-    """Cancel only a stopped, unmodified job; never terminate an installer."""
     spec = WorkerSpec.read(directory)
     with file_access(installation_state_dir(spec.baseline.environment) / "worker.lock", exclusive=True):
         with spec.mutation_access() as (_, data):

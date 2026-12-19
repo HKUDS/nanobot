@@ -103,7 +103,6 @@ describe("liquid-glass optical attachment", () => {
     expect(panel.hasAttribute("data-lg-rim")).toBe(true);
     expect(panel.hasAttribute("data-lg-refract")).toBe(false);
     const alpha = (x: number, y: number) => painted.data[(y * painted.width + x) * 4 + 3];
-    // The diagonal light reaches opposite corners; the other pair only gets the dim edge.
     expect(alpha(4, 4)).toBeGreaterThan(alpha(painted.width - 5, 4)!);
     expect(alpha(painted.width - 5, painted.height - 5)).toBe(alpha(4, 4));
 
@@ -262,7 +261,6 @@ describe("liquid-glass bit-for-bit pixel parity", () => {
   const originalDPR = window.devicePixelRatio;
   const originalRO = globalThis.ResizeObserver;
 
-  // Verbatim pre-optimization full-grid reference implementations.
   const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
   const bezelSamples = (() => {
@@ -422,7 +420,6 @@ describe("liquid-glass bit-for-bit pixel parity", () => {
   }
 
   function encodeImageUrl(width: number, height: number, data: Uint8ClampedArray): string {
-    // Deterministic FNV-1a + length + boundary byte fingerprint over every single RGBA byte.
     let h1 = 0x811c9dc5;
     let h2 = 0x01000193;
     for (let i = 0; i < data.length; i++) {
@@ -516,20 +513,16 @@ describe("liquid-glass bit-for-bit pixel parity", () => {
         dpr: number;
         shine: number;
       }> = [
-        // Small capsules (even & odd with half-pixel clamped radius)
         { width: 36, height: 36, rawRadius: "18px", expectedRadius: 18, exponent: 2, dpr: 2, shine: 0.35 },
         { width: 37, height: 37, rawRadius: "999px", expectedRadius: 18.5, cornerShape: "squircle", exponent: 4, dpr: 2, shine: 0.35 },
-        // Topbar pills & fractional DPR / Pythagorean boundary seams
         { width: 160, height: 36, rawRadius: "18px", expectedRadius: 18, cornerShape: "superellipse(1.5)", exponent: 2 ** 1.5, dpr: 2, shine: 0.35 },
         { width: 161, height: 37, rawRadius: "18px", expectedRadius: 18, cornerShape: "squircle", exponent: 4, dpr: 1.5, shine: 0.25 },
         { width: 6, height: 36, rawRadius: "3px", expectedRadius: 3, exponent: 2, dpr: 1.5, shine: 0.35 },
         { width: 17, height: 19, rawRadius: "999px", expectedRadius: 8.5, exponent: 2, dpr: 1, shine: 0.35 },
         { width: 23, height: 13, rawRadius: "999px", expectedRadius: 6.5, exponent: 2, dpr: 1, shine: 0.35 },
         { width: 23, height: 19, rawRadius: "999px", expectedRadius: 9.5, exponent: 2, dpr: 1, shine: 0.35 },
-        // Wide toolbars (even & odd, circular & squircle)
         { width: 780, height: 56, rawRadius: "28px", expectedRadius: 28, exponent: 2, dpr: 2, shine: 0.35 },
         { width: 781, height: 57, rawRadius: "28px", expectedRadius: 28, cornerShape: "squircle", exponent: 4, dpr: 2, shine: 0.45 },
-        // Panels up to 80,000 px refraction ceiling (even, odd, square, round, squircle, high exponent)
         { width: 320, height: 240, rawRadius: "16px", expectedRadius: 16, exponent: 2, dpr: 1, shine: 0.35 },
         { width: 320, height: 240, rawRadius: "16px", expectedRadius: 16, cornerShape: "squircle", exponent: 4, dpr: 2, shine: 0.35 },
         { width: 321, height: 183, rawRadius: "999px", expectedRadius: 91.5, exponent: 2, dpr: 1, shine: 0.35 },
@@ -538,14 +531,12 @@ describe("liquid-glass bit-for-bit pixel parity", () => {
       ];
 
       for (const tc of cases) {
-        // Clear defs & caches between cases by resetting document.body so each shape computes fresh bitmaps.
         document.body.innerHTML = "";
         paintedLog.length = 0;
         Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: tc.dpr });
 
         const el = makeSizedBox(tc.width, tc.height, tc.rawRadius, tc.cornerShape);
         el.style.setProperty("--lg-rim-shine", String(tc.shine));
-        // Use a unique shine jitter per case if needed? No, rimCache persists across body resets, so vary shine slightly or clear via unique shine:
         const detach = attachLiquidGlass(el, { rim: "along", refract: true });
 
         const label = `${tc.width}x${tc.height} r=${tc.expectedRadius} e=${tc.exponent.toFixed(2)} dpr=${tc.dpr}`;

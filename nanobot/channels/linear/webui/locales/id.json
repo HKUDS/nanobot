@@ -40,7 +40,11 @@
         "placeholder": "ID pengguna Linear, dipisahkan koma"
       },
       "showReasoning": {
-        "label": "Tampilkan penalaran"
+        "label": "Tampilkan penalaran",
+        "choices": {
+          "true": "Aktif",
+          "false": "Nonaktif"
+        }
       }
     }
   },
@@ -94,7 +98,17 @@
     "resetInspectFailed": "Tidak dapat memverifikasi ruang kerja. Konfigurasi aplikasi tetap disimpan.",
     "resetChanged": "Ruang kerja lain telah terhubung. Periksa koneksi lalu coba lagi.",
     "resetStopFailed": "Kanal Linear tidak dapat dihentikan. Konfigurasi aplikasi tetap disimpan.",
-    "resetSaveFailed": "Konfigurasi aplikasi tidak dapat dihapus. Coba lagi."
+    "resetSaveFailed": "Konfigurasi aplikasi tidak dapat dihapus. Coba lagi.",
+    "requiredScopes": "cakupan yang diperlukan",
+    "webhookUrl": "URL webhook",
+    "redirectUri": "URL callback OAuth",
+    "copyUrl": "Salin",
+    "copyWebhookUrl": "Salin URL webhook",
+    "copyRedirectUri": "Salin URL callback OAuth",
+    "unsavedSecretTitle": "Draf rahasia belum disimpan",
+    "unsavedSecretDescription": "Anda memasukkan rahasia yang belum disimpan. Tetap di sini untuk menyimpannya, atau buang draf.",
+    "keepEditing": "Lanjutkan mengedit",
+    "discardDraft": "Buang draf"
   },
   "members": {
     "title": "Akses anggota",

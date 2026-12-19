@@ -11,12 +11,12 @@ for (const token of ["", "nanobot-window/overlay-left", "nanobot-window/standard
 
     test("offers sign-out only for a user-managed session", async ({ page }) => {
       await installArchiveCatalog(page);
-      // A browser can connect to the same password-protected gateway as the desktop window.
       await page.route("**/webui/bootstrap*", route => {
         if (route.request().headers()["x-nanobot-auth"] !== "fixture") return route.fulfill({ status: 401 });
         return route.fulfill({ json: { token: "fixture", api_token: "fixture", ws_path: "/archive-events", runtime_surface: "native" } });
       });
       await page.goto(settings + "&bootstrapSecret=fixture");
+      await page.locator("[data-settings-scrollport]").waitFor();
       await expect(page.getByRole("navigation", sections)).toBeVisible();
       if (token) {
         await expect(page.getByRole("button", signOut)).toHaveCount(0);

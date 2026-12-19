@@ -33,7 +33,7 @@ export function networkSafetyFormFromPayload(payload: SettingsPayload): NetworkS
   };
 }
 
-export function visibleWebuiDefaultAccessMode(mode: string | null | undefined): WebuiDefaultAccessMode {
+function visibleWebuiDefaultAccessMode(mode: string | null | undefined): WebuiDefaultAccessMode {
   return mode === "full" ? "full" : "default";
 }
 

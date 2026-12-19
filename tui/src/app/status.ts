@@ -26,11 +26,10 @@ export interface RenderedRetryStatus extends RetryStatus {
   nextRetryAtMs?: number
 }
 
-export function retryStatusLine(status: RenderedRetryStatus, nowMs = Date.now()): string {
+export function retryStatusLine(status: RenderedRetryStatus): string {
   const label = retryFailureLabel(status.error_kind)
   if (status.state === "exhausted") return `${label}. Ending turn.`
-  if (status.state === "recovered") return "Connection restored"
-  if (status.state === "cleared") return "Retry status cleared"
+  const nowMs = Date.now()
   const remaining = Math.max(
     0,
     Math.ceil(((status.nextRetryAtMs ?? nowMs) - nowMs) / 1000),

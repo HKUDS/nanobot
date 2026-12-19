@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -17,8 +18,7 @@ from nanobot.session.manager import Session
 from nanobot.session.state import SessionState
 
 
-def _make_loop():
-    """Create a minimal AgentLoop with mocked dependencies."""
+def _make_loop(*, context_window_tokens: int | None = None):
     from nanobot.bus.queue import MessageBus
 
     bus = MessageBus()
@@ -28,22 +28,19 @@ def _make_loop():
     workspace.__truediv__ = MagicMock(return_value=MagicMock())
 
     sessions = MagicMock()
-    with patch("nanobot.agent.loop.SubagentManager") as mock_sub_mgr:
-        sessions.state = MagicMock(spec=SessionState)
-        sessions.state.get = AsyncMock(side_effect=lambda key: Session(key))
-        sessions.state.get_replay = AsyncMock(side_effect=lambda key: Session(key))
-        sessions.state.get_header = AsyncMock(side_effect=lambda key: Session(key))
-        sessions.state.read = AsyncMock(return_value=None)
-        sessions.state.read_replay = AsyncMock(return_value=None)
-        sessions.state.read_header = AsyncMock(return_value=None)
-        sessions.state.peek.return_value = None
-        sessions.state.project_history = AsyncMock(return_value=None)
-        mock_sub_mgr.return_value.close = AsyncMock()
-        mock_sub_mgr.return_value.get_running_count_by_session.return_value = 0
-        loop = make_agent_loop(
-            bus=bus, provider=provider, workspace=workspace,
-            context_builder=MagicMock(workspace=workspace), session_manager=sessions,
-        )
+    sessions.state = MagicMock(spec=SessionState)
+    sessions.state.get = AsyncMock(side_effect=lambda key: Session(key))
+    sessions.state.get_replay = AsyncMock(side_effect=lambda key: Session(key))
+    sessions.state.get_header = AsyncMock(side_effect=lambda key: Session(key))
+    sessions.state.read = AsyncMock(return_value=None)
+    sessions.state.read_replay = AsyncMock(return_value=None)
+    sessions.state.read_header = AsyncMock(return_value=None)
+    sessions.state.project_history = AsyncMock(return_value=None)
+    loop = make_agent_loop(
+        bus=bus, provider=provider, workspace=workspace,
+        context_window_tokens=context_window_tokens,
+        context_builder=MagicMock(workspace=workspace), session_manager=sessions,
+    )
     return loop, bus
 
 
@@ -60,7 +57,6 @@ class TestRestartCommand:
             RESTART_STARTED_AT_ENV,
         )
 
-        # exec mode sets restart env vars and invokes os.execv using the mode snapshotted at command time.
         loop, _bus = _make_loop()
         saved = Config()
         saved.gateway.restart_mode = "exec"
@@ -83,7 +79,6 @@ class TestRestartCommand:
             assert os.environ.get(RESTART_STARTED_AT_ENV)
             mock_execv.assert_called_once()
 
-        # Windows auto mode spawns a new process group and calls os._exit(0) without execv.
         loop, _bus = _make_loop()
         ctx = CommandContext(msg=msg, session=None, key=msg.session_key, raw="/restart", loop=loop)
         with patch.dict(os.environ), \
@@ -101,7 +96,6 @@ class TestRestartCommand:
         mock_exit.assert_called_once_with(0)
         mock_execv.assert_not_called()
 
-        # exit mode calls os._exit(0) without spawning or execv.
         loop, _bus = _make_loop()
         loop.settings_store.update(restart_mode="exit")
         ctx = CommandContext(msg=msg, session=None, key=msg.session_key, raw="/restart", loop=loop)
@@ -139,7 +133,7 @@ class TestRestartCommand:
                     await asyncio.sleep(0)
                     execv.assert_not_called()
                     await asyncio.wait_for(restarted.wait(), 1)
-                    out.confirm_sent()  # A write can finish after the deadline.
+                    out.confirm_sent()
                     await asyncio.sleep(0)
                     execv.assert_called_once()
 
@@ -147,7 +141,6 @@ class TestRestartCommand:
     async def test_run_loop_command_interception_and_cancellation(self):
         from nanobot.channels.manager import ChannelManager
 
-        # /restart is intercepted before session dispatch and execs once delivery confirms.
         loop, bus = _make_loop()
         loop.settings_store.update(restart_mode="exec")
         restart_msg = InboundMessage(channel="telegram", sender_id="u1", chat_id="c1", content="/restart")
@@ -174,7 +167,6 @@ class TestRestartCommand:
             await asyncio.sleep(0)
             mock_execv.assert_called_once()
 
-        # /status is intercepted before session dispatch.
         loop, bus = _make_loop()
         status_msg = InboundMessage(channel="telegram", sender_id="u1", chat_id="c1", content="/status")
         with patch.object(loop, "_enqueue_session_message", new_callable=MagicMock) as mock_dispatch:
@@ -192,7 +184,6 @@ class TestRestartCommand:
             mock_dispatch.assert_not_called()
             assert "nanobot" in message_text(out).lower() or "Model" in message_text(out)
 
-        # External cancellation propagates out of loop.run().
         loop, _bus = _make_loop()
         run_task = asyncio.create_task(loop.run())
         await asyncio.sleep(0)
@@ -202,7 +193,6 @@ class TestRestartCommand:
 
     @pytest.mark.asyncio
     async def test_help_status_runtime_info_tasks_and_render_metadata(self):
-        # /help lists /restart and /status with empty metadata.
         loop, _bus = _make_loop()
         help_msg = InboundMessage(channel="telegram", sender_id="u1", chat_id="c1", content="/help")
         help_response = await loop._process_message(help_msg)
@@ -211,7 +201,6 @@ class TestRestartCommand:
         assert "/status" in message_text(help_response)
         assert help_response.metadata == {}
 
-        # /status uses the pinned runtime snapshot and formats usage, context, uptime, and tasks.
         loop, _bus = _make_loop()
         session = Session("telegram:c1")
         session.add_message("user", [{"type": "image_attachment", "id": "a" * 64}])
@@ -225,13 +214,13 @@ class TestRestartCommand:
         loop.consolidator.estimate_session_prompt_tokens = MagicMock(
             return_value=(20500, "tiktoken")
         )
-        loop.subagents.get_running_count_by_session.return_value = 0
 
         status_msg = InboundMessage(channel="telegram", sender_id="u1", chat_id="c1", content="/status")
         runtime = loop.llm_runtime()
-        loop.set_runtime_model("replacement-model")
-        loop.set_runtime_context_window(10)
-        loop.provider.generation = SimpleNamespace(
+        loop.runtime_resolver._runtime = replace(
+            runtime, model="replacement-model", context_window_tokens=10, model_preset=None,
+        )
+        loop.runtime_resolver.runtime.provider.generation = SimpleNamespace(
             temperature=1.0,
             max_tokens=1,
             reasoning_effort=None,
@@ -254,7 +243,6 @@ class TestRestartCommand:
             runtime=runtime,
         )
 
-        # /status counts running dispatch tasks plus active subagent tasks.
         loop, _bus = _make_loop()
         task_session = Session("telegram:c1")
         task_session.add_message("user", "Hello")
@@ -268,18 +256,14 @@ class TestRestartCommand:
         finished_task = MagicMock()
         finished_task.done.return_value = True
         loop._active_tasks[status_msg.session_key] = {running_task, finished_task}
-        loop.subagents.get_running_count_by_session.return_value = 2
 
         task_response = await loop._process_message(status_msg)
         assert task_response is not None
-        assert "Tasks: 3 active" in message_text(task_response)
+        assert "Tasks: 1 active" in message_text(task_response)
 
-        # process_direct preserves render_as="text" metadata for /status.
         loop, _bus = _make_loop()
         loop.sessions.state.get = AsyncMock(return_value=Session("cli:test"))
         loop.sessions.state.get_replay = AsyncMock(return_value=Session("cli:test"))
-        loop.subagents.get_running_count.return_value = 0
-        loop.subagents.get_running_count_by_session.return_value = 0
         direct_response = await loop.process_direct("/status", session_key="cli:test")
         assert direct_response is not None
         assert "Tasks:" in direct_response.content
@@ -290,7 +274,6 @@ class TestRestartCommand:
         from nanobot.session.display_history import HistoryFact, HistoryKind
         from nanobot.session.manager import SessionManager
 
-        # /status uses recorded request context after model switch, or falls back when absent.
         cases = (
             (True, "Context (last request): 80000/204800 (39%)"),
             (False, "Context: unavailable (last recorded request: 80000 tokens)"),
@@ -298,8 +281,7 @@ class TestRestartCommand:
         for idx, (has_request_history, expected) in enumerate(cases):
             case_dir = tmp_path / f"case_{idx}"
             case_dir.mkdir()
-            loop, _bus = _make_loop()
-            loop.set_runtime_context_window(128_000)
+            loop, _bus = _make_loop(context_window_tokens=128_000)
             channel = "websocket" if has_request_history else "telegram"
             session = Session(f"{channel}:c1")
             session.add_message("user", "Hello")
@@ -335,7 +317,6 @@ class TestRestartCommand:
             finally:
                 await sessions.state.aclose()
 
-        # _run_agent_loop uses reported usage when provided and estimates it when omitted.
         loop, _bus = _make_loop()
         with monkeypatch.context() as mp:
             mp.setattr(
@@ -346,7 +327,7 @@ class TestRestartCommand:
                 "nanobot.agent.runner.estimate_message_tokens",
                 lambda _message: 7,
             )
-            loop.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=[
                 LLMResponse(content="first", usage=LLMUsage.reported(input_tokens=9, output_tokens=4)),
                 LLMResponse(content="second", usage=None),
             ])

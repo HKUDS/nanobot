@@ -25,7 +25,6 @@ describe("NanobotTui composer", () => {
   }
 
   test("handles IME commit, post-Enter typing, keypad/Shift/Ctrl+J newlines, and placeholder toggling", async () => {
-    // Waits for an IME commit before reading submitted text
     {
       const sent: string[] = []
       const s = await createRenderer({ width: 72, height: 20, screenMode: "alternate-screen" })
@@ -42,7 +41,6 @@ describe("NanobotTui composer", () => {
       expect(sent).toEqual(["你好"])
     }
 
-    // Keeps input typed immediately after Enter in the next draft
     {
       const sent: string[] = []
       const s = await createRenderer({ width: 72, height: 20, screenMode: "alternate-screen" })
@@ -60,7 +58,6 @@ describe("NanobotTui composer", () => {
       expect(composer.plainText).toBe("next")
     }
 
-    // Submits with keypad Enter and keeps its modified forms as newlines
     {
       const sent: string[] = []
       const s = await createRenderer({
@@ -90,7 +87,6 @@ describe("NanobotTui composer", () => {
       }
     }
 
-    // Inserts newlines with Shift+Enter and Ctrl+J fallback
     {
       const sent: string[] = []
       const s = await createRenderer({
@@ -119,7 +115,6 @@ describe("NanobotTui composer", () => {
       expect(ui.composerFrame.height).toBeGreaterThanOrEqual(3)
     }
 
-    // Clears and restores placeholder on typing and backspacing
     {
       const s = await createRenderer({ width: 72, height: 20, screenMode: "alternate-screen" })
       const app = mount(s)
@@ -146,7 +141,6 @@ describe("NanobotTui composer", () => {
   })
 
   test("inspects pasted native file paths, preserves surrounding edits, handles cancellation, and enforces limits", async () => {
-    // Confirmed pasted video path becomes removable reference and retains failed sends
     {
       const s = await createRenderer({ width: 80, height: 24, screenMode: "alternate-screen" })
       const transport = client()
@@ -177,7 +171,6 @@ describe("NanobotTui composer", () => {
       expect(ui.composer.plainText).toBe("./missing.mp4")
     }
 
-    // Preserves prepended and appended text while a native pasted path is checked
     for (const prepend of [false, true]) {
       const s = await createRenderer({ width: 100, height: 24, screenMode: "alternate-screen" })
       const transport = client()
@@ -202,7 +195,6 @@ describe("NanobotTui composer", () => {
       expect(sent[0]?.options.media).toEqual([{ path, name: "image.png" }])
     }
 
-    // Cancels edited native path and clears checking status without losing text
     {
       const s = await createRenderer({ width: 100, height: 24, screenMode: "alternate-screen" })
       const transport = client()
@@ -221,7 +213,6 @@ describe("NanobotTui composer", () => {
       expect(ui.status.plainText).not.toContain("Checking local attachment")
     }
 
-    // Allows one referenced video plus four non-video attachments including a clipboard image
     {
       const s = await createRenderer({ width: 100, height: 24, screenMode: "alternate-screen" })
       const transport = client()
@@ -265,7 +256,6 @@ describe("NanobotTui composer", () => {
   })
 
   test("compacts large pastes and retains image drafts until acceptance and across upload failure", async () => {
-    // Compacts large pastes without changing sent text
     {
       const sent: string[] = []
       const s = await createRenderer({ width: 72, height: 20, screenMode: "alternate-screen" })
@@ -289,7 +279,6 @@ describe("NanobotTui composer", () => {
       expect(ui.composer.plainText).toBe("")
     }
 
-    // Retains image and text until acceptance and after upload failure
     {
       const s = await createRenderer({ width: 72, height: 20, screenMode: "alternate-screen" })
       const transport = client()
@@ -324,7 +313,6 @@ describe("NanobotTui composer", () => {
   })
 
   test("manages clipboard image placeholders, atomic cursor/deletion, active-turn errors, command guards, and destroy cleanup", async () => {
-    // Pastes clipboard images into removable placeholders and sends their data
     {
       const sent: string[] = []
       const sentOptions: MessageOptions[] = []
@@ -428,7 +416,6 @@ describe("NanobotTui composer", () => {
       expect(disposed).toBeTrue()
     }
 
-    // Atomic cursor movement and deletion for image placeholders
     {
       const clipboard: ClipboardImageReader = {
         read: async () => ({
@@ -508,7 +495,6 @@ describe("NanobotTui composer", () => {
       expect(ui.composer.plainText.trim()).toBe("")
     }
 
-    // Keeps clipboard failures visible while an agent turn is active
     {
       const sent: string[] = []
       const clipboard: ClipboardImageReader = {
@@ -535,7 +521,6 @@ describe("NanobotTui composer", () => {
       await waitUntil(() => s.captureCharFrame().includes("No image in clipboard") === true)
     }
 
-    // Keeps image placeholders out of command arguments
     {
       const sent: string[] = []
       const clipboard: ClipboardImageReader = {
@@ -580,7 +565,6 @@ describe("NanobotTui composer", () => {
       expect(ui.composer.plainText).toBe("/model [Image #1] ")
     }
 
-    // Ignores clipboard result finishing after renderer is destroyed
     {
       let resolveRead: ((image: {
         mimeType: "image/png"
@@ -613,7 +597,6 @@ describe("NanobotTui composer", () => {
   })
 
   test("submits running goals, steers with Enter, queues with Tab, restores with Alt+Up, and reconciles remote/simultaneous turns", async () => {
-    // Submits a running goal with enter and tab
     for (const key of ["enter", "tab"] as const) {
       const sent: string[] = []
       const s = await createRenderer({ width: 88, height: 24, screenMode: "alternate-screen" })
@@ -663,7 +646,6 @@ describe("NanobotTui composer", () => {
       expect(ui.queuePreview.root.visible).toBeFalse()
     }
 
-    // Steers with Enter, queues with Tab, and restores queued text with Alt+Up
     {
       const sent: string[] = []
       const sentOptions: MessageOptions[] = []
@@ -741,7 +723,6 @@ describe("NanobotTui composer", () => {
       expect((app as unknown as { activeTurn: boolean }).activeTurn).toBeTrue()
     }
 
-    // Projects user turns from another terminal without duplicating replayed history
     {
       const s = await createRenderer({ width: 88, height: 24, screenMode: "alternate-screen" })
       const app = mount(s)
@@ -794,7 +775,6 @@ describe("NanobotTui composer", () => {
       expect(state.activeTurn).toBeFalse()
     }
 
-    // Reconciles simultaneous submits to the gateway-owned turn
     {
       const sent: string[] = []
       const s = await createRenderer({ width: 88, height: 24, screenMode: "alternate-screen" })
@@ -827,7 +807,6 @@ describe("NanobotTui composer", () => {
   })
 
   test("recalls prompt history without breaking wrapped movement and completes slash commands and skills", async () => {
-    // Recalls submitted prompts without stealing multiline cursor movement
     {
       const sent: string[] = []
       const s = await createRenderer({ width: 72, height: 20, screenMode: "alternate-screen" })
@@ -864,7 +843,6 @@ describe("NanobotTui composer", () => {
       expect(composer.plainText).toBe(wrapped)
     }
 
-    // Discovers and completes gateway slash commands without sending them
     {
       const s = await createRenderer({ width: 80, height: 24, screenMode: "alternate-screen" })
       const sent: string[] = []
@@ -894,7 +872,6 @@ describe("NanobotTui composer", () => {
       expect(sent).toEqual([])
     }
 
-    // Completes /se to /sessions with enter and tab
     for (const key of ["enter", "tab"] as const) {
       const s = await createRenderer({ width: 80, height: 24, screenMode: "alternate-screen" })
       const sent: string[] = []
@@ -926,7 +903,6 @@ describe("NanobotTui composer", () => {
       expect(sent).toEqual([])
     }
 
-    // Completes available skills with arrows, Enter, Tab, and Escape
     {
       const s = await createRenderer({ width: 80, height: 24, screenMode: "alternate-screen" })
       const sent: string[] = []
@@ -990,7 +966,6 @@ describe("NanobotTui composer", () => {
       expect(ui.skillMenu.visible).toBe(false)
     }
 
-    // Does not queue unmatched skill text when Tab dismisses completion
     {
       const s = await createRenderer({ width: 80, height: 24, screenMode: "alternate-screen" })
       const sent: string[] = []

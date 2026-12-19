@@ -48,7 +48,6 @@ def _project_tool_event_value(value: object) -> _JSONValue:
 
 
 def project_tool_events(events: list[dict[str, Any]]) -> list[dict[str, _JSONValue]]:
-    """Build WebUI-safe tool events without mutating model-facing results."""
     projected_events: list[dict[str, _JSONValue]] = []
     for event in events:
         projected = _project_tool_event_value(cast(object, event))
@@ -129,11 +128,6 @@ class ContextCompactionWirePayload(_ChatWirePayload):
     reason: NotRequired[CompactionReason]
 
 
-class SubagentTaskWirePayload(_ChatWirePayload):
-    event: Literal["subagent_task"]
-    task: dict[str, object]
-
-
 class MessageWirePayload(_ChatWirePayload):
     event: Literal["message"]
     text: str
@@ -210,7 +204,7 @@ class TurnModelWirePayload(_ChatWirePayload):
 WebUIWirePayload: TypeAlias = (
     ModelRequestWirePayload |
     RetryStatusWirePayload | ContextCompactionWirePayload | RecoveryStateWirePayload | TurnEndWirePayload
-    | SubagentTaskWirePayload | MessageWirePayload | StreamWirePayload | FileEditWirePayload
+    | MessageWirePayload | StreamWirePayload | FileEditWirePayload
     | GoalStateWirePayload | GoalStatusWirePayload | SessionUpdatedWirePayload | UserInputWirePayload
     | PairingChangedWirePayload | RuntimeModelWirePayload | TurnModelWirePayload | TurnFailureNoticeWirePayload
 )
@@ -225,7 +219,6 @@ def encode_recovery_state(
     chat_id: str,
     event: RecoveryStateEvent,
 ) -> RecoveryStateWirePayload:
-    """Project one transient recovery transition onto its stable wire shape."""
     payload: RecoveryStateWirePayload = {
         "event": "recovery_state",
         "chat_id": chat_id,
@@ -254,7 +247,6 @@ def encode_context_compaction(
     chat_id: str,
     event: ContextCompactionEvent,
 ) -> ContextCompactionWirePayload:
-    """Project one summary-free compaction transition onto its stable wire shape."""
     payload: ContextCompactionWirePayload = {
         "event": "context_compaction",
         "chat_id": chat_id,
@@ -268,8 +260,6 @@ def encode_context_compaction(
 
 @dataclass(frozen=True)
 class NotificationProjection:
-    """Allowlisted public payload and its durability policy."""
-
     payload: WebUIWirePayload
     persistence: WebUIWirePersistence = "transient"
     deliver_offline: bool = False
@@ -281,7 +271,6 @@ def project_notification(
     chat_id: str, event: AgentEvent | None, metadata: Mapping[str, object] | None = None,
     *, context_graph: ContextGraph | None = None, context_snapshot: ContextSnapshot | None = None,
 ) -> NotificationProjection | None:
-    """Keep notification serialization and persistence decisions at one boundary."""
     if isinstance(event, ModelRequestEvent):
         payload: ModelRequestWirePayload = {
             "event": "model_request", "chat_id": chat_id,
@@ -325,7 +314,6 @@ def encode_retry_status(
     event: RetryStatusEvent,
     metadata: Mapping[str, object] | None = None,
 ) -> RetryStatusWirePayload:
-    """Project one transient retry transition onto its stable wire shape."""
     payload: RetryStatusWirePayload = {
         "event": "retry_status",
         "chat_id": chat_id,
@@ -346,7 +334,6 @@ def encode_turn_end(
     event: TurnEndEvent,
     metadata: Mapping[str, object] | None = None,
 ) -> TurnEndWirePayload:
-    """Project a completed turn without leaking internal metadata onto the wire."""
     payload: TurnEndWirePayload = {
         "event": "turn_end",
         "chat_id": chat_id,

@@ -1,7 +1,7 @@
 import { SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import {
   Check,
   ChevronUp,
@@ -19,10 +19,12 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 import { MOTION_EASE, MOTION_SPRINGS } from "@/components/ui/motion-presets";
 import { BlurMorph, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { useToast, type ToastController } from "@/components/ui/toast";
 import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { floatingPanelRowClassName } from "@/components/ui/floating-surface";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import type { ConnectionStatus } from "@/lib/types";
 import type { HostAnchor } from "./host-bridge";
 import type { HostPicker, EmbeddedPicker } from "./host-navigation";
@@ -37,7 +39,6 @@ function HostMenuContent({ picker, side = "top" }: { picker: HostPicker; side?: 
   </DropdownMenuContent>;
 }
 
-/** Mounted with the menu so every opening starts with a fresh, stable list. */
 function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
   picker: HostPicker;
   variant?: "menu" | "sheet";
@@ -63,7 +64,6 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
     profiles.sort((a, b) => rank(a.id) - rank(b.id));
   }
   useEffect(() => {
-    // Don't summon the software keyboard when opening the picker on a touch device.
     if (!searchable || window.matchMedia("(pointer: coarse)").matches) return;
     const frame = requestAnimationFrame(() => search.current?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(frame);
@@ -99,11 +99,11 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
     onPointerOutCapture={(event) => { if (!isSheet && document.activeElement === search.current) event.preventDefault(); }}
     onKeyDown={(event) => {
     if (!searchable || isSheet) return;
+    // Radix menu typeahead can consume spaces and IME keystrokes from the search field.
     if (event.nativeEvent.isComposing) { event.stopPropagation(); return; }
     const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'));
     const noMatches = !showLocal && !profiles.length && Boolean(query);
     if (event.target === search.current) {
-      // Keep spaces and IME input out of Radix's menu typeahead.
       if (event.key !== "Escape") event.stopPropagation();
       if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Tab") {
         event.preventDefault();
@@ -128,11 +128,11 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
       event.preventDefault(); event.stopPropagation(); search.current?.focus();
     }
   }}>
-    {searchable ? <div className="mx-1 mb-1 flex shrink-0 items-center gap-2 rounded-lg px-2 py-1 focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring">
+    {searchable ? <div className="mx-1 mb-1 flex shrink-0 items-center gap-2 rounded-lg px-2 py-1">
       <Search aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
       <input ref={search} aria-label={t("remote.searchHosts")} placeholder={t("remote.searchHosts")} {...filter.inputProps}
         value={query} onChange={(event) => setQuery(event.target.value)} autoComplete="off" spellCheck={false}
-        className="touch-text-input h-7 min-w-0 flex-1 bg-transparent text-[13px] placeholder:text-muted-foreground focus:[outline:0] forced-colors:focus-visible:[outline:auto]" />
+        className="touch-text-input h-7 min-w-0 flex-1 bg-transparent text-[13px] placeholder:text-muted-foreground focus:[outline:0] forced-colors:focus:[outline:auto]" />
       {query ? <button ref={clearButton} type="button" aria-label={t("common.clearSearch")} onClick={clear}
         className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10">
         <X aria-hidden className="h-3.5 w-3.5" />
@@ -140,19 +140,20 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
       <SearchSummary query={filter.query} pending={filter.pending} count={profiles.length + Number(showLocal)} />
     </div> : !isSheet ? <DropdownMenuLabel className="shrink-0">{t("remote.switchHost")}</DropdownMenuLabel> : null}
     <div ref={list} role="group" aria-label={t("remote.switchHost")}
-      className="min-h-0 overflow-y-auto overscroll-contain scrollbar-thin scrollbar-track-transparent">
+      className="min-h-0 overflow-y-auto overscroll-contain">
+    <Scrollbar compact />
     {showLocal && renderEntry("local", () => picker.select(null), <>
       <Laptop className="h-4 w-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1"><span className="block"><SearchMark text={t("remote.local")} query={needle} /></span><span className="block truncate text-xs text-muted-foreground"><SearchMark text={picker.localName} query={needle} /></span></span>
       {!picker.currentId && (allowed ? (
-        <motion.span
+        <m.span
           initial={{ scale: 0.55, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={MOTION_SPRINGS.bouncy}
           className="inline-flex shrink-0"
         >
           <Check className="h-4 w-4 shrink-0" />
-        </motion.span>
+        </m.span>
       ) : (
         <Check className="h-4 w-4 shrink-0" />
       ))}
@@ -163,14 +164,14 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
       <span className="min-w-0 flex-1"><span className="block truncate"><SearchMark text={profile.name} query={needle} /></span><span className="block truncate text-xs text-muted-foreground"><SearchMark text={profile.host} query={needle} /></span></span>
       <span id={`host-state-${profile.id}`}><HostConnectionStatus state={profile.state} compact /></span>
       {picker.currentId === profile.id && (allowed ? (
-        <motion.span
+        <m.span
           initial={{ scale: 0.55, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={MOTION_SPRINGS.bouncy}
           className="inline-flex shrink-0"
         >
           <Check aria-label={t("remote.current")} className="h-4 w-4 shrink-0" />
-        </motion.span>
+        </m.span>
       ) : (
         <Check aria-label={t("remote.current")} className="h-4 w-4 shrink-0" />
       ))}
@@ -193,7 +194,6 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
   </div>;
 }
 
-/** Shared sidebar control. Remote frames can only open the trusted shell's menu. */
 export function HostSwitcherView({ picker, status, collapsed = false, className, menuSide = "top" }: {
   picker: HostPicker | EmbeddedPicker | null;
   status: ConnectionStatus;
@@ -203,20 +203,81 @@ export function HostSwitcherView({ picker, status, collapsed = false, className,
 }) {
   const { t } = useTranslation();
   const allowed = useMotionAllowed();
+  const showToast = useToast();
   const [menuOpen, setMenuOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const lastToastedErrorRef = useRef<string | null>(null);
+  const switchErrorToastRef = useRef<ToastController | null>(null);
+  const shell = picker?.kind === "shell" ? picker : null;
+  const switchErrorSig = shell && shell.error && !shell.offline && !shell.managing
+    ? (shell.switchFailure
+      ? `${shell.switchFailure.id}:${shell.switchFailure.attempt}:${shell.error}`
+      : shell.switchFailure === undefined
+        ? `${shell.errorId ?? ""}:${shell.error}`
+        : null)
+    : null;
+  const shellRef = useRef(shell);
+  shellRef.current = shell;
+
+  useEffect(() => {
+    if (!switchErrorSig || !showToast) {
+      lastToastedErrorRef.current = null;
+      switchErrorToastRef.current?.dismiss();
+      switchErrorToastRef.current = null;
+      return;
+    }
+    if (switchErrorSig === lastToastedErrorRef.current) return;
+    const currentShell = shellRef.current;
+    if (!currentShell) return;
+    lastToastedErrorRef.current = switchErrorSig;
+    const failedProfile = currentShell.errorId
+      ? currentShell.profiles.find((profile) => profile.id === currentShell.errorId)
+      : undefined;
+    switchErrorToastRef.current = showToast({
+      tone: "error",
+      dedupeKey: "remote-host-switch-error",
+      message: currentShell.error,
+      detail: failedProfile?.name,
+      action: failedProfile
+        ? {
+          label: t("common.retry"),
+          run: () => {
+            lastToastedErrorRef.current = null;
+            shellRef.current?.select(failedProfile.id);
+          },
+        }
+        : {
+          label: t("remote.manageConnections"),
+          run: () => {
+            shellRef.current?.clearError();
+            shellRef.current?.manage();
+          },
+        },
+      secondaryAction: failedProfile
+        ? {
+          label: t("remote.manageConnections"),
+          run: () => {
+            shellRef.current?.clearError();
+            shellRef.current?.manage();
+          },
+        }
+        : {
+          label: t("common.dismiss"),
+          run: () => {
+            shellRef.current?.clearError();
+          },
+        },
+    });
+  }, [showToast, switchErrorSig, t]);
+
   if (!picker) return <ConnectionBadge status={status} className={className} />;
-  const shell = picker.kind === "shell" ? picker : null;
   const remote = picker.kind === "embedded" || !!shell?.currentId;
   const pendingName = picker.kind === "shell" ? picker.pending?.name : picker.pendingName;
   const currentStatus = shell?.currentId
     ? (shell.pending?.id === shell.currentId || shell.profiles.find((profile) => profile.id === shell.currentId)?.state === "connecting" ? "connecting" : shell.offline ? "closed" : "open")
     : status;
-  // A failed switch describes the destination, not the still-active connection.
   const failed = !!shell?.offline || currentStatus === "error" || currentStatus === "closed";
   const waiting = !!pendingName || currentStatus === "connecting" || currentStatus === "reconnecting";
-  // The old host stays interactive until the new one is ready. Keep its identity
-  // visible; progress belongs to the target's row and the accessible status.
   const label = picker.name;
   const currentLabel = failed ? shell?.offlineLabel || t("remote.offline") : t(`connection.${currentStatus}`);
   const identity = picker.name === picker.hostname ? picker.name : `${picker.name}, ${picker.hostname}`;
@@ -247,7 +308,7 @@ export function HostSwitcherView({ picker, status, collapsed = false, className,
       {allowed ? (
         <AnimatePresence initial={false}>
           {failed || currentStatus === "reconnecting" ? (
-            <motion.span
+            <m.span
               key={failed ? "offline" : "reconnecting"}
               aria-hidden="true"
               data-host-connection-indicator
@@ -263,7 +324,7 @@ export function HostSwitcherView({ picker, status, collapsed = false, className,
               )}
             >
               {failed ? t("remote.offline") : t("connection.reconnecting")}
-            </motion.span>
+            </m.span>
           ) : null}
         </AnimatePresence>
       ) : failed || currentStatus === "reconnecting" ? (
@@ -303,7 +364,6 @@ export function HostSwitcherView({ picker, status, collapsed = false, className,
   </Tooltip></TooltipProvider>;
 }
 
-/** Parent-owned menu anchored to the active remote sidebar, never inside its DOM. */
 export function RemoteHostMenu({ picker, anchor, onClose }: { picker: HostPicker; anchor: HostAnchor | null; onClose: () => void }) {
   return <DropdownMenu open={!!anchor} onOpenChange={(open) => { if (!open) onClose(); }}>
     <DropdownMenuTrigger asChild><button tabIndex={-1} aria-hidden className="pointer-events-none fixed opacity-0" style={anchor ? {

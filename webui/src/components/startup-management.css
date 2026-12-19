@@ -1,4 +1,4 @@
-.startup-scroll { height: 100%; overflow-y: auto; scrollbar-gutter: stable; scrollbar-width: thin; }
+.startup-scroll { height: 100%; overflow: hidden; }
 .startup-page { --startup-page-gutter: 0.75rem; container-type: inline-size; width: 100%; max-width: calc(var(--content-column-width) + 2 * var(--startup-page-gutter)); padding: 24px var(--startup-page-gutter); margin: 0 auto; }
 .startup-back { display: flex; align-items: center; height: 30px; margin-bottom: 16px; padding-left: 10px; }
 @media (pointer: coarse) { .startup-back { height: 44px; } }
@@ -47,13 +47,12 @@
 .startup-automation-composer { display: flex; flex-direction: row; align-items: center; justify-content: space-between; height: 44px; margin-bottom: 50px; padding: 4px 6px; border: 1px solid var(--startup-fill); border-radius: 22px; }
 .startup-automation-composer > .startup-block { width: 45%; margin-inline-start: 38px; }
 .startup-automation-composer > div:last-child { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.startup-automation-composer > div:last-child > div { display: none; }
-.startup-automation-composer > div:last-child > div + div { display: block; width: 36px; height: 36px; border-radius: 999px; }
-@container (min-width: 40rem) {
-  .startup-automation-composer { height: 56px; margin-bottom: 26px; padding: 16px; border-radius: 28px; }
-  .startup-automation-composer > .startup-block { margin-inline-start: 0; }
-  .startup-automation-composer > div:last-child > div { display: block; width: 84px; height: 28px; border-radius: 999px; }
-  .startup-automation-composer > div:last-child > div + div { width: 32px; height: 32px; }
+.startup-automation-composer > div:last-child > div { width: 36px; height: 36px; border-radius: 999px; }
+.startup-automation-composer > div:last-child > div:first-child { display: none; width: 84px; }
+@media (min-width: 640px) {
+  .startup-automation-composer { flex-direction: column; align-items: stretch; height: 94px; margin-bottom: 26px; padding: 16px 12px 8px; }
+  .startup-automation-composer > .startup-block { margin-inline-start: 4px; }
+  .startup-automation-composer > div:last-child > div:first-child { display: block; }
 }
 .startup-calendar { background: var(--startup-surface); border-radius: 22px; overflow: hidden; container-type: inline-size; }
 .startup-calendar-toolbar { display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap; min-height: 64px; padding: 12px 4px 12px 12px; }
@@ -81,7 +80,6 @@
 .startup-shell:is([data-startup-surface="chat"], [data-startup-surface="overview"], [data-startup-surface="landing"]) .startup-scroll { display: none; }
 @media (min-width: 640px) {
   .startup-page { --startup-page-gutter: 1rem; padding-block: 32px; }
-  .startup-shell:is([data-startup-surface="apps"], [data-startup-surface="skills"], [data-startup-surface="channels"], [data-startup-surface="automations"]) .startup-scroll { scrollbar-gutter: stable both-edges; }
   .startup-shell[data-startup-surface="apps"] .startup-catalog-frame { padding-inline: 16px; }
   .startup-shell[data-startup-surface="skills"] .startup-catalog { padding-inline: 16px; }
   .startup-shell[data-startup-surface="skills"] .startup-catalog-action { display: block; flex-basis: 80px; height: 12px; margin-left: 12px; }
@@ -95,7 +93,6 @@
   .startup-shell[data-startup-surface="apps"] .startup-catalog { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
 }
 
-/* SettingsPage centers the internal navigation and the grid as one unit. */
 .startup-management-layout { --settings-inset: 16px; }
 [data-startup-surface="settings"] .startup-settings-nav { display: grid; place-content: center; padding-top: env(safe-area-inset-top); height: calc(44px + env(safe-area-inset-top)); }
 .startup-settings-nav > div { display: none; }

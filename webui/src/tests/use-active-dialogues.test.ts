@@ -2,6 +2,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useQueuedPrompt } from "@/components/thread/useQueuedPrompt";
 import { RECENT_CONVERSATION_MS, RECENT_VIEW_MS, useActiveDialogues, useDialogueFeed, type TemporaryDialogue } from "@/hooks/use-active-dialogues";
+import * as api from "@/lib/api";
 import { NanobotClient } from "@/lib/nanobot-client";
 import type { ActiveDialogueRow, InboundEvent, Outbound } from "@/lib/types";
 
@@ -72,13 +73,13 @@ it("uses the same durable admissions on two clients, interleaving private activi
   const second = row("b", 2, { viewed_until_ms: Date.now() + RECENT_VIEW_MS });
   broadcast(first, second);
   expect(left.result.current.keys).toEqual([key("a"), key("private"), key("b")]);
-  expect(right.result.current.keys).toEqual([key("a"), key("b")]); // no catalog yet
+  expect(right.result.current.keys).toEqual([key("a"), key("b")]);
 
   left.rerender({ ...local, deleting: new Set([key("a")]), catalog: catalog("b") });
   expect(left.result.current.keys).toEqual([key("private"), key("b")]);
   const recovering = { ...second, recovery: true };
   broadcast(first, recovering);
-  left.rerender(local); // undo uses the original slot, unlike real removal below
+  left.rerender(local);
   right.rerender({ ...initial, catalog: catalog("b", "a") });
   expect(left.result.current.rows.map(r => r.title)).toEqual(["Topic a", "Topic private", "Topic b"]);
   expect(right.result.current.rows[1]).toMatchObject({ title: "Topic b", projectName: "Project", reason: "recovery" });
@@ -118,7 +119,7 @@ it("clears a visible pane once without renewing, and an already-unread peer does
   expect(a.socket.intents).toEqual([clear]);
   for (let i = 0; i < 4; i++) left.rerender({ ...active, catalog: catalog("other", "news") });
   broadcast();
-  right.rerender({ ...inactive, updatedChatIds: new Set(unread) }); // delayed duplicate notice
+  right.rerender({ ...inactive, updatedChatIds: new Set(unread) });
   expect(b.socket.intents).toEqual([{ ...clear, unread: true }]);
   expect(a.socket.intents).toEqual([clear]);
 
@@ -163,7 +164,7 @@ it.each([false, true])("publishes only real durable composer queue edges, tempor
     broadcast(row("away", 1, { queued: true }));
   }
   expect(shell.result.current.rows.map(r => r.reason)).toEqual(["queued"]);
-  shell.rerender({ ...local, catalog: catalog() }); // not evidence of a dequeue
+  shell.rerender({ ...local, catalog: catalog() });
   act(() => composer.result.current.clear());
   if (temporary) expect(stored()).toEqual(before);
   else broadcast();
@@ -171,7 +172,7 @@ it.each([false, true])("publishes only real durable composer queue edges, tempor
   expect(a.socket.intents).toEqual(temporary ? [] : [intent, { ...intent, queued: false }]);
 });
 
-it("reports channel unread and queue edges under the catalog key, even when the notice arrives first", () => {
+it("reports channel unread and queue edges under the catalog key, even when the notice arrives first", async () => {
   const a = host();
   const id = "channel.dG9waWM", key = "telegram:123:topic:5";
   const item = catalog(id).values().next().value!;
@@ -180,12 +181,16 @@ it("reports channel unread and queue edges under the catalog key, even when the 
   const updatedChatIds = new Set([id]);
   shell.rerender({ ...initial, updatedChatIds });
   expect(a.socket.intents).toEqual([]);
-  a.client.setChannelSessions([session]);
+  const list = vi.spyOn(api, "listSessions").mockResolvedValueOnce([session]).mockResolvedValue([]);
+  const unsubscribe = a.client.sessionCatalog.subscribe("token", false, () => {});
+  await act(async () => {});
   shell.rerender({ ...initial, catalog: new Map([[key, { ...item, session }]]), updatedChatIds });
   const composer = renderHook(() => useQueuedPrompt(id, { isStreaming: true, activeTurnId: "turn" },
     { disabled: false, onSend: vi.fn(), validate: () => true, onSendAttempt: vi.fn() }));
   act(() => { composer.result.current.enqueue(composer.result.current.collect({ text: "follow up" })); });
-  a.client.setChannelSessions([]);
+  await a.client.sessionCatalog.refresh();
+  unsubscribe();
+  list.mockRestore();
   shell.rerender(initial);
   act(() => composer.result.current.clear());
   expect(a.socket.intents).toEqual([
@@ -235,7 +240,6 @@ it("keeps pinned durable topics alive past expiry above temporary chats and emit
   expect(shell.result.current.rows.find(r => r.key === key("private"))?.pinnable).toBe(false);
   expect(shell.result.current.rows.find(r => r.key === key("stay"))?.pinnable).toBe(true);
 
-  // Gateway broadcasts pinned row first with running status, then idle, then overnight past TTL.
   broadcast(
     row("stay", 1, { viewed_until_ms: now + 500, running: true, pinned: true }),
     row("ttl", 2, { viewed_until_ms: now + 500, pinned: false }),
@@ -254,7 +258,6 @@ it("keeps pinned durable topics alive past expiry above temporary chats and emit
     [key("private"), "viewed", false],
   ]);
 
-  // Past the 8h window: unpinned ttl and private expire, while pinned stay remains.
   act(() => vi.advanceTimersByTime(RECENT_VIEW_MS + 1000));
   expect(shell.result.current.rows.map(r => [r.key, r.reason, r.pinned])).toEqual([
     [key("stay"), "pinned", true],
@@ -264,4 +267,14 @@ it("keeps pinned durable topics alive past expiry above temporary chats and emit
   expect(a.socket.intents.at(-1)).toEqual({ type: "update_active_dialogue", key: key("stay"), pinned: false });
   broadcast();
   expect(shell.result.current.rows).toEqual([]);
+});
+
+it("uses localized fallback title instead of raw session key before catalog metadata resolves", () => {
+  const a = host();
+  const shell = mount(a.client, { ...initial, catalog: catalog(), fallbackTitle: "新话题" });
+  broadcastTo(a)(row("unresolved-123", 1, { unread: true }));
+  expect(shell.result.current.rows).toHaveLength(1);
+  expect(shell.result.current.rows[0].key).toBe(key("unresolved-123"));
+  expect(shell.result.current.rows[0].title).toBe("新话题");
+  expect(shell.result.current.rows[0].title).not.toContain("websocket:");
 });

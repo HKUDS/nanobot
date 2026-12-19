@@ -70,6 +70,7 @@
     "expired": "Đăng nhập WeChat đã hết hạn. Hãy quét lại để kết nối lại.",
     "failed": "Không thể kết nối WeChat. Hãy thử lại.",
     "verifyPlaceholder": "Mã",
-    "verifySubmit": "Xác minh"
+    "verifySubmit": "Xác minh",
+    "switchAccount": "Đổi tài khoản / Kết nối lại"
   }
 }

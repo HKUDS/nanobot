@@ -7,7 +7,6 @@ import { useNanobotStream } from "@/hooks/useNanobotStream";
 import { NanobotClient } from "@/lib/nanobot-client";
 import { projectThreadEvents } from "@/lib/thread-event-projection";
 import type { WebuiThreadPersistedPayload } from "@/lib/types";
-import { webuiThreadCache } from "@/lib/webui-thread-cache";
 import { ClientProvider } from "@/providers/ClientProvider";
 
 class TestSocket {
@@ -79,18 +78,15 @@ function resetScenario() {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  webuiThreadCache.clear();
 }
 
 beforeEach(() => {
   vi.useFakeTimers();
-  webuiThreadCache.clear();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
-  webuiThreadCache.clear();
 });
 
 describe("durable run recovery", () => {
@@ -151,7 +147,7 @@ describe("durable run recovery", () => {
       await act(async () => { finishUnmounted(response(body)); });
       expect(ctx.client.isRunCompleted("inactive", "turn-old"), timing).toBe(true);
       expect(ctx.client.getRunState("inactive"), timing).toEqual(newer);
-      expect(webuiThreadCache.get("websocket:inactive"), timing).toBeUndefined();
+      expect(ctx.client.threadCache.get("websocket:inactive"), timing).toBeUndefined();
       act(() => {
         ctx.sockets.at(-1)!.receive(late);
         ctx.sockets.at(-1)!.receive(live);
@@ -189,7 +185,7 @@ describe("durable run recovery", () => {
       expect(ctx.client.getRunState("inactive"), page).toMatchObject({
         active: true, unsettled: false, latestTurnId: "turn-old", startedAt: null, generation,
       });
-      expect(webuiThreadCache.get("websocket:inactive"), page).toEqual(body);
+      expect(ctx.client.threadCache.get("websocket:inactive"), page).toEqual(body);
       act(() => ctx.sockets.at(-1)!.receive({ event: "recovery_state", chat_id: "inactive", status: "recovered", recovery_id: "new-recovery", attempts: 1 }));
       expect(ctx.client.getRunState("inactive"), page).toMatchObject({ active: false, unsettled: false });
       ctx.close();
@@ -222,7 +218,7 @@ describe("durable run recovery", () => {
     await first.reopen();
     expect(first.client.getRunState(chatId)).toMatchObject({ active: false, unsettled: false, startedAt: null });
     expect(first.client.isRunCompleted(chatId, turnId)).toBe(true);
-    expect(webuiThreadCache.get(`websocket:${chatId}`)).toEqual(bufferedBody);
+    expect(first.client.threadCache.get(`websocket:${chatId}`)).toEqual(bufferedBody);
     act(() => {
       first.sockets.at(-1)!.receive(late);
       first.sockets.at(-1)!.receive(activity);
@@ -296,7 +292,7 @@ describe("durable run recovery", () => {
     await act(async () => { finishRead(response(concurrentBody)); });
     expect(third.client.isRunCompleted(chatId, "turn-old")).toBe(true);
     expect(third.client.getRunState(chatId)).toMatchObject({ active: true, unsettled: true, latestTurnId: "turn-new", startedAt: 456 });
-    expect(webuiThreadCache.get(`websocket:${chatId}`)).toBeUndefined();
+    expect(third.client.threadCache.get(`websocket:${chatId}`)).toBeUndefined();
     const generationU = third.client.getRunGeneration(chatId);
     act(() => {
       third.sockets.at(-1)!.receive(lateT);
@@ -361,7 +357,7 @@ describe("durable run recovery", () => {
     await act(async () => {});
     await first.reopen();
     await act(async () => { finishLatest(response(latest)); });
-    expect(webuiThreadCache.get(`websocket:${chatId}`)).toEqual(latest);
+    expect(first.client.threadCache.get(`websocket:${chatId}`)).toEqual(latest);
     expect(firstMounted.result.current.messages.map((message) => message.content)).toContain("Answer");
     expect(first.client.getRunState(chatId).active).toBe(false);
     expect(firstMounted.result.current.isStreaming).toBe(false);
@@ -489,7 +485,7 @@ describe("durable run recovery", () => {
       if (trigger === "reconnect") await reopen();
       else await act(async () => { mounted.result.current.refreshHistory(); });
       await act(async () => { finishLatest(response(latest)); });
-      expect(webuiThreadCache.get(`websocket:${chatId}`), trigger).toEqual(latest);
+      expect(client.threadCache.get(`websocket:${chatId}`), trigger).toEqual(latest);
       expect(mounted.result.current.history.error, trigger).toBeNull();
       expect(mounted.result.current.history.loadingOlder, trigger).toBe(true);
       expect(finishMiddle, trigger).toBeTypeOf("function");
@@ -554,7 +550,7 @@ describe("durable run recovery", () => {
     expect(peak).toBe(4);
     expect(first.client.getUnsettledRunChatIds()).toEqual(["chat-8"]);
     expect(first.client.getRunState("chat-8").startedAt).toBe(456);
-    expect(webuiThreadCache.get("websocket:chat-8")).toBeUndefined();
+    expect(first.client.threadCache.get("websocket:chat-8")).toBeUndefined();
     first.close();
     resetScenario();
 
@@ -585,12 +581,12 @@ describe("durable run recovery", () => {
     cached.has_pending_tool_calls = true;
     cached.active_turn_id = "turn-old";
     cached.revision = "active-page";
-    webuiThreadCache.set("websocket:inactive", cached);
     let resolveRecovery!: (value: Response) => void;
     const sharedFetch = vi.fn().mockResolvedValueOnce(new Response(null, { status: 304 }))
       .mockImplementation(() => new Promise<Response>((resolve) => { resolveRecovery = resolve; }));
     vi.stubGlobal("fetch", sharedFetch);
     const shared = setup();
+    shared.client.threadCache.set("websocket:inactive", cached);
     shared.running();
     const sharedWrapper = ({ children }: { children: ReactNode }) => (
       <ClientProvider client={shared.client} token="renewed-token">{children}</ClientProvider>
@@ -748,7 +744,7 @@ describe("durable run recovery", () => {
     first.sockets[0].receive({ event: "delta", chat_id: "inactive", turn_id: "turn-old", text: "The" });
     const cachedAtCompletion: WebuiThreadPersistedPayload[] = [];
     first.client.onRunStatus((chatId, state) => {
-      if (!state.active) cachedAtCompletion.push(webuiThreadCache.get(`websocket:${chatId}`)!);
+      if (!state.active) cachedAtCompletion.push(first.client.threadCache.get(`websocket:${chatId}`)!);
     });
     await first.reopen();
     expect(firstFetch).toHaveBeenCalledWith(
@@ -804,7 +800,7 @@ describe("durable run recovery", () => {
       await reopen();
       expect(client.getRunState("inactive").startedAt, failure).toBe(123);
       expect(client.hasUnsettledRun("inactive"), failure).toBe(true);
-      expect(webuiThreadCache.get("websocket:inactive"), failure).toBeUndefined();
+      expect(client.threadCache.get("websocket:inactive"), failure).toBeUndefined();
       close();
       resetScenario();
     }
@@ -821,7 +817,7 @@ describe("durable run recovery", () => {
     expect(staleCtx.client.getRunState("inactive").startedAt).toBe(456);
     expect(staleCtx.client.getRunTurnId("inactive")).toBe("turn-new");
     expect(staleCtx.client.hasUnsettledRun("inactive")).toBe(true);
-    expect(webuiThreadCache.get("websocket:inactive")).toBeUndefined();
+    expect(staleCtx.client.threadCache.get("websocket:inactive")).toBeUndefined();
     staleCtx.close();
     resetScenario();
 
@@ -844,7 +840,7 @@ describe("durable run recovery", () => {
     await incompleteCtx.reopen();
     expect(incompleteCtx.client.getRunState("inactive").startedAt).toBe(123);
     expect(incompleteCtx.client.hasUnsettledRun("inactive")).toBe(true);
-    expect(webuiThreadCache.get("websocket:inactive")).toBeUndefined();
+    expect(incompleteCtx.client.threadCache.get("websocket:inactive")).toBeUndefined();
     incompleteCtx.close();
     resetScenario();
 
@@ -865,7 +861,7 @@ describe("durable run recovery", () => {
     await act(async () => { resolveRacing(response(racingBody)); });
     expect(queuedCtx.client.getRunState("inactive").startedAt).toBe(456);
     expect(queuedCtx.client.hasUnsettledRun("inactive")).toBe(true);
-    expect(webuiThreadCache.get("websocket:inactive")).toBeUndefined();
+    expect(queuedCtx.client.threadCache.get("websocket:inactive")).toBeUndefined();
     const resumed = vi.fn();
     queuedCtx.client.onTranscript("inactive", resumed);
     resumed.mockClear();
@@ -890,7 +886,7 @@ describe("durable run recovery", () => {
     await act(async () => { resolveDropped(response(completedThread())); });
     expect(droppedCtx.client.getRunState("inactive").startedAt).toBe(123);
     expect(droppedCtx.client.hasUnsettledRun("inactive")).toBe(true);
-    expect(webuiThreadCache.get("websocket:inactive")).toBeUndefined();
+    expect(droppedCtx.client.threadCache.get("websocket:inactive")).toBeUndefined();
     droppedCtx.close();
     resetScenario();
 
@@ -904,7 +900,7 @@ describe("durable run recovery", () => {
     disposedCtx.hook.unmount();
     await act(async () => { resolveDisposed(response(completedThread())); });
     expect(disposedCtx.client.getRunState("inactive").startedAt).toBe(123);
-    expect(webuiThreadCache.get("websocket:inactive")).toBeUndefined();
+    expect(disposedCtx.client.threadCache.get("websocket:inactive")).toBeUndefined();
     disposedCtx.close();
   });
 });

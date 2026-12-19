@@ -10,20 +10,17 @@ TRACKED = ["SOUL.md", "USER.md", "memory/MEMORY.md"]
 
 @pytest.fixture
 def git(tmp_path):
-    """Uninitialized GitStore."""
     return GitStore(tmp_path, tracked_files=TRACKED)
 
 
 @pytest.fixture
 def git_ready(git):
-    """Initialized GitStore with one initial commit."""
     git.init()
     return git
 
 
 class TestInit:
     def test_init_lifecycle_idempotency_and_failure(self, tmp_path):
-        # Uninitialized defaults, init creation, gitignore, tracked files, initial commit, idempotency
         repo_dir = tmp_path / "repo"
         repo_dir.mkdir()
         gs = GitStore(repo_dir, tracked_files=TRACKED)
@@ -45,7 +42,6 @@ class TestInit:
         assert len(commits) == 1
         assert "init" in commits[0].message
 
-        # Explicit failure when dulwich init fails
         fail_dir = tmp_path / "fail"
         fail_dir.mkdir()
         gs_fail = GitStore(fail_dir, tracked_files=TRACKED)
@@ -84,13 +80,11 @@ class TestAutoCommit:
         gs = GitStore(repo_dir, tracked_files=TRACKED)
         gs.init()
 
-        # No-op calls return None and do not create empty commits
         assert gs.auto_commit("no change") is None
         assert gs.auto_commit("nothing 1") is None
         assert gs.auto_commit("nothing 2") is None
         assert len(gs.log()) == 1
 
-        # File change commits with 8-char sha and appears at top of log
         (repo_dir / "SOUL.md").write_text("updated", encoding="utf-8")
         sha = gs.auto_commit("update soul")
         assert sha is not None
@@ -121,7 +115,6 @@ class TestLog:
         uninit = GitStore(tmp_path / "uninit", tracked_files=TRACKED)
         assert uninit.log() == []
 
-        # CommitInfo fields, newest-first order, and max_entries
         repo_dir = tmp_path / "order"
         repo_dir.mkdir()
         gs = GitStore(repo_dir, tracked_files=TRACKED)
@@ -145,7 +138,6 @@ class TestLog:
             gs.auto_commit(f"c{i}")
         assert len(gs.log(max_entries=3)) == 3
 
-        # message_prefix skips unrelated commits before applying max_entries
         prefix_dir = tmp_path / "prefix"
         prefix_dir.mkdir()
         gs_prefix = GitStore(prefix_dir, tracked_files=TRACKED)
@@ -186,14 +178,12 @@ class TestShowCommitDiff:
         gs = GitStore(repo_dir, tracked_files=TRACKED)
         gs.init()
 
-        # Root commit has empty diff; unknown sha returns None
         init_sha = gs.log()[-1].sha
         root_result = gs.show_commit_diff(init_sha)
         assert root_result is not None
         assert root_result[1] == ""
         assert gs.show_commit_diff("deadbeef") is None
 
-        # Regular commit returns commit metadata with diff
         (repo_dir / "SOUL.md").write_text("content", encoding="utf-8")
         sha = gs.auto_commit("add content")
         result = gs.show_commit_diff(sha)
@@ -202,7 +192,6 @@ class TestShowCommitDiff:
         assert commit.sha == sha
         assert "content" in diff
 
-        # message_prefix finds commit beyond unrelated history window
         prefix_dir = tmp_path / "prefix_window"
         prefix_dir.mkdir()
         gs_prefix = GitStore(prefix_dir, tracked_files=TRACKED)

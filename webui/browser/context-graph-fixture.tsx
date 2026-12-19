@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
+import { LazyMotion, MotionConfig } from "motion/react";
 import { ContextInspector } from "@/components/thread/ContextInspector";
 import { ComposerUsagePopover } from "@/components/thread/ComposerUsagePopover";
+import { loadMotionFeatures } from "@/components/ui/motion-primitives";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { initializeI18n } from "@/i18n";
 import { installFocusModality } from "@/lib/focus-modality";
@@ -39,4 +41,10 @@ function Fixture() {
   return <main className="mx-auto max-w-2xl p-4"><ContextInspector context={null} rounds={[]} snapshots={showLarge ? large : inspectedFrames} onOpenFile={setOpened} /><output>{opened}</output>{new URLSearchParams(location.search).has("pair") && <section aria-label="Second graph"><ContextInspector context={null} rounds={[]} snapshots={frames} /></section>}<button onClick={() => setShowLarge(true)}>Load 500 nodes</button><button onClick={() => setPythonLoaded(true)}>Read Python file</button></main>;
 }
 await initializeI18n();
-createRoot(document.getElementById("root")!).render(<TooltipProvider><Fixture /></TooltipProvider>);
+createRoot(document.getElementById("root")!).render(
+  <LazyMotion features={loadMotionFeatures}>
+    <MotionConfig reducedMotion="user">
+      <TooltipProvider><Fixture /></TooltipProvider>
+    </MotionConfig>
+  </LazyMotion>,
+);

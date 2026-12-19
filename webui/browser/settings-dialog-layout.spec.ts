@@ -6,7 +6,6 @@ test("preset dialogs keep fields steady and follow the settings column across re
     models: [{ id: "gpt-5.4", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] }],
   } }));
   await page.goto("/browser/fixture.html?case=settings-interactions");
-  // Make the content column visibly off-centre, as it is beside a desktop sidebar.
   await page.locator('[data-settings-section="models"]').evaluate(node => {
     node.closest("main")!.style.marginInlineStart = "14vw";
   });
@@ -25,7 +24,6 @@ test("preset dialogs keep fields steady and follow the settings column across re
   await effort.press("Escape");
   await expect(lastOption).toBeHidden();
 
-  // A short viewport needs a real scrollbar, but the controls should not move sideways.
   await page.setViewportSize({ width: page.viewportSize()!.width, height: 450 });
   await expect.poll(() => editor.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
   expect(await fieldX()).toBe(initialX);
@@ -52,4 +50,38 @@ test("preset dialogs keep fields steady and follow the settings column across re
   await page.setViewportSize({ width: 1170, height: 800 });
   await advanced.click();
   await expectCentered();
+});
+
+test("aligns wrapped settings-row controls flush-left with labels in mobile dialogs", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 812 });
+  await page.route("**/api/settings/provider-models?*", route => route.fulfill({ json: {
+    provider: "openai", status: "available",
+    models: [{ id: "gpt-5.4", reasoning_efforts: ["low", "medium", "high"] }],
+  } }));
+  await page.goto("/browser/fixture.html?case=settings-interactions");
+  await page.getByRole("button", { name: "Configure", exact: true }).first().click();
+  const editor = page.getByRole("dialog", { name: "Writing" });
+  await expect(editor).toBeVisible();
+
+  const offsets = await editor.evaluate((dialog) => {
+    const rows = Array.from(dialog.querySelectorAll<HTMLElement>(".settings-row"));
+    return rows.flatMap((row) => {
+      const label = row.firstElementChild as HTMLElement | null;
+      const control = row.querySelector<HTMLElement>(":scope > .settings-control");
+      if (!label || !control || !control.querySelector(":scope > .w-full")) return [];
+      const labelRect = label.getBoundingClientRect();
+      const controlRect = control.getBoundingClientRect();
+      if (controlRect.top < labelRect.bottom - 1) return [];
+      return [{
+        leftDelta: Math.abs(controlRect.left - labelRect.left),
+        rightDelta: Math.abs((row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight)) - controlRect.right),
+      }];
+    });
+  });
+
+  expect(offsets.length).toBeGreaterThan(0);
+  for (const offset of offsets) {
+    expect(offset.leftDelta).toBeLessThanOrEqual(2);
+    expect(offset.rightDelta).toBeLessThanOrEqual(2);
+  }
 });

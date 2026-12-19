@@ -64,6 +64,22 @@ describe("composer draft storage", () => {
     expect(new ComposerDraftStore().get(key, true)?.attachments).toEqual([local]);
   });
 
+  it("isolates same-key drafts, including pending writes and sign-out, by host", () => {
+    const a = new ComposerDraftStore(undefined, "ws://a/");
+    const b = new ComposerDraftStore(undefined, "ws://b/");
+    a.set(key, draft, true);
+    a.flush();
+    expect(b.get(key, true)).toBeUndefined();
+    b.set(key, { ...draft, text: "second" }, true);
+    a.set(key, { ...draft, text: "pending" }, true);
+    clearStoredComposerDrafts("ws://a/");
+    a.flush();
+    b.flush();
+    expect(new ComposerDraftStore(undefined, "ws://a/").get(key, true)).toBeUndefined();
+    expect(new ComposerDraftStore(undefined, "ws://b/").get(key, true)?.text).toBe("second");
+    clearStoredComposerDrafts("ws://b/");
+  });
+
   it("enforces opt-in persistence, drops discarded text, deletes unloaded drafts, and clears only drafts on logout", () => {
     const optInStore = new ComposerDraftStore();
     optInStore.set(key, draft);
@@ -159,7 +175,6 @@ describe("composer draft storage", () => {
     expect(stringify).toHaveBeenCalledTimes(1);
     expect(new ComposerDraftStore().get(key, true)?.text).toBe("coalesced draft typing!");
 
-    // discard() cancels pending debounced writes and removes own saved draft without resurrecting.
     setItem.mockClear();
     store.set(key, { ...draft, text: "unsent edit before discard" }, true);
     store.discard(key);
@@ -169,7 +184,6 @@ describe("composer draft storage", () => {
     expect(setItem).not.toHaveBeenCalled();
     expect(localStorage.getItem(storageKey)).toBeNull();
 
-    // delete() cancels pending debounced writes and prevents resurrection.
     store.set(key, { ...draft, text: "unsent edit before delete" }, true);
     store.delete(key);
     expect(store.get(key)).toBeUndefined();
@@ -178,7 +192,6 @@ describe("composer draft storage", () => {
     expect(setItem).not.toHaveBeenCalled();
     expect(localStorage.getItem(storageKey)).toBeNull();
 
-    // clear() cancels all pending debounced writes and clears saved drafts.
     store.set(key, { ...draft, text: "saved before clear" }, true);
     store.flush();
     setItem.mockClear();
@@ -190,7 +203,6 @@ describe("composer draft storage", () => {
     vi.advanceTimersByTime(COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS * 2);
     expect(setItem).not.toHaveBeenCalled();
 
-    // Lifecycle events flush pending drafts synchronously on hidden visibility, pagehide, and beforeunload.
     let visibility: DocumentVisibilityState = "visible";
     Object.defineProperty(document, "visibilityState", {
       configurable: true,

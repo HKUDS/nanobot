@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { ImageIcon } from "@/icons";
 import { useTranslation } from "react-i18next";
 
@@ -8,7 +8,50 @@ import { IMAGE_GAP, imageFrameRatio, layoutImageRows, signedImageDimensions, typ
 import type { UIImage } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-/** A bounded, quiet preview; the viewer still contains every delivered image. */
+export const OPEN_IMAGE_REFERENCE_EVENT = "nanobot:open-image-reference";
+
+interface OpenImageReferenceDetail {
+  opener?: HTMLElement | null;
+}
+
+function OverflowImageReference({
+  id,
+  label,
+  onOpen,
+}: {
+  id: string;
+  label: string;
+  onOpen?: (opener: HTMLElement | null) => void;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const onOpenRef = useRef(onOpen);
+  onOpenRef.current = onOpen;
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const handleOpen = (event: Event) => {
+      if (!onOpenRef.current) return;
+      event.preventDefault();
+      const detail = (event as CustomEvent<OpenImageReferenceDetail | undefined>).detail;
+      const opener = detail?.opener instanceof HTMLElement
+        ? detail.opener
+        : document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+      onOpenRef.current(opener);
+    };
+    element.addEventListener(OPEN_IMAGE_REFERENCE_EVENT, handleOpen);
+    return () => element.removeEventListener(OPEN_IMAGE_REFERENCE_EVENT, handleOpen);
+  }, []);
+
+  return (
+    <span ref={ref} id={id} tabIndex={-1} className="sr-only focus:not-sr-only">
+      {label}
+    </span>
+  );
+}
+
 export function ImageGallery({ images, align = "left", size = "large", edgeState = "solid", onSealEnd }: {
   images: (UIImage & { referenceId?: string })[];
   align?: "left" | "right";
@@ -18,6 +61,7 @@ export function ImageGallery({ images, align = "left", size = "large", edgeState
 }) {
   const { t } = useTranslation();
   const [index, setIndex] = useState<number | null>(null);
+  const [returnFocusTo, setReturnFocusTo] = useState<HTMLElement | null>(null);
   const [dimensions, setDimensions] = useState<Record<string, ImageDimensions | null>>({});
   const [width, setWidth] = useState(0);
   const container = useRef<HTMLSpanElement>(null);
@@ -79,18 +123,32 @@ export function ImageGallery({ images, align = "left", size = "large", edgeState
           onLoad={(value) => { if (image.url) remember(image.url, value); }}
           onError={() => { if (image.url) remember(image.url, null); }}
           label={overflow ? t("lightbox.viewAll", { count: images.length }) : undefined}
-          onOpen={image.url || (overflow && viewable.length) ? () => setIndex(Math.max(0, viewable.indexOf(image))) : undefined}
+          onOpen={image.url || (overflow && viewable.length) ? (event) => {
+            setReturnFocusTo(event.currentTarget);
+            setIndex(Math.max(0, viewable.indexOf(image)));
+          } : undefined}
           overlay={overflow ? `+${remaining}` : undefined} />;
       })}
     </span>
     {images.slice(4).map(image => image.referenceId && (
-      <span id={image.referenceId} key={image.referenceId} tabIndex={-1} className="sr-only focus:not-sr-only"
-        onFocus={() => { if (image.url) setIndex(viewable.indexOf(image)); }}>
-        {image.url ? image.name : t("message.attachmentUnavailable")}
-      </span>
+      <OverflowImageReference
+        key={image.referenceId}
+        id={image.referenceId}
+        label={image.url ? (image.name ?? "") : t("message.attachmentUnavailable")}
+        onOpen={image.url ? (opener) => {
+          setReturnFocusTo(opener);
+          setIndex(viewable.indexOf(image));
+        } : undefined}
+      />
     ))}
     <ImageLightbox images={viewable} index={index} onIndexChange={setIndex}
-      onOpenChange={(open) => { if (!open) setIndex(null); }} />
+      returnFocusTo={returnFocusTo}
+      onOpenChange={(open) => {
+        if (!open) {
+          setIndex(null);
+          setReturnFocusTo(null);
+        }
+      }} />
   </>;
 }
 
@@ -101,7 +159,7 @@ export function ImageThumbnail({ image, size = "large", frame, single, onOpen, l
   edgeState?: PendingEdgeState;
   onSealEnd?: () => void;
   frame?: ImageDimensions & { left: number; top: number };
-  onOpen?: () => void;
+  onOpen?: (event: MouseEvent<HTMLButtonElement>) => void;
   label?: string;
   overlay?: string;
   onLoad?: (dimensions: ImageDimensions) => void;
@@ -153,7 +211,7 @@ export function ImageThumbnail({ image, size = "large", frame, single, onOpen, l
   const classes = cn(
     "relative block max-w-full shrink-0 overflow-hidden rounded-control bg-muted/25",
     edgeState === "solid" && "ring-1 ring-inset ring-border/60",
-    image.referenceId && "focus:outline focus:outline-2 focus:outline-ring",
+    image.referenceId && "focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
     !frame && (size === "large" ? "w-[min(100%,28rem)]" : "w-48"),
   );
   const style: CSSProperties | undefined = frame ? { ...frame, position: "absolute" } : undefined;
@@ -182,7 +240,6 @@ export function ImageThumbnail({ image, size = "large", frame, single, onOpen, l
     className={cn(classes, "group cursor-zoom-in p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
       single && "overflow-visible before:absolute before:left-1/2 before:top-1/2 before:-translate-x-1/2 before:-translate-y-1/2 before:w-[max(100%,24px)] before:h-[max(100%,24px)]",
     )}>
-    {/* Clip the hover zoom, not the single image's transparent hit area. */}
     {single ? <span className="absolute inset-0 overflow-hidden rounded-[inherit]">{content}</span> : content}
     {overlay ? <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-xl font-medium text-white" aria-hidden>{overlay}</span> : null}
     {edgeOverlay}

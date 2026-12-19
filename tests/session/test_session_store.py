@@ -3,11 +3,7 @@ from datetime import datetime
 from nanobot.providers.base import ProviderConversationState
 from nanobot.providers.model_options import ModelOptions
 from nanobot.session.manager import Session, SessionManager
-from nanobot.session.model_selection import (
-    SESSION_MODEL_OPTIONS_METADATA_KEY,
-    SESSION_MODEL_PRESET_METADATA_KEY,
-    SessionModelPreset,
-)
+from nanobot.session.model_selection import SessionModelPreset
 from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY
 
 
@@ -28,9 +24,11 @@ def test_manager_roundtrips_full_history_and_private_state(tmp_path):
 def test_rename_model_preset_is_atomic(tmp_path, monkeypatch):
     manager = SessionManager(tmp_path)
     choices = ModelOptions("low", False)
-    manager.save(Session(key="cli:one", metadata={
-        SESSION_MODEL_PRESET_METADATA_KEY: "old", SESSION_MODEL_OPTIONS_METADATA_KEY: choices.to_dict(),
-    }))
+    assert SessionModelPreset.from_metadata({
+        "_nanobot_model_preset": "old",
+        "_nanobot_model_options": choices.to_dict(),
+    }) == SessionModelPreset()
+    manager.save(Session(key="cli:one", metadata=SessionModelPreset("old", choices).metadata_update()))
     manager.save(Session(key="cli:two", metadata=SessionModelPreset("old", choices).metadata_update()))
     original = manager._store.replace_metadata
     def fail_second(key, values, **kwargs):
@@ -56,11 +54,11 @@ def test_metadata_updates_do_not_replace_messages(tmp_path):
     assert manager.read_session_file("cli:test")["messages"] == [{"role": "user", "content": "hello"}]
     assert manager.read_session_metadata("cli:test")["metadata"]["title"] == "new"
     assert not manager.update_session_metadata("cli:missing", {"title": "x"})
-    assert manager.delete_session("cli:test")
+    assert manager._store.delete("cli:test")
     assert manager.read_session_file("cli:test") is None
 
 
-def test_child_headers_select_declared_children_and_preserve_descendant_deletion(tmp_path, monkeypatch):
+async def test_child_headers_select_declared_children_and_preserve_descendant_deletion(tmp_path, monkeypatch):
     manager = SessionManager(tmp_path)
     parent = "chat:项目'\"\\root"
     manager.save(Session(key=parent))
@@ -84,7 +82,7 @@ def test_child_headers_select_declared_children_and_preserve_descendant_deletion
         raise AssertionError("child queries must not materialize unrelated session headers")
 
     monkeypatch.setattr(manager._store, "list_metadata", prohibit_full_listing)
-    assert manager.child_session_keys(parent) == ["extension:child", "subagent:first"]
+    assert manager._store.child_session_keys(parent) == ["extension:child", "subagent:first"]
     rows = manager.list_child_session_metadata(parent)
     assert [row["key"] for row in rows] == ["extension:child", "subagent:first"]
     assert rows[0]["updated_at"] == "2026-01-01T00:00:02"
@@ -98,7 +96,10 @@ def test_child_headers_select_declared_children_and_preserve_descendant_deletion
 
     deleted = []
     manager.set_delete_observer(deleted.append)
-    assert manager.delete_session(parent)
+    try:
+        assert await manager.state.delete(parent)
+    finally:
+        await manager.state.aclose()
     assert set(deleted) == {parent, "subagent:first", "extension:child", "extension:grandchild"}
     assert [row["key"] for row in manager.list_sessions()] == ["chat:unrelated"]
     assert manager.list_child_session_metadata(parent) == []
@@ -127,11 +128,9 @@ def test_save_and_append_history_avoid_redundant_json_roundtrips(tmp_path, monke
     with monkeypatch.context() as mp:
         mp.setattr(sqlite_store, "_encode", counted_encode)
         store.save(session)
-    # 11 messages encoded once each + 1 session metadata dict (never 22 message encodes).
     assert sum(isinstance(v, dict) and "role" in v for v in encode_calls) == len(messages)
     assert manager.list_sessions()[0]["preview"] == "first user prompt"
 
-    # Incremental suffix save reuses encoded suffix records if preview scan reaches them.
     assistant_only = Session(
         key="websocket:suffix-save",
         messages=[{"role": "assistant", "content": "greeting", "timestamp": "2026-06-01T10:00:00"}],
@@ -148,7 +147,6 @@ def test_save_and_append_history_avoid_redundant_json_roundtrips(tmp_path, monke
     by_key = {row["key"]: row["preview"] for row in manager.list_sessions()}
     assert by_key["websocket:suffix-save"] == "appended question"
 
-    # Standard str history facts never call json.loads during append_history and freeze caller dicts.
     caller_input = {"text": "frozen user question", "input_id": "in-1"}
     original_fact_encode = HistoryFact.encode
 
@@ -183,7 +181,6 @@ def test_save_and_append_history_avoid_redundant_json_roundtrips(tmp_path, monke
     stored_facts = store.project_history(session.key, lambda reader: reader.all_facts())
     assert stored_facts[0].content["text"] == "frozen user question"
 
-    # Non-str content blocks still round-trip through serialized JSON semantics.
     block_session = Session(key="websocket:block-preview")
     store.save(block_session)
     store.append_history(

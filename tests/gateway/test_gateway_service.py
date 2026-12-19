@@ -13,7 +13,6 @@ def _expected_launchd_domain() -> str:
 
 
 def test_systemd_install_dry_run_apply_and_uninstall(tmp_path):
-    # Dry-run renders user unit with quoted workspace, config, and lifecycle directives.
     dry_home = tmp_path / "dry"
     dry_home.mkdir()
     dry_installer = GatewayServiceInstaller(platform_name="Linux", home=dry_home)
@@ -44,7 +43,6 @@ def test_systemd_install_dry_run_apply_and_uninstall(tmp_path):
     assert "Restart=on-failure" in dry_result.content
     assert "SuccessExitStatus=SIGTERM" in dry_result.content
 
-    # Live install creates missing workspace, writes unit file, and runs daemon-reload + restart.
     apply_home = tmp_path / "apply"
     apply_home.mkdir()
     apply_commands: list[list[str]] = []
@@ -73,7 +71,6 @@ def test_systemd_install_dry_run_apply_and_uninstall(tmp_path):
         ["systemctl", "--user", "restart", "nanobot-gateway.service"],
     ]
 
-    # Uninstall removes unit file and disables/reloads systemd.
     uninstall_home = tmp_path / "uninstall"
     uninstall_home.mkdir()
     uninstall_commands: list[list[str]] = []
@@ -97,7 +94,6 @@ def test_systemd_install_dry_run_apply_and_uninstall(tmp_path):
 
 
 def test_launchd_install_plist_lifecycle_and_options(tmp_path, monkeypatch):
-    # Dry-run renders complete plist and bootstrap command.
     dry_home = tmp_path / "dry"
     dry_home.mkdir()
     dry_installer = GatewayServiceInstaller(platform_name="Darwin", home=dry_home)
@@ -137,7 +133,6 @@ def test_launchd_install_plist_lifecycle_and_options(tmp_path, monkeypatch):
     assert payload["RunAtLoad"] is True
     assert ("launchctl", "bootstrap", _expected_launchd_domain(), str(dry_result.path)) in dry_result.commands
 
-    # enable=False, start_now=True sets RunAtLoad=False, bootstraps, and kickstarts without enable.
     no_enable_result = dry_installer.install(
         GatewayServiceOptions(
             start=GatewayStartOptions(port=18790),
@@ -153,7 +148,6 @@ def test_launchd_install_plist_lifecycle_and_options(tmp_path, monkeypatch):
     assert not any(command[1] == "enable" for command in no_enable_result.commands)
     assert any(command[1] == "kickstart" for command in no_enable_result.commands)
 
-    # enable=True, start_now=False sets RunAtLoad=True and enables without bootstrap/kickstart.
     enable_only_result = dry_installer.install(
         GatewayServiceOptions(
             start=GatewayStartOptions(port=18790),
@@ -169,7 +163,6 @@ def test_launchd_install_plist_lifecycle_and_options(tmp_path, monkeypatch):
     assert any(command[1] == "enable" for command in enable_only_result.commands)
     assert not any(command[1] == "kickstart" for command in enable_only_result.commands)
 
-    # Live reinstall with enable=False, start_now=True boots out existing label before bootstrap.
     reinstall_home = tmp_path / "reinstall"
     reinstall_home.mkdir()
     reinstall_commands: list[list[str]] = []
@@ -189,7 +182,6 @@ def test_launchd_install_plist_lifecycle_and_options(tmp_path, monkeypatch):
     assert reinstall_commands[0][:2] == ["launchctl", "bootout"]
     assert reinstall_commands[1][:2] == ["launchctl", "bootstrap"]
 
-    # Dry-run works without POSIX os.getuid, falling back to gui/current.
     with monkeypatch.context() as mp:
         mp.delattr(os, "getuid", raising=False)
         no_uid_result = dry_installer.install(
@@ -199,7 +191,6 @@ def test_launchd_install_plist_lifecycle_and_options(tmp_path, monkeypatch):
     assert no_uid_result.ok is True
     assert no_uid_result.commands[0][:3] == ("launchctl", "bootstrap", "gui/current")
 
-    # Selected instance home places launchd logs under that home's logs directory.
     instance_home = tmp_path / "work-home"
     logs_result = dry_installer.install(
         GatewayServiceOptions(

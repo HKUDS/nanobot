@@ -1,6 +1,5 @@
 import { projectActivityTimeline } from "@/lib/activity-timeline";
 import { isSystemCommandTurnId } from "@/lib/nanobot-client";
-import { scrubSubagentUiMessages } from "@/lib/subagent-channel-display";
 import type { UIMessage } from "@/lib/types";
 
 interface PreparedMessage {
@@ -14,10 +13,9 @@ const completionMessages = new WeakMap<UIMessage, { completedAt: number; message
 function prepareMessage(original: UIMessage): PreparedMessage {
   const cached = preparedMessages.get(original);
   if (cached) return cached;
-  const message = scrubSubagentUiMessages([original])[0];
   const prepared = {
-    message,
-    hidden: isSystemCommandTurnId(message.turnId),
+    message: original,
+    hidden: isSystemCommandTurnId(original.turnId),
   };
   preparedMessages.set(original, prepared);
   return prepared;
@@ -35,7 +33,6 @@ export function projectWebuiThreadMessages(messages: UIMessage[]): UIMessage[] {
       latestStart = message.createdAt;
       if (message.turnId) starts.set(message.turnId, message.createdAt);
     }
-    // Replay latency starts at the user prompt, not the first assistant output.
     if (message.role === "assistant" && message.kind !== "trace"
       && message.completedAt === undefined && message.latencyMs !== undefined
       && Number.isFinite(message.latencyMs) && message.latencyMs >= 0) {
@@ -56,7 +53,6 @@ export function projectWebuiThreadMessages(messages: UIMessage[]): UIMessage[] {
   return visible;
 }
 
-/** Compare history admission, not replay identities, completion times or usage telemetry. */
 export function historyContentSnapshot(messages: UIMessage[], forkBoundaryMessageCount: number | null) {
   return { forkBoundary: forkBoundaryMessageCount !== null && forkBoundaryMessageCount > 0,
     messages: projectActivityTimeline(projectWebuiThreadMessages(messages))
@@ -67,7 +63,6 @@ export function historyContentSnapshot(messages: UIMessage[], forkBoundaryMessag
         toolEvents, fileEdits, traceDetail, compaction, cliApps, mcpPresets, sessionMentions, sessionMessage })) };
 }
 
-// Display payloads are JSON values. Shared tool results and media need no byte-by-byte serialization.
 function sameContentValue(left: unknown, right: unknown): boolean {
   if (left === right) return true;
   if (left === null || right === null || typeof left !== "object" || typeof right !== "object") return false;

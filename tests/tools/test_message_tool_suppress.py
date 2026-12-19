@@ -10,7 +10,7 @@ from nanobot.agent.hook import SDKCaptureHook
 from nanobot.agent.loop import AgentLoop
 from nanobot.agent.tools.message import MessageTool
 from nanobot.bus.events import INBOUND_META_TURN_ID, InboundMessage, OutboundMessage
-from nanobot.bus.outbound_events import TurnEndEvent, TurnFailureNotice
+from nanobot.bus.outbound_events import StreamDeltaEvent, TurnEndEvent, TurnFailureNotice
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import TurnCompleted
 from nanobot.providers.base import LLMResponse, ToolCallRequest
@@ -29,7 +29,7 @@ class TestMessageToolSuppressLogic:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("ephemeral, max_iterations", [(False, 2), (True, 2), (False, 1)])
-    async def test_suppress_when_sent_to_same_target(
+    async def test_same_target_send_can_finish_without_more_text(
         self,
         tmp_path: Path,
         ephemeral: bool,
@@ -43,9 +43,9 @@ class TestMessageToolSuppressLogic:
         )
         calls = iter([
             LLMResponse(content="", tool_calls=[tool_call]),
-            LLMResponse(content="Done", tool_calls=[]),
+            LLMResponse(content="", tool_calls=[]),
         ])
-        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
         loop.tools.get_definitions = MagicMock(return_value=[])
 
         sent: list[OutboundMessage] = []
@@ -62,12 +62,54 @@ class TestMessageToolSuppressLogic:
         assert capture.stop_reason == "completed"
         assert len(sent) == 1
         assert result is None
-        assert loop.provider.chat_stream_with_retry.await_count == max_iterations
+        assert loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_count == max_iterations
         if not ephemeral:
             session = await loop.sessions.state.read(msg.session_key)
             assert session is not None
             assert not session.metadata.get("_stopped_at_iteration_limit")
-            assert all(m.get("role") != "assistant" or m.get("tool_calls") or m.get("content") == "Done" for m in session.messages)
+            assert all(m.get("role") != "assistant" or m.get("tool_calls") for m in session.messages)
+
+    @pytest.mark.parametrize("same_batch", [False, True])
+    async def test_progress_does_not_skip_budget_finalization(self, tmp_path, same_batch):
+        loop = _make_loop(tmp_path)
+        send = AsyncMock()
+        loop.tools.get("message").set_send_callback(send)
+        (tmp_path / "sales.txt").write_text("Sales fell 20%.")
+        progress = ToolCallRequest(id="p", name="message", arguments={"content": "Working"})
+        read = ToolCallRequest(id="r", name="read_file", arguments={"path": "sales.txt"})
+        batches = [[progress, read]] if same_batch else [[progress], [read]]
+        loop.settings_store.update(max_tool_iterations=len(batches))
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+            *(LLMResponse(content=None, tool_calls=batch) for batch in batches),
+            LLMResponse(content="Sales fell 20%."),
+        ])
+        result = await loop._process_message(InboundMessage("telegram", "user", "123", "Analyze"))
+        send.assert_awaited_once()
+        assert result is not None and result.content == "Sales fell 20%."
+
+    @pytest.mark.parametrize("streaming", [False, True])
+    @pytest.mark.parametrize("answer", ["Report", "Repo", "Report ready. Sales fell 20%.", "Sales fell 20%."])
+    async def test_only_exact_echo_is_suppressed(self, tmp_path, streaming, answer):
+        loop = _make_loop(tmp_path)
+        call = ToolCallRequest(id="send", name="message", arguments={"content": "Report"})
+
+        async def reply(*, messages, on_content_delta=None, **kwargs):
+            if messages[-1]["role"] == "user":
+                return LLMResponse(content=None, tool_calls=[call])
+            if on_content_delta:
+                for chunk in (answer[:3], answer[3:6], answer[6:]):
+                    await on_content_delta(chunk)
+            return LLMResponse(content=answer)
+
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = reply
+        msg = InboundMessage("telegram", "user", "123", "Analyze", metadata={"_wants_stream": streaming})
+        await loop._dispatch_one(msg, asyncio.Queue())
+        out = [loop.bus.outbound.get_nowait() for _ in range(loop.bus.outbound_size)]
+        texts = [m.content for m in out if m.event is None]
+        streamed = "".join(m.content for m in out if isinstance(m.event, StreamDeltaEvent))
+        if streamed:
+            texts.append(streamed)
+        assert texts == (["Report"] if answer == "Report" else ["Report", answer])
 
     @pytest.mark.asyncio
     async def test_not_suppress_when_sent_to_different_target(self, tmp_path: Path) -> None:
@@ -80,7 +122,7 @@ class TestMessageToolSuppressLogic:
             LLMResponse(content="", tool_calls=[tool_call]),
             LLMResponse(content="I've sent the email.", tool_calls=[]),
         ])
-        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
         loop.tools.get_definitions = MagicMock(return_value=[])
 
         sent: list[OutboundMessage] = []
@@ -99,7 +141,7 @@ class TestMessageToolSuppressLogic:
     @pytest.mark.asyncio
     async def test_not_suppress_when_no_message_tool_used(self, tmp_path: Path) -> None:
         loop = _make_loop(tmp_path)
-        loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="Hello!", tool_calls=[]))
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="Hello!", tool_calls=[]))
         loop.tools.get_definitions = MagicMock(return_value=[])
 
         msg = InboundMessage(channel="feishu", sender_id="user1", chat_id="chat123", content="Hi")
@@ -117,24 +159,21 @@ class TestMessageToolSuppressLogic:
         )
         calls = iter([
             LLMResponse(content="", tool_calls=[tool_call]),
-            LLMResponse(content="Heartbeat summary", tool_calls=[]),
+            LLMResponse(content="Check summary", tool_calls=[]),
         ])
-        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
         loop.tools.get_definitions = MagicMock(return_value=[])
 
-        mt = loop.tools.get("message")
-        assert isinstance(mt, MessageTool)
-        token = mt.set_suppress_delivery(True)
-        try:
-            msg = InboundMessage(
-                channel="feishu", sender_id="user1", chat_id="chat123", content="Check",
-            )
-            result = await loop._process_message(msg)
-        finally:
-            mt.reset_suppress_delivery(token)
+        msg = InboundMessage(
+            channel="feishu", sender_id="user1", chat_id="chat123", content="Check",
+            metadata={"_background_check": True},
+        )
+        result = await loop._process_message(msg)
 
         assert result is not None
-        assert result.content == "Heartbeat summary"
+        assert result.content == "Check summary"
+        while loop.bus.outbound_size:
+            assert (await loop.bus.consume_outbound()).content != "all clear"
 
     async def test_goal_milestone_does_not_suppress_the_continued_goal_report(self, tmp_path):
         loop = _make_loop(tmp_path)
@@ -143,7 +182,7 @@ class TestMessageToolSuppressLogic:
         scope.continuation_prompt = AsyncMock(side_effect=["Continue the goal", None])
         send = AsyncMock()
         loop.tools.get("message").set_send_callback(send)
-        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=[
             LLMResponse(content=None, tool_calls=[ToolCallRequest(
                 id="milestone", name="message", arguments={"content": "First milestone"},
             )]),
@@ -157,7 +196,9 @@ class TestMessageToolSuppressLogic:
         assert send.await_args.args[0].content == "First milestone"
         assert response is not None and response.content == "Final goal report"
 
-    @pytest.mark.parametrize(("followup_reply", "ack"), [("tool", ""), ("tool", "Sent."), ("text", ""), ("empty", "")])
+    @pytest.mark.parametrize(("followup_reply", "ack"), [
+        ("tool", ""), ("tool", "second"), ("tool", "Sent."), ("text", ""), ("empty", ""),
+    ])
     async def test_only_sends_for_the_current_input_suppress_the_final_reply(self, tmp_path, followup_reply, ack):
         loop = _make_loop(tmp_path)
         pending: asyncio.Queue[InboundMessage] = asyncio.Queue()
@@ -166,7 +207,6 @@ class TestMessageToolSuppressLogic:
         async def send(message):
             sent.append(message)
             if len(sent) == 1:
-                # Even channels without public IDs have a new owner after a follow-up.
                 metadata = {INBOUND_META_TURN_ID: "follow-up"} if followup_reply == "tool" else {}
                 pending.put_nowait(InboundMessage("feishu", "user", "chat", "Next?", metadata=metadata))
 
@@ -182,7 +222,7 @@ class TestMessageToolSuppressLogic:
             content="Second answer" if followup_reply == "text" else "",
         )
         replies = iter([tool_reply("first"), second, LLMResponse(content=ack)])
-        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda **_: next(replies, LLMResponse(content="")))
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda **_: next(replies, LLMResponse(content="")))
         capture = SDKCaptureHook()
         result = await loop._process_message(
             InboundMessage("feishu", "user", "chat", "Start"), pending_queue=pending, hooks=[capture],
@@ -191,7 +231,11 @@ class TestMessageToolSuppressLogic:
         assert [message.content for message in sent] == (["first", "second"] if followup_reply == "tool" else ["first"])
         if followup_reply == "tool":
             assert sent[-1].metadata["response_input_ids"] == ["user:follow-up"]
-            assert result is None and (sdk.stop_reason, sdk.error) == ("completed", None)
+            assert (sdk.stop_reason, sdk.error) == ("completed", None)
+            if ack == "Sent.":
+                assert result is not None and result.content == ack
+            else:
+                assert result is None
         elif followup_reply == "text":
             assert (sdk.content, sdk.stop_reason) == ("Second answer", "completed")
         else:
@@ -206,7 +250,7 @@ class TestMessageToolSuppressLogic:
         loop = _make_loop(tmp_path)
         from nanobot.session.webui_turns import WebuiTurnCoordinator
 
-        loop.provider.chat_stream_with_retry = AsyncMock(return_value=provider_result)
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=provider_result)
         msg = InboundMessage(channel=channel, sender_id="user", chat_id="chat", content="Start")
         completed: list[TurnCompleted] = []
         loop.bus.subscribe(completed.append, TurnCompleted)
@@ -220,7 +264,6 @@ class TestMessageToolSuppressLogic:
         assert [(e.outcome, e.failure_kind, e.failure_error_kind) for e in completed] == [
             ("failed", "model", error_kind),
         ]
-        # The WebSocket coordinator projects the lifecycle completion; other channels get the routed event.
         routed = [loop.bus.outbound.get_nowait() for _ in range(loop.bus.outbound_size)]
         terminal = [m.event for m in routed if isinstance(m.event, TurnFailureNotice | TurnEndEvent)]
         if channel == "websocket":
@@ -242,7 +285,7 @@ class TestMessageToolSuppressLogic:
             ),
             LLMResponse(content="Done", tool_calls=[]),
         ])
-        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
         loop.tools.get_definitions = MagicMock(return_value=[])
         loop.tools.execute = AsyncMock(return_value="ok")
 
@@ -270,8 +313,4 @@ class TestMessageToolSchema:
 
         assert "For normal replies, including scheduled reminders and reports, answer directly" in tool.description
         assert "the final reply is delivered to the current chat automatically" in tool.description
-        assert "deliver generated images via media" in tool.description
-        assert (
-            "Use artifact paths returned by generate_image"
-            in tool.parameters["properties"]["media"]["description"]
-        )
+        assert "separate message" in tool.parameters["properties"]["media"]["description"]

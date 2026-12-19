@@ -48,7 +48,6 @@ def connection(nodes: list[dict[str, Any]], cursor: str | None = None) -> dict[s
 def test_upgrade_and_legacy_override_member_access(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Upgrading from pre-member-access schema preserves installation and pairing fallback.
     upgrade_dir = tmp_path / "upgrade"
     upgrade_dir.mkdir()
     with _isolated_pairing(monkeypatch, upgrade_dir):
@@ -87,7 +86,6 @@ def test_upgrade_and_legacy_override_member_access(
             ).fetchone()
         assert row == (original.access_token, original.refresh_token, 0)
 
-    # Explicit member choice overrides every legacy fallback and survives restart.
     for legacy in ("pairing", "allowlist", "wildcard", "none"):
         case_dir = tmp_path / f"legacy_{legacy}"
         case_dir.mkdir()
@@ -110,7 +108,6 @@ def test_upgrade_and_legacy_override_member_access(
 def test_installation_scoping_removal_and_reauthorization_member_choices(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Access is scoped to app and workspace.
     scope_dir = tmp_path / "scope"
     scope_dir.mkdir()
     with _isolated_pairing(monkeypatch, scope_dir):
@@ -128,7 +125,6 @@ def test_installation_scoping_removal_and_reauthorization_member_choices(
         state.delete_installation("org-1")
         assert not member_allowed(config, state, "org-1", "user-1")
 
-    # Removing workspace forgets member choices only for that installation.
     remove_dir = tmp_path / "remove"
     remove_dir.mkdir()
     state = LinearStateStore(remove_dir / "state.sqlite3")
@@ -150,7 +146,6 @@ def test_installation_scoping_removal_and_reauthorization_member_choices(
     state.save_installation(first)
     assert state.member_access(first.oauth_client_id, "org-1", "user-1") is None
 
-    # Reauthorize keeps choices, while remove + reconnect falls back to legacy pairing.
     for paired in (False, True):
         for allowed in (False, True):
             case_dir = tmp_path / f"reauth_{paired}_{allowed}"
@@ -182,7 +177,6 @@ def test_installation_scoping_removal_and_reauthorization_member_choices(
 
 
 async def test_directory_pagination_filtering_avatars_and_fail_closed(tmp_path: Path) -> None:
-    # Paginates teams and members, filters apps/inactive users, and deduplicates.
     pag_dir = tmp_path / "paginate"
     pag_dir.mkdir()
     state = LinearStateStore(pag_dir / "state.sqlite3")
@@ -220,7 +214,6 @@ async def test_directory_pagination_filtering_avatars_and_fail_closed(tmp_path: 
         }]
     assert len(calls) == 5
 
-    # Filtered lookup sends user_id filter.
     filter_dir = tmp_path / "filtered"
     filter_dir.mkdir()
     client = LinearClient(_config(), LinearStateStore(filter_dir / "state.sqlite3"))
@@ -236,7 +229,6 @@ async def test_directory_pagination_filtering_avatars_and_fail_closed(tmp_path: 
     finally:
         await client.close()
 
-    # Missing or invalid avatars normalize to None.
     for i, avatar in enumerate((None, 42, {"url": "unexpected"})):
         avatar_dir = tmp_path / f"avatar_{i}"
         avatar_dir.mkdir()
@@ -252,7 +244,6 @@ async def test_directory_pagination_filtering_avatars_and_fail_closed(tmp_path: 
         finally:
             await client.close()
 
-    # Incomplete directory responses fail closed.
     incomplete_responses = [
         {"teams": {"nodes": []}},
         {"teams": {"nodes": [], "pageInfo": {"hasNextPage": True, "endCursor": None}}},
@@ -269,7 +260,6 @@ async def test_directory_pagination_filtering_avatars_and_fail_closed(tmp_path: 
         finally:
             await client.close()
 
-    # Repeated cursor fails closed instead of looping or returning partial roster.
     repeat_dir = tmp_path / "repeated_cursor"
     repeat_dir.mkdir()
     client = LinearClient(_config(), LinearStateStore(repeat_dir / "state.sqlite3"))
@@ -285,7 +275,6 @@ async def test_directory_pagination_filtering_avatars_and_fail_closed(tmp_path: 
 async def test_member_management_reads_saves_and_rejects_failures(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Reads effective access and saves changes without pairing.
     ok_dir = tmp_path / "ok"
     ok_dir.mkdir()
     with _isolated_pairing(monkeypatch, ok_dir) as mp:
@@ -312,7 +301,6 @@ async def test_member_management_reads_saves_and_rejects_failures(
         assert not member_allowed(config, state, "org-1", "user-1")
         fake.close.assert_awaited()
 
-    # Failed management operations never grant access.
     for failure in ("unavailable", "out_of_scope", "invalid_boolean", "other_app"):
         case_dir = tmp_path / f"fail_{failure}"
         case_dir.mkdir()
@@ -339,7 +327,6 @@ async def test_member_management_reads_saves_and_rejects_failures(
 async def test_webhook_admission_enforces_access_rechecks_membership_and_handles_download_revocation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Enabled member runs without pairing; disabling blocks even /stop despite wildcard + pairing.
     enabled_dir = tmp_path / "enabled"
     enabled_dir.mkdir()
     with _isolated_pairing(monkeypatch, enabled_dir):
@@ -358,7 +345,6 @@ async def test_webhook_admission_enforces_access_rechecks_membership_and_handles
         assert channel.bus.inbound.empty()
         assert "Access is disabled" in client.activities[-1]["content"]["body"]
 
-    # Admission rechecks membership and never uses stale approvals.
     for failure in ("departed", "api_error"):
         case_dir = tmp_path / f"recheck_{failure}"
         case_dir.mkdir()
@@ -375,7 +361,6 @@ async def test_webhook_admission_enforces_access_rechecks_membership_and_handles
             assert client.downloads == [], failure
             assert client.activities == [], failure
 
-    # Revocation during attachment download is checked before publish.
     race_dir = tmp_path / "race"
     race_dir.mkdir()
     with _isolated_pairing(monkeypatch, race_dir):

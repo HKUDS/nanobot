@@ -97,7 +97,6 @@ async def _append_delta(deltas: list[str], text: str) -> None:
 
 
 def test_bedrock_registration_sampling_thinking_and_overrides() -> None:
-    # Registry registration and config matching without API key.
     spec = find_by_name("bedrock")
     assert spec is not None
     assert spec.backend == "bedrock"
@@ -111,7 +110,6 @@ def test_bedrock_registration_sampling_thinking_and_overrides() -> None:
     assert cfg.get_provider_name() == "bedrock"
     assert cfg.get_provider().region == "us-east-1"
 
-    # Adaptive-only Claude models omit temperature.
     for model in (
         "bedrock/global.anthropic.claude-opus-4-7",
         "bedrock/us.anthropic.claude-opus-4-8",
@@ -124,7 +122,6 @@ def test_bedrock_registration_sampling_thinking_and_overrides() -> None:
         inference_config, _ = _sampling_and_thinking(model, None)
         assert inference_config == {"maxTokens": 2048}, f"unexpected inferenceConfig for {model}"
 
-    # Older Claude models keep temperature and skip thinking fields.
     for model in (
         "bedrock/us.anthropic.claude-sonnet-4-6",
         "bedrock/us.anthropic.claude-opus-4-6-v1",
@@ -135,7 +132,6 @@ def test_bedrock_registration_sampling_thinking_and_overrides() -> None:
         assert inference_config == {"maxTokens": 2048, "temperature": 0.1}, f"failed for {model}"
         assert additional is None, f"unexpected additionalModelRequestFields for {model}"
 
-    # Reasoning effort maps to model-specific Bedrock thinking fields.
     for model, reasoning_effort, expected in (
         ("claude-opus-4-7", None, None),
         ("claude-opus-4-7", "adaptive", {"thinking": {"type": "adaptive"}}),
@@ -153,7 +149,6 @@ def test_bedrock_registration_sampling_thinking_and_overrides() -> None:
         _, additional = _sampling_and_thinking(f"bedrock/us.anthropic.{model}", reasoning_effort)
         assert additional == expected, f"failed for {model} effort={reasoning_effort!r}"
 
-    # extra_body overrides mapped effort.
     override_provider = BedrockProvider(
         region="us-east-1", client=FakeClient(), extra_body={"output_config": {"effort": "high"}},
     )
@@ -171,7 +166,6 @@ def test_bedrock_registration_sampling_thinking_and_overrides() -> None:
         "output_config": {"effort": "high"},
     }
 
-    # Generic non-Claude Bedrock models keep temperature and omit Anthropic thinking/toolConfig.
     generic_provider = BedrockProvider(region="us-east-1", client=FakeClient())
     generic_kwargs = generic_provider._build_kwargs(
         messages=[{"role": "user", "content": "hi"}],
@@ -240,7 +234,6 @@ def test_bedrock_message_tool_conversion_repair_and_history_compat() -> None:
     assert kwargs["toolConfig"]["tools"][0]["toolSpec"]["name"] == "read_file"
     assert kwargs["toolConfig"]["toolChoice"] == {"any": {}}
 
-    # Malformed historical tool arguments are repaired.
     repaired = BedrockProvider._tool_use_block({
         "id": "toolu_1",
         "function": {"name": "read_file", "arguments": '{path:"foo.txt"}'},
@@ -248,7 +241,6 @@ def test_bedrock_message_tool_conversion_repair_and_history_compat() -> None:
     assert repaired is not None
     assert repaired["toolUse"]["input"] == {"path": "foo.txt"}
 
-    # Historical tool blocks retain a noop toolConfig when active tools list is empty.
     hist_kwargs = provider._build_kwargs(
         messages=messages[1:],
         tools=[],
@@ -264,8 +256,22 @@ def test_bedrock_message_tool_conversion_repair_and_history_compat() -> None:
     assert "toolChoice" not in hist_kwargs["toolConfig"]
 
 
+def test_bedrock_merges_blocks_before_handling_assistant_boundaries() -> None:
+    provider = BedrockProvider(region="us-east-1", client=FakeClient())
+    assistants = [{"role": "assistant", "content": text} for text in ("a", "b")]
+    blocks = [{"text": "a"}, {"text": "b"}]
+    _, alone = provider._convert_messages(assistants)
+    assert alone == [{"role": "user", "content": blocks}]
+
+    _, turns = provider._convert_messages([*assistants, {"role": "user", "content": "c"}, *assistants])
+    assert turns == [
+        {"role": "user", "content": [{"text": "(conversation continued)"}]},
+        {"role": "assistant", "content": blocks},
+        {"role": "user", "content": [{"text": "c"}]},
+    ]
+
+
 def test_bedrock_prompt_cache_point_placement_and_allowlist() -> None:
-    # Claude gets cache points on system, tool boundary, MCP boundary, and penultimate turn.
     kwargs = _cache_kwargs("bedrock/us.anthropic.claude-sonnet-4-6", CONVERSATION)
     assert kwargs["system"] == [{"text": "You are helpful."}, CACHE_POINT]
     tools = kwargs["toolConfig"]["tools"]
@@ -275,13 +281,11 @@ def test_bedrock_prompt_cache_point_placement_and_allowlist() -> None:
     assert kwargs["messages"][1]["content"] == [{"text": "hello"}, CACHE_POINT]
     assert kwargs["messages"][2]["content"] == [{"text": "read x"}]
 
-    # First Claude turn marks system and tools only.
     first_turn = _cache_kwargs("bedrock/global.anthropic.claude-opus-4-7", CONVERSATION[:2])
     assert first_turn["system"][-1] == CACHE_POINT
     assert first_turn["toolConfig"]["tools"][-1] == CACHE_POINT
     assert first_turn["messages"] == [{"role": "user", "content": [{"text": "hi"}]}]
 
-    # Models outside the Claude cache allowlist receive no cache points.
     for model in (
         "bedrock/amazon.nova-lite-v1:0",
         "bedrock/us.anthropic.claude-3-haiku-20240307-v1:0",
@@ -325,7 +329,6 @@ def test_bedrock_response_and_usage_parsing() -> None:
     assert result.tool_calls[0].id == "t1"
     assert result.tool_calls[0].arguments == {"q": "x"}
 
-    # Cache reporting and logical input token accounting across wire shapes.
     for wire_usage, expected_read, expected_write, expected_input in (
         ({"inputTokens": 5, "outputTokens": 1}, None, None, 5),
         (
@@ -350,7 +353,6 @@ def test_bedrock_response_and_usage_parsing() -> None:
 
 @pytest.mark.asyncio
 async def test_bedrock_chat_stream_aggregation_retries_and_error_metadata() -> None:
-    # Stream EOF without stopReason triggers retry and returns connection error.
     eof_client = FakeClient(stream_events=[
         {"contentBlockDelta": {"contentBlockIndex": 0, "delta": {"text": "partial summary"}}},
     ])
@@ -361,7 +363,6 @@ async def test_bedrock_chat_stream_aggregation_retries_and_error_metadata() -> N
     assert eof_result.error_kind == "connection"
     assert len(eof_client.stream_calls) == 2
 
-    # Stream aggregates text deltas, chunked tool_use JSON, stopReason, and usage.
     stream_client = FakeClient(stream_events=[
         {"contentBlockDelta": {"contentBlockIndex": 0, "delta": {"text": "he"}}},
         {"contentBlockDelta": {"contentBlockIndex": 0, "delta": {"text": "llo"}}},
@@ -394,7 +395,6 @@ async def test_bedrock_chat_stream_aggregation_retries_and_error_metadata() -> N
     assert stream_result.tool_calls[0].name == "search"
     assert stream_result.tool_calls[0].arguments == {"q": "x"}
 
-    # Throttling exception maps status code, retry flag, code, and retry_after.
     err_provider = BedrockProvider(region="us-east-1", client=FakeClient(error=FakeBedrockError()))
     err_result = await err_provider.chat(messages=[{"role": "user", "content": "hi"}])
     assert err_result.finish_reason == "error"

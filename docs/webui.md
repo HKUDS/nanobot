@@ -4,7 +4,7 @@
 
 The WebUI is nanobot's browser workbench. It is included with `nanobot-ai` and shares the same gateway, settings, and saved conversations as the terminal UI (TUI).
 
-For a visual tour, see the [README feature gallery](../README.md#-webui).
+The chat interface draws inspiration from [agent-chat-ui](https://github.com/langchain-ai/agent-chat-ui).
 
 ## Open the WebUI
 
@@ -72,7 +72,7 @@ The agent can name a saved topic once the task is clear, or rename it when you s
 - **Organize:** Use **Rename** in a topic's menu (or double-click its title) to edit a title inline. Renaming, archiving, and deleting update the list immediately. Use **Undo** on the notice to reverse an archive or cancel a pending deletion. If a topic has linked automations, review them before confirming deletion.
 - **Bulk actions:** Use a topic row's selection circle, `Cmd/Ctrl+Click`, or **More actions → Select stale 7d** to archive or delete multiple topics at once (press `Esc` to exit selection mode). Archived topics disappear from the ordinary list in every connected window. To bring one back, open **More actions → Archived** and restore it from its menu. Archiving keeps the conversation history and does not stop running tasks. If you archive a new topic before sending its first message, it disappears without an archived entry. This also works with unsent text or attachments. Choose **Undo** in the notification to get the topic and its draft back. In a split view, archiving a conversation removes just its pane from the group. The remaining panes stay open.
 - **Delete with undo:** Deleting a topic hides it with an 8-second **Undo** window. Topics with linked automations pause for confirmation in the toast before starting the undo countdown.
-- **Navigate long conversations:** Use the message rail on wide screens or prompt-summary search in the header to jump directly to earlier messages. Scroll past the top (or pull down on touch devices) to load older history.
+- **Navigate long conversations:** Press `Cmd/Ctrl+F` or open message navigation to search questions and replies in the current conversation, including older messages you haven’t loaded. Select a result to jump to it. Leave the search empty to browse your questions, or use the message rail on wide screens. Scroll past the top (or pull down on touch devices) to load older history. `Cmd/Ctrl+K` searches across conversations.
 
 ### Edit a sent message
 
@@ -154,6 +154,8 @@ When a conversation grows long, nanobot summarizes earlier turns while keeping y
 
 ### File and diagram previews
 
+In a compatible desktop window, click or right-click a generated document to open the original in its default app or show it in Finder, File Explorer, or your Linux file manager. This works only for an unchanged file in the current local project. The download arrow saves the attached copy, even if the original has changed or disappeared, as long as the copy is still available. Remote hosts and regular browsers keep their download controls.
+
 In a streaming reply, a Mermaid block shows source until its closing fence arrives. The visible diagram then renders while the rest of the reply continues. If the renderer fails to load, a retry icon appears next to Copy. Hover over it or focus it to read the error, or click it to render the diagram again without refreshing the chat.
 
 File edits show the path and changed line counts. Change **Settings → Appearance → Edit preview** between **Summary**, inline **Diff**, and **Collapsed diff**. Click any filename to open a read-only preview tab (text previews up to 384 KiB; PNG/JPEG/GIF/WebP images up to 8 MiB; Markdown renders with a **Source** toggle; Mermaid diagrams render automatically). Right-click a file reference or tab to copy its path.
@@ -221,9 +223,12 @@ Create automations from the topic where you want replies delivered. Local trigge
 
 ## Settings and Updates
 
+In the desktop app, open **Settings → System → Local data → Choose source** to copy data from another local nanobot installation. Only new chats are selected by default. You can also copy model settings and API keys if you have not configured a model yet. The current installation and sources with nothing new are excluded, including when you choose a folder manually. Browser tabs and remote connections do not offer this action.
+
 Saving settings does not restart the gateway or disconnect your chat. Run limits apply to newly started work; web search, fetching, and image generation can pick up changes without restarting nanobot. If a setting still needs a restart (for example, a new gateway port or freshly installed channel dependencies), restart when convenient. You can keep using unrelated channels and settings in the meantime. Reverting a pending configuration change clears its notice. Editing the same runtime fields in the gateway’s configuration file uses the same rules.
 
-- **Appearance:** Choose **System**, **Light**, or **Dark** theme, pick a reading text size (Small, Standard, Large, or custom 14–28 px), choose how much activity/diff detail to show, or set a custom background image (**Settings → Appearance → Background**—PNG, JPEG, or WebP up to 6 MiB, with adjustable blur and fade).
+- **Appearance:** Choose **System**, **Light**, or **Dark** theme, pick a reading text size (Small, Standard, Large, or custom 14–28 px), or choose how much activity/diff detail to show.
+- **Settings → Appearance → Style → Custom** accepts PNG, JPEG or WebP images up to 6 MiB each. **Texture** uses one image for both modes or a different one for each, stored in this browser. Like Paper and Sunset, it fades into the margins during conversations. **Wallpaper** fills the window and shares the image, blur and fade settings across the instance. Switching styles keeps both sets of images.
 - **Notifications:** In **Settings → Notifications**, turn on **Browser notifications** (HTTPS or localhost; use the Home Screen on iPhone/iPad) or **System notifications** in a supported desktop window. Select **Test notification** to check delivery. [Task notifications](./guides/ai-agent-webui.md#task-notifications) and **Completion sound** have separate switches.
 - **Check for updates:** Open **Settings → About** to check for updates. nanobot does not run automatic background version checks or auto-install updates without your confirmation. See [Updating nanobot](./updating.md).
 

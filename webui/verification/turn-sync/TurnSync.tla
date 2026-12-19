@@ -1,7 +1,6 @@
 ----------------------------- MODULE TurnSync -----------------------------
 EXTENDS Naturals, FiniteSets, Sequences
 
-\* Shared server, wire and ledger state for the fixed-mount model.
 CONSTANTS A, B, Mounted
 
 Turns == {A, B}

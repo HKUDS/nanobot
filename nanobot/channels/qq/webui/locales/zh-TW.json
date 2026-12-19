@@ -26,6 +26,9 @@
           "markdown": "Markdown"
         }
       },
+      "streaming": {
+        "label": "私訊文字回覆以 Markdown 串流顯示"
+      },
       "ackMessage": {
         "label": "處理提示"
       },

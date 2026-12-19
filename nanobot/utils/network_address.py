@@ -1,8 +1,4 @@
-"""Client addresses for connecting back to a local listener."""
-
-
 def local_connect_host(bind_host: str) -> str:
-    """Return a socket hostname, using same-family loopback for wildcard binds."""
     host = bind_host.strip()
     if host.startswith("[") and host.endswith("]") and ":" in host:
         host = host[1:-1]

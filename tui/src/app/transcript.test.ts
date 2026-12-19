@@ -40,6 +40,8 @@ describe("NanobotTui transcript", () => {
         liveText: ["Could not connect to the model provider"], replayText: ["Could not connect to the model provider"] },
       { name: "tool failure", event: { event: "turn_end", chat_id: "chat", turn_id: "tool", outcome: "failed", failure_kind: "tool" } as const,
         liveText: ["Un outil a échoué avant la fin de la requête"], replayText: ["工具執行失敗"] },
+      { name: "context limit", event: failedTurn("context_window_exceeded"),
+        liveText: ["fenêtre de contexte", "/new"], replayText: ["上下文視窗", "/new"] },
       { name: "output limit", event: failedTurn("empty_final_response_length"),
         liveText: ["Le modèle a atteint sa limite de sortie avant de donner une réponse finale."], replayText: ["模型在給出最終答覆前已達輸出上限。"] },
     ]
@@ -62,7 +64,6 @@ describe("NanobotTui transcript", () => {
         app.accept({ event: "attached", chat_id: "chat" })
         const ui = app as unknown as { ready: boolean; activeTurn: boolean; contextWindowTokens: number }
         if (event.event === "turn_end") {
-          // The snapshot already includes the end queued while reattach is fetching it.
           expect(ui.ready).toBe(false)
           app.accept({ event: "goal_status", chat_id: "chat", turn_id: event.turn_id, status: "running" })
           app.accept({ ...event, context_window_tokens: 64000 })
@@ -85,7 +86,6 @@ describe("NanobotTui transcript", () => {
       }
     }
 
-    // Deferred localized slash results and compaction without consuming active answer
     {
       const lang = process.env.LC_ALL
       process.env.LC_ALL = "fr_FR.UTF-8"
@@ -111,7 +111,6 @@ describe("NanobotTui transcript", () => {
   })
 
   test("paginates earlier history, isolates literal shell output, reconciles canonical stream-end, and coalesces deltas", async () => {
-    // PageUp loads earlier transcript pages in place
     {
       const s = await createRenderer({ width: 100, height: 40, screenMode: "alternate-screen" })
       const original = globalThis.fetch
@@ -180,7 +179,6 @@ describe("NanobotTui transcript", () => {
       }
     }
 
-    // Literal shell output from another client without replacing pending Markdown reply
     {
       const s = await createRenderer({ width: 100, height: 26, screenMode: "alternate-screen" })
       const app = mount(s)
@@ -201,7 +199,6 @@ describe("NanobotTui transcript", () => {
       expect(ui.activeTurn).toBe(false)
     }
 
-    // Replaces streamed drafts with canonical stream-end text
     {
       const s = await createRenderer({ width: 80, height: 20, screenMode: "alternate-screen" })
       const app = mount(s)
@@ -228,7 +225,6 @@ describe("NanobotTui transcript", () => {
       expect(frame).not.toContain("draft signed://expired")
     }
 
-    // Paints first token immediately and coalesces the rest per frame
     {
       const s = await createRenderer({ width: 80, height: 20, screenMode: "alternate-screen" })
       const app = mount(s)
@@ -253,7 +249,6 @@ describe("NanobotTui transcript", () => {
   })
 
   test("handles selection OSC 52 copy, clearing on chrome click, and composer focus preservation", async () => {
-    // Full-screen selection copy through OSC 52
     {
       const s = await createRenderer({ width: 72, height: 20, screenMode: "alternate-screen" })
       const app = mount(s)
@@ -283,7 +278,6 @@ describe("NanobotTui transcript", () => {
       expect(s.renderer.getSelection()).toBeNull()
     }
 
-    // Clears transcript selection when clicking non-content chrome
     {
       const s = await createRenderer({ width: 72, height: 20, screenMode: "alternate-screen" })
       const app = mount(s)
@@ -302,7 +296,6 @@ describe("NanobotTui transcript", () => {
       expect(s.renderer.getSelection()).toBeNull()
     }
 
-    // Keeps text input focus when focusable transcript is clicked
     {
       const s = await createRenderer({ width: 72, height: 20, screenMode: "alternate-screen" })
       const app = mount(s)
@@ -337,7 +330,6 @@ describe("NanobotTui transcript", () => {
   })
 
   test("animates active status shimmer and updates retry and terminal failure states in place", async () => {
-    // Active Thinking/Working shimmer animation
     {
       const s = await createRenderer({ width: 88, height: 24, screenMode: "alternate-screen" })
       const app = mount(s)
@@ -400,7 +392,6 @@ describe("NanobotTui transcript", () => {
       expect(status.content).toBe(stopped)
     }
 
-    // Retry countdown transitions and explicit terminal model failure
     {
       const s = await createRenderer({ width: 96, height: 24, screenMode: "alternate-screen" })
       const app = mount(s)
@@ -473,7 +464,6 @@ describe("NanobotTui transcript", () => {
   })
 
   test("folds tool traces, groups collapsed file reads, and supports keyboard transcript navigation", async () => {
-    // Folds long tool traces without discarding details
     {
       const s = await createRenderer({ width: 88, height: 24, screenMode: "alternate-screen" })
       const app = mount(s)
@@ -496,7 +486,6 @@ describe("NanobotTui transcript", () => {
       expect(frame).toContain("tool_7")
       expect(frame).toContain("tool_9")
 
-      // Completed traces still expand after live updates have ended.
       app.accept({ event: "turn_end", chat_id: "chat" })
       s.mockInput.pressKey("O", { ctrl: true })
       await s.renderOnce()
@@ -530,7 +519,6 @@ describe("NanobotTui transcript", () => {
       app.accept({ event: "turn_end", chat_id: "chat" })
     }
 
-    // Groups consecutive file activity only in collapsed preview
     {
       const s = await createRenderer({ width: 72, height: 20, screenMode: "alternate-screen" })
       const app = mount(s)
@@ -562,7 +550,6 @@ describe("NanobotTui transcript", () => {
       expect(frame).toContain("src/file-5.ts")
     }
 
-    // Keyboard transcript navigation without rebuilding the layout
     {
       const s = await createRenderer({ width: 64, height: 16, screenMode: "alternate-screen" })
       const app = mount(s)

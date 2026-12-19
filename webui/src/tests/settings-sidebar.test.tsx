@@ -112,7 +112,6 @@ describe("Settings navigation on mobile", () => {
   it("opens a section menu from the single-row header, tracks capability subpages, and dismisses cleanly", async () => {
     const user = userEvent.setup();
 
-    // 1. Single-row header, section menu, selection, and Back to chat
     {
       mockMobileMedia();
       const restart = vi.fn();
@@ -140,7 +139,6 @@ describe("Settings navigation on mobile", () => {
       cleanup();
     }
 
-    // 2. Capability subpages map to Capabilities section and omit Restart when absent
     {
       mockMobileMedia();
       render(<Sidebar activeSection="image" />);
@@ -151,7 +149,6 @@ describe("Settings navigation on mobile", () => {
       cleanup();
     }
 
-    // 3. Dismisses with trigger click or Escape and restores focus without locking the page
     for (const method of ["trigger", "escape"] as const) {
       mockMobileMedia();
       render(<Sidebar />);
@@ -166,7 +163,6 @@ describe("Settings navigation on mobile", () => {
       cleanup();
     }
 
-    // 4. Dismisses on outside click without swallowing the back action
     {
       mockMobileMedia();
       const back = vi.fn();
@@ -184,7 +180,6 @@ describe("Settings navigation on mobile", () => {
   it("supports keyboard, touch, and responsive mobile/desktop transitions", async () => {
     const user = userEvent.setup();
 
-    // 1. Keyboard section selection
     {
       mockMobileMedia();
       render(<Sidebar />);
@@ -197,7 +192,6 @@ describe("Settings navigation on mobile", () => {
       cleanup();
     }
 
-    // 2. Touch taps
     {
       mockMobileMedia();
       render(<Sidebar />);
@@ -211,7 +205,6 @@ describe("Settings navigation on mobile", () => {
       cleanup();
     }
 
-    // 3. Dismisses open menu when crossing to desktop and does not reopen on return
     {
       const resize = mockMobileMedia();
       const restart = vi.fn();
@@ -233,7 +226,6 @@ describe("Settings navigation on mobile", () => {
   it("handles restart states and Sign out actions in the mobile sidebar menu", async () => {
     const user = userEvent.setup();
 
-    // 1. Manual restart in menu closes it on selection
     {
       mockMobileMedia();
       const restart = vi.fn();
@@ -247,7 +239,6 @@ describe("Settings navigation on mobile", () => {
       cleanup();
     }
 
-    // 2. Pending changes inline, disabled while restarting, clears after restart
     {
       mockMobileMedia();
       const restart = vi.fn();
@@ -268,7 +259,6 @@ describe("Settings navigation on mobile", () => {
       cleanup();
     }
 
-    // 3. Sign out beneath Restart and closes menu on selection
     {
       mockMobileMedia();
       const restart = vi.fn();
@@ -285,7 +275,6 @@ describe("Settings navigation on mobile", () => {
       cleanup();
     }
 
-    // 4. Omits Sign out without onLogout and shows it even without onRestart
     {
       mockMobileMedia();
       const logout = vi.fn();
@@ -305,7 +294,6 @@ describe("Settings navigation on mobile", () => {
   it("leaves directly when only awaiting restart and guards Sign out on unsaved runtime changes", async () => {
     const user = userEvent.setup();
 
-    // 1. Leaves directly on mobile when saved changes only await a restart
     {
       mockMobileMedia();
       const back = vi.fn();
@@ -321,7 +309,6 @@ describe("Settings navigation on mobile", () => {
       cleanup();
     }
 
-    // 2. Guards mobile Sign out when unsaved manual runtime changes exist
     {
       mockMobileMedia();
       const logout = vi.fn();

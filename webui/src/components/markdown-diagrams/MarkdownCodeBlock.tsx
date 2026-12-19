@@ -1,6 +1,7 @@
 import { Component, lazy, Suspense, useContext, type ReactNode } from "react";
 
 import { CodeBlock } from "@/components/CodeBlock";
+import { useLocalPreferences } from "@/hooks/useLocalPreferences";
 import { DiagramLoadRetry } from "./DiagramLoadRetry";
 import { MarkdownCodeContext } from "./context";
 
@@ -19,8 +20,21 @@ class DiagramBoundary extends Component<{ code: string; source: (action?: ReactN
 }
 
 export function MarkdownCodeBlock({ code, language, closed }: { code: string; language?: string; closed: boolean }) {
-  const { streaming, highlight } = useContext(MarkdownCodeContext);
-  const source = (action?: ReactNode) => <CodeBlock copyAdjacentAction={action} language={language || "text"} code={code} className="my-3" highlight={highlight} showLineNumbers={code.includes("\n")} />;
+  const { streaming, highlight, blurStreaming } = useContext(MarkdownCodeContext);
+  const { codeWrap } = useLocalPreferences();
+  const activeCodeBlur = blurStreaming && !closed;
+  const source = (action?: ReactNode) => (
+    <CodeBlock
+      copyAdjacentAction={action}
+      language={language || "text"}
+      code={code}
+      className="my-3"
+      highlight={highlight}
+      wrapLongLines={codeWrap}
+      streamingBlur={activeCodeBlur}
+      showLineNumbers={code.includes("\n")}
+    />
+  );
   if (language?.toLowerCase() !== "mermaid") return source();
   if (streaming && !closed) return <div aria-busy>{source()}</div>;
   return <DiagramBoundary key={code} code={code} source={source} />;

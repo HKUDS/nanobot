@@ -2,13 +2,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
-import App from "@/App";
+import App, { MissionControlView } from "@/App";
+import { LazyThreadShell } from "@/components/thread/lazy-thread-shell";
+import { preloadThreadShellSubtrees } from "@/components/thread/ThreadShell";
 import i18n from "@/i18n";
-import { clearReloadCache } from "@/lib/reload-cache";
 import { normalizeSessionHandle } from "@/lib/session-handle";
 import { ThreadTranscript } from "@/lib/thread-transcript";
 import type { InboundEvent, Outbound, ThreadProjectionEvent } from "@/lib/types";
-import { webuiThreadCache } from "@/lib/webui-thread-cache";
 
 vi.mock("@/lib/bootstrap", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/bootstrap")>(),
@@ -16,7 +16,7 @@ vi.mock("@/lib/bootstrap", async (importOriginal) => ({
   deriveWsUrl: () => "ws://test",
 }));
 
-const NATIVE_ID = "123:topic:5"; // Deliberately shares the raw address suffix of the first topic.
+const NATIVE_ID = "123:topic:5";
 const NATIVE_KEY = `websocket:${NATIVE_ID}`;
 const CATS = { key: "telegram:123:topic:5", id: "channel.dGVsZWdyYW06MTIzOnRvcGljOjU", handle: "cats", title: "Cat topic prompt" };
 const DOGS = { key: "telegram:123:topic:6", id: "channel.dGVsZWdyYW06MTIzOnRvcGljOjY", handle: "dogs", title: "Dog topic prompt" };
@@ -50,7 +50,6 @@ class TestSocket {
 }
 
 function channelTurn(chatId: string, id: string, input: string, answer: string, withTurnMetadata = false): ThreadProjectionEvent[] {
-  // Channel history is built from stored input/output records, not live deltas.
   const inputId = `user:${id}`;
   return [
     { chat_id: chatId, event: "user_message", text: input, starts_turn: true, input_id: inputId,
@@ -90,7 +89,13 @@ let catalog: ReturnType<typeof makeCatalog>;
 let recorded: Map<string, ThreadProjectionEvent[]>;
 let historyReads: string[];
 
-beforeAll(async () => { await import("@/components/thread/ThreadShell"); });
+beforeAll(async () => {
+  await Promise.all([
+    LazyThreadShell.preload(),
+    preloadThreadShellSubtrees(),
+    MissionControlView.preload(),
+  ]);
+});
 beforeEach(async () => {
   await i18n.changeLanguage("en");
   localStorage.clear();
@@ -129,8 +134,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   cleanup();
-  clearReloadCache();
-  webuiThreadCache.clear();
+  sessionStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -259,7 +263,9 @@ it("groups channel chats by platform and preserves native project filters and cr
     expect(region.queryByRole("button", { name: /new topic/i })).not.toBeInTheDocument();
   }
   expect(overview.getAllByRole("button", cats)).toHaveLength(1);
-  expect(within(overview.getByRole("region", project)).getByText("Native topic")).toBeInTheDocument();
+  const sharedRegion = within(overview.getByRole("region", project));
+  expect(sharedRegion.getByText("Native topic")).toBeInTheDocument();
+  expect(sharedRegion.getByRole("button", { name: "Start a new topic in Shared" })).toBeInTheDocument();
   const topics = { name: "Topics" };
   const topicRows = () => within(overview.getByRole("region", topics)).getAllByRole("listitem");
   expect(topicRows()).toHaveLength(1);
@@ -278,8 +284,8 @@ it("groups channel chats by platform and preserves native project filters and cr
 
   await user.click(overview.getByRole("tab", project));
   expect(overview.getByText("Native topic")).toBeInTheDocument();
-  expect(overview.getByRole("button", { name: "Start a new topic in Shared" })).toBeInTheDocument();
-  expect(screen.getByTestId("topbar-new-chat-button")).toBeInTheDocument();
+  expect(overview.queryByRole("heading", project)).not.toBeInTheDocument();
+  expect(screen.queryByTestId("topbar-new-chat-button")).not.toBeInTheDocument();
   expect(overview.queryByRole("region", telegram)).not.toBeInTheDocument();
   expect(overview.queryByRole("button", { name: /^(Cat topic|Dog topic|Work) prompt/ })).not.toBeInTheDocument();
 });
@@ -330,7 +336,7 @@ it("selects channel and native topics together for archiving, without deleting t
   const cats = await overview.findByRole("button", { name: "Cat topic prompt" });
   const catRow = cats.closest("li")!;
   await user.click(within(catRow).getByRole("button", { name: "Topic actions for Cat topic prompt" }));
-  expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Pin", "Archive"]);
+  expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Select", "Pin", "Archive"]);
   await user.keyboard("{Escape}");
   const nativeSelection = overview.getByRole("button", { name: "Select: Native topic" });
   await user.click(nativeSelection);
@@ -374,7 +380,6 @@ it("avoids attaching sliced keys on channel deep links, accepts 6-char handles, 
   });
   expect(normalizeSessionHandle({ id: "handle_00000000000000000000000000000001", name: "abc" }, true)).toBeNull();
 
-  // Live tool_hint + answer from a WebUI turn must not duplicate when canonical channel history reloads.
   const transcript = new ThreadTranscript();
   let seq = 0;
   const projectLive = (event: ThreadProjectionEvent) => transcript.project(event, { createId: () => `live-${++seq}`, now: seq });
@@ -403,7 +408,6 @@ it("avoids attaching sliced keys on channel deep links, accepts 6-char handles, 
   expect(transcript.messages.filter((row) => row.kind === "trace")).toHaveLength(1);
   expect(transcript.messages.filter((row) => row.role === "assistant" && !row.kind)).toHaveLength(1);
 
-  // Deep-linking to a channel key before /api/sessions resolves must not attach a sliced key, nor probe file-preview.
   const requestedUrls: string[] = [];
   let releaseSessions!: () => void;
   const sessionsGate = new Promise<void>((resolve) => { releaseSessions = resolve; });

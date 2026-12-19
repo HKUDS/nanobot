@@ -1,5 +1,3 @@
-"""Bookkeeping for explicit recovery inputs and ordinary iteration-limit stops."""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Mapping, MutableMapping
@@ -16,7 +14,6 @@ _ITERATION_LIMIT_META = "_stopped_at_iteration_limit"
 
 
 def record_iteration_limit(metadata: MutableMapping[str, Any], stop_reason: str) -> None:
-    """Remember an ordinary execution stopped at its iteration limit."""
     if stop_reason == "max_iterations":
         metadata[_ITERATION_LIMIT_META] = True
     else:
@@ -26,7 +23,6 @@ def record_iteration_limit(metadata: MutableMapping[str, Any], stop_reason: str)
 async def iteration_limit_context(
     state: SessionState, request: RequestContext,
 ) -> RuntimeContextBlock | None:
-    """Attach the previous terminal budget outcome to the new input suffix."""
     if not request.session_key or not request.persist_session:
         return None
     if internal_continuation_inbound(request.metadata):

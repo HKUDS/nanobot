@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import * as Menu from "@radix-ui/react-menu";
 import { useTranslation } from "react-i18next";
 
+import { FileActionsContext, FileActionsProvider, useFilePreviewLoader } from "@/components/file-actions-context";
 import { floatingItemClassName, floatingItemFocusClassName, floatingSurfaceClassName, floatingSurfaceMotionClassName } from "@/components/ui/floating-surface";
 import { useFloatingPortal } from "@/components/ui/floating-portal";
 import { AnimatedPresencePanel } from "@/components/ui/motion-primitives";
@@ -9,21 +10,10 @@ import { useToast } from "@/components/ui/toast";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { useOverlaySurfaceRef } from "@/lib/dom-overlays";
 import { markKeyboardFocus } from "@/lib/focus-modality";
-import type { FileReferenceMetadata, FilePreviewPayload } from "@/lib/types";
+import type { FileReferenceMetadata } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-interface FileActionsContextValue {
-  resolveMetadata: (path: string) => Promise<FileReferenceMetadata>;
-  loadPreview?: (path: string) => Promise<FilePreviewPayload>;
-}
-
-const FileActionsContext = createContext<FileActionsContextValue | undefined>(undefined);
-
-export const FileActionsProvider = FileActionsContext.Provider;
-
-export function useFilePreviewLoader() {
-  return useContext(FileActionsContext)?.loadPreview;
-}
+export { FileActionsProvider, useFilePreviewLoader };
 
 const itemClassName = `${floatingItemClassName} ${floatingItemFocusClassName} cursor-default data-[disabled]:pointer-events-none data-[disabled]:opacity-50`;
 
@@ -75,7 +65,6 @@ export function FileActions({
   const copy = async (value: string) => {
     const generation = ++copyGeneration.current;
     const success = await copyTextToClipboard(value);
-    // A dismissed/reopened menu or another reference owns its own feedback.
     if (generation !== copyGeneration.current) return;
     if (showToast) {
       showToast({ message: t(success ? "fileActions.copied" : "fileActions.failed"), tone: success ? "success" : "error",
@@ -83,7 +72,7 @@ export function FileActions({
     } else {
       setCopyStatus(success ? "copied" : "failed");
     }
-    // A modal menu hides the rest of the app, including the toast, from assistive technology.
+    // A modal menu hides the toast from assistive technology until the menu closes.
     if (success || showToast) changeOpen(false);
   };
   const openMenu = (target: EventTarget, x: number, y: number) => {
@@ -127,7 +116,6 @@ export function FileActions({
             event.preventDefault();
             if (!interactedOutside.current) opener.current?.focus();
           }}>
-          {/* Track the click point even when collision handling shifts the menu; render no visible arrow. */}
           <Menu.Arrow width={0} height={0} aria-hidden />
           <Menu.Item className={itemClassName} disabled={!resolved} onSelect={(event) => {
             event.preventDefault();

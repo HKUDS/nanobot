@@ -3,6 +3,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
+from agent.session_helpers import run_cron_job
 
 from nanobot.agent.tools.cron import CronTool
 from nanobot.agent.tools.registry import ToolRegistry
@@ -46,7 +47,7 @@ async def test_history_reads_recent_runs_without_changing_job(tmp_path: Path, mo
     service = CronService(path, on_job=run)
     job = _job(service)
     for _ in range(7):
-        await service.run_job(job.id, force=True)
+        await run_cron_job(service, job.id, force=True)
         now += 60_000
     service.enable_job(job.id, enabled=False)
     reloaded = CronService(path)

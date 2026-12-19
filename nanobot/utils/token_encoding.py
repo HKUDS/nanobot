@@ -17,15 +17,11 @@ _lock = Lock()
 
 @dataclass(slots=True)
 class PromptPrefix:
-    """Reuse the stable part of the previous cl100k count within one run."""
-
     length: int = 0
     digest: bytes = b""
     tokens: int = 0
 
     def count(self, enc: tiktoken.Encoding, text: str) -> int:
-        # cl100k splits after a newline followed by a non-space. Keep the
-        # last line open: appending text can change its final token.
         start = self.length
         if start and (start >= len(text) or text[start].isspace() or self._digest(text, start) != self.digest):
             start = 0
@@ -39,7 +35,6 @@ class PromptPrefix:
 
     @staticmethod
     def _digest(text: str, end: int) -> bytes:
-        # Do not retain a second copy of a potentially large, private transcript.
         return hashlib.sha256(text[:end].encode(errors="surrogatepass")).digest()
 
 
@@ -48,7 +43,6 @@ def _build_encoding() -> tiktoken.Encoding:
 
     from tiktoken import Encoding
 
-    # tiktoken's BPE loader uses a writable cache even for local paths.
     vocab = files("nanobot").joinpath("assets", "cl100k_base.tiktoken.gz")
     data = gzip.decompress(vocab.read_bytes())
     if hashlib.sha256(data).hexdigest() != _CL100K_SHA256:
@@ -58,7 +52,6 @@ def _build_encoding() -> tiktoken.Encoding:
         token, rank = line.split()
         ranks[b64decode(token)] = int(rank)
 
-    # Match tiktoken_ext.openai_public.cl100k_base without its download or global registry.
     return Encoding(
         name="cl100k_base",
         pat_str=(
@@ -77,7 +70,6 @@ def _build_encoding() -> tiktoken.Encoding:
 
 
 def get_token_encoding() -> tiktoken.Encoding:
-    """Share one lazy vocabulary until the gateway releases it."""
     global _encoding
     with _lock:
         if _encoding is None:
@@ -93,7 +85,6 @@ def token_encoding_loaded() -> bool:
 
 
 def release_token_encoding() -> None:
-    """Drop our reference without disturbing in-flight readers."""
     global _encoding
     with _lock:
         _encoding = None

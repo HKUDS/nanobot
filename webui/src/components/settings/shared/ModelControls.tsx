@@ -16,6 +16,7 @@ import { providerBrand } from "@/lib/provider-brand";
 import { PROVIDER_ICONS } from "@/lib/provider-icons";
 import type { ProviderModelsPayload, SettingsPayload } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import {
   DEFERRED_MODEL_LIST_PROVIDERS,
   DEFERRED_MODEL_LIST_QUERY_MIN_LENGTH,
@@ -579,8 +580,9 @@ export function ModelIdPicker({
           <div
             {...navigation.listProps}
             aria-label={searchPlaceholder || tx("settings.models.selectModel", "Select model")}
-            className="max-h-[16rem] overflow-y-auto scrollbar-thin"
+            className="max-h-[16rem] overflow-y-auto"
           >
+            <Scrollbar compact />
             {showModels
               ? visibleModels.map((model) =>
                 renderModelRow(model, { selected: model.id === value }),

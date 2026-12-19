@@ -1,14 +1,21 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { memo, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AgentActivityCluster } from "@/components/thread/AgentActivityCluster";
 import { ExecSessionCommandsContext } from "@/components/thread/activity/exec-session-context";
+import { TrajectoryScrollRail } from "@/components/thread/activity/TrajectoryScrollRail";
+import { SubagentTasksContext, type SubagentTasksContextValue } from "@/components/thread/subagent-tasks-context";
 import { preloadMarkdownText } from "@/components/MarkdownText";
+import { ThreadToastViewport, ToastProvider } from "@/components/ui/toast";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { McpCatalogContext } from "@/hooks/useMcpPresetCatalog";
+import { ThreadVisibilityContext } from "@/hooks/useThreadVisibility";
 import { getToolsCatalog } from "@/lib/tools-catalog-cache";
 import { setAppLanguage } from "@/i18n";
 import { DEFAULT_LOCAL_PREFS, LOCAL_PREFS_STORAGE_KEY, writeLocalPreferences } from "@/lib/local-preferences";
+import type { ObservedSubagentTask } from "@/lib/subagent-tasks";
 import type { CliAppInfo, McpPresetInfo, UIMessage } from "@/lib/types";
 
 function getActivityDisclosure() {
@@ -75,7 +82,6 @@ function instrumentComponent<P extends object>(
   return Wrapped;
 }
 
-// These DOM tests exercise disclosure/source contracts; the real shadow renderer runs in browser tests.
 vi.mock("@/components/thread/activity/DiffSyntaxHighlight", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/thread/activity/DiffSyntaxHighlight")>();
   return { ...actual, DiffSyntaxHighlight: actual.PlainDiffLines };
@@ -231,7 +237,6 @@ describe("AgentActivityCluster", () => {
     const sessionLine = `exec_session(${JSON.stringify({ session_id: id })})`;
     const readLine = 'read_file({"path":"README.md"})';
 
-    // Repeated session observations in call order as frameless $ mini-terminal rows with redacted secret
     {
       const messages: UIMessage[] = [{
         id: "session-activity", role: "tool", kind: "trace", content: sessionLine,
@@ -263,7 +268,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Structured session check followed by text-only activity
     {
       const legacy = 'read_file({"path":"later.txt"})';
       const message: UIMessage = {
@@ -285,7 +289,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Text-only activity kept after repeated structured checks preceding it
     {
       const legacy = 'read_file({"path":"later.txt"})';
       const message: UIMessage = {
@@ -311,7 +314,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Text-only session input does not claim success without an observation
     {
       const line = 'exec_session({"session_id":"012345abcdef","input":"private-stdin"})';
       const message: UIMessage = { id: "legacy-session", role: "tool", kind: "trace", content: line, traces: [line], createdAt: 1 };
@@ -324,7 +326,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Generic session label until source command becomes available
     {
       const messages: UIMessage[] = [{
         id: "session-activity", role: "tool", kind: "trace", content: sessionLine, traces: [sessionLine], createdAt: 1,
@@ -660,7 +661,6 @@ describe("AgentActivityCluster", () => {
       resetSubScenario();
     }
 
-    // Expandable ○ thought row + flat single-line tool rows without nested details/list chrome
     await act(async () => {
       await preloadMarkdownText();
     });
@@ -711,7 +711,6 @@ describe("AgentActivityCluster", () => {
     await waitFor(() => expect(thoughtDrawer.querySelector("strong")).not.toBeNull());
     expect(thoughtDrawer.querySelector("strong")).toHaveTextContent("Planning");
 
-    // Clicking again collapses cleanly back to the single-line preview.
     fireEvent.click(thoughtRow);
     expect(thoughtRow).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByTestId("trajectory-thought-drawer")).not.toBeInTheDocument();
@@ -725,7 +724,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Inline multi-file chips + "+N" overflow popover with click-to-preview
     const onOpenFilePreview = vi.fn();
     const readPaths = [
       "src/components/alpha-handler.ts",
@@ -770,7 +768,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("renders flat live reasoning, transitions completion state, and keeps untouched details folded", () => {
-    // Live reasoning transitions from streaming sheen to calm settled state
     {
       const liveReasoning: UIMessage = {
         id: "r-check",
@@ -805,7 +802,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Untouched live details stay folded when work completes
     {
       const liveReasoning: UIMessage = {
         id: "r-collapse",
@@ -839,7 +835,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("formats activity header timing, completed history labels, dynamic live headers, and working sheen animation", () => {
-    // Persisted turn latency for completed history
     {
       render(
         <AgentActivityCluster
@@ -860,7 +855,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Omits duration when completed history has no reliable timing
     {
       render(
         <AgentActivityCluster
@@ -881,7 +875,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Keeps dynamic live header animated while waiting after a tool completes
     {
       const args = { path: "skills/weather/SKILL.md" };
       const line = `read_file(${JSON.stringify(args)})`;
@@ -905,7 +898,7 @@ describe("AgentActivityCluster", () => {
       );
       openLiveActivity(/^Reading/);
       const header = within(getActivityDisclosure()).getByText(/^Reading/);
-      expect(header).toHaveAttribute("data-sheen-text", header.textContent);
+      expect(header).toHaveAttribute("data-sheen-text", "Reading");
       const content = screen.getByTestId("agent-activity-content");
       const readLabel = within(content).getByText("Read");
       expect(readLabel).not.toHaveAttribute("data-sheen-text");
@@ -920,7 +913,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("renders inline file edit rows, preserves turn order, omits zero counters, and handles file-only and multi-file patches", () => {
-    // One-line inline file commit with reduced motion and diff counters
     const restoreMotion = installReducedMotion();
     try {
       render(
@@ -968,7 +960,6 @@ describe("AgentActivityCluster", () => {
       resetSubScenario();
     }
 
-    // Completed file edit stays at its original position in the turn
     {
       const before: UIMessage = {
         id: "model-before-edit",
@@ -1037,7 +1028,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // File-only edits render directly without a redundant disclosure when pinned in diff mode
     {
       localStorage.setItem(
         LOCAL_PREFS_STORAGE_KEY,
@@ -1078,7 +1068,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Renders every file from one apply_patch call
     {
       render(
         <AgentActivityCluster
@@ -1126,7 +1115,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Omits zero diff counters for completed edits
     {
       render(
         <AgentActivityCluster
@@ -1260,9 +1248,8 @@ describe("AgentActivityCluster", () => {
           (node) => !node.closest('[aria-hidden="true"], [inert]'),
         );
         const visibleDiffToggles = () => screen.getAllByTestId("file-edit-diff-toggle")
-          .map((icon) => icon.closest<HTMLElement>('[role="button"]'))
+          .map((icon) => icon.closest<HTMLElement>('button, [role="button"]'))
           .filter((row): row is HTMLElement => row !== null && !row.closest('[aria-hidden="true"], [inert]'));
-        // Collapsed (before ever expanding): only the pinned rail below is mounted
         if (fileEditDisplayMode === "collapsed_diff") {
           expect(screen.queryByTestId("file-edit-diff")).not.toBeInTheDocument();
           fireEvent.click(visibleDiffToggles()[0]);
@@ -1277,7 +1264,6 @@ describe("AgentActivityCluster", () => {
         };
         assertPinnedDiff();
 
-        // Expanded: pinned rail unmounts and the file edit renders inline in chronological turn order
         fireEvent.click(getActivityDisclosure());
         if (fileEditDisplayMode === "collapsed_diff") {
           fireEvent.click(visibleDiffToggles()[0]);
@@ -1293,7 +1279,6 @@ describe("AgentActivityCluster", () => {
         expect(inlineDiff.compareDocumentPosition(screen.getByText("After edit"))
           & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-        // Collapsing restores the pinned file commit rail below (outside the inert collapsed panel)
         fireEvent.click(getActivityDisclosure());
         if (fileEditDisplayMode === "collapsed_diff") {
           fireEvent.click(visibleDiffToggles()[0]);
@@ -1324,7 +1309,6 @@ describe("AgentActivityCluster", () => {
       }
     }
 
-    // Responds to preference changes between diff and summary
     localStorage.setItem(
       LOCAL_PREFS_STORAGE_KEY,
       JSON.stringify({ fileEditDisplayMode: "diff" }),
@@ -1385,7 +1369,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("renders hunk gaps, lazy long diffs with animated close release, and truncated diff file preview", async () => {
-    // Folded separators between separated file edit hunks
     localStorage.setItem(
       LOCAL_PREFS_STORAGE_KEY,
       JSON.stringify({ fileEditDisplayMode: "diff" }),
@@ -1440,7 +1423,6 @@ describe("AgentActivityCluster", () => {
       resetSubScenario();
     }
 
-    // Long file edit diffs stay lazy, expand/collapse extra lines, and release after close animation
     localStorage.setItem(
       LOCAL_PREFS_STORAGE_KEY,
       JSON.stringify({ fileEditDisplayMode: "diff" }),
@@ -1478,7 +1460,7 @@ describe("AgentActivityCluster", () => {
         />,
       );
 
-      const toggleRow = screen.getByTestId("file-edit-diff-toggle").closest('[role="button"]')!;
+      const toggleRow = screen.getByTestId("file-edit-diff-toggle").closest('button, [role="button"]')!;
       expect(toggleRow).toHaveAttribute("aria-expanded", "false");
       expect(screen.queryByTestId("file-edit-diff")).not.toBeInTheDocument();
       expect(screen.queryByText("line-1")).not.toBeInTheDocument();
@@ -1524,7 +1506,6 @@ describe("AgentActivityCluster", () => {
       resetSubScenario();
     }
 
-    // Truncated diff payload offers the file preview entry point
     localStorage.setItem(
       LOCAL_PREFS_STORAGE_KEY,
       JSON.stringify({ fileEditDisplayMode: "diff" }),
@@ -1564,7 +1545,7 @@ describe("AgentActivityCluster", () => {
         />,
       );
 
-      const toggleRow = screen.getByTestId("file-edit-diff-toggle").closest('[role="button"]')!;
+      const toggleRow = screen.getByTestId("file-edit-diff-toggle").closest('button, [role="button"]')!;
       expect(toggleRow).toHaveAttribute("aria-expanded", "false");
       expect(screen.queryByTestId("file-edit-diff-truncated")).not.toBeInTheDocument();
 
@@ -1580,7 +1561,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("handles pending, failed, and repeated file edits with net turn diffs", () => {
-    // Drops stale pathless pending edits after the turn completes
     {
       render(
         <AgentActivityCluster
@@ -1615,7 +1595,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Renders pending file edit placeholders before the path is known while streaming
     {
       render(
         <AgentActivityCluster
@@ -1650,7 +1629,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Failed apply_patch shows failure state without raw error or title
     {
       render(
         <AgentActivityCluster
@@ -1689,7 +1667,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Permission error on failed write_file hides raw errno and title
     {
       render(
         <AgentActivityCluster
@@ -1728,7 +1705,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Shows the net patch for repeated edits including a failed attempt
     localStorage.setItem(
       LOCAL_PREFS_STORAGE_KEY,
       JSON.stringify({ fileEditDisplayMode: "diff" }),
@@ -1812,7 +1788,6 @@ describe("AgentActivityCluster", () => {
       resetSubScenario();
     }
 
-    // Keeps the latest failed attempt visible after an earlier edit succeeded
     {
       render(
         <AgentActivityCluster
@@ -1860,7 +1835,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("renders CLI app runs with brand logos, clean labels without Used, chronological order, retries, and rejected failures", () => {
-    // Dedicated CLI activity row with logo and dynamic header
     {
       const args = { name: "blender", args: ["--background", "scene.blend"], json: true };
       const line = `run_cli_app(${JSON.stringify(args)})`;
@@ -1902,7 +1876,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Successful CLI retry without hiding the failed attempt and without "Used" prefix
     {
       const call = { name: "run_cli_app", arguments: { name: "github", args: ["status"] } };
       const read = { name: "read_file", arguments: { path: "README.md" } };
@@ -1932,7 +1905,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Chronological trace order between web_search, CLI app, and web_fetch
     {
       const cliArgs = { name: "blender", args: ["project", "new"], json: true };
       const cliLine = `run_cli_app(${JSON.stringify(cliArgs)})`;
@@ -1989,7 +1961,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Rejected CLI app calls labeled as failed without title or raw error
     {
       render(
         <AgentActivityCluster
@@ -2026,7 +1997,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("renders branded MCP tool rows, honors brandLogos preference, and refreshes connecting metadata", async () => {
-    // Branded MCP preset row and brandLogos preference toggle
     {
       render(
         <AgentActivityCluster
@@ -2074,7 +2044,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Rechecks connecting MCP metadata on activity demand and observes subsequent settings updates
     {
       const catalog = getToolsCatalog({}, "token");
       const preset = { ...BROWSERBASE_MCP, name: "team_docs", icons: [], runtime_status: "connecting" };
@@ -2099,7 +2068,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("renders clean web search links without duplicate trailing host, hosted X search, credential redaction, and persisted search errors", () => {
-    // Web search results as clean inline links without duplicate trailing host text
     {
       const line = 'web_search({"query":"agent frameworks"})';
       render(
@@ -2160,7 +2128,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Hosted X search as an explicit search activity
     {
       const line = 'x_search({"query":"nanobot oauth"})';
       render(
@@ -2194,7 +2161,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Redacts credentials from web search queries, titles, and links
     {
       const query = "release notes access_token=signed-secret";
       const line = `web_search(${JSON.stringify({ query })})`;
@@ -2235,7 +2201,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Persisted search start + error renders as one human-readable action
     {
       const line = 'web_search({"query":"site:linkedin.com/company Evomap startup"})';
       render(
@@ -2287,7 +2252,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("renders web fetch traces, plain-text progress, completed links, private target redaction, and excludes embeds", () => {
-    // Public web fetch trace with site favicon in preview and clean link in trajectory
     {
       render(
         <AgentActivityCluster
@@ -2317,7 +2281,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Plain-text fetch progress with site favicon
     {
       render(
         <AgentActivityCluster
@@ -2342,7 +2305,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Completed fetch as one linked title and URL row
     {
       const line = 'web_fetch({"url":"https://example.com/docs"})';
       render(
@@ -2378,7 +2340,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Does not request favicons for private web fetch targets
     {
       render(
         <AgentActivityCluster
@@ -2407,7 +2368,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Keeps tool event embeds out of the flat activity list
     {
       render(
         <AgentActivityCluster
@@ -2448,7 +2408,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("presents generic tools, grouped internal searches, frameless shell mini-terminals, time checks, and redacts failures and secrets", () => {
-    // Generic tool traces as one-line semantic actions
     {
       render(
         <AgentActivityCluster
@@ -2482,7 +2441,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Groups repeated searches over internal tool results without exposing raw paths
     {
       const pattern = "Jul (1[0-7]), 2026|July (1[0-7]), 2026|2026-07-(1[0-7])";
       const secondPattern = "Anthropic|OpenAI|DeepMind";
@@ -2521,7 +2479,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Surfaces generic tool failures without dumping their arguments or secrets
     {
       const args = { pattern: "needle", path: "workspace/file.txt" };
       const line = `grep(${JSON.stringify(args)})`;
@@ -2563,7 +2520,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Redacts credentials from generic tool URL details and drops redundant "Completed" prefix
     {
       const line = 'download_asset({"url":"https://user:password@example.com/file?access_token=signed-secret&format=png"})';
       render(
@@ -2592,7 +2548,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Summarizes long shell traces as a frameless $ mini-terminal row with redacted expandable drawer
     {
       const command = [
         "cat << 'EOF' | bash",
@@ -2637,7 +2592,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Presents time checks as an intent instead of a raw command
     {
       const line = `exec(${JSON.stringify({ command: "date '+%Y-%m-%d %H:%M:%S %Z'" })})`;
       render(
@@ -2667,7 +2621,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Does not expose tool inputs or credentials across CLI, MCP, and generic surfaces
     {
       const cliArgs = { name: "blender", args: ["--token", "xoxb-1234567890-secret", "render"], json: true };
       const mcpArgs = { element: "Password", text: "mcp-private-value" };
@@ -2734,7 +2687,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("keeps image generation and screenshot statuses to one activity line without secondary evidence rows", () => {
-    // Image generation start -> end stays one activity line
     {
       const message: UIMessage = {
         id: "image-run",
@@ -2785,7 +2737,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Image-generation failure remains visible without raw error or title
     {
       render(
         <AgentActivityCluster
@@ -2818,7 +2769,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Missing evidence does not add a secondary evidence row
     {
       render(
         <AgentActivityCluster
@@ -2943,15 +2893,14 @@ describe("AgentActivityCluster", () => {
       expect(headerLabel).toHaveAttribute("data-sheen-text", "Editing");
       expect(renderCounts.pinnedRail).toBeGreaterThan(0);
 
-      // Collapsed 5-second window (5 ticks): PinnedFileCommitsRail & LatestActivityWheel stay untouched
       resetRenderCounts();
       timestampReads = 0;
 
       for (let second = 1; second <= 5; second += 1) {
         act(() => { vi.advanceTimersByTime(1_000); });
         expect(disclosure).toHaveAttribute("aria-label", `Editing ${second}s`);
-        expect(headerLabel).toHaveTextContent(`Editing ${second}s`);
-        expect(headerLabel).toHaveAttribute("data-sheen-text", `Editing ${second}s`);
+        expect(headerLabel).toHaveTextContent(/^Editing$/);
+        expect(within(disclosure).getByText(`${second}s`)).toHaveClass("tabular-nums");
       }
 
       expect(renderCounts).toEqual({
@@ -2964,7 +2913,6 @@ describe("AgentActivityCluster", () => {
       });
       expect(timestampReads).toBe(0);
 
-      // Expand trajectory (with scroll overflow rail mounted) and advance 10 seconds + minute rollover
       fireEvent.click(disclosure);
       expect(screen.getByTestId("agent-activity-content")).toBeVisible();
       expect(renderCounts.timeline).toBeGreaterThan(0);
@@ -2984,16 +2932,16 @@ describe("AgentActivityCluster", () => {
           "aria-label",
           `Editing ${second}s, Collapse activity`,
         );
-        expect(headerLabel).toHaveTextContent(`Editing ${second}s`);
-        expect(headerLabel).toHaveAttribute("data-sheen-text", `Editing ${second}s`);
+        expect(disclosure).toHaveTextContent(`Editing ${second}s`);
+        expect(headerLabel).toHaveAttribute("data-sheen-text", "Editing");
       }
 
       act(() => { vi.advanceTimersByTime(44_000); });
-      expect(headerLabel).toHaveTextContent("Editing 59s");
+      expect(disclosure).toHaveTextContent("Editing 59s");
       act(() => { vi.advanceTimersByTime(1_000); });
-      expect(headerLabel).toHaveTextContent("Editing 1m");
+      expect(disclosure).toHaveTextContent("Editing 1m");
       act(() => { vi.advanceTimersByTime(1_000); });
-      expect(headerLabel).toHaveTextContent("Editing 1m 1s");
+      expect(disclosure).toHaveTextContent("Editing 1m 1s");
 
       expect(renderCounts).toEqual({
         shell: 0,
@@ -3005,12 +2953,10 @@ describe("AgentActivityCluster", () => {
       });
       expect(timestampReads).toBe(0);
 
-      // Toggling collapse/expand does not re-render TrajectoryTimeline
       fireEvent.click(disclosure);
       fireEvent.click(disclosure);
       expect(renderCounts.timeline).toBe(0);
 
-      // Complete turn: freezes cleanly, preserves header label DOM node, and stops interval ticks
       rerender(
         <AgentActivityCluster
           messages={messages}
@@ -3040,5 +2986,472 @@ describe("AgentActivityCluster", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("keeps embedded action buttons and expanded thought links outside row disclosure buttons so Enter/Space never collapses the row", async () => {
+    const user = userEvent.setup();
+    const onOpenFilePreview = vi.fn();
+    await act(async () => {
+      await preloadMarkdownText();
+    });
+    localStorage.setItem(LOCAL_PREFS_STORAGE_KEY, JSON.stringify({ fileEditDisplayMode: "diff" }));
+
+    render(
+      <TooltipProvider>
+        <AgentActivityCluster
+          messages={[
+            {
+              id: "r-link-thought",
+              role: "assistant",
+              content: "",
+              reasoning: "Inspecting [gateway docs](https://example.com/docs) before applying the patch across the activity timeline.",
+              reasoningStreaming: false,
+              createdAt: 1,
+            },
+            {
+              id: "t-actions",
+              role: "tool",
+              kind: "trace",
+              content: 'exec({"command":"pytest tests/test_auth.py"})',
+              traces: ['exec({"command":"pytest tests/test_auth.py"})', "edit_file()"],
+              toolEvents: [{
+                call_id: "exec-1",
+                name: "exec",
+                arguments: { command: "pytest tests/test_auth.py" },
+                phase: "end",
+                result: "1 passed in 0.2s",
+              }],
+              fileEdits: [{
+                call_id: "edit-1",
+                tool: "edit_file",
+                path: "src/auth.py",
+                absolute_path: "/repo/src/auth.py",
+                phase: "end",
+                added: 2,
+                deleted: 1,
+                approximate: false,
+                status: "done",
+                diff: unifiedFileDiff([
+                  "--- a/src/auth.py",
+                  "+++ b/src/auth.py",
+                  "@@ -1 +1,2 @@",
+                  "-ok = False",
+                  "+ok = True",
+                  "+ready = True",
+                ]),
+              }],
+              createdAt: 2,
+            },
+          ]}
+          isTurnStreaming={false}
+          hasBodyBelow={false}
+          expanded
+          onExpandedChange={() => {}}
+          onOpenFilePreview={onOpenFilePreview}
+        />
+      </TooltipProvider>,
+    );
+
+    const thoughtToggle = screen.getByTestId("trajectory-reasoning-row");
+    expect(thoughtToggle.tagName).toBe("BUTTON");
+    await user.click(thoughtToggle);
+    const thoughtDrawer = screen.getByTestId("trajectory-thought-drawer");
+    expect(thoughtToggle.contains(thoughtDrawer)).toBe(false);
+    expect(thoughtDrawer).toHaveClass("scrollbar-thin");
+    const thoughtLink = await within(thoughtDrawer).findByRole("link", { name: /gateway docs/i });
+    thoughtLink.focus();
+    fireEvent.keyDown(thoughtLink, { key: "Enter" });
+    fireEvent.keyDown(thoughtLink, { key: " " });
+    expect(screen.getByTestId("trajectory-thought-drawer")).toBeInTheDocument();
+
+    const cmdRow = document.querySelector<HTMLElement>("[data-trajectory-command]")!;
+    fireEvent.click(cmdRow);
+    const terminalDrawer = screen.getByTestId("trajectory-terminal-drawer");
+    expect(terminalDrawer.querySelector("pre")).toHaveClass("scrollbar-thin");
+    const copyButton = screen.getByRole("button", { name: "Copy command" });
+    expect(copyButton.closest('[role="button"]')).toBeNull();
+    expect(copyButton.parentElement?.closest("button")).toBeNull();
+    copyButton.focus();
+    fireEvent.keyDown(copyButton, { key: "Enter" });
+    fireEvent.keyDown(copyButton, { key: " " });
+    expect(screen.getByTestId("trajectory-terminal-drawer")).toBeInTheDocument();
+
+    const diffToggle = screen.getByTestId("file-edit-diff-toggle");
+    expect(diffToggle.tagName).toBe("BUTTON");
+    expect(screen.getByTestId("file-edit-diff")).toBeInTheDocument();
+    const openFileButton = screen.getByRole("button", { name: /Open file src\/auth\.py/ });
+    expect(diffToggle.contains(openFileButton)).toBe(false);
+    openFileButton.focus();
+    await user.keyboard("{Enter}");
+    expect(onOpenFilePreview).toHaveBeenCalledWith("/repo/src/auth.py");
+    expect(screen.getByTestId("file-edit-diff")).toBeInTheDocument();
+  });
+
+  it("keeps +N file-read chip outside overflow-hidden, preserves popover on keyboard focus, expands clipped short commands, and makes CommitRowLine keyboard focusable", async () => {
+    vi.useFakeTimers();
+    try {
+      const readPaths = [
+        "src/GatewayMiddlewareRouterController.ts",
+        "src/bravo.ts",
+        "src/charlie.ts",
+        "src/delta.ts",
+        "src/echo.ts",
+        "src/foxtrot.ts",
+      ];
+      render(
+        <TooltipProvider>
+          <AgentActivityCluster
+            messages={[{
+              id: "narrow-checks",
+              role: "tool",
+              kind: "trace",
+              content: 'grep({"pattern":"very-long-search-pattern"})',
+              traces: [
+                ...readPaths.map((path) => `read_file(${JSON.stringify({ path })})`),
+                'exec({"command":"pytest tests/gateway/test_session_persistence.py"})',
+                'grep({"pattern":"very-long-search-pattern"})',
+              ],
+              toolEvents: [
+                ...readPaths.map((path, i) => ({
+                  call_id: `r-${i}`,
+                  name: "read_file",
+                  arguments: { path },
+                  phase: "end" as const,
+                })),
+                {
+                  call_id: "short-cmd",
+                  name: "exec",
+                  arguments: { command: "pytest tests/gateway/test_session_persistence.py" },
+                  phase: "end" as const,
+                },
+                {
+                  call_id: "grep-1",
+                  name: "grep",
+                  arguments: { pattern: "very-long-search-pattern" },
+                  phase: "end" as const,
+                },
+              ],
+              createdAt: 1,
+            }]}
+            isTurnStreaming={false}
+            hasBodyBelow={false}
+            expanded
+            onExpandedChange={() => {}}
+            onOpenFilePreview={vi.fn()}
+          />
+        </TooltipProvider>,
+      );
+
+      const overflowBtn = screen.getByTestId("trajectory-multifile-overflow");
+      expect(overflowBtn.parentElement).not.toHaveClass("overflow-hidden");
+      expect(overflowBtn).toHaveClass("shrink-0");
+
+      fireEvent.focus(overflowBtn);
+      const popover = screen.getByTestId("trajectory-multifile-popover");
+      const firstPopoverItem = within(popover).getAllByRole("button")[0];
+      fireEvent.blur(overflowBtn, { relatedTarget: firstPopoverItem });
+      fireEvent.focus(firstPopoverItem);
+      act(() => { vi.advanceTimersByTime(300); });
+      expect(screen.getByTestId("trajectory-multifile-popover")).toBeInTheDocument();
+
+      const grepRow = screen.getByText(/very-long-search-pattern/).closest<HTMLElement>('[data-testid="activity-line"]')!;
+      expect(grepRow).toHaveAttribute("tabindex", "0");
+      expect(grepRow).toHaveAttribute("aria-label");
+
+      resetSubScenario();
+      const origScrollWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollWidth");
+      const origClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+      Object.defineProperty(HTMLElement.prototype, "scrollWidth", {
+        configurable: true,
+        get() { return this.textContent === "pytest tests/gateway/test_session_persistence.py" ? 380 : 0; },
+      });
+      Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+        configurable: true,
+        get() { return this.textContent === "pytest tests/gateway/test_session_persistence.py" ? 180 : 0; },
+      });
+      try {
+        render(
+          <AgentActivityCluster
+            messages={[{
+              id: "clipped-short-cmd",
+              role: "tool",
+              kind: "trace",
+              content: 'exec({"command":"pytest tests/gateway/test_session_persistence.py"})',
+              traces: ['exec({"command":"pytest tests/gateway/test_session_persistence.py"})'],
+              toolEvents: [{
+                call_id: "clipped-cmd",
+                name: "exec",
+                arguments: { command: "pytest tests/gateway/test_session_persistence.py" },
+                phase: "end",
+              }],
+              createdAt: 1,
+            }]}
+            isTurnStreaming={false}
+            hasBodyBelow={false}
+            expanded
+            onExpandedChange={() => {}}
+          />,
+        );
+        await act(async () => {
+          const nextFrame = new Promise<void>((resolve) => { requestAnimationFrame(() => resolve()); });
+          vi.advanceTimersToNextFrame();
+          await nextFrame;
+        });
+        expect(screen.getByTestId("trajectory-terminal-toggle")).toBeInTheDocument();
+        fireEvent.click(document.querySelector<HTMLElement>("[data-trajectory-command]")!);
+        expect(screen.getByTestId("trajectory-terminal-drawer")).toHaveTextContent(
+          "pytest tests/gateway/test_session_persistence.py",
+        );
+      } finally {
+        if (origScrollWidth) Object.defineProperty(HTMLElement.prototype, "scrollWidth", origScrollWidth);
+        else delete (HTMLElement.prototype as { scrollWidth?: number }).scrollWidth;
+        if (origClientWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", origClientWidth);
+        else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows a compact loading cue for pending deferred traces and reports failures via shared Toast with Retry", async () => {
+    let rejectFirst!: (reason?: unknown) => void;
+    let resolveRetry!: () => void;
+    let attempt = 0;
+    const onLoadTraceDetails = vi.fn(() => {
+      attempt += 1;
+      if (attempt === 1) {
+        return new Promise<void>((_resolve, reject) => { rejectFirst = reject; });
+      }
+      return new Promise<void>((resolve) => { resolveRetry = resolve; });
+    });
+
+    render(
+      <ToastProvider scopeKey="websocket:trace-toast">
+        <ThreadVisibilityContext.Provider value={true}>
+          <ThreadToastViewport />
+          <AgentActivityCluster
+            messages={[{
+              id: "t-deferred-toast",
+              role: "tool",
+              kind: "trace",
+              content: "",
+              traces: [],
+              traceDetail: { ref: "12.tr-abcdef", bytes: 42_000, traceCount: 2 },
+              createdAt: 1,
+            }]}
+            isTurnStreaming={false}
+            hasBodyBelow={false}
+            traceDetailScope="websocket:trace-toast"
+            onLoadTraceDetails={onLoadTraceDetails}
+          />
+        </ThreadVisibilityContext.Provider>
+      </ToastProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Worked/ }));
+    expect(screen.getByTestId("trajectory-trace-loading")).toBeInTheDocument();
+
+    await act(async () => { rejectFirst(new Error("Network error")); });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("trajectory-trace-loading")).not.toBeInTheDocument();
+      expect(screen.getByText("Could not load details")).toBeInTheDocument();
+    });
+    expect(within(screen.getByTestId("agent-activity-content")).queryByRole("alert")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onLoadTraceDetails).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("trajectory-trace-loading")).toBeInTheDocument();
+
+    await act(async () => { resolveRetry(); });
+    await waitFor(() => expect(screen.queryByTestId("trajectory-trace-loading")).not.toBeInTheDocument());
+  });
+
+  it("reflects failed/cancelled subagents on collapsed activity headers and renders state chips in TrajectorySubagentRow", () => {
+    const failedTask: ObservedSubagentTask = {
+      task_id: "sub-err-1",
+      session_key: "websocket:sub-err-1",
+      parent_session_key: "websocket:parent-1",
+      title: "Migrate auth keys",
+      task_description: "Migrate legacy auth keys",
+      model_preset: null,
+      state: "error",
+      promoted: false,
+      revision: 2,
+      origin_turn_id: "turn-sub",
+      origin_message_id: null,
+      created_at: 100,
+      completed_at: 112,
+      elapsed_seconds: 12,
+      result: null,
+      stop_reason: null,
+      error: "Connection refused",
+      observedAtMs: 112_000,
+    };
+    const cancelledTask: ObservedSubagentTask = {
+      ...failedTask,
+      task_id: "sub-cancel-1",
+      session_key: "websocket:sub-cancel-1",
+      title: "Drain staging queue",
+      task_description: "Drain staging queue",
+      state: "cancelled",
+      error: null,
+    };
+    const ctxValue = (tasks: ObservedSubagentTask[]): SubagentTasksContextValue => ({
+      sessionKey: "websocket:parent-1",
+      available: true,
+      detailOpen: false,
+      tasks,
+      stoppingId: null,
+      open: vi.fn(),
+      stop: vi.fn(async () => {}),
+      register: vi.fn(),
+    });
+    const makeSubagentTrace = (task: ObservedSubagentTask): UIMessage => ({
+      id: `trace-${task.task_id}`,
+      role: "tool",
+      kind: "trace",
+      turnId: "turn-sub",
+      content: `subagent(${JSON.stringify({ action: "create", label: task.title, task: task.task_description })})`,
+      traces: [`subagent(${JSON.stringify({ action: "create", label: task.title, task: task.task_description })})`],
+      toolEvents: [{
+        call_id: `call-${task.task_id}`,
+        name: "subagent",
+        arguments: { action: "create", label: task.title, task: task.task_description },
+        phase: "end",
+        result: `Started subagent (id: ${task.task_id})`,
+      }],
+      createdAt: 1,
+    });
+
+    const { container } = render(
+      <TooltipProvider>
+        <SubagentTasksContext.Provider value={ctxValue([failedTask, cancelledTask])}>
+          <AgentActivityCluster
+            messages={[makeSubagentTrace(failedTask), makeSubagentTrace(cancelledTask)]}
+            isTurnStreaming={false}
+            hasBodyBelow={false}
+          />
+        </SubagentTasksContext.Provider>
+      </TooltipProvider>,
+    );
+
+    expect(container.querySelector(".activity-shell")).toHaveAttribute("data-state", "error");
+    expect(screen.getByTestId("activity-subagent-status")).toHaveTextContent("Review needed: 1");
+
+    fireEvent.click(getActivityDisclosure());
+    const stateChips = screen.getAllByTestId("trajectory-subagent-state");
+    expect(stateChips.map((el) => el.textContent)).toEqual(["Failed", "Cancelled"]);
+    const buttons = document.querySelectorAll<HTMLButtonElement>('[data-subagent-surface="trajectory"]');
+    expect(buttons).toHaveLength(2);
+  });
+
+  it("surfaces turn-matched subagent count and attention pill on collapsed deferred traces before detail load", () => {
+    const failedTask: ObservedSubagentTask = {
+      task_id: "sub-def-err",
+      session_key: "websocket:sub-def-err",
+      parent_session_key: "websocket:parent-1",
+      title: "Audit shards",
+      task_description: "Audit shards",
+      model_preset: null,
+      state: "error",
+      promoted: false,
+      revision: 2,
+      origin_turn_id: "turn-deferred-sub",
+      origin_message_id: null,
+      created_at: 100,
+      completed_at: 112,
+      elapsed_seconds: 12,
+      result: null,
+      stop_reason: null,
+      error: "Shard timeout",
+      observedAtMs: 112_000,
+    };
+    const doneTask: ObservedSubagentTask = {
+      ...failedTask,
+      task_id: "sub-def-done",
+      session_key: "websocket:sub-def-done",
+      title: "Verify metrics",
+      state: "done",
+      error: null,
+    };
+    const otherTurnTask: ObservedSubagentTask = {
+      ...failedTask,
+      task_id: "sub-other-turn",
+      session_key: "websocket:sub-other-turn",
+      origin_turn_id: "turn-unrelated",
+      state: "error",
+    };
+    const ctxValue: SubagentTasksContextValue = {
+      sessionKey: "websocket:parent-1",
+      available: true,
+      detailOpen: false,
+      tasks: [failedTask, doneTask, otherTurnTask],
+      stoppingId: null,
+      open: vi.fn(),
+      stop: vi.fn(async () => {}),
+      register: vi.fn(),
+    };
+
+    const { container } = render(
+      <TooltipProvider>
+        <SubagentTasksContext.Provider value={ctxValue}>
+          <AgentActivityCluster
+            messages={[{
+              id: "t-deferred-sub",
+              role: "tool",
+              kind: "trace",
+              turnId: "turn-deferred-sub",
+              content: "",
+              traces: [],
+              traceDetail: { ref: "14.tr-deferred", bytes: 42_000, traceCount: 2 },
+              createdAt: 1,
+            }]}
+            isTurnStreaming={false}
+            hasBodyBelow={false}
+          />
+        </SubagentTasksContext.Provider>
+      </TooltipProvider>,
+    );
+
+    expect(container.querySelector(".activity-shell")).toHaveAttribute("data-state", "error");
+    expect(screen.getByTestId("activity-subagent-status")).toHaveTextContent("Review needed: 1");
+    expect(screen.getByText("2 subtasks")).toBeInTheDocument();
+  });
+
+  it("positions TrajectoryScrollRail pips from measured ratios, centers with left-1/2 for RTL, and notifies onUserScroll on interaction", () => {
+    const scrollNode = document.createElement("div");
+    scrollNode.scrollTo = vi.fn();
+    const onUserScroll = vi.fn();
+    const onDraggingChange = vi.fn();
+
+    const { container } = render(
+      <TrajectoryScrollRail
+        scrollNode={scrollNode}
+        scrollTop={0}
+        scrollHeight={1000}
+        clientHeight={250}
+        markers={[
+          { id: "a", tone: "trunk", ratio: 0.1 },
+          { id: "b", tone: "edit", prominent: true, ratio: 0.85 },
+        ]}
+        onUserScroll={onUserScroll}
+        onDraggingChange={onDraggingChange}
+      />,
+    );
+
+    const rail = screen.getByTestId("trajectory-scroll-rail");
+    expect(rail.innerHTML).not.toContain("start-1/2");
+    expect(container.querySelectorAll(".left-1\\/2").length).toBeGreaterThanOrEqual(4);
+    const pips = rail.querySelectorAll<HTMLSpanElement>("span");
+    expect(pips[0].style.top).toBe("10%");
+    expect(pips[1].style.top).toBe("85%");
+
+    const lens = container.querySelector<HTMLElement>(".trajectory-scroll-lens")!;
+    fireEvent.pointerDown(lens, { button: 0, pointerId: 1, clientY: 10 });
+    expect(onUserScroll).toHaveBeenCalledTimes(1);
+    expect(onDraggingChange).toHaveBeenCalledWith(true);
+    fireEvent.pointerUp(lens, { button: 0, pointerId: 1, clientY: 30 });
+    expect(onDraggingChange).toHaveBeenCalledWith(false);
   });
 });

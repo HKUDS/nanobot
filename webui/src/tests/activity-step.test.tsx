@@ -4,6 +4,7 @@ import { FileCode2 } from "@/icons";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { ActivityStep } from "@/components/thread/activity/ActivityStep";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 afterEach(() => {
   cleanup();
@@ -35,6 +36,22 @@ it("keeps truncated activity details available on keyboard focus", async () => {
   expect(screen.getByLabelText("Used Blender, --json project new")).toHaveFocus();
   const tooltip = await screen.findByRole("tooltip");
   expect(within(tooltip).getByText(/Used Blender/)).toHaveTextContent("--json project new");
+});
+
+it("does not dismiss a nested path hint when the activity line fits", () => {
+  vi.useFakeTimers();
+  render(<ActivityStep label="Edited" target={
+    <Tooltip delayDuration={800}>
+      <TooltipTrigger>verify.py</TooltipTrigger>
+      <TooltipContent>src/verify.py</TooltipContent>
+    </Tooltip>
+  } />);
+
+  fireEvent.pointerMove(screen.getByText("verify.py"), { pointerType: "mouse" });
+  act(() => vi.advanceTimersByTime(800));
+  expect(screen.getByRole("tooltip")).toHaveTextContent("src/verify.py");
+  act(() => vi.advanceTimersByTime(100));
+  expect(screen.getByRole("tooltip")).toHaveTextContent("src/verify.py");
 });
 
 it("describes a named operation marker on keyboard focus before the file action", async () => {

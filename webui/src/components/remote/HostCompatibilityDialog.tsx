@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { Check, ChevronDown, CircleAlert, ExternalLink } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -43,7 +43,7 @@ function CompatibilityDetailsDisclosure({ summary, text }: { summary: string; te
         <span>{summary}</span>
       </summary>
       {allowed ? (
-        <motion.div
+        <m.div
           initial={false}
           animate={open ? { height: "auto", opacity: 1, y: 0 } : { height: 0, opacity: 0, y: -4 }}
           transition={{ duration: 0.22, ease: MOTION_EASE }}
@@ -53,7 +53,7 @@ function CompatibilityDetailsDisclosure({ summary, text }: { summary: string; te
           className="overflow-hidden"
         >
           <p className="mt-2 text-pretty">{text}</p>
-        </motion.div>
+        </m.div>
       ) : (
         <p className="mt-2 text-pretty">{text}</p>
       )}
@@ -61,14 +61,12 @@ function CompatibilityDetailsDisclosure({ summary, text }: { summary: string; te
   );
 }
 
-/** Informational only: installing packages and restarting a host need explicit consent. */
 export function HostCompatibilityDialog({ profile, clientVersion, onClose }: {
   profile: RemoteProfile | undefined;
   clientVersion?: string;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  // Radix keeps closed content mounted until its exit animation finishes.
   const lastProfile = useRef(profile);
   useEffect(() => { if (profile) lastProfile.current = profile; }, [profile]);
   const displayedProfile = profile || lastProfile.current;
@@ -77,7 +75,7 @@ export function HostCompatibilityDialog({ profile, clientVersion, onClose }: {
   const compatible = status === "compatible";
   return <Dialog open={!!profile} onOpenChange={(open) => { if (!open) onClose(); }}>
     <DialogContent className="remote-dialog max-w-md overflow-y-auto outline-none">
-      <DialogHeader className="pr-5 text-left">
+      <DialogHeader>
         <DialogTitle className="text-balance leading-snug">{t("remote.compatibility.title")}</DialogTitle>
         <DialogDescription className="text-pretty [overflow-wrap:anywhere]"><span className="block font-medium">{displayedProfile?.name}</span>{" "}<span className="block font-mono text-xs">{displayedProfile?.host}</span></DialogDescription>
       </DialogHeader>
@@ -106,7 +104,7 @@ export function HostCompatibilityDialog({ profile, clientVersion, onClose }: {
         />
       )}
       <div className={report && !compatible ? "remote-dialog-actions" : "flex justify-end"}>
-        <Button className="remote-action" variant="ghost" onClick={onClose}>{t("common.close")}</Button>
+        <Button className="remote-action" variant={report && !compatible ? "ghost" : "secondary"} onClick={onClose}>{t("common.close")}</Button>
         {report && !compatible && <Button asChild className="remote-action gap-2">
           <a href="https://github.com/HKUDS/nanobot/blob/main/docs/quick-start.md#updating" target="_blank" rel="noopener noreferrer">
             {t("remote.compatibility.guide")}<ExternalLink aria-hidden className="h-3.5 w-3.5" />

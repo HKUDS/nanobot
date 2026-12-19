@@ -2,6 +2,8 @@ import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNod
 
 import { checkVersion, changeUpdateChannel, UPDATE_METHODS, type ReleaseStatus, type UpdateChannel, type UpdateMethod, type WebUIMutationTransport } from "@/lib/api";
 
+export const VERSION_CHECK_TTL_MS = 60_000;
+
 export type VersionResult =
   | { type: "up-to-date" }
   | { type: "update"; latestVersion: string; pypiUrl?: string; releaseUrl?: string }
@@ -14,7 +16,7 @@ interface VersionCheckState {
   result: VersionResult;
   checking: boolean;
   dismissedVersion: string | null;
-  check: () => Promise<void>;
+  check: (options?: { force: boolean }) => Promise<void>;
   dismiss: () => void;
   releaseStatus: ReleaseStatus | null;
   canChangeChannel: boolean;
@@ -25,8 +27,6 @@ interface VersionCheckState {
 
 const VersionCheckContext = createContext<VersionCheckState | null>(null);
 
-// Per-connection store: old responses can only update their original store.
-// Changing credentials must not remount the application or discard chat drafts.
 function createVersionCheck(token: string, channels: boolean, client?: WebUIMutationTransport) {
   let snapshot: Omit<VersionCheckState, "check" | "dismiss" | "changeChannel"> = {
     result: null, checking: false, dismissedVersion: null, installationMethod: null,
@@ -39,13 +39,19 @@ function createVersionCheck(token: string, channels: boolean, client?: WebUIMuta
     snapshot = { ...snapshot, ...patch };
     listeners.forEach((listener) => listener());
   };
-  const check = () => {
-    if (pending) return pending;
-    update({ checking: true });
+  let freshUntil = 0;
+  const check = (force = true) => {
+    if (pending) {
+      if (force && !snapshot.checking) update({ checking: true });
+      return pending;
+    }
+    if (!force && Date.now() < freshUntil) return Promise.resolve();
+    if (force || !snapshot.result || snapshot.result.type === "error") update({ checking: true });
     pending = (async () => {
       try {
         const response = await checkVersion(token, "", channels);
         if (channels && !response.releaseStatus) throw new Error("The gateway did not return its update channel. Check again.");
+        freshUntil = Date.now() + VERSION_CHECK_TTL_MS;
         update({ installationMethod: UPDATE_METHODS.find((method) => method === response.installation_method) ?? null });
         if (channels && response.releaseStatus) update({ releaseStatus: response.releaseStatus, canChangeChannel: response.can_change_channel === true });
         update({ result: response.updateAvailable
@@ -54,17 +60,17 @@ function createVersionCheck(token: string, channels: boolean, client?: WebUIMuta
             ? { type: "release-status", state: response.releaseStatus.state }
             : { type: "up-to-date" } });
       } catch (error) {
-        update({ result: { type: "error", message: (error as Error).message } });
+        freshUntil = 0;
+        if (snapshot.checking) update({ result: { type: "error", message: (error as Error).message } });
       } finally {
         pending = null;
-        update({ checking: false });
+        if (snapshot.checking) update({ checking: false });
       }
     })();
     return pending;
   };
   return {
-    // Entering About during a save shares its post-mutation check, not an old-channel read.
-    check: () => pendingChannel ?? check(),
+    check: (options?: { force: boolean }) => pendingChannel ?? check(options?.force),
     changeChannel: (channel: UpdateChannel) => {
       if (!channels || !client || !snapshot.releaseStatus || !snapshot.canChangeChannel || snapshot.changingChannel || pending) return Promise.resolve();
       const previous = snapshot.releaseStatus;
@@ -77,7 +83,6 @@ function createVersionCheck(token: string, channels: boolean, client?: WebUIMuta
         } catch (error) {
           update({ channelError: (error as Error).message, releaseStatus: previous });
         } finally {
-          // Also resolve a lost mutation response / another tab's newer revision.
           await check();
           pendingChannel = null;
           update({ changingChannel: false });
@@ -114,4 +119,8 @@ export function useVersionCheck() {
   const value = useContext(VersionCheckContext);
   if (!value) throw new Error("useVersionCheck must be used within a VersionCheckProvider");
   return value;
+}
+
+export function useOptionalVersionCheck() {
+  return useContext(VersionCheckContext);
 }

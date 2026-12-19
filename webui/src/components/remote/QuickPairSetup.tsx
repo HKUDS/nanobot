@@ -8,7 +8,6 @@ import { useRemoteConnections } from "./remote-context";
 import { PairRouteSettings } from "./PairRouteSettings";
 import { QuickPairSetupView, type PairInvitation, type PairConnectionPreview, type QuickPairPanel } from "./QuickPairSetupView";
 
-/** Public invitation → encrypted receipt → explicit confirmation. No private key inputs. */
 export function QuickPairSetup({ returned, active = true, onSSH, onClose }: { returned?: PairReturn | null; active?: boolean; onSSH: () => void; onClose: () => void }) {
   const { client } = useClient();
   const connections = useRemoteConnections();
@@ -42,9 +41,6 @@ export function QuickPairSetup({ returned, active = true, onSSH, onClose }: { re
     alive.current = active;
     return () => {
       alive.current = false;
-      // A link opens in a new tab. Closing/reloading the originating page must
-      // not destroy its key before the new page can validate the receipt.
-      // Pending invitations are bounded and expire in PairStore.
     };
   }, [client, active]);
   useEffect(() => {
@@ -93,8 +89,6 @@ export function QuickPairSetup({ returned, active = true, onSSH, onClose }: { re
 
   useEffect(() => {
     if (!active || initialized.current) return;
-    // A return link mounts immediately after bootstrap, before the local socket
-    // opens. Wait for it; rejecting here would mislabel a valid link as invalid.
     if (status !== "open") {
       const timer = window.setTimeout(() => setError("remote.errors.local_connection_unavailable"), 10_000);
       return () => window.clearTimeout(timer);
@@ -102,8 +96,6 @@ export function QuickPairSetup({ returned, active = true, onSSH, onClose }: { re
     initialized.current = true;
     if (returned) void review();
     else void start();
-    // One invitation per mounted dialog, never one per re-render. The returned
-    // receipt is reviewed only; saving/connecting still requires a user click.
   }, [status, active]);
   const copyCommand = () => {
     if (!request) return;

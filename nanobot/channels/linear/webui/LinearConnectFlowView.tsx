@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { channelTranslator } from "@/channel-plugins/i18n";
 import { ChannelQrConnectFlowView, type ChannelQrConnectFlowViewProps, type ChannelQrConnectLabels } from "@/components/settings/channels/ChannelQrConnectFlowView";
+import { channelValidationMessage } from "@/components/settings/channels/validationMessages";
 import { Button } from "@/components/ui/button";
 
 export function linearConnectLabels(tx: ReturnType<typeof channelTranslator>): ChannelQrConnectLabels {
@@ -32,6 +33,13 @@ export function LinearConnectFlowView(props: ChannelQrConnectFlowViewProps) {
   return (
     <div ref={flowRef} className="mt-3 space-y-3">
       <ChannelQrConnectFlowView {...props} showQrCode={false}
+        resolveMessage={(payload) => {
+          if (payload.status === "succeeded") return props.labels.connected;
+          if (payload.status === "cancelled") return props.labels.stopped;
+          if (payload.message) return channelValidationMessage(payload.message, t);
+          if (payload.status === "expired" || payload.status === "failed") return props.labels.stopped;
+          return props.labels.waiting;
+        }}
         renderPending={({ connect }) => (
           <div className="mt-3 space-y-3">
             <div className="flex items-center gap-2 text-[12px] text-muted-foreground">

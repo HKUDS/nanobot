@@ -3,11 +3,9 @@ import { useEffect } from "react";
 import { persistedCanonicalRunState } from "@/lib/canonical-run-snapshot";
 import { fetchLatestWebuiThread } from "@/lib/latest-thread-request";
 import type { NanobotClient } from "@/lib/nanobot-client";
-import { webuiThreadCache } from "@/lib/webui-thread-cache";
 
 const RECONNECT_READ_CONCURRENCY = 4;
 
-/** Reconcile durable runs even when their threads are not mounted. */
 export function useReconnectRuns(client: NanobotClient, getToken: () => string): void {
   useEffect(() => {
     let controller: AbortController | null = null;
@@ -33,11 +31,8 @@ export function useReconnectRuns(client: NanobotClient, getToken: () => string):
         const mounted = client.hasTranscript(chatId);
         if (body.page?.record_range) {
           if (client.canReconcileCanonicalCompletion(chatId, generation, completedTurnIds, snapshot)) {
-            webuiThreadCache.set(key, body);
+            client.threadCache.set(key, body);
           }
-          // A mounted owner must accept (or stage) the fragment before settling.
-          // Explicit completion is otherwise independent of a newer run, but the
-          // fragment is not proof that its WS content is covered.
           if (!mounted) client.settleCompletedRunLifecycle(chatId, completedTurnIds);
           return;
         }
@@ -45,13 +40,8 @@ export function useReconnectRuns(client: NanobotClient, getToken: () => string):
         const canCache = (explicitlyCompleted || (!snapshot.hasPendingToolCalls && !snapshot.activeTurnId))
           && (!turnId || explicitlyCompleted || snapshot.observedTurnIds.includes(turnId))
           && client.canReconcileCanonicalCompletion(chatId, generation, completedTurnIds, snapshot);
-        // Preserve adoptable history before notifying completion subscribers.
-        if (canCache) webuiThreadCache.set(key, body);
-        // Full-page completion facts belong to the ledger regardless of whether
-        // a transcript can adopt this page. Retain content for its later owner.
+        if (canCache) client.threadCache.set(key, body);
         client.settleCompletedRunLifecycle(chatId, completedTurnIds);
-        // Mounted owners alone adopt whole snapshots. Only an idle snapshot can
-        // settle activity without a named identity.
         if (!mounted && canCache && !snapshot.hasPendingToolCalls && !snapshot.activeTurnId) {
           client.reconcileCanonicalCompletion(chatId, generation, completedTurnIds, snapshot);
         }

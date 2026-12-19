@@ -460,7 +460,6 @@ def update_transcription_settings(config: Config, query: QueryParams) -> bool:
 
 
 def network_safety_payload(config: Config) -> dict[str, Any]:
-    """Return the network-related fields embedded in the advanced DTO."""
     return {
         "webui_allow_local_service_access": config.tools.webui_allow_local_service_access,
         "allow_local_preview_access": config.tools.webui_allow_local_service_access,
@@ -471,8 +470,6 @@ def network_safety_payload(config: Config) -> dict[str, Any]:
 
 
 class CapabilitySettingsHandler:
-    """Handle capability commands after transport authentication and decoding."""
-
     def __init__(self, settings: WebUISettingsServices) -> None:
         self.settings = settings
 

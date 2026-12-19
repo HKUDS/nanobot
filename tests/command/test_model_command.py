@@ -19,14 +19,11 @@ from nanobot.command.router import CommandContext, CommandExpansion, CommandInpu
 from nanobot.config.schema import ModelPresetConfig
 from nanobot.goal.command import cmd_goal, register_goal_command
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META
-from nanobot.session.model_selection import (
-    SESSION_MODEL_PRESET_METADATA_KEY,
-    SessionModelPreset,
-)
+from nanobot.session.model_selection import SessionModelPreset
 
 
 def _provider(default_model: str, max_tokens: int = 123) -> MagicMock:
-    provider = MagicMock()
+    provider = MagicMock(provider_name="custom")
     provider.get_default_model.return_value = default_model
     provider.generation = SimpleNamespace(
         max_tokens=max_tokens,
@@ -80,7 +77,6 @@ def _saved_model_preset(loop: AgentLoop, session_key: str = "cli:direct") -> str
 
 @pytest.mark.asyncio
 async def test_model_command_listing_switching_and_session_isolation(tmp_path) -> None:
-    # Subcase 1: list presets, switch to fast, survive /new, isolate other sessions, switch back to default
     case_dir = tmp_path / "lifecycle"
     case_dir.mkdir()
     loop = _make_loop(case_dir)
@@ -97,8 +93,8 @@ async def test_model_command_listing_switching_and_session_isolation(tmp_path) -
     assert "Scope: current session" in message_text(switched)
     assert "Model: `openai/gpt-4.1`" in message_text(switched)
     assert _saved_model_preset(loop) == "fast"
-    assert loop.model_preset is None
-    assert loop.model == "base-model"
+    assert loop.runtime_resolver.model_preset is None
+    assert loop.runtime_resolver.runtime.model == "base-model"
 
     await loop.process_direct("/new", session_key="cli:direct")
     assert _saved_model_preset(loop) == "fast"
@@ -115,11 +111,10 @@ async def test_model_command_listing_switching_and_session_isolation(tmp_path) -
     back = await cmd_model(_ctx(loop, "/model default", args="default"))
     assert "Switched model preset to `default`." in message_text(back)
     assert _saved_model_preset(loop) == "default"
-    assert loop.model_preset is None
-    assert loop.model == "base-model"
-    assert loop.context_window_tokens == 1000
+    assert loop.runtime_resolver.model_preset is None
+    assert loop.runtime_resolver.runtime.model == "base-model"
+    assert loop.runtime_resolver.runtime.context_window_tokens == 1000
 
-    # Subcase 2: canonical preset names with spaces (case-insensitive matching)
     spaces_dir = tmp_path / "canonical_spaces"
     spaces_dir.mkdir()
     spaces_loop = _make_loop(
@@ -133,7 +128,6 @@ async def test_model_command_listing_switching_and_session_isolation(tmp_path) -
     assert "Switched model preset to `Deep Research`." in message_text(spaced_out)
     assert _saved_model_preset(spaces_loop) == "Deep Research"
 
-    # Subcase 3: exact and prefix router dispatch formatting
     router_dir = tmp_path / "router_dispatch"
     router_dir.mkdir()
     router = CommandRouter()
@@ -153,10 +147,18 @@ async def test_model_command_listing_switching_and_session_isolation(tmp_path) -
     ])
     assert _saved_model_preset(router_loop) == "fast"
 
+    # The Codex provider reserves context locally but sends no output limit.
+    codex_loop = _make_loop(tmp_path / "codex", model_presets={
+        "codex": ModelPresetConfig(model="openai-codex/gpt-6.3-astra", max_tokens=1),
+    })
+    codex_loop.runtime_resolver.runtime.provider.provider_name = "openai_codex"
+    codex = await cmd_model(_ctx(codex_loop, "/model codex", args="codex"))
+    assert "Switched model preset" in message_text(codex)
+    assert "Max output tokens" not in message_text(codex)
+
 
 @pytest.mark.asyncio
 async def test_model_command_errors_and_removed_preset_recovery(tmp_path) -> None:
-    # Subcase 1: unknown preset keeps existing state intact
     unknown_dir = tmp_path / "unknown"
     unknown_dir.mkdir()
     unknown_loop = _make_loop(unknown_dir)
@@ -164,10 +166,9 @@ async def test_model_command_errors_and_removed_preset_recovery(tmp_path) -> Non
     assert "Model preset `missing` not found." in message_text(unknown_out)
     assert '"model_preset' not in message_text(unknown_out)
     assert "Available presets: `default`, `fast`" in message_text(unknown_out)
-    assert unknown_loop.model_preset is None
-    assert unknown_loop.model == "base-model"
+    assert unknown_loop.runtime_resolver.model_preset is None
+    assert unknown_loop.runtime_resolver.runtime.model == "base-model"
 
-    # Subcase 2: provider configuration errors on switch and status inspection
     provider_dir = tmp_path / "provider_error"
     provider_dir.mkdir()
 
@@ -177,7 +178,7 @@ async def test_model_command_errors_and_removed_preset_recovery(tmp_path) -> Non
     provider_loop = _make_loop(provider_dir, preset_snapshot_loader=fail_preset)
     switched = await cmd_model(_ctx(provider_loop, "/model fast", args="fast"))
     session = provider_loop.sessions.get_or_create("cli:direct")
-    session.metadata[SESSION_MODEL_PRESET_METADATA_KEY] = "fast"
+    session.metadata.update(SessionModelPreset("fast").metadata_update())
     provider_loop.sessions.save(session)
     status = await cmd_model(_ctx(provider_loop, "/model"))
     assert "Could not switch model preset" in message_text(switched)
@@ -185,12 +186,11 @@ async def test_model_command_errors_and_removed_preset_recovery(tmp_path) -> Non
     assert "Current selection error" in message_text(status)
     assert "No API key configured for provider 'openai'." in message_text(status)
 
-    # Subcase 3: removed session preset reported and recovered via /model default
     removed_dir = tmp_path / "removed"
     removed_dir.mkdir()
     removed_loop = _make_loop(removed_dir)
     removed_session = removed_loop.sessions.get_or_create("cli:direct")
-    removed_session.metadata[SESSION_MODEL_PRESET_METADATA_KEY] = "removed"
+    removed_session.metadata.update(SessionModelPreset("removed").metadata_update())
     removed_loop.sessions.save(removed_session)
     removed_status = await removed_loop.process_direct("/model", session_key="cli:direct")
     recovered = await removed_loop.process_direct("/model default", session_key="cli:direct")
@@ -205,7 +205,6 @@ async def test_model_command_errors_and_removed_preset_recovery(tmp_path) -> Non
 
 @pytest.mark.asyncio
 async def test_goal_command_expansion_and_router_registration(tmp_path) -> None:
-    # Subcase 1: expansion preserves task, media, metadata, and visible command with/without session
     task = "检查 /tmp/project\n保留现有文件。"
     command = f"/goal {task}"
     for with_session in (False, True):
@@ -236,7 +235,6 @@ async def test_goal_command_expansion_and_router_registration(tmp_path) -> None:
         assert session.messages[0]["_command"] is True
         assert session.messages[0]["media"] == ["attachment.png"]
 
-    # Subcase 2: registered on builtin router and independently via register_goal_command
     for label, register in (
         ("builtin", register_builtin_commands),
         ("independent", register_goal_command),
@@ -264,13 +262,12 @@ async def test_goal_command_expansion_and_router_registration(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_goal_command_rejects_transient_session_and_internal_turn(tmp_path, monkeypatch) -> None:
-    # Subcase 1: rejects transient session without mutating history (with/without preloaded session)
     for with_session in (False, True):
         case_dir = tmp_path / f"transient_{with_session}"
         case_dir.mkdir()
         with monkeypatch.context() as mp:
             loop = _make_loop(case_dir)
-            loop.provider.aclose = AsyncMock()
+            loop.runtime_resolver.runtime.provider.aclose = AsyncMock()
             ctx = _ctx(loop, "/goal keep going", args="keep going")
             ctx.is_user_turn = True
             ctx.msg.metadata = {"request_id": "request-1"}
@@ -300,7 +297,6 @@ async def test_goal_command_rejects_transient_session_and_internal_turn(tmp_path
             finally:
                 await loop.aclose()
 
-    # Subcase 2: rejects non-user / internal turns
     internal_dir = tmp_path / "internal_turn"
     internal_dir.mkdir()
     loop = _make_loop(internal_dir)

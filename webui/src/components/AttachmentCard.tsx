@@ -11,13 +11,13 @@ import { cn } from "@/lib/utils";
 
 export const attachmentCardActionClassName = "absolute right-0 top-0 grid h-11 w-11 place-items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
-/** The card owns only its information surface; callers own removal, download, and status. */
-export function AttachmentCard({ name, description, children, action, buttonId, invalid = false, edgeState = "solid", layout = "square", onSealEnd }: {
+export function AttachmentCard({ name, description, children, action, buttonId, onOpen, invalid = false, edgeState = "solid", layout = "square", onSealEnd }: {
   name: string;
   buttonId?: string;
   description?: string;
   children: ReactNode;
   action?: ReactNode;
+  onOpen?: () => void;
   invalid?: boolean;
   edgeState?: PendingEdgeState;
   layout?: "square" | "compact";
@@ -38,14 +38,14 @@ export function AttachmentCard({ name, description, children, action, buttonId, 
     edgeState !== "solid" && "border-transparent",
   )}>
     <PendingEdgeOverlay state={edgeState} solidTone="card" inset="-inset-px" onSealEnd={onSealEnd} />
-    <TooltipProvider>
+    {onOpen ? <button type="button" id={buttonId} aria-label={name} title={name} onClick={onOpen}
+      className="absolute inset-0 overflow-hidden rounded-[inherit]">{children}</button> : <TooltipProvider>
       <Tooltip open={hintOpen && !detailsOpen} onOpenChange={setHintOpen}>
         <Popover open={detailsOpen} onOpenChange={changeDetailsOpen}>
           <PopoverTrigger asChild>
             <TooltipTrigger asChild>
               <button type="button" id={buttonId} aria-label={name} aria-description={description}
                 onKeyDown={(event) => {
-                  // The trigger retains focus while details are open, including during the layer handoff.
                   if (event.key === "Escape" && detailsOpen) {
                     event.preventDefault();
                     event.stopPropagation();
@@ -59,7 +59,7 @@ export function AttachmentCard({ name, description, children, action, buttonId, 
           </PopoverTrigger>
           <PopoverContent side="top" aria-label={name}
             onOpenAutoFocus={(event) => event.preventDefault()}
-            // Focus stays on the trigger; delayed restoration must not steal the next Tab.
+            // Radix's deferred focus restoration can undo the next Tab when focus never left the trigger.
             onCloseAutoFocus={(event) => event.preventDefault()}
             className="w-max max-w-[min(20rem,calc(100vw-2rem))] break-words px-3 py-1.5 text-caption">
             {details}
@@ -67,7 +67,7 @@ export function AttachmentCard({ name, description, children, action, buttonId, 
         </Popover>
         <TooltipContent side="top" className="max-w-[min(20rem,calc(100vw-2rem))] break-words">{details}</TooltipContent>
       </Tooltip>
-    </TooltipProvider>
+    </TooltipProvider>}
     {action}
   </span>;
 }

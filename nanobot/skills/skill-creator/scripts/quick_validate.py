@@ -37,7 +37,6 @@ def _extract_frontmatter(content: str) -> Optional[str]:
 def _parse_simple_frontmatter(frontmatter_text: str) -> Optional[dict[str, str]]:
     parsed: dict[str, str] = {}
     current_key: Optional[str] = None
-    multiline_key: Optional[str] = None
 
     for raw_line in frontmatter_text.splitlines():
         stripped = raw_line.strip()
@@ -64,7 +63,6 @@ def _parse_simple_frontmatter(frontmatter_text: str) -> Optional[dict[str, str]]
         if value in {"|", ">"}:
             parsed[key] = ""
             current_key = key
-            multiline_key = key
             continue
 
         if (value.startswith('"') and value.endswith('"')) or (
@@ -73,10 +71,7 @@ def _parse_simple_frontmatter(frontmatter_text: str) -> Optional[dict[str, str]]
             value = value[1:-1]
         parsed[key] = value
         current_key = key
-        multiline_key = None
 
-    if multiline_key is not None and multiline_key not in parsed:
-        return None
     return parsed
 
 
@@ -127,7 +122,6 @@ def _validate_description(description: str) -> Optional[str]:
 
 
 def validate_skill(skill_path: str | Path) -> tuple[bool, str]:
-    """Validate a skill folder structure and required frontmatter."""
     skill_path = Path(skill_path).resolve()
 
     if not skill_path.exists():

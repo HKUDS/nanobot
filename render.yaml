@@ -4,9 +4,7 @@ services:
     runtime: docker
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    # Render's Docker Command replaces the image startup command. The entrypoint
-    # prepares the mounted disk, drops privileges, initializes config.json from
-    # render-config.json if needed, and appends --config.
+    # Render replaces the image command. Calling gateway directly skips disk setup and privilege drop.
     dockerCommand: /usr/local/bin/entrypoint.sh gateway
     # Deploy-to-Render templates should not auto-deploy on every repo push
     # (Render's recommendation); trigger deploys manually or via the Dashboard.

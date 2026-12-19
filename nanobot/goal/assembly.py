@@ -1,5 +1,3 @@
-"""Assemble the built-in sustained-goal feature at application entrypoints."""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING

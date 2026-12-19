@@ -40,7 +40,11 @@
         "placeholder": "IDs de usuário do Linear separados por vírgulas"
       },
       "showReasoning": {
-        "label": "Mostrar raciocínio"
+        "label": "Mostrar raciocínio",
+        "choices": {
+          "true": "Ativado",
+          "false": "Desativado"
+        }
       }
     }
   },
@@ -94,7 +98,17 @@
     "resetInspectFailed": "Não foi possível verificar os workspaces. A configuração do app foi mantida.",
     "resetChanged": "Outro workspace foi conectado. Revise as conexões e tente novamente.",
     "resetStopFailed": "Não foi possível parar o canal Linear. A configuração foi mantida.",
-    "resetSaveFailed": "Não foi possível limpar a configuração. Tente novamente."
+    "resetSaveFailed": "Não foi possível limpar a configuração. Tente novamente.",
+    "requiredScopes": "escopos obrigatórios",
+    "webhookUrl": "URL do webhook",
+    "redirectUri": "URL de callback OAuth",
+    "copyUrl": "Copiar",
+    "copyWebhookUrl": "Copiar URL do webhook",
+    "copyRedirectUri": "Copiar URL de callback OAuth",
+    "unsavedSecretTitle": "Rascunho de segredo não salvo",
+    "unsavedSecretDescription": "Você digitou um segredo que ainda não foi salvo. Fique para salvá-lo ou descarte o rascunho.",
+    "keepEditing": "Continuar editando",
+    "discardDraft": "Descartar rascunho"
   },
   "members": {
     "title": "Acesso de membros",

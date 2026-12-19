@@ -36,7 +36,6 @@ for (const width of [1280, 390]) {
     await page.emulateMedia({ colorScheme: "dark" });
     await expect(images.nth(0)).toHaveCSS("opacity", "0");
     await expect(images.nth(1)).toHaveCSS("opacity", "1");
-    // Color can still fade; await its settled state rather than sampling the first paint.
     const nightColor = await modalBackground(page);
     expect(nightColor).not.toBe(dayColor);
     await expect(dialog).toHaveCSS("background-color", nightColor);
@@ -47,7 +46,6 @@ for (const width of [1280, 390]) {
     await expect(dialog.getByRole("button", { name: "Maybe later" })).toBeInViewport();
     await page.screenshot({ path: info.outputPath("invitation-night.png") });
 
-    // Explicit Light must override a dark OS, rather than using an image media query.
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await page.getByRole("button", { name: "Toggle theme", exact: true }).click();

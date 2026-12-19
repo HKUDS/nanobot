@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { BlurMorph, RollingNumber } from "@/components/ui/motion-primitives";
@@ -179,7 +179,13 @@ function ModelLeaderboardSection({
                               </span>
                             )}
                           </div>
-                          <div className="flex shrink-0 items-baseline gap-2.5 tabular-nums" title={`${exact(row.totalTokens)} tokens`}>
+                          <div
+                            className="flex shrink-0 items-baseline gap-2.5 tabular-nums"
+                            title={t("settings.usage.tokensCount", {
+                              defaultValue: "{{tokens}} tokens",
+                              tokens: exact(row.totalTokens),
+                            })}
+                          >
                             <span className="text-[12.5px] font-medium text-foreground">{display(row.totalTokens)}</span>
                             <span className="w-11 text-right text-[11.5px] text-muted-foreground">
                               {formatSharePercent(row.share, percent)}
@@ -211,12 +217,18 @@ function ModelLeaderboardSection({
                           )}
                           {row.tokPerSec !== null && (
                             <span title={t("settings.usage.throughputLabel", { defaultValue: "Output throughput" })}>
-                              {display(Math.round(row.tokPerSec))} tok/s
+                              {t("settings.usage.throughputValue", {
+                                defaultValue: "{{value}} tok/s",
+                                value: display(Math.round(row.tokPerSec)),
+                              })}
                             </span>
                           )}
                           {row.ttftMs !== null && (
                             <span title={t("settings.usage.ttftLabel", { defaultValue: "Time to first token" })}>
-                              TTFT {seconds(row.ttftMs)}s
+                              {t("settings.usage.ttftValue", {
+                                defaultValue: "TTFT {{seconds}}s",
+                                seconds: seconds(row.ttftMs),
+                              })}
                             </span>
                           )}
                         </div>
@@ -282,7 +294,13 @@ function SourcesSection({ days, locale }: { days: DailySlot[]; locale: string })
               <span aria-hidden className={cn("size-2 shrink-0 rounded-full", USAGE_SOURCE_COLORS[item.source])} />
               <span><UsageSourceLabel source={item.source} /></span>
             </dt>
-            <dd className="flex shrink-0 items-baseline gap-3 tabular-nums" title={`${exact(item.tokens)} tokens`}>
+            <dd
+              className="flex shrink-0 items-baseline gap-3 tabular-nums"
+              title={t("settings.usage.tokensCount", {
+                defaultValue: "{{tokens}} tokens",
+                tokens: exact(item.tokens),
+              })}
+            >
               <span className="font-medium text-foreground">{display(item.tokens)}</span>
               <span className="w-12 text-right text-[11.5px] text-muted-foreground">
                 {formatSharePercent(item.share, percent)}
@@ -300,6 +318,7 @@ export function TokenUsageStudio({
   timeZone,
   days: providedDays,
   loading,
+  error,
   onRetry,
   activityCard,
 }: {
@@ -307,14 +326,20 @@ export function TokenUsageStudio({
   timeZone?: string;
   days?: DailySlot[];
   loading?: boolean;
+  error?: boolean;
   onRetry?: () => void;
   activityCard?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
+  const [errorDismissed, setErrorDismissed] = useState(false);
   const today = todayInTimeZone(timeZone);
   const days30 = useMemo(() => providedDays ?? buildDailyWindow(usage, today, 30), [providedDays, today, usage]);
   const metrics = useMemo(() => summarizeWindowMetrics(usage, days30), [usage, days30]);
   const { display, exact, compact, percent } = usageFormats(i18n.language);
+
+  useEffect(() => {
+    if (!error) setErrorDismissed(false);
+  }, [error]);
 
   if (!usage) {
     const includeActivityCard = Boolean(activityCard);
@@ -335,14 +360,40 @@ export function TokenUsageStudio({
     );
   }
 
+  const showDetailsErrorToast = Boolean(error && !loading && !errorDismissed);
+
   return (
     <div className="token-studio-root select-none space-y-4">
+      {showDetailsErrorToast ? (
+        <LocalToastViewport surface="catalog">
+          <PersistentToast
+            tone="error"
+            message={t("settings.usage.detailsUnavailable", {
+              defaultValue: "Could not load detailed usage breakdown.",
+            })}
+            action={onRetry ? {
+              label: t("common.retry", { defaultValue: "Retry" }),
+              run: () => {
+                setErrorDismissed(false);
+                onRetry();
+              },
+            } : undefined}
+            secondaryAction={{
+              label: t("common.dismiss", { defaultValue: "Dismiss" }),
+              run: () => setErrorDismissed(true),
+            }}
+          />
+        </LocalToastViewport>
+      ) : null}
       <div className="token-kpi-grid">
         <KpiCard
           label={t("settings.usage.volume30d", { defaultValue: "30-day volume" })}
           value={compact(metrics.total30d)}
           numericValue={metrics.total30d}
-          title={`${exact(metrics.total30d)} tokens`}
+          title={t("settings.usage.tokensCount", {
+            defaultValue: "{{tokens}} tokens",
+            tokens: exact(metrics.total30d),
+          })}
           meta={t("settings.usage.kpiDailyAndYear", {
             defaultValue: "{{daily}}/day, {{year}} in 12m",
             daily: compact(metrics.dailyAverage30d),
@@ -354,7 +405,10 @@ export function TokenUsageStudio({
           value={metrics.cacheHitRate !== null ? percent(metrics.cacheHitRate) : "-"}
           numericValue={metrics.cacheHitRate !== null ? Math.round(metrics.cacheHitRate * 1000) / 10 : undefined}
           accentBar={metrics.cacheHitRate}
-          title={metrics.cacheRead30d > 0 ? `${exact(metrics.cacheRead30d)} cached tokens` : undefined}
+          title={metrics.cacheRead30d > 0 ? t("settings.usage.cachedTokensCount", {
+            defaultValue: "{{tokens}} cached tokens",
+            tokens: exact(metrics.cacheRead30d),
+          }) : undefined}
           meta={metrics.cacheRead30d > 0
             ? t("settings.usage.cacheSavedSummary", {
                 defaultValue: "{{tokens}} served from cache",
@@ -366,7 +420,10 @@ export function TokenUsageStudio({
           label={t("settings.usage.requests", { defaultValue: "Requests" })}
           value={display(metrics.requests30d)}
           numericValue={metrics.requests30d}
-          title={metrics.peakDay > 0 ? `${exact(metrics.peakDay)} peak day tokens` : undefined}
+          title={metrics.peakDay > 0 ? t("settings.usage.peakDayTokensCount", {
+            defaultValue: "{{tokens}} peak day tokens",
+            tokens: exact(metrics.peakDay),
+          }) : undefined}
           meta={metrics.successRate !== null
             ? t("settings.usage.requestsMeta", {
                 defaultValue: "{{rate}} ok, Peak {{peak}}",

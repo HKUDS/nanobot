@@ -1,6 +1,7 @@
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { DisplayMath } from "@/components/DisplayMath";
+import { DisplayMath, MIN_DISPLAY_MATH_SCALE } from "@/components/DisplayMath";
+import { resetFontsReadyForTests } from "@/lib/fonts-ready";
 
 let availableWidth: number;
 let formulaWidth: number;
@@ -8,13 +9,39 @@ let formulaHeight: number;
 let resize: () => void;
 let tagWidth: number;
 let observerCreations: number;
+let rafQueue: Array<{ id: number; callback: FrameRequestCallback }>;
+let nextRafId: number;
+
+function installControlledRaf() {
+  rafQueue = [];
+  nextRafId = 1;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    const id = nextRafId++;
+    rafQueue.push({ id, callback });
+    return id;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => {
+    rafQueue = rafQueue.filter((entry) => entry.id !== id);
+  });
+}
+
+function flushAnimationFrames() {
+  act(() => {
+    while (rafQueue.length > 0) {
+      const pending = rafQueue.splice(0, rafQueue.length);
+      for (const entry of pending) entry.callback(performance.now());
+    }
+  });
+}
 
 beforeEach(() => {
+  resetFontsReadyForTests();
   availableWidth = 1000;
   formulaWidth = 800;
   formulaHeight = 80;
   tagWidth = 40;
   observerCreations = 0;
+  installControlledRaf();
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
     return this.classList.contains("math-fit") ? availableWidth : 0;
   });
@@ -33,24 +60,40 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetFontsReadyForTests();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-it("fits a wide formula on resize and restores its size without enlarging it", async () => {
+it("fits a wide formula on resize, clamps to the legible minimum scale with overflow scroll, and restores its size without enlarging it", async () => {
   const { container } = render(<DisplayMath><span>long equation</span></DisplayMath>);
   await act(async () => { await document.fonts.ready; });
+  flushAnimationFrames();
   const frame = container.querySelector<HTMLElement>(".math-fit")!;
+  const stage = container.querySelector<HTMLElement>(".math-fit-stage")!;
   const formula = container.querySelector<HTMLElement>(".math-fit-content")!;
   expect(frame.style.height).toBe("80px");
+  expect(frame.dataset.mathOverflow).toBeUndefined();
   expect(formula.style.transform).toContain("scale(1)");
 
+  act(() => { availableWidth = 640; resize(); });
+  flushAnimationFrames();
+  expect(frame.style.height).toBe("64px");
+  expect(frame.dataset.mathOverflow).toBeUndefined();
+  expect(formula.style.transform).toContain("scale(0.8)");
+
   act(() => { availableWidth = 400; resize(); });
-  expect(frame.style.height).toBe("40px");
-  expect(formula.style.transform).toContain("scale(0.5)");
+  flushAnimationFrames();
+  expect(frame.dataset.mathOverflow).toBe("true");
+  expect(frame.tabIndex).toBe(0);
+  expect(stage.style.width).toBe("576px");
+  expect(stage.style.height).toBe("57.6px");
+  expect(formula.style.transform).toBe(`scale(${MIN_DISPLAY_MATH_SCALE})`);
   expect(frame.textContent).toBe("long equation");
 
   act(() => { availableWidth = 1200; resize(); });
+  flushAnimationFrames();
+  expect(frame.dataset.mathOverflow).toBeUndefined();
   expect(frame.style.height).toBe("80px");
   expect(formula.style.transform).toContain("scale(1)");
 });
@@ -61,51 +104,73 @@ it("recalculates width and occupied height when a streaming formula grows", asyn
   formulaHeight = 40;
   const { container, rerender } = render(<DisplayMath><span>initial equation</span></DisplayMath>);
   await act(async () => { await document.fonts.ready; });
+  flushAnimationFrames();
   const frame = container.querySelector<HTMLElement>(".math-fit")!;
+  const stage = container.querySelector<HTMLElement>(".math-fit-stage")!;
   expect(frame.style.height).toBe("40px");
 
+  formulaWidth = 500;
+  formulaHeight = 100;
+  rerender(<DisplayMath><span>mid equation</span></DisplayMath>);
+  flushAnimationFrames();
+  expect(frame.style.height).toBe("80px");
+  expect(frame.dataset.mathOverflow).toBeUndefined();
+  expect(container.querySelector<HTMLElement>(".math-fit-content")!.style.transform).toContain("scale(0.8)");
+
   formulaWidth = 800;
-  formulaHeight = 120;
+  formulaHeight = 100;
   rerender(<DisplayMath><span>completed equation</span></DisplayMath>);
-  expect(frame.style.height).toBe("60px");
-  expect(container.querySelector<HTMLElement>(".math-fit-content")!.style.transform).toContain("scale(0.5)");
+  flushAnimationFrames();
+  expect(frame.dataset.mathOverflow).toBe("true");
+  expect(stage.style.width).toBe("576px");
+  expect(stage.style.height).toBe("72px");
+  expect(container.querySelector<HTMLElement>(".math-fit-content")!.style.transform).toBe(`scale(${MIN_DISPLAY_MATH_SCALE})`);
   expect(frame.textContent).toBe("completed equation");
 });
 
 it("keeps observation and unchanged tag spacing stable across streaming rerenders", async () => {
   availableWidth = 400;
+  formulaWidth = 500;
+  formulaHeight = 100;
   const setProperty = vi.spyOn(CSSStyleDeclaration.prototype, "setProperty");
   const equation = (label: string) => <span className="katex-html">
     <span>{label}</span><span className="tag">(1)</span>
   </span>;
   const { container, rerender } = render(<DisplayMath>{equation("initial")}</DisplayMath>);
   await act(async () => { await document.fonts.ready; });
+  flushAnimationFrames();
   const frame = container.querySelector<HTMLElement>(".math-fit")!;
+  const stage = container.querySelector<HTMLElement>(".math-fit-stage")!;
   const formula = container.querySelector<HTMLElement>(".math-fit-content")!;
   const tagWrites = () => setProperty.mock.calls.filter(([name]) => name === "--math-tag-width");
   expect(formula.style.getPropertyValue("--math-tag-width")).toBe("40px");
 
   rerender(<DisplayMath>{equation("stream update")}</DisplayMath>);
   act(() => { resize(); });
+  flushAnimationFrames();
   expect(observerCreations).toBe(1);
   expect(tagWrites()).toHaveLength(1);
-  expect(formula.style.transform).toContain("scale(0.5)");
-  expect(frame.style.height).toBe("40px");
+  expect(formula.style.transform).toContain("scale(0.8)");
+  expect(frame.style.height).toBe("80px");
   expect(frame.textContent).toBe("stream update(1)");
 
   tagWidth = 60;
   formulaWidth = 1000;
   formulaHeight = 100;
   rerender(<DisplayMath>{equation("completed")}</DisplayMath>);
+  flushAnimationFrames();
   expect(formula.style.getPropertyValue("--math-tag-width")).toBe("60px");
   expect(tagWrites()).toHaveLength(2);
-  expect(formula.style.transform).toContain("scale(0.4)");
-  expect(frame.style.height).toBe("40px");
+  expect(frame.dataset.mathOverflow).toBe("true");
+  expect(formula.style.transform).toBe(`scale(${MIN_DISPLAY_MATH_SCALE})`);
+  expect(stage.style.width).toBe("720px");
+  expect(stage.style.height).toBe("72px");
 });
 
 it("computes identical untagged and tagged geometry with zero post-mutation layout reads", async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  installControlledRaf();
 
   let frameWidth = 400;
   const baseWidths = new Map<string, number>([
@@ -140,8 +205,10 @@ it("computes identical untagged and tagged geometry with zero post-mutation layo
 
   let trackPhase = false;
   let styleMutatedInPass = false;
+  let totalReads = 0;
   let postMutationReads = 0;
   const recordRead = () => {
+    totalReads += 1;
     if (trackPhase && styleMutatedInPass) postMutationReads += 1;
   };
   const beginPass = () => {
@@ -223,22 +290,30 @@ it("computes identical untagged and tagged geometry with zero post-mutation layo
 
   beginPass();
   const { container, rerender } = render(renderBatch());
+  expect(totalReads).toBe(0);
+  expect(rafQueue).toHaveLength(1);
+  flushAnimationFrames();
   endPass();
   expect(postMutationReads).toBe(0);
   expect(createdObservers).toBe(1);
 
   beginPass();
   await act(async () => { await document.fonts.ready; });
+  flushAnimationFrames();
   endPass();
   expect(postMutationReads).toBe(0);
 
   const readEquation = (id: string) => {
     const host = container.querySelector<HTMLElement>(`[data-eq="${id}"]`)!;
     const frame = host.querySelector<HTMLElement>(".math-fit")!;
+    const stage = host.querySelector<HTMLElement>(".math-fit-stage")!;
     const formula = host.querySelector<HTMLElement>(".math-fit-content")!;
     return {
       scale: Number(frame.dataset.mathScale),
+      overflow: frame.dataset.mathOverflow === "true",
       height: frame.style.height,
+      stageWidth: stage.style.width,
+      stageHeight: stage.style.height,
       transform: formula.style.transform,
       tagWidth: formula.style.getPropertyValue("--math-tag-width"),
       frame,
@@ -246,69 +321,115 @@ it("computes identical untagged and tagged geometry with zero post-mutation layo
     };
   };
 
-  // Untagged formula never writes inline --math-tag-width and scales identically (400 / 800 = 0.5).
   const untaggedWrites = setPropertySpy.mock.calls.filter(
     ([prop, val]) => prop === "--math-tag-width" && val === "0px",
   );
   expect(untaggedWrites).toHaveLength(0);
   expect(readEquation("untagged")).toMatchObject({
-    scale: 0.5,
-    height: "40px",
-    transform: "translateX(-50%) scale(0.5)",
+    scale: MIN_DISPLAY_MATH_SCALE,
+    overflow: true,
+    stageWidth: "576px",
+    stageHeight: "57.6px",
+    transform: `scale(${MIN_DISPLAY_MATH_SCALE})`,
     tagWidth: "",
   });
 
-  // Narrow tagged formula (200 + 2*40 = 280 <= 400) stays at scale 1 with --math-tag-width: 40px.
   expect(readEquation("narrow-tagged")).toMatchObject({
     scale: 1,
+    overflow: false,
     height: "80px",
     transform: "translateX(-50%) scale(1)",
     tagWidth: "40px",
   });
 
-  // Crossover tagged formula (360 < 400 before tag padding, 360 + 2*40 = 440 > 400 after tag padding)
-  // computes exact post-padding scale (400 / 440) and height (88 * 400 / 440 = 80px) in one pass.
   expect(readEquation("crossover-tagged")).toMatchObject({
     scale: 400 / 440,
+    overflow: false,
     height: "80px",
     transform: `translateX(-50%) scale(${400 / 440})`,
     tagWidth: "40px",
   });
 
-  // Wide tagged formula (720 + 2*40 = 800) scales to 400 / 800 = 0.5.
   expect(readEquation("wide-tagged")).toMatchObject({
-    scale: 0.5,
-    height: "40px",
-    transform: "translateX(-50%) scale(0.5)",
+    scale: MIN_DISPLAY_MATH_SCALE,
+    overflow: true,
+    stageWidth: "576px",
+    stageHeight: "57.6px",
+    transform: `scale(${MIN_DISPLAY_MATH_SCALE})`,
     tagWidth: "40px",
   });
 
-  // Streaming update grows wide-tagged formula and tag (880 + 2*60 = 1000, height 100 -> 40px at 0.4x)
-  // and unmounts crossover-tagged sibling cleanly.
   baseWidths.set("wide-tagged", 880);
   heights.set("wide-tagged", 100);
   tagWidths.set("wide-tagged", 60);
   beginPass();
   rerender(renderBatch(false));
+  flushAnimationFrames();
   endPass();
   expect(postMutationReads).toBe(0);
   expect(readEquation("wide-tagged")).toMatchObject({
-    scale: 0.4,
-    height: "40px",
-    transform: "translateX(-50%) scale(0.4)",
+    scale: MIN_DISPLAY_MATH_SCALE,
+    overflow: true,
+    stageWidth: "720px",
+    stageHeight: "72px",
+    transform: `scale(${MIN_DISPLAY_MATH_SCALE})`,
     tagWidth: "60px",
   });
 
-  // ResizeObserver batch with ResizeObserverEntry targets updates all equations with 0 post-mutation reads.
-  frameWidth = 500;
+  frameWidth = 640;
   const entries = ["untagged", "narrow-tagged", "wide-tagged"].map((id) => ({
     target: readEquation(id).frame,
   } as unknown as ResizeObserverEntry));
   beginPass();
   act(() => { observerCallback?.(entries); });
+  flushAnimationFrames();
   endPass();
   expect(postMutationReads).toBe(0);
   expect(createdObservers).toBe(1);
-  expect(readEquation("untagged")).toMatchObject({ scale: 0.625, height: "50px" });
-  expect(readEquation("wide-tagged")).toMatchObject({ scale: 0.5, height: "50px", tagWidth: "60px" });
+  expect(readEquation("untagged")).toMatchObject({ scale: 0.8, overflow: false, height: "64px" });
+  expect(readEquation("wide-tagged")).toMatchObject({
+    scale: MIN_DISPLAY_MATH_SCALE,
+    overflow: true,
+    stageWidth: "720px",
+    stageHeight: "72px",
+    tagWidth: "60px",
+  });
+});
+
+it("never re-invokes document.fonts.ready across remounts once fonts have settled", async () => {
+  const originalFonts = Object.getOwnPropertyDescriptor(document, "fonts");
+  const readyGetter = vi.fn(() => Promise.resolve());
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: {
+      status: "loading",
+      get ready() {
+        return readyGetter();
+      },
+    },
+  });
+  try {
+    const first = render(
+      <div>
+        <DisplayMath><span>eq 1</span></DisplayMath>
+        <DisplayMath><span>eq 2</span></DisplayMath>
+      </div>,
+    );
+    expect(readyGetter).toHaveBeenCalledTimes(1);
+    await act(async () => { await Promise.resolve(); });
+    flushAnimationFrames();
+    first.unmount();
+
+    const second = render(
+      <div>
+        <DisplayMath><span>eq 3</span></DisplayMath>
+        <DisplayMath><span>eq 4</span></DisplayMath>
+      </div>,
+    );
+    flushAnimationFrames();
+    expect(readyGetter).toHaveBeenCalledTimes(1);
+    second.unmount();
+  } finally {
+    if (originalFonts) Object.defineProperty(document, "fonts", originalFonts);
+  }
 });

@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEven
 export type PanelPoint = { x: number; y: number };
 export type ActiveDialogueGroupBy = "none" | "status" | "project";
 export type PanelPreferences = { pinned: boolean | null; position: PanelPoint | null; groupBy: ActiveDialogueGroupBy };
-export const PINNED_PANEL_MIN_VIEWPORT_WIDTH = 1360;
+const PINNED_PANEL_MIN_VIEWPORT_WIDTH = 1360;
 const key = "nanobot-webui.active-dialogues-panel";
 const margin = 8;
 
@@ -38,7 +38,6 @@ export function writePanelPreferences(value: PanelPreferences) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Storage is optional. */ }
 }
 
-/** The saved position is a preference. A smaller window can constrain it without erasing it. */
 export function usePanelPosition(preferred: PanelPoint | null, onMove: (point: PanelPoint) => void) {
   const panel = useRef<HTMLElement>(null);
   const drag = useRef<{ id: number; offset: PanelPoint } | null>(null);

@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ShieldCheck, X } from "@/icons";
-import { AnimatePresence, LayoutGroup, motion } from "motion/react";
+import { ChevronDown, ChevronLeft, ChevronRight, ShieldCheck, X } from "@/icons";
+import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { useTranslation } from "react-i18next";
 
 import { channelTranslator } from "@/channel-plugins/i18n";
@@ -27,6 +27,8 @@ export function PairingCodePopup({
   total,
   busyCode,
   error,
+  onRetry,
+  onClearError,
   onApprove,
   onDeny,
   onDismiss,
@@ -35,27 +37,37 @@ export function PairingCodePopup({
   total: number;
   busyCode: string | null;
   error: string | null;
+  onRetry?: () => void;
+  onClearError?: () => void;
   onApprove: (code: string) => void;
   onDeny?: (code: string) => void;
   onDismiss: (request: PairingRequestInfo) => void;
 }) {
   const { t } = useTranslation();
   const [value, setValue] = useState("");
+  const [selectedCode, setSelectedCode] = useState<string | null>(null);
+  const [confirmingDeny, setConfirmingDeny] = useState(false);
+  const noMatchId = useId();
+  const errorId = useId();
   const attemptedCode = useRef<string | null>(null);
-  const surfaceRef = useOverlaySurfaceRef<HTMLDivElement>("dialog");
+  const surfaceRef = useOverlaySurfaceRef<HTMLDivElement>("popup");
   const normalizedCode = normalizePairingCode(value);
   const matchedRequest = useMemo(
     () => requests.find((request) => request.code === normalizedCode) ?? null,
     [normalizedCode, requests],
   );
-  // Keep delivered and legacy requests usable even when another bot cannot reply.
   const firstRequest = requests.find((request) => (
     !request.delivery_status || request.delivery_status === "sent"
   )) ?? requests[0] ?? null;
-  const displayRequest = matchedRequest ?? firstRequest;
+  const selectedRequest = useMemo(
+    () => (selectedCode ? requests.find((request) => request.code === selectedCode) ?? null : null),
+    [requests, selectedCode],
+  );
+  const displayRequest = matchedRequest ?? selectedRequest ?? firstRequest;
+  const displayIndex = displayRequest ? Math.max(0, requests.findIndex((request) => request.code === displayRequest.code)) : 0;
   const deliveryBlocked = displayRequest?.delivery_status === "failed"
     || displayRequest?.delivery_status === "sending";
-  const expires = formatPairingExpiry(displayRequest?.expires_in_seconds);
+  const expiresLabel = formatPairingExpiryLabel(displayRequest?.expires_in_seconds, t);
   const isCompleteCode = normalizedCode.length === 9;
   const showNoMatch = isCompleteCode && !matchedRequest && !busyCode;
 
@@ -68,15 +80,45 @@ export function PairingCodePopup({
   useEffect(() => {
     if (!requests.length) {
       setValue("");
+      setSelectedCode(null);
+      setConfirmingDeny(false);
+      attemptedCode.current = null;
+      return;
+    }
+    if (attemptedCode.current && !requests.some((request) => request.code === attemptedCode.current)) {
+      setValue("");
       attemptedCode.current = null;
     }
-  }, [requests.length]);
+  }, [requests]);
 
-  if (!firstRequest) return null;
+  useEffect(() => {
+    setConfirmingDeny(false);
+  }, [displayRequest?.code]);
+
+  if (!displayRequest) return null;
 
   const senderId = displayRequest.sender_id?.trim();
   const displayChannelName = localizedPairingChannelLabel(displayRequest.channel, t);
   const snoozeLabel = t("app.pairing.snooze", { defaultValue: "Handle later" });
+  const describedBy = [showNoMatch ? noMatchId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined;
+  const retryHandler = onRetry ?? (matchedRequest ? () => onApprove(matchedRequest.code) : undefined);
+
+  const dismissRequest = (request: PairingRequestInfo) => {
+    setValue("");
+    setConfirmingDeny(false);
+    attemptedCode.current = null;
+    onDismiss(request);
+  };
+
+  const stepRequest = (delta: number) => {
+    if (requests.length <= 1) return;
+    const nextIndex = (displayIndex + delta + requests.length) % requests.length;
+    setSelectedCode(requests[nextIndex].code);
+    setValue("");
+    setConfirmingDeny(false);
+    attemptedCode.current = null;
+    onClearError?.();
+  };
 
   const codeInput = (
     <PairingCodeSlots
@@ -85,6 +127,7 @@ export function PairingCodePopup({
       matched={Boolean(matchedRequest)}
       invalid={showNoMatch}
       ariaLabel={t("app.pairing.code", { defaultValue: "Pairing code" })}
+      ariaDescribedBy={describedBy}
       onChange={(next) => {
         attemptedCode.current = null;
         setValue(formatPairingCodeInput(next));
@@ -98,8 +141,19 @@ export function PairingCodePopup({
       role="dialog"
       aria-live="polite"
       aria-label={t("app.pairing.title", { defaultValue: "Pair a chat user" })}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (confirmingDeny) {
+            setConfirmingDeny(false);
+          } else {
+            dismissRequest(displayRequest);
+          }
+        }
+      }}
       className={cn(
-        "fixed right-4 top-[calc(3.75rem+env(safe-area-inset-top))] z-[70]",
+        "fixed end-4 top-[calc(3.75rem+env(safe-area-inset-top))] z-40",
         "w-[min(calc(100vw-2rem),24rem)] rounded-modal",
         floatingSurfaceElevationClassName,
         "p-4",
@@ -136,8 +190,8 @@ export function PairingCodePopup({
               <button
                 type="button"
                 aria-label={snoozeLabel}
-                onClick={() => onDismiss(displayRequest)}
-                className="rounded-full p-1 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                onClick={() => dismissRequest(displayRequest)}
+                className="icon-action rounded-full p-1 text-muted-foreground transition hover:bg-muted hover:text-foreground"
               >
                 <X className="h-4 w-4" aria-hidden />
               </button>
@@ -160,14 +214,14 @@ export function PairingCodePopup({
           )}
 
           {!deliveryBlocked || total > 1 || onDeny ? (
-            <div className="mt-3 flex items-center justify-between gap-3 text-[12.5px] text-muted-foreground">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-muted-foreground">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
                 {(matchedRequest && busyCode === matchedRequest.code) || !deliveryBlocked ? (
                   <BlurMorph
                     contentKey={
                       matchedRequest && busyCode === matchedRequest.code
                         ? `matched:${matchedRequest.code}`
-                        : `expires:${expires}`
+                        : `expires:${expiresLabel}`
                     }
                     className="justify-start"
                   >
@@ -176,54 +230,110 @@ export function PairingCodePopup({
                         defaultValue: "Matched {{channel}}. Connecting...",
                         channel: localizedPairingChannelLabel(matchedRequest.channel, t),
                       })
-                      : t("app.pairing.expiresInline", {
-                        defaultValue: "Code expires {{expires}}.",
-                        expires,
-                      })}
+                      : expiresLabel}
                   </BlurMorph>
                 ) : null}
                 {total > 1 ? (
-                  <RollingNumber
-                    value={t("app.pairing.queueCount", {
-                      defaultValue: "{{count}} pending",
-                      count: total,
-                    })}
-                    numericValue={total}
-                    className="shrink-0"
-                  />
+                  <span className="inline-flex shrink-0 items-center gap-1">
+                    <RollingNumber
+                      value={t("app.pairing.queueCount", {
+                        defaultValue: "{{count}} pending",
+                        count: total,
+                      })}
+                      numericValue={total}
+                      className="shrink-0"
+                    />
+                    {requests.length > 1 ? (
+                      <span className="inline-flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          disabled={Boolean(busyCode)}
+                          aria-label={t("app.pairing.previousRequest", { defaultValue: "Previous pairing request" })}
+                          onClick={() => stepRequest(-1)}
+                          className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+                        >
+                          <ChevronLeft className="h-3.5 w-3.5" aria-hidden />
+                        </button>
+                        <span className="tabular-nums text-[11.5px]">
+                          {t("app.pairing.queuePosition", {
+                            defaultValue: "{{current}} / {{total}}",
+                            current: displayIndex + 1,
+                            total: requests.length,
+                          })}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={Boolean(busyCode)}
+                          aria-label={t("app.pairing.nextRequest", { defaultValue: "Next pairing request" })}
+                          onClick={() => stepRequest(1)}
+                          className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+                        >
+                          <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+                        </button>
+                      </span>
+                    ) : null}
+                  </span>
                 ) : null}
               </div>
               {onDeny ? (
-                <button
-                  type="button"
-                  disabled={Boolean(busyCode)}
-                  onClick={() => onDeny(displayRequest.code)}
-                  className="shrink-0 rounded px-1.5 py-0.5 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
-                >
-                  {t("app.pairing.deny", { defaultValue: "Deny" })}
-                </button>
+                confirmingDeny ? (
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={Boolean(busyCode)}
+                      onClick={() => setConfirmingDeny(false)}
+                      className="rounded px-1.5 py-0.5 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                    >
+                      {t("common.cancel", { defaultValue: "Cancel" })}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(busyCode)}
+                      onClick={() => {
+                        setValue("");
+                        setConfirmingDeny(false);
+                        attemptedCode.current = null;
+                        onDeny(displayRequest.code);
+                      }}
+                      className="rounded bg-destructive/12 px-2 py-0.5 text-[12px] font-medium text-destructive transition-colors hover:bg-destructive/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                    >
+                      {t("app.pairing.confirmDeny", { defaultValue: "Confirm deny" })}
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={Boolean(busyCode)}
+                    onClick={() => setConfirmingDeny(true)}
+                    className="shrink-0 rounded px-1.5 py-0.5 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                  >
+                    {t("app.pairing.deny", { defaultValue: "Deny" })}
+                  </button>
+                )
               ) : null}
             </div>
           ) : null}
 
           <AnimatedPresencePanel open={showNoMatch}>
-            <p className="mt-2 text-[12px] leading-5 text-destructive">
-              {t("app.pairing.noMatch", {
-                defaultValue: "No pending request matches this code.",
-              })}
-            </p>
+            {showNoMatch ? (
+              <p id={noMatchId} role="alert" className="mt-2 text-[12px] leading-5 text-destructive">
+                {t("app.pairing.noMatch", {
+                  defaultValue: "No pending request matches this code.",
+                })}
+              </p>
+            ) : null}
           </AnimatedPresencePanel>
 
           <AnimatedPresencePanel open={Boolean(error)}>
             {error ? (
               <div className="mt-2 space-y-2">
-                <p role="alert" className="text-[12px] leading-5 text-destructive">{error}</p>
-                {matchedRequest ? (
+                <p id={errorId} role="alert" className="text-[12px] leading-5 text-destructive">{error}</p>
+                {retryHandler ? (
                   <Button
                     variant="outline"
                     size="sm"
                     disabled={Boolean(busyCode)}
-                    onClick={() => onApprove(matchedRequest.code)}
+                    onClick={retryHandler}
                   >
                     {t("common.retry", { defaultValue: "Retry" })}
                   </Button>
@@ -313,7 +423,7 @@ function PairingDetailsDisclosure({
       </summary>
       {allowed ? (
         mounted ? (
-          <motion.div
+          <m.div
             initial={{ height: 0, opacity: 0, y: -4 }}
             animate={open ? { height: "auto", opacity: 1, y: 0 } : { height: 0, opacity: 0, y: -4 }}
             transition={{ duration: 0.22, ease: MOTION_EASE }}
@@ -323,7 +433,7 @@ function PairingDetailsDisclosure({
             className="overflow-hidden"
           >
             {children}
-          </motion.div>
+          </m.div>
         ) : null
       ) : (
         children
@@ -338,6 +448,7 @@ function PairingCodeSlots({
   matched,
   invalid,
   ariaLabel,
+  ariaDescribedBy,
   onChange,
 }: {
   value: string;
@@ -345,6 +456,7 @@ function PairingCodeSlots({
   matched: boolean;
   invalid: boolean;
   ariaLabel: string;
+  ariaDescribedBy?: string;
   onChange: (value: string) => void;
 }) {
   const allowed = useMotionAllowed();
@@ -385,7 +497,7 @@ function PairingCodeSlots({
         {allowed ? (
           <AnimatePresence mode="popLayout" initial={false}>
             {char ? (
-              <motion.span
+              <m.span
                 key={`char-${char}`}
                 initial={{ opacity: 0, scale: 0.65, y: 3, filter: "blur(2px)" }}
                 animate={{ opacity: 1, scale: 1, y: 0, filter: "blur(0px)" }}
@@ -393,9 +505,9 @@ function PairingCodeSlots({
                 transition={MOTION_SPRINGS.snappy}
               >
                 {char}
-              </motion.span>
+              </m.span>
             ) : highlighted ? (
-              <motion.span
+              <m.span
                 key="caret"
                 aria-hidden
                 initial={{ opacity: 0 }}
@@ -410,9 +522,9 @@ function PairingCodeSlots({
                 className="pointer-events-none h-4 w-[1.5px] rounded-full bg-foreground/75"
               />
             ) : (
-              <motion.span key="empty" className="select-none">
+              <m.span key="empty" className="select-none">
                 {" "}
-              </motion.span>
+              </m.span>
             )}
           </AnimatePresence>
         ) : (
@@ -432,7 +544,7 @@ function PairingCodeSlots({
     }
 
     return (
-      <motion.div
+      <m.div
         key={index}
         className={slotClassName}
         animate={celebrating
@@ -449,7 +561,7 @@ function PairingCodeSlots({
           : MOTION_SPRINGS.snappy}
       >
         {content}
-      </motion.div>
+      </m.div>
     );
   };
 
@@ -466,6 +578,8 @@ function PairingCodeSlots({
         ref={inputRef}
         value={value}
         aria-label={ariaLabel}
+        aria-invalid={invalid || undefined}
+        aria-describedby={ariaDescribedBy}
         inputMode="text"
         autoCapitalize="characters"
         autoComplete="off"
@@ -531,9 +645,24 @@ function pairingChannelPresentation(channel: string) {
   };
 }
 
-function formatPairingExpiry(seconds: number | null | undefined): string {
-  if (seconds == null) return "soon";
-  if (seconds <= 0) return "expired";
-  if (seconds < 60) return `${seconds}s`;
-  return `${Math.ceil(seconds / 60)} min`;
+function formatPairingExpiryLabel(
+  seconds: number | null | undefined,
+  t: ReturnType<typeof useTranslation>["t"],
+): string {
+  if (seconds == null) {
+    return t("app.pairing.expiresInline", {
+      defaultValue: "Code expires {{expires}}.",
+      expires: t("app.pairing.expiresSoon", { defaultValue: "soon" }),
+    });
+  }
+  if (seconds <= 0) {
+    return t("app.pairing.codeExpired", { defaultValue: "Pairing code expired." });
+  }
+  const expires = seconds < 60
+    ? t("app.pairing.expiresSeconds", { defaultValue: "{{count}}s", count: seconds })
+    : t("app.pairing.expiresMinutes", { defaultValue: "{{count}} min", count: Math.ceil(seconds / 60) });
+  return t("app.pairing.expiresInline", {
+    defaultValue: "Code expires {{expires}}.",
+    expires,
+  });
 }

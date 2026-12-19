@@ -1,5 +1,3 @@
-"""Native isolation at the public exec boundary, using synthetic canaries only."""
-
 import os
 import re
 import shlex
@@ -71,6 +69,16 @@ async def test_sandboxed_shell_preserves_ordinary_bash_commands(tmp_path, monkey
     tool = ExecTool(working_dir=str(tmp_path), sandbox=BACKEND)
     result = await tool.execute(command="items=(hello world); printf '%s' \"${items[1]}\"", shell="bash")
     assert result.startswith("world\nExit code: 0\n"), result
+
+
+async def test_sandbox_exports_default_path_to_shell_children(tmp_path, monkeypatch):
+    media = tmp_path / "media"
+    media.mkdir()
+    monkeypatch.setattr("nanobot.execution.sandbox.get_media_dir", lambda: media)
+    tool = ExecTool(working_dir=str(tmp_path), sandbox=BACKEND)
+    result = await tool.execute(command="printenv PATH", yield_time_ms=5000)
+    assert "Exit code: 0" in result, result
+    assert "/usr/local/bin" in result.splitlines()[0].split(os.pathsep)
 
 
 async def test_configured_path_cannot_replace_sandbox_launcher(tmp_path, monkeypatch):

@@ -8,6 +8,7 @@ from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY
 from nanobot.session.manager import SessionManager
 from nanobot.session.model_selection import SessionModelPreset
 from nanobot.session.recovery import recovery_state_from_metadata
+from nanobot.session.types import PARENT_SESSION_KEY
 from nanobot.webui.metadata import WEBUI_PRESET_DRAFT_KEY
 from nanobot.webui.session_identity import is_webui_session_key
 
@@ -21,7 +22,6 @@ _MAX_INDEXED_WORKSPACE_SCOPE_BYTES = 4096
 
 
 def conversation_activity_ms(row: dict[str, Any]) -> int:
-    """The last interaction, not the last title or metadata edit."""
     return max(int(_timestamp(row["visible_updated_at"]) * 1000), row["history_updated_at_ms"] or 0)
 
 
@@ -33,7 +33,6 @@ def list_webui_sessions(
     session_manager: SessionManager,
     stored_sessions: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Read one database snapshot; no display files or sidebar sidecar cache."""
     stored = session_manager.list_session_metadata() if stored_sessions is None else stored_sessions
     rows: list[dict[str, Any]] = []
     for row in stored:
@@ -46,7 +45,6 @@ def list_webui_sessions(
         item = {
             "key": row["key"], "created_at": row["created_at"], "archived": bool(row["archived"]),
             "updated_at": _latest_updated_at(row["visible_updated_at"], activity) or row["updated_at"],
-            "conversation_activity_ms": conversation_activity_ms(row) or None,
             "title": row["title"], "preview": row["preview"],
             "model_preset": selection.base_preset,
             "model_options": selection.overrides.to_dict(),
@@ -57,12 +55,13 @@ def list_webui_sessions(
             item.update(_indexed_workspace_scope_fields(metadata))
             if (recovery := recovery_state_from_metadata(metadata)) is not None:
                 item["recovery_state"] = recovery
+            if isinstance(parent_key := metadata.get(PARENT_SESSION_KEY), str) and parent_key:
+                item["parent_session_key"] = parent_key
         rows.append(item)
     return sorted(rows, key=lambda row: row.get("updated_at", ""), reverse=True)
 
 
 def indexed_workspace_scope(row: dict[str, Any]) -> tuple[bool, object]:
-    """Return the cached sidebar scope value while preserving missing vs null."""
     return (
         row.get(_WORKSPACE_SCOPE_PRESENT_FIELD) is True,
         cast(object, row.get(_WORKSPACE_SCOPE_VALUE_FIELD)),
@@ -93,7 +92,6 @@ def _indexed_workspace_scope_fields(metadata: object) -> dict[str, object]:
             for key in _INDEXED_WORKSPACE_SCOPE_KEYS
             if key in scope_data
         }
-        # Fast path for the common case (3 primitive strings/bools): avoid JSON round-trip.
         if all(
             v is None or isinstance(v, (str, bool, int, float))
             for v in recognized.values()

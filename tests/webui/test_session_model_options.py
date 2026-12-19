@@ -1,5 +1,3 @@
-"""Session choices travel through authenticated ordinary messages."""
-
 import asyncio
 import json
 from dataclasses import dataclass, field
@@ -160,7 +158,6 @@ class RecordingProvider(LLMProvider):
 
 
 async def test_admission_validation_draft_persistence_and_settings_projection(gateway):
-    # Invalid model_options reject before admitting session
     for value in (
         None, [], False, {"extra_body": {}}, {"codex_fast_mode": 1},
         {"reasoning_effort": " high"}, {"reasoning_effort": "high\nlow"},
@@ -170,7 +167,6 @@ async def test_admission_validation_draft_persistence_and_settings_projection(ga
         assert gateway.bus.inbound_size == 0, f"value={value!r}"
         assert await gateway.sessions.state.read_metadata("websocket:invalid-chat") is None, f"value={value!r}"
 
-    # Only trusted webui connections can select options
     for audience, fields in ((None, {}), ("client", {}), ("webui", {"webui": False})):
         connection = await gateway.send(
             connection=gateway.connection(audience), chat_id="untrusted-chat", model_options={}, **fields,
@@ -179,7 +175,6 @@ async def test_admission_validation_draft_persistence_and_settings_projection(ga
         assert gateway.bus.inbound_size == 0, f"audience={audience!r}, fields={fields!r}"
         assert await gateway.sessions.state.read_metadata("websocket:untrusted-chat") is None
 
-    # Draft then ordinary send persists and projects choices without mutating config
     before = gateway.path.read_bytes()
     connection = gateway.connection()
     await gateway.channel._dispatch_envelope(connection, "test-client", {"type": "new_chat"})
@@ -211,7 +206,6 @@ async def test_admission_validation_draft_persistence_and_settings_projection(ga
     assert gateway.path.read_bytes() == before
     assert provider.generation.reasoning_effort == "high"
 
-    # Settings payload describes codex_fast_mode defaults and reasoning_effort values per preset
     settings_config = Config.model_validate({
         "agents": {"defaults": {"model": "gpt-5.6-sol", "provider": "openai_codex"}},
         "providers": {"openai_codex": {"extra_body": {"service_tier": "priority"}}},
@@ -241,7 +235,6 @@ async def test_admission_validation_draft_persistence_and_settings_projection(ga
 
 
 async def test_selection_inheritance_isolation_capture_and_commands(gateway):
-    # Missing preserves selection, partial override inherits, empty resets, sessions are isolated
     provider = RecordingProvider()
     loop = gateway.loop(provider)
     choice = ModelOptions("future-effort", True)
@@ -255,7 +248,6 @@ async def test_selection_inheritance_isolation_capture_and_commands(gateway):
         ("high", ModelOptions(codex_fast_mode=False)), ("high", ModelOptions()),
     ]
 
-    # Each admitted input keeps its own choices before runtime capture
     first = await gateway.incoming(chat_id="capture", model_options=ModelOptions("low", True).to_dict())
     second = await gateway.incoming(chat_id="capture", model_options=ModelOptions("high", False).to_dict())
     capture_loop = gateway.loop(RecordingProvider())
@@ -267,7 +259,6 @@ async def test_selection_inheritance_isolation_capture_and_commands(gateway):
     assert capture_loop.llm_runtime().generation.reasoning_effort == "high"
     assert capture_loop.llm_runtime().model_options == ModelOptions()
 
-    # Shell and slash commands do not consume composer choices
     saved_options = ModelOptions("max", True)
     for i, (content, fields) in enumerate([
         ("!echo synthetic", {"user_shell": True}),
@@ -285,7 +276,6 @@ async def test_selection_inheritance_isolation_capture_and_commands(gateway):
 
 
 async def test_preset_switch_ordering_reload_and_fallback(gateway, tmp_path):
-    # Pending preset switch and messages save choices in execution order
     for switch_first in (True, False):
         order_chat = f"order-{switch_first}"
         provider = RecordingProvider()
@@ -304,7 +294,6 @@ async def test_preset_switch_ordering_reload_and_fallback(gateway, tmp_path):
             "deep", choice if switch_first else ModelOptions(),
         ), f"switch_first={switch_first}"
 
-    # Reload recovers last used choices and preset switch clears both overrides
     options = ModelOptions("max", "ultrafast")
     await gateway.run(gateway.loop(RecordingProvider()), chat_id="reload", model_options=options.to_dict())
     fresh = SessionManager(gateway.config.workspace_path, sessions_root=tmp_path / "sessions")
@@ -325,7 +314,6 @@ async def test_preset_switch_ordering_reload_and_fallback(gateway, tmp_path):
         await fresh.state.aclose()
         await other.state.aclose()
 
-    # Fallback provider uses its own preset settings, not primary options
     primary, fallback = RecordingProvider(error=True), RecordingProvider()
     wrapped = FallbackProvider(primary, [gateway.config.model_presets["deep"]], lambda _: fallback)
     fb_options = ModelOptions("max", True)

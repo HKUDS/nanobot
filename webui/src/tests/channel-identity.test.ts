@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { channelFieldInputType } from "@/channel-plugins/catalog";
 import {
   channelIsRunning,
   channelSetup,
@@ -48,10 +49,12 @@ describe("channelSetup", () => {
     ] } }), "zh-CN");
     expect(setup.fields?.[0]?.options).toEqual([
       { value: "", label: "默认" },
-      { value: "true", label: "True" },
-      { value: "false", label: "False" },
+      { value: "true", label: "开启" },
+      { value: "false", label: "关闭" },
     ]);
+    expect(setup.fields?.[0]?.control).toBeUndefined();
     expect(setup.fields?.[1]?.options?.map((option) => option.value)).toEqual(["true", "false"]);
+    expect(setup.fields?.[1]?.control).toBe("switch");
   });
 
   it("builds editable fields for a plugin-owned backend contract", () => {
@@ -169,6 +172,33 @@ describe("channelSetup", () => {
       receiving: "Receiving mail",
       sending: "Sending mail",
     });
+  });
+
+  it("avoids false email/url input types on list and mailbox fields and preserves custom boolean radios", () => {
+    expect(channelFieldInputType("postActionMoveMailbox", "string")).toBeUndefined();
+    expect(channelFieldInputType("trustedServiceUrlHosts", "list")).toBeUndefined();
+    expect(channelFieldInputType("fromAddress", "string")).toBe("email");
+    expect(channelFieldInputType("baseUrl", "string")).toBe("url");
+    expect(channelFieldInputType("streamingInterval", "float")).toBe("number");
+
+    const emailSetup = channelSetup(feature({
+      name: "email",
+      display_name: "Email",
+      webui: "webui/index.ts",
+      setup: {
+        fields: [
+          { key: "channels.email.consentGranted", field: "consentGranted", kind: "bool", choices: [], required: true },
+          { key: "channels.email.verifyDkim", field: "verifyDkim", kind: "bool", choices: [], required: false },
+        ],
+      },
+    }));
+    expect(emailSetup.fields?.[0]?.control).toBeUndefined();
+    expect(emailSetup.fields?.[1]?.control).toBe("switch");
+
+    const zhPlugin = channelSetup(feature({
+      setup: { fields: [], official_url: "https://plugin.example/setup" },
+    }), "zh-CN");
+    expect(zhPlugin.officialLabel).toBe("打开官方配置");
   });
 });
 

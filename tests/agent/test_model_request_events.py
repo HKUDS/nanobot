@@ -28,7 +28,6 @@ def spec(provider, sink, **kwargs):
 
 @pytest.mark.asyncio
 async def test_request_lifecycle_ordering_cancellation_rejection_and_failure(monkeypatch):
-    # 1. Started event arrives before runner finishes and cancellation is terminal
     events = []
     entered = asyncio.Event()
     block = asyncio.Event()
@@ -56,7 +55,6 @@ async def test_request_lifecycle_ordering_cancellation_rejection_and_failure(mon
     assert [e.sequence for e in requests] == [1, 2]
     assert requests[1].usage is None
 
-    # 2. Started event identifies exact response_input_ids across injected follow-ups
     requests = []
     pending = []
 
@@ -81,7 +79,7 @@ async def test_request_lifecycle_ordering_cancellation_rejection_and_failure(mon
             assert "second question" not in user_prompt
             assert started.response_input_ids == ("a",)
             return LLMResponse(content="first answer")
-        assert "first question" in user_prompt  # Prior input is still context, not a response target.
+        assert "first question" in user_prompt
         assert "second question" in user_prompt and "third question" in user_prompt
         assert started.response_input_ids == ("b", "c")
         return LLMResponse(content="follow-up answer")
@@ -97,7 +95,6 @@ async def test_request_lifecycle_ordering_cancellation_rejection_and_failure(mon
     answers = [m for m in result.messages if m["role"] == "assistant"]
     assert [m["_meta"]["response_input_ids"] for m in answers] == [["a"], ["b", "c"]]
 
-    # 3. Context-window rejected prompt never starts a model request
     with monkeypatch.context() as mp:
         events = []
         mp.setattr(
@@ -113,7 +110,6 @@ async def test_request_lifecycle_ordering_cancellation_rejection_and_failure(mon
         provider.chat_stream_with_retry.assert_not_awaited()
         assert not any(isinstance(event, ModelRequestEvent) for event in events)
 
-    # 4. Error response and raised exception each emit one terminal failed event
     for response in (LLMResponse(content="error", finish_reason="error"), RuntimeError("failure")):
         events = []
         provider = MagicMock()
@@ -125,7 +121,6 @@ async def test_request_lifecycle_ordering_cancellation_rejection_and_failure(mon
         assert [e.phase for e in requests] == ["started", "failed"], response
         assert requests[-1].usage is None
 
-    # 5. Prepared request observers run before started event and provider, tolerating broken hooks
     order = []
 
     class Observer(AgentHook):
@@ -152,7 +147,6 @@ async def test_request_lifecycle_ordering_cancellation_rejection_and_failure(mon
     assert result.final_content == "done"
     assert order == ["observer", "started", "provider", "completed"]
 
-    # 6. Suppressed task cancellation before/after _invoke_model stops without orphan events
     events = []
     observer_calls = []
 
@@ -214,7 +208,6 @@ async def test_request_lifecycle_ordering_cancellation_rejection_and_failure(mon
 
 @pytest.mark.asyncio
 async def test_request_usage_streaming_recovery_bounding_and_missing_measurement():
-    # 1. Completed request usage is visible while tool is still blocked
     events = []
     entered = asyncio.Event()
     release = asyncio.Event()
@@ -253,7 +246,6 @@ async def test_request_usage_streaming_recovery_bounding_and_missing_measurement
     assert requests[0].request_id != requests[2].request_id
     assert requests[-1].usage == usage + usage
 
-    # 2. Live round usage folds recovery before tool finishes
     req_events = []
     entered = asyncio.Event()
     release = asyncio.Event()
@@ -289,7 +281,6 @@ async def test_request_usage_streaming_recovery_bounding_and_missing_measurement
     assert req_events[-1].usage == result.usage
     assert [u.input_tokens for u in result.round_usages] == [30, 30]
 
-    # 3. Snapshots bound round_usages window (8) without losing cumulative usage
     events = []
     provider = MagicMock()
     provider.chat_stream_with_retry = AsyncMock(side_effect=[
@@ -308,7 +299,6 @@ async def test_request_usage_streaming_recovery_bounding_and_missing_measurement
     assert completed[-1].usage == result.usage
     assert len(result.round_usages) == 10
 
-    # 4. Request without usage does not reuse previous request_usage measurement
     req_events = []
     provider = MagicMock()
     provider.chat_stream_with_retry = AsyncMock(side_effect=[
@@ -327,7 +317,6 @@ async def test_request_usage_streaming_recovery_bounding_and_missing_measurement
 
 @pytest.mark.asyncio
 async def test_tool_call_progress_concurrency_and_cancellation():
-    # 1. Individual concurrent tool emits end before blocked sibling
     emitted = []
     settled = []
     fast_finished = asyncio.Event()
@@ -363,7 +352,6 @@ async def test_tool_call_progress_concurrency_and_cancellation():
     assert [completed.result for completed in settled] == ["slow", "fast"]
     assert [(e["call_id"], e["phase"]) for e in emitted].count(("fast", "end")) == 1
 
-    # 2. Tool cancellation closes started call without masking CancelledError
     emitted = []
     entered = asyncio.Event()
     tools = MagicMock()

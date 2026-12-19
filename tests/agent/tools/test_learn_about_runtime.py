@@ -3,6 +3,7 @@ from dataclasses import replace
 import pytest
 
 from nanobot.agent.tools.context import RequestContext, request_context
+from nanobot.config.schema import ToolsConfig
 
 
 @pytest.mark.asyncio
@@ -30,8 +31,9 @@ async def test_inspection_uses_current_session_runtime_and_request(loop_factory)
 
 @pytest.mark.asyncio
 async def test_dot_paths_are_confined_to_public_snapshot(loop_factory):
-    loop = loop_factory()
-    loop.web_config.search.api_key = "do-not-expose"
+    tools_config = ToolsConfig()
+    loop = loop_factory(tools_config=tools_config)
+    tools_config.web.search.api_key = "do-not-expose"
     for key in ("web_config.search", "exec_config", "tool_names"):
         result = await loop.tools.execute("learn_about_runtime", {"key": key})
         assert not result.startswith("Error")

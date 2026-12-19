@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useTranslation } from "react-i18next";
 
 import type {
@@ -27,6 +27,7 @@ import {
 import { Search, X } from "@/icons";
 import { loadLocaleResources } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 
 const HEIGHT_SPRING = {
   type: "spring",
@@ -61,6 +62,7 @@ export function SettingsSidebarSearch({
   const { t, i18n } = useTranslation();
   const motionAllowed = useMotionAllowed();
   const pillId = useId();
+  const listboxId = `${pillId}-listbox`;
   const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState("");
   const [committedQuery, setCommittedQuery] = useState("");
@@ -71,6 +73,8 @@ export function SettingsSidebarSearch({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listMeasureRef = useRef<HTMLUListElement | null>(null);
+  const optionRefs = useRef(new Map<string, HTMLButtonElement>());
+  const keyboardNavRef = useRef(false);
   const jumpingRef = useRef(false);
 
   const locale = i18n.resolvedLanguage ?? i18n.language ?? "en";
@@ -98,8 +102,17 @@ export function SettingsSidebarSearch({
     return idx >= 0 ? idx : 0;
   }, [activeId, matches]);
 
-  // Measure the inner list height so the floating popup container smoothly springs
-  // between heights as results narrow or expand during typing.
+  const optionId = (index: number) => `${pillId}-option-${index}`;
+  const activeDescendantId = hasMatches && activeIndex >= 0 ? optionId(activeIndex) : undefined;
+
+  useEffect(() => {
+    if (!hasMatches || activeIndex < 0 || !keyboardNavRef.current) return;
+    keyboardNavRef.current = false;
+    const activeItem = matches[activeIndex];
+    if (!activeItem) return;
+    optionRefs.current.get(activeItem.id)?.scrollIntoView?.({ block: "nearest" });
+  }, [activeIndex, hasMatches, matches]);
+
   useLayoutEffect(() => {
     if (!hasMatches) {
       setListHeight(null);
@@ -143,7 +156,7 @@ export function SettingsSidebarSearch({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing || composingRef.current) return;
+    if (event.nativeEvent.isComposing || composingRef.current || event.keyCode === 229) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -154,11 +167,17 @@ export function SettingsSidebarSearch({
     if (event.key === "ArrowDown") {
       event.preventDefault();
       const next = matches[(activeIndex + 1) % matches.length];
-      if (next) setActiveId(next.id);
+      if (next) {
+        keyboardNavRef.current = true;
+        setActiveId(next.id);
+      }
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
       const next = matches[(activeIndex - 1 + matches.length) % matches.length];
-      if (next) setActiveId(next.id);
+      if (next) {
+        keyboardNavRef.current = true;
+        setActiveId(next.id);
+      }
     } else if (event.key === "Enter" && matches[activeIndex]) {
       event.preventDefault();
       choose(matches[activeIndex]);
@@ -169,7 +188,7 @@ export function SettingsSidebarSearch({
   const placeholder = t("settings.search.placeholder");
 
   const resultsList = (
-    <motion.div
+    <m.div
       initial={false}
       animate={
         motionAllowed && listHeight !== null
@@ -181,20 +200,30 @@ export function SettingsSidebarSearch({
     >
       <ul
         ref={listMeasureRef}
+        id={listboxId}
         role="listbox"
         aria-label={triggerLabel}
         className="relative max-h-64 overflow-y-auto p-1"
       >
+        <Scrollbar compact />
         <AnimatePresence initial={false} mode="popLayout">
           {matches.map((item, index) => {
             const active = index === activeIndex;
             const rowContent = (
               <button
+                ref={(node) => {
+                  if (node) optionRefs.current.set(item.id, node);
+                  else optionRefs.current.delete(item.id);
+                }}
+                id={optionId(index)}
                 type="button"
                 role="option"
                 aria-selected={active}
                 onMouseDown={(event) => event.preventDefault()}
-                onMouseEnter={() => setActiveId(item.id)}
+                onMouseEnter={() => {
+                  keyboardNavRef.current = false;
+                  setActiveId(item.id);
+                }}
                 onClick={() => choose(item)}
                 className={cn(
                   "relative flex h-8 w-full items-center justify-between gap-3 rounded-lg px-2.5 text-left text-[13px] leading-5 transition-colors",
@@ -205,7 +234,7 @@ export function SettingsSidebarSearch({
                 )}
               >
                 {motionAllowed && active ? (
-                  <motion.span
+                  <m.span
                     layoutId={`settings-search-pill-${pillId}`}
                     aria-hidden
                     transition={MOTION_SPRINGS.snappy}
@@ -220,12 +249,13 @@ export function SettingsSidebarSearch({
             );
 
             if (!motionAllowed) {
-              return <li key={item.id}>{rowContent}</li>;
+              return <li key={item.id} role="none">{rowContent}</li>;
             }
 
             return (
-              <motion.li
+              <m.li
                 key={item.id}
+                role="none"
                 layout="position"
                 initial={{ opacity: 0, y: -4 }}
                 animate={{ opacity: 1, y: 0, transition: ITEM_ENTER_TRANSITION }}
@@ -233,12 +263,12 @@ export function SettingsSidebarSearch({
                 transition={{ layout: MOTION_SPRINGS.smooth }}
               >
                 {rowContent}
-              </motion.li>
+              </m.li>
             );
           })}
         </AnimatePresence>
       </ul>
-    </motion.div>
+    </m.div>
   );
 
   const updateQuery = (nextValue: string) => {
@@ -260,7 +290,7 @@ export function SettingsSidebarSearch({
   };
 
   const searchInputRow = (
-    <motion.div
+    <m.div
       initial={motionAllowed && !mobile ? { width: 36, opacity: 0.75 } : false}
       animate={motionAllowed && !mobile ? { width: "100%", opacity: 1 } : undefined}
       transition={MOTION_SPRINGS.smooth}
@@ -270,6 +300,11 @@ export function SettingsSidebarSearch({
       <input
         ref={inputRef}
         type="text"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={hasMatches}
+        aria-controls={hasMatches ? listboxId : undefined}
+        aria-activedescendant={activeDescendantId}
         aria-label={triggerLabel}
         placeholder={placeholder}
         value={query}
@@ -286,7 +321,7 @@ export function SettingsSidebarSearch({
       />
       <AnimatePresence initial={false}>
         {query ? (
-          <motion.button
+          <m.button
             key="clear"
             type="button"
             tabIndex={-1}
@@ -305,10 +340,10 @@ export function SettingsSidebarSearch({
             className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
           >
             <X className="h-3 w-3" aria-hidden />
-          </motion.button>
+          </m.button>
         ) : null}
       </AnimatePresence>
-    </motion.div>
+    </m.div>
   );
 
   const iconTrigger = (
@@ -353,7 +388,7 @@ export function SettingsSidebarSearch({
           {searchInputRow}
           <AnimatePresence initial={false}>
             {hasMatches ? (
-              <motion.div
+              <m.div
                 key="mobile-results"
                 initial={motionAllowed ? { opacity: 0, height: 0 } : false}
                 animate={motionAllowed ? { opacity: 1, height: "auto" } : undefined}
@@ -362,7 +397,7 @@ export function SettingsSidebarSearch({
                 className="mt-1 overflow-hidden"
               >
                 {resultsList}
-              </motion.div>
+              </m.div>
             ) : null}
           </AnimatePresence>
         </PopoverContent>

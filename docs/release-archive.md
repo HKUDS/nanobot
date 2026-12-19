@@ -6,6 +6,7 @@ For tagged releases, see [GitHub Releases](https://github.com/HKUDS/nanobot/rele
 
 ## Highlights
 
+- **2026-12-15** 🚀 Released [v0.5.1](https://github.com/HKUDS/nanobot/releases/tag/v0.5.1), with less repeated work in long conversations, offline token counting, and better recovery of in-progress replies when the WebUI reconnects.
 - **2026-10-28** 🚀 Released [v0.4.0](https://github.com/HKUDS/nanobot/releases/tag/v0.4.0), with remote WebUI connections, SQLite conversation storage, richer attachments and diagrams, and expanded channel support.
 - **2026-10-27** 🗂️ Batch topic archiving and clearer WebUI mentions; reply text streamed before model failures is retained for later context.
 - **2026-10-26** 🧰 WebUI `!` shell-command completion and literal output; delegated tasks and their details stay within reach.

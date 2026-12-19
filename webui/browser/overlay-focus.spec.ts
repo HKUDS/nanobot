@@ -13,7 +13,6 @@ async function withOverlayFocusPage(browser: Browser, baseURL: string | undefine
 }
 
 async function armFocusCleanup(page: Page) {
-  // The outer overlay owns the focus scope; pickers can contain nested listboxes.
   await page.locator('[role="dialog"], [role="menu"], [role="listbox"]').first().evaluate(node => {
     document.documentElement.removeAttribute("data-overlay-focus-settled");
     node.addEventListener("focusScope.autoFocusOnUnmount", () => {
@@ -58,7 +57,6 @@ test("model picker handles outside click, selection, Escape, flipped entry, mana
   await withOverlayFocusPage(browser, baseURL, async (page) => {
     await page.setViewportSize({ width: 390, height: 720 });
     const trigger = page.getByRole("button", { name: "First model", exact: true });
-    // Leave no room above the trigger so the preferred top placement must flip.
     await trigger.evaluate(node => Object.assign(node.style, { position: "fixed", top: "4px" }));
     await page.evaluate(() => {
       document.addEventListener("animationstart", event => {
@@ -198,7 +196,7 @@ test("prompt search shortcut, prompt search button, and workspace picker restore
     const composer = page.getByRole("textbox", { name: "Composer draft" });
     await composer.click();
     await page.keyboard.press("Control+f");
-    await expect(page.getByRole("textbox", { name: "Search messages" })).toBeFocused();
+    await expect(page.getByRole("combobox", { name: "Search messages" })).toBeFocused();
     await page.getByRole("dialog").evaluate(async (node) => { await Promise.all(node.getAnimations().map((animation) => animation.finished)); });
     await settleClose(page, () => page.keyboard.press("Escape"));
     await expect(composer).toBeFocused();
@@ -212,7 +210,7 @@ test("prompt search shortcut, prompt search button, and workspace picker restore
     await expect(trigger).toBeFocused();
     await page.keyboard.press("Space");
     const dialog = page.getByRole("dialog");
-    const input = dialog.getByRole("textbox", { name: "Search messages" });
+    const input = dialog.getByRole("combobox", { name: "Search messages" });
     await expect(input).toBeFocused();
     await expect(input).toHaveAttribute("placeholder", "Search messages");
     await input.fill("budget");

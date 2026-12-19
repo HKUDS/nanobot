@@ -33,8 +33,6 @@ class LinearWorkspaceProfile(TypedDict):
 
 
 class LinearApiError(RuntimeError):
-    """Linear returned a transport, authentication, or GraphQL error."""
-
     def __init__(
         self,
         message: str,
@@ -119,13 +117,10 @@ class LinearClient:
         return await self._graphql_with_token(installation.access_token, query, variables)
 
     async def workspace_profile(self, organization_id: str) -> LinearWorkspaceProfile:
-        """Optional display metadata must not race token rotation for real agent work."""
         installation = self.state.installation(organization_id)
         if (installation is None or installation.oauth_client_id != self.config.client_id
                 or installation.expires_at <= time.time()):
             raise LinearApiError("No current Linear authorization for workspace profile")
-        # Cosmetic prefetch never refreshes credentials. A failed/expired read uses
-        # the UI fallback and can be retried after normal channel work refreshes OAuth.
         data = await self._graphql_with_token(
             installation.access_token,
             "query NanobotWorkspaceProfile { organization { id logoUrl } }",
@@ -140,12 +135,6 @@ class LinearClient:
     async def list_members(
         self, organization_id: str, *, user_id: str | None = None,
     ) -> list[LinearMember]:
-        """Read active humans in teams visible to this app, never workspace-wide users.
-
-        A filtered lookup is also used at request admission: departed members and
-        revoked team access must not keep working through old local approvals.
-        No stale directory cache is used to authorize a request.
-        """
         teams = await self._connection_nodes(
             organization_id,
             """query NanobotMemberTeams($after: String) {
@@ -251,7 +240,6 @@ class LinearClient:
             raise LinearApiError("Linear did not accept the agent activity")
 
     async def revoke_installation(self, installation: LinearInstallation) -> None:
-        """Revoke both tokens for an installation before removing local state."""
         tokens = (
             (installation.access_token, "access_token"),
             (installation.refresh_token, "refresh_token"),
@@ -270,8 +258,7 @@ class LinearClient:
                 raise LinearApiError(
                     f"Linear authorization revocation failed: {exc}", retryable=True
                 ) from exc
-            # Linear returns 400/401 for tokens that are already unusable. In
-            # either case there is no remaining credential for nanobot to keep.
+            # Linear can return 400 or 401 when the token is already unusable.
             if response.status_code not in {200, 400, 401}:
                 raise LinearApiError(
                     f"Linear authorization revocation failed with HTTP {response.status_code}",
@@ -280,7 +267,6 @@ class LinearClient:
                 )
 
     async def upload_file(self, organization_id: str, file_path: Path) -> str:
-        """Upload a local outbound attachment and return its Linear asset URL."""
         try:
             size = file_path.stat().st_size
         except OSError as exc:
@@ -351,7 +337,6 @@ class LinearClient:
         *,
         max_bytes: int = MAX_DOWNLOAD_BYTES,
     ) -> tuple[bytes, str]:
-        """Download one authenticated Linear storage object with a bounded size."""
         if max_bytes <= 0 or max_bytes > MAX_DOWNLOAD_BYTES:
             raise LinearApiError("Invalid Linear attachment download limit")
         parsed = httpx.URL(url)
@@ -463,8 +448,6 @@ class LinearClient:
                     "Refreshed Linear authorization is missing required scope(s): "
                     + ", ".join(sorted(missing_scopes))
                 )
-            # Other clients/processes can remove, reauthorize or rotate this grant
-            # while the HTTP request is in flight. Never persist or use a stale result.
             if not self.state.refresh_installation(installation, refreshed):
                 raise LinearApiError(
                     "Linear authorization changed during token refresh; retry the request",

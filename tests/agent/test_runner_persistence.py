@@ -19,7 +19,6 @@ async def test_tool_result_offload_normalization_and_preview_budgets(tmp_path):
     from nanobot.agent.tools.search import GrepTool
     from nanobot.utils.helpers import maybe_persist_tool_result
 
-    # 1. Unrecognized result list blocks are not partially offloaded
     for idx, invalid_block in enumerate([42, ["nested"], {}, {"type": "text", "text": 42}]):
         case_dir = tmp_path / f"invalid_{idx}"
         case_dir.mkdir()
@@ -31,7 +30,6 @@ async def test_tool_result_offload_normalization_and_preview_budgets(tmp_path):
         assert ContextGovernor.normalize_tool_result(config, "call", "custom", result) is result
         assert list(case_dir.iterdir()) == []
 
-    # 2. Offload preview uses budget and retains both head and tail
     content = "FIRST MATCH\n" + "x" * 20000 + "\n(use offset=250 to continue)"
     for budget in (2048, 16000):
         case_dir = tmp_path / f"budget_{budget}"
@@ -43,7 +41,6 @@ async def test_tool_result_offload_normalization_and_preview_budgets(tmp_path):
         assert "Read the saved file" in result
         assert (case_dir / ".nanobot/tool-results/search/call.txt").read_text(encoding="utf-8") == content
 
-    # 3. Tiny budget keeps complete readable reference and is idempotent
     tiny_dir = tmp_path / "tiny"
     tiny_dir.mkdir()
     tools = ToolRegistry()
@@ -72,7 +69,6 @@ async def test_tool_result_offload_normalization_and_preview_budgets(tmp_path):
             assert preview.startswith(content[0]) and preview.endswith(content[-1])
         assert ContextGovernor.normalize_tool_result(config, call_id, "exec", preview) == preview
 
-    # 4. Grep page survives default result normalization without offloading
     grep_dir = tmp_path / "grep"
     grep_dir.mkdir()
     (grep_dir / "source.txt").write_text(
@@ -93,7 +89,6 @@ async def test_tool_result_offload_normalization_and_preview_budgets(tmp_path):
 def test_persist_tool_result_pruning_atomicity_and_cleanup_errors(monkeypatch, tmp_path):
     from nanobot.utils.helpers import maybe_persist_tool_result
 
-    # 1. Prunes old session buckets, retains recent buckets, leaves no temp files
     prune_dir = tmp_path / "prune"
     prune_dir.mkdir()
     root = prune_dir / ".nanobot" / "tool-results"
@@ -118,7 +113,6 @@ def test_persist_tool_result_pruning_atomicity_and_cleanup_errors(monkeypatch, t
     assert (root / "current_session" / "call_big.txt").exists()
     assert list((root / "current_session").glob("*.tmp")) == []
 
-    # 2. Cleanup errors are logged without failing persistence
     err_dir = tmp_path / "cleanup_err"
     err_dir.mkdir()
     warnings: list[str] = []
@@ -145,7 +139,6 @@ async def test_runner_persists_large_results_skips_read_file_and_handles_failure
     from nanobot.agent.tools.filesystem import ReadFileTool
     from nanobot.session.manager import Session
 
-    # 1. Large non-read_file tool result is persisted, readable, saved, and replayed stably
     ws1 = tmp_path / "persist"
     ws1.mkdir()
     provider = MagicMock()
@@ -221,7 +214,6 @@ async def test_runner_persists_large_results_skips_read_file_and_handles_failure
     assert replay_result.final_content == "replayed"
     assert replay_tool["content"] == tool_message["content"]
 
-    # 2. read_file results are not offloaded and remain stable across save and replay
     ws2 = tmp_path / "read_file"
     ws2.mkdir()
     raw_result = "start-" + ("x" * 20_000) + "-end-marker"
@@ -287,7 +279,6 @@ async def test_runner_persists_large_results_skips_read_file_and_handles_failure
     assert rf_replay_result.final_content == "replayed"
     assert rf_replay_tool["content"] == raw_result
 
-    # 3. Runner keeps going when tool result persistence raises an error
     fail_provider = MagicMock()
     captured_fail_call: list[dict] = []
     fail_count = {"n": 0}
@@ -339,7 +330,6 @@ async def test_mixed_content_and_workspace_switch_reference_isolation(tmp_path):
     from nanobot.session.manager import Session
     from nanobot.utils.helpers import maybe_persist_tool_result
 
-    # 1. Mixed text + image tool output survives model prep, save, and replay without mutating input
     mixed_dir = tmp_path / "mixed"
     mixed_dir.mkdir()
     tools = ToolRegistry()
@@ -374,7 +364,6 @@ async def test_mixed_content_and_workspace_switch_reference_isolation(tmp_path):
     assert raw in readback
     assert messages[-1]["content"][0]["text"] == raw
 
-    # A failed write must not undo an earlier reference or expose raw neighboring text.
     blocks = [*messages[-1]["content"], {"type": "text", "text": raw}, {"type": "text", "text": "ok"}]
     with patch("nanobot.utils.helpers._write_text_atomic", side_effect=OSError("disk full")):
         partial = governor.normalize_tool_result(config, "mixed", "custom_image_tool", blocks)
@@ -384,7 +373,6 @@ async def test_mixed_content_and_workspace_switch_reference_isolation(tmp_path):
     assert "truncated; save failed" in preview and len(preview) <= 2048
     assert partial[3]["text"] == "ok" and blocks[2]["text"] == raw
 
-    # 2. Result reference survives workspace switch without bypassing restricted mode
     first = tmp_path / "first"
     second = tmp_path / "second"
     first.mkdir()

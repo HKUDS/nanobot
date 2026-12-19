@@ -65,6 +65,11 @@ def test_distributions_bundle_webui_and_channel_resources(tmp_path: Path, target
     repository = Path(__file__).resolve().parents[2]
     for name in ("pyproject.toml", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"):
         shutil.copyfile(repository / name, tmp_path / name)
+    nested = tmp_path / "desktop/artifacts/nanobot/nanobot/web/dist"
+    nested.mkdir(parents=True)
+    (nested / "index.html").write_bytes(b"desktop build")
+    (tmp_path / "desktop/README.md").write_bytes(b"desktop docs")
+    (tmp_path / "desktop/LICENSE").write_bytes(b"desktop license")
     package = tmp_path / "nanobot/webui"
     package.mkdir(parents=True)
     (tmp_path / "nanobot/__init__.py").write_text("", encoding="utf-8")
@@ -92,10 +97,12 @@ def test_distributions_bundle_webui_and_channel_resources(tmp_path: Path, target
 
     if target == "wheel":
         with ZipFile(next((tmp_path / "dist").glob("*.whl"))) as wheel:
+            assert not any(name.startswith("desktop/") for name in wheel.namelist())
             for name, content in resources.items():
                 assert wheel.read(name) == content
     else:
         with tarfile.open(next((tmp_path / "dist").glob("*.tar.gz"))) as sdist:
+            assert not any(name.partition("/")[2].startswith("desktop/") for name in sdist.getnames())
             for name, content in resources.items():
                 member = next((member for member in sdist.getnames() if member.endswith(f"/{name}")), None)
                 assert member is not None, f"Missing bundled resource: {name}"

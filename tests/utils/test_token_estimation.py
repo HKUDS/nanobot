@@ -9,7 +9,6 @@ from nanobot.utils.helpers import (
     estimate_message_tokens,
     estimate_prompt_tokens,
     estimate_prompt_tokens_chain,
-    truncate_text_to_tokens,
 )
 
 
@@ -36,7 +35,6 @@ def test_token_estimation_treats_prompt_text_as_ordinary(text, byte_encoding):
         _NoCounterProvider(), "custom-model", [{"role": "user", "content": text}],
     ) == (expected, "tiktoken")
     assert estimate_message_tokens({"role": "user", "content": text}) == expected
-    assert len(byte_encoding.encode_ordinary(truncate_text_to_tokens(text * 100, 40))) <= 40
 
 
 def test_provider_counter_does_not_initialize_fallback(monkeypatch):
@@ -80,8 +78,7 @@ def test_estimate_prompt_tokens_chain_falls_back_when_provider_counter_fails() -
     lambda: estimate_prompt_tokens([{"content": "hello"}]),
     lambda: estimate_prompt_tokens_chain(_NoCounterProvider(), "test-model", [{"content": "hello"}]),
     lambda: estimate_message_tokens({"content": "hello"}),
-    lambda: truncate_text_to_tokens("hello " * 100, 40),
-], ids=["prompt", "prompt-chain", "message", "truncation"])
+], ids=["prompt", "prompt-chain", "message"])
 def test_tokenizer_error_reaches_caller(monkeypatch, estimate):
     def unavailable():
         raise RuntimeError("Failed to load tiktoken tokenizer: offline")

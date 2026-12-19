@@ -63,8 +63,8 @@ class EmailConfig(Base):
     subject_prefix: str = "Re: "
     allow_from: list[str] = Field(default_factory=list)
 
-    verify_dkim: bool = True   # Require Authentication-Results with dkim=pass
-    verify_spf: bool = True    # Require Authentication-Results with spf=pass
+    verify_dkim: bool = True
+    verify_spf: bool = True
     trusted_authserv_ids: list[str] = Field(default_factory=list)
 
     @field_validator("trusted_authserv_ids")
@@ -79,7 +79,6 @@ class EmailConfig(Base):
                 normalized.append(authserv_id)
         return normalized
 
-    # Attachment handling — set allowed types to enable (e.g. ["application/pdf", "image/*"], or ["*"] for all)
     allowed_attachment_types: list[str] = Field(default_factory=list)
     max_attachment_size: int = 2_000_000
     max_attachments_per_email: int = 5
@@ -100,17 +99,6 @@ class _AuthenticationResult:
 
 
 class EmailChannel(BaseChannel):
-    """
-    Email channel.
-
-    Inbound:
-    - Poll IMAP mailbox for unread messages.
-    - Convert each message into an inbound event.
-
-    Outbound:
-    - Send responses via SMTP back to the sender address.
-    """
-
     name = "email"
     display_name = "Email"
     send_progress = False
@@ -136,7 +124,6 @@ class EmailChannel(BaseChannel):
         return EmailConfig().model_dump(by_alias=True)
 
     def progress_transport_defaults(self) -> tuple[bool, bool]:
-        """Email delivers one final reply instead of intermediate trace messages."""
         return False, False
 
     def __init__(self, config: Any, bus: MessageBus):
@@ -155,7 +142,6 @@ class EmailChannel(BaseChannel):
 
     @staticmethod
     async def _imap_thread(func: Any, *args: Any) -> Any:
-        # Wait for the worker on cancellation before a poller can be restarted.
         task = asyncio.create_task(asyncio.to_thread(func, *args))
         try:
             return await asyncio.shield(task)
@@ -176,7 +162,6 @@ class EmailChannel(BaseChannel):
             raise
 
     async def start(self) -> None:
-        """Start polling IMAP for inbound emails."""
         if not self.config.consent_granted:
             self.logger.warning(
                 "Email channel disabled: consent_granted is false. "
@@ -199,7 +184,6 @@ class EmailChannel(BaseChannel):
         poll_seconds = max(5, int(self.config.poll_interval_seconds))
         while self._running:
             try:
-                # Retry only the idempotent acknowledgement, never bus delivery.
                 for uid in sorted(self._pending_seen):
                     try:
                         await self._imap_thread(self._mark_seen_batch, [uid])
@@ -207,10 +191,9 @@ class EmailChannel(BaseChannel):
                         self.logger.exception("Error retrying seen acknowledgement for UID {}", uid)
                     else:
                         self._pending_seen.discard(uid)
+                # MOVE/COPY may succeed before the connection drops. Retrying can duplicate mail.
                 ready = self._deferred_post_actions - self._pending_seen
                 if ready:
-                    # Remove before sending: MOVE/COPY may succeed even if the
-                    # connection or this task fails before receiving a reply.
                     self._deferred_post_actions.difference_update(ready)
                     await self._imap_thread(self._apply_post_actions_batch, sorted(ready))
                 inbound_items, skipped_uids = await self._imap_thread(self._fetch_new_messages)
@@ -222,7 +205,6 @@ class EmailChannel(BaseChannel):
                     subject = item.get("subject", "")
                     message_id = item.get("message_id", "")
 
-                    # The sender's presence marks a reply even when Subject is missing.
                     self._last_subject_by_chat[sender] = subject
                     if message_id:
                         self._last_message_id_by_chat[sender] = message_id
@@ -245,20 +227,17 @@ class EmailChannel(BaseChannel):
                     metadata_data = cast(dict[str, Any], metadata) if isinstance(metadata, dict) else {}
                     uid = str(metadata_data.get("uid") or "")
                     if uid:
-                        # Bus acceptance precedes deduplication and IMAP acknowledgement.
                         self._remember_processed_uid(uid, True, set())
                         delivered_uids.add(uid)
                         if self.config.mark_seen:
                             self._pending_seen.add(uid)
                         if should_apply_post_action:
-                            # Persist before the next delivery can be cancelled.
                             self._deferred_post_actions.add(uid)
 
                 if self.config.mark_seen and delivered_uids:
                     try:
                         await self._imap_thread(self._mark_seen_batch, sorted(delivered_uids))
                     except Exception:
-                        # Delivery succeeded; retain the acknowledgement for retry.
                         self.logger.exception("Error marking delivered emails seen")
                     else:
                         self._pending_seen.difference_update(delivered_uids)
@@ -266,13 +245,9 @@ class EmailChannel(BaseChannel):
                 if should_apply_post_action and not self.config.post_action_ignore_skipped:
                     post_actions_uids.update(skipped_uids)
 
-                # Do not remove/move a message while its seen acknowledgement
-                # is pending: otherwise retry could target a vanished message.
                 self._deferred_post_actions.update(post_actions_uids)
                 ready = self._deferred_post_actions - self._pending_seen
                 if ready:
-                    # Once sent, MOVE/COPY has an uncertain outcome on failure or
-                    # cancellation; do not blindly retry it.
                     self._deferred_post_actions.difference_update(ready)
                     await self._imap_thread(self._apply_post_actions_batch, sorted(ready))
             except Exception:
@@ -283,11 +258,9 @@ class EmailChannel(BaseChannel):
             await asyncio.sleep(poll_seconds)
 
     async def stop(self) -> None:
-        """Stop polling loop."""
         self._running = False
 
     async def send(self, msg: OutboundMessage) -> None:
-        """Send email via SMTP."""
         if isinstance(msg.event, ContextCompactionEvent) and not (
             msg.event.notify or self.show_compaction_notices
         ):
@@ -298,7 +271,6 @@ class EmailChannel(BaseChannel):
         if not self.config.smtp_host:
             raise DeliveryRejectedError("SMTP host not configured")
 
-        # Skip progress messages to prevent sending an empty email after each tool call
         if isinstance(msg.event, ProgressEvent):
             self.logger.debug("Skip progress message to {}", msg.chat_id)
             return
@@ -310,7 +282,6 @@ class EmailChannel(BaseChannel):
         is_reply = to_addr in self._last_subject_by_chat
         force_send = bool((msg.metadata or {}).get("force_send"))
 
-        # autoReplyEnabled only controls automatic replies, not proactive sends
         if is_reply and not self.config.auto_reply_enabled and not force_send:
             raise DeliveryRejectedError("Email auto_reply_enabled is false")
 
@@ -554,8 +525,6 @@ class EmailChannel(BaseChannel):
                     skipped_uids.add(uid)
                     continue
 
-                # Passed every filter — only now fetch the full message body
-                # (and any attachments) for the message we're actually delivering.
                 status, full_fetched = client.uid("FETCH", uid, "(BODY.PEEK[])")
                 if status != "OK" or not full_fetched:
                     continue
@@ -612,8 +581,6 @@ class EmailChannel(BaseChannel):
                     }
                 )
 
-                # Avoid duplicates within an IMAP reconnect, but do not acknowledge
-                # accepted mail until the asynchronous bus delivery succeeds.
                 cycle_uids.add(uid)
         finally:
             self._close_imap_client(client)
@@ -648,10 +615,9 @@ class EmailChannel(BaseChannel):
             raise RuntimeError("IMAP UIDVALIDITY missing or invalid; refusing UID operations")
         if self._uidvalidity is None and establish:
             self._uidvalidity = value
+        # After UIDVALIDITY changes, a pending UID can refer to a different message.
         if self._uidvalidity != value:
             if establish and allow_epoch_switch:
-                # Only a fresh fetch may switch epochs, never a reconnect within
-                # a partial batch or an acknowledgement/post-action session.
                 self._processed_uids.clear()
                 self._pending_seen.clear()
                 self._deferred_post_actions.clear()
@@ -706,7 +672,6 @@ class EmailChannel(BaseChannel):
 
     @staticmethod
     def _normalize_address(value: str) -> str:
-        """Normalize an address or mailbox-like identifier for comparisons."""
         raw = (value or "").strip()
         if not raw:
             return ""
@@ -722,12 +687,9 @@ class EmailChannel(BaseChannel):
         return bool(normalized_sender) and normalized_sender in self._self_addresses
 
     def _remember_processed_uid(self, uid: str, dedupe: bool, cycle_uids: set[str]) -> None:
-        if not uid:
-            return
         cycle_uids.add(uid)
         if dedupe:
             self._processed_uids.add(uid)
-            # mark_seen is the primary dedup; this set is a safety net
             if len(self._processed_uids) > self._MAX_PROCESSED_UIDS:
                 self._processed_uids = set(list(self._processed_uids)[len(self._processed_uids) // 2:])
 
@@ -746,9 +708,6 @@ class EmailChannel(BaseChannel):
         try:
             self._check_uidvalidity(client)
             features = self._server_features(client)
-            # Apply all post-actions in one IMAP session. `features` also carries
-            # session-learned behavior (e.g. UID STORE support) so later UIDs can
-            # skip known-broken paths.
             for uid in post_actions_uids:
                 if uid:
                     self._apply_post_action(client, uid, features)
@@ -800,10 +759,6 @@ class EmailChannel(BaseChannel):
 
     @staticmethod
     def _lookup_imap_id_by_uid(client: Any, uid: str) -> bytes | None:
-        # IMAP exposes two message identifiers: UID (stable) and sequence number
-        # (session-local). We target by UID first, but some servers may reject
-        # UID STORE. In that case we resolve the current sequence number for the
-        # UID and retry with STORE using that sequence id.
         status, data = client.search(None, "UID", uid)
         if status != "OK" or not data or not data[0]:
             return None
@@ -813,9 +768,7 @@ class EmailChannel(BaseChannel):
         return self._uid_store_flag(client, uid, "\\Deleted", features)
 
     def _uid_store_flag(self, client: Any, uid: str, flag: str, features: _ServerFeatures) -> bool:
-        # Optimistic path: try UID STORE first because UID is stable and avoids
-        # sequence-number lookup. If this fails once for the session, remember it
-        # and use the sequence STORE fallback directly for remaining UIDs.
+        # Some servers reject UID STORE. Sequence numbers can change after an expunge.
         if features.uid_store is not False:
             status, _ = client.uid("STORE", uid, "+FLAGS", f"({flag})")
             if status == "OK":
@@ -835,13 +788,12 @@ class EmailChannel(BaseChannel):
         return True
 
     def _uid_expunge_or_fallback(self, client: Any, uid: str, features: _ServerFeatures) -> None:
-        # Prefer UID-scoped expunge when supported to avoid expunging unrelated
-        # messages already marked \Deleted in the selected mailbox.
         if features.uidplus:
             status, _ = client.uid("EXPUNGE", uid)
             if status == "OK":
                 return
             self.logger.warning("UID EXPUNGE failed for UID {}, falling back to EXPUNGE", uid)
+        # Plain EXPUNGE also removes unrelated messages already flagged \Deleted.
         if self.config.post_action_expunge:
             client.expunge()
 
@@ -875,7 +827,6 @@ class EmailChannel(BaseChannel):
 
     @classmethod
     def _extract_text_body(cls, msg: Any) -> str:
-        """Best-effort extraction of readable body text."""
         if msg.is_multipart():
             plain_parts: list[str] = []
             html_parts: list[str] = []
@@ -944,8 +895,7 @@ class EmailChannel(BaseChannel):
             return False, False
 
         trusted_headers: list[tuple[_AuthenticationResult, ...]] = []
-        # Authentication trace fields are wire syntax, not display text. In
-        # particular, RFC 2047 encoded words must not turn into trusted evidence.
+        # RFC 2047 decoding can turn display text into apparent Authentication-Results syntax.
         for name, raw_header in parsed_msg.raw_items():
             if name.casefold() != "authentication-results":
                 continue
@@ -956,9 +906,7 @@ class EmailChannel(BaseChannel):
             if authserv_id in trusted_ids:
                 trusted_headers.append(header_results)
 
-        # The configured trust contract requires one consolidated header from
-        # the receiving service. Reject duplicates so a preserved attacker header
-        # cannot be combined with, or ordered ahead of, the genuine result.
+        # A forged header naming the same receiver can survive alongside its genuine result.
         if len(trusted_headers) != 1:
             return False, False
         results = trusted_headers[0]
@@ -993,8 +941,6 @@ class EmailChannel(BaseChannel):
         if re.fullmatch(r"[a-z0-9][a-z0-9._:-]*", authserv_id) is None:
             return None
 
-        # Keep the producer even when its result is absent or malformed. A
-        # trusted `none`/invalid header must still count against duplicate claims.
         no_results: tuple[str, tuple[_AuthenticationResult, ...]] = (authserv_id, ())
         if (
             len(parts) < 2
@@ -1034,7 +980,6 @@ class EmailChannel(BaseChannel):
 
     @staticmethod
     def _split_authentication_results(value: str) -> list[str]:
-        """Split RFC 8601 fields on top-level semicolons and discard comments."""
         parts: list[str] = []
         current: list[str] = []
         in_quote = False
@@ -1126,9 +1071,8 @@ class EmailChannel(BaseChannel):
                 if escaped:
                     return None
                 item_value = "".join(parsed_value)
+                # RFC 8601 permits a quoted local part followed by an unquoted @domain.
                 if index < length and value[index] == "@" and key.casefold() in {"smtp.mailfrom", "header.i"}:
-                    # RFC 8601 pvalue permits a quoted mailbox local part
-                    # followed by @domain, not just a standalone quoted string.
                     domain_start = index
                     while index < length and not value[index].isspace():
                         index += 1
@@ -1165,9 +1109,6 @@ class EmailChannel(BaseChannel):
             properties = dict(result.properties)
             value = properties.get(property_name, "")
             if method == "dkim":
-                # AUID (header.i) is a standard receiver-reported DKIM identity.
-                # Prefer the signing domain when supplied; never use AUID to
-                # override an unaligned or malformed header.d.
                 if property_name not in properties:
                     value = properties.get("header.i", "")
                     if "@" not in value:
@@ -1197,9 +1138,8 @@ class EmailChannel(BaseChannel):
         if not candidate or any(char.isspace() for char in candidate):
             return ""
         try:
+            # Python's IDNA 2003 codec can collapse distinct domains, e.g. ß into ss.
             ascii_domain = candidate.encode("idna").decode("ascii")
-            # Do not merge distinct modern IDNs via IDNA 2003 mappings (e.g.
-            # sharp-s -> ss). Ambiguous forms must use their ASCII A-label.
             if not candidate.isascii() and ascii_domain.encode("ascii").decode("idna") != candidate:
                 return ""
         except UnicodeError:
@@ -1221,10 +1161,6 @@ class EmailChannel(BaseChannel):
         max_size: int,
         max_count: int,
     ) -> list[Path]:
-        """Extract and save email attachments to the media directory.
-
-        Returns list of saved file paths.
-        """
         if not msg.is_multipart():
             return []
 

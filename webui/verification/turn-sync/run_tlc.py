@@ -24,7 +24,6 @@ USAGE_CASES = (
     "requests-two-no-invalidations", "requests-one", "authority",
     "lifecycle-fullpage-dynamic", "handoff-fullpage-active", "handoff-fullpage-idle",
 )
-# Larger products are reproducible explicitly, not claimed exhausted by defaults.
 OPTIONAL_CASES = ("requests-two", "lifecycle-fullpage-two-chats")
 DEFAULT_CASES = REVISED_CASES + USAGE_CASES + (ATTACH_CASE,)
 CASES = DEFAULT_CASES + OPTIONAL_CASES
@@ -42,10 +41,13 @@ COUNTS = re.compile(
 )
 IMPLEMENTATION_FILES = (
     "webui/src/hooks/useReconnectRuns.ts", "webui/src/hooks/useNanobotStream.ts",
-    "webui/src/lib/client-run-ledger.ts", "webui/src/lib/nanobot-client.ts",
+    "packages/client-core/client-run-ledger.ts", "webui/src/lib/nanobot-client.ts",
     "webui/src/lib/canonical-run-snapshot.ts", "webui/src/lib/latest-thread-request.ts",
     "webui/src/lib/thread-transcript.ts", "webui/src/lib/webui-thread-cache.ts",
-    "webui/src/components/thread/ThreadShell.tsx", "webui/src/lib/types.ts",
+    "webui/src/components/thread/ThreadShell.tsx", "webui/src/components/thread/useThreadSession.ts",
+    "webui/src/components/thread/useThreadHistory.ts",
+    "webui/src/lib/types.ts", "webui/src/lib/types/events.ts",
+    "webui/src/lib/types/history.ts", "webui/src/lib/types/messages.ts",
     "nanobot/session/webui_turns.py", "nanobot/webui/inbound_commands.py",
     "nanobot/webui/session_projection.py", "nanobot/webui/outbound_delivery.py",
     "nanobot/webui/ws_http.py", "nanobot/channels/websocket/runtime.py",
@@ -98,8 +100,6 @@ def main() -> int:
     for case in selected:
         case_dir = output / case
         case_dir.mkdir()
-        # TLC can create trace modules on failure. Run an immutable input copy
-        # outside the checkout so even unexpected outputs stay task-owned.
         for path in inputs:
             shutil.copyfile(path, case_dir / path.name)
         module = MODULES[case]

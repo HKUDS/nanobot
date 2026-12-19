@@ -1,9 +1,11 @@
 import asyncio
 import json
+import threading
 import time
 from pathlib import Path
 
 import pytest
+from agent.session_helpers import run_cron_job
 
 from nanobot.cron.service import CronJobSkippedError, CronService
 from nanobot.cron.types import CronJob, CronPayload, CronSchedule
@@ -42,7 +44,6 @@ def _write_jobs_store(store_path: Path, jobs: list[dict]) -> None:
 
 
 def test_load_jobs_deserialization_and_coercion(tmp_path) -> None:
-    # Snake-case schedule, payload, and run_history fields load cleanly.
     snake_store = tmp_path / "snake" / "cron" / "jobs.json"
     _write_jobs_store(
         snake_store,
@@ -65,14 +66,12 @@ def test_load_jobs_deserialization_and_coercion(tmp_path) -> None:
             "updated_at_ms": 0,
         }],
     )
-    jobs, _version = CronService(snake_store)._load_jobs()
-    assert jobs is not None
+    jobs = CronService(snake_store)._load_jobs().jobs
     assert jobs[0].schedule.every_ms == 60_000
     assert jobs[0].payload.session_key == "websocket:chat-1"
     assert jobs[0].state.run_history[0].run_at_ms == 1000
     assert jobs[0].state.run_history[0].duration_ms == 12
 
-    # CronJob.from_dict rejects malformed run_history entries.
     with pytest.raises(TypeError):
         CronJob.from_dict({
             "id": "j1",
@@ -80,7 +79,6 @@ def test_load_jobs_deserialization_and_coercion(tmp_path) -> None:
             "state": {"run_history": [None]},
         })
 
-    # String schedule and state millisecond values are coerced to ints.
     coerce_store = tmp_path / "coerce" / "cron" / "jobs.json"
     _write_jobs_store(
         coerce_store,
@@ -102,13 +100,11 @@ def test_load_jobs_deserialization_and_coercion(tmp_path) -> None:
             "updatedAtMs": 0,
         }],
     )
-    coerced_jobs, _version = CronService(coerce_store)._load_jobs()
-    assert coerced_jobs is not None
+    coerced_jobs = CronService(coerce_store)._load_jobs().jobs
     assert coerced_jobs[0].schedule.every_ms == 60_000
     assert coerced_jobs[0].state.next_run_at_ms == 100
     assert coerced_jobs[0].state.last_run_at_ms == 50
 
-    # Null millisecond timestamps in runHistory and job metadata default to 0.
     null_ms_store = tmp_path / "null_ms" / "cron" / "jobs.json"
     _write_jobs_store(
         null_ms_store,
@@ -131,15 +127,13 @@ def test_load_jobs_deserialization_and_coercion(tmp_path) -> None:
             "updatedAtMs": None,
         }],
     )
-    null_ms_jobs, _version = CronService(null_ms_store)._load_jobs()
-    assert null_ms_jobs is not None
+    null_ms_jobs = CronService(null_ms_store)._load_jobs().jobs
     assert null_ms_jobs[0].state.run_history[0].run_at_ms == 0
     assert null_ms_jobs[0].state.run_history[0].duration_ms == 0
     assert null_ms_jobs[0].state.run_history[0].status == "ok"
     assert null_ms_jobs[0].created_at_ms == 0
     assert null_ms_jobs[0].updated_at_ms == 0
 
-    # Null elements inside persisted runHistory arrays are skipped.
     null_elem_store = tmp_path / "null_elem" / "cron" / "jobs.json"
     _write_jobs_store(
         null_elem_store,
@@ -161,15 +155,35 @@ def test_load_jobs_deserialization_and_coercion(tmp_path) -> None:
             },
         }],
     )
-    null_elem_jobs, _version = CronService(null_elem_store)._load_jobs()
-    assert null_elem_jobs is not None
+    null_elem_jobs = CronService(null_elem_store)._load_jobs().jobs
     assert len(null_elem_jobs[0].state.run_history) == 1
     assert null_elem_jobs[0].state.run_history[0].run_at_ms == 1
     assert null_elem_jobs[0].state.run_history[0].status == "ok"
 
 
+@pytest.mark.asyncio
+async def test_offline_add_and_edit_survive_gateway_restart(tmp_path) -> None:
+    path = tmp_path / "cron/jobs.json"
+    offline = CronService(path)
+    schedule = CronSchedule(kind="every", every_ms=60_000)
+    normal = offline.add_job("Reminder", schedule, "Stretch", **_bound_chat())
+    check = offline.add_job("CI", schedule, "Check CI", **_bound_chat())
+    offline.update_job(check.id, message="Check builds")
+
+    gateway = CronService(path)
+    await gateway.start()
+    try:
+        due = gateway.get_job(check.id).state.next_run_at_ms
+    finally:
+        await gateway.aclose()
+    restarted = CronService(path)
+    assert restarted.get_job(normal.id).payload.message == "Stretch"
+    saved = restarted.get_job(check.id)
+    assert saved.payload.message == "Check builds"
+    assert saved.state.next_run_at_ms == due
+
+
 def test_add_job_schedule_validation_timezone_and_run_record(tmp_path) -> None:
-    # Unknown timezone is rejected without persisting.
     tz_bad_service = CronService(tmp_path / "tz_bad" / "cron" / "jobs.json")
     with pytest.raises(ValueError, match="unknown timezone 'America/Vancovuer'"):
         tz_bad_service.add_job(
@@ -179,7 +193,6 @@ def test_add_job_schedule_validation_timezone_and_run_record(tmp_path) -> None:
         )
     assert tz_bad_service.list_jobs(include_disabled=True) == []
 
-    # Valid timezone is accepted and computes next_run_at_ms.
     tz_ok_service = CronService(tmp_path / "tz_ok" / "cron" / "jobs.json")
     job = tz_ok_service.add_job(
         name="tz ok",
@@ -190,7 +203,6 @@ def test_add_job_schedule_validation_timezone_and_run_record(tmp_path) -> None:
     assert job.schedule.tz == "America/Vancouver"
     assert job.state.next_run_at_ms is not None
 
-    # Missing or blank cron expressions are rejected before persisting.
     for idx, expr in enumerate([None, "", "   "]):
         case_service = CronService(tmp_path / f"missing_expr_{idx}" / "cron" / "jobs.json")
         with pytest.raises(ValueError, match="requires a non-empty 'expr'"):
@@ -201,7 +213,6 @@ def test_add_job_schedule_validation_timezone_and_run_record(tmp_path) -> None:
             )
         assert case_service.list_jobs(include_disabled=True) == [], f"expr={expr!r}"
 
-    # Non-positive intervals are rejected before persisting.
     for idx, every_ms in enumerate([None, 0, -60_000]):
         case_service = CronService(tmp_path / f"bad_every_{idx}" / "cron" / "jobs.json")
         with pytest.raises(ValueError, match="requires a positive 'every_ms'"):
@@ -213,7 +224,6 @@ def test_add_job_schedule_validation_timezone_and_run_record(tmp_path) -> None:
             )
         assert case_service.list_jobs(include_disabled=True) == [], f"every_ms={every_ms!r}"
 
-    # Malformed cron expression is rejected before persisting.
     bad_expr_service = CronService(tmp_path / "bad_expr" / "cron" / "jobs.json")
     with pytest.raises(ValueError, match="invalid cron expression"):
         bad_expr_service.add_job(
@@ -223,7 +233,6 @@ def test_add_job_schedule_validation_timezone_and_run_record(tmp_path) -> None:
         )
     assert bad_expr_service.list_jobs(include_disabled=True) == []
 
-    # Run records are written into the sibling cron/runs directory with sanitized filename.
     run_record_root = tmp_path / "run_record"
     run_record_service = CronService(run_record_root / "cron" / "jobs.json")
     run_record_service.write_run_record("job:1", {"status": "queued"})
@@ -236,7 +245,6 @@ def test_add_job_schedule_validation_timezone_and_run_record(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_unbound_and_malformed_agent_jobs_are_disabled(tmp_path) -> None:
-    # Unbound agent jobs are disabled on add and refuse forced runs.
     called: list[str] = []
 
     async def on_job(job):
@@ -252,10 +260,9 @@ async def test_unbound_and_malformed_agent_jobs_are_disabled(tmp_path) -> None:
     assert added.state.next_run_at_ms is None
     assert added.state.last_status == "error"
     assert "missing bound session delivery context" in (added.state.last_error or "")
-    assert await add_service.run_job(added.id, force=True) is False
+    assert await run_cron_job(add_service, added.id, force=True) is False
     assert called == []
 
-    # Unbound agent jobs are disabled on load.
     load_unbound_store = tmp_path / "load_unbound" / "cron" / "jobs.json"
     _write_jobs_store(
         load_unbound_store,
@@ -280,7 +287,6 @@ async def test_unbound_and_malformed_agent_jobs_are_disabled(tmp_path) -> None:
     assert loaded_unbound.state.last_status == "error"
     assert "missing bound session delivery context" in (loaded_unbound.state.last_error or "")
 
-    # Malformed legacy delivery payloads (deliver=True without channel/to) are disabled on load.
     bad_legacy_store = tmp_path / "bad_legacy" / "cron" / "jobs.json"
     _write_jobs_store(
         bad_legacy_store,
@@ -311,7 +317,6 @@ async def test_unbound_and_malformed_agent_jobs_are_disabled(tmp_path) -> None:
 def test_delivery_context_migration_and_session_binding(tmp_path) -> None:
     meta = {"slack": {"thread_ts": "1234567890.123456", "channel_type": "channel"}}
 
-    # add_job migrates legacy delivery fields to origin_* and preserves them across reload.
     add_service = CronService(tmp_path / "add_migrate" / "cron" / "jobs.json")
     migrated = add_service.add_job(
         name="thread test",
@@ -340,7 +345,6 @@ def test_delivery_context_migration_and_session_binding(tmp_path) -> None:
     assert reloaded.payload.origin_chat_id == "C123"
     assert reloaded.payload.origin_metadata == meta
 
-    # Loading a legacy store migrates delivery context and strips runtime context input metadata.
     load_store = tmp_path / "load_migrate" / "cron" / "jobs.json"
     _write_jobs_store(
         load_store,
@@ -379,7 +383,6 @@ def test_delivery_context_migration_and_session_binding(tmp_path) -> None:
     assert loaded_legacy.payload.to is None
     assert loaded_legacy.payload.channel_meta == {}
 
-    # list_bound_cron_jobs_for_session includes both native bound and migrated legacy jobs.
     list_service = CronService(tmp_path / "list_bound" / "cron" / "jobs.json")
     schedule = CronSchedule(kind="every", every_ms=60_000)
     bound_job = list_service.add_job(
@@ -404,7 +407,6 @@ def test_delivery_context_migration_and_session_binding(tmp_path) -> None:
         migrated_job,
     ]
 
-    # Native origin delivery context is preserved in action.jsonl and across reload.
     origin_root = tmp_path / "origin_preserve"
     origin_service = CronService(origin_root / "cron" / "jobs.json")
     origin_job = origin_service.add_job(
@@ -435,7 +437,6 @@ def test_delivery_context_migration_and_session_binding(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_start_heals_runtime_context_and_persists_origin_metadata(tmp_path) -> None:
-    # start() strips stale RUNTIME_CONTEXT_INPUT_META from pending external action.jsonl adds.
     heal_root = tmp_path / "heal"
     heal_store = heal_root / "cron" / "jobs.json"
     external = CronService(heal_store)
@@ -464,7 +465,6 @@ async def test_start_heals_runtime_context_and_persists_origin_metadata(tmp_path
     finally:
         owner.stop()
 
-    # Running service persists normalized origin fields and empty legacy fields across store reload.
     reload_store = tmp_path / "reload" / "cron" / "jobs.json"
     service = CronService(reload_store)
     await service.start()
@@ -508,7 +508,6 @@ async def test_start_heals_runtime_context_and_persists_origin_metadata(tmp_path
 
 @pytest.mark.asyncio
 async def test_run_history_outcomes_trimming_and_persistence(tmp_path) -> None:
-    # Successful run records history, persists camelCase runHistory, and reloads cleanly.
     ok_store = tmp_path / "ok" / "cron" / "jobs.json"
     ok_service = CronService(ok_store, on_job=lambda _: asyncio.sleep(0))
     ok_job = ok_service.add_job(
@@ -517,7 +516,7 @@ async def test_run_history_outcomes_trimming_and_persistence(tmp_path) -> None:
         message="hello",
         **_bound_chat(),
     )
-    await ok_service.run_job(ok_job.id)
+    await run_cron_job(ok_service, ok_job.id)
 
     loaded_ok = ok_service.get_job(ok_job.id)
     assert loaded_ok is not None
@@ -539,7 +538,6 @@ async def test_run_history_outcomes_trimming_and_persistence(tmp_path) -> None:
     assert len(reloaded_ok.state.run_history) == 1
     assert reloaded_ok.state.run_history[0].status == "ok"
 
-    # Error, skipped, and cancelled executions each record appropriate status and error details.
     async def fail(_):
         raise RuntimeError("boom")
 
@@ -563,7 +561,7 @@ async def test_run_history_outcomes_trimming_and_persistence(tmp_path) -> None:
             message="hello",
             **_bound_chat(),
         )
-        assert await service.run_job(job.id) is True, name
+        assert await run_cron_job(service, job.id) is True, name
         loaded = service.get_job(job.id)
         assert loaded is not None, name
         assert loaded.state.last_status == expected_status, name
@@ -574,7 +572,6 @@ async def test_run_history_outcomes_trimming_and_persistence(tmp_path) -> None:
         if check_next_run:
             assert loaded.state.next_run_at_ms is not None, name
 
-    # Run history is trimmed to _MAX_RUN_HISTORY entries.
     trim_service = CronService(tmp_path / "trim" / "cron" / "jobs.json", on_job=lambda _: asyncio.sleep(0))
     trim_job = trim_service.add_job(
         name="trim",
@@ -583,7 +580,7 @@ async def test_run_history_outcomes_trimming_and_persistence(tmp_path) -> None:
         **_bound_chat(),
     )
     for _ in range(25):
-        await trim_service.run_job(trim_job.id)
+        await run_cron_job(trim_service, trim_job.id)
     loaded_trim = trim_service.get_job(trim_job.id)
     assert loaded_trim is not None
     assert len(loaded_trim.state.run_history) == CronService._MAX_RUN_HISTORY
@@ -591,7 +588,6 @@ async def test_run_history_outcomes_trimming_and_persistence(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_manual_run_service_state_and_callback_reload(tmp_path) -> None:
-    # Disabled job does not execute and does not flip _running to True.
     disabled_service = CronService(
         tmp_path / "disabled" / "cron" / "jobs.json",
         on_job=lambda _: asyncio.sleep(0),
@@ -603,10 +599,9 @@ async def test_manual_run_service_state_and_callback_reload(tmp_path) -> None:
         **_bound_chat(),
     )
     disabled_service.enable_job(disabled_job.id, enabled=False)
-    assert await disabled_service.run_job(disabled_job.id) is False
+    assert await run_cron_job(disabled_service, disabled_job.id) is False
     assert disabled_service._running is False
 
-    # Forced manual run preserves an already-running service state.
     running_service = CronService(
         tmp_path / "running" / "cron" / "jobs.json",
         on_job=lambda _: asyncio.sleep(0),
@@ -619,12 +614,11 @@ async def test_manual_run_service_state_and_callback_reload(tmp_path) -> None:
         **_bound_chat(),
     )
     try:
-        assert await running_service.run_job(running_job.id, force=True) is True
+        assert await run_cron_job(running_service, running_job.id, force=True) is True
         assert running_service._running is True
     finally:
         running_service.stop()
 
-    # Manual run persists completion even when on_job reloads via list_jobs.
     reload_store = tmp_path / "callback_reload" / "cron" / "jobs.json"
 
     async def on_job(_job) -> None:
@@ -638,7 +632,7 @@ async def test_manual_run_service_state_and_callback_reload(tmp_path) -> None:
         message="hello",
         **_bound_chat(),
     )
-    assert await reload_service.run_job(reload_job.id) is True
+    assert await run_cron_job(reload_service, reload_job.id) is True
     state = json.loads(reload_store.read_text())["jobs"][0]["state"]
     assert state["lastStatus"] == "ok"
     assert state["lastError"] is None
@@ -648,7 +642,6 @@ async def test_manual_run_service_state_and_callback_reload(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_overlapping_manual_runs_and_stop_during_execution(tmp_path) -> None:
-    # Overlapping manual runs on a stopped service keep it stopped and persist both outcomes.
     overlap_store = tmp_path / "overlap" / "cron" / "jobs.json"
     entered = [asyncio.Event(), asyncio.Event()]
     release = [asyncio.Event(), asyncio.Event()]
@@ -672,9 +665,9 @@ async def test_overlapping_manual_runs_and_stop_during_execution(tmp_path) -> No
         for index in range(2)
     ]
 
-    first = asyncio.create_task(overlap_service.run_job(jobs[0].id))
+    first = asyncio.create_task(run_cron_job(overlap_service, jobs[0].id))
     await entered[0].wait()
-    second = asyncio.create_task(overlap_service.run_job(jobs[1].id))
+    second = asyncio.create_task(run_cron_job(overlap_service, jobs[1].id))
     try:
         await entered[1].wait()
         release[0].set()
@@ -698,7 +691,6 @@ async def test_overlapping_manual_runs_and_stop_during_execution(tmp_path) -> No
         await asyncio.gather(first, second, return_exceptions=True)
         overlap_service.stop()
 
-    # Manual run does not restart a service that was stopped while the job was executing.
     stop_store = tmp_path / "stop_during" / "cron" / "jobs.json"
     stop_entered = asyncio.Event()
     stop_release = asyncio.Event()
@@ -716,7 +708,7 @@ async def test_overlapping_manual_runs_and_stop_during_execution(tmp_path) -> No
     )
     await stop_service.start()
 
-    run = asyncio.create_task(stop_service.run_job(stop_job.id))
+    run = asyncio.create_task(run_cron_job(stop_service, stop_job.id))
     try:
         await stop_entered.wait()
         stop_service.stop()
@@ -732,7 +724,6 @@ async def test_overlapping_manual_runs_and_stop_during_execution(tmp_path) -> No
 
 
 def test_system_job_protection_and_retirement(tmp_path) -> None:
-    # remove_job refuses to delete registered system jobs.
     protect_service = CronService(tmp_path / "protect" / "cron" / "jobs.json")
     protect_service.register_system_job(CronJob(
         id="dream",
@@ -743,7 +734,6 @@ def test_system_job_protection_and_retirement(tmp_path) -> None:
     assert protect_service.remove_job("dream") == "protected"
     assert protect_service.get_job("dream") is not None
 
-    # remove_system_job retires a persisted system job without weakening protection for others.
     retire_store = tmp_path / "retire" / "cron" / "jobs.json"
     retire_service = CronService(retire_store)
     retire_service.register_system_job(CronJob(
@@ -767,7 +757,6 @@ def test_system_job_protection_and_retirement(tmp_path) -> None:
     ))
     assert other.remove_job("dream") == "protected"
 
-    # remove_system_job without an existing store file returns False and does not create one.
     missing_store = tmp_path / "missing" / "cron" / "jobs.json"
     assert CronService(missing_store).remove_system_job("heartbeat") is False
     assert not missing_store.exists()
@@ -775,7 +764,6 @@ def test_system_job_protection_and_retirement(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_scheduler_subsecond_and_external_add_execution(tmp_path) -> None:
-    # Service started with no jobs picks up and executes an externally added job.
     empty_store = tmp_path / "empty_start" / "cron" / "jobs.json"
     empty_called: list[str] = []
 
@@ -798,7 +786,6 @@ async def test_scheduler_subsecond_and_external_add_execution(tmp_path) -> None:
     finally:
         empty_service.stop()
 
-    # Subsecond job runs promptly even when max_sleep_ms is large.
     fast_store = tmp_path / "subsecond" / "cron" / "jobs.json"
     fast_called: list[str] = []
 
@@ -819,7 +806,6 @@ async def test_scheduler_subsecond_and_external_add_execution(tmp_path) -> None:
     finally:
         fast_service.stop()
 
-    # Running service with an existing job picks up and runs an externally added job.
     pickup_store = tmp_path / "pickup" / "cron" / "jobs.json"
     pickup_called: list[str] = []
 
@@ -850,7 +836,6 @@ async def test_scheduler_subsecond_and_external_add_execution(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_running_service_external_disable_and_add_during_exec(tmp_path) -> None:
-    # Running service honors an external disable before the timer fires.
     disable_store = tmp_path / "ext_disable" / "cron" / "jobs.json"
     disable_called: list[str] = []
 
@@ -866,7 +851,6 @@ async def test_running_service_external_disable_and_add_during_exec(tmp_path) ->
     )
     await disable_service.start()
     try:
-        # Disable before yielding back to the event loop so slower CI cannot overrun 200ms.
         updated = CronService(disable_store).enable_job(disable_job.id, enabled=False)
         assert updated is not None
         assert updated.enabled is False
@@ -875,7 +859,6 @@ async def test_running_service_external_disable_and_add_during_exec(tmp_path) ->
     finally:
         disable_service.stop()
 
-    # External job added while another job is executing is merged into the running store.
     exec_store = tmp_path / "add_during_exec" / "cron" / "jobs.json"
     run_once = True
 
@@ -911,7 +894,6 @@ async def test_running_service_external_disable_and_add_during_exec(tmp_path) ->
 
 @pytest.mark.asyncio
 async def test_external_mutations_preserve_history_and_concurrent_adds(tmp_path) -> None:
-    # External enable/disable preserves existing run_history records.
     hist_store = tmp_path / "ext_hist" / "cron" / "jobs.json"
     hist_service = CronService(hist_store, on_job=lambda _: asyncio.sleep(0))
     hist_job = hist_service.add_job(
@@ -920,7 +902,7 @@ async def test_external_mutations_preserve_history_and_concurrent_adds(tmp_path)
         message="hello",
         **_bound_chat(),
     )
-    await hist_service.run_job(hist_job.id, force=True)
+    await run_cron_job(hist_service, hist_job.id, force=True)
 
     updated = CronService(hist_store).enable_job(hist_job.id, enabled=False)
     assert updated is not None
@@ -933,7 +915,6 @@ async def test_external_mutations_preserve_history_and_concurrent_adds(tmp_path)
     fresh._running = True
     fresh._save_store()
 
-    # Stale instance removing an earlier job preserves a concurrently added external job.
     stale_store = tmp_path / "stale_remove" / "cron" / "jobs.json"
     schedule = CronSchedule(kind="every", every_ms=60_000)
     service_a = CronService(stale_store)
@@ -998,8 +979,10 @@ async def test_save_store_failure_retries_without_replaying_job(tmp_path, monkey
 
     monkeypatch.setattr(service, "_atomic_write", flaky_atomic_write)
     await service._on_timer()
-
-    assert arm_calls == ["arm"], "scheduler must re-arm after a failed tick"
+    assert arm_calls == ["arm"], "scheduler must re-arm without waiting for the child"
+    with pytest.raises(OSError, match="disk full"):
+        await service._checks[job.id]
+    assert arm_calls == ["arm", "arm"], "scheduler must re-arm after a failed save"
     assert service._active_executions == 0
     assert calls == [job.id]
     assert service._store_dirty is True
@@ -1008,14 +991,14 @@ async def test_save_store_failure_retries_without_replaying_job(tmp_path, monkey
     assert loaded.state.last_run_at_ms is not None
 
     with pytest.raises(OSError, match="disk full"):
-        await service.run_job(job.id, force=True)
+        await run_cron_job(service, job.id, force=True)
     assert calls == [job.id]
 
     writes_fail = False
     await service._on_timer()
 
     assert calls == [job.id]
-    assert arm_calls == ["arm", "arm", "arm"]
+    assert arm_calls == ["arm"] * 4
     assert save_attempts == 3
     assert service._store_dirty is False
 
@@ -1028,7 +1011,6 @@ async def test_save_store_failure_retries_without_replaying_job(tmp_path, monkey
 
 @pytest.mark.asyncio
 async def test_timer_execution_resists_stale_list_jobs_reload(tmp_path) -> None:
-    # Direct _on_timer ticks do not roll back next_run_at_ms when on_job calls list_jobs.
     tick_store = tmp_path / "direct_tick" / "cron" / "jobs.json"
     calls: list[str] = []
 
@@ -1052,7 +1034,9 @@ async def test_timer_execution_resists_stale_list_jobs_reload(tmp_path) -> None:
     tick_service._save_store()
 
     await tick_service._on_timer()
+    await asyncio.gather(*tick_service._checks.values())
     await tick_service._on_timer()
+    assert not tick_service._checks
 
     assert calls == [tick_job.id]
     loaded = tick_service.get_job(tick_job.id)
@@ -1061,7 +1045,6 @@ async def test_timer_execution_resists_stale_list_jobs_reload(tmp_path) -> None:
     assert loaded.state.next_run_at_ms is not None
     assert loaded.state.next_run_at_ms > loaded.state.last_run_at_ms
 
-    # Running scheduler loop executes multiple due jobs once even when on_job calls list_jobs().
     loop_store = tmp_path / "loop_tick" / "cron" / "jobs.json"
     execution_count = 0
 
@@ -1099,7 +1082,6 @@ async def test_timer_execution_resists_stale_list_jobs_reload(tmp_path) -> None:
 
 
 def test_update_job_fields_validation_and_protection(tmp_path) -> None:
-    # Updating name, interval schedule, message, and cron expression.
     fields_service = CronService(tmp_path / "fields" / "cron" / "jobs.json")
     job = fields_service.add_job(
         name="old name",
@@ -1137,7 +1119,6 @@ def test_update_job_fields_validation_and_protection(tmp_path) -> None:
     assert updated_cron.schedule.expr == "0 18 * * *"
     assert updated_cron.state.next_run_at_ms is not None
 
-    # Not-found and system-job protection.
     assert fields_service.update_job("nonexistent", name="x") == "not_found"
     fields_service.register_system_job(CronJob(
         id="dream",
@@ -1148,7 +1129,6 @@ def test_update_job_fields_validation_and_protection(tmp_path) -> None:
     assert fields_service.update_job("dream", name="hacked") == "protected"
     assert fields_service.get_job("dream").name == "dream"
 
-    # Invalid schedule updates raise without modifying action.jsonl or stored job.
     invalid_schedules = [
         (CronSchedule(kind="cron", expr="0 9 * * *", tz="Bad/Zone"), "unknown timezone"),
         (CronSchedule(kind="every", every_ms=0), "positive 'every_ms'"),
@@ -1168,7 +1148,6 @@ def test_update_job_fields_validation_and_protection(tmp_path) -> None:
         assert action_path.read_bytes() == before
         assert val_service.get_job(val_job.id).schedule.every_ms == 60_000
 
-    # Offline update appends an update entry to action.jsonl.
     offline_root = tmp_path / "offline"
     offline_service = CronService(offline_root / "cron" / "jobs.json")
     offline_job = offline_service.add_job(
@@ -1185,7 +1164,6 @@ def test_update_job_fields_validation_and_protection(tmp_path) -> None:
     assert last["action"] == "update"
     assert last["params"]["name"] == "updated-offline"
 
-    # Updating legacy channel/to migrates delivery context to origin fields.
     migrate_service = CronService(tmp_path / "update_migrate" / "cron" / "jobs.json")
     unbound_job = migrate_service.add_job(
         name="sentinel",
@@ -1212,7 +1190,7 @@ async def test_update_job_preserves_run_history(tmp_path) -> None:
         message="hello",
         **_bound_chat(),
     )
-    await service.run_job(job.id)
+    await run_cron_job(service, job.id)
 
     result = service.update_job(job.id, name="renamed")
     assert isinstance(result, CronJob)
@@ -1225,7 +1203,6 @@ async def test_restart_and_reregister_keep_pending_every_job_run(tmp_path, monke
     t0 = 1_800_000_000_000
     hour = 3_600_000
 
-    # Restarting before and after a missed 24h boundary preserves/advances next_run_at_ms cleanly.
     for idx, (restart_hours, expected_hours) in enumerate([(23, 24), (25, 49)]):
         store_path = tmp_path / f"restart_{idx}" / "cron" / "jobs.json"
         with monkeypatch.context() as mp:
@@ -1254,7 +1231,6 @@ async def test_restart_and_reregister_keep_pending_every_job_run(tmp_path, monke
                 finally:
                     restarted.stop()
 
-    # Re-registering a system job preserves pending runs unless its interval changes or passes.
     system_store = tmp_path / "reregister" / "cron" / "jobs.json"
     minute = 60_000
 
@@ -1276,3 +1252,156 @@ async def test_restart_and_reregister_keep_pending_every_job_run(tmp_path, monke
     assert await boot(t0 + 100 * minute, 60 * minute) == t0 + 160 * minute
     assert await boot(t0 + 110 * minute, 60 * minute) == t0 + 160 * minute
     assert await boot(t0 + 170 * minute, 60 * minute) == t0 + 230 * minute
+
+
+@pytest.mark.asyncio
+async def test_burst_checks_bounded_concurrency_and_coalesced_async_save(tmp_path) -> None:
+    store_path = tmp_path / "cron" / "jobs.json"
+    loop_thread = threading.get_ident()
+    active = 0
+    peak = 0
+    write_threads: list[int] = []
+
+    async def on_job(_job: CronJob) -> None:
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0.005)
+        active -= 1
+
+    service = CronService(store_path, on_job=on_job, max_concurrent_checks=6)
+    real_atomic_write = service._atomic_write
+
+    def tracked_write(path: Path, content: str) -> None:
+        write_threads.append(threading.get_ident())
+        real_atomic_write(path, content)
+
+    service._atomic_write = tracked_write  # type: ignore[method-assign]
+    await service.start()
+    try:
+        for idx in range(40):
+            service.add_job(
+                name=f"burst-{idx}",
+                schedule=CronSchedule(kind="every", every_ms=3_600_000),
+                message=f"Check {idx}",
+                **_bound_chat(f"chat-{idx}"),
+            )
+        assert service._store is not None
+        for job in service._store.jobs:
+            job.state.next_run_at_ms = 1
+        service._save_store()
+        write_threads.clear()
+
+        await service._on_timer()
+        assert len(service._checks) == 40
+        await asyncio.gather(*service._checks.values())
+
+        assert peak <= 6
+        assert peak >= 2
+        assert write_threads, "expected durable async store write"
+        assert all(tid != loop_thread for tid in write_threads), "jobs.json fsync must run off the event loop"
+        assert len(write_threads) <= 6, f"expected coalesced writes, got {len(write_threads)}"
+
+        reloaded = CronService(store_path).list_jobs(include_disabled=True)
+        assert len(reloaded) == 40
+        assert all(job.state.last_status == "ok" and len(job.state.run_history) == 1 for job in reloaded)
+    finally:
+        await service.aclose()
+
+
+@pytest.mark.asyncio
+async def test_async_save_does_not_overwrite_newer_sync_save(tmp_path) -> None:
+    store_path = tmp_path / "cron" / "jobs.json"
+    service = CronService(store_path)
+    await service.start()
+    try:
+        service.add_job(
+            name="initial",
+            schedule=CronSchedule(kind="every", every_ms=3_600_000),
+            message="initial",
+            **_bound_chat("init"),
+        )
+        worker_entered = threading.Event()
+        allow_worker = threading.Event()
+        real_write_serialized = service._write_serialized
+        first_async_blocked = True
+
+        def gated_write_serialized(content: str, *, generation: int | None = None) -> bool:
+            nonlocal first_async_blocked
+            if first_async_blocked and threading.get_ident() != loop_thread:
+                first_async_blocked = False
+                worker_entered.set()
+                assert allow_worker.wait(timeout=5.0)
+            return real_write_serialized(content, generation=generation)
+
+        loop_thread = threading.get_ident()
+        service._write_serialized = gated_write_serialized  # type: ignore[method-assign]
+
+        async_save = asyncio.create_task(service._save_store_async(coalesce=False))
+        assert await asyncio.to_thread(worker_entered.wait, 5.0)
+
+        newer = service.add_job(
+            name="sync-newer",
+            schedule=CronSchedule(kind="every", every_ms=3_600_000),
+            message="newer",
+            **_bound_chat("newer"),
+        )
+        assert service._store_dirty is False
+
+        allow_worker.set()
+        await asyncio.wait_for(async_save, timeout=3.0)
+
+        reloaded = CronService(store_path).list_jobs(include_disabled=True)
+        assert {job.name for job in reloaded} == {"initial", "sync-newer"}
+        assert CronService(store_path).get_job(newer.id) is not None
+    finally:
+        await service.aclose()
+
+
+@pytest.mark.asyncio
+async def test_async_save_settles_waiters_on_serialize_error_cancellation_and_sync_flush(
+    tmp_path, monkeypatch,
+) -> None:
+    store_path = tmp_path / "cron" / "jobs.json"
+    service = CronService(store_path)
+    await service.start()
+    try:
+        service.add_job(
+            name="job-1",
+            schedule=CronSchedule(kind="every", every_ms=3_600_000),
+            message="hello",
+            **_bound_chat(),
+        )
+
+        with monkeypatch.context() as mp:
+            mp.setattr(
+                service,
+                "_serialize_store",
+                lambda _store: (_ for _ in ()).throw(TypeError("unserializable")),
+            )
+            with pytest.raises(TypeError, match="unserializable"):
+                await asyncio.wait_for(service._save_store_async(coalesce=False), timeout=1.0)
+        assert service._store_dirty is True
+
+        await asyncio.wait_for(service._save_store_async(coalesce=False), timeout=1.0)
+        assert service._store_dirty is False
+
+        service._checks_executing.add("other-running-job")
+        waiter_task = asyncio.create_task(service._save_store_async())
+        await asyncio.sleep(0)
+        assert service._store_dirty
+        waiter_task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(waiter_task, timeout=1.0)
+        assert service._store_dirty
+
+        service._SAVE_COALESCE_SECONDS = 5.0  # type: ignore[misc]
+        t0 = time.monotonic()
+        coalesced = asyncio.create_task(service._save_store_async(coalesce=True))
+        await asyncio.sleep(0)
+        service._save_store()
+        await asyncio.wait_for(coalesced, timeout=1.0)
+        assert time.monotonic() - t0 < 0.5
+    finally:
+        service._checks_executing.clear()
+        await service.aclose()

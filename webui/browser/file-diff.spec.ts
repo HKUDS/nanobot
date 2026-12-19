@@ -24,7 +24,6 @@ async function expectTokenColor(section: Locator, text: string, variable: string
 
 async function expectExpandedDiff(section: Locator) {
   const wrapper = section.getByTestId("syntax-highlighted-diff-hunk");
-  // Expansion updates the window and its spacers on the next animation frame.
   await expect.poll(() => wrapper.evaluate(node => {
     const rowHeight = Math.floor((parseFloat(getComputedStyle(node).lineHeight) + 2) * 64) / 64;
     return node.getBoundingClientRect().height >= 600 * rowHeight - 1;
@@ -255,7 +254,6 @@ test("native selection survives moving diff windows and releases pinned rows acr
       }, renderedIndex);
       const line = section.locator(`[data-code] [data-line="${sourceLine}"]`);
       await expect(line).toBeVisible();
-      // Settle the scheduled window update before beginning a physical drag.
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const box = await line.evaluate(node => {
         const text = document.createTreeWalker(node, NodeFilter.SHOW_TEXT).nextNode()!;
