@@ -4,6 +4,8 @@ import { installedMcpPresetsFromPayload } from "@/lib/mcp-preset-events";
 import { SkillsCatalogSettings } from "@/components/settings/SkillsCatalogSettings";
 import { ClientProvider } from "@/providers/ClientProvider";
 import type { McpPresetInfo } from "@/lib/types";
+import { NanobotClient } from "@/lib/nanobot-client";
+import { runAutomationAction } from "@/lib/api";
 import { __clearLogoFallbackCacheForTests } from "@/hooks/useLogoFallback";
 import { requestMutationMock, jsonResponse, settingsPayload, renderSettingsView, selectToolType, showOnlyReadyTools, installSettingsViewTestHooks } from "@/tests/settings-test-utils";
 
@@ -509,6 +511,32 @@ describe("Settings system domains", () => {
     expect(screen.queryByRole("heading", { name: "Other" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Built-in" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Open details for cron" })).toBeVisible();
+  });
+
+  it("reuses the automation list after a chat action but always rechecks editable settings", async () => {
+    const client = new NanobotClient({ url: "ws://example.test" });
+    const job = {
+      id: "daily", name: "Daily summary", enabled: true, schedule: { kind: "cron", expr: "0 9 * * *" },
+      payload: { message: "Summarize the day" }, state: { next_run_at_ms: Date.now() + 60_000 },
+    };
+    const fetcher = vi.fn(async (url: string) => jsonResponse(url === "/api/settings" ? settingsPayload() : { jobs: [job] }));
+    vi.stubGlobal("fetch", fetcher);
+    const open = () => renderSettingsView({ client, initialSection: "automations", initialSettings: settingsPayload(), showSidebar: false });
+    const first = open();
+    expect(await screen.findByRole("button", { name: /Daily summary/ })).toBeVisible();
+    first.unmount();
+    const second = open();
+    expect(screen.getByRole("button", { name: /Daily summary/ })).toBeVisible();
+    await act(async () => {});
+    second.unmount();
+    client.requestMutation = vi.fn().mockResolvedValue({ jobs: [] });
+    await runAutomationAction(client, "delete", "daily");
+    open();
+    await act(async () => {});
+    expect(document.querySelector(".automation-calendar-day")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Daily summary/ })).toBeNull();
+    expect(fetcher.mock.calls.filter(([url]) => url === "/api/webui/automations")).toHaveLength(1);
+    expect(fetcher.mock.calls.filter(([url]) => url === "/api/settings")).toHaveLength(3);
   });
 
   it("creates automations from the empty state, filters statuses, offers empty-filter recovery, and coalesces focus refreshes", async () => {

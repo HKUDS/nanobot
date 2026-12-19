@@ -6,7 +6,7 @@ import { WorkspaceTopBar } from "@/components/session/WorkspaceTopBar";
 import { workspaceTopBarProps } from "@/tests/fixtures/workspace-top-bar";
 import { AboutSettings } from "@/components/settings/overview/OverviewSettings";
 import { ClientProvider } from "@/providers/ClientProvider";
-import { useVersionCheck } from "@/providers/VersionCheckProvider";
+import { useVersionCheck, VERSION_CHECK_TTL_MS } from "@/providers/VersionCheckProvider";
 import { NanobotClient } from "@/lib/nanobot-client";
 import { jsonResponse, settingsPayload } from "@/tests/settings-test-utils";
 
@@ -90,7 +90,7 @@ describe("Workspace update entry", () => {
     fireEvent.click(screen.getByRole("button", { name: "Update available v0.3.6" }));
     fireEvent.click(screen.getByRole("button", { name: "View details" }));
     expect(await screen.findByRole("link", { name: "Installation guide" })).toHaveAttribute("href", "https://github.com/HKUDS/nanobot#-install");
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher).toHaveBeenCalledTimes(1);
     expect(fetcher).toHaveBeenCalledWith("/api/settings/version-check", expect.any(Object));
 
     resetScenario();
@@ -107,10 +107,10 @@ describe("Workspace update entry", () => {
     expect(await screen.findByRole("button", { name: /^Update$/ })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Update available v0.3.6" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Dismiss update notice" })).toBeNull();
-    expect(dismissFetcher).toHaveBeenCalledTimes(2);
+    expect(dismissFetcher).toHaveBeenCalledTimes(1);
   });
 
-  it("automatically checks each About entry, shares an in-flight check and retries failures without a loading delay", async () => {
+  it("reuses fresh About check without flashing Checking, revalidates quietly after TTL, and forces explicit retries", async () => {
     let resolve!: (response: Response) => void;
     const fetcher = vi.fn().mockImplementation(() => new Promise<Response>(done => { resolve = done; }));
     vi.stubGlobal("fetch", fetcher);
@@ -130,9 +130,22 @@ describe("Workspace update entry", () => {
 
     mounted.rerender(surface(false));
     mounted.rerender(surface(true));
-    expect(fetcher).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole("status")).toHaveTextContent("Checking");
-    await act(async () => resolve(jsonResponse({ updateAvailable: null })));
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(screen.getByText("You're up to date")).toBeVisible();
+    expect(screen.queryByText("Checking")).toBeNull();
+
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(Date.now() + VERSION_CHECK_TTL_MS + 1);
+    try {
+      mounted.rerender(surface(false));
+      mounted.rerender(surface(true));
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("You're up to date")).toBeVisible();
+      expect(screen.queryByText("Checking")).toBeNull();
+      await act(async () => resolve(jsonResponse({ updateAvailable: null })));
+    } finally {
+      nowSpy.mockRestore();
+    }
+
     fetcher.mockRejectedValueOnce(new Error("Connection unavailable"));
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     expect(await screen.findByText("Connection unavailable")).toBeVisible();

@@ -111,7 +111,7 @@ export function useSettingsController({
   } = capabilityState;
   const draftsRef = useRef({ form, imageGenerationForm, networkSafetyForm, transcriptionForm, webSearchForm });
   draftsRef.current = { form, imageGenerationForm, networkSafetyForm, transcriptionForm, webSearchForm };
-  const systemState = useSystemSettingsState(getToolsCatalog(client, token));
+  const systemState = useSystemSettingsState(getToolsCatalog(client, token), client);
   const featureCatalog = systemState.nanobotFeatures?.features ?? [];
 
   useEffect(() => {

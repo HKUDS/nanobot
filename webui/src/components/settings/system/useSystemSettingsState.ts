@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import type { ToolsCatalog } from "@/lib/tools-catalog-cache";
+import { settingsRevisits } from "@/lib/settings-revisits";
 
 import type { AutomationFilter } from "@/components/settings/system/AutomationsSettings";
 import {
@@ -23,11 +24,11 @@ type NanobotFeatureInstallRequest = {
   installOnly: boolean;
 };
 
-export function useSystemSettingsState(toolsCatalog: ToolsCatalog) {
+export function useSystemSettingsState(toolsCatalog: ToolsCatalog, client: object) {
   const { cliApps, mcpPresets, invalidation: toolsCatalogInvalidation } = useSyncExternalStore(toolsCatalog.subscribe, toolsCatalog.getSnapshot);
   const { setCliApps, setMcpPresets } = toolsCatalog;
   const [nanobotFeatures, setNanobotFeatures] = useState<NanobotFeaturesPayload | null>(null);
-  const [confirmedAutomations, setAutomations] = useState<AutomationsPayload | null>(null);
+  const [confirmedAutomations, setAutomations] = useState<AutomationsPayload | null>(() => settingsRevisits(client).automations?.data ?? null);
   const automationRevision = useRef(0);
   const [automationPreview, setAutomationPreview] = useState<{ id: string; apply: (job: SessionAutomationJob) => SessionAutomationJob | null } | null>(null);
   const automations = useMemo(() => !confirmedAutomations || !automationPreview ? confirmedAutomations : {
@@ -36,7 +37,7 @@ export function useSystemSettingsState(toolsCatalog: ToolsCatalog) {
   const [cliAppsLoading, setCliAppsLoading] = useState(true);
   const [nanobotFeaturesLoading, setNanobotFeaturesLoading] = useState(true);
   const [mcpPresetsLoading, setMcpPresetsLoading] = useState(true);
-  const [automationsLoading, setAutomationsLoading] = useState(true);
+  const [automationsLoading, setAutomationsLoading] = useState(!confirmedAutomations);
   const [cliAppsActions, setCliAppsActions] = useState<string[]>([]);
   const cliAppsActionsRef = useRef<string[]>([]);
   const cliAppsAction = cliAppsActions.length ? cliAppsActions.join("\n") : null;
