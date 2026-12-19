@@ -331,7 +331,7 @@ function TaskTree({ tasks, maxHeight }: { tasks: readonly ObservedSubagentTask[]
         onClick={event => {
           const target = event.target;
           if (event.defaultPrevented || !(target instanceof Element) || !event.currentTarget.contains(target)
-            || target.closest("button, a[href], input, textarea, select, summary, [role=button], [role=link], [contenteditable=true]")) return;
+            || target.closest("button, a[href], input, textarea, select, summary, [role=button], [role=link], [contenteditable=true], [data-scrollbar]")) return;
           const selection = window.getSelection();
           if (selection && !selection.isCollapsed && selection.containsNode(event.currentTarget, true)) return;
           context.open(task, event.currentTarget.querySelector<HTMLButtonElement>("[data-subagent-id]")!);
@@ -352,8 +352,9 @@ function TaskTree({ tasks, maxHeight }: { tasks: readonly ObservedSubagentTask[]
         </div>
         <AnimatedPresencePanel open={Boolean(task.error || (task.state === "done" && task.result))}>
           {task.error ? <p className="ms-[38px] line-clamp-2 break-words pb-2 pe-3 text-xs leading-5 text-destructive">{task.error}</p>
-            : task.state === "done" && task.result ? <div className="ms-[38px] min-w-0 pb-2 pe-3">
-              <div data-testid="subagent-task-result-preview" className="max-h-24 overflow-y-auto scrollbar-thin">
+            : task.state === "done" && task.result ? <div className="ms-[38px] min-w-0 pb-2 pe-2">
+              <div data-testid="subagent-task-result-preview" className="max-h-24 overflow-y-auto pe-3.5">
+                <Scrollbar compact />
                 <MarkdownText className="text-muted-foreground [--text-reading-size:0.75rem]">{task.result}</MarkdownText>
               </div>
             </div> : null}
