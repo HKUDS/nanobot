@@ -16,7 +16,6 @@ from nanobot.providers.registry import (
 
 
 def _make_provider() -> OpenAICompatProvider:
-    """A direct-OpenAI provider with Responses API support."""
     p = OpenAICompatProvider(api_key="fixture", spec=find_by_name("openai"))
     p.default_model = "gpt-5"
     p._spec = find_by_name("openai")
@@ -52,10 +51,8 @@ def _deepseek_provider(provider: OpenAICompatProvider) -> OpenAICompatProvider:
 
 
 def test_responses_api_routing_by_provider_and_preset_capabilities():
-    # Direct OpenAI enables Responses API by default.
     assert _make_provider()._should_use_responses_api("gpt-5", None) is True
 
-    # DeepSeek v4 models route to Responses API both bare and provider-prefixed.
     deepseek_models = [
         "deepseek-flash",
         "deepseek-v4-flash",
@@ -75,7 +72,6 @@ def test_responses_api_routing_by_provider_and_preset_capabilities():
         prefixed._effective_base = "https://api.deepseek.com"
         assert prefixed._should_use_responses_api(f"deepseek/{model}", None) is True, model
 
-    # Explicit preset model API declarations override defaults.
     chat_only = _make_provider()
     chat_only._preset_model_api = ModelAPICapabilities(("chat_completions",), "chat_completions")
     assert chat_only._should_use_responses_api("gpt-5", None) is False
@@ -87,7 +83,6 @@ def test_responses_api_routing_by_provider_and_preset_capabilities():
 
 
 def test_responses_body_capabilities_and_server_compaction():
-    # Custom provider capabilities declare plaintext reasoning replay without include.
     custom = _make_provider()
     custom._spec = ProviderSpec(
         name="example",
@@ -125,7 +120,6 @@ def test_responses_body_capabilities_and_server_compaction():
     } in custom_body["input"]
     assert "include" not in custom_body
 
-    # Direct OpenAI enables server compaction and encrypted reasoning include.
     direct = _make_provider()
     direct._extra_body = {}
     direct_body = direct._build_responses_body(
@@ -146,19 +140,16 @@ def test_responses_body_capabilities_and_server_compaction():
 
 
 def test_circuit_breaker_threshold_reset_probe_and_key_isolation():
-    # Below threshold still allows Responses API.
     p = _make_provider()
     p._record_responses_failure("gpt-5", None)
     p._record_responses_failure("gpt-5", None)
     assert p._should_use_responses_api("gpt-5", None) is True
 
-    # Tripping one model does not affect other models.
     p = _make_provider()
     for _ in range(_RESPONSES_FAILURE_THRESHOLD):
         p._record_responses_failure("gpt-5", None)
     assert p._should_use_responses_api("o4-mini", None) is True
 
-    # A subsequent success resets the tripped circuit.
     p = _make_provider()
     for _ in range(_RESPONSES_FAILURE_THRESHOLD):
         p._record_responses_failure("gpt-5", None)
@@ -166,7 +157,6 @@ def test_circuit_breaker_threshold_reset_probe_and_key_isolation():
     p._record_responses_success("gpt-5", None)
     assert p._should_use_responses_api("gpt-5", None) is True
 
-    # Probe is allowed again once the probe interval elapses.
     p = _make_provider()
     for _ in range(_RESPONSES_FAILURE_THRESHOLD):
         p._record_responses_failure("gpt-5", None)
@@ -174,7 +164,6 @@ def test_circuit_breaker_threshold_reset_probe_and_key_isolation():
     p._responses_tripped_at["gpt-5:"] = time.monotonic() - _RESPONSES_PROBE_INTERVAL_S - 1
     assert p._should_use_responses_api("gpt-5", None) is True
 
-    # Reasoning effort is keyed separately and normalized case-insensitively.
     p = _make_provider()
     for _ in range(_RESPONSES_FAILURE_THRESHOLD):
         p._record_responses_failure("o3", "high")
@@ -188,8 +177,6 @@ def test_circuit_breaker_threshold_reset_probe_and_key_isolation():
 
 
 def test_responses_error_fallback_classification():
-    # Serde errors can also identify malformed user-provided request fields.
-    # The known DeepSeek wire-shape bug is fixed at serialization time instead.
     cases = [
         (
             400,
@@ -215,13 +202,7 @@ def test_responses_error_fallback_classification():
         assert OpenAICompatProvider._should_fallback_from_responses_error(err) is expected, (status, body)
 
 
-# DeepSeek Responses wire shape (PR #5214 root cause)
-
-
 def test_deepseek_responses_wire_shape_keeps_reasoning_content_as_array():
-    # Full-history fixture: DeepSeek's Responses gateway rejects reasoning
-    # items whose ``content`` is a plain string ("input: invalid type: string
-    # ..., expected a sequence"); the wire body must keep it as a part list.
     full_provider = _deepseek_provider(_make_provider())
     full_body = full_provider._build_responses_body(
         messages=[
@@ -245,7 +226,6 @@ def test_deepseek_responses_wire_shape_keeps_reasoning_content_as_array():
         {"type": "reasoning_text", "text": "Michael topped up DeepSeek with $10."},
     ]
 
-    # Replay fixture: both prior and pending reasoning items keep array content.
     replay_provider = _deepseek_provider(_make_provider())
     prior_items = [
         {

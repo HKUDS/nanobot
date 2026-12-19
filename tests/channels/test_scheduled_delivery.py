@@ -63,7 +63,6 @@ async def drain(manager):
 
 
 async def test_gateway_parking_and_recovery_busy_admission(tmp_path, monkeypatch):
-    # Parked gateway neither initializes nor records scheduled delivery
     c1 = tmp_path / "parked"
     c1.mkdir()
     manager = make_manager(c1)
@@ -83,7 +82,6 @@ async def test_gateway_parking_and_recovery_busy_admission(tmp_path, monkeypatch
     finally:
         await manager.stop_all()
 
-    # Scheduled recovery remains busy while waiting for a send slot
     c2 = tmp_path / "busy_slot"
     c2.mkdir()
     manager2 = make_manager(c2)
@@ -264,7 +262,6 @@ async def test_cron_offline_restart_and_reconnect_do_not_rerun_model(tmp_path, m
 
 
 async def test_outbox_delivery_semantics_ordering_bounds_and_recovery(tmp_path, monkeypatch):
-    # Uncertain attempts (timeout / cancellation) are marked unknown and not replayed
     for idx, failure in enumerate((TimeoutError("response lost"), asyncio.CancelledError())):
         c_dir = tmp_path / f"uncertain_{idx}"
         c_dir.mkdir()
@@ -282,7 +279,6 @@ async def test_outbox_delivery_semantics_ordering_bounds_and_recovery(tmp_path, 
         assert DeliveryOutbox(manager._outbox.path).ready() == []
         channel.send.assert_awaited_once()
 
-    # Legacy broadcast has independent targets and strips foreign thread metadata
     c_bcast = tmp_path / "broadcast"
     c_bcast.mkdir()
     with monkeypatch.context() as mp:
@@ -306,7 +302,6 @@ async def test_outbox_delivery_semantics_ordering_bounds_and_recovery(tmp_path, 
         assert [row["status"] for row in rows(manager._outbox)] == ["sent", "pending"]
         assert [msg.channel for msg in manager._outbox.ready()] == ["whatsapp"]
 
-    # Queue acceptance survives restart while inflight becomes unknown
     c_restart = tmp_path / "restart"
     c_restart.mkdir()
     manager = make_manager(c_restart)
@@ -322,7 +317,6 @@ async def test_outbox_delivery_semantics_ordering_bounds_and_recovery(tmp_path, 
     assert restored.sent is None and not pending.sent.done()
     assert [row["status"] for row in rows(restarted)] == ["pending", "unknown"]
 
-    # Queue bounds, expiry, file mode, and untracked events
     c_bounds = tmp_path / "bounds"
     c_bounds.mkdir()
     with monkeypatch.context() as mp:
@@ -346,7 +340,6 @@ async def test_outbox_delivery_semantics_ordering_bounds_and_recovery(tmp_path, 
         if os.name != "nt":
             assert manager._outbox.path.stat().st_mode & 0o777 == 0o600
 
-    # Recovery preserves per-destination order without blocking other chats
     c_order = tmp_path / "order"
     c_order.mkdir()
     with monkeypatch.context() as mp:
@@ -370,7 +363,6 @@ async def test_outbox_delivery_semantics_ordering_bounds_and_recovery(tmp_path, 
         manager._outbox.finish(first, "failed", "channel_disabled")
         assert all(row["status"] == "sent" for row in rows(manager._outbox))
 
-    # Relocated instance finds queue and disabled channel fails safely
     original = tmp_path / "original"
     manager = make_manager(original)
     await manager.bus.publish_outbound(message())
@@ -383,7 +375,6 @@ async def test_outbox_delivery_semantics_ordering_bounds_and_recovery(tmp_path, 
 
 
 async def test_scheduled_delivery_security_invariants_and_unavailable_adapters(tmp_path, monkeypatch):
-    # Pending result cannot send after source session is deleted or reset
     for operation in ("delete", "reset"):
         case_dir = tmp_path / f"session_{operation}"
         case_dir.mkdir()
@@ -403,7 +394,6 @@ async def test_scheduled_delivery_security_invariants_and_unavailable_adapters(t
         finally:
             await sessions.state.aclose()
 
-    # Recovery rechecks attachment workspace boundary (junction/symlink escape)
     c_attach = tmp_path / "attachment_boundary"
     c_attach.mkdir()
     workspace = c_attach / "workspace"
@@ -440,7 +430,6 @@ async def test_scheduled_delivery_security_invariants_and_unavailable_adapters(t
     finally:
         await sessions.state.aclose()
 
-    # Every unavailable channel adapter raises ChannelNotReadyError or DeliveryRejectedError
     adapter_names = (
         "whatsapp", "telegram", "discord", "slack", "matrix", "mattermost", "feishu",
         "qq", "wecom", "weixin", "napcat", "msteams", "linear", "signal", "dingtalk",

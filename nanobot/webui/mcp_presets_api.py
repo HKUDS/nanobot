@@ -66,8 +66,6 @@ McpReload = Callable[[], Awaitable[dict[str, Any]]]
 
 
 class McpPresetError(Exception):
-    """WebUI-facing MCP preset error."""
-
     def __init__(self, message: str, status: int = 400):
         super().__init__(message)
         self.message = message
@@ -122,7 +120,6 @@ def normalize_mcp_preset_mentions(
     *,
     config_path: Path | None = None,
 ) -> list[dict[str, Any]]:
-    """Sanitize structured MCP preset mentions sent by the WebUI."""
     if not isinstance(raw, list):
         return []
     known = _known_mcp_names(config_path)
@@ -594,8 +591,6 @@ def mcp_presets_payload(
         _agent_plugin_payload(plugin, config.tools.mcp_servers) | {"managed_by_cli": managed_plugins.get(plugin.root)}
         for plugin in discover_agent_plugins(config.workspace_path)
     ]
-    # A plugin card groups its servers. Activity instead names the precise runtime
-    # instance, even when an explicit custom card hides the plugin card's ID.
     plugin_server_icons: dict[str, list[MCPIcon]] = {
         name: [] for row in plugin_rows if row["enabled"] for name in row["mcp_server_names"]
     }
@@ -619,7 +614,6 @@ def attach_mcp_runtime_snapshot(
     config: Config | None = None,
     config_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Project safe, connection-attempt state onto eligible installed MCP rows."""
     snapshot = runtime_snapshot or MCPRuntimeSnapshot({})
     if snapshot.proxy and config is None:
         config = load_config(config_path)
@@ -647,8 +641,6 @@ def attach_mcp_runtime_snapshot(
                 icon for server in row["mcp_server_names"] for icon in icons.get(server, [])
             ] if row["enabled"] else []
         else:
-            # A custom instance can reuse a preset name without its template credentials.
-            # The successful handshake, not the template status, owns its metadata.
             row["icons"] = icons.get(name, []) if row.get("installed") else []
         oauth_authorization_failed = (
             status == "failed"
@@ -724,7 +716,6 @@ def mcp_reconnect_action(
     *,
     config_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Validate a configured server before asking the live runtime to retry it."""
     name = _validated_server_name((_query_first(query, "name") or "").strip())
     config = load_config(config_path) if config_path is not None else load_config()
     if name not in config.tools.mcp_servers:
@@ -784,7 +775,6 @@ async def mcp_presets_test_action(
     *,
     config_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Connect to an enabled MCP preset and report its complete tool surface."""
     from nanobot.agent.tools.mcp import connect_mcp_servers
 
     name = (_query_first(query, "name") or "").strip()
@@ -1221,7 +1211,6 @@ def ensure_mcp_oauth_server(
     *,
     config_path: Path | None = None,
 ) -> tuple[str, MCPServerConfig, NetworkConfig]:
-    """Materialize an OAuth preset on first click and return its saved config."""
     name = _validated_server_name((_query_first(query, "name") or "").strip())
     config = load_config(config_path) if config_path is not None else load_config()
     cfg = config.tools.mcp_servers.get(name)
@@ -1349,7 +1338,6 @@ def attach_mcp_hot_reload_result(
     payload: dict[str, Any],
     result: dict[str, Any],
 ) -> dict[str, Any]:
-    """Merge an agent MCP reload acknowledgement into a WebUI settings payload."""
     payload = dict(payload)
     payload["hot_reload"] = result
     payload["requires_restart"] = bool(result.get("requires_restart"))
@@ -1375,7 +1363,6 @@ async def mcp_presets_settings_action(
     mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None = None,
     config: WebUISettingsConfig | None = None,
 ) -> dict[str, Any]:
-    """Run a WebUI MCP preset action and hot-reload the agent when config changes."""
     config_path = config.path if config is not None else None
     if action is None:
         return await asyncio.to_thread(

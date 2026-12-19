@@ -1,12 +1,3 @@
-"""Account-scoped leases for named nanobot stores shared by Python installations.
-
-Runtimes share leases; backup/install maintenance requires exclusive access. Two
-lease namespaces cover overlapping store roots in both directions. This coordinates
-participating runtimes, not older versions, other accounts, external databases or
-arbitrary project files.
-Each process must acquire its own lease; a parent's exit must not unlock a pip child.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -113,13 +104,6 @@ def _reservation(path: Path) -> _Reservation | None:
 
 @dataclass(frozen=True)
 class DataStartupGrant:
-    """Process-local bearer for one reviewed participant, not task admission.
-
-    The lifecycle owner must pass it only to the intended verified startup and
-    keep agent/tool/scheduler admission closed. This coordinates cooperating
-    runtimes; it is not an OS security boundary against the same account.
-    """
-
     job_id: str
     participant: str
     token: str = field(repr=False)
@@ -136,8 +120,6 @@ class DataStartupGrant:
 
 @dataclass(frozen=True)
 class DataLease:
-    """Reservation operations are valid only inside the owning data_access context."""
-
     roots: tuple[str, ...]
     reservation_path: Path
     job_id: str | None
@@ -146,26 +128,17 @@ class DataLease:
 
     @contextmanager
     def inherit_for_exec(self) -> Generator[None]:
-        """Retain all store leases in a dedicated POSIX installer's exec handoff."""
         with ExitStack() as stack:
             for lease in self._files:
                 stack.enter_context(lease.inherit_for_exec())
             yield
 
     def reserve(self) -> None:
-        """Keep participating writers out through handoff, crash and repair."""
         if self.job_id is None or not self.exclusive:
             raise ValueError("Only an update job may reserve data maintenance")
-        # Starting another package mutation revokes every old startup grant.
         _Reservation(self.job_id, self.roots).save(self.reservation_path)
 
     def grant_startup(self, participant: str, paths: Iterable[str | Path]) -> DataStartupGrant:
-        """Authorize one runtime during a shared, job-owned post-install handoff.
-
-        Must be called inside data_access(paths, job_id=...) after installation
-        verification. No exclusive data locks are held while the child starts.
-        A live participant retains its own OS lease and cannot be reauthorized.
-        """
         if self.job_id is None or self.exclusive:
             raise ValueError("Startup grants require a shared maintenance handoff")
         grant = DataStartupGrant(self.job_id, participant, os.urandom(32).hex())
@@ -186,7 +159,6 @@ class DataLease:
         return grant
 
     def release_reservation(self) -> None:
-        """Clear only this job's reservation after verification or safe cancellation."""
         if self.job_id is None:
             raise ValueError("Only an update job may release data maintenance")
         current = _reservation(self.reservation_path)
@@ -194,20 +166,14 @@ class DataLease:
             return
         if (current.job_id, current.roots) != (self.job_id, self.roots):
             raise ValueError("Data maintenance belongs to a different job or scope")
-        # Atomic replacement also flushes the directory; a crash cannot lose an
-        # unsynced unlink and resurrect an apparently cleared reservation.
         atomic_write_lines(self.reservation_path, ["null"])
 
     def grant_profile_startup(self, participant: str, *, home: Path, data_dir: Path,
                               config: Path, workspace: Path) -> DataStartupGrant:
-        """Honor a protocol-1 handoff without granting its new lazy store early."""
         paths = profile_data_paths(home=home, data_dir=data_dir, config=config, workspace=workspace)
         delivery = (data_dir / "delivery").absolute()
         if not _covered(_canonical_roots((delivery,)), self.roots):
             paths = tuple(path for path in paths if path != delivery)
-        # Every other store must still be covered by the immutable reservation.
-        # profile_data_access holds the deferred store's ordinary lease, and the
-        # runtime admission gate keeps its lazy owner inactive until activation.
         return self.grant_startup(participant, paths)
 
 
@@ -222,13 +188,6 @@ def _canonical_roots(paths: Iterable[str | Path]) -> tuple[str, ...]:
 
 
 def profile_data_paths(*, home: Path, data_dir: Path, config: Path, workspace: Path) -> tuple[Path, ...]:
-    """One store inventory for runtime leases and scoped update backups.
-
-    Keep store symlinks visible here: backup must reject them, not silently expand
-    its read scope. Lease identity alone resolves aliases so runtimes cannot race.
-    CLI/config workspace paths may be relative; bind them to this runtime's cwd
-    without following symlinks before passing the inventory to strict leases.
-    """
     return tuple(path.absolute() for path in (
         config, home / "history" / "cli_history", home / "sessions",
         *(data_dir / name for name in _DATA_STORES),
@@ -239,14 +198,6 @@ def profile_data_paths(*, home: Path, data_dir: Path, config: Path, workspace: P
 @contextmanager
 def profile_data_access(*, home: Path, data_dir: Path, config: Path, workspace: Path,
                         grant: DataStartupGrant | None = None) -> Generator[None]:
-    """Lease current stores without expanding an older updater's startup grant.
-
-    Protocol 1 predates the delivery store. That owner is lazy and cannot open
-    its database until runtime admission opens. Under an exact legacy grant,
-    lease delivery normally, separately from protected initialization. No data
-    migration or delivery write is permitted before activation. New updaters
-    include it in the ordinary full backup/reservation scope.
-    """
     paths = profile_data_paths(home=home, data_dir=data_dir, config=config, workspace=workspace)
     delivery = (data_dir / "delivery").absolute()
     legacy = tuple(path for path in paths if path != delivery)
@@ -262,13 +213,6 @@ def profile_data_access(*, home: Path, data_dir: Path, config: Path, workspace: 
 
 
 def finish_data_handoff(paths: Iterable[str | Path], *, job_id: str) -> None:
-    """Finish cleanup of a durably verified handoff, including after a crash.
-
-    Unlike starting a handoff this can find its reservation already cleared.
-    Caller must have persisted verified runtime success. The owner lock and
-    exact job/scope check prevent clearing another maintenance reservation;
-    running children keep their own data leases throughout this cleanup.
-    """
     roots = _canonical_roots(paths)
     if not roots or str(UUID(job_id)) != job_id:
         raise ValueError("Data handoff completion requires its original identity and scope")
@@ -278,11 +222,6 @@ def finish_data_handoff(paths: Iterable[str | Path], *, job_id: str) -> None:
 
 
 def require_no_pending_data_update() -> None:
-    """Reject a known unfinished transaction before stopping another gateway.
-
-    This is an early check, not a maintenance grant. The worker must still obtain
-    exclusive installation/data leases and validate the reservation after shutdown.
-    """
     directory = Path.home() / ".nanobot" / "updates" / "data-locks"
     try:
         with file_access(directory / "maintenance.lock", exclusive=True):
@@ -295,22 +234,6 @@ def require_no_pending_data_update() -> None:
 @contextmanager
 def data_access(paths: Iterable[str | Path], *, updating: bool = False,
                 job_id: str | None = None, grant: DataStartupGrant | None = None) -> Generator[DataLease]:
-    """Refuse overlapping live writers/maintenance without waiting or killing them.
-
-    Writers claim roots in one namespace and ancestors in the other; maintenance
-    does the reverse, exclusively. Neither a parent nor a child store can bypass
-    the other's lease. Disjoint runtime data stays available; maintenance jobs in
-    this account serialize deliberately rather than require a live lock registry.
-    Leases are nonblocking, ordered and released together after partial failure.
-    An exclusive job may reserve its roots across process handoff. Only that same
-    job and exact scope can resume maintenance; a crash does not lift the fence.
-
-    After verifying package files, the owner may use shared access with job_id to
-    grant restricted child startup. The owner retains the maintenance lock, while
-    each granted child holds its own shared data and exclusive participant leases.
-    Only the owner releases the reservation after runtime verification; context
-    exit never clears it. A grant permits data initialization, not normal work.
-    """
     canonical = _canonical_roots(paths)
     roots = set(map(Path, canonical))
     if job_id is not None and (not roots or str(UUID(job_id)) != job_id):
@@ -325,16 +248,12 @@ def data_access(paths: Iterable[str | Path], *, updating: bool = False,
             ("maintenance", ancestors if updating else requested),
         ):
             for item in items:
-                # Conservatively merge case aliases, including on macOS volumes
-                # where normcase alone does not normalize path identity.
                 leases.add((namespace, str(item).casefold()))
     directory = Path.home() / ".nanobot" / "updates" / "data-locks"
     with ExitStack() as stack:
         held: list[FileLease] = []
         try:
             if updating or job_id is not None:
-                # One reservation per account, including Windows stores on
-                # different drives that have no shared filesystem ancestor.
                 held.append(stack.enter_context(file_access(directory / "maintenance.lock", exclusive=True)))
             if grant is not None:
                 held.append(stack.enter_context(file_access(directory / f"startup-{grant.participant}.lock", exclusive=True)))

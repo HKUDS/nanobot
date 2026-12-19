@@ -54,7 +54,6 @@ def _loop(tmp_path, responses: list[str], **kwargs) -> AgentLoop:
 
 @pytest.mark.asyncio
 async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> None:
-    # Case 1: Transient session keeps history without persisting or exposing durable tools/private context
     case1 = tmp_path / "case_history_and_tools"
     case1.mkdir()
     loop = _loop(case1, ["first answer", "second answer", "ordinary answer"], local_trigger_store=LocalTriggerStore(case1))
@@ -117,7 +116,6 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
         temporary_chats.close()
         await loop.aclose()
 
-    # Case 2: Temporary chat rejects unadvertised disabled tool call
     case2 = tmp_path / "case_unadvertised_cron"
     case2.mkdir()
     loop2 = _loop(case2, [])
@@ -145,7 +143,6 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
         chats.close()
         await loop2.aclose()
 
-    # Case 3: Transient session file tools block shared memory/profile and keep HEARTBEAT.md read-only
     case3 = tmp_path / "case_file_tools"
     case3.mkdir()
     loop3 = _loop(case3, [], tools_config=ToolsConfig(restrict_to_workspace=True))
@@ -228,7 +225,6 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
 
 @pytest.mark.asyncio
 async def test_turn_tool_selection_and_privacy_offload(tmp_path, monkeypatch) -> None:
-    # Tool selection matrix: explicit_empty, disable_all, default
     for selection in ("explicit_empty", "disable_all", "default"):
         case_dir = tmp_path / f"selection_{selection}"
         case_dir.mkdir()
@@ -285,7 +281,6 @@ async def test_turn_tool_selection_and_privacy_offload(tmp_path, monkeypatch) ->
             finally:
                 await loop.aclose()
 
-    # Session policy controls tool logs and result offload across privacy x structured modes
     for privacy in ("temporary", "quiet", "ordinary"):
         for structured in (True, False):
             case_dir = tmp_path / f"privacy_{privacy}_{structured}"
@@ -342,7 +337,6 @@ async def test_turn_tool_selection_and_privacy_offload(tmp_path, monkeypatch) ->
                 assert [p.read_text() for p in offload_root.rglob("*.txt")] == [text]
             await loop.aclose()
 
-    # Direct transient run never spills before cancellation
     cancel_dir = tmp_path / "case_cancel_private"
     cancel_dir.mkdir()
     loop = _loop(cancel_dir, [])
@@ -423,7 +417,6 @@ async def test_session_worker_errors_keep_private_content_out_of_logs(tmp_path, 
 
 @pytest.mark.asyncio
 async def test_required_session_lifecycle_and_discard_control(tmp_path, monkeypatch) -> None:
-    # Missing required transient session cannot fall back to disk
     c1 = tmp_path / "case_missing_required"
     c1.mkdir()
     loop1 = _loop(c1, [])
@@ -436,7 +429,6 @@ async def test_required_session_lifecycle_and_discard_control(tmp_path, monkeypa
     assert loop1.sessions.read_session_file(key1) is None
     await loop1.aclose()
 
-    # Required durable session survives cache eviction
     c2 = tmp_path / "case_durable_eviction"
     c2.mkdir()
     loop2 = _loop(c2, ["received"])
@@ -452,7 +444,6 @@ async def test_required_session_lifecycle_and_discard_control(tmp_path, monkeypa
     finally:
         await loop2.aclose()
 
-    # Session discard control cancels active turn and cleans up state/exec sessions
     c4 = tmp_path / "case_discard_control"
     c4.mkdir()
     provider_started = asyncio.Event()

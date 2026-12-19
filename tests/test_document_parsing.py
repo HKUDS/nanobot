@@ -29,7 +29,6 @@ class TestDocumentParsing:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ):
-        # Search lines expose page locator and continuation range
         pdf_file = tmp_path / "large.pdf"
         pdf_file.write_bytes(b"%PDF")
 
@@ -57,7 +56,6 @@ class TestDocumentParsing:
             assert line.locator == "page=101,line=1"
             assert source.continuation == "pages='201-250'"
 
-        # Rejects oversized PDF content stream in both preview and streaming line-source modes
         class _Contents:
             @staticmethod
             def get_data():
@@ -97,7 +95,6 @@ class TestDocumentParsing:
         from openpyxl import Workbook
         from openpyxl.chart import BarChart, Reference
 
-        # Multi-sheet workbook extraction
         xlsx_file = tmp_path / "test.xlsx"
         wb = Workbook()
         ws = wb.active
@@ -125,7 +122,6 @@ class TestDocumentParsing:
         assert "Widget" in result
         assert "9.99" in result
 
-        # Chartsheet inserted at any index is skipped cleanly
         for chart_index in (0, 1, 2):
             case_dir = tmp_path / f"chart_{chart_index}"
             case_dir.mkdir()
@@ -156,7 +152,6 @@ class TestDocumentParsing:
                 ("Forecast\t50", 5, "sheet='Notes',row=1"),
             ], chart_index
 
-        # Empty sheet
         empty_file = tmp_path / "empty.xlsx"
         empty_wb = Workbook()
         empty_wb.remove(empty_wb.active)
@@ -170,7 +165,6 @@ class TestDocumentParsing:
     def test_extract_text_office_archive_and_xlsx_streaming_limits(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         from openpyxl import Workbook, load_workbook
 
-        # Rejects oversized uncompressed office archive
         office_file = tmp_path / "oversized.docx"
         with ZipFile(office_file, "w") as archive:
             archive.writestr("word/document.xml", "x" * 32)
@@ -179,7 +173,6 @@ class TestDocumentParsing:
             with pytest.raises(DocumentExtractionError, match="Office document expands beyond"):
                 open_document_line_source(office_file)
 
-        # Stops streaming XLSX rows once caller stops reading
         xlsx_file = tmp_path / "large.xlsx"
         wb = Workbook(write_only=True)
         ws = wb.create_sheet()
@@ -219,7 +212,6 @@ class TestDocumentParsing:
     def test_extract_text_docx_paragraphs_tables_and_empty(self, tmp_path: Path):
         from docx import Document
 
-        # Headings and paragraphs
         docx_file = tmp_path / "test.docx"
         doc = Document()
         doc.add_heading("Test Document", 0)
@@ -232,7 +224,6 @@ class TestDocumentParsing:
         assert "This is paragraph one." in result
         assert "This is paragraph two." in result
 
-        # Preserves paragraph and table order
         form_file = tmp_path / "form.docx"
         doc = Document()
         doc.add_paragraph("Applicant details")
@@ -250,7 +241,6 @@ class TestDocumentParsing:
         assert form_result.index("Applicant details") < form_result.index("Name\tAda Lovelace")
         assert form_result.index("Analytical Engine") < form_result.index("End of form")
 
-        # Preserves nested table text order
         nested_file = tmp_path / "nested-form.docx"
         doc = Document()
         outer_cell = doc.add_table(rows=1, cols=1).cell(0, 0)
@@ -273,7 +263,6 @@ class TestDocumentParsing:
             < nested_result.index("Preferred contact")
         )
 
-        # Empty DOCX returns empty string
         empty_file = tmp_path / "empty.docx"
         Document().save(empty_file)
         assert _extract_lines(empty_file) == ""
@@ -286,7 +275,6 @@ class TestDocumentParsing:
 
         from nanobot.utils import document as document_utils
 
-        # Does not expand horizontal grid spans via _Row.cells
         merged_file = tmp_path / "merged.docx"
         doc = Document()
         table = doc.add_table(rows=1, cols=2)
@@ -300,7 +288,6 @@ class TestDocumentParsing:
             mp.setattr(_Row, "cells", property(fail_on_expansion))
             assert _extract_lines(merged_file) == "Only once"
 
-        # Keeps vertical merges compact
         vertical_file = tmp_path / "vertical-merge.docx"
         doc = Document()
         table = doc.add_table(rows=2, cols=2)
@@ -310,7 +297,6 @@ class TestDocumentParsing:
         doc.save(vertical_file)
         assert _extract_lines(vertical_file) == "Group\tFirst\n\tSecond"
 
-        # Bounds physical table cell count
         cells_file = tmp_path / "too-many-cells.docx"
         doc = Document()
         doc.add_table(rows=1, cols=2)
@@ -320,7 +306,6 @@ class TestDocumentParsing:
             with pytest.raises(DocxSafetyError, match="table cells"):
                 _extract_lines(cells_file)
 
-        # Bounds table nesting depth
         depth_file = tmp_path / "nested-too-deep.docx"
         doc = Document()
         outer_cell = doc.add_table(rows=1, cols=1).cell(0, 0)
@@ -335,7 +320,6 @@ class TestDocumentParsing:
         from pptx import Presentation
         from pptx.util import Inches
 
-        # Slides with title and textbox
         pptx_file = tmp_path / "test.pptx"
         prs = Presentation()
         slide1 = prs.slides.add_slide(prs.slide_layouts[0])
@@ -353,7 +337,6 @@ class TestDocumentParsing:
         assert "--- Slide 2 ---" in result
         assert len(result) > 0
 
-        # Basic PPTX table
         table_file = tmp_path / "table.pptx"
         prs = Presentation()
         slide = prs.slides.add_slide(prs.slide_layouts[5])
@@ -370,7 +353,6 @@ class TestDocumentParsing:
         assert "Alice" in table_result
         assert "Bob" in table_result
 
-        # PPTX table preserves empty columns and omits whitespace-only rows
         empty_col_cases = [
             (("Alice", "", "100"), "Alice\t\t100"),
             (("", "10", "100"), "\t10\t100"),
@@ -396,7 +378,6 @@ class TestDocumentParsing:
                 expected_lines.append(expected)
             assert col_result == "\n".join(expected_lines), cells
 
-        # Grouped shapes
         grouped_file = tmp_path / "grouped.pptx"
         prs = Presentation()
         slide = prs.slides.add_slide(prs.slide_layouts[5])

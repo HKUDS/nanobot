@@ -103,7 +103,6 @@ async def test_session_message_text_is_not_dispatched_as_a_slash_command(
     loop: AgentLoop,
 ) -> None:
     loop.sessions.save(loop.sessions.get_or_create("telegram:target"))
-    # Bound hangs without imposing a tight deadline on SQLite checkpoint writes.
     async with asyncio.timeout(10):
         await loop._dispatch_inbound(_message("/stop"))
         await asyncio.gather(*loop._active_tasks["telegram:target"])

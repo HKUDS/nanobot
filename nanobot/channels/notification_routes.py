@@ -6,19 +6,15 @@ from typing import Any, cast
 
 @dataclass(frozen=True)
 class TurnRoute:
-    """Turn delivery destination and lifecycle policy, separate from execution input."""
-
     channel: str
     chat_id: str
     metadata: dict[str, Any] = field(default_factory=dict)
     publish_lifecycle: bool = False
-    # Public turn identity supplied by the owning channel adapter.
     turn_id: str | None = None
     persist_notification_route: bool = True
 
 
 def notification_metadata(channel: str, source: Mapping[str, Any], *, scheduled: bool = False) -> dict[str, Any]:
-    """Keep thread addresses without retaining sender data or a completed turn owner."""
     channel_type = channel.split(".", 1)[0]
     fields = {
         "telegram": ("message_thread_id",),
@@ -29,7 +25,6 @@ def notification_metadata(channel: str, source: Mapping[str, Any], *, scheduled:
     metadata = {key: source[key] for key in fields if key in source}
     nested_fields: dict[str, tuple[str, ...]] = {"slack": ("thread_ts",), "mattermost": ("root_id", "thread_ts")}
     if scheduled:
-        # Never grant a proactive send override to unrelated idle notifications.
         nested_fields["linear"] = ("organization_id", "agent_session_id")
         if channel_type == "email":
             if isinstance(source.get("subject"), str):
@@ -46,7 +41,6 @@ def notification_metadata(channel: str, source: Mapping[str, Any], *, scheduled:
 def input_route(
     channel: str, chat_id: str, metadata: Mapping[str, Any], session_key: str, *, scheduled: bool = False,
 ) -> TurnRoute:
-    """Resolve an input's destination without acquiring a turn lifecycle owner."""
     if channel != "system":
         return TurnRoute(channel, chat_id, dict(metadata or {}), publish_lifecycle=True)
 
@@ -62,7 +56,6 @@ def input_route(
 
 
 def system_reply_metadata(channel: str, session_key: str) -> dict[str, Any]:
-    """Restore the thread address for an independently dispatched system reply."""
     if (
         channel == "slack"
         and session_key.startswith("slack:")

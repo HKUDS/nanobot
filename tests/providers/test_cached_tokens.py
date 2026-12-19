@@ -7,7 +7,6 @@ from nanobot.providers.openai_compat_provider import OpenAICompatProvider
 
 
 class FakeUsage:
-    """Attribute-based fixture for the Anthropic response tests."""
     def __init__(self, **kwargs):
         for k, v in kwargs.items():
             setattr(self, k, v)
@@ -38,10 +37,8 @@ def _sdk_response(usage) -> ChatCompletion:
 def test_extract_usage_cached_tokens_dict_and_sdk():
     p = _provider()
 
-    # Missing usage returns None
     assert p._parse({"choices": [_DICT_CHOICE]}).usage is None
 
-    # OpenAI cached tokens (dict)
     res = p._parse({
         "choices": [_DICT_CHOICE],
         "usage": {
@@ -53,7 +50,6 @@ def test_extract_usage_cached_tokens_dict_and_sdk():
     assert res.usage.cache_read_tokens == 1200
     assert res.usage.input_tokens == 2000
 
-    # DeepSeek cached tokens (dict & SDK)
     for response in (
         {
             "choices": [_DICT_CHOICE],
@@ -71,7 +67,6 @@ def test_extract_usage_cached_tokens_dict_and_sdk():
         assert res.usage is not None
         assert res.usage.cache_read_tokens == 1200
 
-    # No cached tokens (dict)
     res = p._parse({
         "choices": [_DICT_CHOICE],
         "usage": {"prompt_tokens": 1000, "completion_tokens": 200, "total_tokens": 1200},
@@ -80,7 +75,6 @@ def test_extract_usage_cached_tokens_dict_and_sdk():
     assert res.usage.cache_read_tokens is None
     assert res.usage.cache_write_tokens is None
 
-    # Zero cached tokens (dict) and OpenAI cached tokens (SDK)
     res = p._parse({
         "choices": [_DICT_CHOICE],
         "usage": {
@@ -101,7 +95,6 @@ def test_extract_usage_cached_tokens_dict_and_sdk():
         assert res.usage.cache_read_tokens == cache_read
         assert res.usage.cache_write_tokens == cache_write
 
-    # Preserves reported total and cache_write (dict & SDK)
     reported_usage = {
         "prompt_tokens": 15, "completion_tokens": 18, "total_tokens": 175,
         "prompt_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 7},
@@ -114,7 +107,6 @@ def test_extract_usage_cached_tokens_dict_and_sdk():
         assert res.usage.cache_read_tokens == 0
         assert res.usage.cache_write_tokens == 7
 
-    # StepFun top-level cached_tokens (dict & SDK)
     stepfun_usage = {
         "prompt_tokens": 591, "completion_tokens": 120, "total_tokens": 711, "cached_tokens": 512,
     }
@@ -123,7 +115,6 @@ def test_extract_usage_cached_tokens_dict_and_sdk():
         assert res.usage is not None
         assert res.usage.cache_read_tokens == 512
 
-    # Priority: nested prompt_tokens_details wins over top-level cached_tokens
     res = p._parse({
         "choices": [_DICT_CHOICE],
         "usage": {
@@ -178,7 +169,6 @@ def test_anthropic_cache_usage_extraction():
 
     content_block = FakeUsage(type="text", text="hello")
 
-    # Adds native cache read/write fields into logical input_tokens and total_tokens
     with_cache = AnthropicProvider._parse_response(FakeUsage(
         id="msg_1", type="message", stop_reason="end_turn", content=[content_block],
         usage=FakeUsage(
@@ -192,7 +182,6 @@ def test_anthropic_cache_usage_extraction():
     assert with_cache.usage.input_tokens == 2300
     assert with_cache.usage.total_tokens == 2500
 
-    # Without cache fields, cache counters stay None
     no_cache = AnthropicProvider._parse_response(FakeUsage(
         id="msg_1", type="message", stop_reason="end_turn", content=[content_block],
         usage=FakeUsage(input_tokens=800, output_tokens=200),

@@ -31,7 +31,6 @@ def output_events(
     on_stream: Callable[[str], Awaitable[None]] | None = None,
     on_stream_end: Callable[..., Awaitable[None]] | None = None,
 ) -> EventSink:
-    """Adapt direct-call output callbacks once, outside the runner and hooks."""
     if on_progress is None and on_stream is None and on_stream_end is None:
         return default
     progress_fields = {

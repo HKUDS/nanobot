@@ -45,21 +45,18 @@ def _simple_messages() -> list[dict[str, Any]]:
 class TestBuildKwargsExtraBody:
 
     def test_chat_completions_extra_body_injection_and_merging(self) -> None:
-        # No extra_body -> key omitted
         kwargs = _make_provider()._build_kwargs(
             messages=_simple_messages(), tools=None, model=None, max_tokens=100,
             temperature=0.1, reasoning_effort=None, tool_choice=None,
         )
         assert "extra_body" not in kwargs
 
-        # Basic extra_body injected verbatim
         kwargs = _make_provider({"chat_template_kwargs": {"enable_thinking": False}})._build_kwargs(
             messages=_simple_messages(), tools=None, model=None, max_tokens=100,
             temperature=0.1, reasoning_effort=None, tool_choice=None,
         )
         assert kwargs["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}
 
-        # extra_body.tools appends server tools without clobbering function tools
         function_tool = {
             "type": "function",
             "function": {
@@ -76,7 +73,6 @@ class TestBuildKwargsExtraBody:
         assert kwargs["tools"] == [function_tool, server_tool]
         assert kwargs["extra_body"] == {"custom_param": "value"}
 
-        # Merges with provider thinking_type field
         spec = ProviderSpec(
             name="custom", keywords=(), env_key="",
             request_apis=("chat_completions", "responses"),
@@ -94,7 +90,6 @@ class TestBuildKwargsExtraBody:
         assert body.get("custom_param") == "value"
         assert body["thinking"] == {"type": "enabled"}
 
-        # Guided JSON schema injected under extra_body
         schema = {"type": "object", "properties": {"name": {"type": "string"}}}
         kwargs = _make_provider({"guided_json": schema})._build_kwargs(
             messages=_simple_messages(), tools=None, model=None, max_tokens=100,
@@ -106,7 +101,6 @@ class TestBuildKwargsExtraBody:
 class TestBuildResponsesBodyExtraBody:
 
     def test_responses_extra_body_tools_and_include(self) -> None:
-        # Merges top-level fields
         provider = OpenAICompatProvider(
             api_key="test-key", default_model="gpt-5", spec=find_by_name("openai"),
             extra_body={"metadata": {"source": "test"}, "parallel_tool_calls": False},
@@ -118,7 +112,6 @@ class TestBuildResponsesBodyExtraBody:
         assert body["metadata"] == {"source": "test"}
         assert body["parallel_tool_calls"] is False
 
-        # Appends extra_body tools alongside function tools
         read_tool = {
             "type": "function",
             "function": {"name": "read_file", "description": "Read a file", "parameters": {"type": "object"}},
@@ -147,7 +140,6 @@ class TestBuildResponsesBodyExtraBody:
             {"type": "web_search"},
         ]
 
-        # OpenAI hosted web_search owns the local web_search function and adds include
         provider = OpenAICompatProvider(
             api_key="test-key", default_model="gpt-4o", spec=find_by_name("openai"),
             extra_body={"tools": [{"type": "web_search"}]},
@@ -166,7 +158,6 @@ class TestBuildResponsesBodyExtraBody:
         assert body["include"] == ["web_search_call.action.sources"]
         assert provider._should_use_responses_api(None, None) is True
 
-        # DeepSeek preserves the local web_search function regardless of extra_body tools
         for extra_body in (None, {"tools": []}, {"tools": [{"type": "web_search"}]}):
             ds_provider = OpenAICompatProvider(
                 api_key="test-key", default_model="deepseek-v4-flash",
@@ -182,7 +173,6 @@ class TestBuildResponsesBodyExtraBody:
                 "parameters": {"type": "object"}, "strict": False,
             }], extra_body
 
-        # Merges include without duplicates
         provider = OpenAICompatProvider(
             api_key="test-key", default_model="gpt-5", spec=find_by_name("openai"),
             extra_body={"include": ["reasoning.encrypted_content", "web_search_call.action.sources"]},

@@ -1,5 +1,3 @@
-"""Explicit desktop imports. Discover profile data, never Python installations."""
-
 from __future__ import annotations
 
 import asyncio
@@ -68,7 +66,6 @@ def _roots() -> dict[Path, str]:
 
 
 def _secondary(path: Path) -> bool:
-    # Workspace markers are untrusted. Classify lexically, never visit them.
     home = Path.home()
     temp = Path(tempfile.gettempdir())
     if path.is_relative_to(home):
@@ -100,7 +97,6 @@ class _FileConfig(Config):
 
 
 def _models(config: Path) -> tuple[Config | None, bytes | None]:
-    # Only validate the selected fields. Loading a foreign config would resolve its environment references.
     with suppress(OSError, ValueError, TypeError, AttributeError):
         raw: dict[str, Any] = json.loads(_read(config, 4 << 20))
         defaults: dict[str, Any] = raw.get("agents", {}).get("defaults", {})
@@ -136,7 +132,6 @@ def _install_models(target: Config, source: Config) -> None:
 
 
 def _import_key(row: sqlite3.Row) -> str:
-    # Reuse a copy's identity when it travels through another installation.
     key: str = row["key"]
     if re.fullmatch(r"import_[0-9a-f]{32}", session_identity.webui_chat_id(key) or ""):
         return key
@@ -155,12 +150,11 @@ def _workspaces(
             continue
         with suppress(OSError, RuntimeError, ValueError, sqlite3.Error):
             workspace, rows = _chats(folder)
-            # Freeze the selection, not a pair of chat IDs per row. Apply checks the same ordered rows.
             selected = bytes(not known or _import_key(row) not in known for row in rows)
             if any(selected):
                 found = True
                 yield folder, workspace, rows, selected
-    if not found:  # Offer installation-wide model settings once, not once per empty workspace.
+    if not found:
         yield None, root / "workspace", [], b""
 
 
@@ -207,7 +201,6 @@ class LocalProfiles:
             return await self.apply(payload)
 
     def _check_source(self, root: Path, config: Path) -> None:
-        # Compare filesystem identities as well as names (e.g. on case-insensitive volumes).
         if not _local(root) or not _local(config) or root.samefile(self.manager.sessions_dir.parents[1]):
             raise ValueError("Invalid source")
         if self.settings.path.is_file() and config.is_file() and config.samefile(self.settings.path):

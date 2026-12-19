@@ -1,5 +1,3 @@
-"""Incremental cold storage. Only the representation changes, never a logical revision."""
-
 from __future__ import annotations
 
 import json
@@ -10,8 +8,6 @@ from dataclasses import dataclass
 from enum import IntEnum
 from typing import Any, NamedTuple, cast
 
-# Read at most this many rows or bytes per pass. One larger record may run alone;
-# larger-than-supported records stay TEXT and the cursor advances past them.
 _UNIT_ROWS = 128
 _UNIT_BYTES = 1024 * 1024
 _MAX_RECORD = 16 * 1024 * 1024
@@ -19,7 +15,6 @@ _MIN_RECORD = 128
 
 
 def inflate(record: bytes) -> str:
-    """A v7 BLOB is a single checksummed zlib stream of UTF-8, not SQLite JSONB."""
     stream = zlib.decompressobj()
     raw = stream.decompress(record, _MAX_RECORD + 1)
     if len(raw) > _MAX_RECORD or not stream.eof or stream.unused_data:
@@ -34,8 +29,6 @@ def decode_object(value: str | bytes) -> dict[str, Any]:
     return cast(dict[str, Any], parsed)
 
 
-# Stable v7 expression index. Start discovery at the (usually much smaller)
-# archive list; do not visit unrelated conversations or their recovery tails.
 _OWNER = """CAST(CASE WHEN json_type({s}metadata,'$.parent_session_key') IS NULL
                       AND coalesce(json_extract({s}metadata,'$.session_type'),'conversation')='conversation'
                  THEN {s}key
@@ -47,8 +40,6 @@ _OWNER = """CAST(CASE WHEN json_type({s}metadata,'$.parent_session_key') IS NULL
 
 
 def migrate_v7(db: sqlite3.Connection) -> None:
-    # Keep real JSON for the v5 UNIQUE index and native SQLite integrity_check.
-    # No payload rewrite or application-defined function in an index/constraint.
     db.execute(f"CREATE INDEX sessions_archive_owner ON sessions ({_OWNER.format(s='')})")
     db.execute("ALTER TABLE history_entries ADD COLUMN archived_record BLOB")
     db.execute("""CREATE VIEW decoded_history_entries AS
@@ -62,8 +53,6 @@ def migrate_v7(db: sqlite3.Connection) -> None:
     )""")
 
 
-# Same incomplete-tail rule used for recovery. The minimal history header retains
-# transcript_incomplete on *every* kind, including legacy imported records.
 UNFINISHED_TAIL = """SELECT CASE WHEN
     (SELECT e.kind NOT IN ('input', 'answer', 'completion') FROM history_entries e
      WHERE e.session_key=t.session_key AND e.turn_ordinal=t.ordinal
@@ -94,8 +83,6 @@ class _Snapshot(NamedTuple):
     cursor: _Cursor
 
 
-# NULL/unknown child states fail closed. The parent owns archive membership;
-# terminal children need not acquire their own sidebar archive flags.
 _OWNER_JOIN = f"a.key=({_OWNER.format(s='s.')})"
 _SCAN = f"FROM session_archives a CROSS JOIN sessions s ON {_OWNER_JOIN}"
 _LOOKUP = f"FROM sessions s JOIN session_archives a ON {_OWNER_JOIN}"
@@ -111,8 +98,6 @@ _ELIGIBLE = """
 """
 
 
-# The same session/history revisions already passed the tail check when we
-# saved this cursor. In particular, never rescan a finished archive at idle.
 _CHECK_TAIL = f"AND CASE WHEN p.phase IS NULL THEN NOT coalesce(({UNFINISHED_TAIL}),0) ELSE 1 END"
 
 
@@ -122,8 +107,6 @@ def candidates(db: sqlite3.Connection, cutoff: str) -> list[str]:
 
 
 def _snapshot(db: sqlite3.Connection, key: str, cutoff: str, *, check_tail: bool) -> _Snapshot | None:
-    # The tail may require scanning the last turn. Only do this in the read
-    # transaction; generation and both revisions guard that observation at commit.
     tail = _CHECK_TAIL if check_tail else ""
     row = db.execute(f"""SELECT s.generation, s.revision, coalesce(h.revision,-1),
         coalesce(p.phase,0), coalesce(p.ordinal,-1), coalesce(p.position,-1)
@@ -131,8 +114,6 @@ def _snapshot(db: sqlite3.Connection, key: str, cutoff: str, *, check_tail: bool
     return _Snapshot(row[0], row[1], row[2], _Cursor(_Phase(row[3]), row[4], row[5])) if row else None
 
 
-# Index seeks on the existing primary keys, never OFFSET or a scan of an
-# increasingly large already-compressed prefix. Only fetch bodies that fit.
 _TABLE = ("sessions", "messages", "history_entries")
 _COLUMN = ("provider_state", "record", "record")
 _SELECT = (
@@ -153,8 +134,6 @@ _UPDATE = (
 def _history_header(raw: bytes) -> str:
     value = cast(dict[str, Any], json.loads(raw))
     content = value['content']
-    # Retain the indexed identity, recovery marker, and logical paging budget.
-    # All content projections read the original bytes through decoded_history_entries.
     return json.dumps({
         'content': {k: content[k] for k in ('input_id', 'transcript_incomplete') if k in content},
         'uncompressed_bytes': max(len(raw), value.get('uncompressed_bytes', 0)),
@@ -188,8 +167,6 @@ def _prepare(db: sqlite3.Connection, key: str, start: _Cursor) -> _Unit:
             break
         phase = cursor.phase
         if plain:
-            # Incremental BLOB I/O also works on TEXT. Inspect its size without
-            # asking SQLite or Python to materialize an unbounded legacy row.
             with db.blobopen(_TABLE[phase], _COLUMN[phase], rowid, readonly=True) as blob:
                 size = len(blob)
                 if _MIN_RECORD <= size <= _MAX_RECORD:
@@ -218,7 +195,6 @@ def _prepare(db: sqlite3.Connection, key: str, start: _Cursor) -> _Unit:
 
 
 def compress(db: sqlite3.Connection, key: str, cutoff: str) -> bool:
-    """Own two short transactions on an idle, no-wait connection in WAL mode."""
     db.execute('BEGIN')
     snapshot = _snapshot(db, key, cutoff, check_tail=True)
     if snapshot is None:

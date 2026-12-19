@@ -67,7 +67,6 @@ class TestToolEventProgress:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        # 1. write_file and workspace_write emit start + end file edit events with unified diff
         for tool_name in ("write_file", "workspace_write"):
             ws = _case_dir(tmp_path, f"emit_{tool_name}")
             loop = _make_loop(ws)
@@ -129,7 +128,6 @@ class TestToolEventProgress:
             assert (file_events[1]["added"], file_events[1]["deleted"]) == (2, 1)
             assert file_events[1]["diff"]["format"] == "unified"
 
-        # 2. Snapshot preparation is skipped when progress callback cannot emit file edits
         skip_ws = _case_dir(tmp_path, "skip_snapshot")
         loop = _make_loop(skip_ws)
         target = skip_ws / "foo.txt"
@@ -182,7 +180,6 @@ class TestToolEventProgress:
         assert target.read_text(encoding="utf-8") == "new\n"
         prepare_file_edit_trackers.assert_not_called()
 
-        # 3. exec does not emit file edit progress events
         exec_ws = _case_dir(tmp_path, "exec_no_edit")
         exec_loop = _make_loop(exec_ws)
         exec_call = ToolCallRequest(
@@ -221,7 +218,6 @@ class TestToolEventProgress:
 
     @pytest.mark.asyncio
     async def test_bus_tool_and_goal_progress_delivery(self, tmp_path: Path) -> None:
-        # 1. Bus progress delivers start and end tool activity events
         bus1 = MessageBus()
         provider1 = MagicMock()
         provider1.get_default_model.return_value = "test-model"
@@ -271,7 +267,6 @@ class TestToolEventProgress:
         assert finish["phase"] == "end"
         assert finish["result"] == "file.txt"
 
-        # 2. Bus progress forwards file_edit_events without channel-specific branching
         bus2 = MessageBus()
         provider2 = MagicMock()
         provider2.get_default_model.return_value = "test-model"
@@ -296,7 +291,6 @@ class TestToolEventProgress:
         assert isinstance(forwarded.event, ProgressEvent)
         assert forwarded.event.file_edit_events == edit_events
 
-        # 3. /goal turn keeps file edit progress for WebUI
         from nanobot.goal.assembly import install_goal
 
         goal_ws = _case_dir(tmp_path, "goal_turn")
@@ -371,7 +365,6 @@ class TestToolEventProgress:
     async def test_streaming_channel_deltas_non_streaming_and_timeout_recovery(
         self, tmp_path: Path,
     ) -> None:
-        # 1. Non-streaming channel does not publish codex progress deltas
         bus1 = MessageBus()
         p1 = MagicMock()
         p1.get_default_model.return_value = "openai-codex/gpt-5.5"
@@ -391,7 +384,6 @@ class TestToolEventProgress:
         p1.chat_with_retry.assert_not_awaited()
         p1.chat_stream_with_retry.assert_awaited_once()
 
-        # 2. Streaming channel streams provider deltas for codex-style provider
         bus2 = MessageBus()
         p2 = MagicMock()
         p2.get_default_model.return_value = "openai-codex/gpt-5.5"
@@ -429,7 +421,6 @@ class TestToolEventProgress:
         assert turn_end_msgs[0].content == ""
         p2.chat_with_retry.assert_not_awaited()
 
-        # 3. Non-streamed finalization is delivered as regular message
         bus3 = MessageBus()
         p3 = MagicMock()
         p3.get_default_model.return_value = "openai-codex/gpt-5.5"
@@ -455,7 +446,6 @@ class TestToolEventProgress:
         assert regular_final[0].event is None
         assert p3.chat_stream_with_retry.await_count == 3
 
-        # 4. Stream timeout recovery continues in a new segment with a distinct stream_id
         bus4 = MessageBus()
         p4 = MagicMock()
         p4.get_default_model.return_value = "openai-codex/gpt-5.5"
@@ -500,7 +490,6 @@ class TestToolEventProgress:
 
     @pytest.mark.asyncio
     async def test_length_recovery_streaming_and_cancellation(self, tmp_path: Path) -> None:
-        # 1. Length recovery keeps one user-visible stream
         bus1 = MessageBus()
         p1 = MagicMock()
         p1.get_default_model.return_value = "test-model"
@@ -533,7 +522,6 @@ class TestToolEventProgress:
         assert [event.merge_next for event in endings1] == [True, False]
         assert {event.stream_id for event in [*deltas1, *endings1]} == {deltas1[0].stream_id}
 
-        # 2. Length recovery streams a non-delta terminal segment
         bus2 = MessageBus()
         p2 = MagicMock()
         p2.get_default_model.return_value = "test-model"
@@ -567,7 +555,6 @@ class TestToolEventProgress:
         assert len(final2) == 1
         assert isinstance(final2[0].event, StreamedResponseEvent)
 
-        # 3. Length recovery at max_tool_iterations=1 streams only the missing tail
         bus3 = MessageBus()
         p3 = MagicMock()
         p3.get_default_model.return_value = "test-model"
@@ -598,7 +585,6 @@ class TestToolEventProgress:
         assert {event.stream_id for event in [*deltas3, *endings3]} == {deltas3[0].stream_id}
         assert [message.content for message in final3] == ["partial\n\nsummary"]
 
-        # 4. Cancelled length recovery closes the merged stream
         bus4 = MessageBus()
         p4 = MagicMock()
         p4.get_default_model.return_value = "test-model"
@@ -628,7 +614,6 @@ class TestToolEventProgress:
 
     @pytest.mark.asyncio
     async def test_followup_after_truncation(self, tmp_path: Path) -> None:
-        # 1. Followup after truncation starts a new stream (max_tool_iterations=1 and 2)
         for max_iterations in (1, 2):
             ws = _case_dir(tmp_path, f"followup_iter_{max_iterations}")
             loop = _make_loop(ws)
@@ -695,7 +680,6 @@ class TestToolEventProgress:
     async def test_turn_end_marker_on_websocket_error_and_other_channels(
         self, tmp_path: Path,
     ) -> None:
-        # 1. Websocket dispatch publishes final turn end marker after response
         bus1 = MessageBus()
         p1 = MagicMock()
         p1.get_default_model.return_value = "test-model"
@@ -718,7 +702,6 @@ class TestToolEventProgress:
         assert turn_end_msgs[0].chat_id == "chat1"
         assert out1.index(done_msgs[0]) < out1.index(turn_end_msgs[0])
 
-        # 2. Websocket dispatch publishes failed TurnEndEvent before idle status after error
         bus2 = MessageBus()
         p2 = MagicMock()
         p2.get_default_model.return_value = "test-model"
@@ -746,7 +729,6 @@ class TestToolEventProgress:
         assert [m.event.status for m in statuses if isinstance(m.event, GoalStatusEvent)] == ["idle"]
         assert out2.index(err_turn_ends[0]) < out2.index(statuses[-1])
 
-        # 3. Non-websocket dispatch does not publish turn end marker
         bus3 = MessageBus()
         p3 = MagicMock()
         p3.get_default_model.return_value = "test-model"

@@ -14,7 +14,6 @@ async def test_followup_routing_initialization_and_conflict_guards(tmp_path, mon
     from nanobot.session.recovery import pending_followups
     from nanobot.session.sqlite_store import SessionConflictError
 
-    # Non-websocket channels never touch session storage for follow-ups.
     for channel in ("cli", "telegram", "system"):
         case_dir = tmp_path / f"non_ws_{channel}"
         case_dir.mkdir()
@@ -37,7 +36,6 @@ async def test_followup_routing_initialization_and_conflict_guards(tmp_path, mon
             finally:
                 await state.aclose()
 
-    # Follow-up can initialize first turn but cannot revive a deleted session.
     init_dir = tmp_path / "init_delete"
     init_dir.mkdir()
     state = SessionManager(init_dir).state
@@ -53,7 +51,6 @@ async def test_followup_routing_initialization_and_conflict_guards(tmp_path, mon
     finally:
         await state.aclose()
 
-    # Follow-up rejects discarded or replaced transient generations.
     gen_dir = tmp_path / "generation_guard"
     gen_dir.mkdir()
     state = SessionManager(gen_dir).state
@@ -79,7 +76,6 @@ async def test_followup_routing_initialization_and_conflict_guards(tmp_path, mon
 
 
 async def test_ordering_barriers_cancellation_and_error_recovery(tmp_path, monkeypatch):
-    # Writes run in submission order.
     d1 = tmp_path / "submission_order"
     d1.mkdir()
     state = SessionManager(d1).state
@@ -90,7 +86,6 @@ async def test_ordering_barriers_cancellation_and_error_recovery(tmp_path, monke
     finally:
         await state.aclose()
 
-    # Global barrier orders both sides of admission.
     d2 = tmp_path / "global_barrier"
     d2.mkdir()
     state = SessionManager(d2).state
@@ -119,7 +114,6 @@ async def test_ordering_barriers_cancellation_and_error_recovery(tmp_path, monke
         await asyncio.gather(*tasks, return_exceptions=True)
         await state.aclose()
 
-    # Failed predecessor does not poison same-key queue or global barrier.
     d3 = tmp_path / "failed_predecessor"
     d3.mkdir()
     state = SessionManager(d3).state
@@ -141,7 +135,6 @@ async def test_ordering_barriers_cancellation_and_error_recovery(tmp_path, monke
     finally:
         await state.aclose()
 
-    # Cancelling task before coroutine starts submits no command.
     d4 = tmp_path / "cancel_before_start"
     d4.mkdir()
     state = SessionManager(d4).state
@@ -155,7 +148,6 @@ async def test_ordering_barriers_cancellation_and_error_recovery(tmp_path, monke
     finally:
         await state.aclose()
 
-    # Transient SQLite connection open failure does not poison the owner.
     d5 = tmp_path / "connect_failure"
     d5.mkdir()
     state = SessionManager(d5).state
@@ -184,7 +176,6 @@ async def test_ordering_barriers_cancellation_and_error_recovery(tmp_path, monke
 
 
 async def test_close_drain_timeout_and_backpressure(tmp_path, monkeypatch):
-    # Close drains accepted operations and rejects late submissions.
     d1 = tmp_path / "close_drain"
     d1.mkdir()
     manager = SessionManager(d1)
@@ -211,7 +202,6 @@ async def test_close_drain_timeout_and_backpressure(tmp_path, monkeypatch):
         with pytest.raises(RuntimeError, match="closed"):
             await state.update_metadata("chat:a", {"title": "late"})
 
-    # Full owner rejects without creating waiters.
     d2 = tmp_path / "full_queue"
     d2.mkdir()
     manager2 = SessionManager(d2)
@@ -236,7 +226,6 @@ async def test_close_drain_timeout_and_backpressure(tmp_path, monkeypatch):
         assert await state2.read("chat:b") is None
         await state2.aclose()
 
-    # Timing out on aclose() does not cancel internal drain of accepted writes.
     d3 = tmp_path / "close_timeout"
     d3.mkdir()
     manager3 = SessionManager(d3)
@@ -265,7 +254,6 @@ async def test_close_drain_timeout_and_backpressure(tmp_path, monkeypatch):
 
 
 async def test_cross_session_concurrency_fork_and_creation_ordering(tmp_path, monkeypatch):
-    # Slow session does not block reads on an unrelated session.
     d1 = tmp_path / "slow_session"
     d1.mkdir()
     manager = SessionManager(d1)
@@ -292,7 +280,6 @@ async def test_cross_session_concurrency_fork_and_creation_ordering(tmp_path, mo
         await slow
         await state.aclose()
 
-    # Fork waits for in-flight target op and blocks subsequent target read until complete.
     d2 = tmp_path / "fork_order"
     d2.mkdir()
     state2 = SessionManager(d2).state
@@ -339,7 +326,6 @@ async def test_cross_session_concurrency_fork_and_creation_ordering(tmp_path, mo
             await asyncio.gather(*tasks, return_exceptions=True)
             await state2.aclose()
 
-    # Missing get() completes creation before a queued delete() runs.
     d3 = tmp_path / "get_before_delete"
     d3.mkdir()
     state3 = SessionManager(d3).state
@@ -376,7 +362,6 @@ async def test_cross_session_concurrency_fork_and_creation_ordering(tmp_path, mo
 
 
 async def test_snapshot_consistency_during_writes_and_catalog_queries(tmp_path, monkeypatch):
-    # Display metadata reads committed snapshot while a write is blocked in progress.
     d1 = tmp_path / "display_meta"
     d1.mkdir()
     manager = SessionManager(d1)
@@ -405,7 +390,6 @@ async def test_snapshot_consistency_during_writes_and_catalog_queries(tmp_path, 
     assert (await state.list_metadata())[0]["metadata"]["title"] == "next"
     await state.aclose()
 
-    # WebUI catalog query reads display rows and handle metadata from a consistent snapshot.
     d2 = tmp_path / "webui_catalog"
     d2.mkdir()
     manager2 = SessionManager(d2)
@@ -443,7 +427,6 @@ async def test_header_metadata_peek_isolation_and_lock_separation(tmp_path, monk
     import nanobot.session.state as owner
     from nanobot.session.manager import Session
 
-    # Cached header preserves policy/offsets without history and isolates nested metadata.
     d1 = tmp_path / "cached_header"
     d1.mkdir()
     state = SessionManager(d1).state
@@ -468,7 +451,6 @@ async def test_header_metadata_peek_isolation_and_lock_separation(tmp_path, monk
     finally:
         await state.aclose()
 
-    # Metadata peek and get_header do not expose history or shared mutable metadata.
     d2 = tmp_path / "header_isolation"
     d2.mkdir()
     state2 = SessionManager(d2).state
@@ -501,7 +483,6 @@ async def test_header_metadata_peek_isolation_and_lock_separation(tmp_path, monk
     finally:
         await state2.aclose()
 
-    # History deepcopy during peek() does not block peek_metadata().
     d3 = tmp_path / "lock_separation"
     d3.mkdir()
     state3 = SessionManager(d3).state

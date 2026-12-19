@@ -1,10 +1,3 @@
-"""Protected post-install startup with the actual gateway, isolated data and ports.
-
-These tests begin at the verified-package handoff, not at a public download or pip
-upgrade. The subprocess bootstrap selects this checkout's code while reusing the
-test interpreter's dependencies; no user installation is replaced or restarted.
-"""
-
 import asyncio
 import hashlib
 import http.client
@@ -87,7 +80,6 @@ def private_home(tmp_path, monkeypatch):
 
 
 def _job(previous, *, legacy_scope=False):
-    """Materialize the immutable record supplied by verified package installation."""
     identifier = str(uuid4())
     directory = installation_state_dir() / "jobs" / identifier
     directory.mkdir(parents=True)
@@ -163,9 +155,6 @@ def test_actual_gateway_is_parked_until_exact_runtime_activation(private_home, t
 
     def spawn(command, **kwargs):
         if "--gateway" in command:
-            # Run the same frozen entrypoint with checkout imports selected by
-            # this test, only after protected site initialization. Keep the
-            # production -I -S flags; no application import may bypass them.
             script = (
                 "import sys, runpy\nsys.argv = sys.argv[1:]\nsys.path.insert(0, sys.argv[0])\n"
                 "from _nanobot_update import update_worker\n"

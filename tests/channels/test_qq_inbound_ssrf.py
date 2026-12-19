@@ -47,8 +47,6 @@ class _FakeDownloadContent:
 
 
 class _FakeDownloadHttp:
-    """Records get() calls; never performs real I/O."""
-
     def __init__(self, status: int = 200, body: bytes = b"", content_type: str = "") -> None:
         self.get_calls: list[tuple[str, dict[str, object]]] = []
         self._status = status
@@ -73,11 +71,6 @@ class _FakeDownloadHttp:
     "https:///missing-host",
 ])
 async def test_inbound_download_blocks_ssrf_target(url: str) -> None:
-    """An inbound attachment URL resolving to an internal target is never fetched.
-
-    Mirrors the outbound _read_media_bytes guard and the napcat/dingtalk
-    inbound download protection.
-    """
     channel = _make_channel()
     fake_http = _FakeDownloadHttp()
     channel._http = fake_http

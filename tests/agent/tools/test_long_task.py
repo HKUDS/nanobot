@@ -81,7 +81,6 @@ async def _execute(tool, ctx: RequestContext, *, allowed: bool = True, **kwargs)
 
 @pytest.mark.asyncio
 async def test_goal_tool_lifecycle_create_replace_complete_and_noop(tmp_path):
-    # Create goal records metadata, persists across reloads, and drives continuation prompt
     async with _open_sm(tmp_path, "create") as (sm, case_dir):
         create, _update, ctx = _tools(sm)
         await sm.state.get("websocket:c1")
@@ -99,7 +98,6 @@ async def test_goal_tool_lifecycle_create_replace_complete_and_noop(tmp_path):
         with GoalExecutionPolicy(sm.state).scope(sess.key, sess.generation, persistent=True) as scope:
             assert "Do the thing" in await scope.continuation_prompt()
 
-    # Replace keeps goal active with new objective and records previous_objective
     async with _open_sm(tmp_path, "replace") as (sm, case_dir):
         create, update, ctx = _tools(sm)
         await _execute(create, ctx, objective="Old")
@@ -121,7 +119,6 @@ async def test_goal_tool_lifecycle_create_replace_complete_and_noop(tmp_path):
         with GoalExecutionPolicy(sm.state).scope(sess.key, sess.generation, persistent=True) as scope:
             assert "New" in await scope.continuation_prompt()
 
-    # Complete closes active goal and revokes create_goal permission for the rest of the turn
     async with _open_sm(tmp_path, "complete") as (sm, _case_dir):
         create, update, ctx = _tools(sm)
         ctx = await _bound_context(sm, ctx)
@@ -137,7 +134,6 @@ async def test_goal_tool_lifecycle_create_replace_complete_and_noop(tmp_path):
         assert blob["status"] == "completed"
         assert blob["recap"] == "Done."
 
-    # Update without an active goal returns a no-op message
     async with _open_sm(tmp_path, "noop") as (sm, _case_dir):
         _create, update, ctx = _tools(sm)
         out = await _execute(update, ctx, action="complete", recap="n/a")
@@ -146,7 +142,6 @@ async def test_goal_tool_lifecycle_create_replace_complete_and_noop(tmp_path):
 
 @pytest.mark.asyncio
 async def test_goal_permission_gates_and_disallowed_agent_cancel(tmp_path):
-    # create_goal rejects without explicit goal permission
     async with _open_sm(tmp_path, "create_denied") as (sm, _case_dir):
         create, _update, ctx = _tools(sm)
         sess = sm.get_or_create("websocket:c1")
@@ -159,7 +154,6 @@ async def test_goal_permission_gates_and_disallowed_agent_cancel(tmp_path):
         assert "/goal <task>" in str(out)
         assert GOAL_STATE_KEY not in sess.metadata
 
-    # Active-goal create_goal failure preserves permission so replace can still run
     async with _open_sm(tmp_path, "preserve_perm") as (sm, _case_dir):
         create, update, initial_context = _tools(sm)
         assert "Goal recorded" in await _execute(create, initial_context, objective="Old")
@@ -174,7 +168,6 @@ async def test_goal_permission_gates_and_disallowed_agent_cancel(tmp_path):
         assert "already active" in str(create_out)
         assert "Goal replaced" in replace_out
 
-    # update_goal(action="replace") requires explicit permission and allows repeated replaces in-turn
     async with _open_sm(tmp_path, "replace_perm") as (sm, _case_dir):
         create, update, initial_context = _tools(sm)
         assert "Goal recorded" in await _execute(create, initial_context, objective="Old")
@@ -200,7 +193,6 @@ async def test_goal_permission_gates_and_disallowed_agent_cancel(tmp_path):
         assert "Goal replaced" in reused
         assert sm.get_or_create("websocket:c1").metadata[GOAL_STATE_KEY]["objective"] == "Another"
 
-    # Agent cannot cancel either an active or a blocked goal
     for status in ("active", "blocked"):
         async with _open_sm(tmp_path, f"cancel_{status}") as (sm, _case_dir):
             create, update, ctx = _tools(sm)
@@ -219,7 +211,6 @@ async def test_goal_permission_gates_and_disallowed_agent_cancel(tmp_path):
 
 @pytest.mark.asyncio
 async def test_goal_persistence_metadata_isolation_rollback_and_size_limits(tmp_path, monkeypatch):
-    # Goal context and mutations only read session metadata, never conversation history
     async with _open_sm(tmp_path, "metadata_only") as (sm, case_dir):
         stored = sm.get_or_create("websocket:c1")
         stored.add_message("user", "Keep the previous conversation.")
@@ -245,7 +236,6 @@ async def test_goal_persistence_metadata_isolation_rollback_and_size_limits(tmp_
             assert reopened.messages == stored.messages
             assert reopened.metadata[GOAL_STATE_KEY]["status"] == "completed"
 
-    # Goal state mutations roll back in-memory and on-disk on save failure
     async with _open_sm(tmp_path, "rollback") as (sm, case_dir):
         create, update, _context = _tools(sm)
         sess = sm.get_or_create("websocket:c1")
@@ -289,7 +279,6 @@ async def test_goal_persistence_metadata_isolation_rollback_and_size_limits(tmp_
             == "New"
         )
 
-    # Goal tools reject oversized objectives and accept the exact boundary length
     async with _open_sm(tmp_path, "oversized") as (sm, _case_dir):
         create = CreateGoalTool(sessions=sm)
         create_context = _request_context()
@@ -314,7 +303,6 @@ async def test_goal_persistence_metadata_isolation_rollback_and_size_limits(tmp_
 
 @pytest.mark.asyncio
 async def test_goal_request_context_isolation_and_sync_events(tmp_path):
-    # Concurrent tasks keep RequestContext and mutation permission isolated
     async with _open_sm(tmp_path, "per_task") as (sm, _case_dir):
         create = CreateGoalTool(sessions=sm)
         update = UpdateGoalTool(sessions=sm)
@@ -349,7 +337,6 @@ async def test_goal_request_context_isolation_and_sync_events(tmp_path):
         assert sm.get_or_create("websocket:a").metadata[GOAL_STATE_KEY]["recap"] == "Done A"
         assert sm.get_or_create("websocket:b").metadata[GOAL_STATE_KEY]["objective"] == "Goal B2"
 
-    # ToolRegistry does not leak request context after scope exits
     async with _open_sm(tmp_path, "registry_scope") as (sm, _case_dir):
         registry = ToolRegistry()
         registry.register(CreateGoalTool(sessions=sm))
@@ -376,7 +363,6 @@ async def test_goal_request_context_isolation_and_sync_events(tmp_path):
         assert "missing routing context" in str(leaked_out)
         assert sm.get_or_create(sess.key).metadata[GOAL_STATE_KEY]["status"] == "completed"
 
-    # Goal state sync events publish active payload on create and inactive on complete
     async with _open_sm(tmp_path, "sync_events") as (sm, _case_dir):
         bus = MessageBus()
         bus.publish_outbound = AsyncMock()
@@ -415,7 +401,6 @@ async def test_goal_request_context_isolation_and_sync_events(tmp_path):
 async def test_goal_builtin_assembly_registration_and_plugin_precedence(tmp_path, monkeypatch):
     from nanobot.agent.tools.loader import ToolLoader
 
-    # Builtin assembly registers create_goal and update_goal with expected schema contract
     reg_dir = tmp_path / "registration"
     reg_dir.mkdir()
     provider = MagicMock(aclose=AsyncMock())
@@ -446,7 +431,6 @@ async def test_goal_builtin_assembly_registration_and_plugin_precedence(tmp_path
     finally:
         await loop.aclose()
 
-    # Builtin assembly overrides external plugins but respects caller-supplied tools
     class ConflictingTool(Tool):
         @property
         def name(self):

@@ -6,14 +6,6 @@ from urllib.parse import urlparse
 
 
 def abbreviate_path(path: str, max_len: int = 40) -> str:
-    """Abbreviate a file path or URL, preserving basename and key directories.
-
-    Strategy:
-    1. Return as-is if short enough
-    2. Replace home directory with ~/
-    3. From right, keep basename + parent dirs until budget exhausted
-    4. Prefix with …/
-    """
     if not path:
         return path
 

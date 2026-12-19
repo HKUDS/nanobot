@@ -106,7 +106,6 @@ async def test_ineligible_context_cannot_discover_or_invoke_a_previously_found_o
         assert is_tool_error_result(injected)
         multiline = await view.execute("call_tool", {"name": _RENAME, "arguments": {"title": "Line1\nLine2"}})
         assert is_tool_error_result(multiline)
-    # A routed turn can have the same display destination without owning the chat.
     for other in (replace(ctx, metadata={"webui": True}), replace(ctx, session_key="telegram:other")):
         with request_context(other):
             assert not mcp_server_directory(view)

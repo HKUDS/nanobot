@@ -46,12 +46,9 @@ class RequestContext:
     workspace: Path | None = None
     attributes: dict[str, Any] = field(default_factory=dict)
     log_content: bool = True
-    # The host can consume completion messages after this request returns.
     can_receive_background_results: bool = True
     persist_session: bool = True
-    # Effective tool scope; injected inputs retain the active run's scope.
     workspace_scope: WorkspaceScope | None = None
-    # Check for queued input without consuming it or storing session state on a shared tool.
     inbox_empty: Callable[[], bool] | None = field(default=None, repr=False, compare=False)
 
 
@@ -71,7 +68,6 @@ def reset_request_context(token: Token[RequestContext | None]) -> None:
 
 @contextmanager
 def request_context(ctx: RequestContext):
-    """Bind one immutable request snapshot and restore the previous value."""
     token = bind_request_context(ctx)
     try:
         yield ctx
@@ -84,7 +80,6 @@ def current_request_context() -> RequestContext | None:
 
 
 def tool_log_content_allowed() -> bool:
-    """Whether diagnostics may include content from the current tool request."""
     ctx = current_request_context()
     return ctx is None or ctx.log_content
 

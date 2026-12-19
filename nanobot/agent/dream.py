@@ -1,5 +1,3 @@
-"""Shared manual and scheduled Dream execution over a bounded history snapshot."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -23,7 +21,6 @@ class DreamResult:
 
 
 async def run_dream(loop: AgentLoop, *, commit_prefix: str) -> DreamResult:
-    """Run one Dream over the pending journal range, serializing writers."""
     store = loop.context.memory
     result = DreamResult()
 

@@ -30,8 +30,6 @@ _PROXY_ENV_VARS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "http
 def _clear_proxy_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (*_PROXY_ENV_VARS, "NO_PROXY", "no_proxy"):
         monkeypatch.delenv(name, raising=False)
-    # getproxies() falls back to OS-level proxy settings (e.g. the Windows
-    # registry) when no environment variables are set; keep tests hermetic.
     monkeypatch.setattr("nanobot.security.network.getproxies", getproxies_environment)
 
 
@@ -62,7 +60,6 @@ def _patch_web_fetch_fake_client(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.asyncio
 async def test_web_fetch_blocks_private_ips_localhost_and_dns_rebind(tmp_path, monkeypatch):
-    # Private IP blocked both directly and with configured proxy
     for proxy in (None, "http://config-proxy.example:7890"):
         tool = WebFetchTool(proxy=proxy)
         with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_private):
@@ -72,7 +69,6 @@ async def test_web_fetch_blocks_private_ips_localhost_and_dns_rebind(tmp_path, m
         assert "error" in data
         assert "private" in data["error"].lower() or "blocked" in data["error"].lower()
 
-    # Localhost blocked both in default and full workspace scopes
     def _resolve_localhost(hostname, port, family=0, type_=0):
         return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("127.0.0.1", 0))]
 
@@ -89,7 +85,6 @@ async def test_web_fetch_blocks_private_ips_localhost_and_dns_rebind(tmp_path, m
         reset_workspace_scope(token)
     assert is_tool_error_result(result) and "error" in json.loads(result)
 
-    # Concurrent safe redirect requests use independent pinned DNS
     public_ips = {"a.example": "93.184.216.34", "b.example": "93.184.216.35"}
     concurrent_calls: dict[str, int] = {host: 0 for host in public_ips}
     seen: dict[str, str] = {}
@@ -123,7 +118,6 @@ async def test_web_fetch_blocks_private_ips_localhost_and_dns_rebind(tmp_path, m
     assert seen == {"https://a.example/": "93.184.216.34", "https://b.example/": "93.184.216.35"}
     assert concurrent_calls == {"a.example": 2, "b.example": 2}
 
-    # No fallback to Jina/Readability after pinned DNS rebind rejection
     rebind_calls = {"evil.example": 0}
 
     def _rebinding_resolver(hostname, port, family=0, type_=0, proto=0, flags=0):
@@ -230,7 +224,6 @@ async def test_web_fetch_rechecks_no_proxy_on_redirects(monkeypatch, shared_prox
 
 @pytest.mark.asyncio
 async def test_web_fetch_text_contract_extractors_and_redirects(monkeypatch):
-    # Text result contract for Jina vs local extractor
     for use_jina in (True, False):
         with monkeypatch.context() as mp:
             tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=use_jina))
@@ -245,7 +238,6 @@ async def test_web_fetch_text_contract_extractors_and_redirects(monkeypatch):
                 "truncated": True, "length": len(text), "untrusted": True, "text": text,
             }
 
-    # Skip Jina and propagate custom User-Agent
     with monkeypatch.context() as mp:
         tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False), user_agent="nanobot-test-agent")
         seen_headers: list[str] = []
@@ -272,7 +264,6 @@ async def test_web_fetch_text_contract_extractors_and_redirects(monkeypatch):
         assert seen_headers == ["nanobot-test-agent", "nanobot-test-agent"]
         assert bodies_read == [2]
 
-    # Closes redirect bodies without reading them
     with monkeypatch.context() as mp:
         tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False))
         events: list[str] = []
@@ -300,7 +291,6 @@ async def test_web_fetch_text_contract_extractors_and_redirects(monkeypatch):
         assert "page contents" in data["text"]
         assert events == ["start", "closed redirect", "end"] * 2
 
-    # Falls back to raw html extractor when readability dependency is missing
     with monkeypatch.context() as mp:
         tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False))
 
@@ -319,7 +309,6 @@ async def test_web_fetch_text_contract_extractors_and_redirects(monkeypatch):
         assert data["untrusted"] is True
         assert "Hello world" in data["text"]
 
-    # Jina fallback keeps JSON payload with an "error" key as a successful document
     with monkeypatch.context() as mp:
         url = "https://93.184.216.34/page"
         tool = WebFetchTool()
@@ -350,7 +339,6 @@ async def test_web_fetch_blocks_private_redirects_across_paths(monkeypatch):
             return _REAL_GETADDRINFO(hostname, port, family, type_)
         return _resolve
 
-    # 1. Blocks private redirect before readability request
     with monkeypatch.context() as mp:
         tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False))
         requested: list[str] = []
@@ -369,7 +357,6 @@ async def test_web_fetch_blocks_private_redirects_across_paths(monkeypatch):
         assert "redirect blocked" in data["error"].lower()
         assert requested == ["https://attacker.example/start"] * 2
 
-    # 2. Blocks private redirect before returning image
     with monkeypatch.context() as mp:
         tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False))
 
@@ -397,7 +384,6 @@ async def test_web_fetch_blocks_private_redirects_across_paths(monkeypatch):
         assert is_tool_error_result(result)
         assert "redirect blocked" in data["error"].lower()
 
-    # 3. Does not even issue HTTP request to private redirect target
     with monkeypatch.context() as mp:
         tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False))
         requested3: list[str] = []
@@ -430,7 +416,6 @@ async def test_web_fetch_blocks_private_redirects_across_paths(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_web_fetch_image_media_types_and_terminal_failures(monkeypatch):
-    # Case-insensitive image media types across stream & preflight-fallback paths
     png = base64.b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/"
         "iZk9HQAAAABJRU5ErkJggg=="
@@ -473,7 +458,6 @@ async def test_web_fetch_image_media_types_and_terminal_failures(monkeypatch):
                 assert base64.b64decode(encoded, validate=True) == png
                 assert len(requests) == (2 if preflight_fails else 1)
 
-    # Terminal HTTP / timeout / proxy failures marked as tool errors
     url = "https://93.184.216.34/page"
     for failure, error_text in (
         ("http", "404"),

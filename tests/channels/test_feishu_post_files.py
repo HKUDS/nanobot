@@ -4,10 +4,6 @@ import json
 
 from nanobot.channels.feishu import runtime as feishu_runtime
 
-# Payloads captured from a real p2p chat (file keys replaced with
-# placeholders). Sending text + a file together makes the Feishu client
-# deliver ONE post message whose attachments live in a top-level "files"
-# array; before this was handled the attachment was silently dropped.
 _POST_WITH_FILE = json.loads(
     '{"title": "",'
     ' "content": [[{"tag": "text", "text": "see attached", "style": []}]],'
@@ -104,7 +100,6 @@ def test_folder_without_name_gets_placeholder() -> None:
 
 
 def test_caption_still_extracted_alongside_files() -> None:
-    """Regression guard: attachment handling must not break text/images."""
     text, images = feishu_runtime._extract_post_content(_POST_WITH_FILE)
     assert text == "see attached"
     assert images == []

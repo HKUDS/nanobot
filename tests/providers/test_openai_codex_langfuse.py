@@ -58,7 +58,6 @@ class _FakeGeneration:
 
 
 def _install_fake_langfuse(monkeypatch: pytest.MonkeyPatch, start_observation) -> None:
-    """Insert a fake ``langfuse`` module so ``from langfuse import get_client`` resolves."""
     fake_module = types.ModuleType("langfuse")
     fake_module.__spec__ = ModuleSpec("langfuse", loader=None)
     fake_module.get_client = lambda: SimpleNamespace(start_observation=start_observation)  # type: ignore[attr-defined]
@@ -88,7 +87,6 @@ async def _fake_request_success(*_args, **_kwargs) -> provider_base.LLMResponse:
 
 
 async def test_codex_langfuse_disabled_missing_or_broken_never_breaks_call(monkeypatch) -> None:
-    # 1. Missing langfuse package warns and call still succeeds
     with monkeypatch.context() as mp:
         mp.setenv("LANGFUSE_SECRET_KEY", "secret")
         mp.setattr("importlib.util.find_spec", lambda name: None)
@@ -99,7 +97,6 @@ async def test_codex_langfuse_disabled_missing_or_broken_never_breaks_call(monke
         assert result.content == "hello"
         assert capture.calls == [(LANGFUSE_MISSING_WARNING, ())]
 
-    # 2. Tracing disabled (missing key or feature switch off) skips find_spec without warnings
     for enabled in (True, False):
         with monkeypatch.context() as mp:
             mp.setattr("nanobot.providers.langfuse.enabled", enabled)
@@ -117,7 +114,6 @@ async def test_codex_langfuse_disabled_missing_or_broken_never_breaks_call(monke
             assert capture.calls == [], enabled
             assert find_spec_calls == [], enabled
 
-    # 3. Tracing start_observation failure warns without breaking call
     with monkeypatch.context() as mp:
         mp.setenv("LANGFUSE_SECRET_KEY", "secret")
         _mock_codex_token(mp)
@@ -133,7 +129,6 @@ async def test_codex_langfuse_disabled_missing_or_broken_never_breaks_call(monke
         assert len(capture.calls) == 1
         assert "Langfuse tracing failed for Codex request" in capture.calls[0][0]
 
-    # 4. Detection (find_spec) failure warns without breaking call
     with monkeypatch.context() as mp:
         mp.setenv("LANGFUSE_SECRET_KEY", "secret")
         _mock_codex_token(mp)
@@ -149,7 +144,6 @@ async def test_codex_langfuse_disabled_missing_or_broken_never_breaks_call(monke
         assert len(capture.calls) == 1
         assert "Langfuse tracing failed for Codex request" in capture.calls[0][0]
 
-    # 5. Generation still ends when update() raises
     with monkeypatch.context() as mp:
         mp.setenv("LANGFUSE_SECRET_KEY", "secret")
         _mock_codex_token(mp)
@@ -179,7 +173,6 @@ async def test_codex_langfuse_disabled_missing_or_broken_never_breaks_call(monke
 async def test_codex_langfuse_records_success_usage_error_and_cancellation(
     monkeypatch, generations,
 ) -> None:
-    # 1. Success cases record generation fields and cache usage details
     usage_cases = [
         ("unreported-cache", {}, {"input": 100, "output": 20, "total": 120}),
         (
@@ -221,7 +214,6 @@ async def test_codex_langfuse_records_success_usage_error_and_cancellation(
             assert gen.update_calls[-1]["usage_details"] == expected_usage_details, label
             assert gen.end_calls == 1, label
 
-    # 2. HTTP error records ERROR level & status_message while returning original error
     generations.clear()
     with monkeypatch.context() as mp:
         async def fake_request_error(*_args, **_kwargs):
@@ -237,7 +229,6 @@ async def test_codex_langfuse_records_success_usage_error_and_cancellation(
         assert gen.update_calls[-1]["status_message"] == result.content
         assert gen.end_calls == 1
 
-    # 3. Cancellation ends generation without update
     generations.clear()
     with monkeypatch.context() as mp:
         async def fake_request_cancelled(*_args, **_kwargs):
@@ -319,7 +310,6 @@ async def test_codex_langfuse_traces_wire_body_after_normalization(
 async def test_codex_langfuse_traces_native_and_rejected_compaction(
     monkeypatch, generations,
 ) -> None:
-    # 1. Native compaction traces both codex_compaction and codex_request
     provider = OpenAICodexProvider(default_model="openai-codex/gpt-5.6-sol")
     state_provider = provider._responses_state_provider()
     state = build_responses_state(
@@ -381,7 +371,6 @@ async def test_codex_langfuse_traces_native_and_rejected_compaction(
         assert [gen.end_calls for gen in generations] == [1, 1]
         assert generations[1].update_calls[-1]["output"] == "done"
 
-    # 2. Rejected compaction is recorded with ERROR level
     generations.clear()
     rejected_state = build_responses_state(
         provider=state_provider,

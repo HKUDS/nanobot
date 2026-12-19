@@ -10,8 +10,6 @@ from nanobot.channels.websocket.runtime import WebSocketChannel
 
 
 class _StubSocket:
-    """Minimal socket stand-in: real sockets forbid attribute patching."""
-
     def __init__(self, *, fileno: int, error: OSError | None = None, value: int = 1):
         self._fileno = fileno
         self._error = error
@@ -27,8 +25,6 @@ class _StubSocket:
 
 
 class _StubServer:
-    """Minimal server stand-in for the production listener-health boundary."""
-
     def __init__(self, sock: _StubSocket, *, serving: bool = True):
         self._sock = sock
         self._serving = serving
@@ -51,11 +47,6 @@ def listening_socket() -> socket.socket:
 
 
 def test_real_listening_socket_is_accepting(listening_socket: socket.socket) -> None:
-    """A genuinely listening socket must never be reported as degraded.
-
-    On macOS/BSD this exercises the ``ENOPROTOOPT`` fallback path; on Linux it
-    exercises the native ``SO_ACCEPTCONN`` path. Both must agree.
-    """
     assert WebSocketChannel._socket_is_accepting(listening_socket) is True
 
 
@@ -70,7 +61,6 @@ def test_closed_socket_is_not_accepting() -> None:
 
 @pytest.mark.parametrize("unsupported_errno", [errno.ENOPROTOOPT, errno.EOPNOTSUPP])
 def test_listener_health_uses_unsupported_sockopt_fallback(unsupported_errno: int) -> None:
-    # BSD/macOS may reject SO_ACCEPTCONN even on a healthy listener.
     sock = _StubSocket(fileno=3, error=OSError(unsupported_errno, "Protocol not available"))
     server: Any = _StubServer(sock)
 

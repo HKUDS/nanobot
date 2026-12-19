@@ -87,7 +87,6 @@ class ToolLoader:
         return plugins
 
     def load(self, ctx: ToolContext, registry: ToolRegistry, *, scope: str = "core") -> list[str]:
-        """Load defaults while preserving tools already supplied by the caller."""
         registered: list[str] = []
         supplied_names = set(registry.tool_names)
         builtin_names: set[str] = set()
@@ -134,8 +133,6 @@ class ToolLoader:
 
 
 class _LegacyErrorPrefixTool(Tool):
-    """Compatibility wrapper for external tools using the old error-string contract."""
-
     _plugin_discoverable = False
 
     def __init__(self, wrapped: Tool) -> None:

@@ -1,5 +1,3 @@
-"""Bounded HTTP GET execution for resources selected by a caller."""
-
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Callable
@@ -14,7 +12,7 @@ MAX_REDIRECTS = 5
 
 
 class RedirectLimitError(ValueError):
-    """The response did not reach its destination within the redirect budget."""
+    pass
 
 
 @asynccontextmanager
@@ -24,11 +22,6 @@ async def open_redirected_get(
     *,
     check_target: Callable[[str], tuple[bool, str]] | None,
 ) -> AsyncGenerator[tuple[httpx.Response, tuple[str, ...]], None]:
-    """Open the final response, closing every hop and retaining its URL chain.
-
-    Provide a URL check for any route not guarded by the client's transport.
-    Use None only when the transport itself validates and pins every request.
-    """
     chain = [url]
     for _ in range(MAX_REDIRECTS + 1):
         target = chain[-1]

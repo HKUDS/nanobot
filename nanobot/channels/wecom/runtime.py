@@ -63,15 +63,6 @@ MSG_TYPE_MAP = {
 
 
 class WecomChannel(BaseChannel):
-    """
-    WeCom (Enterprise WeChat) channel using WebSocket long connection.
-
-    Uses WebSocket to receive events - no public IP or webhook required.
-
-    Requires:
-    - Bot ID and Secret from WeCom AI Bot platform
-    """
-
     name = "wecom"
     display_name = "WeCom"
 
@@ -90,7 +81,6 @@ class WecomChannel(BaseChannel):
         self._chat_frames: dict[str, Any] = {}
 
     async def start(self) -> None:
-        """Start the WeCom bot with WebSocket long connection."""
         if not WECOM_AVAILABLE:
             self.logger.error("SDK not installed. Run: nanobot plugins enable wecom")
             return
@@ -99,8 +89,6 @@ class WecomChannel(BaseChannel):
             self.logger.error("bot_id and secret not configured")
             return
 
-        # websockets 15+ automatically uses the system proxy. The current WeCom SDK
-        # doesn't expose its proxy argument and expects this endpoint to connect directly.
         _bypass_system_proxy(WECOM_WEBSOCKET_HOST)
 
         from wecom_aibot_sdk import WSClient, generate_req_id
@@ -137,7 +125,6 @@ class WecomChannel(BaseChannel):
             await asyncio.sleep(1)
 
     async def stop(self) -> None:
-        """Stop the WeCom bot."""
         self._running = False
         if self._client:
             await self._client.disconnect()
@@ -230,8 +217,6 @@ class WecomChannel(BaseChannel):
             while len(self._processed_message_ids) > 1000:
                 self._processed_message_ids.popitem(last=False)
 
-            # For single chat, chatid is the sender's userid
-            # For group chat, chatid is provided in body
             chat_type = cast(str, body.get("chattype", "single"))
             chat_id = cast(str, body.get("chatid", sender_id))
 
@@ -262,7 +247,6 @@ class WecomChannel(BaseChannel):
 
             elif msg_type == "voice":
                 voice_info = cast(dict[str, Any], body.get("voice", {}))
-                # Voice message already contains transcribed content from WeCom
                 voice_content = cast(str, voice_info.get("content", ""))
                 if voice_content:
                     content_parts.append(f"[voice] {voice_content}")
@@ -371,7 +355,6 @@ class WecomChannel(BaseChannel):
             return None
 
     async def send(self, msg: OutboundMessage) -> None:
-        """Send a message through WeCom."""
         if isinstance(msg.event, ContextCompactionEvent) and not (
             msg.event.notify or self.show_compaction_notices
         ):
@@ -411,7 +394,6 @@ class WecomChannel(BaseChannel):
                 return
 
             if frame:
-                # Keep progress and final updates on the SDK's serialized streaming reply path.
                 generate_req_id = self._generate_req_id
                 if generate_req_id is None:
                     raise RuntimeError("WeCom request-id generator is not initialized")
@@ -428,7 +410,6 @@ class WecomChannel(BaseChannel):
                     msg.chat_id,
                 )
             else:
-                # No frame (e.g. cron push): proactive send only supports markdown
                 await self._client.send_message(msg.chat_id, {
                     "msgtype": "markdown",
                     "markdown": {"content": content},

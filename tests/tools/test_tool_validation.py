@@ -82,8 +82,6 @@ class DecoratedSampleTool(Tool):
 
 
 class SchemaTestTool(Tool):
-    """Minimal tool with a supplied parameter schema."""
-
     def __init__(self, schema: dict[str, Any]) -> None:
         self._schema = schema
 
@@ -276,7 +274,6 @@ async def test_registry_enforces_json_enum_equality() -> None:
 
 
 def test_type_union_nullable_and_strict_type_validation() -> None:
-    # Matching container unions
     for types in (["array", "object"], ["object", "array"]):
         for value in ([2], {"count": 2}):
             tool = SchemaTestTool({
@@ -291,7 +288,6 @@ def test_type_union_nullable_and_strict_type_validation() -> None:
             invalid = {"count": 0} if isinstance(value, dict) else [0]
             assert "is less than the minimum of 1" in "; ".join(tool.validate_params({"value": invalid}))
 
-    # Union type constraints and undeclared type rejection
     for types in (["integer", "string"], ["string", "integer"]):
         constrained = SchemaTestTool({
             "type": "object",
@@ -304,7 +300,6 @@ def test_type_union_nullable_and_strict_type_validation() -> None:
         for bad_val in (True, 1.5, None):
             assert unconstrained.validate_params({"value": bad_val}), f"types={types}, val={bad_val!r}"
 
-    # Preserves numeric/boolean/null values and rejects non-finite in unions
     union_cases = [
         (["number", "boolean", "null"], True, None),
         (["number", "boolean", "null"], 1.5, None),
@@ -319,7 +314,6 @@ def test_type_union_nullable_and_strict_type_validation() -> None:
             expected = f"value: {value!r} is not of type {', '.join(repr(t) for t in order)}"
             assert errors == ([expected] if expect_error else [])
 
-    # Nullable integer and nullable string
     nullable_int = SchemaTestTool({"type": "object", "properties": {"value": {"type": ["integer", "null"]}}})
     for value in (42, None):
         assert nullable_int.validate_params({"value": value}) == []
@@ -328,7 +322,6 @@ def test_type_union_nullable_and_strict_type_validation() -> None:
     assert nullable_str.validate_params({"name": "hello"}) == []
     assert nullable_str.validate_params({"name": None}) == []
 
-    # Booleans, non-finite numbers, undeclared null, scalar for array
     int_tool = SchemaTestTool({"type": "object", "properties": {"count": {"type": "integer"}}})
     assert int_tool.validate_params({"count": True}) == ["count: True is not of type 'integer'"]
 
@@ -345,7 +338,6 @@ def test_type_union_nullable_and_strict_type_validation() -> None:
     for scalar in (5, "text"):
         assert arr_tool.validate_params({"items": scalar}) == [f"items: {scalar!r} is not of type 'array'"]
 
-    # Null-only schema and nullable enum enforcement
     for raw_type in ("null", ["null"]):
         schema = {"type": raw_type}
         assert Schema.validate_json_schema_value(None, schema) == []
@@ -421,7 +413,6 @@ def test_exec_extract_absolute_paths_cases() -> None:
 def test_exec_guard_urls_dev_media_and_windows_drive(tmp_path, monkeypatch) -> None:
     tool = ExecTool(restrict_to_workspace=True)
 
-    # Public URLs allowed
     for command in (
         'curl -s -o /dev/null -w "%{http_code}" https://www.google.com',
         "wget -q -O - http://example.com 2>&1 | head -c 100",
@@ -429,7 +420,6 @@ def test_exec_guard_urls_dev_media_and_windows_drive(tmp_path, monkeypatch) -> N
     ):
         assert tool._guard_command(command, str(tmp_path)) is None, command
 
-    # Whitelisted internal URLs allowed
     configure_ssrf_whitelist(["10.10.10.0/24"])
     try:
         assert (
@@ -442,7 +432,6 @@ def test_exec_guard_urls_dev_media_and_windows_drive(tmp_path, monkeypatch) -> N
     finally:
         configure_ssrf_whitelist([])
 
-    # Media directory outside workspace allowed
     media_dir = tmp_path / "media"
     media_dir.mkdir()
     media_file = media_dir / "photo.jpg"
@@ -451,7 +440,6 @@ def test_exec_guard_urls_dev_media_and_windows_drive(tmp_path, monkeypatch) -> N
         mp.setattr("nanobot.agent.tools.shell.get_media_dir", lambda: media_dir)
         assert tool._guard_command(f'cat "{media_file}"', str(tmp_path / "workspace")) is None
 
-    # /dev/null & /dev/urandom allowed, non-benign /dev/sda blocked
     ws = tmp_path / "workspace"
     ws.mkdir()
     (ws / "file.txt").write_text("ok", encoding="utf-8")
@@ -460,7 +448,6 @@ def test_exec_guard_urls_dev_media_and_windows_drive(tmp_path, monkeypatch) -> N
     dev_err = tool._guard_command("cat /dev/sda", str(tmp_path))
     assert dev_err is not None and "path outside working dir" in dev_err
 
-    # Windows drive root outside workspace blocked
     import nanobot.agent.tools.shell as shell_mod
 
     class FakeWindowsPath:
@@ -503,7 +490,6 @@ def test_exec_guard_urls_dev_media_and_windows_drive(tmp_path, monkeypatch) -> N
 def test_exec_guard_home_paths_blocking_and_allowing(tmp_path, monkeypatch) -> None:
     tool = ExecTool(restrict_to_workspace=True)
 
-    # Blocked home paths (including quoted & hard policy boundary check)
     for command in (
         "cat ~/.nanobot/config.json",
         'cat "~/.nanobot/config.json"',
@@ -527,10 +513,8 @@ def test_exec_guard_home_paths_blocking_and_allowing(tmp_path, monkeypatch) -> N
         assert error is not None, command
         assert error.startswith("Error: Command blocked by safety guard (path outside working dir)")
 
-    # Current directory tilde allowed
     assert tool._guard_command("cat ~+/file.txt", str(tmp_path)) is None
 
-    # Unresolvable home paths rejected
     original = Path.expanduser
 
     def fail_expanduser(path):
@@ -550,7 +534,6 @@ def test_exec_guard_home_paths_blocking_and_allowing(tmp_path, monkeypatch) -> N
             assert error is not None, command
             assert error.startswith("Error: Command blocked by safety guard (path outside working dir)")
 
-    # Resolved home inside workspace allowed
     def workspace_expanduser(path):
         if str(path).startswith("~"):
             return tmp_path / "file.txt"
@@ -589,7 +572,6 @@ async def test_exec_rejects_unknown_user_home(tmp_path, monkeypatch) -> None:
 
 
 async def test_exec_home_directory_runtime_execution(tmp_path, monkeypatch) -> None:
-    # Rejects home path when no home directory can be resolved
     no_home_dir = tmp_path / "no_home"
     no_home_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -614,7 +596,6 @@ async def test_exec_home_directory_runtime_execution(tmp_path, monkeypatch) -> N
         assert "hard policy boundary" in result
         spawn.assert_not_called()
 
-    # Allows resolved home inside workspace
     ok_dir = tmp_path / "ok_home"
     ok_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -658,7 +639,6 @@ async def test_exec_execution_output_truncation_and_timeouts(tmp_path) -> None:
 
 
 async def test_exec_runtime_validation_config_and_schema(monkeypatch) -> None:
-    # Out-of-range runtime arguments rejected before spawn
     for runtime_parameter in ("timeout", "max_runtime"):
         for runtime in (0, -1, 301):
             with monkeypatch.context() as mp:
@@ -670,7 +650,6 @@ async def test_exec_runtime_validation_config_and_schema(monkeypatch) -> None:
                 assert "runtime" in result or "timeout" in result
                 spawn.assert_not_called()
 
-    # Mutually exclusive runtime aliases
     with monkeypatch.context() as mp:
         spawn = AsyncMock(side_effect=AssertionError("Conflicting runtime arguments must not spawn"))
         mp.setattr(processes, "spawn_process_tree", spawn)
@@ -680,7 +659,6 @@ async def test_exec_runtime_validation_config_and_schema(monkeypatch) -> None:
         assert "timeout" in result
         spawn.assert_not_called()
 
-    # ExecToolConfig defaults, timeout alias, and bwrap bind aliases
     cfg = ExecToolConfig()
     assert cfg.max_runtime == 3600
     assert cfg.max_runtime_limit == 86400
@@ -702,7 +680,6 @@ async def test_exec_runtime_validation_config_and_schema(monkeypatch) -> None:
     assert dumped["sandboxRoBinds"] == ["/home/user/.local/bin"]
     assert dumped["sandboxRwBinds"] == ["/home/user/.cache/uv"]
 
-    # _resolve_timeout hard budget and configured limit without clamping
     assert ExecTool()._resolve_timeout(None) == 3600
     assert ExecTool(timeout=5)._resolve_timeout(None) == 5
     assert ExecTool(max_runtime=172800, max_runtime_limit=60)._resolve_timeout(None) == 172800
@@ -714,7 +691,6 @@ async def test_exec_runtime_validation_config_and_schema(monkeypatch) -> None:
         with pytest.raises(ValueError):
             limited._resolve_timeout(runtime)
 
-    # Runtime schema matches configured limit and returns fresh copy
     for limit in (60, 1200, 86400):
         for runtime_parameter in ("timeout", "max_runtime"):
             tool = ExecTool(max_runtime=limit + 1, max_runtime_limit=limit)

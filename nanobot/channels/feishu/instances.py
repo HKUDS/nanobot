@@ -14,7 +14,6 @@ _INSTANCE_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 def validate_instance_id(value: str) -> str:
-    """Return a normalized instance id or raise ValueError."""
     instance_id = value.strip()
     if not instance_id or not _INSTANCE_ID_RE.fullmatch(instance_id):
         raise ValueError("instance id must match [A-Za-z0-9_-]+")
@@ -22,7 +21,6 @@ def validate_instance_id(value: str) -> str:
 
 
 def runtime_channel_name(base_name: str, instance_id: str) -> str:
-    """Return the channel key used for routing messages at runtime."""
     return base_name if instance_id == DEFAULT_INSTANCE_ID else f"{base_name}.{instance_id}"
 
 
@@ -79,7 +77,6 @@ def _normalize_feishu_instance(
 
 
 def feishu_app_identity_key(app_id: Any, domain: Any = "feishu") -> str:
-    """Return the stable identity shared by persisted and runtime instances."""
     app_id = str(app_id or "").strip()
     if not app_id:
         return ""
@@ -110,7 +107,6 @@ def feishu_instance_specs(
     *,
     enabled_only: bool = False,
 ) -> list[ChannelInstanceSpec]:
-    """Expand legacy or canonical Feishu config into runtime instance specs."""
     raw_specs, inherited = _feishu_instance_inputs(section, defaults)
 
     specs: list[ChannelInstanceSpec] = []
@@ -167,7 +163,6 @@ def feishu_instance_specs(
 
 
 def canonical_feishu_section(section: Any, defaults: dict[str, Any]) -> dict[str, Any]:
-    """Return a canonical section, rejecting input that cannot be preserved safely."""
     raw_specs, inherited = _feishu_instance_inputs(section, defaults)
     instances: list[dict[str, Any]] = []
     instance_ids: set[str] = set()
@@ -201,7 +196,6 @@ def upsert_feishu_instance(
     instance_id: str,
     values: dict[str, Any],
 ) -> dict[str, Any]:
-    """Return canonical Feishu section with one instance created or updated."""
     instance_id = validate_instance_id(instance_id)
     canonical = canonical_feishu_section(section, defaults)
     instances = canonical.setdefault("instances", [])
@@ -228,7 +222,6 @@ def remove_feishu_instance(
     defaults: dict[str, Any],
     instance_id: str,
 ) -> dict[str, Any]:
-    """Remove one Feishu assistant, or reset the last remaining assistant."""
     instance_id = validate_instance_id(instance_id)
     canonical = canonical_feishu_section(section, defaults)
     instances = canonical.get("instances", [])
@@ -254,7 +247,6 @@ def update_feishu_instance_preserving_shape(
     instance_id: str,
     values: dict[str, Any],
 ) -> dict[str, Any]:
-    """Update background metadata without migrating a legacy flat section."""
     instance_id = validate_instance_id(instance_id)
     if hasattr(section, "model_dump"):
         section = section.model_dump(mode="json", by_alias=True)

@@ -14,8 +14,6 @@ from nanobot.session.state import SessionState
 
 
 class WorkerTicks:
-    """Let the worker run exactly one scheduled action, then park it again."""
-
     def __init__(self):
         self.parked = asyncio.Event()
         self.tick = asyncio.Queue()
@@ -44,7 +42,7 @@ async def test_restart_finds_archives_after_undo_grace_and_waits_for_idle(tmp_pa
     finally:
         await original.aclose()
 
-    state = open_sessions()  # No archive event is delivered to this process.
+    state = open_sessions()
     after_archive = datetime.now()
     now = after_archive + timedelta(seconds=10)
     later_cutoff = (after_archive + timedelta(hours=1)).isoformat()
@@ -69,12 +67,12 @@ async def test_restart_finds_archives_after_undo_grace_and_waits_for_idle(tmp_pa
         await state.set_archived(keys[-1:], False)
 
         now = after_archive + timedelta(hours=2)
-        await ticks.advance()  # Discover old archives. A turn arrives before packing begins.
+        await ticks.advance()
         await bus.publish_inbound(InboundMessage('websocket', 'user', 'first', 'continue'))
         await ticks.advance()
         assert set(await state.archive_candidates(later_cutoff)) == set(keys[:2])
         await bus.consume_inbound()
-        with bus.admission.activity():  # Queued work has now become an active turn.
+        with bus.admission.activity():
             await ticks.advance()
             assert set(await state.archive_candidates(later_cutoff)) == set(keys[:2])
 
@@ -122,7 +120,7 @@ async def test_inflight_unit_leaves_foreground_capacity_free_and_drains_on_stop(
         assert await asyncio.to_thread(started.wait, 3)
         with pytest.raises(RuntimeBusyError), bus.admission.pause_if_idle(lambda: False):
             pytest.fail('update must not interrupt in-flight storage work')
-        assert not await state.compress_archived(key, cutoff)  # No parallel maintenance units.
+        assert not await state.compress_archived(key, cutoff)
         await asyncio.wait_for(state.set_archived([key], False), 1)
         assert await asyncio.wait_for(state.archived_keys(), 1) == []
 
@@ -134,7 +132,7 @@ async def test_inflight_unit_leaves_foreground_capacity_free_and_drains_on_stop(
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(worker, 3)
         await asyncio.wait_for(closing, 3)
-        assert packed == [False]  # Recheck saw the unarchive; no stale unit committed.
+        assert packed == [False]
     finally:
         release.set()
         worker.cancel()

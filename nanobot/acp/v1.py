@@ -1,5 +1,3 @@
-"""ACP v1 wire requests, streamed updates and end-of-turn responses."""
-
 from typing import Any
 
 from acp import PROTOCOL_VERSION, RequestError

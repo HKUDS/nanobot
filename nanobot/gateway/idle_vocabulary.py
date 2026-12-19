@@ -1,5 +1,3 @@
-"""Release the process vocabulary once all gateway work has gone idle."""
-
 from asyncio import sleep
 from collections.abc import Callable
 from contextlib import AbstractContextManager, suppress
@@ -24,11 +22,8 @@ async def watch_idle_vocabulary(
     try:
         while True:
             await sleep(60)
-            # Disabled compaction still has the default 15 + 1 minute cache lifetime.
             if not token_encoding_loaded() or monotonic() - last_turn < ((compact_minutes() or 15) + 1) * 60:
                 continue
-            # Use the gateway's existing atomic idle check; never wait with intake paused.
-            # In particular, a running idle archive postpones eviction without renewing the TTL.
             with suppress(RuntimeBusyError, RuntimeMaintenanceError), idle_gate():
                 release_token_encoding()
     finally:

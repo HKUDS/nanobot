@@ -2,7 +2,6 @@ from typing import Any, cast
 
 
 def merge_request_body(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
-    """Merge nested request objects; other supplied values replace the defaults."""
     merged = dict(base)
     for key, value in override.items():
         previous = merged.get(key)

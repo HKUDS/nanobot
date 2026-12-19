@@ -22,8 +22,6 @@ _MAX_PDF_ATTACHMENT_PAGES = 100
 
 
 class _TextCollector:
-    """Build bounded parser output without retaining the full document text."""
-
     def __init__(self, limit: int) -> None:
         self.limit = limit
         self.parts: list[str] = []
@@ -54,19 +52,19 @@ class _TextCollector:
 
 
 class PdfSafetyError(Exception):
-    """Raised when a PDF exceeds a parser safety boundary."""
+    pass
 
 
 class PdfPageRangeError(Exception):
-    """Raised when a requested PDF page range is invalid."""
+    pass
 
 
 class DocxSafetyError(Exception):
-    """Raised when a DOCX table exceeds a parser safety boundary."""
+    pass
 
 
 class DocumentExtractionError(Exception):
-    """Raised when a document cannot be opened for incremental extraction."""
+    pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,20 +78,15 @@ class PdfExtraction:
 
 @dataclass(frozen=True, slots=True)
 class LocatedDocumentLine:
-    """One searchable document line with a stable, human-readable locator."""
-
     text: str
     extracted_line: int
     locator: str
     searchable: bool = True
-    # XLSX cell offsets in text: a tab inside a cell is not a column separator.
     column_starts: tuple[int, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class DocumentLineSource:
-    """Incremental document lines plus an optional next PDF page range."""
-
     lines: Iterator[LocatedDocumentLine]
     continuation: str | None = None
 
@@ -109,15 +102,6 @@ def open_document_line_source(
     pages: str | None = None,
     suffix: str | None = None,
 ) -> DocumentLineSource | None:
-    """Open a document as an incremental stream of extracted lines.
-
-    This interface does not apply the attachment text preview limit.
-    Parser/file safety limits still apply. Lines that are useful only for the
-    rendered document view (for example sheet headers and blank separators)
-    have ``searchable=False`` so range reads can retain them without making
-    grep match synthetic text.
-    """
-    # Format can come from a displayed name; all I/O uses the supplied path.
     path = Path(path)
     ext = (path.suffix if suffix is None else suffix).lower()
     if ext != ".pdf" and ext not in _OFFICE_LINE_READERS:
@@ -212,7 +196,6 @@ def _open_xlsx_line_source(path: Path) -> DocumentLineSource:
     except ImportError as e:
         raise DocumentExtractionError("openpyxl not installed") from e
     def iter_lines() -> Iterator[LocatedDocumentLine]:
-        # Let openpyxl parse the authorized file even if its real name has no suffix.
         with path.open("rb") as source:
             try:
                 workbook = load_workbook(source, read_only=True, data_only=True)
@@ -223,7 +206,6 @@ def _open_xlsx_line_source(path: Path) -> DocumentLineSource:
             try:
                 for worksheet in workbook.worksheets:
                     sheet_name = worksheet.title
-                    # Producer-supplied dimensions can omit cells that are present in the XML.
                     worksheet.reset_dimensions()
                     wrote_header = False
                     for row_index, row in enumerate(worksheet.iter_rows(values_only=True), 1):
@@ -414,7 +396,6 @@ def extract_pdf_pages(
     max_pages: int = _MAX_PDF_ATTACHMENT_PAGES,
     max_chars: int = _MAX_TEXT_LENGTH,
 ) -> PdfExtraction:
-    """Extract a bounded PDF page range using the bundled pypdf reader."""
     from pypdf import PdfReader
 
     reader = PdfReader(path, strict=False)
@@ -428,7 +409,6 @@ def extract_pdf_pages(
     for index, text in _iter_pdf_page_text(reader, start, end):
         page_text = f"--- Page {index + 1} ---\n{text}"
         if collector.parts and collector.length + 2 + len(page_text) > max_chars:
-            # Leave this page for the next read instead of returning only its prefix.
             end = index - 1
             break
         if not collector.add(page_text, separator="\n\n"):
@@ -466,11 +446,6 @@ _OFFICE_LINE_READERS = {
 
 
 def _collect_pptx_shape_text(shape: Any, out: list[str]) -> None:
-    """Collect text from a PPTX shape, recursing into groups and tables.
-
-    Groups have ``has_text_frame=False`` and must be walked via ``.shapes``;
-    tables are GraphicFrame objects whose cell text lives under ``.table``.
-    """
     sub_shapes = getattr(shape, "shapes", None)
     if sub_shapes is not None:
         for sub in sub_shapes:
@@ -511,11 +486,6 @@ def _office_archive_error(path: Path) -> str | None:
 
 
 def is_image_file(path: str) -> bool:
-    """Check whether *path* looks like an image file.
-
-    Uses magic-byte detection (reads first 16 bytes) with a ``mimetypes``
-    extension-based fallback.
-    """
     p = Path(path)
     mime: str | None = None
     if p.is_file():
@@ -542,13 +512,6 @@ def _canonical_local_media_path(path: str) -> str:
 def reference_non_image_attachments(
     content: str, media: list[str],
 ) -> tuple[str, list[str]]:
-    """Reference non-image attachments without reading file content.
-
-    Image paths are preserved for downstream vision-block construction.
-    Non-image paths are appended as ``[Attachment: path]`` references so the
-    model can inspect them on demand with ``read_file`` or pass the original
-    path to another tool that needs exact file bytes.
-    """
     image_paths: list[str] = []
     attachment_refs: list[str] = []
     counts = {"File": 0, "Video": 0}

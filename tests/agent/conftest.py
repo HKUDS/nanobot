@@ -18,7 +18,6 @@ from nanobot.providers.base import LLMProvider
 
 @pytest.fixture
 def cmd_python() -> str:
-    """Return the Python command name available to ExecTool tests."""
     return "python" if os.name == "nt" else "python3"
 
 
@@ -28,7 +27,6 @@ def make_provider(
     max_tokens: int = 4096,
     spec: bool = True,
 ) -> MagicMock:
-    """Create a spec-limited LLM provider mock."""
     mock_type = MagicMock(spec=LLMProvider) if spec else MagicMock()
     provider = mock_type
     provider.get_default_model.return_value = default_model

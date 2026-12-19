@@ -29,7 +29,6 @@ async def run_local_trigger_queue(
     batch_size: int = 20,
     admission: RuntimeAdmission | None = None,
 ) -> None:
-    """Poll local trigger deliveries and submit them as session turns."""
     if submit_turn is None:
         raise ValueError("run_local_trigger_queue requires submit_turn")
     gate = admission if admission is not None else RuntimeAdmission()

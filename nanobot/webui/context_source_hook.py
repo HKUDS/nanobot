@@ -1,4 +1,3 @@
-"""Turn-scoped prompt observation installed by WebUI runtime composition."""
 from __future__ import annotations
 
 from nanobot.agent.hook import AgentHook, AgentRunHookContext, AgentTurnHookContext
@@ -14,7 +13,6 @@ class ContextSourceHook(AgentHook):
         self._sources = self._capture.__enter__()
 
     def has_run_hooks(self) -> bool:
-        # Cleanup owns no transcript; avoid copying all messages for this observer.
         return False
 
     async def before_model_request(self) -> None:

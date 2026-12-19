@@ -19,7 +19,6 @@ from nanobot.webui.outbound_wire import project_notification
 
 
 async def test_event_sink_and_scoped_delivery_lifecycle():
-    # Sink isolates regular observer failures but propagates asyncio.CancelledError.
     async def broken(event):
         raise ValueError("observer failed")
 
@@ -31,7 +30,6 @@ async def test_event_sink_and_scoped_delivery_lifecycle():
     with pytest.raises(asyncio.CancelledError):
         await EventSink(cancelled).emit(AgentEvent())
 
-    # Scoped output preserves routing, origin metadata, and stream segment ownership.
     bus = MessageBus()
     delivery = TurnDeliveryFactory(bus).create(
         InboundMessage(
@@ -66,7 +64,6 @@ async def test_event_sink_and_scoped_delivery_lifecycle():
     await delivery.abort_stream()
     assert bus.outbound.empty()
 
-    # Consumer capability survives callback adaptation.
     bus2 = MessageBus()
     quiet = TurnDeliveryFactory(bus2, lambda *_: TurnRoute("websocket", "chat")).create(
         InboundMessage(channel="system", sender_id="job", chat_id="websocket:chat", content=""),
@@ -88,7 +85,6 @@ async def test_event_sink_and_scoped_delivery_lifecycle():
     assert received == ["working"]
     assert bus2.outbound.get_nowait().event == ContextCompactionEvent("compact", "succeeded")
 
-    # Scope snapshots route metadata and queues events in order even if caller mutates input dict.
     bus3 = MessageBus()
     metadata = {"slack": {"thread_ts": "original"}}
     delivery3 = TurnDeliveryFactory(bus3).create(
@@ -106,7 +102,6 @@ async def test_event_sink_and_scoped_delivery_lifecycle():
 
 
 async def test_event_audience_and_compaction_delivery(monkeypatch):
-    # New internal event is suppressed until explicitly registered in NOTIFICATION_AUDIENCES.
     @dataclass(frozen=True)
     class RetryStatus(AgentEvent):
         state: str = "waiting"
@@ -128,7 +123,6 @@ async def test_event_audience_and_compaction_delivery(monkeypatch):
         assert bus.outbound.get_nowait().event is event
         assert project_notification("chat", event) is None
 
-    # Background scope keeps retry quiet while still delivering compaction events.
     bg_bus = MessageBus()
     bg_delivery = TurnDeliveryFactory(bg_bus, lambda *_: TurnRoute("websocket", "chat")).create(
         InboundMessage(channel="system", sender_id="job", chat_id="websocket:chat", content=""),
@@ -140,7 +134,6 @@ async def test_event_audience_and_compaction_delivery(monkeypatch):
     await bg_delivery.events.emit(compaction)
     assert bg_bus.outbound.get_nowait().event is compaction
 
-    # Automatic and manual compaction events are delivered across all channel types.
     for channel in ("websocket", "cli", "slack", "custom"):
         ch_bus = MessageBus()
         ch_delivery = TurnDeliveryFactory(ch_bus).create(
@@ -154,7 +147,6 @@ async def test_event_audience_and_compaction_delivery(monkeypatch):
         await ch_delivery.events.emit(notified)
         assert ch_bus.outbound.get_nowait().event is notified
 
-    # Compaction durability projection is independent of subscribers across all phases.
     for phase in ("started", "succeeded", "failed", "cancelled"):
         projection = project_notification("chat", ContextCompactionEvent("c1", phase))
         assert projection is not None, f"missing projection for phase={phase}"
@@ -183,7 +175,6 @@ async def test_bus_event_routing_and_text_fallback():
         assert delivered.metadata == {"thread": "1"}
         assert bus.outbound.empty()
 
-    # Events with text fallback preserve content when published through the bus.
     fallback_bus = MessageBus()
     retry_event = RetryWaitEvent("waiting")
     await fallback_bus.publish_event(retry_event, channel="slack", chat_id="chat")

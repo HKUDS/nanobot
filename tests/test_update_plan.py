@@ -41,7 +41,6 @@ def plan(snapshot=None):
 
 
 def test_update_plan_actions_storage_and_binding_validation(tmp_path):
-    # Action reflects installed vs running vs target versions.
     action_cases = [
         ("0.3.4", "0.3.4", "upgrade"),
         ("0.3.5", "0.3.5", "none"),
@@ -52,7 +51,6 @@ def test_update_plan_actions_storage_and_binding_validation(tmp_path):
     for installed, running, expected_action in action_cases:
         assert plan(installation(installed, running)).action == expected_action, (installed, running)
 
-    # Saved plan survives a new store instance, cannot be mutated/replaced, and uses 0o600 on POSIX.
     original = plan()
     store = UpdatePlans(tmp_path / "plans")
     store.save(original)
@@ -64,11 +62,9 @@ def test_update_plan_actions_storage_and_binding_validation(tmp_path):
     if sys.platform != "win32":
         assert (store.directory / f"{original.id}.json").stat().st_mode & 0o777 == 0o600
 
-    # Plan IDs cannot traverse outside the private plan directory.
     with pytest.raises(ValueError):
         UpdatePlans(tmp_path / "escape").load("../../config")
 
-    # Plan expiry, version, receipt records, and environment are binding.
     original.validate_for(installation(), now=999)
     with pytest.raises(ValueError, match="expired"):
         original.validate_for(installation(), now=1000)
@@ -83,7 +79,6 @@ def test_update_plan_actions_storage_and_binding_validation(tmp_path):
 
 @pytest.mark.asyncio
 async def test_prepare_revalidate_and_managed_plan_constraints(tmp_path, monkeypatch):
-    # Prepare and revalidate cross the same ReleaseFeed interface without invoking an installer.
     requests = []
 
     def handler(request):
@@ -105,7 +100,6 @@ async def test_prepare_revalidate_and_managed_plan_constraints(tmp_path, monkeyp
             assert await store.revalidate(saved.id, installation(), feed, now=101) == saved
     assert requests == ["https://pypi.org/pypi/nanobot-ai/json", "https://pypi.org/pypi/nanobot-ai/0.3.5/json"]
 
-    # Managed plans (uv and pipx) preserve extras and report owner constraints.
     class Feed:
         async def latest(self, channel):
             assert channel == "stable"
@@ -137,7 +131,7 @@ def test_probe_reads_fresh_interpreter_and_owner_receipt(tmp_path, monkeypatch):
         ("pipx", False),
         ("uv", True),
         ("application", False),
-        ("application", True),  # desktop-with-private-uv
+        ("application", True),
     ]
     for index, (owner, has_uv_receipt) in enumerate(cases):
         case_dir = tmp_path / f"case_{index}_{owner}"
@@ -213,7 +207,6 @@ def test_update_cli_plan_channel_and_saved_job_recovery(tmp_path, monkeypatch):
     app.command()(update_command)
     runner = CliRunner()
 
-    # --plan previews release update without invoking installer.
     async def preview(channel):
         assert channel is None
         return plan()
@@ -227,7 +220,6 @@ def test_update_cli_plan_channel_and_saved_job_recovery(tmp_path, monkeypatch):
     assert output["target"]["version"] == "0.3.5"
     assert output["action"] == "upgrade"
 
-    # --channel without --plan fails cleanly and never invokes installer.
     with monkeypatch.context() as mp:
         mp.setattr(update, "update_installation", lambda **kwargs: pytest.fail("unexpected installer"))
         for channel in ("stable", "preview"):
@@ -235,7 +227,6 @@ def test_update_cli_plan_channel_and_saved_job_recovery(tmp_path, monkeypatch):
             assert result.exit_code != 0, channel
             assert "requires --plan" in Text.from_ansi(result.output).plain, channel
 
-    # --job uses scoped status and executes handoff only with explicit retry + confirmation flags.
     for retry in (False, True):
         case_dir = tmp_path / f"job_{retry}"
         case_dir.mkdir()
@@ -272,7 +263,6 @@ def test_update_cli_plan_channel_and_saved_job_recovery(tmp_path, monkeypatch):
         assert json.loads(result.stdout) == job.model_dump(mode="json")
         assert calls == ([identifier] if retry else [])
 
-    # Ambiguous saved-job / recovery flag combinations are rejected before invoking _saved_job.
     ambiguous_cases = [
         ["--retry-handoff"],
         ["--job", "id", "--confirm-restart"],

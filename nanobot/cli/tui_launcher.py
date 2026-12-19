@@ -34,11 +34,11 @@ if TYPE_CHECKING:
 
 
 class TuiUnavailableError(RuntimeError):
-    """Raised when the native TypeScript TUI cannot run on this installation."""
+    pass
 
 
 class TuiSessionError(ValueError):
-    """Raised when a session selector cannot be opened by the native TUI."""
+    pass
 
 
 _TUI_RELEASE_FILES = (
@@ -62,7 +62,6 @@ _TUI_RELEASE_LIMITS = {
     "nanobot-tui-source.tar.gz": 20 * 1024 * 1024,
     "MANIFEST.sha256": 64 * 1024,
 }
-# Keep in sync with TUI_DETACH_EXIT_CODE in tui/src/index.ts.
 _TUI_DETACH_EXIT_CODE = 90
 
 
@@ -82,10 +81,8 @@ def launch_tui(
     theme: str,
     initial_view: Literal["config"] | None = None,
 ) -> int:
-    """Run the native TUI against the shared local gateway."""
     chat_id = _initial_tui_chat_id(session_id)
     tui_workspace = _initial_tui_workspace(workspace_override)
-    # Only the interactive client may report to this pane, not build helpers or the shared gateway.
     resume_token = os.environ.pop("OSC7577_TOKEN", None)
     command = resolve_tui_command()
     base_url, bootstrap_secret = _tui_gateway_connection(config)
@@ -96,7 +93,6 @@ def launch_tui(
 
         home = get_selected_home_path()
         if home is not None:
-            # A named home's addresses are not known until its gateway owns the sockets.
             gateway = _ensure_gateway(config, config_path=config_path, workspace_override=workspace_override)
             base_url = gateway.base_url
         env = os.environ.copy()
@@ -173,9 +169,6 @@ def launch_tui(
     finally:
         lease = getattr(gateway, "lease", None) if gateway is not None else None
         if lease is not None:
-            # Returning to the shell must not wait for process termination. The
-            # gateway's client monitor observes the released last lease and owns
-            # the orderly on-demand shutdown.
             lease.release(wait_for_stop=False)
 
 

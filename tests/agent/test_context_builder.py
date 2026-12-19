@@ -18,22 +18,18 @@ def _subdir(tmp_path: Path, name: str) -> Path:
 
 class TestLoadBootstrapFiles:
     def test_workspace_bootstrap_loading_and_filtering(self, tmp_path):
-        # No bootstrap files
         assert _builder(_subdir(tmp_path, "empty"))._load_bootstrap_files() == ""
 
-        # Whitespace-only bootstrap file
         blank_dir = _subdir(tmp_path, "blank")
         (blank_dir / "AGENTS.md").write_text("\n", encoding="utf-8")
         assert _builder(blank_dir)._load_bootstrap_files() == ""
 
-        # Single AGENTS.md
         single_dir = _subdir(tmp_path, "single")
         (single_dir / "AGENTS.md").write_text("Be helpful.", encoding="utf-8")
         single = _builder(single_dir)._load_bootstrap_files()
         assert "## AGENTS.md" in single
         assert "Be helpful." in single
 
-        # Multiple bootstrap files
         multi_dir = _subdir(tmp_path, "multi")
         (multi_dir / "AGENTS.md").write_text("Rules.", encoding="utf-8")
         (multi_dir / "SOUL.md").write_text("Soul.", encoding="utf-8")
@@ -43,7 +39,6 @@ class TestLoadBootstrapFiles:
         assert "Rules." in multi
         assert "Soul." in multi
 
-        # All bootstrap files
         all_dir = _subdir(tmp_path, "all")
         bootstrap_files = ("AGENTS.md", "SOUL.md", "USER.md")
         for name in bootstrap_files:
@@ -52,20 +47,17 @@ class TestLoadBootstrapFiles:
         for name in bootstrap_files:
             assert f"## {name}" in all_result
 
-        # Legacy TOOLS.md is not bootstrapped
         tools_dir = _subdir(tmp_path, "legacy-tools")
         (tools_dir / "TOOLS.md").write_text("workspace tool notes", encoding="utf-8")
         tools_result = _builder(tools_dir)._load_bootstrap_files()
         assert "TOOLS.md" not in tools_result
         assert "workspace tool notes" not in tools_result
 
-        # UTF-8 content
         utf8_dir = _subdir(tmp_path, "utf8")
         (utf8_dir / "AGENTS.md").write_text("用中文回复", encoding="utf-8")
         assert "用中文回复" in _builder(utf8_dir)._load_bootstrap_files()
 
     def test_selected_project_bootstrap_and_resident_memory(self, tmp_path):
-        # Selected project supplies only AGENTS.md; SOUL.md and USER.md stay global
         agent_home = _subdir(tmp_path, "selected/agent-home")
         project = _subdir(tmp_path, "selected/project")
         (agent_home / "AGENTS.md").write_text("global project rules", encoding="utf-8")
@@ -83,14 +75,12 @@ class TestLoadBootstrapFiles:
         assert "project soul collision" not in selected
         assert "project user collision" not in selected
 
-        # Selected project without AGENTS.md does not fall back to agent_home AGENTS.md
         no_agents_home = _subdir(tmp_path, "no-fallback/agent-home")
         no_agents_project = _subdir(tmp_path, "no-fallback/project")
         (no_agents_home / "AGENTS.md").write_text("default workspace rules", encoding="utf-8")
         no_fallback = ContextBuilder(no_agents_home).build_system_prompt(workspace=no_agents_project)
         assert "default workspace rules" not in no_fallback
 
-        # Resident memory keeps navigation links without loading wiki pages
         mem_dir = _subdir(tmp_path, "resident-memory")
         builder = _builder(mem_dir)
         builder.memory.soul_file.write_text("Always verify corrections.", encoding="utf-8")
@@ -186,7 +176,6 @@ class TestBuildUserContent:
         assert image1["type"] == image2["type"] == "input_image"
         assert prompt == {"type": "input_text", "text": "compare these"}
 
-        # A missing first image must not change its namesake's number or replay path.
         first.unlink()
         caption = "Keep [Image #1: chart.png], edit [Image #2: chart.png]."
         content = builder.build_user_content(caption, media)
@@ -223,7 +212,6 @@ class TestBuildSystemPrompt:
         assert f"Custom skills: {agent_home.resolve()}/skills/" in project_identity
 
     def test_bootstrap_session_summary_and_section_separators(self, tmp_path):
-        # Empty/sentinel summaries produce identical prompt without archived context
         summary_dir = _subdir(tmp_path, "summary-only")
         builder = _builder(summary_dir)
         baseline = builder.build_system_prompt()
@@ -239,7 +227,6 @@ class TestBuildSystemPrompt:
         assert "Previous chat about Python." in with_summary
         assert "[Archived Context Summary]" in with_summary
 
-        # Bootstrap files and summary separated by section separator
         combined_dir = _subdir(tmp_path, "combined")
         (combined_dir / "AGENTS.md").write_text("Be helpful and concise.", encoding="utf-8")
         combined_builder = _builder(combined_dir)
@@ -257,11 +244,9 @@ class TestBuildTranscript:
 
         builder = _builder(tmp_path)
 
-        # Optional arguments are keyword-only
         with pytest.raises(TypeError):
             builder.build_system_prompt(["legacy-skill"])
 
-        # Empty history & no default runtime context injection
         basic = builder.build_transcript(TranscriptInput(history=[], current_message="hello"))
         assert len(basic) == 2
         assert basic[0]["role"] == "system"
@@ -281,7 +266,6 @@ class TestBuildTranscript:
         )
         assert len(diff_role) == 3
 
-        # Public builder preserves assistant role without user-only runtime context
         assistant_msgs = PublicContextBuilder(tmp_path).build_transcript(
             TranscriptInput(
                 history=[{"role": "assistant", "content": "previous result"}],
@@ -311,7 +295,6 @@ class TestBuildTranscript:
         )
         builder = _builder(tmp_path)
 
-        # Explicit skill reference loads full instructions once for this turn
         messages = builder.build_transcript(
             TranscriptInput(history=[], current_message="Please $review this patch and use $review carefully.")
         )
@@ -329,13 +312,11 @@ class TestBuildTranscript:
         assert user_prompt.count("### Skill: review") == 1
         assert messages[-1]["_meta"]["runtime_context"]["sources"] == ["explicit_skills"]
 
-        # Unknown skill reference leaves active skills unchanged
         unknown_msgs = builder.build_transcript(
             TranscriptInput(history=[], current_message="Keep the shell literal $HOME.")
         )
         assert "# Active Skills" not in unknown_msgs[0]["content"]
 
-        # Pre-resolved or internal continuation turns can opt out of explicit skill scanning
         unexpanded = builder.build_transcript(
             TranscriptInput(
                 history=[],
@@ -345,7 +326,6 @@ class TestBuildTranscript:
         )
         assert "[Active Skills — instructions for this user turn]" not in unexpanded[-1]["content"]
 
-        # Explicit runtime context blocks are appended after user text
         attached = builder.build_transcript(
             TranscriptInput(
                 history=[],
@@ -369,7 +349,6 @@ class TestBuildTranscript:
     def test_structured_transcript_current_message_and_media_with_history(self, tmp_path):
         builder = _builder(tmp_path)
 
-        # Structured transcript preserves fresh turn boundary
         transcript = TranscriptInput(
             history=[{"role": "user", "content": "previous user message"}],
             current_message="new message",
@@ -380,7 +359,6 @@ class TestBuildTranscript:
         assert messages[-1]["content"] == "new message"
         assert transcript.message_count == 3
 
-        # Current message can be built standalone without history merge
         current = builder.build_current_message(
             "new message",
             runtime_context_blocks=[
@@ -392,7 +370,6 @@ class TestBuildTranscript:
         assert "fresh context" in current["content"]
         assert current["_meta"]["runtime_context"]["sources"] == ["test"]
 
-        # Media with history produces multimodal user content
         png = tmp_path / "img.png"
         png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
         media_msgs = builder.build_transcript(

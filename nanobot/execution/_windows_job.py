@@ -146,8 +146,6 @@ def _resume_primary_thread(pid: int) -> None:
 
 
 class WindowsJob:
-    """Own a process tree even after its root process exits."""
-
     creation_flags = _CREATE_SUSPENDED
 
     def __init__(self, handle: int) -> None:
@@ -166,7 +164,6 @@ class WindowsJob:
         return cls(handle)
 
     def assign_and_resume(self, pid: int) -> None:
-        """Atomically establish tree ownership before the root can spawn."""
         if self._handle is None:
             raise RuntimeError("Windows job is already closed")
         process = _kernel32.OpenProcess(
@@ -195,14 +192,12 @@ class WindowsJob:
             _close_handle(process)
 
     def release(self) -> None:
-        """Release ownership after successful output collection."""
         if self._handle is None:
             return
         _set_kill_on_close(self._handle, False)
         self.close()
 
     def terminate(self) -> None:
-        """Terminate every process in the job and close its handle."""
         if self._handle is None:
             return
         try:

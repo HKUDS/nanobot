@@ -194,7 +194,6 @@ def test_recover_incomplete_turns_indexes_session_signatures_once(monkeypatch):
 
     monkeypatch.setattr(transcript, "_user_recovery_signature", counted_sig)
 
-    # Incomplete turns without a single user event do not hash canonical session turns at all.
     no_single_user = [
         {"event": "delta", "text": "orphan"},
         {"event": "turn_end", "turn_id": "t0", "transcript_incomplete": True},
@@ -215,7 +214,6 @@ def test_recover_incomplete_turns_indexes_session_signatures_once(monkeypatch):
         {"event": "turn_end", "turn_id": "t4", "transcript_incomplete": True},
     ]
     recovered = transcript._recover_incomplete_turns(lines, session_turns)
-    # 5 canonical session turns indexed once + 4 single-user incomplete turns queried once each.
     assert signature_calls == len(session_turns) + 4
     answers = [
         (row.get("turn_id"), row.get("text"))

@@ -31,7 +31,6 @@ _CURRENT_REPLY: ContextVar[MessageReplyReceipt | None] = ContextVar("message_rep
 def capture_message_reply(
     target: tuple[str, str] | None, input_ids: tuple[str, ...],
 ) -> Generator[MessageReplyReceipt, None, None]:
-    """Scope successful reply sends to the tool batch answering these inputs."""
     receipt = MessageReplyReceipt(target, input_ids)
     token = _CURRENT_REPLY.set(receipt)
     try:
@@ -65,8 +64,6 @@ def capture_message_reply(
     )
 )
 class MessageTool(Tool):
-    """Tool to send messages to users on chat channels."""
-
     def __init__(
         self,
         send_callback: Callable[[OutboundMessage], Awaitable[None]] | None = None,
@@ -96,7 +93,6 @@ class MessageTool(Tool):
         )
 
     def set_send_callback(self, callback: Callable[[OutboundMessage], Awaitable[None]]) -> None:
-        """Set the callback for sending messages."""
         self._send_callback = callback
 
     @property
@@ -185,11 +181,6 @@ class MessageTool(Tool):
                 "(e.g. anon-…) are not chat ids."
             )
         chat_id = chat_id or default_chat_id
-        # Only inherit default message_id when targeting the same channel+chat.
-        # Cross-chat sends must not carry the original message_id, because
-        # some channels (e.g. Feishu) use it to determine the target
-        # conversation via their Reply API, which would route the message
-        # to the wrong chat entirely.
         same_target = channel == default_channel and chat_id == default_chat_id
         if same_target:
             message_id = message_id or default_message_id

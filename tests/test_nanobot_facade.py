@@ -80,7 +80,6 @@ def test_public_exports_constants_and_request_context_contract(tmp_path):
     import nanobot
     from nanobot.agent.tools.context import RequestContext
 
-    # Top-level re-exports
     assert nanobot.Nanobot is Nanobot
     assert nanobot.RequestContext.__name__ == "RequestContext"
     assert nanobot.RuntimeContextBlock.__name__ == "RuntimeContextBlock"
@@ -96,7 +95,6 @@ def test_public_exports_constants_and_request_context_contract(tmp_path):
     assert nanobot.STREAM_EVENT_RUN_COMPLETED == STREAM_EVENT_RUN_COMPLETED
     assert nanobot.STREAM_EVENT_TYPES == STREAM_EVENT_TYPES
 
-    # Stream event constant stability and uniqueness
     assert STREAM_EVENT_TYPES == (
         STREAM_EVENT_RUN_STARTED,
         STREAM_EVENT_TEXT_DELTA,
@@ -123,7 +121,6 @@ def test_public_exports_constants_and_request_context_contract(tmp_path):
     )
     assert len(set(STREAM_EVENT_TYPES)) == len(STREAM_EVENT_TYPES)
 
-    # RequestContext legacy positional argument contract (with and without session_generation)
     for generation_kwargs in ({}, {"session_generation": "generation-1"}):
         context = RequestContext(
             "cli",
@@ -155,11 +152,9 @@ def test_from_config_errors_defaults_and_workspace_setup(tmp_path, monkeypatch) 
     from nanobot.config.errors import ConfigLoadError
     from nanobot.config.schema import Config
 
-    # Missing config file raises FileNotFoundError
     with pytest.raises(FileNotFoundError):
         Nanobot.from_config("/nonexistent/config.json")
 
-    # Missing env var reports explicit resolved config path
     with monkeypatch.context() as mp:
         name = "NANOBOT_TEST_SDK_MISSING_KEY"
         mp.delenv(name, raising=False)
@@ -173,7 +168,6 @@ def test_from_config_errors_defaults_and_workspace_setup(tmp_path, monkeypatch) 
             Nanobot.from_config(config_path)
         assert exc_info.value.path == config_path.resolve()
 
-    # Creates instance with expected workspace, session root, and channel prompt
     create_dir = _case_dir(tmp_path, "create")
     config_path = _write_config(create_dir)
     workspace = create_dir / "workspace"
@@ -188,7 +182,6 @@ def test_from_config_errors_defaults_and_workspace_setup(tmp_path, monkeypatch) 
     )
     assert "messaging app" in messages[0]["content"]
 
-    # Explicit existing custom workspace override
     ws_dir = _case_dir(tmp_path, "workspace_override")
     ws_config = _write_config(ws_dir)
     custom_ws = ws_dir / "custom_workspace"
@@ -196,7 +189,6 @@ def test_from_config_errors_defaults_and_workspace_setup(tmp_path, monkeypatch) 
     ws_bot = Nanobot.from_config(ws_config, workspace=custom_ws)
     assert ws_bot._loop.workspace == custom_ws
 
-    # Default path delegates to load_config(None)
     with patch("nanobot.config.loader.load_config") as mock_load, \
          patch("nanobot.providers.factory.make_provider") as mock_prov:
         mock_load.return_value = Config()
@@ -210,7 +202,6 @@ def test_from_config_errors_defaults_and_workspace_setup(tmp_path, monkeypatch) 
 def test_from_config_composes_mcp_image_and_model_selectors(tmp_path, monkeypatch):
     from nanobot.agent.tools.image_generation import ImageGenerationTool
 
-    # Composes configured MCP provider outside AgentLoop
     mcp_dir = _case_dir(tmp_path, "mcp")
     mcp_config = _write_config(
         mcp_dir,
@@ -221,7 +212,6 @@ def test_from_config_composes_mcp_image_and_model_selectors(tmp_path, monkeypatc
     assert mcp_bot._mcp_provider.configured_server_names == {"demo"}
     assert mcp_bot._mcp_provider._registry is mcp_bot._loop.tools
 
-    # Uses instance image settings for both default and custom named providers
     for idx, provider_name in enumerate(["openrouter", "SenseNova"]):
         img_dir = _case_dir(tmp_path, f"image_{idx}_{provider_name}")
         with monkeypatch.context() as mp:
@@ -252,7 +242,6 @@ def test_from_config_composes_mcp_image_and_model_selectors(tmp_path, monkeypatc
             expected_key = "sk-test-key" if provider_name == "openrouter" else "named-image-key"
             assert client.api_key == expected_key
 
-    # Default model override
     override_dir = _case_dir(tmp_path, "model_override")
     override_bot = Nanobot.from_config(
         _write_config(override_dir),
@@ -262,7 +251,6 @@ def test_from_config_composes_mcp_image_and_model_selectors(tmp_path, monkeypatc
     assert override_bot.runtime.model == "openai/gpt-4.1-mini"
     assert override_bot._loop.runtime_resolver.model_preset is None
 
-    # Default model preset
     preset_dir = _case_dir(tmp_path, "model_preset")
     preset_config = _write_config(
         preset_dir,
@@ -279,7 +267,6 @@ def test_from_config_composes_mcp_image_and_model_selectors(tmp_path, monkeypatc
     assert preset_bot.runtime.model == "openai/gpt-4.1-mini"
     assert preset_bot._loop.runtime_resolver.model_preset == "fast"
 
-    # Mutually exclusive model selectors rejected
     reject_dir = _case_dir(tmp_path, "model_reject")
     with pytest.raises(ValueError, match="mutually exclusive"):
         Nanobot.from_config(
@@ -295,7 +282,6 @@ async def test_legacy_unified_session_history_and_run_isolation(tmp_path, monkey
     from nanobot.providers.base import LLMResponse
     from nanobot.session.manager import SessionManager
 
-    # Retired unified:default history remains readable without modifying config
     retired_dir = _case_dir(tmp_path, "retired_history")
     config_path = _write_config(retired_dir, {
         "agents": {"defaults": {"model": "openai/gpt-4.1", "unifiedSession": True}},
@@ -320,7 +306,6 @@ async def test_legacy_unified_session_history_and_run_isolation(tmp_path, monkey
             ]
     assert config_path.read_bytes() == config_bytes
 
-    # Legacy unifiedSession / unified_session keys keep SDK runs isolated
     for legacy_key in ("unifiedSession", "unified_session"):
         iso_dir = _case_dir(tmp_path, f"iso_{legacy_key}")
         with monkeypatch.context() as mp:
@@ -358,7 +343,6 @@ async def test_run_basic_dispatch_options_and_hook_restoration(tmp_path):
     from nanobot.agent.hook import AgentHook, AgentHookContext
     from nanobot.bus.events import OutboundMessage
 
-    # Returns RunResult with default session key
     d1 = _case_dir(tmp_path, "returns_result")
     bot = Nanobot.from_config(_write_config(d1), workspace=d1)
     bot._loop.process_direct = AsyncMock(
@@ -369,7 +353,6 @@ async def test_run_basic_dispatch_options_and_hook_restoration(tmp_path):
     assert result.content == "Hello back!"
     bot._loop.process_direct.assert_awaited_once_with("hi", session_key="sdk:default", hooks=ANY)
 
-    # Restores _extra_hooks on error
     d2 = _case_dir(tmp_path, "hooks_error")
     bot = Nanobot.from_config(_write_config(d2), workspace=d2)
     bot._loop.process_direct = AsyncMock(side_effect=RuntimeError("boom"))
@@ -378,13 +361,11 @@ async def test_run_basic_dispatch_options_and_hook_restoration(tmp_path):
         await bot.run("hi", hooks=[AgentHook()])
     assert bot._loop._extra_hooks is original_hooks
 
-    # None response yields empty content
     d3 = _case_dir(tmp_path, "none_response")
     bot = Nanobot.from_config(_write_config(d3), workspace=d3)
     bot._loop.process_direct = AsyncMock(return_value=None)
     assert (await bot.run("hi")).content == ""
 
-    # Custom session key forwarding
     d4 = _case_dir(tmp_path, "custom_session")
     bot = Nanobot.from_config(_write_config(d4), workspace=d4)
     bot._loop.process_direct = AsyncMock(
@@ -393,7 +374,6 @@ async def test_run_basic_dispatch_options_and_hook_restoration(tmp_path):
     await bot.run("hi", session_key="user-alice")
     bot._loop.process_direct.assert_awaited_once_with("hi", session_key="user-alice", hooks=ANY)
 
-    # Non-default runtime options forwarding
     d5 = _case_dir(tmp_path, "runtime_options")
     bot = Nanobot.from_config(_write_config(d5), workspace=d5)
     bot._loop.process_direct = AsyncMock(
@@ -421,7 +401,6 @@ async def test_run_basic_dispatch_options_and_hook_restoration(tmp_path):
         hooks=ANY,
     )
 
-    # Restores _extra_hooks even after populated iterations
     d6 = _case_dir(tmp_path, "restore_extra_hooks")
     bot = Nanobot.from_config(_write_config(d6), workspace=d6)
     sentinel_hook = AgentHook()
@@ -445,7 +424,6 @@ async def test_run_result_capture_and_observability_fields(tmp_path):
     from nanobot.bus.queue import MessageBus
     from nanobot.providers.base import LLMResponse, ToolCallRequest
 
-    # Accumulates tools_used across iterations
     d1 = _case_dir(tmp_path, "tools_used")
     bot = Nanobot.from_config(_write_config(d1), workspace=d1)
 
@@ -470,7 +448,6 @@ async def test_run_result_capture_and_observability_fields(tmp_path):
     assert result.content == "final"
     assert result.tools_used == ["read_file", "grep", "web_fetch"]
 
-    # Populates final messages from iteration hook
     d2 = _case_dir(tmp_path, "final_messages")
     bot = Nanobot.from_config(_write_config(d2), workspace=d2)
 
@@ -491,7 +468,6 @@ async def test_run_result_capture_and_observability_fields(tmp_path):
         {"role": "assistant", "content": "hi there"},
     ]
 
-    # No iterations leaves defaults empty
     d3 = _case_dir(tmp_path, "no_iterations")
     bot = Nanobot.from_config(_write_config(d3), workspace=d3)
     bot._loop.process_direct = AsyncMock(
@@ -504,7 +480,6 @@ async def test_run_result_capture_and_observability_fields(tmp_path):
     assert empty_result.stop_reason is None
     assert empty_result.error is None
 
-    # Populates run-level observability fields and outbound metadata
     d4 = _case_dir(tmp_path, "observability")
     bot = Nanobot.from_config(_write_config(d4), workspace=d4)
 
@@ -539,7 +514,6 @@ async def test_run_result_capture_and_observability_fields(tmp_path):
     assert obs_result.error is None
     assert obs_result.metadata == {"latency_ms": 42}
 
-    # Ephemeral run still captures runner observability
     d5 = _case_dir(tmp_path, "ephemeral_obs")
     provider = MagicMock()
     provider.get_default_model.return_value = "test-model"
@@ -558,7 +532,6 @@ async def test_run_result_capture_and_observability_fields(tmp_path):
     assert eph_result.content == "done"
     assert eph_result.usage == LLMUsage.reported(input_tokens=3, output_tokens=0)
 
-    # Captures snapshot before user hook mutates context.messages
     d6 = _case_dir(tmp_path, "before_user_hook")
     bot = Nanobot.from_config(_write_config(d6), workspace=d6)
 
@@ -577,7 +550,6 @@ async def test_run_result_capture_and_observability_fields(tmp_path):
     snap_result = await bot.run("x", hooks=[MutatingUserHook()])
     assert snap_result.messages == [{"role": "assistant", "content": "ok"}]
 
-    # SDKCaptureHook prefers run-level snapshot over iteration snapshot
     hook = SDKCaptureHook()
     iter_context = AgentHookContext(iteration=0, messages=[{"role": "user", "content": "work"}])
     iter_context.tool_calls = [
@@ -608,7 +580,6 @@ async def test_run_context_providers_and_persisted_turn_callbacks(tmp_path):
     from nanobot.bus.queue import MessageBus
     from nanobot.providers.base import LLMResponse
 
-    # Case 1: attributes exposed to context provider without being persisted; unsubscribe stops delivery
     d1 = _case_dir(tmp_path, "attributes")
     provider1 = _fake_provider("test-model")
     provider1.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
@@ -640,7 +611,6 @@ async def test_run_context_providers_and_persisted_turn_callbacks(tmp_path):
     await bot1.run("again", session_key="sdk:attributes", attributes={"tenant": "other"})
     assert len(seen_ctx) == 1
 
-    # Case 2: persisted-turn callback is best-effort and reads display-safe session while export keeps runtime context
     d2 = _case_dir(tmp_path, "persisted_callback")
     provider2 = _fake_provider("test-model")
     provider2.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
@@ -703,7 +673,6 @@ async def test_run_context_providers_and_persisted_turn_callbacks(tmp_path):
     await bot2.run("again", session_key="sdk:persisted")
     assert len(seen_persisted) == 1
 
-    # Case 3: persisted-turn callback observes saved slash command turn
     d3 = _case_dir(tmp_path, "command_turn")
     bot3 = Nanobot(make_agent_loop(
         bus=MessageBus(),
@@ -719,7 +688,6 @@ async def test_run_context_providers_and_persisted_turn_callbacks(tmp_path):
     assert cmd_snapshot is not None
     assert [message["role"] for message in cmd_snapshot.messages[-2:]] == ["user", "assistant"]
 
-    # Case 4: ephemeral run does not invoke persisted-turn callback
     d4 = _case_dir(tmp_path, "ephemeral_no_callback")
     provider4 = _fake_provider("test-model")
     provider4.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
@@ -744,7 +712,6 @@ async def test_sdk_goal_direct_runs_and_ephemeral_restrictions(tmp_path, monkeyp
     from nanobot.goal.assembly import install_goal
     from nanobot.providers.base import GenerationSettings, LLMResponse, ToolCallRequest
 
-    # Case 1: ephemeral /goal is rejected without changing session (new/existing x run/streamed)
     for existing_session in (False, True):
         for streamed in (False, True):
             case_dir = _case_dir(tmp_path, f"eph_goal_{existing_session}_{streamed}")
@@ -797,7 +764,6 @@ async def test_sdk_goal_direct_runs_and_ephemeral_restrictions(tmp_path, monkeyp
                 finally:
                     await bot.aclose()
 
-    # Case 2: from_config assembles goal tools for direct runs
     direct_dir = _case_dir(tmp_path, "goal_direct")
     with monkeypatch.context() as mp:
         config = direct_dir / "instance" / "config.json"
@@ -838,7 +804,6 @@ async def test_sdk_goal_direct_runs_and_ephemeral_restrictions(tmp_path, monkeyp
         finally:
             await bot.aclose()
 
-    # Case 3: ephemeral SDK turn cannot update an existing durable goal
     durable_dir = _case_dir(tmp_path, "goal_durable_guard")
     provider = _fake_provider("test-model")
     provider.aclose = AsyncMock()
@@ -988,7 +953,6 @@ async def test_run_model_selector_overrides_and_validation(tmp_path):
     from nanobot.bus.events import OutboundMessage
     from nanobot.providers.factory import ProviderSnapshot
 
-    # Per-run model override without mutating default runtime
     d1 = _case_dir(tmp_path, "model_override")
     bot = Nanobot.from_config(_write_config(d1), workspace=d1)
     original_runtime = bot._loop.runtime_resolver.runtime
@@ -1017,7 +981,6 @@ async def test_run_model_selector_overrides_and_validation(tmp_path):
     )
     assert bot._loop.runtime_resolver.runtime is original_runtime
 
-    # Per-run model_preset override without mutating default runtime or preset
     d2 = _case_dir(tmp_path, "preset_override")
     bot = Nanobot.from_config(_write_config(d2), workspace=d2)
     original_runtime = bot._loop.runtime_resolver.runtime
@@ -1044,7 +1007,6 @@ async def test_run_model_selector_overrides_and_validation(tmp_path):
     assert bot._loop.runtime_resolver.runtime is original_runtime
     assert bot._loop.runtime_resolver.model_preset is None
 
-    # Mutually exclusive selectors rejected on run()
     d3 = _case_dir(tmp_path, "reject_selectors")
     bot = Nanobot.from_config(_write_config(d3), workspace=d3)
     with pytest.raises(ValueError, match="mutually exclusive"):
@@ -1058,7 +1020,6 @@ async def test_run_concurrency_isolation_for_sessions_overrides_and_hooks(tmp_pa
     from nanobot.providers.base import ToolCallRequest
     from nanobot.providers.factory import ProviderSnapshot
 
-    # Case 1: parallel sessions execute concurrently without model override
     d1 = _case_dir(tmp_path, "parallel_sessions")
     bot = Nanobot.from_config(_write_config(d1), workspace=d1)
     entered: list[str] = []
@@ -1080,7 +1041,6 @@ async def test_run_concurrency_isolation_for_sessions_overrides_and_hooks(tmp_pa
     assert right.content == "right"
     assert set(entered) == {"sdk:left", "sdk:right"}
 
-    # Case 2: overlapping model overrides do not mutate default runtime
     d2 = _case_dir(tmp_path, "overlapping_overrides")
     bot = Nanobot.from_config(_write_config(d2), workspace=d2)
     original_runtime = bot._loop.runtime_resolver.runtime
@@ -1127,7 +1087,6 @@ async def test_run_concurrency_isolation_for_sessions_overrides_and_hooks(tmp_pa
     assert set(active_runs) == {("sdk:first", "model:first"), ("sdk:second", "model:second")}
     assert bot._loop.runtime_resolver.runtime is original_runtime
 
-    # Case 3: concurrent run hooks and captured tools_used are isolated per call
     d3 = _case_dir(tmp_path, "isolated_hooks")
     bot = Nanobot.from_config(_write_config(d3), workspace=d3)
     seen_by_hook: dict[str, list[str]] = {"alpha": [], "beta": []}
@@ -1177,7 +1136,6 @@ async def test_stream_and_run_streamed_event_sequences_and_result(tmp_path):
     from nanobot.bus.events import OutboundMessage
     from nanobot.providers.base import ToolCallRequest
 
-    # Case 1: stream() yields text events in order
     d1 = _case_dir(tmp_path, "text_events")
     bot = Nanobot.from_config(_write_config(d1), workspace=d1)
 
@@ -1209,7 +1167,6 @@ async def test_stream_and_run_streamed_event_sequences_and_result(tmp_path):
     assert events[4].result is not None
     assert events[4].result.content == "Hello"
 
-    # Case 2: run_streamed().wait() returns full observability result without consuming events
     d2 = _case_dir(tmp_path, "wait_full_result")
     bot = Nanobot.from_config(_write_config(d2), workspace=d2)
 
@@ -1249,7 +1206,6 @@ async def test_stream_and_run_streamed_event_sequences_and_result(tmp_path):
     assert result.stop_reason == "completed"
     assert result.metadata == {"latency_ms": 5}
 
-    # Case 3: run_streamed().text() returns final content
     d3 = _case_dir(tmp_path, "streamed_text")
     bot = Nanobot.from_config(_write_config(d3), workspace=d3)
     bot._loop.process_direct = AsyncMock(
@@ -1257,7 +1213,6 @@ async def test_stream_and_run_streamed_event_sequences_and_result(tmp_path):
     )
     assert await (await bot.run_streamed("hi")).text() == "plain text"
 
-    # Case 4: run_streamed emits tool.started, tool.completed, and tool.failed events
     d4 = _case_dir(tmp_path, "tool_events")
     bot = Nanobot.from_config(_write_config(d4), workspace=d4)
 
@@ -1301,7 +1256,6 @@ async def test_stream_and_run_streamed_event_sequences_and_result(tmp_path):
     assert tool_events[4].name == "exec"
     assert tool_events[4].error == "exit 1"
 
-    # Case 5: stream emits reasoning.delta and reasoning.completed events
     d5 = _case_dir(tmp_path, "reasoning_events")
     bot = Nanobot.from_config(_write_config(d5), workspace=d5)
 
@@ -1332,7 +1286,6 @@ async def test_run_streamed_runtime_options_and_model_override(tmp_path):
     from nanobot.bus.events import OutboundMessage
     from nanobot.providers.factory import ProviderSnapshot
 
-    # Case 1: forwards runtime options cleanly
     d1 = _case_dir(tmp_path, "stream_options")
     bot = Nanobot.from_config(_write_config(d1), workspace=d1)
     bot._loop.process_direct = AsyncMock(
@@ -1368,7 +1321,6 @@ async def test_run_streamed_runtime_options_and_model_override(tmp_path):
     assert "runtime" not in kwargs
     assert callable(kwargs["on_runtime_admitted"])
 
-    # Case 2: model override reports admitted runtime in run.started metadata
     d2 = _case_dir(tmp_path, "stream_model_override")
     bot = Nanobot.from_config(_write_config(d2), workspace=d2)
     original_runtime = bot._loop.runtime_resolver.runtime
@@ -1407,7 +1359,6 @@ async def test_run_streamed_runtime_options_and_model_override(tmp_path):
     assert events[0].metadata["model_preset"] is None
     assert bot._loop.runtime_resolver.runtime is original_runtime
 
-    # Case 3: stream() rejects mutually exclusive model selectors
     d3 = _case_dir(tmp_path, "stream_reject_selectors")
     bot = Nanobot.from_config(_write_config(d3), workspace=d3)
     with pytest.raises(ValueError, match="mutually exclusive"):
@@ -1423,7 +1374,6 @@ async def test_run_streamed_cancellation_failure_and_single_consumer(tmp_path):
     from nanobot.agent.hook import AgentHook
     from nanobot.bus.events import OutboundMessage
 
-    # Case 1: cancel releases full queue without consuming events
     d1 = _case_dir(tmp_path, "cancel_full_queue")
     bot = Nanobot.from_config(_write_config(d1), workspace=d1)
 
@@ -1444,7 +1394,6 @@ async def test_run_streamed_cancellation_failure_and_single_consumer(tmp_path):
     await asyncio.wait_for(run.cancel(), timeout=1)
     assert run.done
 
-    # Case 2: breaking out of bot.stream() cancels underlying run
     d2 = _case_dir(tmp_path, "break_cancels")
     bot = Nanobot.from_config(_write_config(d2), workspace=d2)
     cancelled = asyncio.Event()
@@ -1467,7 +1416,6 @@ async def test_run_streamed_cancellation_failure_and_single_consumer(tmp_path):
             break
     await asyncio.wait_for(cancelled.wait(), timeout=1)
 
-    # Case 3: failure restores hooks, emits run.failed, and propagates on wait()
     d3 = _case_dir(tmp_path, "stream_failure")
     bot = Nanobot.from_config(_write_config(d3), workspace=d3)
     sentinel_hook = AgentHook()
@@ -1485,7 +1433,6 @@ async def test_run_streamed_cancellation_failure_and_single_consumer(tmp_path):
         await run.wait()
     assert bot._loop._extra_hooks == [sentinel_hook]
 
-    # Case 4: stream_events() is single-consumer
     d4 = _case_dir(tmp_path, "single_consumer")
     bot = Nanobot.from_config(_write_config(d4), workspace=d4)
     bot._loop.process_direct = AsyncMock(
@@ -1501,7 +1448,6 @@ async def test_run_streamed_cancellation_failure_and_single_consumer(tmp_path):
 
 @pytest.mark.asyncio
 async def test_sessions_ingest_durability_validation_and_bounds(tmp_path):
-    # Case 1: imports transcript without running model and persists across restart
     d1 = _case_dir(tmp_path, "ingest_import")
     cfg1 = _write_config(d1)
     bot = Nanobot.from_config(cfg1, workspace=d1)
@@ -1541,7 +1487,6 @@ async def test_sessions_ingest_durability_validation_and_bounds(tmp_path):
     async with Nanobot.from_config(cfg1, workspace=d1) as restarted:
         assert await restarted.sessions.export("sdk:history") == snapshot
 
-    # Case 2: detaches caller inputs and is immediately durable to concurrent readers & restarts
     d2 = _case_dir(tmp_path, "ingest_detach")
     cfg2 = _write_config(d2)
     metadata = {"import": {"dataset": "original"}}
@@ -1566,7 +1511,6 @@ async def test_sessions_ingest_durability_validation_and_bounds(tmp_path):
     async with Nanobot.from_config(cfg2, workspace=d2) as restarted:
         assert await restarted.sessions.export("sdk:imported") == snapshot
 
-    # Case 3: rejects invalid batches atomically without mutating new or existing sessions
     invalid_cases = [
         ("role", {"role": "developer", "content": "invalid role"}),
         ("content", {"role": "assistant"}),
@@ -1595,7 +1539,6 @@ async def test_sessions_ingest_durability_validation_and_bounds(tmp_path):
             async with Nanobot.from_config(cfg3, workspace=d3) as restarted:
                 assert await restarted.sessions.export(key) == before
 
-    # Case 4: preserves full 2,001-message transcript without populating memory history
     d4 = _case_dir(tmp_path, "ingest_overflow")
     bot = Nanobot.from_config(_write_config(d4), workspace=d4)
     overflow_snap = await bot.sessions.ingest(
@@ -1607,7 +1550,6 @@ async def test_sessions_ingest_durability_validation_and_bounds(tmp_path):
     assert overflow_snap.messages[-1]["content"] == "message-2000"
     assert bot.memory.read_history(session_key="sdk:overflow") == []
 
-    # Case 5: validates missing/unsupported role and strips forged runtime context marker
     with pytest.raises(ValueError, match="role"):
         await bot.sessions.ingest("sdk:bad", [{"content": "missing role"}])
     with pytest.raises(ValueError, match="unsupported message role"):
@@ -1625,7 +1567,6 @@ async def test_sessions_ingest_durability_validation_and_bounds(tmp_path):
 
 @pytest.mark.asyncio
 async def test_session_lifecycle_helpers_and_restore_contract(tmp_path):
-    # Case 1: get, list, export copy isolation, clear & delete reset file state store
     d1 = _case_dir(tmp_path, "session_helpers")
     bot = Nanobot.from_config(_write_config(d1), workspace=d1)
     await bot.sessions.ingest("sdk:first", [{"role": "user", "content": "hello"}])
@@ -1650,7 +1591,6 @@ async def test_session_lifecycle_helpers_and_restore_contract(tmp_path):
     assert bot._loop._file_state_store.for_session("sdk:first") is not state_before_delete
     assert (await bot.sessions.get("sdk:first")) is None
 
-    # Case 2: get/export read only committed persisted state
     d2 = _case_dir(tmp_path, "committed_only")
     bot = Nanobot.from_config(_write_config(d2), workspace=d2)
     sessions = bot._loop.sessions
@@ -1667,7 +1607,6 @@ async def test_session_lifecycle_helpers_and_restore_contract(tmp_path):
     assert [message["content"] for message in visible.messages] == ["persisted"]
     assert exported_active.messages == visible.messages
 
-    # Case 3: export and restore preserve runtime context while get hides it; non-empty target rejected
     d3 = _case_dir(tmp_path, "export_restore")
     bot = Nanobot.from_config(_write_config(d3), workspace=d3)
     content, marker = append_runtime_context(
@@ -1697,7 +1636,6 @@ async def test_session_lifecycle_helpers_and_restore_contract(tmp_path):
     with pytest.raises(RuntimeError, match="not empty"):
         await bot.sessions.restore(exported_src, session_key="sdk:restored")
 
-    # Case 4: restore validates snapshot before mutating target session
     bad_snapshot = SessionSnapshot(
         key="sdk:broken",
         messages=[
@@ -1715,7 +1653,6 @@ async def test_session_lifecycle_helpers_and_restore_contract(tmp_path):
 
 @pytest.mark.asyncio
 async def test_memory_runtime_helpers_and_lifecycle_cleanup(tmp_path):
-    # Case 1: memory helpers read, write, append, and filter history
     d1 = _case_dir(tmp_path, "memory")
     bot = Nanobot.from_config(_write_config(d1), workspace=d1)
     assert bot.memory.read() == ""
@@ -1730,7 +1667,6 @@ async def test_memory_runtime_helpers_and_lifecycle_cleanup(tmp_path):
     assert len(session_entries) == 1
     assert session_entries[0]["content"] == "session event"
 
-    # Case 2: runtime helpers expose model, workspace, compact_session, and compact_idle_session
     d2 = _case_dir(tmp_path, "runtime_helpers")
     bot = Nanobot.from_config(_write_config(d2), workspace=d2)
     await bot.sessions.ingest("sdk:history", [{"role": "user", "content": "hello"}])
@@ -1753,7 +1689,6 @@ async def test_memory_runtime_helpers_and_lifecycle_cleanup(tmp_path):
         runtime=runtime,
     )
 
-    # Case 3: aclose releases both loop and MCP provider
     d3 = _case_dir(tmp_path, "aclose")
     bot = Nanobot.from_config(_write_config(d3), workspace=d3)
     bot._loop.aclose = AsyncMock()
@@ -1763,7 +1698,6 @@ async def test_memory_runtime_helpers_and_lifecycle_cleanup(tmp_path):
     bot._loop.aclose.assert_awaited_once()
     bot._mcp_provider.aclose.assert_awaited_once()
 
-    # Case 4: async context manager calls aclose on normal exit
     d4 = _case_dir(tmp_path, "ctx_exit")
     bot = Nanobot.from_config(_write_config(d4), workspace=d4)
     bot._loop.aclose = AsyncMock()
@@ -1771,7 +1705,6 @@ async def test_memory_runtime_helpers_and_lifecycle_cleanup(tmp_path):
         assert b is bot
     bot._loop.aclose.assert_awaited_once()
 
-    # Case 5: async context manager does not swallow exceptions and still calls aclose
     d5 = _case_dir(tmp_path, "ctx_error")
     bot = Nanobot.from_config(_write_config(d5), workspace=d5)
     bot._loop.aclose = AsyncMock()

@@ -24,7 +24,6 @@ def _write_skill(
     metadata_json: dict | None = None,
     body: str = "# Skill\n",
 ) -> Path:
-    """Create ``base / name / SKILL.md`` with optional nanobot metadata JSON."""
     skill_dir = base / name
     skill_dir.mkdir(parents=True)
     lines = ["---"]
@@ -50,22 +49,18 @@ def _make_dirs(root: Path, *, create_ws_skills: bool = True, create_builtin: boo
 
 
 def test_list_skills_discovery_filtering_and_source_precedence(tmp_path: Path) -> None:
-    # Missing skills dir -> empty.
     ws_missing, bi_missing = _make_dirs(tmp_path / "missing_dir", create_ws_skills=False)
     assert SkillsLoader(ws_missing, builtin_skills_dir=bi_missing).list_skills(filter_unavailable=False) == []
 
-    # Existing empty skills dir -> empty.
     ws_empty, bi_empty = _make_dirs(tmp_path / "empty_dir")
     assert SkillsLoader(ws_empty, builtin_skills_dir=bi_empty).list_skills(filter_unavailable=False) == []
 
-    # Workspace entry shape and source.
     ws_shape, bi_shape = _make_dirs(tmp_path / "shape")
     alpha_path = _write_skill(ws_shape / "skills", "alpha", body="# Alpha")
     assert SkillsLoader(ws_shape, builtin_skills_dir=bi_shape).list_skills(filter_unavailable=False) == [
         {"name": "alpha", "path": str(alpha_path), "source": "workspace"},
     ]
 
-    # Skips non-directories and directories without SKILL.md.
     ws_skip, bi_skip = _make_dirs(tmp_path / "skip")
     (ws_skip / "skills" / "not_a_dir.txt").write_text("x", encoding="utf-8")
     (ws_skip / "skills" / "no_skill_md").mkdir()
@@ -74,7 +69,6 @@ def test_list_skills_discovery_filtering_and_source_precedence(tmp_path: Path) -
     assert {entry["name"] for entry in entries} == {"ok"}
     assert entries[0]["path"] == str(ok_path)
 
-    # Workspace shadows builtin with the same name.
     ws_shadow, bi_shadow = _make_dirs(tmp_path / "shadow")
     ws_dup = _write_skill(ws_shadow / "skills", "dup", body="# Workspace wins")
     _write_skill(bi_shadow, "dup", body="# Builtin")
@@ -83,7 +77,6 @@ def test_list_skills_discovery_filtering_and_source_precedence(tmp_path: Path) -
     assert shadow_entries[0]["source"] == "workspace"
     assert shadow_entries[0]["path"] == str(ws_dup)
 
-    # Merges distinct workspace and builtin skills.
     ws_merge, bi_merge = _make_dirs(tmp_path / "merge")
     ws_only = _write_skill(ws_merge / "skills", "ws_only", body="# W")
     bi_only = _write_skill(bi_merge, "bi_only", body="# B")
@@ -96,7 +89,6 @@ def test_list_skills_discovery_filtering_and_source_precedence(tmp_path: Path) -
         {"name": "ws_only", "path": str(ws_only), "source": "workspace"},
     ]
 
-    # Missing builtin dir is omitted cleanly.
     ws_nobi, missing_builtin = _make_dirs(tmp_path / "no_builtin", create_builtin=False)
     solo_path = _write_skill(ws_nobi / "skills", "solo", body="# S")
     assert SkillsLoader(ws_nobi, builtin_skills_dir=missing_builtin).list_skills(filter_unavailable=False) == [
@@ -133,7 +125,6 @@ def test_shared_skill_discovery_and_invocation(tmp_path: Path) -> None:
         assert block and "Project instructions" in block.content and str(project_file.parent) in block.content
         assert loader.list_skills() == [{"name": name, "path": str(project_file), "source": "project"}]
 
-    # A broken project skill must not hide a usable lower-priority skill.
     project_file.write_text("---\nname: weather\nlast-reviewed: 2026-13-01\n---\nBroken instructions", encoding="utf-8")
     with loader.snapshot(project):
         block = loader.build_explicit_skill_runtime_context("Use $weather")
@@ -162,7 +153,6 @@ def test_discovery_skips_reading_disabled_and_shadowed_shared_files(tmp_path: Pa
 def test_list_skills_filters_bin_env_and_openclaw_requirements(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Unmet bin excluded when filter_unavailable=True, kept when False, included when met.
     ws_bin, bi_bin = _make_dirs(tmp_path / "bins")
     bin_path = _write_skill(
         ws_bin / "skills",
@@ -188,7 +178,6 @@ def test_list_skills_filters_bin_env_and_openclaw_requirements(
             {"name": "needs_bin", "path": str(bin_path), "source": "workspace"},
         ]
 
-    # Unmet env requirement excluded when filter_unavailable=True.
     ws_env, bi_env = _make_dirs(tmp_path / "env")
     _write_skill(
         ws_env / "skills",
@@ -199,7 +188,6 @@ def test_list_skills_filters_bin_env_and_openclaw_requirements(
         mp.delenv("NANOBOT_SKILLS_TEST_ENV_VAR", raising=False)
         assert SkillsLoader(ws_env, builtin_skills_dir=bi_env).list_skills(filter_unavailable=True) == []
 
-    # OpenClaw metadata namespace is parsed for bin requirements.
     ws_oc, bi_oc = _make_dirs(tmp_path / "openclaw")
     oc_dir = ws_oc / "skills" / "openclaw_skill"
     oc_dir.mkdir(parents=True)
@@ -224,11 +212,9 @@ def test_disabled_skills_filtering_across_list_load_summary_and_always(tmp_path:
     _write_skill(ws / "skills", "alpha", body="# Alpha")
     beta_path = _write_skill(ws / "skills", "beta", body="# Beta")
 
-    # Empty disabled set has no effect.
     loader_all = SkillsLoader(ws, builtin_skills_dir=bi, disabled_skills=set())
     assert len(loader_all.list_skills(filter_unavailable=False)) == 2
 
-    # Disabled skill excluded from list_skills, load_skill, and build_skills_summary.
     loader = SkillsLoader(ws, builtin_skills_dir=bi, disabled_skills={"alpha"})
     entries = loader.list_skills(filter_unavailable=False)
     assert len(entries) == 1
@@ -239,7 +225,6 @@ def test_disabled_skills_filtering_across_list_load_summary_and_always(tmp_path:
     assert "alpha" not in summary
     assert "beta" in summary
 
-    # Disabled skill excluded from get_always_skills.
     ws_always, bi_always = _make_dirs(tmp_path / "always")
     _write_skill(ws_always / "skills", "alpha", metadata_json={"always": True}, body="# Alpha")
     _write_skill(ws_always / "skills", "beta", metadata_json={"always": True}, body="# Beta")
@@ -255,7 +240,6 @@ def test_build_skills_summary_roots_for_workspace_and_selected_project(tmp_path:
     bi_path = _write_skill(bi, "beta", body="# Beta")
     loader = SkillsLoader(ws, builtin_skills_dir=bi)
 
-    # Default agent workspace uses relative `skills` heading and absolute builtin root.
     summary = loader.build_skills_summary()
     assert str(ws_skills) not in summary
     assert f"### Built-in skills (`{bi.resolve()}`)" in summary
@@ -265,7 +249,6 @@ def test_build_skills_summary_roots_for_workspace_and_selected_project(tmp_path:
     assert "`alpha/SKILL.md`" in summary
     assert "`beta/SKILL.md`" in summary
 
-    # Selected project keeps both workspace and builtin roots absolute, without leaking project path.
     project = tmp_path / "project"
     project.mkdir()
     project_summary = loader.build_skills_summary(workspace=project)
@@ -308,7 +291,6 @@ async def test_builtin_summary_root_supports_restricted_reference_search(tmp_pat
 def test_explicit_skill_invocation_ordering_and_fast_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Resolves only available, enabled skills in order without duplicates.
     ws_res, bi_res = _make_dirs(tmp_path / "resolve")
     _write_skill(ws_res / "skills", "alpha", body="# Alpha")
     _write_skill(ws_res / "skills", "beta", body="# Beta")
@@ -325,7 +307,6 @@ def test_explicit_skill_invocation_ordering_and_fast_path(
             "Use $alpha, then $unknown, $alpha again, $beta, and $blocked."
         ) == ["alpha"]
 
-    # Multiple explicit skills share one ordered runtime context and omit always-skills.
     ws_ctx, bi_ctx = _make_dirs(tmp_path / "context")
     _write_skill(ws_ctx / "skills", "alpha", body="Alpha instructions")
     _write_skill(ws_ctx / "skills", "beta", body="Beta instructions")
@@ -340,7 +321,6 @@ def test_explicit_skill_invocation_ordering_and_fast_path(
     assert context.content.index("### Skill: beta") < context.content.index("### Skill: alpha")
     assert "### Skill: always" not in context.content
 
-    # Plain message without explicit $references skips skill discovery completely.
     loader_plain = SkillsLoader(tmp_path / "plain")
     with monkeypatch.context() as mp:
         mp.setattr(
@@ -354,7 +334,6 @@ def test_explicit_skill_invocation_ordering_and_fast_path(
 def test_prompt_and_context_skill_reads_cache_refresh_and_aliases(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Prompt builds read/parse/discover each skill once and refresh on the next build.
     for explicit in (False, True):
         case_dir = tmp_path / f"prompt_explicit_{explicit}"
         workspace = case_dir / "workspace"
@@ -434,7 +413,6 @@ def test_prompt_and_context_skill_reads_cache_refresh_and_aliases(
             assert len(parses) == len(documents)
             assert checks == ["prompt-test-cli"]
 
-    # Context skill loading resolves aliases, observes captured sources, and shares one discovery.
     alias_dir = tmp_path / "aliases"
     canonical_path = _write_skill(alias_dir / "skills", "canonical", metadata_json={}, body="# Instructions")
     loader = SkillsLoader(alias_dir, builtin_skills_dir=alias_dir / "builtin")
@@ -460,7 +438,6 @@ def test_skill_metadata_yaml_descriptions_types_and_null_requirements(tmp_path: 
     ws, bi = _make_dirs(tmp_path / "yaml_meta")
     ws_skills = ws / "skills"
 
-    # Folded `>` description renders in skills summary.
     pdf_dir = ws_skills / "pdf"
     pdf_dir.mkdir(parents=True)
     (pdf_dir / "SKILL.md").write_text(
@@ -473,7 +450,6 @@ def test_skill_metadata_yaml_descriptions_types_and_null_requirements(tmp_path: 
         encoding="utf-8",
     )
 
-    # Literal `|` description preserves multi-line metadata text.
     multi_dir = ws_skills / "multi"
     multi_dir.mkdir(parents=True)
     (multi_dir / "SKILL.md").write_text(
@@ -486,7 +462,6 @@ def test_skill_metadata_yaml_descriptions_types_and_null_requirements(tmp_path: 
         encoding="utf-8",
     )
 
-    # YAML types (`always: true` and JSON dict `metadata`).
     typed_dir = ws_skills / "typed"
     typed_dir.mkdir(parents=True)
     payload = json.dumps({"nanobot": {"requires": {"bins": ["gh"]}, "always": True}}, separators=(",", ":"))
@@ -499,7 +474,6 @@ def test_skill_metadata_yaml_descriptions_types_and_null_requirements(tmp_path: 
         encoding="utf-8",
     )
 
-    # Null requires / null bins&env / null elements are tolerated.
     _write_skill(ws_skills, "null-requires", metadata_json={"always": True, "requires": None}, body="# Null requires")
     _write_skill(
         ws_skills,
@@ -597,7 +571,6 @@ def test_cross_turn_cache_reuses_which_and_frontmatter_and_invalidates_on_change
                 channel="websocket",
             )[0]["content"]
 
-        # Discovery still runs each turn, but unchanged documents are parsed just once.
         prompts = [build_ping_prompt() for _ in range(5)]
         assert all("Alpha v1" in p and "Shared v1" in p and "**beta**" not in p for p in prompts)
         assert len(reads) == 3
@@ -608,7 +581,6 @@ def test_cross_turn_cache_reuses_which_and_frontmatter_and_invalidates_on_change
         metadata.clear()
         assert "Alpha v1" in build_ping_prompt()
 
-        # Modifying one SKILL.md refreshes only that file without re-reading/re-parsing unchanged skills.
         reads.clear()
         parses.clear()
         which_calls.clear()
@@ -622,7 +594,6 @@ def test_cross_turn_cache_reuses_which_and_frontmatter_and_invalidates_on_change
         assert len(parses) == 1
         assert which_calls == []
 
-        # Adding and removing a SKILL.md immediately updates discovered skills.
         gamma = _write_skill(skills, "gamma", body="Gamma instructions")
         added_prompt = build_ping_prompt()
         assert "**gamma**" in added_prompt
@@ -630,19 +601,16 @@ def test_cross_turn_cache_reuses_which_and_frontmatter_and_invalidates_on_change
         removed_prompt = build_ping_prompt()
         assert "**gamma**" not in removed_prompt
 
-        # Changing PATH immediately invalidates the binary availability cache.
         cli_available = True
         which_calls.clear()
         mp.setenv("PATH", os.environ.get("PATH", "") + os.pathsep + str(tmp_path / "extra-bin"))
         path_updated_prompt = build_ping_prompt()
         assert "**beta**" in path_updated_prompt
         assert which_calls == ["cached-cli"]
-        # Subsequent turn with the new PATH hits cache.
         which_calls.clear()
         assert "**beta**" in build_ping_prompt()
         assert which_calls == []
 
-        # Binary availability stays cached within TTL and refreshes immediately after TTL expiry.
         cli_available = False
         now += agent_skills._BINARY_CACHE_TTL_SECONDS / 2
         assert "**beta**" in build_ping_prompt()
@@ -652,12 +620,10 @@ def test_cross_turn_cache_reuses_which_and_frontmatter_and_invalidates_on_change
         assert "**beta**" not in expired_prompt
         assert which_calls == ["cached-cli"]
 
-        # Concurrent reads across threads return consistent snapshots safely.
         with ThreadPoolExecutor(max_workers=4) as pool:
             summaries = list(pool.map(lambda _: builder.skills.build_skills_summary(), range(12)))
         assert all("Shared v1" in s and "**beta**" not in s for s in summaries)
 
-        # Explicit cache clear forces fresh reads and binary checks on the next turn.
         reads.clear()
         parses.clear()
         which_calls.clear()

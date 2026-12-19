@@ -18,13 +18,11 @@ from nanobot.webui.settings_services import WebUISettingsServices
 
 
 def test_runtime_config_contract_patch_persistence_and_policies(tmp_path):
-    # Shared catalogue contract matches runtime_config_payload keys exactly.
     fixture = Path(__file__).with_name("fixtures") / "runtime-config-keys.json"
     paths = json.loads(fixture.read_text(encoding="utf-8"))
     assert len(paths) == len(set(paths))
     assert set(runtime_config_payload(Config())) == set(paths)
 
-    # Patch persists editable runtime keys while preserving other domains and secret refs.
     path = tmp_path / "persist" / "config.json"
     path.parent.mkdir()
     config = Config.model_validate({
@@ -51,7 +49,6 @@ def test_runtime_config_contract_patch_persistence_and_policies(tmp_path):
     assert payload["runtime_config"]["tools.image_generation.save_dir"] == "images"
     assert "PRIVATE_API_KEY" not in json.dumps(runtime_config_payload(saved))
 
-    # Timezone auto, nullable fields, no-op patches, and dream.enabled toggle isolation.
     tz_config = Config.model_validate({"agents": {"defaults": {
         "timezoneMode": "manual", "timezone": "UTC", "dream": {"cron": "0 2 * * *"},
     }}})
@@ -69,7 +66,6 @@ def test_runtime_config_contract_patch_persistence_and_policies(tmp_path):
     before_defaults["dream"]["enabled"] = False
     assert dream_config.agents.defaults.model_dump() == before_defaults
 
-    # Remote clients cannot change the remote package install policy; local browsers can.
     policy_config = Config()
     with pytest.raises(WebUISettingsError) as error:
         update_runtime_config(policy_config, {
@@ -83,7 +79,6 @@ def test_runtime_config_contract_patch_persistence_and_policies(tmp_path):
 
 
 def test_proxy_and_invalid_runtime_patches_are_atomic(tmp_path):
-    # Enabling web proxy without an address is rejected without modifying config.
     no_proxy_path = tmp_path / "no-proxy" / "config.json"
     no_proxy_path.parent.mkdir()
     save_config(Config(), no_proxy_path)
@@ -92,7 +87,6 @@ def test_proxy_and_invalid_runtime_patches_are_atomic(tmp_path):
         update_runtime_config_settings({"tools.web.use_proxy": True}, config_path=no_proxy_path)
     assert no_proxy_path.read_bytes() == before
 
-    # Shared proxy roundtrip preserves independent feature switches.
     shared_path = tmp_path / "shared-proxy" / "config.json"
     shared_path.parent.mkdir()
     config = Config()
@@ -111,7 +105,6 @@ def test_proxy_and_invalid_runtime_patches_are_atomic(tmp_path):
     update_runtime_config_settings({"tools.web.use_proxy": True}, config_path=shared_path)
     assert load_config(shared_path).tools.web.use_proxy is True
 
-    # Invalid patches paired with a valid key are rejected atomically.
     invalid_patches = [
         {"channels.telegram.token": "bad"},
         {"agents.defaults.workspace": "/not-editable-from-settings"},
@@ -162,7 +155,6 @@ def test_proxy_and_invalid_runtime_patches_are_atomic(tmp_path):
 
 
 def test_sandbox_config_backends_legacy_and_env_validation(tmp_path, monkeypatch):
-    # Legacy sandbox config roundtrip and atomic rejection of invalid launcher override.
     legacy_path = tmp_path / "legacy" / "config.json"
     legacy_path.parent.mkdir()
     legacy_path.write_text(json.dumps({"tools": {"exec": {"sandbox": "bwrap", "sandboxRoBinds": ["/opt/tools"]}}}))
@@ -182,7 +174,6 @@ def test_sandbox_config_backends_legacy_and_env_validation(tmp_path, monkeypatch
     update_runtime_config_settings({"tools.exec.sandbox_launcher": ""}, config_path=legacy_path)
     assert load_config(legacy_path).tools.exec.sandbox == "bwrap"
 
-    # Sandbox backend persistence with read-only and read-write bind paths.
     for backend in ("bwrap", "seatbelt"):
         case_dir = tmp_path / f"backend-{backend}"
         case_dir.mkdir()
@@ -199,7 +190,6 @@ def test_sandbox_config_backends_legacy_and_env_validation(tmp_path, monkeypatch
         assert payload["runtime_config"]["tools.exec.sandbox"] == backend
         assert payload["requires_restart"]
 
-    # Unix protected launcher permissions: validate env-referenced paths without rewriting them.
     if os.name == "posix":
         with monkeypatch.context() as mp:
             env_dir = tmp_path / "posix-env"
@@ -238,7 +228,6 @@ def test_sandbox_config_backends_legacy_and_env_validation(tmp_path, monkeypatch
 
 
 def test_shell_runtime_limit_editor_and_trusted_preservation(tmp_path):
-    # Configured maxRuntimeLimit bounds editor updates atomically.
     for limit in (120, 86400, 172800):
         case_dir = tmp_path / f"limit-{limit}"
         case_dir.mkdir()
@@ -258,7 +247,6 @@ def test_shell_runtime_limit_editor_and_trusted_preservation(tmp_path):
         assert saved.max_runtime == limit
         assert saved.max_runtime_limit == limit
 
-    # Updating unrelated shell settings preserves a longer trusted maxRuntime.
     trusted_path = tmp_path / "trusted" / "config.json"
     trusted_path.parent.mkdir()
     save_config(Config.model_validate({"tools": {"exec": {
@@ -274,7 +262,6 @@ def test_shell_runtime_limit_editor_and_trusted_preservation(tmp_path):
 
 
 def test_idle_compaction_roundtrip_and_legacy_migration(tmp_path):
-    # Roundtrip and restart-required contract through WebUISettingsServices.
     roundtrip_path = tmp_path / "roundtrip" / "config.json"
     roundtrip_path.parent.mkdir()
     config = Config()
@@ -301,7 +288,6 @@ def test_idle_compaction_roundtrip_and_legacy_migration(tmp_path):
         assert unchanged["runtime_config"][key] == minutes
         assert unchanged["requires_restart"] is False
 
-    # Legacy sessionTtlMinutes config can be read and migrated cleanly.
     legacy_path = tmp_path / "legacy" / "config.json"
     legacy_path.parent.mkdir()
     legacy_path.write_text(json.dumps({"agents": {"defaults": {

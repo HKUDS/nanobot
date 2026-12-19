@@ -89,7 +89,6 @@ def make_bundle(directory, target, *, stale_source=False, wrong_architecture=Fal
 
 
 def test_platform_wheel_packaging_and_validation(tmp_path):
-    # 1. Valid platform wheels across all targets check tags, permissions, RECORD, and duplicate guard
     for target in packager.PLATFORMS:
         case_dir = tmp_path / f"valid_{target}"
         case_dir.mkdir()
@@ -120,7 +119,6 @@ def test_platform_wheel_packaging_and_validation(tmp_path):
         with pytest.raises(FileExistsError):
             packager.build_wheel(wheel, case_dir, output.parent, target)
 
-    # 2. Rejects stale source, wrong architecture, and incomplete native bundles
     for idx, (kwargs, error) in enumerate([
         ({"stale_source": True}, "source does not match"),
         ({"wrong_architecture": True}, "architecture"),
@@ -134,7 +132,6 @@ def test_platform_wheel_packaging_and_validation(tmp_path):
             packager.build_wheel(wheel, case_dir, case_dir / "wheels", "linux-x64")
         assert not (case_dir / "wheels").exists(), kwargs
 
-    # 3. Rejects mismatched python wheel filename
     case_dir = tmp_path / "mismatched_version"
     case_dir.mkdir()
     wheel, _ = make_candidate(case_dir)
@@ -143,7 +140,6 @@ def test_platform_wheel_packaging_and_validation(tmp_path):
     with pytest.raises(ValueError, match="universal wheel"):
         packager.build_wheel(renamed, case_dir, case_dir / "wheels", "linux-x64")
 
-    # 4. Rejects damaged python wheel RECORD
     case_dir = tmp_path / "damaged_wheel"
     case_dir.mkdir()
     wheel, _ = make_candidate(case_dir)
@@ -156,7 +152,6 @@ def test_platform_wheel_packaging_and_validation(tmp_path):
     with pytest.raises(ValueError, match="RECORD mismatch"):
         packager.build_wheel(wheel, case_dir, case_dir / "wheels", "linux-x64")
 
-    # 5. Rejects damaged archive checksum
     case_dir = tmp_path / "damaged_checksum"
     case_dir.mkdir()
     wheel, _ = make_candidate(case_dir)
@@ -212,7 +207,6 @@ def clone_checkout(source, destination):
 
 @pytest.fixture(scope="module")
 def candidate_template(tmp_path_factory):
-    """Build the real checkout payload once, with synthetic native binaries."""
     from hatch_build import WebUIBuildHook
 
     directory = tmp_path_factory.mktemp("candidate")
@@ -272,10 +266,8 @@ def candidate_template(tmp_path_factory):
 
 def test_complete_manifest_and_candidate_retention(tmp_path, candidate_template, monkeypatch):
     template_root, commit, template_artifacts = candidate_template
-    # Verification reads the shared checkout; don't let git status refresh its index.
     monkeypatch.setenv("GIT_OPTIONAL_LOCKS", "0")
 
-    # 1. Complete manifest binds wheels, sdist, fallback archives, and install guide guards
     case_manifest = tmp_path / "manifest"
     artifacts = shutil.copytree(template_artifacts, case_manifest / "artifacts")
     manifest = verify_candidate(template_root, artifacts, source_commit=commit)
@@ -316,7 +308,6 @@ def test_complete_manifest_and_candidate_retention(tmp_path, candidate_template,
         write_install_guide(template_root, artifacts, case_manifest / "damaged.md", source_commit=commit)
     assert not (case_manifest / "damaged.md").exists()
 
-    # 2. Retained candidate preserves checked bytes and produces an independent source clone
     case_retain = tmp_path / "retain"
     retain_artifacts = shutil.copytree(template_artifacts, case_retain / "artifacts")
     root = clone_checkout(template_root, case_retain / "checkout")
@@ -344,7 +335,6 @@ def test_complete_manifest_and_candidate_retention(tmp_path, candidate_template,
     with pytest.raises(FileExistsError):
         retain_candidate(root, retain_artifacts, retained_out, source_commit=commit)
 
-    # 3. Interrupted retention produces no accepted handoff
     case_interrupt = tmp_path / "interrupt"
     int_artifacts = shutil.copytree(template_artifacts, case_interrupt / "artifacts")
     write_manifest(verify_candidate(template_root, int_artifacts, source_commit=commit), int_artifacts / "release-manifest.json")

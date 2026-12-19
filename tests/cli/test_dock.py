@@ -14,7 +14,6 @@ from nanobot.cli._macos_dock import _Clients, _serve, is_local_browser_url
 
 
 def test_dock_icon_guards_url_validation_and_error_handling(monkeypatch, tmp_path):
-    # Non-macOS platforms neither prepare files nor launch an icon
     for platform in ("linux", "win32"):
         case_dir = tmp_path / f"platform_{platform}"
         case_dir.mkdir()
@@ -25,7 +24,6 @@ def test_dock_icon_guards_url_validation_and_error_handling(monkeypatch, tmp_pat
                 pass
             assert list(case_dir.iterdir()) == []
 
-    # Explicit opt-out and SSH sessions do not launch on darwin
     with monkeypatch.context() as mp:
         mp.setattr(dock.sys, "platform", "darwin")
         mp.setattr(dock, "_attach", lambda *_: pytest.fail("must not launch"))
@@ -35,7 +33,6 @@ def test_dock_icon_guards_url_validation_and_error_handling(monkeypatch, tmp_pat
         with dock.dock_icon("http://127.0.0.1:8765/", instance=tmp_path):
             pass
 
-    # Optional attach failure does not swallow WebUI failure or leak sensitive error details
     with monkeypatch.context() as mp:
         warnings = []
         mp.setattr(dock, "_desktop_available", lambda: True)
@@ -52,7 +49,6 @@ def test_dock_icon_guards_url_validation_and_error_handling(monkeypatch, tmp_pat
         assert len(warnings) == 1
         assert "sensitive" not in warnings[0]
 
-    # Context releases connection even on KeyboardInterrupt
     with monkeypatch.context() as mp:
         first, other = socket.socketpair()
         mp.setattr(dock, "_desktop_available", lambda: True)
@@ -66,7 +62,6 @@ def test_dock_icon_guards_url_validation_and_error_handling(monkeypatch, tmp_pat
                 other.settimeout(1)
                 assert other.recv(1) == b""
 
-    # Private socket only accepts local browser URLs
     url_cases = [
         ("http://127.0.0.1:8765/#/?bootstrapSecret=test", True),
         ("http://localhost:8765/", True),
@@ -81,7 +76,6 @@ def test_dock_icon_guards_url_validation_and_error_handling(monkeypatch, tmp_pat
     for url, valid in url_cases:
         assert is_local_browser_url(url) is valid, url
 
-    # Background preference write failure never blocks the launcher
     with monkeypatch.context() as mp:
         mp.setattr(dock, "_desktop_available", lambda: True)
         not_directory = tmp_path / "file"
@@ -94,7 +88,6 @@ def test_unix_dock_helper_startup_private_cache_and_bundle(monkeypatch, tmp_path
     import plistlib
     from unittest.mock import MagicMock
 
-    # Interrupt during handshake closes connection and terminates helper
     with monkeypatch.context() as mp:
         connection = MagicMock()
         connection.recv.side_effect = KeyboardInterrupt
@@ -109,7 +102,6 @@ def test_unix_dock_helper_startup_private_cache_and_bundle(monkeypatch, tmp_path
         connection.close.assert_called_once()
         process.terminate.assert_called_once()
 
-    # Cold helper startup keeps connection until ready (beyond old 2s deadline)
     with monkeypatch.context() as mp:
         helper = tmp_path / "slow-helper.py"
         helper.write_text("""import socket, sys, time
@@ -144,7 +136,6 @@ listener.close()
                         proc.terminate()
                     proc.wait(timeout=3)
 
-    # Private cache rejects shared permissions and symlinks
     cache_dir = tmp_path / "cache"
     cache_dir.mkdir()
     shared = cache_dir / "shared"
@@ -159,7 +150,6 @@ listener.close()
     with pytest.raises(PermissionError):
         dock._private_directory(link)
 
-    # Bundle symlinks current python and contains only metadata/icon, never login URL
     bundle_dir = tmp_path / "bundle"
     bundle_dir.mkdir()
     executable = dock._bundle(bundle_dir)
@@ -173,7 +163,6 @@ listener.close()
 
 @contextmanager
 def _server():
-    # macOS has a short AF_UNIX address limit; pytest's nested tmp_path can exceed it.
     with tempfile.TemporaryDirectory(prefix="nb-dock-") as name:
         address = Path(name) / "s"
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -207,7 +196,6 @@ def _join(address, url):
 def test_unix_shared_dock_socket_lifecycle():
     from filelock import FileLock
 
-    # Shared icon survives first launcher exit and stops after last
     with _server() as (address, first, clients, stopped):
         second = _join(address, "http://127.0.0.1:8765/#/second")
         try:
@@ -221,7 +209,6 @@ def test_unix_shared_dock_socket_lifecycle():
         assert not address.exists()
         assert clients.current_url() is None
 
-    # Rejected peer does not replace live URL or stop icon
     with _server() as (address, first, clients, stopped):
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as invalid:
             invalid.settimeout(2)
@@ -232,7 +219,6 @@ def test_unix_shared_dock_socket_lifecycle():
         assert not stopped.is_set()
         first.close()
 
-    # New launcher can join while previous launcher exits under start.lock
     with _server() as (address, first, _clients, stopped):
         with FileLock(str(address.parent / "start.lock")):
             first.close()
@@ -245,7 +231,6 @@ def test_unix_shared_dock_socket_lifecycle():
 
 
 async def test_background_dock_presence_activation_and_cancellation(monkeypatch, tmp_path):
-    # Background presence waits for activation and remembers explicit requests
     with monkeypatch.context() as mp:
         mp.setattr(dock, "_desktop_available", lambda: True)
         instance = tmp_path / "run" / "gateway.json"
@@ -295,7 +280,6 @@ async def test_background_dock_presence_activation_and_cancellation(monkeypatch,
             with pytest.raises(asyncio.CancelledError):
                 await watcher
 
-    # Cancelled gateway joins pending dock startup before releasing it
     with monkeypatch.context() as mp:
         mp.setattr(dock, "_desktop_available", lambda: True)
         started, release, closed = threading.Event(), threading.Event(), threading.Event()

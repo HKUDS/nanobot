@@ -109,8 +109,6 @@ def main() -> None:
             binary.write_bytes(archive.read(members[0]))
             binary.chmod(0o700)
             commit = archive.read("nanobot/_build_commit.txt").decode().strip()
-        # Keep only platform identity. Never inherit daily gateway credentials,
-        # desktop attachment variables, config or the frontend toolchain PATH.
         host = {key: value for key, value in os.environ.items()
                 if key.upper() in {"SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT"}}
         os.environ.clear()

@@ -29,7 +29,6 @@ def nanobot_features_payload(*, config_path: Path | None = None) -> dict[str, An
 
 
 def nanobot_feature_instance_target(query: QueryParams) -> str | None:
-    """Preserve the difference between a global action and an explicit instance."""
     instance_id = query_first(query, "instance_id")
     if instance_id is None:
         return None

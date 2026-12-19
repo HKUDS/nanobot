@@ -48,7 +48,6 @@ class NetworkConfig(Base):
             resolved = os.environ[match[1]]
             if userinfo_start <= match.start() < userinfo_end:
                 if match.start() == userinfo_start and match.end() == userinfo_end:
-                    # Whole userinfo supplies its own delimiter and URL escapes.
                     username, separator, password = resolved.partition(":")
                     return f"{quote(username, safe='%')}{separator}{quote(password, safe='%')}"
                 return quote(resolved, safe="")

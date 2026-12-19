@@ -128,11 +128,9 @@ def test_save_and_append_history_avoid_redundant_json_roundtrips(tmp_path, monke
     with monkeypatch.context() as mp:
         mp.setattr(sqlite_store, "_encode", counted_encode)
         store.save(session)
-    # 11 messages encoded once each + 1 session metadata dict (never 22 message encodes).
     assert sum(isinstance(v, dict) and "role" in v for v in encode_calls) == len(messages)
     assert manager.list_sessions()[0]["preview"] == "first user prompt"
 
-    # Incremental suffix save reuses encoded suffix records if preview scan reaches them.
     assistant_only = Session(
         key="websocket:suffix-save",
         messages=[{"role": "assistant", "content": "greeting", "timestamp": "2026-06-01T10:00:00"}],
@@ -149,7 +147,6 @@ def test_save_and_append_history_avoid_redundant_json_roundtrips(tmp_path, monke
     by_key = {row["key"]: row["preview"] for row in manager.list_sessions()}
     assert by_key["websocket:suffix-save"] == "appended question"
 
-    # Standard str history facts never call json.loads during append_history and freeze caller dicts.
     caller_input = {"text": "frozen user question", "input_id": "in-1"}
     original_fact_encode = HistoryFact.encode
 
@@ -184,7 +181,6 @@ def test_save_and_append_history_avoid_redundant_json_roundtrips(tmp_path, monke
     stored_facts = store.project_history(session.key, lambda reader: reader.all_facts())
     assert stored_facts[0].content["text"] == "frozen user question"
 
-    # Non-str content blocks still round-trip through serialized JSON semantics.
     block_session = Session(key="websocket:block-preview")
     store.save(block_session)
     store.append_history(

@@ -106,7 +106,6 @@ def prepare_preview(root: Path, output: Path, *, source_commit: str, base: str, 
 
 
 def prepare_stable(root: Path, output: Path, *, source_commit: str, version: str) -> dict[str, str]:
-    """Copy an already versioned final commit without relabelling Preview bytes."""
     source_commit = _commit(source_commit)
     release_version(version)
     parsed = Version(version)
@@ -152,7 +151,6 @@ def _candidate_identity(root: Path, source_commit: str) -> tuple[str, str, str]:
 
 
 def _source_payload(root: Path, source: dict[str, bytes], prefix: str) -> dict[str, bytes]:
-    """Bind shipped application files to the clean candidate, not its commit label."""
     tracked = set(_git(root, "ls-files", "-z", trim=False).split("\0")) - {""}
     build = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["hatch"]["build"]
     exclusions = [*build.get("exclude", []), *build["targets"]["sdist"].get("exclude", [])]
@@ -254,7 +252,6 @@ def write_manifest(manifest: ReleaseManifest, output: Path) -> None:
 
 
 def write_install_guide(root: Path, artifacts: Path, output: Path, *, source_commit: str) -> None:
-    """Reverify the immutable upload set before emitting a manual installation handoff."""
     if output.resolve().is_relative_to(artifacts.resolve()):
         raise ValueError("Install guide must be outside the immutable artifact directory")
     payload = (artifacts / "release-manifest.json").read_bytes()
@@ -262,8 +259,6 @@ def write_install_guide(root: Path, artifacts: Path, output: Path, *, source_com
     manifest = verify_candidate(root, artifacts, source_commit=source_commit)
     if recorded != manifest:
         raise ValueError("Candidate differs from its recorded release manifest")
-    # Older retained candidates may not have the bootstrap options. Only link a
-    # candidate's scripts when they are the known implementation shipped here.
     bootstrap = all(
         (root / "scripts" / name).is_file()
         and (root / "scripts" / name).read_bytes() == (ROOT / "scripts" / name).read_bytes()
@@ -275,7 +270,6 @@ def write_install_guide(root: Path, artifacts: Path, output: Path, *, source_com
 
 def assemble_candidate(root: Path, output: Path, *, wheel: Path, sdist: Path,
                        tui_dir: Path, source_commit: str) -> ReleaseManifest:
-    """Assemble in a fresh directory; failed output is never given a manifest."""
     version, _, _ = _candidate_identity(root, source_commit)
     if sdist.name != f"nanobot_ai-{version}.tar.gz":
         raise ValueError("Source distribution filename differs from the candidate")
@@ -291,12 +285,6 @@ def assemble_candidate(root: Path, output: Path, *, wheel: Path, sdist: Path,
 
 
 def retain_candidate(root: Path, artifacts: Path, output: Path, *, source_commit: str) -> None:
-    """Preserve checked bytes and their source, without publishing or rebuilding.
-
-    A successful handoff has a final handoff.json. Partial copies are not accepted
-    release inputs. The self-contained shallow repository preserves the candidate
-    and its source parent, not unrelated history, untracked files or credentials.
-    """
     root, artifacts, output = root.resolve(), artifacts.resolve(), output.resolve()
     if output.is_relative_to(root) or output.is_relative_to(artifacts):
         raise ValueError("Retained handoff must be outside the checkout and artifact directory")
@@ -314,13 +302,9 @@ def retain_candidate(root: Path, artifacts: Path, output: Path, *, source_commit
         raise ValueError("Retained artifacts differ from the reviewed candidate")
     source = output / "source.git"
     with tempfile.TemporaryDirectory(prefix=".candidate-template-", dir=output) as template:
-        # File transport copies real objects rather than borrowing alternates.
-        # Two commits retain the exact version-only candidate relationship.
         _git(root, "-c", f"init.templateDir={template}", "clone", "--bare", "--depth", "2",
              "--single-branch", "--no-tags", root.as_uri(), str(source))
     (source / "config").write_text("[core]\nrepositoryformatversion = 0\nbare = true\n", encoding="utf-8")
-    # Artifact transport keeps files, not empty directories. A bare clone can
-    # have only packed refs; retain a loose ref so the downloaded Git tree works.
     _git(source, "update-ref", "refs/retained/candidate", manifest.candidate_commit)
     _git(source, "fsck", "--full")
     if _git(source, "rev-parse", "HEAD") != manifest.candidate_commit:

@@ -58,7 +58,6 @@ def _write_skill(base: Path, name: str, *, description: str = "", body: str = "#
 
 
 def _loop_with_skills(tmp_path: Path) -> AgentLoop:
-    """Create a loop with an empty builtin dir so only workspace skills appear."""
     loop = _make_loop(tmp_path)
     empty_builtin = tmp_path / "empty_builtin"
     empty_builtin.mkdir()

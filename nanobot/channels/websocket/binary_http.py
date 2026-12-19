@@ -1,10 +1,3 @@
-"""Body-capable HTTP bridge for the WebSocket channel listener.
-
-GET (including WebSocket upgrades) remains on websockets' existing parser and
-handshake path. Other methods go directly to aiohttp's bounded streaming HTTP
-parser on the same socket, without proxying or changing the authenticated peer.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -22,19 +15,9 @@ _HTTP_CONNECTION_TIMEOUT_S = UPLOAD_REQUEST_TIMEOUT_SECONDS
 
 
 class BinaryHTTPBridge:
-    """Own HTTP connections alongside a websockets ``serve`` instance.
-
-    Pass ``connection_factory`` as ``create_connection`` to serve/unix_serve.
-    After closing the listener, await ``shutdown`` before ``server.wait_closed``
-    and disposing the upload store. Request decompression is deliberately disabled: declared body
-    lengths must measure the exact bytes the upload store writes.
-    """
-
     def __init__(self, handler: Callable[[web.BaseRequest], Awaitable[web.StreamResponse]]) -> None:
         async def request_started(request: web.BaseRequest) -> web.StreamResponse:
             if request.transport is not None:
-                # This bridge remains the transport protocol while delegating
-                # HTTP parsing to RequestHandler on the same transport.
                 connection = cast(_BridgeConnection, request.transport.get_protocol())
                 connection.request_started()
             return await handler(request)
@@ -66,8 +49,6 @@ class _BridgeConnection(ServerConnection):
         self._prefix_timeout: asyncio.TimerHandle | None = None
 
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
-        # Delay websockets' handshake task until we know which parser owns this
-        # connection. In particular, never feed a POST to Request.parse().
         self.transport = cast(asyncio.Transport, transport)
         self._bridge.pending_connections.add(self)
         self._prefix_timeout = asyncio.get_running_loop().call_later(10, self.transport.close)
@@ -87,8 +68,6 @@ class _BridgeConnection(ServerConnection):
             if data.startswith(b"GET "):
                 super().connection_made(self.transport)
             else:
-                # Incomplete headers retain their own short deadline. A parsed
-                # request receives the longer bounded upload budget below.
                 self._prefix_timeout = asyncio.get_running_loop().call_later(
                     _HTTP_HEADER_TIMEOUT_S, self.transport.close,
                 )

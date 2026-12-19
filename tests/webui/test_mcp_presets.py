@@ -65,7 +65,6 @@ def test_distributions_bundle_webui_and_channel_resources(tmp_path: Path, target
     repository = Path(__file__).resolve().parents[2]
     for name in ("pyproject.toml", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"):
         shutil.copyfile(repository / name, tmp_path / name)
-    # A desktop build can leave a second copy of the WebUI in the checkout.
     nested = tmp_path / "desktop/artifacts/nanobot/nanobot/web/dist"
     nested.mkdir(parents=True)
     (nested / "index.html").write_bytes(b"desktop build")

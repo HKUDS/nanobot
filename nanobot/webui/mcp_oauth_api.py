@@ -26,8 +26,6 @@ _OAUTH_ERROR_RE = re.compile(r"^[a-zA-Z0-9_.-]{1,80}$")
 
 
 class McpOAuthError(Exception):
-    """Safe WebUI error for an MCP OAuth request."""
-
     def __init__(self, message: str, status: int = 400) -> None:
         super().__init__(message)
         self.message = message
@@ -78,7 +76,6 @@ def _parse_mcp_oauth_redirect_uri(redirect_uri: str) -> tuple[str, SplitResult, 
 
 
 def validate_mcp_oauth_redirect_uri(redirect_uri: str) -> str:
-    """Allow HTTPS callbacks, plus loopback HTTP for a local gateway."""
     cleaned, parsed, _port = _parse_mcp_oauth_redirect_uri(redirect_uri)
     if parsed.scheme == "https":
         return cleaned
@@ -88,7 +85,6 @@ def validate_mcp_oauth_redirect_uri(redirect_uri: str) -> str:
 
 
 def prepare_mcp_oauth_redirect_uri(redirect_uri: str) -> tuple[str, bool]:
-    """Use a pasteable loopback callback when a remote WebUI is served over HTTP."""
     cleaned, parsed, port = _parse_mcp_oauth_redirect_uri(redirect_uri)
     if parsed.scheme != "http" or is_loopback_host(parsed.netloc):
         return validate_mcp_oauth_redirect_uri(cleaned), False
@@ -99,8 +95,6 @@ def prepare_mcp_oauth_redirect_uri(redirect_uri: str) -> tuple[str, bool]:
 
 
 class McpOAuthManager:
-    """Own short-lived browser flows while the gateway process is running."""
-
     def __init__(self, admission: RuntimeAdmission) -> None:
         self._admission = admission
         self._flows: dict[str, _McpOAuthFlow] = {}
@@ -110,7 +104,6 @@ class McpOAuthManager:
         self._remove_pending_work: Callable[[], None] | None = None
 
     async def close(self) -> None:
-        """Join authorization work after the owner has stopped request intake."""
         tasks = tuple(self._tasks)
         for task in tasks:
             if not task.done() and not task.cancelling():
@@ -127,8 +120,6 @@ class McpOAuthManager:
 
     def _flow_finished(self, task: asyncio.Task[bool]) -> None:
         self._tasks.discard(task)
-        # An expired flow no longer has a status consumer, but still owns its
-        # task until connection cleanup finishes. Observe any terminal error.
         if not task.cancelled():
             task.exception()
 
@@ -227,7 +218,6 @@ class McpOAuthManager:
         return flow.name
 
     def submit_callback_url(self, *, flow_id: str, callback_url: str) -> dict[str, Any]:
-        """Complete a flow from a full browser callback URL pasted into the WebUI."""
         self._prune()
         flow = self._flow(flow_id)
         parsed = urlsplit(callback_url.strip())
@@ -334,8 +324,6 @@ class McpOAuthManager:
                 with suppress(Exception):
                     await connection.aclose()
 
-        # Cancelling/expiring the browser flow must not interrupt a transport
-        # close already in progress. Keep ownership until it actually finishes.
         cleanup = asyncio.create_task(close_all(), name="mcp-oauth-cleanup")
         self._cleanup_tasks.add(cleanup)
         cleanup.add_done_callback(self._cleanup_tasks.discard)

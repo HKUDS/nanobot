@@ -1,5 +1,3 @@
-"""Bound and sanitize structured integration mentions from WebUI clients."""
-
 import re
 from typing import Any, cast
 

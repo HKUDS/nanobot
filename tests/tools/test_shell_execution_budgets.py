@@ -91,7 +91,6 @@ def _pid_running(pid: int) -> bool:
         return False
     if sys.platform != "linux":
         return True
-    # A killed grandchild can remain a zombie until its new parent reaps it.
     stat = Path(f"/proc/{pid}/stat")
     try:
         return stat.read_text().rsplit(")", 1)[1].split()[0] != "Z"
@@ -131,7 +130,6 @@ def _waiting_tree(parent_pidfile: Path, child_pidfile: Path) -> str:
 
 
 async def test_pid_probe_handles_reaped_processes_during_proc_read(monkeypatch) -> None:
-    # _pid_running tolerates processes reaped during Linux /proc/<pid>/stat read
     for error, stat_exists in (
         (FileNotFoundError, True),
         (ProcessLookupError, True),
@@ -148,7 +146,6 @@ async def test_pid_probe_handles_reaped_processes_during_proc_read(monkeypatch) 
             mp.setattr(Path, "read_text", reaped)
             assert not _pid_running(12345), f"error={error.__name__}, stat_exists={stat_exists}"
 
-    # On Linux, _pid_stopped tolerates exit during /proc stat read
     if sys.platform == "linux":
         for disappeared in (FileNotFoundError, ProcessLookupError):
             with monkeypatch.context() as mp:
@@ -164,7 +161,6 @@ async def test_pid_probe_handles_reaped_processes_during_proc_read(monkeypatch) 
 
 
 async def test_runtime_limits_wait_timeouts_and_idle_reporting(tmp_path):
-    # Trusted default max_runtime can exceed model-facing max_runtime_limit
     manager = ExecSessionManager()
     tool = ExecTool(
         max_runtime=12, max_runtime_limit=1, idle_timeout=0, session_manager=manager,
@@ -182,7 +178,6 @@ async def test_runtime_limits_wait_timeouts_and_idle_reporting(tmp_path):
     finally:
         await manager.close_all()
 
-    # Wait timeout leaves stdin-gated work alive until input completes it
     wait_dir = tmp_path / "wait_timeout"
     wait_dir.mkdir()
     ready = wait_dir / "ready"
@@ -224,7 +219,6 @@ async def test_runtime_limits_wait_timeouts_and_idle_reporting(tmp_path):
     finally:
         await manager.close_all()
 
-    # Default idle reporting survives unpolled silence and repeated status reads
     idle_dir = tmp_path / "idle_report"
     idle_dir.mkdir()
     ready = idle_dir / "ready"
@@ -270,7 +264,6 @@ async def test_runtime_limits_wait_timeouts_and_idle_reporting(tmp_path):
     finally:
         await manager.close_all()
 
-    # Partial stdout and stderr bytes refresh idle timestamp without log reads
     byte_dir = tmp_path / "partial_bytes"
     byte_dir.mkdir()
     ready = byte_dir / "ready"
@@ -336,7 +329,6 @@ async def test_runtime_limits_wait_timeouts_and_idle_reporting(tmp_path):
 
 
 async def test_idle_and_hard_runtime_budgets_terminate_processes(tmp_path):
-    # Idle termination stops owned parent+child tree without tool activity
     idle_dir = tmp_path / "idle_term"
     idle_dir.mkdir()
     parent_pidfile = idle_dir / "parent.pid"
@@ -369,7 +361,6 @@ async def test_idle_and_hard_runtime_budgets_terminate_processes(tmp_path):
         finally:
             await _cleanup_pidfiles(parent_pidfile, child_pidfile)
 
-    # Hard budget counts down despite continuous output and repeated waits
     hard_dir = tmp_path / "hard_budget"
     hard_dir.mkdir()
     pidfile = hard_dir / "process.pid"
@@ -419,7 +410,6 @@ async def test_idle_and_hard_runtime_budgets_terminate_processes(tmp_path):
         finally:
             await _cleanup_pidfiles(pidfile)
 
-    # Default yield reports silence then hits the same fixed hard budget
     yield_dir = tmp_path / "default_yield"
     yield_dir.mkdir()
     pidfile = yield_dir / "process.pid"
@@ -481,7 +471,6 @@ async def test_idle_and_hard_runtime_budgets_terminate_processes(tmp_path):
 
 
 async def test_execution_stop_and_owner_close_terminate_descendants(tmp_path, monkeypatch):
-    # Pipe-inheriting child is stopped across hard-budget, owner-close, and preemption paths
     cases = (
         (False, "max_runtime", "ordinary-root-hard-budget"),
         (True, "max_runtime", "early-root-hard-budget"),
@@ -596,7 +585,6 @@ async def test_execution_stop_and_owner_close_terminate_descendants(tmp_path, mo
                             initial_exec_task.cancel()
                             await asyncio.gather(initial_exec_task, return_exceptions=True)
 
-    # Owner close stops inline process tree while isolating and preserving another owner's session
     owner_dir = tmp_path / "owner_isolation"
     owner_dir.mkdir()
     parent_pidfile = owner_dir / "owner-a-parent.pid"

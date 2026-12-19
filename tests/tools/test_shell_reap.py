@@ -54,7 +54,6 @@ class _MockProcess:
 
 
 def _fake_tree(process: _MockProcess) -> processes.ProcessTree:
-    # A stand-in job keeps fabricated PIDs away from the host process table.
     return processes.ProcessTree(process, MagicMock())
 
 
@@ -71,20 +70,17 @@ async def _cleanup_session(session: _ExecSession) -> None:
 
 
 def test_reap_pid_handles_platform_availability_and_errors():
-    # No-op when waitpid/WNOHANG are absent (e.g. Windows).
     with patch("nanobot.execution.processes.os") as mock_os:
         mock_os.waitpid = None
         mock_os.WNOHANG = None
         processes._reap_pid(12345)
 
-    # Calls waitpid with WNOHANG when available.
     with patch("nanobot.execution.processes.os") as mock_os:
         mock_os.waitpid = MagicMock(return_value=(12345, 0))
         mock_os.WNOHANG = 1
         processes._reap_pid(12345)
         mock_os.waitpid.assert_called_once_with(12345, 1)
 
-    # Swallows ChildProcessError and ProcessLookupError for already-reaped PIDs.
     with patch("nanobot.execution.processes.os") as mock_os:
         mock_os.WNOHANG = 1
         mock_os.waitpid = MagicMock(side_effect=ChildProcessError("no child"))
@@ -96,7 +92,6 @@ def test_reap_pid_handles_platform_availability_and_errors():
 
 @pytest.mark.asyncio
 async def test_execute_reaps_across_normal_timeout_and_post_exit_errors():
-    # Normal completion reaps without killing.
     process = _MockProcess(pid=1001, returncode=0, stdout=b"ok\n")
     manager = ExecSessionManager()
     with (
@@ -114,7 +109,6 @@ async def test_execute_reaps_across_normal_timeout_and_post_exit_errors():
     process.kill.assert_not_called()
     reap.assert_called_with(1001)
 
-    # Timeout kills the process tree and reaps the PID.
     process = _MockProcess(pid=1002, returncode=None)
     manager = ExecSessionManager()
     with (
@@ -139,7 +133,6 @@ async def test_execute_reaps_across_normal_timeout_and_post_exit_errors():
     reap.assert_any_call(1002)
     spawn.assert_awaited_once()
 
-    # Post-exit formatting error does not raise when cleaning up an already-dead process.
     process = _MockProcess(pid=1003, returncode=0, stdout=b"out\n")
     process.kill.side_effect = ProcessLookupError("already dead")
     manager = ExecSessionManager()
@@ -169,7 +162,6 @@ async def test_execute_reaps_across_normal_timeout_and_post_exit_errors():
 
 @pytest.mark.asyncio
 async def test_cancellation_kills_exec_tool_but_not_session_wait_observer():
-    # Cancelling ExecTool.execute kills and reaps the spawned process tree.
     process = _MockProcess(pid=1005, returncode=None)
     manager = ExecSessionManager()
     waiting = asyncio.Event()
@@ -204,8 +196,6 @@ async def test_cancellation_kills_exec_tool_but_not_session_wait_observer():
     reap.assert_any_call(1005)
     spawn.assert_awaited_once()
 
-    # Cancelling an ExecSessionTool wait observer leaves the background session running
-    # until explicitly terminated.
     process = _MockProcess(pid=1007, returncode=None)
     manager = ExecSessionManager()
     session_tool = ExecSessionTool(manager=manager)
@@ -248,7 +238,6 @@ async def test_cancellation_kills_exec_tool_but_not_session_wait_observer():
 
 @pytest.mark.asyncio
 async def test_exec_session_kill_and_poll_reap_and_drain_readers():
-    # Direct session.kill() terminates and reaps the process.
     process = _MockProcess(pid=2001, returncode=None)
     session = _ExecSession(
         session_id="abc",
@@ -270,7 +259,6 @@ async def test_exec_session_kill_and_poll_reap_and_drain_readers():
     finally:
         await _cleanup_session(session)
 
-    # session.kill() still waits and reaps if the process exits right before kill.
     process = _MockProcess(pid=2002, returncode=None)
 
     def raced_exit() -> None:
@@ -297,9 +285,7 @@ async def test_exec_session_kill_and_poll_reap_and_drain_readers():
     finally:
         await _cleanup_session(session)
 
-    # session.kill() waits for stdout/stderr reader tasks to drain before finishing.
     process = _MockProcess(pid=2003, returncode=None, stdout=b"head\n")
-    # OS exit can be observed before the readers have consumed the final pipe bytes.
     process.kill.side_effect = lambda: process.exit(-9, close_streams=False)
     session = _ExecSession(
         session_id="readers",
@@ -335,7 +321,6 @@ async def test_exec_session_kill_and_poll_reap_and_drain_readers():
         await asyncio.gather(stopping, return_exceptions=True)
         await _cleanup_session(session)
 
-    # Normal exit + poll reaps without calling kill.
     process = _MockProcess(pid=2004, returncode=0, stdout=b"hi\n")
     session = _ExecSession(
         session_id="def",
@@ -361,7 +346,6 @@ async def test_exec_session_kill_and_poll_reap_and_drain_readers():
 
 @pytest.mark.asyncio
 async def test_live_process_tree_cleanup_on_stream_error_and_root_exit(tmp_path):
-    # Stream read error kills and reaps a live child process.
     stream_dir = tmp_path / "stream_error"
     stream_dir.mkdir()
     manager = ExecSessionManager()
@@ -402,7 +386,6 @@ async def test_live_process_tree_cleanup_on_stream_error_and_root_exit(tmp_path)
     assert tree.process.returncode is not None and tree.process.returncode != 0
     reap.assert_any_call(tree.process.pid)
 
-    # Terminating a ProcessTree kills surviving descendants even after the root process exits.
     tree_dir = tmp_path / "descendant"
     tree_dir.mkdir()
     marker = tree_dir / "child-survived-root"
@@ -419,8 +402,6 @@ async def test_live_process_tree_cleanup_on_stream_error_and_root_exit(tmp_path)
         "marker.write_text('alive')\n"
     )
     child_payload = base64.b64encode(child_code.encode()).decode()
-    # Do not let the descendant keep the root's captured pipes open; the test
-    # must observe root exit independently from descendant lifetime.
     parent_code = (
         "import base64,subprocess,sys; "
         f"child=base64.b64decode('{child_payload}').decode(); "
@@ -455,7 +436,6 @@ async def test_live_process_tree_cleanup_on_stream_error_and_root_exit(tmp_path)
 async def test_unix_timeout_kills_background_process_tree_without_zombies(tmp_path):
     import os
 
-    # Timeout kills background descendants spawned in the same process group.
     bg_dir = tmp_path / "bg"
     bg_dir.mkdir()
     marker = bg_dir / "child-survived"
@@ -469,7 +449,6 @@ async def test_unix_timeout_kills_background_process_tree_without_zombies(tmp_pa
     await asyncio.sleep(2.5)
     assert not marker.exists()
 
-    # Timeout leaves no unreaped zombie children behind.
     zombie_dir = tmp_path / "zombie"
     zombie_dir.mkdir()
     tool = ExecTool(working_dir=str(zombie_dir), timeout=1)

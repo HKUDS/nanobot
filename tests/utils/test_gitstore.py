@@ -48,12 +48,10 @@ def _make_link(link, target):
 class TestSummarizeWorkingTree:
 
     def test_summarize_working_tree_and_commit_id_encoding(self, tmp_path):
-        # Subcase 1: uninitialized repository returns empty summary
         uninit_dir = tmp_path / "uninitialized"
         uninit_dir.mkdir()
         assert GitStore(uninit_dir, tracked_files=["MEMORY.md"]).summarize_working_tree(["MEMORY.md"]) == ""
 
-        # Subcase 2: clean, real change, path filtering, short SHA encoding, deletion
         repo_dir = tmp_path / "lifecycle"
         repo_dir.mkdir()
         git = GitStore(repo_dir, tracked_files=["MEMORY.md", "SOUL.md"])
@@ -76,7 +74,6 @@ class TestSummarizeWorkingTree:
         assert deleted_summary
         assert "deletion" in deleted_summary
 
-        # Subcase 3: non-UTF-8 file marked binary without replacement chars
         binary_dir = tmp_path / "binary"
         binary_dir.mkdir()
         binary_git = GitStore(binary_dir, tracked_files=["MEMORY.md", "SOUL.md"])
@@ -88,10 +85,7 @@ class TestSummarizeWorkingTree:
 
 
 class TestNestedRepoProtection:
-    """Regression tests for GitHub issue #2980: nested repo protection."""
-
     def test_init_refuses_inside_existing_git_repo_and_worktree(self, tmp_path):
-        # Subcase 1: refuses inside directory containing parent .git directory
         project = tmp_path / "project"
         project.mkdir()
         (project / ".git").mkdir()
@@ -100,7 +94,6 @@ class TestNestedRepoProtection:
         assert GitStore(nested_workspace, tracked_files=["MEMORY.md"]).init() is False
         assert not (nested_workspace / ".git").is_dir()
 
-        # Subcase 2: refuses inside a git worktree where .git is a file
         wt_root = tmp_path / "wt_case"
         wt_root.mkdir()
         repo = wt_root / "repo"
@@ -141,7 +134,6 @@ class TestNestedRepoProtection:
     def test_init_gitignore_handling_and_absolute_staging_paths(self, tmp_path, monkeypatch):
         from dulwich import porcelain
 
-        # Subcase 1: no existing .gitignore creates new one with exact lines
         fresh_ws = tmp_path / "no_gitignore"
         fresh_ws.mkdir()
         assert GitStore(fresh_ws, tracked_files=["MEMORY.md"]).init() is True
@@ -150,7 +142,6 @@ class TestNestedRepoProtection:
             "/*", "!MEMORY.md", "!.gitignore",
         ]
 
-        # Subcase 2: preserves existing .gitignore entries
         preserve_ws = tmp_path / "existing_gitignore"
         preserve_ws.mkdir()
         (preserve_ws / ".gitignore").write_text("*.pyc\n__pycache__/\n", encoding="utf-8")
@@ -161,7 +152,6 @@ class TestNestedRepoProtection:
         assert "!MEMORY.md" in preserved
         assert "!.gitignore" in preserved
 
-        # Subcase 3: idempotent merge avoids duplicate rules
         idemp_ws = tmp_path / "idempotent_gitignore"
         idemp_ws.mkdir()
         (idemp_ws / ".gitignore").write_text("*.pyc\n/*\n!MEMORY.md\n", encoding="utf-8")
@@ -173,7 +163,6 @@ class TestNestedRepoProtection:
         assert "*.pyc" in merged
         assert "!.gitignore" in merged
 
-        # Subcase 4: staging paths are absolute from workspace even when cwd differs
         abs_root = tmp_path / "abs_staging"
         abs_root.mkdir()
         abs_ws = abs_root / "workspace"
@@ -199,7 +188,6 @@ class TestNestedRepoProtection:
 class TestTrackedDirectories:
 
     def test_tracked_directories_audit_deletion_revert_and_legacy_compat(self, tmp_path):
-        # Subcase 1: wiki changes are audited and restore the selected parent
         audit_dir = tmp_path / "audit_revert"
         audit_dir.mkdir()
         git = GitStore(audit_dir, tracked_files=["SOUL.md"], tracked_dirs=["memory/wiki"])
@@ -238,7 +226,6 @@ class TestTrackedDirectories:
         assert journal.read_text(encoding="utf-8") == "synthetic journal\n"
         assert sibling.read_text(encoding="utf-8") == "not a wiki page\n"
 
-        # Subcase 2: deleted directory is committed and restored with missing parents
         del_dir = tmp_path / "deleted_dir"
         del_dir.mkdir()
         wiki_git = GitStore(
@@ -265,7 +252,6 @@ class TestTrackedDirectories:
         assert (del_dir / "memory/.dream_cursor").is_file()
         assert _git_output(del_dir, "show", "HEAD:memory/wiki/deep/topic.md") == "nested page"
 
-        # Subcase 3: old repository and snapshots without wiki need no migration
         legacy_dir = tmp_path / "legacy"
         legacy_dir.mkdir()
         old = GitStore(legacy_dir, tracked_files=["SOUL.md"])
@@ -290,7 +276,6 @@ class TestDirectoryBoundaries:
         executed = 0
         skip_reasons: list[str] = []
 
-        # Subcase 1: directory links (symlink/junction x root/nested/ancestor) fail before staging, reading, or restoring
         link_cases = [
             ("symlink", "root", "history"),
             ("symlink", "nested", "outside"),
@@ -344,7 +329,6 @@ class TestDirectoryBoundaries:
                 else:
                     link.unlink()
 
-        # Subcase 2: init rejects linked ancestor before creating fixed files
         for kind in ("symlink", "junction"):
             case_dir = tmp_path / f"init_ancestor_{kind}"
             case_dir.mkdir()
@@ -377,7 +361,6 @@ class TestDirectoryBoundaries:
             pytest.skip("; ".join(dict.fromkeys(skip_reasons)))
 
     def test_symlinks_in_staging_paths_and_wiki_pages(self, tmp_path):
-        # Subcase 1: staging paths preserve symlinks without dereferencing
         staging_dir = tmp_path / "staging_symlink"
         staging_dir.mkdir()
         staging_ws = staging_dir / "workspace"
@@ -392,7 +375,6 @@ class TestDirectoryBoundaries:
         assert staging_path == link.absolute()
         assert staging_path.is_symlink()
 
-        # Subcase 2: page symlink does not read or overwrite its target (history and outside)
         for target_scope in ("history", "outside"):
             case_dir = tmp_path / f"page_symlink_{target_scope}"
             case_dir.mkdir()

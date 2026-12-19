@@ -11,18 +11,15 @@ from nanobot.utils.prompt_templates import render_template
 
 _MAX_REPEAT_EXTERNAL_LOOKUPS = 2
 
-# Third same-target workspace violation in a turn escalates to "stop retrying".
 _MAX_REPEAT_WORKSPACE_VIOLATIONS = 2
 _LENGTH_RECOVERY_TAIL_CHARS = 64
 _LENGTH_RECOVERY_TEMPLATE = "agent/length_recovery.md"
 
 def empty_tool_result_message(tool_name: str) -> str:
-    """Short prompt-safe marker for tools that completed without visible output."""
     return f"({tool_name} completed with no output)"
 
 
 def ensure_nonempty_tool_result(tool_name: str, content: Any) -> Any:
-    """Replace semantically empty tool results with a short marker string."""
     if content is None:
         return empty_tool_result_message(tool_name)
     if isinstance(content, str) and not content.strip():
@@ -37,12 +34,10 @@ def ensure_nonempty_tool_result(tool_name: str, content: Any) -> Any:
 
 
 def is_blank_text(content: str | None) -> bool:
-    """True when *content* is missing or only whitespace."""
     return content is None or not content.strip()
 
 
 def build_finalization_retry_message() -> dict[str, str]:
-    """A short no-tools-allowed prompt for final answer recovery."""
     return {
         "role": "user",
         "content": render_template(
@@ -54,7 +49,6 @@ def build_finalization_retry_message() -> dict[str, str]:
 
 
 def build_budget_exhausted_finalization_message() -> dict[str, str]:
-    """Prompt the model for a no-tools final response after budget exhaustion."""
     return {
         "role": "user",
         "content": render_template(
@@ -70,7 +64,6 @@ def build_length_recovery_message(
     *,
     brief_reasoning: bool = False,
 ) -> dict[str, str]:
-    """Prompt the model to continue after hitting output token limit."""
     tail = content[-_LENGTH_RECOVERY_TAIL_CHARS:]
     return {
         "role": "user",
@@ -85,7 +78,6 @@ def build_length_recovery_message(
 
 
 def build_empty_length_recovery_message() -> dict[str, str]:
-    """Prompt the model to recover after hitting output limit with no visible content."""
     return {
         "role": "user",
         "content": render_template(
@@ -101,7 +93,6 @@ def build_truncated_tool_call_recovery_message(
     *,
     partial_content: str = "",
 ) -> dict[str, str]:
-    """Prompt the model to recover after a tool call was truncated by max_tokens."""
     unique_names = list(dict.fromkeys(name.strip() for name in tool_names if name and name.strip()))
     return {
         "role": "user",
@@ -116,12 +107,6 @@ def build_truncated_tool_call_recovery_message(
 
 
 def lower_reasoning_effort(effort: str | None) -> str | None:
-    """Step down reasoning effort to ``"low"`` without disabling thinking outright.
-
-    Uses ``"low"`` rather than ``"none"`` so always-thinking models (e.g.
-    GLM-5.3, Kimi-K3, DeepSeek-Reasoner) remain valid and preserved-thinking
-    Anthropic models do not strip historical ``thinking_blocks``.
-    """
     normalized = effort.strip().lower() if isinstance(effort, str) else ""
     if normalized in {"none", "minimal", "minimum", "low"}:
         return effort
@@ -131,12 +116,10 @@ def lower_reasoning_effort(effort: str | None) -> str | None:
 def repeated_command_notice(
     messages: list[dict[str, Any]], events: list[dict[str, str]],
 ) -> str | None:
-    """Suggest reassessment only for consecutive silent exec calls in this run."""
     steps = 3
     if len(events) < steps or len(messages) < 2 * steps or messages[-1].get("name") != "exec":
         return None
 
-    # Each step must end in an adjacent assistant/tool pair. A follow-up breaks the sequence.
     previous = None
     for i in range(-steps, 0):
         request, result = messages[2 * i], messages[2 * i + 1]
@@ -155,14 +138,12 @@ def repeated_command_notice(
 
 
 def external_lookup_signature(tool_name: str, arguments: Any) -> str | None:
-    """Stable signature for repeated external lookups we want to throttle."""
     if not isinstance(arguments, dict):
         return None
     arguments = cast(dict[str, Any], arguments)
     if tool_name == "web_fetch":
         url = str(arguments.get("url") or "").strip()
         if url:
-            # URL paths and query values can identify different resources by case.
             return f"web_fetch:{url}"
     if tool_name == "web_search":
         query = str(arguments.get("query") or arguments.get("search_term") or "").strip()
@@ -176,7 +157,6 @@ def repeated_external_lookup_error(
     arguments: Any,
     seen_counts: dict[str, int],
 ) -> str | None:
-    """Block repeated external lookups after a small retry budget."""
     signature = external_lookup_signature(tool_name, arguments)
     if signature is None:
         return None
@@ -195,8 +175,6 @@ def repeated_external_lookup_error(
     )
 
 
-# Workspace-boundary violations are soft errors, with per-target throttling.
-
 _OUTSIDE_PATH_PATTERN = re.compile(r"(?:^|[\s|>'\"])((?:/[^\s\"'>;|<]+)|(?:~[^\s\"'>;|<]+))")
 
 
@@ -204,7 +182,6 @@ def workspace_violation_signature(
     tool_name: str,
     arguments: Any,
 ) -> str | None:
-    """Return a stable cross-tool signature for the outside-workspace target."""
     if not isinstance(arguments, dict):
         return None
     arguments = cast(dict[str, Any], arguments)
@@ -239,7 +216,6 @@ def repeated_workspace_violation_error(
     arguments: Any,
     seen_counts: dict[str, int],
 ) -> str | None:
-    """Return an escalated error after repeated bypass attempts."""
     signature = workspace_violation_signature(tool_name, arguments)
     if signature is None:
         return None

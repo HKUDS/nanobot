@@ -85,8 +85,6 @@ def _restore_media(
     if not isinstance(caption, str):
         raise EditError("edit_plain_text_only")
     _check_text(caption)
-    # A model-only fork may have document references rendered into its text
-    # but no original file list. Ordinary user captions are never interpreted.
     if display.get(MODEL_PROJECTED_INPUT) and caption.rpartition("\n")[2].startswith("[Attachment: "):
         raise EditError("edit_attachments_unavailable")
     paths = _paths(display, "media_paths")
@@ -105,8 +103,6 @@ def _restore_media(
             raise EditError("edit_invalid_request")
         return
 
-    # The stable input identity ties the model row to the display fact. Only
-    # the latter retains the ordered paths and the caption before preprocessing.
     if not (fact.turn_id or display.get("input_id")):
         raise EditError("edit_attachments_unavailable")
     store = gateway.uploads.store
@@ -118,7 +114,6 @@ def _restore_media(
             scope = gateway.workspaces.scope_for_indexed_metadata(
                 raw_scope, scope_present=raw_scope is not None, default_scope=fallback,
             )
-            # Never use the sidebar fallback to authorize a deleted or missing project.
             if scope is fallback or scope.metadata() != raw_scope or any(
                 inspect_local_attachment(p, scope=scope, limits=store.limits)["path"] != p for p in local
             ):
@@ -133,8 +128,6 @@ def _restore_media(
 async def edit_webui_message(
     channel: MessageEditHost, payload: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Keep the prefix before the selected input in this chat and resume from the new text."""
-
     gateway = channel.gateway
     chat_id, text, turn_id, source_id = (
         payload.get("chat_id"), payload.get("text"), payload.get("turn_id"), payload.get("source_id"),
@@ -199,20 +192,18 @@ async def edit_webui_message(
     async def prepare() -> bool:
         nonlocal committed
         session = await manager.state.replace_input(key, source_id, message, locate)
-        if session is None:  # Exact retry of the last accepted edit.
+        if session is None:
             return False
         message.session_generation = session.generation
         committed = True
         try:
             await channel.invalidate_history(chat_id)
         except Exception:
-            # A disconnected subscriber must not prevent the durable input from running.
             logger.exception("Unable to announce history invalidation for {}", key)
         return True
 
     try:
         if queued_owner is None or not await gateway.enqueue_if_idle(message, prepare):
-            # Only an exact retry can succeed while another turn owns the session.
             await manager.state.replace_input(key, source_id, message, None)
     finally:
         if queued_owner is not None and not committed:

@@ -27,11 +27,6 @@ def update_star_prompt(
     *,
     turn_id: str = "",
 ) -> bool:
-    """Persist before granting a display; serialize claims across gateway processes.
-
-    A claim starts the cooldown even if the browser closes before displaying it.
-    Invalid existing state raises instead of resetting a user's dismissal.
-    """
     path = get_webui_dir() / "star-prompt.json"
     with FileLock(str(path) + ".lock", timeout=2):
         state = (

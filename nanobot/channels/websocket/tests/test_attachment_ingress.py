@@ -55,7 +55,6 @@ async def test_maintenance_pause_waits_for_active_uploads_settings_and_http_rout
     port = int(http_url.rsplit(":", 1)[1])
     store = channel.gateway.uploads.store
 
-    # Streaming upload blocks maintenance until written (complete) or cleaned up (disconnect).
     for finish in (True, False):
         async with connect(ws_url) as ws:
             capability = (await event(ws, "ready"))["upload"]
@@ -94,7 +93,6 @@ async def test_maintenance_pause_waits_for_active_uploads_settings_and_http_rout
                 await writer.wait_closed()
         store.clear()
 
-    # Threaded settings write stays busy even after browser disconnects, and pause blocks new writes with 503.
     entered, release = threading.Event(), threading.Event()
     settings = channel.gateway.settings
     original = settings.config.run_serialized
@@ -125,8 +123,6 @@ async def test_maintenance_pause_waits_for_active_uploads_settings_and_http_rout
                 with pytest.raises(RuntimeBusyError):
                     with bus.admission.pause_if_idle(lambda: False):
                         pytest.fail("Maintenance ignored a threaded settings write")
-            # Existing mutation ownership deliberately survives a lost browser;
-            # losing its delivery task must not make the gateway appear idle.
             with pytest.raises(RuntimeBusyError):
                 with bus.admission.pause_if_idle(lambda: False):
                     pytest.fail("Browser disconnect released an unfinished write")
@@ -148,7 +144,6 @@ async def test_maintenance_pause_waits_for_active_uploads_settings_and_http_rout
         finally:
             release.set()
 
-    # HTTP route holds admission busy until async work completes, and returns 503 while paused.
     route_entered, route_release = asyncio.Event(), asyncio.Event()
     route = channel.gateway.http._dispatch_resolved
 
@@ -192,7 +187,6 @@ async def test_real_listener_upload_delivery_dedup_and_retry(gateway):
         ready = await event(ws, "ready")
         capability = ready["upload"]
 
-        # Large binary upload, compact reference delivery, duplicate-turn dedup, and persistence across clear.
         for index, (mime, name) in enumerate(upload_cases):
             turn_id = f"binary-turn-{index}"
             headers = {
@@ -222,7 +216,6 @@ async def test_real_listener_upload_delivery_dedup_and_retry(gateway):
             channel.gateway.uploads.store.clear()
             assert path.exists()
 
-        # Inline data_url payload is rejected, and failed batch validation keeps staged upload retryable.
         retry_frame = {
             "type": "message", "chat_id": ready["chat_id"], "content": "look",
             "webui": True, "turn_id": "retry-turn",
@@ -245,7 +238,6 @@ async def test_real_listener_upload_delivery_dedup_and_retry(gateway):
 async def test_upload_auth_ownership_revocation_and_policy_rejection(gateway):
     channel, _, http_url, ws_url = gateway
 
-    # HTTP policy rejections return 400 and leave no files in media_dir.
     policy_cases = [
         ("svg", "image/svg+xml", b"<svg/>"),
         ("javascript", "text/javascript", b"alert(1)"),
@@ -263,7 +255,6 @@ async def test_upload_auth_ownership_revocation_and_policy_rejection(gateway):
                 assert response.status == 400, label
             assert not [p for p in channel.gateway.uploads.store.media_dir.rglob("*") if p.is_file()], label
 
-    # Upload capability is required, owner-scoped across connections, and revoked on disconnect.
     async with aiohttp.ClientSession() as http:
         for token in ("", "test-secret", "client-selected-id"):
             async with http.post(
@@ -288,7 +279,6 @@ async def test_upload_auth_ownership_revocation_and_policy_rejection(gateway):
         async with http.post(http_url + capability["path"], data=b"image", headers=headers) as response:
             assert response.status == 401
 
-    # One-shot handshake token is consumed on WS connect and cannot authenticate HTTP uploads.
     issued = channel.gateway.tokens.issue_token(60, audience="webui")
     issued_ws_url = http_url.replace("http://", "ws://") + "/ws?token=" + issued
     async with connect(issued_ws_url) as ws, aiohttp.ClientSession() as http:
@@ -306,13 +296,11 @@ async def test_stalled_upload_timeout_and_listener_shutdown_cleanup(gateway):
     channel, _, http_url, ws_url = gateway
     port = int(http_url.rsplit(":", 1)[1])
 
-    # Stalled upload reports timeout, leaves no files, and keeps connection retryable.
     original_idle_timeout = channel.gateway.uploads.store.upload_idle_timeout
     channel.gateway.uploads.store.upload_idle_timeout = .05
 
     async def stalled():
         yield b"x"
-        # Keep the body incomplete even if the server starts reading late.
         await asyncio.Event().wait()
 
     async with connect(ws_url) as ws, aiohttp.ClientSession() as http:
@@ -333,7 +321,6 @@ async def test_stalled_upload_timeout_and_listener_shutdown_cleanup(gateway):
     channel.gateway.uploads.store.upload_idle_timeout = original_idle_timeout
     channel.gateway.uploads.store.clear()
 
-    # Stopping the listener cancels an active 100-continue upload and cleans up partial files.
     async with connect(ws_url) as ws:
         capability = (await event(ws, "ready"))["upload"]
         reader, writer = await asyncio.open_connection("127.0.0.1", port)

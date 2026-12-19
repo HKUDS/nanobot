@@ -43,7 +43,6 @@ def _catalog_http_get(body: object) -> Callable[..., httpx.Response]:
 def test_preset_request_overrides_secret_isolation_and_auto_routing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Redact, roundtrip masked secret, clear overrides, and reject invalid JSON.
     config = Config()
     config.providers.openai.api_key = "fixture"
     name = create_model_configuration(config, {
@@ -70,7 +69,6 @@ def test_preset_request_overrides_secret_isolation_and_auto_routing(
         update_model_configuration(config, {"name": [name], "extra_query": ["[]"]}, oauth_status=_oauth_status)
     assert config.model_presets[name].extra_query is None
 
-    # Switching preset provider clears previous secret headers.
     switch_cfg = Config()
     switch_cfg.providers.openai.api_key = "fixture"
     switch_cfg.providers.anthropic.api_key = "fixture"
@@ -83,7 +81,6 @@ def test_preset_request_overrides_secret_isolation_and_auto_routing(
     }, oauth_status=_oauth_status)
     assert switch_cfg.model_presets[name].extra_headers is None
 
-    # Auto preset model change preserves connection settings on same tenant and clears on tenant change.
     for target in ("tenant_a", "tenant_b"):
         for environment_model in (False, True):
             with monkeypatch.context() as mp:
@@ -111,7 +108,6 @@ def test_preset_request_overrides_secret_isolation_and_auto_routing(
                 assert (preset.extra_query or {}).get("key") == expected, (target, environment_model)
                 assert (preset.extra_body or {}).get("token") == expected, (target, environment_model)
 
-    # Auto routing retains same-connection settings, while switching connection rejects masked secrets and accepts new ones.
     route_cfg = Config.model_validate({
         "providers": {prov: {"apiKey": "fixture", "apiBase": "https://shared.test/v1"}
                       for prov in ("tenant_a", "tenant_b")},
@@ -136,7 +132,6 @@ def test_preset_request_overrides_secret_isolation_and_auto_routing(
 
 
 def test_model_domain_settings_context_window_reasoning_order_and_api() -> None:
-    # Domain owns DTO shape and updates agent + provider settings cleanly.
     config = Config()
     config.providers.openrouter.api_key = "sk-before"
     agent_changed = update_agent_model_settings(
@@ -175,7 +170,6 @@ def test_model_domain_settings_context_window_reasoning_order_and_api() -> None:
     }
     assert payload["agent"]["model"] == "openai/gpt-5.4"
 
-    # Context window accepts valid custom token counts.
     for tokens in (128_000, 131_072, 1_000_000):
         ctx_cfg = Config()
         assert update_agent_model_settings(
@@ -184,7 +178,6 @@ def test_model_domain_settings_context_window_reasoning_order_and_api() -> None:
         assert ctx_cfg.agents.defaults.context_window_tokens == tokens
         assert model_settings_payload(ctx_cfg, oauth_status=_oauth_status)["agent"]["context_window_tokens"] == tokens
 
-    # Context window rejects invalid values without mutating default.
     for value in ("", "0", "-1", "1.5", "abc"):
         ctx_cfg = Config()
         with pytest.raises(WebUISettingsError, match="context_window_tokens must"):
@@ -193,7 +186,6 @@ def test_model_domain_settings_context_window_reasoning_order_and_api() -> None:
             )
         assert ctx_cfg.agents.defaults.context_window_tokens == 200_000, value
 
-    # Known reasoning efforts preserve default, none, and custom roundtrips; unknown models fall back to standard values.
     reason_cfg = Config()
     reason_cfg.providers.deepseek.api_key = "fixture"
     name = create_model_configuration(reason_cfg, {
@@ -223,7 +215,6 @@ def test_model_domain_settings_context_window_reasoning_order_and_api() -> None:
     assert row["reasoning_effort"] == "future-effort"
     assert row["reasoning_effort_values"] == ["", "low", "medium", "high"]
 
-    # Model call order accepts JSON request and legacy alias, and rejects malformed inputs.
     order_cfg = Config.model_validate({
         "providers": {"openai": {"apiKey": "fixture"}},
         "modelPresets": {preset_name: {"model": "gpt-4o", "provider": "openai"} for preset_name in ("alpha", "beta")},
@@ -245,7 +236,6 @@ def test_model_domain_settings_context_window_reasoning_order_and_api() -> None:
     assert order_cfg.agents.defaults.model_preset == "beta"
     assert order_cfg.agents.defaults.fallback_models == ["alpha"]
 
-    # Structured API declarations can be set on providers/presets, validated, and cleared.
     api_cfg = Config()
     api_cfg.providers.openai.api_key = "fixture"
     api = {"supportedApis": ["responses"], "preferredApi": "responses"}
@@ -275,7 +265,6 @@ def test_model_domain_settings_context_window_reasoning_order_and_api() -> None:
 def test_provider_model_catalog_normalization_enrichment_oauth_and_errors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # OAuth provider model refresh reaches the OAuth catalog with expected refresh flag.
     for provider in ("openai_codex", "xai_grok", "github_copilot"):
         for refresh in (False, True):
             with monkeypatch.context() as mp:
@@ -290,7 +279,6 @@ def test_provider_model_catalog_normalization_enrichment_oauth_and_errors(
 
                 catalog.assert_called_once_with(provider, proxy=None, refresh=refresh)
 
-    # Normalizes official model metadata without mutating config budgets.
     config = Config()
     config.providers.deepseek.api_key = "fixture"
     before = config.model_dump()
@@ -326,7 +314,6 @@ def test_provider_model_catalog_normalization_enrichment_oauth_and_errors(
     }]
     assert config.model_dump() == before
 
-    # Enriches legacy known IDs from builtin metadata, but not unknown IDs or custom providers.
     spec = find_by_name("deepseek")
     assert spec is not None
     known_ids = [model_id for model in spec.builtin_models for model_id in (model.id, *model.aliases)]
@@ -358,7 +345,6 @@ def test_provider_model_catalog_normalization_enrichment_oauth_and_errors(
         "id": known_ids[0], "label": None, "owned_by": None, "context_window": None,
     }]
 
-    # Discards malformed optional fields while keeping model rows.
     malformed = provider_models_payload(config, {"provider": ["deepseek"]}, http_get=_catalog_http_get({
         "data": [
             {
@@ -389,7 +375,6 @@ def test_provider_model_catalog_normalization_enrichment_oauth_and_errors(
         {"id": "legacy-context", "label": None, "owned_by": None, "context_window": 8192},
     ]
 
-    # Combines valid online fields with known builtin fallback.
     combined = provider_models_payload(config, {"provider": ["deepseek"]}, http_get=_catalog_http_get({
         "data": [{
             "id": "deepseek-flash", "max_output_tokens": True, "input_modalities": [],
@@ -402,7 +387,6 @@ def test_provider_model_catalog_normalization_enrichment_oauth_and_errors(
         "reasoning_efforts": ["none", "adaptive"],
     }]
 
-    # Reports auth_error for 401 and 403 instead of not_configured.
     for status_code in (401, 403):
         auth_cfg = Config()
         auth_cfg.providers.deepseek.api_key = "sk-invalid"
@@ -436,7 +420,6 @@ def test_provider_connection_probe_supports_drafts_saved_keys_anthropic_local_an
             return httpx.Response(502, text="bad gateway", request=httpx.Request("GET", url))
         return httpx.Response(200, json={"data": [{"id": "gpt-4o"}]}, request=httpx.Request("GET", url))
 
-    # Falls back to saved API key for configured OpenAI provider
     ok_saved = provider_connection_test_payload(config, MutationParams({"provider": "openai"}), http_get=fake_get)
     assert ok_saved["ok"] is True
     assert ok_saved["status"] == "ok"
@@ -444,7 +427,6 @@ def test_provider_connection_probe_supports_drafts_saved_keys_anthropic_local_an
     assert seen[-2][0] == "https://api.openai.com/v1/models"
     assert seen[-2][1]["Authorization"] == "Bearer sk-saved-openai"
 
-    # Anthropic draft probe uses the native list-models authentication scheme.
     ok_anthropic = provider_connection_test_payload(
         config,
         MutationParams({"provider": "anthropic", "apiKey": "sk-ant-draft"}),
@@ -456,7 +438,6 @@ def test_provider_connection_probe_supports_drafts_saved_keys_anthropic_local_an
     assert seen[-2][1]["Authorization"] == "Bearer sk-ant-draft"
     assert seen[-2][1]["anthropic-version"] == "2026-10-21"
 
-    # Local Ollama probe works without an API key
     ok_ollama = provider_connection_test_payload(
         config,
         MutationParams({"provider": "ollama", "apiBase": "http://localhost:11434/v1"}),
@@ -466,7 +447,6 @@ def test_provider_connection_probe_supports_drafts_saved_keys_anthropic_local_an
     assert ok_ollama["model_count"] == 2
     assert "Authorization" not in seen[-1][1]
 
-    # Custom unsaved provider probe with 401 returns auth_error
     auth_fail = provider_connection_test_payload(
         config,
         MutationParams({"provider": "custom", "apiBase": "https://unauthorized.test/v1", "apiKey": "bad"}),
@@ -476,7 +456,6 @@ def test_provider_connection_probe_supports_drafts_saved_keys_anthropic_local_an
     assert auth_fail["status"] == "auth_error"
     assert "401" in (auth_fail["message"] or "")
 
-    # Upstream 502 returns status=error with HTTP code
     server_fail = provider_connection_test_payload(
         config,
         MutationParams({"provider": "custom", "apiBase": "https://broken.test/v1"}),
@@ -486,15 +465,12 @@ def test_provider_connection_probe_supports_drafts_saved_keys_anthropic_local_an
     assert server_fail["status"] == "error"
     assert "502" in (server_fail["message"] or "")
 
-    # Missing API key for cloud provider returns not_configured without calling upstream
     missing_key = provider_connection_test_payload(config, MutationParams({"provider": "deepseek"}), http_get=fake_get)
     assert missing_key["ok"] is False
     assert missing_key["status"] == "not_configured"
 
-    # Unsupported provider returns unsupported
     unsupported = provider_connection_test_payload(config, MutationParams({"provider": "bedrock"}), http_get=fake_get)
     assert unsupported["ok"] is False
     assert unsupported["status"] == "unsupported"
 
-    # Never mutates config
     assert config.model_dump() == before

@@ -56,7 +56,6 @@ WINDOWS_COORDINATION_TESTS = (
     "tests/test_update_stop.py",
 )
 
-# Files whose change can affect every Python test or the CI execution contract.
 FULL_SUITE_PATTERNS = (
     ".github/workflows/*",
     "pyproject.toml",
@@ -78,7 +77,6 @@ FULL_SUITE_PATTERNS = (
     "nanobot/bus/events.py",
 )
 
-# Non-Python or non-test-relevant paths that cannot affect Python test outcomes.
 IGNORED_NON_PYTHON_PATTERNS = (
     "docs/*",
     ".agent/*",
@@ -103,7 +101,6 @@ IGNORED_NON_PYTHON_PATTERNS = (
     "tests/fixtures/sigstore/LICENSE",
 )
 
-# Explicit mappings for non-.py files that Python tests read directly.
 EXPLICIT_DATA_TEST_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("scripts/install.sh", ("tests/test_install_scripts.py",)),
     ("scripts/install.ps1", ("tests/test_install_scripts.py",)),
@@ -152,7 +149,6 @@ def _module_name_for_path(rel: str) -> str | None:
 
 
 def discover_python_files(root: Path) -> tuple[list[str], dict[str, str], dict[str, str]]:
-    """Return (all_py_rel_paths, module_to_path, path_to_module)."""
     paths: list[str] = []
     for base in ("nanobot", "tests", "scripts"):
         base_dir = root / base
@@ -177,7 +173,6 @@ def discover_python_files(root: Path) -> tuple[list[str], dict[str, str], dict[s
 
 
 def _resolve_module(name: str, mod_to_path: dict[str, str]) -> str | None:
-    """Resolve a dotted module or symbol reference to its owning .py file."""
     current = name
     while current:
         if current in mod_to_path:
@@ -198,7 +193,6 @@ def _is_type_checking_guard(node: ast.If) -> bool:
 
 
 def _walk_runtime_nodes(tree: ast.AST):
-    """Yield AST nodes outside ``if TYPE_CHECKING:`` blocks."""
     stack: list[ast.AST] = [tree]
     while stack:
         node = stack.pop()
@@ -212,7 +206,6 @@ def _walk_runtime_nodes(tree: ast.AST):
 def _extract_barrel_exports(
     rel: str, tree: ast.AST, current_mod: str | None, mod_to_path: dict[str, str],
 ) -> dict[str, str]:
-    """Extract symbol -> target file mapping for ``__init__.py`` barrels."""
     if not (rel.endswith("/__init__.py") and current_mod):
         return {}
     exports: dict[str, str] = {}
@@ -231,7 +224,6 @@ def _extract_barrel_exports(
         return _resolve_module(target_mod, mod_to_path)
 
     for node in _walk_runtime_nodes(tree):
-        # Lazy export dict literals like _EXPORTS = {"AgentLoop": "nanobot.agent.loop"}
         if isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict):
             for key, val in zip(node.value.keys, node.value.values, strict=False):
                 if not (isinstance(key, ast.Constant) and isinstance(key.value, str)):
@@ -249,7 +241,6 @@ def _extract_barrel_exports(
                     resolved = resolve_target(val.elts[0].value)
                     if resolved and resolved != rel:
                         exports[key.value] = resolved
-        # Direct re-exports: from .sub import Foo
         elif isinstance(node, ast.ImportFrom):
             base_dotted: str | None = None
             if node.level > 0:
@@ -277,7 +268,6 @@ def _extract_dependencies(
     mod_to_path: dict[str, str],
     barrel_exports: dict[str, dict[str, str]],
 ) -> set[str]:
-    """Extract runtime repo .py dependencies of `rel`, resolving barrel symbols."""
     deps: set[str] = set()
     is_pkg_init = rel.endswith("/__init__.py") or rel == "__init__.py"
     pkg_parts = (current_mod.split(".") if current_mod else []) if is_pkg_init else (
@@ -298,13 +288,10 @@ def _extract_dependencies(
                     deps.add(base_file)
                 deps.update(t for t in exports.values() if t != rel)
                 continue
-            # Prefer exact submodule (e.g. from nanobot.channels import discord).
             sub_file = mod_to_path.get(f"{base_mod}.{name}")
             if sub_file and sub_file != rel:
                 deps.add(sub_file)
                 continue
-            # If base is a barrel that maps this exact symbol, link directly to
-            # the owning module rather than coupling to unrelated barrel siblings.
             if name in exports:
                 target = exports[name]
                 if target != rel:
@@ -329,8 +316,6 @@ def _extract_dependencies(
             elif node.module:
                 add_from_import(node.module, [a.name for a in node.names])
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            # Inside a barrel __init__.py, skip string-literal export table entries
-            # (already mapped by symbol in barrel_exports).
             if is_pkg_init and rel in barrel_exports:
                 continue
             val = node.value
@@ -341,7 +326,6 @@ def _extract_dependencies(
 
 
 def build_reverse_graph(root: Path = ROOT) -> tuple[dict[str, set[str]], list[str]]:
-    """Build dependency -> dependents adjacency map and sorted list of all test files."""
     all_py, mod_to_path, path_to_mod = discover_python_files(root)
     trees: dict[str, ast.AST] = {}
     barrel_exports: dict[str, dict[str, str]] = {}
@@ -364,7 +348,6 @@ def build_reverse_graph(root: Path = ROOT) -> tuple[dict[str, set[str]], list[st
         for dep in _extract_dependencies(rel, tree, path_to_mod.get(rel), mod_to_path, barrel_exports):
             reverse[dep].add(rel)
 
-    # Subdirectory conftest.py affects every test file underneath that directory.
     for rel in all_py:
         if rel.endswith("/conftest.py"):
             prefix = rel.removesuffix("conftest.py")
@@ -372,9 +355,6 @@ def build_reverse_graph(root: Path = ROOT) -> tuple[dict[str, set[str]], list[st
                 if test.startswith(prefix):
                     reverse[rel].add(test)
 
-    # Audited dynamic plugin / registry contract test edges:
-    # Link plugins directly to their own + domain contract tests instead of
-    # cascading back through the global plugin loader / CLI entrypoint.
     channel_contract_tests = [t for t in all_tests if t.startswith("tests/channels/")]
     provider_contract_tests = [
         t for t in all_tests
@@ -462,7 +442,6 @@ def analyze_impact(
     max_ratio: float = 0.50,
     graph: tuple[dict[str, set[str]], list[str]] | None = None,
 ) -> dict[str, object]:
-    """Select exact affected Python test files or fall back conservatively to full."""
     reverse, all_tests = graph if graph is not None else build_reverse_graph(root)
     all_tests_set = set(all_tests)
     normalized = sorted({p.replace("\\", "/") for p in changed_paths if p})
@@ -520,16 +499,6 @@ def analyze_impact(
                 normalized,
             )
 
-        # Production or helper Python file:
-        # - When the runtime coverage-context map from main has exact execution
-        #   edges for `path`, use those (capturing every direct and indirect
-        #   A -> B -> C runtime caller, including importlib/DI/monkeypatch,
-        #   without false cascades through multi-backend factories) UNION:
-        #     * direct test importers of `path`,
-        #     * cov_map entries of low-fanout direct importers (catching
-        #       top-level constant re-binds like `from A import CONST`).
-        # - Otherwise (new file or cold cache), compute the full conservative
-        #   static transitive reverse closure (A -> B -> C -> test_c.py).
         if path.startswith("nanobot/"):
             python_prod_changed = True
         file_tests: set[str] = set()
@@ -545,8 +514,6 @@ def analyze_impact(
                         file_tests.add(dependent)
                 else:
                     direct_mods.append(dependent)
-                    # Include tests executing direct non-hub importers to cover
-                    # module-level constant/type imports from `path`.
                     if len(reverse.get(dependent, ())) <= 15:
                         affected_modules.add(dependent)
                         for cov_test in cov_map.get(dependent, ()):
@@ -604,7 +571,6 @@ def analyze_impact(
             },
         }
 
-    # Always include lightweight architecture contract tests on any nanobot/ change.
     if python_prod_changed:
         selected_tests.update(t for t in all_tests if t.startswith("tests/architecture/"))
 

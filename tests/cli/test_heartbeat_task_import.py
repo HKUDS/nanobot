@@ -1,5 +1,3 @@
-"""A legacy workspace gets one independent, ordinary scheduled background check."""
-
 import json
 from uuid import NAMESPACE_URL, uuid5
 
@@ -162,7 +160,6 @@ async def test_disabled_source_is_an_ordinary_paused_job(workspace, opt_out, mon
     cron = service(config)
     if opt_out == "config":
         path.write_text(json.dumps({"gateway": {"heartbeat": {"enabled": False, "intervalS": 5}}}), encoding="utf-8")
-        # WebUI setup can save the profile before starting the gateway.
         profile, _ = load_config_for_setup(path)
         assert "heartbeat" not in profile.gateway.model_dump()
         save_config(profile, path)

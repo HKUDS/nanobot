@@ -38,17 +38,14 @@ def _mock_reaction_create_response(reaction_id: str = "reaction_001", success: b
 
 class TestReactionOperations:
     def test_add_reaction_sync_outcomes(self):
-        # Returns reaction_id on success.
         ch = _make_channel()
         ch._client.im.v1.message_reaction.create.return_value = _mock_reaction_create_response("rx_42")
         assert ch._add_reaction_sync("om_001", "THUMBSUP") == "rx_42"
 
-        # Returns None when response fails.
         ch = _make_channel()
         ch._client.im.v1.message_reaction.create.return_value = _mock_reaction_create_response(success=False)
         assert ch._add_reaction_sync("om_001", "THUMBSUP") is None
 
-        # Returns None when response succeeds but data is None.
         ch = _make_channel()
         resp = MagicMock()
         resp.success.return_value = True
@@ -56,7 +53,6 @@ class TestReactionOperations:
         ch._client.im.v1.message_reaction.create.return_value = resp
         assert ch._add_reaction_sync("om_001", "THUMBSUP") is None
 
-        # Returns None on exception.
         ch = _make_channel()
         ch._client.im.v1.message_reaction.create.side_effect = RuntimeError("network error")
         assert ch._add_reaction_sync("om_001", "THUMBSUP") is None
@@ -72,7 +68,6 @@ class TestReactionOperations:
         assert await ch._add_reaction("om_001", "THUMBSUP") is None
 
     def test_remove_reaction_sync_outcomes(self):
-        # Calls delete on success.
         ch = _make_channel()
         resp = MagicMock()
         resp.success.return_value = True
@@ -80,7 +75,6 @@ class TestReactionOperations:
         ch._remove_reaction_sync("om_001", "rx_42")
         ch._client.im.v1.message_reaction.delete.assert_called_once()
 
-        # Handles API failure gracefully.
         ch = _make_channel()
         resp = MagicMock()
         resp.success.return_value = False
@@ -90,7 +84,6 @@ class TestReactionOperations:
         ch._remove_reaction_sync("om_001", "rx_42")
         ch._client.im.v1.message_reaction.delete.assert_called_once()
 
-        # Handles exception gracefully.
         ch = _make_channel()
         ch._client.im.v1.message_reaction.delete.side_effect = RuntimeError("network error")
         ch._remove_reaction_sync("om_001", "rx_42")
@@ -113,7 +106,6 @@ class TestReactionOperations:
 class TestStreamEndReactionCleanup:
     @pytest.mark.asyncio
     async def test_stream_buffers_and_non_final_delta_preserve_reactions(self):
-        # Stream buffers are scoped by message_id rather than chat_id.
         ch = _make_channel()
         ch._create_streaming_card_sync = MagicMock(return_value=None)
         await ch.send_delta("oc_chat1", "first", metadata={"message_id": "om_first"})
@@ -122,7 +114,6 @@ class TestStreamEndReactionCleanup:
         assert ch._stream_bufs["om_second"].text == "second"
         assert "oc_chat1" not in ch._stream_bufs
 
-        # Non-final delta does not remove reaction or add done_emoji.
         ch = _make_channel()
         ch._reaction_ids["om_001"] = "rx_42"
         ch._create_streaming_card_sync = MagicMock(return_value=None)
@@ -136,7 +127,6 @@ class TestStreamEndReactionCleanup:
         assert ch._stream_bufs["om_001"].text == "more text"
         assert "oc_chat1" not in ch._stream_bufs
 
-        # Missing message_id on stream_end does not remove unrelated reactions.
         ch = _make_channel()
         ch._reaction_ids["om_001"] = "rx_42"
         ch._remove_reaction = AsyncMock()
@@ -144,7 +134,6 @@ class TestStreamEndReactionCleanup:
         ch._remove_reaction.assert_not_awaited()
         assert ch._reaction_ids == {"om_001": "rx_42"}
 
-        # Missing tracked reaction_id on stream_end is a no-op.
         ch = _make_channel()
         ch._remove_reaction = AsyncMock()
         await ch.send_delta("oc_chat1", "", metadata={"message_id": "om_001"}, stream_end=True)
@@ -152,7 +141,6 @@ class TestStreamEndReactionCleanup:
 
     @pytest.mark.asyncio
     async def test_stream_end_and_resuming_reaction_lifecycle(self):
-        # Removes only the finished message's reaction on stream_end.
         ch = _make_channel()
         ch._reaction_ids.update({"om_001": "rx_42", "om_other": "rx_other"})
         ch._remove_reaction = AsyncMock()
@@ -160,7 +148,6 @@ class TestStreamEndReactionCleanup:
         ch._remove_reaction.assert_awaited_once_with("om_001", "rx_42")
         assert ch._reaction_ids == {"om_other": "rx_other"}
 
-        # Resuming stream_end keeps the reaction and suppresses done_emoji until final stream_end.
         ch = _make_channel()
         ch.config.done_emoji = "DONE"
         ch._reaction_ids.update({"om_001": "rx_42", "om_other": "rx_other"})

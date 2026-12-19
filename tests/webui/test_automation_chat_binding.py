@@ -336,7 +336,7 @@ async def test_real_gateway_move_run_reload_and_previous_result(tmp_path, target
         assert cron_run_response(cron.store_path.parent / "runs", moved, old_run) == "Synthetic result"
         assert not (await mutate(client, values, job.id))["ok"]
         await run_and_report()
-        assert target["title"] not in json.dumps(requests[-2])  # isolated child
+        assert target["title"] not in json.dumps(requests[-2])
         assert target["title"] in json.dumps(requests[-1])
         assert "Daily report" not in json.dumps(requests[-1])
         outgoing = []

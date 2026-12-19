@@ -56,8 +56,6 @@ def smoke(executable: Path | None = None, *, cwd: Path = ROOT) -> float:
     if os.name != "nt":
         raise SystemExit("ConPTY smoke test requires Windows")
 
-    # PyWinPTY's high-level reader otherwise blocks when ConPTY has no new
-    # bytes, preventing bounded CI assertions.
     os.environ["PYWINPTY_BLOCK"] = "0"
     from winpty import PtyProcess  # type: ignore[import-not-found]
     from winpty.enums import Backend  # type: ignore[import-not-found]
@@ -77,8 +75,6 @@ def smoke(executable: Path | None = None, *, cwd: Path = ROOT) -> float:
         "NANOBOT_TUI_VERSION": "test",
         "NANOBOT_TUI_ACCESS": "workspace access",
         "NANOBOT_TUI_THEME": "dark",
-        # Headless ConPTY has no terminal emulator to answer optional OSC 66
-        # width probes. Keep this smoke test focused on application behavior.
         "OPENTUI_FORCE_EXPLICIT_WIDTH": "false",
     }
     env.pop("HERDR_ENV", None)
@@ -109,8 +105,6 @@ def smoke(executable: Path | None = None, *, cwd: Path = ROOT) -> float:
         if "\x1b[18;" not in resized or ";42H" not in resized:
             raise AssertionError("TUI did not repaint to the resized ConPTY dimensions")
 
-        # Ctrl+C clears the draft. The local exit command must still work while
-        # the intentionally unavailable gateway has not attached a chat.
         process.sendcontrol("c")
         output.append(_read(process, 0.2))
         process.write("exit\r")

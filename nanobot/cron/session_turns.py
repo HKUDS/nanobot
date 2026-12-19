@@ -4,7 +4,6 @@ from nanobot.cron.types import CronJob
 
 
 def is_bound_cron_job(job: CronJob) -> bool:
-    """True for session-bound cron jobs with complete delivery context."""
     payload = job.payload
     return (
         payload.kind == "agent_turn"

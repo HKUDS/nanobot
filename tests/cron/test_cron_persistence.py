@@ -1,11 +1,3 @@
-"""Persistence tests for ``nanobot.cron.service.CronService``.
-
-These tests target the specific failure mode where a corrupt or partially
-written ``jobs.json`` would silently turn into an empty job list on the next
-start, deleting every scheduled job.  See ``fix(cron): atomic write for
-jobs.json + don't silently overwrite corrupt store``.
-"""
-
 from __future__ import annotations
 
 import errno
@@ -21,11 +13,6 @@ from nanobot.cron.types import CronJob, CronPayload, CronSchedule
 
 
 def _seeded_store(tmp_path: Path) -> tuple[CronService, Path]:
-    """Build a service with one persisted job on disk and return both the
-    service and the resolved store path.  Adds the job via the action log
-    (the path used when the service is not running) and then triggers a
-    merge so ``jobs.json`` is written, mirroring the persisted on-disk
-    state seen in production."""
     store_path = tmp_path / "cron" / "jobs.json"
     service = CronService(store_path)
     service.add_job(
@@ -68,9 +55,6 @@ def _system_job(job_id: str = "dream") -> CronJob:
 def test_atomic_save_failure_safety_and_round_trip(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Atomic writes leave no stray temp files, preserve prior ``jobs.json`` on
-    failure, tolerate unsupported directory fsync, and survive reload."""
-    # Atomic save leaves no temp files behind
     atomic_dir = tmp_path / "atomic"
     atomic_dir.mkdir()
     service, store_path = _seeded_store(atomic_dir)
@@ -80,7 +64,6 @@ def test_atomic_save_failure_safety_and_round_trip(
     tmp_files = list(store_path.parent.glob("*.tmp"))
     assert tmp_files == [], f"unexpected temp files left behind: {tmp_files}"
 
-    # Failed temp-file write preserves existing jobs.json intact
     fail_dir = tmp_path / "fail_write"
     fail_dir.mkdir()
     service, store_path = _seeded_store(fail_dir)
@@ -98,14 +81,12 @@ def test_atomic_save_failure_safety_and_round_trip(
             service._save_store()
     assert store_path.read_bytes() == original
 
-    # Unsupported directory fsync (EINVAL) is ignored cleanly
     fsync_dir = tmp_path / "fsync"
     fsync_dir.mkdir()
     fsync_store = fsync_dir / "cron" / "jobs.json"
     dir_fd = 987654
 
     def fake_open(path: str, flags: int) -> int:
-        # Windows I/O uses an extended path to this same directory.
         assert Path(path).samefile(fsync_store.parent)
         return dir_fd
 
@@ -124,7 +105,6 @@ def test_atomic_save_failure_safety_and_round_trip(
     assert fsync_store.read_text(encoding="utf-8") == '{"version": 1, "jobs": []}'
     assert list(fsync_store.parent.glob("*.tmp")) == []
 
-    # Round-trip survives add -> reload across fresh CronService instances
     rt_dir = tmp_path / "round_trip"
     rt_dir.mkdir()
     rt_store = rt_dir / "cron" / "jobs.json"
@@ -143,7 +123,6 @@ def test_atomic_save_failure_safety_and_round_trip(
 def test_action_log_recovery_on_save_and_cleanup_failures(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Action log survives failed store save for add, update, and delete
     for operation in ("add", "update", "delete"):
         case_dir = tmp_path / f"op_{operation}"
         case_dir.mkdir()
@@ -187,7 +166,6 @@ def test_action_log_recovery_on_save_and_cleanup_failures(
         assert action_path.read_bytes() == b"", operation
         assert [(j.id, j.name) for j in CronService(store_path).list_jobs(include_disabled=True)] == expected, operation
 
-    # Saved actions can be replayed idempotently if action log cleanup fails
     cleanup_dir = tmp_path / "cleanup_fail"
     cleanup_dir.mkdir()
     writer, store_path = _seeded_store(cleanup_dir)
@@ -231,7 +209,6 @@ def test_action_log_recovery_on_save_and_cleanup_failures(
 async def test_start_and_run_job_corrupt_store_recovery_and_running_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # start() reports recovery path with or without backup rename permission
     for rename_denied in (False, True):
         case_dir = tmp_path / f"start_denied_{rename_denied}"
         case_dir.mkdir()
@@ -260,7 +237,6 @@ async def test_start_and_run_job_corrupt_store_recovery_and_running_state(
             backup, = store_path.parent.glob("jobs.json.corrupt-*")
             assert str(backup) in message
 
-    # run_job() restores _running=False when stopped and backs up corrupt store
     stopped_dir = tmp_path / "run_stopped"
     stopped_dir.mkdir()
     store_path = _corrupt_store(stopped_dir)
@@ -270,7 +246,6 @@ async def test_start_and_run_job_corrupt_store_recovery_and_running_state(
     assert service._running is False
     _assert_single_corrupt_backup(store_path)
 
-    # run_job() preserves _running=True when already running
     running_dir = tmp_path / "run_running"
     running_dir.mkdir()
     store_path = _corrupt_store(running_dir)
@@ -284,8 +259,6 @@ async def test_start_and_run_job_corrupt_store_recovery_and_running_state(
 
 
 def test_public_apis_corrupt_store_error_handling(tmp_path: Path) -> None:
-    """Public APIs and running ``add_job`` report the corrupt store explicitly
-    instead of leaking ``AttributeError`` when the first load fails."""
     api_cases: list[tuple[str, Callable[[CronService], object]]] = [
         ("list_jobs", lambda service: service.list_jobs()),
         ("get_job", lambda service: service.get_job("missing")),
@@ -308,7 +281,6 @@ def test_public_apis_corrupt_store_error_handling(tmp_path: Path) -> None:
         assert str(store_path) in str(exc_info.value), api_name
         _assert_single_corrupt_backup(store_path)
 
-    # Running service add_job also raises a clear error and backs up corrupt store
     add_dir = tmp_path / "running_add"
     add_dir.mkdir()
     store_path = _corrupt_store(add_dir)
@@ -345,7 +317,6 @@ def test_busy_snapshot_is_not_quarantined_as_corrupt(tmp_path: Path, monkeypatch
 
 
 def test_corrupt_store_offline_add_and_in_memory_snapshot(tmp_path: Path) -> None:
-    # Stopped-service add_job appends to action log without loading or backing up corrupt store
     offline_dir = tmp_path / "offline_add"
     offline_dir.mkdir()
     store_path = _corrupt_store(offline_dir)
@@ -367,7 +338,6 @@ def test_corrupt_store_offline_add_and_in_memory_snapshot(tmp_path: Path) -> Non
     assert len(actions) == 1
     assert json.loads(actions[0])["action"] == "add"
 
-    # Loaded service keeps serving its in-memory snapshot if disk becomes corrupt
     snapshot_dir = tmp_path / "snapshot"
     snapshot_dir.mkdir()
     service, store_path = _seeded_store(snapshot_dir)

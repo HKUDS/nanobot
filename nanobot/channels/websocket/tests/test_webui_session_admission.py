@@ -126,7 +126,6 @@ async def _open_runtime(root: Path) -> AsyncIterator[_Runtime]:
 async def test_webui_session_routing_mcp_rename_and_model_command_visibility(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Routed session execution isolates per-chat sessions and marks webui metadata
     async with _open_runtime(tmp_path / "routing") as runtime:
         for chat_id in ("chat-a", "chat-b"):
             message = await runtime.message(chat_id)
@@ -140,7 +139,6 @@ async def test_webui_session_routing_mcp_rename_and_model_command_visibility(
             assert session.metadata["webui"] is True
         assert runtime.provider.calls == 2
 
-    # The title hint names the operation, so the agent can call it without a search.
     async with _open_runtime(tmp_path / "mcp-rename") as runtime:
         register_nanobot_op_tools(runtime.loop.tools, runtime.sessions, runtime.bus)
         tool = "mcp_nanobot_op_rename_session"
@@ -178,7 +176,6 @@ async def test_webui_session_routing_mcp_rename_and_model_command_visibility(
                        and frame.get("chat_id") == alias for frame in runtime.connection.sent)
             assert await runtime.sessions.state.read(webui_session_key(alias)) is None
 
-    # Preset draft appears in session history only after the first real prompt
     async with _open_runtime(tmp_path / "preset-draft") as runtime:
         async def send(text: str, turn_id: str) -> list[str]:
             message = await runtime.message("draft", text, turn_id=turn_id)
@@ -192,7 +189,6 @@ async def test_webui_session_routing_mcp_rename_and_model_command_visibility(
         assert runtime.provider.calls == 1
         assert await send("/model missing", "webui-system:existing") == ["websocket:draft"]
 
-    # Existing session preview ignores picker switches but includes typed /model commands
     async with _open_runtime(tmp_path / "model-preview") as runtime:
         chat = "existing"
         key = f"websocket:{chat}"
@@ -215,7 +211,6 @@ async def test_webui_session_routing_mcp_rename_and_model_command_visibility(
 async def test_trigger_control_delivery_idle_and_during_active_stream(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # New-chat trigger control is delivered without creating conversation history
     async with _open_runtime(tmp_path / "trigger-idle") as runtime:
         store = runtime.loop.local_trigger_store = LocalTriggerStore(runtime.sessions.workspace)
         project = tmp_path / "project"
@@ -242,7 +237,6 @@ async def test_trigger_control_delivery_idle_and_during_active_stream(
         }}
         assert live["text"].endswith(store.command_for(trigger.id))
         assert not any(e["event"] == "user_message" for e in frames)
-        # The idle session worker emits a separate turn_end. Neither it nor the receipt is history.
         assert any(e["event"] == "turn_end" for e in frames)
         assert await runtime.sessions.state.project_history(msg.session_key, lambda history: build_webui_thread_response(
             msg.session_key, history=history,
@@ -253,7 +247,6 @@ async def test_trigger_control_delivery_idle_and_during_active_stream(
         assert not row["preview"] and not row["title"]
         assert runtime.provider.calls == 0
 
-    # Trigger receipt during an active stream does not complete or replace its owner turn
     async with _open_runtime(tmp_path / "trigger-streaming") as runtime:
         streaming, resume = asyncio.Event(), asyncio.Event()
 
@@ -296,7 +289,6 @@ async def test_trigger_control_delivery_idle_and_during_active_stream(
 async def test_session_admission_rejection_rollback_and_temporary_chat_generation(
     history, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Replaced execution sessions (reset or deleted) reject already-accepted input
     for operation in ("reset", "delete"):
         async with _open_runtime(tmp_path / f"replaced-{operation}") as runtime:
             message = await runtime.message("chat-stale")
@@ -312,7 +304,6 @@ async def test_session_admission_rejection_rollback_and_temporary_chat_generatio
             remaining = await runtime.sessions.state.read(key)
             assert remaining is None or remaining.messages == [], f"operation={operation}"
 
-    # Failed transport admission removes newly created sessions
     async with _open_runtime(tmp_path / "failed-admission") as runtime:
         async def reject(message: InboundMessage) -> None:
             raise RuntimeError("queue unavailable")
@@ -323,7 +314,6 @@ async def test_session_admission_rejection_rollback_and_temporary_chat_generatio
                 await runtime.message("chat-rejected")
             assert await runtime.sessions.state.list_sessions() == []
 
-    # Temporary chat retains its own generation and drops queued input after discard
     async with _open_runtime(tmp_path / "temporary-chat") as runtime:
         state = runtime.sessions.state
         retired = await state.get("unified:default")
@@ -357,7 +347,6 @@ async def test_session_admission_rejection_rollback_and_temporary_chat_generatio
 async def test_active_dialogues_access_ordering(
     tmp_path: Path, key: str,
 ) -> None:
-    # Shared active dialogue ordering and denial of untrusted, transient, or archived keys
     async with _open_runtime(tmp_path / "active-dialogues") as runtime:
         channel, first, second, generic = runtime.channel, runtime.connection, _Connection(), _Connection()
         channel._webui_connections.add(second)
@@ -425,7 +414,6 @@ async def test_active_dialogues_access_ordering(
 
 
 async def test_active_dialogues_restart_and_expiry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # Panel persistence across restart, no wide catalog scans, expiry and readmission ordering
     async with _open_runtime(tmp_path / "panel-restart") as runtime:
         from nanobot.webui import active_dialogue_feed as panel
 
@@ -467,8 +455,6 @@ async def test_active_dialogues_restart_and_expiry(tmp_path: Path, monkeypatch: 
             await feed.command(client, {'type': 'update_active_dialogue', 'key': a, 'viewed': True})
             assert [row['key'] for row in events[-1]] == [b, a]
 
-            # Pinning moves a topic ahead of unpinned rows without changing its sequence,
-            # persists across restart, survives overnight TTL expiry, and clears on unpin.
             await feed.command(client, {'type': 'update_active_dialogue', 'key': a, 'pinned': True})
             assert [(row['key'], row['pinned']) for row in events[-1]] == [(a, True), (b, False)]
             a_seq = events[-1][0]['sequence']
@@ -478,21 +464,18 @@ async def test_active_dialogues_restart_and_expiry(tmp_path: Path, monkeypatch: 
             await feed.command(client, {'type': 'update_active_dialogue', 'key': a, 'pinned': True})
             assert [(row['key'], row['pinned']) for row in events[-1]] == [(a, True), (b, False)]
 
-            now += panel.VIEW_MS * 2  # Overnight (16h): unpinned b expires, pinned a stays.
+            now += panel.VIEW_MS * 2
             feed = restart()
             await feed.command(client, {'type': 'get_active_dialogues'})
             assert [(row['key'], row['pinned']) for row in events[-1]] == [(a, True)]
 
-            # New admissions still get strictly higher sequence numbers even when a pinned row is first.
             await feed.command(client, {'type': 'update_active_dialogue', 'key': b, 'viewed': True})
             assert [(row['key'], row['pinned']) for row in events[-1]] == [(a, True), (b, False)]
             assert events[-1][1]['sequence'] > events[-1][0]['sequence']
 
-            # Unpinning an expired overnight topic removes it immediately.
             await feed.command(client, {'type': 'update_active_dialogue', 'key': a, 'pinned': False})
             assert [(row['key'], row['pinned']) for row in events[-1]] == [(b, False)]
 
-            # Legacy persisted slots without "pinned" load cleanly as pinned=False.
             legacy = json.loads(path.read_text(encoding='utf-8'))
             for slot in legacy:
                 slot.pop('pinned', None)
@@ -507,8 +490,6 @@ _TOPIC = f"telegram:{_TELEGRAM_CHAT}:topic:17"
 
 
 class _TelegramIngress(BaseChannel):
-    """Use the adapter admission seam with an actual topic key and no platform credentials."""
-
     name = "telegram"
 
     async def start(self) -> None:
@@ -700,7 +681,6 @@ async def test_shared_channel_tool_round_does_not_inject_other_channel_and_locks
     alias = channel_session_chat_id(_TOPIC)
     assert alias is not None
 
-    # Concurrent duplicate retries on a channel alias must serialize on the per-chat lock.
     first_check = asyncio.Event()
     release_check = asyncio.Event()
     original_check = runtime.channel._commands._channel_generation
@@ -727,7 +707,6 @@ async def test_shared_channel_tool_round_does_not_inject_other_channel_and_locks
     assert runtime.bus.inbound_size == 0
     clear_websocket_turns(alias)
 
-    # An input from another channel arriving during a tool round must wait as its own turn.
     tool_entered, release_tool = asyncio.Event(), asyncio.Event()
     list_dir_tool = runtime.loop.tools.get("list_dir")
     assert list_dir_tool is not None
@@ -770,7 +749,6 @@ async def test_shared_channel_tool_round_does_not_inject_other_channel_and_locks
     await asyncio.wait_for(asyncio.gather(*tasks), timeout=5)
 
     assert len(round_inputs) == 3
-    # Round 2 completes the first turn without injecting the other channel's prompt.
     assert all(second_text not in text for text in round_inputs[1])
     assert any(second_text in text for text in round_inputs[2])
     answers: dict[str, tuple[str, str]] = {}

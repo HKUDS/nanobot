@@ -1,10 +1,3 @@
-"""Tests for cross-platform shell execution.
-
-Verifies that ExecTool selects the correct shell, environment, path-append
-strategy, and sandbox behaviour per platform — without actually running
-platform-specific binaries (all subprocess calls are mocked).
-"""
-
 import asyncio
 import os
 import re
@@ -25,8 +18,6 @@ _WINDOWS_ENV_KEYS = {
 
 
 class _CompletedProcess:
-    """A finished subprocess with the stream/wait protocol used by the collector."""
-
     def __init__(self, stdout: bytes, stderr: bytes = b"", returncode: int = 0) -> None:
         self.pid = 12345
         self.returncode = returncode
@@ -201,7 +192,6 @@ class TestSpawnWindows:
 
     @pytest.mark.asyncio
     async def test_shell_selection_wrapping_utf8_and_cmd_passthrough(self):
-        # Single-line uses PowerShell with DEVNULL stdin, cwd, and env
         single_env = {"COMSPEC": r"C:\Windows\system32\cmd.exe", "PATH": "/usr/bin"}
         with patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec:
             mock_exec.return_value = AsyncMock()
@@ -216,7 +206,6 @@ class TestSpawnWindows:
         assert kwargs["cwd"] == r"C:\work"
         assert kwargs["env"] == single_env
 
-        # Multiline uses PowerShell and preserves cwd and env
         with patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec:
             mock_exec.return_value = AsyncMock()
             await processes.spawn_process_tree(
@@ -232,7 +221,6 @@ class TestSpawnWindows:
         assert kwargs["cwd"] == r"C:\work"
         assert kwargs["env"] == {"PATH": ""}
 
-        # Explicit cmd.exe uses raw shell string
         cmd_env = {"COMSPEC": r"C:\Windows\system32\cmd.exe", "PATH": ""}
         with patch("asyncio.create_subprocess_shell", new_callable=AsyncMock) as mock_shell:
             mock_shell.return_value = AsyncMock()
@@ -244,7 +232,6 @@ class TestSpawnWindows:
         assert mock_shell.call_args[1]["cwd"] == r"C:\work"
         assert mock_shell.call_args[1]["env"] == cmd_env
 
-        # PowerShell preserves last native exit code and configures UTF-8 I/O
         with patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec:
             mock_exec.return_value = AsyncMock()
             await processes.spawn_process_tree("cmd /c exit 7", r"C:\work", {"PATH": ""})
@@ -263,7 +250,6 @@ class TestSpawnWindows:
         ) in utf8_cmd
         assert "$PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'" in utf8_cmd
 
-        # Quoted Windows executables with and without arguments get & call operator
         for quoted_cmd in (
             r'"D:\Program Files\Python\python.exe" -u -c "print(1)"',
             r'"D:\Program Files\Git\cmd\git.exe"',
@@ -273,7 +259,6 @@ class TestSpawnWindows:
                 await processes.spawn_process_tree(quoted_cmd, r"C:\work", {"PATH": ""})
             assert f"\n& {quoted_cmd}\n" in mock_exec.call_args[0][-1], quoted_cmd
 
-        # Prefers pwsh when both pwsh and powershell are available
         def fake_which(command):
             if command == "pwsh":
                 return r"C:\Program Files\PowerShell\7\pwsh.exe"
@@ -342,7 +327,6 @@ class TestPathAppendPlatform:
 
     @pytest.mark.asyncio
     async def test_windows_path_prepend_and_append_modifies_env(self):
-        # Append onto default Windows PATH
         captured_env: dict[str, str] = {}
 
         async def capture_spawn(
@@ -361,7 +345,6 @@ class TestPathAppendPlatform:
             await ExecTool(path_append=r"C:\tools\bin").execute(command="dir")
         assert captured_env["PATH"].endswith(r";C:\tools\bin")
 
-        # Prepend and append preserve order around base PATH
         with (
             patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
             patch("nanobot.agent.tools.shell.os.pathsep", ";"),
@@ -380,7 +363,6 @@ class TestSandboxPlatform:
     @pytest.mark.asyncio
     async def test_sandbox_windows_skip_and_unix_launch_binds(self, tmp_path):
         for backend in ("bwrap", "seatbelt"):
-            # Skipped on Windows
             with (
                 patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
                 patch.object(
@@ -393,7 +375,6 @@ class TestSandboxPlatform:
             assert "ok" in result, backend
             assert backend not in mock_spawn.call_args[0][0]
 
-            # Unix launch uses trusted launcher and configured RO/RW binds
             case_dir = tmp_path / backend
             case_dir.mkdir()
             trusted_bin = case_dir / "trusted-bin"
@@ -448,7 +429,6 @@ class TestExecuteEndToEnd:
             (None, asyncio.subprocess.DEVNULL),
             (1000, asyncio.subprocess.PIPE),
         ):
-            # Windows full path
             mock_proc = _CompletedProcess(b"hello world\r\n")
             job = MagicMock(spec=_FakeWindowsJob)
             job.creation_flags = 0x4
@@ -468,7 +448,6 @@ class TestExecuteEndToEnd:
             job.release.assert_called_once_with()
             job.terminate.assert_not_called()
 
-            # Unix full path
             unix_proc = _CompletedProcess(b"hello world\n")
             with (
                 patch("nanobot.agent.tools.shell._IS_WINDOWS", False),
@@ -483,7 +462,6 @@ class TestExecuteEndToEnd:
             assert "session_id:" not in result
             assert mock_spawn.call_args.kwargs.get("stdin", asyncio.subprocess.DEVNULL) == stdin
 
-        # Defaults to non-login shell unless login=True
         captured_login: list[bool | None] = []
 
         async def capture_spawn(
@@ -559,7 +537,6 @@ class TestResolveShellWindows:
 
     @pytest.mark.asyncio
     async def test_resolves_allowed_and_rejected_windows_shells(self):
-        # PowerShell accepted
         with (
             patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
             patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec,
@@ -574,7 +551,6 @@ class TestResolveShellWindows:
         assert "powershell" in ps_args[0].lower()
         assert "-NonInteractive" in ps_args
 
-        # cmd accepted
         with (
             patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
             patch("asyncio.create_subprocess_shell", new_callable=AsyncMock) as mock_shell,
@@ -587,7 +563,6 @@ class TestResolveShellWindows:
         assert '"a & b"' in cmd_result
         assert mock_shell.call_args[0] == ('echo "a & b"',)
 
-        # bash rejected on Windows
         with patch("nanobot.agent.tools.shell._IS_WINDOWS", True):
             bash_result = await ExecTool().execute(command="echo hello", shell="bash")
         assert "Error: unsupported shell" in bash_result
@@ -625,17 +600,14 @@ class TestWindowsRealExec:
 
     @pytest.mark.asyncio
     async def test_real_windows_cmd_exit_code_and_powershell_utf8(self, tmp_path):
-        # Explicit cmd preserves embedded quotes
         cmd_result = await self._execute(command='echo "a & b"', shell="cmd", timeout=10)
         assert '"a & b"' in cmd_result
         assert r'\"a & b\"' not in cmd_result
         assert "Exit code: 0" in cmd_result
 
-        # Default PowerShell preserves native exit code
         exit_result = await self._execute(command="cmd /c exit 7", timeout=10)
         assert "Exit code: 7" in exit_result
 
-        # Windows PowerShell stdout, stderr, and redirection are UTF-8
         utf8_result = await self._execute(
             working_dir=str(tmp_path), timeout=180,
             command=(
@@ -653,7 +625,6 @@ class TestWindowsRealExec:
         assert b"\x00" not in data
         assert data.decode("utf-8-sig").strip() == "file café λ 你好"
 
-        # Windows PowerShell native pipeline input is UTF-8
         python = sys.executable.replace("'", "''")
         pipe_result = await self._execute(
             timeout=180,
@@ -666,7 +637,6 @@ class TestWindowsRealExec:
         assert "e4bc9a0d0a" in pipe_result
         assert "Exit code: 0" in pipe_result
 
-        # Windows PowerShell interactive session output is UTF-8
         manager = ExecSessionManager()
         try:
             session_result = await ExecTool(timeout=180, session_manager=manager).execute(

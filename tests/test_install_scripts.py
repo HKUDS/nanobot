@@ -1,9 +1,3 @@
-"""Exercise the public installers against real, offline package managers.
-
-The tiny wheel reports its runtime identity; it is not the nanobot application.
-No gateway, model, user configuration or public package index is used by these tests.
-"""
-
 import base64
 import hashlib
 import io
@@ -147,7 +141,6 @@ def _expose(sandbox, name):
 
 @pytest.fixture(scope="session")
 def _pipx_shared_libs(tmp_path_factory):
-    """Initialize pipx's shared pip environment once per pytest worker."""
     return tmp_path_factory.mktemp("pipx-shared")
 
 
@@ -233,7 +226,6 @@ def _verify_owner(sandbox, owner, prefix):
 
 
 def _run_guide_command(sandbox, command, python, *, check=True):
-    """Run the same multiline command users copy, including shell quoting."""
     if WINDOWS:
         value = str(python).replace("'", "''")
         prelude = f"Set-Alias -Name python -Value '{value}'\n"
@@ -311,7 +303,6 @@ def published_release(tmp_path, monkeypatch):
 
 @pytest.fixture
 def release_https(published_release, tmp_path):
-    """Real HTTPS via a private CONNECT proxy; never contacts GitHub or other hosts."""
     openssl = shutil.which("openssl")
     if not openssl:
         pytest.skip("OpenSSL is required for the isolated HTTPS installer check")
@@ -376,7 +367,6 @@ def _release_arguments(version, digest):
 
 
 def test_installer_manager_lifecycle_constraints_and_policy(tmp_path, _pipx_shared_libs):
-    # 1. Starts and upgrades same persistent uv / pipx environment
     for manager in ("uv", "pipx"):
         sb = _make_sandbox(tmp_path / f"upgrade_{manager}", _pipx_shared_libs)
         executable = _expose(sb, manager)
@@ -396,7 +386,6 @@ def test_installer_manager_lifecycle_constraints_and_policy(tmp_path, _pipx_shar
             assert identity["args"] == ["--version"]
         assert not (sb["root"] / "managed").exists()
 
-    # 2. Rerunning installer preserves uv version constraint
     sb_uv = _make_sandbox(tmp_path / "uv_constraint", _pipx_shared_libs)
     uv = _expose(sb_uv, "uv")
     _wheel(sb_uv["wheels"], "0.0.1")
@@ -406,7 +395,6 @@ def test_installer_manager_lifecycle_constraints_and_policy(tmp_path, _pipx_shar
     receipt = sb_uv["root"] / "uv-tools/nanobot-ai/uv-receipt.toml"
     assert "==0.0.1" in receipt.read_text(encoding="utf-8")
 
-    # 3. Never discards pipx install policy (constraints or custom pip-options, registry or exact wheel)
     for exact in (False, True):
         for custom in ("constraint", "pip-options"):
             sb = _make_sandbox(tmp_path / f"pipx_policy_{exact}_{custom}", _pipx_shared_libs)
@@ -433,7 +421,6 @@ def test_installer_manager_lifecycle_constraints_and_policy(tmp_path, _pipx_shar
 
 
 def test_installer_owner_precedence_conflicts_and_python_envs(tmp_path, _pipx_shared_libs):
-    # 1. Fresh default records dedicated managed environment even with uv available
     sb_fresh = _make_sandbox(tmp_path / "fresh_default", _pipx_shared_libs)
     _expose(sb_fresh, "uv")
     _wheel(sb_fresh["wheels"], "0.0.1", installer_receipt=True)
@@ -449,7 +436,6 @@ def test_installer_owner_precedence_conflicts_and_python_envs(tmp_path, _pipx_sh
     assert receipt.read_bytes() == original
     assert not (sb_fresh["root"] / "uv-tools/nanobot-ai").exists()
 
-    # 2. Existing owner (pipx or managed) wins when uv is installed later
     for orig in ("pipx", "managed"):
         sb = _make_sandbox(tmp_path / f"owner_wins_{orig}", _pipx_shared_libs)
         if orig == "pipx":
@@ -466,7 +452,6 @@ def test_installer_owner_precedence_conflicts_and_python_envs(tmp_path, _pipx_sh
         assert after["python"] == before["python"]
         assert not (sb["root"] / "uv-tools/nanobot-ai").exists()
 
-    # 3. Multiple existing installations require explicit owner
     sb_multi = _make_sandbox(tmp_path / "multi_owner", _pipx_shared_libs)
     uv, pipx = _expose(sb_multi, "uv"), _expose(sb_multi, "pipx")
     _wheel(sb_multi["wheels"], "0.0.1")
@@ -479,7 +464,6 @@ def test_installer_owner_precedence_conflicts_and_python_envs(tmp_path, _pipx_sh
     for p in (sb_multi["root"] / "uv-tools/nanobot-ai", sb_multi["root"] / "pipx/venvs/nanobot-ai"):
         assert _identity(_run([str(_python(p)), "-I", "-m", "nanobot", "--version"], sb_multi))["version"] == "0.0.1"
 
-    # 4. Activated manager environment is not updated with pip
     sb_act = _make_sandbox(tmp_path / "activated_mgr", _pipx_shared_libs)
     exe = _expose(sb_act, "uv")
     _wheel(sb_act["wheels"], "0.0.1")
@@ -492,7 +476,6 @@ def test_installer_owner_precedence_conflicts_and_python_envs(tmp_path, _pipx_sh
     assert "active Python belongs to uv or pipx" in result.stdout + result.stderr
     assert _identity(_run([before["python"], "-I", "-m", "nanobot", "--version"], sb_act))["version"] == "0.0.1"
 
-    # 5. Active venv and managed venv use same environment and quoted launcher
     for active in (True, False):
         sb = _make_sandbox(tmp_path / f"python_venv_{active}", _pipx_shared_libs)
         _wheel(sb["wheels"], "0.0.1")
@@ -515,7 +498,6 @@ def test_installer_owner_precedence_conflicts_and_python_envs(tmp_path, _pipx_sh
                 assert _identity(_run([str(wrapper), "--version"], sb)) == ident
                 assert "export PATH=" in res.stdout
 
-    # 6. Failed default install does not fall through to available manager
     for manager in ("uv", "pipx"):
         sb = _make_sandbox(tmp_path / f"no_fallthrough_{manager}", _pipx_shared_libs)
         _expose(sb, manager)
@@ -535,7 +517,6 @@ def test_installer_owner_precedence_conflicts_and_python_envs(tmp_path, _pipx_sh
         assert not (sb["root"] / "uv-tools/nanobot-ai").exists()
         assert not (sb["root"] / "pipx/venvs/nanobot-ai").exists()
 
-    # 7. Dry run does not create tool environment
     sb_dry = _make_sandbox(tmp_path / "dry_run", _pipx_shared_libs)
     _expose(sb_dry, "uv")
     res_dry = _installer(sb_dry, "--dry-run")
@@ -592,14 +573,12 @@ def test_powershell_manager_discovery_keeps_session_functions_without_importing_
 
 
 def test_install_ps1_static_contract_and_timeout_diagnostics(sandbox) -> None:
-    # 1. install.ps1 creates managed launcher and PATH guidance
     source = (SCRIPTS / "install.ps1").read_text(encoding="utf-8")
     assert "function Write-ManagedWrapper" in source
     assert "nanobot.cmd" in source
     assert "Write-ManagedWrapper" in source.split("function Install-WithManagedVenv", 1)[1]
     assert "$env:Path =" in source
 
-    # 2. _run timeout preserves partial stdout and stderr diagnostics
     command = [BASE_PYTHON, "-I", "-c",
                "import sys, time; print('installer-stage', flush=True); "
                "print('manager-stage', file=sys.stderr, flush=True); time.sleep(10)"]
@@ -608,7 +587,6 @@ def test_install_ps1_static_contract_and_timeout_diagnostics(sandbox) -> None:
 
 
 def test_generated_exact_preview_guide_commands(tmp_path, _pipx_shared_libs):
-    # 1. Exact preview commands use persistent owner across fresh & existing installs
     for owner in ("uv", "pipx", "pip"):
         for existing in (False, True):
             sb = _make_sandbox(tmp_path / f"guide_{owner}_{existing}", _pipx_shared_libs)
@@ -622,7 +600,6 @@ def test_generated_exact_preview_guide_commands(tmp_path, _pipx_shared_libs):
             assert Path(identity["package"]).resolve().is_relative_to(prefix)
             assert identity["isolated"] == 1
 
-    # 2. Hash failure leaves existing version untouched
     for owner in ("uv", "pipx", "pip"):
         sb = _make_sandbox(tmp_path / f"guide_hash_{owner}", _pipx_shared_libs)
         _, prefix = _owner_environment(sb, owner, existing=True)
@@ -633,7 +610,6 @@ def test_generated_exact_preview_guide_commands(tmp_path, _pipx_shared_libs):
         assert "no package manager was started" in result.stderr
         assert _verify_owner(sb, owner, prefix)["version"] == "0.0.1"
 
-    # 3. Exact preview does not silently remove manager pin
     for owner in ("uv", "pipx"):
         sb = _make_sandbox(tmp_path / f"guide_pin_{owner}", _pipx_shared_libs)
         executable, prefix = _owner_environment(sb, owner, existing=False)
@@ -648,7 +624,6 @@ def test_generated_exact_preview_guide_commands(tmp_path, _pipx_shared_libs):
         assert (result.returncode == 0) == (owner == "pipx")
         assert _verify_owner(sb, owner, prefix)["version"] == "0.0.1"
 
-    # 4. Exact pipx target preserves injected package and records new spec
     sb_inj = _make_sandbox(tmp_path / "guide_pipx_inject", _pipx_shared_libs)
     pipx, prefix = _owner_environment(sb_inj, "pipx", existing=True)
     _wheel(sb_inj["wheels"], "1.0.0", package="fixture-helper")
@@ -667,7 +642,6 @@ def test_generated_exact_preview_guide_commands(tmp_path, _pipx_shared_libs):
 
 
 def test_public_installer_exact_wheel_upgrades_and_extras(tmp_path, _pipx_shared_libs):
-    # 1. Accepts verified exact preview across all owners & fresh/existing states
     for owner in ("uv", "pipx", "pip", "managed"):
         for existing in (False, True):
             sb = _make_sandbox(tmp_path / f"wheel_{owner}_{existing}", _pipx_shared_libs)
@@ -690,7 +664,6 @@ def test_public_installer_exact_wheel_upgrades_and_extras(tmp_path, _pipx_shared
             assert Path(identity["python"]).absolute() == _python(prefix)
             assert (sb["cwd"] / artifact.filename).is_file()
 
-    # 2. pipx preview preserves requested extras
     sb_pipx = _make_sandbox(tmp_path / "pipx_extras", _pipx_shared_libs)
     pipx = _expose(sb_pipx, "pipx")
     prefix = sb_pipx["root"] / "pipx/venvs/nanobot-ai"
@@ -701,7 +674,6 @@ def test_public_installer_exact_wheel_upgrades_and_extras(tmp_path, _pipx_shared
     record = json.loads((prefix / "pipx_metadata.json").read_text(encoding="utf-8"))
     assert record["main_package"]["package_or_url"].startswith("nanobot-ai[feature] @ ")
 
-    # 3. uv preview preserves requested extras
     sb_uv = _make_sandbox(tmp_path / "uv_extras", _pipx_shared_libs)
     uv = _expose(sb_uv, "uv")
     prefix = sb_uv["root"] / "uv-tools/nanobot-ai"
@@ -714,7 +686,6 @@ def test_public_installer_exact_wheel_upgrades_and_extras(tmp_path, _pipx_shared
 
 
 def test_public_installer_exact_wheel_rejections_and_dry_run(tmp_path, _pipx_shared_libs):
-    # 1. Rejects damaged wheel before environment creation
     sb1 = _make_sandbox(tmp_path / "damaged", _pipx_shared_libs)
     _expose(sb1, "uv")
     _, artifact = _preview_manifest(sb1, damaged_hash=True)
@@ -724,7 +695,6 @@ def test_public_installer_exact_wheel_rejections_and_dry_run(tmp_path, _pipx_sha
     assert not (sb1["root"] / "uv-tools/nanobot-ai").exists()
     assert not (sb1["root"] / "managed").exists()
 
-    # 2. Does not report pinned pipx skip as preview success
     sb2 = _make_sandbox(tmp_path / "pinned", _pipx_shared_libs)
     pipx, prefix = _owner_environment(sb2, "pipx", existing=True)
     _run([pipx, "pin", "nanobot-ai"], sb2)
@@ -735,7 +705,6 @@ def test_public_installer_exact_wheel_rejections_and_dry_run(tmp_path, _pipx_sha
     assert "INSTALLER_PROBE" not in res2.stdout
     assert _verify_owner(sb2, "pipx", prefix)["version"] == "0.0.1"
 
-    # 3. Wheel dry-run validates without installing
     sb3 = _make_sandbox(tmp_path / "dry", _pipx_shared_libs)
     _expose(sb3, "uv")
     manifest, artifact = _preview_manifest(sb3)
@@ -743,7 +712,6 @@ def test_public_installer_exact_wheel_rejections_and_dry_run(tmp_path, _pipx_sha
     assert f"verified wheel {manifest.version}" in res3.stdout
     assert not (sb3["root"] / "uv-tools/nanobot-ai").exists()
 
-    # 4. Refuses missing previously requested pipx extra
     sb4 = _make_sandbox(tmp_path / "missing_extra", _pipx_shared_libs)
     pipx = _expose(sb4, "pipx")
     prefix = sb4["root"] / "pipx/venvs/nanobot-ai"
@@ -755,7 +723,6 @@ def test_public_installer_exact_wheel_rejections_and_dry_run(tmp_path, _pipx_sha
     assert "does not provide all existing pipx extras" in res4.stdout + res4.stderr
     assert _verify_owner(sb4, "pipx", prefix)["version"] == "0.0.1"
 
-    # 5. Incomplete wheel request never falls back to PyPI
     sb5 = _make_sandbox(tmp_path / "incomplete", _pipx_shared_libs)
     _wheel(sb5["wheels"], "0.0.1")
     flag = "-Wheel" if WINDOWS else "--wheel"
@@ -764,7 +731,6 @@ def test_public_installer_exact_wheel_rejections_and_dry_run(tmp_path, _pipx_sha
     assert "supplied together" in res5.stdout + res5.stderr
     assert not (sb5["root"] / "managed").exists()
 
-    # 6. Wrong platform wheel keeps original environment
     sb6 = _make_sandbox(tmp_path / "wrong_plat", _pipx_shared_libs)
     python, prefix = _owner_environment(sb6, "pip", existing=True)
     sb6["env"]["PYTHON"] = python
@@ -780,7 +746,6 @@ def test_public_installer_exact_wheel_rejections_and_dry_run(tmp_path, _pipx_sha
 
 
 def test_bootstrap_verify_program_downloads_validation_and_redirects(tmp_path, monkeypatch, capsys):
-    # 1. Downloads only target wheel per (script, system, machine) and reuses cached wheel
     platforms = [
         ("darwin", "arm64", "macosx_13_0_arm64"),
         ("darwin", "x86_64", "macosx_13_0_x86_64"),
@@ -811,7 +776,6 @@ def test_bootstrap_verify_program_downloads_validation_and_redirects(tmp_path, m
                 assert len(requests) == 3 and requests[-1].endswith("release-manifest.json")
                 assert not list(cache.rglob("*.part"))
 
-    # 2. Dry run, bad manifest hash, and damaged wheel download checks for both scripts
     for script in ("install.sh", "install.ps1"):
         with monkeypatch.context() as mp:
             run, manifest, _, requests, cache = _make_published_release(tmp_path / f"dry_{script}", mp)
@@ -837,7 +801,6 @@ def test_bootstrap_verify_program_downloads_validation_and_redirects(tmp_path, m
             assert len(requests) == 2
             assert not list(cache.rglob("*.whl")) and not list(cache.rglob("*.part"))
 
-    # 3. Incompatible Linux glibc rejects before any download
     for idx, libc in enumerate(["", "glibc 2.16"]):
         with monkeypatch.context() as mp:
             run, _, _, requests, cache = _make_published_release(tmp_path / f"glibc_{idx}", mp)
@@ -847,7 +810,6 @@ def test_bootstrap_verify_program_downloads_validation_and_redirects(tmp_path, m
                 run("install.sh")
             assert not requests and not cache.exists()
 
-    # 4. Rejects download redirects outside approved HTTPS project hosts
     with monkeypatch.context() as mp:
         run, _, _, _, _ = _make_published_release(tmp_path / "redirects", mp)
         namespace = run("install.sh", dry_run=True)
@@ -866,7 +828,6 @@ def test_bootstrap_verify_program_downloads_validation_and_redirects(tmp_path, m
 def test_public_installer_https_release_flows(tmp_path, _pipx_shared_libs, release_https):
     manifest, digest, payloads, requests, network = release_https
 
-    # 1. Download-to-owner upgrade over HTTPS across owners and fresh/existing states
     for owner in ("uv", "pipx", "managed"):
         for existing in (False, True):
             requests.clear()
@@ -889,7 +850,6 @@ def test_public_installer_https_release_flows(tmp_path, _pipx_shared_libs, relea
             cached = list((sb["root"] / ".nanobot/downloads/releases").rglob("*.whl"))
             assert len(cached) == 1 and requests[-1].endswith(cached[0].name)
 
-    # 2. Release dry-run over HTTPS is read-only
     requests.clear()
     sb_dry = _make_sandbox(tmp_path / "https_dry", _pipx_shared_libs)
     sb_dry["env"].update(network)
@@ -899,7 +859,6 @@ def test_public_installer_https_release_flows(tmp_path, _pipx_shared_libs, relea
     assert not (sb_dry["root"] / "managed").exists()
     assert not (sb_dry["root"] / ".nanobot/downloads/releases").exists()
 
-    # 3. Release bootstrap preserves explicit manager pins
     for owner in ("uv", "pipx"):
         requests.clear()
         sb_pin = _make_sandbox(tmp_path / f"https_pin_{owner}", _pipx_shared_libs)
@@ -921,7 +880,6 @@ def test_public_installer_https_release_flows(tmp_path, _pipx_shared_libs, relea
         assert _verify_owner(sb_pin, owner, prefix)["version"] == "0.0.1"
         assert not (sb_pin["root"] / "managed").exists()
 
-    # 4. Damaged HTTPS download never updates existing package or retains bad wheel
     requests.clear()
     sb_dmg = _make_sandbox(tmp_path / "https_damaged", _pipx_shared_libs)
     _, prefix = _owner_environment(sb_dmg, "uv", existing=True)

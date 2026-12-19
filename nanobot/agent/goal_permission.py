@@ -25,7 +25,6 @@ def revoke_goal_mutation_permission() -> None:
 
 @contextmanager
 def goal_mutation_permission(allowed: bool):
-    """Bind goal permission for one agent-run or direct tool execution scope."""
     token = _GOAL_MUTATION_ALLOWED.set(allowed)
     try:
         yield
@@ -34,15 +33,12 @@ def goal_mutation_permission(allowed: bool):
 
 
 class GoalInputScope(ExitStack):
-    """Own goal authorization for fresh inputs consumed during one agent run."""
-
     def __enter__(self) -> Self:
         super().__enter__()
         self.enter_context(goal_mutation_permission(False))
         return self
 
     def consume_inputs(self, messages: Iterable[InboundMessage]) -> None:
-        """Authorize consumed user requests, never queued or replayed history."""
         if any(self._authorizes(message) for message in messages):
             self.enter_context(goal_mutation_permission(True))
 

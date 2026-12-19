@@ -1,10 +1,3 @@
-"""Tests for Gemini thought_signature round-trip through extra_content.
-
-The Gemini OpenAI-compatibility API returns tool calls with an extra_content
-field: ``{"google": {"thought_signature": "..."}}``.  This MUST survive the
-parse → serialize round-trip so the model can continue reasoning.
-"""
-
 from unittest.mock import patch
 
 from openai.types.chat import ChatCompletion, ChatCompletionChunk
@@ -94,7 +87,6 @@ def test_parse_and_chunks_preserve_extra_content_and_deduplicate_ids() -> None:
     with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
         provider = OpenAICompatProvider()
 
-    # SDK object
     sdk_res = provider._parse(_make_sdk_response_with_extra_content())
     assert len(sdk_res.tool_calls) == 1
     tc = sdk_res.tool_calls[0]
@@ -107,7 +99,6 @@ def test_parse_and_chunks_preserve_extra_content_and_deduplicate_ids() -> None:
     assert sdk_payload["provider_specific_fields"] == {"provider_tag": "opaque"}
     assert sdk_payload["function"]["provider_specific_fields"] == {"inner": "value"}
 
-    # Dict response
     dict_res = provider._parse({
         "choices": [{
             "message": {
@@ -128,7 +119,6 @@ def test_parse_and_chunks_preserve_extra_content_and_deduplicate_ids() -> None:
     assert dict_res.tool_calls[0].extra_content == GEMINI_EXTRA
     assert dict_res.tool_calls[0].to_openai_tool_call()["extra_content"] == GEMINI_EXTRA
 
-    # Deduplicates duplicate tool call IDs across dict and SDK paths
     dup_dict = {
         "id": "chatcmpl-parallel",
         "object": "chat.completion",
@@ -169,7 +159,6 @@ def test_parse_and_chunks_preserve_extra_content_and_deduplicate_ids() -> None:
         assert len(ids) == 2 and ids[0] == "call_same" and ids[1] != "call_same" and len(set(ids)) == 2
         assert [c.arguments for c in dedup_res.tool_calls] == [{"path": "a.txt"}, {"path": "b.txt"}]
 
-    # Streaming chunks: SDK and dict
     sdk_chunk = ChatCompletionChunk.model_validate({
         "id": "chatcmpl-gemini",
         "object": "chat.completion.chunk",
@@ -218,7 +207,6 @@ def test_parse_and_chunks_preserve_extra_content_and_deduplicate_ids() -> None:
 
 
 def test_gemini_sanitize_backfills_and_preserves_signed_or_parallel_calls() -> None:
-    # Non-Gemini preserves stale extra_content and keeps unsigned tool calls
     with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
         non_gemini = OpenAICompatProvider()
 
@@ -242,7 +230,6 @@ def test_gemini_sanitize_backfills_and_preserves_signed_or_parallel_calls() -> N
 
     gemini = _gemini_provider()
 
-    # Backfills single unsigned call and keeps results
     single = gemini._sanitize_messages([
         {"role": "user", "content": "check the sensor"},
         {"role": "assistant", "content": "On it.", "tool_calls": [_tool_call("default_api:exec", "exec")]},
@@ -254,7 +241,6 @@ def test_gemini_sanitize_backfills_and_preserves_signed_or_parallel_calls() -> N
     assert single[2]["tool_call_id"] == single[1]["tool_calls"][0]["id"]
     assert single[2]["content"] == "done"
 
-    # Preserves parallel calls when only first is signed
     p_first_signed = gemini._sanitize_messages([
         {"role": "user", "content": "do both"},
         {
@@ -272,7 +258,6 @@ def test_gemini_sanitize_backfills_and_preserves_signed_or_parallel_calls() -> N
     assert p_first_signed[2]["tool_call_id"] == calls[0]["id"] and p_first_signed[2]["content"] == "file contents"
     assert p_first_signed[3]["tool_call_id"] == calls[1]["id"] and p_first_signed[3]["content"] == "done"
 
-    # Backfills only first cross-provider unsigned parallel call
     p_both_unsigned = gemini._sanitize_messages([
         {"role": "user", "content": "do both"},
         {
@@ -289,7 +274,6 @@ def test_gemini_sanitize_backfills_and_preserves_signed_or_parallel_calls() -> N
     assert "extra_content" not in u_calls[1]
     assert [m["content"] for m in p_both_unsigned[2:]] == ["file contents", "done"]
 
-    # Requires signature on first parallel call even if second is signed
     p_second_signed = gemini._sanitize_messages([
         {"role": "user", "content": "do both"},
         {
@@ -304,7 +288,6 @@ def test_gemini_sanitize_backfills_and_preserves_signed_or_parallel_calls() -> N
     assert s_calls[0]["extra_content"]["google"]["thought_signature"] == "skip_thought_signature_validator"
     assert s_calls[1]["extra_content"] == GEMINI_EXTRA
 
-    # Replay preserves signed tool calls after system message
     replay = gemini._sanitize_messages([
         {"role": "system", "content": "Working-memory checkpoint"},
         {"role": "assistant", "content": None, "tool_calls": [_tool_call("call_1", "get_weather", signed=True)]},
@@ -320,7 +303,6 @@ def test_gemini_sanitize_backfills_and_preserves_signed_or_parallel_calls() -> N
 def test_gemini_sanitize_malformed_duplicate_ids_and_immutability() -> None:
     gemini = _gemini_provider()
 
-    # Malformed None entry dropped without crashing
     malformed = gemini._sanitize_messages([
         {"role": "user", "content": "hi"},
         {"role": "assistant", "content": None, "tool_calls": [None]},
@@ -328,7 +310,6 @@ def test_gemini_sanitize_malformed_duplicate_ids_and_immutability() -> None:
     ])
     assert not any(m.get("tool_calls") for m in malformed)
 
-    # Duplicate tool IDs matched by call instance
     dups = gemini._sanitize_messages([
         {"role": "user", "content": "old request"},
         {"role": "assistant", "content": None, "tool_calls": [_tool_call("reused", "old_tool")]},
@@ -345,7 +326,6 @@ def test_gemini_sanitize_malformed_duplicate_ids_and_immutability() -> None:
     assert dup_calls[0]["extra_content"]["google"]["thought_signature"] == "skip_thought_signature_validator"
     assert dup_calls[1]["function"]["name"] == "new_tool"
 
-    # Backfill does not mutate caller history
     orig_call = _tool_call("call_1", "read_file")
     immut = gemini._sanitize_messages([
         {"role": "user", "content": "read it"},

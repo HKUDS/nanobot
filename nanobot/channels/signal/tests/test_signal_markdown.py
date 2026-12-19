@@ -7,7 +7,6 @@ def _utf16_len(s: str) -> int:
 
 
 def styles_for(plain: str, text_styles: list[str]) -> dict[str, list[str]]:
-    """Return a dict mapping each styled substring to its style list."""
     result: dict[str, list[str]] = {}
     for entry in text_styles:
         start_s, length_s, style = entry.split(":", 2)
@@ -18,7 +17,6 @@ def styles_for(plain: str, text_styles: list[str]) -> dict[str, list[str]]:
 
 
 def utf16_styles_for(plain: str, text_styles: list[str]) -> dict[str, list[str]]:
-    """Like styles_for, but slices `plain` using UTF-16 offsets (Signal's units)."""
     encoded = plain.encode("utf-16-le")
     result: dict[str, list[str]] = {}
     for entry in text_styles:
@@ -27,12 +25,6 @@ def utf16_styles_for(plain: str, text_styles: list[str]) -> dict[str, list[str]]
         span = encoded[start * 2 : (start + length) * 2].decode("utf-16-le")
         result.setdefault(span, []).append(style)
     return result
-
-
-# Non-BMP / UTF-16 offsets
-# Signal's BodyRange (and signal-cli's textStyle) interprets start/length in
-# UTF-16 code units. Python's len() counts code points, so characters outside
-# the BMP (emojis, supplementary CJK) shift offsets by +1 per occurrence.
 
 
 def assert_within_utf16_bounds(plain: str, styles: list[str]) -> None:
@@ -89,7 +81,6 @@ def test_markdown_style_mapping_format_and_ascii_bounds():
         assert plain == expected_plain, f"case={case_id}"
         assert styles_for(plain, styles) == {styled_text: [style]}, f"case={case_id}"
 
-    # Style range wire format
     _, styles = _markdown_to_signal("**bold** text")
     for entry in styles:
         parts = entry.split(":")
@@ -98,7 +89,6 @@ def test_markdown_style_mapping_format_and_ascii_bounds():
         assert parts[1].isdigit()
         assert parts[2] in {"BOLD", "ITALIC", "STRIKETHROUGH", "MONOSPACE", "SPOILER"}
 
-    # Style ranges stay within bounds
     plain, styles = _markdown_to_signal("hello **world** end")
     for entry in styles:
         start_s, length_s, _ = entry.split(":", 2)
@@ -106,14 +96,12 @@ def test_markdown_style_mapping_format_and_ascii_bounds():
         assert start >= 0
         assert start + length <= len(plain)
 
-    # ASCII offsets exact
     plain, styles = _markdown_to_signal("**bold** plain *it*")
     assert plain == "bold plain it"
     assert sorted(styles) == sorted(["0:4:BOLD", "11:2:ITALIC"])
 
 
 def test_code_blocks_inline_code_and_tables():
-    # Plain fenced code block
     plain, styles = _markdown_to_signal("```\nprint('hi')\n```")
     assert plain.rstrip("\n") == "print('hi')"
     assert {
@@ -122,57 +110,48 @@ def test_code_blocks_inline_code_and_tables():
     } == {"print('hi')": ["MONOSPACE"]}
     assert_within_utf16_bounds(plain, styles)
 
-    # Code block with language tag
     plain, styles = _markdown_to_signal("```python\ncode\n```")
     assert "code" in plain
     assert any("MONOSPACE" in s for s in styles)
 
-    # Code block content is not processed for nested markdown
     plain, styles = _markdown_to_signal("```\n**not bold**\n```")
     assert "**not bold**" in plain
     for entry in styles:
         assert "BOLD" not in entry
 
-    # Inline code content is not processed for nested markdown
     plain, styles = _markdown_to_signal("use `**raw**` please")
     assert "**raw**" in plain
     for entry in styles:
         assert "BOLD" not in entry
 
-    # Markdown table rendered as monospace
     plain, styles = _markdown_to_signal("| A | B |\n| - | - |\n| 1 | 2 |")
     assert "A" in plain and "B" in plain
     assert any("MONOSPACE" in s for s in styles)
 
 
 def test_combined_inline_styles_and_blockquotes():
-    # Adjacent bold and italic with separator
     plain, styles = _markdown_to_signal("**bold** and *italic*")
     assert plain == "bold and italic"
     sd = styles_for(plain, styles)
     assert sd.get("bold") == ["BOLD"]
     assert sd.get("italic") == ["ITALIC"]
 
-    # Adjacent bold and italic without separator
     plain, styles = _markdown_to_signal("**bold***italic*")
     assert plain == "bolditalic"
     sd = styles_for(plain, styles)
     assert sd.get("bold") == ["BOLD"]
     assert sd.get("italic") == ["ITALIC"]
 
-    # Nested outer bold + inner italic
     plain, styles = _markdown_to_signal("**_combo_**")
     assert plain == "combo"
     sd = styles_for(plain, styles)
     assert set(sd.get("combo", [])) == {"BOLD", "ITALIC"}
 
-    # Inline code inside blockquote
     plain, styles = _markdown_to_signal("> use `grep`")
     assert plain == "use grep"
     sd = styles_for(plain, styles)
     assert sd.get("grep") == ["MONOSPACE"]
 
-    # Multiline mixed formatting
     md = "**Title**\n\nSome *italic* text.\n\n- bullet\n- another"
     plain, styles = _markdown_to_signal(md)
     assert "Title" in plain
@@ -184,7 +163,6 @@ def test_combined_inline_styles_and_blockquotes():
 
 
 def test_headers_with_nested_inline_code_and_bold():
-    # Header with inline code splits bold and monospace spans
     plain, styles = _markdown_to_signal("# Use `grep`")
     assert plain == "Use grep"
     assert utf16_styles_for(plain, styles) == {
@@ -192,7 +170,6 @@ def test_headers_with_nested_inline_code_and_bold():
     }
     assert_within_utf16_bounds(plain, styles)
 
-    # Header with inner bold covers whole header
     plain, styles = _markdown_to_signal("# **wrap** me")
     assert plain == "wrap me"
     assert_within_utf16_bounds(plain, styles)
@@ -223,9 +200,6 @@ def test_style_offsets_use_utf16():
 
 
 def test_reported_daily_brief_pattern():
-    """Regression for the reported bug: a single non-BMP emoji shifts every
-    subsequent styled span left by 1 UTF-16 unit, lopping off the last letter.
-    """
     md = (
         "**Weather**\n"
         "- Conditions: 🌩️ Thunderstorms\n\n"
@@ -244,26 +218,15 @@ def test_reported_daily_brief_pattern():
     assert_within_utf16_bounds(plain, styles)
 
 
-# Chunk redistribution
-# split_message can break a long Signal payload into multiple chunks. The
-# style ranges from _markdown_to_signal are anchored to the full text, so
-# they must be redistributed per-chunk with rebased offsets — otherwise
-# styles for chunks 1..N are silently lost.
-
-
 def test_partition_styles_basic_boundaries_and_whitespace():
-    # Single chunk passthrough
     plain, styles = _markdown_to_signal("**bold** plain *it*")
     assert _partition_styles(plain, [plain], styles) == [styles]
 
-    # Empty styles
     assert _partition_styles("hello world", ["hello world"], []) == [[]]
     assert _partition_styles("hello world", ["hello", "world"], []) == [[], []]
 
-    # Drops styles falling only in stripped whitespace outside chunks
     assert _partition_styles("a   b", ["a", "b"], ["1:3:BOLD"]) == [[], []]
 
-    # Keeps offset in indented chunk after LF and CRLF boundaries
     plain_lf = "header\n    code"
     chunks_lf = split_message(plain_lf, 10)
     assert chunks_lf == ["header", "    code"]
@@ -274,7 +237,6 @@ def test_partition_styles_basic_boundaries_and_whitespace():
     assert chunks_crlf == ["header", "    code"]
     assert _partition_styles(plain_crlf, chunks_crlf, ["12:4:BOLD"]) == [[], ["4:4:BOLD"]]
 
-    # Style range spanning multiple chunks is split across them
     plain_span = "abc def"
     chunks_span = split_message(plain_span, 4)
     assert chunks_span == ["abc", "def"]
@@ -284,7 +246,6 @@ def test_partition_styles_basic_boundaries_and_whitespace():
 
 
 def test_partition_styles_multichunk_rebasing_and_non_bmp():
-    # Long message preserves styles rebased into later chunks
     line_a = "alpha " * 5
     line_b = "beta " * 5
     md = f"{line_a.strip()}\n\n{line_b.strip()}\n\n**tail**"
@@ -303,7 +264,6 @@ def test_partition_styles_multichunk_rebasing_and_non_bmp():
         )
         assert slice_ == "tail"
 
-    # Chunk zero styles stay unchanged at offset 0
     plain_head, styles_head = _markdown_to_signal("**head** middle and **tail**")
     chunks_head = split_message(plain_head, 12)
     assert len(chunks_head) >= 2
@@ -311,7 +271,6 @@ def test_partition_styles_multichunk_rebasing_and_non_bmp():
     head_entries = [s for s in parts_head[0] if "BOLD" in s]
     assert any(s.startswith("0:4:") for s in head_entries)
 
-    # Non-BMP emoji in earlier chunk shifts UTF-16 rebasing accurately for later chunk
     plain_emoji, styles_emoji = _markdown_to_signal("🎉 alpha beta gamma\n\n**tail**")
     chunks_emoji = split_message(plain_emoji, 18)
     assert len(chunks_emoji) >= 2

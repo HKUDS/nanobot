@@ -21,8 +21,6 @@ def site(monkeypatch):
 
     async def respond(request):
         opened.append(str(request.url))
-        # Simulate a new DNS answer between validation and connection. The
-        # production transport must pin the approved IP on every fetch.
         host = request.url.host
         previous = records.get(host, ["8.8.8.8"])
         records[host] = ["127.0.0.1"]

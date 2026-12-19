@@ -21,8 +21,6 @@ _DIFF_CONTEXT_LINES = 3
 
 @runtime_checkable
 class FileEditSource(Protocol):
-    """A tool that exposes its authorized mutation targets for activity snapshots."""
-
     def file_edit_targets(self, params: Mapping[str, object]) -> Iterable[WritableFile]: ...
 
     @property
@@ -44,8 +42,6 @@ class FileEditTracker:
 
 @dataclass(slots=True)
 class FileDiff:
-    """One line alignment shared by edit summaries and activity events."""
-
     before_lines: list[str]
     after_lines: list[str]
     opcodes: Opcodes
@@ -66,7 +62,6 @@ class FileDiff:
         return cls(before_lines, after_lines, opcodes, added, deleted)
 
     def matches(self, before: str, after: str) -> bool:
-        """Check that an observed file still has the compared line contents."""
         return (
             self.before_lines == before.replace("\r\n", "\n").splitlines()
             and self.after_lines == after.replace("\r\n", "\n").splitlines()
@@ -133,7 +128,6 @@ class FileDiff:
                 body.pop()
                 truncated = True
             first, last = group[0], group[-1]
-            # Clipping changes the displayed line counts, not the original hunk starts.
             old_start = first.src_start + (last.src_end > first.src_start)
             new_start = first.dest_start + (last.dest_end > first.dest_start)
             old_range = _format_hunk_range(old_start, sum(line[0] != "+" for line in body))
@@ -141,7 +135,7 @@ class FileDiff:
             lines.append(f"@@ -{old_range} +{new_range} @@")
             for line in body:
                 if line_width and len(line) > line_width + 1:
-                    line = line[:line_width + 1]  # The diff marker is not part of the content.
+                    line = line[:line_width + 1]
                     truncated = True
                 lines.append(line)
             remaining -= len(body)
@@ -157,8 +151,6 @@ class FileDiff:
 
 
 class FileEditResult(str):
-    """Text observation carrying reusable diffs for the tool's activity hook."""
-
     file_diffs: dict[Path, FileDiff]
 
     def __new__(cls, content: str, file_diffs: dict[Path, FileDiff]) -> FileEditResult:
@@ -167,7 +159,6 @@ class FileEditResult(str):
         return result
 
     def __reduce__(self) -> tuple[type[str], tuple[str]]:
-        # Transcript copies and persistence carry only the model observation.
         return str, (str(self),)
 
 
@@ -191,7 +182,6 @@ def build_unified_diff_payload(
     max_line_chars: int = _MAX_DIFF_LINE_CHARS,
     diff: FileDiff | None = None,
 ) -> dict[str, Any] | None:
-    """Return a compact standard unified diff for WebUI rendering."""
     if before is None or after is None:
         return None
     if diff is None:
@@ -261,8 +251,6 @@ def _diff_summary(
 
 
 class TurnFileEditBaselines:
-    """Keep first successful edits' before-text, never a path to reopen later."""
-
     def __init__(self) -> None:
         self._baselines: dict[Path, str | None] = {}
         self._bytes = 0
@@ -274,7 +262,6 @@ class TurnFileEditBaselines:
         path, before = tracker.path, tracker.before.text
         if path not in self._baselines:
             if len(self._baselines) >= _MAX_TURN_BASELINE_FILES:
-                # An untracked path may already have been edited after hitting the cap.
                 payload["turn_diff"] = None
                 return
             size = getsizeof(before) if before is not None else 0
@@ -282,10 +269,10 @@ class TurnFileEditBaselines:
                 self._baselines[path] = before
                 self._bytes += size
             else:
-                self._baselines[path] = None  # Never promote a later snapshot to baseline.
+                self._baselines[path] = None
             if per_call is None:
                 payload["turn_diff"] = None
-            return  # An exact first edit already carries its turn diff at top level.
+            return
 
         baseline = self._baselines[path]
         payload["turn_diff"] = (

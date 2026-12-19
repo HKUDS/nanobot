@@ -88,8 +88,6 @@ def _make_raw_email_with_attachment(
 
 
 def _make_fake_imap(raw: bytes, uid: bytes = b"500"):
-    """Return a FakeIMAP instance pre-loaded with the given raw email."""
-
     class FakeIMAP:
         def __init__(self) -> None:
             self.store_calls: list[tuple[bytes, str, str]] = []
@@ -159,7 +157,6 @@ def _attachment_parts(msg: EmailMessage) -> list[EmailMessage]:
 
 
 def test_email_channel_defaults_config_validation_and_html_extraction(tmp_path) -> None:
-    # ChannelManager only enables final-reply delivery for EmailChannel.
     config = Config.model_validate({"channels": {"websocket": {"enabled": False}}})
     manager = ChannelManager(config, MessageBus(), config_path=tmp_path / "config.json")
     channel = manager._build_channel(EmailChannel, {"enabled": True})
@@ -168,7 +165,6 @@ def test_email_channel_defaults_config_validation_and_html_extraction(tmp_path) 
     assert channel.supports_streaming is False
     assert type(channel).send_reasoning_delta is BaseChannel.send_reasoning_delta
 
-    # Config validation checks for move mailbox and trusted authserv IDs.
     move_ch = EmailChannel(_make_config(post_action="move", post_action_move_mailbox=None), MessageBus())
     assert move_ch._validate_config() is False
 
@@ -178,13 +174,11 @@ def test_email_channel_defaults_config_validation_and_html_extraction(tmp_path) 
     )
     assert auth_ch._validate_config() is False
 
-    # Normalization and rejection of wildcard trusted_authserv_ids.
     normalized = _make_config(trusted_authserv_ids=[" MX.Google.COM. ", "mx.google.com"])
     assert normalized.trusted_authserv_ids == ["mx.google.com"]
     with pytest.raises(ValueError, match="invalid trusted Authentication-Results authserv-id"):
         _make_config(trusted_authserv_ids=["*"])
 
-    # HTML-only body extraction fallback.
     msg = EmailMessage()
     msg["From"] = "alice@example.com"
     msg["To"] = "bot@example.com"
@@ -196,7 +190,6 @@ def test_email_channel_defaults_config_validation_and_html_extraction(tmp_path) 
 
 
 def test_fetch_parsing_charset_fallback_and_context_tag(monkeypatch) -> None:
-    # Unknown charset falls back to UTF-8 across plain/html and single/multipart messages.
     for subtype in ("plain", "html"):
         for multipart in (False, True):
             msg = EmailMessage()
@@ -220,7 +213,6 @@ def test_fetch_parsing_charset_fallback_and_context_tag(monkeypatch) -> None:
             assert skipped_uids == set()
             assert ("STORE", "123", "+FLAGS", "(\\Seen)") not in fake.uid_calls
 
-    # Unseen messages are peeked without acknowledging, and re-fetched if unacknowledged.
     raw = _make_raw_email(subject="Invoice", body="Please pay")
     fake = _make_fake_imap(raw, uid=b"123")
     with monkeypatch.context() as mp:
@@ -247,7 +239,6 @@ def test_fetch_parsing_charset_fallback_and_context_tag(monkeypatch) -> None:
         assert skipped_again == set()
         assert len([call for call in fake.uid_calls if call[0] == "FETCH"]) == 4
 
-    # Accepted UID metadata is preserved with post_action="delete", and verify disabled stays backward-compatible.
     fake_delete = _make_fake_imap(raw, uid=b"123")
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.channels.email.runtime.imaplib.IMAP4_SSL", lambda _h, _p: fake_delete)
@@ -264,7 +255,6 @@ def test_fetch_parsing_charset_fallback_and_context_tag(monkeypatch) -> None:
 def test_fetch_self_sent_and_rejected_sender_handling(monkeypatch) -> None:
     raw_self = _make_raw_email(from_addr="Nanobot <bot@example.com>", subject="Loop test")
 
-    # Rejected self-sent email returns skipped UID regardless of post_action_ignore_skipped.
     with monkeypatch.context() as mp:
         mp.setattr(
             "nanobot.channels.email.runtime.imaplib.IMAP4_SSL",
@@ -284,7 +274,6 @@ def test_fetch_self_sent_and_rejected_sender_handling(monkeypatch) -> None:
         assert items == []
         assert skipped_uids == {"123"}
 
-    # Self-sent email is marked \Seen and skipped on subsequent fetches.
     fake = _make_fake_imap(raw_self, uid=b"123")
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.channels.email.runtime.imaplib.IMAP4_SSL", lambda _h, _p: fake)
@@ -298,7 +287,6 @@ def test_fetch_self_sent_and_rejected_sender_handling(monkeypatch) -> None:
         assert items_again == []
         assert skipped_again == set()
 
-    # Self-address detection fires across smtp_username, imap_username, and case-insensitive from_address.
     identity_cases = [
         (
             "smtp_username_only",
@@ -328,7 +316,6 @@ def test_fetch_self_sent_and_rejected_sender_handling(monkeypatch) -> None:
 
 
 def test_fetch_imap_stale_retry_missing_mailbox_and_date_range(monkeypatch) -> None:
-    # Retries once when IMAP connection goes stale during SEARCH.
     raw = _make_raw_email(subject="Invoice", body="Please pay")
     fail_once = {"pending": True}
 
@@ -379,7 +366,6 @@ def test_fetch_imap_stale_retry_missing_mailbox_and_date_range(monkeypatch) -> N
     assert fake_instances[0].search_calls == 1
     assert fake_instances[1].search_calls == 1
 
-    # Preserves messages collected before a mid-batch stale retry.
     mailbox_state = {
         "123": _make_raw_email(subject="First", body="First body"),
         "124": _make_raw_email(subject="Second", body="Second body"),
@@ -417,7 +403,6 @@ def test_fetch_imap_stale_retry_missing_mailbox_and_date_range(monkeypatch) -> N
         items, _ = EmailChannel(_make_config(), MessageBus())._fetch_new_messages()
     assert [item["subject"] for item in items] == ["First", "Second"]
 
-    # Missing mailbox returns empty without raising.
     class MissingMailboxIMAP:
         def login(self, _user: str, _pw: str):
             return "OK", [b"logged in"]
@@ -498,7 +483,6 @@ def test_apply_post_actions_batch_delete_move_and_fallback(monkeypatch) -> None:
 
         return BatchIMAP()
 
-    # 1. Batch delete with UIDPLUS uses UID STORE + UID EXPUNGE on one connection.
     fake_del = _make_batch_imap(capabilities=b"IMAP4rev1 UIDPLUS", uid_store_ok=True)
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.channels.email.runtime.imaplib.IMAP4_SSL", lambda _h, _p: fake_del)
@@ -515,7 +499,6 @@ def test_apply_post_actions_batch_delete_move_and_fallback(monkeypatch) -> None:
         ("EXPUNGE", "124"),
     ]
 
-    # 2. Batch move without MOVE capability copies then deletes with UID EXPUNGE.
     fake_copy = _make_batch_imap(capabilities=b"IMAP4rev1 UIDPLUS", uid_copy_ok=True)
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.channels.email.runtime.imaplib.IMAP4_SSL", lambda _h, _p: fake_copy)
@@ -530,7 +513,6 @@ def test_apply_post_actions_batch_delete_move_and_fallback(monkeypatch) -> None:
     assert fake_copy.store_calls == []
     assert fake_copy.expunge_calls == 0
 
-    # 3. Batch move prefers UID MOVE when MOVE capability is advertised.
     fake_move = _make_batch_imap(capabilities=b"IMAP4rev1 UIDPLUS MOVE", uid_move_ok=True)
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.channels.email.runtime.imaplib.IMAP4_SSL", lambda _h, _p: fake_move)
@@ -539,7 +521,6 @@ def test_apply_post_actions_batch_delete_move_and_fallback(monkeypatch) -> None:
         ch._apply_post_actions_batch(["123"])
     assert fake_move.uid_calls == [("MOVE", "123", "Processed")]
 
-    # 4. Fallback caches UID STORE failure without expunging when post_action_expunge=False.
     fake_fb = _make_batch_imap(
         capabilities=b"IMAP4rev1",
         uid_store_ok=False,
@@ -557,7 +538,6 @@ def test_apply_post_actions_batch_delete_move_and_fallback(monkeypatch) -> None:
     assert fake_fb.store_calls == [(b"1", "+FLAGS", "\\Deleted"), (b"2", "+FLAGS", "\\Deleted")]
     assert fake_fb.expunge_calls == 0
 
-    # 5. Fallback delete with post_action_expunge=True and no UIDPLUS calls sequence expunge.
     fake_exp = _make_batch_imap(
         capabilities=b"IMAP4rev1",
         uid_store_ok=False,
@@ -574,7 +554,6 @@ def test_apply_post_actions_batch_delete_move_and_fallback(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_start_consent_and_post_action_delivery_gating(monkeypatch) -> None:
-    # start() returns immediately without consent and never fetches.
     no_consent_cfg = _make_config(consent_granted=False)
     no_consent_ch = EmailChannel(no_consent_cfg, MessageBus())
     fetched_flag = {"called": False}
@@ -589,7 +568,6 @@ async def test_start_consent_and_post_action_delivery_gating(monkeypatch) -> Non
     assert no_consent_ch.is_running is False
     assert fetched_flag["called"] is False
 
-    # Post-action runs only after successful delivery.
     calls: list[str] = []
     ok_ch = EmailChannel(_make_config(post_action="delete"), MessageBus())
     single_fetched = ([
@@ -626,7 +604,6 @@ async def test_start_consent_and_post_action_delivery_gating(monkeypatch) -> Non
         await ok_ch.start()
     assert calls == ["delivered", "post_action"]
 
-    # Post-action is skipped when delivery fails.
     fail_called = {"post_action": False}
     fail_ch = EmailChannel(_make_config(post_action="delete"), MessageBus())
 
@@ -645,7 +622,6 @@ async def test_start_consent_and_post_action_delivery_gating(monkeypatch) -> Non
         await fail_ch.start()
     assert fail_called["post_action"] is False
 
-    # Post-actions for earlier successful emails are preserved when a later delivery fails.
     partial_actions: list[str] = []
     partial_ch = EmailChannel(_make_config(post_action="delete"), MessageBus())
     two_fetched = ([
@@ -700,7 +676,6 @@ async def test_subjectless_mail_respects_disabled_auto_reply(monkeypatch) -> Non
 
 @pytest.mark.asyncio
 async def test_send_smtp_reply_progress_and_policy_gates(monkeypatch) -> None:
-    # Basic SMTP send uses STARTTLS, login, reply subject, and In-Reply-To header.
     fake_instances: list[_FakeSMTP] = []
 
     def _smtp_factory(host: str, port: int, timeout: int = 30):
@@ -727,7 +702,6 @@ async def test_send_smtp_reply_progress_and_policy_gates(monkeypatch) -> None:
     assert sent["To"] == "alice@example.com"
     assert sent["In-Reply-To"] == "<m1@example.com>"
 
-    # Progress events (tool-start and tool-end) are skipped before opening SMTP.
     progress_events = [
         ProgressEvent(
             tool_hint=True,
@@ -758,7 +732,6 @@ async def test_send_smtp_reply_progress_and_policy_gates(monkeypatch) -> None:
             await ChannelManager._send_once(ch, ch.prepare_tool_events(msg))
         assert called["smtp"] is False
 
-    # auto_reply_enabled=False blocks replies unless force_send=True, while allowing proactive sends.
     auto_reply_instances: list[_FakeSMTP] = []
 
     def _auto_reply_factory(host: str, port: int, timeout: int = 30):
@@ -801,7 +774,6 @@ async def test_send_smtp_reply_progress_and_policy_gates(monkeypatch) -> None:
         assert len(auto_reply_instances[1].sent_messages) == 1
         assert auto_reply_instances[1].sent_messages[0]["To"] == "bob@example.com"
 
-    # consent_granted=False blocks sends even when force_send=True.
     consent_called = {"smtp": False}
 
     def _consent_factory(host: str, port: int, timeout: int = 30):
@@ -837,14 +809,12 @@ def test_authentication_results_verification_and_spoofing_defenses(monkeypatch) 
             items, _ = EmailChannel(cfg, MessageBus())._fetch_new_messages()
         return items
 
-    # 1. Missing auth headers rejected when verification enabled.
     assert _fetch_with_auth(
         _make_raw_email(subject="Spoofed", body="Malicious payload"),
         allow_from=["*"],
         trusted=["mx.example.com"],
     ) == []
 
-    # 2. Valid SPF+DKIM auth results accepted.
     valid_items = _fetch_with_auth(
         _make_raw_email(
             subject="Legit",
@@ -858,7 +828,6 @@ def test_authentication_results_verification_and_spoofing_defenses(monkeypatch) 
     assert valid_items[0]["sender"] == "alice@example.com"
     assert valid_items[0]["subject"] == "Legit"
 
-    # 3. Partial auth (spf=pass, dkim=fail) rejected.
     assert _fetch_with_auth(
         _make_raw_email(
             subject="Partial",
@@ -869,7 +838,6 @@ def test_authentication_results_verification_and_spoofing_defenses(monkeypatch) 
         trusted=["mx.example.com"],
     ) == []
 
-    # 4. Forged Authentication-Results (untrusted or duplicate trusted producer) cannot override trusted failure.
     forged_cases = [
         (
             "Forged authentication",
@@ -897,7 +865,6 @@ def test_authentication_results_verification_and_spoofing_defenses(monkeypatch) 
             trusted=["mx.receiver.example"],
         ) == [], subject
 
-    # 5. Trusted pass for an unrelated domain is rejected.
     assert _fetch_with_auth(
         _make_raw_email(
             from_addr="owner@example.com",
@@ -913,7 +880,6 @@ def test_authentication_results_verification_and_spoofing_defenses(monkeypatch) 
         trusted=["mx.receiver.example"],
     ) == []
 
-    # 6. Trusted relaxed domain alignment accepts legitimate subdomain auth.
     aligned_items = _fetch_with_auth(
         _make_raw_email(
             from_addr="alice@example.com",
@@ -930,7 +896,6 @@ def test_authentication_results_verification_and_spoofing_defenses(monkeypatch) 
     assert len(aligned_items) == 1
     assert aligned_items[0]["sender"] == "alice@example.com"
 
-    # 7. Pass text inside comments/quoted reasons is not treated as a verdict.
     comment_msg = EmailMessage()
     comment_msg["From"] = "owner@example.com"
     comment_msg["Authentication-Results"] = (
@@ -943,7 +908,6 @@ def test_authentication_results_verification_and_spoofing_defenses(monkeypatch) 
     receiver_ch = EmailChannel(_make_config(trusted_authserv_ids=["mx.receiver.example"]), MessageBus())
     assert receiver_ch._check_authentication_results(parsed_comment, "owner@example.com") == (False, False)
 
-    # 8. Direct _check_authentication_results combinations.
     google_ch = EmailChannel(_make_config(trusted_authserv_ids=["mx.google.com"]), MessageBus())
     direct_cases = [
         (None, (False, False)),
@@ -962,7 +926,6 @@ def test_authentication_results_verification_and_spoofing_defenses(monkeypatch) 
 
 
 def test_inbound_attachment_filtering_limits_and_sanitization(tmp_path, monkeypatch) -> None:
-    # Unauthorized sender is rejected after header peek before extracting attachments.
     raw_blocked = _make_raw_email_with_attachment(from_addr="blocked@example.com")
     fake_blocked = _make_fake_imap(raw_blocked)
     extract_called = {"attachments": False}
@@ -990,7 +953,6 @@ def test_inbound_attachment_filtering_limits_and_sanitization(tmp_path, monkeypa
     ]
     assert ("STORE", "500", "+FLAGS", "(\\Seen)") in fake_blocked.uid_calls
 
-    # Allowed PDF is saved and referenced in content.
     pdf_dir = tmp_path / "pdf"
     pdf_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1011,7 +973,6 @@ def test_inbound_attachment_filtering_limits_and_sanitization(tmp_path, monkeypa
     assert "500_doc.pdf" in saved_path.name
     assert "[attachment:" in items[0]["content"]
 
-    # Attachments are disabled by default.
     default_cfg = _make_config()
     assert default_cfg.allowed_attachment_types == []
     with monkeypatch.context() as mp:
@@ -1024,7 +985,6 @@ def test_inbound_attachment_filtering_limits_and_sanitization(tmp_path, monkeypa
     assert items[0]["media"] == []
     assert "[attachment:" not in items[0]["content"]
 
-    # MIME filter, empty allowlist, wildcard pattern, and size limit.
     filter_cases = [
         (
             "mime_reject",
@@ -1076,7 +1036,6 @@ def test_inbound_attachment_filtering_limits_and_sanitization(tmp_path, monkeypa
         assert len(items) == 1, case_name
         assert len(items[0]["media"]) == expected_count, case_name
 
-    # Max attachments per email cap.
     many_dir = tmp_path / "max_count"
     many_dir.mkdir()
     msg_many = EmailMessage()
@@ -1105,7 +1064,6 @@ def test_inbound_attachment_filtering_limits_and_sanitization(tmp_path, monkeypa
     assert len(items) == 1
     assert len(items[0]["media"]) == 2
 
-    # Filename path traversal is sanitized into media directory.
     sanitize_dir = tmp_path / "sanitize"
     sanitize_dir.mkdir()
     raw_traversal = _make_raw_email_with_attachment(attachment_name="../../../etc/passwd")
@@ -1148,7 +1106,6 @@ async def test_outbound_attachments_delivery_limits_and_reply_headers(tmp_path, 
         assert len(sent_messages) == 1
         return sent_messages[0]
 
-    # 1. Single PDF attachment.
     report = tmp_path / "report.pdf"
     report.write_bytes(b"%PDF-1.4 fake pdf content")
     sent_single = await _send_with_sink(
@@ -1167,7 +1124,6 @@ async def test_outbound_attachments_delivery_limits_and_reply_headers(tmp_path, 
     assert parts[0].get_content_type() == "application/pdf"
     assert parts[0].get_payload(decode=True) == b"%PDF-1.4 fake pdf content"
 
-    # 2. Multiple attachments.
     file1 = tmp_path / "doc.pdf"
     file1.write_bytes(b"%PDF-1.4 doc")
     file2 = tmp_path / "image.png"
@@ -1187,7 +1143,6 @@ async def test_outbound_attachments_delivery_limits_and_reply_headers(tmp_path, 
     assert len(multi_parts) == 3
     assert {p.get_filename() for p in multi_parts} == {"doc.pdf", "image.png", "notes.txt"}
 
-    # 3. Missing attachment is skipped with notice while existing file is sent.
     existing = tmp_path / "real.txt"
     existing.write_text("I exist")
     sent_missing = await _send_with_sink(
@@ -1206,7 +1161,6 @@ async def test_outbound_attachments_delivery_limits_and_reply_headers(tmp_path, 
     assert body is not None
     assert "[attachment: nonexistent.pdf - send failed]" in body.get_content()
 
-    # 4. Oversized attachment is skipped with notice.
     too_large = tmp_path / "too-large.bin"
     too_large.write_bytes(b"1234")
     sent_large = await _send_with_sink(
@@ -1221,7 +1175,6 @@ async def test_outbound_attachments_delivery_limits_and_reply_headers(tmp_path, 
     assert not sent_large.is_multipart()
     assert "[attachment: too-large.bin - too large]" in sent_large.get_content()
 
-    # 5. Outbound attachment count limit is enforced with notice.
     first_txt = tmp_path / "first.txt"
     first_txt.write_text("first")
     second_txt = tmp_path / "second.txt"
@@ -1242,7 +1195,6 @@ async def test_outbound_attachments_delivery_limits_and_reply_headers(tmp_path, 
     assert capped_body is not None
     assert "[attachment: second.txt - too many attachments]" in capped_body.get_content()
 
-    # 6. Unknown MIME extension falls back to application/octet-stream.
     unknown_ext = tmp_path / "data.unknown_ext_xyz"
     unknown_ext.write_bytes(b"some binary data")
     sent_unknown = await _send_with_sink(
@@ -1259,7 +1211,6 @@ async def test_outbound_attachments_delivery_limits_and_reply_headers(tmp_path, 
     assert unknown_parts[0].get_content_type() == "application/octet-stream"
     assert unknown_parts[0].get_filename() == "data.unknown_ext_xyz"
 
-    # 7. Reply headers (Subject, In-Reply-To, References) combine cleanly with media.
     summary = tmp_path / "summary.pdf"
     summary.write_bytes(b"%PDF-1.4 summary")
     sent_reply = await _send_with_sink(
@@ -1282,7 +1233,6 @@ async def test_outbound_attachments_delivery_limits_and_reply_headers(tmp_path, 
 
 @pytest.mark.asyncio
 async def test_poll_retries_after_bus_failure_cancellation_and_seen_failure(monkeypatch) -> None:
-    # Real poll retries after bus failure or cancellation across mark_seen settings.
     for mark_seen in (False, True):
         for cancel in (False, True):
             fake = _make_fake_imap(_make_raw_email(), uid=b"123")
@@ -1324,7 +1274,6 @@ async def test_poll_retries_after_bus_failure_cancellation_and_seen_failure(monk
                 assert any(call[0] == "STORE" for call in fake.uid_calls) == mark_seen
                 assert channel._fetch_new_messages() == ([], set())
 
-    # STORE failure retries \Seen acknowledgement on next poll without redelivering to bus.
     seen_fake = _make_fake_imap(_make_raw_email(), uid=b"123")
     original_uid = seen_fake.uid
     failures = 0
@@ -1369,7 +1318,6 @@ async def test_poll_retries_after_bus_failure_cancellation_and_seen_failure(monk
 
 @pytest.mark.asyncio
 async def test_poll_post_action_deferral_cancellation_and_disconnect_safety(monkeypatch) -> None:
-    # 1. Uncertain MOVE after disconnect is not retried on next poll.
     move_fake = _make_fake_imap(_make_raw_email(), uid=b"123")
     move_fake.capability = lambda: ("OK", [b"IMAP4rev1 MOVE"])
     orig_move_uid = move_fake.uid
@@ -1407,7 +1355,6 @@ async def test_poll_post_action_deferral_cancellation_and_disconnect_safety(monk
     assert move_bus.inbound_size == 1
     assert moves == [("123", "Archive")]
 
-    # 2. STORE \Seen failure defers MOVE until acknowledged on the next poll.
     defer_fake = _make_fake_imap(_make_raw_email(), uid=b"123")
     defer_fake.capability = lambda: ("OK", [b"IMAP4rev1 MOVE"])
     orig_defer_uid = defer_fake.uid
@@ -1450,7 +1397,6 @@ async def test_poll_post_action_deferral_cancellation_and_disconnect_safety(monk
     assert sum(call[0] == "MOVE" for call in defer_fake.uid_calls) == 1
     assert defer_bus.inbound_size == 1
 
-    # 3. Cancelling delivery of a later email preserves the earlier email's deferred post-action.
     cancel_fake = _make_fake_imap(_make_raw_email(), uid=b"1 2")
     cancel_bus = MessageBus()
     cancel_ch = EmailChannel(
@@ -1490,7 +1436,6 @@ async def test_poll_post_action_deferral_cancellation_and_disconnect_safety(monk
 
 @pytest.mark.asyncio
 async def test_poll_uidvalidity_verification_and_epoch_switching(monkeypatch) -> None:
-    # 1. Refuses ack and post-action when UIDVALIDITY changes or is missing.
     for validity in (b"2", None):
         first = _make_fake_imap(_make_raw_email(), uid=b"123")
         second = _make_fake_imap(_make_raw_email(), uid=b"123")
@@ -1512,7 +1457,6 @@ async def test_poll_uidvalidity_verification_and_epoch_switching(monkeypatch) ->
         assert channel._pending_seen == {"123"}, validity
         assert not second.uid_calls, validity
 
-    # 2. Reconnect during fetch rejects changed UIDVALIDITY before mixing results.
     rc_first = _make_fake_imap(_make_raw_email(), uid=b"123")
     rc_second = _make_fake_imap(_make_raw_email(), uid=b"123")
     rc_orig = rc_first.uid
@@ -1535,7 +1479,6 @@ async def test_poll_uidvalidity_verification_and_epoch_switching(monkeypatch) ->
     assert not rc_second.uid_calls
     assert not rc_ch._processed_uids
 
-    # 3. Fresh fetch switches UIDVALIDITY and discards old epoch state without writes.
     fresh_fake = _make_fake_imap(_make_raw_email(), uid=b"123")
     fresh_fake.response = lambda _: ("UIDVALIDITY", [b"2"])
     with monkeypatch.context() as mp:
@@ -1551,7 +1494,6 @@ async def test_poll_uidvalidity_verification_and_epoch_switching(monkeypatch) ->
     assert not fresh_ch._processed_uids and not fresh_ch._pending_seen and not fresh_ch._deferred_post_actions
     assert not any(call[0] in {"STORE", "MOVE", "COPY"} for call in fresh_fake.uid_calls)
 
-    # 4. Full poll switches epoch without writing old UIDs before SEARCH.
     poll_fake = _make_fake_imap(_make_raw_email(), uid=b"123")
     poll_fake.response = lambda _: ("UIDVALIDITY", [b"2"])
     poll_bus = MessageBus()
@@ -1582,7 +1524,6 @@ async def test_poll_uidvalidity_verification_and_epoch_switching(monkeypatch) ->
 
 @pytest.mark.asyncio
 async def test_imap_thread_cancellation_and_pairing_revocation_guard(monkeypatch, tmp_path) -> None:
-    # _imap_thread drains worker cleanly even after repeated cancellation.
     started = threading.Event()
     release = threading.Event()
     finished = threading.Event()
@@ -1607,7 +1548,6 @@ async def test_imap_thread_cancellation_and_pairing_revocation_guard(monkeypatch
     finally:
         release.set()
 
-    # Revoking pairing approval between fetch and delivery prevents ack and post-actions.
     from nanobot.pairing import store
 
     for mark_seen in (False, True):

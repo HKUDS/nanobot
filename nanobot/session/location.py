@@ -51,7 +51,6 @@ class SessionLocation:
 
     @staticmethod
     def fsync_directory(path: Path) -> None:
-        """Persist storage directory entries where directory fsync is supported."""
         with suppress(PermissionError, NotImplementedError):
             fd = os.open(path, os.O_RDONLY)
             try:
@@ -98,7 +97,6 @@ class SessionLocation:
 
     @classmethod
     def _find_workspace_namespace(cls, workspace: Path, root: Path) -> str | None:
-        """Recover an identity marker removed by cleanup at the same workspace path."""
         matches: list[str] = []
         for sessions_dir in root.iterdir():
             if (
@@ -176,7 +174,6 @@ class SessionLocation:
         workspace: Path,
         workspace_id: str,
     ) -> str:
-        """Bind a stable workspace ID, rotating copied live workspaces apart."""
         for _attempt in range(3):
             sessions_dir = root / workspace_id
             marker = sessions_dir / ".workspace"
@@ -210,11 +207,9 @@ class SessionLocation:
                 cls._write_workspace_marker(sessions_dir, workspace)
                 return workspace_id
             if not recorded.exists():
-                # The identity marker travelled with a renamed or moved workspace.
                 cls._write_workspace_marker(sessions_dir, workspace)
                 return workspace_id
 
-            # Both paths exist and are different: this is a copy, not a move.
             workspace_id = secrets.token_hex(16)
             cls._replace_workspace_id(workspace, workspace_id)
 

@@ -1,5 +1,3 @@
-"""One-time conversion of retired Heartbeat instructions to a session-bound cron job."""
-
 import re
 import time
 from collections.abc import Mapping
@@ -31,7 +29,6 @@ class _LegacyEnvironment(BaseSettings):
 
 
 def _legacy_enabled(config_path: Path) -> bool:
-    """Read the retired opt-out only at import, not as a runtime setting."""
     enabled = read_legacy_heartbeat_enabled(config_path)
     if enabled is None:
         enabled = _LegacyEnvironment().gateway.heartbeat.get("enabled", True)
@@ -39,8 +36,6 @@ def _legacy_enabled(config_path: Path) -> bool:
 
 
 def _active_instructions(content: str) -> str | None:
-    # Exclude template guidance and completed/notes sections from the actual
-    # prompt. Older free-form checklists need not have section headings.
     visible = re.sub(r"<!--.*?(?:-->|\Z)", "", content, flags=re.DOTALL)
     sections = re.split(r"(?m)(?=^[ \t]*##(?!#))", visible)
     if len(sections) > 1:
@@ -53,11 +48,9 @@ def _active_instructions(content: str) -> str | None:
 async def try_import_heartbeat_task(
     config: Config, config_path: Path, cron: CronService, sessions: SessionManager,
 ) -> None:
-    """A failed optional import must not prevent other gateway services from starting."""
     try:
         await import_heartbeat_task(config, config_path, cron, sessions)
     except Exception as exc:
-        # Keep the old opt-out and run history for retry without running the legacy job.
         cron.suspend_system_job("heartbeat")
         logger.warning(
             "Heartbeat import failed ({}). Continuing startup; retrying on next gateway start.", exc,
@@ -67,7 +60,6 @@ async def try_import_heartbeat_task(
 async def import_heartbeat_task(
     config: Config, config_path: Path, cron: CronService, sessions: SessionManager,
 ) -> None:
-    """Import once before scheduling, preserving the original files and subsequent job edits."""
     if cron.has_completed_import(_IMPORT_KEY):
         return
     workspace = config.workspace_path.resolve()
@@ -75,7 +67,7 @@ async def import_heartbeat_task(
     for name in ("HEARTBEAT.md", "heartbeat.md"):
         path = workspace / name
         try:
-            path.lstat()  # A broken symlink must not commit a permanent no-file receipt.
+            path.lstat()
         except FileNotFoundError:
             continue
         sources.append(path)
@@ -105,8 +97,6 @@ async def import_heartbeat_task(
         ):
             raise ValueError("Heartbeat import would reuse an unrelated WebUI chat")
 
-    # Publish only after creating a destination. Retry a failed jobs.json
-    # commit against the same topic, never against someone else's chat.
     await sessions.state.open_with_metadata(
         session_key, {}, on_create={"webui": True, "title": title, WORKSPACE_SCOPE_METADATA_KEY: scope},
         validate_existing=validate_retry,

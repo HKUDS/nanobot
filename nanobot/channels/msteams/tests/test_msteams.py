@@ -85,7 +85,6 @@ def _make_test_rsa_jwk(kid: str = "test-kid"):
 
 
 def test_conversation_ref_pruning_ttl_atomic_save_and_defaults(tmp_path, monkeypatch):
-    # Default config fields
     cfg = MSTeamsChannel.default_config()
     assert cfg["validateInboundAuth"] is True
     assert cfg["refTtlDays"] == msteams_module.MSTEAMS_REF_TTL_DAYS
@@ -95,7 +94,6 @@ def test_conversation_ref_pruning_ttl_atomic_save_and_defaults(tmp_path, monkeyp
     for removed in ("restartNotifyEnabled", "restartNotifyPreMessage", "restartNotifyPostMessage"):
         assert removed not in cfg
 
-    # Trusted service URLs cover official Teams clouds and reject HTTP/lookalikes
     c_url = tmp_path / "trusted_urls"
     c_url.mkdir()
     with monkeypatch.context() as mp:
@@ -108,7 +106,6 @@ def test_conversation_ref_pruning_ttl_atomic_save_and_defaults(tmp_path, monkeyp
         assert not ch._is_trusted_service_url("http://smba.trafficmanager.net/amer/")
         assert not ch._is_trusted_service_url("https://smba.trafficmanager.net.evil.example/")
 
-    # Init prunes stale, webchat, and channel refs while keeping valid and missing-ts
     now = 1_800_000_000.0
     c1 = tmp_path / "init_prune"
     state1 = c1 / "state"
@@ -135,7 +132,6 @@ def test_conversation_ref_pruning_ttl_atomic_save_and_defaults(tmp_path, monkeyp
         assert ch1._conversation_refs["conv-missing-ts"].conversation_id == "conv-missing-ts"
         assert set(json.loads(refs_path1.read_text(encoding="utf-8")).keys()) == {"conv-valid", "conv-missing-ts"}
 
-    # Save prunes webchat, groupChat, and stale refs
     c2 = tmp_path / "save_prune"
     c2.mkdir()
     with monkeypatch.context() as mp:
@@ -168,7 +164,6 @@ def test_conversation_ref_pruning_ttl_atomic_save_and_defaults(tmp_path, monkeyp
         assert set(json.loads(ch2b._refs_path.read_text(encoding="utf-8"))) == {"teams-good"}
         assert json.loads(ch2b._refs_meta_path.read_text(encoding="utf-8"))["teams-good"]["updated_at"] == pytest.approx(real_now)
 
-    # Prune toggle flags keep webchat and non-personal refs
     c3 = tmp_path / "toggle"
     state3 = c3 / "state"
     state3.mkdir(parents=True)
@@ -183,7 +178,6 @@ def test_conversation_ref_pruning_ttl_atomic_save_and_defaults(tmp_path, monkeyp
         assert set(ch3._conversation_refs.keys()) == {"conv-webchat", "conv-group"}
         assert set(json.loads(refs_path3.read_text(encoding="utf-8")).keys()) == {"conv-webchat", "conv-group"}
 
-    # Custom refTtlDays prunes old refs; legacy refs without meta stay alive
     c4 = tmp_path / "custom_ttl"
     state4 = c4 / "state"
     state4.mkdir(parents=True)
@@ -215,7 +209,6 @@ def test_conversation_ref_pruning_ttl_atomic_save_and_defaults(tmp_path, monkeyp
         assert ch5._conversation_refs["conv-legacy"].updated_at == now
         assert not (state5 / msteams_module.MSTEAMS_REF_META_FILENAME).exists()
 
-    # Atomic replace keeps existing file on os.replace failure and cleans up tmp files
     c6 = tmp_path / "atomic_replace"
     c6.mkdir()
     with monkeypatch.context() as mp:
@@ -250,7 +243,6 @@ async def test_handle_activity_personal_filtering_and_mentions(tmp_path, monkeyp
         base.update(overrides)
         return base
 
-    # 1. Personal message publishes inbound and persists conversation ref + meta
     c1 = tmp_path / "personal"
     c1.mkdir()
     with monkeypatch.context() as mp:
@@ -267,7 +259,6 @@ async def test_handle_activity_personal_filtering_and_mentions(tmp_path, monkeyp
         saved_meta = json.loads((c1 / "state" / msteams_module.MSTEAMS_REF_META_FILENAME).read_text(encoding="utf-8"))
         assert float(saved_meta["conv-123"]["updated_at"]) > 0
 
-    # 2. Ignores group messages
     c2 = tmp_path / "group"
     c2.mkdir()
     with monkeypatch.context() as mp:
@@ -275,7 +266,6 @@ async def test_handle_activity_personal_filtering_and_mentions(tmp_path, monkeyp
         await ch._handle_activity(_activity(id="activity-2", text="Hello group", conversation={"id": "conv-group", "conversationType": "channel"}))
         assert ch.bus.inbound == [] and ch._conversation_refs == {}
 
-    # 3. Denied sender does not publish or store ref
     c3 = tmp_path / "denied"
     c3.mkdir()
     with monkeypatch.context() as mp:
@@ -284,7 +274,6 @@ async def test_handle_activity_personal_filtering_and_mentions(tmp_path, monkeyp
         assert ch.bus.inbound == [] and ch._conversation_refs == {}
         assert not (c3 / "state" / "msteams_conversations.json").exists()
 
-    # 4. Untrusted serviceUrl is rejected even when validateInboundAuth=False
     c4 = tmp_path / "untrusted"
     c4.mkdir()
     with monkeypatch.context() as mp:
@@ -298,7 +287,6 @@ async def test_handle_activity_personal_filtering_and_mentions(tmp_path, monkeyp
         assert ch.bus.inbound == [] and ch._conversation_refs == {}
         assert not (c4 / "state" / "msteams_conversations.json").exists()
 
-    # 5. Mention-only uses default response when enabled, ignores when disabled
     c5 = tmp_path / "mention_on"
     c5.mkdir()
     with monkeypatch.context() as mp:
@@ -383,7 +371,6 @@ def test_inbound_text_sanitization_and_reply_quote_normalization(tmp_path, monke
 
 @pytest.mark.asyncio
 async def test_outbound_token_send_threading_and_meta_refresh(tmp_path, monkeypatch):
-    # 1. OAuth token fetch uses configured tenant
     c1 = tmp_path / "token"
     c1.mkdir()
     with monkeypatch.context() as mp:
@@ -399,7 +386,6 @@ async def test_outbound_token_send_threading_and_meta_refresh(tmp_path, monkeypa
         assert kwargs["data"]["client_secret"] == "secret"
         assert kwargs["data"]["scope"] == "https://api.botframework.com/.default"
 
-    # 2. Thread reply matrix: (replyInThread=True + activity_id), (replyInThread=False), (replyInThread=True + None)
     for idx, (reply_in_thread, activity_id, expect_reply_to) in enumerate((
         (True, "activity-1", "activity-1"),
         (False, "activity-1", None),
@@ -429,7 +415,6 @@ async def test_outbound_token_send_threading_and_meta_refresh(tmp_path, monkeypa
             else:
                 assert "replyToId" not in kwargs["json"]
 
-    # 3. Successful send refreshes updated_at and persists meta
     c_meta = tmp_path / "meta_refresh"
     c_meta.mkdir()
     now = {"value": 1_800_000_000.0}
@@ -454,13 +439,11 @@ async def test_outbound_token_send_threading_and_meta_refresh(tmp_path, monkeypa
 
 @pytest.mark.asyncio
 async def test_outbound_send_error_guards(tmp_path, monkeypatch):
-    # 1. Missing conversation ref raises
     ch1 = _make_channel_in(tmp_path / "e1", monkeypatch)
     ch1._http = FakeHttpClient()
     with pytest.raises(RuntimeError, match="conversation ref not found"):
         await ch1.send(OutboundMessage(channel="msteams", chat_id="missing", content="Reply text"))
 
-    # 2. Untrusted service_url rejected before HTTP POST
     ch2 = _make_channel_in(tmp_path / "e2", monkeypatch)
     fake_http = FakeHttpClient()
     ch2._http = fake_http
@@ -475,7 +458,6 @@ async def test_outbound_send_error_guards(tmp_path, monkeypatch):
         await ch2.send(OutboundMessage(channel="msteams", chat_id="conv-poison", content="Reply text"))
     assert fake_http.calls == []
 
-    # 3. HTTP delivery failures propagate for retry
     ch3 = _make_channel_in(tmp_path / "e3", monkeypatch)
     ch3._http = FakeHttpClient(should_raise=True)
     ch3._token = "tok"
@@ -496,7 +478,6 @@ async def test_inbound_jwt_auth_and_missing_pyjwt_start(tmp_path, monkeypatch):
     ch._botframework_jwks = {"keys": [jwk]}
     ch._botframework_jwks_expires_at = 9999999999
 
-    # Valid BotFramework JWT accepted
     service_url = "https://smba.trafficmanager.net/amer/tenant/"
     token = jwt.encode(
         {
@@ -512,7 +493,6 @@ async def test_inbound_jwt_auth_and_missing_pyjwt_start(tmp_path, monkeypatch):
     )
     assert await ch._validate_inbound_auth(f"Bearer {token}", {"serviceUrl": service_url}) is None
 
-    # Mismatched serviceUrl claim rejected
     mismatch_token = jwt.encode(
         {
             "iss": "https://api.botframework.com",
@@ -531,11 +511,9 @@ async def test_inbound_jwt_auth_and_missing_pyjwt_start(tmp_path, monkeypatch):
             {"serviceUrl": "https://smba.trafficmanager.net/amer/tenant-b/"},
         )
 
-    # Missing bearer token rejected
     with pytest.raises(ValueError, match="missing bearer token"):
         await ch._validate_inbound_auth("", {"serviceUrl": service_url})
 
-    # start() logs install hint when PyJWT unavailable
     with monkeypatch.context() as mp:
         errors = []
         mp.setattr(msteams_module, "MSTEAMS_AVAILABLE", False)

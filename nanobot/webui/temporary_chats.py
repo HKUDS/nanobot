@@ -29,8 +29,6 @@ _TEMPORARY_CHAT_COMMANDS = frozenset({"/model", "/stop"})
 
 
 class TemporaryChatError(ValueError):
-    """A stable WebUI protocol error for a Temporary Chat operation."""
-
     def __init__(self, detail: str) -> None:
         super().__init__(detail)
         self.detail = detail
@@ -38,15 +36,11 @@ class TemporaryChatError(ValueError):
 
 @dataclass(frozen=True)
 class TemporaryChatMessagePolicy:
-    """Server-owned message rules for one active Temporary Chat."""
-
     session_generation: str
     workspace_scope: WorkspaceScope
 
 
 class WebUITemporaryChats:
-    """Own Temporary Chat creation, policy, attachments, and disposal."""
-
     def __init__(
         self,
         *,
@@ -63,8 +57,6 @@ class WebUITemporaryChats:
         register_builtin_commands(self._commands)
         self._owners: dict[str, object] = {}
         self._owner_chat_ids: dict[object, set[str]] = {}
-        # Retain policy-derived tombstones until shutdown so late outbound
-        # events cannot create a durable transcript after a chat is discarded.
         self._known_transient_chat_ids: set[str] = set()
         self._media_paths: dict[str, set[str]] = {}
 
@@ -75,7 +67,6 @@ class WebUITemporaryChats:
         return identity is not None and not identity.policy.persist
 
     async def create(self, owner: object, *, trusted_webui: bool) -> str:
-        """Create a server-identified chat owned by one authenticated WebUI connection."""
         if not trusted_webui:
             raise TemporaryChatError("access_denied")
         if self._sessions is None:
@@ -99,7 +90,6 @@ class WebUITemporaryChats:
         chat_id: str,
         content: str,
     ) -> TemporaryChatMessagePolicy | None:
-        """Return Temporary Chat rules, or ``None`` for an ordinary chat."""
         if not self._cached_session_is_transient(chat_id):
             if chat_id in self._known_transient_chat_ids:
                 raise TemporaryChatError("temporary_chat_unavailable")
@@ -121,7 +111,6 @@ class WebUITemporaryChats:
         )
 
     def validate_attach(self, chat_id: str) -> None:
-        """Reject attempts to recover a non-persistent session."""
         if not self._cached_session_is_transient(chat_id):
             if chat_id in self._known_transient_chat_ids:
                 raise TemporaryChatError("temporary_chat_unavailable")
@@ -129,7 +118,6 @@ class WebUITemporaryChats:
         raise TemporaryChatError("temporary_chat_unavailable")
 
     def validate_workspace_update(self, chat_id: str) -> None:
-        """Prevent non-persistent sessions from acquiring durable workspace state."""
         if self._cached_session_is_transient(chat_id):
             raise TemporaryChatError("temporary_chat_workspace_rejected")
         if chat_id in self._known_transient_chat_ids:
@@ -149,7 +137,6 @@ class WebUITemporaryChats:
         return self._owners.get(chat_id) is owner
 
     def should_persist_transcript(self, chat_id: str) -> bool:
-        """Apply the session policy and retain it for late events after disposal."""
         return (
             not self._cached_session_is_transient(chat_id)
             and chat_id not in self._known_transient_chat_ids
@@ -172,7 +159,6 @@ class WebUITemporaryChats:
             self._owner_chat_ids.pop(owner, None)
 
     async def discard(self, owner: object, chat_id: str) -> None:
-        """Forget one owned chat and cancel any active work through the message bus."""
         if (
             not self._cached_session_is_transient(chat_id)
             or self._owners.get(chat_id) is not owner
@@ -197,7 +183,6 @@ class WebUITemporaryChats:
         )
 
     def close(self) -> None:
-        """Release process-local resources during gateway shutdown."""
         for chat_id in tuple(self._owners):
             self._discard_media(chat_id)
             if self._sessions is not None:

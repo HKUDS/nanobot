@@ -1,5 +1,3 @@
-"""Manage local triggers bound to the requesting conversation."""
-
 from typing import Any
 
 from nanobot.agent.tools.base import Tool, tool_parameters

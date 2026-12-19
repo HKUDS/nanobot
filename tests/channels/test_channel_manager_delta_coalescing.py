@@ -22,8 +22,6 @@ from nanobot.config.schema import Config
 
 
 class MockChannel(BaseChannel):
-    """Mock channel for testing."""
-
     name = "mock"
     display_name = "Mock"
 
@@ -322,7 +320,6 @@ class TestProgressFiltering:
 
     @pytest.mark.asyncio
     async def test_dispatch_filters_progress_tool_hints_and_retry_wait(self, tmp_path):
-        # Channel override can drop progress message while still delivering final answer.
         manager, bus = _build_manager(tmp_path, "drop_progress")
         manager.channels["mock"].send_progress = False
         final = OutboundMessage(channel="mock", chat_id="chat1", content="final answer")
@@ -343,7 +340,6 @@ class TestProgressFiltering:
         assert send_mock.await_count == 1
         assert send_mock.await_args_list[0].args[0].content == "final answer"
 
-        # Tool starts and terminal tool events follow separate visibility settings.
         for send_progress, send_tool_hints, expected_indices, expected_contents in (
             (False, True, [1, 3], ["read foo.py", "read missing.py", "final answer"]),
             (True, False, [0, 2, 4], ["thinking", "", "", "final answer"]),
@@ -397,7 +393,6 @@ class TestProgressFiltering:
             assert messages[1].content == ""
             assert events[1].content == ""
 
-        # RetryWaitEvent messages are dropped before delivery.
         manager, bus = _build_manager(tmp_path, "retry_wait")
         retry_msg = outbound_message_for_event(
             channel="mock",

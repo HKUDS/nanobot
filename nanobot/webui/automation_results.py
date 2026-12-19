@@ -18,12 +18,10 @@ def _read_record(path: Path, runs_dir: Path) -> dict[str, object] | None:
         value: object = json.loads(path.read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError, UnicodeError):
         return None
-    # JSON objects have string keys; values remain untrusted until checked below.
     return cast(dict[str, object], value) if isinstance(value, dict) else None
 
 
 def cron_run_response(runs_dir: Path, job: CronJob, run: CronRunRecord) -> str | None:
-    """Resolve explicit run IDs, or uniquely match older records within their execution interval."""
     if run.run_id:
         path = runs_dir / f"{safe_run_record_name(run.run_id)}.json"
         record = _read_record(path, runs_dir)
@@ -46,7 +44,6 @@ def cron_run_response(runs_dir: Path, job: CronJob, run: CronRunRecord) -> str |
             started = int(timestamp)
             if not run.run_at_ms <= started <= run.run_at_ms + run.duration_ms:
                 continue
-            # An overlapping run must not borrow a neighbouring execution's response.
             matches = [item for item in job.state.run_history
                        if item.run_at_ms <= started <= item.run_at_ms + item.duration_ms]
             if len(matches) != 1 or matches[0] != run:
@@ -66,7 +63,6 @@ def cron_run_response(runs_dir: Path, job: CronJob, run: CronRunRecord) -> str |
 def trigger_run_response(
     runs_dir: Path, trigger: LocalTrigger, run: TriggerRunRecord,
 ) -> str | None:
-    """Match a trigger delivery by its saved creation time and session, never the latest reply."""
     matching: list[dict[str, object]] = []
     for path in runs_dir.glob("*.json"):
         record = _read_record(path, runs_dir)

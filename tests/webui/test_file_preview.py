@@ -19,7 +19,6 @@ PNG = base64.b64decode(
 def test_file_reference_and_restricted_workspace_boundaries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Metadata lookup resolves URL-encoded paths with line numbers without reading file contents.
     meta_dir = tmp_path / "meta"
     meta_dir.mkdir()
     source = meta_dir / "notes with space.bin"
@@ -32,7 +31,6 @@ def test_file_reference_and_restricted_workspace_boundaries(
             "relative_path": "notes with space.bin",
         }
 
-    # Unrestricted reference outside the workspace reports relative_path=None.
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     outside = tmp_path / "elsewhere.txt"
@@ -43,20 +41,16 @@ def test_file_reference_and_restricted_workspace_boundaries(
         "relative_path": None,
     }
 
-    # Restricted reference rejects parent-directory traversal with 403.
     restricted = default_workspace_scope(workspace, restrict_to_workspace=True)
     with pytest.raises(WebUIFilePreviewError) as traversal_err:
         file_reference_payload("../elsewhere.txt", scope=restricted)
     assert traversal_err.value.status == 403
 
-    # Missing files and directories fail with 404.
     for target in ("missing.txt", "."):
         with pytest.raises(WebUIFilePreviewError) as missing_err:
             file_reference_payload(target, scope=restricted)
         assert missing_err.value.status == 404, f"target={target!r}"
 
-    # Restricted preview allows files inside the configured media directory,
-    # while still rejecting unrelated roots with 403.
     media = tmp_path / "media"
     media.mkdir()
     uploaded = media / "upload.txt"
@@ -81,7 +75,6 @@ def test_symlink_escape_rejected_for_reference_and_raster_preview(
     workspace.mkdir()
     scope = default_workspace_scope(workspace, restrict_to_workspace=True)
 
-    # Text symlink escaping workspace is rejected by file_reference_payload.
     outside_txt = tmp_path / "elsewhere.txt"
     outside_txt.write_text("example", encoding="utf-8")
     create_symlink(workspace / "linked.txt", outside_txt)
@@ -89,7 +82,6 @@ def test_symlink_escape_rejected_for_reference_and_raster_preview(
         file_reference_payload("linked.txt", scope=scope)
     assert ref_err.value.status == 403
 
-    # Raster symlink escaping workspace is rejected by file_preview_payload.
     outside_png = tmp_path / "outside.png"
     outside_png.write_bytes(PNG)
     create_symlink(workspace / "linked.png", outside_png)
@@ -119,7 +111,6 @@ def test_raster_preview_signatures_and_size_limit(
         assert base64.b64decode(result["data_url"].split(",", 1)[1]) == data
         assert result["size"] == len(data)
 
-    # Oversized raster images are rejected with 413 without truncating.
     large_dir = tmp_path / "large"
     large_dir.mkdir()
     (large_dir / "large.png").write_bytes(PNG)
@@ -133,7 +124,6 @@ def test_raster_preview_signatures_and_size_limit(
 
 
 def test_text_active_content_truncation_and_binary_rejection(tmp_path: Path) -> None:
-    # Active HTML/SVG/disguised files are returned as plain text source.
     active_dir = tmp_path / "active"
     active_dir.mkdir()
     active_scope = default_workspace_scope(active_dir, restrict_to_workspace=True)
@@ -144,13 +134,11 @@ def test_text_active_content_truncation_and_binary_rejection(tmp_path: Path) -> 
         assert result["kind"] == "text", f"filename={filename}"
         assert result["content"] == script
 
-    # Text truncation respects max_bytes and sets truncated=True.
     (active_dir / "notes.txt").write_text("abcdefghijklm", encoding="utf-8")
     truncated = file_preview_payload("notes.txt", scope=active_scope, max_bytes=5)
     assert truncated["content"] == "abcde"
     assert truncated["truncated"] is True
 
-    # Binary and non-text signatures are rejected with 415 for both preview and availability.
     binary_cases = (
         ("spec.pdf", b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"),
         ("disguised.txt", b"%PDF-1.7\nno nul bytes here\n"),
@@ -174,7 +162,6 @@ def test_text_active_content_truncation_and_binary_rejection(tmp_path: Path) -> 
             file_preview_availability_payload(name, scope=scope)
         assert probe_err.value.status == 415, f"name={name}"
 
-    # UTF-8 text with ANSI escape sequences is accepted as text.
     log_dir = tmp_path / "log"
     log_dir.mkdir()
     log_content = "中文说明\t\r\n\x1b[32mPASS\x1b[0m\n"

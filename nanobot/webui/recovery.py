@@ -50,8 +50,6 @@ from nanobot.webui.session_identity import (
 
 
 class RecoveryActionError(ValueError):
-    """A stale or malformed recovery action from an authenticated WebUI."""
-
     def __init__(self, message: str, *, status: int = 400) -> None:
         super().__init__(message)
         self.status = status
@@ -59,8 +57,6 @@ class RecoveryActionError(ValueError):
 
 @dataclasses.dataclass(slots=True)
 class RecoveryCoordinator:
-    """Classify, announce, and gate durable WebUI turn recovery."""
-
     sessions: SessionManager
     bus: MessageBus
     _active_recovery_tasks: dict[str, asyncio.Task[Any]] = dataclasses.field(
@@ -70,11 +66,9 @@ class RecoveryCoordinator:
     )
 
     def register_recovery_task(self, session_key: str, task: asyncio.Task[Any]) -> None:
-        """Track the task that owns an explicit recovery continuation."""
         self._active_recovery_tasks[session_key] = task
 
     def unregister_recovery_task(self, session_key: str, task: asyncio.Task[Any]) -> None:
-        """Drop a recovery task without removing a newer task for the same session."""
         if self._active_recovery_tasks.get(session_key) is task:
             self._active_recovery_tasks.pop(session_key, None)
 
@@ -83,13 +77,9 @@ class RecoveryCoordinator:
         if task is None or task is asyncio.current_task() or task.done():
             return
         task.cancel()
-        # AgentLoop's cancellation path materializes any partial checkpoint and
-        # releases its pending queue. Wait for that ownership to be released
-        # before the newer message is routed.
         await asyncio.gather(task, return_exceptions=True)
 
     async def scan(self) -> None:
-        """Recover every interrupted WebUI session once at gateway startup."""
         for key, unfinished in await self.sessions.state.recovery_candidates(WEBUI_SESSION_STORAGE_PREFIX):
             chat_id = webui_chat_id(key)
             if chat_id is None:
@@ -116,7 +106,6 @@ class RecoveryCoordinator:
                 await self._publish(chat_id, failed)
 
     async def admit(self, message: InboundMessage) -> bool:
-        """Reject stale queued recoveries and let new user input supersede them."""
         recovery_id = message.metadata.get(RECOVERY_INBOUND_METADATA_KEY)
         if isinstance(recovery_id, str):
             session = await self.sessions.state.get_header(message.session_key)
@@ -137,8 +126,6 @@ class RecoveryCoordinator:
         state = recovery_state_from_metadata(session.metadata)
         if state and state["status"] in {"resuming", "awaiting_user", "failed"}:
             await self._cancel_active_recovery(message.session_key)
-            # Cancellation may have committed the checkpoint or completed the
-            # recovery. Classify a fresh owner draft after that handoff.
             session = await self.sessions.state.get_replay(message.session_key)
             state = recovery_state_from_metadata(session.metadata)
             if not state or state["status"] not in {"resuming", "awaiting_user", "failed"}:
@@ -165,7 +152,6 @@ class RecoveryCoordinator:
         failure_model: str | None = None,
         failure_detail: str | None = None,
     ) -> None:
-        """Offer explicit continuation of committed model failures or resolve recovery."""
         chat_id = webui_chat_id(session_key)
         if chat_id is None:
             return
@@ -177,8 +163,6 @@ class RecoveryCoordinator:
         session = await self.sessions.state.get_replay(session_key)
         state = recovery_state_from_metadata(session.metadata)
         if failure_kind == "model":
-            # The turn has already saved its transcript and tool results. Use
-            # that context, never resend the user's message or replay tools.
             reply_preserved = bool(session.messages and session.messages[-1].get("_interrupted") is True)
             input_rejected = (
                 failure_error_kind in {"unsupported_image", "image_request_rejected"}
@@ -218,7 +202,6 @@ class RecoveryCoordinator:
         await self._publish(chat_id, recovered)
 
     async def handle_action(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
-        """Apply an authenticated continue/dismiss operation."""
         chat_id = payload.get("chat_id")
         recovery_id = payload.get("recovery_id")
         if not isinstance(chat_id, str) or not chat_id:
@@ -293,12 +276,6 @@ class RecoveryCoordinator:
                 await self.sessions.state.restore_interruption(session)
                 await self._publish(chat_id, next_state)
             elif unfinished:
-                # A normal last-client shutdown can materialize the checkpoint
-                # before the process exits.  In that path there is no pending
-                # marker left to classify, but the append-only transcript still
-                # contains an activity row without a turn_end.  Treat it as an
-                # interrupted turn instead of letting the UI resurrect it as a
-                # forever-running spinner.
                 can_continue = self._has_saved_continuation_context(session)
                 waiting = self._set_state(
                     session,
@@ -387,10 +364,6 @@ class RecoveryCoordinator:
             await self.sessions.state.restore_interruption(session)
             await self._publish(chat_id, waiting)
             return
-        # A gateway restart is a lifecycle boundary.  Never enqueue model work
-        # implicitly: even a synchronized checkpoint may sit next to an
-        # external side effect that the user should review first.  The final
-        # answer path above only restores persisted output; it never executes.
         restore_runtime_checkpoint(session)
         waiting = self._set_state(
             session,
@@ -434,8 +407,6 @@ class RecoveryCoordinator:
         )
 
     async def _close_interrupted_turns(self, session: Session) -> None:
-        # Startup has no live execution owners. Persist their terminal identities
-        # before admitting new work so reconnecting clients can settle old runs.
         queued_turns = {message.metadata.get(WEBUI_TURN_METADATA_KEY) for message in pending_followups(session)}
 
         def completions(history: HistoryReader) -> list[HistoryFact]:
@@ -520,7 +491,6 @@ class RecoveryCoordinator:
 
     @staticmethod
     def _has_saved_continuation_context(session: Session, *, skip_hidden_user: bool = False) -> bool:
-        """Whether an interrupted turn left model-visible context to continue from."""
         last_user = next(
             (
                 index

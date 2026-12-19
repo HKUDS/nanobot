@@ -27,8 +27,6 @@ from scripts.verify_release_approval import verify_manifest
 
 @pytest.fixture
 def crypto_verifier(monkeypatch):
-    # Deterministic offline test root from the pinned upstream distribution.
-    # Production must refresh its TUF trust root, not read a caller-selected root.
     resource = files("sigstore._store").joinpath("https%3A%2F%2Ftuf-repo-cdn.sigstage.dev/trusted_root.json")
     with as_file(resource) as path:
         verifier = Verifier(trusted_root=TrustedRoot.from_file(str(path)))

@@ -1,4 +1,3 @@
-"""Adopt saved web settings without replacing other tools or switching the gateway proxy."""
 from pathlib import Path
 
 from nanobot.agent.tools.context import ToolContext

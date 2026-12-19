@@ -20,8 +20,6 @@ def _fake_resolve_public(hostname, port, family=0, type_=0):
 
 
 class _RecordingJinaClient:
-    """Fake httpx.AsyncClient that records every requested URL."""
-
     requested: list[str] = []
 
     def __init__(self, *args, **kwargs):

@@ -23,7 +23,6 @@ if TYPE_CHECKING:
 
 
 def is_websocket_upgrade(request: WsRequest) -> bool:
-    """Return whether a request contains a complete WebSocket upgrade handshake."""
     upgrade = request.headers.get("Upgrade") or request.headers.get("upgrade")
     connection = request.headers.get("Connection") or request.headers.get("connection")
     return bool(
@@ -35,8 +34,6 @@ def is_websocket_upgrade(request: WsRequest) -> bool:
 
 
 class WebUIGatewayEndpoint:
-    """Compose HTTP routing and WebSocket authentication on one listener."""
-
     def __init__(
         self,
         *,
@@ -56,7 +53,6 @@ class WebUIGatewayEndpoint:
         *,
         is_allowed: Callable[[str], bool],
     ) -> Any:
-        """Route one listener request to a WS handshake or the HTTP application."""
         try:
             self._http.bus.admission.check()
         except RuntimeMaintenanceError:
@@ -84,7 +80,6 @@ class WebUIGatewayEndpoint:
         query: dict[str, list[str]],
         headers: Any = None,
     ) -> Any:
-        """Authorize a WebSocket upgrade and remember trusted WebUI connections."""
         if is_trusted_proxy_authenticated_request(connection, headers or {}, self._config):
             self.webui_connections.add(connection)
             return None
@@ -108,7 +103,6 @@ class WebUIGatewayEndpoint:
         return None
 
     def consume_issued_token(self, connection: ServerConnection, token: str) -> bool:
-        """Consume one issued token and record its WebUI audience when present."""
         audience = self._tokens.take_issued_token_audience(token)
         if audience == "webui":
             self.webui_connections.add(connection)

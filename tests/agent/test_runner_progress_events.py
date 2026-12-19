@@ -388,7 +388,6 @@ async def test_tool_cancellation_does_not_wait_for_blocked_progress(cancel_durin
         elif cancel_during == "execution":
             assert stopped.is_set()
     finally:
-        # Keep the failure reproduction bounded even with the old shielded send.
         if not queue.empty():
             queue.get_nowait()
         release.set()

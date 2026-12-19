@@ -61,7 +61,6 @@ def _msg_obj(chat_id: str = "wx-user", content: str = "", event=None):
 
 @pytest.fixture
 def no_qr_poll_delay(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep QR state-machine tests event-driven without one-second polling sleeps."""
     real_sleep = asyncio.sleep
 
     async def yield_to_loop(_delay: float) -> None:
@@ -78,7 +77,6 @@ def no_qr_poll_delay(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def isolate_config_file(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep mocked QR credentials out of the user's real config file."""
     config_path = tmp_path / "config.json"
     config_path.write_text("{}", encoding="utf-8")
     monkeypatch.setattr("nanobot.config.loader._current_config_path", config_path)
@@ -86,7 +84,6 @@ def isolate_config_file(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.asyncio
 async def test_headers_version_state_persistence_and_login(tmp_path) -> None:
-    # Headers and version
     assert WEIXIN_CHANNEL_VERSION == "2.4.6"
     ch_hdr = WeixinChannel(WeixinConfig(enabled=True, allow_from=["*"], route_tag=123), MessageBus())
     ch_hdr._token = "token"
@@ -96,7 +93,6 @@ async def test_headers_version_state_persistence_and_login(tmp_path) -> None:
     assert headers["iLink-App-Id"] == "bot"
     assert headers["iLink-App-ClientVersion"] == str((2 << 16) | (4 << 8) | 6)
 
-    # Save and load state persists context tokens
     d1 = tmp_path / "save_load"
     d1.mkdir()
     ch1 = WeixinChannel(WeixinConfig(enabled=True, allow_from=["*"], state_dir=str(d1)), MessageBus())
@@ -109,7 +105,6 @@ async def test_headers_version_state_persistence_and_login(tmp_path) -> None:
     assert restored._load_state() is True
     assert restored._context_tokens == {"wx-user": "ctx-1"}
 
-    # Save state preserves token committed by another instance
     d2 = tmp_path / "preserve_other"
     d2.mkdir()
     ch2 = WeixinChannel(WeixinConfig(enabled=True, allow_from=["*"], state_dir=str(d2)), MessageBus())
@@ -124,7 +119,6 @@ async def test_headers_version_state_persistence_and_login(tmp_path) -> None:
     ch2._save_state()
     assert json.loads((d2 / "account.json").read_text()) == replacement
 
-    # connect_commit_account force-overwrites replaced token
     d3 = tmp_path / "force_overwrite"
     d3.mkdir()
     ch3 = WeixinChannel(WeixinConfig(enabled=True, allow_from=["*"], state_dir=str(d3)), MessageBus())
@@ -133,7 +127,6 @@ async def test_headers_version_state_persistence_and_login(tmp_path) -> None:
     saved3 = json.loads((d3 / "account.json").read_text())
     assert (saved3["token"], saved3["base_url"]) == ("new-token", "https://new.example")
 
-    # Explicit config token overwrites stale state
     d4 = tmp_path / "explicit_over_stale"
     d4.mkdir()
     ch4 = WeixinChannel(WeixinConfig(enabled=True, allow_from=["*"], token="configured-token", state_dir=str(d4)), MessageBus())
@@ -144,7 +137,6 @@ async def test_headers_version_state_persistence_and_login(tmp_path) -> None:
     saved4 = json.loads((d4 / "account.json").read_text())
     assert (saved4["token"], saved4["get_updates_buf"]) == ("configured-token", "current-cursor")
 
-    # Save state preserves QR replacement of configured token
     d5 = tmp_path / "preserve_qr_replacement"
     d5.mkdir()
     cfg5 = WeixinConfig(enabled=True, allow_from=["*"], token="configured-token", state_dir=str(d5))
@@ -155,7 +147,6 @@ async def test_headers_version_state_persistence_and_login(tmp_path) -> None:
     saved5 = json.loads((d5 / "account.json").read_text())
     assert (saved5["token"], saved5["base_url"]) == ("replacement-token", "https://new.example")
 
-    # Empty runtime token preserves persisted account
     d6 = tmp_path / "empty_runtime"
     d6.mkdir()
     ch6 = WeixinChannel(WeixinConfig(enabled=True, allow_from=["*"], state_dir=str(d6)), MessageBus())
@@ -164,7 +155,6 @@ async def test_headers_version_state_persistence_and_login(tmp_path) -> None:
     ch6._save_state()
     assert json.loads((d6 / "account.json").read_text()) == persisted6
 
-    # login(force=True) ignores persisted account through QR flow
     d7 = tmp_path / "login_force"
     d7.mkdir()
     persisted7 = {
@@ -187,7 +177,6 @@ async def test_headers_version_state_persistence_and_login(tmp_path) -> None:
     assert ch7.config.base_url == "https://ilinkai.weixin.qq.com"
     assert json.loads((d7 / "account.json").read_text()) == persisted7
 
-    # login(force=False) reuses persisted account without QR login
     d8 = tmp_path / "login_reuse"
     d8.mkdir()
     ch8 = WeixinChannel(WeixinConfig(enabled=True, allow_from=["*"], state_dir=str(d8)), MessageBus())
@@ -205,7 +194,6 @@ async def test_headers_version_state_persistence_and_login(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_process_message_routing_dedup_pairing_and_media_fallback(tmp_path, monkeypatch) -> None:
-    # 1. Deduplicates inbound message IDs
     ch, bus = _make_channel()
     msg = {
         "message_type": 1, "message_id": "m1", "from_user_id": "wx-user",
@@ -216,7 +204,6 @@ async def test_process_message_routing_dedup_pairing_and_media_fallback(tmp_path
     await ch._process_message(msg)
     assert (first.sender_id, first.chat_id, first.content, bus.inbound_size) == ("wx-user", "wx-user", "hello", 0)
 
-    # 2. Caches context token for send() and persists to state file
     d_state = tmp_path / "persist_ctx"
     d_state.mkdir()
     ch2 = WeixinChannel(WeixinConfig(enabled=True, allow_from=["*"], state_dir=str(d_state)), MessageBus())
@@ -231,7 +218,6 @@ async def test_process_message_routing_dedup_pairing_and_media_fallback(tmp_path
     await ch2.send(_msg_obj(content="pong"))
     ch2._send_text.assert_awaited_once_with("wx-user", "pong", "ctx-2")
 
-    # 3. Unauthorized sender triggers pairing reply before media/typing side effects
     d_pair = tmp_path / "pairing"
     d_pair.mkdir()
     bus_pair = MessageBus()
@@ -257,7 +243,6 @@ async def test_process_message_routing_dedup_pairing_and_media_fallback(tmp_path
     assert send_args[0] == "blocked-user" and "ABCD-EFGH" in send_args[1] and send_args[2] == "ctx-blocked"
     assert bus_pair.inbound_size == 0
 
-    # 4. Skips bot messages and starts typing on user inbound
     ch_bot, bus_bot = _make_channel()
     await ch_bot._process_message({
         "message_type": MESSAGE_TYPE_BOT, "message_id": "m4", "from_user_id": "wx-user",
@@ -276,8 +261,6 @@ async def test_process_message_routing_dedup_pairing_and_media_fallback(tmp_path
     })
     ch_typ._start_typing.assert_awaited_once_with("wx-user", "ctx-typing")
 
-    # 5. Media extraction and referenced-media fallback rules
-    # Direct media
     ch_m1, bus_m1 = _make_channel()
     ch_m1._download_media_item = AsyncMock(return_value="/tmp/test.jpg")
     await ch_m1._process_message({
@@ -287,7 +270,6 @@ async def test_process_message_routing_dedup_pairing_and_media_fallback(tmp_path
     in1 = await asyncio.wait_for(bus_m1.consume_inbound(), timeout=1.0)
     assert "[image]" in in1.content and "/tmp/test.jpg" in in1.content and in1.media == ["/tmp/test.jpg"]
 
-    # Referenced media fallback when no top-level media
     ch_m2, bus_m2 = _make_channel()
     ch_m2._download_media_item = AsyncMock(return_value="/tmp/ref.jpg")
     await ch_m2._process_message({
@@ -302,7 +284,6 @@ async def test_process_message_routing_dedup_pairing_and_media_fallback(tmp_path
     ch_m2._download_media_item.assert_awaited_once_with({"media": {"encrypt_query_param": "ref-enc"}}, "image")
     assert in2.media == ["/tmp/ref.jpg"] and "reply to image" in in2.content and "[image]" in in2.content
 
-    # No referenced fallback when top-level media exists (both success and download-failure cases)
     for mid, side_effect, expected_media in (
         ("m3-ref-no-fallback", ["/tmp/top.jpg", "/tmp/ref.jpg"], ["/tmp/top.jpg"]),
         ("m3-ref-no-fallback-on-failure", [None, "/tmp/ref.jpg"], []),
@@ -329,7 +310,6 @@ async def test_process_message_routing_dedup_pairing_and_media_fallback(tmp_path
 
 @pytest.mark.asyncio
 async def test_send_guards_typing_tickets_keepalive_and_backoff(monkeypatch) -> None:
-    # Missing context_token and auth_required guards
     ch_g1, _ = _make_channel()
     ch_g1._client = object()
     ch_g1._token = "token"
@@ -348,7 +328,6 @@ async def test_send_guards_typing_tickets_keepalive_and_backoff(monkeypatch) -> 
         await ch_g2.send(_msg_obj(content="pong"))
     ch_g2._send_text.assert_not_awaited()
 
-    # _get_typing_ticket caches per user
     ch_t1, _ = _make_channel()
     ch_t1._client = object()
     ch_t1._token = "token"
@@ -360,7 +339,6 @@ async def test_send_guards_typing_tickets_keepalive_and_backoff(monkeypatch) -> 
         {"ilink_user_id": "wx-user", "context_token": "ctx-1", "base_info": weixin_mod.BASE_INFO},
     )
 
-    # send() starts & cancels typing when ticket available; still sends when ticket missing
     ch_t2, _ = _make_channel()
     ch_t2._client = object()
     ch_t2._token = "token"
@@ -387,7 +365,6 @@ async def test_send_guards_typing_tickets_keepalive_and_backoff(monkeypatch) -> 
     ch_t3._api_post.assert_awaited_once()
     assert ch_t3._api_post.await_args_list[0].args[0] == "ilink/bot/getconfig"
 
-    # Final message clears typing indicator; ProgressEvent keeps it
     for is_progress, content in ((False, "pong"), (True, "thinking")):
         ch_p, _ = _make_channel()
         ch_p._client = object()
@@ -401,7 +378,6 @@ async def test_send_guards_typing_tickets_keepalive_and_backoff(monkeypatch) -> 
         cancels = [c for c in ch_p._api_post.await_args_list if c.args and c.args[0] == "ilink/bot/sendtyping" and c.args[1].get("status") == 2]
         assert (len(cancels) == 0) is is_progress
 
-    # Keepalive loop sends repeated typing status=1 until send finishes with status=2
     ch_ka, _ = _make_channel()
     ch_ka._client = object()
     ch_ka._token = "token"
@@ -429,7 +405,6 @@ async def test_send_guards_typing_tickets_keepalive_and_backoff(monkeypatch) -> 
         await ch_ka.send(_msg_obj(content="pong"))
     assert typing_statuses.count(1) >= 2 and typing_statuses[-1] == 2
 
-    # Typing ticket refresh failure falls back to cached ticket with backoff
     ch_bo, _ = _make_channel()
     ch_bo._client = object()
     ch_bo._token = "token"
@@ -452,7 +427,6 @@ async def test_send_guards_typing_tickets_keepalive_and_backoff(monkeypatch) -> 
 async def test_poll_stale_token_recovery_auth_errors_and_loop_resilience(tmp_path, monkeypatch) -> None:
     from nanobot.channels import manager as manager_mod
 
-    # 1. Stale token with no replacement sets _auth_required and raises
     ch1, _ = _make_channel()
     ch1._client = SimpleNamespace(timeout=None)
     ch1._token = "token"
@@ -461,7 +435,6 @@ async def test_poll_stale_token_recovery_auth_errors_and_loop_resilience(tmp_pat
         await ch1._poll_once()
     assert ch1._auth_required is True
 
-    # 2. Reloads refreshed state from disk after stale token
     d2 = tmp_path / "reload_refreshed"
     d2.mkdir()
     ch2 = WeixinChannel(WeixinConfig(enabled=True, allow_from=["*"], state_dir=str(d2)), MessageBus())
@@ -473,7 +446,6 @@ async def test_poll_stale_token_recovery_auth_errors_and_loop_resilience(tmp_pat
     await ch2._poll_once()
     assert (ch2._token, ch2.config.base_url) == ("new-token", "https://new.example")
 
-    # 3. Keeps explicit config token when account.json only has an unverified stale token
     d3 = tmp_path / "keep_explicit"
     d3.mkdir()
     ch3 = WeixinChannel(WeixinConfig(enabled=True, allow_from=["*"], token="configured-token", state_dir=str(d3)), MessageBus())
@@ -485,7 +457,6 @@ async def test_poll_stale_token_recovery_auth_errors_and_loop_resilience(tmp_pat
         await ch3._poll_once()
     assert (ch3._token, ch3.config.base_url) == ("configured-token", "https://ilinkai.weixin.qq.com")
 
-    # 4. Loads QR replacement for configured token in _poll_once and start()
     d4 = tmp_path / "qr_replacement"
     d4.mkdir()
     cfg4 = WeixinConfig(enabled=True, allow_from=["*"], token="configured-token", state_dir=str(d4))
@@ -512,7 +483,6 @@ async def test_poll_stale_token_recovery_auth_errors_and_loop_resilience(tmp_pat
     assert observed_tokens == ["replacement-token"]
     assert ch4b.config.base_url == "https://new.example"
 
-    # 5. ChannelManager surfaces actionable WeixinAuthError without traceback
     d5 = tmp_path / "mgr_error"
     d5.mkdir()
     ch5 = WeixinChannel(WeixinConfig(enabled=True, allow_from=["*"], state_dir=str(d5)), MessageBus())
@@ -530,7 +500,6 @@ async def test_poll_stale_token_recovery_auth_errors_and_loop_resilience(tmp_pat
     assert errors == ["Failed to start channel weixin: WeChat login expired. Scan again to reconnect."]
     assert tracebacks == []
 
-    # 6. _poll_once logs _process_message failure and continues remaining messages
     ch6, _ = _make_channel()
     ch6._client = SimpleNamespace(timeout=None)
     ch6._token = "token"
@@ -554,7 +523,6 @@ async def test_poll_stale_token_recovery_auth_errors_and_loop_resilience(tmp_pat
     assert calls6 == ["msg-1", "msg-2"] and ch6._get_updates_buf == "new-buf"
     assert any("Failed to process WeChat message" in m for m in logged6)
 
-    # 7. start() poll loop logs non-timeout exception and retries
     ch7, _ = _make_channel()
     ch7._client = object()
     ch7._token = "token"
@@ -594,7 +562,6 @@ async def test_qr_login_expiry_redirects_and_transient_error_recovery(no_qr_poll
             "baseurl": "https://example.test", "ilink_user_id": "wx-user",
         }
 
-    # 1. Refreshes expired QR and succeeds
     ch1 = _qr_channel()
     ch1._api_post = AsyncMock(side_effect=[
         {"qrcode": "qr-1", "qrcode_img_content": "url-1"},
@@ -604,13 +571,11 @@ async def test_qr_login_expiry_redirects_and_transient_error_recovery(no_qr_poll
     assert await ch1._qr_login() is True
     assert (ch1._token, ch1.config.base_url) == ("token-2", "https://example.test")
 
-    # 2. Returns False after too many expired QR codes
     ch2 = _qr_channel()
     ch2._api_post = AsyncMock(side_effect=[{"qrcode": f"qr-{i}", "qrcode_img_content": f"url-{i}"} for i in range(1, 5)])
     ch2._api_get_with_base = AsyncMock(side_effect=[{"status": "expired"}] * 4)
     assert await ch2._qr_login() is False
 
-    # 3. Switches polling base_url on redirect_host, keeps it when host absent, resets on QR refresh
     ch3 = _qr_channel()
     ch3._fetch_qr_code = AsyncMock(return_value=("qr-1", "url-1"))
     ch3._api_get_with_base = AsyncMock(side_effect=[
@@ -642,7 +607,6 @@ async def test_qr_login_expiry_redirects_and_transient_error_recovery(no_qr_poll
         "https://ilinkai.weixin.qq.com", "https://idc.redirect.test", "https://ilinkai.weixin.qq.com",
     ]
 
-    # 4. Treats temporary ConnectError and 5xx HTTPStatusError as wait and recovers
     req = httpx.Request("GET", "https://ilinkai.weixin.qq.com/ilink/bot/get_qrcode_status")
     for err, token in (
         (httpx.ConnectError("temporary network", request=req), "token-net-ok"),
@@ -656,7 +620,6 @@ async def test_qr_login_expiry_redirects_and_transient_error_recovery(no_qr_poll
 
 @pytest.mark.asyncio
 async def test_media_aes_upload_and_download_fallbacks(tmp_path, monkeypatch) -> None:
-    # 1. AES-ECB encrypt/decrypt roundtrip and missing AES dependency warning
     key_b64 = "MDEyMzQ1Njc4OWFiY2RlZg=="
     assert _decrypt_aes_ecb(_encrypt_aes_ecb(b"hello-weixin-padding", key_b64), key_b64) == b"hello-weixin-padding"
 
@@ -678,7 +641,6 @@ async def test_media_aes_upload_and_download_fallbacks(tmp_path, monkeypatch) ->
         "Cannot decrypt media. Run `nanobot plugins enable weixin` to install WeChat support.",
     ]
 
-    # 2. Outbound media upload: upload_full_url, upload_param fallback, and voice item type
     from nanobot.security.network import PinnedDNSAsyncTransport as RealPinnedDNSAsyncTransport
 
     def _patch_weixin_media(mp: pytest.MonkeyPatch, handler) -> list[str]:
@@ -756,7 +718,6 @@ async def test_media_aes_upload_and_download_fallbacks(tmp_path, monkeypatch) ->
     assert item["type"] == 3 and "voice_item" in item and "file_item" not in item
     assert item["voice_item"]["media"]["encrypt_query_param"] == "voice-dl-param"
 
-    # 3. Inbound media download: full_url, retryable 500 fallback, param-only, no-fallback failure, non-image AES requirement
     dl_dir = tmp_path / "downloads"
     dl_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -801,7 +762,6 @@ async def test_media_aes_upload_and_download_fallbacks(tmp_path, monkeypatch) ->
 
 @pytest.mark.asyncio
 async def test_outbound_quota_media_error_policy_and_send_text_codes() -> None:
-    # 1. Scheduled quota failure has single recovery owner (partial=False vs True)
     for partial in (False, True):
         ch, _ = _make_channel()
         ch._client = object()
@@ -818,7 +778,6 @@ async def test_outbound_quota_media_error_policy_and_send_text_codes() -> None:
         assert ch._deferred_outbound == {}
         assert ch._send_media_part.await_count == int(partial)
 
-    # 2. Network/5xx media send errors propagate without text fallback or double calls
     req_503 = httpx.Request("POST", "https://example.test/upload")
     resp_503 = httpx.Response(status_code=503, request=req_503)
     propagating = [
@@ -839,7 +798,6 @@ async def test_outbound_quota_media_error_policy_and_send_text_codes() -> None:
         ch._send_media_file.assert_awaited_once()
         ch._send_text.assert_not_awaited()
 
-    # 3. 4xx / FileNotFoundError / ValueError media send errors fall back to text
     req_400 = httpx.Request("POST", "https://example.test/upload")
     resp_400 = httpx.Response(status_code=400, request=req_400)
     fallback_cases = [
@@ -857,7 +815,6 @@ async def test_outbound_quota_media_error_policy_and_send_text_codes() -> None:
         await ch.send(_make_outbound_msg(chat_id="wx-user", media=[media_path]))
         ch._send_text.assert_awaited_once_with("wx-user", expected_fallback, "ctx-1")
 
-    # 4. _send_text errcode and ret checks
     ch_err1, _ = _make_channel()
     ch_err1._client = object()
     ch_err1._token = "token"
@@ -894,7 +851,6 @@ async def test_tool_hint_buffering_and_flush_separators() -> None:
         ch._send_text = AsyncMock()
         return ch
 
-    # 1. Single hint buffered; send_tool_hints=False drops hints
     ch1 = _ready_hint_channel()
     await ch1.send(_msg_obj(content="Using tool", event=ProgressEvent(content="Using tool", tool_hint=True)))
     ch1._send_text.assert_not_awaited()
@@ -905,7 +861,6 @@ async def test_tool_hint_buffering_and_flush_separators() -> None:
     ch_off._send_text.assert_not_awaited()
     assert "wx-user" not in ch_off._pending_tool_hints
 
-    # 2. Multiple tool_events hints coalesce and flush on final answer
     ch2 = _ready_hint_channel()
     for hint in ("tool1", "tool2"):
         msg = OutboundMessage(
@@ -922,7 +877,6 @@ async def test_tool_hint_buffering_and_flush_separators() -> None:
     ch2._send_text.assert_any_await("wx-user", "Done", "ctx-1")
     assert "wx-user" not in ch2._pending_tool_hints
 
-    # 3. Visible thought progress flushes hints before sending thought
     ch3 = _ready_hint_channel()
     await ch3.send(_msg_obj(content="search 'foo'", event=ProgressEvent(content="search 'foo'", tool_hint=True)))
     await ch3.send(_msg_obj(content="Let me think...", event=ProgressEvent(content="Let me think...")))
@@ -933,7 +887,6 @@ async def test_tool_hint_buffering_and_flush_separators() -> None:
     assert ch3._send_text.await_count == 3
     ch3._send_text.assert_any_await("wx-user", "Done", "ctx-1")
 
-    # 4. Reasoning delta and empty tool-end progress do NOT flush hints
     ch4 = _ready_hint_channel()
     await ch4.send(_msg_obj(content="search 'foo'", event=ProgressEvent(content="search 'foo'", tool_hint=True)))
     await ch4.send(_msg_obj(content="Thinking step 1...", event=ProgressEvent(content="Thinking step 1...", reasoning_delta=True)))
@@ -951,7 +904,6 @@ async def test_tool_hint_buffering_and_flush_separators() -> None:
     ch4._send_text.assert_any_await("wx-user", "Done", "ctx-1")
     assert "wx-user" not in ch4._pending_tool_hints
 
-    # 5. Flush refreshes stale context token; flush failure does not block final answer
     ch5 = _ready_hint_channel()
     ch5._context_tokens["wx-user"] = "ctx-old"
     ch5._refresh_context_token_if_stale = AsyncMock(return_value="ctx-refreshed")
@@ -982,21 +934,18 @@ async def test_stream_delta_buffering_and_stop_cleanup() -> None:
         ch._send_text = AsyncMock()
         return ch
 
-    # 1. Pending tool hints flushed on stream_end
     ch1 = _ready_stream_channel()
     await ch1.send(_msg_obj(content="hint", event=ProgressEvent(content="hint", tool_hint=True)))
     await ch1.send_delta("wx-user", "", stream_end=True)
     ch1._send_text.assert_awaited_once_with("wx-user", "hint", "ctx-1")
     assert "wx-user" not in ch1._pending_tool_hints
 
-    # 2. Buffered deltas flushed on stream_end
     ch2 = _ready_stream_channel()
     await ch2.send_delta("wx-user", "hello ")
     await ch2.send_delta("wx-user", "world", stream_end=True)
     ch2._send_text.assert_awaited_once_with("wx-user", "hello world", "ctx-1")
     assert "wx-user" not in ch2._stream_buffers
 
-    # 3. merge_next preserves buffer until final stream_end
     ch3 = _ready_stream_channel()
     await ch3.send_delta("wx-user", "first-", stream_id="s1", stream_end=True, merge_next=True)
     await ch3.send_delta("wx-user", "second", stream_id="s1")
@@ -1004,7 +953,6 @@ async def test_stream_delta_buffering_and_stop_cleanup() -> None:
     ch3._send_text.assert_awaited_once_with("wx-user", "first-second", "ctx-1")
     assert "s1" not in ch3._stream_buffers
 
-    # 4. stream_end send failure preserves buffer for retry
     ch4 = _ready_stream_channel()
     ch4._send_text = AsyncMock(side_effect=RuntimeError("temporary send failure"))
     await ch4.send_delta("wx-user", "hello ")
@@ -1016,7 +964,6 @@ async def test_stream_delta_buffering_and_stop_cleanup() -> None:
     ch4._send_text.assert_awaited_once_with("wx-user", "hello world", "ctx-1")
     assert "wx-user" not in ch4._stream_buffers
 
-    # 5. stop() clears pending tool hints buffer
     ch5, _ = _make_channel()
     ch5._pending_tool_hints["wx-user"] = ["hint1", "hint2"]
     await ch5.stop()

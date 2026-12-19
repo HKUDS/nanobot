@@ -45,7 +45,6 @@ def _read_pyproject_version() -> str | None:
 
 
 def _resolve_version() -> str:
-    # Prefer a sibling source checkout's pyproject.toml over stale editable dist-info.
     if version := _read_pyproject_version():
         return version
     try:

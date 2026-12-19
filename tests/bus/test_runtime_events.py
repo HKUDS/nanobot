@@ -19,7 +19,6 @@ from nanobot.providers.base import LLMUsage
 
 
 async def test_message_bus_dispatch_isolation_ordering_and_draining():
-    # Local state subscriber does not block routed outbound delivery.
     bus = MessageBus()
     entered, release = asyncio.Event(), asyncio.Event()
 
@@ -42,7 +41,6 @@ async def test_message_bus_dispatch_isolation_ordering_and_draining():
         release.set()
         await dispatch
 
-    # Disconnect skips a handler in an existing dispatch snapshot.
     bus = MessageBus()
     seen: list[object] = []
 
@@ -55,7 +53,6 @@ async def test_message_bus_dispatch_isolation_ordering_and_draining():
     disconnect()
     assert seen == []
 
-    # Awaited dispatch preserves order and propagates cancellation.
     bus = MessageBus()
     entered, release = asyncio.Event(), asyncio.Event()
     order: list[str] = []
@@ -84,7 +81,6 @@ async def test_message_bus_dispatch_isolation_ordering_and_draining():
         await task
     assert order == ["first", "second"]
 
-    # Scheduled dispatch is owned and can be drained.
     bus = MessageBus()
     entered, release = asyncio.Event(), asyncio.Event()
     models: list[str] = []
@@ -107,7 +103,6 @@ async def test_message_bus_dispatch_isolation_ordering_and_draining():
     assert models == ["model"]
     await bus.drain()
 
-    # Drain finishes cleanly when dispatch completed before its cleanup callback.
     bus = MessageBus()
     quick = bus.publish_nowait(RuntimeModelChanged("model", None))
     await asyncio.sleep(0)
@@ -149,7 +144,6 @@ async def test_runtime_event_bus_subscription_filtering() -> None:
 
 @pytest.mark.asyncio
 async def test_runtime_event_publisher_lifecycle_and_metadata() -> None:
-    # Context construction from InboundMessage copies metadata.
     bus = MessageBus()
     seen: list[object] = []
     publisher = RuntimeEventPublisher(bus)
@@ -175,7 +169,6 @@ async def test_runtime_event_publisher_lifecycle_and_metadata() -> None:
     assert running.status == "running"
     assert running.started_at == 12.5
 
-    # Turn metadata is consumed once on turn_completed.
     seen.clear()
     publisher.record_turn_runtime("cli:direct", "runtime")
     publisher.record_turn_latency("cli:direct", 123)
@@ -213,7 +206,6 @@ async def test_runtime_event_publisher_lifecycle_and_metadata() -> None:
     assert second.runtime is None
     assert second.usage is None
 
-    # Admitted runtime is exposed on both TurnRuntimeAdmitted and TurnCompleted.
     seen.clear()
     runtime = object()
     await publisher.turn_runtime_admitted(msg, "websocket:chat-a", runtime)  # type: ignore[arg-type]
@@ -230,7 +222,6 @@ async def test_runtime_event_publisher_lifecycle_and_metadata() -> None:
     assert isinstance(completed, TurnCompleted)
     assert completed.runtime is runtime
 
-    # Persisted turn emits turn_id, sender_id, metadata, and attributes.
     persisted_seen: list[object] = []
     bus.subscribe(persisted_seen.append, SessionTurnPersisted)
     sdk_msg = InboundMessage(

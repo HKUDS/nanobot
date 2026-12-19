@@ -19,24 +19,20 @@ WEBUI_DEV_PORT = 5173
 
 
 class WebUIDevError(RuntimeError):
-    """Raised when the local Vite development server cannot be started."""
+    pass
 
 
 @dataclass
 class WebUIDevServer:
-    """A running Vite development server owned by the foreground CLI."""
-
     process: subprocess.Popen[Any]
 
     def ensure_running(self) -> None:
-        """Raise when Vite exits while the foreground command still owns it."""
         if (returncode := self.process.poll()) is not None:
             raise WebUIDevError(
                 f"WebUI development server exited unexpectedly (code {returncode})"
             )
 
     def stop(self, *, timeout_s: float = 5.0) -> None:
-        """Stop and reap the direct Vite process."""
         if self.process.poll() is not None:
             return
 
@@ -53,13 +49,11 @@ class WebUIDevServer:
 
 
 def webui_dev_browser_url(webui_url: str, *, port: int = WEBUI_DEV_PORT) -> str:
-    """Move a configured WebUI URL to Vite while preserving its auth fragment."""
     parsed = urlsplit(webui_url)
     return urlunsplit(("http", f"{WEBUI_DEV_HOST}:{port}", parsed.path, "", parsed.fragment))
 
 
 def webui_dev_proxy_target(webui_url: str) -> str:
-    """Return the backend origin Vite should use for HTTP proxy requests."""
     parsed = urlsplit(webui_url)
     return urlunsplit((parsed.scheme, parsed.netloc, "", "", ""))
 
@@ -133,7 +127,6 @@ def start_webui_dev_server(
     endpoint_reachable: Callable[..., bool] = _endpoint_reachable,
     sleep: Callable[[float], None] = time.sleep,
 ) -> WebUIDevServer:
-    """Start Vite from a source checkout and wait until its listener is ready."""
     resolved_source = source_dir or default_webui_source_dir()
     if not (resolved_source / "package.json").is_file():
         raise WebUIDevError(
@@ -161,8 +154,6 @@ def start_webui_dev_server(
     child_env["NANOBOT_API_URL"] = target_url
 
     try:
-        # Keep Vite in the foreground console group so Ctrl+C reaches both it
-        # and the gateway. Directly invoking Vite avoids a package-manager child.
         process = popen(command, cwd=resolved_source, env=child_env)
     except OSError as exc:
         raise WebUIDevError(f"could not start the WebUI development server: {exc}") from exc
@@ -192,7 +183,6 @@ def run_webui_dev_server(
     port: int = WEBUI_DEV_PORT,
     output: Callable[[str], None] | None = None,
 ) -> Generator[WebUIDevServer, None, None]:
-    """Run a Vite sidecar for the duration of a foreground WebUI command."""
     server = start_webui_dev_server(
         target_url=target_url,
         port=port,

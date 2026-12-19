@@ -32,12 +32,6 @@ async def automation_chats(
     job: CronJob, sessions: SessionManager, workspaces: WebUIWorkspaceController,
     channel_status: dict[str, Any],
 ) -> list[AutomationChat]:
-    """Do not infer an external address by splitting an opaque session key.
-
-    External chats must have a route captured by a real user turn. Only
-    address metadata is copied; sender, turn owner and old workspace policy
-    must never travel from the source job to the selected chat.
-    """
     if (not job.payload.session_key or not job.payload.origin_channel
             or not job.payload.session_key.startswith(f"{job.payload.origin_channel}:")
             or job.payload.origin_channel in {"cli", "system"}):

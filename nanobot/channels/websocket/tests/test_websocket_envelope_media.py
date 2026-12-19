@@ -56,13 +56,11 @@ def isolate_websocket_turn_state() -> None:
 
 @pytest.mark.asyncio
 async def test_config_limits_text_dispatch_acceptance_and_policy_errors(tmp_path, monkeypatch) -> None:
-    # max_message_bytes transport guard
     assert WebSocketConfig().max_message_bytes == 36 * 1024 * 1024
     assert WebSocketConfig(max_message_bytes=1048576).max_message_bytes == 1048576
     with pytest.raises(Exception):
         WebSocketConfig(max_message_bytes=41_943_040 + 1)
 
-    # Message without media is backward compatible and does not scan upload staging
     ch_text = _make_channel()
     conn = AsyncMock()
     with monkeypatch.context() as mp:
@@ -74,7 +72,6 @@ async def test_config_limits_text_dispatch_acceptance_and_policy_errors(tmp_path
     assert call.kwargs["content"] == "hello"
     assert call.kwargs["media"] is None
 
-    # WebUI message acceptance echoes turn_id
     _reset_turn_state()
     ch_accept = _make_channel()
     conn_accept = AsyncMock()
@@ -93,7 +90,6 @@ async def test_config_limits_text_dispatch_acceptance_and_policy_errors(tmp_path
         "started_at": wth.websocket_turn_wall_started_at("abc123"),
     }
 
-    # Text policy limit rejected independently of transport limit
     _reset_turn_state()
     ch_pol = _make_channel()
     conn_pol = AsyncMock()
@@ -111,7 +107,6 @@ async def test_config_limits_text_dispatch_acceptance_and_policy_errors(tmp_path
         "turn_id": "turn-text-policy",
     }
 
-    # Malformed media shapes and invalid/empty text rejections
     ch_bad = _make_channel()
     with patch("nanobot.webui.media_gateway.get_media_dir", return_value=tmp_path):
         conn_shape = AsyncMock()
@@ -141,7 +136,6 @@ async def test_config_limits_text_dispatch_acceptance_and_policy_errors(tmp_path
 
 @pytest.mark.asyncio
 async def test_message_forwards_cli_apps_and_verified_session_mentions(tmp_path) -> None:
-    # CLI app attachments normalized
     ch_cli = _make_channel()
     await ch_cli._dispatch_envelope(AsyncMock(), "client-1", {
         "type": "message",
@@ -172,7 +166,6 @@ async def test_message_forwards_cli_apps_and_verified_session_mentions(tmp_path)
         "brand_color": "#F08705",
     }]
 
-    # Verified session mentions
     _reset_turn_state()
     manager = SessionManager(tmp_path)
     target = manager.get_or_create("websocket:pricing")
@@ -209,7 +202,6 @@ async def test_message_forwards_cli_apps_and_verified_session_mentions(tmp_path)
 
 @pytest.mark.asyncio
 async def test_reference_attachments_projection_and_mixed_video_retry_retention(tmp_path, monkeypatch) -> None:
-    # Reference attachments projected to other attached clients
     proj_dir = tmp_path / "proj"
     proj_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -246,7 +238,6 @@ async def test_reference_attachments_projection_and_mixed_video_retry_retention(
         assert accepted["event"] == "message_accepted"
         assert accepted["media_urls"] == payload["media_urls"]
 
-    # Mixed local and uploaded video limit keeps upload for retry
     _reset_turn_state()
     mix_dir = tmp_path / "mixed"
     mix_dir.mkdir()
@@ -278,7 +269,6 @@ async def test_reference_attachments_projection_and_mixed_video_retry_retention(
 async def test_local_reference_inspection_large_files_and_temp_chat_disposal(tmp_path, monkeypatch) -> None:
     from nanobot.channels.websocket.attachment_policy import AttachmentIngressLimits
 
-    # Local reference inspection, send recheck, and no staging
     insp_dir = tmp_path / "inspect"
     insp_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -332,7 +322,6 @@ async def test_local_reference_inspection_large_files_and_temp_chat_disposal(tmp
         assert source.read_bytes() == b"latest video"
         assert not list(ch.gateway.uploads.store.media_dir.glob("*"))
 
-    # Temporary chat disposal never deletes borrowed source
     _reset_turn_state()
     temp_dir = tmp_path / "temp_chat"
     temp_dir.mkdir()
@@ -359,7 +348,6 @@ async def test_local_reference_inspection_large_files_and_temp_chat_disposal(tmp
         assert ch_temp.gateway.http._handle_media_fetch(sig, payload).status_code == 404
         assert src.read_text(encoding="utf-8") == "borrowed"
 
-    # Large local files and upload share count but not byte budget
     _reset_turn_state()
     large_dir = tmp_path / "large"
     large_dir.mkdir()

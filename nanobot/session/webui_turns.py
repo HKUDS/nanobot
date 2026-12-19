@@ -62,8 +62,6 @@ from nanobot.webui.transcript import WebUITranscriptRecorder
 
 WEBUI_SESSION_METADATA_KEY = "webui"
 
-# Latest active turn projection per ``chat_id`` (websocket only). It survives browser refresh
-# while the gateway process stays up and is implicitly dropped on restart.
 _WEBSOCKET_TURN_WALL_STARTED_AT: dict[str, float] = {}
 _WEBSOCKET_TURN_IDS: dict[str, str] = {}
 _WEBSOCKET_TURN_OWNERS: dict[str, str] = {}
@@ -77,8 +75,6 @@ class _WebsocketTurn:
     ended: bool = False
 
 
-# In-flight owners and any retained transcript-recovery markers, in admission
-# order. The three maps above remain the latest-owner projection for the HTTP API.
 _WEBSOCKET_ACTIVE_TURNS: dict[str, dict[str, _WebsocketTurn]] = {}
 
 
@@ -102,26 +98,21 @@ def _sync_websocket_turn_projection(chat_id: str) -> None:
 
 
 def websocket_turn_wall_started_at(chat_id: str) -> float | None:
-    """Return the start time for the latest transcript owner, even if retired."""
     return _WEBSOCKET_TURN_WALL_STARTED_AT.get(chat_id)
 
 
 def websocket_turn_id(chat_id: str) -> str | None:
-    """Return the latest transcript owner's WebUI identity, even if retired."""
     return _WEBSOCKET_TURN_IDS.get(chat_id)
 
 
 def live_websocket_turns(chat_id: str) -> tuple[tuple[float, str | None], ...]:
-    """Return queued/running owners, excluding retired transcript-recovery markers."""
     turns = _WEBSOCKET_ACTIVE_TURNS.get(chat_id)
     if turns is None:
         return ()
-    # HTTP session lists also sample from a reader thread.
     return tuple((turn.started_at, turn.turn_id) for turn in turns.copy().values() if not turn.ended)
 
 
 def latest_live_websocket_turn(chat_id: str) -> tuple[float, str | None] | None:
-    """Return the latest queued or running turn for status and admission."""
     turns = live_websocket_turns(chat_id)
     return turns[-1] if turns else None
 
@@ -130,7 +121,6 @@ def register_queued_websocket_turn_if_idle(
     chat_id: str,
     turn_id: str | None,
 ) -> str | None:
-    """Track an accepted WebUI turn while it waits for AgentLoop admission."""
     if latest_live_websocket_turn(chat_id) is not None:
         return None
     owner = uuid4().hex
@@ -147,7 +137,6 @@ def websocket_turn_owner_is_registered(
     owner: str,
     turn_id: str | None,
 ) -> bool:
-    """Return whether websocket ingress registered this owner for the turn."""
     turn = _WEBSOCKET_ACTIVE_TURNS.get(chat_id, {}).get(owner)
     return turn is not None and turn.turn_id == turn_id
 
@@ -156,7 +145,6 @@ def websocket_turn_transcript_persistence_failed(
     chat_id: str,
     owner: str | None = None,
 ) -> bool:
-    """Return whether one active owner has an incomplete canonical transcript."""
     turns = _WEBSOCKET_ACTIVE_TURNS.get(chat_id)
     if not turns:
         return False
@@ -169,7 +157,6 @@ def mark_websocket_turn_transcript_persistence_failed(
     chat_id: str,
     owner: str | None,
 ) -> bool:
-    """Remember that this owner's canonical transcript may be incomplete."""
     if not owner:
         return False
     turns = _WEBSOCKET_ACTIVE_TURNS.get(chat_id)
@@ -185,7 +172,6 @@ def clear_websocket_turn_if_current(
     *,
     preserve_persistence_failure: bool = False,
 ) -> bool:
-    """Retire one owner, optionally keeping its transcript-recovery marker."""
     if not owner:
         return False
     turns = _WEBSOCKET_ACTIVE_TURNS.get(chat_id)
@@ -200,7 +186,6 @@ def clear_websocket_turn_if_current(
 
 
 def clear_websocket_turns(chat_id: str) -> None:
-    """Forget every in-process turn projection for a discarded chat."""
     _WEBSOCKET_ACTIVE_TURNS.pop(chat_id, None)
     _sync_websocket_turn_projection(chat_id)
 
@@ -212,7 +197,6 @@ async def publish_turn_run_status(
     *,
     started_at: float | None = None,
 ) -> None:
-    """Notify WebSocket clients while a user turn is executing (timing strip)."""
     if msg.channel != "websocket":
         return
     cid = str(msg.chat_id)
@@ -230,7 +214,6 @@ async def publish_turn_run_status(
         turn_id = msg.metadata.get(WEBUI_TURN_METADATA_KEY)
         current_turn_id = turn_id if isinstance(turn_id, str) and turn_id else None
         turns = _WEBSOCKET_ACTIVE_TURNS.setdefault(cid, {})
-        # Re-registration makes this owner the latest projection.
         turns.pop(owner, None)
         turns[owner] = _WebsocketTurn(started_at=t0, turn_id=current_turn_id)
         _sync_websocket_turn_projection(cid)
@@ -245,8 +228,6 @@ async def publish_turn_run_status(
 
 @dataclass(frozen=True)
 class WebuiTurnRoutePolicy:
-    """Expose independently dispatched agent turns to WebUI sessions."""
-
     sessions: SessionManager
 
     def __call__(
@@ -255,7 +236,6 @@ class WebuiTurnRoutePolicy:
         session_key: str,
         route: TurnRoute,
     ) -> TurnRoute:
-        """Make an independently dispatched agent turn visible in WebUI."""
         routed = route
         internal_user_input = msg.channel == "system" and msg.is_user_input
         subagent_wakeup = (
@@ -281,7 +261,6 @@ class WebuiTurnRoutePolicy:
                 })
                 if subagent_wakeup and WEBUI_MESSAGE_SOURCE_METADATA_KEY in msg.metadata:
                     metadata[WEBUI_MESSAGE_SOURCE_METADATA_KEY] = msg.metadata[WEBUI_MESSAGE_SOURCE_METADATA_KEY]
-                # Scheduled children already have the job title. Don't ask them to rename the chat.
                 if (isinstance(subagent_run_id, str) and subagent_run_id and is_webui_session_key(session_key)
                         and not msg.metadata.get(BACKGROUND_CHECK_META)):
                     tools_scope = [route.chat_id, session_key]
@@ -309,19 +288,14 @@ class WebuiTurnRoutePolicy:
             )
             metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY] = owner
             routed = replace(routed, metadata=metadata, turn_id=current_turn_id)
-            # Direct websocket turns publish their final idle transition from
-            # the original input message. Carry the same server-owned identity
-            # there, overwriting any untrusted client-supplied value.
             if msg.channel == "websocket":
                 msg.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY] = owner
                 if not is_webui_session_key(session_key):
-                    # The browser owns this reply, not the native channel's idle notifications.
                     routed = replace(routed, persist_notification_route=False)
 
         return routed
 
     async def admit(self, route: TurnRoute, session_key: str, generation: str | None) -> TurnRoute:
-        """Bind replies to the display destination's admitted lifetime."""
         if route.channel != "websocket":
             return route
         target_key = webui_display_session_key(route.chat_id)
@@ -333,7 +307,6 @@ class WebuiTurnRoutePolicy:
         if revision is None:
             raise SessionConflictError("display destination is no longer active")
         admitted = metadata.get(HISTORY_GENERATION_METADATA_KEY)
-        # An admitted display destination must still be current.
         if admitted not in (None, generation, revision[0]):
             raise SessionConflictError("display destination generation was replaced")
         metadata[HISTORY_GENERATION_METADATA_KEY] = revision[0]
@@ -341,8 +314,6 @@ class WebuiTurnRoutePolicy:
 
 
 def build_webui_fallback_model_observer(bus: MessageBus) -> FallbackModelObserver:
-    """Translate provider fallback choices into chat-scoped WebUI events."""
-
     async def _publish(selection: FallbackModelSelection) -> None:
         context = current_request_context()
         if context is None or context.channel != "websocket":
@@ -373,14 +344,11 @@ def build_webui_fallback_model_observer(bus: MessageBus) -> FallbackModelObserve
 
 @dataclass
 class WebuiTurnCoordinator:
-    """Translate generic runtime events into WebUI/WebSocket wire messages."""
-
     bus: MessageBus
     sessions: SessionManager
     recovery: RecoveryCoordinator | None = None
 
     def subscribe(self) -> Callable[[], None]:
-        """Subscribe this coordinator to runtime events."""
         unsubscribe = [
             self.bus.subscribe(
                 self._handle_user_input_accepted,
@@ -420,7 +388,6 @@ class WebuiTurnCoordinator:
 
     @contextmanager
     def connected(self) -> Generator[None, None, None]:
-        """Keep connections alive through shutdown, then release the coordinator."""
         disconnect = self.subscribe()
         try:
             yield
@@ -543,8 +510,6 @@ class WebuiTurnCoordinator:
                 return
         elif event.status != "idle" or not clear_websocket_turn_if_current(chat_id, owner):
             return
-        # Mirror lifecycle only. External text still goes to the actual channel,
-        # and the WebUI reads the durable result when that turn finishes.
         await publish_turn_run_status(
             self.bus,
             InboundMessage(

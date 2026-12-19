@@ -124,7 +124,6 @@ def test_oversized_turn_pages_are_contiguous_and_replay_raw_events(history, monk
 
 
 def test_record_page_generation_oversized_records_model_requests_and_traces(history, monkeypatch):
-    # Page generation is stable across appends and changes after session deletion/recreation.
     key = "websocket:page-generation"
     history.append(key, {"event": "user", "text": "first"})
     first_gen = history.build(key)["page"]["history_generation"]
@@ -134,7 +133,6 @@ def test_record_page_generation_oversized_records_model_requests_and_traces(hist
     history.append(key, {"event": "user", "text": "replacement"})
     assert history.build(key)["page"]["history_generation"] != first_gen
 
-    # Single record larger than page byte budget still makes forward and backward progress.
     with monkeypatch.context() as mp:
         mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_BYTES", 200)
         key = "websocket:large-record"
@@ -153,7 +151,6 @@ def test_record_page_generation_oversized_records_model_requests_and_traces(hist
         assert second["page"]["record_range"]["start"] == 1
         assert history.build(key, before=second["page"]["before_cursor"])["events"] == first["events"]
 
-    # Sliced projection retains model requests and matches unsliced event IDs.
     with monkeypatch.context() as mp:
         key = "websocket:model-request-pages"
         for record in (
@@ -174,7 +171,6 @@ def test_record_page_generation_oversized_records_model_requests_and_traces(hist
         assert [event["event"] for event in without_requests["events"]] == ["user_message"]
         assert without_requests["page"]["after_cursor"] == first["page"]["after_cursor"]
 
-    # Stale trace reference does not read once the turn becomes oversized.
     with monkeypatch.context() as mp:
         mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 3)
         mp.setattr(transcript, "_MAX_INLINE_TRACE_DETAIL_BYTES", 10)
@@ -188,7 +184,6 @@ def test_record_page_generation_oversized_records_model_requests_and_traces(hist
         history.append(key, {"event": "message", "kind": "progress", "text": "yet another trace"})
         assert history.trace(key, reference) is None
 
-    # Cached inline traces apply assistant text/media augmentation and preserve render_as="text".
     key = "websocket:cached-trace-augmentation"
     history.append(key, {"event": "user", "text": "question"})
     history.append(key, {
@@ -207,7 +202,6 @@ def test_record_page_generation_oversized_records_model_requests_and_traces(hist
 
 
 def test_source_budget_compaction_graphs_and_selected_bytes_metrics(history, monkeypatch):
-    # Compaction does not reuse the source record budget.
     with monkeypatch.context() as mp:
         mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 10)
         key = "websocket:compacted-source-budget"
@@ -227,7 +221,6 @@ def test_source_budget_compaction_graphs_and_selected_bytes_metrics(history, mon
         assert "record_range" not in latest["page"]
         assert latest["page"]["has_more_before"]
 
-    # Source budget accounts for compressed graphs that expand in storage, alone and after a normal turn.
     with monkeypatch.context() as mp:
         key = "websocket:graph-byte-budget"
         graph = {"nodes": [{"path": "/a", "name": "a", "tokens": 1, "state": "loaded"}], "edges": []}
@@ -255,9 +248,6 @@ def test_source_budget_compaction_graphs_and_selected_bytes_metrics(history, mon
         assert [event["event"] for event in events] == ["user_message", "model_request", "model_request", "turn_end"]
         assert all(event["context_graph"] == graph for event in events if event["event"] == "model_request")
 
-        # Stored turn aggregates can understate bytes when a small compressed graph
-        # expands. If an earlier turn already occupies the page, do not mix a
-        # partially read next turn into it or lose the next turn's boundary.
         other = "websocket:graph-after-normal-turn"
         previous = [{"event": "user", "text": "previous", "created_at_ms": 1},
                     {"event": "turn_end", "created_at_ms": 1}]
@@ -273,7 +263,6 @@ def test_source_budget_compaction_graphs_and_selected_bytes_metrics(history, mon
         following = history.build(other, after=initial["page"]["after_cursor"], include_model_requests=True)
         assert [event["event"] for event in following["events"]] == ["user_message", "model_request", "model_request", "turn_end"]
 
-    # Selected bytes are lazily measured once for the compacted source page.
     with monkeypatch.context() as mp:
         key = "websocket:replay-metrics"
         for record in (
@@ -310,7 +299,6 @@ def test_source_budget_compaction_graphs_and_selected_bytes_metrics(history, mon
 
 
 def test_oversized_incomplete_turn_recovery_across_fragments_and_byte_budget(history, monkeypatch):
-    # Oversized incomplete turn recovers canonical answer exactly once across all fragments.
     for user_position in (0, 13):
         with monkeypatch.context() as mp:
             mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 4)
@@ -363,7 +351,6 @@ def test_oversized_incomplete_turn_recovery_across_fragments_and_byte_budget(his
                 assert read(before=right["page"]["before_cursor"])["events"] == left["events"]
             assert history.read(key) == original_history
 
-    # Byte-limited terminal fragment recovers the answer within byte budget.
     with monkeypatch.context() as mp:
         mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 100)
         mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_BYTES", 500)
@@ -387,7 +374,6 @@ def test_oversized_incomplete_turn_recovery_across_fragments_and_byte_budget(his
                    if event["event"] == "message" and not event.get("kind")]
         assert answers == ["answer"]
 
-    # Complete single-user fragment keeps normal budget without loading canonical history.
     with monkeypatch.context() as mp:
         mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 3)
         key = "websocket:complete-single-user-fragment"
@@ -410,7 +396,6 @@ def test_oversized_incomplete_turn_recovery_across_fragments_and_byte_budget(his
 
 
 def test_legacy_and_recovered_prompt_cursors_and_snapshot_agreement(history, monkeypatch):
-    # Oversized legacy prompt cursor finds backfilled user on a cold page within record budget.
     with monkeypatch.context() as mp:
         mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 4)
         key = "websocket:legacy-record-pages"
@@ -449,7 +434,6 @@ def test_legacy_and_recovered_prompt_cursors_and_snapshot_agreement(history, mon
             "distinct answer",
         ]
 
-    # Recovered prompt cursor keeps answers owned by both inputs without altering stored history.
     key = "websocket:backfilled-input-recovery"
     rows = [
         {"event": "user", "text": "A", "input_id": "user:a", "turn_id": "t", "turn_seq": 1},
@@ -484,7 +468,6 @@ def test_legacy_and_recovered_prompt_cursors_and_snapshot_agreement(history, mon
     assert navigated["has_pending_tool_calls"] is True
     assert history.read(key) == original
 
-    # Legacy prompt ID agrees across warm and cold snapshots.
     with monkeypatch.context() as mp:
         mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 3)
         key = "websocket:legacy-prompt-snapshot"
@@ -509,7 +492,6 @@ def test_legacy_and_recovered_prompt_cursors_and_snapshot_agreement(history, mon
 
 
 def test_ambiguous_and_unrecoverable_sliced_fragments_preserve_partial_state(history, monkeypatch):
-    # Ambiguous incomplete turns preserve partial answers instead of fabricating canonical recovery.
     for ambiguous in ("duplicate-canonical-user", "two-physical-users"):
         with monkeypatch.context() as mp:
             mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 3)
@@ -536,7 +518,6 @@ def test_ambiguous_and_unrecoverable_sliced_fragments_preserve_partial_state(his
             assert pages[-1]["completed_turn_ids"] == []
             assert pages[-1]["has_pending_tool_calls"] is True
 
-    # Legacy fragment does not backfill when the physical user record lives in a later slice.
     with monkeypatch.context() as mp:
         mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 3)
         key = "websocket:physical-user-in-later-slice"
@@ -554,7 +535,6 @@ def test_ambiguous_and_unrecoverable_sliced_fragments_preserve_partial_state(his
         prompts = history.prompts(key, session_messages_loader=lambda: messages)
         assert [prompt["preview"] for prompt in prompts] == ["real user"]
 
-    # Legacy user backfill does not make an incomplete turn physically recoverable.
     with monkeypatch.context() as mp:
         mp.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 3)
         key = "websocket:legacy-incomplete-without-physical-user"
@@ -590,7 +570,6 @@ async def test_http_record_pages_and_fragment_recovery_routes(tmp_path, monkeypa
 
     headers = Headers([("Authorization", "Bearer test-token")])
 
-    # HTTP routes default to record pages and accept both legacy turn and prompt cursors.
     case_dir = tmp_path / "http_pages"
     async with _isolated_sessions(case_dir) as sessions:
         with monkeypatch.context() as mp:
@@ -627,7 +606,6 @@ async def test_http_record_pages_and_fragment_recovery_routes(tmp_path, monkeypa
             assert second["events"][0]["projection_id"] == prompts["prompts"][1]["id"]
             assert second["page"]["user_message_offset"] == 1
 
-    # HTTP fragment recovery reads persisted canonical history for both modern and legacy transcripts.
     for legacy in (False, True):
         transcript._PROMPT_SNAPSHOTS.clear()
         case_dir = tmp_path / f"http_recovery_{legacy}"

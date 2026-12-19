@@ -42,13 +42,6 @@ class _SkillSnapshot:
 
 
 class SkillsLoader:
-    """
-    Loader for agent skills.
-
-    Skills are markdown files (SKILL.md) that teach the agent how to use
-    specific tools or perform certain tasks.
-    """
-
     clear_caches = staticmethod(clear_caches)
 
     def __init__(
@@ -74,12 +67,10 @@ class SkillsLoader:
         )
 
     def local_package_dirs(self, name: str) -> Iterator[Path]:
-        """Package paths under the direct directory sources (not plugin-managed packages)."""
         return (source.root / name for source in self._sources() if source.key != "plugin")
 
     @contextmanager
     def snapshot(self, project: Path | None = None) -> Generator[None, None, None]:
-        """Share discovery and loaded documents within one project's prompt scope."""
         current = self._snapshot.get()
         if current is not None and (project is None or project == current.project):
             yield
@@ -107,15 +98,6 @@ class SkillsLoader:
     def list_skills(
         self, filter_unavailable: bool = True, *, exclude: Collection[str] = (),
     ) -> list[dict[str, str]]:
-        """
-        List all available skills.
-
-        Args:
-            filter_unavailable: If True, filter out skills with unmet requirements.
-
-        Returns:
-            List of skill info dicts with 'name', 'path', 'source'.
-        """
         with self.snapshot():
             return [
                 skill for name, skill in self._entries().items()
@@ -152,15 +134,6 @@ class SkillsLoader:
         return entries
 
     def load_skill(self, name: str) -> str | None:
-        """
-        Load a skill by name.
-
-        Args:
-            name: Skill name (directory name).
-
-        Returns:
-            Skill content or None if not found.
-        """
         with self.snapshot():
             return self._load_skill(name)
 
@@ -187,15 +160,6 @@ class SkillsLoader:
         return content
 
     def load_skills_for_context(self, skill_names: list[str]) -> str:
-        """
-        Load specific skills for inclusion in agent context.
-
-        Args:
-            skill_names: List of skill names to load.
-
-        Returns:
-            Formatted skills content.
-        """
         with self.snapshot():
             parts = [
                 f"### Skill: {name}\n\n{content}"
@@ -205,7 +169,6 @@ class SkillsLoader:
         return "\n\n---\n\n".join(parts)
 
     def get_explicitly_invoked_skills(self, text: str, *, exclude: Collection[str] = ()) -> list[str]:
-        """Resolve ``$skill-name`` references to enabled, available skills."""
         references = list(_SKILL_REFERENCE.finditer(text))
         if not references:
             return []
@@ -228,7 +191,6 @@ class SkillsLoader:
         *,
         exclude: Collection[str] = (),
     ) -> RuntimeContextBlock | None:
-        """Load non-always skills explicitly invoked by the current message."""
         with self.snapshot():
             return self._build_explicit_skill_runtime_context(text, exclude)
 
@@ -253,7 +215,6 @@ class SkillsLoader:
         )
 
     def build_skills_summary(self, exclude: set[str] | None = None, *, workspace: Path | None = None) -> str:
-        """Describe available skills and where to read them from the selected project."""
         with self.snapshot(workspace):
             return self._build_skills_summary(exclude)
 
@@ -273,8 +234,6 @@ class SkillsLoader:
                 continue
 
             resolved_root = root.expanduser().resolve()
-            # Directory tools need the real built-in root; only read_file resolves
-            # workspace-relative skills/<name>/... aliases to bundled resources.
             if use_relative_roots and source.key in {"workspace", "plugin"}:
                 display_root = root.relative_to(self.workspace)
             else:
@@ -291,7 +250,6 @@ class SkillsLoader:
 
     @staticmethod
     def _requirement_lists(skill_meta: dict[str, Any]) -> tuple[list[str], list[str]]:
-        """Return (bins, env) lists from skill metadata, tolerating null/wrong shapes."""
         requires = cast(dict[str, Any], skill_meta.get("requires") or {})
         if not isinstance(skill_meta.get("requires") or {}, dict):
             return [], []
@@ -309,13 +267,11 @@ class SkillsLoader:
         )
 
     def get_skill_availability(self, name: str) -> tuple[bool, str]:
-        """Return whether a skill can run and why not when it cannot."""
         meta = self._get_skill_meta(name)
         available = self._check_requirements(meta)
         return available, "" if available else self._get_missing_requirements(meta)
 
     def get_skill_requirements(self, name: str) -> dict[str, list[str]]:
-        """Return explicit command/env requirements and currently missing entries."""
         bins, env = self._requirement_lists(self._get_skill_meta(name))
         return {
             "bins": bins,
@@ -325,7 +281,6 @@ class SkillsLoader:
         }
 
     def get_skill_description(self, name: str) -> str:
-        """Get the description of a skill from its frontmatter."""
         meta = self.get_skill_metadata(name)
         description = meta.get("description") if meta else None
         if isinstance(description, str) and description:
@@ -360,7 +315,6 @@ class SkillsLoader:
         return nanobot_metadata(raw_meta.get("metadata"))
 
     def get_always_skills(self, *, exclude: Collection[str] = ()) -> list[str]:
-        """Get skills marked as always=true that meet requirements."""
         with self.snapshot():
             return self._get_always_skills(exclude)
 
@@ -376,15 +330,6 @@ class SkillsLoader:
         ]
 
     def get_skill_metadata(self, name: str) -> dict[str, object] | None:
-        """
-        Get metadata from a skill's frontmatter.
-
-        Args:
-            name: Skill name.
-
-        Returns:
-            Metadata dict or None.
-        """
         with self.snapshot():
             snapshot = self._snapshot.get()
             assert snapshot is not None

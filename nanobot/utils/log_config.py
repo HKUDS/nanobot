@@ -21,7 +21,6 @@ def _single_line(value: object) -> str:
 
 
 def prepare_log_record(record: "Record") -> bool:
-    """Populate display fields without altering the structured log record."""
     extra = record["extra"]
     extra.setdefault("channel", "-")
     extra["channel"] = _single_line(extra["channel"])
@@ -42,7 +41,6 @@ def prepare_log_record(record: "Record") -> bool:
 
 
 def add_console_log_sink(stream: Any, *, level: str = "INFO") -> int:
-    """Add the standard nanobot console sink and return its handler id."""
     return logger.add(
         stream,
         format=LOG_FORMAT,
@@ -53,6 +51,5 @@ def add_console_log_sink(stream: Any, *, level: str = "INFO") -> int:
 
 
 def configure_console_logging(stream: Any, *, level: str = "INFO") -> int:
-    """Replace existing handlers with the standard nanobot console sink."""
     logger.remove()
     return add_console_log_sink(stream, level=level)

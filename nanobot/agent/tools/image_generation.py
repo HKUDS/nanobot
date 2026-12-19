@@ -62,8 +62,6 @@ if TYPE_CHECKING:
     )
 )
 class ImageGenerationTool(Tool):
-    """Generate persistent image artifacts through the configured image provider."""
-
     config_key = "image_generation"
 
     @classmethod
@@ -215,7 +213,6 @@ def register_image_generation_tool(
     *,
     workspace: Path,
 ) -> None:
-    """Assemble the configured tool in the application's shared registry."""
     from nanobot.agent.tools.context import ToolContext
 
     ctx = ToolContext(
@@ -236,7 +233,6 @@ async def reload_image_generation_tool(
     workspace: Path,
     registry: ToolRegistry,
 ) -> dict[str, Any]:
-    """Refresh the application's image tool from its persisted config."""
     try:
         from nanobot.config.loader import load_config, resolve_config_env_vars
 

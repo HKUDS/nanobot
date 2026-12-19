@@ -88,8 +88,6 @@ def _sign_media_path(channel: WebSocketChannel, path: Path) -> str | None:
 def test_sign_media_path_security_and_hmac_round_trip(
     bus: MagicMock, tmp_path: Path
 ) -> None:
-    """Paths outside ``get_media_dir()`` must never be signed; valid paths HMAC-round-trip."""
-    # 1. Reject paths that resolve outside media_dir (direct and via .. traversal).
     outside_case = tmp_path / "outside_case"
     outside = outside_case / "secrets" / "cred.txt"
     outside.parent.mkdir(parents=True)
@@ -101,7 +99,6 @@ def test_sign_media_path_security_and_hmac_round_trip(
         assert _sign_media_path(channel, outside) is None
         assert _sign_media_path(channel, media / ".." / "secrets" / "cred.txt") is None
 
-    # 2. Valid path signs with expected HMAC-SHA256[:16] and appends cached dimensions.
     round_trip_case = tmp_path / "round_trip_case"
     media = round_trip_case / "media"
     media.mkdir(parents=True)
@@ -126,7 +123,6 @@ def test_local_markdown_media_staging_rewriting_and_escape_guard(
     bus: MagicMock,
     tmp_path: Path,
 ) -> None:
-    # 1. Local image is staged once, rewritten with dimensions, and reused idempotently.
     case_img = tmp_path / "image"
     workspace = case_img / "workspace"
     workspace.mkdir(parents=True)
@@ -157,7 +153,6 @@ def test_local_markdown_media_staging_rewriting_and_escape_guard(
         inline = channel.gateway.media.rewrite_local_markdown_images(f"![cat]({generated.as_posix()})")
     assert inline.startswith("![cat](/api/media/")
 
-    # 2. Modified local image gets a new immutable URL and stages a second file.
     case_mod = tmp_path / "modified"
     workspace = case_mod / "workspace"
     workspace.mkdir(parents=True)
@@ -173,7 +168,6 @@ def test_local_markdown_media_staging_rewriting_and_escape_guard(
     assert second != first
     assert len(list((media / "websocket").iterdir())) == 2
 
-    # 3. Local video is staged and rewritten.
     case_vid = tmp_path / "video"
     workspace = case_vid / "workspace"
     workspace.mkdir(parents=True)
@@ -190,7 +184,6 @@ def test_local_markdown_media_staging_rewriting_and_escape_guard(
     assert len(staged_videos) == 1
     assert staged_videos[0].read_bytes() == video_bytes
 
-    # 4. Workspace escape via .. is left unrewritten and nothing is staged.
     case_esc = tmp_path / "escape"
     workspace = case_esc / "workspace"
     workspace.mkdir(parents=True)
@@ -239,7 +232,6 @@ async def test_media_route_serves_signed_files_and_byte_ranges(
             await channel.stop()
             await server_task
 
-    # 1. Full signed PNG response with caching, range, and nosniff headers.
     assert png_resp.status_code == 200
     assert png_resp.content == _PNG_BYTES
     assert png_resp.headers["content-type"].startswith("image/png")
@@ -247,7 +239,6 @@ async def test_media_route_serves_signed_files_and_byte_ranges(
     assert png_resp.headers.get("accept-ranges") == "bytes"
     assert png_resp.headers.get("x-content-type-options") == "nosniff"
 
-    # 2. Explicit byte range on video returns 206 Partial Content.
     assert range_resp.status_code == 206
     assert range_resp.content == b"2345"
     assert range_resp.headers["content-type"].startswith("video/mp4")
@@ -255,12 +246,10 @@ async def test_media_route_serves_signed_files_and_byte_ranges(
     assert range_resp.headers.get("content-range") == "bytes 2-5/10"
     assert range_resp.headers.get("content-length") == "4"
 
-    # 3. Suffix byte range returns trailing bytes.
     assert suffix_resp.status_code == 206
     assert suffix_resp.content == b"789"
     assert suffix_resp.headers.get("content-range") == "bytes 7-9/10"
 
-    # 4. Unsatisfiable byte range returns 416 with total length.
     assert bad_range_resp.status_code == 416
     assert bad_range_resp.headers.get("accept-ranges") == "bytes"
     assert bad_range_resp.headers.get("content-range") == "bytes */10"
@@ -279,7 +268,6 @@ async def test_media_route_rejects_bad_signature_traversal_and_missing_file(
 
     channel = _ch(bus, port=29921)
     with patch("nanobot.webui.media_gateway.get_media_dir", return_value=media):
-        # 1. Forged signature signed with a different secret -> 401.
         good = _sign_media_path(channel, media / "f.png")
         assert good is not None
         _, payload = good[len("/api/media/"):].split("/", 1)
@@ -288,14 +276,12 @@ async def test_media_route_rejects_bad_signature_traversal_and_missing_file(
         ).digest()[:16]
         forged_url = f"/api/media/{b64url_encode(forged_mac)}/{payload}"
 
-        # 2. Validly-signed traversal payload -> 404 without leaking file content.
         trav_payload = b64url_encode(b"../secret.txt")
         trav_mac = hmac.new(
             channel.gateway.media.secret, trav_payload.encode("ascii"), hashlib.sha256
         ).digest()[:16]
         trav_url = f"/api/media/{b64url_encode(trav_mac)}/{trav_payload}"
 
-        # 3. Signed URL for deleted file -> 404.
         gone_url = _sign_media_path(channel, gone_target)
         assert gone_url is not None
         gone_target.unlink()
@@ -343,12 +329,10 @@ async def test_media_route_content_type_and_csp_hardening(
             await channel.stop()
             await server_task
 
-    # 1. Non-image HTML degrades to application/octet-stream with nosniff.
     assert html_resp.status_code == 200
     assert html_resp.headers["content-type"].startswith("application/octet-stream")
     assert html_resp.headers.get("x-content-type-options") == "nosniff"
 
-    # 2. SVG is served with nosniff and strict sandboxed CSP.
     assert svg_resp.status_code == 200
     assert svg_resp.headers["content-type"].startswith("image/svg+xml")
     assert svg_resp.headers.get("x-content-type-options") == "nosniff"

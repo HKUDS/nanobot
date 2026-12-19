@@ -36,7 +36,6 @@ def test_manifest_and_setup_contract_properties() -> None:
     assert public["verifies_connection"] is True
     assert public["official_url"].startswith("https://faq.whatsapp.com/")
 
-    # Progress traffic spends the shared 12-per-minute send budget.
     assert spec.fields["sendProgress"].default is False
     assert spec.fields["sendToolHints"].default is False
     assert spec.fields["retryAmbiguousSends"].default is False

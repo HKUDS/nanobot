@@ -1,5 +1,3 @@
-"""In-memory BM25 search over the tools available to an agent run."""
-
 from __future__ import annotations
 
 import math
@@ -21,13 +19,10 @@ _NAME_WEIGHT = 2
 
 def _tokens(text: str) -> list[str]:
     words = _WORD.findall(_CAMEL_BOUNDARY.sub(" ", text).casefold())
-    # Index adjacent pairs within each field: a specific phrase in the description
-    # can distinguish an operation from tools with just one matching name token.
     return words + [f"{a} {b}" for a, b in zip(words, words[1:])]
 
 
 def _parameter_text(schema: object) -> Iterator[str]:
-    """Walk schema fields rather than indexing JSON keywords or example values."""
     if isinstance(schema, list):
         for branch in cast(list[object], schema):
             yield from _parameter_text(branch)
@@ -54,14 +49,11 @@ def _parameter_text(schema: object) -> Iterator[str]:
 
 
 class ToolSearchIndex:
-    """Read-only index returning registered names, with ties ordered by name."""
-
     def __init__(self, tools: Sequence[MCPTool]) -> None:
         self._postings: dict[str, list[tuple[str, int]]] = {}
         lengths: dict[str, int] = {}
         for tool in tools:
             name = tool.name
-            # The transport namespace is shared by every registered MCP tool.
             name_tokens = _tokens(name.removeprefix("mcp_"))
             counts = Counter(name_tokens * _NAME_WEIGHT)
             counts.update(_tokens(tool.server_info.name))
@@ -78,12 +70,10 @@ class ToolSearchIndex:
         }
 
     def nearest_name(self, query: str) -> str | None:
-        """Suggest a similar registered name without treating it as a search hit."""
         matches = get_close_matches(query.strip(), self._length_norm, n=1)
         return matches[0] if matches else None
 
     def search(self, query: str, limit: int = 5) -> list[str]:
-        """Rank only matching tools; a verbatim registered name always wins."""
         if limit <= 0:
             return []
         scores: dict[str, float] = {}

@@ -52,7 +52,6 @@ def get_llm_usage_store(path: Path | None = None) -> LLMUsageStore:
 
 
 def record_llm_call(call: LLMCallRecord) -> None:
-    """Default fail-open callback attached to gateway provider snapshots."""
     try:
         get_llm_usage_store().record(call)
     except Exception:

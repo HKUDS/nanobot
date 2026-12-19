@@ -155,7 +155,6 @@ async def _run_dream_command(ctx: CommandContext) -> OutboundMessage:
 
 @pytest.mark.asyncio
 async def test_dream_no_history_internal_run_and_outcome_versioning(tmp_path) -> None:
-    # No history explains how to create input and preserves thread metadata
     no_hist_dir = tmp_path / "no_hist"
     no_hist_dir.mkdir()
     ctx, bus = _make_dream_ctx(no_hist_dir)
@@ -182,7 +181,6 @@ async def test_dream_no_history_internal_run_and_outcome_versioning(tmp_path) ->
     ):
         assert snippet in content
 
-    # Internal run silences progress and passes dream_runtime
     run_dir = tmp_path / "internal_run"
     run_dir.mkdir()
     msg = InboundMessage(channel="feishu", sender_id="u1", chat_id="chat1", content="/dream")
@@ -220,7 +218,6 @@ async def test_dream_no_history_internal_run_and_outcome_versioning(tmp_path) ->
     assert message_text(run_bus.outbound[0]).startswith("Dream completed")
     assert progress_sentinel not in message_text(run_bus.outbound[0])
 
-    # Outcome reporting and versioning only real edits
     for completed in (True, False):
         case_dir = tmp_path / f"outcome_{completed}"
         case_dir.mkdir()
@@ -258,7 +255,6 @@ async def test_dream_no_history_internal_run_and_outcome_versioning(tmp_path) ->
 
 @pytest.mark.asyncio
 async def test_dream_log_formatting_localization_filtering_and_empty_states() -> None:
-    # Inspection replies preserve topic routing
     for command, handler in (("/dream-log", cmd_dream_log), ("/dream-restore", cmd_dream_restore)):
         for initialized in (False, True):
             ctx = _make_ctx(command, _FakeGit(initialized=initialized))
@@ -266,7 +262,6 @@ async def test_dream_log_formatting_localization_filtering_and_empty_states() ->
             reply = await handler(ctx)
             assert reply.metadata == ctx.msg.metadata
 
-    # Latest dream log user-friendly formatting
     commit = CommitInfo(sha="abcd1234", message="dream: 2026-04-04, 2 change(s)", timestamp="2026-04-04 12:00")
     diff = (
         "diff --git a/SOUL.md b/SOUL.md\n"
@@ -287,7 +282,6 @@ async def test_dream_log_formatting_localization_filtering_and_empty_states() ->
     ):
         assert expected in message_text(out)
 
-    # Localizes summary without changing diff
     loc_commit = CommitInfo(sha="abcd1234", message="dream: edit", timestamp="2026-04-04 12:00")
     loc_diff = "diff --git a/SOUL.md b/SOUL.md\n+preserve {sha} and trailing spaces  \n\n"
     loc_ctx = _make_ctx("/dream-log abcd1234", _FakeGit(diff_map={loc_commit.sha: (loc_commit, loc_diff)}), args=loc_commit.sha)
@@ -297,7 +291,6 @@ async def test_dream_log_formatting_localization_filtering_and_empty_states() ->
     assert "選択した" in message_text(loc_out) and f"```diff\n{loc_diff}```" in message_text(loc_out)
     assert loc_out.event.parts[-1] == {"text": f"```diff\n{loc_diff}```"}
 
-    # Skips non-dream commit
     backup = CommitInfo(sha="bbbb2222", message="backup: workspace snapshot", timestamp="2026-04-04 13:00")
     dream = CommitInfo(sha="abcd1234", message="dream: latest", timestamp="2026-04-04 12:00")
     skip_out = await cmd_dream_log(_make_ctx(
@@ -307,7 +300,6 @@ async def test_dream_log_formatting_localization_filtering_and_empty_states() ->
     assert "`abcd1234`" in message_text(skip_out)
     assert "`bbbb2222`" not in message_text(skip_out)
 
-    # Missing commit, before first run, and without saved versions
     missing_out = await cmd_dream_log(_make_ctx("/dream-log deadbeef", _FakeGit(diff_map={}), args="deadbeef"))
     assert "Couldn't find Dream change `deadbeef`." in message_text(missing_out)
     assert "Use `/dream-restore` to list recent versions" in message_text(missing_out)
@@ -324,7 +316,6 @@ async def test_dream_log_formatting_localization_filtering_and_empty_states() ->
 
 @pytest.mark.asyncio
 async def test_dream_prompt_default_init_guard_and_palette(tmp_path) -> None:
-    # Default prompt reported without exposing host path
     default_dir = tmp_path / "default"
     default_dir.mkdir()
     out = await cmd_dream_prompt(_make_dream_prompt_ctx(default_dir))
@@ -333,7 +324,6 @@ async def test_dream_prompt_default_init_guard_and_palette(tmp_path) -> None:
     assert str(default_dir) not in message_text(out)
     assert "/dream-prompt init" in message_text(out)
 
-    # Init copies default prompt
     init_dir = tmp_path / "init"
     init_dir.mkdir()
     init_out = await cmd_dream_prompt(_make_dream_prompt_ctx(init_dir, "/dream-prompt init", "init"))
@@ -344,7 +334,6 @@ async def test_dream_prompt_default_init_guard_and_palette(tmp_path) -> None:
     assert "fully replaces nanobot's default Dream guide" in message_text(init_out)
     assert prompt_file.read_text(encoding="utf-8") == MemoryStore.default_dream_prompt() + "\n"
 
-    # Init does not overwrite existing custom prompt
     existing_dir = tmp_path / "existing"
     existing_dir.mkdir()
     existing_file = existing_dir / "prompts" / "dream.md"
@@ -356,7 +345,6 @@ async def test_dream_prompt_default_init_guard_and_palette(tmp_path) -> None:
     assert str(existing_dir) not in message_text(existing_out)
     assert existing_file.read_text(encoding="utf-8") == "custom"
 
-    # Init recreates whitespace-only prompt
     empty_dir = tmp_path / "empty"
     empty_dir.mkdir()
     empty_file = empty_dir / "prompts" / "dream.md"
@@ -366,7 +354,6 @@ async def test_dream_prompt_default_init_guard_and_palette(tmp_path) -> None:
     assert "Created Dream memory instructions" in message_text(empty_out)
     assert empty_file.read_text(encoding="utf-8") == MemoryStore.default_dream_prompt() + "\n"
 
-    # Command registered in help and palette
     palette = builtin_command_palette()
     dream_prompt = next(item for item in palette if item["command"] == "/dream-prompt")
     assert dream_prompt["arg_hint"] == "[init]"
@@ -377,7 +364,6 @@ async def test_dream_prompt_default_init_guard_and_palette(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_dream_restore_listing_success_and_non_dream_rejection() -> None:
-    # Lists dream versions only
     commits = [
         CommitInfo(sha="abcd1234", message="dream: latest", timestamp="2026-04-04 12:00"),
         CommitInfo(sha="cccc3333", message="backup: workspace", timestamp="2026-04-04 10:00"),
@@ -395,7 +381,6 @@ async def test_dream_restore_listing_success_and_non_dream_rejection() -> None:
         assert expected in message_text(list_out)
     assert "backup: workspace" not in message_text(list_out)
 
-    # Successful restore mentions files and followup
     commit = CommitInfo(sha="abcd1234", message="dream: latest", timestamp="2026-04-04 12:00")
     diff = (
         "diff --git a/SOUL.md b/SOUL.md\n--- a/SOUL.md\n+++ b/SOUL.md\n@@ -1 +1 @@\n-old\n+new\n"
@@ -410,7 +395,6 @@ async def test_dream_restore_listing_success_and_non_dream_rejection() -> None:
     assert "Use `/dream-log eeee9999` to inspect the restore diff." in message_text(ok_out)
     assert ok_git.revert_calls == [("abcd1234", "dream:")]
 
-    # Rejects non-dream commit clearly
     non_dream = CommitInfo(sha="cccc3333", message="backup: workspace", timestamp="2026-04-04 10:00")
     rej_git = _FakeGit(diff_map={non_dream.sha: (non_dream, "unrelated diff")}, revert_result="eeee9999")
     rej_out = await cmd_dream_restore(_make_ctx("/dream-restore cccc3333", rej_git, args="cccc3333"))
@@ -437,7 +421,7 @@ async def test_dream_restore_preserves_uncommitted_memory(tmp_path) -> None:
         store.set_last_dream_cursor(2)
         sha = store.git.auto_commit("dream: current")
         assert sha
-        store.set_last_dream_cursor(3)  # A no-op Dream does not create a commit.
+        store.set_last_dream_cursor(3)
 
         draft = store.wiki_dir / "draft.md"
         if dirty == "untracked":
@@ -449,7 +433,7 @@ async def test_dream_restore_preserves_uncommitted_memory(tmp_path) -> None:
         elif dirty == "staged":
             page.write_bytes(b"staged page\n")
             porcelain.add(str(case_dir), paths=[str(page)])
-            page.write_bytes(b"current\n")  # Only the index differs from HEAD.
+            page.write_bytes(b"current\n")
 
         msg = InboundMessage(channel="cli", sender_id="u1", chat_id="direct", content=f"/dream-restore {sha}")
         loop = SimpleNamespace(consolidator=SimpleNamespace(store=store))

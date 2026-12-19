@@ -23,11 +23,10 @@ _MIME_EXTENSIONS = {
 }
 
 class ArtifactError(ValueError):
-    """Raised when an artifact cannot be safely decoded or stored."""
+    pass
 
 
 def decode_image_data_url(data_url: str) -> tuple[bytes, str]:
-    """Decode a base64 image data URL and return ``(bytes, mime)``."""
     match = _DATA_IMAGE_RE.match(data_url.strip())
     if match is None:
         raise ArtifactError("expected a base64 image data URL")
@@ -76,7 +75,6 @@ def store_generated_image_artifact(
     provider: str = "openrouter",
     created_at: datetime | None = None,
 ) -> dict[str, Any]:
-    """Persist a generated image and sidecar metadata under the media root."""
     raw, mime = decode_image_data_url(data_url)
     ext = _MIME_EXTENSIONS.get(mime)
     if ext is None:
@@ -108,7 +106,6 @@ def store_generated_image_artifact(
 
 
 def generated_image_tool_result(artifacts: list[dict[str, Any]], *, text: str = "") -> str:
-    """Return saved images and a reply hint for built-in and MCP tools."""
     payload: dict[str, Any] = {
         "artifacts": [
             {**artifact, "markdown_path": quote(Path(artifact["path"]).as_posix(), safe="/:")}

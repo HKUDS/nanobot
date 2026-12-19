@@ -25,12 +25,10 @@ def _make_workspace(tmp_path: Path, name: str = "workspace") -> Path:
 
 
 def test_system_prompt_stability_cache_prefix_and_bootstrap(tmp_path, monkeypatch) -> None:
-    # 1. Bootstrap files are backed by templates
     template_dir = pkg_files("nanobot") / "templates"
     for filename in ("AGENTS.md", "SOUL.md", "USER.md"):
         assert (template_dir / filename).is_file(), f"missing bootstrap template: {filename}"
 
-    # 2. System prompt stays stable when clock changes
     with monkeypatch.context() as mp:
         mp.setattr(datetime_module, "datetime", _FakeDatetime)
         builder = ContextBuilder(_make_workspace(tmp_path, "clock"))
@@ -40,7 +38,6 @@ def test_system_prompt_stability_cache_prefix_and_bootstrap(tmp_path, monkeypatc
         prompt2 = builder.build_system_prompt()
         assert prompt1 == prompt2
 
-    # 3. Selected project path follows shared cache prefix
     agent_home = _make_workspace(tmp_path, "agent-home")
     project_a = _make_workspace(tmp_path, "project-a")
     project_b = _make_workspace(tmp_path, "project-b")
@@ -58,7 +55,6 @@ def test_system_prompt_stability_cache_prefix_and_bootstrap(tmp_path, monkeypatc
     assert str(project_b.resolve()) not in prefix_b
     assert prompt_a == builder.build_system_prompt(workspace=project_a)
 
-    # 4. Provider runtime context appended after user content
     messages = ContextBuilder(_make_workspace(tmp_path, "provider_ctx")).build_transcript(
         TranscriptInput(
             history=[],
@@ -78,7 +74,6 @@ def test_system_prompt_stability_cache_prefix_and_bootstrap(tmp_path, monkeypatc
 def test_workspace_templates_execution_rules_and_memory_injection(tmp_path, monkeypatch) -> None:
     from nanobot.utils.helpers import sync_workspace_templates
 
-    # 1. Fresh synced workspace includes execution rules and omits default scaffolding & template MEMORY.md
     fresh = _make_workspace(tmp_path, "fresh")
     sync_workspace_templates(fresh, silent=True)
     prompt = ContextBuilder(fresh).build_system_prompt()
@@ -93,7 +88,6 @@ def test_workspace_templates_execution_rules_and_memory_injection(tmp_path, monk
     assert "# Long-term Memory" not in prompt
     assert "This file is automatically updated by nanobot" not in prompt
 
-    # 2. Execution rules override legacy SOUL.md without mutating the file
     legacy_ws = _make_workspace(tmp_path, "legacy_soul")
     legacy_soul = (
         pkg_files("nanobot") / "templates" / "legacy" / "SOUL.md"
@@ -107,7 +101,6 @@ def test_workspace_templates_execution_rules_and_memory_injection(tmp_path, monk
     assert "Treat a clear user request as authorization" in prompt
     assert soul_path.read_text(encoding="utf-8") == legacy_soul
 
-    # 3. Customized MEMORY.md is injected exactly once via a single read_memory call
     custom_ws = _make_workspace(tmp_path, "custom_mem")
     sync_workspace_templates(custom_ws, silent=True)
     (custom_ws / "memory" / "MEMORY.md").write_text(
@@ -134,7 +127,6 @@ def test_workspace_templates_execution_rules_and_memory_injection(tmp_path, monk
 def test_scheduling_channel_format_and_memory_skill_contracts(tmp_path) -> None:
     from nanobot.utils.helpers import sync_workspace_templates
 
-    # 1. Scheduling contract reaches both fresh and legacy workspaces
     legacy_rule = (
         "When the user asks for a recurring/periodic task, update HEARTBEAT.md "
         "instead of creating a one-time cron reminder."
@@ -171,7 +163,6 @@ def test_scheduling_channel_format_and_memory_skill_contracts(tmp_path) -> None:
         )[0] == messages[0]
         assert agents_path.read_bytes() == original
 
-    # 2. Channel reply format follows delivery medium regardless of include_memory
     for include_memory in (True, False):
         builder = ContextBuilder(
             _make_workspace(tmp_path, f"fmt_{include_memory}"),
@@ -190,7 +181,6 @@ def test_scheduling_channel_format_and_memory_skill_contracts(tmp_path) -> None:
         assert websocket.index("## Workspace") < websocket.index(formula) < websocket.index("## External Content")
         assert formula not in generic
 
-    # 3. Memory skill is discoverable and lazy only when enabled
     for disabled in (False, True):
         builder = ContextBuilder(
             _make_workspace(tmp_path, f"skill_{disabled}"),

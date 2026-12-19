@@ -69,7 +69,6 @@ def test_only_explicit_selectors_stick_and_relative_overrides_are_per_flag(tmp_p
     assert resolve_home_selectors(tmp_path / "other-home", None, None) == (None, None)
     assert resolve_home_selectors(None, "relative", "other") == ("relative", "other")
 
-    # Config-only launches inherit the workspace from the config, not a stale snapshot of its contents.
     remember_home_selectors(selected, replacement, None)
     assert resolve_home_selectors(selected, None, None) == (str(replacement), None)
 
@@ -101,7 +100,7 @@ def test_missing_saved_config_does_not_block_management_or_explicit_webui_setup(
 
     def finish_setup(path, **kwargs):
         assert path == tmp_path / "project"
-        raise typer.Exit()  # Check setup before a new gateway could publish its selectors.
+        raise typer.Exit()
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(webui, "sync_workspace_templates", finish_setup)

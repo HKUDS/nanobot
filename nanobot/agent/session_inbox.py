@@ -1,5 +1,3 @@
-"""Pending input and idle-only turns for one session worker's lifetime."""
-
 from __future__ import annotations
 
 import asyncio
@@ -14,8 +12,6 @@ from nanobot.utils.cancellation import shield_and_drain
 
 
 class SessionInbox(asyncio.Queue[InboundMessage]):
-    """Runner injection sees only the input FIFO; the worker also drains idle-only turns."""
-
     def __init__(self, maxsize: int = 0) -> None:
         super().__init__(maxsize)
         self._deferred: deque[InboundMessage] = deque()
@@ -33,18 +29,15 @@ class SessionInbox(asyncio.Queue[InboundMessage]):
         return self._deferred.popleft() if self._deferred else None
 
     def drain(self) -> Iterator[InboundMessage]:
-        """Only for a detached inbox that can no longer accept work."""
         while (msg := self.next_turn()) is not None:
             yield msg
 
 
 class SessionExecutionClosedError(RuntimeError):
-    """Work cannot enter the session dispatcher once it starts shutting down."""
+    pass
 
 
 class SessionInboxes(Mapping[str, SessionInbox]):
-    """Serialize input admission and hand each nonempty FIFO to one worker."""
-
     def __init__(
         self, admission: RuntimeAdmission,
         session_lock: Callable[[str], asyncio.Lock], start_worker: Callable[[str, SessionInbox], None],
@@ -87,7 +80,6 @@ class SessionInboxes(Mapping[str, SessionInbox]):
                 self._put(message)
 
     async def enqueue_if_idle(self, message: InboundMessage, prepare: Callable[[], Awaitable[bool]]) -> bool:
-        """Return False if busy; otherwise prepare under exclusion and enqueue on True."""
         key = message.session_key
         async with self._admission_lock(key):
             self.check_admission()
@@ -114,7 +106,6 @@ class SessionInboxes(Mapping[str, SessionInbox]):
 
     async def close_admission(self) -> None:
         self._closed = True
-        # No admitted operation can start a worker after the shutdown snapshot.
         for lock in list(self._admission_locks.values()):
             async with lock:
                 pass
@@ -129,14 +120,13 @@ class SessionInboxes(Mapping[str, SessionInbox]):
 
     @asynccontextmanager
     async def controlling(self, key: str, *, discard: bool = False) -> AsyncGenerator[None]:
-        """Accept work into a replacement inbox without starting its worker yet."""
         self.check_admission()
         finished = asyncio.Event()
         controls = self._controls.setdefault(key, {})
         controls[finished] = (asyncio.current_task(), discard)
         try:
             async with self._admission_lock(key):
-                pass  # Join any in-flight admission before snapshotting its worker.
+                pass
             yield
         finally:
             del controls[finished]

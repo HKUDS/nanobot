@@ -12,8 +12,6 @@ class _CleanCloseError(Exception):
 
 
 class _SdkLikeClient:
-    """Model the lark SDK's detached receive task and reconnect behavior."""
-
     def __init__(self) -> None:
         self._auto_reconnect = True
         self.connected = asyncio.Event()

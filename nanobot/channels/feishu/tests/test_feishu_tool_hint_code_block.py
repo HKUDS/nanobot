@@ -20,7 +20,6 @@ from nanobot.channels.feishu.runtime import FeishuChannel
 
 @pytest.fixture
 def mock_feishu_channel():
-    """Create a FeishuChannel with mocked client."""
     config = MagicMock()
     config.app_id = "test_app_id"
     config.app_secret = "test_app_secret"
@@ -34,7 +33,6 @@ def mock_feishu_channel():
 
 
 def _get_tool_hint_card(mock_send):
-    """Extract the interactive card from _send_message_sync calls."""
     call_args = mock_send.call_args[0]
     _, _, msg_type, content = call_args
     assert msg_type == "interactive"

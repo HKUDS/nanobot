@@ -26,7 +26,6 @@ _UNSUPPORTED_MATCH_ALL_QUERIES = {"*", ".*"}
 
 
 def session_extra(metadata: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Return persisted kwargs for structured session mentions."""
     mentions = metadata.get("session_mentions") if isinstance(metadata, Mapping) else None
     return {"session_mentions": mentions} if isinstance(mentions, list) and mentions else {}
 
@@ -79,8 +78,6 @@ class _SessionTool(Tool):
     )
 )
 class SearchSessionsTool(_SessionTool):
-    """Find persisted conversations and their public handles."""
-
     @property
     def name(self) -> str:
         return "search_sessions"
@@ -152,8 +149,6 @@ class SearchSessionsTool(_SessionTool):
     )
 )
 class ReadSessionTool(_SessionTool):
-    """Read bounded visible history from one persisted session."""
-
     @property
     def name(self) -> str:
         return "read_session"

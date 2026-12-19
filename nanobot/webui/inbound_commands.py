@@ -111,8 +111,6 @@ class WebUIRequestOperation:
 
 
 class WebUICommandTransport(Protocol):
-    """Typed transport capabilities consumed by WebUI command orchestration."""
-
     def is_allowed(self, sender_id: str) -> bool: ...
 
     def webui_subscribers(self, chat_id: str) -> tuple[ServerConnection, ...]: ...
@@ -157,8 +155,6 @@ class WebUICommandTransport(Protocol):
 
 
 class WebUICommandRouter:
-    """Own WebUI command semantics while a transport host owns raw connections."""
-
     def __init__(
         self, transport: WebUICommandTransport, gateway: GatewayServices, *, outbound: WebUIOutboundDelivery,
         dialogues: ActiveDialogueFeed,
@@ -268,7 +264,6 @@ class WebUICommandRouter:
         self._outbound.discard(chat_id)
 
     async def cleanup_connection(self, connection: ServerConnection) -> None:
-        """Release command-owned state associated with one transport connection."""
         self._dialogues.discard(connection)
         chat_ids = self._transport.webui_connection_chats(connection)
         for chat_id in chat_ids:
@@ -365,7 +360,6 @@ class WebUICommandRouter:
         chat_id: str,
         content: str,
     ) -> None:
-        """Authorize legacy text frames through the same workspace boundary."""
         scope = await self.workspace_scope_or_error(
             connection,
             lambda: self._workspaces.scope_for_message(
@@ -394,7 +388,6 @@ class WebUICommandRouter:
         client_id: str,
         envelope: dict[str, Any],
     ) -> None:
-        """Execute one typed WebUI command."""
         command_type = envelope.get("type")
         if command_type in ("get_active_dialogues", "update_active_dialogue"):
             await self._dialogues.command(connection, envelope)
@@ -522,7 +515,6 @@ class WebUICommandRouter:
             if channel_key is not None:
                 fields.pop("recovery_state", None)
             if connection in self._webui_connections:
-                # Sample after the metadata read and enqueue without another yield.
                 fields["live_turn_ids"] = [
                     turn_id for _, turn_id in live_websocket_turns(chat_id) if turn_id is not None
                 ]
@@ -780,8 +772,6 @@ class WebUICommandRouter:
                 )
                 return
 
-        # A client may retry the same turn after an ACK was lost. Check before
-        # resolving already-committed refs; never dispatch that turn twice.
         now = time.monotonic()
         self._accepted_messages = {
             key: expires for key, expires in self._accepted_messages.items() if expires > now
@@ -839,8 +829,6 @@ class WebUICommandRouter:
             await self._outbound.hydrate(chat_id)
 
         if channel_key is not None:
-            # External turns use the gateway default scope. Do not let a WebUI
-            # request change the shared session's workspace or tool authority.
             scope = self._workspaces.gateway_default_scope()
         elif temporary_policy is not None:
             scope = temporary_policy.workspace_scope
@@ -859,7 +847,6 @@ class WebUICommandRouter:
         if scope is None:
             return
 
-        # Re-check after awaiting scope resolution in case allowlist access was revoked mid-flight.
         if not self._transport.is_allowed(client_id):
             await self._transport.webui_send_event(
                 connection,
@@ -879,8 +866,6 @@ class WebUICommandRouter:
                 metadata["locale"] = locale
             metadata.update(self._transcripts.client_turn_metadata(envelope.get("turn_id")))
         trusted_webui = metadata.get("webui") is True and connection in self._webui_connections
-        # The settings Restart button uses the existing silent command protocol.
-        # Its routing chat ID is not a new conversation or a workspace update.
         system_command = (
             trusted_webui and turn_id is not None
             and turn_id.startswith(WEBUI_SYSTEM_COMMAND_TURN_PREFIX) and not attachment_order
@@ -936,9 +921,6 @@ class WebUICommandRouter:
             if session_mentions:
                 metadata["session_mentions"] = session_mentions
         metadata[WORKSPACE_SCOPE_METADATA_KEY] = scope.metadata()
-        # Revalidate after all asynchronous scope/hydration work. Commit before
-        # persisting paths, with no intervening await, so expiry cannot remove
-        # files referenced by the canonical transcript.
         try:
             local = [
                 await asyncio.to_thread(
@@ -983,7 +965,6 @@ class WebUICommandRouter:
             if queued_owner is not None:
                 metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY] = queued_owner
 
-        # Live presentation only: a follow-up accepted while another turn owns the chat.
         waiting_for_model = (
             is_webui and temporary_policy is None and turn_id is not None
             and not restart_control and not is_user_shell and not content.lstrip().startswith("/")
@@ -1143,13 +1124,10 @@ class WebUICommandRouter:
             return
 
         payload = cast(dict[str, Any], payload)
-        # Recheck locality before consulting the reconnect/replay cache.
         if action.startswith("profile_import.") and not self._http_router.allow_profile_import(connection):
             await self.send_webui_response(connection, request_id, status=403, message="access_denied")
             return
         if action == "attachment.inspect":
-            # Read-only and connection-scoped: never retain filesystem results in
-            # the mutation replay cache. Send admission always checks again.
             chat_id, path = payload.get("chat_id"), payload.get("path")
             channel_key = channel_session_key(chat_id)
             if not isinstance(path, str) or (
@@ -1199,8 +1177,6 @@ class WebUICommandRouter:
             return
 
         if action == "temporary_chat.file_preview":
-            # Connection-owned, read-only, and deliberately outside the mutation
-            # replay cache: private paths/content must not outlive this request.
             preview_payload = cast(dict[str, object], payload)
             chat_id = preview_payload.get("chat_id")
             path = preview_payload.get("path")
@@ -1373,8 +1349,6 @@ class WebUICommandRouter:
                         self._http_router.bus.admission.check()
                     except RuntimeMaintenanceError:
                         return WebUIRequestResult(status=503, message="Gateway update is being verified. Retry shortly.")
-                    # Queueing the acknowledgment isn't delivery: only the socket writer
-                    # may trigger this process's idempotent shutdown event after send().
                     return WebUIRequestResult(result={"status": "stopping"}, on_sent=stop)
                 if action == "chat.edit":
                     try:
@@ -1418,7 +1392,6 @@ class WebUICommandRouter:
                                     owner = self._uploads.owner(connection)
                                     try:
                                         entry = self._uploads.store.inspect([reference], owner=owner)[0]
-                                        # Claim before yielding so disconnect cleanup cannot unlink the worker's source.
                                         self._uploads.store.commit([reference], owner=owner)
 
                                         def persist_staged_background() -> None:
@@ -1436,8 +1409,6 @@ class WebUICommandRouter:
                         except RuntimeMaintenanceError:
                             return WebUIRequestResult(status=503, message="Gateway update is being verified. Retry shortly.")
                         except Exception:
-                            # shield_and_drain gives cancellation precedence; retain an
-                            # observable failure even when its caller was cancelled.
                             logger.exception("Background mutation '{}' failed", action)
                             raise
 
@@ -1501,7 +1472,6 @@ class WebUICommandRouter:
         )
 
     async def close(self) -> None:
-        """Cancel command work and release application-owned gateway state."""
         delivery_tasks = tuple(self.request_tasks.values())
         operation_tasks = tuple(operation.task for operation in self.request_operations.values())
         for task in (*delivery_tasks, *operation_tasks):

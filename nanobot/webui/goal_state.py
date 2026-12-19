@@ -1,5 +1,3 @@
-"""WebUI projection of persisted sustained-goal state."""
-
 from __future__ import annotations
 
 from typing import Any, Mapping
@@ -8,7 +6,6 @@ from nanobot.session.goal_state import read_goal_state
 
 
 def goal_state_ws_blob(metadata: Mapping[str, Any] | None) -> dict[str, Any]:
-    """JSON-safe snapshot for WebSocket ``goal_state`` events (one chat_id per frame)."""
     goal = read_goal_state(metadata)
     if goal is not None and goal.get("status") in {"active", "blocked"}:
         status = str(goal.get("status"))

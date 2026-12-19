@@ -39,7 +39,7 @@ async def test_gateway_expires_vocabulary_after_last_turn_and_idle_archive(monke
         await bus.publish(TurnRunStatusChanged(RuntimeEventContext('cli', 'other', 'cli:other'), 'idle'))
         await advance(ttl)
         assert token_encoding.token_encoding_loaded()
-        busy = True  # The gateway still has an idle archive in flight.
+        busy = True
         await advance(2 * ttl)
         assert token_encoding.token_encoding_loaded()
         busy = False

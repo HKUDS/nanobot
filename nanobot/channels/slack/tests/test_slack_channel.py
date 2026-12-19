@@ -168,7 +168,6 @@ def _patch_download_validation(
 
 @pytest.mark.asyncio
 async def test_send_threading_and_tool_events() -> None:
-    # Channel message, DM root message, and DM thread message threading rules
     thread_cases = [
         (
             "channel-thread",
@@ -216,7 +215,6 @@ async def test_send_threading_and_tool_events() -> None:
         assert len(fake_web.file_upload_calls) == 1, label
         assert fake_web.file_upload_calls[0]["thread_ts"] == expected_thread_ts, label
 
-    # Structured tool start event sends truncated text in thread without mutating original event
     channel = SlackChannel(SlackConfig(enabled=True), MessageBus())
     fake_web = _FakeAsyncWebClient()
     channel._web_client = fake_web
@@ -253,7 +251,6 @@ async def test_send_threading_and_tool_events() -> None:
 
 @pytest.mark.asyncio
 async def test_send_chunking_and_buttons() -> None:
-    # Splits long messages to SLACK_MAX_MESSAGE_LEN
     channel = SlackChannel(SlackConfig(enabled=True), MessageBus())
     fake_web = _FakeAsyncWebClient()
     channel._web_client = fake_web
@@ -269,7 +266,6 @@ async def test_send_chunking_and_buttons() -> None:
     assert len(fake_web.chat_post_calls) == 2
     assert all(len(str(call["text"])) <= SLACK_MAX_MESSAGE_LEN for call in fake_web.chat_post_calls)
 
-    # Renders action buttons on the last message chunk
     channel = SlackChannel(SlackConfig(enabled=True), MessageBus())
     fake_web = _FakeAsyncWebClient()
     channel._web_client = fake_web
@@ -304,7 +300,6 @@ async def test_send_chunking_and_buttons() -> None:
         ],
     }
 
-    # Keeps text beyond single section limit across multiple section blocks with trailing buttons
     channel = SlackChannel(SlackConfig(enabled=True), MessageBus())
     fake_web = _FakeAsyncWebClient()
     channel._web_client = fake_web
@@ -332,7 +327,6 @@ async def test_send_chunking_and_buttons() -> None:
 
 @pytest.mark.asyncio
 async def test_send_target_resolution_reactions_and_cross_channel_behavior() -> None:
-    # Final response updates reaction on origin message
     channel = SlackChannel(SlackConfig(enabled=True, react_emoji="eyes"), MessageBus())
     fake_web = _FakeAsyncWebClient()
     channel._web_client = fake_web
@@ -355,7 +349,6 @@ async def test_send_target_resolution_reactions_and_cross_channel_behavior() -> 
         {"channel": "C123", "name": "white_check_mark", "timestamp": "1700000000.000100"}
     ]
 
-    # Resolves #channel_name to channel ID
     channel = SlackChannel(SlackConfig(enabled=True), MessageBus())
     fake_web = _FakeAsyncWebClient()
     fake_web._conversations_pages = [
@@ -371,7 +364,6 @@ async def test_send_target_resolution_reactions_and_cross_channel_behavior() -> 
     assert fake_web.chat_post_calls == [{"channel": "C999", "text": "hello", "thread_ts": None}]
     assert len(fake_web.conversations_list_calls) == 1
 
-    # A username wins over another member's display name, including on cached sends.
     channel = SlackChannel(SlackConfig(enabled=True), MessageBus())
     fake_web = _FakeAsyncWebClient()
     fake_web._users_pages = [
@@ -393,7 +385,6 @@ async def test_send_target_resolution_reactions_and_cross_channel_behavior() -> 
     assert len(fake_web.users_list_calls) == 1
     assert fake_web.chat_post_calls == [{"channel": "D234", "text": "hello", "thread_ts": None}] * 2
 
-    # Cross-channel send updates reaction on origin channel
     channel = SlackChannel(SlackConfig(enabled=True, react_emoji="eyes"), MessageBus())
     fake_web = _FakeAsyncWebClient()
     fake_web._conversations_pages = [
@@ -426,7 +417,6 @@ async def test_send_target_resolution_reactions_and_cross_channel_behavior() -> 
         {"channel": "D_ORIGIN", "name": "white_check_mark", "timestamp": "1700000000.000100"}
     ]
 
-    # Cross-channel send does not reuse origin thread_ts
     channel = SlackChannel(SlackConfig(enabled=True), MessageBus())
     fake_web = _FakeAsyncWebClient()
     fake_web._conversations_pages = [
@@ -454,7 +444,6 @@ async def test_send_target_resolution_reactions_and_cross_channel_behavior() -> 
 
     assert fake_web.chat_post_calls == [{"channel": "C999", "text": "done", "thread_ts": None}]
 
-    # Unresolvable named target raises ValueError
     channel = SlackChannel(SlackConfig(enabled=True), MessageBus())
     channel._web_client = _FakeAsyncWebClient()
 
@@ -510,7 +499,6 @@ async def test_send_target_resolution_rejects_ambiguous_users(first: dict, secon
     assert fake_web.conversations_open_calls == []
     assert fake_web.chat_post_calls == []
 
-    # Retry after the ambiguity clears. Repeated records for one user are not ambiguous.
     member = {"id": "U345", "profile": {"display_name_normalized": "alice"}}
     fake_web._users_pages = [{"members": [member, member]}]
     await channel.send(msg)
@@ -520,7 +508,6 @@ async def test_send_target_resolution_rejects_ambiguous_users(first: dict, secon
 
 @pytest.mark.asyncio
 async def test_with_thread_context_fetches_channel_and_dm_threads() -> None:
-    # Channel thread context fetches root once and formats speakers
     channel = SlackChannel(SlackConfig(enabled=True), MessageBus())
     channel._bot_user_id = "UBOT"
     fake_web = _FakeAsyncWebClient()
@@ -562,7 +549,6 @@ async def test_with_thread_context_fetches_channel_and_dm_threads() -> None:
     assert second == "again"
     assert len(fake_web.conversations_replies_calls) == 1
 
-    # DM thread context fetches replies in DM thread
     dm_channel = SlackChannel(SlackConfig(enabled=True), MessageBus())
     dm_channel._bot_user_id = "UBOT"
     dm_web = _FakeAsyncWebClient()
@@ -591,7 +577,6 @@ async def test_with_thread_context_fetches_channel_and_dm_threads() -> None:
 
 @pytest.mark.asyncio
 async def test_dm_socket_events_session_and_threading() -> None:
-    # DM root message has no thread_ts and no thread session
     channel = SlackChannel(SlackConfig(enabled=True), MessageBus())
     channel._bot_user_id = "UBOT"
     channel._web_client = _FakeAsyncWebClient()
@@ -619,7 +604,6 @@ async def test_dm_socket_events_session_and_threading() -> None:
     assert kwargs["session_key"] is None
     assert kwargs["metadata"]["slack"]["thread_ts"] is None
 
-    # DM thread message keeps thread_ts and threaded session
     channel = SlackChannel(SlackConfig(enabled=True), MessageBus())
     channel._bot_user_id = "UBOT"
     channel._web_client = _FakeAsyncWebClient()
@@ -699,7 +683,6 @@ async def test_dm_allowlist_denies_unapproved_sender_and_sends_pairing_reply() -
 
 @pytest.mark.asyncio
 async def test_channel_socket_events_session_and_threading() -> None:
-    # Channel root message uses thread-scoped session and separate roots do not share one session
     channel = SlackChannel(SlackConfig(enabled=True), MessageBus())
     channel._bot_user_id = "UBOT"
     channel._web_client = _FakeAsyncWebClient()
@@ -721,7 +704,6 @@ async def test_channel_socket_events_session_and_threading() -> None:
         "slack:C123:1700000000.000200",
     ]
 
-    # Channel root message without reply_in_thread uses channel session
     no_thread_channel = SlackChannel(SlackConfig(enabled=True, reply_in_thread=False), MessageBus())
     no_thread_channel._bot_user_id = "UBOT"
     no_thread_channel._web_client = _FakeAsyncWebClient()
@@ -766,13 +748,11 @@ async def test_first_reply_after_channel_root(policy) -> None:
         assert second.kwargs["content"] == "follow up"
         assert not web.conversations_replies_calls
     else:
-        # Other participants can have spoken without mentioning the bot.
         assert "- <@U2>: one more detail" in second.kwargs["content"]
 
 
 @pytest.mark.asyncio
 async def test_socket_events_slash_command_and_file_share() -> None:
-    # Slash command skips thread context
     channel = SlackChannel(SlackConfig(enabled=True, allow_from=[]), MessageBus())
     channel._bot_user_id = "UBOT"
     channel._with_thread_context = AsyncMock(return_value="wrapped")  # type: ignore[method-assign]
@@ -799,7 +779,6 @@ async def test_socket_events_slash_command_and_file_share() -> None:
     channel._handle_message.assert_awaited_once()
     assert channel._handle_message.await_args.kwargs["content"] == "/restart"
 
-    # File share downloads media and forwards it to agent
     file_channel = SlackChannel(SlackConfig(enabled=True, bot_token="xoxb-test"), MessageBus())
     file_channel._bot_user_id = "UBOT"
     file_channel._web_client = _FakeAsyncWebClient()
@@ -863,19 +842,16 @@ def test_download_helpers_html_detection_and_failure_marker() -> None:
 
 
 def test_channel_access_and_group_policies() -> None:
-    # Channel-aware allow policy
     allow_channel = SlackChannel(SlackConfig(enabled=True, allow_from=[]), MessageBus())
     assert allow_channel.is_allowed("U1") is True
     assert allow_channel._is_allowed("U1", "C123", "channel") is True
 
-    # Mention policy responds to mentions in any channel
     mention_channel = SlackChannel(SlackConfig(enabled=True, group_policy="mention"), MessageBus())
     mention_channel._bot_user_id = "UBOT"
     assert mention_channel._should_respond_in_channel("app_mention", "<@UBOT> hi", "C123") is True
     assert mention_channel._should_respond_in_channel("message", "<@UBOT> hi", "C999") is True
     assert mention_channel._should_respond_in_channel("message", "no mention here", "C123") is False
 
-    # Allowlist policy restricts to approved channels
     allowlist_channel = SlackChannel(
         SlackConfig(enabled=True, group_policy="allowlist", group_allow_from=["C_OK"]),
         MessageBus(),
@@ -889,7 +865,6 @@ def test_channel_access_and_group_policies() -> None:
     assert allowlist_channel._is_allowed("U1", "C_OK", "channel") is True
     assert allowlist_channel._is_allowed("U1", "C_NOPE", "channel") is False
 
-    # Allowlist with group_require_mention needs both channel and mention
     strict_channel = SlackChannel(
         SlackConfig(
             enabled=True,
@@ -907,7 +882,6 @@ def test_channel_access_and_group_policies() -> None:
         strict_channel._should_respond_in_channel("app_mention", "<@UBOT> hi", "C_NOPE") is False
     )
 
-    # CamelCase aliases for group policy settings
     config = SlackConfig.model_validate(
         {
             "enabled": True,
@@ -937,7 +911,6 @@ async def test_download_ssrf_and_redirect_validation(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    # Blocks direct SSRF target before sending any HTTP request
     with monkeypatch.context() as mp:
         requests: list[httpx.Request] = []
         validated: list[str] = []
@@ -959,7 +932,6 @@ async def test_download_ssrf_and_redirect_validation(
         assert requests == []
         assert validated == [url]
 
-    # Blocks unsafe redirect to metadata IP
     with monkeypatch.context() as mp:
         requests = []
         validated = []
@@ -984,7 +956,6 @@ async def test_download_ssrf_and_redirect_validation(
         assert len(requests) == 1
         assert validated == [url, "http://169.254.169.254/latest/meta-data/"]
 
-    # Follows safe redirect and strips Authorization on cross-host hop
     with monkeypatch.context() as mp:
         requests = []
         validated = []
@@ -1026,7 +997,6 @@ async def test_shared_proxy_for_start_and_download(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    # start() passes shared proxy (or None) to both Web API and Socket Mode clients
     for use_proxy in (True, False):
         with monkeypatch.context() as mp:
             network = NetworkConfig(proxy="http://127.0.0.1:7890")
@@ -1059,7 +1029,6 @@ async def test_shared_proxy_for_start_and_download(
             assert captured["socket"]["web_client"] is channel._web_client, use_proxy
             assert channel._bot_user_id == "U42", use_proxy
 
-    # _download_slack_file uses shared proxy while retaining redirect SSRF validation
     with monkeypatch.context() as mp:
         proxies = []
         requests = []

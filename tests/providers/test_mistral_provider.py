@@ -76,7 +76,6 @@ def test_mistral_and_magistral_reasoning_effort_mapping() -> None:
 def test_mistral_thinking_extraction_and_streaming_chunks() -> None:
     p = _mistral_provider()
 
-    # Text + thinking
     parsed_text = p._parse({
         "choices": [{
             "finish_reason": "stop",
@@ -93,7 +92,6 @@ def test_mistral_thinking_extraction_and_streaming_chunks() -> None:
     assert parsed_text.content == "Final answer is 35."
     assert parsed_text.reasoning_content == "Let me think..."
 
-    # Tool calls + thinking
     parsed_tc = p._parse({
         "choices": [{
             "finish_reason": "tool_calls",
@@ -114,7 +112,6 @@ def test_mistral_thinking_extraction_and_streaming_chunks() -> None:
     assert parsed_tc.tool_calls[0].name == "get_weather"
     assert parsed_tc.tool_calls[0].arguments == {"city": "Paris"}
 
-    # Non-mistral spec ignores thinking blocks
     other_spec = find_by_name("openai")
     assert other_spec is not None
     with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
@@ -134,7 +131,6 @@ def test_mistral_thinking_extraction_and_streaming_chunks() -> None:
     assert parsed_other.content == "hi"
     assert parsed_other.reasoning_content is None
 
-    # Streaming dict chunks
     stream_dict = parse_chunks([
         {"choices": [{"delta": {"content": [{"type": "thinking", "thinking": [{"type": "text", "text": "step 1 "}]}]}, "finish_reason": None}]},
         {"choices": [{"delta": {"content": [{"type": "thinking", "thinking": [{"type": "text", "text": "step 2"}]}]}, "finish_reason": None}]},
@@ -143,7 +139,6 @@ def test_mistral_thinking_extraction_and_streaming_chunks() -> None:
     assert stream_dict.content == "final"
     assert stream_dict.reasoning_content == "step 1 step 2"
 
-    # Streaming SDK chunks with list-shaped delta.content
     def chunk(content, finish=None) -> ChatCompletionChunk:
         return ChatCompletionChunk(
             id="chatcmpl-mistral",
@@ -169,7 +164,6 @@ def test_mistral_thinking_extraction_and_streaming_chunks() -> None:
 def test_mistral_history_sanitization_and_tool_call_id_normalization() -> None:
     p = _mistral_provider()
 
-    # Strips reasoning_content
     stripped = p._sanitize_messages([
         {"role": "user", "content": "hi"},
         {"role": "assistant", "content": "Hello!", "reasoning_content": "internal thoughts"},
@@ -178,7 +172,6 @@ def test_mistral_history_sanitization_and_tool_call_id_normalization() -> None:
     assert all("reasoning_content" not in msg for msg in stripped)
     assert stripped[1]["content"] == "Hello!"
 
-    # Normalizes long tool_call_ids to 9-char alphanumeric matching tool result
     norm = p._sanitize_messages([
         {"role": "user", "content": "hi"},
         {
@@ -195,7 +188,6 @@ def test_mistral_history_sanitization_and_tool_call_id_normalization() -> None:
     tool_id = norm[2]["tool_call_id"]
     assert len(assistant_id) == 9 and assistant_id.isalnum() and assistant_id == tool_id
 
-    # Preserves assistant text alongside tool_calls
     with_text = p._sanitize_messages([
         {"role": "user", "content": "check"},
         {

@@ -12,8 +12,6 @@ from nanobot.security.workspace_policy import WorkspaceBoundaryError, require_pa
 
 
 class SkillManagementError(Exception):
-    """A safe skill-management error for the WebUI."""
-
     def __init__(self, message: str, *, status: int = 400) -> None:
         super().__init__(message)
         self.message = message
@@ -25,7 +23,6 @@ def webui_skills_payload(
     *,
     disabled_skills: set[str] | None = None,
 ) -> dict[str, Any]:
-    """Return installed skills without leaking local filesystem paths."""
     loader = SkillsLoader(workspace_path, installed_only=True)
     with loader.snapshot():
         entries = sorted(
@@ -46,7 +43,6 @@ def webui_skill_detail_payload(
     *,
     disabled_skills: set[str] | None = None,
 ) -> dict[str, Any] | None:
-    """Return a single installed skill's safe detail payload."""
     loader = SkillsLoader(workspace_path, installed_only=True)
     with loader.snapshot():
         entries = loader.list_skills(filter_unavailable=False)
@@ -75,7 +71,6 @@ def set_webui_skill_enabled(
     disabled_skills: set[str],
     config_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Persist and apply one skill's enabled state."""
     _require_skill_entry(workspace_path, name)
     config = load_config(config_path)
     next_disabled = set(config.agents.defaults.disabled_skills)
@@ -98,7 +93,6 @@ def delete_webui_skill(
     disabled_skills: set[str],
     config_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Delete one workspace skill and remove its disabled-state entry."""
     entry = _require_skill_entry(workspace_path, name)
     if entry.get("source") != "workspace":
         raise SkillManagementError("only workspace skills can be deleted", status=403)

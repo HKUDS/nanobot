@@ -16,7 +16,6 @@ if sys.platform == "win32":
                 if callable(reconfigure):
                     reconfigure(encoding="utf-8", errors="replace")
 
-# Keep console encoding setup before importing CLI UI/logging libraries.
 import typer  # noqa: E402
 from typer.core import TyperGroup  # noqa: E402
 
@@ -59,7 +58,6 @@ from nanobot.utils.helpers import (  # noqa: E402
 
 
 def _run_gateway(*args: Any, **kwargs: Any) -> None:
-    # Load the agent and channel runtime only for commands that start the gateway.
     from nanobot.cli.gateway_runtime import _run_gateway as run_gateway
 
     run_gateway(*args, **kwargs)
@@ -67,8 +65,6 @@ def _run_gateway(*args: Any, **kwargs: Any) -> None:
 
 class _DesktopAwareGroup(TyperGroup):
     def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
-        # Keep exact arguments: explicitly passing even a default-valued option
-        # must bypass the picker. Also covers older commands:app launchers.
         ctx.meta["desktop_target_args"] = list(args)
         return super().parse_args(ctx, args)
 
@@ -120,9 +116,6 @@ def main(
         set_home_path(home)
         ctx.call_on_close(lambda: set_home_path(previous_home))
         ctx.call_on_close(lambda: set_config_path(previous_config))
-    # Editable/source installs can retain an older generated console script that
-    # imports this Typer app directly instead of ``nanobot.cli.entry``. Keep the
-    # role identity correct until that launcher is regenerated.
     command = ctx.invoked_subcommand
     set_cli_process_identity([command] if command else ["agent"])
     from nanobot.cli.desktop_target import dispatch_bare_desktop_target

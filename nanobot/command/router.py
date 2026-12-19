@@ -20,8 +20,6 @@ _BOT_SUFFIX_RE = re.compile(r"@[A-Za-z0-9_]+$")
 
 @dataclass(frozen=True, slots=True)
 class CommandInput:
-    """Inputs available to a command that only transforms a user request."""
-
     msg: InboundMessage
     args: str
     is_user_turn: bool
@@ -29,38 +27,25 @@ class CommandInput:
 
 @dataclass(frozen=True, slots=True)
 class CommandExpansion:
-    """A transformed input whose original command is persisted by the runtime."""
-
     message: InboundMessage
     temporary_session_error: OutboundMessage | None = None
 
 
 def command_text(message: InboundMessage) -> str:
-    """Return routable text; command-generated agent input must not be dispatched again."""
     return "" if message.metadata.get("original_command") else message.content.strip()
 
 
 def normalize_command_text(text: str) -> str:
-    """Normalize slash-command transport variants before routing.
-
-    Telegram and Discord-style command dispatch can produce ``/cmd@bot args``.
-    The bot suffix belongs to the transport, not the command name, so strip it
-    once at the router boundary while preserving user arguments verbatim.
-    """
     stripped = text.strip()
     if not stripped.startswith("/"):
         return stripped
     parts = stripped.split(maxsplit=1)
     parts[0] = _BOT_SUFFIX_RE.sub("", parts[0])
-    # Prefix registrations use a single space; accept the same whitespace as
-    # command-name lookup without changing whitespace inside the argument.
     return " ".join(parts)
 
 
 @dataclass
 class CommandContext:
-    """Everything a command handler needs to produce a response."""
-
     msg: InboundMessage
     session: Session | None
     key: str
@@ -71,20 +56,10 @@ class CommandContext:
     is_user_turn: bool = False
     record_exchange: bool = True
     rebind_session_generation: bool = False
-    # Start deferred work only once the command acknowledgement has been delivered.
     after_reply: Callable[[], None] | None = None
 
 
 class CommandRouter:
-    """Pure dict-based command dispatch.
-
-    Three tiers checked in order:
-      1. *priority* — exact-match commands handled before the dispatch lock
-         (e.g. /stop, /restart).
-      2. *exact* — exact-match commands handled inside the dispatch lock.
-      3. *prefix* — longest-prefix-first match (e.g. "/team ").
-    """
-
     def __init__(self) -> None:
         self._priority: dict[str, Handler] = {}
         self._exact: dict[str, Handler] = {}
@@ -102,7 +77,6 @@ class CommandRouter:
         self._specs.insert(index, spec)
 
     def input_command(self, cmd: str, handler: InputHandler) -> None:
-        """Register a command that receives only input facts and returns an expansion."""
         async def invoke(ctx: CommandContext) -> CommandExpansion | OutboundMessage:
             return await handler(CommandInput(ctx.msg, ctx.args, ctx.is_user_turn))
 
@@ -127,26 +101,14 @@ class CommandRouter:
         return normalize_command_text(text).lower() in self._priority
 
     def requires_session_queue(self, text: str) -> bool:
-        """Whether an exact command must run on the session worker."""
         cmd = normalize_command_text(text).lower()
         return cmd in self._session_commands and cmd not in self._priority
 
     def command_name(self, text: str) -> str | None:
-        """Return the registered command name, or None for ordinary chat text.
-
-        A leading slash alone is not command intent: absolute paths and other
-        slash-prefixed text must remain available to the agent.
-        """
         parts = normalize_command_text(text).split(maxsplit=1)
         return self._registered_commands().get(parts[0].lower()) if parts else None
 
     def is_dispatchable_command(self, text: str) -> bool:
-        """Check whether *text* should be handled by non-priority dispatch.
-
-        Exact priority commands are handled separately. Recognized non-priority
-        commands and malformed uses of registered commands are dispatched here
-        so argument errors can be rejected instead of reaching the LLM.
-        """
         cmd = normalize_command_text(text).lower()
         if cmd in self._priority:
             return False
@@ -160,7 +122,6 @@ class CommandRouter:
     async def dispatch_priority(
         self, ctx: CommandContext,
     ) -> CommandExpansion | InboundMessage | OutboundMessage | None:
-        """Dispatch a priority command. Called from run() without the lock."""
         ctx.raw = normalize_command_text(ctx.raw)
         handler = self._priority.get(ctx.raw.lower())
         if handler:
@@ -170,7 +131,6 @@ class CommandRouter:
     async def dispatch(
         self, ctx: CommandContext,
     ) -> CommandExpansion | InboundMessage | OutboundMessage | None:
-        """Try exact and prefix handlers, then validate registered commands."""
         if ctx.msg.metadata.get("original_command"):
             return None
         ctx.raw = normalize_command_text(ctx.raw)

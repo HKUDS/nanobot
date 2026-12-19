@@ -1,5 +1,3 @@
-"""Durable user image blocks and their model-facing replay projection."""
-
 from __future__ import annotations
 
 import re
@@ -24,7 +22,6 @@ class ImageAttachment(TypedDict):
 
 
 def image_source_block(path: str) -> dict[str, Any]:
-    """Pair a vision block with its tool input, distinct from user-authored text."""
     return {"type": "text", "text": image_placeholder_text(path), "_meta": {"image_source": True}}
 
 
@@ -35,7 +32,6 @@ def _media_index(block: dict[str, object]) -> int | None:
 
 
 def persist_user_image_blocks(content: Sequence[object], *, store_images: bool = True) -> list[object]:
-    """Keep sources in the message's media field, never in the caption."""
     stored: list[object] = []
     for value in content:
         block = cast(dict[str, object], value) if isinstance(value, dict) else {}
@@ -60,7 +56,6 @@ def persist_user_image_blocks(content: Sequence[object], *, store_images: bool =
 
 
 def replay_user_image_blocks(content: Sequence[object], media: Sequence[str] = ()) -> list[object]:
-    """Materialize the selected user blocks for a model request."""
     replay: list[object] = []
     position = 0
     for value in content:
@@ -78,7 +73,6 @@ def replay_user_image_blocks(content: Sequence[object], media: Sequence[str] = (
                 replay.append({"type": "text", "text": IMAGE_UNAVAILABLE})
                 continue
             block = {"type": "image_url", "image_url": {"url": url}}
-        # Replay the original prefix, independent of changes to the file on disk.
         path = media[index] if 0 <= index < len(media) else None
         if isinstance(path, str) and path:
             replay.append(image_source_block(path))

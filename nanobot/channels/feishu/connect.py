@@ -32,21 +32,12 @@ class FeishuConnectSession:
 
 
 class FeishuConnectStore:
-    """In-memory Feishu/Lark QR connection state.
-
-    Sessions intentionally live only in the gateway process and expire quickly.
-    The app secret is never returned to the browser; it is saved directly to
-    config when Feishu/Lark completes authorization.
-    """
-
     def __init__(self) -> None:
         self._sessions: dict[str, FeishuConnectSession] = {}
         self._completion_lock = threading.Lock()
 
     @property
     def has_pending_work(self) -> bool:
-        # Registration only advances inside an owned settings request. Expired
-        # QR records have no listener or detached writer to keep alive.
         now = time.monotonic()
         return any(session.deadline > now for session in tuple(self._sessions.values()))
 
@@ -58,7 +49,6 @@ class FeishuConnectStore:
         await asyncio.to_thread(clear)
 
     async def handle(self, action: str, query: QueryParams) -> dict[str, Any]:
-        """Handle one generic settings connection action."""
         if action == "start":
             operation = (query_first(query, "operation") or "").strip()
             if operation == "remove":

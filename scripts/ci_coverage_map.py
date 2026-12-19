@@ -43,7 +43,6 @@ def _test_file_from_context(context: str) -> str | None:
 
 
 def extract_coverage_map(coverage_db: Path, *, root: Path = ROOT) -> dict[str, object]:
-    """Read a combined coverage.py SQLite file with dynamic test contexts."""
     if not coverage_db.is_file():
         raise FileNotFoundError(f"Coverage database not found: {coverage_db}")
     mapping: dict[str, set[str]] = defaultdict(set)

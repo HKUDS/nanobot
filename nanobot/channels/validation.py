@@ -1,10 +1,3 @@
-"""Best-effort channel setup validation shared by management surfaces.
-
-Validation is intentionally non-authoritative: it helps the UI explain whether a
-channel looks ready, but it never writes config and it does not replace runtime
-channel startup semantics.
-"""
-
 from __future__ import annotations
 
 import re
@@ -56,8 +49,6 @@ def validate_channel_config(
     *,
     instance_id: str = "default",
 ) -> dict[str, Any]:
-    """Validate a channel setup without mutating persisted config."""
-
     channel = (name or "").strip()
     if not channel:
         return _payload("unknown", "unsupported", [_check("channel", "Channel", "fail", "Missing channel name")])
@@ -312,7 +303,6 @@ def _enabled(values: dict[str, Any]) -> bool:
 
 
 def resolve_proxy(values: dict[str, Any], context: ChannelValidationContext) -> str | None:
-    """Resolve a channel's opt-in against the host's shared network settings."""
     return context.network.resolve_proxy(_truthy(channel_field_value(values, "useProxy")))
 
 
@@ -391,9 +381,6 @@ def _probe_tcp(host: str, port: int, *, allow_loopback: bool = False) -> None:
     raise OSError(f"Could not resolve {host}")
 
 
-# Public helpers for channel-owned validators. Keeping response shaping here lets
-# each package own its platform checks without depending on WebUI implementation
-# modules.
 check = _check
 enabled = _enabled
 http_get = _http_get

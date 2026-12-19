@@ -44,8 +44,6 @@ if TYPE_CHECKING:
     required=["action"],
 ))
 class SubagentTool(Tool):
-    """Create and cancel background subagent sessions owned by the current session."""
-
     def __init__(self, service: SubagentService) -> None:
         self._service = service
 

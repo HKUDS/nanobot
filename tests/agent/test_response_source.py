@@ -55,7 +55,6 @@ def delivery(chat="chat", *, streaming=True):
 
 
 async def test_fallback_candidate_delivery_replay_and_call_scoping(history, tmp_path, monkeypatch):
-    # Actual candidate delivery and replay across streaming modes and failure counts
     for streaming in (False, True):
         for failures in (0, 1, 2, 3):
             case_dir = tmp_path / f"delivery_{int(streaming)}_{failures}"
@@ -126,7 +125,6 @@ async def test_fallback_candidate_delivery_replay_and_call_scoping(history, tmp_
                     assert all(r.get("response_sources") == expected for r in records), ctx
                     assert replayed_answers[-1]["response_sources"] == expected, ctx
 
-    # Fallback flag is call-scoped even when provider, model, and preset match
     seen = []
 
     async def publish_source(event):
@@ -147,7 +145,6 @@ async def test_fallback_candidate_delivery_replay_and_call_scoping(history, tmp_
         ResponseSource("openai", "same-model", "chosen", fallback=False),
     ]
 
-    # Auxiliary calls without a response preset do not publish response identity
     aux_seen = []
 
     async def publish_all(event):
@@ -158,7 +155,6 @@ async def test_fallback_candidate_delivery_replay_and_call_scoping(history, tmp_
     )
     assert not any(isinstance(event, ResponseSourceEvent) for event in aux_seen)
 
-    # Unnamed fallback does not borrow the primary preset
     bus, turn = delivery("unnamed-fallback")
     unnamed_provider = FallbackProvider(
         AnswerProvider("openai", fail=True), [ModelPresetConfig(model="grok")],
@@ -176,7 +172,6 @@ async def test_fallback_candidate_delivery_replay_and_call_scoping(history, tmp_
     while not bus.outbound.empty():
         assert not bus.outbound.get_nowait().metadata.get("response_sources")
 
-    # Factory captures preset names even when models and settings are identical
     config = Config.model_validate({
         "agents": {"defaults": {"modelPreset": "primary", "fallbackModels": ["backup"]}},
         "modelPresets": {name: {"provider": "openai", "model": "same-model"}
@@ -243,7 +238,6 @@ async def test_attribution_does_not_change_provider_requests():
 
 
 async def test_turn_segments_concurrency_and_runner_timeout_recovery():
-    # Synthetic final text does not inherit an earlier model in streaming or non-streaming mode
     for streaming in (False, True):
         bus, turn = delivery(f"synthetic-{int(streaming)}", streaming=streaming)
         await turn.events.emit(ResponseSourceEvent(ResponseSource("openai", "gpt", "codex"), "Working"))
@@ -258,7 +252,6 @@ async def test_turn_segments_concurrency_and_runner_timeout_recovery():
         while not bus.outbound.empty():
             assert not bus.outbound.get_nowait().metadata.get("response_sources"), f"streaming={streaming}"
 
-    # Concurrent calls and segments keep independent snapshots
     async def run(chat, preset):
         bus, turn = delivery(chat)
 
@@ -276,7 +269,6 @@ async def test_turn_segments_concurrency_and_runner_timeout_recovery():
     assert {m.metadata["response_sources"][0]["preset"] for m in left if isinstance(m.event, StreamDeltaEvent | StreamEndEvent)} == {"writer"}
     assert {m.metadata["response_sources"][0]["preset"] for m in right if isinstance(m.event, StreamDeltaEvent | StreamEndEvent)} == {"reviewer"}
 
-    # Merged segments keep all actual sources and unknown text is not mislabeled
     bus, turn = delivery("merged")
     a = ResponseSource("openai", "a", "writer")
     b = ResponseSource("xai", "b", "reviewer", fallback=True)
@@ -297,7 +289,6 @@ async def test_turn_segments_concurrency_and_runner_timeout_recovery():
     await turn.events.emit(StreamDeltaEvent("new segment"))
     assert bus.outbound.get_nowait().metadata["response_sources"] == [asdict(b)]
 
-    # Runner records each provider when streaming times out and recovers via fallback
     class StalledProvider(AnswerProvider):
         _CHAT_RETRY_DELAYS = ()
 
@@ -327,7 +318,6 @@ async def test_turn_segments_concurrency_and_runner_timeout_recovery():
 
 
 async def test_websocket_wire_and_history_replay_preserve_and_sanitize_sources(history, tmp_path, monkeypatch):
-    # Legacy history and malformed identity records are sanitized without guessing
     legacy_dir = tmp_path / "legacy"
     legacy_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -353,7 +343,6 @@ async def test_websocket_wire_and_history_replay_preserve_and_sanitize_sources(h
         assert events[2]["response_sources"] == expected
         assert events[3]["response_sources"] == expected
 
-    # WebSocket wire frames and disk replay preserve sources across persistent and temporary chats
     for temporary in (False, True):
         case_dir = tmp_path / f"wire_{int(temporary)}"
         case_dir.mkdir()

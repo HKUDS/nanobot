@@ -27,9 +27,6 @@ with installation_access(updating=sys.argv[3] == 'update'):
 
 @contextmanager
 def child_lease(home: Path, prefix: str, *, updating: bool = False):
-    # Windows venv python.exe is a redirector: killing/waiting for that launcher
-    # does not prove the actual lease holder exited. This stdlib-only probe runs
-    # the base interpreter directly and verifies that it is the process we own.
     process = subprocess.Popen(
         [sys._base_executable, "-I", "-S", "-c", _CHILD, str(home), prefix,
          "update" if updating else "runtime", str(Path(__file__).resolve().parents[1])],
@@ -53,9 +50,6 @@ def isolated_installation(tmp_path, monkeypatch):
 
 
 def assert_update_lease_released():
-    # LockFileEx documents deferred kernel cleanup after process death/close.
-    # Poll the real lock only after the actual owner has exited; never mistake
-    # a launcher exiting for an owner exiting or weaken the live-owner checks.
     deadline = time.monotonic() + (5 if sys.platform == "win32" else 0)
     while True:
         try:
@@ -138,7 +132,6 @@ def test_installation_lock_grants_account_access_independent_of_owner(isolated_i
     with installation_access():
         pass
     monkeypatch.setenv("NANOBOT_TEST_LOCK_DIR", str(installation_state_dir()))
-    # OWNER RIGHTS is not the account SID when an elevated process creates the directory.
     result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", """
         $ErrorActionPreference = 'Stop'
         $user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value

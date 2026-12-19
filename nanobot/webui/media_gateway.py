@@ -33,8 +33,6 @@ def _document_identity(info: os.stat_result) -> list[int]:
 
 
 class WebUIMediaGateway:
-    """Own media URL signing and WebUI markdown/media augmentation."""
-
     def __init__(
         self,
         *,
@@ -95,7 +93,6 @@ class WebUIMediaGateway:
     def resolve_document(
         self, ticket: str, scope_for_session: Callable[[str], WorkspaceScope | None],
     ) -> Path | None:
-        """Recheck the original file and current project without a path cache or a second download."""
         if not self._documents or not ticket:
             return None
         try:
@@ -110,7 +107,7 @@ class WebUIMediaGateway:
             if source.resolve(strict=True) != source or not source.is_file():
                 return None
             return source if _document_identity(source.stat()) == identity else None
-        except (OSError, RuntimeError):  # Missing file or a symlink loop.
+        except (OSError, RuntimeError):
             return None
 
     def rewrite_local_markdown_images(self, text: str) -> str:
