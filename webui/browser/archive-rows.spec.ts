@@ -124,6 +124,19 @@ for (const touch of [false, true]) {
   });
 }
 
+test("the overview menu stays aligned with the button's resting edge during a press", async ({ page }) => {
+  await installArchiveCatalog(page);
+  await page.goto("/#/overview");
+  const more = page.getByTestId("mission-control-more-menu");
+  const menu = page.getByRole("menu");
+  await more.hover();
+  const right = await more.evaluate(el => el.getBoundingClientRect().right);
+  await page.mouse.down();
+  await expect(menu).toHaveCSS("opacity", "1");
+  expect(await menu.evaluate(el => el.getBoundingClientRect().right)).toBe(right);
+  await page.mouse.up();
+});
+
 test("a topic's hover actions take clicks where its timestamp was", async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-01-01T10:14:00Z"));
   await installArchiveCatalog(page);
