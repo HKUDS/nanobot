@@ -1,5 +1,7 @@
 import { fetchWithTimeout } from "../http";
 import type {
+  PluginJobActionResult,
+  PluginJobsPayload,
   PluginWebUIAuthorizeResult,
   PluginWebUICatalogPayload,
   PluginWebUIDocumentPayload,
@@ -15,6 +17,51 @@ import {
 export const fetchPluginWebuiCatalog = /*#__PURE__*/ readEndpoint<PluginWebUICatalogPayload>(
   "/api/webui/plugin-views",
 );
+
+export const fetchPluginJobs = /*#__PURE__*/ readEndpoint<PluginJobsPayload>(
+  "/api/webui/plugin-jobs",
+);
+
+export async function approvePluginJob(
+  transport: WebUIMutationTransport,
+  params: {
+    jobId: string;
+    sessionKey?: string | null;
+    shareResult?: boolean;
+  },
+): Promise<PluginJobActionResult> {
+  return mutation<PluginJobActionResult>(
+    transport,
+    "plugin_jobs.approve",
+    {
+      jobId: params.jobId,
+      ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
+      ...(params.shareResult !== undefined ? { shareResult: params.shareResult } : {}),
+    },
+  );
+}
+
+export async function denyPluginJob(
+  transport: WebUIMutationTransport,
+  jobId: string,
+): Promise<PluginJobActionResult> {
+  return mutation<PluginJobActionResult>(
+    transport,
+    "plugin_jobs.deny",
+    { jobId },
+  );
+}
+
+export async function cancelPluginJob(
+  transport: WebUIMutationTransport,
+  jobId: string,
+): Promise<PluginJobActionResult> {
+  return mutation<PluginJobActionResult>(
+    transport,
+    "plugin_jobs.cancel",
+    { jobId },
+  );
+}
 
 export async function fetchPluginWebuiDocument(
   token: string,

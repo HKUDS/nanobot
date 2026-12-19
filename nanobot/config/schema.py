@@ -492,6 +492,7 @@ RuntimeExtensionCapability = Literal[
     "event.notify",
     "tool.call",
     "webui.request",
+    "job.propose",
     "workspace.path",
     "sender.id",
     "actor.direct",

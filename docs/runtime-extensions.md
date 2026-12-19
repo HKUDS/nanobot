@@ -52,7 +52,7 @@ A plugin may ship **pure UI** (only `webui`, starting zero processes), a **runti
 - `runtime.protocolVersion`: must be `1`.
 - `runtime.command`: bare executable name on `PATH` or `./...` executable inside the plugin root (never invoked through a shell).
 - `runtime.capabilities`:
-  - Action capabilities (at least one required for a runtime worker): `"context.provide"`, `"event.notify"`, `"tool.call"`, `"webui.request"`.
+  - Action capabilities (at least one required for a runtime worker): `"context.provide"`, `"event.notify"`, `"tool.call"`, `"webui.request"`, `"job.propose"`.
   - Optional data capabilities (independently granted and negotiated): `"workspace.path"`, `"sender.id"`, `"actor.direct"`.
 
 ## Host Authorization
@@ -217,3 +217,13 @@ for raw in sys.stdin:
     sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": result}) + "\n")
     sys.stdout.flush()
 ```
+
+## Background Jobs and Trusted Approval (`"job.propose"`)
+
+A runtime worker explicitly declared, granted, and negotiated with `"job.propose"` may propose bounded background tasks and inspect or cancel **only its own** jobs via worker-to-host stdio JSON-RPC requests (`job.propose`, `job.get`, `job.list`, `job.cancel`). A plugin page can initiate proposals indirectly through its plugin's `"webui.request"` handler.
+
+- **Zero plugin or model approval path**: neither the browser bridge (`window.nanobot`), stdio JSON-RPC, nor model tool APIs expose any approve/deny method.
+- **Host-only approval**: pending requests appear in the trusted WebUI under **Apps -> Background task requests** (backed by authenticated `GET /api/webui/plugin-jobs` and WebSocket mutations `plugin_jobs.approve`, `plugin_jobs.deny`, `plugin_jobs.cancel`). Before approving, the operator reviews the plugin identity and package fingerprint, exact instructions, actual workspace (and optional or required host-selected existing authorized conversation), granted read-only capabilities, timing (immediate or bounded delay up to 86,400s), and whether the bounded result will be shared back with the plugin.
+- **Strict read-only positive allowlist & workspace boundary**: `job.propose` accepts only `{idempotencyKey, title, instructions, delaySeconds?, ttlSeconds?, shareResult?, requiresSession?}` and rejects unknown or host-owned target fields (such as raw `sessionKey`, workspace path, channel, or permissions). Approved jobs execute once through the Gateway's existing `SubagentService` under a **positive tool allowlist** limited exclusively to pure-Python workspace-enforced read-only tools (`read_file`, `list_dir`, `find_files`, `grep`) when registered, falling back to reasoning-only (`[]`) if file tools are disabled. Command execution (including `rg`), file writes, cross-session access, external network, messaging, schedulers/goals/triggers, MCP tools, plugin tools, and any future tools are denied by default. Workspace scope always runs in `"restricted"` mode strictly confined to the effective workspace root (clamped to the selected conversation's workspace, never exceeding host workspace restriction, and with ambient extra read roots disabled).
+- **Durable, non-replaying recovery**: job state lives in host-owned SQLite WAL storage outside plugin directories (`<config-dir>/plugin-jobs/`). Approval is single-use atomic CAS; duplicate `idempotencyKey` submissions with identical payloads deduplicate cleanly (mismatched payloads fail with `idempotency_conflict`). Before dispatch, the Gateway re-checks live package fingerprint, authorization grant, and target session generation, revoking on mismatch. After a Gateway crash or restart, any job that had already entered `dispatching` or `running` transitions conservatively to `interrupted` and is **never** automatically replayed.
+- **Policy-gated result sharing**: a plugin can read a completed job's bounded `result` through `job.get`/`job.list` only when `shareResult` was both requested and approved **and** the plugin's live package fingerprint and `"job.propose"` grant remain valid.

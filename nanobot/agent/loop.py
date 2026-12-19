@@ -76,7 +76,7 @@ from nanobot.command.router import CommandExpansion, command_text
 from nanobot.config.live_settings import SettingsSnapshot, SettingsStore
 from nanobot.config.schema import AgentDefaults
 from nanobot.events import NO_EVENTS, AgentEvent, EventSink
-from nanobot.execution.files import exclude_file_paths
+from nanobot.execution.files import exclude_file_paths, strict_workspace_only
 from nanobot.llm_usage.context import source_from_request
 from nanobot.providers.base import LLMProvider, LLMUsage, ProviderConversationState
 from nanobot.providers.codex_persistent import TurnClock
@@ -569,8 +569,11 @@ class AgentLoop:
 
     def _session_tools(self, tools: ToolRegistry | None, session: Session | None) -> ToolRegistry:
         allowed = tools if tools is not None else self.tools
-        if session is not None and session.policy.disabled_tools:
-            return allowed.excluding(session.policy.disabled_tools)
+        if session is not None and (session.policy.disabled_tools or session.policy.allowed_tools is not None):
+            return allowed.restricted(
+                allowed=session.policy.allowed_tools,
+                disabled=session.policy.disabled_tools,
+            )
         return allowed
 
     def _idle_events(self, session_key: str) -> EventSink:
@@ -1212,11 +1215,7 @@ class AgentLoop:
             else await self.sessions.state.get_replay(session_key)
         )
         temporary_parent = not policy.persist and not session.persisted
-        session.policy = SessionPolicy(
-            persist=session.policy.persist and policy.persist,
-            log_content=session.policy.log_content and policy.log_content,
-            disabled_tools=session.policy.disabled_tools | policy.disabled_tools,
-        )
+        session.policy = session.policy.merged(policy)
         return session, temporary_parent
 
     async def process_direct(
@@ -1933,6 +1932,8 @@ class AgentLoop:
         )
         stack.callback(reset_request_context, bind_request_context(run_ctx.request_ctx))
         stack.callback(reset_workspace_scope, bind_workspace_scope(run_ctx.effective_scope))
+        if session is not None and session.policy.strict_workspace_root:
+            stack.enter_context(strict_workspace_only())
         stack.enter_context(self.context.prompt_scope(run_ctx.effective_scope.project_path))
         if not run_ctx.include_memory:
             stack.enter_context(exclude_file_paths(*self.context.private_memory_paths()))

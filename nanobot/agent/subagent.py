@@ -356,6 +356,30 @@ class SubagentService:
         )
         return ScheduledTaskResult(entry.session_key, await self._wait(entry))
 
+    async def start_background_task(
+        self,
+        task: str,
+        *,
+        parent_key: str,
+        parent_generation: str | None = None,
+        title: str | None = None,
+        workspace_scope: WorkspaceScope | None = None,
+        session_policy: SessionPolicy | None = None,
+        suppress_notice: bool = True,
+    ) -> tuple[str, str, asyncio.Task[str]]:
+        """Start one background child session and return ``(task_id, session_key, runner_task)``."""
+        entry = await self._start(
+            task,
+            parent_key=parent_key,
+            parent_generation=parent_generation,
+            title=title,
+            workspace_scope=workspace_scope,
+            session_policy=session_policy,
+            suppress_notice=suppress_notice,
+        )
+        assert entry.runner_task is not None
+        return entry.task_id, entry.session_key, entry.runner_task
+
     async def _wait(self, entry: _ActiveChild) -> str:
         assert entry.runner_task is not None
         try:

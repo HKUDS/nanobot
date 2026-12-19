@@ -41,7 +41,17 @@ class ToolRegistry:
         self._cached_definitions = None
 
     def excluding(self, disabled: frozenset[str]) -> ToolRegistry:
-        return _AllowedTools(self, disabled) if disabled - self.disabled_names else self
+        return self.restricted(disabled=disabled)
+
+    def restricted(
+        self,
+        *,
+        allowed: frozenset[str] | None = None,
+        disabled: frozenset[str] = frozenset(),
+    ) -> ToolRegistry:
+        if allowed is None and not (disabled - self.disabled_names):
+            return self
+        return _AllowedTools(self, disabled=disabled, allowed=allowed)
 
     def get(self, name: str) -> Tool | None:
         return self._tools.get(name)
@@ -210,18 +220,37 @@ class ToolRegistry:
 
 
 class _AllowedTools(ToolRegistry):
-    def __init__(self, source: ToolRegistry, disabled: frozenset[str]) -> None:
+    def __init__(
+        self,
+        source: ToolRegistry,
+        disabled: frozenset[str] = frozenset(),
+        allowed: frozenset[str] | None = None,
+    ) -> None:
         super().__init__()
         self._source = source
         self.disabled_names = source.disabled_names | disabled
+        source_allowed = getattr(source, "_allowed_names", None)
+        if source_allowed is not None and allowed is not None:
+            self._allowed_names: frozenset[str] | None = source_allowed & allowed
+        elif source_allowed is not None:
+            self._allowed_names = source_allowed
+        else:
+            self._allowed_names = allowed
         self._snapshot: list[dict[str, Any]] | None = None
 
+    def _permits(self, name: str) -> bool:
+        if name in self.disabled_names:
+            return False
+        if self._allowed_names is not None and name not in self._allowed_names:
+            return False
+        return True
+
     def get(self, name: str) -> Tool | None:
-        return None if name in self.disabled_names else self._source.get(name)
+        return self._source.get(name) if self._permits(name) else None
 
     @property
     def tool_names(self) -> list[str]:
-        return [name for name in self._source.tool_names if name not in self.disabled_names]
+        return [name for name in self._source.tool_names if self._permits(name)]
 
     def __len__(self) -> int:
         return len(self.tool_names)
@@ -230,5 +259,5 @@ class _AllowedTools(ToolRegistry):
         snapshot = self._source.get_definitions()
         if snapshot is not self._snapshot or self._cached_definitions is None:
             self._snapshot = snapshot
-            self._cached_definitions = [s for s in snapshot if self._schema_name(s) not in self.disabled_names]
+            self._cached_definitions = [s for s in snapshot if self._permits(self._schema_name(s))]
         return self._cached_definitions

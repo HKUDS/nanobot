@@ -80,6 +80,13 @@ _MAX_TOOL_ARGS_BYTES = 32 * 1024
 _MAX_WEBUI_PARAMS_BYTES = 32 * 1024
 _MAX_WEBUI_JSON_DEPTH = 12
 _MAX_CONCURRENT_WEBUI_REQUESTS = 4
+_MAX_CONCURRENT_WORKER_HOST_RPCS = 8
+_WORKER_HOST_JOB_METHODS: frozenset[str] = frozenset({
+    "job.propose",
+    "job.get",
+    "job.list",
+    "job.cancel",
+})
 
 _TOOL_RAW_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 _WEBUI_METHOD_RE = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
@@ -161,6 +168,42 @@ def _project_optional_scope_fields(
         )
         if verified is not None:
             target["directActorKey"] = worker.direct_actor_key(verified)
+
+
+class PluginJobRPCHandler(Protocol):
+    """Narrow host-side background job surface callable by authorized runtime workers."""
+
+    async def propose(
+        self,
+        *,
+        plugin_name: str,
+        plugin_fingerprint: str,
+        params: dict[str, Any],
+    ) -> dict[str, Any]: ...
+
+    async def get_for_plugin(
+        self,
+        *,
+        plugin_name: str,
+        plugin_fingerprint: str,
+        job_id: str,
+    ) -> dict[str, Any]: ...
+
+    async def list_for_plugin(
+        self,
+        *,
+        plugin_name: str,
+        plugin_fingerprint: str,
+        limit: int = 20,
+    ) -> dict[str, Any]: ...
+
+    async def cancel(
+        self,
+        *,
+        job_id: str,
+        plugin_name: str | None = None,
+        plugin_fingerprint: str | None = None,
+    ) -> dict[str, Any]: ...
 
 
 class RuntimeExtensionBindTarget(Protocol):
@@ -432,6 +475,15 @@ class _RuntimeExtensionWorker:
         self.dropped_notifications = 0
         self._tool_registry: ToolRegistry | None = None
         self._registered_tools: dict[str, _RuntimeExtensionTool] = {}
+        self._job_service: PluginJobRPCHandler | None = None
+        self._host_rpc_tasks: set[asyncio.Task[None]] = set()
+
+    def set_job_service(self, job_service: PluginJobRPCHandler | None) -> None:
+        self._job_service = job_service
+
+    @property
+    def registered_tool_names(self) -> frozenset[str]:
+        return frozenset(self._registered_tools.keys())
 
     @property
     def name(self) -> str:
@@ -750,6 +802,19 @@ class _RuntimeExtensionWorker:
                     continue
                 message = cast(dict[str, object], decoded)
                 req_id = message.get("id")
+                raw_method = message.get("method")
+                if isinstance(raw_method, str):
+                    if type(req_id) is int or (
+                        type(req_id) is str and 1 <= len(req_id) <= 64
+                    ):
+                        raw_params = message.get("params")
+                        params_obj = (
+                            cast(dict[str, Any], raw_params)
+                            if isinstance(raw_params, dict)
+                            else {}
+                        )
+                        self._schedule_worker_host_rpc(req_id, raw_method, params_obj)
+                    continue
                 if type(req_id) is not int:
                     continue
                 future = self._pending.pop(req_id, None)
@@ -781,6 +846,148 @@ class _RuntimeExtensionWorker:
             finally:
                 if self._reader_task is asyncio.current_task():
                     self._reader_task = None
+
+    async def _send_worker_response(
+        self,
+        req_id: int | str,
+        *,
+        result: object = None,
+        error: dict[str, Any] | None = None,
+    ) -> None:
+        process = self._tree.process if self._tree is not None else None
+        stdin = process.stdin if process is not None else None
+        if self._closed or process is None or process.returncode is not None or stdin is None:
+            return
+        payload: dict[str, Any] = {"jsonrpc": "2.0", "id": req_id}
+        if error is not None:
+            payload["error"] = error
+        else:
+            payload["result"] = result
+        frame = (
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
+        ).encode("utf-8")
+        try:
+            async with self._write_lock:
+                if stdin.is_closing():
+                    return
+                stdin.write(frame)
+                await stdin.drain()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+
+    def _schedule_worker_host_rpc(
+        self,
+        req_id: int | str,
+        method: str,
+        params: dict[str, Any],
+    ) -> None:
+        if len(self._host_rpc_tasks) >= _MAX_CONCURRENT_WORKER_HOST_RPCS:
+            overflow_task = asyncio.create_task(
+                self._send_worker_response(
+                    req_id,
+                    error={
+                        "code": -32029,
+                        "message": "too_many_requests",
+                        "data": {"code": "too_many_requests", "message": "Too many concurrent host requests."},
+                    },
+                )
+            )
+            self._host_rpc_tasks.add(overflow_task)
+            overflow_task.add_done_callback(self._host_rpc_tasks.discard)
+            return
+
+        task = asyncio.create_task(
+            self._handle_worker_host_rpc(req_id, method, params),
+            name=f"nanobot-runtime-ext-host-rpc:{self.name}",
+        )
+        self._host_rpc_tasks.add(task)
+        task.add_done_callback(self._host_rpc_tasks.discard)
+
+    async def _handle_worker_host_rpc(
+        self,
+        req_id: int | str,
+        method: str,
+        params: dict[str, Any],
+    ) -> None:
+        if method not in _WORKER_HOST_JOB_METHODS:
+            await self._send_worker_response(
+                req_id,
+                error={
+                    "code": -32601,
+                    "message": "method_not_found",
+                    "data": {"code": "method_not_found", "message": "Unsupported host method."},
+                },
+            )
+            return
+        if not self.is_ready or "job.propose" not in self._active_capabilities or self._job_service is None:
+            await self._send_worker_response(
+                req_id,
+                error={
+                    "code": -32003,
+                    "message": "capability_not_authorized",
+                    "data": {
+                        "code": "capability_not_authorized",
+                        "message": "Plugin is not authorized for job.propose.",
+                    },
+                },
+            )
+            return
+
+        from nanobot.plugin_jobs import PluginJobError
+
+        try:
+            if method == "job.propose":
+                result = await self._job_service.propose(
+                    plugin_name=self.name,
+                    plugin_fingerprint=self.spec.fingerprint,
+                    params=params,
+                )
+            elif method == "job.get":
+                raw_id = params.get("jobId")
+                if not isinstance(raw_id, str):
+                    raise PluginJobError("invalid_params", "jobId must be a string.", status=400)
+                result = await self._job_service.get_for_plugin(
+                    plugin_name=self.name,
+                    plugin_fingerprint=self.spec.fingerprint,
+                    job_id=raw_id,
+                )
+            elif method == "job.list":
+                raw_limit = params.get("limit", 20)
+                if type(raw_limit) is not int:
+                    raise PluginJobError("invalid_params", "limit must be an integer.", status=400)
+                result = await self._job_service.list_for_plugin(
+                    plugin_name=self.name,
+                    plugin_fingerprint=self.spec.fingerprint,
+                    limit=raw_limit,
+                )
+            else:
+                raw_id = params.get("jobId")
+                if not isinstance(raw_id, str):
+                    raise PluginJobError("invalid_params", "jobId must be a string.", status=400)
+                result = await self._job_service.cancel(
+                    job_id=raw_id,
+                    plugin_name=self.name,
+                    plugin_fingerprint=self.spec.fingerprint,
+                )
+            await self._send_worker_response(req_id, result=result)
+        except PluginJobError as exc:
+            await self._send_worker_response(
+                req_id,
+                error={
+                    "code": -32000,
+                    "message": exc.code,
+                    "data": {"code": exc.code, "message": exc.message},
+                },
+            )
+        except Exception:
+            await self._send_worker_response(
+                req_id,
+                error={
+                    "code": -32603,
+                    "message": "internal_error",
+                    "data": {"code": "internal_error", "message": "Host job request failed."},
+                },
+            )
 
     def _schedule_unhealthy_reap(self) -> None:
         if self._closing or self._closed or self._reap_task is not None or self._tree is None:
@@ -1006,7 +1213,7 @@ class _RuntimeExtensionWorker:
         view_id: str,
         expected_fingerprint: str,
         method: str,
-        params: dict[str, Any],
+        params: object,
         workspace: Path | None = None,
     ) -> object:
         if not self.is_ready:
@@ -1027,14 +1234,21 @@ class _RuntimeExtensionWorker:
                 "Plugin runtime is not authorized for WebUI requests.",
                 status=403,
             )
-        if _WEBUI_METHOD_RE.fullmatch(method) is None or not isinstance(params, dict) or not _validate_json_value(params):
+        if _WEBUI_METHOD_RE.fullmatch(method) is None or not isinstance(params, dict):
+            raise WebUIExtensionRequestError(
+                "invalid_request",
+                "Invalid WebUI request method or parameters.",
+                status=400,
+            )
+        params_dict = cast(dict[str, object], params)
+        if not _validate_json_value(params_dict):
             raise WebUIExtensionRequestError(
                 "invalid_request",
                 "Invalid WebUI request method or parameters.",
                 status=400,
             )
         encoded_params = json.dumps(
-            params,
+            params_dict,
             ensure_ascii=False,
             separators=(",", ":"),
         ).encode("utf-8")
@@ -1215,6 +1429,15 @@ class _RuntimeExtensionWorker:
         current = asyncio.current_task()
         async with self._close_lock:
             if self._closed and self._tree is None:
+                for host_task in list(self._host_rpc_tasks):
+                    if host_task is not current and not host_task.done():
+                        host_task.cancel()
+                if self._host_rpc_tasks:
+                    await asyncio.gather(
+                        *(t for t in list(self._host_rpc_tasks) if t is not current),
+                        return_exceptions=True,
+                    )
+                    self._host_rpc_tasks.clear()
                 for task_attr in ("_reader_task", "_stderr_task", "_reap_task"):
                     task = getattr(self, task_attr)
                     if task is not None and task is not current:
@@ -1288,6 +1511,16 @@ class _RuntimeExtensionWorker:
                         await asyncio.wait_for(process.wait(), timeout=grace)
                 await tree.terminate()
 
+            for host_task in list(self._host_rpc_tasks):
+                if host_task is not current and not host_task.done():
+                    host_task.cancel()
+            if self._host_rpc_tasks:
+                await asyncio.gather(
+                    *(t for t in list(self._host_rpc_tasks) if t is not current),
+                    return_exceptions=True,
+                )
+                self._host_rpc_tasks.clear()
+
             for task_attr in ("_reader_task", "_stderr_task", "_reap_task"):
                 task = getattr(self, task_attr)
                 if task is None or task is current:
@@ -1308,12 +1541,16 @@ class RuntimeExtensionManager:
         *,
         sessions: SessionManager,
         tools: ToolRegistry | None = None,
+        job_service: PluginJobRPCHandler | None = None,
     ) -> None:
         self._sessions = sessions
         self._tools = tools
         self._workers: tuple[_RuntimeExtensionWorker, ...] = tuple(
             _RuntimeExtensionWorker(spec) for spec in specs
         )
+        if job_service is not None:
+            for worker in self._workers:
+                worker.set_job_service(job_service)
         self._context_workers: tuple[_RuntimeExtensionWorker, ...] = tuple(
             worker for worker in self._workers if "context.provide" in worker.spec.capabilities
         )
@@ -1325,6 +1562,17 @@ class RuntimeExtensionManager:
         self._started = False
         self._closed = False
 
+    def set_job_service(self, job_service: PluginJobRPCHandler | None) -> None:
+        for worker in self._workers:
+            worker.set_job_service(job_service)
+
+    @property
+    def registered_tool_names(self) -> frozenset[str]:
+        names: set[str] = set()
+        for worker in self._workers:
+            names.update(worker.registered_tool_names)
+        return frozenset(names)
+
     @classmethod
     def from_config(
         cls,
@@ -1332,12 +1580,13 @@ class RuntimeExtensionManager:
         *,
         sessions: SessionManager,
         tools: ToolRegistry | None = None,
+        job_service: PluginJobRPCHandler | None = None,
     ) -> RuntimeExtensionManager:
         specs = authorized_agent_plugin_runtimes(
             config.workspace_path,
             config.plugins.runtime,
         )
-        return cls(specs, sessions=sessions, tools=tools)
+        return cls(specs, sessions=sessions, tools=tools, job_service=job_service)
 
     @property
     def has_extensions(self) -> bool:

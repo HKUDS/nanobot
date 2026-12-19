@@ -72,6 +72,65 @@ export interface PluginWebUIAuthorizeResult {
   fingerprint_changed: boolean;
 }
 
+export type PluginJobStatus =
+  | "pending_approval"
+  | "denied"
+  | "expired"
+  | "revoked"
+  | "scheduled"
+  | "dispatching"
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "interrupted";
+
+export interface PluginJobSessionOption {
+  key: string;
+  title: string;
+  workspace_label?: string;
+}
+
+export interface PluginJobRecord {
+  job_id: string;
+  plugin: string;
+  display_name: string;
+  package_fingerprint: string;
+  title: string;
+  instructions: string;
+  status: PluginJobStatus;
+  delay_seconds: number;
+  share_result: boolean;
+  approved_share_result: boolean | null;
+  requires_session: boolean;
+  created_at: number;
+  expires_at: number;
+  decided_at: number | null;
+  run_at: number | null;
+  completed_at: number | null;
+  workspace_label: string;
+  effective_workspace_label?: string;
+  allowed_tools?: string[];
+  capability_mode?: "workspace_readonly" | "reasoning_only";
+  destination_label: string;
+  target_session_key: string | null;
+  target_session_title: string | null;
+  result: string | null;
+  error_code: string | null;
+  error: string | null;
+  policy_valid: boolean;
+  policy_reason: string | null;
+}
+
+export interface PluginJobsPayload {
+  jobs: PluginJobRecord[];
+  sessions: PluginJobSessionOption[];
+}
+
+export interface PluginJobActionResult {
+  job: PluginJobRecord;
+}
+
 export type McpPresetAction = "enable" | "disable" | "remove" | "test" | "reconnect" | "sign_out" | "proxy";
 
 export interface McpPresetInfo {
