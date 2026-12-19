@@ -2835,5 +2835,37 @@
       "cancel": "Cancelar",
       "switchDirectory": "Trocar diretório"
     }
+  },
+  "mobileDevices": {
+    "section": "Dispositivos móveis",
+    "pairTitle": "Parear dispositivo móvel",
+    "pairDescription": "{{count}} dispositivo(s) móvel(is) ativo(s) pareado(s) na rede local.",
+    "pairButton": "Mostrar QR code",
+    "enableLan": "Ativar acesso LAN",
+    "lanEnabledRestart": "Escuta LAN salva (0.0.0.0). Reinicie o gateway para conectar celulares.",
+    "lanAlreadyEnabled": "O acesso LAN já está ativado.",
+    "lanEnableFailed": "Não foi possível atualizar a configuração LAN.",
+    "loopbackWarning": "O gateway está restrito a {{host}}. Ative o acesso LAN e reinicie para parear celulares.",
+    "refresh": "Atualizar dispositivos móveis",
+    "deviceMeta": "{{platform}}, {{status}}, Visto em {{lastSeen}}",
+    "statusActive": "Ativo",
+    "statusRevoked": "Revogado",
+    "revoke": "Revogar",
+    "revoked": "{{name}} revogado.",
+    "revokeFailed": "Não foi possível revogar o dispositivo.",
+    "delete": "Remover dispositivo",
+    "deleted": "{{name}} removido.",
+    "deleteFailed": "Não foi possível remover o dispositivo.",
+    "loadFailed": "Não foi possível carregar os dispositivos móveis.",
+    "pairFailed": "Não foi possível gerar um código de pareamento.",
+    "dialogTitle": "Parear nanobot móvel",
+    "dialogDescription": "Escaneie este QR code de uso único no mesmo Wi-Fi ou copie o código para o app.",
+    "qrAlt": "QR code de pareamento móvel",
+    "lanUrls": "Endereço LAN",
+    "expiresAt": "Expira em",
+    "copyCode": "Copiar código",
+    "copied": "Código copiado.",
+    "regenerate": "Novo código",
+    "done": "Concluir"
   }
 }
