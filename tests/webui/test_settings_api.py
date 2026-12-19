@@ -1066,6 +1066,10 @@ def test_model_preset_options_fast_mode_and_image_capability(
         assert row["temperature"] == 0
         assert row["reasoning_effort"] is None
 
+        updated = update_model_configuration({"name": ["Reasoning"], "maxTokens": ["auto"]})
+        row = next(row for row in updated["model_presets"] if row["name"] == "Reasoning")
+        assert row["max_tokens"] == "auto"
+
     # Codex fast_mode overrides and restores connection default
     with monkeypatch.context() as mp:
         config = Config.model_validate(
@@ -2428,6 +2432,8 @@ def test_codex_draft_and_preset_capabilities_share_cache_only_catalog(monkeypatc
     })
     peek.assert_called_once_with("http://proxy.test")
     provider = next(row for row in payload["providers"] if row["name"] == "openai_codex")
+    assert not provider["supports_output_limit"]
+    assert next(row for row in payload["providers"] if row["name"] == "openai")["supports_output_limit"]
     assert model in provider["codex_ultrafast_models"]
     assert "gpt-6.2-sol" not in provider["codex_ultrafast_models"]
     assert "gpt-6.2-astra" in provider["codex_ultrafast_models"]

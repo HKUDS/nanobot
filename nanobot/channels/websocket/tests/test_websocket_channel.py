@@ -3825,7 +3825,7 @@ async def test_settings_api_returns_safe_subset_and_updates_whitelist(
         assert body["agent"]["model"] == "openai/gpt-4o"
         assert body["agent"]["provider"] == "openai"
         assert body["agent"]["model_preset"] == "default"
-        assert body["agent"]["max_tokens"] == 8192
+        assert body["agent"]["max_tokens"] == "auto"
         assert body["agent"]["timezone"] == expected_timezone
         assert "bot_name" not in body["agent"]
         assert "bot_icon" not in body["agent"]

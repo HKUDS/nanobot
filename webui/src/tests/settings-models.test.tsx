@@ -336,7 +336,7 @@ describe("Settings models", () => {
     const payload = settingsPayload();
     const model = "catalog-only-model";
     payload.providers = [{ name: "openai_codex", label: "Codex", configured: true, model_catalog: "hybrid",
-      codex_fast_mode_supported: true, codex_ultrafast_models: [] }];
+      codex_fast_mode_supported: true, codex_ultrafast_models: [], supports_output_limit: false }];
     Object.assign(payload.model_presets[0], { model, provider: "openai_codex", resolved_provider: "openai_codex",
       reasoning_effort_values: ["cached"] });
     const fetchCatalog = vi.fn(() => jsonResponse({ provider: "openai_codex", status: "available", catalog_kind: "hybrid",
@@ -345,6 +345,11 @@ describe("Settings models", () => {
     renderSettingsView({ initialSection: "models", initialSettings: payload });
     await togglePresetEditor();
     expect(screen.queryByRole("button", { name: "Ultrafast" })).not.toBeInTheDocument();
+    const advanced = screen.getByRole("button", { name: /Advanced options/ });
+    expect(advanced).not.toHaveTextContent("Max");
+    fireEvent.click(advanced);
+    expect(screen.queryByRole("textbox", { name: "Max output tokens" })).not.toBeInTheDocument();
+    await returnToPresetEditor();
     expect(fetchCatalog).not.toHaveBeenCalled();
     const picker = await openModelPicker();
     await waitFor(() => expect(fetchCatalog).toHaveBeenCalledTimes(1));
@@ -832,6 +837,13 @@ describe("Settings models", () => {
       await returnToPresetEditor();
       await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
         "settings.model_configuration.update", expect.objectContaining({ max_tokens: 8192 }), expect.any(Number),
+      ));
+      fireEvent.click(screen.getByRole("button", { name: /Advanced options/ }));
+      input = screen.getByRole("textbox", { name: "Max output tokens" });
+      fireEvent.change(input, { target: { value: "auto" } });
+      await returnToPresetEditor();
+      await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
+        "settings.model_configuration.update", expect.objectContaining({ max_tokens: "auto" }), expect.any(Number),
       ));
       await resetSubtest();
     }

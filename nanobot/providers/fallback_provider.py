@@ -531,11 +531,12 @@ class FallbackProvider(LLMProvider):
                 except Exception as exc:
                     logger.warning("Failed to configure fallback '{}': {}", fallback_model, exc)
                     continue
+                generation = fallback.to_generation_settings(getattr(leaf, "provider_name", None))
                 leaf_kwargs = {
                     **kwargs,
                     "messages": messages if fallback.supports_images else text_messages,
                     "model": fallback_model,
-                    "max_tokens": fallback.max_tokens,
+                    "max_tokens": generation.max_tokens,
                     "temperature": fallback.temperature,
                 }
                 if fallback.reasoning_effort is None:
@@ -555,17 +556,22 @@ class FallbackProvider(LLMProvider):
                         if state is None or not leaf.supports_pre_request_compaction(fallback_model):
                             logger.warning("Skipping '{}': required pre-request compaction cannot resume", fallback_model)
                             continue
-                        budget = window - fallback.max_tokens - CONTEXT_SAFETY_BUFFER
+                        budget = window - generation.max_tokens - CONTEXT_SAFETY_BUFFER
                     elif provider_context.prepare_fallback is not None:
-                        runtime = LLMRuntime(leaf, fallback_model, fallback.to_generation_settings(), window, preset)
+                        runtime = LLMRuntime(leaf, fallback_model, generation, window, preset)
                         try:
                             compacted = await provider_context.prepare_fallback(runtime, leaf_kwargs["messages"])
                         except Exception as exc:
                             logger.warning("Skipping '{}': prompt preparation failed ({})", fallback_model, type(exc).__name__)
                             continue
                         if compacted is not None:
-                            state = None
-                            leaf_kwargs["messages"] = compacted.messages
+                            if compacted.messages is not leaf_kwargs["messages"]:
+                                state = None
+                                leaf_kwargs["messages"] = compacted.messages
+                            if state is None:
+                                leaf_kwargs["max_tokens"] = generation.request_limit(
+                                    window - generation.max_tokens - CONTEXT_SAFETY_BUFFER, compacted.input_tokens,
+                                )
                     attributed = provider_context.response_preset is not None
                     leaf_kwargs["provider_context"] = replace(
                         provider_context,
@@ -573,6 +579,7 @@ class FallbackProvider(LLMProvider):
                         on_native_compaction=provider_context.on_native_compaction if state is not None else None,
                         context_window_tokens=window if leaf.supports_native_compaction(fallback_model) else None,
                         compaction_input_budget=budget,
+                        output_reserve=generation.max_tokens if generation.auto_output_limit else None,
                         prepare_fallback=None,
                         response_preset=(preset or "") if attributed else None,
                         response_is_fallback=attributed,

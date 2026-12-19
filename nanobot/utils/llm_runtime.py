@@ -54,6 +54,7 @@ class LLMRuntime:
             generation=GenerationSettings(
                 temperature=getattr(generation, "temperature", defaults.temperature),
                 max_tokens=getattr(generation, "max_tokens", defaults.max_tokens),
+                auto_output_limit=generation.auto_output_limit if isinstance(generation, GenerationSettings) else None,
                 reasoning_effort=getattr(
                     generation,
                     "reasoning_effort",
@@ -81,6 +82,7 @@ class LLMRuntime:
                     generation.temperature if temperature is None else temperature
                 ),
                 max_tokens=generation.max_tokens if max_tokens is None else max_tokens,
+                auto_output_limit=generation.auto_output_limit if max_tokens is None else None,
                 reasoning_effort=(
                     generation.reasoning_effort
                     if reasoning_effort is None

@@ -144,7 +144,7 @@ class InlineFallbackConfig(RequestOverrides):
     model: str
     provider: str
     supports_images: bool = True
-    max_tokens: int | None = None
+    max_tokens: int | Literal["auto"] | None = None
     context_window_tokens: int | None = None
     temperature: float | None = None
     reasoning_effort: str | None = None
@@ -178,18 +178,32 @@ class ModelPresetConfig(RequestOverrides):
     model: str
     provider: str = "auto"
     supports_images: bool = True
-    max_tokens: int = 8192
+    max_tokens: int | Literal["auto"] = "auto"
     context_window_tokens: int = 200_000
     temperature: float = 0.1
     reasoning_effort: str | None = None
     codex_fast_mode: StrictBool | Literal["ultrafast"] | None = None
     api: ModelAPIConfig | None = None
 
-    def to_generation_settings(self) -> GenerationSettings:
+    def to_generation_settings(self, provider_name: str | None = None) -> GenerationSettings:
+        from nanobot.providers.registry import find_by_name
+
+        spec = find_by_name(provider_name or self.provider)
+        limit = None
+        # Leave room for a response even when the provider manages its own output.
+        reserve = min(8192, max(1, self.context_window_tokens // 4))
+        if not spec or spec.supports_output_limit:
+            if self.max_tokens == "auto":
+                metadata = spec.model_metadata(self.model) if spec else None
+                limit = (metadata.max_output_tokens if metadata else None) or 32_768
+                reserve = min(limit, reserve)
+            else:
+                reserve = self.max_tokens
         return GenerationSettings(
             temperature=self.temperature,
-            max_tokens=self.max_tokens,
+            max_tokens=reserve,
             reasoning_effort=self.reasoning_effort,
+            auto_output_limit=limit,
         )
 
 
@@ -203,7 +217,7 @@ class AgentDefaults(Base):
         "auto"  # Provider name (e.g. "anthropic", "openrouter") or "auto" for auto-detection
     )
     supports_images: bool = True
-    max_tokens: int = 8192
+    max_tokens: int | Literal["auto"] = "auto"
     context_window_tokens: int = 200_000
     temperature: float = 0.1
     fallback_models: list[FallbackCandidate] = Field(default_factory=list)

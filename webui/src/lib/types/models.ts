@@ -105,7 +105,7 @@ export interface ProviderOAuthPending {
 }
 
 export interface ModelGenerationSettings {
-  maxTokens?: number;
+  maxTokens?: number | "auto";
   contextWindowTokens?: number;
   temperature?: number;
   reasoningEffort?: string | null;

@@ -16,7 +16,7 @@ def _provider(
     max_tokens: int = 1024,
     reasoning_effort: str | None = None,
 ) -> MagicMock:
-    provider = MagicMock()
+    provider = MagicMock(provider_name="custom")
     provider.generation = GenerationSettings(
         temperature=temperature,
         max_tokens=max_tokens,

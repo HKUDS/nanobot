@@ -35,7 +35,7 @@ def _make_loop(workspace, *, hooks=None):
     store.write_memory("# Memory")
 
     bus = MessageBus()
-    provider = MagicMock()
+    provider = MagicMock(provider_name="custom")
     provider.get_default_model.return_value = "test-model"
     provider.generation = MagicMock(max_tokens=4096)
     provider.estimate_prompt_tokens.return_value = (100, "test")

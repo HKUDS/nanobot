@@ -221,9 +221,10 @@ def test_supports_temperature_and_build_body_variants() -> None:
     )
     compact_body = compact_provider._build_body(
         [{"role": "user", "content": "hello"}],
-        None, None, 10_000, 0.1, "high", None,
-        provider_context=ProviderCallContext(context_window_tokens=200_000),
+        None, None, 32_768, 0.1, "high", None,
+        provider_context=ProviderCallContext(context_window_tokens=200_000, output_reserve=8192),
     )
+    assert compact_body["max_output_tokens"] == 32_768
     assert compact_body["context_management"] == [{"type": "compaction", "compact_threshold": 180_000}]
 
     # Max tokens minimum clamped to 1

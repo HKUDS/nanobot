@@ -62,7 +62,7 @@ def build_static_preset_snapshot(
         model=preset.model,
         context_window_tokens=preset.context_window_tokens,
         signature=("model_preset", name, preset.model_dump_json()),
-        generation=preset.to_generation_settings(),
+        generation=preset.to_generation_settings(provider.provider_name if preset.provider == "auto" else preset.provider),
         model_preset=name,
     )
 

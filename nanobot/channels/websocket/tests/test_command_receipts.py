@@ -11,6 +11,7 @@ from nanobot.command.application import register_builtin_commands
 from nanobot.command.builtin import cmd_dream_log, cmd_model, cmd_skill, cmd_stop
 from nanobot.command.results import command_reply, line, message_text
 from nanobot.command.router import CommandContext, CommandRouter
+from nanobot.providers.generation import GenerationSettings
 from nanobot.session.display_history import MAX_HISTORY_FACT_BYTES, HistoryFact, HistoryKind
 from nanobot.triggers.local_store import LocalTriggerStore
 from nanobot.utils.gitstore import CommitInfo
@@ -86,8 +87,8 @@ async def test_model_switch_confirms_canonical_preset_to_requester(history, chat
     ctx.args = "fast"
     ctx.loop.set_session_model_preset = AsyncMock(return_value=MagicMock(
         model_preset="Fast", model="test-model", context_window_tokens=1000,
+        provider=MagicMock(provider_name="custom"), generation=GenerationSettings(max_tokens=100),
     ))
-    ctx.loop.set_session_model_preset.return_value.generation.max_tokens = 100
     await channel.send_command_result(await cmd_model(ctx))
     reply, = _sent_ws_payloads(connection)
     assert reply["command_result"] == {"command": "/model", "switched_preset": "Fast"}

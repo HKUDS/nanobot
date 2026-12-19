@@ -1173,11 +1173,14 @@ class AgentRunner:
             "model": spec.runtime.model,
             "retry_mode": spec.provider_retry_mode,
             "temperature": generation.temperature,
-            "max_tokens": generation.max_tokens,
+            "max_tokens": generation.request_limit(
+                self.context_governor.input_budget(request_state.config), request_state.request_input_tokens,
+            ),
             "reasoning_effort": effective_effort,
             "provider_context": replace(
                 provider_context or ProviderCallContext(),
                 response_preset=spec.runtime.model_preset or "",
+                output_reserve=generation.max_tokens if generation.auto_output_limit else None,
                 model_options=effective_options,
                 turn_clock=spec.turn_clock,
             ),

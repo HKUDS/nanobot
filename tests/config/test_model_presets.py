@@ -18,7 +18,7 @@ def test_resolve_preset_defaults_legacy_and_named() -> None:
     resolved_default = default_config.resolve_preset()
     assert resolved_default.model == default_config.agents.defaults.model
     assert resolved_default.provider == default_config.agents.defaults.provider
-    assert resolved_default.max_tokens == default_config.agents.defaults.max_tokens
+    assert resolved_default.max_tokens == default_config.agents.defaults.max_tokens == "auto"
     assert resolved_default.context_window_tokens == default_config.agents.defaults.context_window_tokens
     assert resolved_default.temperature == default_config.agents.defaults.temperature
     assert resolved_default.reasoning_effort == default_config.agents.defaults.reasoning_effort
@@ -42,6 +42,7 @@ def test_resolve_preset_defaults_legacy_and_named() -> None:
     assert resolved_legacy.model == "openai/gpt-4.1"
     assert resolved_legacy.provider == "openai"
     assert resolved_legacy.max_tokens == 4096
+    assert resolved_legacy.to_generation_settings().request_limit(100_000, 100) == 4096
     assert resolved_legacy.context_window_tokens == 128_000
     assert resolved_legacy.temperature == 0.2
     assert resolved_legacy.reasoning_effort == "low"

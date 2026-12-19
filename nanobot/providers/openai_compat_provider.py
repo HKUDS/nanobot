@@ -1243,7 +1243,7 @@ class OpenAICompatProvider(LLMProvider):
         if self.supports_native_compaction(model_name):
             self._responses.add_compaction(
                 body, provider_context.context_window_tokens if provider_context else None,
-                max_tokens,
+                (provider_context.output_reserve if provider_context else None) or max_tokens,
             )
 
         supports_temperature = self._supports_temperature(model_name, reasoning_effort)

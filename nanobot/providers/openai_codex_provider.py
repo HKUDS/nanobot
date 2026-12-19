@@ -197,6 +197,9 @@ class OpenAICodexProvider(LLMProvider):
         self.default_model = default_model
         self.proxy = proxy or None
         self._extra_body = dict(extra_body or {})
+        # Match the Codex client even when a preset supplies raw request fields.
+        for field in ("max_output_tokens", "max_completion_tokens", "max_tokens"):
+            self._extra_body.pop(field, None)
         self._fast_mode = fast_mode
         self._responses = ResponsesBackend(websocket_options=ResponsesWebSocketOptions(
             beta_header="responses_websockets=2026-02-06",

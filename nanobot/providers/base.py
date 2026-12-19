@@ -283,10 +283,11 @@ class ProviderConversationState:
 
 @dataclass(frozen=True)
 class CompactedRequest:
-    """A replacement prompt and any checkpoint to accept with it."""
+    """A fitted prompt and any checkpoint to accept with it."""
 
     messages: list[dict[str, Any]]
     commit: Callable[[], Awaitable[None]] | None = None
+    input_tokens: int | None = None
 
 
 @dataclass(frozen=True)
@@ -311,6 +312,8 @@ class ProviderCallContext:
     prepare_fallback: Callable[[LLMRuntime, list[dict[str, Any]]], Awaitable[CompactedRequest | None]] | None = field(
         default=None, repr=False, compare=False,
     )
+    # Extra output room on this request must not lower the native compaction threshold.
+    output_reserve: int | None = None
     # A pre-request compactor must fit this budget before sending the pending input.
     compaction_input_budget: int | None = None
     # Owned by one retry chain, shared only by its provider attempts.
