@@ -1,7 +1,6 @@
 #!/bin/sh
 dir="$HOME/.nanobot"
 
-# Never fall through to the agent as root if the privilege drop fails.
 if [ "$(id -u)" = "0" ]; then
     chown -R nanobot:nanobot "$dir" 2>/dev/null || echo "[entrypoint] warning: chown $dir failed"
     if setpriv --reuid=nanobot --regid=nanobot --init-groups true 2>/dev/null; then
@@ -25,8 +24,6 @@ EOF
     exit 1
 fi
 
-# Render keeps environment references in its deployment template. Local
-# Compose generates and validates its initial config through Python instead.
 if [ "$RENDER" = "true" ]; then
     config="$dir/config.json"
     mkdir -p "$dir" || exit 1
@@ -38,7 +35,6 @@ if [ "$RENDER" = "true" ]; then
     fi
     set -- "$@" --config "$config"
 elif [ "$NANOBOT_DOCKER_BOOTSTRAP" = "1" ] && [ "$1" = "gateway" ]; then
-    # Explicit config selectors belong to the CLI; bootstrap only the default instance.
     initialize_default=1
     for argument in "$@"; do
         case "$argument" in
