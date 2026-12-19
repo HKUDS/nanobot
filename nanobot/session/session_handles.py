@@ -101,9 +101,6 @@ def _tier_size(syllable_count: int) -> int:
 
 
 def _name_parts_at(syllable_count: int, index: int) -> tuple[str, ...]:
-    size = _tier_size(syllable_count)
-    if not 0 <= index < size:
-        raise ValueError("session handle candidate index is invalid")
     choices: list[str] = []
     index, ending = divmod(index, len(_END_SYLLABLES))
     choices.append(_END_SYLLABLES[ending])

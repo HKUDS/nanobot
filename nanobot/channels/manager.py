@@ -1107,15 +1107,10 @@ class ChannelManager:
     def _coalesce_stream_deltas(
         self, first_msg: OutboundMessage
     ) -> tuple[OutboundMessage, list[OutboundMessage]]:
-        first_event = first_msg.event
-        first_stream_id = first_event.stream_id if isinstance(first_event, StreamDeltaEvent) else None
-        target_key = (first_msg.channel, first_msg.chat_id, first_stream_id)
+        first_event = cast(StreamDeltaEvent, first_msg.event)
+        target_key = (first_msg.channel, first_msg.chat_id, first_event.stream_id)
         combined_content = first_msg.content
-        final_event: StreamDeltaEvent | StreamEndEvent = (
-            first_event
-            if isinstance(first_event, StreamDeltaEvent)
-            else StreamDeltaEvent(stream_id=first_stream_id)
-        )
+        final_event: StreamDeltaEvent | StreamEndEvent = first_event
         non_matching: list[OutboundMessage] = []
 
         # A matching end event can carry the last text chunk. Leave the first

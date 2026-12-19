@@ -824,14 +824,15 @@ def run_job(directory: Path, *, handoff: bool = False, confirmation_id: str | No
                 # Runtime success was durably verified. Retry only final cleanup,
                 # never demote it to a restart or package-repair transaction.
                 raise
-            # Do not persist arbitrary package-manager output, URLs or credentials.
-            message = str(exc) if isinstance(exc, (ValueError, InstallationBusyError)) else f"Update failed ({type(exc).__name__})"
             handoff_failed = status.phase in {Phase.CHECKING, Phase.STOPPING, Phase.HANDOFF_FAILED}
             if handoff_failed:
                 # The old runtime may already have exited. Never imply that a
                 # pre-install failure undoes a durable shutdown commitment.
                 message = (status.message if status.phase == Phase.HANDOFF_FAILED else
                            "Update handoff did not finish; review the saved shutdown state before retrying")
+            else:
+                # Do not persist arbitrary package-manager output, URLs or credentials.
+                message = str(exc) if isinstance(exc, ValueError) else f"Update failed ({type(exc).__name__})"
             phase = Phase.HANDOFF_FAILED if handoff_failed else (
                 Phase.RESTART_FAILED if status.phase in {
                     Phase.RESTARTING, Phase.ACTIVATING, Phase.RESTART_FAILED,
