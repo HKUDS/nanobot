@@ -102,7 +102,7 @@
   }
 
   html.dark[data-theme-style="sunset"] .thread-viewport:has(.thread-layout:not([data-layout="hero"])) {
-    background: linear-gradient(#141b29, #332032);
+    background: linear-gradient(#1d1e21, #252120);
   }
 
   html[data-theme-style="paper"] :is(
