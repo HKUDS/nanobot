@@ -91,7 +91,6 @@ export function useComposerPalette(
   const showSkillMenu = filteredSkills.length > 0;
   const showSlashMenu = !showSkillMenu && filteredSlashCommands.length > 0;
   const showCliAppMenu = filteredMentionCandidates.length > 0;
-  const showAnyPalette = showSlashMenu || showSkillMenu || showCliAppMenu;
   const [slashPaletteLayout, setSlashPaletteLayout] = useState<SlashPaletteLayout>({
     placement: "above",
     maxHeight: SLASH_PALETTE_MAX_HEIGHT_PX,
@@ -107,6 +106,7 @@ export function useComposerPalette(
   const activePaletteCount = showCliAppMenu
     ? filteredMentionCandidates.length
     : activeCommandCount;
+  const showAnyPalette = activePaletteCount > 0;
   const activePaletteOptionIndex = showCliAppMenu ? activeCliAppIndex : activeCommandIndex;
 
   useEffect(() => {
@@ -199,13 +199,11 @@ export function useComposerPalette(
     if (!showAnyPalette) return false;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      const count = showCliAppMenu ? filteredMentionCandidates.length : activeCommandCount;
-      if (count === 0) return true;
       const setIndex = showCliAppMenu ? setSelectedCliAppIndex : setSelectedCommandIndex;
       const delta = e.key === "ArrowDown" ? 1 : -1;
       setIndex((idx) => {
-        const clamped = Math.min(Math.max(idx, 0), count - 1);
-        return (clamped + delta + count) % count;
+        const clamped = Math.min(Math.max(idx, 0), activePaletteCount - 1);
+        return (clamped + delta + activePaletteCount) % activePaletteCount;
       });
       return true;
     }
@@ -272,6 +270,6 @@ export function useComposerPalette(
 
   return {
     commandPalette, mentionPalette, onPaletteKeyDown, paletteBeside, slashPaletteLayout,
-    showAnyPalette, activePaletteCount, activePaletteOptionIndex,
+    showAnyPalette, activePaletteOptionIndex,
   };
 }

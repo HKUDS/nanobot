@@ -646,7 +646,7 @@ export const ThreadComposer = memo(function ThreadComposer({
 
   const {
     commandPalette, mentionPalette, onPaletteKeyDown, paletteBeside, slashPaletteLayout,
-    showAnyPalette, activePaletteCount, activePaletteOptionIndex,
+    showAnyPalette, activePaletteOptionIndex,
   } = useComposerPalette(
     formRef, isHero, paletteId,
     { ...commands, chooseSkill, chooseSlashCommand, setSlashMenuDismissed },
@@ -731,7 +731,6 @@ export const ThreadComposer = memo(function ThreadComposer({
   }, [activeCliMentionApps, activeMcpPresetMentions, activeSessionMentions, anchors, collectQueuedPrompt, quotedContext, readyImages, value]);
 
   const queueGuidancePrompt = useCallback(() => {
-    if (!canQueueGuidance) return;
     if (pathInspection) {
       pathCheckGeneration.current += 1;
       setPathInspection(null);
@@ -740,7 +739,7 @@ export const ThreadComposer = memo(function ThreadComposer({
     clear();
     clearComposerText();
     onQuotedContextChange?.(null);
-  }, [canQueueGuidance, clear, clearComposerText, collectGuidancePrompt, onQuotedContextChange, enqueueQueuedPrompt, pathInspection]);
+  }, [clear, clearComposerText, collectGuidancePrompt, onQuotedContextChange, enqueueQueuedPrompt, pathInspection]);
 
   const removeQueuedPrompt = useCallback(() => {
     clearQueuedPrompt();
@@ -1224,7 +1223,7 @@ export const ThreadComposer = memo(function ThreadComposer({
             aria-autocomplete="list"
             aria-expanded={showAnyPalette}
             aria-controls={showAnyPalette ? paletteId : undefined}
-            aria-activedescendant={showAnyPalette && activePaletteCount > 0 ? `${paletteId}-option-${activePaletteOptionIndex}` : undefined}
+            aria-activedescendant={showAnyPalette ? `${paletteId}-option-${activePaletteOptionIndex}` : undefined}
             className={cn(
               inputTextClasses,
               "relative z-10 block caret-foreground placeholder:text-muted-foreground",
