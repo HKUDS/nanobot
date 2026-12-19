@@ -176,6 +176,7 @@ export function useHostSessions() {
     const attempt = epoch.current;
     const wanted = () => mounted.current && attempt === epoch.current && stillWanted();
     const warm = cache.current.get(id);
+    // Let the user choose what to close. An idle view can still hold drafts and attachments.
     if (!warm && cache.current.size >= MAX_HOST_VIEWS) {
       setFailure({ id, code: "view_limit" });
       throw new Error("view_limit");
@@ -248,6 +249,7 @@ export function useHostSessions() {
     if (frame) { frame.loaded = true; publish(); }
     if (waiter.current?.id === id) { waiter.current.finish(true); waiter.current = null; }
   }, [publish]);
+  // Tunnels are shared across tabs. Switching hosts must not disconnect the previous one.
   const closeConnection = useCallback(async (id: string, action: "disconnect" | "remove") => {
     directoryGeneration.current += 1;
     if (pendingRef.current?.id === id) cancel();

@@ -14,6 +14,7 @@ export function UpdateNotice({ version, collapsed = false, placement = "sidebar"
   placement?: "sidebar" | "topbar";
   onOpen: () => void;
   onDismiss: () => void;
+  // Clicking the notice opens a confirmation dialog. It is not consent to install.
   onRequestUpdate?: () => void;
   installationMethod?: UpdateMethod | null;
 }) {

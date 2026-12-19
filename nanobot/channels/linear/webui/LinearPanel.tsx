@@ -279,6 +279,7 @@ export function LinearPanel({
     void workspaceStoreRef.current.load(true);
   }, []);
 
+  // Unlike ordinary settings, secrets require an explicit save per field. Blur and reveal don't count.
   const saveSecret = async (key: string, value: string) => {
     if (resetting || Boolean(actionKey) || connecting || secretSavePromiseRef.current) {
       throw new Error("Settings are busy");

@@ -192,6 +192,7 @@ export function RemoteConnectionsPage({
         const single = result.candidates.length === 1 ? result.candidates[0] : null;
         if (single) setForm((previous) => ({ ...previous, config_path: single.config_path, runtime_user: single.runtime_user }));
         else if (result.candidates.length) setForm((previous) => ({ ...previous, config_path: "", runtime_user: "" }));
+        // Even a sole service account needs explicit selection before we try sudo.
         if (!single || single.runtime_user) {
           setManualLocation(!result.candidates.length);
           return;
