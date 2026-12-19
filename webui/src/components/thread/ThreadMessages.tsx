@@ -782,15 +782,13 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
     if (!element || !deferOffscreenRender || interacted) return;
     return observeOffscreen(element, (entry) => {
       if (!entry.isIntersecting) {
-        const rectHeight = entry.boundingClientRect?.height;
-        const height = typeof rectHeight === "number" && rectHeight > 0
-          ? rectHeight
-          : element.getBoundingClientRect().height;
+        // Compact actions can change the row height between intersection sampling and delivery.
+        const { height, width } = element.getBoundingClientRect();
         if (height <= 0) return;
         const currentLayout = getOffscreenLayoutMetrics();
         measuredLayoutRef.current = {
           height,
-          width: currentLayout.width || element.getBoundingClientRect().width,
+          width: currentLayout.width || width,
           fontSize: currentLayout.fontSize,
         };
         placeholderHeightRef.current = height;
