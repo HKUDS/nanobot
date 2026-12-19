@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { fetchWorkspaces, fetchWorkspaceDirectories } from "@/lib/api";
+import { useWorkspaceBrowser } from "@/hooks/useWorkspaceBrowser";
 import { isLocalAttachment } from "../../../../packages/client-events/attachments";
 import type { WorkspaceScopePayload, ProjectDirectory } from "@/lib/types";
 import { useClient } from "@/providers/ClientProvider";
@@ -17,12 +17,7 @@ export function useThreadWorkspace(chatId: string | null, channelSession: boolea
     (path: string) => client.requestMutation<ProjectDirectory>("workspace.resolve_project", { path }),
     [client],
   );
-  const loadWorkspaceProjects = useCallback(() => fetchWorkspaces(getToken(), { locations: true }), [getToken]);
-  const browseWorkspaceDirectories = useCallback(
-    (path: string, query: string, showHidden: boolean, allowPartial = false) =>
-      fetchWorkspaceDirectories(getToken(), path, query, showHidden, allowPartial),
-    [getToken],
-  );
+  const { loadWorkspaceProjects, browseWorkspaceDirectories } = useWorkspaceBrowser(getToken);
   const inspectAttachment = useCallback(async (path: string) => {
     const result = await client.requestMutation("attachment.inspect", {
       chat_id: chatId, path, ...(!channelSession && workspaceScope ? { workspace_scope: workspaceScope } : {}),

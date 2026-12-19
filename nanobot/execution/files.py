@@ -614,7 +614,7 @@ class WorkspaceFiles:
                 parent = pending.pop()
                 try:
                     for entry in tree.entries(parent):
-                        if entry.name in ignored:
+                        if entry.is_directory and entry.name in ignored:
                             continue
                         child = parent / entry.name
                         if recursive and entry.is_directory and not entry.is_directory_link:

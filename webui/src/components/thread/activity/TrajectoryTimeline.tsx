@@ -9,6 +9,7 @@ import { TaskElapsed } from "@/components/thread/SubagentTaskElapsed";
 import { useSubagentTasks } from "@/components/thread/subagent-tasks-context";
 import { DisclosureContent } from "@/components/ui/disclosure";
 import { formControlFocusClassName } from "@/components/ui/form-control";
+import { RollingNumber } from "@/components/ui/motion-primitives";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { HoverHint } from "@/components/ui/tooltip";
 import { ArrowUpRight, Check, ChevronRight, Copy, ExternalLink } from "@/icons";
@@ -18,6 +19,7 @@ import type { CliAppInfo, ToolProgressEvent } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import { compactActivityPath, redactShellCommand } from "./activity-text";
+import { ClockActivityIcon, useClockPresentation } from "./ClockActivityIcon";
 import { CliAppLogoMark } from "./CliAppLogoMark";
 import { DiffPair } from "./DiffPair";
 import { ExecSessionCommandsContext } from "./exec-session-context";
@@ -390,7 +392,7 @@ function CommitRowLine({
       className={cn(TRAJECTORY_ROW_CLASS, textTooltip && formControlFocusClassName)}
     >
       {prefix ? (
-        <span data-activity-marker="" className="inline-flex h-5 w-4 shrink-0 items-center justify-center">
+        <span data-activity-marker="" className="inline-flex h-5 shrink-0 items-center">
           {prefix}
         </span>
       ) : null}
@@ -607,6 +609,18 @@ function TrajectoryRowItem({
         events={payload.events}
         turnActive={active}
         onLayoutChange={onLayoutChange}
+      />
+    );
+  }
+
+  if (payload.type === "clock") {
+    return (
+      <TrajectoryClockRow
+        anchorIndex={row.index}
+        event={payload.event}
+        status={payload.status}
+        error={payload.error}
+        turnActive={active}
       />
     );
   }
@@ -2040,6 +2054,38 @@ function TrajectoryMcpRow({
       active={rowActive}
       error={failed}
       prefix={<McpActivityIcon name={serverName} icons={preset?.icons} />}
+    />
+  );
+}
+
+function TrajectoryClockRow({
+  anchorIndex,
+  event,
+  status,
+  error,
+  turnActive,
+}: {
+  anchorIndex: number;
+  event?: ToolProgressEvent;
+  status: "running" | "done" | "error";
+  error?: string;
+  turnActive: boolean;
+}) {
+  const clock = useClockPresentation(event, status, error, turnActive);
+  return (
+    <CommitRowLine
+      anchorIndex={anchorIndex}
+      action={clock.action}
+      target={clock.target ? (
+        <span className="font-mono text-[11.5px] tabular-nums tracking-[-0.01em]">{clock.target}</span>
+      ) : undefined}
+      aside={clock.remaining ? (
+        <RollingNumber value={clock.remaining.label} numericValue={clock.remaining.seconds} />
+      ) : undefined}
+      tooltip={clock.tooltip}
+      active={clock.active}
+      error={clock.error}
+      prefix={<ClockActivityIcon {...clock.icon} />}
     />
   );
 }

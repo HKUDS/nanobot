@@ -67,9 +67,9 @@ async def test_gateway_settings_reach_main_runs_without_retroactive_limits(loop_
 
 @pytest.mark.asyncio
 async def test_web_changes_replace_selected_tools_and_defer_pending_proxy(loop_factory, tmp_path, monkeypatch):
-    agent = loop_factory()
+    active = Config()
+    agent = loop_factory(tools_config=active.tools, network_config=active.network)
     path = tmp_path / "custom.json"
-    active = Config(tools=agent.tools_config, network=agent.network_config)
     active.network.proxy = "http://active.invalid:2345"
     settings = SettingsApplyState(active, partial(apply_web_fields, active=active, registry=agent.tools, config_path=path))
     saved = active.model_copy(deep=True)

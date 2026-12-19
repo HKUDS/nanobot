@@ -1,4 +1,22 @@
 {
+  "profileImport": {
+    "other": "Other sources",
+    "section": "Local data",
+    "skipped": "Already present: {{total}}",
+    "source": "Data source",
+    "saved": "Import complete.",
+    "title": "Import nanobot data",
+    "summary": "Copy chats or model settings from this computer.",
+    "chooseSource": "Choose source",
+    "action": "Import",
+    "hint": "Choose a trusted nanobot profile. Existing data stays intact.",
+    "chats": "Chats: {{total}}",
+    "models": "Model settings and API keys",
+    "browse": "Choose data folder",
+    "empty": "No data to import. Choose the folder that contains config.json.",
+    "done": "Import complete. New chats: {{total}}.",
+    "failed": "Couldn’t finish importing. Refresh and try again."
+  },
   "updates": {
     "guide": {
       "entry": "Update via {{method}}",
@@ -2331,6 +2349,7 @@
       "cli": "Running {{name}}",
       "parallel": "Running in parallel",
       "image": "Generating image",
+      "waiting": "Waiting",
       "working": "Working"
     },
     "agentActivity": {
@@ -2486,6 +2505,13 @@
       "checkingCurrentTime": "Checking time",
       "checkedCurrentTime": "Checked time",
       "checkCurrentTimeFailed": "Check time failed",
+      "waitingTime": "Waiting",
+      "waitedTime": "Waited",
+      "waitTimeFailed": "Wait failed",
+      "waitRemaining": "{{duration}} left",
+      "waitInterrupted": "Wait interrupted",
+      "waitInterruptedDetail": "Waited {{actual}} of {{target}}, interrupted by a new message",
+      "waitInterruptibleHint": "Send a message to continue early",
       "runningCommand": "Running",
       "ranCommand": "Command",
       "commandFailed": "Command failed",
@@ -2571,7 +2597,6 @@
     "fileEditPreparing": "Preparing file edit",
     "openLink": "Open link: {{label}}",
     "automationSourceFallback": "Automation",
-    "automationTriggered": "trigger",
     "addQuote": "Add quote and keep reading",
     "quoteCount": "Quotes ({{count}})",
     "quoteUnavailable": "Original passage unavailable",

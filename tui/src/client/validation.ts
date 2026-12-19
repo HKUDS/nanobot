@@ -49,6 +49,8 @@ function isToolEvent(value: unknown): value is ToolProgressEvent {
     && optional(value.phase, "string")
     && optional(value.call_id, "string")
     && optional(value.name, "string")
+    && optional(value.started_at_ms, "number")
+    && optional(value.elapsed_ms, "number")
     && (value.files === undefined || Array.isArray(value.files))
     && (value.embeds === undefined || Array.isArray(value.embeds))
 }

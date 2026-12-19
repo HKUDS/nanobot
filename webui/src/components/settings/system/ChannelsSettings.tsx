@@ -1,6 +1,6 @@
 import { ClearSearch, SearchSummary } from "@/components/ui/search";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { RotateCcw, ShieldCheck, X } from "@/icons";
+import { RotateCcw, ShieldCheck } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { Scrollbar } from "@/components/ui/scrollbar";
 
@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { BlurMorph } from "@/components/ui/motion-primitives";
 import { LocalToastViewport, PersistentToast } from "@/components/ui/toast";
 import type { NanobotFeatureInfo, NanobotFeaturesPayload } from "@/lib/types";
-import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogCloseButton, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
 type ChannelFilter = "all" | "enabled";
 
@@ -280,12 +280,9 @@ export function ChannelsSettings({
           <div className="max-h-[85dvh] min-h-0 overflow-y-auto overscroll-contain">
             <Scrollbar />
             <div className="relative">
-              <div className="absolute end-6 top-6 z-10 flex h-10 items-center gap-1">
+              <div className="absolute end-4 top-6 z-10 flex h-8 items-center gap-1">
                 {selectedChannel ? <ChannelHelpMenu feature={selectedChannel} chatAppsDocsUrl={chatAppsDocsUrl} /> : null}
-                <DialogClose className="grid h-8 w-8 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-                  <X className="h-4 w-4" aria-hidden />
-                  <span className="sr-only">{t("common.close")}</span>
-                </DialogClose>
+                <DialogCloseButton />
               </div>
               <LocalToastViewport surface="catalog">
                 {error ? (

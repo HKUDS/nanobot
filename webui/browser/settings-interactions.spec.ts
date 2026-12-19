@@ -154,7 +154,7 @@ test("tooltips honor hover delay and focus, and settings form rows highlight onl
       await presetNameInput.click();
       await expect(presetNameInput).toBeFocused();
       await expect(presetNameInput).not.toHaveCSS("background-color", idleFill);
-      await expect(presetNameInput).toHaveCSS("box-shadow", /0px 0px 0px 1px inset/);
+      await expect(presetNameInput).toHaveCSS("box-shadow", "none");
       await expect(presetNameRow).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       await page.keyboard.press("Tab");
       await page.keyboard.press("Shift+Tab");

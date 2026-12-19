@@ -102,12 +102,14 @@ it.each([
   ["exit-settings", "stage", "zen-stage-surface"],
   ["session", "thread-message-viewport", "session-thread-in"],
   ["session", "thread-empty-region", "session-thread-in"],
+  ["session", "mission-control-glass-panel", "session-overview-in"],
 ] as const)("%s waits only for the enter animation on the %s", async (kind, target, animationName) => {
   const { captures } = nativeCaptures();
   const root = document.documentElement;
   const rootAnimations = vi.spyOn(root, "getAnimations");
   const surface = document.createElement("div");
   if (target === "stage") surface.dataset.workspaceStage = "";
+  else if (target === "mission-control-glass-panel") surface.dataset.testid = target;
   else surface.className = target;
   onTestFinished(() => surface.remove());
 

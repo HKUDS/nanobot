@@ -1,4 +1,22 @@
 {
+  "profileImport": {
+    "other": "Другие источники",
+    "section": "Локальные данные",
+    "skipped": "Уже есть: {{total}}",
+    "source": "Источник данных",
+    "saved": "Импорт завершён.",
+    "title": "Импорт данных nanobot",
+    "summary": "Скопируйте с этого компьютера чаты или настройки моделей.",
+    "chooseSource": "Выбрать источник",
+    "action": "Импортировать",
+    "hint": "Выберите доверенный профиль nanobot. Существующие данные сохранятся.",
+    "chats": "Чаты: {{total}}",
+    "models": "Настройки моделей и ключи API",
+    "browse": "Выбрать папку",
+    "empty": "Нет данных для импорта. Выберите папку с файлом config.json.",
+    "done": "Импорт завершён. Новых чатов: {{total}}.",
+    "failed": "Не удалось завершить импорт. Обновите список и повторите попытку."
+  },
   "updates": {
     "guide": {
       "entry": "Обновление через {{method}}",
@@ -2333,6 +2351,7 @@
       "cli": "Выполняет {{name}}",
       "parallel": "Выполняется параллельно",
       "image": "Создаёт изображение",
+      "waiting": "Ожидание",
       "working": "Работает"
     },
     "agentActivity": {
@@ -2494,6 +2513,13 @@
       "checkingCurrentTime": "Проверка времени",
       "checkedCurrentTime": "Время проверено",
       "checkCurrentTimeFailed": "Не удалось проверить время",
+      "waitingTime": "Ожидание",
+      "waitedTime": "Ожидал",
+      "waitTimeFailed": "Ошибка ожидания",
+      "waitRemaining": "Осталось {{duration}}",
+      "waitInterrupted": "Ожидание прервано",
+      "waitInterruptedDetail": "Ожидал {{actual}} из {{target}}, прервано новым сообщением",
+      "waitInterruptibleHint": "Отправьте сообщение, чтобы продолжить раньше",
       "runningCommand": "Запуск команды",
       "ranCommand": "Команда выполнена",
       "commandFailed": "Команда завершилась с ошибкой",
@@ -2589,7 +2615,6 @@
     "fileEditPreparing": "Подготовка файла к редактированию",
     "openLink": "Открыть ссылку: {{label}}",
     "automationSourceFallback": "Автоматизация",
-    "automationTriggered": "Запущено автоматически",
     "addQuote": "Добавить цитату и продолжить чтение",
     "quoteCount": "Цитаты ({{count}})",
     "quoteUnavailable": "Исходный фрагмент недоступен",

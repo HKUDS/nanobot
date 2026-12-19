@@ -63,28 +63,24 @@ async function installWallpaper(page: Page, colorScheme: "light" | "dark") {
   });
 }
 
-test("custom background clears the top bar, reveals overview, and frosts the overview header on scroll", async ({ page }) => {
+test("custom background clears the top bar, reveals overview, and renders translucent embedded overview glass", async ({ page }) => {
   await installWallpaper(page, "light");
   await page.goto("/#/overview");
   const overview = page.getByTestId("mission-control-view");
+  const glassPanel = page.getByTestId("mission-control-glass-panel");
   const topBar = page.getByTestId("workspace-top-bar");
-  const missionHeader = overview.locator("[data-mission-header]");
+  const missionHeader = glassPanel.locator("header").first();
 
   await expect(overview).toBeVisible();
+  await expect(glassPanel).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-custom-background", "");
 
   await expect(topBar).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(topBar).toHaveCSS("background-image", "none");
   await expect(overview).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(missionHeader).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  expect(await overview.evaluate((element) => getComputedStyle(element).maskImage)).not.toBe("none");
-
-  await overview.evaluate((element) => element.scrollTo(0, 120));
-  await expect(missionHeader).toHaveAttribute("data-scrolled", "");
-  expect(await missionHeader.evaluate((element) => getComputedStyle(element).backgroundColor)).toMatch(/^rgba\(/);
-  expect(await missionHeader.evaluate((element) => getComputedStyle(element).backdropFilter)).toContain("blur(");
-  await overview.evaluate((element) => element.scrollTo(0, 0));
-  await expect(missionHeader).toHaveCSS("backdrop-filter", "none");
+  expect(await glassPanel.evaluate((element) => getComputedStyle(element).backgroundColor)).toMatch(/^rgba\(/);
+  expect(await glassPanel.evaluate((element) => getComputedStyle(element).backdropFilter)).toContain("blur(");
 
   // Switch to chat and verify the desktop message viewport gets a top edge mask fade and the pinned panel is frosted.
   await page.getByRole("button", { name: /^Background surface topic 1\b/ }).click();
@@ -131,7 +127,7 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
   await expect(topBar).not.toHaveCSS("background-image", "none");
   await page.getByTestId("topbar-overview-button").click();
   await expect(overview).toBeVisible();
-  expect(await overview.evaluate((element) => getComputedStyle(element).backgroundColor)).toMatch(/^rgb\(/);
+  expect(await page.locator("[data-workspace-stage]").evaluate((element) => getComputedStyle(element).backgroundColor)).toMatch(/^rgb\(/);
 });
 
 async function openAppearance(page: Page, colorScheme: "light" | "dark") {
@@ -176,6 +172,188 @@ test("built-in styles follow the theme and preserve the wallpaper across reloads
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(root).not.toHaveAttribute("data-theme-style");
   await expect(root).toHaveAttribute("data-custom-background", "");
+});
+
+test("theme styles paint full-width backdrops on settings, management, and hero overview while keeping margin masks on active chats", async ({ page }) => {
+  const { root, threadViewport, artwork } = await openAppearance(page, "dark");
+  const shell = page.locator("[data-workspace-shell]");
+  const stage = page.locator("[data-workspace-stage]");
+  const topBar = page.getByTestId("workspace-top-bar");
+  const shellArtwork = () => shell.evaluate((node) => {
+    const style = getComputedStyle(node, "::before");
+    return {
+      content: style.content,
+      image: style.backgroundImage,
+      mask: style.maskImage,
+      opacity: style.opacity,
+    };
+  });
+
+  await page.getByRole("radio", { name: "Paper" }).check();
+  await expect(root).toHaveAttribute("data-theme-style", "paper");
+  await expect.poll(shellArtwork).toMatchObject({
+    content: '""',
+    mask: "none",
+    opacity: "0.9",
+  });
+
+  await page.getByRole("radio", { name: "Sunset" }).check();
+  await expect(root).toHaveAttribute("data-theme-style", "sunset");
+
+  // Settings paints a full-width backdrop behind frosted cards with transparent canvas and scrollport top fade.
+  const settingsScrollport = page.locator("[data-settings-scrollport]");
+  const readingCard = page.locator(".appearance-reading-card");
+  await expect(settingsScrollport).toBeVisible();
+  await expect.poll(shellArtwork).toMatchObject({
+    content: '""',
+    image: expect.stringContaining("sunset-dark"),
+    mask: "none",
+    opacity: "0.45",
+  });
+  await expect(topBar).toHaveCSS("background-image", "none");
+  await expect(topBar).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(stage).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(settingsScrollport).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(readingCard).toHaveCSS("background-color", /^rgba\(/);
+  await expect(readingCard).toHaveCSS("backdrop-filter", /blur\(/);
+  expect(await settingsScrollport.evaluate((node) => getComputedStyle(node).maskImage)).toContain("linear-gradient");
+
+  // Feature pages (Automations) and Remote Connections inherit the same full-width backdrop.
+  await page.goto("/#/automations");
+  await expect(settingsScrollport).toBeVisible();
+  await expect.poll(shellArtwork).toMatchObject({ content: '""', image: expect.stringContaining("sunset-dark"), mask: "none" });
+  await expect(settingsScrollport).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+
+  await page.goto("/#/remote");
+  await expect(page.locator('[data-settings-section="remote"]')).toBeVisible();
+  await expect.poll(shellArtwork).toMatchObject({ content: '""', image: expect.stringContaining("sunset-dark"), mask: "none" });
+  await expect(page.locator('[role="region"][aria-label="Remote connections"]')).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  expect(await page.locator("[data-settings-scrollport]").evaluate((node) => getComputedStyle(node).maskImage)).toContain("linear-gradient");
+
+  // Overview delegates the full-bleed Hero backdrop to .thread-viewport without double-painting the shell.
+  await page.goto("/#/overview");
+  const overview = page.getByTestId("mission-control-view");
+  await expect(overview).toBeVisible();
+  await expect.poll(shellArtwork).toMatchObject({ content: "none" });
+  await expect.poll(artwork).toMatchObject({
+    image: expect.stringContaining("sunset-dark"),
+    mask: "none",
+  });
+  await expect(overview).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(topBar).toHaveCSS("background-image", "none");
+
+  // Chat delegates artwork to each .thread-viewport pane without double-painting the shell.
+  await page.goto("/#/chat/websocket%3Atopic-1");
+  await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
+  await expect.poll(shellArtwork).toMatchObject({ content: "none" });
+  await expect.poll(artwork).toMatchObject({
+    image: expect.stringContaining("sunset-dark"),
+    mask: expect.stringContaining("linear-gradient"),
+  });
+  await expect(stage).toHaveCSS("background-color", /^rgb\(/);
+
+  // Returning to Settings restores the full-width shell backdrop even while the hidden chat pane remains mounted.
+  await page.goto("/#/settings?section=appearance");
+  await expect(settingsScrollport).toBeVisible();
+  await expect.poll(shellArtwork).toMatchObject({ content: '""', image: expect.stringContaining("sunset-dark"), mask: "none" });
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect.poll(shellArtwork).toMatchObject({ content: '""', image: expect.stringContaining("sunset-light"), mask: "none" });
+
+  // High contrast restores an opaque top bar, opaque cards, and disables scrollport masking.
+  await page.emulateMedia({ contrast: "more" });
+  await expect(topBar).toHaveCSS("background-color", /^rgb\(/);
+  await expect(settingsScrollport).toHaveCSS("mask-image", "none");
+  await expect(readingCard).toHaveCSS("background-color", /^rgb\(/);
+  await expect(readingCard).toHaveCSS("backdrop-filter", "none");
+  await page.emulateMedia({ contrast: "no-preference" });
+  await expect(topBar).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(readingCard).toHaveCSS("background-color", /^rgba\(/);
+  expect(await settingsScrollport.evaluate((node) => getComputedStyle(node).maskImage)).toContain("linear-gradient");
+
+  // Switching back to Default clears the shell backdrop and restores opaque settings surfaces.
+  await page.getByRole("radio", { name: "Default", exact: true }).check();
+  await expect(root).not.toHaveAttribute("data-theme-style");
+  await expect.poll(shellArtwork).toMatchObject({ content: "none" });
+  await expect(topBar).not.toHaveCSS("background-image", "none");
+  await expect(settingsScrollport).toHaveCSS("background-color", /^rgb\(/);
+  await expect(readingCard).toHaveCSS("background-color", /^rgb\(/);
+});
+
+test("hero theme motion animates Paper and layered Sunset only in hero and respects reduced motion", async ({ page }) => {
+  const sunsetLayerRequests: string[] = [];
+  page.on("request", (request) => {
+    const url = request.url();
+    if (/sunset-.*(?:ridge|clouds)/.test(url)) sunsetLayerRequests.push(url);
+  });
+
+  const { root, threadViewport } = await openAppearance(page, "light");
+  const scene = page.locator("[data-theme-hero-scene]");
+  const animationNames = () => scene.evaluate((node) =>
+    node.getAnimations({ subtree: true })
+      .map((anim) => (anim as CSSAnimation).animationName)
+      .filter(Boolean)
+      .sort(),
+  );
+
+  // Paper hero animates light layers without loading Sunset ridge/cloud assets.
+  await page.getByRole("radio", { name: "Paper" }).check();
+  await page.goto("/#/new");
+  await expect(scene).toBeVisible();
+  await expect(scene.locator(".theme-paper-beam")).toBeVisible();
+  await expect(scene.locator(".theme-paper-glow")).toBeVisible();
+  await expect(scene.locator(".theme-sunset-clouds-high")).toBeHidden();
+  await expect(scene.locator(".theme-sunset-ridge-near")).toBeHidden();
+  await expect.poll(animationNames).toEqual(["theme-paper-beam-drift", "theme-paper-glow-drift"]);
+  expect(sunsetLayerRequests).toEqual([]);
+
+  // Reduced motion disables the hero scene completely.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(scene).toBeHidden();
+  await expect.poll(animationNames).toEqual([]);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(scene).toBeVisible();
+
+  // Sunset hero layers high clouds behind the far ridge and valley mist between far & near ridges.
+  await page.goto("/#/settings?section=appearance");
+  await page.getByRole("radio", { name: "Sunset" }).check();
+  await expect(root).toHaveAttribute("data-theme-style", "sunset");
+  await page.goto("/#/new");
+  await expect(scene).toBeVisible();
+  await expect(scene.locator(".theme-paper-beam")).toBeHidden();
+  await expect(scene.locator(".theme-sunset-glow")).toBeVisible();
+  await expect(scene.locator(".theme-sunset-clouds-high")).toBeVisible();
+  await expect(scene.locator(".theme-sunset-ridge-far")).toBeVisible();
+  await expect(scene.locator(".theme-sunset-clouds-valley")).toBeVisible();
+  await expect(scene.locator(".theme-sunset-ridge-near")).toBeVisible();
+  await expect.poll(animationNames).toEqual([
+    "theme-sunset-clouds-drift",
+    "theme-sunset-clouds-drift",
+    "theme-sunset-glow-breathe",
+  ]);
+  await expect(scene.locator(".theme-sunset-ridge-far")).toHaveCSS("background-image", /sunset-light-ridge-far/);
+  await expect(scene.locator(".theme-sunset-ridge-near")).toHaveCSS("background-image", /sunset-light-ridge-near/);
+
+  // Switching color scheme swaps both Sunset mountain cutouts to dark artwork.
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(scene.locator(".theme-sunset-ridge-far")).toHaveCSS("background-image", /sunset-dark-ridge-far/);
+  await expect(scene.locator(".theme-sunset-ridge-near")).toHaveCSS("background-image", /sunset-dark-ridge-near/);
+
+  // Mobile hero applies the same bottom clearance mask to the layered Sunset scene.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => scene.evaluate((node) => getComputedStyle(node).maskImage)).toContain("linear-gradient");
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // Active threads stay completely static without mounting the hero motion scene.
+  await page.goto("/#/chat/websocket%3Atopic-1");
+  await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
+  await expect(scene).toHaveCount(0);
+
+  // Overview hosts the Hero composer above the embedded glass panel and shares the Hero motion scene.
+  await page.goto("/#/overview");
+  await expect(page.getByTestId("mission-control-view")).toBeVisible();
+  await expect(page.getByTestId("thread-composer-dock")).toBeVisible();
+  await expect(scene).toBeVisible();
+  await expect.poll(animationNames).toEqual(["theme-sunset-clouds-drift", "theme-sunset-clouds-drift", "theme-sunset-glow-breathe"]);
 });
 
 test("custom textures persist, switch with the theme and can be removed without losing the wallpaper", async ({ page }) => {

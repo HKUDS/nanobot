@@ -788,60 +788,65 @@ export function ModelsSettings({
             </span>
           </button>
         </DialogTrigger>
-        <DialogContent aria-describedby={undefined}
-          className="max-h-[85dvh] w-[min(calc(100vw-2rem),40rem)] max-w-none gap-0 overflow-y-auto p-0">
-          <DialogHeader className="px-6 pb-2 pt-6 pr-12 text-left">
+        <DialogContent
+          padding="none"
+          showCloseButton={false}
+          aria-describedby={undefined}
+          className="flex max-h-[85dvh] w-[min(calc(100vw-2rem),40rem)] max-w-none flex-col">
+          <DialogHeader chrome showCloseButton className="pb-2">
             <DialogTitle>{tx("settings.models.advancedOptions", "Advanced options")}</DialogTitle>
           </DialogHeader>
-          <div className="settings-grid !px-0 pb-4 [&_.settings-row>div:first-child]:pl-3">
-            <ModelAPIControl
-              provider={selectedProvider ?? settings.providers.find(
-                (provider) => provider.name === (resolvedAutomaticAPI?.provider ?? selectedPreset?.resolved_provider),
-              )}
-              automaticAPI={resolvedAutomaticAPI?.api}
-              value={form.api}
-              onChange={(api) => setForm((prev) => ({ ...prev, api }))}
-            />
-            <ModelAdvancedFields
-              maxTokens={form.maxTokens}
-              contextWindowTokens={form.contextWindowTokens}
-              temperature={form.temperature}
-              onChange={(value) => {
-                if (creating && value.contextWindowTokens !== undefined) presetContextInitializedRef.current = true;
-                if (creating && value.maxTokens !== undefined) presetMaxTokensEditedRef.current = true;
-                setForm((prev) => ({ ...prev, ...value }));
-              }}
-            />
-            <div className="settings-list-inset space-y-3 py-3">
-              <p className="text-[13px] text-muted-foreground">{t("settings.models.requestOverridesHint")}</p>
-              <ProviderParameterFields
-                inherit
-                draft={creating}
-                disabled={saving || (!creating && dirty)}
-                disabledReason={!creating && dirty && !saving
-                  ? tx("settings.models.savePresetBeforeParameters", "Save pending preset changes before editing request parameters.")
-                  : undefined}
-                onSave={creating ? undefined : onSaveRequestSettings}
-                fields={(selectedProvider ?? settings.providers.find(
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <div className="settings-grid !px-0 pb-4 [&_.settings-row>div:first-child]:pl-3">
+              <ModelAPIControl
+                provider={selectedProvider ?? settings.providers.find(
                   (provider) => provider.name === (resolvedAutomaticAPI?.provider ?? selectedPreset?.resolved_provider),
-                ))?.advanced_fields ?? []}
-                form={form}
-                onChange={(value) => setForm((prev) => ({ ...prev, ...value }))}
+                )}
+                automaticAPI={resolvedAutomaticAPI?.api}
+                value={form.api}
+                onChange={(api) => setForm((prev) => ({ ...prev, api }))}
               />
+              <ModelAdvancedFields
+                maxTokens={form.maxTokens}
+                contextWindowTokens={form.contextWindowTokens}
+                temperature={form.temperature}
+                onChange={(value) => {
+                  if (creating && value.contextWindowTokens !== undefined) presetContextInitializedRef.current = true;
+                  if (creating && value.maxTokens !== undefined) presetMaxTokensEditedRef.current = true;
+                  setForm((prev) => ({ ...prev, ...value }));
+                }}
+              />
+              <div className="settings-list-inset space-y-3 py-3">
+                <p className="text-[13px] text-muted-foreground">{t("settings.models.requestOverridesHint")}</p>
+                <ProviderParameterFields
+                  inherit
+                  draft={creating}
+                  disabled={saving || (!creating && dirty)}
+                  disabledReason={!creating && dirty && !saving
+                    ? tx("settings.models.savePresetBeforeParameters", "Save pending preset changes before editing request parameters.")
+                    : undefined}
+                  onSave={creating ? undefined : onSaveRequestSettings}
+                  fields={(selectedProvider ?? settings.providers.find(
+                    (provider) => provider.name === (resolvedAutomaticAPI?.provider ?? selectedPreset?.resolved_provider),
+                  ))?.advanced_fields ?? []}
+                  form={form}
+                  onChange={(value) => setForm((prev) => ({ ...prev, ...value }))}
+                />
+              </div>
             </div>
+            <AnimatedPresencePanel open={Boolean(error)}>
+              <p role="alert" className="px-6 pb-4 text-[13px] text-destructive">{error}</p>
+            </AnimatedPresencePanel>
           </div>
-          <AnimatedPresencePanel open={Boolean(error)}>
-            <p role="alert" className="settings-list-inset pb-4 text-[13px] text-destructive">{error}</p>
-          </AnimatedPresencePanel>
           {!creating && (advancedDirty || advancedInvalid) ? (
-            <DialogFooter className="settings-list-inset border-t border-border/45 py-3">
+            <DialogFooter chrome className="justify-end">
               <Button
                 type="button"
                 size="sm"
-                variant="ghost"
+                variant="secondary"
                 disabled={saving}
                 onClick={discardAdvancedEdits}
-                className="rounded-full text-muted-foreground"
+                className="rounded-full"
               >
                 {tx("settings.actions.discardChanges", "Discard changes")}
               </Button>
@@ -1283,7 +1288,7 @@ export function ModelsSettings({
           <DialogTitle className="sr-only">
             {creating ? tx("settings.models.newPreset", "New model preset") : selectedPreset?.name}
           </DialogTitle>
-          <div className="settings-grid !px-0 pt-8">{renderPresetEditor()}</div>
+          <div className="settings-grid !px-0 pt-11">{renderPresetEditor()}</div>
           <AnimatedPresencePanel open={Boolean(error && !advancedOpen)}>
             <p role="alert" className="settings-list-inset pb-4 text-[13px] text-destructive">{error}</p>
           </AnimatedPresencePanel>

@@ -1,4 +1,22 @@
 {
+  "profileImport": {
+    "other": "その他のデータソース",
+    "section": "ローカルデータ",
+    "skipped": "既存のチャット {{total}} 件はスキップします",
+    "source": "データの読み込み元",
+    "saved": "インポートが完了しました。",
+    "title": "nanobot のデータをインポート",
+    "summary": "このパソコンからチャット履歴やモデル設定をコピーします。",
+    "chooseSource": "読み込み元を選択",
+    "action": "インポート",
+    "hint": "信頼できる nanobot のデータを選んでください。既存のデータは上書きされません。",
+    "chats": "チャット履歴（{{total}} 件）",
+    "models": "モデル設定と API キー",
+    "browse": "データフォルダを選択",
+    "empty": "インポートできるデータがありません。config.json を含むフォルダを選んでください。",
+    "done": "インポートが完了しました。新しいチャット：{{total}} 件。",
+    "failed": "インポートが完了しませんでした。更新してもう一度お試しください。"
+  },
   "updates": {
     "guide": {
       "entry": "{{method}}で更新",
@@ -2515,6 +2533,13 @@
       "checkingCurrentTime": "時刻を確認中",
       "checkedCurrentTime": "時刻を確認済み",
       "checkCurrentTimeFailed": "時刻の確認失敗",
+      "waitingTime": "待機中",
+      "waitedTime": "待機",
+      "waitTimeFailed": "待機失敗",
+      "waitRemaining": "残り {{duration}}",
+      "waitInterrupted": "待機中断",
+      "waitInterruptedDetail": "{{target}} のうち {{actual}} 待機 新しいメッセージで中断",
+      "waitInterruptibleHint": "メッセージを送信すると早めに再開します",
       "runningCommand": "実行中",
       "ranCommand": "コマンド",
       "commandFailed": "コマンド失敗",
@@ -2582,7 +2607,6 @@
     "cliActivityRanOne": "{{name}}",
     "cliActivityFailedOne": "{{name}} 失敗",
     "automationSourceFallback": "自動化",
-    "automationTriggered": "自動実行",
     "activityLive": {
       "thinking": "思考中",
       "reading": "読み込み中",
@@ -2596,6 +2620,7 @@
       "cli": "{{name}} を実行中",
       "parallel": "並列実行中",
       "image": "画像生成中",
+      "waiting": "待機中",
       "working": "処理中"
     },
     "activityStopped": "停止",

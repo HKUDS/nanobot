@@ -11,7 +11,7 @@ from nanobot.providers.base import GenerationSettings, LLMProvider, LLMResponse
 from nanobot.providers.factory import ProviderSnapshot
 from nanobot.sdk.types import SessionSnapshot
 from nanobot.session.model_selection import (
-    SESSION_MODEL_PRESET_METADATA_KEY,
+    SESSION_LOCAL_PRESET_KEY,
     SessionModelPreset,
 )
 from nanobot.utils.llm_runtime import LLMRuntime
@@ -83,8 +83,8 @@ async def test_sessions_run_concurrently_with_isolated_model_presets(tmp_path) -
     assert fast.calls == ["fast-model"]
     assert deep.calls == ["deep-model"]
     assert base.calls == []
-    assert loop.provider is base
-    assert loop.model == "base-model"
+    assert loop.runtime_resolver.runtime.provider is base
+    assert loop.runtime_resolver.runtime.model == "base-model"
     assert load_counts == {"fast": 1, "deep": 1}
 
     loop.sessions.state.forget_transient("sdk:fast")
@@ -123,7 +123,7 @@ async def test_removed_session_model_preset_falls_back_and_clears_metadata(tmp_p
     loop.schedule_background = lambda coro: coro.close()  # type: ignore[method-assign]
     session_key = "sdk:removed-preset"
     session = loop.sessions.get_or_create(session_key)
-    session.metadata[SESSION_MODEL_PRESET_METADATA_KEY] = "removed"
+    session.metadata.update(SessionModelPreset("removed").metadata_update())
     loop.sessions.save(session)
 
     reply = await loop.process_direct("hello", session_key=session_key)
@@ -274,7 +274,7 @@ async def test_sdk_invalid_internal_model_preset_metadata_fails_explicitly(
     await bot.sessions.ingest(
         "sdk:invalid-internal-metadata",
         [],
-        metadata={SESSION_MODEL_PRESET_METADATA_KEY: invalid_value},
+        metadata={SESSION_LOCAL_PRESET_KEY: {"base_preset": invalid_value}},
     )
 
     with pytest.raises(ValueError, match="session model preset must be a non-empty string"):

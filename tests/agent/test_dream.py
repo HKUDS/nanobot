@@ -350,23 +350,23 @@ class TestEphemeralDirect:
         assert runtime is not None
         assert runtime.model == "dream-model"
         assert runtime.model_preset == "dream"
-        assert loop.model == "test-model"
-        assert loop.model_preset is None
+        assert loop.runtime_resolver.runtime.model == "test-model"
+        assert loop.runtime_resolver.model_preset is None
 
         # Dream stays pending when initial request exceeds context budget.
         loop_budget, _ = _make_loop(tmp_path / "budget")
         store = loop_budget.context.memory
         checkpoint = "[durable] Project knowledge.\n" * 500 + "TAIL: current decision"
         cursor = store.append_history(checkpoint)
-        loop_budget.provider.estimate_prompt_tokens.return_value = (100_000, "test-provider")
+        loop_budget.runtime_resolver.runtime.provider.estimate_prompt_tokens.return_value = (100_000, "test-provider")
 
         result = await run_dream(loop_budget, commit_prefix="dream: manual run")
         assert result.error and "context budget" in result.error
         assert store.get_last_dream_cursor() == 0
         assert store.read_unprocessed_history(0)[0]["cursor"] == cursor
-        measured = loop_budget.provider.estimate_prompt_tokens.call_args.args[0]
+        measured = loop_budget.runtime_resolver.runtime.provider.estimate_prompt_tokens.call_args.args[0]
         assert any("Read lines 1-1" in str(message.get("content")) for message in measured)
-        loop_budget.provider.chat_stream_with_retry.assert_not_awaited()
+        loop_budget.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_not_awaited()
 
     async def test_ephemeral_vs_normal_turn_flags_journal_and_snapshots(self, tmp_path):
         # Ephemeral turn sets ctx.ephemeral=True and leaves dream journal unchanged.
@@ -399,7 +399,7 @@ class TestEphemeralDirect:
         assert captured_norm.get("ephemeral") is False
         assert response is not None
         assert response.content == "done"
-        loop_norm.provider.chat_stream_with_retry.assert_awaited()
+        loop_norm.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_awaited()
 
         # Progress-only dream turn skips run transcript snapshots.
         snap_ws = tmp_path / "snapshots"
@@ -442,7 +442,7 @@ class TestEphemeralDirect:
     async def test_ephemeral_stop_reasons_and_recovered_tool_error(self, tmp_path):
         # Provider error reports stop_reason='error' and marks dream incomplete.
         loop_err, _ = _make_loop(tmp_path / "provider_error")
-        loop_err.provider.chat_stream_with_retry.return_value = LLMResponse(
+        loop_err.runtime_resolver.runtime.provider.chat_stream_with_retry.return_value = LLMResponse(
             content="provider error",
             finish_reason="error",
         )
@@ -455,7 +455,7 @@ class TestEphemeralDirect:
 
         # Completed response after a recoverable tool error is still a success.
         loop_ok, store_ok = _make_loop(tmp_path / "tool_error_recovered")
-        loop_ok.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        loop_ok.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=[
             LLMResponse(
                 content="trying an edit",
                 finish_reason="tool_calls",
@@ -482,7 +482,7 @@ class TestEphemeralDirect:
         assert resp is not None
         assert resp.metadata["_stop_reason"] == "completed"
         assert MemoryStore.dream_run_completed(resp) is True
-        second_request = loop_ok.provider.chat_stream_with_retry.await_args_list[1].kwargs["messages"]
+        second_request = loop_ok.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args_list[1].kwargs["messages"]
         tool_result = next(message for message in second_request if message["role"] == "tool")
         assert "Error" in tool_result["content"]
 

@@ -25,6 +25,7 @@ from nanobot.session.manager import (
 )
 from nanobot.session.snapshot_capacity import snapshot_capacity
 from nanobot.session.sqlite_store import SessionConflictError, SqliteSessionStore
+from nanobot.session.summary import session_summary_from_metadata
 from nanobot.session.types import PARENT_SESSION_KEY, SessionTypes
 from nanobot.utils.cancellation import shield_and_drain
 
@@ -1039,6 +1040,45 @@ class SessionState:
         return await self._execute(
             None, self._store.archived_keys, operation_name="archived_keys",
             write=False, barrier=False,
+        )
+
+    async def import_conversations(
+        self, source: SqliteSessionStore, keys: Mapping[str, str], *,
+        history_projection: Callable[[Session], list[HistoryFact]],
+    ) -> int:
+        """Copy a staged snapshot into fresh generations, never replacing a live session."""
+        def copy() -> int:
+            archived = set(source.archived_keys())
+            added = 0
+            for old, new in keys.items():
+                if self._store.read_version(new) is not None or self.peek_identity(new) is not None:
+                    continue
+                session = source.load(old)
+                if session is None:
+                    raise ValueError("Missing source conversation")
+                current = self._store.read_version(old)
+                if current and current[0] == session.generation:
+                    continue
+                # Do not inherit permissions, provider state, handles, or in-flight work.
+                title = session.metadata.get("title")
+                metadata: dict[str, Any] = {"title": title} if isinstance(title, str) else {}
+                if summary := session_summary_from_metadata(session.metadata, fallback_last_active=session.updated_at):
+                    metadata["_last_summary"] = summary
+                target = Session(
+                    key=new, messages=session.messages, created_at=session.created_at, updated_at=session.updated_at,
+                    metadata=metadata, last_consolidated=session.last_consolidated,
+                )
+                self._store.save(target)
+                facts = source.project_history(old, HistoryReader.all_facts) or history_projection(target)
+                if facts:
+                    self._store.append_history(new, facts, expected_generation=target.generation)
+                if old in archived:
+                    self._store.set_archived([new], True)
+                added += 1
+            return added
+
+        return await self._execute(
+            None, lambda: source.run_read(lambda: self._store.run_write(copy)), operation_name="import_conversations",
         )
 
     async def import_archives(self, keys: Sequence[str]) -> list[str]:

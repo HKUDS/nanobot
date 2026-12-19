@@ -181,7 +181,7 @@ describe("App layout", () => {
 
       await waitFor(() => expect(connectSpy).toHaveBeenCalled());
       const topBar = getTopBar();
-      fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
+      expect(within(topBar).queryByTestId("topbar-new-chat-button")).not.toBeInTheDocument();
       const heroTemporaryToggle = await within(topBar).findByRole("button", {
         name: "Temporary chat",
       });
@@ -209,10 +209,12 @@ describe("App layout", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
       await waitFor(() => expect(screen.getByRole("button", { name: "Switch directory" })).toHaveTextContent("docs"));
 
+      expect(screen.getByTestId("mission-control-view")).toBeInTheDocument();
       const temporaryToggle = screen.getByRole("button", { name: "Temporary chat" });
       expect(within(temporaryToggle).queryByText("Temporary chat")).not.toBeInTheDocument();
       fireEvent.click(temporaryToggle);
       expect(temporaryToggle).toHaveAttribute("aria-pressed", "true");
+      expect(screen.queryByTestId("mission-control-view")).not.toBeInTheDocument();
       expect(temporaryToggle).toHaveClass("icon-action");
       expect(within(temporaryToggle).getByTestId("temporary-chat-icon")).toHaveClass(
         "motion-safe:duration-150",
@@ -221,6 +223,7 @@ describe("App layout", () => {
       expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
       fireEvent.click(temporaryToggle);
       expect(temporaryToggle).toHaveAttribute("aria-pressed", "false");
+      expect(screen.getByTestId("mission-control-view")).toBeInTheDocument();
       expect(within(temporaryToggle).getByTestId("temporary-chat-icon")).toHaveClass(
         "motion-safe:duration-75",
         "text-current",
@@ -361,7 +364,7 @@ describe("App layout", () => {
       });
       await screen.findByRole("button", file);
       await archiveComposer(outcome === "expiry");
-      await act(async () => { fireEvent.click(screen.getByTestId("topbar-new-chat-button")); });
+      expect(screen.queryByTestId("topbar-new-chat-button")).not.toBeInTheDocument();
       expect(input()).toHaveValue("");
       expect(screen.queryByRole("button", file)).not.toBeInTheDocument();
       expect(archiveSessionsSpy).not.toHaveBeenCalled();
@@ -523,4 +526,126 @@ describe("App layout", () => {
       }
     }
   }, 30_000);
+
+  it("renders the real hero composer above embedded overview, syncs project tabs to draft workspace scope, and sends into a new chat", async () => {
+    const defaultScope: WorkspaceScopePayload = {
+      project_path: "/tmp/workspace",
+      project_name: "workspace",
+      access_mode: "restricted",
+      restrict_to_workspace: true,
+    };
+    const alphaScope: WorkspaceScopePayload = {
+      project_path: "/tmp/repo-alpha",
+      project_name: "repo-alpha",
+      access_mode: "restricted",
+      restrict_to_workspace: true,
+    };
+    const betaScope: WorkspaceScopePayload = {
+      project_path: "/tmp/repo-beta",
+      project_name: "repo-beta",
+      access_mode: "restricted",
+      restrict_to_workspace: true,
+    };
+    scenario.mockSessions = [
+      {
+        key: "websocket:alpha-1",
+        chatId: "alpha-1",
+        channel: "websocket",
+        title: "Alpha topic",
+        preview: "Alpha preview",
+        createdAt: "2026-04-02T09:50:00Z",
+        updatedAt: "2026-04-02T10:00:00Z",
+        workspaceScope: alphaScope,
+      },
+      {
+        key: "websocket:beta-1",
+        chatId: "beta-1",
+        channel: "websocket",
+        title: "Beta topic",
+        preview: "Beta preview",
+        createdAt: "2026-04-02T08:50:00Z",
+        updatedAt: "2026-04-02T09:00:00Z",
+        workspaceScope: betaScope,
+      },
+      {
+        key: "websocket:general-1",
+        chatId: "general-1",
+        channel: "websocket",
+        title: "General topic",
+        preview: "General preview",
+        createdAt: "2026-04-02T07:50:00Z",
+        updatedAt: "2026-04-02T08:00:00Z",
+        workspaceScope: defaultScope,
+      },
+      {
+        key: "telegram:dm:1",
+        chatId: "telegram:dm:1",
+        kind: "channel",
+        channel: "telegram",
+        title: "Telegram DM",
+        preview: "Channel ping",
+        createdAt: "2026-04-02T06:50:00Z",
+        updatedAt: "2026-04-02T07:00:00Z",
+      },
+    ];
+    mockFetchRoutes({
+      "/api/workspaces": {
+        schema_version: 1,
+        default_access_mode: "default",
+        default_scope: defaultScope,
+        controls: { can_change_project: true, can_browse_directories: true, can_resolve_project: true },
+      },
+    });
+    window.history.replaceState(null, "", "/#/overview");
+
+    render(<App />);
+
+    await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+    const overview = await screen.findByTestId("mission-control-view");
+    expect(getTopBar()).toHaveAttribute("data-topbar-overlay", "");
+    expect(screen.getByTestId("thread-welcome-layout")).toHaveAttribute("data-layout", "hero");
+    expect(screen.getByTestId("thread-hero-below-composer")).toContainElement(overview);
+
+    const workspaceButton = () => screen.getByRole("button", { name: "Switch directory" });
+    await waitFor(() => expect(workspaceButton()).toHaveTextContent("workspace"));
+
+    fireEvent.click(within(overview).getByRole("tab", { name: "repo-alpha" }));
+    await waitFor(() => expect(workspaceButton()).toHaveTextContent("repo-alpha"));
+
+    fireEvent.click(within(overview).getByRole("tab", { name: "Topics" }));
+    await waitFor(() => expect(workspaceButton()).toHaveTextContent("workspace"));
+
+    fireEvent.click(within(overview).getByRole("tab", { name: "repo-beta" }));
+    await waitFor(() => expect(workspaceButton()).toHaveTextContent("repo-beta"));
+
+    // Returning to All preserves the selected workspace scope.
+    fireEvent.click(within(overview).getByRole("tab", { name: "All" }));
+    expect(workspaceButton()).toHaveTextContent("repo-beta");
+
+    // Selecting a channel tab leaves the composer workspace scope untouched.
+    const telegramTab = within(overview).queryByRole("tab", { name: /Telegram/i });
+    if (telegramTab) {
+      fireEvent.click(telegramTab);
+      expect(workspaceButton()).toHaveTextContent("repo-beta");
+    }
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Message input" }), {
+      target: { value: "Ship hero overview" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    await waitFor(() => expect(createChatSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ project_path: "/tmp/repo-beta" }),
+    ));
+    await waitFor(() => expect(window.location.hash).toBe(`#/chat/${encodeURIComponent("websocket:chat-1")}`));
+    await waitFor(() => expect(sendMessageSpy).toHaveBeenCalledWith(
+      "chat-1",
+      "Ship hero overview",
+      undefined,
+      expect.objectContaining({
+        workspaceScope: expect.objectContaining({ project_path: "/tmp/repo-beta" }),
+      }),
+    ));
+    await waitFor(() => expect(screen.queryByTestId("mission-control-view")).not.toBeInTheDocument());
+  }, 25_000);
 });

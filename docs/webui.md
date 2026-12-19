@@ -72,7 +72,7 @@ The agent can name a saved topic once the task is clear, or rename it when you s
 - **Organize:** Use **Rename** in a topic's menu (or double-click its title) to edit a title inline. Renaming, archiving, and deleting update the list immediately. Use **Undo** on the notice to reverse an archive or cancel a pending deletion. If a topic has linked automations, review them before confirming deletion.
 - **Bulk actions:** Use a topic row's selection circle, `Cmd/Ctrl+Click`, or **More actions → Select stale 7d** to archive or delete multiple topics at once (press `Esc` to exit selection mode). Archived topics disappear from the ordinary list in every connected window. To bring one back, open **More actions → Archived** and restore it from its menu. Archiving keeps the conversation history and does not stop running tasks. If you archive a new topic before sending its first message, it disappears without an archived entry. This also works with unsent text or attachments. Choose **Undo** in the notification to get the topic and its draft back. In a split view, archiving a conversation removes just its pane from the group. The remaining panes stay open.
 - **Delete with undo:** Deleting a topic hides it with an 8-second **Undo** window. Topics with linked automations pause for confirmation in the toast before starting the undo countdown.
-- **Navigate long conversations:** Use the message rail on wide screens or prompt-summary search in the header to jump directly to earlier messages. Scroll past the top (or pull down on touch devices) to load older history.
+- **Navigate long conversations:** Press `Cmd/Ctrl+F` or open message navigation to search questions and replies in the current conversation, including older messages you haven’t loaded. Select a result to jump to it. Leave the search empty to browse your questions, or use the message rail on wide screens. Scroll past the top (or pull down on touch devices) to load older history. `Cmd/Ctrl+K` searches across conversations.
 
 ### Edit a sent message
 
@@ -222,6 +222,8 @@ The **Automations** view lets you switch between Tasks and Calendar views, filte
 Create automations from the topic where you want replies delivered. Local triggers need a message each time they run, so copy their `nanobot trigger ...` command instead of using "Run now". See [Automations](./automations.md) for the complete guide.
 
 ## Settings and Updates
+
+In the desktop app, open **Settings → System → Local data → Choose source** to copy data from another local nanobot installation. Only new chats are selected by default. You can also copy model settings and API keys if you have not configured a model yet. The current installation and sources with nothing new are excluded, including when you choose a folder manually. Browser tabs and remote connections do not offer this action.
 
 Saving settings does not restart the gateway or disconnect your chat. Run limits apply to newly started work; web search, fetching, and image generation can pick up changes without restarting nanobot. If a setting still needs a restart (for example, a new gateway port or freshly installed channel dependencies), restart when convenient. You can keep using unrelated channels and settings in the meantime. Reverting a pending configuration change clears its notice. Editing the same runtime fields in the gateway’s configuration file uses the same rules.
 

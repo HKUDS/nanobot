@@ -30,7 +30,12 @@ from nanobot.session.manager import (
 from nanobot.session.model_selection import SESSION_MODEL_KEYS, SessionModelPreset
 from nanobot.session.sqlite_archive import decode_object as _object
 from nanobot.session.summary import is_summary_checkpoint
-from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY
+from nanobot.session.types import (
+    CONVERSATION,
+    PARENT_SESSION_KEY,
+    PRESET_DRAFT_METADATA_KEY,
+    SESSION_TYPE_KEY,
+)
 
 _CHECKPOINT = "runtime_checkpoint"
 _INPUTS = ("pending_user_followups",)
@@ -278,6 +283,35 @@ class SqliteSessionStore:
             self._local.connection = None
             if owned:
                 connection.close()
+
+    def inspect_import(self, snapshot: SqliteSessionStore | None = None) -> list[sqlite3.Row]:
+        """Inspect a foreign database without initializing it. Stage the same WAL snapshot on request."""
+        sidecars = [Path(str(self.path) + suffix) for suffix in ("-wal", "-shm", "-journal")]
+        if any(path.is_symlink() for path in [self.path, *sidecars]) or not self.path.is_file():
+            raise ValueError("Invalid session database")
+        # A clean, closed WAL database must not acquire new sidecars during discovery.
+        options = "mode=ro" if any(path.exists() for path in sidecars) else "mode=ro&immutable=1"
+        with closing(sqlite3.connect(f"{self.path.as_uri()}?{options}", uri=True, timeout=1)) as db:
+            db.row_factory = sqlite3.Row
+            db.execute("BEGIN")
+            if not _schema_version(db):
+                raise ValueError("Unknown session database")
+            rows = db.execute(f"""
+                SELECT sessions.key, generation, sessions.revision, updated_at,
+                       history_heads.revision AS display_revision, session_archives.archived_at,
+                       (json_type(metadata, '$.{SESSION_TYPE_KEY}') IS NULL OR
+                        json_extract(metadata, '$.{SESSION_TYPE_KEY}') = ?) AS conversation,
+                       json_extract(metadata, '$.{PRESET_DRAFT_METADATA_KEY}') AS draft
+                FROM sessions
+                LEFT JOIN history_heads ON history_heads.session_key = sessions.key
+                LEFT JOIN session_archives ON session_archives.key = sessions.key
+                ORDER BY sessions.key
+            """, (CONVERSATION.name,)).fetchall()
+            if snapshot is not None:
+                with closing(sqlite3.connect(snapshot.path)) as target:
+                    db.backup(target)
+                snapshot.initialize()
+            return rows
 
     def initialize(self) -> None:
         """Initialize or upgrade the SQLite schema."""

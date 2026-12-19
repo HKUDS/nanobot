@@ -1,4 +1,22 @@
 {
+  "profileImport": {
+    "other": "Outras fontes",
+    "section": "Dados locais",
+    "skipped": "Já existem: {{total}}",
+    "source": "Origem dos dados",
+    "saved": "Importação concluída.",
+    "title": "Importar dados do nanobot",
+    "summary": "Copie conversas ou configurações de modelos deste computador.",
+    "chooseSource": "Escolher origem",
+    "action": "Importar",
+    "hint": "Escolha um perfil confiável do nanobot. Os dados existentes serão mantidos.",
+    "chats": "Conversas: {{total}}",
+    "models": "Configurações dos modelos e chaves de API",
+    "browse": "Escolher pasta de dados",
+    "empty": "Não há dados para importar. Escolha a pasta que contém config.json.",
+    "done": "Importação concluída. Novas conversas: {{total}}.",
+    "failed": "A importação não foi concluída. Atualize e tente novamente."
+  },
   "updates": {
     "guide": {
       "entry": "Atualizar via {{method}}",
@@ -2471,6 +2489,13 @@
       "checkingCurrentTime": "Verificando hora",
       "checkedCurrentTime": "Hora verificada",
       "checkCurrentTimeFailed": "Falha ao verificar hora",
+      "waitingTime": "Aguardando",
+      "waitedTime": "Aguardou",
+      "waitTimeFailed": "Falha na espera",
+      "waitRemaining": "Restam {{duration}}",
+      "waitInterrupted": "Espera interrompida",
+      "waitInterruptedDetail": "Aguardou {{actual}} de {{target}}, interrompido por nova mensagem",
+      "waitInterruptibleHint": "Envie uma mensagem para continuar antes",
       "runningCommand": "Executando",
       "ranCommand": "Comando",
       "commandFailed": "Falha no comando",
@@ -2546,7 +2571,6 @@
     "fileEditPreparing": "Preparando a edição do arquivo",
     "openLink": "Abrir link: {{label}}",
     "automationSourceFallback": "Automação",
-    "automationTriggered": "Acionada automaticamente",
     "addQuote": "Adicionar citação e continuar lendo",
     "quoteCount": "Citações ({{count}})",
     "quoteUnavailable": "Trecho original indisponível",
@@ -2596,6 +2620,7 @@
       "cli": "Executando {{name}}",
       "parallel": "Executando em paralelo",
       "image": "Gerando imagem",
+      "waiting": "Aguardando",
       "working": "Processando"
     },
     "activityStopped": "Parado",

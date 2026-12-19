@@ -308,7 +308,9 @@ describe("ThreadShell", () => {
       });
       expect(screen.getByText("Default")).toBeInTheDocument();
       const actions = await findSideActions("Reply from the actual provider");
-      expect(within(actions).getByRole("button", { name: /fallback model.*backup/i })).toHaveTextContent("backup");
+      const fallbackBadge = within(actions).getByRole("button", { name: /fallback model.*backup/i });
+      expect(fallbackBadge).toBeVisible();
+      expect(fallbackBadge).not.toHaveTextContent("backup");
       await resetThreadSubtest();
     }
 

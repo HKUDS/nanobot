@@ -1,4 +1,22 @@
 {
+  "profileImport": {
+    "other": "Nguồn khác",
+    "section": "Dữ liệu cục bộ",
+    "skipped": "Đã có: {{total}}",
+    "source": "Nguồn dữ liệu",
+    "saved": "Đã nhập xong.",
+    "title": "Nhập dữ liệu nanobot",
+    "summary": "Sao chép lịch sử trò chuyện hoặc cài đặt mô hình từ máy tính này.",
+    "chooseSource": "Chọn nguồn",
+    "action": "Nhập",
+    "hint": "Chọn hồ sơ nanobot đáng tin cậy. Dữ liệu hiện có sẽ được giữ nguyên.",
+    "chats": "Cuộc trò chuyện: {{total}}",
+    "models": "Cài đặt mô hình và khóa API",
+    "browse": "Chọn thư mục dữ liệu",
+    "empty": "Không có dữ liệu để nhập. Chọn thư mục chứa config.json.",
+    "done": "Đã nhập xong. Số cuộc trò chuyện mới: {{total}}.",
+    "failed": "Chưa nhập xong. Hãy làm mới rồi thử lại."
+  },
   "updates": {
     "guide": {
       "entry": "Cập nhật qua {{method}}",
@@ -2515,6 +2533,13 @@
       "checkingCurrentTime": "Đang xem giờ",
       "checkedCurrentTime": "Đã xem giờ",
       "checkCurrentTimeFailed": "Xem giờ thất bại",
+      "waitingTime": "Đang chờ",
+      "waitedTime": "Đã chờ",
+      "waitTimeFailed": "Chờ thất bại",
+      "waitRemaining": "Còn {{duration}}",
+      "waitInterrupted": "Chờ bị gián đoạn",
+      "waitInterruptedDetail": "Đã chờ {{actual}} trên {{target}}, dừng sớm do tin nhắn mới",
+      "waitInterruptibleHint": "Gửi tin nhắn để tiếp tục sớm hơn",
       "runningCommand": "Đang chạy",
       "ranCommand": "Lệnh",
       "commandFailed": "Lệnh thất bại",
@@ -2582,7 +2607,6 @@
     "cliActivityRanOne": "{{name}}",
     "cliActivityFailedOne": "{{name}} thất bại",
     "automationSourceFallback": "Tự động hóa",
-    "automationTriggered": "Tự động kích hoạt",
     "activityLive": {
       "thinking": "Đang suy nghĩ",
       "reading": "Đang đọc",
@@ -2596,6 +2620,7 @@
       "cli": "Đang chạy {{name}}",
       "parallel": "Đang chạy song song",
       "image": "Đang tạo ảnh",
+      "waiting": "Đang chờ",
       "working": "Đang xử lý"
     },
     "activityStopped": "Đã dừng",

@@ -1,4 +1,22 @@
 {
+  "profileImport": {
+    "other": "Autres sources",
+    "section": "Données locales",
+    "skipped": "Déjà présents : {{total}}",
+    "source": "Source des données",
+    "saved": "Import terminé.",
+    "title": "Importer des données nanobot",
+    "summary": "Copiez les discussions ou les réglages des modèles de cet ordinateur.",
+    "chooseSource": "Choisir la source",
+    "action": "Importer",
+    "hint": "Choisissez un profil nanobot de confiance. Les données existantes seront conservées.",
+    "chats": "Conversations : {{total}}",
+    "models": "Paramètres des modèles et clés API",
+    "browse": "Choisir un dossier",
+    "empty": "Aucune donnée à importer. Choisissez le dossier contenant config.json.",
+    "done": "Import terminé. Nouvelles conversations : {{total}}.",
+    "failed": "Import incomplet. Actualisez la liste et réessayez."
+  },
   "updates": {
     "guide": {
       "entry": "Mettre à jour via {{method}}",
@@ -2515,6 +2533,13 @@
       "checkingCurrentTime": "Vérification de l’heure",
       "checkedCurrentTime": "Heure vérifiée",
       "checkCurrentTimeFailed": "Échec vérification heure",
+      "waitingTime": "En attente",
+      "waitedTime": "Attendu",
+      "waitTimeFailed": "Échec de l’attente",
+      "waitRemaining": "{{duration}} restantes",
+      "waitInterrupted": "Attente interrompue",
+      "waitInterruptedDetail": "Attendu {{actual}} sur {{target}}, interrompu par un nouveau message",
+      "waitInterruptibleHint": "Envoyez un message pour reprendre plus tôt",
       "runningCommand": "Exécution",
       "ranCommand": "Commande",
       "commandFailed": "Échec commande",
@@ -2582,7 +2607,6 @@
     "cliActivityRanOne": "{{name}}",
     "cliActivityFailedOne": "{{name}} a échoué",
     "automationSourceFallback": "Automatisation",
-    "automationTriggered": "Déclenché automatiquement",
     "activityLive": {
       "thinking": "Réflexion",
       "reading": "Lecture",
@@ -2596,6 +2620,7 @@
       "cli": "Exécution de {{name}}",
       "parallel": "Exécution parallèle",
       "image": "Génération d’image",
+      "waiting": "En attente",
       "working": "En cours"
     },
     "activityStopped": "Arrêté",

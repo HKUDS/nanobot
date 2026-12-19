@@ -41,7 +41,9 @@ def _init_repo(root: Path):
 def test_path_classification_policy_union_fixtures_and_worker_archive(tmp_path):
     existing_cases = [
         ("docs/releasing.md", set()),
+        ("ICONS.md", set()),
         ("webui/README.md", set()),
+        ("webui/COMPONENTS.md", set()),
         ("README.md", {"docker"}),
         ("Dockerfile", {"docker"}),
         ("deploy/entrypoint.sh", {"docker"}),

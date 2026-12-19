@@ -1,4 +1,22 @@
 {
+  "profileImport": {
+    "other": "מקורות נוספים",
+    "section": "נתונים מקומיים",
+    "skipped": "כבר קיימים: {{total}}",
+    "source": "מקור נתונים",
+    "saved": "הייבוא הושלם.",
+    "title": "ייבוא נתוני nanobot",
+    "summary": "ניתן להעתיק מהמחשב הזה שיחות או הגדרות מודלים.",
+    "chooseSource": "בחירת מקור",
+    "action": "ייבוא",
+    "hint": "יש לבחור פרופיל nanobot מהימן. הנתונים הקיימים יישמרו.",
+    "chats": "שיחות: {{total}}",
+    "models": "הגדרות מודלים ומפתחות API",
+    "browse": "בחירת תיקיית נתונים",
+    "empty": "אין נתונים לייבוא. יש לבחור את התיקייה שבה נמצא config.json.",
+    "done": "הייבוא הושלם. שיחות חדשות: {{total}}.",
+    "failed": "הייבוא לא הושלם. יש לרענן ולנסות שוב."
+  },
   "updates": {
     "guide": {
       "entry": "עדכון דרך {{method}}",
@@ -2475,6 +2493,13 @@
       "checkingCurrentTime": "בודק שעה",
       "checkedCurrentTime": "נבדקה שעה",
       "checkCurrentTimeFailed": "בדיקת שעה נכשלה",
+      "waitingTime": "ממתין",
+      "waitedTime": "המתין",
+      "waitTimeFailed": "ההמתנה נכשלה",
+      "waitRemaining": "נותרו {{duration}}",
+      "waitInterrupted": "ההמתנה הופסקה",
+      "waitInterruptedDetail": "המתין {{actual}} מתוך {{target}}, הופסק בעקבות הודעה חדשה",
+      "waitInterruptibleHint": "שלח הודעה כדי להמשיך מוקדם יותר",
       "runningCommand": "מריץ",
       "ranCommand": "פקודה",
       "commandFailed": "הפקודה נכשלה",
@@ -2551,7 +2576,6 @@
     "fileEditPreparing": "מכין את עריכת הקובץ",
     "openLink": "פתיחת קישור: {{label}}",
     "automationSourceFallback": "אוטומציה",
-    "automationTriggered": "מופעל אוטומטית",
     "addQuote": "הוספת ציטוט והמשך קריאה",
     "quoteCount": "ציטוטים ({{count}})",
     "quoteUnavailable": "הקטע המקורי אינו זמין",
@@ -2601,6 +2625,7 @@
       "cli": "מריץ {{name}}",
       "parallel": "מריץ במקביל",
       "image": "יוצר תמונה",
+      "waiting": "ממתין",
       "working": "מעבד"
     },
     "activityStopped": "נעצר",

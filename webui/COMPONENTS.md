@@ -46,7 +46,7 @@ For channels without a brand mark, set `presentation.icon` to an icon from `src/
 | `src/components/remote/` | Host selection and connection interfaces | Host switcher, pairing and remote connections |
 | `src/components/pairing/` | Chat-channel pairing requests, approval lifecycle, and code input | `ChannelPairingProvider`, `PairingCodePopup` |
 | `src/components/workbench/` | Pane layout and its interaction model | `PaneWorkbench` |
-| `src/icons/` | Bespoke nanobot icon system (`16×16` and `24×24` SVGs and React components) | `index.tsx`, `factory.tsx`, `svg/*.svg` |
+| `src/icons/` | Bespoke nanobot icon system (`16×16` and `24×24` SVGs and React components; see [ICONS.md](../ICONS.md)) | `index.tsx`, `factory.tsx`, `svg/*.svg` |
 | `src/components/icons/` | Stateful animated icon wrappers | `ThemeToggleIcon.tsx` |
 | `nanobot/channels/<channel>/webui/` | Channel-owned screens, components, and translations | Feishu assistants, Linear setup, Weixin connection |
 

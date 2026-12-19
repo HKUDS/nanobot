@@ -32,7 +32,6 @@ html[data-custom-background] [data-workspace-topbar] {
 }
 
 /* Soften scrolled content at the 12px overlap below the transparent top bar. */
-html[data-custom-background] [data-testid="mission-control-view"],
 html[data-custom-background] [data-settings-scrollport] {
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, transparent 2px, #000 16px);
   mask-image: linear-gradient(to bottom, transparent 0, transparent 2px, #000 16px);
@@ -43,18 +42,6 @@ html[data-custom-background] [data-settings-scrollport] {
     --thread-top-clearance: 4px;
     --thread-top-fade-height: 18px;
   }
-}
-
-/* Keep the Overview tab header invisible at rest, then frost it once rows scroll underneath. */
-html[data-custom-background] [data-mission-header] {
-  background-color: transparent;
-  transition: background-color 160ms ease-out;
-}
-
-html[data-custom-background] [data-mission-header][data-scrolled] {
-  background-color: hsl(var(--background) / 0.72);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
 }
 
 html[data-custom-background] .settings-group:not(:where(.liquid-glass-modal *)),
@@ -97,9 +84,7 @@ html[data-custom-background] aside.bg-settings-surface {
     background-color: hsl(var(--settings-canvas));
   }
 
-  html[data-custom-background] [data-workspace-topbar],
-  html[data-custom-background] [data-mission-header],
-  html[data-custom-background] [data-mission-header][data-scrolled] {
+  html[data-custom-background] [data-workspace-topbar] {
     background-color: hsl(var(--background));
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -123,7 +108,6 @@ html[data-custom-background] aside.bg-settings-surface {
     backdrop-filter: none;
   }
 
-  html[data-custom-background] [data-testid="mission-control-view"],
   html[data-custom-background] [data-settings-scrollport] {
     -webkit-mask-image: none;
     mask-image: none;
@@ -140,8 +124,6 @@ html[data-custom-background] aside.bg-settings-surface {
   }
 
   html[data-custom-background] [data-workspace-topbar],
-  html[data-custom-background] [data-mission-header],
-  html[data-custom-background] [data-mission-header][data-scrolled],
   html[data-custom-background] .settings-group:not(:where(.liquid-glass-modal *)),
   html[data-custom-background] .bg-settings-surface,
   html[data-custom-background] aside.bg-settings-surface,

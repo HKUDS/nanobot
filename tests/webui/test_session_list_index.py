@@ -22,7 +22,7 @@ from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY
 from nanobot.session.automation_turns import AUTOMATION_HISTORY_META, CRON_HISTORY_META
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META
 from nanobot.session.manager import SessionManager
-from nanobot.session.model_selection import SESSION_MODEL_PRESET_METADATA_KEY
+from nanobot.session.model_selection import SESSION_LOCAL_PRESET_KEY, SessionModelPreset
 from nanobot.session.recovery import RECOVERY_METADATA_KEY
 from nanobot.session.types import SESSION_TYPE_KEY, SessionType
 from nanobot.webui import session_identity
@@ -74,7 +74,7 @@ def test_webui_session_list_cache_projection_and_exact_metadata_keys(tmp_path: P
     cached_dir.mkdir()
     manager = SessionManager(cached_dir)
     session = manager.get_or_create("websocket:indexed")
-    session.metadata[SESSION_MODEL_PRESET_METADATA_KEY] = "fast"
+    session.metadata.update(SessionModelPreset("fast").metadata_update())
     session.add_message("user", "indexed preview")
     manager.save(session)
     assert list_webui_sessions(manager)[0]["preview"] == "indexed preview"
@@ -94,7 +94,7 @@ def test_webui_session_list_cache_projection_and_exact_metadata_keys(tmp_path: P
     projected_dir.mkdir()
     projected_manager = SessionManager(projected_dir)
     key = "websocket:projected"
-    public_fields = {WORKSPACE_SCOPE_METADATA_KEY: None, SESSION_MODEL_PRESET_METADATA_KEY: "fast"}
+    public_fields = {WORKSPACE_SCOPE_METADATA_KEY: None, **SessionModelPreset("fast").metadata_update()}
     channel_key = "telegram:projected"
     for session_key in (key, channel_key, "cli:foreign"):
         item = projected_manager.get_or_create(session_key)
@@ -122,7 +122,7 @@ def test_webui_session_list_cache_projection_and_exact_metadata_keys(tmp_path: P
     exact_store = exact_manager._store
     ext_session = exact_manager.get_or_create("websocket:extension")
     ext_session.metadata = {
-        SESSION_MODEL_PRESET_METADATA_KEY + "\0extension": "not-a-preset",
+        SESSION_LOCAL_PRESET_KEY + "\0extension": {"base_preset": "not-a-preset", "overrides": {}},
         SESSION_TYPE_KEY + "\0extension": "custom-extension",
         "session_handle\0extension": "other",
         "session_handle": "luma",
@@ -137,7 +137,7 @@ def test_webui_session_list_cache_projection_and_exact_metadata_keys(tmp_path: P
     header, = exact_store.list_handle_metadata()
     assert header["metadata"] == {"session_handle": "luma", SESSION_TYPE_KEY: "conversation"}
 
-    exact_manager.update_session_metadata(ext_session.key, {SESSION_MODEL_PRESET_METADATA_KEY: "real"})
+    exact_manager.update_session_metadata(ext_session.key, SessionModelPreset("real").metadata_update())
     row, = session_list_index.list_webui_sessions(
         exact_manager, exact_store.list_webui_metadata(key_patterns=patterns, keys=[ext_session.key]),
     )
@@ -149,7 +149,7 @@ def test_webui_session_list_metadata_fields_mutations_and_validation(tmp_path: P
     rename_dir.mkdir()
     manager = SessionManager(rename_dir)
     renamed = manager.get_or_create("websocket:renamed-preset")
-    renamed.metadata[SESSION_MODEL_PRESET_METADATA_KEY] = "openai"
+    renamed.metadata.update(SessionModelPreset("openai").metadata_update())
     renamed.add_message("user", "hello")
     manager.save(renamed)
     assert list_webui_sessions(manager)[0]["model_preset"] == "openai"
@@ -214,7 +214,7 @@ def test_webui_session_list_metadata_fields_mutations_and_validation(tmp_path: P
     invalid_manager = SessionManager(invalid_dir)
     bad = invalid_manager.get_or_create("websocket:custom-metadata")
     bad.metadata["model_preset"] = 7
-    bad.metadata[SESSION_MODEL_PRESET_METADATA_KEY] = {"invalid": True}
+    bad.metadata[SESSION_LOCAL_PRESET_KEY] = {"base_preset": {"invalid": True}}
     bad.add_message("user", "custom metadata")
     invalid_manager.save(bad)
     with pytest.raises(ValueError, match="session model preset must be a non-empty string"):

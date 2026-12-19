@@ -126,7 +126,7 @@ function projectHistoryWindow(pages: HistoryPage[]): NonNullable<PromptHistoryNa
 
 /** Browsing pages never replace the canonical latest page or live turn state. */
 export function usePromptHistory(key: string | null, version: number, messages: UIMessage[], generation?: string | null,
-  searchTarget?: SearchMessageTarget): PromptHistoryNavigation {
+  selection?: SearchMessageTarget): PromptHistoryNavigation & { openSearch: (hit: SearchMessageTarget) => void } {
   const { t, i18n } = useTranslation();
   const { client, getToken, webuiCapabilities } = useClient();
   const enabled = !!key && webuiCapabilities.includes("webui.prompt-navigation.v1");
@@ -369,8 +369,7 @@ export function usePromptHistory(key: string | null, version: number, messages: 
   // refreshes must not replay it or steal the viewport from the reader.
   const searchContext = useRef({ messages, read, generation });
   searchContext.current = { messages, read, generation };
-  useEffect(() => {
-    if (!searchTarget) return;
+  const openSearch = useCallback((searchTarget: SearchMessageTarget) => {
     cancel();
     const open = () => {
       activeSearch.current = { target: searchTarget, open };
@@ -395,11 +394,16 @@ export function usePromptHistory(key: string | null, version: number, messages: 
       }
     };
     open();
+  }, [key, cancel, publishPages]);
+
+  useEffect(() => {
+    if (!selection) return;
+    openSearch(selection);
     return () => {
-      if (activeSearch.current?.target === searchTarget) cancel();
-      else setTarget(current => current?.search ? null : current);
+      if (activeSearch.current?.target === selection) cancel();
+      else if (!activeSearch.current) setTarget(current => current?.search ? null : current);
     };
-  }, [key, client, searchTarget, cancel, publishPages]);
+  }, [client, selection, cancel, openSearch]);
 
   const first = pages[0]?.body.page;
   const last = pages[pages.length - 1]?.body.page;
@@ -473,6 +477,7 @@ export function usePromptHistory(key: string | null, version: number, messages: 
     operation: resolvedOperation,
     error: resolvedError,
     searchRetryable,
+    openSearch,
     cancel,
     latest,
     expandTraceDetail,
@@ -488,6 +493,7 @@ export function usePromptHistory(key: string | null, version: number, messages: 
     resolvedOperation,
     resolvedError,
     searchRetryable,
+    openSearch,
     cancel,
     latest,
     expandTraceDetail,

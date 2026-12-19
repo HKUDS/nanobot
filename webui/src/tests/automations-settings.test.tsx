@@ -357,7 +357,7 @@ describe("Automation task list and detail sheet", () => {
     const title = within(styledDialog).getByRole("heading", { name: task.name });
     expect(title).toHaveClass("text-lg", "font-medium", "leading-snug");
     expect(title).not.toHaveClass("text-[22px]");
-    expect(within(styledDialog).getByRole("button", { name: "Close" })).toHaveClass("rounded-full", "h-7", "w-7");
+    expect(within(styledDialog).getByRole("button", { name: "Close" })).toHaveClass("rounded-full", "h-8", "w-8");
     expect(within(styledDialog).queryByText("Last run")).not.toBeInTheDocument();
     const styledDetails = within(styledDialog).getByRole("button", { name: "Task information" });
     expect(styledDetails.parentElement).not.toHaveClass("border-t");

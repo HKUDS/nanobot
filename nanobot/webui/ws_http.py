@@ -429,6 +429,7 @@ class GatewayHTTPHandler:
         self.ingress = ingress
         self.workspaces = workspaces
         self.settings = settings
+        self._local_profiles = None
         from nanobot.webui.remote_instances import RemoteInstances
 
         self.remote_instances = RemoteInstances(
@@ -472,10 +473,13 @@ class GatewayHTTPHandler:
             mcp_oauth_redirect_uri=self._mcp_oauth_redirect_uri,
         )
 
-    def gateway_identity(self) -> dict[str, object]:
+    def gateway_identity(self, *, can_import_profile: bool = False) -> dict[str, object]:
         from nanobot.webui.client_contract import gateway_identity
 
-        return gateway_identity(self.tokens.instance_id, can_stop_gateway=self.request_gateway_stop is not None)
+        return gateway_identity(
+            self.tokens.instance_id, can_stop_gateway=self.request_gateway_stop is not None,
+            can_import_profile=can_import_profile,
+        )
 
     def check_api_token(self, request: WsRequest) -> bool:
         if getattr(request, "_nanobot_trusted_proxy_authenticated", False):
@@ -525,6 +529,8 @@ class GatewayHTTPHandler:
                 if (direct := self._DIRECT_MUTATIONS.get(action)) is not None:
                     return await direct.dispatch(self, connection, headers, payload, params)
                 kind, _, operation = action.partition(".")
+                if kind == "profile_import" and operation in {"preview", "apply"}:
+                    return await self._import_profile(connection, operation, payload)
                 if kind == "remote" and operation in _REMOTE_MUTATION_ACTIONS:
                     return await self._mutate_remote_instances(connection, headers, operation, payload)
                 if kind == "automation" and operation in _AUTOMATION_MUTATION_ACTIONS:
@@ -536,6 +542,35 @@ class GatewayHTTPHandler:
         except RuntimeMaintenanceError:
             return MutationResult.failure(503, "Gateway update is being verified. Retry shortly.")
         return MutationResult.failure(404, "unknown WebUI mutation action")
+
+    def allow_profile_import(self, connection: Any, headers: Headers | None = None) -> bool:
+        from nanobot.installation_receipt import is_desktop_install
+
+        if headers is None:
+            headers = getattr(getattr(connection, "request", None), "headers", None) or Headers()
+        return (
+            self.session_manager is not None
+            and any(token.startswith("nanobot-window/") for token in _case_insensitive_header(headers, "User-Agent").split())
+            and self._allow_local_access(connection, headers)
+            and not _is_trusted_proxy_authenticated_request(connection, headers, self.config)
+            and is_desktop_install()
+        )
+
+    async def _import_profile(self, connection: Any, operation: str, payload: dict[str, Any]) -> MutationResult:
+        if not self.allow_profile_import(connection) or self.session_manager is None:
+            return MutationResult.failure(403, "access_denied")
+        from nanobot.webui.profile_import import LocalProfiles
+
+        if self._local_profiles is None:
+            self._local_profiles = LocalProfiles(self.session_manager, self.settings.config)
+        try:
+            result = await self._local_profiles.request(operation, payload)
+            if result.get("models") and self.settings.refresh_runtime_config:
+                self.settings.refresh_runtime_config()
+            return MutationResult.success(result)
+        except Exception:
+            # Files and config validation errors can contain private paths and credentials.
+            return MutationResult.failure(409, "profile_import_failed")
 
     def _is_webui_mutation_path(self, path: str) -> bool:
         if path.startswith("/api/remote-instances/"):
@@ -751,11 +786,11 @@ class GatewayHTTPHandler:
             elif not is_local_browser:
                 return _http_error(403, "bootstrap is localhost-only")
 
-        terminal = self.gateway_identity()
         if terminal_probe:
             # Capability probing does not allocate credentials or acquire client leases.
-            return _http_json_response(terminal, extra_headers=_NO_STORE_HEADERS)
+            return _http_json_response(self.gateway_identity(), extra_headers=_NO_STORE_HEADERS)
 
+        terminal = self.gateway_identity(can_import_profile=self.allow_profile_import(connection, request.headers))
         if is_proxy_authenticated:
             model_name = await asyncio.to_thread(
                 _resolve_bootstrap_model_name,
@@ -1352,10 +1387,7 @@ class GatewayHTTPHandler:
             decoded_key, history=history, include_model_requests=include_model_requests,
             augment_user_media=lambda paths, local: self.media.augment_transcript_user_media(paths, local, session_key=decoded_key),
             augment_assistant_media=lambda paths, urls: self.media.augment_transcript_media(paths, urls, session_key=decoded_key),
-            augment_assistant_text=lambda text: self.media.rewrite_local_markdown_images(
-                text,
-                workspace_path=scope.project_path,
-            ),
+            augment_assistant_text=self.media.rewrite_local_markdown_images,
             session_messages_loader=lambda: self._read_session_messages(decoded_key),
             session_version_loader=lambda: source_version,
             active_turn_started_at=active_turn_started_at,

@@ -36,6 +36,8 @@ export interface ToolProgressEvent {
   arguments?: unknown
   result?: unknown
   error?: unknown
+  started_at_ms?: number
+  elapsed_ms?: number
   files?: unknown[]
   embeds?: unknown[]
 }

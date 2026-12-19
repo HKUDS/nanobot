@@ -1,4 +1,22 @@
 {
+  "profileImport": {
+    "other": "其他来源",
+    "section": "本机数据",
+    "skipped": "已存在 {{total}} 个对话，将跳过",
+    "source": "数据来源",
+    "saved": "导入完成。",
+    "title": "导入 nanobot 数据",
+    "summary": "从本机复制历史对话或模型配置。",
+    "chooseSource": "选择来源",
+    "action": "导入",
+    "hint": "请选择可信的 nanobot 数据来源。原数据保留，已有内容不会被覆盖。",
+    "chats": "历史对话（{{total}}）",
+    "models": "模型配置和 API 密钥",
+    "browse": "选择数据文件夹",
+    "empty": "未找到可导入的数据。请选择包含 config.json 的文件夹。",
+    "done": "已导入，新增 {{total}} 个对话。",
+    "failed": "导入未完成，请刷新后重试。"
+  },
   "updates": {
     "guide": {
       "entry": "通过{{method}}更新",
@@ -2330,6 +2348,7 @@
       "cli": "运行 {{name}}",
       "parallel": "并行执行",
       "image": "生成图片",
+      "waiting": "等待中",
       "working": "执行中"
     },
     "agentActivity": {
@@ -2482,9 +2501,16 @@
       "working": "执行中",
       "completedStep": "完成",
       "stepFailed": "执行失败",
-      "checkingCurrentTime": "获取时间",
-      "checkedCurrentTime": "获取时间",
-      "checkCurrentTimeFailed": "获取时间失败",
+      "checkingCurrentTime": "查看时间",
+      "checkedCurrentTime": "查看时间",
+      "checkCurrentTimeFailed": "查看时间失败",
+      "waitingTime": "等待",
+      "waitedTime": "等待",
+      "waitTimeFailed": "等待失败",
+      "waitRemaining": "剩余 {{duration}}",
+      "waitInterrupted": "等待中断",
+      "waitInterruptedDetail": "已等待 {{actual}} / {{target}} 收到新消息中断",
+      "waitInterruptibleHint": "发送新消息可提前继续",
       "runningCommand": "运行命令",
       "ranCommand": "命令",
       "commandFailed": "执行失败",
@@ -2571,7 +2597,6 @@
     "fileEditPreparing": "准备编辑文件",
     "openLink": "打开链接：{{label}}",
     "automationSourceFallback": "自动化",
-    "automationTriggered": "自动触发",
     "addQuote": "加入引用，继续阅读",
     "quoteCount": "已引用 {{count}} 处",
     "quoteUnavailable": "暂时找不到原文",

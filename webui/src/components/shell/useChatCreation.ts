@@ -55,7 +55,7 @@ export function useChatCreation({
         view: "chat",
         activeKey: key,
         settingsSection: "overview",
-      }, { animate: false });
+      }, { animate: false, preserveTransition: Boolean(onAssigned) });
       if (scope) {
         setWorkspaceOverrides((current) => ({
           ...current,

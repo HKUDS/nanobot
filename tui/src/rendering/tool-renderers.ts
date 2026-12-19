@@ -17,6 +17,8 @@ export function mergeToolEvent(
     arguments: next.arguments ?? previous.arguments,
     result: next.result ?? previous.result,
     error: next.error ?? previous.error,
+    started_at_ms: next.started_at_ms ?? previous.started_at_ms,
+    elapsed_ms: next.elapsed_ms ?? previous.elapsed_ms,
   }
 }
 
@@ -31,15 +33,23 @@ export function renderToolEvent(
   const result = record(event.result)
   const detail = phase === "error"
     ? compact(event.error)
-    : toolDetail(name, args, result, options)
-  return `  ${marker} ${toolLabel(name, phase, args)}${detail ? `  ${detail}` : ""}`
+    : toolDetail(name, phase, args, result, event, options)
+  return `  ${marker} ${toolLabel(name, phase, args, event.result)}${detail ? `  ${detail}` : ""}`
 }
 
 function toolLabel(
   name: string,
   phase: string,
   args: Record<string, unknown>,
+  rawResult: unknown,
 ): string {
+  if (name === "clock") {
+    if (clockSleepSeconds(args) > 0) {
+      if (phase === "end" && isClockInterrupted(rawResult)) return "Wait interrupted"
+      return phase === "end" ? "Waited" : phase === "error" ? "Wait failed" : "Waiting"
+    }
+    return phase === "end" ? "Checked time" : phase === "error" ? "Check time failed" : "Checking time"
+  }
   if (/^(?:exec|exec_command|shell|run_command)$/u.test(name)) {
     const command = compact(args.command ?? args.cmd)
     if (/(?:^|\s)(?:pytest|ruff|pyright|basedpyright|cargo\s+test|go\s+test|(?:bun|npm|pnpm|yarn)(?:\s+run)?\s+test)(?:\s|$)/iu.test(command)) {
@@ -61,10 +71,13 @@ function toolLabel(
 
 function toolDetail(
   name: string,
+  phase: string,
   args: Record<string, unknown>,
   result: Record<string, unknown>,
+  event: ToolProgressEvent,
   options: ToolRenderOptions,
 ): string {
+  if (name === "clock") return formatClockDetail(phase, args, event)
   if (/^(?:exec|exec_command|shell|run_command)$/u.test(name)) {
     return compact(args.command ?? args.cmd ?? result.output)
   }
@@ -88,6 +101,41 @@ function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown>
     : {}
+}
+
+function clockSleepSeconds(args: Record<string, unknown>): number {
+  const value = args.sleep_seconds
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : 0
+}
+
+function isClockInterrupted(rawResult: unknown): boolean {
+  return typeof rawResult === "string" && rawResult.trim().startsWith("Interrupted by pending input at ")
+}
+
+function formatClockDuration(seconds: number): string {
+  const clamped = Math.max(0, Math.round(seconds))
+  if (clamped < 60) return `${clamped}s`
+  if (clamped < 3600) return clamped % 60 ? `${Math.floor(clamped / 60)}m ${clamped % 60}s` : `${Math.floor(clamped / 60)}m`
+  const rem = Math.floor((clamped % 3600) / 60)
+  return rem ? `${Math.floor(clamped / 3600)}h ${rem}m` : `${Math.floor(clamped / 3600)}h`
+}
+
+function formatClockDetail(phase: string, args: Record<string, unknown>, event: ToolProgressEvent): string {
+  const sleep = clockSleepSeconds(args)
+  if (sleep <= 0) {
+    if (typeof event.result !== "string") return ""
+    const match = /(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2}) UTC$/u.exec(event.result.trim())
+    if (!match) return ""
+    const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5]), Number(match[6])))
+    return Number.isNaN(date.getTime())
+      ? ""
+      : [date.getHours(), date.getMinutes(), date.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":")
+  }
+  if (phase === "end" && isClockInterrupted(event.result) && typeof event.elapsed_ms === "number") {
+    const ms = Math.max(0, event.elapsed_ms)
+    return ms > 0 && ms < 1000 ? `${Math.max(0.1, Math.round(ms / 100) / 10)}s` : formatClockDuration(ms / 1000)
+  }
+  return formatClockDuration(sleep)
 }
 
 function compact(value: unknown, limit = 88): string {
