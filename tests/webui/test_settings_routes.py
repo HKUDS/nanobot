@@ -21,6 +21,7 @@ from nanobot.config.schema import MCPServerConfig
 from nanobot.runtime_admission import RuntimeBusyError
 from nanobot.webui.http_utils import http_json_response
 from nanobot.webui.mcp_presets_api import custom_mcp_action
+from nanobot.webui.settings_apply import SettingsApplyState
 from nanobot.webui.settings_contracts import MutationParams
 from nanobot.webui.settings_routes import (
     _SETTINGS_MUTATION_PATHS,
@@ -36,6 +37,7 @@ def _router(
     *,
     authorized: bool = True,
     config_path: Path | None = None,
+    apply_state: SettingsApplyState | None = None,
     mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None = None,
     mcp_reload: Callable[[], Awaitable[dict[str, object]]] | None = None,
     mcp_apply_proxy: Callable[[str, str], None] | None = None,
@@ -46,6 +48,7 @@ def _router(
     return WebUISettingsRouter(
         settings=WebUISettingsServices.create(
             config_path or get_config_path(),
+            apply_state=apply_state,
             rename_model_preset=rename_model_preset,
             refresh_runtime_config=refresh_runtime_config,
         ),
@@ -846,6 +849,30 @@ async def test_automatic_model_api_read_resolves_drafts_without_saving_or_probin
         assert json.loads(response.body) == {"provider": provider, "api": expected}
         assert config_path.read_bytes() == before
         assert WebUISettingsRouter.is_mutation_path(route) is False
+
+
+@pytest.mark.asyncio
+async def test_delete_preset_keeps_dream_settings_in_sync(tmp_path: Path) -> None:
+    from nanobot.config.live_settings import SettingsStore
+    from nanobot.config.loader import load_config, save_config
+    from nanobot.config.schema import Config, ModelPresetConfig
+
+    path = tmp_path / "config.json"
+    config = Config()
+    config.model_presets = {name: ModelPresetConfig(model="gpt-4o-mini") for name in ("spare", "dream")}
+    config.agents.defaults.dream.model_override = "dream"
+    save_config(config, path)
+    store = SettingsStore.from_defaults(config.agents.defaults)
+    router = _router(config_path=path, apply_state=SettingsApplyState(config, store.apply_config))
+
+    for name, expected in (("spare", "dream"), ("dream", None)):
+        request = _mutation_request("/api/settings/model-configurations/delete", {"name": name})
+        response = await _mutate(router, request)
+        assert response.status_code == 200
+        saved = load_config(path)
+        assert name not in saved.model_presets
+        assert saved.agents.defaults.dream.model_override == expected
+        assert store.current.dream_model_preset == expected
 
 
 @pytest.mark.asyncio
