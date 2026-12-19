@@ -1,7 +1,6 @@
 import { createThreadProjectionState, type ThreadProjectionState } from "./thread-event-projection";
 import type { UIMessage } from "./types";
 
-/** Resumable, memory-only state. Visible rows alone are not a projection cursor. */
 export interface ThreadCheckpoint {
   projection: ThreadProjectionState;
   sideChannelTurnIds: Set<string>;

@@ -35,7 +35,6 @@ interface EditorContext {
   confirm?: (sourceMissing: boolean) => void;
 }
 
-// Typing updates only the editor, not the transcript or its memoized message rows.
 const Actions = createContext<EditActions | null>(null);
 const Editor = createContext<EditorContext | null>(null);
 export function useMessageEditing(scope?: string | null) {
@@ -54,7 +53,6 @@ function textRestriction(text: string): string | null {
   return null;
 }
 
-/** Deliberately separate from Composer drafts, attachments and waiting input. */
 export function MessageEditingProvider({ chatId, busy, enabled, historyVersion, lastMessage, refreshHistory, onBegin, children }: {
   chatId: string | null;
   historyVersion: number;
@@ -103,7 +101,7 @@ export function MessageEditingProvider({ chatId, busy, enabled, historyVersion, 
   const review = draft?.reviewAfter;
   useLayoutEffect(() => {
     if (!review || historyVersion <= review.version) return;
-    const notice = beginAttempt(); // Dismiss the refresh notice even when the transcript is unchanged.
+    const notice = beginAttempt();
     const previous = review.lastMessage;
     if (previous?.turnId !== lastMessage?.turnId || previous?.role !== lastMessage?.role || previous?.content !== lastMessage?.content) {
       notice.show?.({ tone: "info", message: t("message.editErrors.edit_history_changed") });
@@ -179,7 +177,6 @@ function EditInput({ sourceMissing }: { sourceMissing: boolean }) {
   if (!editing?.draft) return null;
   const { draft, change, cancel, confirm } = editing;
   return <div className="relative min-w-[1ch] [text-autospace:no-autospace]">
-      {/* Let literal text size the bubble, including an empty trailing line. */}
       <div aria-hidden className="invisible">{draft.text + "\u200b"}</div>
       <textarea ref={input} aria-label={t("message.editMessage")} value={draft.text}
         aria-describedby={`edit-feedback-${draft.turnId}`} aria-invalid={!!draft.fieldError}

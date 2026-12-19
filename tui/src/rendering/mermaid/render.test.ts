@@ -12,7 +12,6 @@ import { SOURCE_LIMIT, type DiagramInput } from "./types"
 const input: DiagramInput = {
   source: "graph TD\n A[中文：开始处理长标签] --> B{检查数据}\n B -->|通过| C[完成]",
   width: 800, scale: 2,
-  // macOS must discover its system-managed font location, not use a test override.
   fonts: process.platform === "darwin" ? undefined : {
     regular: { path: "C:/Windows/Fonts/msyh.ttc", postscriptName: "MicrosoftYaHei" },
     bold: { path: "C:/Windows/Fonts/msyhbd.ttc", postscriptName: "MicrosoftYaHei-Bold" },

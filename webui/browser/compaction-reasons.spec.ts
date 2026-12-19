@@ -54,7 +54,6 @@ for (const [groupName, localeGroup] of [
           });
         });
         await page.goto("/browser/fixture.html?case=answer-order");
-        // The fixture is lazy-loaded; check the socket after the chat has mounted.
         const chat = page.getByRole("main");
         await chat.waitFor();
         await expect.poll(() => attached.has("answer-order")).toBe(true);

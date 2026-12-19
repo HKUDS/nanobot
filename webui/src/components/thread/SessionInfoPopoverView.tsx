@@ -72,7 +72,6 @@ export function SessionInfoPopoverView({ jobs: allJobs, loading, loadFailed, now
   const [open, setOpen] = useState(false);
   const escapeFocus = useOverlayEscapeFocus();
   const [inspectedJob, setInspectedJob] = useState<SessionAutomationJob | null>(null);
-  // Keep requested dialogs mounted through their close and focus-restoration lifecycle.
   const [dialogsRequested, setDialogsRequested] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const [actionKey, setActionKey] = useState<string | null>(null);

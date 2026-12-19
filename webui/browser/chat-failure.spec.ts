@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 
 async function openChatFailure(page: Page, query = "") {
   await page.goto(`/browser/fixture.html?case=chat-failure${query}`);
-  // The fixture imports its components and initializes i18n before React mounts.
   await page.getByRole("main").waitFor({ state: "visible" });
 }
 

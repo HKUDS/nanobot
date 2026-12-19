@@ -1,6 +1,5 @@
 import type { AutomationsPayload, MarketplaceSkillSummary, SettingsPayload } from "./types";
 
-// Keep only the last successful read of each view, never editable settings or search results.
 interface SettingsRevisits {
   usage?: {
     day: string;

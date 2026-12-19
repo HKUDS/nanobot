@@ -144,20 +144,17 @@ describe("Token usage loading", () => {
     expect(container.querySelector('[data-usage-studio-skeleton="loading"]')).toBeInTheDocument();
     expect(screen.queryByText("Usage data is unavailable.")).not.toBeInTheDocument();
 
-    // First fetch fails -> static placeholder + persistent error toast with Retry.
     resolveFirst({ ok: false, status: 503, json: async () => ({}) } as Response);
     await settle();
     expect(container.querySelector('[data-usage-studio-skeleton="static"]')).toBeInTheDocument();
     expect(container.querySelector('[aria-busy="true"]')).toBeNull();
     expect(screen.getByRole("alert")).toHaveTextContent("Usage data is unavailable.");
 
-    // Silent 5s background poll still fails -> keeps calm static placeholder and toast without pulsing.
     await act(async () => vi.advanceTimersByTimeAsync(5000));
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(container.querySelector('[data-usage-studio-skeleton="static"]')).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Usage data is unavailable.");
 
-    // Manual Retry shows loading skeleton while pending, then renders live studio on success.
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(container.querySelector('[data-usage-studio-skeleton="loading"]')).toBeInTheDocument();
@@ -188,12 +185,10 @@ describe("Token usage loading", () => {
     expect(container.querySelector('[data-usage-card-skeleton="static"]')).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Usage data is unavailable.");
 
-    // Dismissing the overview toast falls back to the quiet unavailable state inside the card.
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Usage data is unavailable.");
 
-    // Subsequent background poll recovers automatically.
     await act(async () => vi.advanceTimersByTimeAsync(5000));
     expect(screen.getByRole("status")).toHaveTextContent("No token usage in the last 30 days.");
   });

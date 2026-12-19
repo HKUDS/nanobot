@@ -66,8 +66,6 @@ describe("sidebar selection highlight geometry", () => {
     expect(highlight).toHaveStyle({ left: "0px", top: "0px", width: "256.25px", height: "32px", transform: "translate3d(8px, 40px, 0)" });
     paint();
 
-    // After initial placement, every observer update changes the animation's
-    // destination rather than waiting for a pointer-up or resize-end event.
     rerender(<Harness activeId="first" targetByRef={targetByRef} />);
     width = 300;
     act(() => resizes.at(-1)?.());
@@ -150,7 +148,6 @@ describe("sidebar selection highlight geometry", () => {
     expect(highlight.style.transitionProperty).toBe("none");
     expect(highlight).toHaveStyle({ transform: "translate3d(8px, 40px, 0)", opacity: "1" });
 
-    // Pre-paint sibling layout adjustment keeps transition suppressed until the first frame paints.
     firstTop = 68.5;
     rerender(<Harness activeId="first" targetByRef={targetByRef} tick={1} />);
     expect(highlight.style.transitionProperty).toBe("none");
@@ -159,13 +156,11 @@ describe("sidebar selection highlight geometry", () => {
     expect(highlight.style.transitionProperty).not.toBe("none");
 
     cancelFrame.mockClear();
-    // 50 unrelated parent rerenders (25 batched in one frame + 25 across frames) must not recreate observers.
     for (let tick = 2; tick <= 26; tick += 1) {
       rerender(<Harness activeId="first" targetByRef={targetByRef} tick={tick} />);
     }
     expect(frames.size).toBe(1);
     expect(cancelFrame).not.toHaveBeenCalled();
-    // Even with the exact same (container, target) DOM nodes, a sibling offset shift is picked up on paint.
     firstTop = 76.5;
     paint();
     expect(highlight).toHaveStyle({ transform: "translate3d(8px, 56px, 0)" });
@@ -182,7 +177,6 @@ describe("sidebar selection highlight geometry", () => {
     expect(resizeAddCalls).toBe(1);
     expect(resizeRemoveCalls).toBe(0);
 
-    // Switching targets reuses the single ResizeObserver and window resize subscription.
     const firstButton = screen.getByRole("button", { name: "First" });
     const secondButton = screen.getByRole("button", { name: "Second" });
     rerender(<Harness activeId="second" targetByRef={targetByRef} tick={52} />);
@@ -194,7 +188,6 @@ describe("sidebar selection highlight geometry", () => {
     expect(resizeRemoveCalls).toBe(0);
     expect(highlight).toHaveStyle({ transform: "translate3d(24px, 80px, 0)" });
 
-    // Hiding detaches active observations; re-showing reuses the same observer and suppresses transition once.
     rerender(<Harness activeId={null} targetByRef={targetByRef} tick={53} />);
     expect(disconnect).toHaveBeenCalledTimes(1);
     expect(resizeRemoveCalls).toBe(1);
@@ -206,7 +199,6 @@ describe("sidebar selection highlight geometry", () => {
     paint();
     expect(highlight.style.transitionProperty).not.toBe("none");
 
-    // Zero-size target (e.g. responsive hidden sidebar) hides until a window resize reveals it.
     width = 0;
     act(() => { window.dispatchEvent(new Event("resize")); });
     paint();
@@ -223,7 +215,6 @@ describe("sidebar selection highlight geometry", () => {
     expect(disconnect).toHaveBeenCalledTimes(2);
     expect(resizeRemoveCalls).toBe(2);
 
-    // StrictMode mount-unmount-remount cycle re-establishes tracking cleanly.
     const strict = render(<StrictMode><Harness activeId="first" targetByRef={targetByRef} /></StrictMode>);
     expect(screen.getByTestId("test-selection-highlight")).toHaveStyle({ opacity: "1", transform: "translate3d(8px, 56px, 0)" });
     strict.unmount();

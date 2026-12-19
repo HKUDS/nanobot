@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import { BookOpen, ExternalLink, MessageCircle } from "@/icons";
 import { SettingsGroup } from "@/components/settings/shared/SettingsControls";
 
-/** Official GitHub Invertocat mark (kept outside the custom icon set). */
 function GithubMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" className={className}>

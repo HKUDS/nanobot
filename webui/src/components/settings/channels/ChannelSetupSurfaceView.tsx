@@ -73,7 +73,6 @@ export function ChannelSetupSurfaceView({
   const { t } = useTranslation();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   const mode = setup.mode ?? "credentials";
-  // Keep feedback's footprint so blur-save updates cannot move the close target mid-click.
   const lastNotice = useRef(notice);
   if (notice) lastNotice.current = notice;
   const [advancedVisible, setAdvancedVisible] = useState(advancedOpen);

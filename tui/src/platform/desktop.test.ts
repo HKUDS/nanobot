@@ -9,7 +9,6 @@ const connection = {
   wsToken: "test-ws-secret", apiToken: "test-api-secret",
 }
 function source(value: unknown = connection, exitCode = 0) {
-  // This test helper uses synthetic values only. Production passes no tokens in argv.
   const script = `const input = JSON.parse(await Bun.stdin.text());
     if (input.instanceId !== ${JSON.stringify(instanceId)} || input.gatewayId !== ${JSON.stringify(gatewayId)}) process.exit(9);
     process.stdout.write(${JSON.stringify(JSON.stringify(value))}); process.exit(${exitCode});`

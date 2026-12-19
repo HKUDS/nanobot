@@ -7,12 +7,10 @@ type Slot = "activeSessions" | "thread";
 
 export function gatewayScope(wsUrl: string, gatewayId?: string) {
   const url = new URL(wsUrl, window.location.href);
-  // Loopback proxies rotate their private socket path independently of the gateway.
   if (gatewayId && url.pathname.startsWith("/remote-session/")) return `remote:${gatewayId}`;
   return `${url.protocol}//${url.host}${url.pathname}`;
 }
 
-/** Created after authenticated bootstrap. Retired clients cannot overwrite a successor's slots. */
 export class ReloadCache {
   private readonly prefix: string;
   private active = true;

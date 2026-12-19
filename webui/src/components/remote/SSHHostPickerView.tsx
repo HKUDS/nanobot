@@ -36,9 +36,6 @@ export function SSHHostPickerView({ disabled, value, imported, suggestions = tru
   const list = useRef<HTMLDivElement>(null);
   const data = suggestions ? discovery : null;
   const matched = (data?.hosts ?? []).filter(({ host }) => host.toLowerCase().includes(value.trim().toLowerCase()));
-  // A user recovering from a failed user@IP connection may select a custom
-  // config containing an alias. Keep that alias discoverable without asking
-  // them to know it already or silently replacing the address they entered.
   const hosts = matched.length || !customConfig ? matched : (data?.hosts ?? []);
   const hintKey = imported ? "remote.commandImported" : suggestions ? "remote.commandHint" : "remote.addressHint";
   return <div className="space-y-2.5">

@@ -1,8 +1,6 @@
 ------------------------- MODULE RevisedTurnSync -------------------------
 EXTENDS TurnSync
 
-\* Current fixed-mount completion and content-coverage transitions.
-\* TurnSync supplies only the shared server, wire and ledger state.
 CONSTANT IncludeFragments
 
 VARIABLES snapshotIsFragment, probeTurn, bufferedProbe, lateProbe,
@@ -19,7 +17,6 @@ revisedVars == <<vars, extraVars>>
 RevisedInit ==
     /\ Init
     /\ snapshotIsFragment = FALSE
-    \* One arbitrary content identity is sufficient to test either A or B.
     /\ probeTurn \in Turns
     /\ bufferedProbe = "absent"
     /\ lateProbe = "none"
@@ -66,9 +63,6 @@ RevisedCapture ==
        completions, observed \in SUBSET Turns :
         RevisedCaptureWith(fragment, pending, activeId, completions, observed)
 
-\* Recovery may begin during either executing turn with either observed owner.
-\* New recovery after both server turns finish is excluded by the
-\* no-future-work liveness scope.
 RevisedStartAnonymousRecovery ==
     /\ connected /\ latest \in Turns
     /\ (\E t \in Turns : server[t] = "running")
@@ -82,8 +76,6 @@ RevisedStartAnonymousRecovery ==
                    snapshotObserved, snapshotPending, learned, collateral, partialRecoveryPreserved>>
     /\ UNCHANGED extraVars
 
-\* A buffered content token represents a pending delta/message/stream_end,
-\* not a lifecycle status. It has already reached the client before this read.
 BufferProbe ==
     /\ ~Mounted /\ connected /\ probeTurn \in open
     /\ bufferedProbe = "absent" /\ probeTurn \notin fenced
@@ -98,8 +90,6 @@ BufferProbe ==
                    contentLost, lifecycleOnlyPreserved, mountedFragmentPreserved,
                    activeSnapshotNotAdopted, cacheBeforeNotification, cached, effectsOrder>>
 
-\* ClientRunLedger.applyObservation: closed activity/progress is forwarded;
-\* fenced activity is dropped. Neither branch can reopen lifecycle ownership.
 ReceiveLateProbe ==
     /\ connected /\ probeTurn \in closed /\ lateProbe = "none"
     /\ lateProbe' = IF probeTurn \in fenced THEN "dropped" ELSE "forwarded"
@@ -114,17 +104,11 @@ ReceiveLateProbe ==
                    lifecycleOnlyPreserved, mountedFragmentPreserved,
                    activeSnapshotNotAdopted, cacheBeforeNotification, cached, effectsOrder>>
 
-\* For full pages, accepted abstracts owner.accept(). For fragments it means
-\* the owner has admitted/joined the fragment AND exposed its completed IDs.
-\* A staged fragment may return true from owner.accept() with no such handoff;
-\* that case takes accepted=FALSE here. No fragment-bridging liveness is assumed.
 RevisedProcessWithAcceptance(accepted) ==
     /\ readPhase = "ready" /\ connected
     /\ accepted \in BOOLEAN
     /\ LET completed == snapshotCompleted
            represented == latest # None /\ latest \in completed
-           \* Completion IDs are supplied; observed IDs alone cannot settle an
-           \* open candidate owner. Preflight is evaluated BEFORE settlement.
            canApply == open \subseteq completed /\
                        (generation = requestGeneration \/ represented)
            explicit == requestTurn # None /\ requestTurn \in completed
@@ -133,8 +117,6 @@ RevisedProcessWithAcceptance(accepted) ==
                        (requestTurn = None \/ explicit \/ requestTurn \in snapshotObserved) /\
                        canApply
            fragmentReady == snapshotIsFragment /\ (~Mounted \/ accepted)
-           \* Mounted full-page reconciliation is intentionally unchanged:
-           \* rejection/partial adoption still calls fenceCanonicalCompletedTurns.
            fullAccept == ~snapshotIsFragment /\
                          (IF Mounted THEN accepted /\ ~snapshotPending /\ canApply
                                      ELSE canCache /\ idleSnapshot)
@@ -151,8 +133,6 @@ RevisedProcessWithAcceptance(accepted) ==
                            THEN "pruned" ELSE bufferedProbe
            lifecycleOnly == lifecyclePath /\ ~wholeFence
            didCache == IF snapshotIsFragment THEN canApply ELSE ~Mounted /\ canCache
-           \* Order models synchronous cache publication preceding run-status
-           \* callbacks; it is not a second asynchronous HTTP/WS transition.
            order == (IF didCache THEN <<"cache">> ELSE <<>>) \o
                     (IF lifecyclePath THEN <<"lifecycle">> ELSE <<>>) \o
                     (IF wholeFence THEN <<"fence">> ELSE <<>>) \o
@@ -163,8 +143,6 @@ RevisedProcessWithAcceptance(accepted) ==
           /\ fenced' = nextFenced
           /\ clock' = nextClock
           /\ anonymous' = nextAnonymous
-          \* A mounted rejected/staged fragment has not yet handed completion
-          \* identities to the ledger. Full pages retain the original invariant.
           /\ learned' = learned \cup (IF ~snapshotIsFragment \/ fragmentReady THEN completed ELSE {})
           /\ collateral' = ((open \ completed) \ nextOpen) \cup
                  (IF latest # None /\ latest \notin completed /\ clock = latest /\ nextClock # clock

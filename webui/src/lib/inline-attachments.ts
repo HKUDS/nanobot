@@ -2,7 +2,6 @@ import { attachmentLabelRanges, attachmentReferences, type LocalAttachment } fro
 import { replaceTextRange, type TextRange } from "../../../packages/client-events/text-edit";
 import type { UIMediaAttachment } from "./types";
 
-/** Only a successful path inspection creates a reference. The path identifies an already attached file, never a read request. */
 export interface AttachmentAnchor extends TextRange { path: string }
 export interface AnchoredDraft { value: string; anchors: AttachmentAnchor[] }
 interface Item { kind?: LocalAttachment["kind"]; name?: string; local?: LocalAttachment }
@@ -13,7 +12,6 @@ export function readAnchors(value: unknown): AttachmentAnchor[] {
     && typeof r.path === "string") : [];
 }
 
-/** Text and its verified attachment positions change together, including on native edits. */
 export function replaceRange(draft: AnchoredDraft, range: TextRange, insert: string | LocalAttachment, caret?: number) {
   const { start, end } = range;
   const text = typeof insert === "string" ? insert : insert.name;
@@ -45,7 +43,6 @@ export function attachmentCaption(text: string, refs: readonly AttachmentAnchor[
 export interface SentAttachmentRange { start: number; end: number; name: string; label: string; target: string }
 export type LinkedAttachment = UIMediaAttachment & { referenceId?: string };
 
-/** Resolve each occurrence once for both the sentence and its focusable media tile. */
 export function linkMessageAttachments(text: string, media: UIMediaAttachment[], id: string) {
   const ranges: SentAttachmentRange[] = [];
   if (!media.length || !text.includes("[")) return { media, ranges };

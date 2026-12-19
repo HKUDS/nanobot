@@ -16,7 +16,6 @@ import {
   type CapabilityMentionSegment,
 } from "@/lib/composer-mention-text";
 
-// Paint-only weight keeps the native textarea's regular-width caret and wrapping in sync.
 const COMPOSER_BRAND_NAME_CLASS = "[-webkit-text-stroke:0.4px_currentColor]";
 
 export function capabilityInitials(app: Pick<CliAppInfo, "name" | "display_name">): string {

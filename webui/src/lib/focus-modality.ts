@@ -51,7 +51,6 @@ interface InstalledModality {
 
 const installedDocuments = new WeakMap<Document, InstalledModality>();
 
-/** Custom-painted controls use the same navigation intent as styled DOM controls. */
 export function hasKeyboardFocusIntent(doc: Document): boolean {
   return doc.documentElement.dataset.focusModality === "keyboard";
 }
@@ -60,19 +59,10 @@ export function hasTouchFocusIntent(doc: Document): boolean {
   return installedDocuments.get(doc)?.lastPointerWasTouch === true && !hasKeyboardFocusIntent(doc);
 }
 
-/** Mark a keyboard action handled by a control outside the shared navigation keys. */
 export function markKeyboardFocus(doc: Document): void {
   doc.documentElement.dataset.focusModality = "keyboard";
 }
 
-/**
- * Track whether the user is navigating by keyboard or pointer on `html[data-focus-modality]`.
- *
- * Browsers widen native `:focus-visible` on any keyboard event (such as holding Shift while
- * clicking, Shift + wheel scrolling, pressing Escape, or triggering shortcuts). Gating focus
- * indicators on explicit keyboard navigation keys prevents stray focus outlines during pointer
- * workflows while keeping full keyboard accessibility.
- */
 export function installFocusModality(doc: Document = document): () => void {
   const existing = installedDocuments.get(doc);
   if (existing) {
@@ -95,7 +85,6 @@ export function installFocusModality(doc: Document = document): () => void {
 
   const setPointer = (event: Event) => {
     root.dataset.focusModality = "pointer";
-    // A tap can also dispatch a compatibility mousedown before focus is restored.
     if (event.type === "touchstart") entry.lastPointerWasTouch = true;
     else if ("pointerType" in event) entry.lastPointerWasTouch = event.pointerType === "touch";
   };

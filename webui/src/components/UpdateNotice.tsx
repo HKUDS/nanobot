@@ -14,7 +14,6 @@ export function UpdateNotice({ version, collapsed = false, placement = "sidebar"
   placement?: "sidebar" | "topbar";
   onOpen: () => void;
   onDismiss: () => void;
-  /** Opens the host's update confirmation, never installs from the entry itself. */
   onRequestUpdate?: () => void;
   installationMethod?: UpdateMethod | null;
 }) {

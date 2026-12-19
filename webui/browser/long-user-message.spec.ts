@@ -13,7 +13,6 @@ for (const theme of ["light", "dark"] as const) {
         const parts = el.querySelectorAll(".user-message-stack-sheet, [data-user-message-pull-tab]");
         const colors = () => Array.from(parts, part => getComputedStyle(part).backgroundColor);
         const themed = colors();
-        // Isolate the message color from the style's changes to the page background.
         el.style.setProperty("--style-message", "initial");
         const plain = colors();
         el.style.removeProperty("--style-message");
@@ -133,7 +132,6 @@ for (const theme of ["light", "dark"] as const) {
           }, collapsedMetrics.sheet2Bottom);
         }).toBe(true);
 
-        // Equal CSS fills can still paint differently if the tab covers the upper sheet's shadow.
         const sheet = await stack.locator(".user-message-stack-sheet-second").screenshot({ scale: "css" });
         const [paper, tab] = await page.evaluate(async (png) => {
           const image = new Image();
@@ -155,7 +153,6 @@ for (const theme of ["light", "dark"] as const) {
       }
 
       await toggle.click();
-      // Read the first layout after the click, without polling through a height transition.
       const heightError = await longBubble.evaluate((el) => {
         const clip = el.querySelector<HTMLElement>("[data-user-message-clip]")!;
         const stackEl = el.querySelector<HTMLElement>("[data-user-message-stack]")!;
@@ -222,7 +219,6 @@ test("copies full user message text while collapsed and anchors scroll when coll
     });
   }).toBeLessThan(2);
 
-  // Scroll the expanded bubble's top above the viewport, then collapse from the bottom toggle.
   await page.evaluate(() => {
     const scroller = document.querySelector<HTMLElement>("[data-testid='thread-message-region']")!;
     const pill = document.querySelector<HTMLElement>("[data-user-prompt-id='long-user'] [data-user-message-body]")!;

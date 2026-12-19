@@ -89,14 +89,10 @@ const EMPTY_MCP_PRESETS: McpPresetInfo[] = [];
 
 interface AgentActivityClusterProps {
   messages: UIMessage[];
-  /** True while the session turn is still running (drives live verb + header sheen). */
   isTurnStreaming: boolean;
   hasBodyBelow: boolean;
-  /** Terminal outcome when a turn ended before producing an answer after this activity. */
   outcome?: "stopped";
-  /** Persisted end-to-end turn latency from the assistant answer, used for history replay. */
   turnLatencyMs?: number;
-  /** User turn start timestamp for live activity before the first trace/reasoning row. */
   startedAtMs?: number;
   retryStatus?: RetryStatus | null;
   cliApps?: CliAppInfo[];
@@ -104,7 +100,6 @@ interface AgentActivityClusterProps {
   traceDetailScope?: string | null;
   onLoadTraceDetails?: (refs: string[]) => void | Promise<void>;
   onOpenFilePreview?: (path: string) => void;
-  /** Optional controlled expansion state (used by dev gallery / tests). */
   expanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
 }
@@ -173,7 +168,6 @@ function FoldedAgentActivity({
   const pluginIcons = payload?.plugin_server_icons;
   const mcpPresetsByName = useMemo(() => {
     const servers = new Map<string, McpServer>();
-    // Use the gateway's tool-name alphabet; a settings card can group multiple servers.
     const wireName = (name: string) => name.replace(/[^a-zA-Z0-9-]+/g, "_");
     for (const preset of activityPresets) {
       if (preset.source !== "agent-plugin") servers.set(wireName(preset.name), {
@@ -631,7 +625,6 @@ function formatActivityDuration(ms: number): string {
   return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
 }
 
-/** Render the latest step from the unified trajectory graph for the collapsed live preview wheel. */
 function latestTrajectoryPreview(
   rows: TrajectoryRow[],
   mcpPresetsByName: Map<string, McpServer>,
@@ -1034,7 +1027,6 @@ function fileEditCallKey(edit: UIFileEdit): string {
   return `${edit.tool}|${edit.path}`;
 }
 
-/** A lifecycle update replaces an attempt, not a file. Anchor each row at its first attempt. */
 function summarizeFileEditsByMessage(
   messages: UIMessage[],
   active: boolean,
@@ -1061,8 +1053,6 @@ function summarizeFileEditsByMessage(
     const last = history[history.length - 1];
     const successes = history.filter((edit) => edit.status === "done");
     const success = successes.at(-1);
-    // Older saved turns only have per-call patches. Never add them up or show
-    // the last patch as if it described the entire turn.
     const net = success?.turn_diff !== undefined ? success.turn_diff
       : successes.length > 1 ? null : success;
     const result = net ?? (success ? undefined : last);

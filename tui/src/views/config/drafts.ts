@@ -41,7 +41,6 @@ export function providerDraftFromRow(provider: SettingsProvider): ProviderDraft 
     displayName: provider.label,
     apiKey: "",
     apiKeyEdited: false,
-    // Pre-fill local provider default API base so accepting defaults persists it cleanly.
     apiBase: provider.apiBase ?? (provider.isLocal ? provider.defaultApiBase ?? "" : ""),
     thinkingStyle: provider.thinkingStyle ?? "",
     region: provider.region ?? "",

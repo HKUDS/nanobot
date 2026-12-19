@@ -15,7 +15,6 @@ export function describeTimezones({ locale, zones, at }: TimezoneRequest) {
       detail = label(locale, "longGeneric") ?? zone;
       offset = (label("en", "longOffset") ?? "").replace("GMT", "UTC");
     } catch {
-      // Keep aliases accepted by the gateway even if this browser cannot format them.
       detail = zone;
     }
     const searchable = `${zone.replaceAll("_", " ")} ${zone} ${detail} ${offset}`.toLocaleLowerCase(locale);

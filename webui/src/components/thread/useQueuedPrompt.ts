@@ -226,15 +226,12 @@ function storeQueuedPrompt(storageKey: string, prompt: QueuedPrompt | null): voi
       window.localStorage.removeItem(storageKey);
       return;
     }
-    // Retain the v1 array shape so existing queued drafts remain readable.
     window.localStorage.setItem(storageKey, JSON.stringify([prompt]));
   } catch {
     // localStorage persistence is a convenience; the in-memory draft still works.
   }
 }
 
-// Delivery can outlive the composer while attachments upload. Only mounted or
-// sending topics need a live store. The browser owns persistence and page expiry.
 const queuedPromptStores = new Map<string, { owner: QueuedGuidance; store: WaitingPromptStore<QueuedPrompt> }>();
 
 function queuedPromptStoreFor(
@@ -274,7 +271,6 @@ function expireQueuedPromptAuthorization(): void {
   for (const { store } of queuedPromptStores.values()) store.pause();
 }
 
-// Saved content survives a page's lifetime; permission to execute it does not.
 if (typeof window !== "undefined") {
   window.addEventListener("pagehide", expireQueuedPromptAuthorization);
   document.addEventListener("freeze", expireQueuedPromptAuthorization);
@@ -328,7 +324,6 @@ interface QueuedPromptDelivery {
   onSendAttempt: () => void;
 }
 
-// Composer supplies draft content and UI feedback, not persistence or execution permission.
 export function useQueuedPrompt(
   pendingQueueKey: string | null,
   { isStreaming, activeTurnId, completedTurnIds = EMPTY_COMPLETED_TURN_IDS }: WaitingRun,
@@ -354,7 +349,6 @@ export function useQueuedPrompt(
   const queueIdentity = pendingQueueKey ?? (temporaryChatId ? `temporary:${temporaryChatId}` : null);
   const previousKey = useRef(queueIdentity);
 
-  // Prepare the complete message without publishing it, for validation or return to the editor.
   const collect = useCallback((content: QueuedPromptContent): QueuedPrompt => {
     queuedPromptCounterRef.current += 1;
     const prompt: QueuedPrompt = {

@@ -38,7 +38,6 @@ export function changeUpdateChannel(transport: WebUIMutationTransport, channel: 
 
 export const UPDATE_METHODS = ["managed", "uv", "pipx", "pip", "source", "container", "system", "application"] as const;
 export type UpdateMethod = (typeof UPDATE_METHODS)[number];
-/** Only methods that either self-update or provide a runnable upgrade command warrant a modal. */
 export function hasInteractiveUpdateDialog(method?: UpdateMethod | null): boolean {
   return method == null || method === "managed" || method === "uv" || method === "pipx" || method === "pip";
 }

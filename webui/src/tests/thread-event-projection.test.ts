@@ -77,7 +77,6 @@ function normalizeProjection(messages: UIMessage[]): Array<Record<string, unknow
 
 describe("canonical thread event projection", () => {
   it("routes late stream snapshots, empty answer placeholders, branch checkpoints, and identified reasoning with latency", () => {
-    // Late snapshots routed by stream without moving same-text answers or stealing cursor.
     let lateState = createThreadProjectionState();
     const lateIndex = new ThreadProjectionIndex();
     const emitLate = (event: ThreadProjectionEvent) => {
@@ -99,7 +98,6 @@ describe("canonical thread event projection", () => {
     expect(lateState.messages[0]).toMatchObject({ projectionStartSeq: 1, turnSeq: 5, responseSources: [source] });
     expect(lateState.messages[2]).toMatchObject({ projectionStartSeq: 4, turnSeq: 6, streamId: "second" });
 
-    // Keeps empty answer stream state without presenting it as reasoning.
     let emptyState = createThreadProjectionState();
     const emitEmpty = (event: ThreadProjectionEvent, persisted = false) => {
       emptyState = projectThreadEvent(emptyState, event, { createId: () => `live-${emptyState.messages.length}`, now: 100, persisted });
@@ -123,7 +121,6 @@ describe("canonical thread event projection", () => {
     expect(units.map((unit) => unit.type === "message" ? unit.message.content : unit.messages.map((row) => row.reasoning || row.content)))
       .toEqual(["Question", ["read_file(first)", "Real thought"], "Answer"]);
 
-    // Can resume an earlier checkpoint after another branch closes the same stream.
     const branchIndex = new ThreadProjectionIndex();
     const options = { createId: () => "answer", now: 100, index: branchIndex };
     const initial = createThreadProjectionState();
@@ -144,7 +141,6 @@ describe("canonical thread event projection", () => {
     expect(ended.messages.map((row) => row.content)).toEqual(["Prefix final"]);
     expect(resumed.messages.map((row) => row.content)).toEqual(["Prefix continues"]);
 
-    // Updates an identified reasoning snapshot without duplicating or closing another phase.
     const reasoningMessages = projectThreadEvents([
       { event: "reasoning_delta", chat_id: "chat", turn_id: "turn", stream_id: "first", turn_seq: 1, text: "First thought" },
       { event: "reasoning_end", chat_id: "chat", turn_id: "turn", stream_id: "first", turn_seq: 2, text: "First thought" },
@@ -161,7 +157,6 @@ describe("canonical thread event projection", () => {
     expect(reasoningMessages[1]).toMatchObject({ reasoning: "Second thought continued", projectionStartSeq: 5 });
     expect(normalizeActivityTimeline(reasoningMessages).some((unit) => unit.type === "message" && unit.message.content === "Answer")).toBe(true);
 
-    // Retains completion latency for a live identified reasoning snapshot.
     const now = 1_700_000_000_000;
     let latencyState = projectThreadEvent(createThreadProjectionState(), {
       event: "reasoning_delta", chat_id: "chat", stream_id: "reasoning", text: "Thought",

@@ -38,7 +38,6 @@ export function thinkingOptions(data: ModelOptionsControlProps["data"]) {
   const failed = Boolean(data.effortsFailed) && !pending && !data.efforts.length;
   if (!values.size && !pending && !failed) return null;
 
-  // Catalogs may list strongest first. Only rank levels the model actually offers.
   const scale = levels.filter((level) => data.efforts.includes(level));
   const others: (string | null)[] = [...values].filter((value) => !scale.includes(value));
   if (preset === null && values.size > 0) others.push(null);
@@ -52,7 +51,6 @@ function useThinkingName({ scale, others, pending }: ThinkingOptions) {
   const namedLevels = pending ? levels : scale;
   return (value: string | null) => {
     if (value === null) return others.includes("auto") ? t("settings.values.default") : t(`${thinking}.name.auto`);
-    // Out-of-catalog presets can be remapped by the provider. Show the saved value verbatim.
     return namedLevels.includes(value) || modes.has(value) ? t(`${thinking}.name.${value}`) : value;
   };
 }
@@ -93,7 +91,6 @@ export function ThinkingPicker({ options, onBack, onSelect }: {
   function choose(value: string | null, pointer = false) {
     if (returning.current !== undefined) return;
     if (value !== selected) onSelect(value);
-    // Keep the pressed rail under the finger until the browser dispatches the tap's click.
     if (pointer) returning.current = window.setTimeout(onBack, 160);
     else onBack();
   }
@@ -116,7 +113,6 @@ export function ThinkingPicker({ options, onBack, onSelect }: {
     return rail.querySelectorAll("button")[at];
   }
 
-  // Hover, dragging and keys share one focus target so Enter always confirms the preview.
   function item(value: string | null, short?: string) {
     const label = name(value);
     return {
@@ -186,7 +182,6 @@ export function ThinkingPicker({ options, onBack, onSelect }: {
               const short = t(`${thinking}.short.${level}`);
               return (
                 <button key={level} type="button" className="thinking-level" value={level} {...item(level, short)}
-                  // Pointerup owns the gesture, even if a canceled touch synthesizes a click.
                   onClick={(event) => { if (event.detail === 0) choose(level); }}>
                   <span aria-hidden data-filled={i < index || undefined}>
                     <m.i layoutId={animate ? level : undefined} transition={MOTION_SPRINGS.smooth} />

@@ -7,7 +7,6 @@ import { DiagramViewer } from "./viewer"
 
 const RETAINED_PIXEL_LIMIT = 16_000_000
 
-/** One transcript owns all render jobs and native images, including its overlay. */
 export class TranscriptDiagrams implements DiagramOwner {
   readonly jobs = new DiagramJobs()
   readonly layouts = new DiagramLayouts()
@@ -54,7 +53,6 @@ export class TranscriptDiagrams implements DiagramOwner {
     const blocks = [...this.blocks].filter(item => !item.isDestroyed).sort((a, b) => a.screenY - b.screenY)
     const selected = block ? blocks.indexOf(block) : blocks.indexOf(blocks.filter(item => this.inViewport(item)).at(-1)!)
     const index = selected >= 0 ? selected : Math.max(0, blocks.length - 1)
-    // Transfer worker ownership before culling previews; the dialog shares the selected image.
     this.viewer.show(blocks, index)
     for (const item of blocks) {
       if (item === blocks[index]) item.hidePreview()

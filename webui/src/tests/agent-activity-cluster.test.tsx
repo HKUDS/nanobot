@@ -82,7 +82,6 @@ function instrumentComponent<P extends object>(
   return Wrapped;
 }
 
-// These DOM tests exercise disclosure/source contracts; the real shadow renderer runs in browser tests.
 vi.mock("@/components/thread/activity/DiffSyntaxHighlight", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/thread/activity/DiffSyntaxHighlight")>();
   return { ...actual, DiffSyntaxHighlight: actual.PlainDiffLines };
@@ -238,7 +237,6 @@ describe("AgentActivityCluster", () => {
     const sessionLine = `exec_session(${JSON.stringify({ session_id: id })})`;
     const readLine = 'read_file({"path":"README.md"})';
 
-    // Repeated session observations in call order as frameless $ mini-terminal rows with redacted secret
     {
       const messages: UIMessage[] = [{
         id: "session-activity", role: "tool", kind: "trace", content: sessionLine,
@@ -270,7 +268,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Structured session check followed by text-only activity
     {
       const legacy = 'read_file({"path":"later.txt"})';
       const message: UIMessage = {
@@ -292,7 +289,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Text-only activity kept after repeated structured checks preceding it
     {
       const legacy = 'read_file({"path":"later.txt"})';
       const message: UIMessage = {
@@ -318,7 +314,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Text-only session input does not claim success without an observation
     {
       const line = 'exec_session({"session_id":"012345abcdef","input":"private-stdin"})';
       const message: UIMessage = { id: "legacy-session", role: "tool", kind: "trace", content: line, traces: [line], createdAt: 1 };
@@ -331,7 +326,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Generic session label until source command becomes available
     {
       const messages: UIMessage[] = [{
         id: "session-activity", role: "tool", kind: "trace", content: sessionLine, traces: [sessionLine], createdAt: 1,
@@ -667,7 +661,6 @@ describe("AgentActivityCluster", () => {
       resetSubScenario();
     }
 
-    // Expandable ○ thought row + flat single-line tool rows without nested details/list chrome
     await act(async () => {
       await preloadMarkdownText();
     });
@@ -718,7 +711,6 @@ describe("AgentActivityCluster", () => {
     await waitFor(() => expect(thoughtDrawer.querySelector("strong")).not.toBeNull());
     expect(thoughtDrawer.querySelector("strong")).toHaveTextContent("Planning");
 
-    // Clicking again collapses cleanly back to the single-line preview.
     fireEvent.click(thoughtRow);
     expect(thoughtRow).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByTestId("trajectory-thought-drawer")).not.toBeInTheDocument();
@@ -732,7 +724,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Inline multi-file chips + "+N" overflow popover with click-to-preview
     const onOpenFilePreview = vi.fn();
     const readPaths = [
       "src/components/alpha-handler.ts",
@@ -777,7 +768,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("renders flat live reasoning, transitions completion state, and keeps untouched details folded", () => {
-    // Live reasoning transitions from streaming sheen to calm settled state
     {
       const liveReasoning: UIMessage = {
         id: "r-check",
@@ -812,7 +802,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Untouched live details stay folded when work completes
     {
       const liveReasoning: UIMessage = {
         id: "r-collapse",
@@ -846,7 +835,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("formats activity header timing, completed history labels, dynamic live headers, and working sheen animation", () => {
-    // Persisted turn latency for completed history
     {
       render(
         <AgentActivityCluster
@@ -867,7 +855,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Omits duration when completed history has no reliable timing
     {
       render(
         <AgentActivityCluster
@@ -888,7 +875,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Keeps dynamic live header animated while waiting after a tool completes
     {
       const args = { path: "skills/weather/SKILL.md" };
       const line = `read_file(${JSON.stringify(args)})`;
@@ -927,7 +913,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("renders inline file edit rows, preserves turn order, omits zero counters, and handles file-only and multi-file patches", () => {
-    // One-line inline file commit with reduced motion and diff counters
     const restoreMotion = installReducedMotion();
     try {
       render(
@@ -975,7 +960,6 @@ describe("AgentActivityCluster", () => {
       resetSubScenario();
     }
 
-    // Completed file edit stays at its original position in the turn
     {
       const before: UIMessage = {
         id: "model-before-edit",
@@ -1044,7 +1028,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // File-only edits render directly without a redundant disclosure when pinned in diff mode
     {
       localStorage.setItem(
         LOCAL_PREFS_STORAGE_KEY,
@@ -1085,7 +1068,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Renders every file from one apply_patch call
     {
       render(
         <AgentActivityCluster
@@ -1133,7 +1115,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Omits zero diff counters for completed edits
     {
       render(
         <AgentActivityCluster
@@ -1269,7 +1250,6 @@ describe("AgentActivityCluster", () => {
         const visibleDiffToggles = () => screen.getAllByTestId("file-edit-diff-toggle")
           .map((icon) => icon.closest<HTMLElement>('button, [role="button"]'))
           .filter((row): row is HTMLElement => row !== null && !row.closest('[aria-hidden="true"], [inert]'));
-        // Collapsed (before ever expanding): only the pinned rail below is mounted
         if (fileEditDisplayMode === "collapsed_diff") {
           expect(screen.queryByTestId("file-edit-diff")).not.toBeInTheDocument();
           fireEvent.click(visibleDiffToggles()[0]);
@@ -1284,7 +1264,6 @@ describe("AgentActivityCluster", () => {
         };
         assertPinnedDiff();
 
-        // Expanded: pinned rail unmounts and the file edit renders inline in chronological turn order
         fireEvent.click(getActivityDisclosure());
         if (fileEditDisplayMode === "collapsed_diff") {
           fireEvent.click(visibleDiffToggles()[0]);
@@ -1300,7 +1279,6 @@ describe("AgentActivityCluster", () => {
         expect(inlineDiff.compareDocumentPosition(screen.getByText("After edit"))
           & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-        // Collapsing restores the pinned file commit rail below (outside the inert collapsed panel)
         fireEvent.click(getActivityDisclosure());
         if (fileEditDisplayMode === "collapsed_diff") {
           fireEvent.click(visibleDiffToggles()[0]);
@@ -1331,7 +1309,6 @@ describe("AgentActivityCluster", () => {
       }
     }
 
-    // Responds to preference changes between diff and summary
     localStorage.setItem(
       LOCAL_PREFS_STORAGE_KEY,
       JSON.stringify({ fileEditDisplayMode: "diff" }),
@@ -1392,7 +1369,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("renders hunk gaps, lazy long diffs with animated close release, and truncated diff file preview", async () => {
-    // Folded separators between separated file edit hunks
     localStorage.setItem(
       LOCAL_PREFS_STORAGE_KEY,
       JSON.stringify({ fileEditDisplayMode: "diff" }),
@@ -1447,7 +1423,6 @@ describe("AgentActivityCluster", () => {
       resetSubScenario();
     }
 
-    // Long file edit diffs stay lazy, expand/collapse extra lines, and release after close animation
     localStorage.setItem(
       LOCAL_PREFS_STORAGE_KEY,
       JSON.stringify({ fileEditDisplayMode: "diff" }),
@@ -1531,7 +1506,6 @@ describe("AgentActivityCluster", () => {
       resetSubScenario();
     }
 
-    // Truncated diff payload offers the file preview entry point
     localStorage.setItem(
       LOCAL_PREFS_STORAGE_KEY,
       JSON.stringify({ fileEditDisplayMode: "diff" }),
@@ -1587,7 +1561,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("handles pending, failed, and repeated file edits with net turn diffs", () => {
-    // Drops stale pathless pending edits after the turn completes
     {
       render(
         <AgentActivityCluster
@@ -1622,7 +1595,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Renders pending file edit placeholders before the path is known while streaming
     {
       render(
         <AgentActivityCluster
@@ -1657,7 +1629,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Failed apply_patch shows failure state without raw error or title
     {
       render(
         <AgentActivityCluster
@@ -1696,7 +1667,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Permission error on failed write_file hides raw errno and title
     {
       render(
         <AgentActivityCluster
@@ -1735,7 +1705,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Shows the net patch for repeated edits including a failed attempt
     localStorage.setItem(
       LOCAL_PREFS_STORAGE_KEY,
       JSON.stringify({ fileEditDisplayMode: "diff" }),
@@ -1819,7 +1788,6 @@ describe("AgentActivityCluster", () => {
       resetSubScenario();
     }
 
-    // Keeps the latest failed attempt visible after an earlier edit succeeded
     {
       render(
         <AgentActivityCluster
@@ -1867,7 +1835,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("renders CLI app runs with brand logos, clean labels without Used, chronological order, retries, and rejected failures", () => {
-    // Dedicated CLI activity row with logo and dynamic header
     {
       const args = { name: "blender", args: ["--background", "scene.blend"], json: true };
       const line = `run_cli_app(${JSON.stringify(args)})`;
@@ -1909,7 +1876,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Successful CLI retry without hiding the failed attempt and without "Used" prefix
     {
       const call = { name: "run_cli_app", arguments: { name: "github", args: ["status"] } };
       const read = { name: "read_file", arguments: { path: "README.md" } };
@@ -1939,7 +1905,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Chronological trace order between web_search, CLI app, and web_fetch
     {
       const cliArgs = { name: "blender", args: ["project", "new"], json: true };
       const cliLine = `run_cli_app(${JSON.stringify(cliArgs)})`;
@@ -1996,7 +1961,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Rejected CLI app calls labeled as failed without title or raw error
     {
       render(
         <AgentActivityCluster
@@ -2033,7 +1997,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("renders branded MCP tool rows, honors brandLogos preference, and refreshes connecting metadata", async () => {
-    // Branded MCP preset row and brandLogos preference toggle
     {
       render(
         <AgentActivityCluster
@@ -2081,7 +2044,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Rechecks connecting MCP metadata on activity demand and observes subsequent settings updates
     {
       const catalog = getToolsCatalog({}, "token");
       const preset = { ...BROWSERBASE_MCP, name: "team_docs", icons: [], runtime_status: "connecting" };
@@ -2106,7 +2068,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("renders clean web search links without duplicate trailing host, hosted X search, credential redaction, and persisted search errors", () => {
-    // Web search results as clean inline links without duplicate trailing host text
     {
       const line = 'web_search({"query":"agent frameworks"})';
       render(
@@ -2167,7 +2128,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Hosted X search as an explicit search activity
     {
       const line = 'x_search({"query":"nanobot oauth"})';
       render(
@@ -2201,7 +2161,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Redacts credentials from web search queries, titles, and links
     {
       const query = "release notes access_token=signed-secret";
       const line = `web_search(${JSON.stringify({ query })})`;
@@ -2242,7 +2201,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Persisted search start + error renders as one human-readable action
     {
       const line = 'web_search({"query":"site:linkedin.com/company Evomap startup"})';
       render(
@@ -2294,7 +2252,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("renders web fetch traces, plain-text progress, completed links, private target redaction, and excludes embeds", () => {
-    // Public web fetch trace with site favicon in preview and clean link in trajectory
     {
       render(
         <AgentActivityCluster
@@ -2324,7 +2281,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Plain-text fetch progress with site favicon
     {
       render(
         <AgentActivityCluster
@@ -2349,7 +2305,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Completed fetch as one linked title and URL row
     {
       const line = 'web_fetch({"url":"https://example.com/docs"})';
       render(
@@ -2385,7 +2340,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Does not request favicons for private web fetch targets
     {
       render(
         <AgentActivityCluster
@@ -2414,7 +2368,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Keeps tool event embeds out of the flat activity list
     {
       render(
         <AgentActivityCluster
@@ -2455,7 +2408,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("presents generic tools, grouped internal searches, frameless shell mini-terminals, time checks, and redacts failures and secrets", () => {
-    // Generic tool traces as one-line semantic actions
     {
       render(
         <AgentActivityCluster
@@ -2489,7 +2441,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Groups repeated searches over internal tool results without exposing raw paths
     {
       const pattern = "Jul (1[0-7]), 2026|July (1[0-7]), 2026|2026-07-(1[0-7])";
       const secondPattern = "Anthropic|OpenAI|DeepMind";
@@ -2528,7 +2479,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Surfaces generic tool failures without dumping their arguments or secrets
     {
       const args = { pattern: "needle", path: "workspace/file.txt" };
       const line = `grep(${JSON.stringify(args)})`;
@@ -2570,7 +2520,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Redacts credentials from generic tool URL details and drops redundant "Completed" prefix
     {
       const line = 'download_asset({"url":"https://user:password@example.com/file?access_token=signed-secret&format=png"})';
       render(
@@ -2599,7 +2548,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Summarizes long shell traces as a frameless $ mini-terminal row with redacted expandable drawer
     {
       const command = [
         "cat << 'EOF' | bash",
@@ -2644,7 +2592,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Presents time checks as an intent instead of a raw command
     {
       const line = `exec(${JSON.stringify({ command: "date '+%Y-%m-%d %H:%M:%S %Z'" })})`;
       render(
@@ -2674,7 +2621,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Does not expose tool inputs or credentials across CLI, MCP, and generic surfaces
     {
       const cliArgs = { name: "blender", args: ["--token", "xoxb-1234567890-secret", "render"], json: true };
       const mcpArgs = { element: "Password", text: "mcp-private-value" };
@@ -2741,7 +2687,6 @@ describe("AgentActivityCluster", () => {
   });
 
   it("keeps image generation and screenshot statuses to one activity line without secondary evidence rows", () => {
-    // Image generation start -> end stays one activity line
     {
       const message: UIMessage = {
         id: "image-run",
@@ -2792,7 +2737,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Image-generation failure remains visible without raw error or title
     {
       render(
         <AgentActivityCluster
@@ -2825,7 +2769,6 @@ describe("AgentActivityCluster", () => {
 
     resetSubScenario();
 
-    // Missing evidence does not add a secondary evidence row
     {
       render(
         <AgentActivityCluster
@@ -2950,7 +2893,6 @@ describe("AgentActivityCluster", () => {
       expect(headerLabel).toHaveAttribute("data-sheen-text", "Editing");
       expect(renderCounts.pinnedRail).toBeGreaterThan(0);
 
-      // Collapsed 5-second window (5 ticks): PinnedFileCommitsRail & LatestActivityWheel stay untouched
       resetRenderCounts();
       timestampReads = 0;
 
@@ -2971,7 +2913,6 @@ describe("AgentActivityCluster", () => {
       });
       expect(timestampReads).toBe(0);
 
-      // Expand trajectory (with scroll overflow rail mounted) and advance 10 seconds + minute rollover
       fireEvent.click(disclosure);
       expect(screen.getByTestId("agent-activity-content")).toBeVisible();
       expect(renderCounts.timeline).toBeGreaterThan(0);
@@ -3012,12 +2953,10 @@ describe("AgentActivityCluster", () => {
       });
       expect(timestampReads).toBe(0);
 
-      // Toggling collapse/expand does not re-render TrajectoryTimeline
       fireEvent.click(disclosure);
       fireEvent.click(disclosure);
       expect(renderCounts.timeline).toBe(0);
 
-      // Complete turn: freezes cleanly, preserves header label DOM node, and stops interval ticks
       rerender(
         <AgentActivityCluster
           messages={messages}
@@ -3113,7 +3052,6 @@ describe("AgentActivityCluster", () => {
       </TooltipProvider>,
     );
 
-    // 1. Thought row: expanded Markdown link sits outside the disclosure button and Enter/Space does not collapse.
     const thoughtToggle = screen.getByTestId("trajectory-reasoning-row");
     expect(thoughtToggle.tagName).toBe("BUTTON");
     await user.click(thoughtToggle);
@@ -3126,7 +3064,6 @@ describe("AgentActivityCluster", () => {
     fireEvent.keyDown(thoughtLink, { key: " " });
     expect(screen.getByTestId("trajectory-thought-drawer")).toBeInTheDocument();
 
-    // 2. Mini-terminal row: Copy command button is a sibling outside disclosure and Enter/Space does not collapse.
     const cmdRow = document.querySelector<HTMLElement>("[data-trajectory-command]")!;
     fireEvent.click(cmdRow);
     const terminalDrawer = screen.getByTestId("trajectory-terminal-drawer");
@@ -3139,7 +3076,6 @@ describe("AgentActivityCluster", () => {
     fireEvent.keyDown(copyButton, { key: " " });
     expect(screen.getByTestId("trajectory-terminal-drawer")).toBeInTheDocument();
 
-    // 3. File edit row: Open file button is a sibling outside disclosure and activating it does not collapse diff.
     const diffToggle = screen.getByTestId("file-edit-diff-toggle");
     expect(diffToggle.tagName).toBe("BUTTON");
     expect(screen.getByTestId("file-edit-diff")).toBeInTheDocument();
@@ -3206,12 +3142,10 @@ describe("AgentActivityCluster", () => {
         </TooltipProvider>,
       );
 
-      // +N chip sits outside the overflow-hidden chip wrapper so narrow mobile cannot clip it.
       const overflowBtn = screen.getByTestId("trajectory-multifile-overflow");
       expect(overflowBtn.parentElement).not.toHaveClass("overflow-hidden");
       expect(overflowBtn).toHaveClass("shrink-0");
 
-      // Focusing +N opens popover, and Tabbing into PopoverContent cancels the 140ms auto-close timer.
       fireEvent.focus(overflowBtn);
       const popover = screen.getByTestId("trajectory-multifile-popover");
       const firstPopoverItem = within(popover).getAllByRole("button")[0];
@@ -3220,12 +3154,10 @@ describe("AgentActivityCluster", () => {
       act(() => { vi.advanceTimersByTime(300); });
       expect(screen.getByTestId("trajectory-multifile-popover")).toBeInTheDocument();
 
-      // CommitRowLine is keyboard-focusable with tabIndex={0} and aria-label for truncated tooltip access.
       const grepRow = screen.getByText(/very-long-search-pattern/).closest<HTMLElement>('[data-testid="activity-line"]')!;
       expect(grepRow).toHaveAttribute("tabindex", "0");
       expect(grepRow).toHaveAttribute("aria-label");
 
-      // Short single-line command without output becomes expandable when visually clipped (scrollWidth > clientWidth).
       resetSubScenario();
       const origScrollWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollWidth");
       const origClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
@@ -3325,7 +3257,6 @@ describe("AgentActivityCluster", () => {
       expect(screen.queryByTestId("trajectory-trace-loading")).not.toBeInTheDocument();
       expect(screen.getByText("Could not load details")).toBeInTheDocument();
     });
-    // Error is presented through the shared Toast viewport, never an inline alert inside activity content.
     expect(within(screen.getByTestId("agent-activity-content")).queryByRole("alert")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -3405,11 +3336,9 @@ describe("AgentActivityCluster", () => {
       </TooltipProvider>,
     );
 
-    // Collapsed header clearly indicates the failed subagent instead of staying neutral.
     expect(container.querySelector(".activity-shell")).toHaveAttribute("data-state", "error");
     expect(screen.getByTestId("activity-subagent-status")).toHaveTextContent("Review needed: 1");
 
-    // Expanded trajectory rows display explicit state chips for non-done statuses and use surface="trajectory".
     fireEvent.click(getActivityDisclosure());
     const stateChips = screen.getAllByTestId("trajectory-subagent-state");
     expect(stateChips.map((el) => el.textContent)).toEqual(["Failed", "Cancelled"]);

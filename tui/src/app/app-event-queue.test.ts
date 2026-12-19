@@ -69,7 +69,6 @@ const deltas = (count: number): InboundEvent[] => Array.from({ length: count }, 
 
 describe("gateway output scheduling", () => {
   test("prioritizes input/repaints, yields after costly events, and discards stale queued output on attach", async () => {
-    // Submits and repaints before costly queued output finishes
     {
       const f = await fixture()
       try {
@@ -119,7 +118,6 @@ describe("gateway output scheduling", () => {
       }
     }
 
-    // Yields after a costly event before reaching the batch limit
     {
       const f = await fixture()
       try {
@@ -141,7 +139,6 @@ describe("gateway output scheduling", () => {
       }
     }
 
-    // Discards queued output when another session attaches
     {
       const f = await fixture()
       try {

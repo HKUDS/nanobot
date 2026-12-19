@@ -54,7 +54,6 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe("host session lifecycle", () => {
   it("probes only the active visible host and observes local directory connections through targeted polls", async () => {
-    // Does not probe retained views while local or hidden, and rechecks on return.
     let visibility: DocumentVisibilityState = "visible";
     vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
     const { result } = renderHook(useHostSessions);
@@ -75,7 +74,6 @@ describe("host session lifecycle", () => {
     expect(result.current.frames).toHaveLength(1);
     resetHostSessionsEnv();
 
-    // Only probes the selected host, not every retained view.
     const selectedOnly = renderHook(useHostSessions).result;
     await ready(selectedOnly, 0);
     await ready(selectedOnly, 1);
@@ -85,7 +83,6 @@ describe("host session lifecycle", () => {
     expect(mocks.read.mock.calls.every(([, targets]) => !targets?.includes(ids[0]))).toBe(true);
     resetHostSessionsEnv();
 
-    // Checks existing connections only while the local directory is observed.
     mocks.read.mockResolvedValue({ ...directory, profiles: [
       directory.profiles[0], { ...directory.profiles[1], connected: false, connection_error: "remote_unreachable" },
       { ...directory.profiles[2], connected: false, connection_error: "pair_authorization_rejected" },
@@ -106,7 +103,6 @@ describe("host session lifecycle", () => {
     expect(mocks.request).not.toHaveBeenCalled();
     resetHostSessionsEnv();
 
-    // Discovers connections and then updates the directory through targeted polls.
     mocks.read.mockResolvedValue({ ...directory, profiles: [] });
     const discover = renderHook(useHostSessions).result;
     await act(async () => {});
@@ -126,7 +122,6 @@ describe("host session lifecycle", () => {
   });
 
   it("tracks distinct health probe failures, notices setup recovery, drops departed probes, and rechecks queued wakes", async () => {
-    // Keeps checking an observed host after a setup error and notices its recovery.
     const setupRecovery = renderHook(useHostSessions).result;
     await ready(setupRecovery, 0);
     mocks.read.mockResolvedValue({ ...directory, profiles: directory.profiles.map((p) =>
@@ -141,7 +136,6 @@ describe("host session lifecycle", () => {
     expect(mocks.request.mock.calls.filter(([action]) => action === "remote.connect")).toHaveLength(1);
     resetHostSessionsEnv();
 
-    // Counts distinct failed probes rather than repeated reads of a cached failure.
     const distinct = renderHook(useHostSessions).result;
     await ready(distinct, 0);
     let revision = 41;
@@ -163,7 +157,6 @@ describe("host session lifecycle", () => {
     expect(mocks.request.mock.calls.filter(([action]) => action === "remote.connect")).toHaveLength(1);
     resetHostSessionsEnv();
 
-    // Does not start a queued probe after its observer leaves.
     const departed = renderHook(useHostSessions).result;
     await ready(departed, 0);
     const slowDepart = deferred<typeof directory>();
@@ -178,7 +171,6 @@ describe("host session lifecycle", () => {
     expect(departed.current.frames).toHaveLength(1);
     resetHostSessionsEnv();
 
-    // Rechecks a queued wake immediately even when the old request fails.
     const wake = renderHook(useHostSessions).result;
     await ready(wake, 0);
     const slowWake = deferred<typeof directory>();
@@ -193,7 +185,6 @@ describe("host session lifecycle", () => {
   });
 
   it("handles warm revalidation cancellation, gateway mismatch, notification reveal, and reconnect error scoping", async () => {
-    // Can cancel a warm view's revalidation without activating it.
     const cancelWarm = renderHook(useHostSessions).result;
     await ready(cancelWarm, 0);
     act(() => cancelWarm.current.local());
@@ -208,7 +199,6 @@ describe("host session lifecycle", () => {
     expect(mocks.request.mock.calls.filter(([action]) => action === "remote.connect")).toHaveLength(1);
     resetHostSessionsEnv();
 
-    // Does not reuse a retained view when revalidation finds a different gateway.
     const mismatch = renderHook(useHostSessions).result;
     await ready(mismatch, 0);
     act(() => mismatch.current.local());
@@ -221,7 +211,6 @@ describe("host session lifecycle", () => {
     expect(mismatch.current.frames[0].connection.gateway_id).toBe("gateway-0");
     resetHostSessionsEnv();
 
-    // Reveals only a loaded live view for notifications, without connecting.
     const notify = renderHook(useHostSessions).result;
     await ready(notify, 0);
     await ready(notify, 1);
@@ -236,7 +225,6 @@ describe("host session lifecycle", () => {
     expect(mocks.request).not.toHaveBeenCalled();
     resetHostSessionsEnv();
 
-    // Clears a failed reconnect only after that host's loaded view recovers.
     const reconnect = renderHook(useHostSessions).result;
     await ready(reconnect, 0);
     mocks.read.mockResolvedValue({ ...directory, profiles: directory.profiles.map((p) => ({ ...p, connected: false })) });
@@ -250,7 +238,6 @@ describe("host session lifecycle", () => {
     expect(reconnect.current.error).toBe("");
     resetHostSessionsEnv();
 
-    // Does not clear a failed destination because the active host is healthy.
     const scopedError = renderHook(useHostSessions).result;
     await ready(scopedError, 0);
     mocks.request.mockRejectedValueOnce(new Error("ssh_unreachable"));
@@ -278,7 +265,6 @@ describe("host session lifecycle", () => {
     expect(staleHook.current.directory?.profiles).toHaveLength(4);
     resetHostSessionsEnv();
 
-    // Keeps an old gateway view offline when another tab connects a new gateway.
     const newGateway = renderHook(useHostSessions).result;
     await ready(newGateway, 0);
     mocks.read.mockResolvedValue({ ...directory, profiles: directory.profiles.map((p) =>
@@ -290,7 +276,6 @@ describe("host session lifecycle", () => {
     expect(newGateway.current.selected?.id).toBe(ids[0]);
     resetHostSessionsEnv();
 
-    // Does not revive an old proxy view after the local gateway restarts.
     const proxyRestart = renderHook(useHostSessions).result;
     await ready(proxyRestart, 0);
     mocks.read.mockResolvedValue({ ...directory, profiles: directory.profiles.map((p) =>
@@ -313,7 +298,6 @@ describe("host session lifecycle", () => {
     expect(mocks.request.mock.calls.filter(([action]) => action === "remote.connect")).toHaveLength(2);
     resetHostSessionsEnv();
 
-    // Retains views and shared tunnels when switching local, including after a long idle.
     const retained = renderHook(useHostSessions).result;
     await ready(retained, 0);
     const frame = retained.current.frames[0];
@@ -326,7 +310,6 @@ describe("host session lifecycle", () => {
     expect(retained.current.selected?.id).toBe(ids[0]);
     resetHostSessionsEnv();
 
-    // A failed destination leaves the active host usable.
     const failedDest = renderHook(useHostSessions).result;
     await ready(failedDest, 0);
     mocks.request.mockRejectedValueOnce(new Error("ssh_unreachable"));
@@ -336,7 +319,6 @@ describe("host session lifecycle", () => {
     expect(failedDest.current.pending).toBeNull();
     resetHostSessionsEnv();
 
-    // The latest choice wins even when an earlier SSH request finishes later.
     const race = renderHook(useHostSessions).result;
     const slow = deferred<RemoteConnection>();
     mocks.request.mockReturnValueOnce(slow.promise);
@@ -349,7 +331,6 @@ describe("host session lifecycle", () => {
   });
 
   it("handles SSH/load cancellation, cold page timeouts, and overlapping same-host requests or retries", async () => {
-    // Cancelling SSH suppresses late errors and never activates a host.
     const cancelSsh = renderHook(useHostSessions).result;
     const slow = deferred<RemoteConnection>();
     mocks.request.mockReturnValueOnce(slow.promise);
@@ -361,7 +342,6 @@ describe("host session lifecycle", () => {
     expect(cancelSsh.current.error).toBe("");
     resetHostSessionsEnv();
 
-    // Cancelling page load releases an unused view slot and ignores a late load event.
     const cancelLoad = renderHook(useHostSessions).result;
     const loadFirst = await start(cancelLoad, 0);
     await act(async () => { cancelLoad.current.cancel(); await loadFirst.completion; });
@@ -373,7 +353,6 @@ describe("host session lifecycle", () => {
     expect(mocks.read).not.toHaveBeenCalled();
     resetHostSessionsEnv();
 
-    // A timed-out cold page leaves the old host intact and can be retried.
     const timeout = renderHook(useHostSessions).result;
     await ready(timeout, 0);
     const { completion } = await start(timeout, 1);
@@ -388,7 +367,6 @@ describe("host session lifecycle", () => {
     expect(timeout.current.selected?.id).toBe(ids[1]);
     resetHostSessionsEnv();
 
-    // A newer request for the same host is not removed by the previous cancelled load.
     const sameHost = renderHook(useHostSessions).result;
     const req1 = await start(sameHost, 0);
     const req2 = await start(sameHost, 0);
@@ -397,7 +375,6 @@ describe("host session lifecycle", () => {
     expect(sameHost.current.frames).toHaveLength(1);
     resetHostSessionsEnv();
 
-    // Releases an unfinished view when a same-host retry fails.
     const retryFail = renderHook(useHostSessions).result;
     const unfinished = await start(retryFail, 0);
     mocks.request.mockRejectedValueOnce(new Error("ssh_unreachable"));
@@ -410,7 +387,6 @@ describe("host session lifecycle", () => {
   });
 
   it("bounds view memory and closes disconnected views without second directory reads or stopping remote bots", async () => {
-    // Uses the disconnect result without a second directory read.
     const disconnectSingle = renderHook(useHostSessions).result;
     await ready(disconnectSingle, 0);
     const reads = mocks.read.mock.calls.length;
@@ -423,7 +399,6 @@ describe("host session lifecycle", () => {
     expect(disconnectSingle.current.directoryError).toBe(false);
     resetHostSessionsEnv();
 
-    // Bounds view memory without silently discarding user drafts.
     const bounded = renderHook(useHostSessions).result;
     for (let i = 0; i < MAX_HOST_VIEWS; i++) await ready(bounded, i);
     await act(async () => { await expect(bounded.current.connect(ids[3])).rejects.toThrow("view_limit"); });
@@ -435,7 +410,6 @@ describe("host session lifecycle", () => {
     expect(bounded.current.selected?.id).toBe(ids[3]);
     resetHostSessionsEnv();
 
-    // Explicit disconnect closes that view, but never stops the remote bot.
     const explicit = renderHook(useHostSessions).result;
     await ready(explicit, 0);
     await ready(explicit, 1);

@@ -290,7 +290,6 @@ it("computes identical untagged and tagged geometry with zero post-mutation layo
 
   beginPass();
   const { container, rerender } = render(renderBatch());
-  // Mount performs zero synchronous layout reads; all 4 blocks share a single rAF batch.
   expect(totalReads).toBe(0);
   expect(rafQueue).toHaveLength(1);
   flushAnimationFrames();
@@ -322,7 +321,6 @@ it("computes identical untagged and tagged geometry with zero post-mutation layo
     };
   };
 
-  // Untagged wide formula never writes inline --math-tag-width and clamps to the 0.72 floor with overflow scroll.
   const untaggedWrites = setPropertySpy.mock.calls.filter(
     ([prop, val]) => prop === "--math-tag-width" && val === "0px",
   );
@@ -336,7 +334,6 @@ it("computes identical untagged and tagged geometry with zero post-mutation layo
     tagWidth: "",
   });
 
-  // Narrow tagged formula (200 + 2*40 = 280 <= 400) stays at scale 1 with --math-tag-width: 40px.
   expect(readEquation("narrow-tagged")).toMatchObject({
     scale: 1,
     overflow: false,
@@ -345,8 +342,6 @@ it("computes identical untagged and tagged geometry with zero post-mutation layo
     tagWidth: "40px",
   });
 
-  // Crossover tagged formula (360 < 400 before tag padding, 360 + 2*40 = 440 > 400 after tag padding)
-  // computes exact post-padding scale (400 / 440) and height (88 * 400 / 440 = 80px) in one pass.
   expect(readEquation("crossover-tagged")).toMatchObject({
     scale: 400 / 440,
     overflow: false,
@@ -355,7 +350,6 @@ it("computes identical untagged and tagged geometry with zero post-mutation layo
     tagWidth: "40px",
   });
 
-  // Wide tagged formula (720 + 2*40 = 800) clamps to the 0.72 floor and scrolls horizontally.
   expect(readEquation("wide-tagged")).toMatchObject({
     scale: MIN_DISPLAY_MATH_SCALE,
     overflow: true,
@@ -365,8 +359,6 @@ it("computes identical untagged and tagged geometry with zero post-mutation layo
     tagWidth: "40px",
   });
 
-  // Streaming update grows wide-tagged formula and tag (880 + 2*60 = 1000, height 100 -> 72px at 0.72x)
-  // and unmounts crossover-tagged sibling cleanly.
   baseWidths.set("wide-tagged", 880);
   heights.set("wide-tagged", 100);
   tagWidths.set("wide-tagged", 60);
@@ -384,7 +376,6 @@ it("computes identical untagged and tagged geometry with zero post-mutation layo
     tagWidth: "60px",
   });
 
-  // ResizeObserver batch with ResizeObserverEntry targets updates all equations with 0 post-mutation reads.
   frameWidth = 640;
   const entries = ["untagged", "narrow-tagged", "wide-tagged"].map((id) => ({
     target: readEquation(id).frame,

@@ -8,11 +8,6 @@ function hasGeneratedTitle(session: ChatSummary | null): boolean {
   return !!session?.title?.trim();
 }
 
-/**
- * The server generates WebUI titles after the main turn has already ended.
- * Refresh once immediately, then retry lightly for untitled sessions so the
- * async title appears even if the websocket metadata notification is delayed.
- */
 export function useDeferredTitleRefresh(
   activeSession: ChatSummary | null,
   refresh: () => Promise<void>,

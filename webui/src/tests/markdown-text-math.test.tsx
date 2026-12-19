@@ -41,7 +41,6 @@ it("renders a mixed math response through streaming prefixes and completion", as
   const { container, rerender } = render(
     <MarkdownText streaming preserveStreamingLayout>{""}</MarkdownText>,
   );
-  // Load the lazy renderer before exercising updates through its error boundary.
   rerender(<MarkdownText streaming preserveStreamingLayout>{"# Ready"}</MarkdownText>);
   await waitFor(() => expect(container.querySelector("h1")).toHaveTextContent("Ready"), {
     timeout: 10_000,

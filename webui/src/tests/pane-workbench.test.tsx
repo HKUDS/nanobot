@@ -425,7 +425,6 @@ describe("PaneWorkbench", () => {
         />,
       );
 
-      // NAN-840: 3 columns at 900px forces Grid fallback; Layout menu reflects Grid and annotates Columns.
       expect(screen.getByTestId("pane-grid")).toHaveAttribute("data-effective-layout", "grid");
       const layoutTrigger = screen.getByRole("button", { name: "Layout" });
       await user.click(layoutTrigger);
@@ -433,18 +432,15 @@ describe("PaneWorkbench", () => {
       const columnsItem = screen.getByRole("menuitemradio", { name: /Columns/ });
       expect(columnsItem).toHaveAttribute("aria-disabled", "true");
       expect(columnsItem).toHaveTextContent("Needs wider window");
-      // Escape restores focus to Layout trigger button.
       await user.keyboard("{Escape}");
       expect(layoutTrigger).toHaveFocus();
 
-      // NAN-840: + Add pane renders all 16 topics (>12) and restores focus on Escape.
       const addTrigger = screen.getByTestId("workbench-add-pane-trigger");
       await user.click(addTrigger);
       expect(screen.getByTestId("workbench-attach-topic-topic-16")).toBeInTheDocument();
       await user.keyboard("{Escape}");
       expect(addTrigger).toHaveFocus();
 
-      // NAN-836: Split-pane target switcher ArrowDown moves between panes without hitting Remove; ArrowRight accesses Remove.
       const targetTrigger = screen.getByTestId("workbench-composer-target");
       targetTrigger.focus();
       await user.keyboard("{ArrowDown}");

@@ -55,7 +55,6 @@ function marketplace(token: string) {
 
 describe("useSkills", () => {
   it("handles catalog loading/retry/filtering and composer $ discovery on open", async () => {
-    // 1. Shows loading, retries failed first read, preserves empty catalog during refresh
     {
       let rejectInitial!: (error: Error) => void;
       let resolveRetry!: (value: Awaited<ReturnType<typeof fetchSkills>>) => void;
@@ -107,7 +106,6 @@ describe("useSkills", () => {
       cleanup();
     }
 
-    // 2. Discovers skills added after page load when opening the $ menu, not on each keystroke
     {
       const installed = {
         name: "simple-pr-review",
@@ -152,7 +150,6 @@ describe("useSkills", () => {
   it("coalesces refreshes, preserves state on failure, respects unmount, and ignores stale responses", async () => {
     const getToken = () => "tok";
 
-    // 1. Coalesces opens during an older fetch into one trailing refresh
     {
       let resolveSkills!: (value: Awaited<ReturnType<typeof fetchSkills>>) => void;
       const installed = {
@@ -176,7 +173,6 @@ describe("useSkills", () => {
       await act(async () => {
         resolveSkills({ skills: [] });
       });
-      // The old response was captured before installation; it cannot satisfy the new opens.
       expect(fetchSkills).toHaveBeenCalledTimes(2);
       expect(result.current.skills).toEqual([installed]);
 
@@ -186,7 +182,6 @@ describe("useSkills", () => {
       cleanup();
     }
 
-    // 2. Keeps existing skills on refresh failure and retries on the next open
     {
       const installed = {
         name: "simple-pr-review",
@@ -217,7 +212,6 @@ describe("useSkills", () => {
       cleanup();
     }
 
-    // 3. Does not start a queued refresh after unmount (success and failure)
     for (const fails of [false, true]) {
       let settle!: () => void;
       vi.mocked(fetchSkills).mockReset().mockImplementationOnce(
@@ -239,7 +233,6 @@ describe("useSkills", () => {
       cleanup();
     }
 
-    // 4. Does not let an older request overwrite a newer skill event (success and failure)
     for (const fails of [false, true]) {
       let settle!: () => void;
       vi.mocked(fetchSkills).mockReset().mockImplementationOnce(
@@ -333,7 +326,6 @@ describe("SkillsMarketplace", () => {
   });
 
   it("distinguishes source identities, refreshes after installation, and keeps conflict errors visible", async () => {
-    // 1. Source matches, conflicts, and unconfirmed legacy hosts
     {
       vi.mocked(fetchTrendingMarketplaceSkills).mockResolvedValue({
         period: "mixed", provider: "all", install_supported: true,
@@ -363,7 +355,6 @@ describe("SkillsMarketplace", () => {
       resetMarketplaceMocks();
     }
 
-    // 2. Refreshes server identity after installation instead of marking every same-name result
     {
       const response = (installed: boolean) => ({
         period: "mixed" as const, provider: "all" as const, install_supported: true,
@@ -386,7 +377,6 @@ describe("SkillsMarketplace", () => {
       resetMarketplaceMocks();
     }
 
-    // 3. Keeps a localized conflict error visible after refreshing a stale search result
     {
       vi.mocked(searchMarketplaceSkills).mockResolvedValue({
         query: "browser", provider: "all", install_supported: true,
@@ -405,7 +395,6 @@ describe("SkillsMarketplace", () => {
   });
 
   it("shows discovery skeletons, keeps loaded search results, and stays stable across auth token rotation", async () => {
-    // 1. Discovery skeletons while trending or first search is pending, keeping loaded search results
     {
       const skill = {
         id: "skillhub:react-testing", skill_id: "react-testing", name: "React Testing",
@@ -456,7 +445,6 @@ describe("SkillsMarketplace", () => {
       resetMarketplaceMocks();
     }
 
-    // 2. Keeps loaded marketplace data stable when the auth token rotates
     {
       const { rerender } = render(marketplace("tok-old"));
 
@@ -507,7 +495,6 @@ describe("SkillsMarketplace", () => {
     await act(async () => {});
     expect(screen.getByRole("button", { name: "Install agent-browser" })).toBeInTheDocument();
 
-    // 1-char ASCII query does not search; 1-char CJK query does.
     const input = screen.getByRole("textbox", { name: "Search skills" });
     fireEvent.change(input, { target: { value: "a" } });
     await act(async () => { await vi.advanceTimersByTimeAsync(300); });
@@ -517,7 +504,6 @@ describe("SkillsMarketplace", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(300); });
     expect(searchMarketplaceSkills).toHaveBeenCalledWith("tok", "猫");
 
-    // Returning to trending and installing refreshes in place without flashing full-page skeleton.
     fireEvent.change(input, { target: { value: "" } });
     await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "Install agent-browser" }));
@@ -574,11 +560,9 @@ describe("SkillsMarketplace", () => {
         </ClientProvider>,
       );
 
-      // Needs setup badge stays visible on mobile (not hidden below sm:).
       const badge = screen.getByText("Needs setup");
       expect(badge.className).not.toContain("hidden");
 
-      // Initial detail load failure offers Retry toast and recovers cleanly.
       fireEvent.click(screen.getByRole("button", { name: "Open details for gh-helper" }));
       await act(async () => {});
       expect(screen.getByRole("alert")).toHaveTextContent("Could not load skill details.");
@@ -587,7 +571,6 @@ describe("SkillsMarketplace", () => {
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
       expect(screen.getByText("Skill instructions")).toBeInTheDocument();
 
-      // Copy setup command resets after 2s and surfaces an error toast when clipboard rejects.
       const copyButton = screen.getByRole("button", { name: "Copy command" });
       fireEvent.click(copyButton);
       await act(async () => {});
@@ -598,7 +581,6 @@ describe("SkillsMarketplace", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("Could not copy command.");
       fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
 
-      // Closing the drawer while a toggle mutation is in flight does not swallow its failure.
       fireEvent.click(screen.getByRole("switch", { name: "Disable gh-helper" }));
       fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
       await act(async () => { rejectToggle(new Error("Toggle failed")); });

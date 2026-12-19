@@ -12,7 +12,6 @@ interface WorkspaceSnapshot {
   error: string | null;
 }
 
-/** Display cache only: access writes and request admission still validate on the server. */
 class LinearWorkspaceStore {
   private snapshot: WorkspaceSnapshot = {
     installations: null,
@@ -65,7 +64,6 @@ class LinearWorkspaceStore {
         loading: false,
         logos: Object.fromEntries(Object.entries(this.snapshot.logos).filter(([id]) => ids.has(id))),
       });
-      // Logos must never delay cards, member lists, or other workspace logos.
       for (const installation of installations) void this.loadLogo(installation.organization_id, version);
     } catch (error) {
       if (version === this.version) this.update({ loading: false,

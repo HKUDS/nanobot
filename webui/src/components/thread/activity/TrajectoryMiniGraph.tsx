@@ -47,13 +47,6 @@ function MiniGraphShimmer({
   );
 }
 
-/**
- * Iconic micro git-graph glyph for the collapsed/header trajectory trigger:
- * - Linear: subtle commit spine (○──● or ○──◆ when files were modified)
- * - Branched: horizontal fork-and-merge arc showing parallel/async branches merging into context
- * - Active: subtle animated flow along the active spine + pulsing head
- * - Stopped: terminates in a warm-amber stop bar
- */
 export const TrajectoryMiniGraph = memo(function TrajectoryMiniGraph({
   status,
   hasBranches = false,

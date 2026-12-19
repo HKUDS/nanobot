@@ -31,10 +31,6 @@ export function openExternalUrl(rawUrl: string): boolean {
   }
 }
 
-/**
- * Listen for an OAuth loopback callback on the terminal machine when the
- * gateway itself is running remotely or does not own port 1455.
- */
 export function listenForSetupCallback(
   authorizationUrl: string,
   complete: (callbackUrl: string) => void,

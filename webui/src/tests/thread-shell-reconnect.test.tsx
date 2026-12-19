@@ -22,7 +22,6 @@ function publishReconnectCompletion(
   const generation = client.getRunGeneration(chatId);
   const { completedTurnIds, snapshot } = persistedCanonicalRunState(body);
   expect(client.canReconcileCanonicalCompletion(chatId, generation, completedTurnIds, snapshot)).toBe(true);
-  // A mounted transcript takes over reconciliation from the recovery reader.
   client.threadCache.set(`websocket:${chatId}`, body);
 }
 
@@ -48,7 +47,6 @@ describe("ThreadShell", () => {
   beforeEach(setupThreadShell);
 
   it("handles 304 cached completions, externally published completion races, and mount-during-reconnect refreshes", async () => {
-    // Adopts a completed canonical cache when reconnect revalidation returns 304.
     {
       const client = makeClient();
       const chatId = "reconnect-not-modified";
@@ -84,7 +82,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Shows externally published completion before an older mounted reconnect read returns.
     {
       const client = makeClient();
       const chatId = "published-completion-race";
@@ -132,7 +129,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Refreshes after opening when mounted while the socket is reconnecting.
     const client = makeClient();
     client._emitStatus("reconnecting");
     let historyCalls = 0;
@@ -157,7 +153,6 @@ describe("ThreadShell", () => {
   });
 
   it("converges resumed active runs before and after first delta and keeps active-run timing across guidance", async () => {
-    // Converges after reconnecting before the first assistant delta.
     {
       const client = makeClient();
       let historyCalls = 0;
@@ -223,7 +218,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Catches up the active answer and keeps its cursor when a resumed turn is still running.
     {
       const client = makeClient();
       let historyCalls = 0;
@@ -295,7 +289,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Keeps active-run timing attached to the original turn after guidance.
     const client = makeClient();
     const turnId = "turn-active-timing";
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
@@ -330,7 +323,6 @@ describe("ThreadShell", () => {
   });
 
   it("handles foreground visibility refreshes for running, idle, failed-hydration threads, and skips turn_end refetches", async () => {
-    // Refreshes a running thread when the page returns to the foreground.
     {
       const client = makeClient();
       let historyCalls = 0;
@@ -375,7 +367,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Does not refresh an idle thread for visibility notifications.
     {
       const client = makeClient();
       let historyCalls = 0;
@@ -403,7 +394,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Retries a failed hydration when the page returns to the foreground.
     {
       const client = makeClient();
       let historyCalls = 0;
@@ -432,7 +422,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Does not refetch thread history on turn_end.
     const client = makeClient();
     let historyCalls = 0;
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {

@@ -21,7 +21,6 @@ export function useSkills(getToken: () => string) {
     const refresh = () => {
       if (cancelled) return;
       if (refreshing) {
-        // The in-flight response may predate installation. Keep one trailing refresh.
         refreshQueued = true;
         return;
       }

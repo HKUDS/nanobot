@@ -93,7 +93,6 @@ export function PromptNavigator({
   const filteredPrompts = useMemo<NavigationRow[]>(() => {
     if (!needle) return prompts;
     const hits = new Map<string, NavigationRow>();
-    // The gateway owns saved history. Also include live output not yet persisted.
     const local = loadedMessageMatches([messages], needle, { lead: 12, liveOnly: scoped });
     for (const hit of [...local, ...(history.matches ?? [])]) {
       hits.set(hit.messageId, { id: hit.messageId, label: hit.preview, preview: hit.preview,

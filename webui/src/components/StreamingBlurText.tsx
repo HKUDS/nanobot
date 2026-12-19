@@ -28,7 +28,6 @@ import { STREAM_REVEAL_DEFAULTS, type StreamRevealUnit } from "@/lib/streaming-r
 export interface StreamingBlurContextValue {
   active: boolean;
   reducedMotion: boolean;
-  /** True only during the initial mount pass of a pre-existing stream. */
   preSettledPassRef: MutableRefObject<boolean>;
 }
 
@@ -88,14 +87,12 @@ function renderBatchedText(
         state.batches.push({ start: prevLen, end: text.length, birth: now });
       }
     } else {
-      // Non-monotonic text change: settle cleanly rather than restarting animations.
       state.settledEnd = text.length;
       state.batches = [];
     }
     state.prevText = text;
   }
 
-  // Expire completed leading batches back into plain text.
   while (state.batches.length > 0 && now - state.batches[0].birth >= durationMs) {
     state.settledEnd = state.batches[0].end;
     state.batches.shift();
@@ -161,11 +158,6 @@ function AnimatedTextRun({ text }: { text: string }) {
   return <>{content}</>;
 }
 
-/**
- * Wrap direct string children of a prose element so newly revealed units
- * Blur-in with stable React keys while non-text children keep their exact
- * React identity (never remounted when Blur-in settles).
- */
 export function AnimatedInlineChildren({ children }: { children: ReactNode }) {
   const { active } = useContext(StreamingBlurContext);
   if (!active) return <>{children}</>;
@@ -187,10 +179,6 @@ export function AnimatedInlineChildren({ children }: { children: ReactNode }) {
   );
 }
 
-/**
- * Plain-text / code streaming reveal component.
- * Always animates by letter and unwraps back to plain text once settled.
- */
 export function StreamingPlainText({
   text,
   streaming,

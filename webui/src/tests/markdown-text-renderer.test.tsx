@@ -5,7 +5,6 @@ import { FilePreviewAvailabilityProvider } from "@/components/FilePreviewAvailab
 import MarkdownTextRenderer from "@/components/MarkdownTextRenderer";
 import dollarRefsFixture from "@/tests/fixtures/markdown-dollar-refs.md?raw";
 
-// Exercise the asynchronous math boundary once, then test the loaded grammar cases.
 beforeAll(async () => {
   const view = render(<MarkdownTextRenderer>{"$$x^2$$"}</MarkdownTextRenderer>);
   await waitFor(() => expect(view.container.querySelector(".katex")).toBeInTheDocument());

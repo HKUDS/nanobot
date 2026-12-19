@@ -45,7 +45,6 @@ for (const { width, dark } of [{ width: 360, dark: false }, { width: 314, dark: 
         expect(box!.width).toBeGreaterThanOrEqual(44);
         expect(box!.y).toBeCloseTo(accessBox.y, 1);
       }
-      // Keep an extended >=44px vertical touch hit area around the compact 28px meta row.
       for (const control of [workspace, usage, access]) {
         const hitRect = await control.evaluate((node) => {
           const r = node.getBoundingClientRect();

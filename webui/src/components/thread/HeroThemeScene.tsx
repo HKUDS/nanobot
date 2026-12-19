@@ -1,9 +1,3 @@
-/**
- * Declarative decorative layers for animated hero theme backgrounds (Paper light drift and
- * Sunset layered clouds passing behind/between mountain ridges). Visibility, asset loading,
- * and motion are gated purely in CSS (`theme-styles.css`) so non-hero views, inactive styles,
- * forced-colors mode, and `prefers-reduced-motion: reduce` incur zero animation or image cost.
- */
 export function HeroThemeScene() {
   return (
     <div className="theme-hero-scene" aria-hidden="true" data-theme-hero-scene="">

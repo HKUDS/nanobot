@@ -44,7 +44,6 @@ interface VoiceRecorderOptions {
   onError: (key: VoiceRecorderErrorKey) => void;
   onTranscript: (text: string) => void;
   onTranscribeAudio?: (dataUrl: string, options?: { durationMs?: number }) => Promise<string>;
-  /** When true, convert recorded audio to WAV before sending (needed for providers that don't support WebM). */
   wantsWav?: boolean;
 }
 
@@ -347,7 +346,6 @@ interface VoiceAudioState {
   source: MediaStreamAudioSourceNode;
 }
 
-/** The visual meter samples the active analyser; its frames do not update the composer. */
 export function useVoiceRecordingMeter({ audio, startedAt }: VoiceRecording) {
   const [levels, setLevels] = useState(VOICE_WAVEFORM_IDLE_LEVELS);
   const [elapsedLabel, setElapsedLabel] = useState(() => formatVoiceElapsed(Date.now() - startedAt));
@@ -442,11 +440,6 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-/**
- * Convert any browser-recorded audio blob (typically webm/opus) to WAV
- * using the Web Audio API. This avoids sending unsupported formats
- * (e.g. webm) to ASR providers that only accept wav/mp3/mpeg.
- */
 async function convertBlobToWav(blob: Blob): Promise<string> {
   const AudioCtx = audioContextConstructor();
   if (!AudioCtx) return blobToDataUrl(blob);
@@ -465,7 +458,7 @@ async function convertBlobToWav(blob: Blob): Promise<string> {
 function audioBufferToWav(buffer: AudioBuffer): Blob {
   const numChannels = buffer.numberOfChannels;
   const sampleRate = buffer.sampleRate;
-  const format = 1; // PCM
+  const format = 1;
   const bitsPerSample = 16;
 
   const channels: Float32Array[] = [];
@@ -497,7 +490,7 @@ function audioBufferToWav(buffer: AudioBuffer): Blob {
   writeString(view, 8, "WAVE");
 
   writeString(view, 12, "fmt ");
-  view.setUint32(16, 16, true); // sub-chunk size
+  view.setUint32(16, 16, true);
   view.setUint16(20, format, true);
   view.setUint16(22, numChannels, true);
   view.setUint32(24, sampleRate, true);

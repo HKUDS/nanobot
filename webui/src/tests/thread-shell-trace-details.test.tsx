@@ -217,7 +217,6 @@ describe("ThreadShell", () => {
   });
 
   it("isolates deferred trace-detail reads and failures across history invalidations, returns, and session switches", async () => {
-    // Does not hydrate a replacement history with a late trace from the retired generation.
     {
       const { client, receive } = createStreamClient();
       let resolveOld!: (value: Response) => void;
@@ -254,7 +253,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Starts a fresh trace-detail read after leaving and returning to the same chat.
     {
       const client = makeClient();
       let resolveOld!: (response: Response) => void;
@@ -295,7 +293,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Ignores a deferred trace-detail failure after switching sessions.
     {
       const client = makeClient();
       const detailUrls: string[] = [];
@@ -331,7 +328,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Does not carry a visible trace-detail failure into a cached session.
     const client = makeClient();
     const detailUrls: string[] = [];
     const cachedB = traceDetailThread(false, "cached-b", "rev-visible-b");

@@ -261,7 +261,6 @@ const SUB: Readonly<Record<string, string>> = {
 const MAX_MATH_LENGTH = 20_000
 const MAX_GROUP_DEPTH = 64
 
-/** Converts supported LaTeX math spans without changing the stored Markdown source. */
 export function renderLatexAsUnicode(markdown: string): string {
   if (!markdown.includes("$") && !markdown.includes("\\(") && !markdown.includes("\\[")) {
     return markdown

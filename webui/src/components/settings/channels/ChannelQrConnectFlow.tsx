@@ -48,9 +48,7 @@ export function ChannelQrConnectFlow({
   connected?: boolean;
   autoStart?: boolean;
   minimalPending?: boolean;
-  /** Browser-based authorization can reuse the flow without generating or showing a QR code. */
   showQrCode?: boolean;
-  /** Cancels any active pending session when switched to a manual entry mode. */
   cancelWhenHidden?: boolean;
   labels: ChannelQrConnectLabels;
   onFeaturesUpdate: (payload: NanobotFeaturesPayload) => void;
@@ -129,7 +127,6 @@ export function ChannelQrConnectFlow({
         );
         const stillCurrentSession = mountedRef.current
           && activeSessionRef.current?.sessionId === sessionId;
-        // Never discard a one-shot terminal response (e.g. succeeded) for the active session.
         if (cancelled && !(stillCurrentSession && payload.status !== "pending")) return;
         if (!mountedRef.current) return;
         if (payload.status !== "pending") {

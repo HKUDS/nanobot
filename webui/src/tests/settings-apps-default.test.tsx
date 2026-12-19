@@ -73,7 +73,6 @@ describe("Apps default filter", () => {
     expect(mcpHeading).toBeInTheDocument();
     expect(mcpHeading.closest("article")).toHaveClass("settings-hover");
     expect(screen.getByRole("heading", { name: "Example Plugin" })).toBeInTheDocument();
-    // NAN-799: Agent Plugin title stacks above its type badge on narrow screens so long plugin names stay readable.
     expect(screen.getByRole("heading", { name: "Example Plugin" }).parentElement).toHaveClass(
       "flex-col", "items-start", "sm:flex-row", "sm:items-baseline",
     );

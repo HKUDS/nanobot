@@ -11,8 +11,6 @@ function autosizeTextarea(input: HTMLTextAreaElement) {
   const container = input.parentElement!;
   const previousMinHeight = container.style.minHeight;
   const scrollTop = input.scrollTop;
-  // Measuring the one-row textarea must not expand the sibling transcript and
-  // clamp its native scroll offset, even temporarily before paint.
   container.style.minHeight = `${container.getBoundingClientRect().height}px`;
   try {
     input.style.height = "auto";
@@ -121,7 +119,6 @@ export function useComposerSizing(
   };
 }
 
-// Run after the mention input and palette have committed their layout effects.
 export function useComposerDraftMeasurement(
   measurement: ReturnType<typeof useComposerSizing>["measurement"],
   mentionInput: { value: string; isComposing: boolean },
@@ -134,7 +131,6 @@ export function useComposerDraftMeasurement(
   }, [compactControls, draftExpanded, measureDraft, mentionInput.isComposing, mentionInput.value]);
 
   useEffect(() => {
-    // The parent projects typography tokens in its layout effect; measure after it.
     measureDraft();
   }, [readingTextSize, customReadingTextSize, measureDraft]);
 }

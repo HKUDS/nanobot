@@ -269,7 +269,6 @@ describe("ThreadComposer", () => {
       expect(onWorkspaceScopeChange, variant).not.toHaveBeenCalled();
     }
 
-    // Transient CSS scale transforms shrink getBoundingClientRect() without changing layout width.
     resetComposerTest();
     vi.stubGlobal("innerWidth", 1280);
     vi.spyOn(HTMLFormElement.prototype, "clientWidth", "get").mockReturnValue(800);

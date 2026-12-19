@@ -13,7 +13,6 @@ function respond(events: Array<Record<string, unknown>>, page = {}) {
 }
 
 test("restores canonical history, edit targets, literal shell output, and resumed streams", async () => {
-  // Canonical event projection with media, tools, edits, and pagination
   const media = [{ kind: "image" as const, url: "/api/media/image", name: "shot.png" }]
   const tools = [{ phase: "end", call_id: "read", name: "read_file" }]
   const edits = [{ tool: "edit_file", path: "a.py", added: 1 }]
@@ -40,7 +39,6 @@ test("restores canonical history, edit targets, literal shell output, and resume
     hasMoreBefore: true, beforeCursor: "older",
   })
 
-  // Authoritative edit targets for editable projected inputs only
   const user = { event: "user_message", starts_turn: true, text: "same caption" }
   respond([
     { ...user, turn_id: "first", input_id: "user:input", projection_id: "first-row" },
@@ -61,7 +59,6 @@ test("restores canonical history, edit targets, literal shell output, and resume
   expect(messages.flatMap((row) => row.editSourceId ? [row.editSourceId] : []))
     .toEqual(["user:input", "user:second", "legacy-row", "user:file"])
 
-  // Literal shell output vs ordinary Markdown replies
   const output = "  __pycache__ `ticks`\n![image](image.png) <b>HTML</b>\n```mermaid\ngraph TD; A --> B\n```\n"
   respond([
     { event: "user_message", starts_turn: false, text: "!ls", turn_id: "shell" },
@@ -79,7 +76,6 @@ test("restores canonical history, edit targets, literal shell output, and resume
     { role: "assistant", content: "**Another reply**", forkIndex: 2 },
   ])
 
-  // Distinct answer segments and resumed unfinished streams
   respond([
     { event: "user_message", starts_turn: true, text: "question" },
     { event: "delta", text: "first" },

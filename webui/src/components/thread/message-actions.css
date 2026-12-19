@@ -7,8 +7,6 @@
   padding-right: max(calc(2 * var(--message-block-action-width) + 0.75rem), var(--message-column-margin));
 }
 
-/* Keep the prompt navigator and the answer actions in separate hit areas. */
-
 @container thread-viewport (width > 59rem) {
   .thread-message-row {
     padding-left: max(8.25rem, var(--message-column-margin));
@@ -42,7 +40,6 @@
 
 @container thread-viewport (width > 59rem) {
   .message-side-actions[data-side="left"] {
-    /* Leave the prompt rail and the gap before the reply clear. */
     max-width: max(calc(var(--message-actions-width) + 0.25rem), calc((100cqw - var(--content-column-width)) / 2 - 4.25rem));
   }
 }
@@ -95,7 +92,6 @@
   --message-block-action-width: 2.75rem;
 }
 
-/* The browser still owns the range, clipboard and selection handles. */
 @media (forced-colors: none) {
   [data-assistant-selectable] { --draft-quote-color: rgb(255 136 32 / 24%); }
   ::highlight(draft-quote) { background-color: var(--draft-quote-color); }

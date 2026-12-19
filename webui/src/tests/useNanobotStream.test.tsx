@@ -283,7 +283,6 @@ describe("useNanobotStream", () => {
       });
     }
 
-    // Attach catches up before the next chunk, including a reconnect with unpainted text.
     runSyncScenario(() => {
       const fake = fakeClient();
       const { result } = renderHook(() => useNanobotStream("reload", EMPTY_MESSAGES), { wrapper: wrap(fake.client) });
@@ -309,7 +308,6 @@ describe("useNanobotStream", () => {
       expect(result.current.messages.map((row) => row.content).join("")).toBe("one one two");
     });
 
-    // Resumes a merge_next cached snapshot including reasoning queued before detach.
     runSyncScenario(() => {
       const fake = fakeClient();
       const cache = new ThreadMessageCache(() => false);
@@ -340,7 +338,6 @@ describe("useNanobotStream", () => {
       expect(snapshot.projection.messages[0].reasoning).toBe("Queued ");
     });
 
-    // Captures the first sequence of coalesced chunks before a paint.
     runSyncScenario(() => {
       const fake = fakeClient();
       const cache = new ThreadMessageCache(() => false);
@@ -371,7 +368,6 @@ describe("useNanobotStream", () => {
       expect(closed.closedAnswerStreamIds.size).toBe(1);
     });
 
-    // Retains side-channel ownership when restoring an active answer from cache.
     await runScenario(async () => {
       const fake = fakeClient();
       const cache = new ThreadMessageCache(() => false);
@@ -451,7 +447,6 @@ describe("useNanobotStream", () => {
       const stringifySpy = vi.spyOn(JSON, "stringify");
       const stringifyTargets = () => stringifySpy.mock.calls.map(([arg]) => arg);
 
-      // 1. Coalesces 40 deltas without response_sources / response_input_ids in 1 projection pass and 0 metadata JSON.stringify calls.
       await act(async () => {
         for (let i = 0; i < 40; i += 1) {
           fake.emit("coalesce-fast-path", {
@@ -471,8 +466,6 @@ describe("useNanobotStream", () => {
         Array.from({ length: 40 }, (_, i) => `a${i}`).join(""),
       );
 
-      // 2. Coalesces deltas carrying distinct array instances with identical response_sources & response_input_ids without JSON.stringify,
-      //    while splitting when response_sources or response_input_ids change.
       projectSpy.mockClear();
       stringifySpy.mockClear();
       await act(async () => {
@@ -692,7 +685,6 @@ describe("useNanobotStream", () => {
       });
     }
 
-    // Coalesces hidden-tab deltas without scheduling paint frames.
     runSyncScenario(() => {
       vi.useFakeTimers();
       const visibilityDescriptor = Object.getOwnPropertyDescriptor(document, "visibilityState");
@@ -740,7 +732,6 @@ describe("useNanobotStream", () => {
       }
     });
 
-    // Buffers a hidden chat view and flushes its ordered deltas on return.
     runSyncScenario(() => {
       vi.useFakeTimers();
       const fake = fakeClient();
@@ -3554,7 +3545,6 @@ describe("useNanobotStream", () => {
         wrapper: wrap(fake.client),
       });
 
-      // Some peers include a kind hint in addition to the message envelope's URL.
       const media = {
         kind: "image", url: "/api/media/sig/html", name: "index.html",
       } satisfies UIMediaAttachment;
@@ -4152,7 +4142,6 @@ describe("live canonical event projection", () => {
   it("matches all shared live canonical event projection fixtures", () => {
     for (const fixtureCase of PROJECTION_FIXTURE_CASES) {
       runSyncScenario(() => {
-        // Keep client-only elapsed-time estimates out of the transport contract.
         vi.spyOn(Date, "now").mockReturnValue(0);
         const fake = fakeClient();
         const { result } = renderHook(
@@ -4162,7 +4151,6 @@ describe("live canonical event projection", () => {
 
         for (const event of fixtureCase.live_events) {
           act(() => {
-            // Projection fixtures omit lifecycle admission between their turns.
             if ("turn_id" in event && event.turn_id
               && fake.client.getRunTurnId(fixtureCase.chat_id) !== event.turn_id) {
               fake.emit(fixtureCase.chat_id, {
@@ -4261,7 +4249,6 @@ it("reads mounted streamed replies at turn_end while guarding missing starts, di
     wrapper: wrap(fake.client),
   });
 
-  // 1. Complete mounted stream + interleaved side-channel message/turn_end before main turn_end.
   const main = { chat_id: "chat-preview", turn_id: "turn-main", stream_id: "answer-main" };
   let sideTurnId!: string;
   act(() => {
@@ -4279,7 +4266,6 @@ it("reads mounted streamed replies at turn_end while guarding missing starts, di
   ]);
   expect(fake.client.readTurnReply("chat-preview", "turn-main")).toBeUndefined();
 
-  // Standalone side-channel message does not expose a turn reply preview.
   let standaloneSideTurnId!: string;
   act(() => {
     standaloneSideTurnId = result.current.send("/status", undefined, { sideChannel: true })!.turnId;
@@ -4290,7 +4276,6 @@ it("reads mounted streamed replies at turn_end while guarding missing starts, di
     fake.emit("chat-preview", { event: "turn_end", chat_id: "chat-preview", turn_id: standaloneSideTurnId, outcome: "completed" });
   });
 
-  // 2. Mounted stream missing its first chunk (projectionStartSeq > text_from_seq) falls back.
   const partial = { chat_id: "chat-preview", turn_id: "turn-partial", stream_id: "answer-partial" };
   act(() => {
     fake.emit("chat-preview", { ...partial, event: "delta", turn_seq: 4, text: "tail only" });
@@ -4299,7 +4284,6 @@ it("reads mounted streamed replies at turn_end while guarding missing starts, di
   });
   expect(observed.at(-1)).toEqual({ turnId: "turn-partial", prompt: undefined, reply: undefined });
 
-  // 3. Mounted stream spanning a disconnect falls back unless stream_end carries authoritative text.
   const disconnected = { chat_id: "chat-preview", turn_id: "turn-dc", stream_id: "answer-dc" };
   act(() => {
     fake.emit("chat-preview", { ...disconnected, event: "delta", turn_seq: 1, text: "Do " });

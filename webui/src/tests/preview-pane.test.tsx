@@ -208,11 +208,9 @@ describe("preview tabs", () => {
       rerender(<NarrowAnimatedHarness phase="open" />);
       expect(screen.getByRole("tab", { name: "report.md" })).toHaveFocus();
 
-      // During the close animation, the underlying conversation stays visibility: hidden.
       rerender(<NarrowAnimatedHarness phase="closing" />);
       expect(trigger).not.toHaveFocus();
 
-      // Once the pane unmounts and the conversation becomes visible again, focus returns to the opener.
       rerender(<NarrowAnimatedHarness phase="closed" />);
       expect(screen.queryByTestId("preview-pane")).not.toBeInTheDocument();
       expect(trigger).toHaveFocus();
@@ -265,13 +263,11 @@ describe("preview tabs", () => {
     fireEvent.keyDown(separator, { key: "End" });
     expect(separator).toHaveAttribute("aria-valuenow", "860");
 
-    // Right-click must not enter resize mode or change the body cursor.
     fireEvent.pointerDown(separator, { button: 2, pointerId: 10, clientX: 700 });
     expect(document.body.style.cursor).not.toBe("col-resize");
     fireEvent.pointerMove(window, { pointerId: 10, clientX: 600 });
     expect(separator).toHaveAttribute("aria-valuenow", "860");
 
-    // Primary-button drag ignores other pointer IDs and commits on matching pointerup.
     fireEvent.pointerDown(separator, { button: 0, pointerId: 1, clientX: 780 });
     expect(document.body.style.cursor).toBe("col-resize");
     fireEvent.pointerMove(window, { pointerId: 2, clientX: 500 });

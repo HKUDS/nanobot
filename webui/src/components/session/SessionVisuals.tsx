@@ -42,13 +42,6 @@ export function SessionAge({ updatedMs, locale }: { updatedMs: number; locale?: 
   return formatCompactRelativeTime(updatedMs, locale, useLiveClock(false));
 }
 
-/**
- * Single Point of Light: the ONLY chromatic signal in the workspace.
- * - recovery: warm amber steady glow
- * - running: serene breathing emerald halo (2.8s sine wave, never frantic ping)
- * - updated: soft warm terracotta dot
- * - idle: whisper-quiet neutral ink point
- */
 export function SessionStatusDot({
   state,
   size = "sm",
@@ -136,7 +129,6 @@ export function RunningSessionElapsed({ startedAtSec }: { startedAtSec: number |
   );
 }
 
-/** Watermark-quiet @handle without background boxes or loud underlines. */
 export function MutedHandleBadge({
   handle,
   className,

@@ -16,7 +16,6 @@ async function box(locator: Locator) {
 
 function sameBox(actual: Awaited<ReturnType<typeof box>>, expected: typeof actual) {
   for (const key of ["x", "y", "width", "height"] as const) {
-    // The live thread camera can retain its 1px scroll anchor after initial focus.
     expect(Math.abs(actual[key] - expected[key]), key).toBeLessThanOrEqual(1);
   }
 }

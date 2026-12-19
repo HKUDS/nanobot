@@ -1,7 +1,6 @@
 import type { UIMessage } from "./types";
 import type { ThreadProjectionEffects } from "./thread-event-projection";
 
-/** Owned by one projector, never shared with its immutable checkpoints. */
 export class ThreadProjectionIndex {
   private messages: UIMessage[] | null = null;
   private ids = new Map<string, number>();

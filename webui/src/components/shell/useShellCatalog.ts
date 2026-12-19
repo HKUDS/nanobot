@@ -29,7 +29,6 @@ export function useShellCatalog({ t, showToast, localActive, initialRoute }: She
     deleteChat,
     forgetOptimisticChats,
   } = useSessions(includeArchived);
-  // Failed reads retain an empty list or partial reload cache, not proof of deletion.
   const sessionsLoaded = !loading && sessionsError === null;
   const catalogLoaded = sessionsLoaded && archivesLoaded;
   const {

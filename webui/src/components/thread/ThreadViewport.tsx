@@ -56,7 +56,6 @@ interface ThreadViewportProps {
   navigation?: PromptHistoryNavigation;
   temporary?: boolean;
   isStreaming: boolean;
-  /** Optimistic or canonical start time for the active turn, in unix seconds. */
   runStartedAt?: number | null;
   retryStatus?: RetryStatus | null;
   composer?: ReactNode;
@@ -70,7 +69,6 @@ interface ThreadViewportProps {
   activeTurnId?: string | null;
   submittedPromptTurnId?: string | null;
   conversationKey?: string | null;
-  /** Override when message ownership changes after the selected conversation. */
   messagesKey?: string | null;
   fromWelcome?: boolean;
   conversationReady?: boolean;
@@ -125,8 +123,6 @@ function promptTopInset(scroller: HTMLElement): number {
   return Number.isFinite(padding) ? padding : 0;
 }
 
-// Opening or following a thread should show its answer, not scroll into the
-// extra room reserved for someone who wants to align the question manually.
 function contentEndTop(scroller: HTMLElement, end: HTMLElement | null): number {
   const height = end?.offsetParent === scroller ? end.offsetTop + end.offsetHeight : scroller.scrollHeight;
   return Math.max(0, height - scroller.clientHeight);
@@ -143,8 +139,6 @@ function visibleHistoryUnit(
   content: HTMLElement,
   viewport: DOMRect,
 ): HTMLElement | null {
-  // Scroll is a hot path. Hit-testing keeps the common case O(1) instead of
-  // forcing layout for every mounted message while the trackpad is moving.
   if (typeof document.elementsFromPoint === "function" && viewport.height > 0) {
     const contentBounds = content.getBoundingClientRect();
     const left = Math.max(viewport.left, contentBounds.left);
@@ -161,7 +155,6 @@ function visibleHistoryUnit(
     }
   }
 
-  // Deterministic fallback for pre-layout states, tests, and older browsers.
   const units = Array.from(
     content.querySelectorAll<HTMLElement>(THREAD_DISPLAY_UNIT_SELECTOR),
   );
@@ -280,8 +273,6 @@ function hasNestedVerticalScroller(
 }
 
 function readSoftKeyboardInsetBottom(container: HTMLElement | null): number {
-  // The touch App shell already fits the visual viewport, including portaled
-  // composers. Keep the existing local inset only for unfitted/native layouts.
   if (container?.closest("#root.visual-viewport")) return 0;
   const viewport = window.visualViewport;
   if (!viewport) return 0;
@@ -298,7 +289,6 @@ function setHistoryPresentation(
   slot: HTMLDivElement | null,
   distance: number,
 ): void {
-  // A retained inline slot replaces the same amount of presentation travel.
   const travel = distance - (slot ? HISTORY_HOLD_PX : 0);
   if (scroller) scroller.style.transform = travel ? `translateY(${travel}px)` : "";
   status?.style.setProperty("--history-pull", `${distance}px`);
@@ -394,7 +384,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     lastMessageRowRef.current = null;
     lastMessageRowDirtyRef.current = false;
     if (!container) return;
-    // Walk backwards through children first to avoid scanning the full DOM subtree on every tick.
     const walkBack = (parent: Element): HTMLElement | null => {
       for (let child = parent.lastElementChild; child; child = child.previousElementSibling) {
         if (child instanceof HTMLElement && child.classList.contains("thread-message-row")) {
@@ -458,7 +447,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   }
 
   const setMessageRegion = useCallback((element: HTMLDivElement | null) => {
-    // React can reuse this div for the empty state; release imperative styles with the ref.
     messageRegionRef.current?.style.removeProperty("transform");
     messageRegionRef.current = element;
     setHistoryPresentation(element, historyStatusRef.current, historySlotRef.current, historyDistanceRef.current);
@@ -499,8 +487,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
           ? composerDock.getBoundingClientRect().height || composerDock.offsetHeight
           : 0;
         const inset = promptTopInset(scrollEl);
-        // The last prompt stays reachable even when no send animation owns the camera.
-        // This absolute spacer sets a minimum extent, not extra space after a long reply.
         const latest = latestPromptRef.current;
         const latestTop = latest ? Math.floor(Math.max(0, promptTop(scrollEl, latest) - inset)) : null;
         if (promptSpaceRef.current) {
@@ -628,7 +614,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     historyScrollAnchorRef.current = {
       identity,
       scrollTop: scroller.scrollTop,
-      // Normalize out the reveal lease, even when reading above its inline slot.
       offsetTop: element.getBoundingClientRect().top - viewport.top
         - (historySlotRef.current ? HISTORY_HOLD_PX : 0),
     };
@@ -662,7 +647,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     const nextTop = Math.min(maxScrollTop, Math.max(0, requestedTop));
     threadMotionRef.current?.jumpTo(nextTop);
     anchor.scrollTop = scroller.scrollTop;
-    // A clamped layout is the new reading position, not space owed by a later prepend.
     anchor.offsetTop += requestedTop - nextTop;
     return true;
   }, [captureHistoryScrollAnchor, historyRows]);
@@ -673,8 +657,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   }, []);
 
   const holdHistoryHeader = useCallback(() => {
-    // A request at a new boundary supersedes the old slot. Mid-page retry
-    // keeps its original boundary, never a hit-tested answer or activity row.
     if (!historySlotRef.current || (scrollRef.current && scrollRef.current.scrollTop <= 1)) {
       const unit = messageContentRef.current?.querySelector<HTMLElement>(THREAD_DISPLAY_UNIT_SELECTOR);
       if (unit?.dataset.threadDisplayUnit) setHistorySlotKey(unit.dataset.threadDisplayUnit);
@@ -683,7 +665,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   }, []);
 
   useLayoutEffect(() => {
-    // Replaced history windows cannot retain a slot for an unmounted boundary.
     if (retainedHistorySlotKey && !historySlotRef.current) resetHistoryHeader();
   }, [retainedHistorySlotKey, resetHistoryHeader, visibleMessages]);
 
@@ -792,7 +773,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       messages: currentMessages,
       navigation: currentNavigation,
     } = promptJumpStateRef.current;
-    // A local destination also supersedes an in-flight remote jump.
     currentNavigation?.cancel();
     pendingPromptJumpRef.current = null;
     if (navigateToVisiblePrompt(promptId)) return;
@@ -818,7 +798,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     [fallbackLocale, messages, suppliedPrompts],
   );
   const railPrompts = suppliedPrompts ?? fallbackPrompts;
-  // Assistant token updates do not change which user elements need observation.
   const railUserIds = useMemo(() => {
     let ids = "";
     for (let index = 0; index < messages.length; index += 1) {
@@ -840,8 +819,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     threadMotionRef.current?.takeUserControl();
     let start = messages.findIndex((message) => message.id === id);
     if (navigation.target.search && messages[start]?.role === "assistant") {
-      // Folded answers are projected *after* windowing. Keep the selected turn
-      // intact rather than starting its bubble halfway through an answer.
       const turn = messages[start].turnId;
       while (start > 0 && messages[start - 1].role !== "user"
         && !(turn && messages[start - 1].turnId && messages[start - 1].turnId !== turn)) start--;
@@ -894,7 +871,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
 
   useLayoutEffect(() => {
     if (lastConversationKeyRef.current === conversationIdentity) return;
-    // Assigning the first prompt a chat ID is not a conversation switch.
     const adoptingPrompt = fromWelcome && lastConversationKeyRef.current === null;
     lastConversationKeyRef.current = conversationIdentity;
     if (adoptingPrompt) return;
@@ -933,7 +909,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   }, [clearHistoryTouchTarget, conversationIdentity, fromWelcome, hasMessages, resetHistoryHeader]);
 
   const latestPromptId = useMemo(() => {
-    // A detached search/history window is not the end of the conversation.
     if (!conversationReady || historyWindow) return null;
     for (let i = visibleMessages.length - 1; i >= 0; i -= 1) {
       const message = visibleMessages[i];
@@ -967,9 +942,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       openingMessagesRef.current = null;
       const frameHeight = viewportFrameRef.current?.clientHeight ?? 0;
       const scrollHeight = scrollRef.current?.clientHeight ?? 0;
-      // The grid can briefly size the scrollport to the full transcript while
-      // transitioning from the welcome layout. Wait for usable geometry before
-      // ending the initial tail placement, even if a new message arrives first.
       if (frameHeight > 0 && scrollHeight > frameHeight) {
         finishOpeningAfterLayoutRef.current = true;
       } else {
@@ -996,8 +968,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     const wasLoading = previousLoadingOlderRef.current;
     previousLoadingOlderRef.current = loadingOlder;
     if (!wasLoading || loadingOlder || olderError || !historySlotKey) return;
-    // The completed render already removed the slot. Rebase the saved anchor
-    // by its live presentation travel before the single final-geometry read.
     const anchor = historyScrollAnchorRef.current;
     if (anchor) anchor.offsetTop += historyDistanceRef.current;
     setShowHistoryExhausted(historyExhausted);
@@ -1015,8 +985,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     const el = scrollRef.current;
     restoreScrollAfterPrependRef.current = null;
     if (!el) return;
-    // Streaming text deltas appended to the active tail message cannot shift
-    // an earlier history anchor; ResizeObserver reconciles any actual upstream reflow.
     if (
       !pending
       && isStreaming
@@ -1062,8 +1030,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     if (!hasMessages) return;
     pendingConversationScrollRef.current = false;
     if (activeTurnId && !submittedPromptTurnId) {
-      // Let the opened transcript's lazy layout settle at the tail, but stop
-      // as soon as a new message arrives or the reader takes control.
       openingMessagesRef.current = messages;
       threadMotionRef.current?.followOpeningLayout();
     }
@@ -1078,7 +1044,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   ]);
 
   useLayoutEffect(() => {
-    // A request commits temporary space; successful completion reclaims it below.
     if (conversationReady && loadingOlder && scrollRef.current?.scrollTop === 0 && !historySlotRef.current) {
       holdHistoryHeader();
     }
@@ -1124,8 +1089,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     const previous = lastLayoutMessagesRef.current;
     lastLayoutMessagesRef.current = { composer, firstId, length: visibleMessages.length, lastId };
     lastMessageRowDirtyRef.current = true;
-    // During streaming tail updates, ResizeObserver reconciles any height growth
-    // after natural layout without scheduling a premature rAF measure before layout.
     const pureStreamingTailUpdate = (
       typeof ResizeObserver !== "undefined"
       && hasMessages
@@ -1150,7 +1113,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   useLayoutEffect(() => {
     const el = scrollRef.current;
     const content = contentRef.current;
-    // The flexible first grid row moves the composer during hero/thread transitions.
     const contentRegion = messageRegionRef.current ?? emptyStateRef.current;
     const messageContent = messageContentRef.current;
     const composerDock = composerDockRef.current;
@@ -1255,12 +1217,9 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
       const contentDistance = contentEndTop(el, bottomRef.current) - el.scrollTop;
       const near = contentDistance < NEAR_BOTTOM_PX;
-      // A detached history page's bottom is not the live tail.
       const owner = threadMotionRef.current?.observeScroll(near && !deps.historyWindow) ?? "automatic";
       if (threadMotionRef.current?.snapshot().mode !== "navigating-latest") setNavigatingToBottom(false);
       if (owner === "user") {
-        // Restoring the anchor also emits scroll. Keep that reading position
-        // through lazy content resizing instead of selecting a prepended row.
         const anchor = historyScrollAnchorRef.current;
         if (!anchor || el.scrollTop !== anchor.scrollTop) deps.captureHistoryScrollAnchor();
         if (allowHistoryLoad) deps.maybeLoadEarlierFromScroll();
@@ -1273,7 +1232,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         }
       } else if (owner === "navigation" && deps.navigation?.target?.search
         && threadMotionRef.current?.isBrowsingHistory()) {
-        // The camera has landed, but offscreen rows above the hit can still resize.
         deps.captureHistoryScrollAnchor(findNavigationElement(el, deps.navigation.target.id));
       } else if (near) {
         historyScrollAnchorRef.current = null;
@@ -1313,8 +1271,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         deps.reattachToLatest();
         return;
       }
-      // At the top (including a page too short to scroll), backward intent
-      // produces no scroll event. It must still be able to reveal history.
       if (direction === "backward" && canLoadAtTop()) {
         deps.loadEarlierMessages();
         return;
@@ -1332,8 +1288,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       const deps = scrollEffectDepsRef.current;
       if (deps.loadingOlder || deps.navigation?.loading) return;
       const first = messageContentRef.current?.querySelector<HTMLElement>(THREAD_DISPLAY_UNIT_SELECTOR);
-      // A retained header belongs to the page boundary where it was opened,
-      // not to a newer boundary reached by scrolling through prepended history.
       if (deps.historySlotKey && first?.dataset.threadDisplayUnit !== deps.historySlotKey) deps.resetHistoryHeader();
     };
     const handleWheel = (event: WheelEvent) => {
@@ -1446,9 +1400,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     };
     const observeHistoryTouchTarget = (target: Node) => {
       if (target === el) return;
-      // Touch events remain targeted at the original node even after React replaces it.
-      // Keep ordinary connected events on the existing viewport path and only forward
-      // events that can no longer reach it through DOM propagation.
       const detached = (handler: (event: TouchEvent) => void) => (event: Event) => {
         if (historyTouchRef.current?.target === target && !event.composedPath().includes(el)) handler(event as TouchEvent);
       };

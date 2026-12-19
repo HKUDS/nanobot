@@ -21,7 +21,6 @@ const content = `\`\`\`mermaid\n${source}\n\`\`\`\n\nTrailing paragraph`
 const nativeFontsAvailable = process.platform === "darwin" || existsSync("C:/Windows/Fonts/msyh.ttc")
 
 test("keeps streamed Mermaid fences source-only, copies/cancels viewer work, and shows empty viewer on ordinary Markdown", async () => {
-  // Streamed stable Mermaid fences stay source until reply completion, including the viewer
   {
     resetRenderer()
     setup = await createTestRenderer({ width: 80, height: 35 })
@@ -42,7 +41,6 @@ test("keeps streamed Mermaid fences source-only, copies/cancels viewer work, and
     expect(images(transcript.root)).toHaveLength(0)
   }
 
-  // Diagram source copy uses original fence text and cancelled viewer work stays source
   {
     resetRenderer()
     setup = await createTestRenderer({ width: 90, height: 30 })
@@ -63,7 +61,6 @@ test("keeps streamed Mermaid fences source-only, copies/cancels viewer work, and
     expect(setup.captureCharFrame()).toContain("A[中文长标签 English]")
   }
 
-  // Diagram command on ordinary Markdown shows empty viewer and returns to draft
   {
     resetRenderer()
     setup = await createTestRenderer({ width: 80, height: 35 })
@@ -84,7 +81,6 @@ test("keeps streamed Mermaid fences source-only, copies/cancels viewer work, and
 })
 
 test.skipIf(!nativeFontsAvailable)("viewer preserves preview footprint/pixels/draft, releases on reset, and retries parser failures safely", async () => {
-  // Viewer preserves preview footprint, transcript position and draft; session reset releases images
   {
     resetRenderer()
     setup = await createTestRenderer({ width: 100, height: 42 })
@@ -141,7 +137,6 @@ test.skipIf(!nativeFontsAvailable)("viewer preserves preview footprint/pixels/dr
     expect(transcript.diagrams.viewer.visible).toBe(false)
   }
 
-  // Inline image uses real terminal pixels without upscaling small diagrams
   {
     resetRenderer()
     setup = await createTestRenderer({ width: 100, height: 42 })
@@ -160,7 +155,6 @@ test.skipIf(!nativeFontsAvailable)("viewer preserves preview footprint/pixels/dr
     expect(image.height).toBeLessThanOrEqual(24)
   }
 
-  // Source/image retry after a parser failure keeps original source visible
   {
     resetRenderer()
     setup = await createTestRenderer({ width: 100, height: 42 })
@@ -183,7 +177,6 @@ test.skipIf(!nativeFontsAvailable)("viewer preserves preview footprint/pixels/dr
 }, 45_000)
 
 test.skipIf(!nativeFontsAvailable)("shared worker release/resume and SVG layout reuse/invalidation across scroll, height, theme, and session changes", async () => {
-  // Source-only and cancelled viewer release the shared worker; image demand resumes explicitly
   {
     resetRenderer()
     setup = await createTestRenderer({ width: 100, height: 42 })
@@ -232,7 +225,6 @@ test.skipIf(!nativeFontsAvailable)("shared worker release/resume and SVG layout 
     } finally { transcript.diagrams.jobs.dispose(); spawn.mockRestore() }
   }
 
-  // Offscreen return and cell-height changes reuse SVG; theme and session changes invalidate it
   {
     resetRenderer()
     setup = await createTestRenderer({ width: 100, height: 42 })

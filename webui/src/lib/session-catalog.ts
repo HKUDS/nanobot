@@ -28,7 +28,7 @@ export function createSessionCatalog(client: Client, cache?: ReloadCache) {
       let opened = false;
       const status = client.onStatus(value => {
         if (value !== "open") return;
-        if (opened) invalidate(); // A window may have missed an archive while disconnected.
+        if (opened) invalidate();
         opened = true;
       });
       return () => { status(); archive(); update(); };

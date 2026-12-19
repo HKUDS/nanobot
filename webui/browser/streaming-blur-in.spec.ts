@@ -4,7 +4,6 @@ test("paced Blur-in reveal, settled plain text, reduced motion, and Appearance p
   browser,
   baseURL,
 }) => {
-  // 1. Uneven bursts blur in and unwrap cleanly to plain text with zero lingering spans.
   {
     const context = await browser.newContext({ baseURL });
     try {
@@ -13,13 +12,11 @@ test("paced Blur-in reveal, settled plain text, reduced motion, and Appearance p
 
       await page.getByTestId("start-fast-stream").click();
 
-      // Observe active Blur-in spans with real CSS blur filter while streaming.
       await page.waitForFunction(() => {
         const spans = Array.from(document.querySelectorAll<HTMLElement>("[data-stream-blur-unit]"));
         return spans.some((el) => getComputedStyle(el).filter.includes("blur("));
       }, undefined, { timeout: 4000 });
 
-      // Wait until stream finishes and all spans unwrap cleanly back to plain text.
       const stage = page.getByTestId("stream-stage");
       await expect(stage).toContainText("110 cps", { timeout: 6000 });
       await page.waitForFunction(
@@ -28,7 +25,6 @@ test("paced Blur-in reveal, settled plain text, reduced motion, and Appearance p
         { timeout: 3000 },
       );
 
-      // Verify code block and table rendered cleanly, and assistant message is no longer aria-busy.
       await expect(stage.locator("table")).toBeVisible();
       await expect(stage.locator("pre code")).toContainText("const pace = 110;");
       await expect(stage.locator("[data-assistant-message]")).not.toHaveAttribute("aria-busy", "true");
@@ -38,7 +34,6 @@ test("paced Blur-in reveal, settled plain text, reduced motion, and Appearance p
     }
   }
 
-  // 2. Reduced motion: zero blur filter is ever applied.
   {
     const context = await browser.newContext({ baseURL, reducedMotion: "reduce" });
     try {
@@ -69,7 +64,6 @@ test("paced Blur-in reveal, settled plain text, reduced motion, and Appearance p
     }
   }
 
-  // 3. Reading settings hosts Streaming text (Letter / Word / Phrase) and Code wrapping with live preview.
   {
     const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 1440 } });
     try {
@@ -85,7 +79,6 @@ test("paced Blur-in reveal, settled plain text, reduced motion, and Appearance p
       await row.getByRole("button", { name: "Word", exact: true }).click();
       await expect(row.getByRole("button", { name: "Word", exact: true })).toHaveAttribute("aria-pressed", "true");
 
-      // Code wrapping is inside the Reading card and updates the live preview code block immediately.
       const codeWrapRow = readingCard.locator('[data-settings-target="appearance:code-wrap"]');
       const codeWrapSwitch = codeWrapRow.getByRole("switch", { name: "Code wrapping" });
       await expect(codeWrapSwitch).toHaveAttribute("aria-checked", "true");

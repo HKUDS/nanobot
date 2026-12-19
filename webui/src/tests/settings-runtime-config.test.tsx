@@ -244,7 +244,6 @@ describe("Runtime configuration settings", () => {
       resetSubtest();
     }
 
-    // Rejects over-limit custom input without clamping or saving it.
     const overLimitPayload = runtimeSettings();
     overLimitPayload.runtime_config["tools.exec.timeout"] = 3600;
     requestMutationMock.mockResolvedValue({ ...overLimitPayload, runtime_config: {
@@ -277,7 +276,6 @@ describe("Runtime configuration settings", () => {
   });
 
   it("supports custom duration from unlimited and respects configured or absent runtime limit metadata", async () => {
-    // Starts a custom duration from No time limit without saving an empty value.
     const unlimitedPayload = runtimeSettings();
     unlimitedPayload.runtime_config["tools.exec.timeout"] = 0;
     requestMutationMock.mockResolvedValue({ ...unlimitedPayload, runtime_config: {
@@ -295,7 +293,6 @@ describe("Runtime configuration settings", () => {
     ));
     resetSubtest();
 
-    // Uses the gateway's configured runtime limit for presets and custom input.
     const cappedPayload = runtimeSettings();
     cappedPayload.advanced.exec_max_runtime_limit = 7200;
     renderSettingsView({ initialSection: "advanced", initialSettings: cappedPayload });
@@ -306,7 +303,6 @@ describe("Runtime configuration settings", () => {
     expect(screen.queryByRole("option", { name: "24 hours" })).not.toBeInTheDocument();
     resetSubtest();
 
-    // Keeps runtime editing available on a host without limit metadata.
     const noMetaPayload = runtimeSettings();
     requestMutationMock.mockResolvedValue({ ...noMetaPayload, runtime_config: {
       ...noMetaPayload.runtime_config, "tools.exec.timeout": 90,
@@ -503,7 +499,6 @@ describe("Runtime configuration settings", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     resetSubtest();
 
-    // Discards unsaved manual runtime config edits when choosing Discard changes.
     const discardPayload = runtimeSettings();
     const leaveDiscard = vi.fn();
     renderSettingsView({ initialSection: "advanced", initialSettings: discardPayload, onBackToChat: leaveDiscard });
@@ -517,7 +512,6 @@ describe("Runtime configuration settings", () => {
     expect(requestMutationMock).not.toHaveBeenCalled();
     resetSubtest();
 
-    // Guards unsaved idle timeout and sandbox launcher manual drafts on exit.
     const draftPayload = runtimeSettings();
     draftPayload.runtime_config!["tools.exec.enable"] = true;
     draftPayload.runtime_config!["tools.exec.sandbox"] = "bwrap";
@@ -568,7 +562,6 @@ describe("Runtime configuration settings", () => {
       webuiCapabilities: ["webui.sandbox-settings.v1"],
     });
 
-    // Editing Trusted launcher path must NOT block auto-save of other shell settings or stick footer on Saving.
     const sandbox = within(screen.getByRole("region", { name: "Command sandbox" }));
     fireEvent.click(sandbox.getByRole("button", { name: "Advanced options" }));
     fireEvent.change(sandbox.getByRole("textbox", { name: "Trusted launcher path" }), { target: { value: "/usr/bin/bwrap" } });
@@ -578,7 +571,6 @@ describe("Runtime configuration settings", () => {
     ), { timeout: 2000 });
     expect(await sandbox.findByText("Saved.")).toBeVisible();
 
-    // Invalid ranged number interpolates [min, max] and does not steal focus from another focused control on debounce.
     const summaryLen = screen.getByRole("spinbutton", { name: "Summary length" });
     const toolRounds = screen.getByRole("spinbutton", { name: "Tool rounds" });
     fireEvent.change(summaryLen, { target: { value: "5" } });

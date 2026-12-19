@@ -51,7 +51,6 @@ function TruncatedLabelsContent({
   return <>{content}</>;
 }
 
-/** Anchor the hint to the focusable control, even when its labels truncate independently. */
 export function TruncatedLabelsHint({ children }: { children: React.ReactElement }) {
   const ref = React.useRef<HTMLButtonElement>(null);
   const [suppressed, setSuppressed] = React.useState(false);

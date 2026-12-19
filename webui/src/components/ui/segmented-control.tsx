@@ -82,7 +82,6 @@ export function SegmentedControl<T extends string>({
       };
       setIndicator((previous) => {
         if (previous && sameGeometry(previous, next)) return previous;
-        // Keep the box fixed while switching; rebase it when the option geometry changes without motion.
         const baseWidth = !animate || !previous?.width ? Math.max(next.width, 1) : previous.baseWidth;
         return { ...next, baseWidth, animate: Boolean(previous?.width) && animate };
       });

@@ -1,4 +1,3 @@
-/** Evidence carried by a thread event, independent of how the client renders it. */
 export interface ThreadFact {
   event: string;
   turn_id?: string;
@@ -103,8 +102,6 @@ function textPhase(event: ThreadFact): TextSource["phase"] | null {
   return null;
 }
 
-/** An earlier fragment can arrive after its stream has already closed. In that
- * case resolve its left boundary from earlier ends, never from the latest end. */
 export function textSource(event: ThreadFact, members: Members, boundaries: ReadonlyMap<string, number>,
   knownTurns: ReadonlySet<string>, units: Iterable<{ text: TextSource[] }>): TextSource | null {
   const { turn_id: turn, turn_seq: seq, stream_id: stream = "" } = event;
@@ -130,8 +127,6 @@ export function textSource(event: ThreadFact, members: Members, boundaries: Read
     certified: event.text_from_seq !== undefined, members: members.get(turn)!.map(([a, b]) => [a, b]) };
 }
 
-/** A stored page proves only its exact facts and the text on each covered wire.
- * A tool between two deltas is not covered by their cumulative text. */
 export function represented(event: ThreadFact, installed: Members, certificates: readonly TextSource[]): boolean {
   const { turn_id: turn, turn_seq: seq } = event;
   if (!turn || seq === undefined) return false;

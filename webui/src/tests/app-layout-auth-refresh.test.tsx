@@ -111,7 +111,6 @@ describe("App layout", () => {
       }
     }
 
-    // Transient token-refresh failures reschedule with bounded exponential backoff.
     await resetAppScenario();
     {
       vi.useFakeTimers();
@@ -156,7 +155,6 @@ describe("App layout", () => {
       }
     }
 
-    // Involuntary 401 token expiry preserves local composer drafts and shows a session-expired notice.
     await resetAppScenario();
     {
       await import("@/components/thread/ThreadShell");

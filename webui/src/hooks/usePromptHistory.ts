@@ -19,9 +19,7 @@ interface HistoryPage {
   messages: UIMessage[];
   body: WebuiThreadPersistedPayload;
   details: Map<string, UIMessage[]>;
-  /** One terminal record per raw turn, retained when its page leaves the bounded cache. */
   completion?: Extract<ThreadProjectionEvent, { event: "turn_end" }>;
-  /** A crossed marker can precede all visible rows until an older page arrives. */
   forkBoundaryBefore?: boolean;
 }
 
@@ -67,7 +65,6 @@ export interface PromptHistoryNavigation {
     forkBoundaryMessageCount: number | null;
   } | null;
   target: { id: string; sequence: number; search?: boolean } | null;
-  /** Pending or failed page read; index errors have no page operation. */
   operation: "jump" | "search" | "older" | "newer" | null;
   loading: boolean;
   error: string | null;
@@ -81,8 +78,6 @@ export interface PromptHistoryNavigation {
   expandTraceDetail: (ref: string, rows: UIMessage[]) => void;
 }
 
-// Pages and detail maps are replaced, never mutated. Cache by the immutable raw window,
-// so admission and the rendered window share one projection without retaining evicted pages.
 const projectedWindows = new WeakMap<HistoryPage[], NonNullable<PromptHistoryNavigation["window"]>>();
 
 function projectHistoryWindow(pages: HistoryPage[]): NonNullable<PromptHistoryNavigation["window"]> {
@@ -106,8 +101,6 @@ function projectHistoryWindow(pages: HistoryPage[]): NonNullable<PromptHistoryNa
         for (const [ref, detail] of next.details) details.set(ref, detail);
       }
       body = joined.body;
-      // Completion is data, not a content-ready signal. Replay it through the same
-      // reducer even when intervening telemetry or the terminal page was evicted.
       const events = completion && !body.events.some((event) => event.event === "turn_end")
         ? [...body.events, completion] : body.events;
       rows = expandDetails(projectWebuiThreadMessages(projectThreadEvents(events)), details);
@@ -124,7 +117,6 @@ function projectHistoryWindow(pages: HistoryPage[]): NonNullable<PromptHistoryNa
   return window;
 }
 
-/** Browsing pages never replace the canonical latest page or live turn state. */
 export function usePromptHistory(key: string | null, version: number, messages: UIMessage[], generation?: string | null,
   selection?: SearchMessageTarget): PromptHistoryNavigation & { openSearch: (hit: SearchMessageTarget) => void } {
   const { t, i18n } = useTranslation();
@@ -135,7 +127,6 @@ export function usePromptHistory(key: string | null, version: number, messages: 
   const [pages, setPages] = useState<HistoryPage[]>([]);
   const pagesRef = useRef(pages);
   const publishPages = useCallback((next: HistoryPage[]) => {
-    // Reads and detail expansion share the latest window even within one React batch.
     pagesRef.current = next;
     setPages(next);
   }, []);
@@ -230,8 +221,6 @@ export function usePromptHistory(key: string | null, version: number, messages: 
   const prompts = useMemo(() => {
     if (!enabled) return cachedUserPromptAnchors(disabledCache, messages, locale);
     if (!currentScope || index?.key !== key) return [];
-    // Live rows can still have optimistic render ids after admission. Match the
-    // host's unambiguous original transport id and content, not text alone.
     const users = messages.filter((message) => {
       if (message.role !== "user" || indexed.ids.has(message.id)
         || (message.inputId && indexed.inputIds.has(message.inputId))) return false;
@@ -239,7 +228,6 @@ export function usePromptHistory(key: string | null, version: number, messages: 
       return !admitted || admitted.preview !== message.content.trim().slice(0, 320);
     });
     if (!users.length) return indexedPrompts;
-    // Refresh consumed-input previews at response boundaries, not on every token.
     let responses = "";
     for (let i = 0; i < messages.length; i += 1) {
       const message = messages[i];
@@ -251,8 +239,6 @@ export function usePromptHistory(key: string | null, version: number, messages: 
       && users.every((user, position) => samePromptUserMessage(user, cached.users[position]))) return cached.prompts;
     const localIds = new Set(users.map((message) => message.id));
     const local = userPromptAnchors(messages).filter((prompt) => localIds.has(prompt.id));
-    // Directory order is logical admission order. Unknown legacy times are zero,
-    // not a reason to move an old prompt ahead of its preceding inputs.
     const merged = [...indexedPrompts, ...local].map((prompt, position) => ({ ...prompt, index: position }));
     localCache.current = { index: indexedPrompts, locale, users, responses, prompts: merged };
     return merged;
@@ -269,7 +255,6 @@ export function usePromptHistory(key: string | null, version: number, messages: 
   const read = useCallback(async (cursor: string, direction: "before" | "after",
     destination?: { id: string; search?: SearchMessageTarget }, resume?: HistoryPage[]) => {
     const { id, search } = destination ?? {};
-    // Boundary inputs can arrive before loading renders; only a new jump supersedes a read.
     if (!key || (!id && request.current)) return;
     if (!search) activeSearch.current = null;
     request.current?.abort();
@@ -305,7 +290,6 @@ export function usePromptHistory(key: string | null, version: number, messages: 
           if (!search) setRefresh((value) => value + 1);
           throw new HistoryError("changed");
         }
-        // Trace details can finish while this read is pending; preserve those visible updates.
         const updated = staged.map((saved) => pagesRef.current.find((current) => current.body === saved.body) ?? saved);
         if (updated.some((saved, index) => saved !== staged[index])) staged = updated;
         if (!id && page.completion) {
@@ -315,11 +299,8 @@ export function usePromptHistory(key: string | null, version: number, messages: 
             publishPages(retained);
           }
         }
-        // Only fragments need the staged raw context. Self-contained pages extend
-        // the readable window, not the bookkeeping pages traversed on the way here.
         const source = body.page?.record_range ? staged : pagesRef.current;
         const expanded = id ? [page] : direction === "before" ? [page, ...source] : [...source, page];
-        // Compare before eviction: a full window can gain content without growing.
         const previous = projectHistoryWindow(source);
         const prepared = projectHistoryWindow(expanded);
         const ready = id || !sameHistoryContent(
@@ -330,15 +311,11 @@ export function usePromptHistory(key: string | null, version: number, messages: 
         const more = direction === "before" ? body.page?.has_more_before : body.page?.has_more_after;
         if (!id && more && (!nextCursor || nextCursor === cursor)) throw new HistoryError("cursorStalled");
         if (!ready && direction === "before" && body.fork_boundary_event_index !== undefined) {
-          // Admit the crossed boundary without ending a pull that still has no
-          // visible content before it. It must survive discarded staging pages.
           publishPages(pagesRef.current.map((saved, index) => index === 0 ? { ...saved, forkBoundaryBefore: true } : saved));
         }
-        // At most three bounded server pages; intermediate pages do not complete the operation.
         staged = expanded.length <= HISTORY_PAGE_LIMIT ? expanded
           : direction === "before" ? expanded.slice(0, HISTORY_PAGE_LIMIT) : expanded.slice(-HISTORY_PAGE_LIMIT);
         if (ready || !more) {
-          // Reaching the end through bookkeeping must not evict the readable window.
           if (!ready) staged = pagesRef.current.map((saved, index, current) => {
             if (index !== (direction === "before" ? 0 : current.length - 1)) return saved;
             const boundary = direction === "before"
@@ -365,8 +342,6 @@ export function usePromptHistory(key: string | null, version: number, messages: 
     }
   }, [generation, getToken, key, publishPages]);
 
-  // A selection is an intent, not a subscription: later live tokens and index
-  // refreshes must not replay it or steal the viewport from the reader.
   const searchContext = useRef({ messages, read, generation });
   searchContext.current = { messages, read, generation };
   const openSearch = useCallback((searchTarget: SearchMessageTarget) => {
@@ -376,8 +351,6 @@ export function usePromptHistory(key: string | null, version: number, messages: 
       const { messageId: id, cursor, generation: hitGeneration } = searchTarget;
       const context = searchContext.current;
       const currentPages = pagesRef.current;
-      // A positional id may be reused after a history rewrite. Never trust a
-      // persisted anchor against an unversioned cache, even if the id exists.
       const validCache = (version?: string | null) => !cursor || (!!hitGeneration && hitGeneration === version);
       const stale = !!hitGeneration && !!context.generation && hitGeneration !== context.generation;
       const inWindow = !stale && currentPages.length > 0 && validCache(currentPages[0].body.page?.history_generation)

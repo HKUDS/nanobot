@@ -1,15 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-/** Extract attachment ``File``s from a paste / drop event.
- *
- * Deliberate behaviour:
- *   - Every item whose ``kind === "file"`` is forwarded to the attachment
- *     queue so unsupported types surface localized rejection errors instead of
- *     being silently dropped; HTML fragments are ignored (defending against
- *     remote URL fetch + XSS surfaces).
- *   - Plain text pasted alongside no files is *not* consumed by this helper,
- *     so the caller can still let the textarea receive it naturally.
- */
 function extractFilesFromPaste(
   event: ClipboardEvent | React.ClipboardEvent,
 ): File[] {
@@ -50,12 +40,6 @@ interface UseClipboardAndDropApi {
   onDrop: (event: React.DragEvent) => void;
 }
 
-/** Wire paste + drag-and-drop to a callback.
- *
- * The hook owns ``isDragging`` state and the refcount that keeps it accurate
- * across nested ``dragenter`` / ``dragleave`` events (a known DOM gotcha: the
- * text cursor inside a textarea fires ``dragleave`` on entry, flicking the
- * highlight off otherwise). */
 export function useClipboardAndDrop(
   onImageFiles: (files: File[]) => void,
   { disabled = false }: { disabled?: boolean } = {},
@@ -87,8 +71,6 @@ export function useClipboardAndDrop(
     (event: React.ClipboardEvent) => {
       const files = extractFilesFromPaste(event);
       if (files.length === 0) return;
-      // Consume only when an attachment is actually present; plain-text paste
-      // still reaches the textarea unmolested.
       event.preventDefault();
       if (!disabled) onImageFiles(files);
     },
@@ -123,7 +105,6 @@ export function useClipboardAndDrop(
       setIsDragging(false);
       const files = extractFilesFromDrop(event);
       if (!hasTransferFiles(event.dataTransfer) && files.length === 0) return;
-      // Always intercept file drops so unsupported files never navigate the tab away.
       event.preventDefault();
       if (!disabled && files.length > 0) onImageFiles(files);
     },

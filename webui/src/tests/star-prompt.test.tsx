@@ -221,9 +221,6 @@ it("respects reduced motion for hover and focus-visible decorations", () => {
     { input: "hover", reduced: true },
     { input: "focus-visible", reduced: true },
   ]) {
-    // happy-dom cannot emulate these device/input states. Enable their media
-    // branches and replace pseudo-classes with equally specific attributes so
-    // the real stylesheet's cascade, including !important, is still exercised.
     const style = document.createElement("style");
     style.textContent = starPromptStyles
       .replaceAll(":hover", "[data-hover]")

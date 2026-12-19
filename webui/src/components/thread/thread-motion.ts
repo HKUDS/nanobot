@@ -129,12 +129,6 @@ function defaultScheduler(): ThreadMotionScheduler {
   };
 }
 
-/**
- * Owns the policy that turns layout events into automatic tail pinning or
- * explicit camera navigation. Discrete notifications are coalesced into one
- * display frame. ResizeObserver deliveries reconcile immediately because they
- * already carry the browser's authoritative layout and run before paint.
- */
 export class ThreadMotionCoordinator {
   private readonly camera: ThreadMotionCamera;
   private readonly measure: ThreadMotionCoordinatorOptions["measure"];
@@ -148,8 +142,6 @@ export class ThreadMotionCoordinator {
   private submittedPromptId: string | null = null;
   private measurementFrameId: number | null = null;
   private geometryDirty = false;
-  // Only input toward latest may resume follow; layout can also return a
-  // reading position to the tail without the user scrolling forward.
   private resumeFollowArmed = false;
 
   constructor(options: ThreadMotionCoordinatorOptions) {
@@ -168,8 +160,6 @@ export class ThreadMotionCoordinator {
   updateTurn(turnId: string | null): void {
     if (this.turnId === turnId) return;
     this.turnId = turnId;
-    // Opening a running conversation still positions its initial history once,
-    // but subsequent output must not keep pulling the reader to the tail.
     if (turnId && this.mode === "follow-latest") {
       this.camera.cancel();
       this.mode = "idle";
@@ -260,10 +250,6 @@ export class ThreadMotionCoordinator {
     this.camera.jumpTo(top);
   }
 
-  /**
-   * Explicitly navigate to the live tail while allowing authoritative layout
-   * frames to retarget that destination as streamed output continues to grow.
-   */
   navigateLatestTo(top: number): ThreadCameraFollowResult | null {
     this.camera.cancel();
     this.transition("navigate-latest");
@@ -446,8 +432,6 @@ export class ThreadMotionCoordinator {
         if (!result || result === "settled") this.finishPromptAnchor();
       } else if (this.mode === "reading-prompt"
         && Math.abs(geometry.promptTop - geometry.scrollTop) > GEOMETRY_EPSILON_PX) {
-        // Preserve the prompt's screen position through reflow above it, not the
-        // old scrollTop. Output growing below the prompt leaves this unchanged.
         this.camera.jumpTo(geometry.promptTop);
       }
     }

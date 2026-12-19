@@ -56,8 +56,6 @@ describe("SessionSearchDialog", () => {
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveClass("liquid-glass-modal");
     expect(dialog.className).not.toContain("bg-popover/");
-    // The body portal must share the app's keyboard-fitted frame. Its list
-    // height is bounded by that frame, not by the layout viewport's 100vh.
     expect(dialog.parentElement).toHaveStyle({
       top: "var(--app-viewport-top, 0px)",
       height: "var(--app-viewport-height, 100%)",
@@ -260,7 +258,6 @@ describe("SessionSearchDialog", () => {
     fireEvent.change(input, { target: { value: "审批" } });
     await waitFor(() => expect(rows.getByText("审批")).toBeVisible());
     expect(req?.signal?.aborted).toBe(true);
-    // The superseded transport completes despite abort: don't publish it or follow its cursor.
     await act(async () => finish(Response.json({ matches: [{ ...hit, preview: "stale" }], nextChannel: channel.chatId })));
     expect(api).toHaveBeenCalledTimes(3);
     expect(rows.queryByText("stale")).not.toBeInTheDocument();
@@ -329,7 +326,7 @@ describe("SessionSearchDialog", () => {
     const input = screen.getByRole("textbox");
     fireEvent.change(input, { target: { value: "needle" } });
     await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
-    fireEvent.keyDown(input, { key: "ArrowDown" }); // the live hit is row 2
+    fireEvent.keyDown(input, { key: "ArrowDown" });
     await act(async () => finish(Response.json({ matches: [{ chatId: "chat-2", preview: "old needle",
       messageId: "cold", cursor: "old", generation: "g" }] })));
     fireEvent.keyDown(input, { key: "Enter" });

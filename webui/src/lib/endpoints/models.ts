@@ -46,7 +46,6 @@ function modelGenerationSettingsPayload(configuration: ModelGenerationSettings):
   ] as const) {
     if (configuration[key] !== undefined) payload[field] = configuration[key];
   }
-  // These two controls use an empty string to clear their override.
   if (configuration.reasoningEffort !== undefined) payload.reasoning_effort = configuration.reasoningEffort ?? "";
   if (configuration.codexFastMode !== undefined) payload.codex_fast_mode = configuration.codexFastMode ?? "";
   return payload;

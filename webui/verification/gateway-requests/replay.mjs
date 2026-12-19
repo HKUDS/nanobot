@@ -1,4 +1,3 @@
-// TLC 2.19 -dump dot,actionlabels. Replay one BFS prefix per state and every outgoing edge.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { GatewayRequests } from "../../../packages/client-core/gateway-requests.ts";

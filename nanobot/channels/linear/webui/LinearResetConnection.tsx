@@ -11,7 +11,6 @@ import { manageLinearWorkspace } from "./api";
 import type { LinearInstallationSummary } from "./types";
 import { LinearResetConnectionView } from "./LinearResetConnectionView";
 
-/** Keep credentials until every workspace has been revoked and the channel has stopped. */
 export function LinearResetConnection({
   fields, disabled, onBusyChange, onWorkspacesChange, onWorkspaceRemoved, onFeaturesUpdate, onComplete,
 }: {
@@ -29,7 +28,6 @@ export function LinearResetConnection({
   const reset = async () => {
     onBusyChange(true);
     try {
-      // Inspect even when the channel is stopped or the display cache is empty/stale.
       const current = await manageLinearWorkspace(client, { operation: "inspect" });
       if (!current.installations) throw new Error(tx("custom.resetInspectFailed", "Could not verify connected workspaces. App settings were kept."));
       onWorkspacesChange(current.installations);

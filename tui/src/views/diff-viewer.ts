@@ -37,7 +37,6 @@ function editKey(edit: FileEditEvent): string {
   return [edit.call_id, edit.tool, edit.path].filter(Boolean).join("|") || "unknown"
 }
 
-/** Merge start/end frames without discarding the final patch payload. */
 export function mergeFileEdits(
   previous: FileEditEvent[],
   incoming: FileEditEvent[],
@@ -50,7 +49,6 @@ export function mergeFileEdits(
   return [...edits.values()]
 }
 
-/** File edits from the newest user turn only; never leak an older turn into /diff. */
 export function latestTurnFileEdits(messages: HistoryMessage[]): FileEditEvent[] {
   let edits: FileEditEvent[] = []
   for (let index = messages.length - 1; index >= 0; index -= 1) {

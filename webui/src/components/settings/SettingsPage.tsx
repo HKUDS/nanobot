@@ -340,7 +340,6 @@ export function SettingsPage({
       if (frameId !== null) window.cancelAnimationFrame(frameId);
     };
   }, [searchReveal]);
-  // Credential repair retains the capability draft in this controller rather than discarding it.
   const configureCapabilityProviders = () => selectSectionNow("models");
   const requestExit = useCallback<SettingsExitGuard>((leave, { promptRestart = true } = {}) => {
     const finish = () => {
@@ -823,7 +822,6 @@ export function SettingsPage({
         return renderSettingsSection(section, embedded);
     }
   };
-  // Appearance and Notifications read only browser-local preferences, not the gateway settings snapshot.
   const appsSection = isAppsSection(activeSection);
   const breadcrumbPage = !showSidebar && (appsSection || activeSection === "automations");
   const catalogSearch = activeSection === "skills" ? {

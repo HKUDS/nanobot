@@ -28,7 +28,6 @@ export function fitGraphLabel(name: string, measure: (text: string) => number, m
   return `${characters.slice(0, start).join("")}…`;
 }
 
-/** One bitmap paint; neither force ticks nor camera movement mutate per-node DOM. */
 export function paintGraph(context: CanvasRenderingContext2D, frame: GraphPresentation, positions: ReadonlyMap<string, GraphPosition>,
   view: GraphCamera, palette: GraphPalette, highlighted: string | null, focused: string | null,
   width: number, height: number, pixelRatio: number, discovered: ReadonlySet<string>) {
@@ -77,7 +76,6 @@ export function paintGraph(context: CanvasRenderingContext2D, frame: GraphPresen
       context.beginPath(); context.roundRect(x - 22, y - 22, 44, 44, 4); context.stroke();
       context.lineWidth = 1;
     }
-    // Introduce newly loaded files for one second, then fade to the usual zoom visibility.
     const labelOpacity = node.path === highlighted ? 1 : Math.max(0, Math.min(1, (view.k - 1) / 3.75), Math.min(1, node.labelRemaining / 600));
     if (labelOpacity > 0) {
       context.globalAlpha = alpha * labelOpacity;

@@ -67,7 +67,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Disables offline goal cancellation and treats an unchanged goal after a control reply as a retryable failure.
     const client = makeClient();
     const chatId = "cancel-failure";
     render(<ToastProvider>{wrap(client, <ThreadShell session={session(chatId)} title="Goal" onToggleSidebar={() => {}} />)}</ToastProvider>);
@@ -157,7 +156,6 @@ describe("ThreadShell", () => {
   });
 
   it("loads mention catalogs on demand, retries failed loads, and offers cross-project sessions in restricted mode", async () => {
-    // Loads mention catalogs only on demand and ignores window focus.
     {
       const originalFetch = vi.mocked(fetch).getMockImplementation()!;
       vi.mocked(fetch).mockImplementation((input, init) => {
@@ -181,7 +179,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Retries a failed mention catalog when the user opens mentions again.
     {
       vi.mocked(fetch).mockResolvedValue({ ok: false, status: 503, json: async () => ({}) } as Response);
       render(wrap(makeClient(), <ThreadShell session={session("retry-mentions")} title="Retry mentions" onToggleSidebar={() => {}} />));
@@ -195,7 +192,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Offers sessions across projects in restricted mode.
     const client = makeClient();
     const currentScope = { project_path: "/projects/current", access_mode: "restricted" as const };
     const sameProject = {
@@ -229,7 +225,6 @@ describe("ThreadShell", () => {
       catalog_updated_at: catalogUpdatedAt,
     });
 
-    // Updates @ CLI app suggestions when settings broadcasts an install.
     {
       render(wrap(makeClient(), <ThreadShell session={session("chat-cli-apps")} title="Chat chat-cli-apps" onToggleSidebar={() => {}} />));
       const input = await screen.findByLabelText("Message input");
@@ -243,7 +238,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Does not let an older catalog request overwrite a newer install event.
     {
       let resolveCatalog!: (response: Response) => void;
       const pendingCatalog = new Promise<Response>((resolve) => { resolveCatalog = resolve; });
@@ -265,7 +259,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Keeps installed app mentions available during transient catalog refresh failures.
     const obsidianPayload: CliAppsPayload = {
       apps: [{
         name: "obsidian-agent-cli", display_name: "Obsidian", category: "productivity",
@@ -317,13 +310,11 @@ describe("ThreadShell", () => {
       />,
     ), { wrapper: ToastProvider });
 
-    // New chat (/new): while session creation is pending, /trigger <name> must not flash as an opening bubble.
     fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "/trigger Release monitor" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     await waitFor(() => expect(onCreateChat).toHaveBeenCalledOnce());
     expect(within(screen.getByRole("status")).queryByText("/trigger Release monitor")).not.toBeInTheDocument();
 
-    // Complete session creation and navigate ThreadShell to the newly bound chat.
     await act(async () => {
       resolveCreate("chat-trigger-new");
     });
@@ -352,7 +343,6 @@ describe("ThreadShell", () => {
     } finally { copy.mockRestore(); }
     expect(screen.queryByText("/trigger Release monitor")).not.toBeInTheDocument();
 
-    // Existing chat: a second named /trigger also avoids flashing a user bubble, while errors stay visible.
     client.sendSystemCommand.mockResolvedValueOnce({ text: "Trigger name already exists." });
     fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "/TRIGGER@bot\tDeploy check" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));

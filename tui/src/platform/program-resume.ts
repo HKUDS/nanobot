@@ -2,13 +2,12 @@ import { createHash } from "node:crypto"
 
 const encode = (text: string) => Buffer.from(text).toString("base64")
 
-/** The launcher owns the pane and supplies only its local CLI selectors. */
 export function programResume(
   environment: Record<string, string | undefined>,
   output: { isTTY?: boolean; write(frame: string): void } | null,
 ): (chatId: string | null) => void {
   const token = environment.OSC7577_TOKEN
-  delete environment.OSC7577_TOKEN // Keep it out of renderer workers and child commands.
+  delete environment.OSC7577_TOKEN
   if (!token || !output?.isTTY || !environment.NANOBOT_TUI_RESUME_ARGS) return () => {}
   const args: unknown = JSON.parse(environment.NANOBOT_TUI_RESUME_ARGS)
   if (!Array.isArray(args) || !args.every(arg => typeof arg === "string")) return () => {}

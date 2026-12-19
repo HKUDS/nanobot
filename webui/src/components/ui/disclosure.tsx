@@ -2,7 +2,6 @@ import { useEffect, useId, useRef, useState, type KeyboardEventHandler, type Rea
 
 import { cn } from "@/lib/utils";
 
-/** Keep the content mounted so both directions animate and form drafts survive closing. */
 export function DisclosureContent({
   open, children, id, className, onKeyDown, onExitComplete,
 }: {
@@ -16,8 +15,6 @@ export function DisclosureContent({
   const node = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (open || !onExitComplete) return;
-    // Read the actual CSS transitions, including a reversal in progress. With
-    // reduced motion (or no transition), there is nothing to wait for.
     const animations = node.current?.getAnimations?.() ?? [];
     if (!animations.length) {
       onExitComplete();

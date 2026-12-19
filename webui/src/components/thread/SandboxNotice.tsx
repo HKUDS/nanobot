@@ -7,7 +7,6 @@ import type { SandboxCheck } from "@/lib/types";
 
 export type SandboxIssue = "missing" | "path" | "permissions" | "startup";
 
-/** A command needs attention; the conversation itself is still usable. */
 export function SandboxNotice({ issue, backend, onOpenSettings, onDismiss }: {
   issue: SandboxIssue;
   backend?: SandboxCheck["supported_backend"];

@@ -2,7 +2,6 @@ import i18n from "i18next";
 
 import { normalizeLocale } from "@/i18n/config";
 
-/** Loose ISO-or-epoch parser; zero denotes an unknown persisted message time. */
 function parseDate(value: string | number | null | undefined): Date | null {
   if (value === null || value === undefined || value === "" || value === 0) return null;
   const d = new Date(value);
@@ -91,10 +90,6 @@ export function fmtDateTime(
   return date ? dateTimeFormatter(activeLocale(locale)).format(date) : "";
 }
 
-/**
- * Format a completion timestamp in the browser's local timezone.
- * Today's messages stay compact; older messages include their date for orientation.
- */
 export function formatMessageEndTime(
   value: number | null | undefined,
   locale?: string,
@@ -107,7 +102,6 @@ export function formatMessageEndTime(
     : dateTimeFormatter(loc).format(date);
 }
 
-/** One-line gutter label; the full local date/time belongs in its tooltip. */
 export function formatMessageHoverTime(
   value: number | null | undefined,
   locale?: string,
@@ -128,7 +122,6 @@ export function formatMessageHoverTime(
   return formatter.format(date);
 }
 
-/** Human-readable turn duration (wall-clock), locale-aware via ``Intl`` (seconds/minutes). */
 export function formatTurnLatency(ms: number, locale?: string): string {
   const loc = activeLocale(locale);
   const msClamped = Math.max(0, ms);

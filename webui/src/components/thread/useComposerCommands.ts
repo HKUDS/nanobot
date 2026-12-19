@@ -110,7 +110,6 @@ export function useComposerCommands(
 
   const skillMenuActive = skillQuery !== null;
   useEffect(() => {
-    // Also refresh an empty menu: skills may have been installed by the agent.
     if (skillMenuActive) requestSkillsRefresh();
   }, [skillMenuActive]);
 

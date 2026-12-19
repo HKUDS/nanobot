@@ -121,7 +121,6 @@ function AutomationsSettingsInner({
   const motionAllowed = useMotionAllowed();
   const tx = (key: string, fallback: string, values?: Record<string, unknown>) =>
     t(key, { defaultValue: fallback, ...(values ?? {}) });
-  // Join display names by the server-owned handle ID, never by a mutable title.
   const chatNames: AutomationChatNames = useMemo(() => new Map(sessions.flatMap(session => (
     session.handle ? [[session.handle.id, {
       title: displayTitle(session, titleOverrides, t("chat.newChat")),
@@ -131,7 +130,6 @@ function AutomationsSettingsInner({
   const jobs = useMemo(() => (payload?.jobs ?? []).map((job) => {
     const origin = job.origin;
     if (origin?.channel !== "websocket") return job;
-    // Resolve UI-only titles from live sidebar state without changing task bindings.
     const title = displayTitle({
       key: origin.session_key ?? "", title: origin.title, preview: origin.preview ?? "",
     }, titleOverrides, t("chat.newChat"));
@@ -164,9 +162,7 @@ function AutomationsSettingsInner({
   const { pending } = useAutomationDeletion();
   const visibleJobs = useMemo(() => jobs.filter((job) => !job.protected && !pending.has(job.id)), [jobs, pending]);
   const filtered = useMemo(() => visibleJobs.filter((job) => automationMatchesFilter(job, filter)), [filter, visibleJobs]);
-  // Keep an inspected task open when an action moves it outside the current filter.
   const liveSelectedJob = jobs.find((job) => job.id === inspectedJob?.id);
-  // Retain the last detail through its exit, even if a one-shot task disappears.
   const selectedJob = liveSelectedJob ?? inspectedJob;
   const summaryOptions: Array<{ value: AutomationFilter; label: string; count: number }> = [
     { value: "all", label: tx("settings.automations.filters.all", "All"), count: visibleJobs.length },
@@ -246,8 +242,6 @@ function AutomationsSettingsInner({
     };
   }, [pageScopedError, showToast, t]);
   const handOff = (callback: (job: SessionAutomationJob) => void) => {
-    // Restore the row before opening the next dialog, so it has a mounted
-    // element to return focus to when editing or confirmation finishes.
     afterDetailClose.current = callback;
     setDetailOpen(false);
   };
@@ -818,7 +812,6 @@ function AutomationDetail({ label, title, children }: { label: ReactNode; title?
 
 type AutomationEveryUnit = "second" | "minute" | "hour" | "day";
 
-// These dialogs are opened programmatically, without a mounted DialogTrigger.
 function useAutomationDialogFocus() {
   const previousFocus = useRef<HTMLElement | null>(null);
   return {
@@ -941,7 +934,6 @@ export function AutomationEditDialog({
           showCloseButton={!saving}
           className="w-[min(calc(100vw-2rem),34rem)]"
           onEscapeKeyDown={(event) => {
-            // Escape in the nested date calendar must not cancel the editor.
             if (event.target instanceof Element && event.target.closest("[data-automation-date-calendar]")) {
               event.preventDefault();
             }

@@ -5,7 +5,6 @@ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/
 const originalAnimate = Object.getOwnPropertyDescriptor(Element.prototype, "animate");
 let finish: (() => void) | null = null;
 beforeEach(() => {
-  // happy-dom has no WAAPI timeline; explicitly finish the browser-owned settlement.
   Object.defineProperty(Element.prototype, "animate", { configurable: true, value: () => ({
     cancel: vi.fn(),
     set onfinish(callback: () => void) { finish = callback; },

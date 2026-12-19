@@ -30,7 +30,6 @@ export function prepareDiffRenderer(): Promise<void> {
   return preparation ??= (async () => {
     await getSharedHighlighter({ themes: [THEME], langs: ["text"], preferredHighlighter: "highlights" });
     pool = new WorkerPoolManager({
-      // The zero-worker pool owns the bounded AST cache; Highlights shares its main-thread engine with code blocks.
       workerFactory: () => { throw new Error("The Highlights cache does not create workers"); },
       poolSize: 0,
       totalASTLRUCacheSize: CACHE_ENTRIES,
@@ -110,7 +109,6 @@ function PierreFileDiffView({
   const options = useMemo<FileDiffOptions<undefined, undefined>>(() => ({
     theme: THEME, themeType: theme, preferredHighlighter: "highlights", diffStyle: "unified", diffIndicators: "classic",
     disableFileHeader: true, lineDiffType: "word",
-    // Function separators disable Pierre's incremental row updates and destroy native selections.
     hunkSeparators: "line-info",
     onPostRender: (node, _instance, phase) => {
       if (phase === "unmount") return;
@@ -158,7 +156,6 @@ function PierreFileDiffView({
       };
     };
     const schedule = () => scheduleDiffRender(measure);
-    // This observer projects a read-only window; ThreadCameraController remains the sole scroll writer.
     const resize = new ResizeObserver(schedule);
     resize.observe(wrapper);
     if (scroller) resize.observe(scroller);

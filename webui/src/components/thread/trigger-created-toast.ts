@@ -4,7 +4,6 @@ import { copyTextToClipboard } from "@/lib/clipboard";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import type { WorkspaceScopePayload } from "@/lib/types";
 
-/** Creation is a client request, not an assistant turn. Its receipt survives navigation. */
 export async function createLocalTrigger(client: NanobotClient, chatId: string, content: string,
   options: { workspaceScope?: WorkspaceScopePayload | null; intent?: "create_automation" },
   notify: ReturnType<typeof useToast>,

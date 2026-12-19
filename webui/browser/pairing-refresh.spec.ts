@@ -36,7 +36,6 @@ for (const width of [1440, 390]) {
     await expect(composer).toBeVisible();
     await expect.poll(() => reads).toBe(1);
     await expect.poll(() => sockets.length).toBe(1);
-    // The first ready snapshot closes the pre-connection gap without replacing polling.
     sockets[0].send(JSON.stringify({ event: "ready", chat_id: "fixture-chat" }));
     await expect.poll(() => reads).toBe(2);
     await composer.fill("Keep this draft during pairing and reconnect");
@@ -63,7 +62,6 @@ for (const width of [1440, 390]) {
     sockets[1].send(JSON.stringify({ event: "ready", chat_id: "fixture-chat" }));
     await expect.poll(() => reads).toBe(4);
     await expect(popup).toBeHidden();
-    // Changes from another process and expiry need no same-gateway notification.
     requests = [{ code: "IJKL-MNOP", channel: "feishu", sender_id: "fixture-user", delivery_status: "sent" }];
     await page.clock.runFor(15_000);
     await expect(popup).toBeVisible();

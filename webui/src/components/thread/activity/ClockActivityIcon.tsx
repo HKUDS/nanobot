@@ -39,7 +39,6 @@ export function useClockPresentation(
   });
 }
 
-/** Custom 16x16 horology glyph: local-time dial for reads, stopwatch with progress arc for waits. */
 export function ClockActivityIcon({
   mode, active = false, error = false, interrupted = false, progress, handAngles, className,
 }: ClockIconProps & { className?: string }) {

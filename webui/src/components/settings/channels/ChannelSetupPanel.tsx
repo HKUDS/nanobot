@@ -530,7 +530,6 @@ function ChannelSetupSurface({
       if (payload.nanobot_features) {
         onFeaturesUpdate(payload.nanobot_features);
       }
-      // The catalog reports apply errors separately; never announce a failed enable as a success.
       if (channelApplyIssue(payload.nanobot_features)) setAutoSaveState("saved");
       else setNotice(tx("settings.channels.checkedAndEnabled", "Checked and enabled."));
     } catch (err) {

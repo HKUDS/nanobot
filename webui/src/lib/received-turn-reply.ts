@@ -39,7 +39,6 @@ export function mountedTurnPrompt(rows: UIMessage[], turnId: string): string | u
   }
 }
 
-/** Read, but never consume, the transcript tail while its chat is unmounted. */
 export function pendingTurnReply(
   events: InboundEvent[],
   turnId: string,

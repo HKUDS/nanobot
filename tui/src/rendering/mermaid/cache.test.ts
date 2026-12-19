@@ -9,7 +9,6 @@ const input: DiagramInput = {
 const layout = (text: string): DiagramLayout => ({ svg: `<svg>${text}</svg>`, width: 100, height: 50 })
 
 test("keys layouts by visual inputs, bounds offscreen LRU with visible pins, and isolates resets", () => {
-  // Layout identity key
   const key = diagramLayoutKey(input)
   const zoomed: DiagramInput = { ...input, scale: 4, viewport: { height: 720, cellWidth: 9, cellHeight: 24 } }
   expect(diagramLayoutKey(zoomed)).toBe(key)
@@ -21,7 +20,6 @@ test("keys layouts by visual inputs, bounds offscreen LRU with visible pins, and
   expect(diagramLayoutKey(withFonts)).not.toBe(key)
   expect(diagramLayoutKey({ ...withFonts, fonts: { ...withFonts.fonts, bold: { ...font, postscriptName: "Bold" } } })).not.toBe(diagramLayoutKey(withFonts))
 
-  // Bounded offscreen LRU and visible pin protection
   const first = layout("first"), second = layout("second"), third = layout("third")
   const bounded = new DiagramLayouts(Buffer.byteLength(first.svg) + Buffer.byteLength(second.svg))
   const a = bounded.store("a", first), b = bounded.store("b", second)
@@ -40,7 +38,6 @@ test("keys layouts by visual inputs, bounds offscreen LRU with visible pins, and
   pinned.release()
   c.release()
 
-  // Reset isolation
   const resettable = new DiagramLayouts()
   const old = resettable.store("diagram", layout("old"))
   old.release()

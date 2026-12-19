@@ -3,13 +3,11 @@ import { expect, test } from "@playwright/test";
 const path = "/browser/fixture.html?case=activity-wheel";
 
 test.beforeEach(async ({ page }) => {
-  // Keep network timing out of this test; the real favicon component loads the image.
   await page.route(/https:\/\/favicon\.im\//, (route) => route.fulfill({
     contentType: "image/svg+xml",
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" rx="3" fill="#17624c"/></svg>',
   }));
   await page.goto(path);
-  // Navigation can finish before the fixture's components and locale are ready.
   await page.getByRole("main").waitFor();
 });
 
@@ -30,12 +28,10 @@ test("the collapsed row rolls with its icon and a burst lands on the latest acti
   expect(Math.abs(line.y + line.height / 2 - (label.y + label.height / 2))).toBeLessThan(0.2);
   const height = (await toggle.boundingBox())!.height;
 
-  // This is a status update on the same tool, not a new row.
   await next.click();
   await expect(wheel).toContainText("读取");
   await expect(wheel.getByTestId("activity-step")).toHaveCount(1);
 
-  // Observe the two real row boxes during the animation, including the incoming logo.
   await next.click();
   await expect(wheel).toContainText("夜间列车旅行指南");
   const motion = await wheel.evaluate(async (element) => {
@@ -116,7 +112,6 @@ test("the narrow preview is a single tappable row and honors reduced motion", as
   expect(row.y + row.height / 2).toBeCloseTo(header.y + header.height / 2, 0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 
-  // Tap where the tool summary is displayed, rather than on the activity icon.
   await toggle.click({ position: { x: row.x - header.x + 48, y: header.height / 2 } });
   const expanded = page.getByRole("button", { name: "搜索网页, 收起过程", exact: true });
   await expect(expanded).toHaveAttribute("aria-expanded", "true");
@@ -156,7 +151,6 @@ test("the elapsed label keeps a compact gap before the collapsed activity", asyn
 test("the activity disclosure stays anchored through resize and expansion", async ({ page }) => {
   for (const width of [960, 360]) {
     await page.setViewportSize({ width, height: 740 });
-    // The thread stays narrow even in the desktop viewport.
     await expect(page.locator("[data-message-mobile-actions]")).toBeVisible();
     const mobile = width < 640;
     const toggle = page.getByRole("button", { name: mobile ? /^读取中/ : /^读取中 \d/ });

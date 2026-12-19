@@ -5,16 +5,12 @@ export interface GraphPosition { x: number; y: number }
 
 export interface GraphParticle extends SimulationNodeDatum { path: string; radius: number; x: number; y: number }
 
-// Obsidian display settings: center 0.52, repel 10, link strength 1, distance 250.
-// Use 0.36 world units per reference unit to fit the compact panel.
 const GRAPH_SCALE = 0.36;
 const CENTER_STRENGTH = (Math.pow(0.01, 1 - 0.52) - 0.01) / 0.99;
 
-/** Keep mutable simulation particles separate from immutable request snapshots. */
 export function createGraphSimulation(graph: ContextGraph, previous: ReadonlyMap<string, GraphPosition>, width: number, height: number) {
   const simulation = forceSimulation<GraphParticle>()
     .alphaDecay(1 - Math.pow(0.001, 1 / 300)).velocityDecay(0.4)
-    // Force order matters: each force reads velocities written by the previous one.
     .force("x", forceX<GraphParticle>(width / 2).strength(CENTER_STRENGTH))
     .force("y", forceY<GraphParticle>(height / 2).strength(CENTER_STRENGTH))
     .force("link", forceLink<GraphParticle, { source: string; target: string }>().id((node) => node.path).distance(250 * GRAPH_SCALE))
@@ -59,7 +55,6 @@ export function updateGraphSimulation(simulation: ReturnType<typeof forceSimulat
     return { path: node.path, radius: 60 * GRAPH_SCALE, ...position };
   });
   const link = simulation.force<ReturnType<typeof forceLink<GraphParticle, { source: string; target: string }>>>("link")!;
-  // Clear old links before removing particles; D3 initializes forces inside nodes().
   link.links([]);
   simulation.nodes(nodes);
   link.links(graph.edges.map((edge) => ({ ...edge })));
@@ -68,10 +63,7 @@ export function updateGraphSimulation(simulation: ReturnType<typeof forceSimulat
   simulation.force<ReturnType<typeof forceY<GraphParticle>>>("y")!.y(height / 2);
 }
 
-/** Preserve the simulation steps while bounding work per animated frame. */
 export function advanceGraphSimulation(simulation: ReturnType<typeof createGraphSimulation>, elapsedMs: number, budgetMs = 8) {
-  // Advance physical time independently of painting cadence, but never spend an
-  // unbounded frame catching up after a hidden tab or a busy main thread.
   const steps = Math.max(1, Math.floor(Math.min(elapsedMs, 100) * 240 / 1000));
   const deadline = performance.now() + budgetMs;
   for (let step = 0; step < steps; step++) {
@@ -81,7 +73,6 @@ export function advanceGraphSimulation(simulation: ReturnType<typeof createGraph
   }
 }
 
-/** Finish the same finite layout in short slices without painting intermediate positions. */
 export function startGraphSettlement(simulation: ReturnType<typeof createGraphSimulation>) {
   simulation.stop().alpha(1).alphaTarget(0);
   let remaining = Math.ceil(Math.log(simulation.alphaMin()) / Math.log(1 - simulation.alphaDecay()));

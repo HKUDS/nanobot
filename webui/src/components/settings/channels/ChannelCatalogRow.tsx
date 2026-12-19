@@ -52,7 +52,6 @@ export function ChannelCatalogRow({
   const checked = alwaysEnabled || (pendingChecked ?? feature.enabled);
   const anyActionBusy = Boolean(actionKey);
   const restartRequired = installationPending || channelPending;
-  // A failed live reload can be repaired in setup; only a pending installation blocks editing.
   const actionsDisabled = installationPending || isRestarting;
   const showInstallHint = !feature.install_supported || actionsDisabled;
   const installHint = !feature.install_supported

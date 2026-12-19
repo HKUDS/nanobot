@@ -14,7 +14,6 @@ const makeRow = (id: string, index: number, overrides: Partial<TrajectoryRow> = 
   ...overrides,
 });
 
-// Derive the expected span independently from the actual rendered SVG endpoints.
 function estimateSvgPathLength(d: string) {
   const points = d.split(/[MLC]/).slice(1).map(segment => segment.trim().split(/\s+/).slice(-2).map(Number));
   return points.reduce((length, [x, y], i) => i === 0 ? length
@@ -87,7 +86,6 @@ describe("TrajectoryGraphRail growth choreography", () => {
     const len1 = estimateSvgPathLength(initialTrunk.d);
     expect(len1).toBeGreaterThan(0);
 
-    // Live append: trunk animates only the normalized newly appended fraction (1 - len1 / len2).
     calls.length = 0;
     view.rerender(
       <TrajectoryGraphRail rows={[r0, r1, r2]} branches={[openEdge]} maxLane={1} geometry={{ height: 84, rowY: [14, 40, 66] }} active stopped={false} hasBodyBelow={false} />,
@@ -106,7 +104,6 @@ describe("TrajectoryGraphRail growth choreography", () => {
     expect(forkCall.pathLength).toBe("1");
     const forkLen = estimateSvgPathLength(forkCall.d);
 
-    // Live merge: animates only the new merge S-curve fraction after the already-drawn fork prefix.
     calls.length = 0;
     const mergedEdge: TrajectoryBranchEdge = { ...openEdge, toRow: 2, outcome: "merged" };
     view.rerender(
@@ -120,7 +117,6 @@ describe("TrajectoryGraphRail growth choreography", () => {
     expect(mergeOffset).toBeLessThan(1);
     expect(mergeOffset).toBeCloseTo(1 - forkLen / mergedLen, 3);
 
-    // Layout-only resize (same rows & topology, drawer opened): zero stroke re-animations.
     calls.length = 0;
     view.rerender(
       <TrajectoryGraphRail rows={[r0, r1, { ...r2, status: "done" }]} branches={[mergedEdge]} maxLane={1} geometry={{ height: 240, rowY: [14, 184, 210] }} active stopped={false} hasBodyBelow={false} />,
@@ -146,7 +142,6 @@ describe("TrajectoryGraphRail growth choreography", () => {
     for (const stroke of strokes) {
       expect(stroke.getAttribute("pathLength")).toBeNull();
     }
-    // Historical mount skips comet bloom/core helper paths and glow filter.
     expect(view.container.querySelectorAll("filter")).toHaveLength(0);
     const node = view.container.querySelector('[data-trajectory-node="h1"] .trajectory-node-grow') as HTMLElement;
     expect(node.style.animationDelay).toBe("0ms");
@@ -180,7 +175,6 @@ describe("TrajectoryGraphRail growth choreography", () => {
     );
     const paths = [...view.container.querySelectorAll('path[data-trajectory-stroke="parallel"]')];
     expect(paths).toHaveLength(3);
-    // Every settled wait=true branch forks from x0=9 and converges back to x0=9 at joinY=86.
     for (const path of paths) {
       const d = path.getAttribute("d") ?? "";
       expect(d.startsWith("M 9 ")).toBe(true);
@@ -261,7 +255,6 @@ describe("TrajectoryGraphRail growth choreography", () => {
         </div>,
       );
 
-      // Zero synchronous reads during useLayoutEffect; both timelines share one rAF and one ResizeObserver.
       expect(events).toEqual([]);
       expect(rafQueue).toHaveLength(1);
       expect(resizeObserverCreations).toBe(1);
@@ -271,7 +264,6 @@ describe("TrajectoryGraphRail growth choreography", () => {
         for (const entry of pending) entry.callback(performance.now());
       });
 
-      // All DOM reads across BOTH timelines complete strictly before any state commit.
       const firstCommitIdx = events.findIndex((entry) => entry.startsWith("commit:"));
       const lastReadIdx = events.map((entry, idx) => (entry.startsWith("read:") ? idx : -1)).reduce((a, b) => Math.max(a, b), -1);
       expect(firstCommitIdx).toBeGreaterThan(lastReadIdx);
@@ -279,7 +271,6 @@ describe("TrajectoryGraphRail growth choreography", () => {
       expect(onGeoB).toHaveBeenCalledTimes(1);
       expect(onGeoA.mock.calls[0][0]).toEqual({ height: 64, rowY: [13, 41] });
 
-      // Unchanged resize notification triggers zero redundant commits (geometryRef equality guard preserved).
       act(() => {
         resizeCallback?.();
         const pending = rafQueue.splice(0, rafQueue.length);
@@ -358,14 +349,12 @@ describe("TrajectoryGraphRail growth choreography", () => {
       expect(view.container.querySelector('[data-testid="trajectory-graph-svg"]')).toBeInTheDocument();
       expect(onGeometryChange).toHaveBeenCalledTimes(1);
 
-      // Transition N -> 0 unmounts MeasuredTrajectoryRail and clears cached geometryRef.
       view.rerender(
         <TrajectoryTimeline graph={empty} active={false} stopped={false} hasBodyBelow={false} fileEditDisplayMode="summary" mcpPresetsByName={emptyMap} onGeometryChange={onGeometryChange} />,
       );
       flushRaf();
       expect(view.container.querySelector('[data-testid="trajectory-graph-svg"]')).toBeNull();
 
-      // Repopulating 0 -> N with identical geometry must re-apply rail geometry and mount the SVG rail.
       view.rerender(
         <TrajectoryTimeline graph={populated} active={false} stopped={false} hasBodyBelow={false} fileEditDisplayMode="summary" mcpPresetsByName={emptyMap} onGeometryChange={onGeometryChange} />,
       );
@@ -420,7 +409,6 @@ describe("TrajectoryGraphRail growth choreography", () => {
     const r2 = makeRow("r2", 2);
     const r3 = makeRow("r3", 3);
 
-    // 1. Initial mount starts a trunk animation (startOffset = 1) that is still pending (progress = null).
     currentPlayState = "running";
     currentProgress = null;
     const view = render(
@@ -429,7 +417,6 @@ describe("TrajectoryGraphRail growth choreography", () => {
     const trunk0 = calls.find((c) => c.kind === "trunk")!;
     expect(parseFloat(String(trunk0.keyframes[0]?.strokeDashoffset))).toBeCloseTo(1, 3);
 
-    // 2. Interrupt while still pending (progress = null): must NOT snap r0 to 100%; frontier stays at 0 (offset = 1).
     calls.length = 0;
     view.rerender(
       <TrajectoryGraphRail rows={[r0, r1]} branches={[]} maxLane={0} geometry={{ height: 60, rowY: [14, 42] }} active stopped={false} hasBodyBelow={false} />,
@@ -439,7 +426,6 @@ describe("TrajectoryGraphRail growth choreography", () => {
     expect(trunk0.cancel).toHaveBeenCalledTimes(1);
     expect(parseFloat(String(trunk1.keyframes[0]?.strokeDashoffset))).toBeCloseTo(1, 3);
 
-    // 3. Interrupt halfway through trunk1 (progress = 0.5): frontier is at 0.5 * len1, so offset = 1 - (0.5 * len1) / len2.
     currentProgress = 0.5;
     calls.length = 0;
     view.rerender(
@@ -451,7 +437,6 @@ describe("TrajectoryGraphRail growth choreography", () => {
     expect(trunk1.cancel).toHaveBeenCalledTimes(1);
     expect(parseFloat(String(trunk2.keyframes[0]?.strokeDashoffset))).toBeCloseTo(1 - expectedFromAfterHalf / len2, 3);
 
-    // 4. Interrupt trunk2 while trunk2 is pending (progress = null): frontier stays at expectedFromAfterHalf, not len2.
     currentProgress = null;
     calls.length = 0;
     view.rerender(

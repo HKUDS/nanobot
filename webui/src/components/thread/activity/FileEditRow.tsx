@@ -42,7 +42,6 @@ export function fileEditAction(edit: Pick<UIFileEdit, "operation" | "status">, t
   return t(`message.agentActivity.${deleting ? "deletedFile" : "editedFileShort"}`);
 }
 
-/** Compact single-line timeline entry used in the collapsed live preview wheel. */
 export function FileEditTimelineRow({ edit }: { edit: FileEditSummary }) {
   const { t } = useTranslation();
   const path = edit.absolute_path || edit.path;

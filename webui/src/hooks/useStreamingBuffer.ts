@@ -11,28 +11,15 @@ import {
 } from "@/lib/streaming-reveal";
 
 interface UseStreamingBufferOptions {
-  /** Reveal unit (letter, word, or phrase). */
   unit: StreamRevealUnit;
-  /** Enable backlog-aware frame pacing. */
   enabled: boolean;
 }
 
 interface StreamingBufferResult {
-  /** Paced prefix of `source` to render on screen. */
   text: string;
-  /** True while the upstream stream is active or buffered text is still draining. */
   active: boolean;
 }
 
-/**
- * Buffers streamed text and reveals whole units at a steady backlog-aware pace
- * driven by the shared page animation-frame loop without tearing down the loop
- * when new chunks arrive.
- *
- * Text already present on mount or introduced via a non-monotonic replacement
- * (e.g. returning to a cached conversation) is revealed immediately so cached
- * history never replays from offset 0.
- */
 export function useStreamingBuffer(
   source: string,
   streaming: boolean,
@@ -60,7 +47,6 @@ export function useStreamingBuffer(
     }
   };
 
-  // Non-monotonic replacement (e.g. switching or editing text) snaps immediately.
   if (
     activeEnabled
     && prevSourceRef.current !== source

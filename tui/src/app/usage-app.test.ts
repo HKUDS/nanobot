@@ -85,7 +85,6 @@ describe("TUI /usage", () => {
   }
 
   test("completes, opens, navigates, resizes, handles empty/failed sessions, and never queues during a turn", async () => {
-    // Completes and opens locally, navigates rounds, resizes, and returns to the composer
     {
       const { ui, sent } = await mount()
       await setup!.mockInput.typeText("/us")
@@ -118,7 +117,6 @@ describe("TUI /usage", () => {
       expect(sent).toEqual([])
     }
 
-    // Does not queue a local usage command after dismissing completion during a turn
     {
       const { app, ui, sent } = await mount()
       app.accept({ event: "message_accepted", chat_id: "chat", turn_id: "active", starts_turn: true })
@@ -137,7 +135,6 @@ describe("TUI /usage", () => {
       expect(sent).toEqual([])
     }
 
-    // Keeps empty sessions and failed requests usable without sending the command
     {
       let fail = false
       const { ui, sent } = await mount(async () => {
@@ -158,7 +155,6 @@ describe("TUI /usage", () => {
   })
 
   test("coalesces bursts, retries queued refreshes after failure, and stays idle while hidden or streaming", async () => {
-    // Coalesces burst into one trailing request without displaying stale snapshot
     {
       const pending: Array<(response: Response) => void> = []
       const { app, ui, sent } = await mount(() => new Promise((resolve) => pending.push(resolve)))
@@ -184,7 +180,6 @@ describe("TUI /usage", () => {
       expect(sent).toEqual([])
     }
 
-    // Retries queued refresh after failure and stays idle while hidden or streaming
     {
       const pending: Array<(response: Response) => void> = []
       const { app, ui } = await mount(() => new Promise((resolve) => pending.push(resolve)))
@@ -210,7 +205,6 @@ describe("TUI /usage", () => {
   })
 
   test("aborts dismissed requests, cancels queued refreshes on typing/attach/destroy, and ignores stale responses", async () => {
-    // Aborts dismissed requests and drops queued refreshes without disrupting reopened panel
     {
       const pending: Array<{ signal: AbortSignal | null | undefined; finish: (response: Response) => void }> = []
       const { app, ui } = await mount((init) => new Promise((finish) => pending.push({ signal: init?.signal, finish })))
@@ -234,13 +228,11 @@ describe("TUI /usage", () => {
       expect(pending.length).toBe(3)
     }
 
-    // Aborts usage and queued refreshes on typing, attach, and destroy
     for (const action of ["typing", "attach", "destroy"] as const) {
       let signal: AbortSignal | null | undefined
       let requests = 0
       const { app, ui, client } = await mount((init) => {
         requests++
-        // Session hydration is independent of the usage request.
         if (requests > 1) return Promise.resolve(Response.json({ schemaVersion: 3, projection: "events", events: [] }))
         signal = init?.signal
         return new Promise((_resolve, reject) => {
@@ -261,7 +253,6 @@ describe("TUI /usage", () => {
       if (action !== "destroy") expect(ui.usagePanel.visible).toBe(false)
     }
 
-    // Ignores in-flight response after Escape and lets newer request supersede it
     {
       const pending: Array<(response: Response) => void> = []
       const { ui } = await mount(() => new Promise((resolve) => pending.push(resolve)))
@@ -278,7 +269,6 @@ describe("TUI /usage", () => {
       expect(ui.usagePanel.visible).toBe(false)
     }
 
-    // Does not resurrect previous session's panel after attach
     {
       let finish: ((response: Response) => void) | undefined
       let requests = 0

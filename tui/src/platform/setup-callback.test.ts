@@ -47,7 +47,7 @@ describe("setup-callback", () => {
     const received: string[] = []
     const authUrl = "https://auth.example/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&state=ok-state"
     const stop = listenForSetupCallback(authUrl, (url) => received.push(url))
-    if (!stop) return // Port 1455 already busy in host environment
+    if (!stop) return
     try {
       const bad = await loopbackGet("/auth/callback?state=wrong&code=1")
       expect(bad.status).toBe(400)

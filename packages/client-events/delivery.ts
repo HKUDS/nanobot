@@ -1,4 +1,3 @@
-/** Bounded receipt wait: a socket write is not message acceptance. */
 export class DeliveryReceipts {
   private pending = new Map<string, { resolve: () => void; reject: (error: Error) => void }>();
 

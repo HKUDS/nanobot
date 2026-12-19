@@ -67,7 +67,7 @@ test("explicit visits reach open and newly connected tabs in the same order with
   const viewed = (title: string) => panel.getByRole("button", { name: title, exact: true });
   await page.goto("/#/chat/websocket%3Arelease");
   await read(release);
-  await expect(panel).toHaveCount(0); // Deep link alone is not a selection.
+  await expect(panel).toHaveCount(0);
   await select(guide);
   await expect(viewed(guide.title)).toBeVisible();
   const freshTab = await context.newPage();
@@ -93,6 +93,6 @@ test("explicit visits reach open and newly connected tabs in the same order with
   await expect(viewed(guide.title)).toHaveCount(0);
   await expect(viewed(release.title)).toBeVisible();
   await page.clock.fastForward("01:00:00");
-  await expect(panel).toHaveCount(0); // Refresh did not renew even the open thread.
+  await expect(panel).toHaveCount(0);
   await read(release);
 });

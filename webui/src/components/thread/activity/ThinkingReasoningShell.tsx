@@ -166,7 +166,6 @@ export const ThinkingReasoningShell = memo(function ThinkingReasoningShell({
       const prevTs = scrollLastTsRef.current || now - 16;
       const dt = Math.min(48, Math.max(4, now - prevTs));
       scrollLastTsRef.current = now;
-      // Critically damped exponential glide (~270ms settle) paced to match incremental graph growth.
       const factor = 1 - Math.exp(-dt / 90);
       const nextTop = scrollNode.scrollTop + Math.max(0.85, remaining * factor);
       setScrollPosition(Math.min(maxScroll, nextTop));
@@ -181,7 +180,6 @@ export const ThinkingReasoningShell = memo(function ThinkingReasoningShell({
         syncMetrics();
         return;
       }
-      // Instant snap under reduced motion or non-browser test environments (e.g. jsdom).
       if (prefersReducedMotion() || typeof ResizeObserver === "undefined") {
         cancelGlide();
         setScrollPosition(maxScroll);

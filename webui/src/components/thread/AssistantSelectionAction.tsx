@@ -120,7 +120,6 @@ export function AssistantSelectionAction({
         const text = normalizedSelectionText(selection);
         if (!text) return setSelection(null);
         const action = { text, range, selectable: start };
-        // The mobile toolbar follows the native selection, not its screen coordinates.
         if (toolbar) return setSelection({ action });
         const rect = selectedRangeRect(range);
         if (!rect) return setSelection(null);

@@ -2,8 +2,6 @@ import { useLayoutEffect, useRef, type RefObject } from "react";
 
 import { cancelLayout, scheduleLayout } from "@/lib/layout-batch";
 
-// A mouse and a trackpad can both report pointerType="mouse". Measure the
-// browser's native gutter instead, isolated from the app's scrollbar CSS.
 function observeNativeGutter() {
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;inset:0 auto auto -100px;visibility:hidden;pointer-events:none";
@@ -26,7 +24,6 @@ function observeNativeGutter() {
 let users = 0;
 let stopObserving: () => void;
 
-// Only overflowing horizontal tracks depend on document direction. Watch it once.
 const horizontalTracks = new Set<() => void>();
 let directionChanges: MutationObserver | undefined;
 
@@ -44,15 +41,12 @@ function watchDirection(measure: () => void, overflow: boolean) {
 }
 
 interface ScrollbarProps {
-  /** An external viewport fills the same positioned parent, e.g. a textarea. */
   viewport?: RefObject<HTMLElement>;
   horizontal?: boolean;
   compact?: boolean;
   onInteract?: () => void;
 }
 
-/** Leave wheel, keyboard, touch and content selection on the native scrollport.
- * In flow, place first inside a list, or immediately after a wide block. */
 export function Scrollbar({ viewport, horizontal, compact, onInteract }: ScrollbarProps) {
   const ref = useRef<HTMLDivElement>(null);
   const inside = !viewport && !horizontal;
@@ -96,7 +90,6 @@ export function Scrollbar({ viewport, horizontal, compact, onInteract }: Scrollb
           inset = `-${style.paddingInlineEnd}`;
           length = visible - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0) - 8;
         } else {
-          // A hidden track has no box. Use the same insets as the stylesheet on first paint.
           const parent = rail.parentElement!;
           const bottom = parseFloat(parent.style.getPropertyValue("--scrollbar-bottom")) || 0;
           length = horizontal ? rail.clientWidth || (parent.clientWidth || visible) - 8
@@ -112,7 +105,6 @@ export function Scrollbar({ viewport, horizontal, compact, onInteract }: Scrollb
       return () => {
         if (resizing) {
           if (inside) {
-            // A previously taller track can inflate scrollHeight until the next frame.
             if (parseFloat(rail.style.height) > length) measure();
             rail.style.insetInlineEnd = inset;
             rail.style.height = `${length}px`;
@@ -173,7 +165,6 @@ export function Scrollbar({ viewport, horizontal, compact, onInteract }: Scrollb
       measure();
     };
     observe();
-    // A table or a code block keeps one content element, even while streaming.
     const children = inside || viewport ? new MutationObserver(observe) : null;
     children?.observe(node, { childList: true });
     node.addEventListener("scroll", onScroll);

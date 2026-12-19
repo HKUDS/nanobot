@@ -27,7 +27,6 @@
   }
 }
 
-/* Only replace native chrome while a matching drag handle is mounted. */
 @media (forced-colors: none) {
   :is([data-scroll-x], [data-scroll-y]) {
     scrollbar-width: none;
@@ -66,7 +65,6 @@
     bottom: 0;
     height: 14px;
   }
-  /* Keep the track in its block, but above any overlapping composer. */
   .scrollbar-sticky {
     position: sticky;
     inset-inline: auto;

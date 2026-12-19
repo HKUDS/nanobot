@@ -51,7 +51,6 @@ if (new URLSearchParams(location.search).has("sandboxSettings")) {
 }
 
 export function installSkeletonPreviewApi() {
-  // Windows headless Chromium can report denied even after a context permission grant.
   if (new URLSearchParams(location.search).get("notificationPermission") === "granted") {
     Object.defineProperty(Notification, "permission", { configurable: true, value: "granted" });
   }

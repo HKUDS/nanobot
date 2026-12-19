@@ -58,9 +58,6 @@ function createCatalog(token: string, provider: string) {
 
 type Catalog = ReturnType<typeof createCatalog>;
 
-// A full settings response replaces provider rows, including after logging back
-// into the same account. Usage updates retain them. Weak keys release catalogs
-// belonging to superseded configurations without persisting browser-side data.
 const catalogs = new WeakMap<object, Map<string, Catalog>>();
 
 export function getProviderModelCatalog(revision: object, token: string, provider: string): Catalog {
@@ -95,7 +92,6 @@ export function codexUltrafastSupported(payload: ProviderModelsPayload | null, m
   return row ? row.supports_ultrafast === true : fallback;
 }
 
-/** Shared recommendations for both the settings picker and current-chat controls. */
 export function reasoningEffortValues(payload: ProviderModelsPayload | null, model: string, savedValues?: string[]): string[] {
   return [...new Set((catalogModel(payload, model)?.reasoning_efforts ?? savedValues ?? []).filter(Boolean))];
 }

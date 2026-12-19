@@ -25,7 +25,6 @@ function groupFor(file: string): string {
   return "Shared views & shell";
 }
 
-/** Index source modules and direct imports without executing application code. */
 export function componentInventory(repo: string): ComponentSource[] {
   const frontend = path.join(repo, "webui/src");
   const channels = path.join(repo, "nanobot/channels");
@@ -109,7 +108,6 @@ export function componentInventory(repo: string): ComponentSource[] {
     }).sort((a, b) => a.path.localeCompare(b.path));
 }
 
-/** Only Vite's development server exposes the source inventory. */
 export function componentGallery(repo: string): Plugin {
   return {
     name: "nanobot-component-gallery",

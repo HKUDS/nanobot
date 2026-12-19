@@ -1,4 +1,3 @@
-// Private feature contracts. Only the Worker imports Pele and the XML/CSS parsers.
 export interface DiagramInput {
   source: string;
   width: number;
@@ -8,7 +7,6 @@ export interface DiagramInput {
 export type DiagramFailure = "syntax" | "unsupported" | "policy" | "limit"
   | "load" | "deadline" | "worker" | "image" | "capability";
 
-// Image-context only; never insert this content into the page DOM.
 export interface DiagramTemplate {
   content: string;
   style: string;

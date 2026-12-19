@@ -34,7 +34,6 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("host switcher", () => {
   it("reports host identity, pending switches, switch errors, offline status, and embedded sidebar status", async () => {
-    // 1. Announces host only once when display name equals hostname
     {
       const value = { ...picker(1), name: "team-host", hostname: "team-host" };
       render(<HostNavigationContext.Provider value={value}><HostSwitcher /></HostNavigationContext.Provider>);
@@ -48,7 +47,6 @@ describe("host switcher", () => {
       cleanup();
     }
 
-    // 2. Does not borrow local Connected status while restoring a remote
     {
       const value = picker(1);
       value.currentId = value.profiles[0].id;
@@ -61,7 +59,6 @@ describe("host switcher", () => {
       cleanup();
     }
 
-    // 3. Keeps current host identity visible until pending switch is ready
     {
       const value = picker(2);
       value.pending = value.profiles[0];
@@ -77,7 +74,6 @@ describe("host switcher", () => {
       cleanup();
     }
 
-    // 4. Healthy host is not labeled offline on switch failure
     {
       const value = { ...picker(2), error: "Destination SSH is unreachable" };
       render(<HostNavigationContext.Provider value={value}><HostSwitcher /></HostNavigationContext.Provider>);
@@ -91,7 +87,6 @@ describe("host switcher", () => {
       cleanup();
     }
 
-    // 5. Truly disconnected host stays offline independently of switch errors
     {
       const value = { ...picker(2), offline: true, name: "Team server", hostname: "team-host" };
       render(<HostNavigationContext.Provider value={value}><HostSwitcher /></HostNavigationContext.Provider>);
@@ -99,7 +94,6 @@ describe("host switcher", () => {
       cleanup();
     }
 
-    // 6. Remote embedded sidebar identity and connection status separate from pending/failed switches
     {
       const value = { kind: "embedded" as const, name: "Team server", hostname: "team-host", pendingName: "Another server", open: vi.fn(), manage: vi.fn() };
       const view = render(<HostNavigationContext.Provider value={value}><HostSwitcher /></HostNavigationContext.Provider>);
@@ -136,7 +130,6 @@ describe("host switcher", () => {
       cleanup();
     }
 
-    // Names with spaces, non-Latin names, and local machine
     {
       await openMenu(picker(20));
       const input = screen.getByRole("textbox");
@@ -150,7 +143,6 @@ describe("host switcher", () => {
       cleanup();
     }
 
-    // Keeps search focused while pointer crosses results
     {
       await openMenu(picker(10));
       const input = screen.getByRole("textbox");
@@ -165,7 +157,6 @@ describe("host switcher", () => {
   });
 
   it("handles keyboard navigation, IME composition, empty results, clear search, and Escape focus restore", async () => {
-    // 1. Arrow navigation back to search, then Enter selection
     {
       const value = picker(10);
       await openMenu(value);
@@ -181,7 +172,6 @@ describe("host switcher", () => {
       cleanup();
     }
 
-    // 2. Does not connect or close when confirming IME input
     {
       const value = picker(10);
       await openMenu(value);
@@ -198,7 +188,6 @@ describe("host switcher", () => {
       cleanup();
     }
 
-    // 3. Does not select a host on empty search Enter
     {
       const value = picker(10);
       await openMenu(value);
@@ -208,7 +197,6 @@ describe("host switcher", () => {
       cleanup();
     }
 
-    // 4. Empty result keeps management outside Enter and clears search via keyboard
     {
       const value = picker(10);
       await openMenu(value);
@@ -225,7 +213,6 @@ describe("host switcher", () => {
       cleanup();
     }
 
-    // 5. Clears search on reopen and restores focus on Escape
     {
       const value = picker(10);
       await openMenu(value);
@@ -239,7 +226,6 @@ describe("host switcher", () => {
   });
 
   it("pins recent order, supports RemoteHostMenu, handles shrinking lists, touch focus, and cancel/errors", async () => {
-    // 1. Pins local, current, and recent hosts without live reordering or duplicates
     {
       const value = picker(20);
       value.currentId = value.profiles[19].id;
@@ -253,7 +239,6 @@ describe("host switcher", () => {
       cleanup();
     }
 
-    // 2. Uses the same searchable menu for the parent-owned remote sidebar
     {
       const value = picker(20);
       render(<RemoteHostMenu picker={value} anchor={{ left: 48, top: 540, width: 160, height: 32 }} onClose={vi.fn()} />);
@@ -264,7 +249,6 @@ describe("host switcher", () => {
       cleanup();
     }
 
-    // 3. Keeps search available if the directory shrinks while filtering
     {
       const value = picker(10);
       const rendered = await openMenu(value);
@@ -277,7 +261,6 @@ describe("host switcher", () => {
       cleanup();
     }
 
-    // 4. Does not autofocus search on touch devices
     {
       const original = window.matchMedia.bind(window);
       const spy = vi.spyOn(window, "matchMedia").mockImplementation((query) => ({ ...original(query), matches: query === "(pointer: coarse)" }));
@@ -293,7 +276,6 @@ describe("host switcher", () => {
       cleanup();
     }
 
-    // 5. Keeps cancel and errors accessible even when no hosts match
     {
       const value = picker(20);
       value.pending = value.profiles[3]; value.error = "Try again";

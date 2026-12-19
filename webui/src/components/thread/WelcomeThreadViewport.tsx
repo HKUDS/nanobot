@@ -12,10 +12,6 @@ interface WelcomeThreadViewportProps {
   onComposerLayoutChange?: () => void;
 }
 
-/**
- * Lightweight welcome/hero shell matching `ThreadViewport`'s empty layout so `/#/new`
- * renders immediately without downloading message/activity/trajectory/diff machinery.
- */
 export function WelcomeThreadViewport({
   toastViewport,
   emptyState,

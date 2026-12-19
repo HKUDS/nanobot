@@ -88,8 +88,6 @@ for (const width of [390, 1440]) {
         sameBox(await box(status(page).locator("[aria-hidden] > .flex > :first-child")), toolSearch);
         await noOverflow(page);
 
-        // The toolbars above size to translated controls. The rows and files below use
-        // fixed fixture content: cover both layouts and locales without crossing them.
         if (locale !== (width === 390 ? "zh-CN" : "en")) return;
 
         {
