@@ -1456,7 +1456,18 @@
       "searchPluginSkills": "搜尋技能",
       "noMatchingPluginSkills": "找不到符合的技能",
       "viewAllSkills": "查看全部",
-      "loadFailed": "無法載入工具列表。"
+      "loadFailed": "無法載入工具列表。",
+      "pagesSection": "應用頁面",
+      "pluginPages": "頁面",
+      "openPage": "開啟",
+      "backToApps": "返回應用",
+      "reloadPage": "重新整理頁面",
+      "grantPages": "允許頁面",
+      "revokePages": "撤銷頁面",
+      "pagesGrantedToast": "已允許 {{name}} 的頁面。",
+      "pagesRevokedToast": "已撤銷 {{name}} 的頁面。",
+      "pluginPagesChanged": "套件檔案已變更，請重新核對並允許。",
+      "pageUnavailable": "此應用頁面無法使用或未獲允許。"
     },
     "channels": {
       "loading": "正在載入通訊管道",

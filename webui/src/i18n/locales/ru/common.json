@@ -1456,7 +1456,18 @@
       "searchPluginSkills": "Поиск навыков",
       "noMatchingPluginSkills": "Нет подходящих навыков",
       "viewAllSkills": "Показать все",
-      "loadFailed": "Не удалось загрузить инструменты."
+      "loadFailed": "Не удалось загрузить инструменты.",
+      "pagesSection": "Страницы приложений",
+      "pluginPages": "Страницы",
+      "openPage": "Открыть",
+      "backToApps": "Назад к приложениям",
+      "reloadPage": "Обновить страницу",
+      "grantPages": "Разрешить страницы",
+      "revokePages": "Отозвать страницы",
+      "pagesGrantedToast": "Страницы для {{name}} разрешены.",
+      "pagesRevokedToast": "Страницы для {{name}} отозваны.",
+      "pluginPagesChanged": "Файлы пакета изменились. Проверьте и разрешите снова.",
+      "pageUnavailable": "Эта страница приложения недоступна или не разрешена."
     },
     "channels": {
       "loading": "Загрузка каналов",

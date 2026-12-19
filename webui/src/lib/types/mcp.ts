@@ -23,6 +23,55 @@ export interface AgentPluginSkillInfo {
   description: string;
 }
 
+export interface AgentPluginWebUIViewInfo {
+  id: string;
+  title: string;
+  authorized: boolean;
+  runtime_declared: boolean;
+  runtime_ready?: boolean;
+}
+
+export interface PluginWebUICatalogEntry {
+  plugin: string;
+  display_name: string;
+  description: string;
+  version: string;
+  logo_url?: string | null;
+  brand_color?: string | null;
+  fingerprint: string;
+  authorized: boolean;
+  fingerprint_changed: boolean;
+  runtime_ready: boolean;
+  views: AgentPluginWebUIViewInfo[];
+}
+
+export interface PluginWebUICatalogPayload {
+  plugins: PluginWebUICatalogEntry[];
+}
+
+export interface PluginWebUIDocumentPayload {
+  plugin: string;
+  display_name: string;
+  view: {
+    id: string;
+    title: string;
+  };
+  fingerprint: string;
+  authorization_epoch: string;
+  html: string;
+  runtime_declared: boolean;
+  runtime_ready: boolean;
+}
+
+export interface PluginWebUIAuthorizeResult {
+  plugin: string;
+  enabled: boolean;
+  fingerprint: string;
+  views: AgentPluginWebUIViewInfo[];
+  authorized: boolean;
+  fingerprint_changed: boolean;
+}
+
 export type McpPresetAction = "enable" | "disable" | "remove" | "test" | "reconnect" | "sign_out" | "proxy";
 
 export interface McpPresetInfo {
@@ -40,6 +89,10 @@ export interface McpPresetInfo {
   permissions?: string[];
   plugin_skills?: AgentPluginSkillInfo[];
   plugin_servers?: string[];
+  plugin_fingerprint?: string;
+  webui_views?: AgentPluginWebUIViewInfo[];
+  webui_authorized?: boolean;
+  webui_fingerprint_changed?: boolean;
   version?: string;
   note: string;
   install_supported: boolean;

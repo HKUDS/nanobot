@@ -1456,7 +1456,18 @@
       "searchPluginSkills": "חיפוש מיומנויות",
       "noMatchingPluginSkills": "אין מיומנויות שתואמות לחיפוש זה",
       "viewAllSkills": "הצגת הכול",
-      "loadFailed": "לא ניתן היה לטעון את הכלים."
+      "loadFailed": "לא ניתן היה לטעון את הכלים.",
+      "pagesSection": "דפי אפליקציות",
+      "pluginPages": "דפים",
+      "openPage": "פתח",
+      "backToApps": "חזרה לאפליקציות",
+      "reloadPage": "טען דף מחדש",
+      "grantPages": "אפשר דפים",
+      "revokePages": "בטל הרשאת דפים",
+      "pagesGrantedToast": "הדפים של {{name}} אושרו.",
+      "pagesRevokedToast": "הרשאת הדפים של {{name}} בוטלה.",
+      "pluginPagesChanged": "קובצי החבילה השתנו. בדוק ואשר את הדפים מחדש.",
+      "pageUnavailable": "דף אפליקציה זה אינו זמין או שאינו מאושר."
     },
     "channels": {
       "loading": "טוען ערוצים",

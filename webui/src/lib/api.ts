@@ -18,5 +18,6 @@ export * from "./endpoints/skills";
 export * from "./endpoints/settings";
 export * from "./endpoints/updates";
 export * from "./endpoints/apps";
+export * from "./endpoints/plugin-views";
 export * from "./endpoints/channels";
 export * from "./endpoints/models";

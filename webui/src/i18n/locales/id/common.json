@@ -1456,7 +1456,18 @@
       "searchPluginSkills": "Cari keterampilan",
       "noMatchingPluginSkills": "Tidak ada keterampilan yang cocok",
       "viewAllSkills": "Lihat semua",
-      "loadFailed": "Tidak dapat memuat alat."
+      "loadFailed": "Tidak dapat memuat alat.",
+      "pagesSection": "Halaman aplikasi",
+      "pluginPages": "Halaman",
+      "openPage": "Buka",
+      "backToApps": "Kembali ke Aplikasi",
+      "reloadPage": "Muat ulang halaman",
+      "grantPages": "Izinkan halaman",
+      "revokePages": "Cabut halaman",
+      "pagesGrantedToast": "Halaman untuk {{name}} diizinkan.",
+      "pagesRevokedToast": "Halaman untuk {{name}} dicabut.",
+      "pluginPagesChanged": "File paket berubah. Tinjau lalu izinkan kembali.",
+      "pageUnavailable": "Halaman aplikasi ini tidak tersedia atau belum diizinkan."
     },
     "channels": {
       "help": "Bantuan",

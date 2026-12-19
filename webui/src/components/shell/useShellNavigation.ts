@@ -4,7 +4,7 @@ import type { SettingsSectionKey } from "@/components/settings/SettingsView";
 import { type SettingsExitGuard, type SettingsFocusTarget } from "@/components/settings/contracts";
 import {
   changesSettingsSurface, readShellRoute, shellRouteKey, shellViewForSettingsSection,
-  writeShellRoute, type ShellRoute, type ShellView,
+  writeShellRoute, type ShellPluginViewTarget, type ShellRoute, type ShellView,
 } from "@/shell-route";
 import { transitionSession, type ShellTransitionKind } from "@/components/thread/session-transition";
 import { workbenchTabForPane, type WorkbenchState } from "@/components/workbench/workbench-model";
@@ -60,6 +60,7 @@ export function useShellLocation({
   const [settingsInitialSection, setSettingsInitialSection] =
     useState<SettingsSectionKey>(initialRoute.settingsSection);
   const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | undefined>(initialRoute.settingsFocus);
+  const [pluginView, setPluginView] = useState<ShellPluginViewTarget | null>(initialRoute.pluginView ?? null);
   const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
   const [sessionSearchPresent, setSessionSearchPresent] = useState(false);
   // Creation replies may populate the catalog, but only the initiating visit may navigate.
@@ -70,6 +71,7 @@ export function useShellLocation({
   currentShellRouteRef.current = {
     view, activeKey, settingsSection: settingsInitialSection,
     settingsFocus,
+    pluginView,
     temporary: Boolean(activeKey && temporarySessions[activeKey]),
   };
   const registerSettingsExitGuard = useCallback((guard: SettingsExitGuard | null) => {
@@ -84,6 +86,7 @@ export function useShellLocation({
     activeKey, setActiveKey, view, setView, pendingLanding, setPendingLanding, chatVisited,
     setChatVisited, blankRestoreRevision, setBlankRestoreRevision, renderChat,
     settingsInitialSection, setSettingsInitialSection, settingsFocus, setSettingsFocus,
+    pluginView, setPluginView,
     sessionSearchOpen, setSessionSearchOpen, sessionSearchPresent, setSessionSearchPresent,
     creationNavigation, settingsExitGuardRef, currentShellRouteRef, registerSettingsExitGuard,
     workspaceError, setWorkspaceError, draftWorkspaceScope, setDraftWorkspaceScope,
@@ -107,7 +110,7 @@ export function useShellNavigation({
 }: ShellNavigationOptions) {
   const {
     activeKey, setActiveKey, setView, setPendingLanding, setSettingsInitialSection,
-    setSettingsFocus, setSessionSearchOpen, creationNavigation, settingsExitGuardRef,
+    setSettingsFocus, setPluginView, setSessionSearchOpen, creationNavigation, settingsExitGuardRef,
     currentShellRouteRef, setWorkspaceError, setDraftWorkspaceScope, temporarySessionsRef,
   } = location;
   const remoteConnectionsRef = useRef(remoteConnections);
@@ -133,6 +136,7 @@ export function useShellNavigation({
     setView(route.view);
     setSettingsInitialSection(route.settingsSection);
     setSettingsFocus(route.settingsFocus);
+    setPluginView(route.pluginView ?? null);
     const normalizedRoute: ShellRoute = {
       ...route,
       temporary: route.temporary || Boolean(route.activeKey && temporarySessionsRef.current[route.activeKey]),
@@ -193,6 +197,7 @@ export function useShellNavigation({
           setView(route.view);
           setSettingsInitialSection(route.settingsSection);
           setSettingsFocus(route.settingsFocus);
+          setPluginView(route.pluginView ?? null);
           writeShellRoute(route, true);
           setWorkspaceError(null);
           if (route.view === "chat" && !route.activeKey) setDraftWorkspaceScope(null);
@@ -211,6 +216,7 @@ export function useShellNavigation({
         setView(route.view);
         setSettingsInitialSection(route.settingsSection);
         setSettingsFocus(route.settingsFocus);
+        setPluginView(route.pluginView ?? null);
         setWorkspaceError(null);
         if (route.view === "chat" && !route.activeKey) {
           setDraftWorkspaceScope(null);
@@ -248,7 +254,22 @@ export function useShellNavigation({
 
   const onOpenApps = useCallback(() => {
     setSessionSearchOpen(false);
-    navigate({ view: "apps", activeKey, settingsSection: "apps" });
+    navigate({ view: "apps", activeKey, settingsSection: "apps", pluginView: null });
+  }, [activeKey, navigate]);
+
+  const onOpenPluginView = useCallback((plugin: string, viewId: string) => {
+    setSessionSearchOpen(false);
+    navigate({
+      view: "apps",
+      activeKey,
+      settingsSection: "apps",
+      pluginView: { plugin, view: viewId },
+    });
+  }, [activeKey, navigate]);
+
+  const onClosePluginView = useCallback(() => {
+    setSessionSearchOpen(false);
+    navigate({ view: "apps", activeKey, settingsSection: "apps", pluginView: null });
   }, [activeKey, navigate]);
 
   const onOpenAutomations = useCallback(() => {
@@ -269,6 +290,7 @@ export function useShellNavigation({
   return {
     searchDestination, composerFocusTarget, consumeComposerFocus, commitNavigation, navigate,
     onOpenSettings, onSettingsIntent, onOpenModelSettings, onInspectImagePreset,
-    onOpenSandboxSettings, onOpenApps, onOpenAutomations, onSettingsSectionChange,
+    onOpenSandboxSettings, onOpenApps, onOpenPluginView, onClosePluginView,
+    onOpenAutomations, onSettingsSectionChange,
   };
 }

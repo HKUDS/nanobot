@@ -49,6 +49,8 @@ import {
   RestartRequiredNotice,
 } from "@/components/settings/shared/SettingsControls";
 import { AppsCatalogPage } from "@/components/settings/system/AppsSettings";
+import { PluginAppViewScreen } from "@/components/settings/system/PluginAppViewScreen";
+import type { ShellPluginViewTarget } from "@/shell-route";
 import {
   AutomationEditDialog,
   AutomationsSettings,
@@ -71,6 +73,10 @@ interface SettingsPageProps {
   focusTarget?: SettingsFocusTarget;
   controller: SettingsController;
   themePreference: ThemePreference;
+  resolvedTheme?: "light" | "dark";
+  pluginView?: ShellPluginViewTarget | null;
+  onOpenPluginView?: (pluginName: string, viewId: string) => void;
+  onClosePluginView?: () => void;
   showSidebar: boolean;
   mainNavigationExpanded: boolean;
   onChangeTheme: (value: ThemePreference) => void;
@@ -103,6 +109,10 @@ export function SettingsPage({
   focusTarget,
   controller,
   themePreference,
+  resolvedTheme = "light",
+  pluginView = null,
+  onOpenPluginView,
+  onClosePluginView,
   showSidebar,
   mainNavigationExpanded,
   onChangeTheme,
@@ -774,6 +784,8 @@ export function SettingsPage({
               onSaveCustomMcp={systemActions.handleSaveCustomMcp}
               onImportMcpConfig={systemActions.handleImportMcpConfig}
               onMcpToolsChange={systemActions.handleMcpToolsChange}
+              onAuthorizePluginPages={systemActions.handlePluginWebuiAuthorize}
+              onOpenPluginView={onOpenPluginView}
               onRestart={restartViaSettingsSurface}
               isRestarting={restartInProgress}
             />
@@ -1039,6 +1051,20 @@ export function SettingsPage({
         onSave={systemActions.handleAutomationEdit}
       />
 
+      {!showSidebar && activeSection === "apps" && pluginView ? (
+        <PluginAppViewScreen
+          plugin={pluginView.plugin}
+          viewId={pluginView.view}
+          theme={resolvedTheme}
+          onBackToApps={() => {
+            if (onClosePluginView) onClosePluginView();
+            else backToChat();
+          }}
+          onAuthorizationChanged={() => {
+            void systemActions.refreshMcpPresetsCatalog();
+          }}
+        />
+      ) : (
       <div
         ref={scrollportRef}
         data-settings-scrollport=""
@@ -1140,6 +1166,7 @@ export function SettingsPage({
         </div>
         </div>
       </div>
+      )}
     </div>
     {proxySetupOpen ? <SharedProxySetupDialog
       busy={controller.runtimeConfigState.saving !== null}

@@ -1456,7 +1456,18 @@
       "searchPluginSkills": "Pesquisar habilidades",
       "noMatchingPluginSkills": "Nenhuma habilidade encontrada",
       "viewAllSkills": "Ver todas",
-      "loadFailed": "Não foi possível carregar as ferramentas."
+      "loadFailed": "Não foi possível carregar as ferramentas.",
+      "pagesSection": "Páginas de apps",
+      "pluginPages": "Páginas",
+      "openPage": "Abrir",
+      "backToApps": "Voltar para Apps",
+      "reloadPage": "Recarregar página",
+      "grantPages": "Permitir páginas",
+      "revokePages": "Revogar páginas",
+      "pagesGrantedToast": "Páginas permitidas para {{name}}.",
+      "pagesRevokedToast": "Páginas revogadas para {{name}}.",
+      "pluginPagesChanged": "Os arquivos do pacote mudaram. Revise e permita novamente.",
+      "pageUnavailable": "Esta página de app está indisponível ou não foi permitida."
     },
     "channels": {
       "help": "Ajuda",

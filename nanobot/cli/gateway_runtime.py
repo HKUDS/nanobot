@@ -691,6 +691,7 @@ def _run_claimed_gateway(
         webui_request_gateway_stop=shutdown_event.set,
         webui_discard_session=agent.discard_session,
         webui_subagent_service=getattr(agent, "subagents", None),
+        webui_runtime_extensions=runtime_extensions,
         enqueue_if_idle=agent.enqueue_if_idle,
         config_path=Path(config_path),
     )

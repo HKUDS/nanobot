@@ -309,7 +309,8 @@ function Shell({
   const {
     searchDestination, composerFocusTarget, consumeComposerFocus, commitNavigation, navigate,
     onOpenSettings, onSettingsIntent, onOpenModelSettings, onInspectImagePreset,
-    onOpenSandboxSettings, onOpenApps, onOpenAutomations, onSettingsSectionChange,
+    onOpenSandboxSettings, onOpenApps, onOpenPluginView, onClosePluginView,
+    onOpenAutomations, onSettingsSectionChange,
   } = useShellNavigation({
     location, remoteConnections, initialRoute: initialRouteRef.current, mobileWorkbench,
     workbenchState, archivedPaneKeys, recordView,
@@ -1204,7 +1205,7 @@ function Shell({
           onArchiveSession={(key, archive) => onArchiveMany([key], archive)}
           onDismissNewChat={renderChat && !activeKey && !temporaryChatEnabled && !managingConnections && draftWorkspaceScope !== null ? onDismissNewChat : undefined}
           onOpenSearch={onOpenSessionSearch}
-          onOpenApps={() => (!managingConnections && view === "apps" && settingsInitialSection === "apps" ? onBackToChat() : onOpenApps())}
+          onOpenApps={() => (!managingConnections && view === "apps" && settingsInitialSection === "apps" && !location.pluginView ? onBackToChat() : onOpenApps())}
           onOpenSkills={() => (!managingConnections && view === "apps" && settingsInitialSection === "skills" ? onBackToChat() : onOpenSettings("skills"))}
           onOpenChannels={() => (!managingConnections && view === "apps" && settingsInitialSection === "channels" ? onBackToChat() : onOpenSettings("channels"))}
           onOpenAutomations={() => (!managingConnections && view === "automations" ? onBackToChat() : onOpenAutomations())}
@@ -1492,8 +1493,12 @@ function Shell({
                     <SettingsView
                       registerExitGuard={registerSettingsExitGuard}
                       themePreference={themePreference}
+                      resolvedTheme={theme}
                       initialSection={settingsInitialSection}
                       focusTarget={settingsFocus}
+                      pluginView={location.pluginView}
+                      onOpenPluginView={onOpenPluginView}
+                      onClosePluginView={onClosePluginView}
                       initialSettings={settingsSnapshot}
                       showSidebar={view === "settings"}
                       mainNavigationExpanded={false}

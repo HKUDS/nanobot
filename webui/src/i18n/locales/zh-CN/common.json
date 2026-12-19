@@ -1456,7 +1456,18 @@
       "searchPluginSkills": "搜索技能",
       "noMatchingPluginSkills": "没有匹配的技能",
       "viewAllSkills": "查看全部",
-      "loadFailed": "无法加载工具列表。"
+      "loadFailed": "无法加载工具列表。",
+      "pagesSection": "应用页面",
+      "pluginPages": "页面",
+      "openPage": "打开",
+      "backToApps": "返回应用",
+      "reloadPage": "刷新页面",
+      "grantPages": "允许页面",
+      "revokePages": "撤销页面",
+      "pagesGrantedToast": "已允许 {{name}} 的页面。",
+      "pagesRevokedToast": "已撤销 {{name}} 的页面。",
+      "pluginPagesChanged": "包文件已变更，请重新核对并允许。",
+      "pageUnavailable": "该应用页面不可用或未获允许。"
     },
     "channels": {
       "loading": "正在加载聊天平台",

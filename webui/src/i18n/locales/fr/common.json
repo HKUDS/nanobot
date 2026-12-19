@@ -1456,7 +1456,18 @@
       "searchPluginSkills": "Rechercher des compétences",
       "noMatchingPluginSkills": "Aucune compétence correspondante",
       "viewAllSkills": "Tout afficher",
-      "loadFailed": "Impossible de charger les outils."
+      "loadFailed": "Impossible de charger les outils.",
+      "pagesSection": "Pages d’applications",
+      "pluginPages": "Pages",
+      "openPage": "Ouvrir",
+      "backToApps": "Retour aux applications",
+      "reloadPage": "Recharger la page",
+      "grantPages": "Autoriser les pages",
+      "revokePages": "Révoquer les pages",
+      "pagesGrantedToast": "Pages autorisées pour {{name}}.",
+      "pagesRevokedToast": "Pages révoquées pour {{name}}.",
+      "pluginPagesChanged": "Les fichiers du paquet ont changé. Vérifiez puis autorisez à nouveau.",
+      "pageUnavailable": "Cette page d’application est indisponible ou non autorisée."
     },
     "channels": {
       "help": "Aide",

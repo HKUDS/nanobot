@@ -1456,7 +1456,18 @@
       "searchPluginSkills": "스킬 검색",
       "noMatchingPluginSkills": "일치하는 스킬이 없습니다",
       "viewAllSkills": "모두 보기",
-      "loadFailed": "도구 목록을 불러올 수 없습니다."
+      "loadFailed": "도구 목록을 불러올 수 없습니다.",
+      "pagesSection": "앱 페이지",
+      "pluginPages": "페이지",
+      "openPage": "열기",
+      "backToApps": "앱으로 돌아가기",
+      "reloadPage": "페이지 새로고침",
+      "grantPages": "페이지 허용",
+      "revokePages": "페이지 철회",
+      "pagesGrantedToast": "{{name}} 페이지를 허용했습니다.",
+      "pagesRevokedToast": "{{name}} 페이지를 철회했습니다.",
+      "pluginPagesChanged": "패키지 파일이 변경되었습니다. 확인 후 다시 허용하세요.",
+      "pageUnavailable": "이 앱 페이지를 사용할 수 없거나 허용되지 않았습니다."
     },
     "channels": {
       "help": "도움말",

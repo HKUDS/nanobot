@@ -6,27 +6,34 @@ import json
 import os
 import re
 import secrets
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from loguru import logger
 from pydantic import ValidationError
 
 from nanobot.agent.skill_metadata import parse_skill_metadata, valid_skill_metadata
 from nanobot.config.loader import get_config_path
-from nanobot.config.schema import MCPServerConfig, PluginRuntimeAuthorizationConfig
+from nanobot.config.schema import (
+    Config,
+    MCPServerConfig,
+    PluginRuntimeAuthorizationConfig,
+    PluginWebUIAuthorizationConfig,
+)
 
 AGENT_PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 AGENT_PLUGIN_MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
 RUNTIME_EXTENSION_PROTOCOL_VERSION = 1
+WEBUI_EXTENSION_PROTOCOL_VERSION = 1
 RUNTIME_EXTENSION_ACTION_CAPABILITIES: frozenset[str] = frozenset({
     "context.provide",
     "event.notify",
     "tool.call",
+    "webui.request",
 })
 RUNTIME_EXTENSION_DATA_CAPABILITIES: frozenset[str] = frozenset({
     "workspace.path",
@@ -38,8 +45,15 @@ RUNTIME_EXTENSION_CAPABILITIES: frozenset[str] = (
 )
 
 _PLUGIN_NAME = re.compile(r"^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$")
+_WEBUI_VIEW_ID = re.compile(r"^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$")
 _SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 _MCP_SERVER_FIELDS = {"type", "command", "args", "env", "cwd"}
+_WEBUI_MANIFEST_FIELDS = {"protocolVersion", "protocol_version", "contributes"}
+_WEBUI_CONTRIBUTES_FIELDS = {"views"}
+_WEBUI_VIEW_FIELDS = {"id", "title", "path"}
+_MAX_WEBUI_VIEWS = 8
+_MAX_WEBUI_VIEW_TITLE_CHARS = 80
+_MAX_WEBUI_VIEW_HTML_BYTES = 512 * 1024
 _RUNTIME_MANIFEST_FIELDS = {
     "protocolVersion",
     "protocol_version",
@@ -116,6 +130,47 @@ class AgentPluginSkillSummary:
 
 
 @dataclass(frozen=True, slots=True)
+class AgentPluginWebUIView:
+    """One single-file HTML view contributed under ``extensions["dev.nanobot"].webui``."""
+
+    id: str
+    title: str
+    path: str
+
+
+@dataclass(frozen=True, slots=True)
+class AgentPluginWebUIManifest:
+    """WebUI contribution declaration inside ``extensions["dev.nanobot"].webui``."""
+
+    protocol_version: int
+    views: tuple[AgentPluginWebUIView, ...]
+
+
+class PluginWebUIViewError(Exception):
+    """Safe, path-free error raised when validating or loading a plugin WebUI view."""
+
+    def __init__(self, code: str, message: str, *, status: int = 400) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status = status
+
+
+@dataclass(frozen=True, slots=True)
+class VerifiedPluginWebUIDocument:
+    """Fingerprint-verified single-file HTML document for an authorized plugin view."""
+
+    plugin_name: str
+    display_name: str
+    view_id: str
+    view_title: str
+    fingerprint: str
+    grant_id: str
+    html: str
+    declares_runtime_webui: bool
+
+
+@dataclass(frozen=True, slots=True)
 class AgentPluginRuntimeManifest:
     """Runtime extension declaration inside ``extensions["dev.nanobot"].runtime``."""
 
@@ -154,6 +209,8 @@ class ResolvedAgentPluginRuntime:
     queue_size: int
     tool_timeout_ms: int = 3_000
     max_tool_result_chars: int = 8_000
+    webui_timeout_ms: int = 5_000
+    max_webui_result_bytes: int = 65_536
     correlation_key: bytes = field(default=b"", repr=False)
 
 
@@ -174,6 +231,8 @@ class AgentPlugin:
     skills: tuple[AgentPluginSkillSummary, ...] = ()
     mcp_servers: tuple[str, ...] = ()
     runtime: AgentPluginRuntimeManifest | None = None
+    webui: AgentPluginWebUIManifest | None = None
+    fingerprint: str | None = None
     enabled: bool = False
 
 
@@ -373,7 +432,105 @@ def _parse_manifest_payload(payload: dict[str, object], plugin_root: Path) -> Ag
         permissions=_string_tuple(nanobot.get("permissions")),
         version=_string(payload.get("version")),
         runtime=_parse_runtime_manifest(nanobot.get("runtime"), plugin_root),
+        webui=_parse_webui_manifest(nanobot.get("webui"), plugin_root),
     )
+
+
+def _parse_webui_manifest(raw: object, plugin_root: Path) -> AgentPluginWebUIManifest | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        logger.warning("Ignoring invalid webui component in '{}': expected object", plugin_root)
+        return None
+    payload = cast(dict[str, object], raw)
+    if payload.keys() - _WEBUI_MANIFEST_FIELDS:
+        logger.warning("Ignoring invalid webui component in '{}': unknown fields", plugin_root)
+        return None
+    if (
+        "protocolVersion" in payload
+        and "protocol_version" in payload
+        and payload["protocolVersion"] != payload["protocol_version"]
+    ):
+        logger.warning("Ignoring invalid webui component in '{}': conflicting protocolVersion", plugin_root)
+        return None
+    raw_version = payload.get(
+        "protocolVersion",
+        payload.get("protocol_version", WEBUI_EXTENSION_PROTOCOL_VERSION),
+    )
+    if type(raw_version) is not int or raw_version != WEBUI_EXTENSION_PROTOCOL_VERSION:
+        logger.warning(
+            "Ignoring webui component in '{}': unsupported protocolVersion {!r}",
+            plugin_root,
+            raw_version,
+        )
+        return None
+    raw_contributes = payload.get("contributes")
+    if not isinstance(raw_contributes, dict):
+        logger.warning("Ignoring invalid webui.contributes in '{}'", plugin_root)
+        return None
+    contributes = cast(dict[str, object], raw_contributes)
+    if contributes.keys() - _WEBUI_CONTRIBUTES_FIELDS:
+        logger.warning("Ignoring invalid webui.contributes fields in '{}'", plugin_root)
+        return None
+    raw_views = contributes.get("views")
+    if not isinstance(raw_views, list) or not (1 <= len(raw_views) <= _MAX_WEBUI_VIEWS):
+        logger.warning("Ignoring invalid webui.contributes.views in '{}'", plugin_root)
+        return None
+
+    views: list[AgentPluginWebUIView] = []
+    seen_ids: set[str] = set()
+    for item in cast(list[object], raw_views):
+        if not isinstance(item, dict):
+            logger.warning("Ignoring invalid webui view entry in '{}'", plugin_root)
+            return None
+        entry = cast(dict[str, object], item)
+        if entry.keys() - _WEBUI_VIEW_FIELDS:
+            logger.warning("Ignoring webui view with unknown fields in '{}'", plugin_root)
+            return None
+        view_id = entry.get("id")
+        raw_title = entry.get("title")
+        view_path = entry.get("path")
+        if (
+            not isinstance(view_id, str)
+            or _WEBUI_VIEW_ID.fullmatch(view_id) is None
+            or view_id in seen_ids
+        ):
+            logger.warning("Ignoring webui view with invalid or duplicate id in '{}'", plugin_root)
+            return None
+        if not isinstance(raw_title, str):
+            logger.warning("Ignoring webui view '{}' without title in '{}'", view_id, plugin_root)
+            return None
+        title = raw_title.strip()
+        if (
+            not title
+            or len(title) > _MAX_WEBUI_VIEW_TITLE_CHARS
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in title)
+        ):
+            logger.warning("Ignoring webui view '{}' with invalid title in '{}'", view_id, plugin_root)
+            return None
+        if (
+            not isinstance(view_path, str)
+            or not view_path.startswith("./")
+            or "\\" in view_path
+            or "\x00" in view_path
+            or not view_path.lower().endswith(".html")
+        ):
+            logger.warning("Ignoring webui view '{}' with invalid HTML path in '{}'", view_id, plugin_root)
+            return None
+        contained_html = _contained(plugin_root / view_path[2:], plugin_root)
+        if contained_html is None:
+            logger.warning("Ignoring webui view '{}' with missing or escaping HTML file in '{}'", view_id, plugin_root)
+            return None
+        try:
+            if contained_html.stat().st_size > _MAX_WEBUI_VIEW_HTML_BYTES:
+                logger.warning("Ignoring oversize webui view '{}' in '{}'", view_id, plugin_root)
+                return None
+        except OSError:
+            return None
+        seen_ids.add(view_id)
+        views.append(AgentPluginWebUIView(id=view_id, title=title, path=view_path))
+
+    return AgentPluginWebUIManifest(protocol_version=raw_version, views=tuple(views))
 
 
 def _valid_manifest_cwd(value: object, root: Path) -> bool:
@@ -654,6 +811,8 @@ def authorized_agent_plugin_runtimes(
                 queue_size=auth.queue_size,
                 tool_timeout_ms=auth.tool_timeout_ms,
                 max_tool_result_chars=auth.max_tool_result_chars,
+                webui_timeout_ms=auth.webui_timeout_ms,
+                max_webui_result_bytes=auth.max_webui_result_bytes,
                 correlation_key=_derive_plugin_correlation_key(master_key, plugin.name),
             )
         )
@@ -694,10 +853,208 @@ def discover_agent_plugins(workspace: Path) -> list[AgentPlugin]:
             plugin,
             skills=_plugin_skill_summaries(plugin),
             mcp_servers=tuple(sorted(_plugin_mcp_servers(workspace, plugin))),
+            fingerprint=_package_fingerprint(plugin.root) if plugin.webui is not None else None,
             enabled=_enabled(workspace, plugin),
         )
         for plugin in _installed_plugins(workspace)
     ]
+
+
+def plugin_webui_view_state(
+    plugin: AgentPlugin,
+    authorizations: Mapping[str, PluginWebUIAuthorizationConfig] | None,
+) -> dict[str, Any]:
+    """Project safe, path-free WebUI view metadata and separate grant status for one plugin."""
+    if plugin.webui is None or not plugin.webui.views:
+        return {
+            "fingerprint": "",
+            "views": [],
+            "authorized": False,
+            "fingerprint_changed": False,
+        }
+    current_fp = plugin.fingerprint if plugin.fingerprint is not None else (_package_fingerprint(plugin.root) or "")
+    auth = (authorizations or {}).get(plugin.name)
+    approved_fp = auth.fingerprint.strip().lower() if auth is not None else ""
+    fp_matches = bool(
+        auth is not None
+        and auth.enabled
+        and current_fp
+        and _SHA256_HEX.fullmatch(approved_fp) is not None
+        and approved_fp == current_fp
+    )
+    fingerprint_changed = bool(
+        auth is not None
+        and auth.enabled
+        and current_fp
+        and approved_fp != current_fp
+    )
+    granted_ids = set(auth.views) if fp_matches and auth is not None else set()
+    declares_runtime_webui = bool(plugin.runtime and "webui.request" in plugin.runtime.capabilities)
+    views = [
+        {
+            "id": view.id,
+            "title": view.title,
+            "authorized": view.id in granted_ids,
+            "runtime_declared": declares_runtime_webui,
+        }
+        for view in plugin.webui.views
+    ]
+    return {
+        "fingerprint": current_fp,
+        "views": views,
+        "authorized": any(bool(item["authorized"]) for item in views),
+        "fingerprint_changed": fingerprint_changed,
+    }
+
+
+def load_authorized_agent_plugin_webui_document(
+    workspace: Path,
+    authorizations: Mapping[str, PluginWebUIAuthorizationConfig] | None,
+    *,
+    plugin_name: str,
+    view_id: str,
+) -> VerifiedPluginWebUIDocument:
+    """Verify explicit WebUI grant and return the exact HTML bytes that passed SHA-256 verification."""
+    if _PLUGIN_NAME.fullmatch(plugin_name) is None or _WEBUI_VIEW_ID.fullmatch(view_id) is None:
+        raise PluginWebUIViewError("invalid_identifier", "Invalid plugin or view identifier.", status=400)
+
+    plugin = next((item for item in _installed_plugins(workspace) if item.name == plugin_name), None)
+    if plugin is None or plugin.webui is None:
+        raise PluginWebUIViewError("view_not_found", "Plugin page not found.", status=404)
+
+    declared_view = next((item for item in plugin.webui.views if item.id == view_id), None)
+    if declared_view is None:
+        raise PluginWebUIViewError("view_not_found", "Plugin page not found.", status=404)
+
+    auth = (authorizations or {}).get(plugin_name)
+    if auth is None or not auth.enabled or view_id not in auth.views:
+        raise PluginWebUIViewError("view_not_authorized", "Plugin page access is not granted.", status=403)
+
+    expected_fp = auth.fingerprint.strip().lower()
+    if _SHA256_HEX.fullmatch(expected_fp) is None:
+        raise PluginWebUIViewError("view_not_authorized", "Plugin page lacks a valid reviewed fingerprint.", status=403)
+
+    manifest_file = _contained(plugin.root / "plugin.json", plugin.root)
+    view_file = _contained(plugin.root / declared_view.path[2:], plugin.root)
+    if manifest_file is None or view_file is None:
+        raise PluginWebUIViewError("view_not_found", "Plugin page file is unavailable.", status=404)
+
+    documents: dict[Path, bytes | None] = {
+        manifest_file: None,
+        view_file: None,
+    }
+    actual_fp = _package_fingerprint(plugin.root, documents=documents)
+    manifest_bytes = documents[manifest_file]
+    html_bytes = documents[view_file]
+    if actual_fp is None or manifest_bytes is None or html_bytes is None or actual_fp != expected_fp:
+        raise PluginWebUIViewError(
+            "package_modified",
+            "Plugin files changed since authorization. Review and allow pages again.",
+            status=403,
+        )
+
+    verified = _load_manifest_bytes(manifest_bytes, plugin.root)
+    if verified is None or verified.name != plugin_name or verified.webui is None:
+        raise PluginWebUIViewError("invalid_manifest", "Plugin manifest is invalid.", status=403)
+    verified_view = next(
+        (item for item in verified.webui.views if item.id == view_id and item.path == declared_view.path),
+        None,
+    )
+    if verified_view is None:
+        raise PluginWebUIViewError("view_not_found", "Plugin page declaration changed.", status=403)
+    if len(html_bytes) > _MAX_WEBUI_VIEW_HTML_BYTES or b"\x00" in html_bytes:
+        raise PluginWebUIViewError("invalid_document", "Plugin page exceeds size or encoding limits.", status=400)
+    try:
+        html_text = html_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise PluginWebUIViewError("invalid_document", "Plugin page must be valid UTF-8 HTML.", status=400) from exc
+
+    return VerifiedPluginWebUIDocument(
+        plugin_name=verified.name,
+        display_name=verified.display_name,
+        view_id=verified_view.id,
+        view_title=verified_view.title,
+        fingerprint=actual_fp,
+        grant_id=auth.grant_id.strip(),
+        html=html_text,
+        declares_runtime_webui=bool(
+            verified.runtime is not None and "webui.request" in verified.runtime.capabilities
+        ),
+    )
+
+
+def update_agent_plugin_webui_authorization(
+    workspace: Path,
+    config: Config,
+    *,
+    plugin_name: str,
+    enabled: bool,
+    fingerprint: str = "",
+    view_ids: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Grant or revoke separate fingerprint-bound WebUI view authorization in ``config``."""
+    if _PLUGIN_NAME.fullmatch(plugin_name) is None:
+        raise PluginWebUIViewError("invalid_identifier", "Invalid plugin name.", status=400)
+
+    if not enabled:
+        config.plugins.webui.pop(plugin_name, None)
+        plugin = next((item for item in _installed_plugins(workspace) if item.name == plugin_name), None)
+        if plugin is None:
+            return {
+                "plugin": plugin_name,
+                "enabled": False,
+                "fingerprint": "",
+                "views": [],
+                "authorized": False,
+                "fingerprint_changed": False,
+            }
+        state = plugin_webui_view_state(plugin, config.plugins.webui)
+        return {"plugin": plugin_name, "enabled": False, **state}
+
+    plugin = next((item for item in _installed_plugins(workspace) if item.name == plugin_name), None)
+    if plugin is None or plugin.webui is None or not plugin.webui.views:
+        raise PluginWebUIViewError("view_not_found", "Plugin declares no WebUI pages.", status=404)
+
+    reviewed_fp = fingerprint.strip().lower()
+    if _SHA256_HEX.fullmatch(reviewed_fp) is None:
+        raise PluginWebUIViewError("invalid_fingerprint", "A reviewed package SHA-256 fingerprint is required.", status=400)
+
+    manifest_file = _contained(plugin.root / "plugin.json", plugin.root)
+    if manifest_file is None:
+        raise PluginWebUIViewError("view_not_found", "Plugin manifest is unavailable.", status=404)
+    documents: dict[Path, bytes | None] = {manifest_file: None}
+    actual_fp = _package_fingerprint(plugin.root, documents=documents)
+    manifest_bytes = documents[manifest_file]
+    if actual_fp is None or manifest_bytes is None or actual_fp != reviewed_fp:
+        raise PluginWebUIViewError(
+            "fingerprint_mismatch",
+            "Plugin files changed before authorization. Refresh and review again.",
+            status=409,
+        )
+    verified = _load_manifest_bytes(manifest_bytes, plugin.root)
+    if verified is None or verified.name != plugin_name or verified.webui is None or not verified.webui.views:
+        raise PluginWebUIViewError("invalid_manifest", "Plugin manifest declares no valid WebUI pages.", status=400)
+
+    declared_order = [item.id for item in verified.webui.views]
+    declared_set = set(declared_order)
+    if view_ids is None:
+        selected = declared_order
+    else:
+        requested = [item.strip() for item in view_ids if isinstance(item, str) and item.strip()]
+        if not requested or any(item not in declared_set for item in requested):
+            raise PluginWebUIViewError("invalid_views", "Requested WebUI page IDs are invalid.", status=400)
+        requested_set = set(requested)
+        selected = [item for item in declared_order if item in requested_set]
+
+    config.plugins.webui[plugin_name] = PluginWebUIAuthorizationConfig(
+        enabled=True,
+        fingerprint=actual_fp,
+        views=selected,
+        grant_id=secrets.token_hex(16),
+    )
+    verified_with_fp = replace(verified, fingerprint=actual_fp)
+    state = plugin_webui_view_state(verified_with_fp, config.plugins.webui)
+    return {"plugin": plugin_name, "enabled": True, **state}
 
 
 def _plugin_skill_summaries(plugin: AgentPlugin) -> tuple[AgentPluginSkillSummary, ...]:
