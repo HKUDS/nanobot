@@ -45,7 +45,7 @@ _BOCHA_SEARCH_API_URL = "https://api.bochaai.com/v1/web-search"
 _KEENABLE_SEARCH_API_URL = "https://api.keenable.ai/v1/search"
 _ANYSEARCH_SEARCH_API_URL = "https://api.anysearch.com/v1/search"
 _DEEPSEEK_SEARCH_API_URL = "https://api.deepseek.com/v1/tools/search"
-_DEEPSEEK_MAX_QUERY_CHARS = 128
+_DEEPSEEK_MAX_QUERY_CHARS = 10_000
 _DEEPSEEK_MAX_RESULTS = 50
 # DeepSeek summaries have reached ~4,500 characters despite the documented 600–800.
 _DEEPSEEK_MAX_SUMMARY_CHARS = 500

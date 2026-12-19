@@ -527,23 +527,16 @@ async def test_deepseek_search_request_and_formatting(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_deepseek_query_validation_and_count_clamping(monkeypatch):
-    long_queries = [
-        "搜" * 129,
-        "🙂" * 129,
-        "DeepSeek Flash API vision reasoning tool calling context window input output "
-        "limits documentation and release notes October 2026 -site:example.com",
-    ]
     with monkeypatch.context() as mp:
         async def unexpected_post(*args, **kwargs):
             pytest.fail("An invalid query must be rejected without network")
 
         mp.setattr(httpx.AsyncClient, "post", unexpected_post)
         tool = _tool(provider="deepseek", api_key="deepseek-key")
-        for query in long_queries:
-            result = await tool.execute(query=query)
-            assert is_tool_error_result(result), f"len={len(query)}"
-            assert "128 Unicode characters" in result
-            assert "Shorten" in result
+        result = await tool.execute(query="搜" * 10_001)
+        assert is_tool_error_result(result)
+        assert "10000 Unicode characters" in result
+        assert "Shorten" in result
 
         blank_result = await tool.execute(query="   \n\t ", count=1)
         assert "non-blank query" in blank_result
@@ -559,8 +552,9 @@ async def test_deepseek_query_validation_and_count_clamping(monkeypatch):
 
         mp.setattr(httpx.AsyncClient, "post", mock_post)
         tool = _tool(provider="deepseek", api_key="deepseek-key")
-        for expected_query in ("搜" * 128, "🙂" * 128, "padded query"):
-            await tool.execute(query=f"  {expected_query}  ", count=1)
+        for expected_query in ("a", "搜" * 129, "🙂" * 10_000, "padded query"):
+            result = await tool.execute(query=f"  {expected_query}  ", count=1)
+            assert not is_tool_error_result(result), result
             assert captured["query"] == expected_query
 
         for requested, expected in [(0, 1), (100, 50), (50, 50), (1, 1)]:
