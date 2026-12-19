@@ -92,7 +92,8 @@
     mask-image: linear-gradient(to right, black, transparent var(--art-margin), transparent calc(100% - var(--art-margin)), black);
   }
 
-  html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout:not([data-layout="hero"]))::before {
+  html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout:not([data-layout="hero"]))::before,
+  html.dark[data-theme-style="sunset"] .theme-scene[data-scene="reading"] {
     opacity: var(--sunset-thread-opacity);
     mask-image: linear-gradient(to top, #0008, black 28%, #000b 75%);
   }
@@ -128,14 +129,67 @@
     }
 
     .theme-scene canvas {
+      position: absolute;
+      inset: 0;
       width: 100%;
       height: 100%;
       opacity: 0;
     }
 
     .theme-scene canvas[data-ready] { opacity: 1; }
-    html[data-theme-style="sunset"] .thread-viewport:has(> .theme-scene canvas[data-ready])::before { opacity: 0; }
+    html[data-theme-style="sunset"] .thread-viewport:has(> .theme-scene canvas[data-sunset="light"][data-ready])::before,
+    html.dark[data-theme-style="sunset"] .thread-viewport:has(> .theme-scene[data-scene="reading"])::before { opacity: 0; }
     .theme-scene span { position: absolute; }
+
+    html.dark[data-theme-style="sunset"] .theme-scene[data-scene="reading"] {
+      background: var(--style-sunset);
+    }
+
+    .theme-sunset-glow {
+      inset: -6%;
+      background: radial-gradient(circle 36vmax at 76% 69%, rgb(255 184 94 / 0.3), rgb(235 124 58 / 0.12) 44%, transparent 74%);
+      transform-origin: 76% 69%;
+      will-change: transform, opacity;
+      animation: theme-sunset-glow-breathe 16s ease-in-out -4s infinite alternate;
+    }
+
+    .theme-sunset-clouds {
+      left: 0;
+      width: max(200%, 2200px);
+      background-repeat: repeat-x;
+      background-size: 50% 100%;
+      will-change: transform;
+    }
+
+    .theme-sunset-clouds-high {
+      top: 12%;
+      height: 66%;
+      background-image: url("../assets/sunset-clouds-high-dark.webp");
+      opacity: 0.74;
+      animation: theme-sunset-clouds-drift 64s linear infinite;
+    }
+
+    .theme-sunset-clouds-valley {
+      top: 65%;
+      height: 21%;
+      background-image: url("../assets/sunset-clouds-valley-dark.webp");
+      opacity: 0.64;
+      animation: theme-sunset-clouds-drift 128s linear -36s infinite;
+    }
+
+    .theme-sunset-ridge-far {
+      inset: 0;
+      background: url("../assets/sunset-dark-ridge-far.webp") 78% 70% / cover no-repeat;
+    }
+
+    .theme-sunset-ridge-near {
+      inset: 0;
+      background: url("../assets/sunset-dark-ridge-near.webp") 78% 70% / cover no-repeat;
+    }
+
+    .theme-scene[data-scene="reading"] .theme-sunset-glow { animation-duration: 32s; }
+    .theme-scene[data-scene="reading"] .theme-sunset-clouds-high { animation-duration: 128s; }
+    .theme-scene[data-scene="reading"] .theme-sunset-clouds-valley { animation-duration: 256s; }
 
     html[data-theme-style="paper"] .thread-viewport:has(> .theme-scene)::before {
       background: var(--style-paper-base);
@@ -200,13 +254,22 @@
     }
 
     @media (max-aspect-ratio: 9/10) {
-      html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"])::before {
+      html:not(.dark)[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"])::before {
         background: url("../assets/sunset-light-portrait.webp") 78% 40% / cover no-repeat;
       }
 
-      html.dark[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"])::before {
-        background-image: url("../assets/sunset-dark-portrait.webp");
+      /* Place the original 70% horizon at 40% without stretching the sun. Extend the forest below it. */
+      html.dark[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"]) {
+        background: url("../assets/sunset-dark-ridge-near.webp") left bottom / auto 320% no-repeat;
       }
+
+      html.dark[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"])::before,
+      html.dark[data-theme-style="sunset"] .theme-scene[data-scene="hero"] {
+        height: calc(100% * 4 / 7);
+        mask-image: linear-gradient(black 90%, transparent);
+      }
+
+      .theme-sunset-clouds { width: max(200%, 400cqh); }
 
       /* Keep the portrait horizon above Topics, yielding space to the keyboard on short screens. */
       html[data-theme-style="sunset"] .thread-overview-layout:not(:has([data-expanded-topics])) {
@@ -349,4 +412,14 @@
   35% { transform: rotate(1deg) skewX(-2deg); opacity: var(--paper-shadow); }
   53% { transform: rotate(.2deg) scaleY(1.02); opacity: calc(.88 * var(--paper-shadow)); }
   100% { transform: rotate(3deg) scale(1.04, 1.01); opacity: calc(.81 * var(--paper-shadow)); }
+}
+
+@keyframes theme-sunset-glow-breathe {
+  from { transform: scale(0.94); opacity: 0.56; }
+  to { transform: scale(1.07); opacity: 1; }
+}
+
+@keyframes theme-sunset-clouds-drift {
+  from { transform: translate3d(-50%, 0, 0); }
+  to { transform: translate3d(0, 0, 0); }
 }

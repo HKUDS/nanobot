@@ -14,7 +14,16 @@ function Sunset({ reading }: { reading: boolean }) {
     }).catch(() => { /* The static landscape underneath remains visible. */ });
     return () => controller.abort();
   }, [theme, reading]);
-  return <canvas ref={ref} data-sunset={theme} />;
+  return <>
+    {theme === "dark" && <>
+      <span className="theme-sunset-glow" />
+      <span className="theme-sunset-clouds theme-sunset-clouds-high" />
+      <span className="theme-sunset-ridge-far" />
+      <span className="theme-sunset-clouds theme-sunset-clouds-valley" />
+      <span className="theme-sunset-ridge-near" />
+    </>}
+    <canvas key={theme} ref={ref} data-sunset={theme} />
+  </>;
 }
 
 export function ThreadThemeScene({ reading = false }: { reading?: boolean }) {

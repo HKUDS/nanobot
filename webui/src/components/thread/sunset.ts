@@ -1,5 +1,5 @@
 import daylight from "@/assets/sunset-light-ridges.webp";
-import dusk from "@/assets/sunset-dark-ridges.webp";
+import dusk from "@/assets/sunset-dark.webp";
 import wind from "@/assets/sunset-wind.webp";
 import fragment from "./sunset.frag?raw";
 
@@ -19,7 +19,7 @@ async function loadImage(url: string) {
 export async function paintSunset(canvas: HTMLCanvasElement, dark: boolean, reading: boolean, signal: AbortSignal) {
   const textures = await Promise.all([loadImage(wind), loadImage(dark ? dusk : daylight)]);
   if (signal.aborted) return;
-  const gl = canvas.getContext("webgl2", { alpha: false, depth: false, antialias: false, powerPreference: "low-power" });
+  const gl = canvas.getContext("webgl2", { alpha: dark, depth: false, antialias: false, powerPreference: "low-power" });
   if (!gl) return;
   const program = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
@@ -46,7 +46,7 @@ export async function paintSunset(canvas: HTMLCanvasElement, dark: boolean, read
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     }
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
-    gl.uniform1i(gl.getUniformLocation(program, index ? "ridges" : "wind"), index);
+    gl.uniform1i(gl.getUniformLocation(program, index ? "art" : "wind"), index);
     return texture;
   });
   gl.uniform1i(gl.getUniformLocation(program, "dark"), Number(dark));
@@ -80,7 +80,7 @@ export async function paintSunset(canvas: HTMLCanvasElement, dark: boolean, read
     canvas.width = Math.round(width * scale);
     canvas.height = Math.round(height * scale);
     gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.uniform1i(portrait, Number(!reading && width < 640 && width <= height * .9));
+    gl.uniform1i(portrait, Number(!dark && !reading && width < 640 && width <= height * .9));
     gl.uniform2f(resolution, canvas.width, canvas.height);
     last = 0;
   });
