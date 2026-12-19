@@ -22,6 +22,7 @@
   --style-sunset-clouds-valley: url("../assets/sunset-clouds-valley-light.webp");
   --style-sunset-ridge-far: url("../assets/sunset-light-ridge-far.webp") 78% 70% / cover no-repeat;
   --style-sunset-ridge-near: url("../assets/sunset-light-ridge-near.webp") 78% 70% / cover no-repeat;
+  --sunset-thread-opacity: 0.3;
   --sunset-clouds-high-opacity: 0.8;
   --sunset-clouds-valley-opacity: 0.74;
   --style-custom: var(--art-light, none) center / cover no-repeat;
@@ -50,6 +51,7 @@
   --style-sunset-clouds-valley: url("../assets/sunset-clouds-valley-dark.webp");
   --style-sunset-ridge-far: url("../assets/sunset-dark-ridge-far.webp") 78% 70% / cover no-repeat;
   --style-sunset-ridge-near: url("../assets/sunset-dark-ridge-near.webp") 78% 70% / cover no-repeat;
+  --sunset-thread-opacity: 0.17;
   --sunset-clouds-high-opacity: 0.74;
   --sunset-clouds-valley-opacity: 0.64;
   --style-custom: var(--art-dark, none) center / cover no-repeat;
@@ -95,20 +97,22 @@
     inset: 0;
     pointer-events: none;
     background: var(--style-art);
+    opacity: 0.45;
+  }
+
+  html:is([data-theme-style="paper"], [data-theme-style="custom"]) .thread-viewport::before {
     opacity: 0.3;
     --art-margin: max(0px, (100% - var(--content-column-width)) / 2);
     -webkit-mask-image: linear-gradient(to right, black, transparent var(--art-margin), transparent calc(100% - var(--art-margin)), black);
     mask-image: linear-gradient(to right, black, transparent var(--art-margin), transparent calc(100% - var(--art-margin)), black);
   }
 
-  /* Settings and management pages sit in card/glass panels, so let the backdrop span full width without a center cutout. */
-  html[data-theme-style] :is(
-    [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])),
-    [data-testid="remote-management-surface"]
-  )::before {
-    -webkit-mask-image: none;
-    mask-image: none;
-    opacity: 0.45;
+  /* Keep the ridge continuous across the pane. Soften the sky and foreground around the horizon. */
+  html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout:not([data-layout="hero"]))::before {
+    opacity: var(--sunset-thread-opacity);
+    filter: blur(1px);
+    -webkit-mask-image: linear-gradient(to top, #0008 15%, black 30%, #0006 55%);
+    mask-image: linear-gradient(to top, #0008 15%, black 30%, #0006 55%);
   }
 
   html[data-theme-style="paper"] :is(
@@ -268,6 +272,10 @@
   }
 
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout:not([data-layout="hero"]))::before {
+      content: none;
+    }
+
     html[data-theme-style] [data-workspace-topbar]:not([data-topbar-overlay]) {
       background-color: hsl(var(--background));
     }
