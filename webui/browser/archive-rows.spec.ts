@@ -48,6 +48,29 @@ test.describe("touch topic actions", () => {
   });
 });
 
+for (const touch of [false, true]) {
+  test.describe(`topic hit area (touch=${touch})`, () => {
+    test.use({ hasTouch: touch, viewport: touch ? { width: 390, height: 844 } : { width: 1440, height: 900 } });
+
+    test("the title opens or selects the topic across the full row height", async ({ page }) => {
+      await installArchiveCatalog(page);
+      await page.goto("/#/overview");
+      const row = page.locator('[data-archive-row="websocket:sample-1"]');
+      const select = page.getByRole("button", { name: "Select: Check the illustrations" });
+      const hit = (y: number) => {
+        const position = { x: 64, y };
+        return touch ? row.tap({ position }) : row.click({ position });
+      };
+      await select.click();
+      await expect(select).toHaveAttribute("aria-pressed", "true");
+      await hit((await row.boundingBox())!.height - 4);
+      await expect(select).toHaveAttribute("aria-pressed", "false");
+      await hit(4);
+      await expect(page).toHaveURL(/#\/chat\/websocket%3Asample-1$/);
+    });
+  });
+}
+
 test("a topic's hover actions take clicks where its timestamp was", async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-01-01T10:14:00Z"));
   await installArchiveCatalog(page);
@@ -58,6 +81,24 @@ test("a topic's hover actions take clicks where its timestamp was", async ({ pag
   await expect.poll(() => actions.evaluate(el => getComputedStyle(el.parentElement!).opacity)).toBe("1");
   await actions.click();
   await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+});
+
+test("Home reaches the first topic and its actions without tabbing through the composer", async ({ page }) => {
+  await installArchiveCatalog(page);
+  await page.goto("/#/overview");
+  const first = page.locator("[data-mission-session-row]").first();
+  await expect(first).toBeVisible();
+  await page.getByTestId("topbar-overview-button").press("ArrowDown");
+  await expect(first).toBeFocused();
+  await page.keyboard.press("Tab");
+  const actions = page.getByRole("button", { name: "Topic actions for Review the outline" });
+  await expect(actions).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Archive", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(actions).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(first).toBeFocused();
 });
 
 for (const reduced of [false, true]) {

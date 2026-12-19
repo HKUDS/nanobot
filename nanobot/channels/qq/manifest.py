@@ -9,6 +9,7 @@ SETUP_SPEC = ChannelSetupSpec(
         "secret": field("secret"),
         "allowFrom": field("list"),
         "msgFormat": field("enum", choices={"plain", "markdown"}, default="plain"),
+        "streaming": field("bool", default=True),
         "ackMessage": field(default="⏳ Processing..."),
         "showCompactionNotices": field("bool", inheritable=True),
         "mediaDir": field(),

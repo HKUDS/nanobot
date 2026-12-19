@@ -1523,7 +1523,7 @@ function SessionRows({
                 </div>
 
                 {/* Single Clean Title Line */}
-                <div className="min-w-0 flex-1">
+                <div className="flex h-full min-w-0 flex-1 items-center">
                   {isRenaming ? (
                     <SidebarTopicRename
                       title={item.title}
@@ -1544,7 +1544,7 @@ function SessionRows({
                           onSelectSession(item.session.key);
                         }
                       }}
-                      className="flex w-full min-w-0 items-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground/30"
+                      className="flex h-full w-full min-w-0 items-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground/30"
                     >
                       <span className="min-w-0 truncate text-[14px] font-normal leading-[1.3] text-foreground/90 group-hover:text-foreground">
                         {item.title}
@@ -1578,11 +1578,13 @@ function SessionRows({
                     </span>
 
                     <div className="flex items-center gap-0.5 transition-opacity duration-150 media-hover:pointer-events-none media-hover:col-start-1 media-hover:row-start-1 media-hover:opacity-0 media-hover:group-hover:pointer-events-auto media-hover:group-hover:opacity-100 media-hover:group-focus-within:pointer-events-auto media-hover:group-focus-within:opacity-100 media-hover:group-has-[[data-state=open]]:pointer-events-auto media-hover:group-has-[[data-state=open]]:opacity-100">
+                      {/* The following shortcuts duplicate items in the keyboard-accessible row menu. */}
                       {canHover && <>
                         {canArchive ? (
                           <HoverHint content={t("chat.archive")} side="top">
                             <button
                               type="button"
+                              tabIndex={-1}
                               aria-label={t("missionControl.archiveNamed", { title: item.title })}
                               onClick={() => onCompleteSession(item.session.key)}
                               className="icon-action inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] hover:text-foreground"
@@ -1594,6 +1596,7 @@ function SessionRows({
                         <HoverHint content={item.pinned ? t("chat.unpin") : t("chat.pin")} side="top">
                           <button
                             type="button"
+                            tabIndex={-1}
                             aria-label={item.pinned ? t("chat.unpin") : t("chat.pin")}
                             onClick={() => onTogglePin(item.session.key)}
                             className="icon-action inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] hover:text-foreground"
@@ -1605,6 +1608,7 @@ function SessionRows({
                           <HoverHint content={t("missionControl.removeFromGroup")} side="top">
                             <button
                               type="button"
+                              tabIndex={-1}
                               aria-label={t("missionControl.removeFromGroupNamed", { title: item.title })}
                               onClick={() => onDetachPaneFromTab(item.workbenchTabKey!, item.session.key)}
                               className="icon-action inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] hover:text-foreground"
@@ -1618,6 +1622,7 @@ function SessionRows({
                               <DropdownMenuTrigger asChild>
                                 <button
                                   type="button"
+                                  tabIndex={-1}
                                   aria-label={t("missionControl.groupNamed", { title: item.title })}
                                   className="icon-action relative inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] hover:text-foreground"
                                 >
