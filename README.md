@@ -164,7 +164,7 @@ nanobot gateway status | logs | restart | stop
 - **Interfaces:** [WebUI Guide](./docs/webui.md) · [CLI & TUI Reference](./docs/cli-reference.md) · [ACP Integration](./docs/cli-reference.md#use-nanobot-with-an-acp-client) · [15+ Chat Apps](./docs/guides/chat-app-ai-agent.md) (Telegram, Discord, Slack, Feishu, WeChat, WhatsApp, Email, Mattermost, Linear)
 - **Models & tools:** [Providers & Models](./docs/providers.md) · [MCP Presets & Apps](./docs/mcp-presets.md) · [Image Generation](./docs/image-generation.md)
 - **Memory & automation:** [Memory & Dream](./docs/memory.md) · [Scheduled Tasks & Triggers](./docs/automations.md)
-- **Self-hosting & internals:** [Deployment](./docs/deployment.md) · [Configuration](./docs/configuration.md) · [Python SDK](./docs/python-sdk.md) · [Architecture](./docs/architecture.md) · [Troubleshooting](./docs/troubleshooting.md)
+- **Self-hosting & integration:** [Deployment](./docs/deployment.md) · [Configuration](./docs/configuration.md) · [Python SDK](./docs/python-sdk.md) · [Troubleshooting](./docs/troubleshooting.md)
 
 <a id="deploy-to-render"></a>
 
@@ -187,7 +187,9 @@ Self-host: [Docker&nbsp;Compose](./docs/deployment.md#docker-compose) · [Linux&
 
 ## Contribute
 
-Everyone is welcome to [open an issue](https://github.com/HKUDS/nanobot/issues) with a bug, reproduction, use case, or suggestion. Discuss the problem first; pull requests are limited to repository collaborators. See [CONTRIBUTING.md](./CONTRIBUTING.md) for the process and&nbsp;recognition.
+Everyone is welcome to [open an issue](https://github.com/HKUDS/nanobot/issues) with a bug, reproduction, use case, or suggestion. We credit authors of accepted issues as co-authors when the corresponding PR is merged.
+
+Discuss the problem first. Pull requests are limited to repository collaborators. By submitting a contribution, you confirm that you have the right to submit it and agree to license it under the project's [MIT License](./LICENSE).
 
 ## Maintainers
 
