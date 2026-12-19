@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Callable, NotRequired, TypedDict, cast
 
 import httpx
 
-from nanobot.config.loader import resolve_config_env_vars
+from nanobot.config.loader import resolve_config_env_vars, resolve_env_refs
 from nanobot.config.schema import (
     AgentDefaults,
     Config,
@@ -660,10 +660,6 @@ def _extract_model_rows(
     return rows
 
 
-def _resolved_provider_api_base(spec: ProviderSpec, raw_api_base: str | None) -> str:
-    return provider_connection.catalog_base(spec, _resolve_env_placeholders(raw_api_base))
-
-
 def _probe_provider_models_http(
     config: Config,
     spec: ProviderSpec,
@@ -786,7 +782,14 @@ def provider_models_payload(
             "fetched_at": catalog.fetched_at,
         }
 
-    api_base = _resolved_provider_api_base(spec, provider_config.api_base)
+    configured_base = resolve_env_refs(provider_config.api_base or "").strip()
+    if provider_config.api_base and not configured_base:
+        return {
+            **base_payload,
+            "status": "error",
+            "message": "Could not resolve the configured API base URL. Check its environment variables.",
+        }
+    api_base = provider_connection.catalog_base(spec, configured_base)
     if not api_base:
         return {
             **base_payload,

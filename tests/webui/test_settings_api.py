@@ -2221,6 +2221,30 @@ def test_oauth_login_and_completion_invalidate_catalog_cache(
             assert after["models"][0]["id"] == "provider/new-model", provider
 
 
+@pytest.mark.parametrize(("base", "value"), [
+    ("${PRIVATE_API_BASE}", None),
+    ("${PRIVATE_API_BASE}", ""),
+    ("${PRIVATE_API_BASE}", "   "),
+    ("https://${PRIVATE_API_BASE}.example.test/v1", None),
+])
+def test_provider_models_reject_unresolved_base(tmp_path, monkeypatch, base, value):
+    config = Config()
+    config.providers.openai.api_base = base
+    config.providers.openai.api_key = "private-key"
+    save_config(config, tmp_path / "config.json")
+    if value is None:
+        monkeypatch.delenv("PRIVATE_API_BASE", raising=False)
+    else:
+        monkeypatch.setenv("PRIVATE_API_BASE", value)
+    get = Mock()
+    monkeypatch.setattr("nanobot.webui.settings_api.httpx.get", get)
+
+    payload = provider_models_payload({"provider": ["openai"]})
+
+    get.assert_not_called()
+    assert payload["status"] == "error"
+
+
 def test_provider_models_payload_http_endpoints_and_filtering(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
