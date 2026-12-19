@@ -185,6 +185,11 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, showOnF
     });
   }, [hints, id, closeNow, checkCanOpen]);
 
+  function handleOpenChange(next: boolean) {
+    if (next) requestOpen();
+    else closeNow();
+  }
+
   const handleTriggerPointerEnter = React.useCallback((event: React.PointerEvent<HTMLElement>) => {
     if (event.pointerType === "touch") return;
     dismissedRef.current = false;
@@ -305,7 +310,7 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, showOnF
   return (
     // Keep Radix hoverable transit disabled so adjacent triggers are never blocked;
     // HoverHint manages its own hoverable grace area and yields immediately to another trigger.
-    <Tooltip open={visible} onOpenChange={next => next ? requestOpen() : closeNow()} disableHoverableContent>
+    <Tooltip open={visible} onOpenChange={handleOpenChange} disableHoverableContent>
       <TooltipTrigger asChild ref={setTriggerNode}
         data-hover-hint-trigger={enabled && (!shouldOpen || visible) ? "" : undefined}
         {...stateOverride}

@@ -62,13 +62,13 @@ export function useShellLocation({
   }, []);
   const [settingsInitialSection, setSettingsInitialSection] =
     useState<SettingsSectionKey>(initialRoute.settingsSection);
-  const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | undefined>(initialRoute.settingsFocus);
-  const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
-  const [sessionSearchPresent, setSessionSearchPresent] = useState(false);
   const hints = useTooltipGroup()?.hints;
   useLayoutEffect(() => {
     hints?.reset();
   }, [hints, view, activeKey, settingsInitialSection, managingConnections, localActive]);
+  const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | undefined>(initialRoute.settingsFocus);
+  const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
+  const [sessionSearchPresent, setSessionSearchPresent] = useState(false);
   // Creation replies may populate the catalog, but only the initiating visit may navigate.
   const creationNavigation = useRef(0);
   useEffect(() => () => { creationNavigation.current++; }, [localActive, managingConnections]);

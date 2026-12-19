@@ -318,6 +318,9 @@ it("checks TruncatedLabelsHint overflow lazily on hover and focus and reflects r
     const mouse = { pointerType: "mouse" };
 
     // Non-truncated controls do not open on focus or hover.
+    fireEvent.focus(row);
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    fireEvent.blur(row);
     focusWithTab(row);
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
     fireEvent.blur(row);
