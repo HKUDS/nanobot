@@ -122,6 +122,12 @@ dev = [
     "openpyxl>=3.1.0,<4.0.0",
     "python-pptx>=1.0.0,<2.0.0",
 ]
+a2a = [
+    "a2a-sdk[http-server]>=0.2.0,<1.0.0",
+]
+all = [
+    "a2a-sdk[http-server]>=0.2.0,<1.0.0",
+]
 
 [project.scripts]
 nanobot = "nanobot.cli.entry:main"
