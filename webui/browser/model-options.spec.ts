@@ -154,7 +154,9 @@ for (const width of [390, 1280]) {
     await expect(summary).toHaveText("Balanced");
     await expect(fast).toHaveAttribute("aria-pressed", "false");
     if (width === 1280) {
-      await fast.focus();
+      await fast.press("Shift+Tab");
+      await page.keyboard.press("Tab");
+      await expect(fast).toBeFocused();
       await expect(page.getByRole("tooltip")).toContainText("Faster responses, increased usage.");
     }
   });

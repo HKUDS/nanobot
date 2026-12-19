@@ -150,7 +150,9 @@ test("keyboard, tooltip, persistence and unchanged preferences", async ({ page }
   });
   await page.goto("/browser/fixture.html?case=typography");
   const standard = page.getByRole("radio", { name: "Standard reading text", exact: true });
-  await standard.focus();
+  await standard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(standard).toBeFocused();
   await expect(page.getByRole("tooltip")).toHaveText("Standard reading text");
   expect(await standard.evaluate(node => node.matches(":focus-visible"))).toBe(true);
   await page.keyboard.press("ArrowRight");

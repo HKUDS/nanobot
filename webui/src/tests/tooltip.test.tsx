@@ -5,6 +5,7 @@ import { SettingsHint } from "@/components/settings/shared/SettingsHint";
 import { HoverHint, TooltipProvider } from "@/components/ui/tooltip";
 import { TruncatedLabelsHint } from "@/components/ui/truncated-text-tooltip";
 import { setAppLanguage } from "@/i18n";
+import { focusWithTab } from "./focus-with-tab";
 
 function Hints() {
   return <TooltipProvider>{["First", "Second"].map(label => (
@@ -45,9 +46,39 @@ it("delays the first hover, skips the wait on a quick switch, and resets after a
   expect(screen.getByRole("tooltip")).toHaveTextContent("First help");
 });
 
-it("shows keyboard focus help immediately", () => {
+it("shows help during keyboard navigation, not on a later focus restoration", () => {
   render(<Hints />);
-  fireEvent.focus(screen.getByRole("button", { name: "First" }));
+  const first = screen.getByRole("button", { name: "First" });
+  focusWithTab(first);
+  expect(screen.getByRole("tooltip")).toHaveTextContent("First help");
+  fireEvent.blur(first);
+  fireEvent.focus(first);
+  expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+});
+
+it("cancels pending hover on press, Escape and window blur without warming the next hint", () => {
+  vi.useFakeTimers();
+  render(<Hints />);
+  const first = screen.getByRole("button", { name: "First" });
+  const mouse = { pointerType: "mouse" };
+  for (const cancel of [
+    () => fireEvent.pointerDown(first, mouse),
+    () => fireEvent.keyDown(document, { key: "Escape" }),
+    () => fireEvent.blur(window),
+  ]) {
+    fireEvent.pointerMove(first, mouse);
+    act(() => vi.advanceTimersByTime(800));
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    cancel();
+    act(() => vi.advanceTimersByTime(200));
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  }
+  fireEvent.pointerMove(first, { ...mouse, buttons: 1 });
+  fireEvent.pointerMove(first, { pointerType: "touch" });
+  act(() => vi.advanceTimersByTime(900));
+  expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  fireEvent.pointerMove(first, mouse);
+  act(() => vi.advanceTimersByTime(900));
   expect(screen.getByRole("tooltip")).toHaveTextContent("First help");
 });
 
@@ -55,7 +86,7 @@ it("does not revive a disabled hint without a fresh focus interaction", () => {
   const hint = (enabled: boolean) => <HoverHint enabled={enabled} content="Permission help"><button>Permission</button></HoverHint>;
   const { rerender } = render(hint(true));
   const trigger = screen.getByRole("button", { name: "Permission" });
-  fireEvent.focus(trigger);
+  focusWithTab(trigger);
   expect(screen.getByRole("tooltip")).toHaveTextContent("Permission help");
   rerender(hint(false));
   expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
@@ -63,7 +94,7 @@ it("does not revive a disabled hint without a fresh focus interaction", () => {
   expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Permission" })).toBe(trigger);
   fireEvent.blur(trigger);
-  fireEvent.focus(trigger);
+  focusWithTab(trigger);
   expect(screen.getByRole("tooltip")).toHaveTextContent("Permission help");
 });
 
@@ -286,6 +317,9 @@ it("checks TruncatedLabelsHint overflow lazily on hover and focus and reflects r
     fireEvent.focus(row);
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
     fireEvent.blur(row);
+    focusWithTab(row);
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    fireEvent.blur(row);
 
     fireEvent.pointerEnter(row, mouse);
     fireEvent.pointerMove(row, mouse);
@@ -295,7 +329,7 @@ it("checks TruncatedLabelsHint overflow lazily on hover and focus and reflects r
     expect(activeTargets).toBe(0);
 
     setOverflowMetrics(model, 240, 100);
-    fireEvent.focus(row);
+    focusWithTab(row);
     expect(screen.getByRole("tooltip").textContent).toBe("openai-codex/gpt-6.1-sol");
     fireEvent.blur(row);
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
@@ -403,7 +437,7 @@ it("keeps disabled HoverHint triggers keyboard-focusable and toggles them on tou
   expect(wrapper.tagName).toBe("SPAN");
   expect(wrapper).toHaveAttribute("tabindex", "0");
 
-  fireEvent.focus(wrapper);
+  focusWithTab(wrapper);
   expect(screen.getByRole("tooltip")).toHaveTextContent("Restart gateway before changing");
   fireEvent.blur(wrapper);
   expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
@@ -430,7 +464,7 @@ it("preserves HoverHint button DOM identity when disabled toggles", () => {
   expect(button).toBeEnabled();
   expect(wrapper).not.toHaveAttribute("tabindex");
 
-  fireEvent.focus(button);
+  focusWithTab(button);
   expect(button).toHaveAttribute("data-state", "instant-open");
   fireEvent.blur(button);
   expect(button).toHaveAttribute("data-state", "closed");

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ThreadMessages } from "@/components/thread/ThreadMessages";
 import { fmtDateTime } from "@/lib/format-time";
+import { focusWithTab } from "./focus-with-tab";
 
 vi.mock("@/components/MarkdownText", () => ({ MarkdownText: ({ children }: { children: string }) => <p>{children}</p> }));
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -24,7 +25,7 @@ describe("desktop hover timestamp", () => {
     fireEvent.click(times[1]);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(times[1]).toHaveAttribute("tabindex", "0");
-    fireEvent.focus(times[1]);
+    focusWithTab(times[1]);
     expect(await screen.findByRole("tooltip")).toHaveTextContent(fmtDateTime(completedAt));
   });
 

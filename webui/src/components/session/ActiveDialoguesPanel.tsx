@@ -1083,7 +1083,7 @@ function FloatingPanel({ position, onMove, onUnpin, gripRef, controls, ...action
         className={cn(floatingPanelHeaderClassName, "touch-none cursor-grab select-none active:cursor-grabbing")}
         {...dragHandle}
       >
-        <HoverHint content={t("chat.activePanel.move")}>
+        <HoverHint content={t("chat.activePanel.move")} showOnFocus>
           <button ref={gripRef} type="button" aria-label={t("chat.activePanel.move")}
             aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown" onKeyDown={onGripKeyDown}
             className={cn(control, "cursor-grab active:cursor-grabbing")}>

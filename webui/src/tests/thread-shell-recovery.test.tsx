@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { focusWithTab } from "./focus-with-tab";
 
 import { ThreadShell } from "@/components/thread/ThreadShell";
 import { ToastProvider } from "@/components/ui/toast";
@@ -252,7 +253,7 @@ describe("ThreadShell", () => {
       const status = screen.getByRole("button", { name: "Not sent: Message too large" });
       expect(screen.getByRole("alert")).toHaveClass("sr-only");
       expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-      fireEvent.focus(status);
+      focusWithTab(status);
       expect(await screen.findByRole("tooltip")).toHaveTextContent(
         "The server rejected your last message because it exceeded the size limit.",
       );

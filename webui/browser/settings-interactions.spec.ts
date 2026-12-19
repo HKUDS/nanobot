@@ -132,6 +132,11 @@ test("tooltips honor hover delay and focus, and settings form rows highlight onl
       await page.keyboard.press("Escape");
       await expect(page.getByRole("tooltip")).toHaveCount(0);
       await trigger.focus();
+      await expect(trigger).toBeFocused();
+      await expect(trigger).toHaveAttribute("data-state", "closed");
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Tab");
+      await expect(trigger).toBeFocused();
       await expect(trigger).toHaveAttribute("data-state", "instant-open");
     } finally {
       await page.close();

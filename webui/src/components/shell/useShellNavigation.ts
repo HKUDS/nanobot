@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useTooltipGroup } from "@/components/ui/tooltip-primitives";
 import type { useRemoteConnections } from "@/components/remote/remote-context";
 import type { SettingsSectionKey } from "@/components/settings/SettingsView";
 import { type SettingsExitGuard, type SettingsFocusTarget } from "@/components/settings/contracts";
@@ -60,6 +61,10 @@ export function useShellLocation({
   }, []);
   const [settingsInitialSection, setSettingsInitialSection] =
     useState<SettingsSectionKey>(initialRoute.settingsSection);
+  const hints = useTooltipGroup()?.hints;
+  useLayoutEffect(() => {
+    hints?.reset();
+  }, [hints, view, activeKey, settingsInitialSection, managingConnections, localActive]);
   const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | undefined>(initialRoute.settingsFocus);
   const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
   const [sessionSearchPresent, setSessionSearchPresent] = useState(false);

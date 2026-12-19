@@ -21,7 +21,8 @@ for (const width of [390, 1280]) {
       expect(modelBox?.width ?? 0).toBeGreaterThanOrEqual(80);
       const modelTruncated = await model.evaluate((element) => element.scrollWidth > element.clientWidth);
       if (modelTruncated) {
-        await row.getByRole("button", { name: /openai-codex/ }).focus();
+        await row.getByRole("button", { name: "Configure" }).press("Shift+Tab");
+        await expect(row.getByRole("button", { name: /openai-codex/ })).toBeFocused();
         await expect(page.getByRole("tooltip")).toContainText("openai-codex/gpt-6.1-sol");
         await page.keyboard.press("Tab");
         await expect(page.getByRole("tooltip")).not.toBeVisible();

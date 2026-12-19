@@ -38,7 +38,9 @@ test("streaming fence, viewer camera, and Chinese/mixed styles render cleanly wi
       await expect(page.getByRole("tooltip", { name: "Enlarge diagram", exact: true })).toBeVisible();
       await page.mouse.move(0, 0, { steps: 10 });
       await expect(page.getByRole("tooltip")).toHaveCount(0);
-      await opener.focus();
+      await opener.press("Shift+Tab");
+      await page.keyboard.press("Tab");
+      await expect(opener).toBeFocused();
       await expect(page.getByRole("tooltip", { name: "Enlarge diagram", exact: true })).toBeVisible();
       await page.keyboard.press("Enter");
       const dialog = page.getByRole("dialog");

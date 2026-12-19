@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
+import { focusWithTab } from "./focus-with-tab";
 import type {
   ChannelSetupContract,
   ChannelSetupContractField,
@@ -632,7 +633,7 @@ describe("Settings channels", () => {
       expect(restartToast.closest("[data-toast-viewport='catalog']")).not.toBeNull();
       expect(secondInstall).toBeEnabled();
       expect(restartButton).toBeEnabled();
-      await act(async () => { restartButton.focus(); });
+      focusWithTab(restartButton);
       expect(await screen.findByRole("tooltip")).toHaveTextContent("Restart nanobot to apply updated channel support.");
       expect(screen.queryByRole("switch", { name: "WhatsApp channel" })).not.toBeInTheDocument();
       expect(restart).not.toHaveBeenCalled();
