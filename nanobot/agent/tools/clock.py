@@ -1,5 +1,3 @@
-"""Read UTC or wait without consuming the session inbox."""
-
 from __future__ import annotations
 
 import asyncio

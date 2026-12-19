@@ -5,11 +5,6 @@ interface NanoSubagentIconProps {
   className?: string;
 }
 
-/**
- * Minimalist 16x16 Nano Subagent glyph: solid chubby kitten silhouette with
- * cutout oval eyes and two tiny whisker ticks per cheek so it reads clearly
- * as a cat (not a fox) even at 14px in light and dark modes.
- */
 export function NanoSubagentIcon({ active = false, className }: NanoSubagentIconProps) {
   return (
     <svg

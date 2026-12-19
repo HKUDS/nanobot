@@ -58,7 +58,6 @@ function harness() {
     const key = decodeURIComponent(new URL(String(url), "http://test").pathname.split("/")[3]);
     return new Promise<Response>((resolve) => {
       reads.push({ chat: key.slice("websocket:".length), signal: init.signal as AbortSignal,
-        // Deliberately allow delivery after cancellation: the consumer must reject it.
         resolve: (body) => resolve(new Response(JSON.stringify(body), { status: 200 })),
         fail: (status) => resolve(new Response("Synthetic failure", { status })) });
     });
@@ -127,7 +126,6 @@ describe("reconnect across chat selection and transport generations", () => {
     if (secondOutage) await h.reopen();
     selected.rerender({ chat: "alpha" });
 
-    // The replacement page can arrive before the remount's cumulative attach frame.
     const turn = secondOutage ? "latest" : "new";
     const page = history("alpha", [], turn);
     page.page!.history_generation = "replacement";
@@ -205,7 +203,6 @@ describe("reconnect across chat selection and transport generations", () => {
     for (const obsoleteTiming of ["before", "after"] as const) {
       resetScenario();
       const h = harness();
-      // Turn IDs are deliberately reused across chats; ownership is a chat/turn pair.
       act(() => { h.running("alpha", "turn-1", 100); h.running("beta", "turn-1", 101); });
       const selected = h.mount("alpha");
       await act(async () => { h.reads[0].resolve(history("alpha", [], "turn-1")); });
@@ -216,7 +213,6 @@ describe("reconnect across chat selection and transport generations", () => {
       expect(h.client.hasTranscript("alpha"), obsoleteTiming).toBe(false);
       expect(h.client.hasTranscript("beta"), obsoleteTiming).toBe(true);
       act(() => { h.running("alpha", "turn-2", 200); h.running("beta", "turn-2", 201); });
-      // Cancel the whole first recovery batch before either old page returns.
       await h.reopen();
       expect(firstRecovery.every((read) => read.signal.aborted), obsoleteTiming).toBe(true);
       const secondRecovery = h.reads.slice(3);
@@ -230,7 +226,6 @@ describe("reconnect across chat selection and transport generations", () => {
         expect([h.client.threadCache.get("websocket:alpha"), h.client.threadCache.get("websocket:beta")], obsoleteTiming).toEqual(cached);
       };
       if (obsoleteTiming === "before") await deliverObsolete();
-      // Unmount beta while its shared current read survives in background recovery.
       selected.rerender({ chat: "alpha" });
       const secondAlpha = secondRecovery.find((read) => read.chat === "alpha")!;
       const secondBeta = secondRecovery.find((read) => read.chat === "beta")!;
@@ -365,7 +360,7 @@ describe("reconnect across chat selection and transport generations", () => {
       expect(h.client.getRunState("alpha").active, read).toBe(true);
       act(() => {
         h.socket().receive({ event: "attached", chat_id: "alpha", live_turn_ids: [] });
-        h.running("alpha", "turn-1", 100); // An older running frame was still on the bus.
+        h.running("alpha", "turn-1", 100);
       });
       expect(h.client.getRunState("alpha").active, read).toBe(false);
       h.close();
@@ -411,7 +406,6 @@ describe("reconnect across chat selection and transport generations", () => {
     expect(remaining.map((read) => read.chat).sort()).toEqual(["chat-4", "chat-5"]);
     await act(async () => { for (const read of remaining) read.resolve(history(read.chat, ["turn-1"])); });
     expect(h.client.getUnsettledRunChatIds()).toEqual(["chat-0"]);
-    // A failed read is not success; the next real reconnect supplies its evidence.
     await h.reopen();
     expect(h.reads.slice(10).map((read) => read.chat)).toEqual(["chat-0"]);
     await act(async () => { h.reads[10].resolve(history("chat-0", ["turn-1"])); });
@@ -442,11 +436,9 @@ describe("reconnect across chat selection and transport generations", () => {
     const { unmount: unmountBanner } = render(<GatewayOfflineBanner client={bannerClient} />, { wrapper: ToastProvider });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-    // Drop the socket and let a retry attempt bounce through connecting -> reconnecting.
     act(() => bannerSockets[0].close());
     await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    // Simulate the reconnect attempt failing before 2s elapsed.
     act(() => bannerSockets.at(-1)?.close());
     await act(async () => { await vi.advanceTimersByTimeAsync(600); });
 
@@ -463,7 +455,6 @@ describe("reconnect across chat selection and transport generations", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Reconnecting");
 
-    // If the manual retry fails, switch back from connecting status to the offline error toast.
     act(() => bannerSockets.at(-1)!.close());
     expect(screen.getByRole("alert")).toHaveTextContent("Local gateway disconnected. Reconnecting…");
 
@@ -477,7 +468,6 @@ describe("reconnect across chat selection and transport generations", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-    // Browser offline events (e.g., network drop or DevTools Offline) also surface the toast after 2s.
     act(() => {
       window.dispatchEvent(new Event("offline"));
     });
@@ -527,7 +517,6 @@ describe("reconnect across chat selection and transport generations", () => {
     expect(onCreateWait).toHaveBeenCalledOnce();
     expect(screen.getByRole("status", { name: /^Thinking\b/ })).toBeVisible();
 
-    // Disconnect while chat creation is in flight: label updates and Cancel escapes cleanly.
     act(() => waitSockets[0].close());
     await act(async () => {});
     unmountWait();

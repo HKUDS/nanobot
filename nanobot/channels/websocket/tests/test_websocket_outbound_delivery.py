@@ -111,7 +111,6 @@ async def _wait_for_retire_tasks(channel: WebSocketChannel) -> None:
 
 @pytest.mark.asyncio
 async def test_bus_outbound_delivery_turn_failure_notice_and_fanout_isolation() -> None:
-    # 1. Rejected followup notice reaches client without ending active turn.
     channel = _channel()
     connection = _RecordingConnection()
     channel._attach(cast(Any, connection), "busy")
@@ -128,7 +127,6 @@ async def test_bus_outbound_delivery_turn_failure_notice_and_fanout_isolation() 
         await asyncio.gather(dispatcher, return_exceptions=True)
         await channel._cleanup_connection(cast(Any, connection))
 
-    # 2. Message bus delivers to ten TUIs while one connection is blocked, tracking transport pending delivery.
     channel = _channel()
     bus = MessageBus()
     config = Config.model_validate({"channels": {"websocket": {"enabled": False}}})
@@ -150,8 +148,6 @@ async def test_bus_outbound_delivery_turn_failure_notice_and_fanout_isolation() 
         async with asyncio.timeout(2):
             while manager._outbound_tasks or bus.outbound_size:
                 await asyncio.sleep(0)
-        # The manager's send has finished; the physical transport still owns
-        # its final frames. A shutdown idle check must include that second queue.
         assert channel.has_pending_delivery
         with pytest.raises(RuntimeBusyError):
             with bus.admission.pause_if_idle(lambda: False):
@@ -174,7 +170,6 @@ async def test_bus_outbound_delivery_turn_failure_notice_and_fanout_isolation() 
     assert not manager._outbound_tails
     assert not channel._connection_outbound
 
-    # 3. Slow TUI does not block a different topic.
     channel = _channel()
     slow, healthy = _RecordingConnection(block_first_send=True), _RecordingConnection()
     channel._attach(cast(Any, slow), "chat-slow")
@@ -190,7 +185,6 @@ async def test_bus_outbound_delivery_turn_failure_notice_and_fanout_isolation() 
         await channel._cleanup_connection(cast(Any, slow))
         await channel._cleanup_connection(cast(Any, healthy))
 
-    # 4. Slow TUI does not block same-topic fanout.
     channel = _channel()
     slow, healthy = _RecordingConnection(block_first_send=True), _RecordingConnection()
     channel._attach(cast(Any, slow), "chat-shared")
@@ -205,7 +199,6 @@ async def test_bus_outbound_delivery_turn_failure_notice_and_fanout_isolation() 
         await channel._cleanup_connection(cast(Any, slow))
         await channel._cleanup_connection(cast(Any, healthy))
 
-    # 5. Connection writer preserves frame order without concurrent sends.
     channel = _channel()
     connection = _RecordingConnection(block_first_send=True)
     channel._attach(cast(Any, connection), "chat-order")
@@ -226,7 +219,6 @@ async def test_bus_outbound_delivery_turn_failure_notice_and_fanout_isolation() 
 async def test_outbound_backpressure_and_timeout_retirement_contracts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. Delivery remains busy until timed-out transport is fully retired.
     with monkeypatch.context() as mp:
         mp.setattr(runtime, "_OUTBOUND_SEND_TIMEOUT_S", 0.02)
         channel = _channel()
@@ -245,7 +237,6 @@ async def test_outbound_backpressure_and_timeout_retirement_contracts(
             connection.release_close.set()
             await channel._cleanup_connection(cast(Any, connection))
 
-    # 2. Full outbound frame queue disconnects only the slow TUI.
     with monkeypatch.context() as mp:
         mp.setattr(runtime, "_OUTBOUND_QUEUE_MAX_FRAMES", 2)
         mp.setattr(runtime, "_OUTBOUND_QUEUE_MAX_BYTES", 1024 * 1024)
@@ -270,7 +261,6 @@ async def test_outbound_backpressure_and_timeout_retirement_contracts(
             await channel._cleanup_connection(cast(Any, slow))
             await channel._cleanup_connection(cast(Any, healthy))
 
-    # 3. Outbound byte budget disconnects oversized connection before any send.
     with monkeypatch.context() as mp:
         mp.setattr(runtime, "_OUTBOUND_QUEUE_MAX_BYTES", 64)
         channel = _channel()
@@ -285,7 +275,6 @@ async def test_outbound_backpressure_and_timeout_retirement_contracts(
         finally:
             await channel._cleanup_connection(cast(Any, connection))
 
-    # 4. Send timeout retires only the slow connection.
     with monkeypatch.context() as mp:
         mp.setattr(runtime, "_OUTBOUND_SEND_TIMEOUT_S", 0.01)
         channel = _channel()
@@ -305,7 +294,6 @@ async def test_outbound_backpressure_and_timeout_retirement_contracts(
             await channel._cleanup_connection(cast(Any, slow))
             await channel._cleanup_connection(cast(Any, healthy))
 
-    # 5. Close timeout aborts transport and cleans up connection.
     with monkeypatch.context() as mp:
         mp.setattr(runtime, "_OUTBOUND_QUEUE_MAX_BYTES", 64)
         mp.setattr(runtime, "_OUTBOUND_CLOSE_TIMEOUT_S", 0.01)
@@ -318,7 +306,6 @@ async def test_outbound_backpressure_and_timeout_retirement_contracts(
         connection.transport.abort.assert_called_once_with()
         assert connection not in channel._conn_chats
 
-    # 6. Retirement contains command cleanup failures without leaking connection state.
     with monkeypatch.context() as mp:
         mp.setattr(runtime, "_OUTBOUND_QUEUE_MAX_BYTES", 64)
         channel = _channel()
@@ -338,7 +325,6 @@ async def test_outbound_backpressure_and_timeout_retirement_contracts(
         assert connection not in channel._webui_connections
         assert channel._subs == {}
 
-    # 7. Normal cleanup can overlap connection retirement cleanly.
     with monkeypatch.context() as mp:
         mp.setattr(runtime, "_OUTBOUND_QUEUE_MAX_BYTES", 64)
         channel = _channel()
@@ -358,7 +344,6 @@ async def test_outbound_backpressure_and_timeout_retirement_contracts(
 async def test_connection_cleanup_stop_and_post_cleanup_guards(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. Cleanup cancels blocked writer, discards pending frames, and is idempotent.
     channel = _channel()
     connection = _RecordingConnection(block_first_send=True)
     channel._attach(cast(Any, connection), "chat-cleanup")
@@ -374,7 +359,6 @@ async def test_connection_cleanup_stop_and_post_cleanup_guards(
     assert connection not in channel._connection_outbound
     assert channel._subs == {}
 
-    # 2. stop() cancels connection writers and clears outbound maps.
     channel = _channel()
     connection = _RecordingConnection(block_first_send=True)
     channel._attach(cast(Any, connection), "chat-stop")
@@ -386,7 +370,6 @@ async def test_connection_cleanup_stop_and_post_cleanup_guards(
     assert channel._outbound_retire_tasks == set()
     assert channel._subs == {}
 
-    # 3. stop() cancels writers before waiting for the server task.
     channel = _channel()
     connection = _RecordingConnection(block_first_send=True)
     channel._attach(cast(Any, connection), "chat-stop-order")
@@ -405,7 +388,6 @@ async def test_connection_cleanup_stop_and_post_cleanup_guards(
     assert connection.send_cancelled.is_set()
     assert channel._server_task is None
 
-    # 4. Sending to, re-attaching, or dispatching a buffered envelope for a cleaned connection does not revive it.
     channel = _channel()
     connection = _RecordingConnection()
     channel._attach(cast(Any, connection), "chat-stale")
@@ -426,7 +408,6 @@ async def test_connection_cleanup_stop_and_post_cleanup_guards(
         dispatch.assert_not_awaited()
         assert connection not in channel._connection_outbound
 
-    # 5. Control broadcast cannot precede connection readiness.
     channel = _channel()
     unready = _RecordingConnection()
     channel._webui_connections.add(cast(Any, unready))
@@ -439,7 +420,6 @@ async def test_connection_cleanup_stop_and_post_cleanup_guards(
 async def test_history_recipient_snapshot_and_shell_output_rendering(
     history, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. Message recipients are snapshotted before history append completes.
     channel = _channel(history.sessions)
     first_connection, late_connection = _RecordingConnection(), _RecordingConnection()
     channel._attach(cast(Any, first_connection), "chat-snapshot")
@@ -479,7 +459,6 @@ async def test_history_recipient_snapshot_and_shell_output_rendering(
             await channel._cleanup_connection(cast(Any, first_connection))
             await channel._cleanup_connection(cast(Any, late_connection))
 
-    # 2. User shell output renders literally without changing regular command replies.
     output = "Path\n----\n  __pycache__\n```mermaid\nflowchart LR\n```\n![preview](local.png)\n"
     rewritten = output.replace("local.png", "/api/media/signed")
     for user_shell in (True, False):
@@ -604,7 +583,6 @@ async def test_session_generation_isolation_and_stream_handoff(
     from nanobot.bus.outbound_events import ProgressEvent, StreamDeltaEvent, StreamEndEvent
     from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
 
-    # 1. Activity batches keep replaced session generations separate.
     batch_dir = tmp_path / "replaced_batch"
     batch_dir.mkdir()
     channel = _channel(history.sessions)
@@ -632,7 +610,6 @@ async def test_session_generation_isolation_and_stream_handoff(
     finally:
         await manager.stop_all()
 
-    # 2. Streams wait for replacement and cannot repopulate retired text across coalescing boundaries.
     stream_dir = tmp_path / "stream_handoff"
     stream_dir.mkdir()
     channel = _channel(history.sessions)
@@ -668,7 +645,6 @@ async def test_session_generation_isolation_and_stream_handoff(
                     await history.sessions.state.reset(key)
                     fresh = await history.metadata(chat, {"webui_turn_id": "turn"})
                     await channel._commands.invalidate_history(chat)
-                # Adjacent old/new chunks share the stream id, so coalescing also has to respect the boundary.
                 await publish("obsolete", StreamDeltaEvent(), old)
                 await publish("answer", StreamDeltaEvent(), fresh)
                 await publish("discarded thought", ProgressEvent(reasoning_delta=True), old)
@@ -706,7 +682,6 @@ async def test_activity_batch_cancellation_limits_and_fault_isolation(
     from nanobot.session import display_history
     from nanobot.webui import outbound_delivery
 
-    # 1. Cancelled activity batch settles admitted write without live fanout.
     channel = _channel(history.sessions)
     chat = "cancelled-batch"
     metadata = await history.metadata(chat, {"webui_turn_id": "turn-cancel"})
@@ -744,7 +719,6 @@ async def test_activity_batch_cancellation_limits_and_fault_isolation(
             await asyncio.gather(sending, return_exceptions=True)
             await channel.stop()
 
-    # 2. Activity batch byte limit splits writes while preserving large progress items.
     with monkeypatch.context() as mp:
         mp.setattr(outbound_delivery, "_ACTIVITY_BATCH_BYTES", 1024)
         channel = _channel(history.sessions)
@@ -760,7 +734,6 @@ async def test_activity_batch_cancellation_limits_and_fault_isolation(
         assert [len(call.args[1]) for call in append.await_args_list] == [1, 1, 2]
         assert [row["text"] for row in history.read(f"websocket:{chat}")] == texts
 
-    # 3. Oversized activity does not poison valid batch neighbors in history while still delivering live frames.
     with monkeypatch.context() as mp:
         mp.setattr(display_history, "MAX_HISTORY_FACT_BYTES", 1024)
         channel = _channel(history.sessions)
@@ -779,13 +752,12 @@ async def test_activity_batch_cancellation_limits_and_fault_isolation(
         finally:
             await channel.stop()
 
-    # 4. Unencodable surrogate tool argument does not discard neighboring activity.
     channel = _channel(history.sessions)
     chat = "invalid-tool-argument"
     metadata = await history.metadata(chat, {"webui_turn_id": "turn-encoding"})
     connection = _RecordingConnection()
     channel._attach(cast(Any, connection), chat)
-    # JSON decoding accepts this provider argument, but UTF-8 transport cannot.
+    # Python accepts a lone surrogate in JSON, but UTF-8 encoding fails on the resulting string.
     arguments = json.loads('{"query":"\\ud800"}')
     messages = [
         OutboundMessage("websocket", chat, "first", metadata=metadata, event=ProgressEvent(content="first")),
@@ -843,7 +815,6 @@ async def test_context_observer_orders_reads_requests_and_compaction(history, tm
         assert [(node["name"], node["state"]) for node in graph["nodes"]] == [
             ("guide.md", "loaded"), ("reference.md", "discovered"),
         ]
-        # End-of-turn cleanup and a fresh delivery service must recover display state.
         await channel.send(await message(TurnEndEvent()))
         channel = _channel(history.sessions)
         await channel.send(await message(ContextCompactionEvent("failed", "failed")))
@@ -874,7 +845,6 @@ async def test_compaction_keeps_system_sources_and_rebuilt_prompt_in_graph(
     from nanobot.webui.context_observer import ContextGraphObserver
     from nanobot.webui.context_source_hook import ContextSourceHook
 
-    # 1. Local, native, and response compaction modes retain system sources and drop prior reads.
     for mode in ("local", "native", "response"):
         workspace = tmp_path / f"prompt-workspace-{mode}"
         workspace.mkdir()
@@ -999,7 +969,6 @@ async def test_compaction_keeps_system_sources_and_rebuilt_prompt_in_graph(
         finally:
             await channel._cleanup_connection(cast(Any, connection))
 
-    # 2. Local compaction after mid-turn prompt edit publishes rebuilt system graph before next request.
     workspace = tmp_path / "rebuilt-prompt-workspace"
     workspace.mkdir()
     soul = workspace / "SOUL.md"
@@ -1073,7 +1042,6 @@ async def test_restored_system_sources_next_turn_and_out_of_turn_compaction(
     from nanobot.events import AgentEvent, ContextCompactionEvent, ModelRequestEvent
     from nanobot.file_references import source_receipt
 
-    # 1. Next turn replaces restored system sources without losing post-compaction reads across all batch/request combos.
     for request_after_read, batched in ((False, False), (False, True), (True, False), (True, True)):
         case_dir = tmp_path / f"restored_{request_after_read}_{batched}"
         case_dir.mkdir()
@@ -1126,7 +1094,6 @@ async def test_restored_system_sources_next_turn_and_out_of_turn_compaction(
         assert {"source": str(soul), "target": str(case_dir / "new.md")} in graph["edges"]
         assert {"source": str(soul), "target": str(case_dir / "post.md")} in graph["edges"]
 
-    # 2. Out-of-turn compaction (idle and manual) retains bootstrap system graph and clears prior reads.
     for reason in ("idle", "manual"):
         case_dir = tmp_path / f"out_of_turn_{reason}"
         case_dir.mkdir()
@@ -1236,7 +1203,6 @@ async def test_out_of_turn_compaction_refreshes_context_estimate(
                 metadata=await history.metadata(chat, {"webui_turn_id": "compact-turn"}),
             ))
         else:
-            # Exercise the idle route without a timer or a live user turn.
             monkeypatch.setattr(loop.auto_compact, "_is_expired", lambda *_args: True)
             await loop.auto_compact._archive(key, runtime=loop.llm_runtime())
         while channel.bus.outbound_size:

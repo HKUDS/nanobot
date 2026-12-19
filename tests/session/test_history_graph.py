@@ -23,7 +23,6 @@ def graph(count=5):
 
 
 def test_graph_codec_roundtrip_parts_and_invalid_payloads():
-    # Provenance parts preserved in storage but merged cleanly in history projection
     system, reads = graph(1), graph(1)
     system["nodes"][0]["tokens"] = 20
     reads["nodes"][0]["tokens"] = 7
@@ -38,7 +37,6 @@ def test_graph_codec_roundtrip_parts_and_invalid_payloads():
     copied = HistoryFact.decode(stored.encode())
     assert record_from_fact(copied, "websocket:fork")["context_graph"] == projected["context_graph"]
 
-    # Codec roundtrip is self-contained and preserves node order across forks
     original = graph()
     fact2 = fact_from_record({"event": "model_request", "context_graph": original})
     stored2 = json.loads(fact2.encode())
@@ -49,7 +47,6 @@ def test_graph_codec_roundtrip_parts_and_invalid_payloads():
     assert record_from_fact(copied2, "websocket:fork")["context_graph"] == original
     assert fact2.content["context_graph"] == original
 
-    # Invalid encoded graphs are omitted rather than replaced with an empty graph
     for value in (
         "graph-columns-v1:12:12:not-base64",
         "graph-columns-v1:2:2:" + base64.b64encode(zlib.compress(b"[]" * 1000)).decode(),
@@ -59,7 +56,6 @@ def test_graph_codec_roundtrip_parts_and_invalid_payloads():
         assert event["request_id"] == "request", value
         assert "context_graph" not in event, value
 
-    # Compact graph rejects malformed or out-of-range edge indices
     for indices in ([0, 99], [True, 0], [0]):
         raw = json.dumps([[["/0.md", "0.md", 10, "loaded"]], indices]).encode()
         encoded = f"graph-columns-v1:1000:{len(raw)}:" + base64.b64encode(zlib.compress(raw)).decode()
@@ -69,7 +65,6 @@ def test_graph_codec_roundtrip_parts_and_invalid_payloads():
 def test_graph_decoding_dedup_and_entity_sharing(monkeypatch):
     import nanobot.session.history_graph as codec
 
-    # Each decoding page validates identical graphs once and isolates across pages
     for compressed in (False, True):
         with monkeypatch.context() as mp:
             value = encode_graph(graph()) if compressed else graph()
@@ -93,7 +88,6 @@ def test_graph_decoding_dedup_and_entity_sharing(monkeypatch):
                 assert len(decode_graph(value)["nodes"]) == 5
                 assert calls == 2
 
-    # Growing snapshots share unchanged node/edge dicts while keeping distinct modified nodes
     for compressed in (False, True):
         initial = graph(2)
         later = graph(3)
@@ -110,7 +104,6 @@ def test_graph_decoding_dedup_and_entity_sharing(monkeypatch):
 
 
 def test_graph_byte_limits_and_oversized_rejection(tmp_path, monkeypatch):
-    # Byte limit applies before graph compression for both plain graphs and parts
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.session.display_history.MAX_HISTORY_FACT_BYTES", 2000)
         with pytest.raises(ValueError, match="8 MiB"):
@@ -119,7 +112,6 @@ def test_graph_byte_limits_and_oversized_rejection(tmp_path, monkeypatch):
         with pytest.raises(ValueError, match="8 MiB"):
             HistoryFact(HistoryKind.MODEL_REQUEST, {"context_graph": parts}).encode()
 
-    # Final envelope obeys size cap even when compression metadata expands small graphs
     with monkeypatch.context() as mp:
         fact = HistoryFact(HistoryKind.MODEL_REQUEST, {"context_graph": graph(1), "text": "answer" * 20})
         encoded = fact.encode()
@@ -129,7 +121,6 @@ def test_graph_byte_limits_and_oversized_rejection(tmp_path, monkeypatch):
         with pytest.raises(ValueError, match="8 MiB"):
             fact.encode()
 
-    # Oversized compressible graph is rejected before persistence
     sessions = SessionManager(tmp_path / "workspace", sessions_root=tmp_path / "sessions")
     key = "websocket:oversized"
     sessions.get_or_create(key)
@@ -145,7 +136,6 @@ async def test_off_loop_graph_compression_and_recorder_batch(tmp_path, monkeypat
     from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
     from nanobot.webui.transcript import WebUITranscriptRecorder
 
-    # Storage compresses off event loop and replay retains each request with shared graph
     c1 = tmp_path / "case_compress"
     c1.mkdir()
     with monkeypatch.context() as mp:
@@ -177,7 +167,6 @@ async def test_off_loop_graph_compression_and_recorder_batch(tmp_path, monkeypat
         assert requests[0]["context_graph"] == graph()
         await sessions.state.aclose()
 
-    # Recorder batch encodes once off loop and keeps valid members when one item fails
     c2 = tmp_path / "case_batch"
     c2.mkdir()
     with monkeypatch.context() as mp:

@@ -13,7 +13,6 @@ async function withOverlayFocusPage(browser: Browser, baseURL: string | undefine
 }
 
 async function armFocusCleanup(page: Page) {
-  // The outer overlay owns the focus scope; pickers can contain nested listboxes.
   await page.locator('[role="dialog"], [role="menu"], [role="listbox"]').first().evaluate(node => {
     document.documentElement.removeAttribute("data-overlay-focus-settled");
     node.addEventListener("focusScope.autoFocusOnUnmount", () => {
@@ -58,7 +57,6 @@ test("model picker handles outside click, selection, Escape, flipped entry, mana
   await withOverlayFocusPage(browser, baseURL, async (page) => {
     await page.setViewportSize({ width: 390, height: 720 });
     const trigger = page.getByRole("button", { name: "First model", exact: true });
-    // Leave no room above the trigger so the preferred top placement must flip.
     await trigger.evaluate(node => Object.assign(node.style, { position: "fixed", top: "4px" }));
     await page.evaluate(() => {
       document.addEventListener("animationstart", event => {

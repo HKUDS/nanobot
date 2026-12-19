@@ -10,7 +10,6 @@ import { client, occurrences, options, waitUntil } from "./test-support"
 
 describe("NanobotTui host lifecycle and reporting", () => {
   test("formats model failures, reports task titles/statuses/recovery, and withdraws resume on exit or /detach", async () => {
-    // Actionable terminal model failure lines
     expect(terminalModelFailureLine("billing")).toBe(
       "Model provider quota is unavailable. "
         + "Add credit or check billing for the provider account, then try again.",
@@ -20,7 +19,6 @@ describe("NanobotTui host lifecycle and reporting", () => {
         + "Check the provider configuration or service status, then try again.",
     )
 
-    // Full terminal experience with Herdr pane title/status/session reporting
     {
       const setup = await createTestRenderer({ width: 80, height: 22, screenMode: "alternate-screen" })
       const titles: string[] = []
@@ -108,11 +106,10 @@ describe("NanobotTui host lifecycle and reporting", () => {
       app.accept({ event: "attached", chat_id: "other" })
       await setup.flush()
       app.stop()
-      expect(sessions).toEqual(["chat", "other"]) // Host shutdown preserves the latest chat.
+      expect(sessions).toEqual(["chat", "other"])
       expect(released).toBe(true)
     }
 
-    // Recovery and cancellation without erasing preceding turn outcome on cleanup
     {
       const setup = await createTestRenderer({ width: 72, height: 20 })
       const states: string[] = []
@@ -133,7 +130,6 @@ describe("NanobotTui host lifecycle and reporting", () => {
       }
     }
 
-    // exit and /detach withdraw the pane's resume request
     for (const command of ["exit", "/detach"] as const) {
       const setup = await createTestRenderer({ width: 72, height: 20 })
       const sessions: Array<string | null> = []
@@ -184,9 +180,7 @@ if (process.platform !== "win32") {
       output += decoder.decode()
     })()
 
-    // Slow Intel runners can spend more than 250 ms importing OpenTUI. Wait
-    // for terminal setup, which happens after the signal handlers are
-    // registered, before exercising shutdown.
+    // OpenTUI imports can exceed 250 ms on Intel runners. Alternate-screen setup follows signal registration.
     await waitUntil(() => output.includes("\x1b[?1049h"), 5_000)
     child.kill("SIGTERM")
     const exitCode = await child.exited

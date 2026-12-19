@@ -1,10 +1,3 @@
-"""xAI subscription OAuth (Authorization Code + PKCE) support.
-
-This integration follows the public OAuth client contract used by Grok Build.
-Credentials are stored separately from Grok Build so rotating refresh tokens are
-never shared between the two applications.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -58,17 +51,15 @@ _HTTP_TIMEOUT_S = 15.0
 
 
 class XAIOAuthError(RuntimeError):
-    """An actionable xAI OAuth failure with no credential material."""
+    pass
 
 
 class XAIOAuthReauthRequiredError(XAIOAuthError):
-    """No usable login remains; an explicit sign-in is required."""
+    pass
 
 
 @dataclass(frozen=True)
 class XAIToken:
-    """Persisted xAI OAuth token material."""
-
     access: str
     refresh: str | None
     expires: int
@@ -110,8 +101,6 @@ class _CallbackResult:
 
 
 class XAIOAuthLoginFlow:
-    """Pending xAI OAuth login that can finish through loopback or an authorization code."""
-
     def __init__(
         self,
         *,
@@ -160,7 +149,6 @@ class XAIOAuthLoginFlow:
         return self._server_thread.is_alive() or self._timeout_timer.is_alive()
 
     def wait_closed(self) -> None:
-        # Join outside _lock: the expiry timer can be waiting to acquire it.
         if self._timeout_timer.ident is not None:
             self._timeout_timer.join()
         if self._server_thread.ident is not None:
@@ -175,7 +163,6 @@ class XAIOAuthLoginFlow:
         return max(0, int(self._expires_at - time.monotonic()))
 
     def complete(self, authorization_code: str | None = None) -> XAIToken | None:
-        """Complete this flow, or return ``None`` while loopback is still pending."""
         with self._lock:
             if self._token is not None:
                 return self._token
@@ -201,7 +188,6 @@ class XAIOAuthLoginFlow:
         return self._finish(callback)
 
     def wait(self, timeout_s: float) -> XAIToken:
-        """Wait for the loopback callback and complete this flow."""
         with self._lock:
             if self._token is not None:
                 return self._token
@@ -219,7 +205,6 @@ class XAIOAuthLoginFlow:
         return self._finish(callback)
 
     def cancel(self) -> None:
-        """Stop the callback listener for an abandoned flow."""
         with self._lock:
             if self._token is None and self._error is None:
                 self._error = XAIOAuthError("xAI sign-in was cancelled.")
@@ -275,17 +260,15 @@ class XAIOAuthLoginFlow:
 
 
 def get_xai_oauth_storage_path() -> Path:
-    """Return the instance-scoped xAI OAuth credential path."""
+    # Sharing Grok Build's credentials would let either client invalidate the other's refresh token.
     return get_data_dir() / "auth" / "xai.json"
 
 
 def get_xai_oauth_login_status() -> XAIToken | None:
-    """Return locally stored login state without making a network request."""
     return _load_token()
 
 
 def logout_xai_oauth() -> bool:
-    """Remove this instance's credentials while excluding token refreshes."""
     path = get_xai_oauth_storage_path()
     with _token_lock():
         try:
@@ -303,11 +286,6 @@ def login_xai_oauth(
     callback_timeout_s: float = 600,
     browser_opener: Callable[[str], bool] = webbrowser.open,
 ) -> XAIToken:
-    """Run xAI's browser-based OAuth flow and persist the resulting token.
-
-    ``prompt_fn`` is used only when no local browser could be opened. It lets a
-    headless user paste either the final callback URL or its authorization code.
-    """
     flow = start_xai_oauth_login(proxy=proxy, timeout_s=callback_timeout_s)
 
     try:
@@ -334,7 +312,6 @@ def start_xai_oauth_login(
     proxy: str | None = None,
     timeout_s: float = 600,
 ) -> XAIOAuthLoginFlow:
-    """Create a non-blocking OAuth flow for browser or pasted-callback completion."""
     return create_xai_oauth_login(proxy=proxy, timeout_s=timeout_s).start()
 
 
@@ -343,7 +320,6 @@ def create_xai_oauth_login(
     proxy: str | None = None,
     timeout_s: float = 600,
 ) -> XAIOAuthLoginFlow:
-    """Prepare the flow so a gateway can own it before starting its threads."""
     discovery = _discover(proxy)
     verifier, challenge = _generate_pkce()
     state = secrets.token_urlsafe(32)
@@ -377,7 +353,6 @@ def get_xai_oauth_token(
     min_ttl_ms: int = _TOKEN_REFRESH_MARGIN_MS,
     force_refresh: bool = False,
 ) -> XAIToken:
-    """Load a usable token, refreshing it under an inter-process lock when needed."""
     token = _load_token()
     if token is None:
         raise XAIOAuthReauthRequiredError(
@@ -550,12 +525,9 @@ def _make_callback_server(
             self.send_header("Access-Control-Allow-Private-Network", "true")
 
         def log_message(self, format: str, *_args: Any) -> None:
-            # Callback query strings contain an authorization code.
             return
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), CallbackHandler)
-    # The listener's server_close must join accepted requests too, not merely
-    # close the listening socket while handlers still run application code.
     server.daemon_threads = False
     return server
 

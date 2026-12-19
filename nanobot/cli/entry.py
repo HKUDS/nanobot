@@ -44,7 +44,6 @@ def _native_tui_candidate(args: list[str]) -> bool:
 
 
 def configure_windows_console() -> None:
-    """Keep multilingual output usable for CLI and protected gateway startup."""
     if sys.platform != "win32" or sys.stdout.encoding == "utf-8":
         return
     os.environ["PYTHONIOENCODING"] = "utf-8"
@@ -83,18 +82,12 @@ def _command_args(args: list[str]) -> list[str]:
 
 
 def main() -> None:
-    """Acquire a runtime lease before loading application code."""
     args = _command_args(sys.argv[1:])
     saved_update = args[:1] == ["update"] and any(argument.split("=", 1)[0] == "--job" for argument in args[1:])
     if args[:1] == ["update"] and not saved_update:
-        # The update entrypoint takes its own exclusive lease only for execution.
-        # Saved pre-mutation recovery instead owns a read lease before imports;
-        # its detached worker can replace files only after this process exits.
         _dispatch()
         return
     try:
-        # Keep the repair/stop path usable after an interrupted older updater.
-        # These commands still take a lease and cannot run during a live install.
         diagnostics = args[:1] in (["--help"], ["-h"], ["--version"], ["-v"])
         stop_or_inspect = args[:2] in (["gateway", "stop"], ["gateway", "status"], ["gateway", "logs"])
         with installation_access(allow_incomplete=diagnostics or stop_or_inspect):
@@ -109,9 +102,6 @@ def _dispatch() -> None:
 
     configure_background_output_from_env()
     raw_args = sys.argv[1:]
-    # Installed completion scripts call ``nanobot`` without positional arguments
-    # and pass the request through this environment variable. Keep those requests
-    # on the root command so subcommands remain discoverable.
     shell_completion = bool(os.environ.get("_NANOBOT_COMPLETE"))
     agent_args = None if shell_completion else _agent_invocation_args(raw_args)
     dispatch_args = ["agent", *agent_args] if agent_args is not None else raw_args

@@ -438,7 +438,6 @@ describe("waiting-message execution authorization", () => {
     fireEvent.keyDown(input, { key: "Tab" });
     fireEvent.keyDown(input, { key: "Enter" });
 
-    // Unmount and remount without catalogs loaded yet to ensure persisted metadata is sent directly.
     view.unmount();
     render(<ThreadComposer onSend={onSend} pendingQueueKey="chat-a" />);
     fireEvent.click(screen.getByRole("button", { name: "Send now" }));

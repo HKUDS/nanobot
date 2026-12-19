@@ -130,7 +130,6 @@ async def test_reschedule_during_execution_preserves_new_occurrence(
         assert next_run is not None
         now += 10_000
         release.set()
-        # Bound asynchronous progress, not the total duration of durable writes.
         done, _ = await asyncio.wait((pending,), timeout=2)
         assert pending in done, "job did not finish after its callback was released"
         assert pending.result()

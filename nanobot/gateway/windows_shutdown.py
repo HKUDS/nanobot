@@ -33,8 +33,6 @@ def _event_name(pid: int, identity: str, token: str) -> str:
 
 
 class WindowsShutdownEvent:
-    """Own one latched signal; close only after the native waiter has drained."""
-
     def __init__(self, pid: int, identity: str) -> None:
         self.token = uuid.uuid4().hex
         kernel = _kernel32()
@@ -46,13 +44,12 @@ class WindowsShutdownEvent:
             error = ctypes.get_last_error()
         if not handle:
             raise ctypes.WinError(error)
-        if error == 183:  # ERROR_ALREADY_EXISTS: the requested DACL was not applied.
+        if error == 183:
             kernel.CloseHandle(handle)
             raise OSError("Gateway shutdown event already exists")
         self._handle: int | None = int(handle)
 
     def wait(self) -> None:
-        """Block a worker, never the event loop; signal() also wakes cancellation."""
         if _kernel32().WaitForSingleObject(self._handle, 0xFFFFFFFF) != 0:
             raise ctypes.WinError()
 
@@ -67,14 +64,13 @@ class WindowsShutdownEvent:
 
 
 def request_windows_shutdown(pid: int, identity: str, token: object) -> bool:
-    """Signal only a validated token in this exact process-birth namespace."""
     if not isinstance(token, str) or re.fullmatch(r"[0-9a-f]{32}", token) is None:
         return False
     kernel = _kernel32()
     handle = kernel.OpenEventW(0x0002, False, _event_name(pid, identity, token))
     if not handle:
         error = ctypes.get_last_error()
-        if error == 2:  # The process exited, or never published this event.
+        if error == 2:
             return False
         raise ctypes.WinError(error)
     try:

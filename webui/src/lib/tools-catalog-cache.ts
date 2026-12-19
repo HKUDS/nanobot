@@ -77,7 +77,6 @@ function createToolsCatalog(token: string) {
       if (cliRequest) return cliRequest;
       const revision = cliRevision;
       const request = fetchCliApps(token).then(payload => {
-        // A mutation response supersedes an earlier catalog read.
         if (revision === cliRevision) setCliApps(payload);
       }, error => {
         if (revision === cliRevision) throw error;
@@ -91,8 +90,6 @@ function createToolsCatalog(token: string) {
       const now = Date.now();
       if (!userRequested && now < mcpRetryAfter) return;
       if (mcpFresh()) {
-        // A settings/history read can precede the handshake. On the next tool
-        // call allow one early recheck, not a poll for every unbranded server.
         if (userRequested || now < pendingRecheckAfter || !snapshot.mcpPresets?.presets.some(
           preset => preset.runtime_status === "connecting" && !preset.icons?.length,
         )) return;
@@ -103,8 +100,6 @@ function createToolsCatalog(token: string) {
   };
 }
 
-// App creates a client per host connection. Keep only its current auth scope;
-// superseded clients and credentials never persist in browser storage.
 const catalogs = new WeakMap<object, { token: string; catalog: ToolsCatalog }>();
 export type ToolsCatalog = ReturnType<typeof createToolsCatalog>;
 

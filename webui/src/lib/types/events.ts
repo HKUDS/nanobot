@@ -9,15 +9,6 @@ import type {
 import type { ActiveDialogueRow, ActiveDialogueIntent } from "./sessions";
 import type { SidebarStatePayload } from "./workspaces";
 
-/**
- * Backend-owned contract for how a slash command affects WebUI turn state.
- *
- * - side_channel: returns control text without starting or ending an agent turn.
- * - finalize_active_turn: side-channel command that also closes the active UI turn.
- * - stop_active_turn: cancels the active turn; exact submits may be intercepted locally.
- * - agent_turn: always enters the normal agent path.
- * - agent_turn_with_args: no args is side-channel usage; args enter the agent path.
- */
 export type SlashCommandLifecycle =
   | "side_channel"
   | "finalize_active_turn"
@@ -91,18 +82,12 @@ export type InboundEvent =
       media?: string[];
       media_urls?: Array<{ url: string; name?: string; kind?: UIMediaKind }>;
       tool_events?: ToolProgressEvent[];
-      /** Oversized persisted activity detail, fetched only when the trace is expanded. */
       trace_detail?: UITraceDetail;
-      /** Present when the frame is an agent breadcrumb (e.g. tool hint,
-       * generic progress line) rather than a conversational reply. */
       kind?: "tool_hint" | "progress" | "reasoning";
-      /** Server-measured turn wall time when this frame finishes an assistant reply. */
       latency_ms?: number;
-      /** Lightweight provenance for proactive assistant messages. */
       source?: UIMessageSource;
       response_sources?: ResponseSource[];
       response_input_ids?: string[];
-      /** Optional structured payload on progress frames (channel-specific). */
       agent_ui?: AgentUIBlob;
     } & InboundTurnMetadata)
   | (Exclude<NotificationEvent, { event: "context_compaction" }> & InboundTurnMetadata)
@@ -116,10 +101,8 @@ export type InboundEvent =
       event: "delta";
       chat_id: string;
       text: string;
-      /** On attach, cumulative text from this sequence through turn_seq. */
       text_from_seq?: number;
       stream_id?: string;
-      /** Lightweight provenance for proactive streamed assistant messages. */
       source?: UIMessageSource;
       response_sources?: ResponseSource[];
       response_input_ids?: string[];
@@ -129,15 +112,11 @@ export type InboundEvent =
       chat_id: string;
       stream_id?: string;
       text?: string;
-      /** Inclusive first turn sequence covered by this stream's cumulative text. */
       text_from_seq?: number;
-      /** Lightweight provenance for proactive streamed assistant messages. */
       source?: UIMessageSource;
       response_sources?: ResponseSource[];
       response_input_ids?: string[];
-      /** This answer segment ended, but the active agent turn will continue. */
       resuming?: boolean;
-      /** The next answer segment continues this same assistant message. */
       merge_next?: boolean;
     } & InboundTurnMetadata)
   | ({
@@ -177,7 +156,6 @@ export type InboundEvent =
       run_id: string;
       sequence: number;
       phase: "started" | "completed" | "failed" | "cancelled";
-      /** Inputs being answered by this request; present on started when identified. */
       response_input_ids?: string[];
       usage?: TurnUsage;
       round_usages?: RoundUsage[];
@@ -190,7 +168,6 @@ export type InboundEvent =
       usage?: TurnUsage;
       round_usages?: RoundUsage[];
       context_window_tokens?: number;
-      /** Authoritative sustained-goal snapshot for this chat (same shape as ``goal_state`` events). */
       goal_state?: GoalStateWsPayload;
       outcome?: "completed" | "failed" | "cancelled" | "interrupted";
       failure_kind?: string;
@@ -201,9 +178,7 @@ export type InboundEvent =
   | ({
       event: "goal_status";
       chat_id: string;
-      /** Turn executing (user message through agent loop). */
       status: "running" | "idle";
-      /** Server ``time.time()`` when ``status`` is ``running``. */
       started_at?: number;
     } & InboundTurnMetadata)
   | {
@@ -230,7 +205,6 @@ export type InboundEvent =
       chat_id?: string;
       detail?: string;
       reason?: string;
-      /** Present when this error rejects a specific outbound WebUI turn. */
       turn_id?: string;
     };
 
@@ -253,7 +227,6 @@ export type ThreadProjectionEvent = Extract<
   projection_id?: string;
   created_at_ms?: number;
   turn_seq?: number;
-  /** Actual facts represented by a compacted HTTP projection event. */
   projection_receipts?: Array<{ turn_id: string; ranges: Array<[number, number]> }>;
 };
 
@@ -280,7 +253,5 @@ export type Outbound =
       model_options?: SessionModelOptions;
       workspace_scope?: WorkspaceScopePayload;
       turn_id?: string;
-      /** Marks messages sent by the embedded WebUI, without changing the
-       * generic websocket protocol for other clients. */
       webui?: true;
     };

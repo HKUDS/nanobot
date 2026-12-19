@@ -27,7 +27,6 @@ export function useSidebarHostBridge(frames: HostFrame[], selectedId: string | u
       peers.current.set(id, peer);
       setReadyIds((ids) => ids.filter((value) => value !== id));
     }
-    // Deliberately only public display identity, never SSH metadata or secrets.
     source.postMessage({ channel: HOST_BRIDGE, type: "init", nonce: peer.nonce,
       name: frame.connection.name, hostname: frame.connection.hostname,
       managing: latest.current.selectedId === id && latest.current.managing,
@@ -51,7 +50,6 @@ export function useSidebarHostBridge(frames: HostFrame[], selectedId: string | u
         } else if (message.type === "focus" && current) latest.current.restoreLocalFocus();
         return;
       }
-      // Both source and origin must match a frame this shell actually owns.
       const frame = latest.current.frames.find((item) => nodes.current?.get(item.connection.id)?.contentWindow === event.source
         && new URL(item.connection.url).origin === event.origin);
       if (!frame) return;
@@ -75,11 +73,8 @@ export function useSidebarHostBridge(frames: HostFrame[], selectedId: string | u
       } else if (message.type === "leave-management" && latest.current.selectedId === id) {
         latest.current.onManagementChange?.(false);
       } else if (message.type === "reveal-notification" && frame.loaded && !frame.offline) {
-        // Source/origin/nonce above select only this already-open view. No
-        // requested host id, destination URL, or connection command is accepted.
         latest.current.onReveal?.(id);
       }
-      // No select/connect/disconnect action is accepted from an embedded page.
     };
     window.addEventListener("message", receive);
     const revealNotification = () => {
@@ -87,7 +82,6 @@ export function useSidebarHostBridge(frames: HostFrame[], selectedId: string | u
       if (peer) window.parent.postMessage({ channel: HOST_BRIDGE, type: "reveal-notification", nonce: peer.nonce }, peer.origin);
     };
     window.addEventListener(NOTIFICATION_OPEN_EVENT, revealNotification);
-    // A public capability probe carries no identity, settings or credentials.
     if (window.parent !== window) window.parent.postMessage({ channel: HOST_BRIDGE, type: "hello" }, "*");
     return () => {
       window.removeEventListener("message", receive);

@@ -52,7 +52,6 @@ def _sum_sql(expression: str) -> str:
     return f"COALESCE(SUM({expression}), 0)"
 
 
-# The projection and the zero-filled totals share one ordered set of metrics.
 _AGGREGATES = {
     **{name: _sum_sql(name) for name in ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")},
     "cache_read_observed_input_tokens": _sum_sql("CASE WHEN cache_read_tokens IS NOT NULL THEN input_tokens ELSE 0 END"),
@@ -130,8 +129,6 @@ def _sum_rows(rows: Iterable[dict[str, Any]]) -> dict[str, int]:
 
 
 class LLMUsageStore:
-    """A small synchronous WAL database shared by gateway threads/processes."""
-
     def __init__(self, path: Path) -> None:
         self.path = path
         self._lock = threading.RLock()

@@ -120,7 +120,6 @@ async def test_mixed_media_replay_keeps_uploaded_cache_and_borrowed_freshness(tm
     borrowed = media / "borrowed.png"
     Image.new("RGB", (7, 5)).save(uploaded)
     Image.new("RGB", (3, 6)).save(borrowed)
-    # Even a file in media storage with known dimensions is mutable when borrowed.
     for image in (uploaded, borrowed):
         record_image_dimensions(image)
     paths = [str(uploaded), str(borrowed)]

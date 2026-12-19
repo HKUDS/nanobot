@@ -100,7 +100,6 @@ def gateway(profile, environment, *, workspace=None):
 
 
 def test_profile_inventory_lifecycle_and_receipt_validation(private_home, tmp_path):
-    # Retains profiles after shutdown and crash, strips secrets, checks permissions
     case_life = tmp_path / "lifecycle"
     environment = case_life / "environment"
     with gateway(case_life / "profile one", environment):
@@ -108,7 +107,6 @@ def test_profile_inventory_lifecycle_and_receipt_validation(private_home, tmp_pa
             observed = inspect_profiles(str(environment))
             assert len(observed) == 2
             assert {item.state for item in observed} == {"running"}
-            # Windows venv python.exe is a redirector, not the runtime owner.
             first_pid = int((case_life / "profile one/started").read_text())
             second_pid = int((case_life / "profile two/started").read_text())
             assert {item.receipt.pid for item in observed} == {first_pid, second_pid}
@@ -128,7 +126,6 @@ def test_profile_inventory_lifecycle_and_receipt_validation(private_home, tmp_pa
         for path in (installation_state_dir(environment) / "profiles").glob("*.json"):
             assert path.stat().st_mode & 0o777 == 0o600
 
-    # Missing process_identity cannot become PID-only confirmation; foreign environment rejected
     case_identity = tmp_path / "identity"
     env_identity = case_identity / "environment"
     with gateway(case_identity / "profile", env_identity):
@@ -143,7 +140,6 @@ def test_profile_inventory_lifecycle_and_receipt_validation(private_home, tmp_pa
         with pytest.raises(ValueError, match="different installation"):
             inspect_profiles(str(env_identity))
 
-    # Older receipt without launch field keeps inventory without inventing launch options
     case_legacy = tmp_path / "legacy"
     env_legacy = case_legacy / "environment"
     with gateway(case_legacy / "profile", env_legacy):
@@ -159,7 +155,6 @@ def test_profile_inventory_lifecycle_and_receipt_validation(private_home, tmp_pa
 
 
 def test_cross_installation_profile_reuse_and_shared_workspace_isolation(private_home, tmp_path):
-    # Profile reused by another installation is not reported idle
     case_reuse = tmp_path / "reuse"
     profile, first_env, other_env = (case_reuse / name for name in ("profile", "first", "other"))
     with gateway(profile, first_env):
@@ -178,7 +173,6 @@ def test_cross_installation_profile_reuse_and_shared_workspace_isolation(private
         with pytest.raises(ValueError, match="profiles changed"):
             require_stopped_profiles(reviewed, str(first_env))
 
-    # Separate profile and environment cannot hide a shared workspace writer
     case_shared = tmp_path / "shared"
     first, other = case_shared / "first environment", case_shared / "other environment"
     workspace = case_shared / "shared user project"
@@ -202,7 +196,6 @@ def test_gateway_and_cli_startup_admission_and_lock_guards(tmp_path, monkeypatch
         GatewayRuntime,
     )
 
-    # 1. Startup is visible and protected before workspace writes, and cleans up across retries
     with monkeypatch.context() as mp:
         profile, config = _configure_startup_profile(tmp_path / "visible", mp)
         seen = []
@@ -235,7 +228,6 @@ def test_gateway_and_cli_startup_admission_and_lock_guards(tmp_path, monkeypatch
                 pass
         assert seen[0] != seen[1]
 
-    # 2. Duplicate gateway cannot initialize workspace before claim
     with monkeypatch.context() as mp:
         profile, config = _configure_startup_profile(tmp_path / "duplicate", mp)
         mp.setattr(gateway_runtime, "sync_workspace_templates",
@@ -247,7 +239,6 @@ def test_gateway_and_cli_startup_admission_and_lock_guards(tmp_path, monkeypatch
                                              webui_static_dist=False)
             assert inspect_profiles(sys.prefix) == original
 
-    # 3. Gateway entrypoint refuses active update or interrupted pending update before initialization
     for interrupted in (False, True):
         with monkeypatch.context() as mp:
             profile, config = _configure_startup_profile(tmp_path / f"blocked_{interrupted}", mp)
@@ -264,7 +255,6 @@ def test_gateway_and_cli_startup_admission_and_lock_guards(tmp_path, monkeypatch
             assert inspect_profiles(sys.prefix) == [], f"interrupted={interrupted}"
             assert not (profile / "workspace").exists(), f"interrupted={interrupted}"
 
-    # 4. Gateway refuses shared data maintenance before initializing writers
     with monkeypatch.context() as mp:
         profile, config = _configure_startup_profile(tmp_path / "data_maintenance", mp)
         mp.setattr(gateway_runtime, "sync_workspace_templates",
@@ -275,7 +265,6 @@ def test_gateway_and_cli_startup_admission_and_lock_guards(tmp_path, monkeypatch
         assert inspect_profiles(sys.prefix) == []
         assert not (profile / "workspace").exists()
 
-    # 5. Classic CLI holds data lease before writers and releases on exit
     with monkeypatch.context() as mp:
         _, config = _configure_startup_profile(tmp_path / "classic_cli", mp)
         mp.setattr(cli_agent, "_load_runtime_config", lambda *_args: config)
@@ -307,7 +296,6 @@ def test_actual_gateway_lifecycle_and_recorded_launch_restart(tmp_path, monkeypa
     from nanobot.config.home import set_home_path
     from nanobot.gateway.runtime import GatewayInstance, GatewayRuntime
 
-    # 1. Foreground gateway startup records custom home and handles graceful SIGTERM
     with monkeypatch.context() as mp:
         fg_dir = tmp_path / "foreground"
         fg_home = fg_dir / "private home"
@@ -380,7 +368,6 @@ with installation_access():
                 process.terminate()
                 process.communicate(timeout=15)
 
-    # 2. Recorded launch restarts the same actual gateway across home/workspace configurations
     for idx, (selected_home, explicit_workspace) in enumerate([(False, False), (True, False), (True, True)]):
         with monkeypatch.context() as mp:
             case_dir = tmp_path / f"restart_{idx}"

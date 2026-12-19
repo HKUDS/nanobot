@@ -14,7 +14,6 @@ export interface FilePreviewState {
 
 const EMPTY_PREVIEW: FilePreviewState = { tabs: [], activeId: null, width: 544 };
 
-/** App-lifetime view state only. Never stores file contents or writes to browser storage. */
 export class FilePreviewStore {
   private states = new Map<string, FilePreviewState>();
   private listeners = new Set<() => void>();
@@ -44,7 +43,6 @@ export class FilePreviewStore {
     this.update(key, { tabs, activeId: id });
   }
 
-  /** Reconcile aliases only after the gateway has resolved and authorized the file. */
   resolveFile(key: string, path: string, canonicalPath: string) {
     const previous = this.get(key);
     const id = `file:${path}`;

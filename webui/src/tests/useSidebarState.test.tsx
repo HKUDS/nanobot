@@ -53,7 +53,6 @@ async function renderLoadedSidebarState() {
 
 describe("useSidebarState", () => {
   it("normalizes project paths, retries failed reads before allowing edits, and honors server pushes", async () => {
-    // 1. Preserves a saved Windows project name across drive-letter normalization
     {
       const { result, receive, unmount } = await renderLoadedSidebarState();
       act(() => receive({ ...result.current.state, project_name_overrides: { "c:/work": "My project" } }));
@@ -62,7 +61,6 @@ describe("useSidebarState", () => {
       cleanup();
     }
 
-    // 2. Blocks writes after a failed read and retries before allowing edits
     {
       const setSidebarState = vi.fn(async (state: SidebarStatePayload) => state);
       const client = {
@@ -111,7 +109,6 @@ describe("useSidebarState", () => {
       cleanup();
     }
 
-    // 3. Preserves pushed state when initial fetch fails or returns an older snapshot
     for (const { outcome, status } of [
       { outcome: "fails", status: 503 },
       { outcome: "returns an older snapshot", status: 200 },
@@ -160,7 +157,6 @@ describe("useSidebarState", () => {
       cleanup();
     }
 
-    // 4. Stops a scheduled read retry once a server push supplies state
     vi.useFakeTimers();
     let unmount: (() => void) | undefined;
     try {
@@ -200,7 +196,6 @@ describe("useSidebarState", () => {
   }, 15_000);
 
   it("orders optimistic updates, queued renames, and drained edits around rename writes", async () => {
-    // 1. Confirms each optimistic update only after its snapshot is acknowledged
     {
       const { result, writes, unmount } = await renderLoadedSidebarState();
       const finished: string[] = [];
@@ -227,7 +222,6 @@ describe("useSidebarState", () => {
       cleanup();
     }
 
-    // 2. Shows queued rename titles immediately without leaking them into earlier writes
     {
       const { result, writes, setSidebarState, receive, unmount } = await renderLoadedSidebarState();
       let first!: Promise<void>;
@@ -273,7 +267,6 @@ describe("useSidebarState", () => {
       cleanup();
     }
 
-    // 3. Drains optimistic writes before renaming and preserves edits made during the rename
     {
       const { result, writes, setSidebarState, receive, unmount } = await renderLoadedSidebarState();
       let rename!: Promise<void>;
@@ -338,7 +331,6 @@ describe("useSidebarState", () => {
   });
 
   it("handles failed renames by keeping newer renames visible and avoiding automatic retries", async () => {
-    // 1. Keeps a newer rename visible when an older write for the same key fails
     {
       const { result, writes, unmount } = await renderLoadedSidebarState();
       let first!: Promise<void>;
@@ -359,7 +351,6 @@ describe("useSidebarState", () => {
       cleanup();
     }
 
-    // 2. Rejects a failed rename without retrying it until the user asks again
     {
       const { result, writes, setSidebarState, setStatus, unmount } = await renderLoadedSidebarState();
       let rename!: Promise<void>;
@@ -389,7 +380,6 @@ describe("useSidebarState", () => {
   });
 
   it("rejects confirmations and renames on save failure or disconnect while retaining ordinary edits for retry", async () => {
-    // 1. Rejects confirmations and waiting renames when a save fails
     {
       const { result, writes, setSidebarState, setStatus, unmount } = await renderLoadedSidebarState();
       await act(async () => {
@@ -419,7 +409,6 @@ describe("useSidebarState", () => {
       cleanup();
     }
 
-    // 2. Rejects confirmations and renames on disconnect but saves ordinary offline edits on reconnect
     {
       const { result, writes, setSidebarState, setStatus, unmount } = await renderLoadedSidebarState();
       const offline = "WebUI connection is not open";
@@ -450,7 +439,6 @@ describe("useSidebarState", () => {
   });
 
   it("surfaces bounded load errors with manual retry and retries failed preference writes while open", async () => {
-    // 1. Exposes loadError, exits loading after bounded auto-retries, and recovers on retryLoad
     vi.useFakeTimers();
     let unmount: (() => void) | undefined;
     try {
@@ -489,7 +477,6 @@ describe("useSidebarState", () => {
       expect(hook.result.current.loading).toBe(false);
       expect(hook.result.current.loadError).toBeTruthy();
 
-      // Stops infinite polling once bounded auto-retries are exhausted, while keeping writes blocked.
       await act(async () => { await vi.advanceTimersByTimeAsync(9_000); });
       expect(fetch).toHaveBeenCalledTimes(3);
       await expect(hook.result.current.updateConfirmed((current) => ({ ...current, pinned_keys: ["websocket:x"] })))
@@ -511,7 +498,6 @@ describe("useSidebarState", () => {
       vi.useRealTimers();
     }
 
-    // 2. Retries failed preference writes with bounded backoff while socket stays open, then surfaces saveError
     let unmountSave: (() => void) | undefined;
     try {
       const { result, writes, setSidebarState, unmount: unmountLoaded } = await renderLoadedSidebarState();
@@ -541,7 +527,6 @@ describe("useSidebarState", () => {
       await act(async () => { writes[3].reject(new Error("Save busy")); });
       expect(result.current.saveError).toBe("Save busy");
 
-      // Manual retry persists the queued preference update and clears saveError.
       act(() => { result.current.retrySave(); });
       expect(setSidebarState).toHaveBeenCalledTimes(5);
       await act(async () => { writes[4].resolve(); });

@@ -6,11 +6,6 @@ import {
 } from "@/lib/tool-traces";
 import type { UIMediaAttachment, UIMessage } from "@/lib/types";
 
-/**
- * Live tool progress is already folded into one trace message. Persisted
- * transcripts can contain the same progress as adjacent start/end rows, so
- * normalize both paths before rendering the activity timeline.
- */
 export function coalesceActivityMessages(messages: UIMessage[]): UIMessage[] {
   const normalized: UIMessage[] = [];
   const calls = new Map<string, { latest: number; byTurn: Map<string, number> }>();
@@ -38,7 +33,6 @@ export function coalesceActivityMessages(messages: UIMessage[]): UIMessage[] {
       normalized[targetIndex] = mergeTraceMessages(normalized[targetIndex], message);
     }
     if (message.kind !== "trace") continue;
-    // Merging preserves the target's turn. Legacy rows without a turn match any turn.
     const turn = normalized[targetIndex].turnId || "";
     for (const event of message.toolEvents ?? []) {
       if (!event.call_id) continue;

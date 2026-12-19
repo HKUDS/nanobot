@@ -67,7 +67,6 @@ async def test_process_direct_websocket_clears_run_status(tmp_path, retire_desti
         assert response is not None
         assert response.content == "done"
         if retire_destination:
-            # A queued status frame outlives the destination it was admitted to.
             await loop.sessions.state.delete(target_key)
 
         events = []

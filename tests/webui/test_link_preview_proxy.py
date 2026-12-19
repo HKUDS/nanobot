@@ -1,5 +1,3 @@
-"""Exercise the preview's explicit proxy on loopback sockets, without internet egress."""
-
 import asyncio
 import io
 import ipaddress
@@ -18,7 +16,6 @@ from nanobot.webui.link_preview import fetch_link_preview
 
 @pytest.fixture
 async def local_network(monkeypatch):
-    # Only validation sees synthetic DNS; the network stack is otherwise real.
     records = {"preview.test": ["8.8.8.8"], "image.test": ["1.1.1.1"], "mixed.test": ["1.1.1.1", "127.0.0.1"]}
     original_resolve = socket.getaddrinfo
 
@@ -41,7 +38,7 @@ async def local_network(monkeypatch):
     monkeypatch.setattr(loop, "create_connection", local_only)
     monkeypatch.setattr(socket, "getaddrinfo", resolve)
     monkeypatch.setattr(network, "_allowed_networks", [ipaddress.ip_network("127.0.0.0/8")])
-    monkeypatch.setenv("NO_PROXY", "*")  # Environment bypasses cannot override the explicit route.
+    monkeypatch.setenv("NO_PROXY", "*")
     return connections
 
 

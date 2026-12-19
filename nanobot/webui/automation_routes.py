@@ -42,8 +42,6 @@ if TYPE_CHECKING:
 
 
 class WebUIAutomationRoutes:
-    """Own automation reads, WebSocket writes, and session-deletion integration."""
-
     def __init__(
         self,
         *,

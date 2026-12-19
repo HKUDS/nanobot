@@ -21,7 +21,6 @@ function choices(...ids: string[]): Choice[] {
 
 describe("PickerMenu", () => {
   test("navigates overflow windows and preserves filtered or replaced selections", async () => {
-    // Bounded visible window navigation, wrapping, and click selection
     {
       const setup = await createTestRenderer({ width: 60, height: 14, screenMode: "alternate-screen" })
       try {
@@ -68,7 +67,6 @@ describe("PickerMenu", () => {
       }
     }
 
-    // Preserved and filtered selections stay inside the visible window
     {
       const setup = await createTestRenderer({ width: 60, height: 14, screenMode: "alternate-screen" })
       try {

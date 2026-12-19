@@ -1,4 +1,3 @@
-"""Same-session edits use the owner commit, not fork creation followed by send."""
 from __future__ import annotations
 
 import asyncio
@@ -72,14 +71,14 @@ async def _editing(base_dir: Path):
     async with _edit_host(base_dir) as (manager, host):
         session = Session(key=KEY, metadata={"title": "Keep title", "session_handle": "editable", "model_preset": "precise"})
         facts = []
-        for i in range(32):  # Enough turns for the replacement to span multiple pages.
+        for i in range(32):
             turn = {"turn_id": f"old-{i}"}
             identity = {"input_id": f"user:old-{i}"} if i else {}
             session.add_message("user", f"question-{i}", webui_turn_id=turn["turn_id"], **identity)
             session.add_message("assistant", f"answer-{i}")
             facts.append(fact_from_record({"event": "user", "text": f"question-{i}", **turn, **identity}))
             facts.append(fact_from_record({"event": "message", "text": f"answer-{i}", **turn}))
-            if i != 1:  # Input 2 steered the existing turn before it completed.
+            if i != 1:
                 facts.append(fact_from_record({"event": "turn_end", **turn}))
         manager.save(session)
         append_session_history(manager, KEY, facts)
@@ -127,7 +126,6 @@ async def _media_turn(base_dir: Path, monkeypatch: pytest.MonkeyPatch):
             "webui_turn_id": "attached",
             "webui": True,
         }
-        # Record the display input before the normal worker preprocesses files and images.
         assert await gateway.transcripts.append_user_message("edit-chat", "", metadata=metadata, media_paths=paths)
         await loop._process_message(InboundMessage(
             channel="websocket", chat_id="edit-chat", sender_id="browser", content="", media=paths, metadata=metadata,
@@ -154,13 +152,11 @@ async def test_edit_prefix_idempotency_concurrency_pre_id_and_atomicity(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Keeps same topic, metadata, and prefix in both histories across first, within-turn, and long-prefix edits.
     for case_id, index in (("first", 0), ("within-turn", 2), ("long-prefix", 27)):
         async with _editing(_case_dir(tmp_path, f"prefix_{case_id}")) as (manager, host):
             before = await manager.state.read(KEY)
             await edit_webui_message(host, payload(f"user:old-{index}"))
             after = await manager.state.read(KEY)
-            # Search and paging locators must not resolve to reused record positions after an edit.
             assert after.generation != before.generation
             assert len(await manager.state.list_sessions()) == 1, case_id
             assert after.key == before.key and after.created_at == before.created_at, case_id
@@ -184,7 +180,6 @@ async def test_edit_prefix_idempotency_concurrency_pre_id_and_atomicity(
                 *(f"question-{i}" for i in range(index)), "replacement",
             ], case_id
 
-    # Retry after lost ack is idempotent, while conflicting text with same turn_id fails.
     async with _editing(_case_dir(tmp_path, "retry")) as (manager, host):
         request = payload("user:old-1")
         expected = {"accepted": True, "turn_id": request["turn_id"]}
@@ -197,7 +192,6 @@ async def test_edit_prefix_idempotency_concurrency_pre_id_and_atomicity(
         assert [msg.content for msg in pending_followups(accepted)] == [request["text"]]
         host.invalidate_history.assert_awaited_once_with("edit-chat")
 
-    # Concurrent HTTP read snapshot consistency and edit discarding a later append.
     conc_dir = _case_dir(tmp_path, "concurrent")
     async with _editing(conc_dir) as (manager, host):
         gateway = build_gateway_services(
@@ -243,7 +237,6 @@ async def test_edit_prefix_idempotency_concurrency_pre_id_and_atomicity(
         assert "later question" not in [m["content"] for m in manager.read_session_snapshot(KEY).messages]
         assert [e["text"] for e in page(manager)["events"] if e["event"] == "user_message"][-1] == "replacement"
 
-    # Pre-ID history selects by projection_id rather than matching duplicate text.
     async with _editing(_case_dir(tmp_path, "pre_id")) as (manager, host):
         session = await manager.state.get(KEY)
         facts = []
@@ -262,7 +255,6 @@ async def test_edit_prefix_idempotency_concurrency_pre_id_and_atomicity(
         after = await manager.state.read(KEY)
         assert [m["content"] for m in after.messages[-2:]] == ["same question", "first answer"]
 
-    # Display history write failure rolls back both histories atomically across reopen.
     atom_dir = _case_dir(tmp_path, "atomic")
     async with _editing(atom_dir) as (manager, host):
         source = "user:old-2"
@@ -280,7 +272,6 @@ async def test_edit_prefix_idempotency_concurrency_pre_id_and_atomicity(
 
 
 async def test_edit_codex_prefix_compaction_and_summary_invalidation(tmp_path: Path) -> None:
-    # Reopens with only the safe Codex native prefix or clears state when compaction absorbed the boundary.
     for case_id, compacted in (("native-prefix", False), ("boundary-lost-to-compaction", True)):
         case = _case_dir(tmp_path, f"codex_{case_id}")
         async with _edit_host(case) as (manager, host):
@@ -293,7 +284,6 @@ async def test_edit_codex_prefix_compaction_and_summary_invalidation(tmp_path: P
             retained_history = session.get_history()
             _, chat_prefix = convert_messages(retained_history)
             user, _, result, answer = chat_prefix
-            # Neither the encrypted item nor the call status can be recovered from Chat history.
             native_prefix = [
                 user,
                 {"type": "reasoning", "encrypted_content": "opaque-kept", "summary": []},
@@ -326,7 +316,7 @@ async def test_edit_codex_prefix_compaction_and_summary_invalidation(tmp_path: P
             replacement = {"role": "user", "content": followup.content}
             state = reopened.provider_state
             if compacted:
-                assert state is None, case_id  # The opaque summary includes the discarded question.
+                assert state is None, case_id
             else:
                 assert state is not None, case_id
                 state = state.with_pending_messages([*state.pending_messages, replacement])
@@ -334,7 +324,6 @@ async def test_edit_codex_prefix_compaction_and_summary_invalidation(tmp_path: P
             assert replayed == (not compacted), case_id
             assert items == [*(chat_prefix if compacted else native_prefix), convert_user_message("replacement")], case_id
 
-    # Discarded summary checkpoint and provider continuation cannot survive an earlier edit.
     async with _editing(_case_dir(tmp_path, "summary")) as (manager, host):
         source = await manager.state.get(KEY)
         source.commit_summary_checkpoint("discarded summary", insert_at=6, last_active=source.updated_at)
@@ -370,7 +359,6 @@ async def test_edit_after_archive_failure(tmp_path: Path, monkeypatch: pytest.Mo
 
 
 async def test_edit_rejects_unsupported_metadata_control_syntax_and_mismatches(tmp_path: Path) -> None:
-    # Unsupported source message metadata is explicitly rejected with the right error code.
     for index, (extra, code) in enumerate([
         ({"session_mentions": [{"name": "session"}]}, "edit_mentions_unsupported"),
         ({"_command": True}, "edit_special_message"),
@@ -384,7 +372,6 @@ async def test_edit_rejects_unsupported_metadata_control_syntax_and_mismatches(t
             with pytest.raises(EditError, match=code):
                 await edit_webui_message(host, payload("user:old-1"))
 
-    # Edit never dispatches empty, control, shell, mention, or quote syntax.
     async with _editing(_case_dir(tmp_path, "syntax")) as (manager, host):
         before = await manager.state.read(KEY)
         for text in ("", "/new", "! rm anything", "use @editable", "> [!QUOTE]\n> quote\n\nreply"):
@@ -392,9 +379,7 @@ async def test_edit_rejects_unsupported_metadata_control_syntax_and_mismatches(t
                 await edit_webui_message(host, payload("user:old-1", text))
             assert (await manager.state.read(KEY)).messages == before.messages, text
 
-    # Mismatched display and model input cannot truncate history.
     async with _editing(_case_dir(tmp_path, "mismatch")) as (manager, host):
-        # A recovered display row still has its ID but no longer describes the model input.
         session = await manager.state.get(KEY)
         session.messages[2]["content"] = "a different model input"
         await manager.state.prepare_input(session)
@@ -405,7 +390,6 @@ async def test_edit_rejects_unsupported_metadata_control_syntax_and_mismatches(t
         assert (await manager.state.read(KEY)).messages == before.messages
         assert page(manager)["events"] == rows
 
-    # Fork without original display facts does not drop a document attachment.
     async with _editing(_case_dir(tmp_path, "fork_no_display")) as (manager, host):
         model_only = await manager.state.get("websocket:without-display")
         model_only.add_message("user", "review\n\n[Attachment: /original.txt]", webui_turn_id="attached")
@@ -421,7 +405,6 @@ async def test_edit_media_attachments_retention_and_unavailable_rollback(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Retains original files, images, and local origin across captioned, inline, and uncaptioned edits.
     async with _media_turn(_case_dir(tmp_path, "retain"), monkeypatch) as (loop, host, paths):
         document, borrowed, image = paths
         source = "user:attached"
@@ -450,11 +433,9 @@ async def test_edit_media_attachments_retention_and_unavailable_rollback(
             ))["events"][-1]
             assert event["text"] == caption, turn_id
             assert event["media_urls"] == host.gateway.media.augment_transcript_user_media(paths, [borrowed], session_key=KEY), turn_id
-            # This backend-only fixture has no WebSocket turn_end dispatcher.
             clear_websocket_turns("edit-chat")
             source = f"user:{turn_id}"
 
-    # Deleted upload or revoked local workspace scope rejects edit and preserves both histories.
     for loss in ("deleted-upload", "revoked-local-scope"):
         async with _media_turn(_case_dir(tmp_path, f"loss_{loss}"), monkeypatch) as (loop, host, paths):
             manager = loop.sessions

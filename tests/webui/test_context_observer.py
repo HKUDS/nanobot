@@ -29,7 +29,7 @@ async def test_observer_uses_only_returned_partial_text(tmp_path):
     path = tmp_path / "guide.md"
     path.write_text("[Visible](shown.md)\n[Hidden](unread.md)\n")
     result = await ReadFileTool(workspace=tmp_path).execute(path="guide.md", limit=1)
-    path.unlink()  # Observing a result must not depend on today's file contents.
+    path.unlink()
     source = read_source(read_event("guide.md", result, directory=tmp_path))
     assert source["links"] == [str(tmp_path / "shown.md")]
     assert source["tokens"] == source_receipt(path, "[Visible](shown.md)")["tokens"]
@@ -74,7 +74,6 @@ async def test_analysis_runs_off_loop_and_failure_keeps_read_result(tmp_path, mo
     monkeypatch.setitem(REFERENCE_PARSERS, ".md", BrokenParser())
     path = tmp_path / "guide.md"
     path.write_text("[Guide](other.md)")
-    # The tool succeeds before any graph parser runs.
     result = await ReadFileTool(workspace=tmp_path).execute(path=str(path))
     assert "1| [Guide](other.md)" in result
     event = read_event(path, result)
@@ -106,14 +105,12 @@ async def test_display_history_restores_reads_and_resets_at_compaction(tmp_path)
         event = read_event(tmp_path / "loop.py", "1| print('hello')\n\n(End of file — 1 lines total)")
         await observer.observe_tools("graph", [event], metadata, persistent=True)
         await persist({"event": "message", "kind": "progress", "tool_events": [event]})
-        # A read is recoverable even if the run stops before the next model request.
         observer = ContextGraphObserver(sessions)
         initial = graph_from_sources([source_receipt(tmp_path / "SOUL.md", "Be precise")])
         await observer.observe_prompt("graph", (PromptSource(tmp_path / "SOUL.md", "Be precise"),), metadata, persistent=True)
         graph = await observer.snapshot("graph", metadata, persistent=True)
         assert {node["name"] for node in graph["nodes"]} == {"loop.py", "SOUL.md"}
         await persist({"event": "model_request", "context_graph": graph})
-        # Repeated initial sources and a process restart do not inflate estimates.
         observer = ContextGraphObserver(sessions)
         assert await observer.snapshot("graph", metadata, persistent=True) == graph
         await observer.reset("graph", metadata, persistent=True)

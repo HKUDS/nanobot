@@ -46,8 +46,6 @@ def _iso_now() -> str:
 
 
 class _GoalToolsMixin:
-    """Shared routing context and session lookup."""
-
     def __init__(
         self,
         sessions: SessionManager,
@@ -94,7 +92,6 @@ class _GoalToolsMixin:
         try:
             await shield_and_drain(save_and_publish())
         finally:
-            # This ContextVar belongs to the caller task, not the settlement task.
             if revoke_permission and saved:
                 revoke_goal_mutation_permission()
 
@@ -136,8 +133,6 @@ class _GoalToolsMixin:
     )
 )
 class CreateGoalTool(Tool, _GoalToolsMixin):
-    """Create one explicit sustained objective for the current session."""
-
     def __init__(
         self,
         sessions: SessionManager,
@@ -261,8 +256,6 @@ class CreateGoalTool(Tool, _GoalToolsMixin):
     )
 )
 class UpdateGoalTool(Tool, _GoalToolsMixin):
-    """Complete, block, or replace an active goal."""
-
     def __init__(
         self,
         sessions: SessionManager,

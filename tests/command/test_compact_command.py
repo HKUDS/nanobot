@@ -58,7 +58,6 @@ async def _make_loop(workspace: Path, *, context_window_tokens: int = 128_000):
 
 
 async def test_compact_session_io_thread_offload_and_lock_contention(tmp_path, monkeypatch) -> None:
-    # Session load/save runs outside the event loop thread
     async with _make_loop(tmp_path / "io_thread") as loop:
         key = "cli:test"
         session = loop.sessions.get_or_create(key)
@@ -93,7 +92,6 @@ async def test_compact_session_io_thread_offload_and_lock_contention(tmp_path, m
         assert "load" in calls and "save" in calls
         assert loop.sessions.get_or_create(key).provider_state is None
 
-    # Lock contention keeps event loop heartbeat running
     async with _make_loop(tmp_path / "lock_contention") as loop:
         key = "cli:test"
         session = loop.sessions.get_or_create(key)
@@ -118,7 +116,6 @@ async def test_compact_session_io_thread_offload_and_lock_contention(tmp_path, m
 
 @pytest.mark.asyncio
 async def test_compact_lifecycle_aliases_noop_and_shared_checkpoint(tmp_path) -> None:
-    # Emits one lifecycle, keeps session, and second call reports nothing to compact
     for i, command in enumerate(("/compact", " /COMPACT@nanobot ", "/summarize")):
         async with _make_loop(tmp_path / f"lifecycle_{i}") as loop:
             bus = loop.bus
@@ -163,7 +160,6 @@ async def test_compact_lifecycle_aliases_noop_and_shared_checkpoint(tmp_path) ->
             assert bus.outbound_size == 0
             loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_awaited_once()
 
-    # Empty compact explains noop and does not schedule idle archive
     for legacy_commands in (False, True):
         async with _make_loop(tmp_path / f"noop_{legacy_commands}") as loop:
             key = "websocket:test"
@@ -202,7 +198,6 @@ async def test_compact_lifecycle_aliases_noop_and_shared_checkpoint(tmp_path) ->
             await loop.auto_compact.check_expired(schedule, loop.runtime_for_session)
             schedule.assert_not_called()
 
-    # Idle and manual compact share persisted checkpoint
     async with _make_loop(tmp_path / "shared_checkpoint") as loop:
         loop.runtime_resolver.runtime.provider.estimate_prompt_tokens.return_value = (100, "test")
         key = "cli:test"
@@ -368,7 +363,6 @@ async def test_stored_and_live_tool_history_use_the_same_projection(tmp_path, co
 
 @pytest.mark.asyncio
 async def test_compact_failure_recovery_and_checkpoint_resume(tmp_path) -> None:
-    # Next message after failed compact uses normal budget
     for over_budget in (False, True):
         async with _make_loop(tmp_path / f"failed_compact_{over_budget}") as loop:
             key = "cli:compact-retry"
@@ -405,7 +399,6 @@ async def test_compact_failure_recovery_and_checkpoint_resume(tmp_path) -> None:
             else:
                 assert "Remember the archive policy." in str(answer_messages)
 
-    # Compacted session waits for new input without continuation
     for trigger, summary in (
         ("manual", "The checkpoint inspection is complete."),
         ("idle", "(nothing)"),
@@ -465,7 +458,6 @@ async def test_compact_failure_recovery_and_checkpoint_resume(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_compact_active_turn_locking_and_fifo_barrier(tmp_path) -> None:
-    # Waits for active session lock
     for i, command in enumerate(("/COMPACT@nanobot", "/summarize")):
         async with _make_loop(tmp_path / f"lock_{i}") as loop:
             key = "websocket:test"
@@ -493,7 +485,6 @@ async def test_compact_active_turn_locking_and_fifo_barrier(tmp_path) -> None:
             assert loop.sessions.get_or_create(key).last_archived == 2
             loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_awaited_once()
 
-    # Acts as FIFO barrier during active turn
     for i, command_text in enumerate(("/compact", "/summarize")):
         async with _make_loop(tmp_path / f"fifo_{i}") as loop:
             key = "cli:test"
@@ -552,7 +543,6 @@ async def test_compact_active_turn_locking_and_fifo_barrier(tmp_path) -> None:
 @pytest.mark.asyncio
 async def test_stop_cancels_waiting_queued_and_inflight_compaction(tmp_path) -> None:
     for i, command in enumerate(("/compact", "/summarize")):
-        # Waiting for session lock
         async with _make_loop(tmp_path / f"stop_lock_{i}") as loop:
             key = "websocket:test"
             msg = InboundMessage(
@@ -568,7 +558,6 @@ async def test_stop_cancels_waiting_queued_and_inflight_compaction(tmp_path) -> 
             assert len(completions) == 1
             assert completions[0].context.metadata["webui_turn_id"] == "queued-compact"
 
-        # Queued behind an active turn
         async with _make_loop(tmp_path / f"stop_queued_{i}") as loop:
             key = "websocket:test"
             started = asyncio.Event()
@@ -595,7 +584,6 @@ async def test_stop_cancels_waiting_queued_and_inflight_compaction(tmp_path) -> 
             assert sum(ev.context.metadata.get("webui_turn_id") == "queued-compact" for ev in completions) == 1
             assert key not in loop._pending_queues
 
-        # In-flight compaction cancelled cleanly
         async with _make_loop(tmp_path / f"stop_inflight_{i}") as loop:
             key = "websocket:test"
             session = loop.sessions.get_or_create(key)

@@ -52,7 +52,6 @@ export function useSubagentActivity(tasks: readonly ObservedSubagentTask[], inpu
       const currentActive = current.observed.filter(isActiveSubagentTask).map(task => task.task_id);
       return {
         ...current, open,
-        // Cancelling a partial drag is not a dismissal of the completion receipt.
         cycleIds: open || preserveFeedback ? current.cycleIds : currentActive,
         retainedIds: open ? currentActive.length ? currentActive : current.cycleIds : [],
       };

@@ -3,7 +3,6 @@ let lastStatus: FontFaceSetLoadStatus | undefined;
 let settled = false;
 let waiting: Set<() => void> | undefined;
 
-// Reading the ready getter can force layout. Subscribe just once per loading wave.
 export function areFontsReady(): boolean {
   const fonts = typeof document !== "undefined" ? document.fonts : undefined;
   if (!fonts) return true;
@@ -20,6 +19,7 @@ export function areFontsReady(): boolean {
 
 export function onFontsReady(listener: () => void): () => void {
   if (areFontsReady()) return () => {};
+  // Even reading document.fonts.ready can force layout.
   if (!waiting) {
     const listeners = waiting = new Set<() => void>();
     const finish = () => {

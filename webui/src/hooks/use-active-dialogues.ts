@@ -11,7 +11,6 @@ export interface ActiveDialogue {
   projectKey?: string;
   projectName?: string;
   reason: "running" | "queued" | "recovery" | "updated" | "pinned" | "recent" | "viewed";
-  // Recovery and queue labels can mask these independent feed signals.
   running?: boolean;
   unread?: boolean;
   pinned?: boolean;
@@ -57,7 +56,6 @@ export function useDialogueFeed(client: DialogueClient) {
       client.updateActiveDialogue(key, { unread: false });
     }
   }, [client]);
-  // Only navigation intent renews a visit. Mounting/reading a visible pane can clear unread independently.
   const recordView = useCallback((key: string, temporary: boolean) => {
     if (temporary) setViews(previous => renew(previous, key, RECENT_VIEW_MS));
     else {
@@ -99,8 +97,6 @@ export function useActiveDialogues(client: DialogueClient, {
   const { sharedRows, online, views, clearVisible } = feed;
   useEffect(() => { if (online) clearVisible(visible); }, [clearVisible, online, sharedRows, visible]);
 
-  // Publish only a new *local* unread edge. An inactive window must not reassert its
-  // old marker on refresh, or when a stale notice follows a read on another device.
   const previousUpdates = useRef(updatedChatIds);
   const pendingUpdates = useRef(new Set<string>());
   useEffect(() => {
@@ -111,7 +107,7 @@ export function useActiveDialogues(client: DialogueClient, {
     for (const id of pendingUpdates.current) {
       const key = client.sessionKeyForChat(id);
       if (updatedChatIds.has(id)) {
-        if (!key) continue; // The first channel notice can precede its catalog mapping.
+        if (!key) continue;
         if (!visible.has(key) && !archived.has(key)) {
           if (!online || !catalog.has(key)) continue;
           client.updateActiveDialogue(key, { unread: true });
@@ -125,8 +121,6 @@ export function useActiveDialogues(client: DialogueClient, {
   const reportedQueues = useRef(new Map<string, string>());
   useEffect(() => {
     if (!online) return;
-    // Scan only actual local queues. A missing catalog row (including staged delete)
-    // isn't a dequeue, and an empty composer here can't clear another host's queue.
     for (const id of queued) {
       const key = client.sessionKeyForChat(id);
       if (!key || reportedQueues.current.has(id) || !catalog.has(key) || archived.has(key)) continue;
@@ -145,8 +139,6 @@ export function useActiveDialogues(client: DialogueClient, {
     if (privateChat && event.event === "turn_end") setCompletions(previous => renew(previous, event.chat_id, RECENT_CONVERSATION_MS));
   }), [client]);
 
-  // A temporary admission lives between server sequence numbers. Hiding a durable
-  // row changes neither its slot nor this anchor; a true re-entry has a new sequence.
   const previousAnchors = useRef<ReadonlyMap<string, number>>(new Map());
   const [tick, expire] = useReducer(n => n + 1, 0);
   const { rows, anchors, expiresAt } = useMemo(() => {

@@ -77,8 +77,6 @@ def fetch_contributors(previous_wall: str = "") -> list[Contributor]:
     }
     anonymous = {c["email"].lower(): c["contributions"] for c in entries
                  if c.get("type") == "Anonymous" and c.get("email")}
-    # The endpoint only links the first 500 author emails to accounts. Recover
-    # counts for existing credits from anonymous entries using attributed commits.
     # https://docs.github.com/en/rest/repos/repos#list-repository-contributors
     pattern = r'<a href="([^"]+)"><img src="([^"]+)" [^\n]+alt="([^"]+)"></a>'
     for html_url, avatar_url, login in re.findall(pattern, previous_wall):

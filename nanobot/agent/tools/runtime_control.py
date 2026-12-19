@@ -41,8 +41,6 @@ RUNTIME_SNAPSHOT_KEYS = frozenset({
 
 @dataclass(frozen=True, slots=True)
 class RuntimeSnapshot:
-    """Detached, allowlisted values available to self-inspection."""
-
     model: str
     model_preset: str | None
     model_presets: dict[str, dict[str, object]]
@@ -57,7 +55,6 @@ class RuntimeSnapshot:
     workspace_sandbox: dict[str, object]
 
     def as_mapping(self) -> Mapping[str, object]:
-        """Return only the public runtime fields."""
         values: dict[str, object] = {
             "model": self.model,
             "model_preset": self.model_preset,
@@ -78,14 +75,10 @@ class RuntimeSnapshot:
 
 @runtime_checkable
 class RuntimeControl(Protocol):
-    """The read-only runtime capability exposed to the inspection tool."""
-
     def snapshot(self) -> RuntimeSnapshot: ...
 
 
 class _RuntimeControlTarget(Protocol):
-    """Narrow structural dependency required by ``AgentRuntimeControl``."""
-
     settings_store: SettingsStore
     restrict_to_workspace: bool
 
@@ -97,8 +90,6 @@ class _RuntimeControlTarget(Protocol):
 
 
 class AgentRuntimeControl:
-    """Allowlisted adapter from agent-loop state to ``RuntimeControl``."""
-
     def __init__(
         self,
         target: _RuntimeControlTarget,
@@ -125,9 +116,7 @@ class AgentRuntimeControl:
         )
 
     async def workspace_context(self, request: RequestContext) -> RuntimeContextBlock:
-        """Append current access facts without changing the reusable prompt prefix."""
         status = self._workspace_sandbox(request.workspace_scope)
-        # A valid directory can contain newlines or prompt delimiters. Keep it data.
         root = json.dumps(status.workspace_root, ensure_ascii=False)
         root = root.replace("[", "\\u005b").replace("]", "\\u005d")
         lines = [f"Current project (JSON path): {root}"]

@@ -3,7 +3,6 @@ import { Building2 } from "@/icons";
 
 import { cn } from "@/lib/utils";
 
-/** Fixed-size, display-only images. Never send admin-page referrers to the CDN. */
 export function LinearAvatar({ name, url, workspace = false }: {
   name: string; url?: string | null; workspace?: boolean;
 }) {

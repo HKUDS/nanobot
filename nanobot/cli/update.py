@@ -71,8 +71,6 @@ def _saved_job(plan_id: str, previous_confirmation: str | None) -> None:
     from nanobot.update_service import UpdateRetryRequest
 
     try:
-        # The console bootstrap also owns this before importing application
-        # dependencies. Do not use this route to repair a mutated environment.
         with installation_access():
             job = read_update_job(plan_id)
             if previous_confirmation is not None:

@@ -81,11 +81,9 @@ _SINGLE_PLUGIN = ChannelPlugin(
 
 
 def test_management_spec_discovery_and_action_targets() -> None:
-    # Multi-instance declaration is controlled by the management spec.
     assert _SINGLE_PLUGIN.management.multi_instance is False
     assert load_channel_plugin("feishu").management.multi_instance is True
 
-    # Single-instance management specs reject multi-instance callbacks.
     for callback in (
         "instance_specs",
         "update_instance_config",
@@ -95,11 +93,9 @@ def test_management_spec_discovery_and_action_targets() -> None:
         with pytest.raises(ValueError, match=callback):
             ChannelManagementSpec(**{callback: lambda *args, **kwargs: None})
 
-    # Action target resolution defaults to "default" and preserves explicit instance ids.
     for requested, expected in [(None, "default"), ("product", "product")]:
         assert resolve_channel_action_target(requested) == expected, requested
 
-    # Internal contract/manifest modules are never discovered as channel plugins.
     discovered = discover_plugins()
     assert "contracts" not in discovered
     assert "manifests" not in discovered
@@ -169,7 +165,6 @@ def test_channel_activation_normalizes_persisted_config() -> None:
 
 
 def test_channel_instance_contract_round_trip_and_validation() -> None:
-    # 1. Round-trip spec listing, runtime naming, enable toggle, and config updates.
     round_trip_cases = [
         (
             "single-instance-default",
@@ -233,7 +228,6 @@ def test_channel_instance_contract_round_trip_and_validation() -> None:
             == "preserved"
         ), case_id
 
-    # 2. Generator-based instance_specs are materialized cleanly.
     def generate_specs(section, *, enabled_only=True):
         yield ChannelInstanceSpec("default", section)
         yield ChannelInstanceSpec("product", section)
@@ -256,13 +250,11 @@ def test_channel_instance_contract_round_trip_and_validation() -> None:
         spec.instance_id for spec in channel_instance_specs(generated_plugin, {"enabled": True})
     ] == ["default", "product"]
 
-    # 3. Single-instance plugins preserve a plugin-owned `instances` field verbatim.
     owned_section = {"enabled": True, "instances": ["plugin-owned-value"]}
     assert channel_instance_specs(_SINGLE_PLUGIN, owned_section) == [
         ChannelInstanceSpec("default", owned_section)
     ]
 
-    # 4. Duplicate instance ids and duplicate runtime names are rejected.
     invalid_cases = [
         (["default", "default"], "duplicate instance id 'default'"),
         (["default", "product"], "duplicate runtime name 'invalid'"),
@@ -285,7 +277,6 @@ def test_channel_instance_contract_round_trip_and_validation() -> None:
         with pytest.raises(ValueError, match=message):
             channel_instance_specs(invalid_plugin, {"enabled": True})
 
-    # 5. Runtime names outside the plugin's namespace are rejected.
     out_of_scope_plugin = ChannelPlugin(
         name="invalid",
         display_name="Invalid",
@@ -305,7 +296,6 @@ def test_channel_instance_contract_round_trip_and_validation() -> None:
 
 
 def test_channel_feature_instances_and_setup_contract() -> None:
-    # 1. Generic setup snapshot redacts secrets and normalizes config values.
     setup_spec = ChannelSetupSpec(
         fields={
             "token": ChannelFieldSpec(kind="secret"),
@@ -373,7 +363,6 @@ def test_channel_feature_instances_and_setup_contract() -> None:
         }
     ]
 
-    # 2. Setup contract exposes fields, validation, and public metadata.
     spec = channel_setup_spec(_SetupChannel.name, plugin=_SETUP_PLUGIN)
     assert spec is not None
     assert spec.route_field_types == {"token": "secret"}
@@ -397,7 +386,6 @@ def test_channel_feature_instances_and_setup_contract() -> None:
 def test_feishu_duplicate_app_identity_contracts() -> None:
     feishu = load_channel_plugin("feishu")
 
-    # 1. Runtime spec list skips duplicate enabled app identity, and feature state mirrors it.
     duplicate_enabled = {
         "instances": [
             {
@@ -430,7 +418,6 @@ def test_feishu_duplicate_app_identity_contracts() -> None:
         ("assistant-copy", False),
     ]
 
-    # 2. A disabled owner does not block an enabled instance sharing the same app identity.
     disabled_first = {
         "instances": [
             {
@@ -453,7 +440,6 @@ def test_feishu_duplicate_app_identity_contracts() -> None:
         "assistant-copy"
     ]
 
-    # 3. Updating enabled state preserves both duplicate-identity entries and their secrets.
     both_enabled = {
         "instances": [
             {

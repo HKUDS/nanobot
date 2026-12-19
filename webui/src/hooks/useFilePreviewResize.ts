@@ -35,7 +35,6 @@ function maxFilePreviewWidth(containerWidth: number): number {
   );
 }
 
-/** Owns the transient drag, panel geometry and restoration of drag-time styles. */
 export function useFilePreviewResize(
   shellRef: RefObject<HTMLElement>, previewOpen: boolean, storedWidth: number, setFilePreviewWidth: (width: number) => void,
 ) {

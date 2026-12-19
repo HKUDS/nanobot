@@ -36,7 +36,6 @@ describe("UsagePanel", () => {
   }
 
   test("renders occupancy, round navigation, zero/missing/unknown contexts, and clamped overflows", async () => {
-    // Context occupancy and logical-round selection without inventing cache data
     await withPanel(80, 30, theme, async (setup, panel) => {
       panel.resize(80, 30)
       panel.show(snapshot)
@@ -63,7 +62,6 @@ describe("UsagePanel", () => {
       expect(setup.captureCharFrame()).toContain("Cache ?")
     })
 
-    // Zero context vs unknown capacity vs missing usage
     await withPanel(80, 26, theme, async (setup, panel) => {
       panel.show({ context: { tokens: 0, windowTokens: 1000 }, rounds: [] })
       await setup.renderOnce()
@@ -79,7 +77,6 @@ describe("UsagePanel", () => {
       expect(setup.captureCharFrame()).toContain("No model-call usage available yet")
     })
 
-    // Clamping context and cached portions without losing actual input counts
     await withPanel(80, 26, theme, async (setup, panel) => {
       panel.show({
         context: { tokens: 2000, windowTokens: 1000 },
@@ -95,7 +92,6 @@ describe("UsagePanel", () => {
   })
 
   test("renders eighth-row cached/uncached bar splits, terminal defaults, raw quantization, partial tops, and unblended states", async () => {
-    // Eighth-row foreground/background splits without color bleed
     await withPanel(80, 30, theme, async (setup, panel) => {
       panel.show({ context: null, rounds: [{ prompt_tokens: 1000, cached_tokens: 800 }] })
       const barSpans = () => setup.captureSpans().lines.flatMap((line) =>
@@ -121,7 +117,6 @@ describe("UsagePanel", () => {
       }
     })
 
-    // Terminal default colors preserve full bar heights
     await withPanel(
       80, 30,
       { ...theme, accent: RGBA.defaultForeground(), cached: RGBA.defaultForeground() },
@@ -136,7 +131,6 @@ describe("UsagePanel", () => {
       },
     )
 
-    // Cache boundary quantized from raw tokens rather than rounded total height
     await withPanel(80, 30, theme, async (setup, panel) => {
       panel.resize(80, 30)
       panel.show({ context: null, rounds: [
@@ -147,12 +141,10 @@ describe("UsagePanel", () => {
       const bars = setup.captureSpans().lines.flatMap((line) =>
         line.spans.filter((span) => /[▁▂▃▄▅▆▇█]/u.test(span.text)))
       const cached = bars.filter((span) => span.fg.equals(RGBA.fromHex(theme.cached)))
-      // Total: round(25.4) = 25 eighths; cache: round(21.5) = 22, not round(25 * 215/254) = 21.
       expect(cached.map((span) => span.text.trim())).toEqual(["▆▆▆", "███", "███"])
       expect(bars.some((span) => span.text.includes("▁") && span.fg.equals(RGBA.fromHex(theme.accent)))).toBe(true)
     })
 
-    // Partial top empty space preserved when cached and uncached share it
     await withPanel(80, 30, theme, async (setup, panel) => {
       panel.resize(80, 30)
       for (const [input, cachedTokens, glyph, color] of [
@@ -173,7 +165,6 @@ describe("UsagePanel", () => {
       }
     })
 
-    // Unknown, zero, and fully cached bars remain unblended
     await withPanel(80, 30, theme, async (setup, panel) => {
       panel.resize(80, 30)
       for (const [cachedTokens, color] of [[undefined, theme.muted], [0, theme.accent], [1000, theme.cached], [2000, theme.cached]] as const) {
@@ -193,7 +184,6 @@ describe("UsagePanel", () => {
   })
 
   test("defers hidden rebuilds, collapses vertically on resize, and retains data across theme changes", async () => {
-    // Hidden rebuild deferral and applying latest dimensions/theme on reopen
     await withPanel(80, 30, theme, async (setup, panel) => {
       const body = panel.root.getChildren()[0] as TextRenderable
       const empty = body.content
@@ -216,7 +206,6 @@ describe("UsagePanel", () => {
       expect(bars.some((span) => span.fg.equals(RGBA.fromHex("#0F766E")))).toBe(true)
     })
 
-    // Vertical collapse in short terminals and retention across resize/theme/hide
     await withPanel(80, 30, theme, async (setup, panel) => {
       panel.show(snapshot)
       for (const [width, height, maxPanelHeight] of [[80, 30, 17], [56, 18, 6], [40, 10, 4]] as const) {

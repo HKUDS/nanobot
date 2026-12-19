@@ -63,8 +63,6 @@ export class ThreadCameraController {
 
   private scrollDelta(viewport: ThreadCameraViewport): number {
     if (viewport !== this.lastViewport || this.lastScrollTop === null) return 0;
-    // Layout can clamp the old position to a shorter page. Only movement
-    // beyond that clamp, or beyond our own last write, comes from outside.
     const max = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
     return viewport.scrollTop - Math.min(this.lastScrollTop, max);
   }
@@ -156,8 +154,8 @@ export class ThreadCameraController {
       return;
     }
 
+    // Native scrolling can change scrollTop before the queued scroll event reaches us.
     if (Math.abs(this.scrollDelta(viewport)) > SETTLE_DISTANCE_PX) {
-      // Do not overwrite browser movement while its scroll event is queued.
       this.cancel();
       return;
     }

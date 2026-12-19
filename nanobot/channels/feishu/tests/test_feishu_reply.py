@@ -74,7 +74,6 @@ def _make_feishu_event(
 
 
 def _make_get_message_response(text: str, msg_type: str = "text", success: bool = True):
-    """Build a fake im.v1.message.get response object."""
     body = SimpleNamespace(content=json.dumps({"text": text}))
     item = SimpleNamespace(msg_type=msg_type, body=body)
     data = SimpleNamespace(items=[item])
@@ -138,11 +137,9 @@ async def test_pairing_without_client_is_reported_as_failed():
 def test_get_message_content_sync_behaviors() -> None:
     channel = _make_feishu_channel()
 
-    # Normal text reply prefix
     channel._client.im.v1.message.get.return_value = _make_get_message_response("what time is it?")
     assert channel._get_message_content_sync("om_parent") == "[Reply to: what time is it?]"
 
-    # Truncates long text
     long_text = "x" * (FeishuChannel._REPLY_CONTEXT_MAX_LEN + 50)
     channel._client.im.v1.message.get.return_value = _make_get_message_response(long_text)
     truncated = channel._get_message_content_sync("om_parent")
@@ -150,7 +147,6 @@ def test_get_message_content_sync_behaviors() -> None:
     inner = truncated[len("[Reply to: ") : -1]
     assert len(inner) == FeishuChannel._REPLY_CONTEXT_MAX_LEN + len("...")
 
-    # Returns None on API failure
     fail_resp = MagicMock()
     fail_resp.success.return_value = False
     fail_resp.code = 230002
@@ -158,7 +154,6 @@ def test_get_message_content_sync_behaviors() -> None:
     channel._client.im.v1.message.get.return_value = fail_resp
     assert channel._get_message_content_sync("om_parent") is None
 
-    # Returns None for non-text type
     img_resp = MagicMock()
     img_resp.success.return_value = True
     img_resp.data = SimpleNamespace(items=[
@@ -167,13 +162,11 @@ def test_get_message_content_sync_behaviors() -> None:
     channel._client.im.v1.message.get.return_value = img_resp
     assert channel._get_message_content_sync("om_parent") is None
 
-    # Returns None when empty whitespace text
     channel._client.im.v1.message.get.return_value = _make_get_message_response("   ")
     assert channel._get_message_content_sync("om_parent") is None
 
 
 def test_sync_reply_and_send_fallbacks() -> None:
-    # _reply_message_sync success
     ok_ch = _make_feishu_channel()
     ok_resp = MagicMock()
     ok_resp.success.return_value = True
@@ -181,7 +174,6 @@ def test_sync_reply_and_send_fallbacks() -> None:
     assert ok_ch._reply_message_sync("om_parent", "text", '{"text":"hi"}') is True
     ok_ch._client.im.v1.message.reply.assert_called_once()
 
-    # _reply_message_sync API error
     err_ch = _make_feishu_channel()
     err_resp = MagicMock(code=400, msg="bad request")
     err_resp.success.return_value = False
@@ -189,7 +181,6 @@ def test_sync_reply_and_send_fallbacks() -> None:
     err_ch._client.im.v1.message.reply.return_value = err_resp
     assert err_ch._reply_message_sync("om_parent", "text", '{"text":"hi"}') is False
 
-    # _reply_message_sync falls back to text on interactive error
     card_payload = json.dumps(
         {
             "config": {"wide_screen_mode": True},
@@ -208,12 +199,10 @@ def test_sync_reply_and_send_fallbacks() -> None:
     assert fb_reply_ch._reply_message_sync("om_parent", "interactive", card_payload) is True
     assert fb_reply_ch._client.im.v1.message.reply.call_count == 2
 
-    # _reply_message_sync exception
     exc_ch = _make_feishu_channel()
     exc_ch._client.im.v1.message.reply.side_effect = RuntimeError("network error")
     assert exc_ch._reply_message_sync("om_parent", "text", '{"text":"hi"}') is False
 
-    # _send_message_sync falls back to text on interactive error
     fb_send_ch = _make_feishu_channel()
     text_create_ok = MagicMock(data=SimpleNamespace(message_id="om_fallback"))
     text_create_ok.success.return_value = True
@@ -283,13 +272,11 @@ async def test_send_uploaded_file_msg_types_and_delivery_error(tmp_path: Path) -
         upload_image.assert_called_once_with(str(chart))
         send.assert_not_called()
 
-        # Do not trigger a whole-message retry after delivering text or another attachment.
         await channel.send(OutboundMessage("feishu", "oc_test", "caption", media=[str(report)]))
         upload_image.return_value = "image-key"
         await channel.send(OutboundMessage("feishu", "oc_test", "", media=[str(chart), str(report)]))
         assert [call.args[2] for call in send.call_args_list] == ["text", "image"]
 
-    # Raises when create API does not deliver
     undelivered = _make_feishu_channel()
     with patch.object(undelivered, "_send_message_sync", return_value=None):
         with pytest.raises(RuntimeError, match="message was not delivered"):
@@ -298,14 +285,12 @@ async def test_send_uploaded_file_msg_types_and_delivery_error(tmp_path: Path) -
 
 @pytest.mark.asyncio
 async def test_send_reply_vs_create_api_selection_and_fallback() -> None:
-    # Uses reply API when configured
     ch1 = _make_feishu_channel(reply_to_message=True)
     ch1._client.im.v1.message.reply.return_value = MagicMock(success=MagicMock(return_value=True))
     await ch1.send(OutboundMessage(channel="feishu", chat_id="oc_abc", content="hello", metadata={"message_id": "om_001"}))
     ch1._client.im.v1.message.reply.assert_called_once()
     ch1._client.im.v1.message.create.assert_not_called()
 
-    # Uses create API when reply disabled, no message_id, or progress event
     create_cases = [
         (False, OutboundMessage(channel="feishu", chat_id="oc_abc", content="hello", metadata={"message_id": "om_001"})),
         (True, OutboundMessage(channel="feishu", chat_id="oc_abc", content="hello", metadata={})),
@@ -327,7 +312,6 @@ async def test_send_reply_vs_create_api_selection_and_fallback() -> None:
         ch._client.im.v1.message.create.assert_called_once()
         ch._client.im.v1.message.reply.assert_not_called()
 
-    # Falls back to create when reply fails (400 or rate limit 99991400)
     for code, err_msg in ((400, "error"), (99991400, "rate limited")):
         ch = _make_feishu_channel(reply_to_message=True)
         reply_resp = MagicMock(code=code, msg=err_msg)
@@ -376,7 +360,6 @@ async def test_send_multiple_messages_reply_behavior_in_topic_vs_reply_mode(tmp_
 
 @pytest.mark.asyncio
 async def test_send_reply_in_thread_and_topic_targeting() -> None:
-    # reply_to_message=True sets reply_in_thread=True for default/group, not for p2p
     for metadata, expected_in_thread, expected_target in (
         ({"message_id": "om_001"}, True, "om_001"),
         ({"message_id": "om_001", "chat_type": "group"}, True, "om_001"),
@@ -394,7 +377,6 @@ async def test_send_reply_in_thread_and_topic_targeting() -> None:
         else:
             assert request.request_body.reply_in_thread is not True
 
-    # Disabled reply_to_message without metadata uses create; in topic uses reply without reply_in_thread
     ch_plain = _make_feishu_channel(reply_to_message=False)
     ch_plain._client.im.v1.message.create.return_value = MagicMock(success=MagicMock(return_value=True))
     await ch_plain.send(OutboundMessage(channel="feishu", chat_id="oc_abc", content="hello"))
@@ -414,7 +396,6 @@ async def test_send_reply_in_thread_and_topic_targeting() -> None:
 
 @pytest.mark.asyncio
 async def test_on_message_parent_metadata_and_reply_context() -> None:
-    # Captures parent_id, root_id, and prepends reply context when parent_id present
     ch_reply = _make_feishu_channel()
     ch_reply._processed_message_ids.clear()
     ch_reply._client.im.v1.message.react.return_value = MagicMock(success=lambda: True)
@@ -437,7 +418,6 @@ async def test_on_message_parent_metadata_and_reply_context() -> None:
     assert captured[0]["content"].startswith("[Reply to: original question]")
     assert "my answer" in captured[0]["content"]
 
-    # Absent parent_id/root_id leaves metadata None and avoids extra API call
     ch_plain = _make_feishu_channel()
     ch_plain._processed_message_ids.clear()
     plain_captured: list[dict] = []
@@ -456,7 +436,6 @@ async def test_on_message_parent_metadata_and_reply_context() -> None:
 
 @pytest.mark.asyncio
 async def test_on_message_new_command_divider_and_bot_mentions() -> None:
-    # /new divider sent only in p2p
     for chat_type, group_policy, should_send in (("p2p", "mention", True), ("group", "open", False)):
         channel = _make_feishu_channel(group_policy=group_policy)
         channel._processed_message_ids.clear()
@@ -474,7 +453,6 @@ async def test_on_message_new_command_divider_and_bot_mentions() -> None:
             assert msg_type == "system"
             assert json.loads(content)["type"] == "divider"
 
-    # /new text response suppressed in p2p only
     p2p = _make_feishu_channel()
     p2p._send_message_sync = MagicMock()
     await p2p.send_command_result(command_result(
@@ -490,7 +468,6 @@ async def test_on_message_new_command_divider_and_bot_mentions() -> None:
     p2p._send_message_sync.assert_not_called()
     assert group._send_message_sync.call_args.args[2] == "text"
 
-    # Strips leading bot mention for commands, but preserves longer mention key sharing bot prefix
     bot_mention = SimpleNamespace(key="@_user_1", name="nanobot", id=SimpleNamespace(open_id="ou_bot", user_id=None))
     user_mention = SimpleNamespace(key="@_user_10", name="Alice", id=SimpleNamespace(open_id="ou_alice", user_id=None))
     for text, mentions, expected in (
@@ -516,7 +493,6 @@ async def test_on_message_new_command_divider_and_bot_mentions() -> None:
 
 @pytest.mark.asyncio
 async def test_inbound_post_files_and_audio_media_handling(monkeypatch, tmp_path: Path) -> None:
-    # Post file download succeeds
     post_dir = tmp_path / "post"
     post_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -540,7 +516,6 @@ async def test_inbound_post_files_and_audio_media_handling(monkeypatch, tmp_path
         assert "Please read" in inbound.content
         assert str(saved) in inbound.content
 
-    # Post folder and failed file reported without media
     ch_fail = _make_feishu_channel()
     ch_fail._processed_message_ids.clear()
     ch_fail._add_reaction = AsyncMock(return_value=None)
@@ -562,7 +537,6 @@ async def test_inbound_post_files_and_audio_media_handling(monkeypatch, tmp_path
     assert "zip" in fail_inbound.content
     assert "download failed" in fail_inbound.content
 
-    # Audio publishes downloaded path and transcription
     ch_audio = _make_feishu_channel()
     ch_audio._processed_message_ids.clear()
     captured = []
@@ -589,7 +563,6 @@ async def test_inbound_post_files_and_audio_media_handling(monkeypatch, tmp_path
     assert captured[0].media == [r"C:\\Users\\dodre\\.nanobot\\media\\feishu\\voice.ogg"]
     assert captured[0].content == "[transcription: hello from voice]"
 
-    # _download_and_save_media returns absolute path in content
     media_dir = tmp_path / "audio"
     media_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -623,7 +596,6 @@ async def test_session_key_scoping_and_topic_isolation() -> None:
         channel._add_reaction = AsyncMock(return_value=None)
         return channel, bus_spy
 
-    # Topic isolation True: group with root_id, group without root_id, and p2p
     ch_iso, spy_iso = _spy_channel(topic_isolation=True)
     await ch_iso._on_message(_make_feishu_event(
         chat_type="group", content='{"text": "hello"}', root_id="om_root123", message_id="om_child456",
@@ -641,7 +613,6 @@ async def test_session_key_scoping_and_topic_isolation() -> None:
     assert spy_iso[1].session_key_override == "feishu:oc_abc:om_001"
     assert spy_iso[2].session_key_override is None
 
-    # Named instance uses runtime channel namespace
     ch_named, spy_named = _spy_channel(topic_isolation=True, name="feishu.product")
     await ch_named._on_message(_make_feishu_event(
         chat_type="group", content='{"text": "hello"}', root_id="om_root123", message_id="om_child456",
@@ -650,7 +621,6 @@ async def test_session_key_scoping_and_topic_isolation() -> None:
     assert spy_named[0].channel == "feishu.product"
     assert spy_named[0].session_key == "feishu.product:oc_abc:om_root123"
 
-    # Topic isolation False: group messages share group-scoped key, p2p has no override
     ch_group, spy_group = _spy_channel(topic_isolation=False)
     await ch_group._on_message(_make_feishu_event(
         chat_type="group", content='{"text": "hello"}', root_id="om_root123", message_id="om_child456",
@@ -671,7 +641,6 @@ def test_reaction_and_background_task_callbacks_and_stopped_sync() -> None:
     channel = _make_feishu_channel()
     loop = asyncio.new_event_loop()
     try:
-        # Reaction added stores id and skips None
         task_ok = loop.create_task(asyncio.sleep(0, result="reaction_abc"))
         loop.run_until_complete(task_ok)
         channel._on_reaction_added("om_001", task_ok)
@@ -682,7 +651,6 @@ def test_reaction_and_background_task_callbacks_and_stopped_sync() -> None:
         channel._on_reaction_added("om_002", task_none)
         assert "om_002" not in channel._reaction_ids
 
-        # Background task done removes from set even on failure
         async def _fail():
             raise RuntimeError("test failure")
 
@@ -697,7 +665,6 @@ def test_reaction_and_background_task_callbacks_and_stopped_sync() -> None:
     finally:
         loop.close()
 
-    # Sync handler ignores events after channel stops
     channel._running = False
     channel._loop = MagicMock()
     channel._loop.is_running.return_value = True
@@ -708,7 +675,6 @@ def test_reaction_and_background_task_callbacks_and_stopped_sync() -> None:
 
 @pytest.mark.asyncio
 async def test_on_message_stopped_and_unauthorized_guards() -> None:
-    # Stopped channel ignores events
     ch_stopped = _make_feishu_channel(group_policy="open")
     ch_stopped._running = False
     ch_stopped._add_reaction = AsyncMock()
@@ -717,8 +683,6 @@ async def test_on_message_stopped_and_unauthorized_guards() -> None:
     ch_stopped._add_reaction.assert_not_awaited()
     ch_stopped._handle_message.assert_not_awaited()
 
-    # Unauthorized DM invokes _handle_message (for pairing) without side effects;
-    # unauthorized group is ignored completely before side effects
     for chat_type, expect_handle_called in (("p2p", True), ("group", False)):
         ch = _make_feishu_channel(group_policy="open")
         ch.config.allow_from = ["ou_allowed"]

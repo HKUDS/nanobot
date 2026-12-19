@@ -4,7 +4,6 @@ from nanobot.webui.client_contract import assess_webui_contract, compatibility_e
 
 
 def test_initial_host_declaration_is_an_independent_wire_fixture():
-    # Frozen initial host payload; intentionally not built using the current producer.
     initial_host = {
         "version": "0.3.5",
         "min_protocol": 1,
@@ -15,7 +14,6 @@ def test_initial_host_declaration_is_an_independent_wire_fixture():
 
 
 def test_current_producer_remains_acceptable_to_initial_client():
-    # Initial client's advertised requirement, independent of today's constants.
     contract = webui_contract()
     assert contract["min_protocol"] <= 1 <= contract["max_protocol"]
     assert "webui.core.v1" in contract["capabilities"]

@@ -7,7 +7,6 @@ def _tc(name: str, args) -> ToolCallRequest:
 
 
 def _hint(calls, max_length=40):
-    """Shortcut for format_tool_hints."""
     return format_tool_hints(calls, max_length=max_length)
 
 
@@ -162,7 +161,6 @@ class TestToolHintMaxLength:
             assert len(long) > len(short), name
 
     def test_plain_value_tools_max_length_boundaries(self):
-        """Plain-value tools must truncate like the is_path/is_command branches."""
         for name, key in (
             ("grep", "pattern"),
             ("web_search", "query"),

@@ -105,10 +105,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-/**
- * Full-screen WebUI-native configuration & guided onboarding overlay shared by
- * `/config`, `nanobot agent` (first run / `--open config`), and `nanobot onboard --wizard`.
- */
 export class ConfigEditor implements ConfigPageController {
   readonly root: BoxRenderable
   private readonly header: TextRenderable
@@ -150,7 +146,6 @@ export class ConfigEditor implements ConfigPageController {
   private secretBuffer = ""
   private inputSubmitting = false
 
-  // Guided setup & Models/Providers state
   setupContext: SetupContext = { fromQuickStart: false, returnPage: "home" }
   providerGroupFilter: ProviderGroupKind | "all" = "account"
   providerQuery = ""
@@ -170,7 +165,6 @@ export class ConfigEditor implements ConfigPageController {
   probeNotice: { ok: boolean; text: string } | null = null
   sandboxCheckNotice: SandboxCheckNotice | null = null
 
-  // OAuth live account checks & login flow state
   oauthAccess = new Map<string, OAuthAccessStatus>()
   private oauthCheckSeq = new Map<string, number>()
   oauthFlow: OAuthAuthorizationFlow | null = null
@@ -181,7 +175,6 @@ export class ConfigEditor implements ConfigPageController {
   private stopCallbackListener: (() => void) | null = null
   private pendingCallbackUrl: { flowId: string; provider: string; url: string } | null = null
 
-  // Channel detail state
   activeChannelName = ""
   channelDraft: ChannelDraft | null = null
   channelValidation: ChannelValidationResult | null = null
@@ -502,7 +495,6 @@ export class ConfigEditor implements ConfigPageController {
       return true
     }
 
-    // When filter box is active, let printable typing / backspace flow into it.
     if (filterFocused) {
       if (key.name === "tab") {
         key.preventDefault()
@@ -556,10 +548,6 @@ export class ConfigEditor implements ConfigPageController {
     return true
   }
 
-  // ---------------------------------------------------------------------------
-  // Data loading & live refresh (100% WebUI-native gateway endpoints)
-  // ---------------------------------------------------------------------------
-
   async loadAll(): Promise<void> {
     const gen = ++this.generation
     this.loading = true
@@ -572,7 +560,6 @@ export class ConfigEditor implements ConfigPageController {
       this.selected = 0
       this.setFeedback("", "muted")
       this.rebuildAndRender()
-      // Verify configured OAuth accounts in the background via the WebUI model catalog.
       this.checkOAuthAccounts()
     } catch (error) {
       if (this.destroyed || gen !== this.generation) return
@@ -685,10 +672,6 @@ export class ConfigEditor implements ConfigPageController {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Navigation & filter state
-  // ---------------------------------------------------------------------------
-
   navigate(page: ConfigPage, options: { resetSelection?: boolean; clearFeedback?: boolean } = {}): void {
     this.confirmActionKey = null
     if (page !== "setup-connect") this.cancelOAuthFlow()
@@ -761,7 +744,6 @@ export class ConfigEditor implements ConfigPageController {
   }
 
   handleEscape(): void {
-    // Allow cancelling slow non-mutating probes/checks immediately on Esc.
     if (this.busyLabel && (this.busyLabel.includes("Testing") || this.busyLabel.includes("Checking"))) {
       this.probeGeneration += 1
       this.busyLabel = null
@@ -852,10 +834,6 @@ export class ConfigEditor implements ConfigPageController {
     this.navigate("search")
   }
 
-  // ---------------------------------------------------------------------------
-  // Row dispatch & shared helpers
-  // ---------------------------------------------------------------------------
-
   findProvider(name: string): SettingsProvider | null {
     return this.settings?.providers.find((provider) => provider.name === name) ?? null
   }
@@ -944,10 +922,6 @@ export class ConfigEditor implements ConfigPageController {
       }),
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // Flow launchers & Model/Provider mutations
-  // ---------------------------------------------------------------------------
 
   startQuickStart(group: ProviderGroupKind): void {
     this.openProviderPicker(group, { fromQuickStart: true, returnPage: "home" })
@@ -1153,7 +1127,6 @@ export class ConfigEditor implements ConfigPageController {
       this.renderAll()
       return
     }
-    // Omitting a cleared key would test the saved credential.
     if (provider?.apiKeyHint && draft.apiKeyEdited && !draft.apiKey.trim()) {
       this.setFeedback("Enter a key to test. The saved key is marked for removal.", "error")
       this.renderAll()
@@ -1381,10 +1354,6 @@ export class ConfigEditor implements ConfigPageController {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // OAuth login / callback / polling / logout
-  // ---------------------------------------------------------------------------
-
   async startOAuthLogin(provider: SettingsProvider): Promise<void> {
     this.cancelOAuthFlow()
     this.oauthManualHelp = false
@@ -1580,10 +1549,6 @@ export class ConfigEditor implements ConfigPageController {
       this.stopCallbackListener = null
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // Channel, Capability & Runtime mutations (all validated by Python gateway)
-  // ---------------------------------------------------------------------------
 
   openChannelDetail(channel: ChannelFeatureInfo): void {
     this.activeChannelName = channel.name
@@ -1800,10 +1765,6 @@ export class ConfigEditor implements ConfigPageController {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Inline input editor (plain / masked secret)
-  // ---------------------------------------------------------------------------
-
   openTextInput(session: InputSession): void {
     this.activeInput = session
     this.inputSubmitting = false
@@ -1902,10 +1863,6 @@ export class ConfigEditor implements ConfigPageController {
       }
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // Selection, activation & rendering
-  // ---------------------------------------------------------------------------
 
   private isSelectable(row: ConfigRow | undefined): boolean {
     return row !== undefined && row.kind !== "divider"

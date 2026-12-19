@@ -12,11 +12,6 @@ function readBrowserOffline(): boolean {
   return typeof navigator !== "undefined" && navigator.onLine === false;
 }
 
-/**
- * Tracks whether the gateway WebSocket or browser network is currently offline
- * and whether the outage has persisted past 2s so brief
- * reconnect blips do not flash an offline banner.
- */
 export function useGatewayOfflineState(
   client: Pick<NanobotClient, "status" | "onStatus">,
 ): {

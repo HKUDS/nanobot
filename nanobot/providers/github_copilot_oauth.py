@@ -12,8 +12,6 @@ from nanobot.providers.github_copilot_provider import login_github_copilot
 
 
 class GitHubCopilotOAuthFlow:
-    """Expose the device prompt while the existing login worker waits for approval."""
-
     def __init__(self) -> None:
         self.authorization_url = ""
         self.user_code = ""
@@ -83,9 +81,6 @@ class GitHubCopilotOAuthFlow:
             raise RuntimeError("GitHub sign-in failed. Start again.") from None
 
     def complete(self, _authorization_response: str | None = None) -> OAuthToken | None:
-        # Approval alone must not change credentials after the UI was closed.
-        # Commit only through the live flow's completion endpoint, serialized
-        # with cancellation (including sign-out).
         with self._commit_lock:
             if self.expired:
                 raise RuntimeError("GitHub sign-in expired or cancelled. Start again.")

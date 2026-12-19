@@ -18,7 +18,6 @@ export function partitionFiles(files, count, durations) {
     throw new Error("Discovered test files contain duplicates");
   }
   const weight = (file) => {
-    // New files are never selected out by a stale timing manifest.
     const duration = Object.hasOwn(durations, file) ? durations[file] : 1;
     if (!Number.isFinite(duration) || duration < 0) {
       throw new Error(`Invalid test duration for ${file}`);

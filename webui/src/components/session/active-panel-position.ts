@@ -38,7 +38,6 @@ export function writePanelPreferences(value: PanelPreferences) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Storage is optional. */ }
 }
 
-/** The saved position is a preference. A smaller window can constrain it without erasing it. */
 export function usePanelPosition(preferred: PanelPoint | null, onMove: (point: PanelPoint) => void) {
   const panel = useRef<HTMLElement>(null);
   const drag = useRef<{ id: number; offset: PanelPoint } | null>(null);

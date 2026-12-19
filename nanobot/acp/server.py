@@ -1,5 +1,3 @@
-"""Negotiate once per stdio connection; let the official SDK serve the selected dialect."""
-
 from __future__ import annotations
 
 import asyncio
@@ -24,9 +22,8 @@ async def serve(bot: Nanobot, *, version: str = "auto", allow_client_mcp: bool =
         await run_protocol(NanobotAgent(bot, allow_client_mcp=allow_client_mcp), version)
 
 
+# ACP SDK 1.1.0's experimental router predates -32022 and repeat initialization.
 class _Handshake:
-    """SDK 1.1.0's experimental router predates -32022 and repeat initialization."""
-
     def __init__(self, v1_agent: V1Agent, v2_agent: V2Agent, supported: list[int]) -> None:
         self.v1, self.v2, self.supported = v1_agent, v2_agent, supported
         self.conn: Connection
@@ -38,13 +35,10 @@ class _Handshake:
     async def __call__(self, method: str, params: object, notification: bool) -> Any:
         if params is not None and not isinstance(params, dict):
             raise RequestError.invalid_params({"reason": "Expected an object"})
-        # JSON object keys from the SDK transport are strings; validate values per method.
         body = {} if params is None else cast(dict[str, Any], params)
         try:
             return await self.dispatch(method, body, notification)
         except ValidationError as exc:
-            # SDK error payloads may contain non-JSON validator context (e.g. ValueError).
-            # Bad input must still receive an answer; don't echo client secrets in diagnostics.
             raise RequestError.invalid_params({"errors": exc.errors(include_input=False, include_context=False)}) from None
 
     async def dispatch(self, method: str, params: dict[str, Any], notification: bool) -> Any:
@@ -59,15 +53,13 @@ class _Handshake:
             handler = self.handler
         if self.selected == 2:
             if method == "session/prompt" and not notification:
-                # The current preview added idempotencyKey after the SDK's alpha.7 schema.
                 prompt = WirePrompt.model_validate(params)
                 return await self.v2.prompt(prompt.session_id, prompt.prompt, key=prompt.idempotency_key)
             if method in ("session/new", "session/resume"):
                 if params.get("additionalDirectories") or params.get("configOptions") or params.get("systemPrompt") is not None:
                     raise RequestError.invalid_params({"reason": "Unsupported session options"})
                 self.v2.validate_mcp(params.get("mcpServers"))
-        # ACP _meta keys are opaque. Both SDK dialects expand them into kwargs,
-        # which could otherwise replace validated session IDs or MCP parameters.
+        # Both SDK dialects expand _meta into kwargs, which can override validated arguments.
         if "_meta" in params:
             params = {k: v for k, v in params.items() if k != "_meta"}
         return await handler(method, params, notification)
@@ -87,8 +79,6 @@ class _Handshake:
             except ValidationError:
                 if requested == selected:
                     raise
-                # A newer client's fields need not parse in the selected version.
-                # Nanobot needs neither client identity nor client capabilities.
                 init = {"protocolVersion": 2, "info": {"name": "unknown", "version": "unknown"}}
             _, handler = v2.AgentSideConnection.attach(lambda _: self.v2, self.conn)
         else:
@@ -104,7 +94,6 @@ class _Handshake:
 
 
 async def run_protocol(agent: NanobotAgent, version: str = "auto") -> None:
-    """Serve one stdio connection. Caller owns the bot context; we own agent cleanup."""
     if version not in {"auto", "1", "2"}:
         raise ValueError("ACP version must be auto, 1, or 2")
     v2_agent = V2Agent(agent)

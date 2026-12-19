@@ -31,7 +31,7 @@ When in-app updating is unavailable, update on the **gateway computer** using th
 | `uv` tool | Use WebUI **Update & restart**, or run `uv tool upgrade nanobot-ai` in the original environment |
 | `pipx` | Run `pipx upgrade nanobot-ai` (preserve any custom options or injected packages) |
 | Python virtual environment (`pip`) | Run `nanobot update` or `<venv-python> -m pip install --upgrade nanobot-ai` (include any extras you originally installed) |
-| Source checkout | Pull the latest branch in Git, preserve local changes, and follow [`CONTRIBUTING.md`](../CONTRIBUTING.md) |
+| Source checkout | Save local changes, pull the latest code with Git, then rerun `python -m pip install -e .` in the original virtual environment |
 | Docker / Compose | Pull or rebuild the image and recreate the service with your existing data volumes |
 
 On desktop, **Settings → About** checks the nanobot core, not the desktop app. Check the app menu on the gateway computer for desktop releases. Channels with bundled dependencies work normally. If a channel needs additional Python packages, use a desktop build that includes them or a standalone nanobot installation.
@@ -115,5 +115,3 @@ Starting in 0.5.1, nanobot does not read, move or delete old JSONL files. If you
 - **Shared sessions removed:** `agents.defaults.unifiedSession` is no longer supported and is ignored.
 
 </details>
-
-For contributor details on the update protocol, see [Update protocol](./update-protocol.md).

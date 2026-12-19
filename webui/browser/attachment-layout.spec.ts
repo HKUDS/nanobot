@@ -9,7 +9,6 @@ async function openAttachments(page: Page, width = 1024, theme = "light", locale
   await page.addInitScript((language) => localStorage.setItem("nanobot.locale", language), locale);
   await page.goto("/browser/fixture.html?case=attachments");
   await expect(page.getByRole("region", { name: "Assistant mixed attachments" }).locator("img")).toHaveCount(3);
-  // The root element does not necessarily exist during addInitScript.
   await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), theme === "dark");
   expect(await page.locator("html").evaluate((element) => element.classList.contains("dark"))).toBe(theme === "dark");
   const brightness = await page.locator("body").evaluate((element) => {
@@ -152,7 +151,6 @@ for (const width of [1024, 360]) {
           const card = region.locator("[data-file-attachment]");
           await expect(card.getByText(status, { exact: true })).toBeVisible();
           await expectFileDetails(page, card, filename, width, status);
-          // A replay placeholder has no download capability until it has a URL.
           await expect(region.getByRole("link")).toHaveCount(0);
         }
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

@@ -1,9 +1,3 @@
-"""WebUI transcription envelope handling.
-
-The WebSocket channel owns transport and subscription fan-out. This module owns
-the WebUI-specific audio transcription action carried over that socket.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -24,7 +18,6 @@ async def webui_transcription_event(
     *,
     config_path: Path | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    """Return the WS event name and payload for one WebUI transcription request."""
     request_id = envelope.get("request_id")
     valid_request_id = (
         isinstance(request_id, str)

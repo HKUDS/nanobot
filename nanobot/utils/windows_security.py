@@ -1,5 +1,3 @@
-"""Create Windows objects with permissions for the account, not the token's default owner."""
-
 from __future__ import annotations
 
 import ctypes
@@ -29,9 +27,9 @@ def account_security(template: str) -> Generator[SecurityAttributes]:
     security.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
         wintypes.LPCWSTR, word, ctypes.POINTER(ptr), ctypes.POINTER(word),
     ]
-    token = wintypes.HANDLE(-4)  # GetCurrentProcessToken() pseudo-handle; no CloseHandle.
+    token = wintypes.HANDLE(-4)
     size = word()
-    security.GetTokenInformation(token, 1, None, 0, ctypes.byref(size))  # TokenUser
+    security.GetTokenInformation(token, 1, None, 0, ctypes.byref(size))
     if not size.value:
         raise ctypes.WinError(ctypes.get_last_error())
     user = ctypes.create_string_buffer(size.value)
@@ -57,9 +55,8 @@ def account_security(template: str) -> Generator[SecurityAttributes]:
 def create_account_directory(path: Path) -> None:
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.CreateDirectoryW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(SecurityAttributes)]
-    # Like mkdir(0o700), but inherited file/directory ACEs name the actual user even under UAC.
     with account_security("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;{sid})") as security:
         if not kernel.CreateDirectoryW(str(path), ctypes.byref(security)):
             error = ctypes.get_last_error()
-            if error != 183 or not path.is_dir():  # ERROR_ALREADY_EXISTS from a concurrent creator
+            if error != 183 or not path.is_dir():
                 raise ctypes.WinError(error)

@@ -207,7 +207,6 @@ class TestMessageToolSuppressLogic:
         async def send(message):
             sent.append(message)
             if len(sent) == 1:
-                # Even channels without public IDs have a new owner after a follow-up.
                 metadata = {INBOUND_META_TURN_ID: "follow-up"} if followup_reply == "tool" else {}
                 pending.put_nowait(InboundMessage("feishu", "user", "chat", "Next?", metadata=metadata))
 
@@ -265,7 +264,6 @@ class TestMessageToolSuppressLogic:
         assert [(e.outcome, e.failure_kind, e.failure_error_kind) for e in completed] == [
             ("failed", "model", error_kind),
         ]
-        # The WebSocket coordinator projects the lifecycle completion; other channels get the routed event.
         routed = [loop.bus.outbound.get_nowait() for _ in range(loop.bus.outbound_size)]
         terminal = [m.event for m in routed if isinstance(m.event, TurnFailureNotice | TurnEndEvent)]
         if channel == "websocket":

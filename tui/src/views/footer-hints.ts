@@ -34,7 +34,6 @@ export function contextualFooterHints(
   return footerHints(hintsFor(mode, width), theme)
 }
 
-/** Latest measured request's context-window occupancy. */
 export function footerTelemetry(
   contextTokens: number | null,
   contextWindowTokens: number | null,

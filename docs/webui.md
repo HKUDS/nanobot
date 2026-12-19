@@ -4,7 +4,7 @@
 
 The WebUI is nanobot's browser workbench. It is included with `nanobot-ai` and shares the same gateway, settings, and saved conversations as the terminal UI (TUI).
 
-For a visual tour, see the [README feature gallery](../README.md#-webui).
+The chat interface draws inspiration from [agent-chat-ui](https://github.com/langchain-ai/agent-chat-ui).
 
 ## Open the WebUI
 

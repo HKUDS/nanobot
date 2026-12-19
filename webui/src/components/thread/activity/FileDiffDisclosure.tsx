@@ -14,8 +14,6 @@ import { DiffSyntaxHighlight } from "./DiffSyntaxHighlight";
 const INITIAL_VISIBLE_DIFF_LINES = 160;
 const HighlightedDiff = memo(DiffSyntaxHighlight);
 
-// Inspect only enough hunk lines to choose the default. Parsing and highlighting
-// belong to the open body, never to a summary or a closed disclosure.
 function exceedsDiffLineLimit(text: string): boolean {
   const start = text.indexOf("@@ ");
   if (start < 0) return false;
@@ -33,7 +31,6 @@ interface DiffProps {
   onOpenFilePreview?: (path: string) => void;
 }
 
-/** Shared disclosure preference state machine for inline & card file diffs. */
 export function useFileDiffDisclosure(
   diff: UIFileDiff | undefined,
   displayMode: FileEditDisplayMode,
@@ -52,8 +49,6 @@ export function useFileDiffDisclosure(
     [displayMode, diff?.text, diff?.truncated],
   );
   const startsCollapsed = displayMode === "collapsed_diff" || large;
-  // Choose the default on the first patch (or preference change). Growing past
-  // the large-patch threshold mustn't fold a diff someone is already reading.
   if (available && choice?.mode !== displayMode) {
     setChoice({ mode: displayMode, open: !startsCollapsed });
   }
@@ -67,8 +62,6 @@ export function useFileDiffDisclosure(
   return { id, available, open, closing, toggle, release };
 }
 
-// Snapshot/replay can deliver a fresh diff object with identical text. Keep
-// the parsed hunks (and Pierre's render inputs) stable in that case.
 export const FileDiffBody = memo(function FileDiffBody({
   text,
   truncated,

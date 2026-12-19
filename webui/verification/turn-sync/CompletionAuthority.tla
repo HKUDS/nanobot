@@ -1,10 +1,5 @@
 ----------------------- MODULE CompletionAuthority -----------------------
 EXTENDS Naturals, FiniteSets
-\* Local algebra of ClientRunLedger.completeTurns, not a transcript controller.
-\* One arbitrary focus ledger; the other chat is a two-open-turn + anonymous
-\* sentinel. The transition's syntactic frame is restricted to focus.
-\* Completion fact and requested coverage are inputs; coverage admission is
-\* owned by the transcript, exercised separately in CacheHandoff.
 Chats == {1,2}
 Turns == {1,2}
 VARIABLES focus, ledger, original, buffer, originalBuffer, completed, coverage,

@@ -7,7 +7,6 @@ export const MarkdownCodeContext = createContext({
 });
 const ScopeContext = createContext<object | null>(null);
 
-// Context invalidates resource effects even through memoized Markdown fences.
 export function DiagramScope({ identity, children }: { identity: string | null; children: ReactNode }) {
   const scope = useMemo(() => ({ identity }), [identity]);
   return <ScopeContext.Provider value={scope}>{children}</ScopeContext.Provider>;

@@ -73,7 +73,6 @@ from nanobot.utils.helpers import safe_filename
 from nanobot.utils.logging_bridge import redirect_lib_logging
 
 TYPING_NOTICE_TIMEOUT_MS = 30_000
-# Must stay below TYPING_NOTICE_TIMEOUT_MS so the indicator doesn't expire mid-processing.
 TYPING_KEEPALIVE_INTERVAL_MS = 20_000
 MATRIX_HTML_FORMAT = "org.matrix.custom.html"
 _ATTACH_MARKER = "[attachment: {}]"
@@ -92,8 +91,6 @@ MatrixMediaEvent: TypeAlias = RoomMessageMedia | RoomEncryptedMedia
 
 
 class _MatrixCallbackRegistrar(Protocol):
-    """Runtime callback surface whose upstream stubs reject valid filtered handlers."""
-
     def add_event_callback(self, callback: Callable[..., Any], event_filter: Any) -> None: ...
     def add_to_device_callback(
         self,
@@ -104,7 +101,7 @@ class _MatrixCallbackRegistrar(Protocol):
 
 
 class _MediaTooLargeError(Exception):
-    """Raised when an inbound Matrix media download exceeds the configured cap."""
+    pass
 
 MATRIX_MARKDOWN = create_markdown(
     renderer=HTMLRenderer(escape=True, allow_harmful_protocols=("mxc://",)),
@@ -195,17 +192,6 @@ def _unmask_mxc_image_sources(cleaned_html: str) -> str:
 
 @dataclass
 class _StreamBuf:
-    """
-    Represents a buffer for managing LLM response stream data.
-
-    :ivar text: Stores the text content of the buffer.
-    :type text: str
-    :ivar event_id: Identifier for the associated event. None indicates no
-        specific event association.
-    :type event_id: str | None
-    :ivar last_edit: Timestamp of the most recent edit to the buffer.
-    :type last_edit: float
-    """
     text: str = ""
     event_id: str | None = None
     last_edit: float = 0.0
@@ -213,15 +199,11 @@ class _StreamBuf:
 
 @dataclass(frozen=True)
 class _SasVerificationRequest:
-    """An allowed Element verification request awaiting SAS completion."""
-
     sender: str
     device_id: str
     timestamp_ms: int
 
 
-# Listen-mode transcript bounds: hard caps on the per-room buffer of unheard
-# messages (RuntimeContextBlock content must be bounded and delimited).
 _LISTEN_BUFFER_MAX_MESSAGES = 30
 _LISTEN_BUFFER_MAX_CHARS = 6000
 _LISTEN_LINE_MAX_CHARS = 500
@@ -248,24 +230,6 @@ def _build_matrix_text_content(
     event_id: str | None = None,
     thread_relates_to: dict[str, object] | None = None,
 ) -> dict[str, object]:
-    """
-    Constructs and returns a dictionary representing the matrix text content with optional
-    HTML formatting and reference to an existing event for replacement. This function is
-    primarily used to create content payloads compatible with the Matrix messaging protocol.
-
-    :param text: The plain text content to include in the message.
-    :type text: str
-    :param event_id: Optional ID of the event to replace. If provided, the function will
-        include information indicating that the message is a replacement of the specified
-        event.
-    :type event_id: str | None
-    :param thread_relates_to: Optional Matrix thread relation metadata. For edits this is
-        stored in ``m.new_content`` so the replacement remains in the same thread.
-    :type thread_relates_to: dict[str, object] | None
-    :return: A dictionary containing the matrix text content, potentially enriched with
-        HTML formatting and replacement metadata if applicable.
-    :rtype: dict[str, object]
-    """
     content: dict[str, object] = {"msgtype": "m.text", "body": text, "m.mentions": {}}
     if html := _render_markdown_html(text):
         content["format"] = MATRIX_HTML_FORMAT
@@ -281,6 +245,7 @@ def _build_matrix_text_content(
             "event_id": event_id,
         }
         if thread_relates_to:
+            # The outer relation targets the original event, not the thread root.
             new_content["m.relates_to"] = thread_relates_to
     elif thread_relates_to:
         content["m.relates_to"] = thread_relates_to
@@ -314,16 +279,12 @@ class MatrixConfig(Base):
     group_allow_from: list[str] = Field(default_factory=list)
     allow_room_mentions: bool = False
     reply_to_message: bool = True
-    # Per-room policy overrides keyed by room id, e.g. {"!abc:matrix.org": "mention"}.
-    # Rooms not listed fall back to `group_policy` (issue #6286).
     group_policy_overrides: dict[str, MatrixGroupPolicy] = Field(default_factory=dict)
     streaming: bool = False
     use_proxy: bool = False
 
 
 class MatrixChannel(BaseChannel):
-    """Matrix (Element) channel using long-polling sync."""
-
     name = "matrix"
     display_name = "Matrix"
     uses_shared_proxy = True
@@ -368,7 +329,6 @@ class MatrixChannel(BaseChannel):
 
 
     async def start(self) -> None:
-        """Start Matrix client and begin sync loop."""
         self._running = True
         self._started_at_ms = int(time.time() * 1000)
         redirect_lib_logging("nio", level="WARNING")
@@ -377,7 +337,6 @@ class MatrixChannel(BaseChannel):
         self.store_path.mkdir(parents=True, exist_ok=True)
         self.session_path = self.store_path / "session.json"
 
-        # Replace ':' with '_' to produce a Windows-safe filename
         safe_store_name = self.config.user_id.replace(":", "_") + f"_{self.config.device_id}.db"
 
         self.client = AsyncClient(
@@ -451,12 +410,10 @@ class MatrixChannel(BaseChannel):
         return self.client
 
     def _callback_registrar(self) -> _MatrixCallbackRegistrar:
-        # matrix-nio's callback annotations do not model filtered subtype or
-        # async handlers, although the runtime API supports both.
+        # matrix-nio accepts filtered subtype and async callbacks that its annotations reject.
         return cast(_MatrixCallbackRegistrar, self._require_client())
 
     async def stop(self) -> None:
-        """Stop the Matrix channel with graceful sync shutdown."""
         self._running = False
         for room_id in list(self._typing_tasks):
             await self._stop_typing_keepalive(room_id, clear_typing=False)
@@ -512,7 +469,6 @@ class MatrixChannel(BaseChannel):
         *, filename: str, mime: str, size_bytes: int,
         mxc_url: str, encryption_info: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Build Matrix content payload for an uploaded file/image/audio/video."""
         prefix = mime.split("/")[0]
         msgtype = {"image": "m.image", "audio": "m.audio", "video": "m.video"}.get(prefix, "m.file")
         content: dict[str, Any] = {
@@ -627,7 +583,6 @@ class MatrixChannel(BaseChannel):
         return None
 
     async def send(self, msg: OutboundMessage) -> None:
-        """Send outbound content; clear typing for non-progress messages."""
         if isinstance(msg.event, ContextCompactionEvent) and not (
             msg.event.notify or self.show_compaction_notices
         ):
@@ -905,8 +860,6 @@ class MatrixChannel(BaseChannel):
                 self._sas_verification_requests.pop(transaction_id, None)
                 self.logger.info("Matrix SAS verification finished with {}", sender)
 
-        # Ready is deliberately ignored: this channel does not initiate verification.
-
     async def _handle_key_verification_event(
         self,
         event: KeyVerificationEvent | UnknownToDeviceEvent,
@@ -1004,9 +957,8 @@ class MatrixChannel(BaseChannel):
 
     async def _on_sync_error(self, response: SyncError) -> None:
         self._log_response_error("sync", response)
+        # nio can retry sync with invalid credentials every two seconds indefinitely (#1851).
         if self._is_fatal_auth_response(response):
-            # Auth errors won't recover by retry; stop the sync loop instead of
-            # spamming the homeserver every 2s (#1851).
             self.logger.error("Authentication failed irrecoverably; stopping sync loop")
             self._running = False
             if self.client:
@@ -1014,13 +966,8 @@ class MatrixChannel(BaseChannel):
                     self.client.stop_sync_forever()
 
     async def _join_room_safe(self, room_id: str) -> bool:
-        """Join a room, sending a non-empty POST body.
-
-        nio's ``Api.join()`` produces a POST with no body. Some homeservers
-        (notably Continuwuity) reject empty bodies with ``M_BAD_JSON``.
-        Sending ``"{}"`` satisfies both strict and lenient servers.
-        """
         client = self._require_client()
+        # Continuwuity rejects nio's empty join body with M_BAD_JSON but accepts {}.
         method, path = Api.join(client.access_token, room_id)
         try:
             resp = cast(
@@ -1041,14 +988,7 @@ class MatrixChannel(BaseChannel):
         return True
 
     async def _on_sync_invite_fallback(self, response: SyncResponse) -> None:
-        """Safety net: join pending invites that the event callback may have missed.
-
-        Some homeservers (e.g. Continuwuity) deliver each invite only once.
-        If ``_on_room_invite`` fires but the join fails, the sync token
-        advances and the invite is never re-delivered. This callback inspects
-        the same ``SyncResponse`` for pending invites and joins them, acting
-        as a fallback alongside the event-based callback.
-        """
+        # Continuwuity can stop delivering an invite after sync advances, even if joining failed.
         if not response.rooms or not response.rooms.invite:
             return
         for room_id, invite_info in response.rooms.invite.items():
@@ -1074,7 +1014,6 @@ class MatrixChannel(BaseChannel):
                 self.logger.debug("typing failed for {}: {}", room_id, response)
 
     async def _start_typing_keepalive(self, room_id: str) -> None:
-        """Start periodic typing refresh (spec-recommended keepalive)."""
         await self._stop_typing_keepalive(room_id, clear_typing=False)
         await self._set_typing(room_id, True)
         if not self._running:
@@ -1138,12 +1077,7 @@ class MatrixChannel(BaseChannel):
         )
 
     def _is_pre_startup_event(self, event: RoomMessage) -> bool:
-        """Skip events that landed in the timeline before this process started.
-
-        Matrix sync replays the room timeline on each startup/restart; without
-        this filter old messages would be re-handled as if they were fresh
-        (#3553).
-        """
+        # Initial sync replays room history after restart and can trigger duplicate replies (#3553).
         ts = getattr(event, "server_timestamp", None)
         return isinstance(ts, int) and ts < self._started_at_ms
 
@@ -1450,12 +1384,6 @@ class MatrixChannel(BaseChannel):
         return attachment, _ATTACH_MARKER.format(path)
 
     def _base_metadata(self, room: MatrixRoom, event: RoomMessage) -> dict[str, Any]:
-        """Build common metadata for text and media handlers.
-
-        ``message_id`` mirrors the Matrix event id so the agent loop and
-        message tool can round-trip a reply target the same way Telegram and
-        Discord do. ``event_id`` is kept for Matrix-specific callers.
-        """
         meta: dict[str, Any] = {"room": getattr(room, "display_name", room.room_id)}
         if isinstance(eid := getattr(event, "event_id", None), str) and eid:
             meta["event_id"] = eid

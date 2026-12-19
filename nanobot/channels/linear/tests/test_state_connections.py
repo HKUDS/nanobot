@@ -13,7 +13,6 @@ def connections(monkeypatch):
 
     def track(*args, **kwargs):
         connection = connect(*args, **kwargs)
-        # Keep references so GC cannot hide a missing explicit close.
         opened.append(connection)
         return connection
 

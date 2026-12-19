@@ -135,7 +135,6 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
             await asyncio.wait_for(child_done.wait(), timeout=5.0)
             await asyncio.wait_for(parent_wakeup.wait(), timeout=5.0)
 
-            # Wait until child settles, outbound transcript delivery completes, and parent wakeup finishes.
             parent_thread_events: list[dict[str, Any]] = []
             for _ in range(50):
                 resp = await gateway.http.dispatch(
@@ -165,7 +164,6 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
                             break
                 await asyncio.sleep(0.05)
 
-            # Parent replay after background subagent wakeup must NOT render the internal announce as a user bubble.
             assert any("Parent ok." in str(ev.get("text", "")) for ev in parent_thread_events)
             assert not any("[Subagent 'Drafted Summary'" in str(ev.get("text", "")) for ev in parent_thread_events)
 
@@ -181,8 +179,6 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
             assert task["elapsed_seconds"] >= 0
             assert task["result"] == "Summary complete."
 
-            # Before promotion: hidden from /api/sessions and rejected on direct HTTP & WS access,
-            # while the parent-scoped subagent history endpoint returns the child's persisted thread.
             sub_thread_resp = await gateway.http.dispatch(
                 connection,
                 Request(f"/api/sessions/{parent_key}/subagents/{task_id}/webui-thread", headers),
@@ -192,7 +188,6 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
             assert any("Draft summary" in str(ev.get("text", "")) for ev in sub_thread_payload.get("events", []))
             assert any("Summary complete." in str(ev.get("text", "")) for ev in sub_thread_payload.get("events", []))
 
-            # Non-owner parent cannot inspect another parent's subagent thread.
             other_thread_resp = await gateway.http.dispatch(
                 connection,
                 Request(f"/api/sessions/websocket:other-parent/subagents/{task_id}/webui-thread", headers),
@@ -210,7 +205,6 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
             )
             assert thread_resp is not None and thread_resp.status_code == 404
 
-            # Private child rejected on WebSocket attach and fork_chat.
             sent_events: list[dict[str, Any]] = []
 
             async def capture_send(_conn: Any, event: str, **fields: Any) -> None:
@@ -230,7 +224,6 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
             assert sent_events[-1]["event"] == "error"
             assert sent_events[-1]["detail"] == "invalid fork source or index"
 
-            # Promote via WebUI mutation.
             promo_result = await gateway.http.dispatch_webui_mutation(
                 ws_conn,
                 "subagent.promote",
@@ -241,7 +234,6 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
             assert promo_result.result["chat_id"] == child_chat_id
             assert promo_result.result["task"]["promoted"] is True
 
-            # After promotion: appears in /api/sessions with its renamed title, parent_session_key & parent_handle.
             list_resp2 = await gateway.http.dispatch(connection, Request("/api/sessions", headers))
             assert list_resp2 is not None and list_resp2.status_code == 200
             sessions_by_key = {s["key"]: s for s in json.loads(list_resp2.body)["sessions"]}
@@ -250,7 +242,6 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
             assert sessions_by_key[child_key]["parent_session_key"] == parent_key
             assert sessions_by_key[child_key]["parent_handle"] == parent_handle.name
 
-            # Direct HTTP thread read now succeeds and includes initial prompt!
             thread_resp2 = await gateway.http.dispatch(
                 connection, Request(f"/api/sessions/{child_key}/webui-thread", headers),
             )
@@ -258,7 +249,6 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
             thread_payload = json.loads(thread_resp2.body)
             assert any("Draft summary" in str(ev.get("text", "")) for ev in thread_payload.get("events", []))
 
-            # Cancelling an already-promoted task via mutation returns 409.
             cancel_promoted = await gateway.http.dispatch_webui_mutation(
                 ws_conn,
                 "subagent.cancel",
@@ -309,7 +299,6 @@ async def test_webui_subagents_bounds_only_terminal_scheduled_history(
         child("promoted", 2, "done", promoted=True)
         child("queued", 3, "queued")
         child("running", 4, "running")
-        # Write oldest last so session update order cannot substitute for task creation order.
         terminal = ("done", "incomplete", "error", "cancelled", "interrupted")
         for i in range(29, 4, -1):
             child(f"check-{i}", i, terminal[i % len(terminal)])
@@ -389,7 +378,6 @@ async def test_webui_delete_parent_session_with_72_subagents_succeeds(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Deleting a parent chat with 72 background subagents must not overflow SessionState's queue (500)."""
     monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path / "data")
     bus = MessageBus()
     started = 0
@@ -550,7 +538,6 @@ async def test_webui_subagent_trace_detail_route_respects_parent_ownership(
         trace_event = next(e for e in sub_events if e.get("kind") == "progress" and e.get("trace_detail"))
         ref = trace_event["trace_detail"]["ref"]
 
-        # Parent-scoped subagent trace-detail route succeeds for unpromoted private child session.
         detail_resp = await gateway.http.dispatch(
             connection,
             Request(
@@ -563,14 +550,12 @@ async def test_webui_subagent_trace_detail_route_respects_parent_ownership(
         assert detail_payload["message_id"] == trace_event["projection_id"]
         assert detail_payload["events"][0]["text"] == big_trace
 
-        # Direct child session trace-detail route stays private (404) before promotion.
         direct_resp = await gateway.http.dispatch(
             connection,
             Request(f"/api/sessions/{child_key}/webui-thread/trace-detail?ref={ref}", headers),
         )
         assert direct_resp is not None and direct_resp.status_code == 404
 
-        # Non-owner parent cannot read another parent's subagent trace detail.
         other_resp = await gateway.http.dispatch(
             connection,
             Request(

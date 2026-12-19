@@ -1,5 +1,3 @@
-"""Codex catalog guidance and the model-visible budget for a single root turn."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -19,7 +17,6 @@ def timestamp(value: datetime) -> str:
 
 @dataclass(slots=True)
 class TurnClock:
-    # A renewal moves the model's deadline, never the runtime's actual limits.
     anchor: datetime = field(default_factory=lambda: utc_now())
 
     def deadline(self, budget: TurnBudget, now: datetime) -> datetime:
@@ -72,7 +69,6 @@ class PersistentMode:
             sections.append(self.budget.instructions)
         tools: list[dict[str, Any]] = body.get("tools") or []
         names = {tool.get("name") for tool in tools}
-        # Resolve catalog tool references against this request, including tool-free finalization.
         message = "message" if "message" in names else "a reply to the user"
         guidance = (
             "\n\n".join(sections)
@@ -83,9 +79,8 @@ class PersistentMode:
         )
         if guidance:
             guidance += "\nStay within the user's request and existing permissions. Use only the tools available here."
+            # A changing deadline in top-level instructions would invalidate WebSocket continuation.
             body["instructions"] = "\n\n".join(filter(None, (body.get("instructions"), guidance)))
-        # Changing top-level instructions invalidates WebSocket continuation. Keep
-        # the policy stable and append only the latest turn's timing information.
         reading = timestamp(now)
         if self.budget:
             deadline = timestamp(clock.deadline(self.budget, now))

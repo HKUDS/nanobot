@@ -4,8 +4,6 @@ import { usePageVisibility } from "@/hooks/usePageVisibility";
 import { readPairReturn } from "@/lib/remote-pair-return";
 import { needsRemoteSetup, readRemoteInstances, readSelectedRemote, readRecentRemotes, rememberSelectedRemote, rememberRecentRemote, remoteAction, validateRemoteConnection, type RemoteConnection, type RemoteDirectory, type SelectedRemote } from "@/lib/remote-instances";
 
-// Never silently evict a view containing drafts or unfinished attachments.
-// Tunnels are shared across browser tabs, so only explicit disconnect closes one.
 export const MAX_HOST_VIEWS = 3;
 export interface HostFrame {
   connection: RemoteConnection;
@@ -70,7 +68,6 @@ export function useHostSessions() {
     publish();
   }, [publish]);
   const local = useCallback(() => { cancel(); select(null); }, [cancel, select]);
-  // A notification may reveal its existing view, never reconnect a host.
   const reveal = useCallback((id: string) => {
     const frame = cache.current.get(id);
     if (!frame?.loaded || frame.offline) return false;
@@ -80,8 +77,6 @@ export function useHostSessions() {
   const applyDirectory = useCallback((next: RemoteDirectory) => {
     directoryRef.current = next;
     setDirectory(next); setDirectoryError(false);
-    // Names are metadata, not a new host session. Keep iframe URLs, drafts,
-    // selection and connection state intact when this or another tab renames.
     let changed = false;
     for (const profile of next.profiles) {
       const frame = cache.current.get(profile.id);
@@ -118,7 +113,6 @@ export function useHostSessions() {
       if (mounted.current) applyDirectory(next);
       return Promise.resolve(next);
     }
-    // Visibility affects observation, never the shared transport's lifetime.
     if (document.visibilityState === "hidden") ids = [];
     const generation = directoryGeneration.current;
     const pendingRead = directoryRead.current;
@@ -135,8 +129,6 @@ export function useHostSessions() {
         const changed = (!!profile?.gateway_id && profile.gateway_id !== frame.connection.gateway_id)
           || (!!profile?.view_id && profile.view_id !== frame.connection.view_id);
         const connected = !!profile?.connected && !changed;
-        // Missing connections and changed identities are authoritative, not a
-        // transient probe failure. A cached probe must not count twice.
         if (connected) frame.failures = 0;
         else if (!profile?.gateway_id || changed || needsRemoteSetup(profile.connection_error || "")) frame.failures = 2;
         else if (profile.health_check !== frame.healthCheck) frame.failures += 1;
@@ -184,6 +176,7 @@ export function useHostSessions() {
     const attempt = epoch.current;
     const wanted = () => mounted.current && attempt === epoch.current && stillWanted();
     const warm = cache.current.get(id);
+    // Let the user choose what to close. An idle view can still hold drafts and attachments.
     if (!warm && cache.current.size >= MAX_HOST_VIEWS) {
       setFailure({ id, code: "view_limit" });
       throw new Error("view_limit");
@@ -195,8 +188,6 @@ export function useHostSessions() {
     let openingFrame = warm?.loaded ? undefined : warm;
     try {
       if (warm?.loaded && !warm.offline) {
-        // A retained view may have spent hours unobserved. Check its identity
-        // before reusing it, without reloading the iframe or reconnecting SSH.
         const next = await readDirectory([id], wanted);
         if (!wanted()) return;
         const profile = next.profiles.find((item) => item.id === id);
@@ -209,11 +200,8 @@ export function useHostSessions() {
         publish();
       }
       const connection = validateRemoteConnection(await remoteAction<RemoteConnection>(client, "connect", { id }));
-      // Reads started before or during this mutation describe the old tunnel.
       directoryGeneration.current += 1;
       if (!wanted()) {
-        // A cancelled SSH request can finish later. Never switch away from the
-        // latest choice or close its tunnel, which another tab may already use.
         return;
       }
       let frame = cache.current.get(id);
@@ -233,8 +221,6 @@ export function useHostSessions() {
           const timer = window.setTimeout(() => {
             waiter.current = null;
             reject(new Error("view_load_failed"));
-          // Cold remote bundles can take several SSH round trips. Keep the
-          // current host usable and cancellable while giving them time to load.
           }, 60_000);
           waiter.current = { id, finish: (ready) => { window.clearTimeout(timer); resolve(ready); } };
         });
@@ -248,8 +234,6 @@ export function useHostSessions() {
         throw reason;
       }
     } finally {
-      // Cancelled/failed cold pages contain no user work. Don't let them use up
-      // the view budget; a newer attempt for this host owns its transport now.
       if (openingFrame && !openingFrame.loaded && cache.current.get(id) === openingFrame
         && (attempt === epoch.current || pendingRef.current?.id !== id)) {
         cache.current.delete(id);
@@ -265,11 +249,10 @@ export function useHostSessions() {
     if (frame) { frame.loaded = true; publish(); }
     if (waiter.current?.id === id) { waiter.current.finish(true); waiter.current = null; }
   }, [publish]);
+  // Tunnels are shared across tabs. Switching hosts must not disconnect the previous one.
   const closeConnection = useCallback(async (id: string, action: "disconnect" | "remove") => {
     directoryGeneration.current += 1;
     if (pendingRef.current?.id === id) cancel();
-    // The backend owns the transaction. In particular, a failed Forget must
-    // leave the connection and its browser view intact for a safe retry.
     const next = await remoteAction<RemoteDirectory>(client, action, { id });
     directoryGeneration.current += 1;
     if (!mounted.current) return;
@@ -345,7 +328,6 @@ export function useHostSessions() {
       window.removeEventListener("pageshow", wake);
     };
   }, [healthTargets, observing, pageVisible, pending?.id, readDirectory, selected?.id]);
-  // Only the display name is speculative; retain iframe identity, health and persisted host selection.
   const display = useMemo(() => {
     if (!namePreview) return { directory, selected, frames, pending };
     const group = directory?.profiles.find(profile => profile.id === namePreview.id)?.instance_id;

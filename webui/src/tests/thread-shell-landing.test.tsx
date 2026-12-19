@@ -226,7 +226,6 @@ describe("ThreadShell", () => {
   });
 
   it("clears previous thread while loading, replaces skeleton with empty hero when no visible rows remain, and keeps cached messages visible", async () => {
-    // Clears previous thread immediately while next session loads.
     {
       const client = makeClient();
       let resolveChatB: ((value: { ok: boolean; status: number; json: () => Promise<unknown> }) => void) | null = null;
@@ -264,7 +263,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Replaces initial history skeleton with empty composer when empty or system-only.
     for (const systemOnly of [false, true]) {
       let resolveHistory!: (response: Response) => void;
       vi.mocked(fetch).mockImplementation((input) => String(input).includes("/webui-thread")
@@ -284,7 +282,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Keeps cached messages visible while the first history revalidation is pending.
     const cachedClient = makeClient();
     cachedClient.threadCache.set("websocket:cached-topic", transcriptFromSimpleMessages([
       { role: "assistant", content: "Cached answer" },

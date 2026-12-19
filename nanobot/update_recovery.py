@@ -1,8 +1,4 @@
-"""nanobot standalone recovery launcher, protocol 1.
-
-Copied outside the installed package before an update. Uses only the standard
-library and delegates to the exact saved worker, never imports a broken nanobot.
-"""
+"""nanobot standalone recovery launcher, protocol 1."""
 
 from __future__ import annotations
 
@@ -25,9 +21,6 @@ def main() -> None:
         parser.error("Use the complete saved update ID")
     if args.yes and not args.repair:
         parser.error("--yes requires --repair")
-    # This launcher is staged beside the installation journals. Preserve that
-    # gateway's HOME for the frozen worker's job binding, locks and restarts,
-    # even when the operator invokes the command from their ordinary terminal.
     root = Path(__file__).resolve().parent
     worker_env = dict(os.environ, HOME=str(root.parent.parent), USERPROFILE=str(root.parent.parent))
     matches = [path for path in root.glob(f"*/jobs/{args.job}") if path.is_dir() and not path.is_symlink()]

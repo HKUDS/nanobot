@@ -10,7 +10,6 @@ from nanobot.security.network import validate_url_target
 
 
 def _fake_resolve(host: str, results: list[str]):
-    """Return a getaddrinfo mock that maps the given host to fake IP results."""
     def _resolver(hostname, port, family=0, type_=0):
         if hostname == host:
             return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", (ip, 0)) for ip in results]
@@ -25,7 +24,6 @@ def test_onboard_backfill_workspace_restriction_and_env_only_runtime(tmp_path, m
     from nanobot.cli.commands import app
     from nanobot.cli.runtime_config import _load_runtime_config
 
-    # Onboard refresh backfills missing channel fields without importing channel runtimes
     backfill_dir = tmp_path / "backfill"
     backfill_dir.mkdir()
     config_path = backfill_dir / "config.json"
@@ -63,7 +61,6 @@ def test_onboard_backfill_workspace_restriction_and_env_only_runtime(tmp_path, m
     saved = json.loads(config_path.read_text(encoding="utf-8"))
     assert saved["channels"]["qq"]["msgFormat"] == "plain"
 
-    # Workspace restriction defaults survive onboard and --refresh across existing configs and env overrides
     cases = [
         (None, None, True),
         (None, False, False),
@@ -89,7 +86,6 @@ def test_onboard_backfill_workspace_restriction_and_env_only_runtime(tmp_path, m
             assert json.loads(path.read_text(encoding="utf-8"))["tools"]["restrictToWorkspace"] is restricted, ctx
             assert load_config(path).tools.restrict_to_workspace is restricted, ctx
 
-    # Environment-only runtime keeps its permissions without onboarding or creating config.json
     env_dir = tmp_path / "env_only"
     env_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -128,7 +124,6 @@ def test_save_preserves_only_explicit_heartbeat_switch_for_import(tmp_path, enab
     path = tmp_path / "config.json"
     old = {"gateway": {"heartbeat": {"enabled": enabled, "intervalS": 5}}}
     path.write_text(json.dumps(old), encoding="utf-8")
-    # Saving a rebuilt config must not silently turn a pending import back on.
     save_config(Config(), path)
     saved = json.loads(path.read_text(encoding="utf-8"))["gateway"]
     if enabled is None:
@@ -139,7 +134,6 @@ def test_save_preserves_only_explicit_heartbeat_switch_for_import(tmp_path, enab
 
 
 def test_security_and_webui_tool_config_defaults_aliases_and_ssrf_reset(tmp_path) -> None:
-    # SSRF whitelist resets when a subsequent config is empty
     whitelisted = tmp_path / "whitelisted.json"
     whitelisted.write_text(
         json.dumps({"tools": {"ssrfWhitelist": ["100.64.0.0/10"]}}),
@@ -158,14 +152,12 @@ def test_security_and_webui_tool_config_defaults_aliases_and_ssrf_reset(tmp_path
         ok, _ = validate_url_target("http://ts.local/api")
         assert not ok
 
-    # Defaults for WebUI local service access (enabled) and remote package install (disabled)
     empty_tools = tmp_path / "empty_tools.json"
     empty_tools.write_text(json.dumps({"tools": {}}), encoding="utf-8")
     default_cfg = load_config(empty_tools)
     assert default_cfg.tools.webui_allow_local_service_access is True
     assert default_cfg.tools.webui_allow_remote_package_install is False
 
-    # Legacy local preview access alias
     legacy_preview = tmp_path / "legacy_preview.json"
     legacy_preview.write_text(
         json.dumps({"tools": {"allowLocalPreviewAccess": False}}),
@@ -173,7 +165,6 @@ def test_security_and_webui_tool_config_defaults_aliases_and_ssrf_reset(tmp_path
     )
     assert load_config(legacy_preview).tools.webui_allow_local_service_access is False
 
-    # Remote package install camelCase and snake_case aliases
     camel_path = tmp_path / "camel.json"
     camel_path.write_text(
         json.dumps({"tools": {"webuiAllowRemotePackageInstall": True}}),

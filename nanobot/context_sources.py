@@ -1,5 +1,3 @@
-"""Compact file-use facts captured at source boundaries, not prompt-retention claims."""
-
 from __future__ import annotations
 
 from collections.abc import Generator
@@ -30,7 +28,6 @@ class PromptSource:
 @dataclass(frozen=True)
 class PromptSourcesEvent(AgentEvent):
     sources: tuple[PromptSource, ...]
-    # None means no rebuild; an empty tuple is a rebuilt prompt with no sources.
     system_sources: tuple[PromptSource, ...] | None = None
 
 
@@ -59,7 +56,6 @@ _system_source: ContextVar[bool] = ContextVar("context_system_source", default=F
 
 @contextmanager
 def capture_sources() -> Generator[SourceCapture]:
-    """Observe builder reads in one run, including its prompt worker tasks."""
     capture = SourceCapture()
     token = _sources.set(capture)
     try:
@@ -70,9 +66,7 @@ def capture_sources() -> Generator[SourceCapture]:
 
 @contextmanager
 def system_source_scope() -> Generator[None]:
-    """Capture a replacement snapshot of the system prompt's file sources."""
     if (capture := _sources.get()) is not None:
-        # Compaction can rebuild the prompt before a request; keep the latest build.
         capture.system_sources = []
     token = _system_source.set(True)
     try:
@@ -82,7 +76,6 @@ def system_source_scope() -> Generator[None]:
 
 
 def drain_system_sources() -> PromptSourcesEvent | None:
-    """Take a committed prompt rebuild without consuming pending turn sources."""
     capture = _sources.get()
     return capture.drain_system() if capture is not None else None
 
@@ -91,12 +84,10 @@ def record_source(path: Path, content: str, *, loaded: bool = True) -> None:
     if (capture := _sources.get()) is not None:
         sources = capture.system_sources if _system_source.get() else capture.sources
         if sources is not None:
-            # Keep parsing and token estimation out of prompt construction.
             sources.append(PromptSource(path, content, loaded))
 
 
 def parse_source_receipt(value: object) -> SourceReceipt | None:
-    """Validate one persisted file-read fact at the display history boundary."""
     if not isinstance(value, dict):
         return None
     source = cast(dict[str, object], value)

@@ -1,16 +1,3 @@
-"""Lightweight WebSocket test client for integration testing the nanobot WebSocket channel.
-
-Provides an async ``WsTestClient`` class and token-issuance helpers that
-integration tests can import and use directly::
-
-    from nanobot.channels.websocket.tests.ws_test_client import WsTestClient
-
-    async with WsTestClient("ws://127.0.0.1:8765/", client_id="t") as c:
-        ready = await c.recv_ready()
-        await c.send_text("hello")
-        msg = await c.recv_message()
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -39,8 +26,6 @@ class _HttpConnection:
 
 
 class InProcessHttpChannel(WebSocketChannel):
-    """Exercise gateway HTTP dispatch without booting a socket per route test."""
-
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._test_stop_event = asyncio.Event()
@@ -77,8 +62,6 @@ async def _in_process_http_get(
 
 @dataclass
 class WsMessage:
-    """A parsed message received from the WebSocket server."""
-
     event: str
     raw: dict[str, Any] = field(repr=False)
 
@@ -113,16 +96,6 @@ class WsMessage:
 
 
 class WsTestClient:
-    """Async WebSocket test client with helper methods for common operations.
-
-    Usage::
-
-        async with WsTestClient("ws://127.0.0.1:8765/", client_id="tester") as client:
-            ready = await client.recv_ready()
-            await client.send_text("hello")
-            msg = await client.recv_message(timeout=5.0)
-    """
-
     def __init__(
         self,
         uri: str,
@@ -174,35 +147,29 @@ class WsTestClient:
 
 
     async def recv_raw(self, timeout: float = 10.0) -> dict[str, Any]:
-        """Receive and parse one raw JSON message with timeout."""
         raw = await asyncio.wait_for(self.ws.recv(), timeout=timeout)
         return json.loads(raw)
 
     async def recv(self, timeout: float = 10.0) -> WsMessage:
-        """Receive one message, returning a WsMessage wrapper."""
         data = await self.recv_raw(timeout)
         return WsMessage(event=data.get("event", ""), raw=data)
 
     async def recv_ready(self, timeout: float = 5.0) -> WsMessage:
-        """Receive and validate the 'ready' event."""
         msg = await self.recv(timeout)
         assert msg.event == "ready", f"Expected 'ready' event, got '{msg.event}'"
         return msg
 
     async def recv_message(self, timeout: float = 10.0) -> WsMessage:
-        """Receive and validate a 'message' event."""
         msg = await self.recv(timeout)
         assert msg.event == "message", f"Expected 'message' event, got '{msg.event}'"
         return msg
 
     async def recv_delta(self, timeout: float = 10.0) -> WsMessage:
-        """Receive and validate a 'delta' event."""
         msg = await self.recv(timeout)
         assert msg.event == "delta", f"Expected 'delta' event, got '{msg.event}'"
         return msg
 
     async def collect_stream(self, timeout: float = 10.0) -> list[WsMessage]:
-        """Collect all deltas and the final stream_end into a list."""
         messages: list[WsMessage] = []
         while True:
             msg = await self.recv(timeout)
@@ -212,16 +179,13 @@ class WsTestClient:
         return messages
 
     async def recv_n(self, n: int, timeout: float = 10.0) -> list[WsMessage]:
-        """Receive exactly *n* messages."""
         return [await self.recv(timeout) for _ in range(n)]
 
 
     async def send_text(self, text: str) -> None:
-        """Send a plain text frame."""
         await self.ws.send(text)
 
     async def send_json(self, data: dict[str, Any]) -> None:
-        """Send a JSON frame."""
         await self.ws.send(json.dumps(data, ensure_ascii=False))
 
 
@@ -234,7 +198,6 @@ async def http_get(
     url: str,
     headers: dict[str, str] | list[tuple[str, str]] | None = None,
 ) -> httpx.Response:
-    """GET a local test server without loading an unused TLS trust store."""
     request = httpx.Request("GET", url, headers=headers or {})
     channel = _IN_PROCESS_HTTP_CHANNELS.get(request.url.port)
     if channel is not None:
@@ -261,10 +224,6 @@ async def issue_token(
     issue_path: str = "/auth/token",
     secret: str = "",
 ) -> tuple[dict[str, Any] | None, int]:
-    """Request a short-lived token from the token-issue HTTP endpoint.
-
-    Returns ``(parsed_json_or_None, status_code)``.
-    """
     url = f"http://{host}:{port}{issue_path}"
     headers: dict[str, str] = {}
     if secret:
@@ -284,7 +243,6 @@ async def issue_token_ok(
     issue_path: str = "/auth/token",
     secret: str = "",
 ) -> str:
-    """Request a token, asserting success, and return the token string."""
     (data, status) = await issue_token(host, port, issue_path, secret)
     assert status == 200, f"Token issue failed with status {status}"
     assert data is not None

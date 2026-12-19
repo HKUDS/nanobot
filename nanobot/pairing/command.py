@@ -1,5 +1,3 @@
-"""User-facing results of the /pairing command."""
-
 import time
 from collections.abc import Callable
 
@@ -28,7 +26,6 @@ def pairing_command_lines(
             )
         return result
 
-    # A store failure is not an invalid code, nor a successful mutation.
     try:
         if sub == "approve":
             if len(parts) < 2:

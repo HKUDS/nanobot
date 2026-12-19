@@ -1,16 +1,3 @@
-"""Reproduction test for HKUDS/nanobot#4302.
-
-This test starts a real FastMCP streamable-http server in a child process,
-lets its idle timeout kill the session, and then exercises nanobot's MCP
-reconnect path.  The bug being reproduced is a gateway crash caused by
-improper cleanup of the old ``streamable_http_client`` async generator during
-reconnect / shutdown.
-
-Run:
-
-    pytest tests/agent/test_mcp_reconnect_crash.py -v
-"""
-
 import asyncio
 import multiprocessing
 import socket
@@ -26,8 +13,6 @@ from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.config.schema import MCPServerConfig
 from nanobot.security import network as security_network
 
-# Leave enough headroom for reconnect handshakes on slower CI hosts; each test
-# still waits beyond this deadline explicitly before exercising recovery.
 _IDLE_TIMEOUT_SECONDS = 1.0
 _IDLE_EXPIRY_GRACE_SECONDS = 0.5
 _TOOL_TIMEOUT_SECONDS = 10
@@ -40,11 +25,6 @@ def _free_port() -> int:
 
 
 def _run_mcp_server(port: int, ready_event: multiprocessing.Event) -> None:
-    """FastMCP server target for ``multiprocessing.Process``.
-
-    The server exposes a single ``greet`` tool and terminates idle sessions
-    after ``_IDLE_TIMEOUT_SECONDS``.
-    """
     import uvicorn
     from mcp.server.fastmcp import FastMCP
     from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
@@ -55,7 +35,6 @@ def _run_mcp_server(port: int, ready_event: multiprocessing.Event) -> None:
 
     @mcp.tool()
     def greet(name: str = "World") -> str:  # noqa: N802
-        """Greet someone."""
         return f"Hello, {name}!"
 
     mcp._session_manager = StreamableHTTPSessionManager(
@@ -69,9 +48,6 @@ def _run_mcp_server(port: int, ready_event: multiprocessing.Event) -> None:
     app = mcp.streamable_http_app()
 
     async def without_notification_stream(scope: Scope, receive: Receive, send: Send) -> None:
-        # A standalone GET stream keeps a session active in MCP SDK 1.30+.
-        # This fixture needs a genuinely idle session: decline the optional
-        # notification stream, but keep real POST/DELETE and lifespan handling.
         if scope["type"] == "http" and scope["method"] == "GET":
             await Response(status_code=405, headers={"Allow": "POST, DELETE"})(scope, receive, send)
         else:
@@ -99,7 +75,6 @@ async def _wait_for_server(url: str, timeout: float = 10.0) -> bool:
 
 @pytest.fixture(scope="module")
 def mcp_server_url():
-    """Start the idle-timeout MCP server and yield its URL."""
     ctx = multiprocessing.get_context("spawn")
     port = _free_port()
     ready_event = ctx.Event()
@@ -133,7 +108,6 @@ def _make_provider(*, mcp_servers: dict) -> tuple[MCPProvider, ToolRegistry]:
 
 @pytest.fixture(autouse=True)
 def allow_loopback_mcp_urls(monkeypatch: pytest.MonkeyPatch):
-    """The repro server runs on 127.0.0.1; allow nanobot to talk to it."""
     class TestPinnedDNSAsyncTransport(security_network.PinnedDNSAsyncTransport):
         _resolver_lock = asyncio.Lock()
 

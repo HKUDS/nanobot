@@ -44,7 +44,6 @@ class Session {
     if (this.views.size) return this.updateWatch();
     this.unwatch?.();
     this.unwatch = undefined;
-    // A returning pane must not wait for a stale read. Cancellation belongs to the session.
     this.request = undefined;
     this.dirty = true;
   }
@@ -102,7 +101,6 @@ class Session {
     }
     if (this.scheduled) return;
     this.scheduled = true;
-    // Coalesce changes across panes and Strict Mode subscription replays.
     void Promise.resolve().then(() => {
       this.scheduled = false;
       void this.read();
@@ -123,14 +121,12 @@ class Session {
       const before = new Set(this.snapshot.tasks);
       const { tasks } = await this.host.read(token, this.key);
       if (this.request !== request) return;
-      // The list is a bounded snapshot. Preserve newer observations made during this read.
       const ids = new Set(tasks.map(task => task.task_id));
       const current = this.snapshot.tasks;
       const retained = current.filter(task => ids.has(task.task_id) || !before.has(task));
       const base = retained.length === current.length ? current : Object.freeze(retained);
       this.publish(mergeSubagentTasks(base, tasks, this.host.now));
     } catch {
-      // Keep the last snapshot and allow subsequent refreshes to retry.
       if (this.request === request) this.dirty = true;
     } finally {
       if (this.request === request) {
@@ -144,7 +140,6 @@ class Session {
   }
 }
 
-/** One owner per authenticated client. Views declare demand, not transcript subscriptions. */
 export class ClientSubagentTasks {
   private readonly sessions = new Map<string, Session>();
 

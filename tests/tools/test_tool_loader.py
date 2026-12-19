@@ -50,7 +50,6 @@ def test_tool_discovery_and_loader_wiring(tmp_path):
     from nanobot.agent.tools.shell import ExecToolConfig
     from nanobot.config.schema import ToolsConfig
 
-    # 1. Discovery finds concrete tools and excludes abstract, MCP, and private classes
     discovered = ToolLoader().discover()
     class_names = {cls.__name__ for cls in discovered}
     for expected in (
@@ -63,7 +62,6 @@ def test_tool_discovery_and_loader_wiring(tmp_path):
     for cls in discovered:
         assert not cls.__name__.startswith("_")
 
-    # 2. Loader registers exec with real ToolsConfig and wires shared ExecSessionManager
     manager = ExecSessionManager()
     ctx = ToolContext(
         config=ToolsConfig(),
@@ -83,7 +81,6 @@ def test_tool_discovery_and_loader_wiring(tmp_path):
     definition_names = {d["function"]["name"] for d in registry.get_definitions()}
     assert "exec_session" in definition_names and "write_stdin" not in definition_names
 
-    # 3. Loader preserves caller-supplied tool instance
     custom_tool = ReadFileTool(workspace=tmp_path / "custom-root")
     reg_custom = ToolRegistry()
     reg_custom.register(custom_tool)
@@ -93,7 +90,6 @@ def test_tool_discovery_and_loader_wiring(tmp_path):
     assert reg_custom.get("read_file") is custom_tool
     assert "read_file" not in reg_custom_names
 
-    # 4. Loader registers full builtin set when dependencies are provided
     mock_config = MagicMock()
     mock_config.exec = ExecToolConfig(max_runtime=60)
     mock_config.restrict_to_workspace = False
@@ -153,10 +149,8 @@ async def test_builtin_tool_config_enablement_and_factories():
     from nanobot.agent.tools.web import WebFetchTool, WebSearchTool, WebToolsConfig
     from nanobot.config.schema import ProviderConfig, ProvidersConfig, ToolsConfig
 
-    # Message
     assert isinstance(MessageTool.create(ToolContext(config=MagicMock(), workspace="/tmp", bus=MagicMock())), MessageTool)
 
-    # Cron
     assert CronTool.enabled(ToolContext(config=MagicMock(), workspace="/tmp", cron_service=None)) is False
     cron_ctx = ToolContext(
         config=MagicMock(), workspace="/tmp", cron_service=MagicMock(), timezone="Asia/Shanghai",
@@ -164,7 +158,6 @@ async def test_builtin_tool_config_enablement_and_factories():
     assert CronTool.enabled(cron_ctx) is True
     assert isinstance(CronTool.create(cron_ctx), CronTool)
 
-    # Exec
     assert ExecTool.config_cls() is ExecToolConfig and ExecTool.config_key == "exec"
     exec_cfg = MagicMock()
     exec_cfg.exec.enable = True
@@ -184,7 +177,6 @@ async def test_builtin_tool_config_enablement_and_factories():
     for name in ("max_runtime", "timeout"):
         assert real_exec.parameters["properties"][name]["maximum"] == 900
 
-    # Web search & fetch
     assert WebSearchTool.config_key == "web" and WebSearchTool.config_cls() is WebToolsConfig
     assert WebFetchTool.config_key == "web" and WebFetchTool.config_cls() is WebToolsConfig
     web_cfg = MagicMock()
@@ -200,7 +192,6 @@ async def test_builtin_tool_config_enablement_and_factories():
     web_cfg.web.enable = False
     assert WebSearchTool.enabled(web_ctx) is False
 
-    # Image generation
     assert ImageGenerationTool.config_key == "image_generation"
     assert ImageGenerationTool.config_cls() is ImageGenerationToolConfig
     img_cfg = MagicMock()
@@ -216,7 +207,6 @@ async def test_builtin_tool_config_enablement_and_factories():
     img_cfg.image_generation.enabled = False
     assert ImageGenerationTool.enabled(img_ctx) is False
 
-    # Only the host's snapshot capability controls availability, not old profile flags.
     config = ToolsConfig.model_validate({"my": {"enable": False}, "learnAboutRuntime": {"enable": False}})
     assert not LearnAboutRuntimeTool.enabled(ToolContext(config=config, workspace="/tmp"))
     ctx = ToolContext(config=config, workspace="/tmp", runtime_control=MagicMock())

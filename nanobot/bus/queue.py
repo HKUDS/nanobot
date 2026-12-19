@@ -16,17 +16,6 @@ EventHandler = Callable[[AgentEvent], Awaitable[None] | None]
 
 
 class MessageBus:
-    """
-    Async message bus that decouples chat channels from the agent core.
-
-    Channels push messages to the inbound queue. Core operations publish text,
-    media, or typed events to the same routed outbound queue, independently of
-    whether an LLM produced them. Channel adapters own their wire projection.
-
-    Local subscribers are awaited by ``publish``; channel delivery is queued by
-    ``publish_event``. Local state transitions never wait for network sends.
-    """
-
     def __init__(self, *, admission: RuntimeAdmission | None = None):
         self.admission = admission if admission is not None else RuntimeAdmission()
         self.inbound: asyncio.Queue[InboundMessage] = asyncio.Queue()
@@ -36,17 +25,13 @@ class MessageBus:
         self.prepare_outbound: Callable[[OutboundMessage], OutboundMessage] | None = None
 
     async def publish_inbound(self, msg: InboundMessage) -> None:
-        """Publish a message from a channel to the agent."""
         self.admission.check()
-        # This queue is unbounded. Admission and enqueue must not yield apart.
         self.inbound.put_nowait(msg)
 
     async def consume_inbound(self) -> InboundMessage:
-        """Consume the next inbound message (blocks until available)."""
         return await self.inbound.get()
 
     async def publish_outbound(self, msg: OutboundMessage) -> None:
-        """Let channel delivery prepare and record its envelope before queue acceptance."""
         if self.prepare_outbound is not None:
             msg = self.prepare_outbound(msg)
         await self.outbound.put(msg)
@@ -59,33 +44,23 @@ class MessageBus:
         chat_id: str,
         metadata: Mapping[str, Any] | None = None,
     ) -> None:
-        """Queue a typed event using the existing outbound delivery contract.
-
-        The bus transports event values without inspecting their fields. Known
-        events retain their text fallback; channel adapters decide how to render
-        or ignore events they receive.
-        """
         await self.publish_outbound(outbound_message_for_event(
             channel=channel, chat_id=chat_id, event=event, metadata=metadata,
         ))
 
     async def consume_outbound(self) -> OutboundMessage:
-        """Consume the next outbound message (blocks until available)."""
         return await self.outbound.get()
 
     @property
     def inbound_size(self) -> int:
-        """Number of pending inbound messages."""
         return self.inbound.qsize()
 
     @property
     def outbound_size(self) -> int:
-        """Number of pending outbound messages."""
         return self.outbound.qsize()
 
     @property
     def has_pending_events(self) -> bool:
-        """Scheduled local subscribers may still start agent background work."""
         return bool(self._pending)
 
     @overload
@@ -104,11 +79,6 @@ class MessageBus:
         handler: Callable[..., Awaitable[None] | None],
         event_type: type[AgentEvent] | None = None,
     ) -> Callable[[], None]:
-        """Connect an ordered, awaited handler; return its idempotent disconnect.
-
-        The overloads bind handler and event type. The erased callable exists
-        only at this heterogeneous dispatch boundary, behind the type filter.
-        """
         active = True
 
         def entry(event: AgentEvent) -> Awaitable[None] | None:
@@ -126,7 +96,6 @@ class MessageBus:
         return _unsubscribe
 
     async def publish(self, event: AgentEvent) -> None:
-        """Await local subscribers in registration order, without channel delivery."""
         for handler in list(self._handlers):
             try:
                 result = handler(event)
@@ -136,12 +105,6 @@ class MessageBus:
                 logger.exception("event handler failed for {}", type(event).__name__)
 
     def publish_nowait(self, event: AgentEvent) -> asyncio.Task[None] | None:
-        """Schedule local dispatch, retaining it until completion.
-
-        Unlike ``publish``, the caller does not wait for handlers. This does not
-        turn individual handlers into independent workers or change their order.
-        Separate publications may interleave; this is not a global event FIFO.
-        """
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -153,7 +116,6 @@ class MessageBus:
         return task
 
     async def drain(self) -> None:
-        """Finish scheduled dispatches after producers stop, before disconnecting."""
         while self._pending:
             pending = tuple(self._pending)
             await asyncio.gather(*pending, return_exceptions=True)

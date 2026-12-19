@@ -1,12 +1,5 @@
 ------------------------- MODULE UsageLifecycle -------------------------
 EXTENDS Naturals, FiniteSets, Sequences, TLC
-\* Per-chat server/ledger composition, plus dynamic selected vs actually mounted
-\* transcript and separate reconnect/own-read continuations. H/R captures are an
-\* independent-producer OVERAPPROXIMATION: concrete sharing/abort is partitioned
-\* into SharedRequests, not asserted equivalent. A counterexample needs mapping.
-\* Full pages contain all bounded persisted IDs; no fragment-gap bridging proof.
-\* useNanobotStream starts fetchLatestWebuiThread before client.onTranscript,
-\* so selected alone does not imply hasTranscript.
 CONSTANTS NChats, NTurns, MaxOutages, MaxSwitches
 Chats == 1..NChats
 Turns == 1..NTurns
@@ -120,7 +113,6 @@ Process(c,r,accepted) ==
         backgroundWhole == r = "R" /\ canCache /\ idle /\ ~hasOwner
         whole == ownerWhole \/ backgroundWhole
         adopt == backgroundWhole \/ (ownerWhole /\ accepted /\ ~q.pending /\ canApply)
-        \* Fresh full pages settle explicit IDs independently of content adoption.
         nextOpen == l.open \ completed
         nextClock == IF adopt \/ l.latest \in completed THEN 0 ELSE l.clock
         nextAnon == IF adopt THEN FALSE ELSE l.anonymous
@@ -175,7 +167,6 @@ TypeOK ==
                      /\ ledger[c].fenced \subseteq Turns /\ ledger[c].latest \in Turns \cup {0}
                      /\ ledger[c].clock \in Turns \cup {0}
                      /\ ledger[c].generation \in 0..(NTurns+MaxOutages)
-\* Every processed full page contributes explicit IDs, even if cache admission fails.
 RawExplicitCompletionsSettle == \A c \in Chats : ledger[c].learned \cap ledger[c].open = {}
 ExplicitCompletionsSettle == RawExplicitCompletionsSettle
 NoOlderCompletionClearsNewer == safe.collateral

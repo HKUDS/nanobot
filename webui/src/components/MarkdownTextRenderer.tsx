@@ -70,7 +70,6 @@ interface MarkdownTextRendererProps {
   preserveStreamingLayout?: boolean;
   streamingBlur?: boolean;
   onOpenFilePreview?: (path: string) => void;
-  /** Read-only documents must not load embedded resources or use chat routing. */
   documentPath?: string;
 }
 
@@ -335,11 +334,10 @@ function remarkSafeHtmlSubset() {
   };
 }
 
-// CommonMark also emits a code node at EOF without a closing fence. Mark only
-// a real closing delimiter, while its code body is still on the compiler stack.
 const remarkClosedMermaidFences: Plugin<[], Root> = function () {
   const data = this.data();
   (data.fromMarkdownExtensions ??= []).push({ enter: {
+    // CommonMark also emits a code node for an unclosed fence at EOF.
     codeFencedFenceSequence() {
       const code = this.stack.at(-2);
       if (code?.type === "code" && code.lang?.toLowerCase() === "mermaid") {
@@ -374,13 +372,11 @@ function loadMathPlugin(): Promise<MathPlugin> {
   });
 }
 
-// Remend mistakes math comparisons like `j<i` for incomplete HTML and truncates
-// the remaining text. HTML is handled by remarkSafeHtmlSubset, not raw rendering.
+// Remend mistakes comparisons like j<i for incomplete HTML and truncates the rest of the formula.
 const REMEND_OPTIONS = { htmlTags: false } as const;
 const DIRECT_LINKS = { enabled: false } as const;
 const SAFE_MARKDOWN_PROTOCOL = /^(https?|ircs?|mailto|xmpp)$/i;
 
-/** Preserve react-markdown's URL policy when rendering through Streamdown. */
 const safeMarkdownUrl: NonNullable<StreamdownProps["urlTransform"]> = (url) => {
   const colon = url.indexOf(":");
   const questionMark = url.indexOf("?");
@@ -448,7 +444,6 @@ function DocumentLink({ href, path, onOpen, children }: {
   onOpen?: (path: string) => void;
   children: ReactNode;
 }) {
-  // Fragment-only links must not replace the application's hash route.
   if (!href || href.startsWith("#")) return <>{children}</>;
   if (/^(https?:\/\/|mailto:)/i.test(href)) {
     return <WebLink href={href} className="text-content-link underline underline-offset-2">{children}</WebLink>;
@@ -457,8 +452,6 @@ function DocumentLink({ href, path, onOpen, children }: {
   let target = href.split(/[?#]/, 1)[0];
   try { target = decodeURIComponent(target); } catch { return <>{children}</>; }
   if (!target) return <>{children}</>;
-  // Resolve against the document, not the WebUI origin or the project root.
-  // The gateway still resolves and authorizes the resulting path.
   const resolved = /^[\\/]|^[a-z]:[\\/]/i.test(target)
     ? target : `${splitFilePath(path).directory}${target}`;
   return <FileReferenceChip path={nodeText(children) || target} previewPath={resolved}
@@ -518,8 +511,6 @@ function inlineLinkPreviewFromListItem(item: ListItem): InlineLinkPreview | null
 function remarkInlineLinkPreviews() {
   return (tree: Root) => {
     function visit(node: Nodes) {
-      // Only the syntax tree knows both the whole item and its list's numbering.
-      // Never infer a preview by flattening rendered descendants.
       if (node.type === "list" && !node.ordered) {
         for (const item of node.children) {
           const link = inlineLinkPreviewFromListItem(item);
@@ -838,8 +829,6 @@ export default function MarkdownTextRenderer({
         }
         return <span className={spanClassName} {...props}>{spanChildren}</span>;
       },
-      // Streamdown decorates emphasis with spans by default. Preserve native
-      // semantics for accessibility and predictable typography.
       strong: animatedBlock("strong"),
       em: animatedBlock("em"),
       del: animatedBlock("del"),
@@ -1026,7 +1015,6 @@ export default function MarkdownTextRenderer({
         className,
       )}
     >
-      {/* Repair follows generation, independently of the preserved layout mode. */}
       {preparedSource}
     </Streamdown>
     </MarkdownCodeContext.Provider>

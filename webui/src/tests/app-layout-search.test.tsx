@@ -117,7 +117,6 @@ describe("App layout", () => {
       );
       expect(createChatSpy).not.toHaveBeenCalled();
 
-      // Blocks navigation shortcuts while Search dialog is open; Cmd/Ctrl+K toggles Search closed.
       fireEvent.keyDown(window, { key: "k", metaKey: true });
       expect(await screen.findByRole("dialog", { name: "Search" })).toBeInTheDocument();
       const hashBeforeShortcut = window.location.hash;
@@ -131,7 +130,6 @@ describe("App layout", () => {
       );
     }
 
-    // Blocks global shortcuts through open modal dialogs and Remote Connections management surface.
     await resetAppScenario();
     {
       requestMutationSpy.mockResolvedValue({ hosts: [], files: [], incomplete: false });

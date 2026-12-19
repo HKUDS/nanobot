@@ -1,5 +1,3 @@
-"""Native isolation at the public exec boundary, using synthetic canaries only."""
-
 import os
 import re
 import shlex

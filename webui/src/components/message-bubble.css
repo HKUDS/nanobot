@@ -73,14 +73,12 @@
   --user-message-sheet-bg-2: hsl(0 0% 21%);
 }
 
-/* Generous invisible fold-edge hit zone without stealing readable text selection. */
 .user-message-toggle::before {
   content: "";
   position: absolute;
   inset: -0.5rem 0 -0.5rem;
 }
 
-/* Clip above the fold without isolating the upper sheet's shadow from the tab. */
 .user-message-toggle[aria-expanded="false"] {
   clip-path: inset(0 -16px -40px);
 }
@@ -142,12 +140,10 @@
   box-shadow: none;
 }
 
-/* Cast one shadow around the paper and its tab, not across their join. */
 .user-message-toggle[aria-expanded="false"]:not([data-temporary="true"]) {
   filter: drop-shadow(0 2px 3px hsl(var(--composer-shadow-color) / 0.1));
 }
 
-/* With the paper stack hidden, the tab joins the message surface itself. */
 .user-message-toggle[aria-expanded="true"] {
   z-index: 2;
 }
@@ -171,7 +167,6 @@
   color: hsl(var(--foreground) / 0.72);
 }
 
-/* Cover the paper edge even at fractional zoom and mid-transition. */
 .user-message-pull-tab::before {
   content: "";
   position: absolute;
@@ -196,7 +191,6 @@
   white-space: nowrap;
 }
 
-/* Touch / no-hover devices show the concise label directly in the compact pull-tab. */
 @media (hover: none) {
   .user-message-pull-tab {
     padding-inline: 0.625rem 0.5rem;
@@ -209,7 +203,6 @@
   }
 }
 
-/* Tactile hover unfolding tendency on hover-capable devices: stacked sheets fan downward & pull-tab unfurls label. */
 @media (hover: hover) {
   .user-message-toggle:hover .user-message-stack-sheet-first {
     border-color: hsl(var(--foreground) / 0.18);
@@ -277,7 +270,6 @@
   }
 }
 
-/* Keyboard focus mirrors the reveal cleanly without gating on pointer hover. */
 :where(:root:not([data-focus-modality="pointer"])) .user-message-toggle:focus-visible .user-message-pull-tab {
   padding-inline: 0.625rem 0.5rem;
   color: hsl(var(--foreground));

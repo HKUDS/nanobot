@@ -1,10 +1,3 @@
-"""Wire parsing and error classification for the WhatsApp Agent Platform.
-
-Everything in this module is a pure function over untrusted response data. The
-runtime calls it at the boundary so the rest of the channel works with concrete
-types, matching nanobot's "type dynamic boundaries at the edge" constraint.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -13,12 +6,11 @@ from typing import Any, Literal, cast
 from nanobot.security.network import validate_url_target
 
 API_BASE = "https://api.whatsapp.com/agent/v1"
-# Bump only alongside a deliberate protocol change; sent as a header on polls.
 USER_AGENT = "nanobot-whatsapp-agent"
 
 TEXT_MAX_CHARS = 4096
 
-# Per-method rolling-window limits from the Developer Manual, section 6.
+# The Agent Platform counts each method separately over a rolling 60 seconds (Developer Manual §6).
 RATE_LIMITS = {
     "messages": 12,
     "statuses": 12,
@@ -26,7 +18,6 @@ RATE_LIMITS = {
     "media": 12,
 }
 
-# error.code values that carry a specific recovery contract.
 CODE_INVALID_TOKEN = 100
 CODE_RATE_LIMITED = 130429
 CODE_NOT_ACCEPTED = 131016
@@ -64,7 +55,6 @@ ACCEPTED_UPLOAD_MIME = {
     "application/octet-stream",
 }
 
-# MIME aliases the platform normalizes to a canonical accepted type.
 _MIME_ALIASES = {
     "audio/x-m4a": "audio/mp4",
     "audio/x-hx-aac-adts": "audio/aac",
@@ -85,8 +75,6 @@ MessageKind = Literal[
 
 @dataclass(frozen=True)
 class InboundMedia:
-    """Media handle attached to an inbound message."""
-
     media_id: str
     mime_type: str
     sha256_base64: str = ""
@@ -97,32 +85,25 @@ class InboundMedia:
 
 @dataclass(frozen=True)
 class InboundMessage:
-    """One inbound WhatsApp message, normalized for the agent pipeline."""
-
     wamid: str
     sender: str
     timestamp: int | None
     kind: MessageKind
     text: str = ""
     media: InboundMedia | None = None
-    # Reply context: the quoted wamid and its author (``user:`` or ``agent:``).
     context_id: str = ""
     context_from: str = ""
-    # Reaction payload (receive-only).
     reaction_to: str = ""
     reaction_emoji: str = ""
     raw: dict[str, Any] = field(default_factory=dict)
 
     @property
     def is_user_authored(self) -> bool:
-        """Whether the creator, rather than the agent, sent this message."""
         return self.sender.startswith("user:")
 
 
 @dataclass(frozen=True)
 class InboundStatus:
-    """A delivery or read receipt for a previously sent message."""
-
     wamid: str
     status: str
     recipient: str
@@ -131,8 +112,6 @@ class InboundStatus:
 
 @dataclass(frozen=True)
 class PollBatch:
-    """One parsed ``GET /updates`` response."""
-
     messages: list[InboundMessage]
     statuses: list[InboundStatus]
     next_offset: int | None
@@ -140,29 +119,19 @@ class PollBatch:
 
 @dataclass(frozen=True)
 class APIError:
-    """Classified failure from any Agent Platform endpoint."""
-
     status_code: int
     code: int
     message: str
     details: str
     fbtrace_id: str
-    # Media endpoints share 400/100 between an invalid token, an unknown or
-    # expired media id, and a length cap, so a 400 there is not treated as an
-    # authentication failure.
     media_endpoint: bool = False
 
     @property
     def invalid_token(self) -> bool:
-        """Whether the response means the token was rotated or revoked.
-
-        A malformed or missing ``Authorization`` header yields 401/190. A token
-        that is present but not valid yields 400/100 — the API deliberately does
-        not use 401 for that case. That heuristic is scoped to endpoints without
-        media, where 400/100 has no other common cause.
-        """
         if self.status_code == 401:
             return True
+        # An invalid token can produce 400/100 instead of 401. Media endpoints also use
+        # 400/100 for unknown or expired media IDs, so it cannot establish auth failure there.
         if self.media_endpoint:
             return False
         return (
@@ -173,15 +142,13 @@ class APIError:
 
     @property
     def _is_length_rejection(self) -> bool:
-        """400/100 is also used for over-length text, captions, and bad media ids."""
         if self.status_code not in (400, 404):
             return False
-        # The manual sets ``message`` to the bare field name for a length cap.
+        # For length violations the platform reports just the offending field name.
         return self.message.strip() in {"text.body", "text", "caption", "body"}
 
     @property
     def poll_replaced(self) -> bool:
-        """Another process opened a newer poll for this agent."""
         return self.status_code == 409 or self.code == CODE_POLL_REPLACED
 
     @property
@@ -190,17 +157,11 @@ class APIError:
 
     @property
     def retryable(self) -> bool:
-        """Whether an unchanged retry can succeed.
-
-        ``503``/``131016`` means the message was not accepted for delivery, so
-        resending is safe. A plain ``500`` may or may not have been delivered,
-        so it is deliberately excluded from automatic retries.
-        """
+        # 503/131016 confirms non-delivery. A plain 500 can follow a successful send.
         return self.rate_limited or self.code == CODE_NOT_ACCEPTED
 
     @property
     def ambiguous(self) -> bool:
-        """Whether the outcome cannot be determined and a retry may duplicate."""
         return self.status_code >= 500 and not self.retryable
 
     def __str__(self) -> str:
@@ -213,16 +174,14 @@ class APIError:
 
 
 class WhatsAppAgentError(Exception):
-    """Base class for channel-owned failures."""
+    pass
 
 
 class WhatsAppAgentAuthError(WhatsAppAgentError):
-    """The API token was rejected; retrying cannot succeed."""
+    pass
 
 
 class WhatsAppAgentAPIError(WhatsAppAgentError):
-    """A classified non-auth API failure."""
-
     def __init__(self, error: APIError) -> None:
         super().__init__(str(error))
         self.error = error
@@ -234,7 +193,6 @@ def classify_error(
     *,
     media_endpoint: bool = False,
 ) -> APIError:
-    """Extract the structured error from a non-2xx response body."""
     body = _as_dict(payload) or {}
     error = _as_dict(body.get("error")) or {}
     raw_code = error.get("code")
@@ -257,12 +215,6 @@ def classify_error(
 
 
 def parse_poll_batch(payload: Any) -> PollBatch:
-    """Parse a 200 ``GET /updates`` body.
-
-    The API guarantees exactly one entry and one change, but the parser still
-    reads defensively: a shape change must degrade to "no messages" rather than
-    crash the poll loop.
-    """
     if not isinstance(payload, dict):
         return PollBatch([], [], None)
 
@@ -301,7 +253,6 @@ def _change_values(payload: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def parse_message(raw: Any) -> InboundMessage | None:
-    """Parse one inbound message object."""
     message = _as_dict(raw)
     if message is None:
         return None
@@ -323,7 +274,7 @@ def parse_message(raw: Any) -> InboundMessage | None:
         reaction = _as_dict(message.get("reaction"))
         if reaction is not None:
             reaction_to = _text(reaction.get("message_id"))
-            # An empty emoji means the reaction was removed.
+            # An empty emoji reports a removed reaction.
             reaction_emoji = _text(reaction.get("emoji"))
     elif kind in {"image", "audio", "video", "document", "sticker"}:
         media = _parse_media(kind, message.get(kind))
@@ -332,7 +283,6 @@ def parse_message(raw: Any) -> InboundMessage | None:
     context_from = ""
     context = _as_dict(message.get("context"))
     if context is not None:
-        # Inbound uses ``id``; outbound quoting uses ``message_id``.
         context_id = _text(context.get("id"))
         context_from = _text(context.get("from"))
 
@@ -369,7 +319,6 @@ def _parse_media(kind: str, payload: Any) -> InboundMedia | None:
 
 
 def parse_status(raw: Any) -> InboundStatus | None:
-    """Parse one delivery or read receipt."""
     receipt = _as_dict(raw)
     if receipt is None:
         return None
@@ -386,13 +335,11 @@ def parse_status(raw: Any) -> InboundStatus | None:
 
 
 def normalize_mime(mime_type: str) -> str:
-    """Strip parameters and apply platform aliases."""
     base = mime_type.partition(";")[0].strip().lower()
     return _MIME_ALIASES.get(base, base)
 
 
 def media_limit_for(kind: str) -> int:
-    """Return the upload size cap for a message kind."""
     if kind == "sticker":
         return MEDIA_LIMITS["sticker"]
     if kind == "image":
@@ -401,7 +348,6 @@ def media_limit_for(kind: str) -> int:
 
 
 def outbound_kind_for_mime(mime_type: str) -> MessageKind:
-    """Map a detected MIME type to the sendable message kind."""
     mime = normalize_mime(mime_type)
     if mime == "image/webp":
         return "sticker"
@@ -415,11 +361,6 @@ def outbound_kind_for_mime(mime_type: str) -> MessageKind:
 
 
 def quote_safe_url(url: str) -> tuple[bool, str]:
-    """Validate an API-returned media URL before fetching it.
-
-    The URL arrives from the platform, but it is still an untrusted redirect
-    target, so it passes through the shared SSRF guard before any request.
-    """
     if not url:
         return False, "empty URL"
     return validate_url_target(url)

@@ -29,7 +29,6 @@ function storePreference(key: string, value: Preference | null) {
   } catch { /* Browser preferences must not block sending. */ }
 }
 
-/** Browser-only choices; the ordinary send is the only gateway persistence boundary. */
 export function useSessionModelOptions({ sessionKey, preset, settings, open, disabled, storedValue }: {
   sessionKey: string | null;
   preset: string;
@@ -99,7 +98,6 @@ export function useSessionModelOptions({ sessionKey, preset, settings, open, dis
     [allowsEffortOverride, model, payload, savedEfforts],
   );
   const catalogAvailable = isCatalogAvailable(payload);
-  // The popover renders its contents before it starts the lazy catalog request.
   const effortsPending = canLoadCatalog && allowsEffortOverride && (loading || (!payload && !failed));
   const effortsFailed = canLoadCatalog && allowsEffortOverride && failed && !loading && !catalogAvailable;
   const select = useCallback((options: SessionModelOptions) => {
@@ -114,11 +112,9 @@ export function useSessionModelOptions({ sessionKey, preset, settings, open, dis
     const targetChoice = entries.current.get(targetKey) ?? readPreference(targetKey);
     if (!targetChoice) remember(targetKey, { preset, options: sentValue });
     remember(key, null);
-    // A completed draft must not be resurrected by a reload before the debounce fires.
     flush();
   }, [enabled, flush, host, key, preset, remember, sessionKey]);
 
-  // The Gateway owns persisted options. Omission preserves them; null fields explicitly clear them.
   const sendValue = useCallback(() => enabled ? localOptions : undefined, [enabled, localOptions]);
   const data = useMemo(
     () => enabled && currentCapability

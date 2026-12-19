@@ -1,9 +1,3 @@
-"""Read package-manager intent without changing its receipt or exposing source URLs.
-
-These facts supplement an installation-bound update plan. They do not authorize an
-installer: the owning manager still resolves its full settings and dependencies.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -30,8 +24,6 @@ def _source(url: str | None) -> Source:
 
 
 class ManagerPolicy(ReleaseRecord):
-    """Credential-free summary; the receipt hash binds the complete private record."""
-
     manager: Literal["uv", "pipx"]
     backend: Literal["uv", "pip"]
     extras: list[str] | None
@@ -58,7 +50,6 @@ class ManagerPolicy(ReleaseRecord):
         return value
 
     def restriction(self, version: str) -> str | None:
-        """Why this target requires owner intervention, not permission to execute it."""
         if self.pinned:
             return "The package is pinned by its installation owner. Review that pin before updating."
         if self.locked:
@@ -111,7 +102,6 @@ class _PipxReceipt(BaseModel):
 
 
 def read_manager_policy(environment: Path, manager: Literal["uv", "pipx"], expected_sha: Sha256) -> ManagerPolicy:
-    """Read the exact receipt observed by the fresh interpreter, without rewriting it."""
     path = environment / ("uv-receipt.toml" if manager == "uv" else "pipx_metadata.json")
     try:
         if path.is_symlink() or not path.is_file():
@@ -135,9 +125,7 @@ def read_manager_policy(environment: Path, manager: Literal["uv", "pipx"], expec
                                           for item in receipt.tool.requirements if item is not requirement}),
             )
         pipx = _PipxReceipt.model_validate_json(raw)
-        # The fields used here have matching semantics in receipts produced by
-        # pipx 1.7.1 (0.5) and 1.17.13 (0.12). Reading an older supported receipt
-        # must not require upgrading pipx or migrating its private metadata.
+        # pipx 1.7.1 (0.5) and 1.17.13 (0.12) agree on the receipt fields used here.
         if pipx.pipx_metadata_version not in {"0.5", "0.12"}:
             raise ValueError("Unknown pipx receipt schema")
         if canonicalize_name(pipx.main_package.package) != "nanobot-ai":
@@ -163,5 +151,4 @@ def read_manager_policy(environment: Path, manager: Literal["uv", "pipx"], expec
             injected_packages=sorted({canonicalize_name(name, validate=True) for name in pipx.injected_packages}),
         )
     except (OSError, ValueError, TypeError):
-        # Parse errors can embed credential-bearing URLs; never relay their text.
         raise ValueError("Could not verify package-manager settings; inspect this installation before updating") from None

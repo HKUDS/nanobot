@@ -1,11 +1,3 @@
-"""Tests for FeishuChannel._split_elements_by_table_limit.
-
-Feishu cards reject messages that contain more than one table element
-(API error 11310: card table number over limit).  The helper splits a flat
-list of card elements into groups so that each group contains at most one
-table, allowing nanobot to send multiple cards instead of failing.
-"""
-
 try:
     from nanobot.channels import feishu
     FEISHU_AVAILABLE = getattr(feishu, "FEISHU_AVAILABLE", False)

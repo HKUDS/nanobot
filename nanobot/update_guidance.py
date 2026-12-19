@@ -25,7 +25,6 @@ def installation_method(installation: InstallationSnapshot) -> Method:
 
 
 def shell_command(arguments: list[str], *, windows: bool, environment: tuple[str, str] | None = None) -> str:
-    """Bind a manager root without changing the user's persistent shell settings."""
     if not windows:
         return shlex.join(["env", "=".join(environment), *arguments] if environment else arguments)
     def quote(value: str) -> str:
@@ -49,7 +48,6 @@ class UpdateGuide(ReleaseRecord):
 
 def update_guide(installation: InstallationSnapshot, target_version: str, *,
                  extras: list[str] | None, current: bool = True) -> UpdateGuide:
-    """Only offer commands whose owner and environment have been identified."""
     method = installation_method(installation)
     windows = os.name == "nt"
     guide = UpdateGuide(method=method, host=platform.node(), environment=installation.environment, reason="review")

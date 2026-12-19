@@ -152,7 +152,6 @@ export function decodeWebUIResponse(value: unknown): WebUIResponseEvent | null |
     : null
 }
 
-/** Use on gateway rows or matching admission receipts, never on a pending local send. */
 export function editSourceId(input: UserEditInput): string | undefined {
   if (input.source || input.provenance?.session_message || input.input_id?.startsWith("session-message:") || input.cli_apps?.length
     || input.mcp_presets?.length || input.session_mentions?.length) return undefined
@@ -193,7 +192,7 @@ export function decodeInboundEvent(value: unknown): InboundEvent | null | undefi
       ? value as InboundEvent
       : null
   }
-  if (!CHAT_EVENTS.has(name)) return undefined // Forward-compatible additive event.
+  if (!CHAT_EVENTS.has(name)) return undefined
   if (typeof record.chat_id !== "string") return null
   if (
     name === "attached"

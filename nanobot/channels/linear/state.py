@@ -24,7 +24,6 @@ class LinearInstallation:
     expires_at: float
     scope: tuple[str, ...] = ()
     organization_name: str = ""
-    # Store-owned lifecycle metadata, separate from the credential value's equality.
     authorized_at: float = field(default=0, compare=False)
 
 
@@ -36,8 +35,6 @@ class QueuedWebhook:
 
 
 class LinearStateStore:
-    """Small SQLite store so webhook acknowledgement is durable and idempotent."""
-
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or (get_runtime_subdir("linear") / "state.sqlite3")
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -51,8 +48,7 @@ class LinearStateStore:
 
     @contextmanager
     def _connect(self) -> Generator[sqlite3.Connection, None, None]:
-        # SQLite's transaction context commits/rolls back but does not close.
-        # Release file descriptors on every operation, including setup failures.
+        # sqlite3's own context manager ends the transaction but leaves the connection open.
         with closing(sqlite3.connect(self.path, timeout=10)) as connection:
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA journal_mode=WAL")
@@ -167,7 +163,6 @@ class LinearStateStore:
     def refresh_installation(
         self, previous: LinearInstallation, refreshed: LinearInstallation,
     ) -> bool:
-        """Rotate only the credentials read before the request, never insert a grant."""
         if (refreshed.organization_id != previous.organization_id
                 or refreshed.oauth_client_id != previous.oauth_client_id):
             raise ValueError("A token refresh cannot change the Linear workspace or app")
@@ -198,7 +193,6 @@ class LinearStateStore:
         self,
         oauth_client_id: str | None = None,
     ) -> list[LinearInstallation]:
-        """Return installations, optionally restricted to one OAuth client."""
         with self._guard, self._connect() as connection:
             if oauth_client_id is None:
                 rows = connection.execute(
@@ -219,7 +213,6 @@ class LinearStateStore:
         self, organization_id: str, *, oauth_client_id: str | None = None,
         revoked_at: float | None = None, expected: LinearInstallation | None = None,
     ) -> bool:
-        """Remove an installation, ignoring revocations from an older authorization."""
         with self._guard, self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             current = connection.execute(
@@ -250,7 +243,6 @@ class LinearStateStore:
         return True
 
     def member_access(self, client_id: str, organization_id: str, user_id: str) -> bool | None:
-        """An explicit choice overrides legacy pairing and allowFrom, including '*'."""
         with self._guard, self._connect() as connection:
             row = connection.execute(
                 "SELECT allowed FROM member_access "
@@ -263,7 +255,6 @@ class LinearStateStore:
         self, client_id: str, organization_id: str, user_id: str, *, allowed: bool,
         expected_authorized_at: float | None = None,
     ) -> None:
-        """Save a choice, rejecting network results from an older authorization."""
         with self._guard, self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             installed = connection.execute(
@@ -398,7 +389,6 @@ def _installation_from_row(row: sqlite3.Row) -> LinearInstallation:
 
 
 def local_state_present(_section: Any) -> bool:
-    """Report OAuth installation state without importing the channel runtime."""
     path = resolve_data_dir() / "linear" / "state.sqlite3"
     if not path.is_file():
         return False

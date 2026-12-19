@@ -1,11 +1,3 @@
-"""Regression test for #2709: Anthropic non-stream long-request fallback.
-
-When ``messages.create`` raises the Anthropic SDK's client-side
-``ValueError("Streaming is required for operations that may take longer
-than 10 minutes...")``, ``AnthropicProvider.chat`` should transparently
-retry via ``chat_stream`` instead of surfacing the error.
-"""
-
 from __future__ import annotations
 
 from typing import Any

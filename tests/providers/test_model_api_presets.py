@@ -220,7 +220,6 @@ async def test_model_override_keeps_request_settings_within_connection(bind_tran
 
 
 async def test_router_shengsuanyun_and_mimo_reasoning_wire_contracts(bind_transport):
-    # Shengsuanyun router sends catalog model IDs over chat/completions or responses.
     for model, wire_model, request_api, path in (
         ("deepseek/deepseek-v4-flash", "deepseek/deepseek-v4-flash", None, "chat/completions"),
         ("shengsuanyun/deepseek/deepseek-v4-flash", "deepseek/deepseek-v4-flash", None, "chat/completions"),
@@ -248,7 +247,6 @@ async def test_router_shengsuanyun_and_mimo_reasoning_wire_contracts(bind_transp
         assert request.headers["authorization"] == "Bearer fixture"
         assert json.loads(request.content)["model"] == wire_model
 
-    # Xiaomi MiMo responses endpoint preserves reasoning effort across stream/non-stream.
     for stream in (False, True):
         for effort in (None, "none", "low"):
             config = Config.model_validate({"providers": {"xiaomi_mimo": {"apiKey": "fixture"}}})
@@ -279,7 +277,6 @@ async def test_preset_overrides_isolation_fallbacks_and_validation(bind_transpor
     from nanobot.providers.factory import _resolve_fallback_presets
     from nanobot.providers.routing import resolve_provider_route
 
-    # Preset overrides isolate headers/query/body across chat, responses, and messages.
     for preset_name in ("chat", "responses", "messages"):
         config = _config()
         connection = config.get_provider(preset=config.model_presets[preset_name])
@@ -325,7 +322,6 @@ async def test_preset_overrides_isolation_fallbacks_and_validation(bind_transpor
         assert by_route["shared"].url.params["route"] == "shared"
         assert connection.model_dump() == before
 
-    # Preset overrides survive save/load round-trip, resolve for named/inline fallbacks, and affect signature.
     fb_config = _config()
     primary = fb_config.model_presets["chat"]
     primary.extra_headers = {"X-Route": "primary"}
@@ -347,7 +343,6 @@ async def test_preset_overrides_isolation_fallbacks_and_validation(bind_transpor
     loaded.model_presets["responses"].extra_headers = {"X-Route": "changed"}
     assert provider_signature(loaded, preset_name="chat") != old_signature
 
-    # Unsupported preset overrides fail before client creation.
     with pytest.raises(ValueError, match="extra_headers is not supported"):
         validate_provider_setup(
             Config(),
@@ -362,7 +357,6 @@ async def test_preset_overrides_isolation_fallbacks_and_validation(bind_transpor
 async def test_automatic_preview_and_deepseek_endpoint_routing(bind_transport, tmp_path):
     from nanobot.config.loader import load_config
 
-    # Automatic preview matches actual wire endpoint across providers and streaming modes.
     for stream in (False, True):
         for provider_name, model, api_base, effort in (
             ("tenant", "gpt-6-luna", "https://tenant.test/v1", "high"),
@@ -391,7 +385,6 @@ async def test_automatic_preview_and_deepseek_endpoint_routing(bind_transport, t
             assert resolved_provider == provider_name
             assert paths == ["/v1/responses" if api == "responses" else "/v1/chat/completions"]
 
-    # DeepSeek automatic API preserves endpoint routing and tool schema shape.
     case_idx = 0
     for stream in (False, True):
         for model, api_base, api in (
@@ -438,7 +431,6 @@ async def test_automatic_preview_and_deepseek_endpoint_routing(bind_transport, t
             assert search_tool["type"] == "function"
             assert (search_tool if api == "responses" else search_tool["function"])["name"] == "web_search"
 
-    # DeepSeek proxy accepts explicit responses and chat fallback while preserving empty tools.
     for stream in (False, True):
         for api, extra_body, response_supported in (
             ({"supportedApis": ["responses"]}, {}, True),
@@ -483,7 +475,6 @@ async def test_automatic_preview_and_deepseek_endpoint_routing(bind_transport, t
 async def test_gateway_routing_chat_compat_and_fallback_api_preservation(bind_transport, monkeypatch):
     from nanobot.providers import factory
 
-    # Presets route through the same gateway independently across responses/chat/messages.
     for stream in (False, True):
         config = _config()
         requests = []
@@ -519,7 +510,6 @@ async def test_gateway_routing_chat_compat_and_fallback_api_preservation(bind_tr
         assert messages_body["tools"][0]["name"] == "lookup"
         assert messages_body["tools"][0]["input_schema"] == tools[0]["function"]["parameters"]
 
-    # Chat compatibility fallback requires explicit preset support and trips after threshold.
     for allow_chat in (False, True):
         for stream in (False, True):
             config = _config()
@@ -551,7 +541,6 @@ async def test_gateway_routing_chat_compat_and_fallback_api_preservation(bind_tr
             else:
                 assert paths == ["/v1/responses"] * (_RESPONSES_FAILURE_THRESHOLD + 1)
 
-    # Named and inline fallback presets keep their own API and invalidate runtime signatures.
     for inline in (False, True):
         for fallback_name in ("chat", "messages"):
             with monkeypatch.context() as mp:
@@ -592,16 +581,13 @@ async def test_gateway_routing_chat_compat_and_fallback_api_preservation(bind_tr
 
 
 async def test_api_declaration_schema_and_adapter_validation():
-    # preferred_api must belong to supported_apis.
     with pytest.raises(ValidationError, match="preferred_api must be one of supported_apis"):
         ModelAPIConfig.model_validate({"supportedApis": ["chat_completions"], "preferredApi": "responses"})
 
-    # anthropic_messages rejects cross-protocol fallback.
     for other_api in ("responses", "chat_completions"):
         with pytest.raises(ValidationError, match="cannot be combined"):
             ModelAPIConfig(supported_apis=("anthropic_messages", other_api))
 
-    # anthropic_messages validates adapter compatibility before client loading.
     for provider_name in ("tenant", "custom", "anthropic", "openai"):
         config = _config()
         config.providers.custom.api_base = "https://tenant.test/v1"
@@ -617,7 +603,6 @@ async def test_api_declaration_schema_and_adapter_validation():
             assert isinstance(provider, AnthropicProvider)
             await provider._client.close()
 
-    # Fixed provider (openai_codex) validates preset APIs before loading client.
     codex_preset = ModelPresetConfig(
         provider="openai_codex",
         model="gpt-6-astra",
@@ -628,7 +613,6 @@ async def test_api_declaration_schema_and_adapter_validation():
     with pytest.raises(ValueError, match="OpenAI Codex.*does not support chat_completions"):
         validate_provider_setup(Config(), preset=codex_preset)
 
-    # Connection single-API constraint restricts presets and changes reload signature.
     for preferred in ("responses", "anthropic_messages"):
         config = _config()
         before = provider_signature(config, preset_name="chat")
@@ -643,7 +627,6 @@ async def test_api_declaration_schema_and_adapter_validation():
         matching = "responses" if preferred == "responses" else "messages"
         validate_provider_setup(config, preset_name=matching)
 
-    # Custom messages requires an explicit api_base endpoint.
     with pytest.raises(ValueError, match="requires api_base"):
         validate_provider_setup(
             Config(),
@@ -658,7 +641,6 @@ async def test_api_declaration_schema_and_adapter_validation():
 async def test_custom_messages_connection_options_tool_history_and_proxy(bind_transport, monkeypatch):
     from anthropic import DefaultAsyncHttpxClient
 
-    # Custom messages preserves connection headers/query/body and tool history across stream modes.
     for stream in (False, True):
         config = _config()
         connection = config.get_provider(preset=config.model_presets["messages"])
@@ -722,7 +704,6 @@ async def test_custom_messages_connection_options_tool_history_and_proxy(bind_tr
         assert offered["name"] == "apply_patch"
         assert offered["input_schema"] == patch_tool["function"]["parameters"]
 
-    # Custom messages uses configured proxy, disables trust_env, and never inherits native Anthropic env keys.
     with monkeypatch.context() as mp:
         config = _config()
         connection = config.get_provider(preset=config.model_presets["messages"])
@@ -758,7 +739,6 @@ async def test_custom_messages_connection_options_tool_history_and_proxy(bind_tr
 async def test_connection_defaults_explicit_overrides_and_openai_selectors(bind_transport, tmp_path, monkeypatch):
     from nanobot.config.loader import load_config, save_config
 
-    # Preset overrides OpenAI connection default and scopes native compaction support.
     for apis, preferred in (
         (("responses",), "responses"),
         (("chat_completions",), "chat_completions"),
@@ -781,7 +761,6 @@ async def test_connection_defaults_explicit_overrides_and_openai_selectors(bind_
         assert (await provider.chat(messages=[{"role": "user", "content": "hello"}])).content == "ok"
         assert paths == ["/v1/responses" if preferred == "responses" else "/v1/chat/completions"]
 
-    # Connection default matches automatic preview and wire path across stream/provider/API.
     for stream in (False, True):
         for provider_name in ("tenant", "custom"):
             for preferred, path in (
@@ -817,7 +796,6 @@ async def test_connection_defaults_explicit_overrides_and_openai_selectors(bind_
                 assert (await invoke([{"role": "user", "content": "hello"}], model=preset.model)).content == "ok"
                 assert paths == [path]
 
-    # Explicit model API overrides connection default.
     for preset_name, path in (
         ("responses", "/v1/responses"),
         ("chat", "/v1/chat/completions"),
@@ -839,7 +817,6 @@ async def test_connection_defaults_explicit_overrides_and_openai_selectors(bind_
         assert (await provider.chat([{"role": "user", "content": "hello"}], model=preset.model)).content == "ok"
         assert paths == [path]
 
-    # OpenAI connection API round-trips through save/load and supports opposite model override.
     for i, (selector, path) in enumerate((
         ("auto", "/v1/chat/completions"),
         ("chat_completions", "/v1/chat/completions"),
@@ -885,7 +862,6 @@ async def test_connection_defaults_explicit_overrides_and_openai_selectors(bind_
         assert (await override.chat([{"role": "user", "content": "hello"}])).content == "ok"
         assert paths[-1] == ("/v1/responses" if opposite == "responses" else "/v1/chat/completions")
 
-    # OpenAI environment API object selects request API.
     for i, (selector, path) in enumerate((
         ("auto", "/v1/chat/completions"),
         ("chat_completions", "/v1/chat/completions"),

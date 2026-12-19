@@ -1,11 +1,3 @@
-"""Windows and WSL browser handoff without credential-bearing process arguments.
-
-This stdlib-only module also runs in an isolated, short-lived child interpreter.
-The child owns the redirect file so its lifetime does not depend on the CLI staying
-open. WSL uses the inbox Windows PowerShell for the same handoff. URLs travel only
-through an anonymous pipe and a private redirect file.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -45,7 +37,6 @@ def _url_bytes(url: str) -> bytes:
 
 
 def launch_browser(url: str) -> bool:
-    """Wait for a credential-free native launch acknowledgement, not file expiry."""
     process: subprocess.Popen[bytes] | None = None
     worker: threading.Thread | None = None
     opened = False
@@ -57,21 +48,19 @@ def launch_browser(url: str) -> bool:
                 base64.b64encode(_WSL_OPEN_SCRIPT.encode("utf-16-le")).decode("ascii"),
             ]
         else:
-            # Packaged Python can see its redirected AppData files; the external browser cannot.
             kernel = getattr(ctypes, "WinDLL")("kernel32")
+            # A browser outside the Python app package can't see its redirected AppData files.
             package_name = _bind(kernel, "GetCurrentPackageFullName", wintypes.LONG,
                                  ctypes.POINTER(wintypes.UINT), wintypes.LPWSTR)
-            if package_name(ctypes.byref(wintypes.UINT()), None) != 15700:  # APPMODEL_ERROR_NO_PACKAGE
+            if package_name(ctypes.byref(wintypes.UINT()), None) != 15700:
                 return False
             payload = _url_bytes(url) + b"\n"
             command = [sys.executable, "-I", "-S", str(Path(__file__).resolve()), "--serve"]
-        # -I -S / -NoProfile exclude user startup code. Both helpers receive
-        # credentials only through stdin and outlive the calling CLI.
         process = subprocess.Popen(
             command,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             close_fds=True, start_new_session=sys.platform != "win32",
-            creationflags=0x08000000 if sys.platform == "win32" else 0,  # CREATE_NO_WINDOW
+            creationflags=0x08000000 if sys.platform == "win32" else 0,
         )
         incoming, outgoing = process.stdin, process.stdout
         if incoming is None or outgoing is None:
@@ -92,8 +81,6 @@ def launch_browser(url: str) -> bool:
         opened = not worker.is_alive() and reply == [b"1"]
         return opened
     except (OSError, ValueError, RuntimeError):
-        # Existing callers display exception text. Never return a URL-bearing
-        # exception or retry using raw ShellExecute/webbrowser URL dispatch.
         return False
     finally:
         if process is not None:
@@ -102,7 +89,6 @@ def launch_browser(url: str) -> bool:
                     process.kill()
                 except OSError:
                     pass
-            # Reap even in a long-running gateway, without retaining its caller.
             threading.Thread(target=process.wait, daemon=True).start()
             if worker is not None:
                 worker.join(1.0)
@@ -140,8 +126,6 @@ def _serve(incoming: BinaryIO, outgoing: BinaryIO, *, lifetime: float = _FILE_LI
     return 0
 
 
-# The HTTP association selects the default browser even when an editor owns
-# .html files. Only the private file path reaches browser arguments, never the URL.
 _WSL_OPEN_SCRIPT = r'''
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -236,8 +220,6 @@ class _SecurityAttributes(ctypes.Structure):
 
 
 class _WindowsFiles:
-    """Native file boundary; no chmod or inherited-ACL assumptions."""
-
     def __init__(self) -> None:
         loader = getattr(ctypes, "WinDLL")
         kernel = loader("kernel32", use_last_error=True)
@@ -289,7 +271,7 @@ class _WindowsFiles:
             raise OSError("Cannot identify Windows user")
         try:
             size = word()
-            token_info(token, 1, None, 0, ctypes.byref(size))  # TokenUser, not TokenOwner
+            token_info(token, 1, None, 0, ctypes.byref(size))
             if not 0 < size.value <= 65536:
                 raise OSError("Invalid Windows user information")
             buffer = ctypes.create_string_buffer(size.value)
@@ -327,7 +309,6 @@ class _WindowsFiles:
     def descriptor(self) -> Generator[_SecurityAttributes, None, None]:
         descriptor = wintypes.LPVOID()
         try:
-            # Protected DACL, one non-inherited ACE, no group/admin grants.
             if not self.convert_sd(
                 f"O:{self.user}D:P(A;;FA;;;{self.user})", 1, ctypes.byref(descriptor), None,
             ):
@@ -343,7 +324,7 @@ class _WindowsFiles:
     ) -> Generator[Any, None, None]:
         handle = self.create_file(
             str(path), access, 3, create, 1 if create is not None else 3,
-            0x02200000, None,  # BACKUP_SEMANTICS | OPEN_REPARSE_POINT, no delete sharing
+            0x02200000, None,
         )
         if handle is None or handle == wintypes.HANDLE(-1).value:
             raise OSError("Cannot open browser handoff storage")
@@ -353,7 +334,7 @@ class _WindowsFiles:
             self.close(handle)
 
     def check_type(self, handle: Any, *, directory: bool) -> None:
-        attributes = (wintypes.DWORD * 2)()  # FILE_ATTRIBUTE_TAG_INFO
+        attributes = (wintypes.DWORD * 2)()
         if not self.attributes(handle, 9, attributes, ctypes.sizeof(attributes)):
             raise OSError("Cannot verify browser handoff storage")
         if attributes[0] & 0x400 or bool(attributes[0] & 0x10) != directory:
@@ -371,7 +352,6 @@ class _WindowsFiles:
             control, revision = wintypes.WORD(), wintypes.DWORD()
             if not self.control(descriptor, ctypes.byref(control), ctypes.byref(revision)):
                 raise OSError("Cannot verify private file security")
-            # ACL header's AceCount is the third WORD; require one allow ACE.
             count = ctypes.cast(acl, ctypes.POINTER(wintypes.WORD))[2]
             ace = wintypes.LPVOID()
             if not control.value & 0x1000 or count != 1 or not self.get_ace(acl, 0, ctypes.byref(ace)):
@@ -399,7 +379,6 @@ def _remove_stale(root: Path, api: _WindowsFiles) -> None:
                 continue
             with api.opened(path) as handle:
                 api.check_private(handle, directory=False)
-            # Active helpers deny delete sharing; never recurse or follow links.
             path.unlink()
         except OSError:
             continue
@@ -409,8 +388,6 @@ def _remove_stale(root: Path, api: _WindowsFiles) -> None:
 def _private_redirect(content: bytes) -> Generator[Path, None, None]:
     api = _WindowsFiles()
     with api.descriptor() as security, ExitStack() as guards:
-        # Pin the complete path, rejecting junctions before descending. A later
-        # absolute open must not resolve through a swapped ancestor.
         for ancestor in reversed(api.base.parents):
             handle = guards.enter_context(api.opened(ancestor))
             api.check_type(handle, directory=True)
@@ -424,7 +401,6 @@ def _private_redirect(content: bytes) -> Generator[Path, None, None]:
         if not created and getattr(ctypes, "get_last_error")() != 183:
             raise OSError("Cannot create browser handoff directory")
         root_handle = guards.enter_context(api.opened(root))
-        # Desired SECURITY_ATTRIBUTES do not secure an already-existing object.
         api.check_private(root_handle, directory=True)
         _remove_stale(root, api)
         path = root / f"{uuid.uuid4().hex}.html"
@@ -437,8 +413,6 @@ def _private_redirect(content: bytes) -> Generator[Path, None, None]:
                 buffer = ctypes.create_string_buffer(content)
                 if not api.write(file, buffer, len(content), ctypes.byref(written), None) or written.value != len(content):
                     raise OSError("Cannot write browser handoff file")
-            # Do not keep a write/delete-access handle across browser startup:
-            # browsers need not share those access modes with existing handles.
             with api.opened(path, access=0x80020080) as file:
                 api.check_private(file, directory=False)
                 yield path
@@ -447,7 +421,7 @@ def _private_redirect(content: bytes) -> Generator[Path, None, None]:
                 try:
                     path.unlink(missing_ok=True)
                 except OSError:
-                    pass  # A later invocation retries cleanup of private stale files.
+                    pass
 
 
 class _ShellExecuteInfo(ctypes.Structure):
@@ -467,12 +441,12 @@ def _open_redirect(path: Path) -> bool:
     initialize = _bind(ole, "CoInitializeEx", ctypes.c_int32, wintypes.LPVOID, wintypes.DWORD)
     uninitialize = _bind(ole, "CoUninitialize", None)
     execute = _bind(shell, "ShellExecuteExW", wintypes.BOOL, ctypes.POINTER(_ShellExecuteInfo))
-    if initialize(None, 6) not in {0, 1}:  # APARTMENTTHREADED | DISABLE_OLE1DDE
+    if initialize(None, 6) not in {0, 1}:
         return False
     try:
         info = _ShellExecuteInfo()
         info.cbSize = ctypes.sizeof(info)
-        info.fMask = 0x501  # CLASSNAME | NOASYNC | FLAG_NO_UI
+        info.fMask = 0x501
         info.lpVerb, info.lpClass = "open", "http"
         info.lpFile = str(path)
         info.nShow = 1
@@ -487,5 +461,5 @@ if __name__ == "__main__":
         try:
             result = _serve(sys.stdin.buffer, sys.stdout.buffer)
         except Exception:
-            pass  # No URL, HTML, or exception content may reach console/log output.
+            pass
     raise SystemExit(result)

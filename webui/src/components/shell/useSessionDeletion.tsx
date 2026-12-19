@@ -30,7 +30,6 @@ export function useSessionDeletion({
 }: SessionDeletionOptions) {
   const deleteContext = useRef({ topicSessions, activeKey, activeTabState, view });
   deleteContext.current = { topicSessions, activeKey, activeTabState, view };
-  // A blocked row is visible again, but its confirmation still owns the key.
   const pendingDeleteKeys = useRef(new Set<string>());
   const onRequestDeleteMany = useCallback((requested: SessionDeleteItem[]) => {
     const pending = pendingDeleteKeys.current;

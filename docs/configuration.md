@@ -1368,8 +1368,6 @@ vllm serve meta-llama/Llama-3.1-8B-Instruct --port 8000
 
 </details>
 
-Contributor notes for adding new providers live in [`development.md`](./development.md#adding-an-llm-provider).
-
 ## Model Presets
 
 Open **Settings → Models → New preset**, give the preset a unique name, select its provider and model, and save. Use **Advanced options** for generation settings and request API selection. Select the saved preset in the chat composer.
@@ -1677,8 +1675,6 @@ Transcription credentials are intentionally not stored in `transcription`. Put t
 </details>
 
 Selecting a transcription provider does not configure credentials by itself. For example, the effective provider may default to Groq for compatibility, but transcription is only usable when `providers.groq.apiKey` or the matching environment-backed config is available. The Settings UI writes only the top-level `transcription` fields.
-
-If you are adding a new transcription provider, see [`development.md`](./development.md#adding-a-transcription-provider).
 
 ## Channel Settings
 

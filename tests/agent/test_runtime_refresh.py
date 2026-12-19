@@ -32,7 +32,6 @@ def test_provider_snapshot_refresh_errors_generation_and_settings(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    # 1. Invalidated runtime resolver refreshes provider snapshot and loop attributes.
     ws_refresh = tmp_path / "refresh"
     ws_refresh.mkdir()
     old_provider = _provider("old-model")
@@ -57,7 +56,6 @@ def test_provider_snapshot_refresh_errors_generation_and_settings(
     assert runtime.model == "new-model"
     assert runtime.context_window_tokens == 2000
 
-    # 2. Invalidated config errors surface from llm_runtime().
     ws_err = tmp_path / "err"
     ws_err.mkdir()
 
@@ -76,7 +74,6 @@ def test_provider_snapshot_refresh_errors_generation_and_settings(
     with pytest.raises(ValueError, match="invalid config"):
         err_loop.llm_runtime()
 
-    # 3. Missing env var during load_provider_snapshot reports the explicit config path.
     with monkeypatch.context() as mp:
         name = "NANOBOT_TEST_REFRESH_MISSING_KEY"
         mp.delenv(name, raising=False)
@@ -89,7 +86,6 @@ def test_provider_snapshot_refresh_errors_generation_and_settings(
             load_provider_snapshot(config_path)
         assert exc_info.value.path == config_path
 
-    # 4. Next turn captures generation changes made after previous admission.
     ws_gen = tmp_path / "gen"
     ws_gen.mkdir()
     gen_provider = _provider("test-model")
@@ -109,7 +105,6 @@ def test_provider_snapshot_refresh_errors_generation_and_settings(
     assert second.generation.temperature == 0.8
     assert second.generation.max_tokens == 512
 
-    # 5. Updating context_window_tokens via settings API refreshes runtime state without restart.
     with monkeypatch.context() as mp:
         settings_dir = tmp_path / "settings"
         settings_dir.mkdir()
@@ -142,7 +137,6 @@ def test_provider_snapshot_refresh_errors_generation_and_settings(
 
 
 async def test_preset_default_refresh_and_session_inheritance(tmp_path: Path) -> None:
-    # 1. Switching to an unnamed default with the same snapshot clears preset and publishes update.
     ws_clear = tmp_path / "clear"
     ws_clear.mkdir()
     base_provider = _provider("base-model")
@@ -174,7 +168,6 @@ async def test_preset_default_refresh_and_session_inheritance(tmp_path: Path) ->
     assert clear_loop.runtime_resolver.model_preset is None
     assert [(event.model, event.model_preset) for event in published] == [("fast-model", None)]
 
-    # 2. Named default refresh is picked up by sessions without an override.
     ws_named = tmp_path / "named"
     ws_named.mkdir()
     provider = _provider("shared-model")
@@ -223,7 +216,6 @@ async def test_preset_default_refresh_and_session_inheritance(tmp_path: Path) ->
 async def test_config_invalidation_and_refresh_publish_canonical_events(
     tmp_path: Path,
 ) -> None:
-    # 1. Config invalidation defers canonical RuntimeModelChanged until default refresh.
     ws_defer = tmp_path / "defer"
     ws_defer.mkdir()
     provider = _provider("model-a")
@@ -272,7 +264,6 @@ async def test_config_invalidation_and_refresh_publish_canonical_events(
         ("model-b", "fast"),
     ]
 
-    # 2. Explicit config refresh publishes renamed canonical preset immediately.
     ws_rename = tmp_path / "rename"
     ws_rename.mkdir()
     rename_provider = _provider("model-a")

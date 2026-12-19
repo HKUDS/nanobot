@@ -69,7 +69,6 @@ export function ProviderParameterFields({ fields, form, onChange, onSave, inheri
                 if (onSave) await onSave(update);
                 else onChange(update);
               } catch (error) {
-                // The gateway alone can tell whether a mask has a saved value to retain.
                 if (item.field !== "extra_body" && error instanceof ApiError && error.status === 400
                   && Object.entries(parsed).some(([key, entry]) => entry === SECRET_MASK
                     && error.message === `${item.field}.${key}: Input should be a valid string`)) {

@@ -294,7 +294,6 @@ export class NanobotTui {
       replace: async (sourceId, text, turnId) => {
         const chatId = this.client.activeChatId
         await this.client.editMessage(sourceId, text, turnId)
-        // The invalidation frame may still be waiting in the render queue.
         this.eventQueue.enqueueTask(() => {
           if (chatId === this.currentChatId) this.restoreEditedChat(chatId, turnId)
         })
@@ -383,8 +382,6 @@ export class NanobotTui {
         workspace: options.workspace,
         access: options.access,
         reauthenticateApi: this.apiReauthenticator,
-        // Runtime settings are session state. Changing them during a turn is
-        // safe and takes effect when the next provider call starts.
         available: () => this.ready && !this.historyEditor.phase,
         beforeOpen: () => this.closeTransientMenus(),
         refreshScope: () => this.refreshSessionMetadata(this.client.activeChatId),
@@ -559,21 +556,14 @@ export class NanobotTui {
   }
 
   async start(): Promise<void> {
-    // Network setup and small menu payloads do not depend on terminal colors.
-    // Start them while OSC theme detection is in flight instead of serializing
-    // up to one second of otherwise independent startup work.
     this.client.connect()
     void this.loadCommands()
     void this.loadMentions()
     void this.loadSkills()
     this.runtimeControls.preload()
-    // Paint once. OpenTUI schedules later frames when the UI changes.
     this.renderer.requestRender()
     this.rendererStarted = true
     this.openInitialViewIfReady()
-    // OpenTUI learns the real terminal background through OSC 10/11. Wait for
-    // that bounded probe after first paint. Terminal-default foreground and
-    // background keep the first frame readable before a palette is detected.
     if (this.options.theme === "auto") await this.renderer.waitForThemeMode(1_000)
     if (this.quitting) return
     if (this.options.theme === "auto" && this.renderer.themeMode) {
@@ -582,7 +572,6 @@ export class NanobotTui {
   }
 
   stop(): void {
-    // Terminal shutdown must preserve the last resume report.
     this.quit("shutdown")
   }
 
@@ -590,6 +579,7 @@ export class NanobotTui {
     if (this.submitPending) return
     this.submitPending = true
     const generation = ++this.submitGeneration
+    // An IME can commit the final glyph after OpenTUI dispatches Enter.
     setTimeout(() => setTimeout(() => this.flushSubmit(generation), 0), 0)
   }
 
@@ -852,8 +842,6 @@ export class NanobotTui {
       return
     }
     if (this.awaitingEditRun) {
-      // Invalidation precedes the regenerated run. Peers learn its identity
-      // from the run itself; a steering input's turn_id is not the run owner.
       this.awaitingEditRun.push(event)
       switch (event.event) {
         case "user_message": case "message_accepted":
@@ -999,7 +987,6 @@ export class NanobotTui {
         else if (event.outcome === "cancelled" || event.outcome === "interrupted") this.setTurnStatus("idle")
         else if (event.goal_state?.status === "blocked") this.setTurnStatus("blocked")
         else this.setTurnStatus("done")
-        // A synthetic/rehydrated turn may already be inactive.
         this.updateMeta()
         this.readyDetail = !failed && typeof event.latency_ms === "number"
           ? `${(event.latency_ms / 1000).toFixed(1)}s`
@@ -1111,8 +1098,6 @@ export class NanobotTui {
         let history = await page()
         if (hydrationId !== this.hydrationId) return
         let messages = history.messages
-        // Regenerated output can reach HTTP before this read finishes. Restore only
-        // through the replacement input; the socket owns everything after it.
         if (replacementTurn) {
           const boundary = () => history.messages.findIndex((row) => row.role === "user" && row.turnId === replacementTurn)
           let end = boundary()
@@ -1188,7 +1173,6 @@ export class NanobotTui {
     }
     this.clearRecoveryState()
     this.activeTurnId = null
-    // Recovery cleanup may follow turn_end; retain its outcome unless dismissing a notice.
     if (this.activeTurn || previous === "awaiting_user" || previous === "failed") this.setTurnStatus("idle")
     if (this.ready) this.status.content = this.readyStatus()
   }
@@ -1316,12 +1300,8 @@ export class NanobotTui {
     _detail?: string,
     info?: ConnectionStatusInfo,
   ): void {
-    // Invalid frames do not mean the transport is unavailable. Keep the last
-    // accurate user-facing state unless the protocol supplied connection diagnostics.
     if (status === "error" && !info) return
     this.ready = false
-    // Render already-received output before the disconnect notice, but block
-    // submissions immediately when the transport becomes unavailable.
     if (this.eventQueue.length) {
       this.eventQueue.enqueueTask(() => this.applyStatus(status, info))
       return
@@ -1447,7 +1427,6 @@ export class NanobotTui {
 
   private sendNextFollowUp(): void {
     if (!this.ready || this.activeTurn || this.quitting) return
-    // Hydration may have queued an active-turn snapshot for this session.
     if (this.eventQueue.length) {
       this.eventQueue.whenIdle(() => this.sendNextFollowUp())
       return
@@ -1550,8 +1529,7 @@ export class NanobotTui {
   }
 
   private handleKey = (key: KeyEvent): void => {
-    // The app receives keypresses before the focused Textarea. Seal the pending
-    // submission first so this key is inserted into the next draft.
+    // OpenTUI dispatches here before the focused textarea inserts the next draft's first character.
     if (this.submitPending) {
       this.flushSubmit()
       if (this.quitting || this.composer.isDestroyed) {
@@ -1770,9 +1748,7 @@ export class NanobotTui {
             Math.min(cursorOffset, targetOffset),
             Math.max(cursorOffset, targetOffset),
           )
-          // OpenTUI 0.5.10 clears the selection through the public cursor
-          // setter. Move the native edit cursor directly so the placeholder
-          // remains one selected, replaceable unit.
+          // OpenTUI 0.5.10's public cursor setter clears the placeholder selection.
           this.composer.editBuffer.setCursorByOffset(targetOffset)
         } else {
           this.setComposerStringCursor(this.composer.plainText, target)
@@ -1814,9 +1790,7 @@ export class NanobotTui {
         this.clearComposer()
         this.status.content = this.readyStatus()
       } else {
-        // Finish dispatching the raw ETX before destroy() restores terminal input.
-        // Releasing the terminal from inside this callback can leak the same Ctrl+C
-        // to the parent shell on Windows terminals.
+        // Restoring terminal input during ETX dispatch can leak the same Ctrl+C to the Windows shell.
         setTimeout(() => this.quit(), 0)
       }
       return
@@ -2021,12 +1995,10 @@ export class NanobotTui {
   }
 
   private syncComposerPlaceholder(): void {
-    // OpenTUI normally suppresses placeholder glyphs while the editor is not
-    // empty. Explicitly removing them also invalidates their old cells, which
-    // prevents stale placeholder text in differential/embedded terminals.
     const activePlaceholder = this.renderer.width >= 40
       ? ACTIVE_COMPOSER_PLACEHOLDER
       : COMPACT_ACTIVE_COMPOSER_PLACEHOLDER
+    // OpenTUI hides the placeholder on input but differential repaints can leave its old cells visible.
     const placeholder = this.composer.plainText
       ? null
       : this.historyEditor.phase === "select" ? "Select a message to edit"
@@ -2803,7 +2775,6 @@ export class NanobotTui {
   private async refreshUsage(): Promise<void> {
     if (this.quitting || !this.usagePanel.visible) return
     if (this.usageRequest) {
-      // Events during a fetch need one later snapshot, not parallel thread replays.
       this.usageRefreshPending = true
       return
     }
@@ -2826,7 +2797,6 @@ export class NanobotTui {
       if (!current() || this.usageRefreshPending) return
       this.usagePanel.showMessage("Usage unavailable. Reopen /usage to retry.")
     } finally {
-      // A dismissed request must not clear a reopened panel's request or queued refresh.
       if (request === this.usageRequest) {
         this.usageRequest = null
         if (this.usageRefreshPending) {

@@ -39,7 +39,6 @@ class RequestOrigin(TypedDict):
 
 
 def request_origin_from_metadata(metadata: Mapping[str, Any]) -> RequestOrigin | None:
-    """Read the request identity carried by continuation or recovery metadata."""
     value = metadata.get(REQUEST_ORIGIN_METADATA_KEY)
     if not isinstance(value, dict):
         return None
@@ -54,13 +53,6 @@ def request_origin_from_metadata(metadata: Mapping[str, Any]) -> RequestOrigin |
 
 
 class RecoveryAdmission(Protocol):
-    """Own recovery eligibility before queue injection and worker dispatch.
-
-    Messages carry their effective session key and may come from any channel.
-    Implementations must tolerate repeated admission. Admission may cancel an
-    active worker, so callers must re-read queue ownership afterwards.
-    """
-
     async def admit(self, message: InboundMessage) -> bool: ...
 
     def register_recovery_task(self, session_key: str, task: asyncio.Task[Any]) -> None: ...
@@ -69,7 +61,6 @@ class RecoveryAdmission(Protocol):
 
 
 def record_pending_followup(session: Session, message: InboundMessage) -> str | None:
-    """Durably journal a WebUI follow-up before injecting it into a live turn."""
     if message.channel != "websocket" and session_message_input(message) is None:
         return None
     try:
@@ -100,19 +91,12 @@ def record_pending_followup(session: Session, message: InboundMessage) -> str | 
             "metadata": metadata,
         }
     )
-    # This journal is the recovery source of truth, not a mirror of the
-    # bounded in-memory injection queue.  A queued turn can receive more
-    # follow-ups than the live queue accepts; dropping older journal entries
-    # would make those acknowledged user messages unrecoverable after a
-    # gateway restart.  Entries are removed only once their user rows are
-    # committed by ``acknowledge_pending_followups``.
     session.metadata[PENDING_FOLLOWUPS_KEY] = records
     session.updated_at = datetime.now()
     return followup_id
 
 
 def pending_followups(session: Session) -> list[InboundMessage]:
-    """Decode still-unacknowledged follow-ups from durable session metadata."""
     messages: list[InboundMessage] = []
     for record in _pending_followup_records(session):
         followup_id = cast(object, record.get("id"))
@@ -139,7 +123,6 @@ def pending_followups(session: Session) -> list[InboundMessage]:
             else []
         )
         timestamp = record.get("timestamp")
-        # Older journals did not retain admission time; retain their existing recovery policy.
         received_at = datetime.fromisoformat(timestamp) if isinstance(timestamp, str) else datetime.now()
         envelope = session_message_envelope(metadata)
         is_session_input = envelope is not None and envelope["target_session_key"] == session.key
@@ -161,7 +144,6 @@ def pending_followups(session: Session) -> list[InboundMessage]:
 
 
 def acknowledge_pending_followups(session: Session, followup_ids: Iterable[str]) -> None:
-    """Remove journal entries whose user rows were committed to history."""
     acknowledged = set(followup_ids)
     if not acknowledged:
         return
@@ -268,12 +250,6 @@ def _portable_summary(checkpoint: Mapping[str, Any]) -> tuple[str, int] | None:
 
 
 def runtime_checkpoint_is_well_formed(checkpoint: Mapping[str, Any]) -> bool:
-    """Return whether a checkpoint is safe to offer for continuation.
-
-    Restoration stays tolerant so Dismiss can always clear corrupt state.
-    Continue is stricter: silently dropping a malformed tool result could make
-    the model repeat an external side effect.
-    """
     if not _checkpoint_prefix_is_complete(checkpoint.get("preceding_messages", [])):
         return False
     if "summary_checkpoint" in checkpoint and _portable_summary(checkpoint) is None:
@@ -335,19 +311,10 @@ def runtime_checkpoint_is_well_formed(checkpoint: Mapping[str, Any]) -> bool:
             and len(assistant_call_ids) == len(completed_ids)
             and set(assistant_call_ids) == set(completed_ids)
         )
-    # Error checkpoints have no current producer contract. Treat legacy or
-    # future instances as review-only until their exact persisted shape is
-    # specified; guessing here could make a partial side effect repeat.
     return False
 
 
 def restore_runtime_checkpoint(session: Session) -> bool:
-    """Materialize the durable checkpoint exactly once and clear it.
-
-    Pending tool calls become explicit interrupted tool results.  They are
-    never executed here. Provider-native state is retained only for checkpoint
-    shapes known to be synchronized with persisted history.
-    """
     checkpoint = cast(object, session.metadata.get(RUNTIME_CHECKPOINT_KEY))
     if not isinstance(checkpoint, dict):
         return False
@@ -412,10 +379,6 @@ def restore_runtime_checkpoint(session: Session) -> bool:
 
     restored = [persisted_message(message) for message in restored]
     overlap = 0
-    # Cumulative checkpoints contain only the delta after accepted input. The
-    # owner commits it and clears the checkpoint in one transaction, so none of
-    # it is already in history. Equal text can belong to distinct user inputs.
-    # Only legacy single-batch checkpoints may overlap a materialized tail.
     if "preceding_messages" not in data:
         for size in range(min(len(session.messages), len(restored)), 0, -1):
             if all(
@@ -428,8 +391,6 @@ def restore_runtime_checkpoint(session: Session) -> bool:
     session.messages.extend(restored[overlap:])
     if (summary := _portable_summary(data)) is not None:
         text, offset = summary
-        # A -1 offset keeps the already-persisted triggering input in the tail.
-        # Otherwise the boundary follows this many projected, in-turn rows.
         session.commit_summary_checkpoint(text, insert_at=session.message_offset + max(0, baseline_length + offset))
     followup_ids = data.get("consumed_followup_ids", [])
     if isinstance(followup_ids, list) and followup_ids:
@@ -467,7 +428,6 @@ def restore_runtime_checkpoint(session: Session) -> bool:
 
 
 def discard_runtime_checkpoint(session: Session) -> bool:
-    """Drop checkpoint state that cannot be projected into valid history."""
     if RUNTIME_CHECKPOINT_KEY not in session.metadata:
         return False
     session.metadata.pop(RUNTIME_CHECKPOINT_KEY, None)
@@ -477,7 +437,6 @@ def discard_runtime_checkpoint(session: Session) -> bool:
 
 
 def restore_pending_interruption(session: Session, *, superseded: bool = False) -> bool:
-    """Close a persisted user-only turn without pretending it was answered."""
     if not session.metadata.get(PENDING_USER_TURN_KEY):
         return False
     if session.messages and session.messages[-1].get("role") == "user":
@@ -501,7 +460,6 @@ def restore_pending_interruption(session: Session, *, superseded: bool = False) 
 
 
 def append_superseded_interruption(session: Session) -> None:
-    """Close a superseded partial turn whose last durable row is not the user message."""
     if session.messages and session.messages[-1].get("_recovery_interrupted") is True:
         return
     session.messages.append(
@@ -533,14 +491,12 @@ _SENSITIVE_RECOVERY_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 
 
 def public_recovery_failure_kind(value: object) -> str | None:
-    """Failure categories shared by live recovery events and attach snapshots."""
     if isinstance(value, str) and value in _RECOVERY_FAILURE_KINDS:
         return value
     return None
 
 
 def sanitize_recovery_failure_provider(value: object) -> str | None:
-    """Return a bounded, printable provider identifier for recovery diagnostics."""
     if not isinstance(value, str):
         return None
     cleaned = " ".join(value.split()).strip()
@@ -550,7 +506,6 @@ def sanitize_recovery_failure_provider(value: object) -> str | None:
 
 
 def sanitize_recovery_failure_model(value: object) -> str | None:
-    """Return a bounded, printable model identifier for recovery diagnostics."""
     if not isinstance(value, str):
         return None
     cleaned = " ".join(value.split()).strip()
@@ -560,7 +515,6 @@ def sanitize_recovery_failure_model(value: object) -> str | None:
 
 
 def sanitize_recovery_failure_detail(value: object) -> str | None:
-    """Return a single-line, secret-redacted error summary safe for WebUI display."""
     if not isinstance(value, str):
         return None
     cleaned = " ".join(value.split()).strip()
@@ -574,7 +528,6 @@ def sanitize_recovery_failure_detail(value: object) -> str | None:
 
 
 def recovery_state_from_metadata(metadata: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """Return a sanitized recovery state suitable for the WebSocket wire."""
     value = metadata.get(RECOVERY_METADATA_KEY) if metadata else None
     if not isinstance(value, dict):
         return None

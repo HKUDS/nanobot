@@ -75,7 +75,6 @@ function WorkspaceFavoriteButton({ path, pinned, busy, onToggle }: {
 type PickerOption = ProjectDirectory & { kind: "directory" | "drive" | "manual" };
 type PickerColumn = { path: string; parent: string | null; options: PickerOption[]; selectedPath: string | null; hidden: boolean };
 type PickerAncestor = Pick<PickerColumn, "path" | "parent" | "selectedPath">;
-// A null path is the drive overview: navigable in history, never a project directory.
 type PickerVisit = { path: string | null; ancestors: PickerAncestor[]; filter: string; scrollLeft: number | null; scrollTops: number[] };
 type PickerHistory = { visits: PickerVisit[]; index: number; previous: PickerVisit | null; revision: number };
 
@@ -113,8 +112,6 @@ function WorkspaceDirectoryColumn({ options, activeIndex, selectedPath, initialS
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
-    // Measure the available slot so rounding the viewport cannot feed back into
-    // its own measurement. Whole rows fit at both edges when scrolling settles.
     const slot = viewport.parentElement!;
     const ruler = rulerRef.current!;
     let height = DIRECTORY_ROW_REM * 16;
@@ -147,7 +144,6 @@ function WorkspaceDirectoryColumn({ options, activeIndex, selectedPath, initialS
   }, [activeIndex, visibleRows, options, rowHeight, initialScrollTop, visitRevision]);
   const start = Math.max(0, firstRow - DIRECTORY_OVERSCAN);
   const end = Math.min(options.length, firstRow + visibleRows + DIRECTORY_OVERSCAN);
-  // Proximity snapping allows jumps to rows before their virtual DOM mounts.
   return (
     <div className="flex h-full min-h-0 min-w-0 shrink-0 flex-col justify-center" style={style}>
     <span ref={rulerRef} aria-hidden="true" className="invisible absolute w-0" style={{ height: `${DIRECTORY_ROW_REM}rem` }} />
@@ -278,7 +274,6 @@ export function DirectoryPicker({
   const breadcrumbRef = useRef<HTMLElement | null>(null);
   const attachBreadcrumb = useCallback((element: HTMLElement | null) => {
     breadcrumbRef.current = element;
-    // Dialog portals mount after the parent's layout effect on first open.
     if (element) {
       window.requestAnimationFrame(() => {
         if (!element.isConnected) return;
@@ -464,7 +459,6 @@ export function DirectoryPicker({
     window.requestAnimationFrame(() => columnsRef.current?.querySelector<HTMLElement>("[data-current-directory]")?.focus());
   }
   function captureVisit(): PickerVisit {
-    // A draft preview is not a committed navigation visit.
     if (previewingPath) return currentVisit;
     const viewport = columnsRef.current;
     const scrollTops = [...currentVisit.scrollTops];
@@ -914,8 +908,6 @@ export function WorkspaceAccessMenu({
     const placeHint = () => {
       const triggerBounds = trigger.getBoundingClientRect();
       const belowFits = triggerBounds.bottom + 8 + hint.offsetHeight <= window.innerHeight;
-      // A locked thread has no project row below the toolbar. Flip above the
-      // whole composer, not above the permission button into the draft.
       const next = belowFits
         ? { side: "bottom" as const, sideOffset: 8 }
         : { side: "top" as const, sideOffset: triggerBounds.top - boundary.getBoundingClientRect().top + 8 };
@@ -962,7 +954,7 @@ export function WorkspaceAccessMenu({
       <DropdownMenuContent side="top" align="start" sideOffset={8} aria-label={t("thread.composer.workspace.accessAria")}
         onPointerDownCapture={() => { restoreTriggerFocus.current = false; }}
         onKeyDownCapture={() => { restoreTriggerFocus.current = true; }}
-        // Radix handles Escape at the document layer, before React's content key handler.
+        // Radix handles Escape at the document layer before React's content key handler.
         onEscapeKeyDown={() => { restoreTriggerFocus.current = true; }}
         onPointerDownOutside={() => { restoreTriggerFocus.current = false; }}
         onCloseAutoFocus={event => { if (!restoreTriggerFocus.current) event.preventDefault(); }}

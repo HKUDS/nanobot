@@ -1,5 +1,3 @@
-"""Skill discovery locations, in precedence order for a single project."""
-
 import json
 import os
 import shutil
@@ -25,7 +23,6 @@ def _which(which: Callable[[str], str | None], command: str, path: str | None, p
 
 
 def binary_available(command: str) -> bool:
-    # A time bucket bounds staleness without a timer or a lock around PATH lookups.
     epoch = int(time.monotonic() // _BINARY_CACHE_TTL_SECONDS)
     return _which(shutil.which, command, os.getenv("PATH"), os.getenv("PATHEXT"), epoch)
 
@@ -47,7 +44,6 @@ def nanobot_metadata(raw: object) -> dict[str, Any]:
 def _document(path: Path, version: tuple[int, ...]) -> tuple[str, dict[str, object] | None]:
     content = path.read_text(encoding="utf-8")
     metadata = parse_skill_metadata(content)
-    # A skill edit may accompany installing its dependencies in an existing PATH directory.
     if metadata and nanobot_metadata(metadata.get("metadata")).get("requires"):
         _which.cache_clear()
     return content, metadata

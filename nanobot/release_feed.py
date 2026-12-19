@@ -1,9 +1,3 @@
-"""Resolve and revalidate exact release artifacts without installing anything.
-
-Stable releases are read from PyPI; previews use the project's protected catalogue.
-Neither source can provide commands, another repository, or arbitrary download hosts.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -50,8 +44,6 @@ _METADATA_HOSTS = {"pypi.org", "raw.githubusercontent.com", *_DOWNLOAD_HOSTS}
 
 
 class ReleaseFeedError(RuntimeError):
-    """No verified update can be offered or downloaded."""
-
     def __init__(self, message: str, *, code: Literal["unavailable", "publishing", "unsupported", "withdrawn"] = "unavailable") -> None:
         super().__init__(message)
         self.code = code
@@ -127,12 +119,6 @@ class _CatalogueCache(ReleaseRecord):
 
 
 class ReleaseFeed:
-    """One bounded HTTP client for checking, exact-target revalidation and download.
-
-    The cache is only a generation/ETag guard. Network failure is never a successful
-    fresh check. A supplied transport is the test seam; production uses pinned DNS.
-    """
-
     def __init__(self, cache_dir: Path, *, transport: httpx.AsyncBaseTransport | None = None,
                  python_version: str | None = None, supported_tags: list[Tag] | None = None) -> None:
         self.cache_dir = cache_dir
@@ -152,7 +138,6 @@ class ReleaseFeed:
 
     @asynccontextmanager
     async def _stream(self, url: str, *, hosts: set[str], etag: str | None = None) -> AsyncGenerator[httpx.Response]:
-        """Validate every redirect and keep the final response open for its reader."""
         headers = {"If-None-Match": etag} if etag else {}
         for _ in range(4):
             _url(url, hosts)
@@ -246,11 +231,6 @@ class ReleaseFeed:
         return await self._from_pointer(pointer, catalogue.generation)
 
     async def discover(self, channel: Channel, current_version: str) -> tuple[ReleaseTarget | None, bool]:
-        """Select from one catalogue snapshot and report withdrawal independently.
-
-        Stable installations do not depend on the Preview catalogue. A preview
-        leaving that channel still checks its withdrawal status until replaced.
-        """
         if channel == "stable" and not Version(current_version).is_prerelease:
             return await self.stable(), False
         try:
@@ -258,9 +238,6 @@ class ReleaseFeed:
         except (ReleaseFeedError, httpx.HTTPError, ValueError, OSError):
             if channel != "stable":
                 raise
-            # An unavailable Preview index must not prevent leaving Preview for
-            # a verified newer final. Do not infer that the installed preview is
-            # safe/current when no such successor can replace it.
             target = await self.stable()
             if Version(target.version) <= Version(current_version):
                 raise
@@ -273,8 +250,6 @@ class ReleaseFeed:
             return (await self._from_pointer(pointer, catalogue.generation) if pointer else None), withdrawn
         except (ReleaseFeedError, httpx.HTTPError, ValueError):
             if withdrawn:
-                # A missing/incompatible replacement must not hide a freshly
-                # verified warning about the version already running.
                 return None, True
             raise
 
@@ -285,7 +260,6 @@ class ReleaseFeed:
             artifact = manifest.wheel_for(python_version=self.python_version, supported_tags=self.tags)
         except ValueError as exc:
             raise ReleaseFeedError("No compatible Preview wheel is available", code="unsupported") from exc
-        # A stable successor in the Preview channel must still be available on PyPI.
         if not Version(manifest.version).is_prerelease:
             stable = await self.stable(manifest.version)
             if stable.artifact != artifact:
@@ -295,7 +269,6 @@ class ReleaseFeed:
                              pointer=pointer, catalogue_generation=generation)
 
     async def revalidate(self, target: ReleaseTarget) -> None:
-        """Validate the approved target, never replace it with a new latest version."""
         if target.source == "pypi":
             current = await self.stable(target.version)
         else:
@@ -311,12 +284,6 @@ class ReleaseFeed:
         await self._authorize(target)
 
     async def _authorize(self, target: ReleaseTarget) -> None:
-        """A matching index checksum is not permission to execute new code.
-
-        Apply equally to PyPI/stable and GitHub/Preview, including revalidation
-        before handoff. Discovery remains possible for older unsigned releases,
-        but they cannot enter an automatic installation transaction.
-        """
         base = f"{RELEASE_DOWNLOAD}/v{target.version}/release-manifest.json"
         payload, _ = await self._read(base, limit=64 * 1024)
         signature, _ = await self._read(base + ".sigstore.json", limit=256 * 1024)
@@ -325,8 +292,6 @@ class ReleaseFeed:
                 asyncio.to_thread(verify_release_approval, payload or b"", signature or b""), timeout=30,
             )
         except TimeoutError as exc:
-            # The verifier thread can only read/refresh public trust metadata;
-            # it has no installation capability even if its IO finishes later.
             raise ReleaseFeedError("Release approval verification timed out; keep the current version and retry") from exc
         manifest = ReleaseManifest.model_validate_json(payload or b"")
         if manifest.version != target.version or target.artifact not in manifest.artifacts:
@@ -335,7 +300,6 @@ class ReleaseFeed:
             target.pointer.verify_manifest(payload or b"")
 
     async def download(self, target: ReleaseTarget, directory: Path) -> Path:
-        """Stage one verified wheel. No execution, install, or extraction occurs."""
         await self.revalidate(target)
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         destination = directory / target.artifact.filename
@@ -354,7 +318,6 @@ class ReleaseFeed:
                             raise ReleaseFeedError("Release download exceeds its verified size")
                         handle.write(chunk)
                 _verify_wheel(temporary, target)
-                # Never clobber a file another update already staged.
                 try:
                     destination.hardlink_to(temporary)
                 except FileExistsError:

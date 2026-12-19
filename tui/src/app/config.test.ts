@@ -30,7 +30,6 @@ describe("NanobotTui /config and onboarding integration", () => {
       expect(frame).toContain("Configuration   Quick start")
       expect(frame).toContain("Starting local gateway")
 
-      // Ctrl+C exits immediately even while waiting for gateway bootstrap.
       setup.mockInput.pressKey("c", { ctrl: true })
       await waitUntil(() => exited || setup.renderer.isDestroyed)
       expect(exited || setup.renderer.isDestroyed).toBe(true)
@@ -139,7 +138,6 @@ describe("NanobotTui /config and onboarding integration", () => {
       expect(setup.captureCharFrame()).toContain("Configuration   Overview")
       expect(setup.captureCharFrame()).toContain("Models & presets")
 
-      // Esc closes configuration back to chat.
       setup.mockInput.pressEscape()
       const deadline = Date.now() + 1_000
       while (Date.now() < deadline) {

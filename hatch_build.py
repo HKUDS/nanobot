@@ -1,24 +1,3 @@
-"""Hatch build hook that bundles the WebUI and nanobot skill documentation.
-
-Triggered automatically by `python -m build` (and any other hatch-driven build)
-so published wheels and sdists ship a fresh webui without requiring developers
-to remember `cd webui && bun run build` beforehand. Documentation from docs/ is
-copied into the nanobot-document skill on every build, including editable installs.
-
-WebUI behavior:
-
-- Skips for editable installs (`pip install -e .`). Editable mode is for Python
-  development; webui contributors use `cd webui && bun run dev` (Vite HMR) and
-  do not need a packaged `dist/`.
-- No-op when `webui/package.json` is absent (e.g. installing from an sdist that
-  already contains a prebuilt `nanobot/web/dist/`).
-- Skips when `NANOBOT_SKIP_WEBUI_BUILD=1` is set.
-- Reuses `nanobot/web/dist/` only when it is already fresh, unless
-  `NANOBOT_FORCE_WEBUI_BUILD=1` is set.
-- Uses `bun` when available, otherwise falls back to `npm`, or provisions Bun
-  when neither is available. Bun builds use `--bun` so Node is not required.
-"""
-
 from __future__ import annotations
 
 import os
@@ -49,8 +28,6 @@ class WebUIBuildHook(BuildHookInterface):
         references_dir = root / "nanobot" / "skills" / "nanobot-document" / "references"
         if not (docs_dir / "README.md").is_file():
             raise RuntimeError("[nanobot-document] docs/README.md is required to bundle documentation")
-        # Refresh generated files without removing directories that Windows
-        # editors or file watchers may hold open during editable installs.
         current_docs: set[Path] = set()
         for source in docs_dir.rglob("*.md"):
             relative = source.relative_to(docs_dir)
@@ -71,9 +48,6 @@ class WebUIBuildHook(BuildHookInterface):
         dist_dir = root / "nanobot" / "web" / "dist"
         index_html = dist_dir / "index.html"
 
-        # `pip install -e .` builds an editable wheel; skip the (slow) webui
-        # bundle since editable installs target Python development and webui
-        # work uses `bun run dev` instead.
         if self.target_name == "wheel" and version == "editable":
             self.app.display_info(
                 "[webui-build] skipped for editable install "

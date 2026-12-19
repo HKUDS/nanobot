@@ -46,7 +46,6 @@ async def create_webui_chat_fork(
     before_user_index: int,
     title: str | None = None,
 ) -> tuple[str, str] | None:
-    """Return ``(chat_id, session_key)`` for a new fork, or ``None`` for bad input."""
     new_id = str(uuid.uuid4())
     source_key = webui_session_key(source_chat_id)
     if await session_manager.state.is_private(source_key):
@@ -70,12 +69,6 @@ async def handle_webui_fork_chat(
     *,
     request_id: str | None = None,
 ) -> None:
-    """Handle the WebUI ``fork_chat`` websocket command.
-
-    ``websocket.py`` owns the transport. This module owns WebUI fork semantics:
-    validate the request, clone session/transcript state, attach the new chat,
-    and hydrate the client.
-    """
     request_fields = {"request_id": request_id} if request_id is not None else {}
     source_chat_id = envelope.get("source_chat_id")
     raw_index = envelope.get("before_user_index")

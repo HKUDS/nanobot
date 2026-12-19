@@ -49,7 +49,6 @@ def _make_loop(tmp_path):
 
 @pytest.mark.asyncio
 async def test_runtime_context_persistence_quote_and_single_evaluation(tmp_path):
-    # 1. Runtime context and lazy skill are persisted as stable prompt prefix for next turn
     ws1 = tmp_path / "prefix"
     ws1.mkdir()
     skill_dir = ws1 / "skills" / "review"
@@ -106,7 +105,6 @@ async def test_runtime_context_persistence_quote_and_single_evaluation(tmp_path)
     assert persisted_first_user["content"] == first_wire[1]["content"]
     assert public_history_message(persisted_first_user)["content"] == "first turn $review"
 
-    # 2. WebUI quote reaches model without leaking into public history
     ws2 = tmp_path / "quote"
     ws2.mkdir()
     q_provider = MagicMock()
@@ -132,7 +130,6 @@ async def test_runtime_context_persistence_quote_and_single_evaluation(tmp_path)
     assert "the selected answer excerpt" in str(q_session.messages[0]["content"])
     assert public_history_message(q_session.messages[0])["content"] == "What does this mean?"
 
-    # 3. Runtime context provider runs only once across multi-iteration tool turns
     ws3 = tmp_path / "single_eval"
     ws3.mkdir()
     (ws3 / "note.txt").write_text("hello", encoding="utf-8")
@@ -169,7 +166,6 @@ async def test_runtime_context_persistence_quote_and_single_evaluation(tmp_path)
 
 @pytest.mark.asyncio
 async def test_goal_command_execution_permission_and_iteration_budget(tmp_path):
-    # 1. /goal command implements plan from prior discussion and records hidden guidance
     ws1 = tmp_path / "goal_ok"
     ws1.mkdir()
     provider = MagicMock()
@@ -220,7 +216,6 @@ async def test_goal_command_execution_permission_and_iteration_budget(tmp_path):
     assert session.messages[3]["_hidden_history"] == {"kind": "goal_request"}
     assert _GOAL_RUNTIME_GUIDANCE_TAG in str(session.messages[3]["content"])
 
-    # 2. Non-goal direct turn cannot reuse prior /goal command permission
     ws2 = tmp_path / "goal_denied"
     ws2.mkdir()
     d_provider = MagicMock()
@@ -254,7 +249,6 @@ async def test_goal_command_execution_permission_and_iteration_budget(tmp_path):
     second_request = d_provider.chat_stream_with_retry.await_args_list[1].kwargs["messages"]
     assert "create_goal is unavailable for this turn" in str(second_request)
 
-    # 3. Standard and /goal turns share the same max_tool_iterations budget and fallback message
     expected_msg = (
         "I reached the maximum number of tool call iterations (2) "
         "without completing the task. You can try breaking the task into smaller steps."
@@ -293,7 +287,6 @@ async def test_goal_command_execution_permission_and_iteration_budget(tmp_path):
 
 @pytest.mark.asyncio
 async def test_stream_think_filter_and_retry_recovery(tmp_path):
-    # 1. Think-only prefix streams cleanly without crashing
     ws1 = tmp_path / "think_prefix"
     ws1.mkdir()
     loop = _make_loop(ws1)
@@ -323,7 +316,6 @@ async def test_stream_think_filter_and_retry_recovery(tmp_path):
     assert deltas == ["Hello"]
     assert endings == [False]
 
-    # 2. Split <think> tags (partial trailing prefix & complete trailing tag) are hidden
     for idx, (first_delta, second_delta) in enumerate([
         ("Hello <thin", "k>hidden</think>World"),
         ("Hello <think>", "hidden</think>World"),
@@ -352,7 +344,6 @@ async def test_stream_think_filter_and_retry_recovery(tmp_path):
         assert s_result.final_content == "Hello World"
         assert s_deltas == ["Hello", " World"]
 
-    # 3. Retries think-only final response
     ws3 = tmp_path / "think_retry"
     ws3.mkdir()
     r_loop = _make_loop(ws3)
@@ -377,7 +368,6 @@ async def test_stream_think_filter_and_retry_recovery(tmp_path):
 async def test_retry_status_model_failure_and_turn_boundary_recovery(tmp_path):
     from nanobot.agent.runner import _PERSISTED_MODEL_ERROR_PLACEHOLDER
 
-    # 1. Structured RetryStatusEvent emitted without legacy text
     ws1 = tmp_path / "retry_status"
     ws1.mkdir()
     bus = MessageBus()
@@ -415,7 +405,6 @@ async def test_retry_status_model_failure_and_turn_boundary_recovery(tmp_path):
     assert retry.state == "waiting"
     assert all(message.chat_id == "chat-a" for message in outbound)
 
-    # 2. Streaming turn returns structured model failure notice on 503
     ws2 = tmp_path / "fail_notice"
     ws2.mkdir()
     f_provider = MagicMock()
@@ -434,7 +423,6 @@ async def test_retry_status_model_failure_and_turn_boundary_recovery(tmp_path):
     assert f_result.event == TurnFailureNotice("model", "server")
     assert f_result.content == ""
 
-    # 3. SSRF soft block finalizes after streamed tool call
     ws3 = tmp_path / "ssrf_block"
     ws3.mkdir()
     s_provider = MagicMock()
@@ -478,7 +466,6 @@ async def test_retry_status_model_failure_and_turn_boundary_recovery(tmp_path):
     assert s_result.content == "I cannot access private URLs. Please share the local file."
     assert isinstance(s_result.event, StreamedResponseEvent)
 
-    # 4. Next turn after LLM 429 error preserves turn boundary via error placeholder
     ws4 = tmp_path / "turn_boundary"
     ws4.mkdir()
     b_provider = MagicMock()

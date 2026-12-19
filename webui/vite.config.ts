@@ -161,7 +161,6 @@ function specializePierreDiffWorker(): Plugin {
     enforce: "pre",
     transform(code, id) {
       if (!id.includes(PIERRE_WORKER_MODULES) || !code.includes("__DIFFS_WORKER__")) return;
-      // Pierre's pool resolves grammars and themes on the main thread and sends them to the worker.
       return transformWithEsbuild(code, id, {
         loader: "js",
         define: { __DIFFS_WORKER__: "true" },
@@ -274,10 +273,6 @@ function scanChannelLocaleFiles(repoRoot: string): {
   };
 }
 
-/**
- * Collapses the 18x12 channel locale JSON glob into 12 per-locale virtual bundles
- * so the entry chunk carries 12 tiny dynamic loaders instead of 216 glob stubs.
- */
 function channelLocaleBundles(repoRoot: string): Plugin {
   return {
     name: "nanobot-channel-locale-bundles",
@@ -313,11 +308,6 @@ function channelLocaleBundles(repoRoot: string): Plugin {
   };
 }
 
-/**
- * Slices `nanobot/command/locales/palette.json` by locale at build time so the
- * WebUI downloads only the active locale's ~1 KiB palette labels inside its
- * `locale-<lang>` chunk instead of bundling all 12 locales of all 4 command JSON files.
- */
 function commandPaletteLocaleBundles(repoRoot: string): Plugin {
   const palettePath = path.resolve(repoRoot, "nanobot/command/locales/palette.json");
   const readPalette = (): Record<string, Record<string, string>> =>
@@ -368,11 +358,10 @@ export function webuiManualChunk(id: string): string | undefined {
   const locale = /\/webui\/locales\/([^/]+)\.json$/.exec(id)?.[1]
     ?? /\/src\/i18n\/locales\/([^/]+)\/common\.json$/.exec(id)?.[1];
   if (locale) return `locale-${locale}`;
-  // Clipboard actions are shared with lazy Markdown and must not pull it into the shell.
   if (id.endsWith("/src/lib/clipboard.ts")) return "clipboard";
+  // micromark-extension-math re-exports an HTML renderer that imports KaTeX even for parser-only consumers.
   if (id.endsWith("/src/lib/markdown-math.ts")
     || id.includes("node_modules/rehype-katex/")
-    // The micromark barrel also exports an HTML renderer that imports KaTeX.
     || (id.includes("node_modules/micromark-extension-math/") && id.endsWith("/html.js"))) {
     return "markdown-math";
   }
@@ -385,10 +374,8 @@ export function webuiManualChunk(id: string): string | undefined {
   ) {
     return "react-vendor";
   }
-  // Streamdown retains a lazy viewer shell, not the native Mermaid engine.
   if (id.includes("node_modules/streamdown/dist/mermaid-")) return "markdown-diagrams";
   if (id.includes("node_modules/streamdown/dist/highlighted-body-")) return "markdown-code";
-  // Keep the serializer and its dependencies together so syntax highlighting never loads the Markdown parser.
   if (HTML_SERIALIZER_PACKAGES.some((name) => id.includes(`/node_modules/${name}/`))) return "html-serializer";
   if (
     id.includes("node_modules/streamdown")
@@ -427,25 +414,18 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: [
         { find: "@", replacement: path.resolve(__dirname, "./src") },
-        // motion@14.4.0's dist/es/react.mjs evaluates `const motion = fm.motion` at module
-        // top level, defeating Rollup tree-shaking of `domMax` even when only `m` / `LazyMotion`
-        // are imported. `framer-motion` (motion's direct implementation) uses pure ESM re-exports.
+        // motion@14.4.0 reads fm.motion at module scope in dist/es/react.mjs, preventing Rollup from dropping domMax.
         { find: /^motion\/react$/, replacement: "framer-motion" },
       ],
-      // Channel-owned UI lives beside the Python package, outside webui/.
-      // Resolve its shared frontend dependencies from this app's root.
       dedupe: ["react", "react-dom", "react-i18next", "qrcode"],
     },
     optimizeDeps: {
-      // Pre-bundle Dialog up front, including lazy settings/sheets. Excluding
-      // it splits its layer/focus state from optimized Popover and DropdownMenu,
-      // so nested overlays can dismiss the wrong layer in development.
       include: [
+        // An unbundled Dialog gets a separate focus and layer stack from prebundled Radix menus.
         "@radix-ui/react-dialog",
+        // Vite's HTML scan misses lazy worker imports. Late discovery reloads the page on first use.
         "@pierre/diffs", "@pierre/diffs/worker", "@pierre/highlights",
         "shiki/core", "shiki/langs", "shiki/engine/javascript",
-        // Vite's HTML scan does not follow the lazy Worker entry. Discovering
-        // these imports on first render would reload the page and lose UI state.
         "pele/lazy", "saxes", "css-tree/parser", "css-tree/walker", "css-tree/generator",
       ],
     },
@@ -468,9 +448,6 @@ export default defineConfig(({ mode }) => {
       fs: {
         allow: [path.resolve(__dirname, "..")],
       },
-      // Keep Vite's HMR socket on a dedicated path. Nanobot's app WebSocket is
-      // opened directly from the browser to the gateway, so the dev server
-      // should never proxy WebSocket upgrades.
       hmr: {
         host: "127.0.0.1",
         path: hmrPath,

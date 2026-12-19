@@ -20,8 +20,6 @@ if sys.platform != "win32":
 
 @pytest.fixture(autouse=True)
 def local_probe_user(monkeypatch):
-    # The probe runs over SSH on Unix in production; its local Windows harness
-    # must not depend on the test runner's optional username environment.
     monkeypatch.setattr(getpass, "getuser", lambda: "probe-user")
 
 

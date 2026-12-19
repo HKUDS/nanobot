@@ -49,7 +49,7 @@
   font-size: 1.1em;
 }
 
-/* KaTeX tags are out of flow; reserve equal space to keep the formula centered. */
+/* KaTeX positions tags out of flow, so their width is missing from the centered formula. */
 .math-fit .katex-html:has(> .tag) {
   position: static;
   width: max-content;
@@ -74,7 +74,6 @@
   font-weight: 500;
 }
 
-/* Unindented Markdown equations may follow a list as sibling blocks. */
 .markdown-content :is(ol, ul):has(+ .math-fit) {
   list-style-position: outside;
   padding-left: 1.5em;
@@ -97,7 +96,6 @@
   margin-top: 0.35em;
 }
 
-/* Typography paragraph margins otherwise add a full line after equations. */
 .markdown-content .math-fit:not([hidden]) + p,
 .markdown-content :is(ol, ul):has(> li:last-child > .math-fit:last-child) + p {
   margin-top: 0.5em;

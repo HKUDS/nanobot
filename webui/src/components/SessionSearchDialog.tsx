@@ -314,7 +314,6 @@ export function SessionSearchDialog({
     searchRevision,
   ]);
 
-  // Cold matches may be inserted ahead of the row the user already chose.
   const highlightedIndex = highlightedKey === null ? 0 : sessionResults.findIndex(row => row.session.key === highlightedKey);
   const itemCount = sessionResults.length;
   const rowHeight = 62;
@@ -356,7 +355,7 @@ export function SessionSearchDialog({
 
   const handleSelect = ({ session, target }: SessionSearchResult) => {
     if (searchPending) return;
-    returnFocus.current = null; // Navigation owns focus after a selection.
+    returnFocus.current = null;
     onOpenChange(false);
     if (target) onSelect(session.key, target);
     else onSelect(session.key);
@@ -375,7 +374,6 @@ export function SessionSearchDialog({
       const focusedRow = itemRefs.current.indexOf(event.target as HTMLButtonElement);
       const index = focusedRow >= 0 ? focusedRow : highlightedIndex;
       const step = event.key === "ArrowDown" ? 1 : -1;
-      // Once navigating by arrow, keep Enter and typing with the search field.
       inputRef.current?.focus({ preventScroll: true });
       if (itemCount) {
         const next = index < 0 ? (step > 0 ? 0 : itemCount - 1) : (index + step + itemCount) % itemCount;
@@ -433,7 +431,6 @@ export function SessionSearchDialog({
           {placeholderText}
         </DialogDescription>
 
-        {/* Search Input */}
         <DialogSearchRow label={t("sidebar.searchAria")} inputRef={inputRef} placeholder={placeholderText} maxLength={256}
           value={query} onChange={event => setQuery(event.target.value)} {...search.inputProps}
           hasResults={itemCount > 0} onClear={event => clearSearch(event.detail === 0 || !isCoarsePointer())} />
@@ -450,7 +447,6 @@ export function SessionSearchDialog({
           )}
         </ToastViewport>
 
-        {/* Virtualized Results */}
         <div
           ref={scrollRef}
           onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}

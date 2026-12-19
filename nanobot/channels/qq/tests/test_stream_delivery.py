@@ -156,7 +156,7 @@ async def test_manager_never_retries_uncertain_frames_or_repeats_final(channel, 
     post.return_value.__aenter__.return_value = SimpleNamespace(status=status, json=AsyncMock(return_value={}))
     channel.send = AsyncMock(wraps=channel.send)
     await deliver(await inbound(channel), StreamDeltaEvent("A", "s"), "Answer", "Answer")
-    assert channel.send.await_count == 2  # Both finals, no extra manager retries.
+    assert channel.send.await_count == 2
     post.assert_called_once()
     regular = channel._client.api.post_c2c_message
     if status == 403:

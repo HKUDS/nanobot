@@ -27,7 +27,6 @@ export function LazyRemoteConnectionsPage({ hostChromeInset, showBackButton, onB
   const { t } = useTranslation();
   const surface = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    // Move keyboard input out of the remote iframe even before the directory loads.
     const node = surface.current;
     if (node && !node.closest(hiddenSurface) && !node.contains(document.activeElement) && !hasOpenDialogSurface()) {
       node.focus({ preventScroll: true });
@@ -41,7 +40,6 @@ export function LazyRemoteConnectionsPage({ hostChromeInset, showBackButton, onB
       event.preventDefault();
       onBackToChat();
     };
-    // A selected host stops document key events before they reach window.
     document.addEventListener("keydown", leave);
     return () => document.removeEventListener("keydown", leave);
   }, [onBackToChat]);

@@ -24,7 +24,6 @@ async function withClient(fixture: ReactElement, webuiCapabilities?: string[]) {
   return <ClientProvider client={client} token="fixture" webuiCapabilities={webuiCapabilities}>{fixture}</ClientProvider>;
 }
 
-// Load and install only the selected scene's mocks before i18n and React mount.
 async function loadFixture() {
   switch (fixtureCase) {
     case "model-options": {

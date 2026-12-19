@@ -1,19 +1,8 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
-/**
- * Lightweight Liquid Glass optical engine inspired by 0kzh/glisse:
- * - Cross-browser directional specular rim bitmaps (works identically in Chrome, Safari, iOS, Firefox)
- * - 9-slice SVG stretch during continuous resize to avoid per-frame canvas allocation
- * - Progressive Chromium-only SVG bezel displacement (Snell's law over a squircle profile, grayscale
- *   channels to avoid Display-P3 chromatic drift) for compact floating controls & panels
- */
-
 interface LiquidGlassOptions {
-  /** Specular rim lighting style: "along" for toolbar capsules/pills, "diagonal" for panels/cards. */
   rim?: "along" | "diagonal";
-  /** Enable Chromium SVG bezel optical refraction when settled and compact. */
   refract?: boolean;
-  /** Disable the effect conditionally (e.g. mobile or hidden elements). */
   enabled?: boolean;
 }
 
@@ -21,7 +10,6 @@ interface Shape {
   width: number;
   height: number;
   radius: number;
-  /** Superellipse exponent e (2 for circular corners, 2**k for CSS corner-shape: superellipse(k)). */
   exponent: number;
 }
 
@@ -49,7 +37,6 @@ const SEAM_EPS = 1e-9;
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const nearHalfInteger = (value: number) => Math.abs(value - Math.floor(value) - 0.5) < SEAM_EPS;
 
-// Endian-independent packed RGBA [g, g, g, 255] and [255, 255, 255, a] tables for 32-bit pixel fills/writes.
 const GREY_PIXEL_LUT = (() => {
   const bytes = new Uint8Array(256 * 4);
   for (let g = 0; g < 256; g++) {
@@ -79,7 +66,6 @@ const filterRefs = new Map<string, { node: SVGElement; count: number; cached: bo
 const themeListeners = new Set<() => void>();
 let stopThemeObserver: (() => void) | undefined;
 
-// Snell's-law refraction profile over a squircle bezel (index n = 1.5), normalized to [0, 1].
 const BEZEL_SAMPLES = (() => {
   const samples = new Float32Array(128);
   let max = 0;
@@ -258,7 +244,6 @@ function putCached(map: Map<string, string>, key: string, value: string, onEvict
   map.set(key, value);
 }
 
-/** Diagonal key+fill rim highlight + 0.5px edge line (for panels and cards). */
 function renderDiagonalRim(shape: Shape, shine: number, edge: Colour, density: number): string | undefined {
   const columns = Math.max(1, Math.round(shape.width * density));
   const rows = Math.max(1, Math.round(shape.height * density));
@@ -275,7 +260,6 @@ function renderDiagonalRim(shape: Shape, shine: number, edge: Colour, density: n
   const band = 2 * RIM_WIDTH + 2 / density;
   const at: Edge = { distance: 0, x: 0, y: 0 };
 
-  // At the opposite pixel both normal signs reverse, so |nx + ny| and the edge color are identical.
   for (let row = 0; row < Math.ceil(rows / 2); row++) {
     const y = ((row + 0.5) / rows) * shape.height - halfHeight;
     const down = halfHeight - Math.abs(y);
@@ -384,7 +368,6 @@ function writeAlongRimQuad(
   }
 }
 
-/** Top & bottom specular rim + 7px inner glow fading round vertical sides (for capsules/pills). */
 function renderAlongRim(shape: Shape, shine: number, density: number): string | undefined {
   const columns = Math.max(1, Math.round(shape.width * density));
   const rows = Math.max(1, Math.round(shape.height * density));
@@ -404,8 +387,6 @@ function renderAlongRim(shape: Shape, shine: number, density: number): string | 
     const halfCols = Math.ceil(columns / 2);
     const at: Edge = { distance: 0, x: 0, y: 0 };
 
-    // Along-rim distance and vertical normal magnitude at.y are 4-way quadrant symmetric,
-    // and constant across the straight horizontal span past the rounded corners.
     for (let row = 0; row < halfRows; row++) {
       const mirrorRow = rows - 1 - row;
       const y = ((row + 0.5) / rows) * shape.height - halfHeight;
@@ -503,7 +484,6 @@ function getRimPicture(shape: Shape, shine: number, edge: Colour | null, density
   return url;
 }
 
-/** 9-slice SVG wrapper so straight edges stretch cheaply while an element resizes. */
 function getSlicedRim(shape: Shape, shine: number, edge: Colour | null, density: number): string | undefined {
   const corner = clamp(shape.radius, 0, Math.min(shape.width, shape.height) / 2);
   const past = edge ? PAST : GLOW_REACH;
@@ -556,7 +536,6 @@ function paintRim(element: HTMLElement, width: number, height: number, mode: "al
   const shine = Number.isFinite(rawShine) ? clamp(rawShine, 0, 1) : 0.25;
   const edge = mode === "along" ? null : parseColour(palette, style.getPropertyValue("--lg-edge").trim() || "transparent");
   const density = Math.min(window.devicePixelRatio || 1, 2);
-  // Use 9-slice SVG for large surfaces even when settled to avoid huge per-size canvas allocations.
   const useSliced = moving || shape.width * shape.height > VAST_AREA;
   const url = (useSliced ? getSlicedRim : getRimPicture)(shape, shine, edge, density);
   if (!url) return shape;
@@ -665,8 +644,6 @@ function paintBezelDisplacement(
   let templateRowOffset = -1;
   let templateCols = 0;
 
-  // Exploit 4-way quadrant symmetry, flat interior rectangle skipping, horizontal straight-edge
-  // fills, and vertical border-row copying while preserving exact IEEE-754 rounding at seams.
   for (let row = 0; row < halfRows; row++) {
     const mirrorRow = rows - 1 - row;
     const y = ((row + 0.5) / rows) * height - halfH;
@@ -678,8 +655,6 @@ function paintBezelDisplacement(
     const topRowOffset = row * cols;
     const botRowOffset = mirrorRow * cols;
 
-    // Middle straight rows (past corner/round/depth on Y): downPx stays neutral (128) and
-    // acrossPx repeats the exact same left/right bezel border slices on every middle row.
     if (downTop > bound + SEAM_EPS && downBot > bound + SEAM_EPS) {
       if (templateRowOffset >= 0) {
         if (templateCols > 0) {
@@ -788,7 +763,7 @@ function paintBezelDisplacement(
         continue;
       }
 
-      // Evaluate Math.round separately for + and - signs since JS rounds .5 toward +Infinity.
+      // Math.round breaks ties toward +Infinity, so mirroring a rounded channel can be off by one.
       const gxLeft = GREY_PIXEL_LUT[clamp(Math.round(rawXLeft), 0, 255)]!;
       const gxRight = GREY_PIXEL_LUT[clamp(Math.round((0.5 - 0.5 * ux * amount) * 255), 0, 255)]!;
       const gyTop = GREY_PIXEL_LUT[clamp(Math.round(rawYTop), 0, 255)]!;
@@ -807,10 +782,6 @@ function paintBezelDisplacement(
   }
 }
 
-/**
- * Generates and caches a Chromium SVG `<filter>` performing Snell's-law squircle bezel
- * refraction on the live backdrop, using separate grayscale X/Y maps to stay Display-P3 safe.
- */
 function ensureBezelFilter(shape: Shape): string | null {
   const defs = ensureDefs();
   if (!defs) return null;
@@ -833,6 +804,7 @@ function ensureBezelFilter(shape: Shape): string | null {
   const surface = getCanvas2d(cols, rows);
   if (!surface) return null;
 
+  // Display-P3 conversion can distort X and Y offsets packed into separate color channels.
   const acrossImg = surface.ctx.createImageData(cols, rows);
   const downImg = surface.ctx.createImageData(cols, rows);
   paintBezelDisplacement(acrossImg.data, downImg.data, cols, rows, shape, depth);
@@ -853,8 +825,7 @@ function ensureBezelFilter(shape: Shape): string | null {
     primitiveUnits: "userSpaceOnUse",
     "color-interpolation-filters": "sRGB",
   });
-  // Keep PNG pixels fully opaque to avoid Canvas premultiplied-alpha distortion,
-  // then set orthogonal channel A = 0.5 inside SVG (exact glisse technique).
+  // Canvas premultiplies alpha, so encoding 0.5 in the PNG would distort displacement values (0kzh/glisse).
   const xHalf = createSvg("feComponentTransfer", { in: "xraw", result: "xmap" });
   xHalf.append(createSvg("feFuncA", { type: "linear", slope: 0, intercept: 0.5 }));
   const yHalf = createSvg("feComponentTransfer", { in: "yraw", result: "ymap" });
@@ -923,10 +894,6 @@ function subscribeThemeChanges(listener: () => void): () => void {
   };
 }
 
-/**
- * Imperatively attaches Liquid Glass specular rim painting (all browsers) and optional Chromium
- * bezel optical refraction to an element. Returns a cleanup function.
- */
 export function attachLiquidGlass(
   element: HTMLElement,
   { rim = "diagonal", refract = false }: Omit<LiquidGlassOptions, "enabled"> = {},
@@ -991,8 +958,6 @@ export function attachLiquidGlass(
     applyRefraction(paintRim(element, width, height, rim, false));
   };
 
-  // ResizeObserver delivers the laid-out border box before paint. Reading offsetWidth
-  // in the React commit instead forces layout of the whole page opening behind the glass.
   const observer = typeof ResizeObserver !== "undefined"
     ? new ResizeObserver(([entry]) => {
         const box = entry.borderBoxSize?.[0];
@@ -1006,7 +971,6 @@ export function attachLiquidGlass(
         if (width < 4 || height < 4) return;
         if (firstFit || prefersReducedTransparency()) return fitFull();
         const shape = paintRim(element, width, height, rim, true);
-        // Drop stale displacement filter whenever bounds diverge from its fitted filter size.
         if (fittedWidth && shape && (Math.abs(shape.width - fittedWidth) > 1 || Math.abs(shape.height - fittedHeight) > 1)) {
           clearRefraction();
         }
@@ -1033,10 +997,6 @@ export function attachLiquidGlass(
   };
 }
 
-/**
- * Attaches Liquid Glass specular rim painting (all browsers) and optional Chromium bezel
- * optical refraction to an element ref. Safe in SSR and test environments.
- */
 export function useLiquidGlass(
   ref: RefObject<HTMLElement | null>,
   { rim = "diagonal", refract = false, enabled = true }: LiquidGlassOptions = {},

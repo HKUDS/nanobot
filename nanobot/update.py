@@ -32,8 +32,6 @@ _SOURCE_URL = "https://github.com/HKUDS/nanobot.git"
 
 
 class UpdateError(RuntimeError):
-    """An update cannot proceed or did not finish successfully."""
-
     def __init__(self, message: str, *, needs_repair: bool = False) -> None:
         super().__init__(message)
         self.needs_repair = needs_repair
@@ -73,7 +71,6 @@ def source_checkout() -> Path | None:
 
 
 def latest_release() -> str:
-    """Read the current stable PyPI release; network failures are not 'up to date'."""
     try:
         with urllib.request.urlopen("https://pypi.org/pypi/nanobot-ai/json", timeout=15) as response:
             payload = json.loads(response.read(4 * 1024 * 1024))
@@ -89,7 +86,6 @@ def latest_release() -> str:
 
 
 def update_blocked_reason(*, dev: bool = False) -> str:
-    """Do not replace files owned by another deployment or package manager."""
     if Path("/.dockerenv").exists() or os.environ.get("RENDER") == "true":
         return "This installation is deployed in a container. Rebuild and redeploy its image."
     if reason := application_package_blocked_reason():
@@ -111,7 +107,6 @@ def update_blocked_reason(*, dev: bool = False) -> str:
 
 
 def incomplete_update() -> bool:
-    """A marker survives failure or process termination after mutation begins."""
     return pending_update_path().exists()
 
 
@@ -125,9 +120,6 @@ def _mark_installing() -> None:
 
 
 def _verify_installation(expected: str, source: str) -> None:
-    # Match normal `python -m nanobot` restart resolution as well as isolated
-    # installed-package resolution. A version from dist-info alone can hide a
-    # checkout shadowing the installed wheel through cwd or PYTHONPATH.
     probe = (
         "import json, nanobot; from pathlib import Path; "
         "print(json.dumps([nanobot.__version__, str(Path(nanobot.__file__).resolve())]))"
@@ -192,13 +184,12 @@ def _install(arguments: list[str], *, upgrade: bool = False) -> None:
 
 @contextmanager
 def _release_windows_launchers() -> Generator[None]:
-    """Windows permits renaming running launchers, but pip cannot overwrite them."""
     moved: list[tuple[Path, Path]] = []
     try:
         if sys.platform == "win32":
             import gc
 
-            # Metadata discovery can keep the launcher's embedded ZIP open on Windows.
+            # Metadata discovery can leave the launcher's embedded ZIP open on Windows.
             importlib.invalidate_caches()
             MetadataPathFinder().invalidate_caches()
             gc.collect()
@@ -227,7 +218,6 @@ def _release_windows_launchers() -> Generator[None]:
             if not launcher.exists():
                 backup.rename(launcher)
             else:
-                # An old gateway/console may still hold this file; the next update cleans it.
                 with suppress(PermissionError):
                     backup.unlink(missing_ok=True)
 
@@ -241,8 +231,6 @@ def _is_editable() -> bool:
 
 
 def _installed_version() -> Version:
-    # Another gateway or CLI process may have changed this shared environment
-    # since __version__ was imported. Read the interpreter's current metadata.
     probe = (
         "from importlib.metadata import version, PackageNotFoundError\n"
         "try: print(version('nanobot-ai'))\n"
@@ -254,7 +242,6 @@ def _installed_version() -> Version:
 def update_installation(
     *, dev: bool = False, allow_downgrade: bool = False, output: Callable[[str], None] = print,
 ) -> UpdateResult:
-    """Update application files and verify their version in a fresh interpreter."""
     reason = update_blocked_reason(dev=dev)
     if reason:
         raise UpdateError(reason)
@@ -310,8 +297,7 @@ def update_installation(
                 _mark_installing()
                 _install([target], upgrade=True)
                 if repairing or (editable and _is_editable()):
-                    # Same-version metadata does not prove files survived an interrupted
-                    # install. Resolve dependencies above, then replace application files.
+                    # An interrupted install can leave matching version metadata but missing files.
                     _install(["--force-reinstall", "--no-deps", target])
                 source = "pypi"
             output("Verifying the installed version…")

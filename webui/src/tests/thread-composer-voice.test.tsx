@@ -352,7 +352,6 @@ describe("session composer drafts", () => {
     fireEvent.keyDown(window, { code: "KeyD", ctrlKey: true, key: "D", shiftKey: true });
     expect(getUserMedia).not.toHaveBeenCalled();
 
-    // Removing the open dialog lets only the active-pane composer start recording when neither input is focused.
     screen.getByRole("dialog", { name: "Open modal" }).remove();
     (document.activeElement as HTMLElement | null)?.blur?.();
     fireEvent.keyDown(window, { code: "KeyD", ctrlKey: true, key: "D", shiftKey: true });
@@ -361,7 +360,6 @@ describe("session composer drafts", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByLabelText("Recording 0:00")).not.toBeInTheDocument());
 
-    // Focusing the subagent composer redirects Ctrl+Shift+D to that composer only.
     const subagentInput = screen.getByLabelText("Subagent input");
     subagentInput.focus();
     fireEvent.keyDown(window, { code: "KeyD", ctrlKey: true, key: "D", shiftKey: true });

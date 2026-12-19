@@ -72,8 +72,6 @@ def _fallback(
 
 
 class _FakeProvider(LLMProvider):
-    """Fake provider for testing."""
-
     def __init__(
         self,
         name: str = "fake",
@@ -131,8 +129,6 @@ class _FakeProvider(LLMProvider):
 
 
 class _RaisingProvider(LLMProvider):
-    """Provider whose chat/chat_stream raise, like an auth/setup failure."""
-
     def __init__(self, name: str = "raiser", exc: BaseException | None = None):
         super().__init__(provider_name=name)
         self.name = name
@@ -157,10 +153,8 @@ class _StreamingThenRaisingProvider(_RaisingProvider):
 
 
 def test_fallback_config_validation_and_provider_signature() -> None:
-    # Default fallback_models is empty.
     assert AgentDefaults().fallback_models == []
 
-    # Accepts preset references and inline fallback configs.
     config = Config.model_validate({
         "agents": {
             "defaults": {
@@ -185,14 +179,12 @@ def test_fallback_config_validation_and_provider_signature() -> None:
         max_tokens=4096,
     )
 
-    # Missing preset ref is rejected.
     with pytest.raises(ValueError, match="fallback_models.*not found"):
         Config.model_validate({
             "agents": {"defaults": {"fallbackModels": ["missing"]}},
             "modelPresets": {},
         })
 
-    # provider_signature tracks fallback presets and fallback provider credentials.
     base = {
         "agents": {
             "defaults": {
@@ -232,7 +224,6 @@ def test_fallback_config_validation_and_provider_signature() -> None:
     assert signature != provider_signature(Config.model_validate(changed_fallback))
     assert signature != provider_signature(Config.model_validate(changed_key))
 
-    # Inline fallback reasoning_effort does not inherit primary preset reasoning_effort.
     inline_cfg = Config.model_validate({
         "agents": {
             "defaults": {
@@ -263,7 +254,6 @@ def test_fallback_config_validation_and_provider_signature() -> None:
 
 
 def test_fallback_factory_snapshot_identity_and_delegation() -> None:
-    # Adding a smaller fallback must not shrink the selected preset.
     window_cfg = Config.model_validate({
         "agents": {
             "defaults": {
@@ -294,7 +284,6 @@ def test_fallback_factory_snapshot_identity_and_delegation() -> None:
     assert snapshot.context_window_tokens == 128000
     assert isinstance(snapshot.provider, FallbackProvider)
 
-    # Factory injects configured provider identity into primary and fallback leaves.
     identity_cfg = Config.model_validate({
         "agents": {
             "defaults": {
@@ -325,7 +314,6 @@ def test_fallback_factory_snapshot_identity_and_delegation() -> None:
     )
     assert fallback_leaf.provider_name == "backup_edge"
 
-    # Default model and generation settings delegate to primary.
     primary = _FakeProvider("primary")
     primary.generation = GenerationSettings(temperature=0.5, max_tokens=1024)
     fb = FallbackProvider(
@@ -340,7 +328,6 @@ def test_fallback_factory_snapshot_identity_and_delegation() -> None:
 
 @pytest.mark.asyncio
 async def test_primary_and_fallback_exceptions_failover_and_classification() -> None:
-    # Transient network/timeout exceptions and auth/setup RuntimeError trigger fallback.
     fallbackable_exceptions = [
         ("asyncio-timeout", TimeoutError()),
         ("httpx-timeout", httpx.ReadTimeout("")),
@@ -362,7 +349,6 @@ async def test_primary_and_fallback_exceptions_failover_and_classification() -> 
         assert result.finish_reason == "stop", f"unexpected finish_reason for {label}"
         factory.assert_called_once_with(_fallback("fallback-a"))
 
-    # Authentication exception message is classified by _call_provider.
     auth_primary = _RaisingProvider("primary")
     auth_response, auth_exc = await FallbackProvider._call_provider(
         lambda provider, kwargs: provider.chat(**kwargs),
@@ -372,7 +358,6 @@ async def test_primary_and_fallback_exceptions_failover_and_classification() -> 
     assert auth_exc is auth_primary._exc
     assert auth_response.error_kind == "authentication"
 
-    # Non-string exception metadata is normalized to strings before fallback check.
     class NumericMetadataError(Exception):
         error_type = 429
         error_code = 429
@@ -389,7 +374,6 @@ async def test_primary_and_fallback_exceptions_failover_and_classification() -> 
     assert num_response.error_code == "429"
     assert FallbackProvider._should_fallback(num_response) is True
 
-    # Non-fallbackable local exceptions return error without calling factory.
     for label, exc in [
         ("value-error", ValueError("unexpected response shape")),
         ("local-permission-error", PermissionError("local provider file access failed")),
@@ -407,7 +391,6 @@ async def test_primary_and_fallback_exceptions_failover_and_classification() -> 
         assert str(exc) in result.content
         factory.assert_not_called()
 
-    # Fallback exception advances to next fallback in chain.
     primary_err = _FakeProvider("primary", _error_response())
     raising_fb = _RaisingProvider("fb1")
     ok_fb = _FakeProvider("fb2", _make_response("second fallback ok"))
@@ -422,7 +405,6 @@ async def test_primary_and_fallback_exceptions_failover_and_classification() -> 
     assert chain_result.content == "second fallback ok"
     assert chain_result.finish_reason == "stop"
 
-    # Cancellation propagates directly and is not converted to failover.
     cancel_factory = MagicMock(return_value=_FakeProvider("fallback", _make_response("fallback")))
     cancel_fb = FallbackProvider(
         primary=_RaisingProvider("primary", asyncio.CancelledError()),
@@ -436,7 +418,6 @@ async def test_primary_and_fallback_exceptions_failover_and_classification() -> 
 
 @pytest.mark.asyncio
 async def test_primary_exception_streaming_and_retry_metadata() -> None:
-    # Both chat_with_retry and chat_stream_with_retry preserve transient exception metadata and backoff.
     for stream in (False, True):
         primary = _RaisingProvider("primary", TimeoutError())
         fallback = _FakeProvider("fallback", _make_response("fallback ok"))
@@ -459,7 +440,6 @@ async def test_primary_exception_streaming_and_retry_metadata() -> None:
             for request, ceiling in zip(sleep.await_args_list, (1, 2, 4))
         )
 
-    # Primary exception before streaming triggers fallback.
     stream_fb = FallbackProvider(
         primary=_RaisingProvider("primary"),
         fallback_presets=[_fallback("fallback-a")],
@@ -471,7 +451,6 @@ async def test_primary_exception_streaming_and_retry_metadata() -> None:
     assert stream_result.content == "fallback ok"
     assert stream_result.finish_reason == "stop"
 
-    # Primary exception after streaming partial output does not duplicate output via fallback.
     partial_factory = MagicMock(return_value=_FakeProvider("fallback", _make_response("duplicate")))
     deltas: list[str] = []
 
@@ -495,7 +474,6 @@ async def test_primary_exception_streaming_and_retry_metadata() -> None:
 
 @pytest.mark.asyncio
 async def test_core_failover_routing_parameters_and_ordering() -> None:
-    # 1. Primary succeeds -> no fallback invoked.
     ok_factory = MagicMock()
     ok_fb = FallbackProvider(
         primary=_FakeProvider("primary", _make_response("primary ok")),
@@ -507,7 +485,6 @@ async def test_core_failover_routing_parameters_and_ordering() -> None:
     assert ok_result.finish_reason == "stop"
     ok_factory.assert_not_called()
 
-    # 2. First fallback succeeds, passes fallback model name, and logs primary error before fallback.
     primary = _FakeProvider("primary", _error_response("primary overloaded"))
     fallback = _FakeProvider("fallback", _make_response("fallback ok"))
     factory = MagicMock(return_value=fallback)
@@ -534,7 +511,6 @@ async def test_core_failover_routing_parameters_and_ordering() -> None:
         for line in logs
     )
 
-    # 3. Fallback call uses fallback preset generation fields and omits unset reasoning_effort.
     gen_fallback = _FakeProvider("fallback", _make_response("ok"))
     gen_fb = FallbackProvider(
         primary=_FakeProvider("primary", _error_response()),
@@ -560,7 +536,6 @@ async def test_core_failover_routing_parameters_and_ordering() -> None:
     assert gen_fallback.chat_calls[0]["temperature"] == 0.4
     assert "reasoning_effort" not in gen_fallback.chat_calls[0]
 
-    # 4. Tries fallback models in order until one succeeds.
     order_factory = MagicMock(
         side_effect=[
             _FakeProvider("a", _error_response("a fail")),
@@ -578,7 +553,6 @@ async def test_core_failover_routing_parameters_and_ordering() -> None:
     order_factory.assert_any_call(_fallback("fallback-a"))
     order_factory.assert_any_call(_fallback("fallback-b"))
 
-    # 5. Factory exception skips failing preset and tries next fallback.
     skip_factory = MagicMock(
         side_effect=[ValueError("no key"), _FakeProvider("b", _make_response("b ok"))]
     )
@@ -591,7 +565,6 @@ async def test_core_failover_routing_parameters_and_ordering() -> None:
     assert skip_result.content == "b ok"
     assert skip_factory.call_count == 2
 
-    # 6. All fallbacks fail -> returns last error response.
     fail_fb = FallbackProvider(
         primary=_FakeProvider("primary", _error_response("primary fail")),
         fallback_presets=[_fallback("fallback-a")],
@@ -604,7 +577,6 @@ async def test_core_failover_routing_parameters_and_ordering() -> None:
 
 @pytest.mark.asyncio
 async def test_empty_fallback_list_and_provider_lifecycle() -> None:
-    # 1. Empty fallback list returns primary error without calling factory.
     empty_factory = MagicMock()
     empty_fb = FallbackProvider(
         primary=_FakeProvider("primary", _error_response()),
@@ -615,7 +587,6 @@ async def test_empty_fallback_list_and_provider_lifecycle() -> None:
     assert empty_result.finish_reason == "error"
     empty_factory.assert_not_called()
 
-    # 2. Empty fallback list delegates retry entrypoints directly to primary.
     delegate_primary = _FakeProvider("primary")
     delegate_provider = FallbackProvider(delegate_primary, [], MagicMock())
     delegate_response = _make_response("primary ok")
@@ -638,7 +609,6 @@ async def test_empty_fallback_list_and_provider_lifecycle() -> None:
     chat_retry.assert_awaited_once()
     stream_retry.assert_awaited_once()
 
-    # 3. Operation event sink is preserved across primary and fallback context calls.
     async def observe(event):
         pass
 
@@ -659,7 +629,6 @@ async def test_empty_fallback_list_and_provider_lifecycle() -> None:
     assert sink_primary.context_calls[0].events is events
     assert sink_fallback.context_calls[0].events is events
 
-    # 4. Temporary fallback provider is closed after call; wrapper owns primary shutdown.
     close_primary = _FakeProvider("primary", _error_response())
     close_fallback = _FakeProvider("fallback", _make_response("fallback ok"))
     close_primary.aclose = AsyncMock()
@@ -739,7 +708,6 @@ async def test_smaller_fallback_compacts_only_its_own_attempt(tmp_path, scenario
 
 @pytest.mark.asyncio
 async def test_fallback_compaction_context_windows() -> None:
-    # 1. A smaller fallback does not change the primary's native threshold.
     primary = _FakeProvider("primary", _make_response("primary ok"))
     primary.compact = True
     fb = FallbackProvider(
@@ -762,7 +730,6 @@ async def test_fallback_compaction_context_windows() -> None:
     assert primary_context.session_id == "webui:cache-test"
     assert resolve_compact_threshold(primary_context.context_window_tokens, 10_000) == 180_000
 
-    # 2. Native fallback compaction uses its own preset context window.
     p2 = _FakeProvider("primary", _error_response())
     p2.compact = True
     f2 = _FakeProvider("fallback", _make_response("fallback ok"))
@@ -781,7 +748,6 @@ async def test_fallback_compaction_context_windows() -> None:
     assert p2.context_calls == [ProviderCallContext(context_window_tokens=200_000)]
     assert f2.context_calls == [ProviderCallContext(context_window_tokens=120_000)]
 
-    # 3. Native fallback still gets its context window when primary does not support compaction.
     p3 = _FakeProvider("primary", _error_response())
     f3 = _FakeProvider("fallback", _make_response("fallback ok"))
     f3.compact = True
@@ -812,7 +778,6 @@ async def test_fallback_compaction_context_windows() -> None:
 
 @pytest.mark.asyncio
 async def test_fallback_conversation_state_rebuild_and_error_disposition() -> None:
-    # 1. Responses -> chat fallback -> responses rebuilds conversation state cleanly.
     primary = _FakeProvider("primary", _error_response())
     primary.resumable = True
     primary.compact = True
@@ -879,8 +844,6 @@ async def test_fallback_conversation_state_rebuild_and_error_disposition() -> No
     assert primary.context_calls[-1] == next_context
     assert primary.chat_calls[-1]["messages"] == messages
 
-    # 2. Final fallback invalid_request error preserves primary state disposition
-    #    for both transient and authentication primary failures.
     for label, primary_error_kind, primary_status, primary_should_retry in [
         ("transient", "server_error", 503, True),
         ("authentication", "authentication", 401, False),
@@ -945,7 +908,6 @@ async def test_fallback_conversation_state_rebuild_and_error_disposition() -> No
 
 @pytest.mark.asyncio
 async def test_fallback_model_observer_and_oauth_reauth_diagnosis() -> None:
-    # 1. Reports only the successful fallback model after skipping failed fallback.
     primary = _FakeProvider("primary", _error_response())
     failed_fallback = _FakeProvider("failed", _error_response("backup overloaded"))
     successful_fallback = _FakeProvider("fallback", _make_response("fallback ok"))
@@ -977,7 +939,6 @@ async def test_fallback_model_observer_and_oauth_reauth_diagnosis() -> None:
         for request, ceiling in zip(sleep.await_args_list, (1, 2, 4))
     )
 
-    # 2. Reports reauth_provider only for confirmed OAuth rejections without leaking response body.
     oauth_cases = [
         ("openai_codex", 401, "token_revoked", "http", "openai_codex"),
         ("xai_grok", 401, None, "http", "xai_grok"),
@@ -1014,7 +975,6 @@ async def test_fallback_model_observer_and_oauth_reauth_diagnosis() -> None:
         observer.assert_awaited_once_with(FallbackModelSelection("backup", expected))
         assert "synthetic-secret" not in repr(observer.await_args)
 
-    # 3. Does not reuse auth diagnosis when circuit breaker skips primary.
     cb_observer = AsyncMock()
     cb_provider = FallbackProvider(
         primary=_FakeProvider(
@@ -1033,7 +993,6 @@ async def test_fallback_model_observer_and_oauth_reauth_diagnosis() -> None:
         None,
     ]
 
-    # 4. No reauth notice emitted when all fallbacks fail.
     fail_observer = AsyncMock()
     fail_provider = FallbackProvider(
         primary=_FakeProvider(
@@ -1050,7 +1009,6 @@ async def test_fallback_model_observer_and_oauth_reauth_diagnosis() -> None:
 
 @pytest.mark.asyncio
 async def test_chat_stream_failover_and_stalled_recovery() -> None:
-    # 1. Stream failover succeeds when no content was streamed yet.
     fb_ok = FallbackProvider(
         primary=_FakeProvider("primary", _error_response("")),
         fallback_presets=[_fallback("fallback-a")],
@@ -1060,7 +1018,6 @@ async def test_chat_stream_failover_and_stalled_recovery() -> None:
     assert res_ok.content == "stream ok"
     assert res_ok.finish_reason == "stop"
 
-    # 2. Non-timeout error after streaming content skips failover.
     skip_factory = MagicMock()
     fb_skip = FallbackProvider(
         primary=_FakeProvider("primary", _error_response()),
@@ -1078,7 +1035,6 @@ async def test_chat_stream_failover_and_stalled_recovery() -> None:
     assert res_skip.finish_reason == "error"
     skip_factory.assert_not_called()
 
-    # 3. Timeout error after streaming content recovers and falls back when on_stream_recover is provided.
     stalled_factory = MagicMock(return_value=_FakeProvider("fallback", _make_response("fallback ok")))
     fb_stalled = FallbackProvider(
         primary=_FakeProvider(
@@ -1111,7 +1067,6 @@ async def test_chat_stream_failover_and_stalled_recovery() -> None:
 
 @pytest.mark.asyncio
 async def test_error_classification_triggers_failover() -> None:
-    # _should_fallback accepts empty choices both with and without explicit error_kind.
     assert FallbackProvider._should_fallback(
         _make_response("Error: API returned empty choices.", finish_reason="error", error_kind="empty")
     )
@@ -1119,7 +1074,6 @@ async def test_error_classification_triggers_failover() -> None:
         _make_response("Error: API returned empty choices.", finish_reason="error")
     )
 
-    # All fallback-eligible primary error responses trigger failover.
     cases = [
         ("empty-choices", _make_response("Error: API returned empty choices.", finish_reason="error")),
         ("rate-limit", _error_response("rate limit exceeded")),
@@ -1210,7 +1164,6 @@ async def test_error_classification_triggers_failover() -> None:
 
 @pytest.mark.asyncio
 async def test_non_fallbackable_errors_and_empty_preset_arrearage() -> None:
-    # Non-fallbackable errors return primary error without calling factory.
     non_fallbackable = [
         (
             "plain-bad-request",
@@ -1255,7 +1208,6 @@ async def test_non_fallbackable_errors_and_empty_preset_arrearage() -> None:
         assert result.finish_reason == "error"
         factory.assert_not_called()
 
-    # Arrearage without fallback presets returns original error unchanged.
     arrearage = _make_response(
         "payment required",
         finish_reason="error",
@@ -1275,7 +1227,6 @@ async def test_non_fallbackable_errors_and_empty_preset_arrearage() -> None:
 
 @pytest.mark.asyncio
 async def test_retry_before_failover_standard_mode_and_events() -> None:
-    # 1. Scoped retry events preserve fallback chain ownership for both chat and stream.
     for stream in (False, True):
         primary = _FakeProvider("primary", _retryable_error("primary unavailable"))
         fallback = _FakeProvider("fallback", _make_response("fallback ok"))
@@ -1297,7 +1248,6 @@ async def test_retry_before_failover_standard_mode_and_events() -> None:
         statuses = [event.state for event in events if isinstance(event, RetryStatusEvent)]
         assert statuses == ["cleared", "waiting", "waiting", "waiting", "cleared"]
 
-    # 2. Primary recovers before fallback in both standard and persistent retry modes.
     for retry_mode in ("standard", "persistent"):
         primary = _FakeProvider(
             "primary",
@@ -1314,7 +1264,6 @@ async def test_retry_before_failover_standard_mode_and_events() -> None:
         assert len(primary.chat_calls) == 2
         factory.assert_not_called()
 
-    # 3. Primary exhausts before fallback without emitting a terminal giving-up event.
     exhaust_primary = _FakeProvider(
         "primary",
         responses=[_retryable_error(f"attempt {attempt}") for attempt in range(4)],
@@ -1353,7 +1302,6 @@ async def test_retry_before_failover_standard_mode_and_events() -> None:
     )
     exhaust_factory.assert_called_once_with(_fallback("fallback-a"))
 
-    # 4. All candidates exhausting emit exactly one terminal event and final exhausted status.
     all_primary = _FakeProvider("primary", _retryable_error("primary unavailable"))
     all_fallback = _FakeProvider("fallback", _retryable_error("fallback unavailable"))
     all_wait = AsyncMock()
@@ -1380,7 +1328,6 @@ async def test_retry_before_failover_standard_mode_and_events() -> None:
     assert "cleared" in [status.state for status in all_statuses]
     assert all_statuses[-1].state == "exhausted"
 
-    # 5. Fallback 401 auth error preserves primary connection diagnosis and exhaustion metadata.
     diag_primary = _FakeProvider(
         "primary",
         _make_response("private network detail", finish_reason="error", error_kind="connection"),
@@ -1411,7 +1358,6 @@ async def test_retry_before_failover_standard_mode_and_events() -> None:
         state="exhausted", attempt=4, max_attempts=4, error_kind="connection"
     )
 
-    # 6. Fallback retries before moving to next fallback model.
     fb_a = _FakeProvider(
         "fallback-a",
         responses=[_error_response("rate limited"), _make_response("fallback a ok")],
@@ -1440,7 +1386,6 @@ async def test_retry_before_failover_standard_mode_and_events() -> None:
 
 @pytest.mark.asyncio
 async def test_retry_before_failover_persistent_mode_and_open_circuit() -> None:
-    # 1. Scoped persistent retry emits chain wait events and exactly one terminal exhausted status.
     primary = _FakeProvider("primary", _retryable_error("primary unavailable"))
     fallback = _FakeProvider("fallback", _retryable_error("fallback unavailable"))
     provider = FallbackProvider(
@@ -1464,7 +1409,6 @@ async def test_retry_before_failover_persistent_mode_and_open_circuit() -> None:
     assert sum(event.state == "exhausted" for event in statuses) == 1
     assert statuses[-1].state == "exhausted"
 
-    # 2. Persistent mode repeats the whole chain whether fallback provider construction succeeds or fails.
     for factory_fails in (False, True):
         p = _FakeProvider("primary", _retryable_error("primary unavailable"))
         f = _FakeProvider("fallback", _retryable_error("fallback unavailable"))
@@ -1490,7 +1434,6 @@ async def test_retry_before_failover_persistent_mode_and_open_circuit() -> None:
             "Persistent retry stopped after 2 identical errors."
         )
 
-    # 3. Open primary circuit remains retryable with retry_after_s=60 when factory fails.
     open_primary = _FakeProvider("primary")
     open_factory = MagicMock(side_effect=ValueError("missing fallback credentials"))
     open_terminal = AsyncMock()
@@ -1515,7 +1458,6 @@ async def test_retry_before_failover_persistent_mode_and_open_circuit() -> None:
 
 @pytest.mark.asyncio
 async def test_retry_before_failover_streaming_recovery_and_guards() -> None:
-    # 1. Stream recovery keeps fallback eligible after partial timeout delta + retries.
     p1 = _FakeProvider(
         "primary",
         responses=[
@@ -1539,7 +1481,6 @@ async def test_retry_before_failover_streaming_recovery_and_guards() -> None:
     recovered.assert_awaited_once_with()
     f1.assert_called_once_with(_fallback("fallback-a"))
 
-    # 2. Stream without delta callback retries 4 times before falling back.
     p2 = _FakeProvider(
         "primary",
         responses=[_retryable_error(f"attempt {attempt}") for attempt in range(4)],
@@ -1552,7 +1493,6 @@ async def test_retry_before_failover_streaming_recovery_and_guards() -> None:
     assert len(p2.chat_stream_calls) == 4
     f2.assert_called_once_with(_fallback("fallback-a"))
 
-    # 3. Unrecovered partial stream keeps non-timeout fallback blocked.
     p3 = _FakeProvider(
         "primary",
         responses=[
@@ -1577,7 +1517,6 @@ async def test_retry_before_failover_streaming_recovery_and_guards() -> None:
 
 @pytest.mark.asyncio
 async def test_circuit_breaker_trips_and_resets_on_success() -> None:
-    # 1. Skips primary after three consecutive failures.
     primary = _FakeProvider("primary", _error_response())
     fallback = _FakeProvider("fallback", _make_response("fallback ok"))
     fb = FallbackProvider(
@@ -1595,7 +1534,6 @@ async def test_circuit_breaker_trips_and_resets_on_success() -> None:
     assert result.content == "fallback ok"
     assert len(primary.chat_calls) == 0
 
-    # 2. Resets failure counter when primary succeeds before tripping.
     reset_primary = _FakeProvider("primary", _error_response())
     reset_fb = FallbackProvider(
         primary=reset_primary,

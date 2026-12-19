@@ -43,7 +43,6 @@ function immutableRow(row: ChatSummary) {
   return Object.freeze(copy);
 }
 
-/** One catalog per authenticated client, independent of transcript subscriptions. */
 export class ClientSessionCatalog<Result extends DeleteResult> {
   private readonly views = new Set<View>();
   private readonly aliases = new Map<string, string>();
@@ -109,7 +108,7 @@ export class ClientSessionCatalog<Result extends DeleteResult> {
   private updateDemand(first: boolean) {
     const full = [...this.views].some(view => view.includeArchived);
     if (!first && full === this.full) return;
-    // Never combine two filtered reads: an archive move between them looks like a deletion.
+    // Separate active and archived reads can miss a session moved between the two requests.
     this.full = full;
     this.request = undefined;
     void this.refresh();
@@ -172,7 +171,6 @@ export class ClientSessionCatalog<Result extends DeleteResult> {
   }
 
   createChat = async (scope?: WorkspaceScopePayload | null, preset?: string | null, initialMessage = "") => {
-    // Claim a failed draft once, before yielding to a concurrent creation.
     const draft = this.failedDraft;
     this.failedDraft = undefined;
     const chatId = preset && draft && draft.scope?.project_path === scope?.project_path
@@ -193,7 +191,6 @@ export class ClientSessionCatalog<Result extends DeleteResult> {
   };
 
   private remove(keys: Set<string>) {
-    // Only reads started before the removal can resurrect a confirmed deletion.
     for (const key of keys) this.request?.removed.add(key);
     this.publish({}, this.snapshot.sessions.filter(row => !keys.has(row.key)));
   }
@@ -205,7 +202,6 @@ export class ClientSessionCatalog<Result extends DeleteResult> {
     this.optimistic.delete(key);
     this.host.evict(key);
     this.remove(new Set([key]));
-    // A restarted gateway may no longer have the unpersisted draft.
     return result.deleted ? result : { ...result, deleted: true };
   };
 

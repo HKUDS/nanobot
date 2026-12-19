@@ -1,5 +1,3 @@
-"""Observe completed reads on the ordered display stream, outside agent execution."""
-
 from __future__ import annotations
 
 import asyncio
@@ -32,7 +30,6 @@ from nanobot.webui.session_identity import webui_session_key
 
 
 def read_source(event: Mapping[str, Any]) -> SourceReceipt | None:
-    """Use only the returned numbered text, never reread a source or link target."""
     if event.get("name") != "read_file" or event.get("phase") != "end":
         return None
     arguments, result = event.get("arguments"), event.get("result")
@@ -47,8 +44,6 @@ def read_source(event: Mapping[str, Any]) -> SourceReceipt | None:
         if not isinstance(directory, str) or not Path(directory).is_absolute():
             return None
         file = Path(directory) / file
-    # ReadFileTool uses numbered lines even for a clipped first line. Its notices
-    # and unchanged-file response have no such prefix and must not count twice.
     lines: list[str] = []
     for line in result.splitlines():
         match = re.match(r"^\d+\| ?(.*)$", line)
@@ -62,8 +57,6 @@ def read_source(event: Mapping[str, Any]) -> SourceReceipt | None:
 
 @dataclass
 class _State:
-    # Prompt sources and reads belong to the compaction stage; system sources
-    # belong to the current turn's prompt and are replaced on each rebuild.
     graph: ContextGraph = field(default_factory=lambda: {"nodes": [], "edges": []})
     reads: ContextGraph = field(default_factory=lambda: {"nodes": [], "edges": []})
     system_graph: ContextGraph = field(default_factory=lambda: {"nodes": [], "edges": []})
@@ -129,8 +122,6 @@ def _restore(history: HistoryReader, generation: str | None) -> _State:
 
 
 class ContextGraphObserver:
-    """Display delivery serializes each chat; other chats have independent state."""
-
     def __init__(self, sessions: SessionManager | None) -> None:
         self._sessions = sessions
         self._states: dict[tuple[str, str | None], _State] = {}
@@ -166,7 +157,6 @@ class ContextGraphObserver:
                     turn_id = metadata.get(WEBUI_TURN_METADATA_KEY)
                     state.apply(event, turn_id if isinstance(turn_id, str) else None)
             except Exception:
-                # A presentation parser failure must not lose the tool result.
                 logger.exception("Unable to observe file read for context graph")
 
     async def observe_prompt(

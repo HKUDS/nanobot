@@ -11,7 +11,6 @@ test("inferred files wrap without losing copy text or preview actions", async ({
     if (state === "complete") await page.getByRole("button", { name: "Complete message" }).click();
     for (const width of [390, 1024]) {
       await page.setViewportSize({ width, height: 1000 });
-      // Spaced and unbroken long paths exercise the two wrapping cases.
       for (const index of [1, 7]) {
         const metrics = await files.nth(index).locator("code").evaluate(node => {
           const bounds = node.closest("p")!.getBoundingClientRect();

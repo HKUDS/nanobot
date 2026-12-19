@@ -93,7 +93,6 @@
   .startup-shell[data-startup-surface="apps"] .startup-catalog { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
 }
 
-/* SettingsPage centers the internal navigation and the grid as one unit. */
 .startup-management-layout { --settings-inset: 16px; }
 [data-startup-surface="settings"] .startup-settings-nav { display: grid; place-content: center; padding-top: env(safe-area-inset-top); height: calc(44px + env(safe-area-inset-top)); }
 .startup-settings-nav > div { display: none; }

@@ -43,7 +43,6 @@ interface ThreadDeliveryOptions extends FirstMessageOptions {
   t: TFunction;
 }
 
-/** Submit only to the assigned chat, including delayed first sends and attachment retries. */
 export function useThreadDelivery(
   {
     channelSession, workspaceScope, notify, t,
@@ -62,7 +61,6 @@ export function useThreadDelivery(
   const booting = openingMessage !== null;
   const pendingFirstRef = useRef<OpeningMessage | null>(null);
   const [pendingFirstTargetChatId, setPendingFirstTargetChatId] = useState<string | null>(null);
-  // Navigation can render the assigned chat before the creation promise returns.
   const [landingChatId, setLandingChatId] = useState<string | null>(null);
   const consumedPendingFirstMessageIdRef = useRef<string | null>(null);
 
@@ -85,9 +83,6 @@ export function useThreadDelivery(
     [channelSession, selectedModelOptions, workspaceScope],
   );
 
-  // The landing composer queues the first message while `new_chat` is in flight.
-  // Only the chat created for that send may consume it; selecting another chat
-  // while creation is pending must not leak the message there.
   useEffect(() => {
     if (!chatId || pendingFirstTargetChatId !== chatId) return;
     const pending = pendingFirstRef.current;

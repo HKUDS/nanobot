@@ -27,7 +27,6 @@ def _make_tools(execute_return: str | None = None, definitions: list | None = No
 
 @pytest.mark.asyncio
 async def test_runner_hook_lifecycle_ordering():
-    # Per-iteration, tool, and finalize_content hook ordering across a tool round + final reply.
     provider = MagicMock(spec=LLMProvider)
     call_count = {"n": 0}
     events: list[tuple] = []
@@ -104,7 +103,6 @@ async def test_runner_hook_lifecycle_ordering():
         ("after_iteration", 1, "DONE", [], [], "completed"),
     ]
 
-    # Run-level hook ordering on success (before_run -> provider -> after_run -> on_finally).
     provider = MagicMock(spec=LLMProvider)
     run_events: list[tuple] = []
 
@@ -167,7 +165,6 @@ async def test_runner_hook_lifecycle_ordering():
 
 @pytest.mark.asyncio
 async def test_runner_streaming_deltas_timing_and_length_recovery():
-    # Basic streaming delivers deltas and a non-resuming end signal.
     provider = MagicMock(spec=LLMProvider)
     streamed: list[str] = []
     endings: list[bool] = []
@@ -204,7 +201,6 @@ async def test_runner_streaming_deltas_timing_and_length_recovery():
     assert endings == [False]
     provider.chat_with_retry.assert_not_awaited()
 
-    # Streaming records TTFT and generation timing separately on result and ModelRequestEvent.
     provider = MagicMock(spec=LLMProvider)
     publish = AsyncMock()
 
@@ -248,7 +244,6 @@ async def test_runner_streaming_deltas_timing_and_length_recovery():
     assert completed.usage == result.usage
     assert completed.round_usages == tuple(result.round_usages)
 
-    # Length recovery streams each continuation segment once and merges final content.
     provider = MagicMock(spec=LLMProvider)
     streamed_segments: list[str] = []
     segment_endings: list[bool] = []
@@ -295,7 +290,6 @@ async def test_runner_streaming_deltas_timing_and_length_recovery():
 
 @pytest.mark.asyncio
 async def test_runner_reports_and_estimates_usage_for_hooks(monkeypatch):
-    # Reported usage including cache_read_tokens is forwarded to after_iteration hook context.
     provider = MagicMock(spec=LLMProvider)
     captured_usage: list[LLMUsage] = []
 
@@ -325,7 +319,6 @@ async def test_runner_reports_and_estimates_usage_for_hooks(monkeypatch):
     assert captured_usage[0].cache_read_tokens == 150
     assert captured_usage[0].reported_tokens == 220
 
-    # Estimated usage is computed and forwarded when the provider omits usage.
     provider = MagicMock(spec=LLMProvider)
     captured_usage.clear()
 
@@ -355,7 +348,6 @@ async def test_runner_reports_and_estimates_usage_for_hooks(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_runner_run_context_snapshot_isolation_and_elision():
-    # Direct and CompositeHook run callbacks receive detached snapshots.
     class MutatingRunHook(AgentHook):
         async def before_run(self, context: AgentRunHookContext) -> None:
             context.messages[0]["content"] = "mutated-before"
@@ -401,7 +393,6 @@ async def test_runner_run_context_snapshot_isolation_and_elision():
             {"name": "list_dir", "status": "ok", "detail": "tool result"}
         ], f"composite={composite}"
 
-    # CompositeHook subclass overriding a run callback still triggers snapshot creation.
     provider = MagicMock(spec=LLMProvider)
     provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
     snapshots: list[list[dict]] = []
@@ -426,7 +417,6 @@ async def test_runner_run_context_snapshot_isolation_and_elision():
     assert result.messages[0]["content"] == "hi"
     assert result.final_content == "done"
 
-    # Hooks without run-level consumers skip deepcopy snapshots on error and cancellation.
     for outcome in ("error", "cancelled"):
         error = RuntimeError("provider exploded") if outcome == "error" else asyncio.CancelledError()
         provider = MagicMock(spec=LLMProvider)
@@ -449,7 +439,6 @@ async def test_runner_run_context_snapshot_isolation_and_elision():
 
 @pytest.mark.asyncio
 async def test_runner_error_cancellation_and_finally_hook_semantics():
-    # Model finish_reason="error" triggers on_error, after_run, and on_finally.
     provider = MagicMock(spec=LLMProvider)
     events: list[tuple] = []
 
@@ -489,7 +478,6 @@ async def test_runner_error_cancellation_and_finally_hook_semantics():
         ("on_finally", "error", "model failed"),
     ]
 
-    # Unhandled exception triggers on_error and on_finally (not after_run) and re-raises.
     provider = MagicMock(spec=LLMProvider)
     exc_events: list[tuple] = []
 
@@ -532,7 +520,6 @@ async def test_runner_error_cancellation_and_finally_hook_semantics():
         ("on_finally", "error"),
     ]
 
-    # Cancellation invokes on_finally with stop_reason="cancelled" and skips on_error/after_run.
     provider = MagicMock(spec=LLMProvider)
     cancel_events: list[tuple] = []
 
@@ -574,7 +561,6 @@ async def test_runner_error_cancellation_and_finally_hook_semantics():
         ("on_finally", "cancelled", None, "CancelledError"),
     ]
 
-    # Failing on_finally preserves both original runtime exceptions and CancelledError.
     class BadFinallyHook(AgentHook):
         async def on_finally(self, context: AgentRunHookContext) -> None:
             raise RuntimeError("finally exploded")

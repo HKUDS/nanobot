@@ -20,7 +20,6 @@ class TestIsDispatchableCommand:
         return r
 
     def test_dispatchable_matching_and_turn_lifecycle(self, router: CommandRouter) -> None:
-        # Exact commands match.
         for cmd in (
             "/new",
             "/help",
@@ -34,7 +33,6 @@ class TestIsDispatchableCommand:
         ):
             assert router.is_dispatchable_command(cmd), f"expected exact match: {cmd}"
 
-        # Prefix commands match.
         for cmd in (
             "/dream-log abc123",
             "/dream-restore def456",
@@ -47,21 +45,17 @@ class TestIsDispatchableCommand:
         ):
             assert router.is_dispatchable_command(cmd), f"expected prefix match: {cmd}"
 
-        # Priority commands and ordinary text do not match.
         for non_cmd in ("/stop", "/restart", "!important is still ordinary text", ""):
             assert not router.is_dispatchable_command(non_cmd), f"unexpected match: {non_cmd!r}"
 
-        # Case-insensitive and whitespace-stripped matching.
         for cmd in ("/NEW", "/Help", "/PAIRING", "  /new  ", "  /pairing list  "):
             assert router.is_dispatchable_command(cmd), f"expected normalized match: {cmd!r}"
 
-        # Argument-validation matching applies only to registered commands.
         assert not router.is_dispatchable_command("/unknown")
         assert not router.is_dispatchable_command("/foo bar")
         assert router.is_dispatchable_command("/status now")
         assert router.is_dispatchable_command("/STOP extra")
 
-        # Built-in command agent-turn lifecycle classification.
         for content, expected in (
             ("/status", False),
             ("/dream-log abc123", False),
@@ -74,9 +68,6 @@ class TestIsDispatchableCommand:
 
 
 class TestMidTurnCommandDispatchedDirectly:
-    """Verify that commands matching is_dispatchable_command() are dispatched
-    correctly when session=None (the mid-turn path)."""
-
     @pytest.fixture()
     def router(self) -> CommandRouter:
         r = CommandRouter()
@@ -118,7 +109,6 @@ class TestMidTurnCommandDispatchedDirectly:
         fake_loop: MagicMock,
         fake_msg: MagicMock,
     ) -> None:
-        # /new dispatched with session=None resets session state.
         fake_loop.sessions.state.reset = AsyncMock()
         new_ctx = CommandContext(msg=fake_msg, session=None, key="test:chat1", raw="/new", loop=fake_loop)
         new_res = await router.dispatch(new_ctx)
@@ -126,7 +116,6 @@ class TestMidTurnCommandDispatchedDirectly:
         assert "New session" in message_text(new_res)
         fake_loop.sessions.state.reset.assert_awaited_once_with("test:chat1")
 
-        # /help dispatched with session=None lists core commands and emits command event.
         fake_loop.commands = router
         help_ctx = CommandContext(msg=fake_msg, session=None, key="test:chat1", raw="/help", loop=fake_loop)
         help_res = await router.dispatch(help_ctx)
@@ -138,7 +127,6 @@ class TestMidTurnCommandDispatchedDirectly:
         assert "/goal <goal>" in message_text(help_res)
         assert "/pairing [list|approve <code>|deny <code>|revoke <user_id>]" in message_text(help_res)
 
-        # Prefix command populates ctx.args.
         custom = CommandRouter()
         captured_args = []
 
@@ -157,7 +145,6 @@ class TestMidTurnCommandDispatchedDirectly:
         await custom.dispatch(prefix_ctx)
         assert captured_args == ["hello world"]
 
-        # Exact command given arguments returns helpful suggestion.
         fake_msg.content = "/status now"
         arg_ctx = CommandContext(msg=fake_msg, session=None, key="test:chat1", raw="/status now", loop=fake_loop)
         arg_res = await router.dispatch(arg_ctx)
@@ -214,7 +201,6 @@ class TestPairingCommandDispatch:
         fake_msg: MagicMock,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        # /pairing list
         with monkeypatch.context() as mp:
             mp.setattr(
                 "nanobot.pairing.store.list_pending",
@@ -240,7 +226,6 @@ class TestPairingCommandDispatch:
             assert "ABCD-EFGH" in message_text(list_res)
             assert list_res.metadata.get("_pairing_command") is True
 
-        # /pairing approve
         with monkeypatch.context() as mp:
             mp.setattr(
                 "nanobot.pairing.store.approve_code",
@@ -261,7 +246,6 @@ class TestPairingCommandDispatch:
             assert message_text(approve_res) == "Approved pairing code `ABCD-EFGH` — 123 can now access telegram"
             assert approve_res.metadata.get("_pairing_command") is True
 
-        # /pairing revoke
         with monkeypatch.context() as mp:
             mp.setattr(
                 "nanobot.pairing.store.revoke",

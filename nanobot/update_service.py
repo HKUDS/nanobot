@@ -1,10 +1,3 @@
-"""Own exact-plan staging and execution consent independently of a client.
-
-Staging does not grant installation consent. Each explicit execution confirmation
-can launch its detached owner once; repeating an ID reads the durable record.
-No phase automatically retries work. Clients do not own installer lifetimes.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -80,7 +73,6 @@ class UpdateJobService:
         return self._task is not None and not self._task.done()
 
     def change_channel(self, request: UpdateChannelRequest) -> UpdateChannel:
-        """Change subscription only; retire inactive staged jobs, never rollback."""
         from nanobot.update_stop import settle_uncommitted_handoff
 
         root = installation_state_dir()
@@ -102,8 +94,6 @@ class UpdateJobService:
                 if state.phase not in {Phase.READY, Phase.HANDOFF_FAILED} or state.mutation_started:
                     raise ValueError("Finish or recover the current update before changing channels")
                 staged.append(path.parent)
-            # Existing settlement checks real worker leases, shutdown commit and
-            # install admission. Changing preference cannot discard pending work.
             for directory in staged:
                 settle_uncommitted_handoff(directory)
             selected = UpdateChannel(channel=request.channel, revision=current.revision + 1)
@@ -111,7 +101,6 @@ class UpdateJobService:
             return selected
 
     def prepare(self, plan_id: str) -> UpdateJobView:
-        """Acknowledge one durable staging request; never install or restart."""
         if self._closing:
             raise RuntimeError("The update service is shutting down")
         loop = asyncio.get_running_loop()
@@ -123,8 +112,6 @@ class UpdateJobService:
             return read_update_job(plan_id)
         except UpdateJobNotFoundError:
             pass
-        # Acquire synchronously before acknowledging or starting a task. Another
-        # profile may return this job's journal, but cannot start competing work.
         leases = ExitStack()
         try:
             leases.enter_context(file_access(root / "channel.lock", exclusive=False))
@@ -142,8 +129,6 @@ class UpdateJobService:
             else:
                 atomic_write_lines(plan_path, [plan.model_dump_json()])
                 plan_path.chmod(0o600)
-            # Recheck after taking the lease: a second process might have
-            # finished between the first lookup and acquisition.
             if (directory / "status.json").exists():
                 return read_update_job(plan_id)
             JobStatus(plan_id, Phase.PREPARATION_REQUESTED, 0, False,
@@ -151,7 +136,6 @@ class UpdateJobService:
             result = read_update_job(plan_id)
             owned = leases.pop_all()
             self._task = loop.create_task(self._prepare(plan, owned), name="nanobot-update-prepare")
-            # Also release if loop shutdown cancels before the coroutine enters.
             self._task.add_done_callback(lambda _: owned.close())
             return result
         finally:
@@ -163,29 +147,20 @@ class UpdateJobService:
         with leases:
             try:
                 async with ReleaseFeed(root / "releases") as feed:
-                    # Revalidate the reviewed target, never resolve `latest`.
-                    # prepare_job probes the actual environment under native
-                    # child-owned leases before downloads or dependency work.
                     await feed.revalidate(plan.target)
                     await prepare_job(plan, feed)
             except (Exception, asyncio.CancelledError) as exc:
-                # Raw errors can include private index URLs. Cancellation is
-                # recorded only after prepare_job has settled native work.
-                # A cancellation while closing the HTTP client cannot undo the
-                # durable staging commit which prepare_job already completed.
                 if not (directory / "request.json").exists():
                     JobStatus(plan.id, Phase.PREPARATION_FAILED, 0, False,
                               f"Preparation stopped ({type(exc).__name__}); no installation was started",
                               int(time.time())).save(directory)
 
     def settle(self, plan_id: str) -> UpdateJobView:
-        """Settle inactive work before a new review; never retry or install."""
         job = read_update_job(plan_id)
         root = installation_state_dir()
         directory = root / "jobs" / plan_id
         with file_access(root / "preparation-controller.lock", exclusive=True):
             if job.recorded_phase == Phase.PREPARATION_REQUESTED:
-                # No native child can start before PREPARING is persisted.
                 with file_access(root / "prepare.lock", exclusive=True):
                     state = JobStatus.read(directory)
                     if state.phase != Phase.PREPARATION_REQUESTED or state.mutation_started or (directory / "request.json").exists():
@@ -203,14 +178,6 @@ class UpdateJobService:
         return read_update_job(plan_id)
 
     async def execute(self, plan_id: str, *, previous_confirmation_id: str | None = None) -> UpdateJobView:
-        """Confirm once, or explicitly retry the supplied previous confirmation.
-
-        Repeating either request reads the durable result; it cannot launch twice.
-
-        This handoff does not count itself as pending runtime work: its detached
-        owner must be able to stop the requesting gateway. All unrelated work
-        still participates in the cooperative idle-admission check.
-        """
         if self._closing:
             raise RuntimeError("The update service is shutting down")
         job = read_update_job(plan_id)
@@ -231,15 +198,11 @@ class UpdateJobService:
             process = (start_handoff(directory, once=True) if previous_confirmation_id is None
                        else retry_handoff(directory, previous_confirmation_id))
             if process is not None:
-                # Transfer the child even if cancellation means the HTTP caller
-                # will never receive the thread's return value.
                 loop.call_soon_threadsafe(self._track_worker, process)
 
         try:
             await shield_and_drain(asyncio.to_thread(launch))
         except (OSError, RuntimeError):
-            # The launcher may have failed after persisting consent, or another
-            # tab may already own the worker. Return durable facts, not a retry.
             latest = read_update_job(plan_id)
             if latest.execution_confirmation_id in {None, previous_confirmation_id}:
                 raise
@@ -252,16 +215,13 @@ class UpdateJobService:
 
     @staticmethod
     async def _reap(process: subprocess.Popen[bytes]) -> None:
-        # Do not put process.wait in the default thread pool: gateway shutdown
-        # would join that thread while this child is waiting for the gateway.
+        # A pool thread in process.wait would block gateway shutdown while the child waits for it.
         while process.poll() is None:
             await asyncio.sleep(0.2)
 
     async def close(self) -> None:
         self._closing = True
         if self._task is not None:
-            # Browser requests never own this task. Shutdown must also wait for
-            # the real preparation, not release ownership on cancellation.
             while not self._task.done():
                 try:
                     await asyncio.shield(self._task)

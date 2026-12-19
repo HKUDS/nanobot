@@ -22,7 +22,6 @@ function containsMath(node: Nodes): boolean {
 interface StreamingBlockCacheEntry {
   source: string;
   blocks: string[];
-  /** Verified safe split points (index into blocks, char offset in source) after closed top-level AST nodes. */
   safeSplits: Array<{ blockIndex: number; offset: number }>;
 }
 
@@ -39,7 +38,6 @@ const SAFE_CLOSED_NODE_TYPES = new Set([
 
 function startsWithPrefix(source: string, reference: string, length: number): boolean {
   if (source.length < length || reference.length < length) return false;
-  // Fast mismatch check at the tail of the prefix (most likely place to differ) and start.
   if (source.charCodeAt(length - 1) !== reference.charCodeAt(length - 1)) return false;
   if (source.charCodeAt(0) !== reference.charCodeAt(0)) return false;
   return source.startsWith(reference.slice(0, length));
@@ -61,7 +59,6 @@ function parseFull(source: string): {
     return { blocks, safeSplits: [] };
   }
 
-  // Marked normalizes line endings. Do not compare its offsets against different source bytes.
   if (blocks.join("") !== source) return { blocks: [source], safeSplits: [] };
 
   const tree = boundaryParser.parse(source);
@@ -72,7 +69,6 @@ function parseFull(source: string): {
     const end = node.position?.end.offset;
     if (start === undefined || end === undefined) return { blocks: [source], safeSplits: [] };
     if (containsMath(node)) {
-      // Protect the enclosing list/quote too: isolated continuation lines lose their container.
       ranges.push({ start, end });
     }
     if (SAFE_CLOSED_NODE_TYPES.has(node.type)) {
@@ -95,7 +91,6 @@ function parseFull(source: string): {
     if (range && range.start < offset && offset < range.end) continue;
     merged.push(pending);
     if (b < blocks.length - 1 && pending.endsWith("\n\n")) {
-      // Check whether the non-whitespace content before trailing newlines ended at a closed safe AST node.
       let contentEnd = offset;
       while (contentEnd > 0 && (source.charCodeAt(contentEnd - 1) === 10 || source.charCodeAt(contentEnd - 1) === 13 || source.charCodeAt(contentEnd - 1) === 32)) {
         contentEnd -= 1;
@@ -110,11 +105,9 @@ function parseFull(source: string): {
   return { blocks: merged, safeSplits };
 }
 
-/** Keep formula boundaries intact without replacing Streamdown's ordinary block grouping. */
 export function parseMathAwareMarkdownBlocks(source: string): string[] {
   if (!source) return [];
 
-  // Exact hit or streaming prefix hit
   let bestEntry: StreamingBlockCacheEntry | null = null;
   let bestSplit: { blockIndex: number; offset: number } | null = null;
   const hasCR = source.includes("\r");

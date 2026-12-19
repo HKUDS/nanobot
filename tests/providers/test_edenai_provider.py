@@ -21,8 +21,6 @@ def test_edenai_registry_contract() -> None:
     assert edenai.detect_by_base_keyword == "edenai"
     assert edenai.default_api_base == "https://api.edenai.run/v3"
     assert edenai.strip_model_prefix is False
-    # Eden accepts OpenAI's top-level reasoning_effort parameter. Do not add
-    # OpenRouter's separate {"reasoning": {"effort": ...}} request shape.
     assert edenai.gateway_reasoning_style == ""
 
 

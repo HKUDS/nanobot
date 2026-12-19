@@ -48,7 +48,6 @@ def test_provider_remote_catalogs_and_api_routing(
 
     original_client = httpx.Client
 
-    # 1. xAI Grok catalog fetch, headers, capability metadata, and cache hit
     with monkeypatch.context() as mp:
         captured_xai: dict[str, object] = {}
         payload = (
@@ -138,7 +137,6 @@ def test_provider_remote_catalogs_and_api_routing(
         assert captured_xai["kwargs"] == {"timeout": 10.0, "follow_redirects": False}
         assert get_oauth_model_catalog("xai_grok").source == "cache"
 
-    # 2. OpenAI Codex catalog uses account catalog, sorts by priority, and filters hidden models
     for idx, (model_id, label) in enumerate([
         ("gpt-new", "GPT New"),
         ("gpt-6-astra", "GPT-6-Astra"),
@@ -212,7 +210,6 @@ def test_provider_remote_catalogs_and_api_routing(
             assert req.headers["Authorization"] == "Bearer secret"
             assert req.headers["chatgpt-account-id"] == "account-42"
 
-    # 3. GitHub Copilot catalog routes advertised model APIs, filters disabled, and keys cache by proxy
     for idx, responses_model in enumerate(["gpt-5.4-mini", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna"]):
         invalidate_oauth_model_catalog("github_copilot")
         case_dir = tmp_path / f"copilot_{idx}"
@@ -314,7 +311,6 @@ def test_provider_remote_catalogs_and_api_routing(
 
 
 def test_catalog_caching_refresh_concurrency_and_eviction() -> None:
-    # 1. Explicit refresh bypasses cached models and retry delay
     calls = 0
 
     def fetch_refresh(_proxy):
@@ -340,7 +336,6 @@ def test_catalog_caching_refresh_concurrency_and_eviction() -> None:
     assert refreshed.models[0].id == "provider/model-3"
     assert calls == 3
 
-    # 2. Single-flights concurrent refreshes
     sf_calls = 0
     calls_lock = threading.Lock()
     barrier = threading.Barrier(8)
@@ -365,7 +360,6 @@ def test_catalog_caching_refresh_concurrency_and_eviction() -> None:
     assert [result.source for result in results].count("remote") == 1
     assert [result.source for result in results].count("cache") == 7
 
-    # 3. Invalidation discards an in-flight account refresh
     started = threading.Event()
     release = threading.Event()
     identity = ["old-account"]
@@ -392,7 +386,6 @@ def test_catalog_caching_refresh_concurrency_and_eviction() -> None:
     identity[0] = "old-account"
     assert inv_catalog.get(cache_key="old-key").models[0].id == "provider/old-account"
 
-    # 4. Bounds failure-only keys with deterministic eviction
     evict_calls = 0
 
     def fetch_fail(_proxy: str | None) -> tuple[ProviderModelSpec, ...]:
@@ -413,7 +406,6 @@ def test_catalog_caching_refresh_concurrency_and_eviction() -> None:
     assert evict_catalog.get(cache_key="one").source == "fallback"
     assert evict_calls == 4
 
-    # 5. Returns stale then negative-caches refresh failure until stale TTL expires
     now = [0.0]
     stale_calls = 0
 
@@ -446,7 +438,6 @@ def test_catalog_caching_refresh_concurrency_and_eviction() -> None:
     assert fallback.models[0].id == "provider/fallback"
     assert stale_calls == 3
 
-    # 6. Treats empty remote list as failure and recovers after invalidation
     empty_calls = 0
 
     def fetch_empty(_proxy: str | None) -> tuple[ProviderModelSpec, ...]:
@@ -468,7 +459,6 @@ def test_catalog_caching_refresh_concurrency_and_eviction() -> None:
 def test_catalog_failure_fallback_and_safe_error_classification() -> None:
     from loguru import logger
 
-    # 1. Remote failures fall back and negative-cache
     for failure in [
         httpx.ConnectError("offline"),
         ValueError("invalid JSON"),
@@ -505,7 +495,6 @@ def test_catalog_failure_fallback_and_safe_error_classification() -> None:
         assert first.models == (_fallback_model(),)
         assert calls == 1
 
-    # 2. Safe error_kind retained across cached/uncached states without leaking secrets, clears on reauth
     cases = [
         (401, {"error": {"code": "token_revoked"}}, "auth_required"),
         (401, "non-json", "auth_required"),
@@ -558,7 +547,6 @@ def test_catalog_failure_fallback_and_safe_error_classification() -> None:
             assert recovered.message is None
             assert recovered.models[0].id == "provider/new"
 
-    # 3. Network errors classify as unavailable, not auth_required
     for net_err in (httpx.ConnectError("offline"), httpx.ReadTimeout("slow")):
         def fetch_net(_proxy, _err=net_err):
             raise _err
@@ -575,7 +563,6 @@ def test_provider_oauth_reauth_error_classification(monkeypatch: pytest.MonkeyPa
     from nanobot.providers.xai_grok_provider import _fetch_xai_grok_models, _xai_error_response
     from nanobot.providers.xai_oauth import XAIOAuthReauthRequiredError, _oauth_http_error
 
-    # 1. Codex inference error classification strips secrets
     for detail in (
         'Token refresh failed: 400 {"error":"invalid_grant","access_token":"synthetic-secret"}',
         "OAuth credentials not found. Please run the login command.",
@@ -585,13 +572,11 @@ def test_provider_oauth_reauth_error_classification(monkeypatch: pytest.MonkeyPa
         assert response.error_should_retry is False
         assert "synthetic-secret" not in str(response)
 
-    # 2. xAI inference typed reauth classification strips secrets
     response = _xai_error_response(XAIOAuthReauthRequiredError("synthetic-secret"))
     assert response.error_kind == "oauth_auth_required"
     assert response.error_should_retry is False
     assert "synthetic-secret" not in str(response)
 
-    # 3. Codex catalog SDK refresh envelope classification
     for message, reauth in [
         ('Token refresh failed: 400 {"error":"invalid_grant","token":"private"}', True),
         ("Token refresh failed: 401 private", True),
@@ -611,7 +596,6 @@ def test_provider_oauth_reauth_error_classification(monkeypatch: pytest.MonkeyPa
         if reauth:
             assert "private" not in str(error.value)
 
-    # 4. xAI catalog expired refresh credentials vs non-reauth statuses
     failure = _oauth_http_error(
         httpx.Response(400, json={"error": "invalid_grant", "error_description": "private"}),
         "token refresh",

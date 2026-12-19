@@ -1,5 +1,3 @@
-"""Short-lived executable availability for catalog display, never for running commands."""
-
 import os
 import shutil
 from threading import Lock

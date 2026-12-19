@@ -11,7 +11,6 @@ interface ProviderBrand {
   logoUrls: string[];
   color: string;
   initials: string;
-  /** How the primary brand asset is drawn: full-bleed tile, monochrome ink mark, or transparent color mark. */
   logoLayout?: ProviderLogoLayout;
 }
 
@@ -40,12 +39,7 @@ export function faviconUrls(domain: string): string[] {
   ];
 }
 
-/**
- * Cross-origin page favicons commonly opt into same-origin resource policy.
- * Prefer image proxies for arbitrary links while retaining the official icon
- * as a final fallback. Explicit first-party brand assets remain first when a
- * provider supplies them.
- */
+// Many sites serve favicons with Cross-Origin-Resource-Policy: same-origin.
 export function browserSafeFaviconUrls(domain: string): string[] {
   const faviconDomain = faviconDomainFromValue(domain);
   return [
@@ -99,11 +93,6 @@ function domainFromLogoUrl(url: string): string | null {
   }
 }
 
-/**
- * A repository favicon identifies the hosting service, not the app itself.
- * Apps backed by GitHub repositories should keep their distinct initials
- * instead of appearing to share one GitHub identity.
- */
 export function isGenericRepositoryLogoUrl(logoUrl: string | null | undefined): boolean {
   const value = logoUrl?.trim();
   if (!value) return false;
@@ -230,7 +219,6 @@ const PROVIDER_BRANDS: Record<string, ProviderBrand> = {
   orcarouter: brand("orcarouter.ai", "#111827", "OR"),
   ovms: brand("openvino.ai", "#0071C5", "OV"),
   qianfan: brand("cloud.baidu.com", "#2932E1", "QF"),
-  // Its landing page redirects without an icon; favicon proxies return their own placeholder.
   searxng: {
     logoUrl: "https://raw.githubusercontent.com/searxng/searxng/master/searx/static/themes/simple/img/favicon.svg",
     logoUrls: [

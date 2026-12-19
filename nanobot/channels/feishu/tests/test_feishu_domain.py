@@ -40,7 +40,6 @@ async def test_start_selects_domain_for_http_and_websocket_sdk_clients(
     domain, expected_domain, monkeypatch, tmp_path,
 ):
     lark = pytest.importorskip("lark_oapi")
-    # Startup must never persist fixture credentials into the active host config.
     monkeypatch.setattr("nanobot.config.loader.get_config_path", lambda: tmp_path / "config.json")
     monkeypatch.setattr(
         "nanobot.channels.feishu.runtime.sync_saved_feishu_identity_boundary",
@@ -57,7 +56,6 @@ async def test_start_selects_domain_for_http_and_websocket_sdk_clients(
     async def started(*_args):
         ch._running = False
 
-    # Keep production start/domain selection, but never open an SDK connection.
     ch._ws_runner = MagicMock(start_client=AsyncMock(side_effect=started), stop_client=AsyncMock())
     monkeypatch.setattr(ch, "_fetch_bot_open_id", lambda: None)
     try:

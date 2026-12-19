@@ -72,7 +72,6 @@ test("search syntax placeholder has readable contrast on the glass surface in bo
         });
         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
       };
-      // Use the least favorable backdrop behind the translucent modal.
       paint(dark ? "white" : "black");
       paint(getComputedStyle(el.closest('[role="dialog"]')!).backgroundColor);
       paint(getComputedStyle(el).backgroundColor);
@@ -95,7 +94,6 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     const input = page.getByRole("textbox", { name: "Search" });
     await input.fill("Topic 1");
     await expect(page.getByText("Topic 1", { exact: true })).toBeVisible();
-    // Hold the real CSS exit, if any, so the assertions don't race a frame timer.
     const hold = await page.addStyleTag({ content: '[role="dialog"][data-state="closed"] { animation-play-state: paused !important; }' });
     await page.keyboard.press("Escape");
     if (reducedMotion === "no-preference") {

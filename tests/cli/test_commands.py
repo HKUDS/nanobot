@@ -58,12 +58,10 @@ def _without_rendered_line_breaks(output: str) -> str:
 
 
 def _strip_ansi(text: str) -> str:
-    """Remove ANSI escape codes from text."""
     return re.compile(r"\x1b\[[0-9;]*m").sub("", text)
 
 
 def _fake_provider():
-    """Return a minimal fake provider that satisfies AgentLoop.__init__."""
     p = MagicMock(aclose=AsyncMock())
     p.generation.max_tokens = 4096
     return p
@@ -79,8 +77,6 @@ def _patch_fake_agent_loop(monkeypatch, target, fake):
 
 
 class _GatewayAgentContractStub:
-    """Minimal stable AgentLoop surface required by gateway assembly tests."""
-
     tools = ToolRegistry()
 
     @cached_property
@@ -111,8 +107,6 @@ class _GatewayAgentContractStub:
 
 
 class _EmptyGatewaySessionManager:
-    """Minimal session-manager contract for gateway assembly tests."""
-
     def list_sessions(self) -> list[dict[str, object]]:
         return []
 
@@ -142,7 +136,6 @@ def _onboard_paths(case_dir: Path, monkeypatch):
 
 @contextmanager
 def _mock_agent_runtime(case_dir: Path):
-    """Mock agent command dependencies for focused CLI subcases."""
     case_dir.mkdir(parents=True, exist_ok=True)
     config = Config()
     config.agents.defaults.workspace = str(case_dir / "default-workspace")
@@ -241,7 +234,6 @@ def _patch_webui_managed_gateway(
     monkeypatch,
     seen: dict[str, object] | None = None,
 ) -> dict[str, object]:
-    """Run WebUI CLI tests against a managed gateway without spawning a process."""
     from nanobot.gateway import GatewayStatus, RuntimeResult
 
     captured = seen if seen is not None else {}
@@ -356,13 +348,7 @@ def _patch_cli_command_runtime(
         monkeypatch.setattr("nanobot.config.paths.get_cron_dir", get_cron_dir)
 
 
-# ---------------------------------------------------------------------------
-# Gateway runtime helpers, shutdown signals, and interactive TTY
-# ---------------------------------------------------------------------------
-
-
 def test_gateway_runtime_dream_cursor(tmp_path: Path) -> None:
-    # Disabled dream cursor only advances when behind the latest history cursor.
     store = MemoryStore(tmp_path)
     store.append_history("first")
     store.append_history("second")
@@ -376,7 +362,6 @@ def test_gateway_runtime_dream_cursor(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_gateway_shutdown_signal_handlers_and_fallback(monkeypatch) -> None:
-    # Loop add_signal_handler path: first signal stops gracefully, second forces cancellation.
     class _FakeLoop:
         def __init__(self) -> None:
             self.handlers: dict[int, tuple[object, tuple[object, ...]]] = {}
@@ -417,7 +402,6 @@ async def test_gateway_shutdown_signal_handlers_and_fallback(monkeypatch) -> Non
     assert int(signal.SIGINT) in loop.removed
     assert int(signal.SIGTERM) in loop.removed
 
-    # Fallback signal.signal path for both SIGINT and SIGBREAK.
     for signal_name in ("SIGINT", "SIGBREAK"):
         with monkeypatch.context() as mp:
             sigbreak = getattr(signal, "SIGBREAK", 21)
@@ -490,13 +474,7 @@ def test_interactive_tty_mode_restores_line_input(monkeypatch) -> None:
         os.close(slave_fd)
 
 
-# ---------------------------------------------------------------------------
-# Onboard, status, plugins, and channels CLI subcommands
-# ---------------------------------------------------------------------------
-
-
 def test_onboard_config_and_workspace_lifecycle(tmp_path: Path, monkeypatch) -> None:
-    # Fresh install creates config, workspace, and templates.
     with _onboard_paths(tmp_path / "fresh", monkeypatch) as (config_file, workspace_dir, mock_ws):
         result = runner.invoke(app, ["onboard"])
         assert result.exit_code == 0
@@ -508,7 +486,6 @@ def test_onboard_config_and_workspace_lifecycle(tmp_path: Path, monkeypatch) -> 
         assert (workspace_dir / "memory" / "MEMORY.md").exists()
         assert mock_ws.call_args.args == (Config().workspace_path,)
 
-    # Existing config refresh preserves values for both interactive decline and --refresh.
     for interactive in (True, False):
         with _onboard_paths(tmp_path / f"refresh_{interactive}", monkeypatch) as (config_file, workspace_dir, _):
             config_file.write_text('{"gateway": {"port": 18888}}', encoding="utf-8")
@@ -524,7 +501,6 @@ def test_onboard_config_and_workspace_lifecycle(tmp_path: Path, monkeypatch) -> 
             assert workspace_dir.exists()
             assert (workspace_dir / "AGENTS.md").exists()
 
-    # Existing config overwrite resets to defaults.
     with _onboard_paths(tmp_path / "overwrite", monkeypatch) as (config_file, workspace_dir, _):
         config_file.write_text('{"tools": {"restrictToWorkspace": false}}', encoding="utf-8")
         result = runner.invoke(app, ["onboard"], input="y\n")
@@ -534,7 +510,6 @@ def test_onboard_config_and_workspace_lifecycle(tmp_path: Path, monkeypatch) -> 
         assert json.loads(config_file.read_text(encoding="utf-8"))["tools"]["restrictToWorkspace"] is True
         assert workspace_dir.exists()
 
-    # Existing workspace safely creates missing template files without claiming workspace creation.
     with _onboard_paths(tmp_path / "existing_ws", monkeypatch) as (config_file, workspace_dir, _):
         workspace_dir.mkdir(parents=True)
         config_file.write_text("{}", encoding="utf-8")
@@ -546,14 +521,12 @@ def test_onboard_config_and_workspace_lifecycle(tmp_path: Path, monkeypatch) -> 
 
 
 def test_onboard_wizard_and_explicit_paths(tmp_path: Path, monkeypatch) -> None:
-    # Help output advertises all core onboard options.
     help_result = runner.invoke(app, ["onboard", "--help"])
     assert help_result.exit_code == 0
     stripped_help = _strip_ansi(help_result.stdout)
     for opt in ("--workspace", "-w", "--config", "-c", "--wizard", "--refresh"):
         assert opt in stripped_help
 
-    # Wizard requires an interactive terminal before touching disk.
     with _onboard_paths(tmp_path / "wizard_non_tty", monkeypatch) as (config_file, workspace_dir, _):
         with monkeypatch.context() as mp:
             mp.setattr("nanobot.cli.commands._interactive_terminal", lambda: False)
@@ -564,7 +537,6 @@ def test_onboard_wizard_and_explicit_paths(tmp_path: Path, monkeypatch) -> None:
         assert not config_file.exists()
         assert not workspace_dir.exists()
 
-    # Wizard launches the native Agent TUI config editor with workspace templates prepared.
     with _onboard_paths(tmp_path / "wizard_tui", monkeypatch) as (config_file, workspace_dir, _):
         captured: dict[str, object] = {}
 
@@ -589,7 +561,6 @@ def test_onboard_wizard_and_explicit_paths(tmp_path: Path, monkeypatch) -> None:
         }
         assert config_file.exists()
 
-    # Explicit --config and --workspace paths persist and appear in next steps.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "explicit"
         config_path = case_dir / "instance" / "config.json"
@@ -608,7 +579,6 @@ def test_onboard_wizard_and_explicit_paths(tmp_path: Path, monkeypatch) -> None:
         assert resolved_config in compact_output
         assert f'nanobot webui -c "{resolved_config}"' in result.stdout
 
-    # Wizard save preserves explicit --config in next-step guidance.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "wizard_save"
         config_path = case_dir / "instance" / "config.json"
@@ -628,14 +598,12 @@ def test_onboard_wizard_and_explicit_paths(tmp_path: Path, monkeypatch) -> None:
 def test_cli_status_plugins_and_channels_subcommands(tmp_path: Path, monkeypatch) -> None:
     from nanobot.channels.plugin import ChannelPlugin
 
-    # status --help exposes workspace and config options.
     help_result = runner.invoke(app, ["status", "--help"])
     assert help_result.exit_code == 0
     stripped_help = _strip_ansi(help_result.stdout)
     for opt in ("--workspace", "-w", "--config", "-c"):
         assert opt in stripped_help
 
-    # status honors explicit --config and --workspace override.
     status_dir = tmp_path / "status"
     config_path = status_dir / "instance" / "config.json"
     config_workspace = status_dir / "config-workspace"
@@ -654,7 +622,6 @@ def test_cli_status_plugins_and_channels_subcommands(tmp_path: Path, monkeypatch
     assert str(override_workspace) in compact_output
     assert str(config_workspace) not in compact_output
 
-    # plugins list honors explicit --config.
     with monkeypatch.context() as mp:
         plugin_config = tmp_path / "plugins" / "config.json"
         plugin_config.parent.mkdir(parents=True)
@@ -682,14 +649,8 @@ def test_cli_status_plugins_and_channels_subcommands(tmp_path: Path, monkeypatch
         assert "example" in stripped
         assert "yes" in stripped
 
-    # channels login requires channel name argument.
     channels_result = runner.invoke(app, ["channels", "login"])
     assert channels_result.exit_code == 2
-
-
-# ---------------------------------------------------------------------------
-# Provider OAuth login / logout CLI commands
-# ---------------------------------------------------------------------------
 
 
 def test_provider_logout_oauth_credentials_and_errors(tmp_path: Path, monkeypatch) -> None:
@@ -700,7 +661,6 @@ def test_provider_logout_oauth_credentials_and_errors(tmp_path: Path, monkeypatc
     from nanobot.providers.github_copilot_provider import get_storage
     from nanobot.providers.xai_oauth import get_xai_oauth_storage_path
 
-    # Removing existing OAuth token + lock files and succeeding when absent.
     for slug, filename, label in (
         ("openai-codex", "codex.json", "OpenAI Codex"),
         ("github-copilot", "github-copilot.json", "GitHub Copilot"),
@@ -719,12 +679,10 @@ def test_provider_logout_oauth_credentials_and_errors(tmp_path: Path, monkeypatc
             assert not lock_path.exists(), slug
             assert f"Logged out from {label}" in result.stdout
 
-            # Second logout with no local credentials still succeeds cleanly.
             missing_result = runner.invoke(app, ["provider", "logout", slug])
             assert missing_result.exit_code == 0, slug
             assert f"No local OAuth credentials found for {label}" in missing_result.stdout
 
-    # xAI Grok logout removes instance credentials.
     with monkeypatch.context() as mp:
         token_path = tmp_path / "logout_xai" / "auth" / "xai.json"
         lock_path = token_path.with_suffix(".lock")
@@ -737,7 +695,6 @@ def test_provider_logout_oauth_credentials_and_errors(tmp_path: Path, monkeypatc
         assert not token_path.exists()
         assert "Logged out from xAI Grok" in result.stdout
 
-    # xAI Grok logout honors explicit --config without touching default instance credentials.
     with monkeypatch.context() as mp:
         default_config = tmp_path / "xai_cfg" / "default" / "config.json"
         selected_config = tmp_path / "xai_cfg" / "selected" / "config.json"
@@ -753,12 +710,10 @@ def test_provider_logout_oauth_credentials_and_errors(tmp_path: Path, monkeypatc
         assert not selected_token.exists()
         assert "Using config:" in result.stdout
 
-    # Reject unknown provider.
     unknown = runner.invoke(app, ["provider", "logout", "not-a-real-provider"])
     assert unknown.exit_code == 1
     assert "Unknown OAuth provider" in unknown.stdout
 
-    # Default token paths resolve to expected auth/<name>.json locations.
     codex_path = FileTokenStorage(token_filename=OPENAI_CODEX_PROVIDER.token_filename).get_token_path()
     assert (codex_path.parent.name, codex_path.name) == ("auth", "codex.json")
     xai_path = get_xai_oauth_storage_path()
@@ -770,12 +725,10 @@ def test_provider_logout_oauth_credentials_and_errors(tmp_path: Path, monkeypatc
 def test_provider_login_set_main_and_error_handling(tmp_path: Path, monkeypatch) -> None:
     import oauth_cli_kit
 
-    # Reject unknown provider.
     unknown = runner.invoke(app, ["provider", "login", "not-a-real-provider"])
     assert unknown.exit_code == 1
     assert "Unknown OAuth provider" in unknown.stdout
 
-    # Missing oauth-cli-kit symbol surfaces actionable reinstall guidance.
     with monkeypatch.context() as mp:
         mp.delattr(oauth_cli_kit, "get_token")
         missing = runner.invoke(app, ["provider", "login", "openai-codex"])
@@ -786,7 +739,6 @@ def test_provider_login_set_main_and_error_handling(tmp_path: Path, monkeypatch)
         ) in re.sub(r"\s+", " ", missing.stdout)
         assert missing.exception is not None
 
-    # --set-main configures each OAuth provider as main provider with curated defaults.
     for slug, handler_key, expected_model, expected_cls, expected_ctx in (
         ("openai-codex", "openai_codex", "openai-codex/gpt-5.6-sol", "OpenAICodexProvider", None),
         ("github-copilot", "github_copilot", "github-copilot/gpt-5.4-mini", "GitHubCopilotProvider", None),
@@ -817,7 +769,6 @@ def test_provider_login_set_main_and_error_handling(tmp_path: Path, monkeypatch)
                 assert saved.agents.defaults.context_window_tokens == expected_ctx
             assert make_provider(saved).__class__.__name__ == expected_cls
 
-    # --model implies --set-main.
     with monkeypatch.context() as mp:
         config_path = tmp_path / "login_model_implies_main" / "config.json"
         config_path.parent.mkdir(parents=True, exist_ok=True)
@@ -845,7 +796,6 @@ def test_provider_login_proxy_resolution_and_flows(tmp_path: Path, monkeypatch) 
 
     proxy = "http://127.0.0.1:23458"
 
-    # OpenAI Codex passes configured proxy to interactive login when token lookup fails.
     with monkeypatch.context() as mp:
         mp.setattr(
             "nanobot.config.loader.load_config",
@@ -863,7 +813,6 @@ def test_provider_login_proxy_resolution_and_flows(tmp_path: Path, monkeypatch) 
         assert result.exit_code == 0
         assert captured["proxy"] == proxy
 
-    # OpenAI Codex uses explicit --config proxy instead of default config proxy.
     with monkeypatch.context() as mp:
         config_path = tmp_path / "explicit_proxy" / "config.json"
         config_path.parent.mkdir(parents=True, exist_ok=True)
@@ -894,7 +843,6 @@ def test_provider_login_proxy_resolution_and_flows(tmp_path: Path, monkeypatch) 
         assert active_path["path"] == config_path.resolve()
         assert captured["proxy"] == proxy
 
-    # OpenAI Codex resolves proxy environment variable references.
     with monkeypatch.context() as mp:
         mp.setenv("CODEX_PROXY_FOR_TEST", proxy)
         mp.setattr(
@@ -913,7 +861,6 @@ def test_provider_login_proxy_resolution_and_flows(tmp_path: Path, monkeypatch) 
         assert result.exit_code == 0
         assert captured["proxy"] == proxy
 
-    # xAI Grok runs browser flow with configured proxy and displays Hosted X Search guidance.
     with monkeypatch.context() as mp:
         mp.setattr(
             "nanobot.config.loader.load_config",
@@ -938,13 +885,7 @@ def test_provider_login_proxy_resolution_and_flows(tmp_path: Path, monkeypatch) 
         assert "Hosted X Search is enabled automatically when the selected model supports it" in result.stdout
 
 
-# ---------------------------------------------------------------------------
-# Config provider matching, auto-detection, and provider factory
-# ---------------------------------------------------------------------------
-
-
 def test_config_explicit_provider_matching_and_registry_defaults() -> None:
-    # Hyphen-prefixed OAuth models map to canonical provider names.
     for model, expected_provider in (
         ("github-copilot/gpt-5.3-codex", "github_copilot"),
         ("openai-codex/gpt-5.6-sol", "openai_codex"),
@@ -953,18 +894,15 @@ def test_config_explicit_provider_matching_and_registry_defaults() -> None:
         cfg.agents.defaults.model = model
         assert cfg.get_provider_name() == expected_provider
 
-    # OpenAI Codex OAuth default matches curated flagship model.
     codex_spec = find_by_name("openai_codex")
     assert codex_spec is not None
     assert codex_spec.builtin_models
     assert provider_commands._OAUTH_PROVIDER_DEFAULT_MODELS["openai_codex"] == codex_spec.builtin_models[0].id
 
-    # Default config dump omits OAuth provider blocks.
     dumped_providers = Config().model_dump(by_alias=True)["providers"]
     for oauth_key in ("openaiCodex", "xaiGrok", "githubCopilot"):
         assert oauth_key not in dumped_providers
 
-    # find_by_name resolves camelCase and hyphenated aliases.
     for alias, canonical in (
         ("volcengineCodingPlan", "volcengine_coding_plan"),
         ("github-copilot", "github_copilot"),
@@ -974,7 +912,6 @@ def test_config_explicit_provider_matching_and_registry_defaults() -> None:
         spec = find_by_name(alias)
         assert spec is not None and spec.name == canonical
 
-    # Explicit Ollama prefix and explicit Ollama provider default to localhost API base.
     for setup_provider, model in ((None, "ollama/llama3.2"), ("ollama", "llama3.2")):
         cfg = Config()
         if setup_provider:
@@ -983,7 +920,6 @@ def test_config_explicit_provider_matching_and_registry_defaults() -> None:
         assert cfg.get_provider_name() == "ollama"
         assert cfg.get_api_base() == "http://localhost:11434/v1"
 
-    # Local providers without API keys default to their localhost API bases.
     for provider_name, api_base, config_key in (
         ("lm_studio", "http://localhost:1234/v1", "lmStudio"),
         ("atomic_chat", "http://localhost:1337/v1", "atomicChat"),
@@ -996,7 +932,6 @@ def test_config_explicit_provider_matching_and_registry_defaults() -> None:
         assert cfg.get_api_key() is None
         assert cfg.get_api_base() == api_base
 
-    # Explicit provider names (including camelCase) resolve canonical names, keys, and default API bases.
     for payload, expected_name, expected_base, expected_key in (
         (
             {
@@ -1091,7 +1026,6 @@ def test_config_provider_auto_detection_and_routing_priority() -> None:
             "vllm",
             "http://localhost:8000",
         ),
-        # Cloud-hosted nvidia/nemotron-* via gateway must not be hijacked by unconfigured or configured Ollama.
         (
             "cloud_nemotron_unconfigured_ollama",
             {
@@ -1135,16 +1069,13 @@ async def test_builtin_provider_model_prefixes_proxies_and_copilot_refresh() -> 
     from nanobot.providers.github_copilot_provider import GitHubCopilotProvider
     from nanobot.providers.openai_compat_provider import OpenAICompatProvider
 
-    # OpenAICompatProvider passes prefixed model through.
     with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
         compat = OpenAICompatProvider(default_model="github-copilot/gpt-5.3-codex")
     assert compat.get_default_model() == "github-copilot/gpt-5.3-codex"
 
-    # OpenAI Codex prefix stripping supports hyphen and underscore.
     assert _strip_model_prefix("openai-codex/gpt-5.6-sol") == "gpt-5.6-sol"
     assert _strip_model_prefix("openai_codex/gpt-5.6-sol") == "gpt-5.6-sol"
 
-    # OpenAI Codex proxy config propagates to provider and provider_signature.
     def _codex_cfg(proxy: str) -> Config:
         return Config.model_validate({
             "agents": {"defaults": {"provider": "openai-codex", "model": "openai-codex/gpt-5.5"}},
@@ -1159,7 +1090,6 @@ async def test_builtin_provider_model_prefixes_proxies_and_copilot_refresh() -> 
     assert codex_provider.proxy == proxy
     assert provider_signature(codex_cfg) != provider_signature(_codex_cfg("http://127.0.0.1:23459"))
 
-    # Unsupported backend rejects useProxy.
     azure_cfg = Config.model_validate({
         "agents": {"defaults": {"provider": "azure_openai", "model": "gpt-4.1"}},
         "providers": {
@@ -1173,7 +1103,6 @@ async def test_builtin_provider_model_prefixes_proxies_and_copilot_refresh() -> 
     with pytest.raises(ValueError, match=r"providers\.azure_openai\.use_proxy"):
         make_provider(azure_cfg)
 
-    # GitHub Copilot strips prefixed model name in request kwargs and refreshes token before chat.
     with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
         copilot = GitHubCopilotProvider(default_model="github-copilot/gpt-5.1")
     kwargs = copilot._build_kwargs(
@@ -1210,7 +1139,6 @@ async def test_builtin_provider_model_prefixes_proxies_and_copilot_refresh() -> 
 
 
 def test_make_provider_custom_and_dynamic_providers() -> None:
-    # Custom provider passes extraHeaders through to AsyncOpenAI.
     custom_cfg = Config.model_validate({
         "agents": {"defaults": {"provider": "custom", "model": "gpt-4o-mini"}},
         "providers": {
@@ -1230,7 +1158,6 @@ def test_make_provider_custom_and_dynamic_providers() -> None:
     assert kwargs["default_headers"]["APP-Code"] == "demo-app"
     assert kwargs["default_headers"]["x-session-affinity"] == "sticky-session"
 
-    # Dynamic custom provider is treated as direct and defaults to "no-key".
     direct_cfg = Config.model_validate({
         "agents": {"defaults": {"provider": "my-company-api", "model": "gpt-4o-mini"}},
         "providers": {"my-company-api": {"apiBase": "https://example.com/v1"}},
@@ -1244,7 +1171,6 @@ def test_make_provider_custom_and_dynamic_providers() -> None:
     assert mock_async_openai.call_args.kwargs["api_key"] == "no-key"
     assert mock_async_openai.call_args.kwargs["base_url"] == "https://example.com/v1"
 
-    # Auto-routed dynamic custom provider strips route prefix from chat kwargs and responses body.
     routed_cfg = Config.model_validate({
         "agents": {"defaults": {"provider": "auto", "model": "my-company-api/gpt-4o-mini"}},
         "providers": {"my-company-api": {"apiBase": "https://example.com/v1"}},
@@ -1263,7 +1189,6 @@ def test_make_provider_custom_and_dynamic_providers() -> None:
     assert routed_provider._build_kwargs(**req)["model"] == "gpt-4o-mini"
     assert routed_provider._build_responses_body(**req)["model"] == "gpt-4o-mini"
 
-    # Preserves inner model namespace for forced dynamic provider and auto double-prefix.
     for provider_name, model in (
         ("my-company-api", "openai/gpt-4o-mini"),
         ("auto", "my-company-api/openai/gpt-4o-mini"),
@@ -1274,7 +1199,6 @@ def test_make_provider_custom_and_dynamic_providers() -> None:
         })
         assert make_provider(ns_cfg)._build_kwargs(**req)["model"] == "openai/gpt-4o-mini", (provider_name, model)
 
-    # Rejects explicit and auto-detected dynamic custom providers without api_base.
     for payload, expected_msg in (
         (
             {
@@ -1298,32 +1222,24 @@ def test_make_provider_custom_and_dynamic_providers() -> None:
             make_provider(Config.model_validate(payload))
 
 
-# ---------------------------------------------------------------------------
-# Agent CLI command
-# ---------------------------------------------------------------------------
-
-
 def test_agent_cli_options_config_and_workspace_resolution(tmp_path: Path, monkeypatch) -> None:
     from nanobot.config import loader
 
     repo_root = Path(__file__).resolve().parents[2]
     monkeypatch.chdir(tmp_path)
 
-    # --help exposes workspace, config, and theme options.
     help_result = runner.invoke(app, ["agent", "--help"])
     assert help_result.exit_code == 0
     stripped = _strip_ansi(help_result.stdout)
     for opt in ("--workspace", "-w", "--config", "-c", "--theme"):
         assert opt in stripped
 
-    # Invalid TUI theme fails early without constructing AgentLoop.
     with _mock_agent_runtime(tmp_path / "theme") as rt:
         result = runner.invoke(app, ["agent", "-m", "hello", "--theme", "sepia"])
         assert result.exit_code != 0
         assert "must be auto, dark, or light" in result.output
         rt["from_config"].assert_not_called()
 
-    # Default config when no workspace or config flags are provided.
     with _mock_agent_runtime(tmp_path / "default") as rt:
         result = runner.invoke(app, ["agent", "-m", "hello"])
         assert result.exit_code == 0
@@ -1333,7 +1249,6 @@ def test_agent_cli_options_config_and_workspace_resolution(tmp_path: Path, monke
         rt["agent_loop"].process_direct.assert_awaited_once()
         rt["print_response"].assert_called_once_with("mock-response", render_markdown=True, metadata={})
 
-    # Explicit -c sets and loads resolved config path.
     with monkeypatch.context() as mp, _mock_agent_runtime(tmp_path / "explicit_cfg") as rt:
         config_path = tmp_path / "explicit_cfg" / "agent-config.json"
         config_path.write_text("{}", encoding="utf-8")
@@ -1343,7 +1258,6 @@ def test_agent_cli_options_config_and_workspace_resolution(tmp_path: Path, monke
         assert loader.get_config_path() == config_path.resolve()
         assert rt["load_config"].call_args.args == (config_path.resolve(),)
 
-    # -w overrides workspace for both absolute and relative paths.
     abs_workspace = tmp_path / "abs-agent-workspace"
     rel_workspace = Path(f"relative-workspace-{uuid4().hex}")
     for i, workspace_path in enumerate((abs_workspace, rel_workspace)):
@@ -1357,7 +1271,6 @@ def test_agent_cli_options_config_and_workspace_resolution(tmp_path: Path, monke
     assert (tmp_path / rel_workspace).is_dir()
     assert not (repo_root / rel_workspace).exists()
 
-    # -w wins over config workspace when combined with -c.
     with monkeypatch.context() as mp, _mock_agent_runtime(tmp_path / "ws_wins") as rt:
         config_path = tmp_path / "ws_wins" / "agent-config.json"
         config_path.write_text("{}", encoding="utf-8")
@@ -1372,7 +1285,6 @@ def test_agent_cli_options_config_and_workspace_resolution(tmp_path: Path, monke
 
 
 def test_one_shot_agent_failure_notices_exceptions_and_tool_hints(tmp_path: Path) -> None:
-    # TurnFailureNotice maps model/tool failures to user-facing notices and exit codes.
     failure_cases = [
         ("model", "empty_final_response", "The model didn't return a final answer. Please try again."),
         ("model", "empty_final_response_length", "The model reached its output limit before returning a final answer."),
@@ -1410,7 +1322,6 @@ def test_one_shot_agent_failure_notices_exceptions_and_tool_hints(tmp_path: Path
         assert "context window" in result.output and "/new" in result.output
         assert "private" not in result.output
 
-    # Unhandled internal exceptions hide private diagnostic details.
     with _mock_agent_runtime(tmp_path / "internal_error") as rt:
         rt["agent_loop"].process_direct.side_effect = RuntimeError("private diagnostic details")
         result = runner.invoke(app, ["agent", "-m", "hello"])
@@ -1419,7 +1330,6 @@ def test_one_shot_agent_failure_notices_exceptions_and_tool_hints(tmp_path: Path
         assert "private diagnostic details" not in result.output
         rt["print_response"].assert_not_called()
 
-    # Structured tool hints render truncated progress lines only when enabled.
     events = [{
         "phase": "start",
         "call_id": "search-1",
@@ -1620,15 +1530,9 @@ def test_dream_records_failures_without_delivery(monkeypatch, tmp_path: Path) ->
             bus.publish_outbound.assert_not_awaited()
 
 
-# ---------------------------------------------------------------------------
-# WebUI CLI command, dev sidecar, browser readiness, and log tailing
-# ---------------------------------------------------------------------------
-
-
 def test_webui_setup_confirmation_and_config_announcement(monkeypatch, tmp_path: Path) -> None:
     from nanobot.config import loader
 
-    # Restores interactive TTY mode before resolving/loading config.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "tty_order"
         case_dir.mkdir()
@@ -1650,7 +1554,6 @@ def test_webui_setup_confirmation_and_config_announcement(monkeypatch, tmp_path:
         assert result.exit_code == 0
         assert calls[:2] == ["tty", "config"]
 
-    # Creates config and enables local websocket with one confirmation (or --yes).
     for yes in (True, False):
         with monkeypatch.context() as mp:
             case_dir = tmp_path / f"create_yes_{yes}"
@@ -1706,7 +1609,6 @@ def test_webui_setup_confirmation_and_config_announcement(monkeypatch, tmp_path:
             assert seen["lease_release_wait_for_stop"] is False
             assert "stop_timeout" not in seen
 
-    # Preserves a profile restored concurrently during the setup confirmation prompt.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "restored_profile"
         case_dir.mkdir()
@@ -1729,7 +1631,6 @@ def test_webui_setup_confirmation_and_config_announcement(monkeypatch, tmp_path:
         assert result.exit_code == 0, result.output
         assert config_file.read_text(encoding="utf-8") == restored
 
-    # Announces existing config exactly once whether explicit or default.
     for explicit_config in (True, False):
         with monkeypatch.context() as mp:
             case_dir = tmp_path / f"announce_{explicit_config}"
@@ -1753,7 +1654,6 @@ def test_webui_setup_confirmation_and_config_announcement(monkeypatch, tmp_path:
 
 
 def test_webui_provider_setup_and_startup_errors(monkeypatch, tmp_path: Path) -> None:
-    # Readiness timeout fails without printing bootstrapSecret login link.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "not_ready"
         case_dir.mkdir()
@@ -1773,7 +1673,6 @@ def test_webui_provider_setup_and_startup_errors(monkeypatch, tmp_path: Path) ->
         assert "Logs:" in result.stdout
         assert "bootstrapSecret=" not in result.stdout
 
-    # Legacy `webui --background` points to `nanobot gateway --background` without touching config.
     bg_dir = tmp_path / "background_removed"
     bg_config = bg_dir / "config.json"
     bg_workspace = bg_dir / "workspace"
@@ -1788,7 +1687,6 @@ def test_webui_provider_setup_and_startup_errors(monkeypatch, tmp_path: Path) ->
     assert "--workspace" in compact
     assert not bg_config.exists()
 
-    # Resumes first run without provider setup for both interactive and --yes invocations.
     for i, resume_args in enumerate(([], ["--yes"])):
         with monkeypatch.context() as mp:
             case_dir = tmp_path / f"resume_{i}"
@@ -1822,7 +1720,6 @@ def test_webui_provider_setup_and_startup_errors(monkeypatch, tmp_path: Path) ->
             assert saved_config["channels"]["websocket"]["host"] == "127.0.0.1"
             assert saved_config["channels"]["websocket"]["tokenIssueSecret"]
 
-    # Missing runtime env var fails before starting gateway without clobbering config placeholder.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "missing_env"
         case_dir.mkdir()
@@ -1850,7 +1747,6 @@ def test_webui_provider_setup_and_startup_errors(monkeypatch, tmp_path: Path) ->
         assert "Traceback" not in result.stdout
         assert f"${{{missing_env}}}" in config_file.read_text(encoding="utf-8")
 
-    # --yes opens settings for incomplete custom model setup while preserving custom fields.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "incomplete_custom"
         case_dir.mkdir()
@@ -1878,7 +1774,6 @@ def test_webui_provider_setup_and_startup_errors(monkeypatch, tmp_path: Path) ->
 
 
 def test_webui_detached_and_dock_lifecycle(monkeypatch, tmp_path: Path) -> None:
-    # Detached gateway (explicit --detach or managed installer) does not retain launcher lease.
     for managed in (False, True):
         for no_dock in (False, True):
             with monkeypatch.context() as mp:
@@ -1925,7 +1820,6 @@ def test_webui_detached_and_dock_lifecycle(monkeypatch, tmp_path: Path) -> None:
                 assert requested[0][0].parent == case_dir / "run"
                 assert requested[0][1] is not no_dock
 
-    # Attached foreground client is wrapped by dock_icon lifetime.
     for no_dock in (False, True):
         with monkeypatch.context() as mp:
             case_dir = tmp_path / f"dock_{no_dock}"
@@ -1963,7 +1857,6 @@ def test_webui_detached_and_dock_lifecycle(monkeypatch, tmp_path: Path) -> None:
 
 
 def test_webui_dev_sidecar_and_gateway_integration(monkeypatch, tmp_path: Path) -> None:
-    # --dev starts Vite sidecar alongside managed gateway across default/custom dev ports.
     for dev_port in (5173, 5174):
         with monkeypatch.context() as mp:
             case_dir = tmp_path / f"dev_{dev_port}"
@@ -2031,7 +1924,6 @@ def test_webui_dev_sidecar_and_gateway_integration(monkeypatch, tmp_path: Path) 
             assert "WebUI ready (development)" in result.stdout
             assert browser_url in result.stdout.splitlines()
 
-    # Waiting with an external foreground gateway polls health endpoint without probing WebSocket.
     with monkeypatch.context() as mp:
         health_results = iter((True, False))
         health_calls: list[tuple[str, int]] = []
@@ -2061,7 +1953,6 @@ def test_webui_dev_sidecar_and_gateway_integration(monkeypatch, tmp_path: Path) 
 
 @pytest.mark.asyncio
 async def test_webui_dev_monitor_and_browser_readiness(monkeypatch, capsys) -> None:
-    # Dev monitor raises when sidecar exits unexpectedly.
     failing_server = MagicMock()
     failing_server.ensure_running.side_effect = WebUIDevError(
         "WebUI development server exited unexpectedly (code 23)"
@@ -2073,14 +1964,12 @@ async def test_webui_dev_monitor_and_browser_readiness(monkeypatch, capsys) -> N
             poll_interval_s=0,
         )
 
-    # Dev monitor returns cleanly without polling when shutdown_event is already set.
     idle_server = MagicMock()
     shutdown_event = asyncio.Event()
     shutdown_event.set()
     await cli_gateway_runtime._watch_webui_dev_server(idle_server, shutdown_event, poll_interval_s=0)
     idle_server.ensure_running.assert_not_called()
 
-    # HTTP readiness probe accepts 401 HTTPError and rejects connection URLError.
     with monkeypatch.context() as mp:
         def _auth_required(*_args, **_kwargs):
             raise urllib.error.HTTPError(
@@ -2097,7 +1986,6 @@ async def test_webui_dev_monitor_and_browser_readiness(monkeypatch, capsys) -> N
         mp.setattr("urllib.request.urlopen", _unavailable)
         assert cli_gateway_runtime._http_endpoint_responding("http://127.0.0.1:8765/webui/bootstrap") is False
 
-    # Browser launcher stays silent on launch success.
     with monkeypatch.context() as mp:
         opened: list[str] = []
         url = "http://127.0.0.1:8765/#/?bootstrapSecret=super-secret"
@@ -2107,14 +1995,12 @@ async def test_webui_dev_monitor_and_browser_readiness(monkeypatch, capsys) -> N
         assert opened == [url]
         assert _strip_ansi(capsys.readouterr().out) == ""
 
-    # Browser launcher reports failure when OS launch returns False.
     with monkeypatch.context() as mp:
         mp.setattr(cli_webui_support, "_text_only_browser_name", lambda: None)
         mp.setattr(cli_webui_support, "_launch_browser", lambda _value: False)
         assert cli_webui_support._open_webui_browser("http://127.0.0.1:8765/", wait=False) is False
         assert "Could not open a browser automatically." in _strip_ansi(capsys.readouterr().out)
 
-    # Browser launcher refuses text-only browsers without attempting launch.
     with monkeypatch.context() as mp:
         mp.setattr(cli_webui_support.sys, "platform", "linux")
         mp.delenv("WSL_DISTRO_NAME", raising=False)
@@ -2133,7 +2019,6 @@ async def test_webui_dev_monitor_and_browser_readiness(monkeypatch, capsys) -> N
 def test_webui_foreground_attaches_managed_and_respects_unmanaged_gateway(
     monkeypatch, tmp_path: Path, mock_webui_bundle: MagicMock,
 ) -> None:
-    # Attaches to an already-running managed gateway and opens bootstrap URL.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "managed"
         case_dir.mkdir()
@@ -2198,7 +2083,6 @@ def test_webui_foreground_attaches_managed_and_respects_unmanaged_gateway(
         assert seen["open_kwargs"] == {"wait": False}
         assert seen["lease_release_wait_for_stop"] is False
 
-    # Does not claim an unmanaged foreground gateway across dev x no_open combinations.
     for dev in (False, True):
         for no_open in (False, True):
             mock_webui_bundle.reset_mock()
@@ -2268,7 +2152,6 @@ def test_webui_foreground_port_conflicts_and_foreign_instance_isolation(
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
-    # Refuses occupied WebUI port and conditionally flags occupied gateway health port.
     for gateway_port_taken in (False, True):
         with monkeypatch.context() as mp:
             case_dir = tmp_path / f"occupied_{gateway_port_taken}"
@@ -2294,7 +2177,6 @@ def test_webui_foreground_port_conflicts_and_foreign_instance_isolation(
             else:
                 assert "--gateway-port" not in output
 
-    # Reports existing gateway port conflict without leaking tokenIssueSecret.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "existing_gw"
         case_dir.mkdir()
@@ -2320,7 +2202,6 @@ def test_webui_foreground_port_conflicts_and_foreign_instance_isolation(
         assert "bootstrapSecret=" not in result.stdout
         assert "do-not-leak" not in result.stdout
 
-    # Refuses foreign instance serving a different runtime instance_id on default ports.
     payload = json.dumps({
         "status": "ok",
         "ready": True,
@@ -2371,7 +2252,6 @@ def test_webui_foreground_port_conflicts_and_foreign_instance_isolation(
 
 
 def test_attach_to_background_gateway_behavior(capsys, tmp_path: Path) -> None:
-    # Ctrl+C detaches cleanly without stopping the background gateway.
     stopped = False
     detach_log = tmp_path / "detach.log"
     detach_log.touch()
@@ -2392,7 +2272,6 @@ def test_attach_to_background_gateway_behavior(capsys, tmp_path: Path) -> None:
     assert stopped is False
     assert "WebUI launcher detached" in " ".join(capsys.readouterr().out.split())
 
-    # Surfaces newly appended warnings, errors, and tracebacks while filtering INFO & history.
     warn_log = tmp_path / "warn.log"
     warn_log.write_text("historical log\n", encoding="utf-8")
     cursor = cli_webui_support._start_gateway_log_cursor(warn_log)
@@ -2425,7 +2304,6 @@ def test_attach_to_background_gateway_behavior(capsys, tmp_path: Path) -> None:
     assert "idle poll" not in output
     assert "historical log" not in output
 
-    # Propagates owned sidecar failure raised by poll_hook.
     sidecar_log = tmp_path / "sidecar.log"
     sidecar_log.touch()
 
@@ -2441,7 +2319,6 @@ def test_attach_to_background_gateway_behavior(capsys, tmp_path: Path) -> None:
 
 
 def test_read_new_gateway_logs_edge_cases(tmp_path: Path) -> None:
-    # Recovers after log truncation and updates offset.
     trunc_log = tmp_path / "trunc.log"
     trunc_log.write_text("a much longer historical log line\n", encoding="utf-8")
     cursor = cli_webui_support._start_gateway_log_cursor(trunc_log)
@@ -2449,14 +2326,12 @@ def test_read_new_gateway_logs_edge_cases(tmp_path: Path) -> None:
     assert cli_webui_support._read_new_gateway_logs(trunc_log, cursor) == ["fresh log"]
     assert cursor.offset == trunc_log.stat().st_size
 
-    # Detects fast rewrite that grows past the previous offset.
     rewrite_log = tmp_path / "rewrite.log"
     rewrite_log.write_text("historical log\n", encoding="utf-8")
     cursor = cli_webui_support._start_gateway_log_cursor(rewrite_log)
     rewrite_log.write_text("first fresh log\nsecond fresh log\n", encoding="utf-8")
     assert cli_webui_support._read_new_gateway_logs(rewrite_log, cursor) == ["first fresh log", "second fresh log"]
 
-    # Buffers partial multi-byte UTF-8 sequence until line completes.
     utf8_log = tmp_path / "utf8.log"
     utf8_log.touch()
     cursor = cli_webui_support._start_gateway_log_cursor(utf8_log)
@@ -2467,22 +2342,15 @@ def test_read_new_gateway_logs_edge_cases(tmp_path: Path) -> None:
         handle.write(encoded[2:])
     assert cli_webui_support._read_new_gateway_logs(utf8_log, cursor) == ["模型 ready"]
 
-    # Tolerates missing log file.
     missing_log = tmp_path / "missing.log"
     cursor = cli_webui_support._start_gateway_log_cursor(missing_log)
     assert cli_webui_support._read_new_gateway_logs(missing_log, cursor) == []
     assert cursor.offset == 0
 
 
-# ---------------------------------------------------------------------------
-# Gateway CLI command, cron dispatch, triggers, health, failure, and shutdown
-# ---------------------------------------------------------------------------
-
-
 def test_gateway_workspace_port_and_cron_migration_policy(monkeypatch, tmp_path: Path) -> None:
     from nanobot.cli.runtime_config import _migrate_cron_store
 
-    # Uses config workspace by default, and respects --workspace override.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "ws_default"
         config_file = _write_instance_config(case_dir)
@@ -2519,7 +2387,6 @@ def test_gateway_workspace_port_and_cron_migration_policy(monkeypatch, tmp_path:
         assert seen["workspace"] == override
         assert config.workspace_path == override
 
-    # Uses configured port by default and lets --port override it.
     for cli_port, expected_port in ((None, 18791), ("18792", 18792)):
         with monkeypatch.context() as mp:
             case_dir = tmp_path / f"port_{expected_port}"
@@ -2534,7 +2401,6 @@ def test_gateway_workspace_port_and_cron_migration_policy(monkeypatch, tmp_path:
             assert isinstance(result.exception, _StopGatewayError)
             assert f"port {expected_port}" in result.stdout
 
-    # Gateway skips legacy cron migration for CLI workspace overrides and custom config workspaces.
     for mode in ("cli-override", "config-workspace"):
         with monkeypatch.context() as mp:
             case_dir = tmp_path / f"gw_cron_{mode}"
@@ -2571,7 +2437,6 @@ def test_gateway_workspace_port_and_cron_migration_policy(monkeypatch, tmp_path:
             assert legacy_file.exists(), mode
             assert not (target_ws / "cron" / "jobs.json").exists(), mode
 
-    # _migrate_cron_store moves legacy file when absent and preserves existing workspace file.
     move_dir = tmp_path / "migrate_move"
     legacy_dir = move_dir / "global" / "cron"
     legacy_dir.mkdir(parents=True)
@@ -2601,7 +2466,6 @@ def test_gateway_workspace_port_and_cron_migration_policy(monkeypatch, tmp_path:
 
 
 def test_gateway_cron_job_dispatch_unbound_and_bound_sessions(monkeypatch, tmp_path: Path) -> None:
-    # Unbound agent cron jobs are skipped without invoking the agent.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "unbound"
         config_file = _write_instance_config(case_dir)
@@ -2693,7 +2557,6 @@ def test_gateway_cron_job_dispatch_unbound_and_bound_sessions(monkeypatch, tmp_p
             asyncio.run(cron.on_job(unbound_job))
         bus.publish_outbound.assert_not_awaited()
 
-    # All bound jobs launch a child with the saved origin, irrespective of their name.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "bound"
         config_file = _write_instance_config(case_dir)
@@ -3525,8 +3388,6 @@ def test_gateway_shutdown_event_exits_forever_runtime_tasks(
     assert seen["shutdown_handlers_restored"] is True
     if shutdown_signal is not None:
         assert seen["graceful_shutdown_requested"] is True
-    # Channel cleanup must run before cancellation drains the manager task.
-    # DingTalk's stream SDK can otherwise swallow cancellation and reconnect.
     assert shutdown_order == ["channels_stopped", "channel_task_cleaned_up"]
 
 

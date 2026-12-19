@@ -27,8 +27,6 @@ interface VersionCheckState {
 
 const VersionCheckContext = createContext<VersionCheckState | null>(null);
 
-// Per-connection store: old responses can only update their original store.
-// Changing credentials must not remount the application or discard chat drafts.
 function createVersionCheck(token: string, channels: boolean, client?: WebUIMutationTransport) {
   let snapshot: Omit<VersionCheckState, "check" | "dismiss" | "changeChannel"> = {
     result: null, checking: false, dismissedVersion: null, installationMethod: null,
@@ -72,7 +70,6 @@ function createVersionCheck(token: string, channels: boolean, client?: WebUIMuta
     return pending;
   };
   return {
-    // Entering About during a save shares its post-mutation check, not an old-channel read.
     check: (options?: { force: boolean }) => pendingChannel ?? check(options?.force),
     changeChannel: (channel: UpdateChannel) => {
       if (!channels || !client || !snapshot.releaseStatus || !snapshot.canChangeChannel || snapshot.changingChannel || pending) return Promise.resolve();
@@ -86,7 +83,6 @@ function createVersionCheck(token: string, channels: boolean, client?: WebUIMuta
         } catch (error) {
           update({ channelError: (error as Error).message, releaseStatus: previous });
         } finally {
-          // Also resolve a lost mutation response / another tab's newer revision.
           await check();
           pendingChannel = null;
           update({ changingChannel: false });

@@ -84,8 +84,6 @@ def test_seeded_pip_and_installed_scripts_use_independent_prefixes(create_integr
     _assert_stdlib_seed(first_state)
     _run(str(first), "-I", "-m", "pip", "install", "--no-deps", str(_wheel(tmp_path, "1.0.0")))
 
-    # Update integration cases deliberately rewrite this entrypoint. The next
-    # prefix must still be seeded from an unchanged image, not that live pip.
     entrypoint = Path(first_state["pip"]).with_name("__main__.py")
     entrypoint.write_text("raise SystemExit('test-owned pip mutation')\n", encoding="utf-8")
     changed = subprocess.run([str(first), "-I", "-m", "pip", "--version"],

@@ -18,16 +18,13 @@ const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 interface ImageViewportProps {
   src: string;
   alt: string;
-  /** Styles for the bounded viewport; controls are a separate sibling. */
   className?: string;
   imageClassName?: string;
   controlsClassName?: string;
   testId?: string;
-  /** Disable when a surrounding gallery owns the arrow keys. */
   panWithArrows?: boolean;
 }
 
-/** Image-local gestures and controls. Provide viewport dimensions and remount per image. */
 export function ImageViewport({
   src,
   alt,
@@ -72,7 +69,6 @@ export function ImageViewport({
     const element = viewport.current;
     if (!element) return;
     const activePointers = pointers.current;
-    // React's wheel listener is passive; cancel browser zoom only over this viewport.
     const onWheel = (event: WheelEvent) => {
       if (event.ctrlKey) {
         event.preventDefault();
@@ -83,6 +79,7 @@ export function ImageViewport({
         apply({ ...viewRef.current, x: viewRef.current.x - event.deltaX * unit, y: viewRef.current.y - event.deltaY * unit });
       }
     };
+    // React's passive wheel listener cannot cancel browser zoom.
     element.addEventListener("wheel", onWheel, { passive: false });
     const resize = new ResizeObserver(() => apply(viewRef.current));
     resize.observe(element);

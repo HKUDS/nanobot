@@ -1,5 +1,3 @@
-"""Edit only Markdown image spans, leaving the rest of the transcript literal."""
-
 from bisect import bisect_right
 from collections.abc import Callable
 from io import StringIO
@@ -19,7 +17,6 @@ VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".webm"})
 
 
 def _image_with_span(state: StateInline, silent: bool) -> bool:
-    # Inline tokens have no source map. Record the range consumed by the built-in rule.
     start = state.pos
     if not image(state, silent):
         return False
@@ -36,7 +33,6 @@ _MD.inline.ruler.at("image", _image_with_span)
 
 
 def _image_label(image_token: Token) -> str:
-    # Keep code and escaped text, but never copy link destinations from token attributes.
     return ''.join(
         _image_label(child) if child.type == 'image' else
         '\n' if child.type in ('softbreak', 'hardbreak') else child.content
@@ -47,13 +43,12 @@ def _image_label(image_token: Token) -> str:
 def _source_position(
     content: str, first_line: int, source: str, lines: list[int],
 ) -> Callable[[int], int]:
-    # Inline offsets exclude list/quote prefixes, indentation and CR in CRLF.
     starts: list[int] = []
     shifts: list[int] = []
     offset = 0
     row = first_line
     for line in content.split("\n"):
-        body = line.lstrip(" \t")  # partial tabs may have become spaces
+        body = line.lstrip(" \t")
         start = source.index(body, lines[row])
         starts.append(offset)
         shifts.append(start - (len(line) - len(body)) - offset)
@@ -66,12 +61,10 @@ def project_markdown_images(
     text: str, *, resolve_url: Callable[[str], str | None] | None = None,
     replace_image: Callable[[str, str], str | None] | None = None,
 ) -> str:
-    """Rewrite destinations, replace inline images, or keep just their labels for search."""
     if "![" not in text:
         return text
     env = {"image_refs": set[str]()}
     blocks = _MD.parse(text, env)
-    # Match CommonMark line boundaries (CR, LF, CRLF) and NUL normalization.
     source = text.replace("\0", "\ufffd")
     lines = list(accumulate(map(len, StringIO(source, newline="")), initial=0))
     parts: list[str] = []
@@ -100,7 +93,7 @@ def project_markdown_images(
             elif resolve_url is None:
                 replacement = _image_label(token)
             else:
-                if "label" in token.meta:  # Reference definitions may also serve ordinary links.
+                if "label" in token.meta:
                     continue
                 start += len("![](") + len(token.content)
                 while block.content[start] in " \t\n":
@@ -117,15 +110,12 @@ def project_markdown_images(
 
 
 def local_media_path(url: str, workspace: Path, media_dir: Path | None, *, video: bool = False) -> Path | None:
-    """Resolve inline media only within the active workspace or the instance's media store."""
     if not url or url.startswith(("/api/media/", "#")):
         return None
     try:
         parsed = urlsplit(url)
         if parsed.netloc or parsed.query or parsed.fragment:
             return None
-        # urlsplit treats a Windows drive letter as a scheme. Keep the drive,
-        # but reject URLs, drive-relative paths and network shares.
         path = Path(unquote(url))
         if (parsed.scheme or path.drive) and not (len(path.drive) == 2 and path.is_absolute()):
             return None
@@ -144,7 +134,6 @@ def local_media_path(url: str, workspace: Path, media_dir: Path | None, *, video
 
 
 def extract_reply_images(text: str, workspace: Path, media_dir: Path) -> tuple[str, list[str]]:
-    """Convert local Markdown images to ordered attachments without touching links or code."""
     paths: dict[str, None] = {}
 
     def extract(url: str, label: str) -> str | None:

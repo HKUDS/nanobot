@@ -1,5 +1,3 @@
-"""Project shared channel conversations from committed model messages, not display facts."""
-
 from __future__ import annotations
 
 import hashlib
@@ -58,7 +56,6 @@ def external_session_title(key: str) -> str | None:
 
 
 def channel_catalog_text(value: str, key: str, chat_id: str) -> str:
-    """Skip transport identifiers and legacy model-only text in indexed display fields."""
     text = _assistant_text(value)
     address = key.partition(":")[2]
     if (text in {key, address, chat_id} or text.startswith("[Subagent '")
@@ -107,7 +104,6 @@ def _cursor_index(value: str | None) -> int | None:
 @dataclass(slots=True)
 class ChannelHistoryResult:
     revision: str
-    # An authorized matching ETag does not need a message scan.
     data: dict[str, Any] | None = None
 
 
@@ -123,8 +119,7 @@ def read_channel_history(
         if not has_public_channel_history(sessions, key):
             return None
         version = sessions.read_session_version(key)
-        assert version is not None  # Same committed snapshot as the visibility check.
-        # Invalidate cached projections after a display change even if the history is unchanged.
+        assert version is not None
         identity = [_PROJECTION_VERSION, key, version, variant]
         digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
         if not_modified(digest):
@@ -139,8 +134,6 @@ def read_channel_history(
 @dataclass(frozen=True, slots=True)
 class ChannelHistoryMedia:
     gateway: WebUIMediaGateway
-    # Replay signs the alias so serving can distinguish it from live links
-    # explicitly signed for an authenticated composer using the full key.
     chat_id: str
     scope: WorkspaceScope
 
@@ -165,7 +158,6 @@ class ChannelHistoryMedia:
                 sign_path=lambda path: {"url": self.gateway.local_attachment_url(str(path), session_key=self.chat_id)},
             )
         except (OSError, RuntimeError, ValueError):
-            # A malformed URL or an unresolvable local path stays ordinary text.
             return text
 
 
@@ -179,7 +171,6 @@ def _web_turn(input_id: str) -> str | None:
 
 
 def _assistant_text(content: str) -> str:
-    # Legacy channel replies can echo model-only timing and tool artifacts.
     text = _MESSAGE_TIME_PREFIX_RE.sub("", strip_think(content), count=1)
     return "\n".join(line for line in text.splitlines() if not _TOOL_CALL_ECHO_RE.match(line)).strip()
 
@@ -198,8 +189,6 @@ def _recorded_tool_events(calls: object, finished_tools: Collection[str]) -> lis
             continue
         name = cast(dict[str, object], function).get("name")
         if isinstance(name, str) and _TOOL_NAME_RE.fullmatch(name):
-            # A result was recorded, but canonical history does not retain its status.
-            # Never replay arguments, outputs, or provider-specific fields.
             events.append({"name": name, "call_id": call_id, "phase": "end"})
     return events
 
@@ -223,8 +212,6 @@ def _annotate_assistant(row: dict[str, Any], message: dict[str, Any]) -> None:
 def _channel_text_record(key: str, role: str, message: dict[str, Any]) -> dict[str, Any] | None:
     public = public_history_message(message)
     text = message_text(public.get("content"))
-    # Legacy multimodal inputs can contain local-path placeholders; attachments
-    # below are projected independently through the workspace/media policy.
     text = "\n".join(line for line in text.split("\n") if not _IMAGE_BREADCRUMB_RE.fullmatch(line))
     paths = public.get("media")
     fields = {"role": role, "content": text, "timestamp": public.get("timestamp"), "media": [
@@ -285,8 +272,6 @@ def build_channel_thread(
     more_before = more_after = False
     finished_tools: set[str] = set()
     for index, message in messages:
-        # In reverse order, the results of a round arrive just before the assistant's calls.
-        # Collect them even outside the visible page, since its cursor can split the round.
         if message.get("role") == "tool":
             if (
                 len(finished_tools) < _MAX_TOOL_CALLS_PER_ROUND
@@ -330,7 +315,7 @@ def build_channel_thread(
             row, augment_user_media=media.attachments, augment_assistant_media=media.attachments,
             augment_assistant_text=media.assistant_text,
         )
-        assert event is not None  # Only input, tool activity, and final assistant records are selected.
+        assert event is not None
         if event["event"] == "message" and "kind" not in event:
             for ref in event.get("response_input_ids", ()):
                 if (turn := _web_turn(ref)) is not None and turn != active_turn_id:

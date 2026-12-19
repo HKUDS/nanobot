@@ -7,7 +7,6 @@ export function commandParts(content: string) {
   return { name: head.replace(/@[A-Za-z0-9_]+$/, "").toLowerCase(), hasArgs: Boolean(argument) };
 }
 
-/** Only the routing fields affect delivery. Send the host's full envelope unchanged. */
 interface ChatMessage {
   type: "message";
   chat_id: string;
@@ -25,7 +24,6 @@ interface OutboxHost {
   tooBig(chatId?: string, turnId?: string, submitted?: boolean): void;
 }
 
-/** One ordered queue per client. A successful write leaves it permanently, even if the ACK is lost. */
 export class GatewayOutbox {
   private readonly pending = new Set<Pending>();
   private lastMessage: Turn | null = null;
@@ -48,7 +46,6 @@ export class GatewayOutbox {
     }
     this.host.submitted?.(message, role === "candidate-owner");
     const frame = { chatId, turnId, data };
-    // Reserve the position before submit publishes to observers that may send again.
     const immediate = session && !this.pending.size;
     if (!liveOnly) this.pending.add(frame);
     if (turnId && role !== "system") {
@@ -77,7 +74,7 @@ export class GatewayOutbox {
   private flush(checked?: Pending) {
     for (const frame of this.pending) {
       if (!this.connection.writableSession) break;
-      // The new connection may have negotiated a lower limit.
+      // A reconnect can negotiate a smaller frame limit while messages are queued.
       if (frame !== checked && !this.host.fits(frame.data)) {
         this.pending.delete(frame);
         const { chatId, turnId } = frame;
@@ -98,7 +95,7 @@ export class GatewayOutbox {
     return true;
   }
 
-  /** An intervening write rules out attributing a 1009 close to the previous message. */
+  // WebSocket close code 1009 does not identify which write exceeded the limit.
   otherWritten() { this.lastMessage = null; }
 
   discard(chatId: string, turnId?: string) {

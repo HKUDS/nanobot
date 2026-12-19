@@ -24,7 +24,6 @@ describe("Workspace project picker", () => {
   it("restores opening focus context, preserves breadcrumb roots, and adapts to narrow screens", async () => {
     const user = userEvent.setup();
 
-    // 1. Focus restoration after pointer and keyboard entry + Escape
     for (const entry of ["pointer", "keyboard"] as const) {
       const onChange = vi.fn();
       render(<><input aria-label="Draft" /><WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={vi.fn().mockResolvedValue(directory)} onChange={onChange} /></>);
@@ -39,7 +38,6 @@ describe("Workspace project picker", () => {
       await screen.findByRole("option", { name: "/srv/workspace/alpha" });
       await user.keyboard("{Escape}");
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-      // FocusScope restores focus in a task after its exit cleanup.
       await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
       if (entry === "keyboard") expect(trigger, entry).toHaveFocus();
       else expect(screen.getByRole("textbox", { name: "Draft" }), entry).toHaveFocus();
@@ -47,7 +45,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 2. Host breadcrumb roots across POSIX, Windows, and UNC paths
     for (const [path, expected] of [
       ["/srv/中文 项目/src", ["/", "/srv", "/srv/中文 项目", "/srv/中文 项目/src"]],
       ["C:\\Projects\\alpha", ["C:\\", "C:\\Projects", "C:\\Projects\\alpha"]],
@@ -56,7 +53,6 @@ describe("Workspace project picker", () => {
       expect(workspaceBreadcrumbs(path).map((crumb) => crumb.path), path).toEqual(expected);
     }
 
-    // 3. One directory at a time on narrow screens while keeping saved locations reachable
     {
       const media = vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
         matches: query === "(max-width: 639px)", media: query, onchange: null,
@@ -84,7 +80,6 @@ describe("Workspace project picker", () => {
   it("handles Windows drives, Darwin/Linux roots, host disconnect status, and same-named shortcuts", async () => {
     const user = userEvent.setup();
 
-    // 1. Distinguishes identically named shortcuts on two drives of a remote Windows host
     {
       const windowsScope = { ...scope, project_path: "C:\\work" };
       const other = { name: "work", path: "D:\\work" };
@@ -126,7 +121,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 2. Browses home and device root without switching the project on Darwin and Linux
     for (const { platform, home, label, desktop } of [
       { platform: "Darwin", home: "/Users/lin", label: "lin", desktop: "/Users/lin/Desktop" },
       { platform: "Linux", home: "/home/lin", label: "Home", desktop: null },
@@ -154,7 +148,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 3. Drops connected indicator when host disconnects while browsing
     {
       const props = { scope, defaultScope: scope, controls: catalog.controls, onChange: vi.fn(),
         onLoadProjects: async () => catalog, onBrowseDirectories: async () => directory };
@@ -168,7 +161,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 4. Keeps same-named saved folders independently selectable by full paths
     for (const [firstParent, secondParent] of [
       ["/srv/alpha/", "/srv/beta/"],
       ["C:\\Projects\\alpha\\", "C:\\Projects\\beta\\"],
@@ -199,7 +191,6 @@ describe("Workspace project picker", () => {
   it("manages navigation history, last-visited folder, sibling column restoration, and ancestor columns", async () => {
     const user = userEvent.setup();
 
-    // 1. Separates navigation history from parent navigation and only applies on confirmation
     {
       const onChange = vi.fn();
       const browse = vi.fn((raw: string) => {
@@ -226,7 +217,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 2. Returns directly to the last visited folder after backward and branching navigation
     {
       const onChange = vi.fn();
       const browse = vi.fn((raw: string) => Promise.resolve({ ...directory, path: raw.replace(/\/$/, ""), entries: [] }));
@@ -252,7 +242,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 3. Restores directory columns, scroll, and selection when returning to a sibling visit
     {
       let rootChanged = false;
       const browse = vi.fn((raw: string) => {
@@ -298,7 +287,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 4. Keeps ancestor columns and replaces descendants when another folder is opened
     {
       const onChange = vi.fn();
       const onBrowse = vi.fn((rawPath: string, _query: string, showHidden: boolean) => {
@@ -343,7 +331,6 @@ describe("Workspace project picker", () => {
   it("handles directory filtering, caching, horizontal wheel scrolling, virtualization, and hidden toggle", async () => {
     const user = userEvent.setup();
 
-    // 1. Keeps saved locations separate from directory filtering
     {
       const onChange = vi.fn();
       const onBrowse = vi.fn().mockResolvedValue(directory);
@@ -369,7 +356,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 2. Shows cached directories without loading again when revisiting or reopening
     {
       const onBrowse = vi.fn((path: string) => Promise.resolve(path.replace(/\/$/, "") === scope.project_path
         ? directory : { ...directory, path: "/srv/workspace/alpha", entries: [] }));
@@ -390,7 +376,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 3. Scrolls deep directory columns horizontally with Shift and preserves ordinary wheel events
     {
       const onBrowse = vi.fn((path: string) => Promise.resolve(path.replace(/\/$/, "") === scope.project_path
         ? directory : { ...directory, path: "/srv/workspace/alpha", entries: [] }));
@@ -416,7 +401,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 4. Keeps a wide directory bounded while scrolling and completing an offscreen keyboard result
     {
       const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(220);
       onTestFinished(() => height.mockRestore());
@@ -449,7 +433,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 5. Browses folders immediately, toggles hidden entries, and selects the resolved directory
     {
       const onChange = vi.fn();
       const onBrowse = vi.fn().mockResolvedValue(directory);
@@ -471,7 +454,6 @@ describe("Workspace project picker", () => {
   it("handles errors, loading confirmation, path validation, minimal host capabilities, and late close responses", async () => {
     const user = userEvent.setup();
 
-    // 1. Distinguishes empty folder, failed listing, and filter with no matches
     {
       const browse = vi.fn().mockRejectedValueOnce(new Error("Permission denied"))
         .mockResolvedValue({ ...directory, entries: [] });
@@ -488,7 +470,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 2. Keeps the chosen folder selectable while its contents are loading
     {
       const project = { name: "alpha", path: "/srv/workspace/alpha" };
       let finish!: (result: WorkspaceDirectoriesPayload) => void;
@@ -509,7 +490,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 3. Keeps invalid paths editable and validates the project before closing
     {
       const onChange = vi.fn();
       const onResolve = vi.fn().mockRejectedValueOnce(new Error("project_path must be an existing directory"))
@@ -531,7 +511,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 4. Uses manual paths without new requests on a host missing optional capabilities
     {
       const onChange = vi.fn();
       const onBrowse = vi.fn();
@@ -553,7 +532,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 5. Does not apply a directory response after closing the dialog
     {
       const onChange = vi.fn();
       let finish!: (value: WorkspaceDirectoriesPayload) => void;
@@ -571,7 +549,6 @@ describe("Workspace project picker", () => {
   it("pins and unpins favorites with rollback and stars directories with the keyboard", async () => {
     const user = userEvent.setup();
 
-    // 1. Pins folders without selecting and keeps favorites ahead of recent projects
     {
       const onChange = vi.fn();
       const favorites = [{ name: "beta", path: "/srv/beta" }];
@@ -602,7 +579,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 2. Stars a directory with the keyboard without navigating or selecting it
     {
       const onChange = vi.fn();
       const onFavorite = vi.fn().mockResolvedValue([{ name: "alpha", path: "/srv/workspace/alpha" }]);
@@ -625,7 +601,6 @@ describe("Workspace project picker", () => {
   it("supports address editing, Tab path completion across platforms, suggestions, and exact directories", async () => {
     const user = userEvent.setup();
 
-    // 1. Address editing, arrows, Meta+Shift+G, and explicit confirmation
     {
       const onChange = vi.fn();
       const browse = vi.fn((path: string) => Promise.resolve({ ...directory, path: path.replace(/\/$/, ""), entries: [] }));
@@ -659,7 +634,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 2. Confirms the edited address when clicking Confirm
     {
       const onChange = vi.fn();
       const browse = vi.fn((path: string) => Promise.resolve({ ...directory, path: path.replace(/\/$/, ""), entries: [] }));
@@ -676,7 +650,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 3. Completes paths in the same input across POSIX, Windows, and UNC
     for (const [draft, completed, expected] of [
       ["/srv/al", "/srv/alpha", "/srv/alpha/"],
       ["C:\\Projects\\al", "C:\\Projects\\alpha", "C:\\Projects\\alpha\\"],
@@ -703,7 +676,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 4. Completes a partial path from address suggestions without applying it
     {
       const onBrowse = vi.fn((path: string) => Promise.resolve({ ...directory, path: path === "/srv/al" ? "/srv" : path, parent: "/srv", partial: path === "/srv/al", entries: path === "/srv/al" ? [{ name: "alpha", path: "/srv/alpha" }, { name: "alpine", path: "/srv/alpine" }] : [] }));
       render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={vi.fn()} />);
@@ -728,7 +700,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 5. Completes an exact directory without entering a child (loaded=false and true)
     for (const loaded of [false, true]) {
       const onBrowse = vi.fn((rawPath: string) => {
         const path = rawPath.replace(/\/$/, "");
@@ -755,7 +726,6 @@ describe("Workspace project picker", () => {
   it("handles Tab/path race conditions, filter preservation on cancel, and hjkl/arrow key guards", async () => {
     const user = userEvent.setup();
 
-    // 1. Ignores a Tab completion after the user changes the path
     {
       let finish!: (value: WorkspaceDirectoriesPayload) => void;
       const onBrowse = vi.fn((path: string) => path === "/srv/al" ? new Promise<WorkspaceDirectoriesPayload>((resolve) => { finish = resolve; }) : Promise.resolve({ ...directory, entries: [] }));
@@ -773,7 +743,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 2. Reuses an in-flight partial-path listing when Tab completes it
     {
       let finish!: (value: WorkspaceDirectoriesPayload) => void;
       const onBrowse = vi.fn<BrowseWorkspaceDirectories>((path: string) => path === "/srv/al"
@@ -794,7 +763,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 3. Updates folders while typing and ignores results from older paths
     {
       let finishOld!: (value: WorkspaceDirectoriesPayload) => void;
       const onBrowse = vi.fn((path: string) => path === "/srv/old/" ? new Promise<WorkspaceDirectoriesPayload>((resolve) => { finishOld = resolve; }) : Promise.resolve({ ...directory, path, entries: [{ name: path === "/srv/new/" ? "new-child" : "initial-child", path: `${path.replace(/\/$/, "")}/child` }] }));
@@ -821,7 +789,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 4. Preserves directory filtering when path editing is canceled with Escape or outside click
     for (const cancel of ["Escape", "outside"] as const) {
       const onChange = vi.fn();
       const onBrowse = vi.fn((raw: string, query: string) => {
@@ -852,7 +819,6 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 5. Moves directory highlight with ArrowDown/ArrowUp while ignoring hjkl and horizontal/Alt arrow keys
     {
       const onChange = vi.fn();
       const browse = vi.fn((raw: string, query: string) => {
@@ -932,7 +898,6 @@ describe("Workspace project picker", () => {
       expect(alert).toHaveTextContent("Project path rejected");
       expect(listbox.contains(alert)).toBe(false);
 
-      // Error remains outside the hidden directory pane when mobile switches to Locations.
       await user.click(screen.getByRole("button", { name: "Locations" }));
       expect(screen.getByRole("alert")).toHaveTextContent("Project path rejected");
       expect(screen.getByRole("alert").closest(".hidden")).toBeNull();

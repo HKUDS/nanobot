@@ -62,7 +62,6 @@ function supersedes(task: SubagentTaskSnapshot, previous: ObservedSubagentTask):
   if (!isActiveSubagentTask(previous) && isActiveSubagentTask(task)) return false;
   if (task.revision > previous.revision) return true;
   if (task.revision < previous.revision) return false;
-  // Native title renames and promotion can update metadata without incrementing subagent_task.revision.
   return previous.promoted !== task.promoted || previous.state !== task.state || previous.title !== task.title;
 }
 

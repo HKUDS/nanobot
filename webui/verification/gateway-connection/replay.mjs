@@ -1,5 +1,3 @@
-// Replay a shortest prefix to each reachable state, then each outgoing action.
-// TLC 2.19 -dump dot,actionlabels; this is a standalone Bun process, not a test worker.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { NanobotClient } from "../../src/lib/nanobot-client.ts";
@@ -29,7 +27,6 @@ async function replay(path) {
   const sockets = {}, auth = {}, timers = {};
   let epoch = 1, request = 0, failWrite = false, deliveredStop = false;
   const savedTimer = globalThis.setTimeout;
-  // Retain callbacks even after cancellation, so an already queued callback can run.
   globalThis.setTimeout = (run, ms) => {
     if (ms < 60_000) timers[epoch] = run;
     return 0;
@@ -88,7 +85,7 @@ async function replay(path) {
           assert.equal(client.sendMessage("same", "/stop"), false);
           failWrite = false;
           break;
-        case "Next": assert.equal(from, to); break; // terminal stutter
+        case "Next": assert.equal(from, to); break;
         default: assert.fail(action);
       }
       await new Promise(resolve => setImmediate(resolve));

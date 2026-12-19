@@ -27,13 +27,10 @@ _PROXY_ENV_VARS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "http
 def _clear_proxy_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (*_PROXY_ENV_VARS, "NO_PROXY", "no_proxy"):
         monkeypatch.delenv(name, raising=False)
-    # getproxies() falls back to OS-level proxy settings (e.g. the Windows
-    # registry) when no environment variables are set; keep tests hermetic.
     monkeypatch.setattr("nanobot.security.network.getproxies", getproxies_environment)
 
 
 def _fake_resolve(host: str, results: list[str]):
-    """Return a getaddrinfo mock that maps the given host to fake IP results."""
     def _resolver(hostname, port, family=0, type_=0):
         if hostname == host:
             return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", (ip, 0)) for ip in results]
@@ -42,7 +39,6 @@ def _fake_resolve(host: str, results: list[str]):
 
 
 def _fake_resolve_v6(host: str, results: list[str]):
-    """Like _fake_resolve but returns AF_INET6 tuples for IPv6 addresses."""
     def _resolver(hostname, port, family=0, type_=0):
         if hostname == host:
             entries = []
@@ -347,7 +343,6 @@ def test_env_proxy_helpers_and_contains_internal_url(monkeypatch) -> None:
 
 
 def test_ssrf_whitelist_cgnat_behavior() -> None:
-    # SSRF whitelist — allow specific CIDR ranges (#2669)
     with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("ts.local", ["100.100.1.1"])):
         ok, _ = validate_url_target("http://ts.local/api")
         assert not ok

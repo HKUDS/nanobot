@@ -12,7 +12,6 @@ from nanobot.channels.validation import (
 from nanobot.channels.whatsapp_agent.protocol import API_BASE
 
 _PROBE_TIMEOUT_SECONDS = 6.0
-# A poll probe with timeout=0 returns immediately instead of holding a slot.
 _PROBE_URL = f"{API_BASE}/updates?limit=1&timeout=0"
 
 
@@ -60,7 +59,6 @@ def validate(values: dict[str, Any], _context: ChannelValidationContext) -> dict
             )
         )
     elif response.status_code in {200, 204} or response.status_code == 409:
-        # 409 means the token is valid but another poller is already running.
         detail = (
             "The token is accepted. A poller is already active for this agent; "
             "keep one gateway instance per agent."

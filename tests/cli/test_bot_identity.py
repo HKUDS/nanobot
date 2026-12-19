@@ -1,5 +1,3 @@
-"""Tests for configurable bot identity in CLI (#3650)."""
-
 from __future__ import annotations
 
 from nanobot.cli.stream import StreamRenderer, ThinkingSpinner

@@ -110,7 +110,6 @@ class TestConvertMessages:
         assert items[0]["role"] == "user"
         assert items[0]["content"][0]["type"] == "input_text"
 
-        # Multiple system messages: last wins
         instructions, _ = convert_messages([
             {"role": "system", "content": "first"},
             {"role": "system", "content": "second"},
@@ -118,7 +117,6 @@ class TestConvertMessages:
         ])
         assert instructions == "second"
 
-        # Assistant text message & empty assistant content skipped
         _, assistant_items = convert_messages([{"role": "assistant", "content": "I'll help"}])
         assert assistant_items[0]["type"] == "message"
         assert assistant_items[0]["role"] == "assistant"
@@ -129,7 +127,6 @@ class TestConvertMessages:
         _, empty_items = convert_messages([{"role": "assistant", "content": ""}])
         assert len(empty_items) == 0
 
-        # Non-standard keys not leaked
         _, sanitized = convert_messages([{
             "role": "user",
             "content": "hi",
@@ -139,7 +136,6 @@ class TestConvertMessages:
         assert "extra_field" not in str(sanitized[0])
         assert "_meta" not in str(sanitized[0])
 
-        # Full conversation roundtrip
         rt_instructions, rt_items = convert_messages([
             {"role": "system", "content": "Be concise."},
             {"role": "user", "content": "Weather in SF?"},
@@ -176,8 +172,6 @@ class TestConvertMessages:
             },
         ]
 
-        # Regression for PR #5214: DeepSeek's Responses gateway rejects reasoning items
-        # whose content is a plain string; content must be a list of parts even with tool_calls.
         _, tool_items = convert_messages([
             {
                 "role": "assistant",
@@ -210,7 +204,6 @@ class TestConvertMessages:
         assert items[0]["name"] == "get_weather"
         assert items[0]["arguments"] == '{"city": "SF"}'
 
-        # Malformed arguments repaired
         _, repaired = convert_messages([{
             "role": "assistant",
             "content": None,
@@ -221,7 +214,6 @@ class TestConvertMessages:
         }])
         assert json.loads(repaired[0]["arguments"]) == {"path": "foo.txt"}
 
-        # Discards provider item ids without changing call_ids
         _, paired = convert_messages([
             {
                 "role": "assistant",
@@ -237,7 +229,6 @@ class TestConvertMessages:
         assert paired[0]["call_id"] == "call_1"
         assert paired[1]["call_id"] == "call_1"
 
-        # Tool call with no id defaults to call_0
         _, no_id = convert_messages([{
             "role": "assistant",
             "content": None,
@@ -631,7 +622,6 @@ class TestParseResponseOutput:
 class TestResponsesConversationState:
     @pytest.mark.asyncio
     async def test_replay_sanitizes_reasoning_omits_item_ids_and_preserves_sdk_alias(self):
-        # SDK tool alias survives capture and next-request replay
         alias_item = ResponseFunctionToolCall.model_validate({
             "type": "function_call",
             "id": "fc_alias",
@@ -661,7 +651,6 @@ class TestResponsesConversationState:
         assert alias_items[0]["async"] is True
         assert "async_" not in alias_items[0]
 
-        # Replayed reasoning items omit unsupported status
         state = build_responses_state(
             provider="openai:test",
             model="gpt-5.6",
@@ -684,7 +673,6 @@ class TestResponsesConversationState:
         assert "status" not in reasoning_item
         assert reasoning_item["encrypted_content"] == "opaque"
 
-        # Fresh and pending conversions omit item ids
         pending_messages = [{
             "role": "assistant",
             "content": None,
@@ -720,7 +708,6 @@ class TestResponsesConversationState:
         assert pending_items[2]["call_id"] == "call_1"
         assert "id" not in pending_items[2]
 
-        # DeepSeek rejects string content for both replayed and newly converted reasoning (#5214)
         ds_state = build_responses_state(
             provider="openai:test",
             model="deepseek-v4-flash",
@@ -1066,7 +1053,6 @@ class TestConsumeSse:
 
     @pytest.mark.asyncio
     async def test_reasoning_summary_and_text_streams(self):
-        # Reasoning summary delta across indices
         deltas: list[str] = []
 
         async def on_reasoning(delta: str) -> None:
@@ -1089,7 +1075,6 @@ class TestConsumeSse:
         assert reasoning == "thinking briefly\nChecking result"
         assert deltas == ["thinking ", "briefly", "\nChecking result"]
 
-        # Reasoning summary from completed response
         _, _, _, _, completed_reasoning = await consume_sse_with_reasoning(_SseResponse([
             {
                 "type": "response.completed",
@@ -1106,7 +1091,6 @@ class TestConsumeSse:
         ]))
         assert completed_reasoning == "cached\nsummary"
 
-        # Reasoning summary from done item
         deltas.clear()
         _, _, _, _, done_item_reasoning = await consume_sse_with_reasoning(
             _SseResponse([
@@ -1124,7 +1108,6 @@ class TestConsumeSse:
         assert done_item_reasoning == "done summary"
         assert deltas == ["done summary"]
 
-        # Reasoning summary part done
         _, _, _, _, part_reasoning = await consume_sse_with_reasoning(_SseResponse([
             {
                 "type": "response.reasoning_summary_part.done",
@@ -1134,7 +1117,6 @@ class TestConsumeSse:
         ]))
         assert part_reasoning == "part summary"
 
-        # Reasoning text streamed with deltas + done
         deltas.clear()
         _, _, _, _, streamed_reasoning = await consume_sse_with_reasoning(
             _SseResponse([
@@ -1148,7 +1130,6 @@ class TestConsumeSse:
         assert streamed_reasoning == "step 1 step 2"
         assert deltas == ["step 1 ", "step 2"]
 
-        # Reasoning text done without prior deltas
         deltas.clear()
         _, _, _, _, done_only_reasoning = await consume_sse_with_reasoning(
             _SseResponse([
@@ -1162,7 +1143,6 @@ class TestConsumeSse:
 
     @pytest.mark.asyncio
     async def test_capture_completed_fallback_incomplete_and_interrupted(self):
-        # Commits exact items after completed event
         output = [
             {"type": "reasoning", "id": "rs_1", "encrypted_content": "opaque-secret"},
             {"type": "future_item_type", "id": "future_1", "value": 7},
@@ -1179,7 +1159,6 @@ class TestConsumeSse:
         assert capture.completed is True
         assert capture.output_items == output
 
-        # Keeps done items when completed output is empty
         done_output = [
             {"type": "reasoning", "id": "rs_1", "encrypted_content": "opaque-secret", "summary": []},
             {
@@ -1204,7 +1183,6 @@ class TestConsumeSse:
         assert fallback_capture.completed is True
         assert fallback_capture.output_items == done_output
 
-        # Incomplete event commits capture & usage
         for reason, expected_finish_reason in (
             ("max_output_tokens", "length"),
             ("content_filter", "content_filter"),
@@ -1237,7 +1215,6 @@ class TestConsumeSse:
             assert inc_capture.response == terminal_response
             assert inc_capture.output_items == inc_output
 
-        # Interrupted stream raises and does not commit
         interrupted_capture = ResponsesStreamCapture()
         with pytest.raises(ConnectionError, match="terminal response event"):
             await consume_sse_with_reasoning(
@@ -1252,7 +1229,6 @@ class TestConsumeSse:
 
     @pytest.mark.asyncio
     async def test_usage_normalization_and_tool_call_callbacks(self):
-        # Raw SSE usage extracted
         _, _, _, raw_usage, _ = await consume_sse_with_reasoning(_SseResponse([{
             "type": "response.completed",
             "response": {
@@ -1272,7 +1248,6 @@ class TestConsumeSse:
             cache_write_tokens=0,
         )
 
-        # Stream and non-stream share usage normalization
         for cache_write, expected_cache in ((7, (0, 7)), (16, (None, None))):
             terminal = {
                 "status": "completed",
@@ -1312,7 +1287,6 @@ class TestConsumeSse:
             )
             assert non_stream == streamed == sdk_streamed == expected, f"cache_write={cache_write}"
 
-        # Missing usage is not explicit zero usage
         missing = parse_response_output({"status": "completed", "output": []})
         explicit_zero = parse_response_output({
             "status": "completed",
@@ -1322,7 +1296,6 @@ class TestConsumeSse:
         assert missing.usage is None
         assert explicit_zero.usage == LLMUsage.reported(input_tokens=0, output_tokens=0)
 
-        # Tool call done arguments callback
         tc_deltas: list[dict] = []
 
         async def cb(delta: dict) -> None:
@@ -1368,7 +1341,6 @@ class TestConsumeSse:
             },
         ]
 
-        # Falsy non-object tool arguments preserved
         for arguments in ([], False, 0):
             _, tool_calls, _, _, _ = await consume_sse_with_reasoning(_SseResponse([
                 {
@@ -1399,7 +1371,6 @@ class TestConsumeSdkStream:
                     self._as_stream([SimpleNamespace(type=event_type, delta="partial")]),
                 )
 
-        # Text stream + content delta callback
         deltas: list[str] = []
 
         async def on_delta(text: str) -> None:
@@ -1419,7 +1390,6 @@ class TestConsumeSdkStream:
         assert tool_calls == []
         assert finish_reason == "stop"
 
-        # Usage extracted
         usage_obj = SimpleNamespace(
             input_tokens=10,
             input_tokens_details=SimpleNamespace(cached_tokens=8),
@@ -1434,7 +1404,6 @@ class TestConsumeSdkStream:
         ]))
         assert usage == LLMUsage.reported(input_tokens=10, output_tokens=5, cache_read_tokens=8)
 
-        # Error and failed events raise RuntimeError
         for ev_type, err_msg in (("error", "rate_limit_exceeded"), ("response.failed", "server_error")):
             with pytest.raises(RuntimeError, match=f"Response failed.*{err_msg}"):
                 await consume_sdk_stream(self._as_stream([MagicMock(type=ev_type, error=err_msg)]))
@@ -1524,7 +1493,6 @@ class TestConsumeSdkStream:
 
     @pytest.mark.asyncio
     async def test_hosted_web_search_tool_calls_callbacks_and_malformed_args(self):
-        # Hosted web search lifecycle streamed as tool progress
         search_added = SimpleNamespace(
             type="web_search_call",
             id="ws_1",
@@ -1589,7 +1557,6 @@ class TestConsumeSdkStream:
             },
         ]
 
-        # Tool call stream with delta callbacks
         item_added = MagicMock(type="function_call", call_id="c1", id="fc1", arguments="")
         item_added.name = "write_file"
         item_done = MagicMock(
@@ -1627,7 +1594,6 @@ class TestConsumeSdkStream:
             {"call_id": "c1", "name": "write_file", "arguments": '{"path":"a.txt","content":"hello\\n"}'},
         ]
 
-        # Tool call done item callback without argument deltas
         tc_deltas.clear()
         late_done = MagicMock(
             type="function_call",
@@ -1649,7 +1615,6 @@ class TestConsumeSdkStream:
             {"call_id": "c1", "name": "write_file", "arguments": '{"path":"late.txt","content":"done\\n"}'},
         ]
 
-        # Falsy non-object tool arguments preserved
         for arguments in ([], False, 0):
             f_added = MagicMock(type="function_call", call_id="c1", id="fc1", arguments="")
             f_added.name = "f"
@@ -1664,7 +1629,6 @@ class TestConsumeSdkStream:
             assert falsy_calls[0].arguments == arguments, f"arguments={arguments!r}"
             assert type(falsy_calls[0].arguments) is type(arguments)
 
-        # Malformed tool arguments logged
         bad_added = MagicMock(type="function_call", call_id="c1", id="fc1", arguments="")
         bad_added.name = "f"
         bad_done = MagicMock(type="function_call", call_id="c1", id="fc1", arguments="{bad")
@@ -1718,7 +1682,6 @@ class TestConsumeSdkStream:
             assert capture.response == terminal_response
             assert capture.output_items == output
 
-        # Summary reasoning extracted
         summary_item = MagicMock(type="summary_text", text="thinking...")
         reasoning_item = MagicMock(type="reasoning", summary=[summary_item])
         _, _, _, _, summary_reasoning = await consume_sdk_stream(self._as_stream([
@@ -1729,7 +1692,6 @@ class TestConsumeSdkStream:
         ]))
         assert summary_reasoning == "thinking..."
 
-        # DeepSeek reasoning text streamed
         emitted: list[str] = []
 
         async def on_reasoning_delta(delta: str) -> None:

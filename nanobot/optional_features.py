@@ -234,7 +234,6 @@ def install_packages(
     runner: Callable[..., subprocess.CompletedProcess[str]] = run_install_command,
     log_name: str | None = None,
 ) -> InstallResult:
-    """Install into the running interpreter, bootstrapping pip only when needed."""
     import importlib
 
     pip_options = ["--upgrade", "--upgrade-strategy", "only-if-needed"] if upgrade else []
@@ -314,7 +313,6 @@ def set_channel_config_enabled(
     *,
     instance_id: str | None = "default",
 ) -> None:
-    """Persist one instance, or the top-level plugin gate when the target is ``None``."""
     data = read_config_data(config_path)
     channels = data.setdefault("channels", {})
     existing = channels.get(channel_name, {})
@@ -370,7 +368,6 @@ def channel_configured(
     *,
     default_enabled: bool | None = None,
 ) -> bool:
-    """Return whether a channel has enough saved setup to be enabled directly."""
     section = getattr(config.channels, name, None)
     if plugin is None:
         from nanobot.channels.registry import load_channel_plugin
@@ -540,7 +537,6 @@ def with_channel_runtime_status(
     payload: dict[str, Any],
     runtime_status: dict[str, Any],
 ) -> dict[str, Any]:
-    """Overlay live ChannelManager state on configuration-derived features."""
     statuses_by_owner: dict[str, list[dict[str, Any]]] = {}
     for status in runtime_status.values():
         if not isinstance(status, dict):
@@ -677,7 +673,6 @@ def install_optional_feature_support(
     allow_install: bool = True,
     runner: Any = run_install_command,
 ) -> dict[str, Any]:
-    """Install channel dependencies without enabling or changing configuration."""
     from nanobot.config.loader import get_config_path, load_config
 
     config_path = config_path or get_config_path()
@@ -721,9 +716,6 @@ def install_optional_feature_support(
         "enabled": bool(feature.get("enabled")),
         "installed": True,
     }
-    # A dependency can replace a module that is already imported by the
-    # gateway (for example neonize during WhatsApp setup).  Keep the gateway
-    # running, but require a restart before the channel can use the new code.
     payload["requires_restart"] = installed_now
     return payload
 
@@ -802,11 +794,6 @@ def ensure_enabled_channel_dependencies(
     *,
     runner: Any = run_install_command,
 ) -> dict[str, str]:
-    """Install requirements declared by enabled channel manifests.
-
-    Returns user-safe errors keyed by channel name. Detailed installer output
-    remains in gateway logs.
-    """
     failures: dict[str, str] = {}
     for name in sorted(enabled_names):
         plugin = plugins.get(name)
@@ -830,7 +817,6 @@ def ensure_enabled_channel_dependencies(
 def _feature_requires_restart(name: str, *, is_channel: bool) -> bool:
     if is_channel:
         return True
-    # Olostep is imported lazily.
     return name != "olostep"
 
 

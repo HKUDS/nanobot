@@ -108,7 +108,6 @@ export function RemoteConnectionsPage({
   const page = useRef<HTMLDivElement>(null);
   useEffect(() => { if (connections?.managing) page.current?.focus({ preventScroll: true }); }, [connections?.managing]);
 
-  // Keep confirmation content intact during Radix's exit animation.
   useEffect(() => { if (removing) lastRemoval.current = removing; }, [removing]);
   useEffect(() => { if (disconnecting) lastDisconnect.current = disconnecting; }, [disconnecting]);
 
@@ -193,13 +192,11 @@ export function RemoteConnectionsPage({
         const single = result.candidates.length === 1 ? result.candidates[0] : null;
         if (single) setForm((previous) => ({ ...previous, config_path: single.config_path, runtime_user: single.runtime_user }));
         else if (result.candidates.length) setForm((previous) => ({ ...previous, config_path: "", runtime_user: "" }));
-        // Only the unambiguous login-user default is automatic. Service accounts
-        // always require an explicit choice before attempting existing sudo access.
+        // Even a sole service account needs explicit selection before we try sudo.
         if (!single || single.runtime_user) {
           setManualLocation(!result.candidates.length);
           return;
         }
-        // Keep the submitted profile (including a newly imported SSH command).
         const address = parseSSHAddress(form.host);
         const profile = { ...form, ...address,
           name: form.name.trim() || address.host,
@@ -231,8 +228,6 @@ export function RemoteConnectionsPage({
           if (wanted(attempt)) setFingerprint({ id, ...result, inspect });
         } catch (scanError) { if (wanted(attempt)) showError(scanError); }
       } else {
-        // Opening an alias of the local gateway needs no recovery. A dialog
-        // (including the pairing popup) can hide the shell's toast viewport.
         if (reason instanceof Error && reason.message === "same_instance" && showToast
           && !editorOpen && !fingerprint && !detailsOpen && page.current
           && !page.current.closest("[hidden], [inert], [aria-hidden='true']")
@@ -273,14 +268,13 @@ export function RemoteConnectionsPage({
     const attempt = ++operation.current;
     setBusy("save"); setErrorCode("");
     try {
-      // Also parse here for Enter submission, which doesn't blur the address.
+      // Enter can submit the form without firing the address field's blur handler.
       const address = parseSSHAddress(form.host);
       const normalized = { ...form, ...address, name: form.name.trim() || address.host };
       setForm({ ...form, ...address });
       const result = await remoteAction<{ id: string }>(client, "save", {
         id: savedId, profile: normalized,
       });
-      // Retain the saved id on failures so retry never creates duplicate profiles.
       if (wanted(attempt)) setSavedId(result.id);
       await refresh?.();
       if (!wanted(attempt)) return;

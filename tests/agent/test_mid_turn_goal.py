@@ -40,7 +40,6 @@ def _mock_provider(*, can_resume: bool = False) -> MagicMock:
 
 
 async def test_mid_turn_goal_input_permission_and_security_guards(tmp_path):
-    # 1. Mid-turn /goal variants enter the running turn with scoped mutation permission.
     for index, command in enumerate((
         "/goal execute the agreed plan",
         "/GOAL@nanobot execute the agreed plan",
@@ -121,7 +120,6 @@ async def test_mid_turn_goal_input_permission_and_security_guards(tmp_path):
             release.set()
             await stop_loop(loop, run, timeout=5)
 
-    # 2. Local triggers cannot authorize /goal commands.
     sched_dir = tmp_path / "scheduled"
     sched_dir.mkdir()
     msg = InboundMessage(
@@ -141,7 +139,6 @@ async def test_mid_turn_goal_input_permission_and_security_guards(tmp_path):
     finally:
         await loop.aclose()
 
-    # 3. Internal continuations cannot inherit ambient goal mutation permission.
     cont_dir = tmp_path / "internal_continuation"
     cont_dir.mkdir()
     provider = _mock_provider()
@@ -167,7 +164,6 @@ async def test_mid_turn_goal_input_permission_and_security_guards(tmp_path):
     finally:
         await loop.aclose()
 
-    # 4. Queued /goal commands refuse to write to an obsolete session generation after reset or delete.
     for operation in ("reset", "delete"):
         gen_dir = tmp_path / f"obsolete_{operation}"
         gen_dir.mkdir()
@@ -200,7 +196,6 @@ async def test_mid_turn_goal_input_permission_and_security_guards(tmp_path):
 
 
 async def test_goal_iteration_limit_queuing_and_followup_recovery(tmp_path):
-    # 1. /goal arriving at max_tool_iterations stays queued for a tool-capable turn across all boundary types.
     for boundary in ("text", "tool", "error", "empty"):
         case_dir = tmp_path / f"boundary_{boundary}"
         case_dir.mkdir()
@@ -264,7 +259,6 @@ async def test_goal_iteration_limit_queuing_and_followup_recovery(tmp_path):
         finally:
             await loop.aclose()
 
-    # 2. Generated /goal expansion survives pending_followups recovery across restart.
     recovery_dir = tmp_path / "recovery"
     recovery_dir.mkdir()
     provider = _mock_provider()
@@ -327,7 +321,6 @@ async def test_goal_iteration_limit_queuing_and_followup_recovery(tmp_path):
 
 
 async def test_active_goal_continuation_history_and_replacement(tmp_path):
-    # 1. Active goal retains candidate history and provider state until closure, emitting one TurnEndEvent.
     active_dir = tmp_path / "active_history"
     active_dir.mkdir()
     bus = MessageBus()
@@ -423,7 +416,6 @@ async def test_active_goal_continuation_history_and_replacement(tmp_path):
         await asyncio.gather(run, return_exceptions=True)
         await loop.aclose()
 
-    # 2. Replacing a goal mid-run updates the continuation prompt to use the new objective.
     replace_dir = tmp_path / "replacement"
     replace_dir.mkdir()
     provider = _mock_provider()
@@ -481,7 +473,6 @@ async def test_active_goal_continuation_history_and_replacement(tmp_path):
 
 
 async def test_goal_persistence_failure_handling(tmp_path, monkeypatch):
-    # 1. Checkpoint failure finishes the visible run as failed without restarting.
     ckpt_dir = tmp_path / "checkpoint_fail"
     ckpt_dir.mkdir()
     bus = MessageBus()
@@ -531,7 +522,6 @@ async def test_goal_persistence_failure_handling(tmp_path, monkeypatch):
         finally:
             await loop.aclose()
 
-    # 2. Failed goal completion commit keeps running until a subsequent update_goal(block) succeeds.
     commit_dir = tmp_path / "commit_fail"
     commit_dir.mkdir()
     provider = _mock_provider()

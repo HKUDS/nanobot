@@ -16,11 +16,8 @@ interface ExecSessionPresentation {
   fullCommand?: string;
   aside?: string;
   observation?: string;
-  /** Cleaned terminal stdout/stderr body for inline mini-terminal inspection. */
   terminalOutput?: string;
-  /** Structured exit badge (e.g. "exit 1", "超时") when abnormal or non-zero. */
   statusChip?: string;
-  /** Interactive sub-action (input / close_stdin / terminate) vs passive check/wait. */
   interactionKind?: "send" | "close" | "sendClose" | "stop";
   active: boolean;
   tone: ActivityStepTone;
@@ -50,7 +47,6 @@ export function toolEventName(event: ToolProgressEvent): string {
   return typeof functionName === "string" ? functionName : typeof event.name === "string" ? event.name : "";
 }
 
-/** Only examine the formatter's final lines, never status-like text earlier in output. */
 function parseSessionObservation(value: unknown, expectedId?: string): SessionObservation {
   if (typeof value !== "string") return { kind: "unknown" };
   let tail = value.slice(-16_384);
@@ -84,7 +80,6 @@ function parseSessionObservation(value: unknown, expectedId?: string): SessionOb
   return { kind: "exited", exitCode };
 }
 
-/** Whether an exec_session event only observes/waits on a session (so it can fold onto its originating exec row). */
 export function passiveSessionFollowupId(event: ToolProgressEvent): string | undefined {
   if (toolEventName(event) !== "exec_session") return undefined;
   const args = toolEventArguments(event);
@@ -93,7 +88,6 @@ export function passiveSessionFollowupId(event: ToolProgressEvent): string | und
   return args.session_id;
 }
 
-/** Extract shell command text from an exec tool event's arguments. */
 export function execEventCommand(event: ToolProgressEvent): string | undefined {
   if (toolEventName(event) !== "exec") return undefined;
   const args = toolEventArguments(event);
@@ -103,7 +97,6 @@ export function execEventCommand(event: ToolProgressEvent): string | undefined {
   return command.trim() ? command : undefined;
 }
 
-/** Whether an exec_session result indicates an error, non-zero exit, or timeout. */
 export function isExecSessionError(event: ToolProgressEvent): boolean {
   if (event.phase === "error") return true;
   if (event.phase !== "end") return false;
@@ -113,7 +106,6 @@ export function isExecSessionError(event: ToolProgressEvent): boolean {
     || (obs.kind === "exited" && obs.exitCode !== 0);
 }
 
-/** Only routine, successful running checks can be folded without hiding another action. */
 export function passiveRunningCheckSessionId(event: ToolProgressEvent): string | undefined {
   if (event.phase !== "end") return undefined;
   const args = toolEventArguments(event);
@@ -129,7 +121,6 @@ export function sessionIdFromExecResult(value: unknown): string | undefined {
   return match?.[1];
 }
 
-/** Build from loaded transcript sources, not the currently visible activity slice. */
 export function execSessionCommands(...groups: readonly UIMessage[][]): ReadonlyMap<string, string> {
   const commands = new Map<string, string>();
   const ambiguous = new Set<string>();
@@ -168,7 +159,6 @@ function observationLabel(observation: SessionObservation, t: TFunction): { labe
         ? { label: text("commandCompleted"), tone: "success" }
         : { label: text("commandExitFailed", { code: observation.exitCode }), tone: "error" };
     case "terminated":
-      // This optional line can also be the last line of stdout; only the exit is certain.
       return { label: text("commandExited", { code: observation.exitCode }), tone: "neutral" };
     case "timeout":
       return { label: text("commandTimedOut"), tone: "error" };
@@ -179,7 +169,6 @@ function observationLabel(observation: SessionObservation, t: TFunction): { labe
   }
 }
 
-/** Extract human-readable terminal stdout/stderr by trimming footer metadata lines. */
 export function extractTerminalOutput(value: unknown): string | undefined {
   if (typeof value !== "string" || !value.trim()) return undefined;
   let body = value.replace(/\r\n/g, "\n");
@@ -244,8 +233,6 @@ export function describeExecSession(
     event.phase === "error" ? event.error : event.result,
     typeof args.session_id === "string" ? args.session_id : undefined,
   );
-  // A successful tool return cannot be a runtime timeout. Its stdout may end
-  // with text that resembles the optional timeout reason line.
   if (event.phase !== "error" && (observation.kind === "timeout" || observation.kind === "idle-timeout")) {
     observation = { kind: "exited", exitCode: observation.exitCode };
   }

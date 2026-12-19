@@ -4,7 +4,6 @@
 @import "tailwindcss/components";
 @import "tailwindcss/utilities";
 
-/* Compile feature @layers together; unlayered overrides below the Tailwind imports win over utilities. */
 @import "./styles/tokens.css";
 @import "./styles/surfaces.css";
 @import "./styles/liquid-glass.css";
@@ -29,7 +28,6 @@
 @import "./styles/custom-background.css";
 @import "./styles/theme-styles.css";
 
-/* Open Sans variable subsets (normal, wght 300..800, unicode-range split). */
 @font-face {
   font-family: "Open Sans";
   src: url("./assets/fonts/open-sans-variable-cyrillic-ext.woff2") format("woff2");
@@ -111,7 +109,6 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-/* Open Sans variable subsets (italic, wght 300..800, unicode-range split). */
 @font-face {
   font-family: "Open Sans";
   src: url("./assets/fonts/open-sans-variable-italic-cyrillic-ext.woff2") format("woff2");
@@ -244,12 +241,10 @@
     @apply select-none;
   }
 
-  /* Labels and menus can contain fields whose values still need native selection. */
   :where(:read-write, input[readonly], textarea[readonly]) {
     @apply select-text;
   }
 
-  /* Keep source text and editable values visually literal. */
   pre,
   code,
   kbd,
@@ -267,10 +262,7 @@
 }
 
 @media (pointer: coarse) {
-  /* Readable form text avoids Safari's focus zoom without disabling the user's
-     pinch zoom. Keep this after utilities so compact desktop overrides cannot
-     shrink shared form fields on touch devices. Larger chat/search text stays
-     on its own typography; this is not a blanket rule for every input. */
+  /* iOS Safari can zoom on focus when form text is smaller than 16px. */
   .touch-text-input {
     font-size: max(16px, 1rem);
   }
@@ -306,7 +298,6 @@
   }
 }
 
-/* Restore visible keyboard focus indicators where local rows or composite inputs clear native outlines. */
 :where(:root:not([data-focus-modality="pointer"])) .settings-list-row:focus-visible {
   outline: 2px solid hsl(var(--ring) / 0.85);
   outline-offset: -2px;
@@ -328,7 +319,6 @@
   }
 }
 
-/* Keep translucent muted-foreground metadata text at WCAG AA (>= 4.5:1) in light and dark themes. */
 .text-muted-foreground\/50,
 .text-muted-foreground\/55,
 .text-muted-foreground\/60,

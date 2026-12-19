@@ -125,13 +125,6 @@ async def test_exec_path_prepend_takes_lookup_precedence(tmp_path):
     ],
 )
 async def test_exec_path_append_shell_metacharacters_not_executed(malicious_path, tmp_path):
-    """Shell metacharacters in path_append must NOT be interpreted as commands.
-
-    Regression test for: path_append was previously concatenated into a shell
-    command string via f'export PATH="$PATH:{path_append}"; {command}', which
-    allowed shell injection.  After the fix, path_append is passed through the
-    env dict so metacharacters are treated as literal path characters.
-    """
     tool = ExecTool(path_append=malicious_path)
     result = await tool.execute(command="echo SAFE_OUTPUT")
 
@@ -144,11 +137,6 @@ async def test_exec_path_append_shell_metacharacters_not_executed(malicious_path
 @_UNIX_ONLY
 @pytest.mark.asyncio
 async def test_exec_path_append_command_substitution_does_not_execute(tmp_path):
-    """$() in path_append must not trigger command substitution.
-
-    We create a marker file and try to read it via $(cat ...).  If command
-    substitution works, the marker content appears in output.
-    """
     marker = tmp_path / "secret_marker.txt"
     marker.write_text("SHOULD_NOT_APPEAR")
 

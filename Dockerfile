@@ -19,8 +19,6 @@ RUN apt-get update && \
 
 WORKDIR /app
 
-# Keep the runtime environment writable by the non-root nanobot user. Enabled
-# channels may install their manifest-declared dependencies at startup.
 ENV VIRTUAL_ENV=/app/.venv
 ENV PATH="/app/.venv/bin:$PATH"
 RUN uv venv --seed "$VIRTUAL_ENV"
@@ -45,7 +43,7 @@ RUN for channel in $(printf '%s' "$NANOBOT_CHANNELS" | tr ',' ' '); do \
         python -m scripts.install_channel_dependencies "$channel"; \
     done
 
-# Keep the Render template outside the data directory so a mounted disk won't hide it.
+# Render's persistent disk hides any template baked into the data directory.
 COPY deploy/render-config.json ./
 
 RUN useradd -m -u 1000 -s /bin/bash nanobot && \
@@ -55,11 +53,9 @@ RUN useradd -m -u 1000 -s /bin/bash nanobot && \
 COPY deploy/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN sed -i 's/\r$//' /usr/local/bin/entrypoint.sh && chmod +x /usr/local/bin/entrypoint.sh
 
-# Render mounts its persistent disk as root. entrypoint.sh fixes ownership before dropping privileges.
+# Render mounts the disk as root. The entrypoint needs to fix ownership before dropping privileges.
 USER root
 ENV HOME=/home/nanobot
-# Ensure crash output reaches Render logs (app output is otherwise swallowed on
-# non-graceful exit).
 ENV PYTHONUNBUFFERED=1 PYTHONFAULTHANDLER=1
 
 EXPOSE 18790 8765

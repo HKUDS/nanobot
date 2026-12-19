@@ -86,8 +86,6 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
   const secondsUnit = t("settings.usage.secondsUnit", { defaultValue: "s" });
   const ttftShort = t("settings.usage.ttftShort", { defaultValue: "TTFT" });
   const tokensUnit = t("settings.usage.tokensUnit", { defaultValue: "tokens" });
-  // Missing telemetry reads as `—`; 0 tok/s would look like a stall. Value and
-  // unit stay in separate columns so both line up down the tooltip.
   const speed = (value: number | null): [string, string] =>
     value == null ? ["-", ""] : [display(Math.round(value)), throughputUnit];
   const firstToken = (value: number | null): [string, string] =>

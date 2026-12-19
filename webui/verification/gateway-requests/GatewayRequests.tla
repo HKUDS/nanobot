@@ -9,7 +9,6 @@ Done(r) == r \in {"ok", "lost", "expired"}
 Init == /\ phase = "down" /\ epoch = 0 /\ write = "new" /\ audio = "new"
         /\ writes = <<>> /\ uploads = <<>>
 
-\* A synchronous open observer can submit before GatewayRequests.opened().
 Open == /\ phase = "down" /\ epoch < Last /\ phase' = "listener" /\ epoch' = epoch + 1
         /\ UNCHANGED <<write, audio, writes, uploads>>
 SubmitWrite == /\ phase \in {"listener", "open"} /\ write = "new"
@@ -34,7 +33,6 @@ Close == /\ phase # "closed" /\ phase' = "closed"
          /\ audio' = IF Pending(audio) THEN "lost" ELSE audio
          /\ UNCHANGED <<epoch, writes, uploads>>
 
-\* Timers and replies can still arrive after settlement. IDs never repeat.
 WriteReply == /\ phase = "open" /\ Len(writes) > 0
               /\ write' = IF write = "sent" THEN "ok" ELSE write
               /\ UNCHANGED <<phase, epoch, audio, writes, uploads>>

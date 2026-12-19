@@ -33,7 +33,6 @@ async def wait_until(predicate):
 async def test_scheduled_delivery_admission_failure_notice_and_cancel_before_claim(tmp_path, monkeypatch):
     from nanobot.bus.delivery import DeliveryRequest
 
-    # Scheduled delivery admits the channel's own failure notice and persists it in the outbox.
     notice_dir = tmp_path / "notice"
     notice_dir.mkdir()
     manager, channel = make_manager(config_path=notice_dir / "config.json")
@@ -44,7 +43,6 @@ async def test_scheduled_delivery_admission_failure_notice_and_cancel_before_cla
     await manager.bus.publish_outbound(OutboundMessage(
         "telegram", "chat", "", metadata={"message_thread_id": 42}, event=notice, delivery=delivery,
     ))
-    # A crash before the dispatcher even starts must recover the channel's presentation.
     [pending] = manager._outbox.ready()
     assert (pending.content, pending.event, pending.delivery) == (
         "La réponse a atteint la limite de sortie.", None, delivery,
@@ -63,7 +61,6 @@ async def test_scheduled_delivery_admission_failure_notice_and_cancel_before_cla
     finally:
         await manager.stop_all()
 
-    # Delivery has no idle gap between queue dispatch and send, and parks late notices while paused.
     with monkeypatch.context() as mp:
         manager, channel = make_manager()
         started, release = asyncio.Event(), asyncio.Event()
@@ -103,9 +100,6 @@ async def test_scheduled_delivery_admission_failure_notice_and_cancel_before_cla
             await wait_until(lambda: not manager.has_pending_delivery)
             with manager.bus.admission.pause_if_idle(lambda: False):
                 assert manager.bus.admission.paused
-                # A late producer may queue a lifecycle notice while the consumer
-                # is awaiting an empty queue. It must remain parked until admission
-                # is restored, rather than start new transport writes under the gate.
                 await manager.bus.publish_outbound(OutboundMessage("websocket", "chat", "late notice"))
                 await wait_until(lambda: manager._outbound_dispatching)
                 await wait_until(lambda: len(observations) == 4)
@@ -118,7 +112,6 @@ async def test_scheduled_delivery_admission_failure_notice_and_cancel_before_cla
             release.set()
             await manager.stop_all()
 
-    # Cancelling a scheduled delivery waiting for a send permit does not claim it.
     cancel_dir = tmp_path / "cancel"
     cancel_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -151,7 +144,6 @@ async def test_scheduled_delivery_admission_failure_notice_and_cancel_before_cla
 async def test_batch_fifo_capping_boundaries_and_permit_isolation(tmp_path, monkeypatch):
     from nanobot.bus.delivery import DeliveryRequest
 
-    # Ready batches are capped at 32 and preserve FIFO order.
     manager, channel = make_manager()
     channel.can_batch_send.return_value = True
     delivered = []
@@ -175,7 +167,6 @@ async def test_batch_fifo_capping_boundaries_and_permit_isolation(tmp_path, monk
     finally:
         await manager._cancel_outbound()
 
-    # Batches preserve FIFO across non-eligible and scheduled boundaries.
     boundary_dir = tmp_path / "boundary"
     boundary_dir.mkdir()
     manager, channel = make_manager(config_path=boundary_dir / "config.json")
@@ -210,7 +201,6 @@ async def test_batch_fifo_capping_boundaries_and_permit_isolation(tmp_path, monk
     finally:
         await manager._cancel_outbound()
 
-    # A batch waiting for a send permit cannot absorb later envelopes.
     with monkeypatch.context() as mp:
         mp.setattr(manager_module, "_OUTBOUND_CONCURRENCY", 1)
         manager, channel = make_manager()
@@ -234,7 +224,6 @@ async def test_batch_fifo_capping_boundaries_and_permit_isolation(tmp_path, monk
 
 
 async def test_batch_admission_cancellation_and_partial_failure_semantics(monkeypatch):
-    # Batch admission counts envelopes and cancellation releases them (both before-start and active).
     for start_batch in (False, True):
         with monkeypatch.context() as mp:
             mp.setattr(manager_module, "_OUTBOUND_PENDING_LIMIT", 4)
@@ -256,7 +245,6 @@ async def test_batch_admission_cancellation_and_partial_failure_semantics(monkey
                 if start_batch:
                     await asyncio.wait_for(started.wait(), 2)
                 else:
-                    # No yielding since queueing: cancel before the batch task starts.
                     channel.send_batch.assert_not_awaited()
                 await manager._cancel_outbound()
                 assert not manager.has_pending_delivery
@@ -286,7 +274,6 @@ async def test_batch_admission_cancellation_and_partial_failure_semantics(monkey
                 release.set()
                 await manager._cancel_outbound()
 
-    # Partially failed batch is not replayed and a later message proceeds.
     with monkeypatch.context() as mp:
         mp.setattr(manager_module, "_SEND_RETRY_DELAYS", (0,))
         manager, channel = make_manager()
@@ -328,7 +315,6 @@ async def test_batch_admission_cancellation_and_partial_failure_semantics(monkey
 
 
 async def test_per_chat_ordering_and_retry_backoff_isolation(monkeypatch):
-    # Ten chats keep per-chat FIFO order while one destination is blocked.
     manager, channel = make_manager()
     release = asyncio.Event()
     started = asyncio.Event()
@@ -357,7 +343,6 @@ async def test_per_chat_ordering_and_retry_backoff_isolation(monkeypatch):
     finally:
         await manager.stop_all()
 
-    # Retry backoff on one chat does not block other chats.
     with monkeypatch.context() as mp:
         mp.setattr(manager_module, "_SEND_RETRY_DELAYS", (0.1,))
         manager, channel = make_manager()
@@ -388,7 +373,6 @@ async def test_per_chat_ordering_and_retry_backoff_isolation(monkeypatch):
         finally:
             await manager._cancel_outbound()
 
-    # All send slots in retry backoff still leave healthy chats live and preserve FIFO.
     with monkeypatch.context() as mp:
         mp.setattr(manager_module, "_SEND_RETRY_DELAYS", (0.6,))
         manager, channel = make_manager()
@@ -421,7 +405,6 @@ async def test_per_chat_ordering_and_retry_backoff_isolation(monkeypatch):
 
 
 async def test_outbound_bounds_channel_stop_and_dispatcher_shutdown(monkeypatch):
-    # Pending and concurrent sends are bounded and cancellable.
     with monkeypatch.context() as mp:
         mp.setattr(manager_module, "_OUTBOUND_PENDING_LIMIT", 4)
         mp.setattr(manager_module, "_OUTBOUND_CONCURRENCY", 2)
@@ -465,7 +448,6 @@ async def test_outbound_bounds_channel_stop_and_dispatcher_shutdown(monkeypatch)
             await asyncio.gather(extra, return_exceptions=True)
             await manager._cancel_outbound()
 
-    # Stopping a single channel cancels only its sends before stopping its runtime.
     manager, channel = make_manager()
     active_ev = asyncio.Event()
     cancelled_ev = asyncio.Event()
@@ -493,7 +475,6 @@ async def test_outbound_bounds_channel_stop_and_dispatcher_shutdown(monkeypatch)
     other.send.assert_awaited_once()
     assert not manager._outbound_tails
 
-    # Dispatcher shutdown cleans both active and waiting destination tasks.
     manager, channel = make_manager()
     active_ev = asyncio.Event()
     cancelled_ev = asyncio.Event()
@@ -523,7 +504,6 @@ async def test_outbound_bounds_channel_stop_and_dispatcher_shutdown(monkeypatch)
 async def test_restart_notice_deadline_enforcement_and_submitted_send_completion(tmp_path):
     from nanobot.utils.restart import RestartNotice
 
-    # Restart notice does not outwait send permit deadline when slots are saturated.
     deadline_dir = tmp_path / "deadline"
     deadline_dir.mkdir()
     config = Config.model_validate({"channels": {"websocket": {"enabled": False}}})
@@ -561,7 +541,6 @@ async def test_restart_notice_deadline_enforcement_and_submitted_send_completion
     assert active == 0
     assert manager._outbound_sends._value == manager_module._OUTBOUND_CONCURRENCY
 
-    # Restart notice deadline does not cancel a send that has already been submitted.
     submitted_dir = tmp_path / "submitted"
     submitted_dir.mkdir()
     config = Config.model_validate({"channels": {"websocket": {"enabled": False}}})

@@ -214,8 +214,7 @@ export function ModelPresetBadge({
   const suppressNextClick = () => {
     clearSuppressClick();
     suppressClickRef.current = true;
-    // A synthesized click following pointerup fires before the next macrotask;
-    // reset the latch if the browser omits click after dragging off the pill.
+    // A synthesized click follows pointerup before the next task, but dragging off the pill can omit it.
     suppressClickTimerRef.current = setTimeout(() => {
       suppressClickTimerRef.current = null;
       suppressClickRef.current = false;
@@ -477,7 +476,7 @@ export function ModelPresetBadge({
           } else escapeFocus.contentProps.onEscapeKeyDown();
         }}
         onCloseAutoFocus={(event) => {
-          // The old focus scope can finish after a new picker has mounted.
+          // The previous Radix focus scope can restore focus after a new picker mounts.
           if (pickerRef.current) {
             event.preventDefault();
             return;
@@ -600,7 +599,6 @@ function PresetOption({
     const button = row.current;
     if (!selected || !button) return;
     button.focus();
-    // Positioning can shrink the list after autofocus on short screens.
     const frame = requestAnimationFrame(() => {
       if (document.activeElement === button) button.scrollIntoView?.({ block: "center" });
     });
@@ -700,7 +698,6 @@ function PresetPill({
     if (!node) return;
     const update = () => node.toggleAttribute("data-overflow", node.scrollWidth > node.clientWidth + 1);
     if (typeof ResizeObserver === "undefined") { update(); return; }
-    // The initial resize delivery already has layout. The fade changes paint only.
     const observer = new ResizeObserver(update);
     observer.observe(node);
     return () => observer.disconnect();

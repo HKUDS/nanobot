@@ -1,5 +1,3 @@
-"""Persist sidebar titles proposed by the owning WebUI turn."""
-
 from __future__ import annotations
 
 import asyncio
@@ -21,7 +19,6 @@ from nanobot.webui.title_context import normalize_webui_title, webui_rename_allo
 async def set_webui_title(
     *, sessions: SessionManager, bus: MessageBus, context: RequestContext, title: str,
 ) -> bool:
-    """Set a validated title for this turn only; notify clients after a visible change."""
     normalized = normalize_webui_title(title)
     if normalized is None or not webui_rename_allowed(context) or context.session_key is None or not context.turn_id:
         return False

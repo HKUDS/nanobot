@@ -59,7 +59,6 @@ class AutoCompact:
             else:
                 idle_seconds = (current - ts).total_seconds()
         except (OSError, OverflowError, TypeError, ValueError):
-            # An unusable persisted timestamp must not stop the idle scan.
             return False
         return idle_seconds >= ttl * 60
 
@@ -69,7 +68,6 @@ class AutoCompact:
         resolve_runtime: Callable[[Session], Awaitable[LLMRuntime]],
         active_session_keys: Collection[str] = (),
     ) -> None:
-        """Schedule idle archival without blocking the event loop."""
         if not self.enabled:
             return
         now = datetime.now()
@@ -99,7 +97,6 @@ class AutoCompact:
     async def _archive(self, key: str, *, runtime: LLMRuntime) -> None:
         try:
             async with self._session_lock(key):
-                # A turn or explicit compaction may have committed since the scan.
                 session = await self.sessions.state.get_header(key)
                 if (
                     not self._is_expired(session.updated_at)
@@ -124,11 +121,8 @@ class AutoCompact:
         session: Session,
         key: str,
     ) -> tuple[Session, SessionSummary | None]:
-        """Read the summary from the same draft as the replayed history."""
         if is_dream_session(key):
             return session, None
-        # Persisted metadata may outlive schema changes; a malformed summary must
-        # not abort turn preparation.
         return session, session_summary_from_metadata(
             session.metadata,
             fallback_last_active=session.updated_at,

@@ -53,7 +53,6 @@ test("shares task snapshots, title updates, and promotion across views", async (
   expect(initial.tasks[0].observedAtMs).toBe(123);
   a.observe(running);
   expect(a.getSnapshot()).toBe(initial);
-  // Native title rename at same revision still updates both panes.
   a.observe({ ...running, title: "Renamed inspect" });
   expect(a.getSnapshot().tasks[0].title).toBe("Renamed inspect");
   expect(b.getSnapshot().tasks[0].title).toBe("Renamed inspect");
@@ -71,7 +70,6 @@ test("shares task snapshots, title updates, and promotion across views", async (
   expect(resumed.getSnapshot()).toBe(completed);
   expect(completed.tasks[0].result).toBe("Verified");
   expect(initial.tasks[0].state).toBe("running");
-  // Promoting a completed task updates the snapshot and rejects stale unpromoted overwrites.
   resumed.observe({ ...done, revision: 4, promoted: true });
   expect(resumed.getSnapshot().tasks[0].promoted).toBe(true);
   resumed.observe({ ...done, revision: 5, promoted: false });

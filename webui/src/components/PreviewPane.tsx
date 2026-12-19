@@ -18,7 +18,6 @@ const NARROW_OVERLAY_BREAKPOINT_PX = 780;
 const KEYBOARD_RESIZE_STEP_PX = 24;
 const KEYBOARD_RESIZE_LARGE_STEP_PX = 80;
 
-/** One stable sidebar shell: switching targets never replays its opening animation. */
 export function PreviewPane({
   tabs,
   activeId,

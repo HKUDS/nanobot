@@ -85,7 +85,6 @@ class _StreamingProvider(LLMProvider):
 
 @pytest.mark.asyncio
 async def test_observer_retries_estimation_failure_isolation_cancellation_and_fallback() -> None:
-    # Receives every retry attempt (non-stream & stream)
     for stream in (False, True):
         provider = _SequenceProvider(iter([
             LLMResponse(content="temporary failure", finish_reason="error", error_kind="timeout"),
@@ -106,7 +105,6 @@ async def test_observer_retries_estimation_failure_isolation_cancellation_and_fa
         assert events[1].usage is not None and events[1].usage.cache_read_tokens == 60
         assert events[1].usage.source == "reported" and response.usage == events[1].usage
 
-    # Estimates missing success usage without storing prompt or reply content
     prompt = "observer-prompt-canary-38a7cf"
     reply = "observer-response-canary-92b6de"
     est_provider = _SequenceProvider(iter([LLMResponse(content=reply)]))
@@ -122,7 +120,6 @@ async def test_observer_retries_estimation_failure_isolation_cancellation_and_fa
     serialized = json.dumps(asdict(est_events[0]))
     assert prompt not in serialized and reply not in serialized
 
-    # Observer failure never breaks provider call
     for stream in (False, True):
         fail_provider = _SequenceProvider(iter([LLMResponse(content="ok")]))
 
@@ -135,7 +132,6 @@ async def test_observer_retries_estimation_failure_isolation_cancellation_and_fa
         assert resp.content == "ok"
         assert resp.usage is not None and resp.usage.source == "estimated"
 
-    # Cancelled provider attempt recorded
     for stream in (False, True):
         blocking = _BlockingProvider(provider_name="blocking-provider")
         cancel_events: list[LLMCallRecord] = []
@@ -148,7 +144,6 @@ async def test_observer_retries_estimation_failure_isolation_cancellation_and_fa
         assert cancel_events[0].error_kind == "cancelled"
         assert cancel_events[0].usage is None
 
-    # Fallback provider propagates observer to every leaf
     primary = _NoRetryProvider(iter([
         LLMResponse(content="primary unavailable", finish_reason="error", error_kind="timeout"),
     ]))
@@ -251,7 +246,6 @@ async def test_missing_usage_loop_responsiveness_cancellation_and_bounded_estima
                         task.cancel()
                     await asyncio.gather(task, return_exceptions=True)
 
-    # Bounds concurrent estimators to 2 and drains cancelled queued call
     two_entered = asyncio.Event()
     release_pool = threading.Event()
     lock = threading.Lock()
@@ -298,7 +292,6 @@ async def test_missing_usage_loop_responsiveness_cancellation_and_bounded_estima
 
 @pytest.mark.asyncio
 async def test_usage_fast_paths_and_stream_attempt_timing(monkeypatch) -> None:
-    # Fast paths skip local estimation
     for stream in (False, True):
         for kind in ("reported", "error", "unobserved"):
             estimates: list[bool] = []
@@ -326,7 +319,6 @@ async def test_usage_fast_paths_and_stream_attempt_timing(monkeypatch) -> None:
             else:
                 assert response.usage is None
 
-    # Stream observer records physical attempt timing
     stream_provider = _StreamingProvider(provider_name="streaming-provider")
     timing_events: list[LLMCallRecord] = []
     stream_provider.set_llm_call_observer(timing_events.append)

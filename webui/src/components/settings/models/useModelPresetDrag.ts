@@ -63,8 +63,6 @@ export function useModelPresetDrag({
       const offset = dragging ? 0 : before.top - after.top;
       const resized = Math.abs(before.height - after.height) >= 0.5;
       if (Math.abs(offset) < 0.5 && !resized) continue;
-      // Animate visual size, not layout height, so section headings stay still.
-      // Pointer tracking owns the dragged card's translation throughout.
       const from: Keyframe = { scale: `1 ${before.height / after.height}` };
       const to: Keyframe = { scale: "1 1" };
       if (!dragging) {

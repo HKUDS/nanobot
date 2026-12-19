@@ -1,5 +1,3 @@
-"""Reset a corrupt last_consolidated offset instead of hiding history (#4066)."""
-
 from nanobot.session.manager import Session
 
 

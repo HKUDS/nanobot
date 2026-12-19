@@ -50,16 +50,13 @@ describe("Settings sidebar search", () => {
     expect(input).toHaveFocus();
     expect(input).toHaveAttribute("aria-autocomplete", "list");
     expect(input).toHaveAttribute("aria-expanded", "false");
-    // Empty query shows no popup.
     expect(screen.queryByRole("listbox", { name: "Search settings" })).not.toBeInTheDocument();
 
-    // Unmatched query shows no popup.
     await user.type(input, "zzzz-no-such-setting");
     await waitFor(() => {
       expect(screen.queryByRole("listbox", { name: "Search settings" })).not.toBeInTheDocument();
     });
 
-    // Escape collapses back to the magnifying glass button and restores focus.
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("combobox", { name: "Search settings" })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Search settings" })).toHaveFocus());

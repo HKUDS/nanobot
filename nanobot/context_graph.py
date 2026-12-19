@@ -1,5 +1,3 @@
-"""Client graph projection of file-use facts and persisted snapshot validation."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -54,7 +52,6 @@ def graph_from_parts(parts: ContextGraphParts) -> ContextGraph:
 
 
 def parse_context_graph(value: object) -> ContextGraph | None:
-    """Validate persisted graph data at the transcript boundary."""
     if not isinstance(value, dict):
         return None
     value = cast(dict[str, object], value)
@@ -90,7 +87,6 @@ def parse_context_graph(value: object) -> ContextGraph | None:
 
 
 def graph_from_sources(sources: Sequence[SourceReceipt]) -> ContextGraph:
-    """Project files used in this epoch, regardless of subsequent text edits."""
     nodes: dict[str, ContextNode] = {}
     edges: dict[tuple[str, str], ContextEdge] = {}
     for source in sources:

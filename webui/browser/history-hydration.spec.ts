@@ -106,7 +106,6 @@ async function installBackend(page: Page) {
       socket!.send(JSON.stringify(event));
       const turn = "turn_id" in event ? event.turn_id ?? "-" : "-";
       const sequence = "turn_seq" in event ? event.turn_seq ?? "-" : "-";
-      // The fixture's non-consuming observer acknowledges client dispatch, not a model installation.
       await expect(page.getByLabel("Synthetic frame receipt")).toHaveText(`${"chat_id" in event ? event.chat_id : "-"}/${turn}/${event.event}/${sequence}`);
     },
     refreshThread() {
@@ -144,7 +143,6 @@ async function requestOlder(page: Page, backend: Backend, body: Locator, before:
   await body.hover();
   await page.mouse.wheel(0, -10_000);
   await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeLessThanOrEqual(1);
-  // If the first wheel only reached the head, this second genuine wheel arms the boundary.
   await page.mouse.wheel(0, -120);
   const read = await backend.read(A, before);
   await expect(page.locator('.thread-history-status[data-state="loading"]')).toBeVisible();
@@ -246,7 +244,6 @@ test("oversized turn fragments restore, recover canonically, and preserve readin
       await body.evaluate(async (node) => {
         const unit = Array.from(node.querySelectorAll<HTMLElement>("[data-thread-display-unit]"))
           .find((item) => item.textContent?.includes("Tail answer 5"))!;
-        // Establish the reading anchor through the native scroll event before HTTP commits.
         const scrolled = new Promise<void>((resolve) => node.addEventListener("scroll", () => resolve(), { once: true }));
         node.scrollTop += unit.getBoundingClientRect().top - node.getBoundingClientRect().top - 280;
         await scrolled;
@@ -428,7 +425,6 @@ test("live-first history stays retryable across wheel/touch and admits prefixes 
       await expect(olderQuestion).toBeInViewport();
       await expectBefore(body, "Older page question", "Historical prefix question");
 
-      // Reaching the new head may already prefetch this cursor; keep its response held either way.
       const earliest = await requestOlder(page, backend, body, "nan311-before-1");
       await backend.release(earliest, history(closedTurn("nan311-earliest-turn", "Earliest page question", "Earliest page answer.")));
       const firstQuestion = body.getByText("Earliest page question", { exact: true });
@@ -464,11 +460,9 @@ test("HTTP-first cumulative text, same-text segments, and cached return retain w
       await backend.send(delta(1, "Canonical ", "resume-wire"));
       await backend.send(delta(2, "answer", "resume-wire"));
       await backend.send(delta(4, " plus fresh continuation", "resume-wire"));
-      // A normal control frame drains pending text; fresh text is a positive paint checkpoint.
       await backend.send({ event: "goal_status", chat_id: A, turn_id: TURN, status: "running", started_at: STARTED_AT });
       const continued = `${canonical} plus fresh continuation`;
       await expect(body.getByText(continued, { exact: true })).toHaveCount(1);
-      // A delayed cumulative end must not reset the now-newer foreground cursor either.
       await backend.send(end(3, canonical, "resume-wire", true));
       await backend.send(delta(5, " after delayed end", "resume-wire"));
       await expect(body.getByText(`${continued} after delayed end`, { exact: true })).toHaveCount(1);
@@ -489,12 +483,10 @@ test("HTTP-first cumulative text, same-text segments, and cached return retain w
       await backend.send(delta(4, " painted", "cache-wire"));
       await expect(body.getByText("Cache answer painted", { exact: true })).toBeVisible();
 
-      // Freeze the actual production paint throttle, not the transport or the model.
       await page.clock.install({ time: new Date("2026-10-21T00:00:00Z") });
       await page.clock.pauseAt(new Date("2026-10-21T00:00:10Z"));
       await backend.send(delta(5, " buffered", "cache-wire"));
       await expect(body.getByText("Cache answer painted buffered", { exact: true })).toHaveCount(0);
-      // Dispatch the public navigation button without an actionability rAF while paint is frozen.
       await page.getByRole("button", { name: "Conversation B", exact: true }).dispatchEvent("click");
       await expect(page.getByLabel("Synthetic active conversation")).toHaveText(B);
       await backend.release(await backend.read(B), history(closedTurn("nan311-b-turn", "Other conversation question", "Other conversation answer.", B), { chatId: B }));
@@ -505,7 +497,6 @@ test("HTTP-first cumulative text, same-text segments, and cached return retain w
       await page.getByRole("button", { name: "Conversation A", exact: true }).dispatchEvent("click");
       await expect(page.getByLabel("Synthetic active conversation")).toHaveText(A);
       const revalidation = await backend.read(A, null, 1);
-      // Still-pending HTTP cannot heal a lost cache entry; the received unpainted tail must already be present.
       await expect(body.getByText(/Cache answer painted buffered/)).toHaveCount(1);
       await backend.send(delta(7, " returned", "cache-wire"));
       await page.clock.resume();
@@ -645,7 +636,6 @@ test("context graph compaction, sidebar slot, file edits, and fork activity disc
 
       await page.getByRole("button", { name: "Conversation B", exact: true }).click();
       const target = await backend.read(B);
-      // The pane stays open with unknown usage, never the outgoing session's graph.
       await expect(sidebar.getByRole("button", { name: "first.md", exact: true })).toHaveCount(0);
       await expect(sidebar.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
       await expectSlot();

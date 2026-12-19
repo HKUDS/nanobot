@@ -8,7 +8,6 @@ export interface GatewayEvents {
 }
 
 export interface GatewaySocket {
-  /** May become false before the close event arrives. */
   readonly writable: boolean;
   send(data: string): void | Promise<void>;
   close(): void;
@@ -16,7 +15,6 @@ export interface GatewaySocket {
 
 type Cancel = () => void;
 interface ConnectionHost {
-  /** Events start after open returns. Credentials stay with the host. */
   open(events: GatewayEvents): GatewaySocket;
   schedule(delayMs: number, run: () => void): Cancel;
   refresh?(): { done: Promise<void>; cancel: Cancel };
@@ -32,7 +30,6 @@ interface ConnectionOptions {
 
 type Attempt = { cancel?: Cancel; socket?: GatewaySocket; session?: symbol };
 
-/** One authenticated client. An attempt owns its delay, refresh and socket in turn. */
 export class GatewayConnection {
   private current?: Attempt;
   private stopped = false;
@@ -50,7 +47,6 @@ export class GatewayConnection {
 
   get intentionallyClosed() { return this.stopped; }
 
-  /** An opaque identity for uploads that span an await, never the raw transport. */
   get writableSession() {
     return this.current?.socket?.writable ? this.current.session : undefined;
   }
@@ -100,7 +96,7 @@ export class GatewayConnection {
     this.retire();
     const attempt: Attempt = {};
     this.current = attempt;
-    // Retry can beat the old socket's close event. Its work must still settle.
+    // A retry can replace the socket before the browser delivers its queued close event.
     if (opened) this.options.disconnected(true);
     return attempt;
   }
@@ -161,7 +157,6 @@ export class GatewayConnection {
     this.publish("reconnecting");
   }
 
-  /** Never queue here. Only the caller knows which operations can be retried. */
   send(data: string): boolean {
     const attempt = this.current;
     if (!attempt?.session || !attempt.socket?.writable) return false;

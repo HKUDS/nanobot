@@ -145,7 +145,6 @@ def test_payload_catalog_merge_branding_extensions_and_enrichment(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Merge harness+public catalog, manifest schema, logos, and unsupported installs.
     manager = _manager(_case_dir(tmp_path, "merge"))
     _seed_catalog(manager)
     payload = manager.payload()
@@ -188,7 +187,6 @@ def test_payload_catalog_merge_branding_extensions_and_enrichment(
         "https://www.google.com/s2/favicons?domain=github.com/allthingssecurity/clibrowser&sz=64"
     )
 
-    # Installed payload enriches apps from cached catalog.
     with monkeypatch.context() as mp:
         manager._save_installed({
             "gimp": {
@@ -212,7 +210,6 @@ def test_payload_catalog_merge_branding_extensions_and_enrichment(
         assert installed_app["brand_color"] == "#5C5543"
         assert installed_app["logo_url"] == "https://cdn.simpleicons.org/gimp/5C5543"
 
-    # Official domain favicon for AnyGen.
     anygen_mgr = _manager(_case_dir(tmp_path, "anygen"))
     _write_cache(anygen_mgr._cache_path("harness"), {"meta": {"updated": "2026-04-16"}, "clis": []})
     _write_cache(
@@ -236,7 +233,6 @@ def test_payload_catalog_merge_branding_extensions_and_enrichment(
     assert anygen_app["name"] == "anygen"
     assert anygen_app["logo_url"] == "https://www.google.com/s2/favicons?domain=anygen.io&sz=64"
 
-    # Brand color and logo resolution for obsidian-agent-cli.
     obsidian_mgr = _manager(_case_dir(tmp_path, "obsidian"))
     _write_cache(
         obsidian_mgr._cache_path("harness"),
@@ -259,7 +255,6 @@ def test_payload_catalog_merge_branding_extensions_and_enrichment(
     assert obsidian_app["brand_color"] == "#7C3AED"
     assert obsidian_app["logo_url"] == "https://cdn.simpleicons.org/obsidian/7C3AED"
 
-    # Nanobot extension registry integration.
     ext_mgr = _manager(_case_dir(tmp_path, "extensions"))
     _write_cache(ext_mgr._cache_path("harness"), {"meta": {"updated": "2026-04-16"}, "clis": []})
     _write_cache(ext_mgr._cache_path("public"), {"meta": {"updated": "2026-04-18"}, "clis": []})
@@ -296,7 +291,6 @@ def test_payload_catalog_merge_branding_extensions_and_enrichment(
     assert ext_app["manifest"]["source"] == "nanobot-extension"
     assert ext_app["manifest"]["trust"]["registry"] == "nanobot-extension"
 
-    # Optional extension registry failure does not break payload.
     with monkeypatch.context() as mp:
         opt_mgr = _manager(_case_dir(tmp_path, "optional_fail"))
         _write_cache(
@@ -332,7 +326,6 @@ def test_catalog_cache_modes_freshness_and_async_fetch(
     def no_network(*args, **kwargs):
         raise AssertionError("network should not be used")
 
-    # Cache-only with warm cache does not fetch.
     with monkeypatch.context() as mp:
         warm_mgr = _manager(_case_dir(tmp_path, "warm"))
         _seed_catalog(warm_mgr)
@@ -342,7 +335,6 @@ def test_catalog_cache_modes_freshness_and_async_fetch(
         assert {app["name"] for app in payload["apps"]} >= {"gimp", "feishu"}
         assert warm_mgr.catalog_cache_fresh() is True
 
-    # Cache-only without cache returns empty.
     with monkeypatch.context() as mp:
         empty_mgr = _manager(_case_dir(tmp_path, "empty"))
         mp.setattr("nanobot.apps.cli.service.httpx.get", no_network)
@@ -350,14 +342,12 @@ def test_catalog_cache_modes_freshness_and_async_fetch(
         assert payload == {"apps": [], "installed_count": 0, "catalog_updated_at": None}
         assert empty_mgr.catalog_cache_fresh() is False
 
-    # catalog_cache_fresh can include optional sources.
     opt_mgr = _manager(_case_dir(tmp_path, "freshness"))
     _write_cache(opt_mgr._cache_path("harness"), {"meta": {"updated": "2026-04-16"}, "clis": []})
     _write_cache(opt_mgr._cache_path("public"), {"meta": {"updated": "2026-04-18"}, "clis": []})
     assert opt_mgr.catalog_cache_fresh() is True
     assert opt_mgr.catalog_cache_fresh(include_optional=True) is False
 
-    # Async registry fetch offloads cache I/O and preserves fallback on offline error.
     with monkeypatch.context() as mp:
         async_mgr = _manager(_case_dir(tmp_path, "async_fetch"))
         cache_path = async_mgr._cache_path("harness")
@@ -417,7 +407,6 @@ def test_run_argv_logging_env_and_utf8_decoding(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Logs command, exit code, and output while sanitizing environment.
     with monkeypatch.context() as mp:
         manager = _manager(_case_dir(tmp_path, "logging"))
         records: list[str] = []
@@ -454,7 +443,6 @@ def test_run_argv_logging_env_and_utf8_decoding(
         assert any("command exited with code 0" in record for record in records)
         assert any("installed ok" in record for record in records)
 
-    # Decodes UTF-8 output cleanly from real subprocess.
     utf8_mgr = _manager(_case_dir(tmp_path, "utf8"))
     result = utf8_mgr._run_argv(
         [
@@ -472,7 +460,6 @@ def test_install_pip_preinstalled_metadata_and_atomic_state(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Safe pip dispatch, plugin/skill generation, and legacy skill cleanup.
     with monkeypatch.context() as mp:
         case = _case_dir(tmp_path, "pip_install")
         mp.setattr(agent_plugins, "get_config_path", lambda: case / "config/config.json")
@@ -513,7 +500,6 @@ def test_install_pip_preinstalled_metadata_and_atomic_state(
         assert SkillsLoader(manager.workspace).load_skill("cli-app-gimp") is not None
         assert not legacy.exists()
 
-    # Pre-existing CLI on PATH is recorded without reinstalling.
     with monkeypatch.context() as mp:
         case = _case_dir(tmp_path, "preinstalled")
         mp.setattr(agent_plugins, "get_config_path", lambda: case / "config/config.json")
@@ -547,7 +533,6 @@ def test_install_pip_preinstalled_metadata_and_atomic_state(
         assert skill.is_file()
         assert 'run_cli_app` tool with `name="feishu"' in skill.read_text(encoding="utf-8")
 
-    # Records resolved entry_point_path, pip_distribution, and catalog metadata.
     with monkeypatch.context() as mp:
         case = _case_dir(tmp_path, "entry_point_dist")
         mp.setattr(agent_plugins, "get_config_path", lambda: case / "config/config.json")
@@ -592,7 +577,6 @@ def test_install_pip_preinstalled_metadata_and_atomic_state(
         assert installed["gimp"]["category"] == "image"
         assert installed["gimp"]["description"] == "Public duplicate entry"
 
-    # Atomic installed state writes leave no temporary files.
     atomic_mgr = _manager(_case_dir(tmp_path, "atomic"))
     atomic_mgr._save_installed({"gimp": {"entry_point": "cli-anything-gimp"}})
     atomic_mgr._save_installed({"zoom": {"entry_point": "cli-anything-zoom"}})
@@ -605,7 +589,6 @@ def test_install_npm_recovery_and_unsupported_rejections(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Recovers from stale npm global directory ENOTEMPTY error.
     with monkeypatch.context() as mp:
         case = _case_dir(tmp_path, "npm_recovery")
         manager = _manager(case)
@@ -667,7 +650,6 @@ def test_install_npm_recovery_and_unsupported_rejections(
         installed = json.loads(manager.installed_path.read_text(encoding="utf-8"))["apps"]
         assert installed["hyperframes"]["strategy"] == "npm"
 
-    # Rejects unknown apps and unsupported script install strategies.
     reject_mgr = _manager(_case_dir(tmp_path, "rejections"))
     _seed_catalog(reject_mgr)
     with pytest.raises(CliAppError, match="not found"):
@@ -680,7 +662,6 @@ def test_skill_fetch_security_mentions_and_legacy_migration(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Rejects untrusted remote URLs and path traversal.
     with monkeypatch.context() as mp:
         manager = _manager(_case_dir(tmp_path, "untrusted"))
 
@@ -697,7 +678,6 @@ def test_skill_fetch_security_mentions_and_legacy_migration(
             "skill_md": "skills/../evil/SKILL.md",
         }) is None
 
-    # Allows trusted CLI-Anything raw URL and extension relative _raw_base URL.
     for case_name, app_entry, response_text, expected_url, expected_fragment in (
         (
             "cli_anything_raw",
@@ -741,7 +721,6 @@ def test_skill_fetch_security_mentions_and_legacy_migration(
             assert content and expected_fragment in content, case_name
             assert seen == [expected_url], case_name
 
-    # Mentions only return installed apps in order of appearance.
     mentions_mgr = _manager(_case_dir(tmp_path, "mentions"))
     mentions_mgr._save_installed(
         {
@@ -767,7 +746,6 @@ def test_skill_fetch_security_mentions_and_legacy_migration(
         },
     ]
 
-    # remove_skill cleans legacy underscored directory.
     legacy_mgr = _manager(_case_dir(tmp_path, "legacy_remove"))
     legacy = legacy_mgr.workspace / "skills" / "cli-app-unimol_tools" / "SKILL.md"
     legacy.parent.mkdir(parents=True)
@@ -775,7 +753,6 @@ def test_skill_fetch_security_mentions_and_legacy_migration(
     legacy_mgr.remove_skill("unimol_tools")
     assert not legacy.exists()
 
-    # Migrated CLI app skill retains legacy underscored identity alias.
     with monkeypatch.context() as mp:
         case = _case_dir(tmp_path, "legacy_alias")
         data_dir = case / "data"
@@ -808,7 +785,6 @@ def test_uninstall_flows_and_post_removal_verification(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Removes installed state and generated skill plugin directory.
     with monkeypatch.context() as mp:
         manager = _manager(_case_dir(tmp_path, "remove_skill"))
         _seed_catalog(manager)
@@ -827,7 +803,6 @@ def test_uninstall_flows_and_post_removal_verification(
         assert "gimp" not in json.loads(manager.installed_path.read_text(encoding="utf-8"))["apps"]
         assert not plugin_dir.exists()
 
-    # Uses safe python -m pip uninstall command for suno.
     with monkeypatch.context() as mp:
         manager = _manager(_case_dir(tmp_path, "pip_uninstall"))
         _seed_catalog(manager)
@@ -844,7 +819,6 @@ def test_uninstall_flows_and_post_removal_verification(
         assert calls == [[sys.executable, "-m", "pip", "uninstall", "-y", "suno-cli"]]
         assert payload["last_action"]["ok"] is True
 
-    # Uses recorded pip_distribution name when present.
     with monkeypatch.context() as mp:
         case = _case_dir(tmp_path, "recorded_dist")
         manager = _manager(case)
@@ -871,7 +845,6 @@ def test_uninstall_flows_and_post_removal_verification(
         assert "entry_point_absent" in payload["last_action"]["verification"]
         assert "gimp" not in json.loads(manager.installed_path.read_text(encoding="utf-8"))["apps"]
 
-    # Keeps installed state when entry point is still available on PATH.
     with monkeypatch.context() as mp:
         manager = _manager(_case_dir(tmp_path, "still_on_path"))
         _seed_catalog(manager)
@@ -894,7 +867,6 @@ def test_uninstall_flows_and_post_removal_verification(
         assert "kept it installed" in payload["last_action"]["message"]
         assert "gimp" in json.loads(manager.installed_path.read_text(encoding="utf-8"))["apps"]
 
-    # Keeps installed state when recorded entry_point_path file still exists.
     with monkeypatch.context() as mp:
         case = _case_dir(tmp_path, "still_on_disk")
         manager = _manager(case)
@@ -923,7 +895,6 @@ def test_run_installed_cli_artifacts_and_workspace_guard(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Runs installed CLI via argv without shell and forwards --json.
     with monkeypatch.context() as mp:
         case = _case_dir(tmp_path, "argv_run")
         manager = _manager(case)
@@ -961,7 +932,6 @@ def test_run_installed_cli_artifacts_and_workspace_guard(
         assert "CLI app 'gimp' exited 0" in result
         assert "['--json', 'project', 'list']" in result
 
-    # Reports created/updated previewable image artifacts.
     with monkeypatch.context() as mp:
         case = _case_dir(tmp_path, "artifacts")
         manager = _manager(case)
@@ -984,7 +954,6 @@ def test_run_installed_cli_artifacts_and_workspace_guard(
         assert "diagram.png (previewable image" in result
         assert "![diagram](diagram.png)" in result
 
-    # Blocks working_dir outside workspace when restrict_to_workspace=True.
     guard_mgr = _manager(_case_dir(tmp_path, "guard"))
     _seed_catalog(guard_mgr)
     guard_mgr._save_installed({"gimp": {"entry_point": "cli-anything-gimp"}})
@@ -996,7 +965,6 @@ def test_desktop_cli_apps_bundled_package_restrictions(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Cannot install, update, or uninstall bundled packages inside desktop app prefix.
     for action in ("install", "update", "uninstall"):
         with monkeypatch.context() as mp:
             case = _case_dir(tmp_path, f"desktop_{action}")
@@ -1016,7 +984,6 @@ def test_desktop_cli_apps_bundled_package_restrictions(
             assert exc.value.status == 409, action
             assert manager._load_installed() == installed, action
 
-    # Allows uv tool install but blocks uv pip install in desktop app prefix.
     with monkeypatch.context() as mp:
         case = _case_dir(tmp_path, "desktop_uv")
         manager = _manager(case)
@@ -1039,7 +1006,6 @@ def test_uv_pip_fallback_for_install_update_and_uninstall(
         lambda command: "/usr/bin/uv" if command == "uv" else None,
     )
 
-    # Install uses uv pip install --python.
     install_mgr = _manager(_case_dir(tmp_path, "uv_install"))
     _seed_catalog(install_mgr)
     install_calls: list[list[str]] = []
@@ -1062,7 +1028,6 @@ def test_uv_pip_fallback_for_install_update_and_uninstall(
         "cli-anything-gimp",
     ]
 
-    # Update uses uv pip install --upgrade --reinstall.
     update_mgr = _manager(_case_dir(tmp_path, "uv_update"))
     assert update_mgr._pip_install_argv(
         {"name": "gimp", "install_cmd": "pip install cli-anything-gimp"},
@@ -1078,7 +1043,6 @@ def test_uv_pip_fallback_for_install_update_and_uninstall(
         "cli-anything-gimp",
     ]
 
-    # Uninstall uses uv pip uninstall --python.
     uninstall_mgr = _manager(_case_dir(tmp_path, "uv_uninstall"))
     _seed_catalog(uninstall_mgr)
     uninstall_mgr._save_installed({"suno": {"entry_point": "suno"}})

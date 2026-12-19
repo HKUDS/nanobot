@@ -121,7 +121,6 @@ describe("App layout", () => {
       let serverSessions = sessions;
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         if (String(input) === "/api/sessions?view=workbench-keys") {
-          // Another window still owns the empty pane; only the gateway knows that it exists.
           return jsonResponse({ keys: serverSessions.length ? [...serverSessions.map(row => row.key), "websocket:unsent"] : [] });
         }
         if (String(input).split("?")[0] === "/api/sessions") {
@@ -150,7 +149,6 @@ describe("App layout", () => {
       expect(setSidebarStateSpy).not.toHaveBeenCalled();
       expect(JSON.parse(localStorage.getItem(markersKey)!)).toEqual(["chat-b", "deleted"]);
 
-      // A successful full list can authorize removal; the failed read and cache cannot.
       sessionsFail = false;
       act(() => sessionUpdateHandlers.forEach((handler) => handler("chat-a")));
       expect(await findDrawerButton(drawer, "Saved B")).toBeInTheDocument();
@@ -185,7 +183,6 @@ describe("App layout", () => {
       expect(JSON.parse(localStorage.getItem(markersKey)!)).toEqual([]);
     }
 
-    // Bare `/` and Overview suppress false empty states and toast Retry when /api/sessions fails.
     await resetAppScenario();
     {
       const actual = await vi.importActual<typeof import("@/hooks/useSessions")>("@/hooks/useSessions");

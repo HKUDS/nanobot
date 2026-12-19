@@ -16,21 +16,16 @@ if TYPE_CHECKING:
     from dulwich.refs import Ref
     from dulwich.repo import Repo
 
-# Cap on the unified-diff block embedded in Dream commit messages. Memory files
-# are tiny in practice, but a pathological rewrite must not blow up the audit
-# record. The structured per-file summary is always emitted in full regardless.
 _WORKING_TREE_DIFF_MAX_CHARS = 6000
 MEMORY_CONTENT_PATHS = ("SOUL.md", "USER.md", "memory/MEMORY.md")
 MEMORY_WIKI_PATH = "memory/wiki"
 
 
 class GitStoreError(RuntimeError):
-    """Raised when the memory Git repository cannot complete an operation."""
+    pass
 
 
 class GitStoreDirtyError(GitStoreError):
-    """A staged index or an uncommitted path prevents a safe restore."""
-
     def __init__(self, *, path: str | None = None) -> None:
         self.path = path
         super().__init__(f"Memory has uncommitted changes in `{path}`." if path is not None
@@ -39,17 +34,15 @@ class GitStoreDirtyError(GitStoreError):
 
 @dataclass
 class CommitInfo:
-    sha: str  # Short SHA (8 chars)
+    sha: str
     message: str
     timestamp: str
 
     def subject(self) -> str:
-        """First line of the commit message, or a placeholder if empty."""
         lines = self.message.splitlines()
         return lines[0] if lines else "(no message)"
 
     def format(self, diff: str = "") -> str:
-        """Format this commit for display, optionally with a diff."""
         header = f"## {self.subject()}\n`{self.sha}` — {self.timestamp}\n"
         if diff:
             return f"{header}\n```diff\n{diff}\n```"
@@ -57,8 +50,6 @@ class CommitInfo:
 
 
 class GitStore:
-    """Git-backed memory files and optional recursive, link-free directories."""
-
     def __init__(
         self,
         workspace: Path,
@@ -83,16 +74,10 @@ class GitStore:
         )
 
     def is_initialized(self) -> bool:
-        """Check if the git repo has been initialized."""
         return (self._workspace / ".git").is_dir()
 
 
     def init(self) -> bool:
-        """Initialize a git repo if not already initialized.
-
-        Creates .gitignore and makes an initial commit.
-        Returns True if a new repo was created, False if already exists.
-        """
         if self.is_initialized():
             return False
 
@@ -107,7 +92,6 @@ class GitStore:
         try:
             from dulwich import porcelain
 
-            # Validate directory grants before creating any files through their ancestors.
             self._directory_files(self._tracked_dirs)
             porcelain.init(str(self._workspace))
 
@@ -147,19 +131,13 @@ class GitStore:
 
 
     def auto_commit(self, message: str) -> str | None:
-        """Stage tracked memory files and commit if there are changes.
-
-        Returns the short commit SHA, or None if nothing to commit.
-        """
         if not self.is_initialized():
             return None
 
         try:
             from dulwich import porcelain
 
-            # Stage first so Dulwich refreshes the content hashes.  A status
-            # check can miss rapid same-size rewrites when the filesystem also
-            # preserves the file's mtime.
+            # Before staging, Dulwich status can miss a rewrite with unchanged size and mtime.
             self._stage()
             st = porcelain.status(str(self._workspace))
             staged = cast(dict[object, list[object]], st.staged)
@@ -180,9 +158,6 @@ class GitStore:
             )
             if cast(object, sha_bytes) is None:
                 return None
-            # porcelain.commit returns the id as a 40-char hex string that is
-            # already encoded to bytes; .hex() would encode those ASCII bytes
-            # again and produce an id no git command can resolve.
             sha = sha_bytes.decode()[:8]
             logger.debug("Git auto-commit: {} ({})", sha, message)
             return sha
@@ -194,11 +169,6 @@ class GitStore:
         return [str((self._workspace / path).absolute()) for path in paths]
 
     def _directory_path(self, relative: str) -> Path:
-        """Reject links (including Windows junctions) anywhere in a directory grant.
-
-        Like the workspace file guards, this is not confinement against concurrent
-        replacement of ancestor directories by another process.
-        """
         path = Path(relative)
         if path.anchor or not path.parts or any(
             part == ".." or part.lower() == ".git" for part in path.parts
@@ -220,7 +190,6 @@ class GitStore:
         return dest
 
     def _directory_files(self, directories: list[str]) -> set[str]:
-        """Enumerate only regular files, checking before descending or opening."""
         files: set[str] = set()
         for directory in directories:
             root = self._directory_path(directory)
@@ -275,7 +244,6 @@ class GitStore:
                 str(self._workspace),
                 paths=self._staging_paths(*extra_files, *self._content_files),
             )
-            # Older workspaces may ignore newly managed wiki and cursor files.
             repo.get_worktree().stage(sorted(paths.union(self._state_files)))
 
     def _resolve_sha(self, short_sha: str) -> bytes | None:
@@ -301,14 +269,6 @@ class GitStore:
             raise GitStoreError(f"Git SHA resolution failed: {short_sha}") from exc
 
     def _is_inside_git_repo(self) -> bool:
-        """Check if self._workspace is already inside a git repository.
-
-        Walks up from self._workspace to the filesystem root, returning True
-        if any parent directory contains a .git entry.
-
-        Git worktrees and submodules can use a ``.git`` file instead of a
-        directory, so we must treat either form as "already inside a repo".
-        """
         current = self._workspace.resolve()
         while current != current.parent:
             if (current / ".git").exists():
@@ -336,11 +296,6 @@ class GitStore:
         max_entries: int = 20,
         message_prefix: str | None = None,
     ) -> list[CommitInfo]:
-        """Return simplified commit log, optionally filtered by message prefix.
-
-        When filtering, *max_entries* counts matching commits rather than every
-        commit traversed in the repository.
-        """
         if not self.is_initialized():
             return []
 
@@ -378,7 +333,6 @@ class GitStore:
             raise GitStoreError("Git log failed") from exc
 
     def diff_commits(self, sha1: str, sha2: str) -> str:
-        """Show diff between two commits."""
         if not self.is_initialized():
             return ""
 
@@ -404,29 +358,6 @@ class GitStore:
     def summarize_working_tree(
         self, paths: list[str], *, directories: list[str] | None = None,
     ) -> str:
-        """Structured summary of working-tree changes vs HEAD for selected paths.
-
-        *directories* recursively includes both current and deleted files; it does
-        not implicitly include every tracked file (such as the Dream cursor).
-        Pure filesystem/git ground truth — never LLM narrative — suitable as a
-        truthful audit record. Returns "" when the repo is not initialized or
-        none of the selected files differ from HEAD.
-
-        Format::
-
-            SOUL.md: +3 -1
-            memory/MEMORY.md: +12 -8
-
-            2 files changed, 15 insertions(+), 9 deletions(-)
-
-            ```diff
-            --- SOUL.md
-            +++ SOUL.md
-            @@ ...
-            - old
-            + new
-            ```
-        """
         if not self.is_initialized():
             return ""
 
@@ -467,15 +398,9 @@ class GitStore:
                     try:
                         wt_text = wt_path.read_bytes().decode("utf-8") if wt_exists else ""
                     except UnicodeDecodeError:
-                        # Non-UTF-8 (binary/corrupt) working-tree file: record
-                        # the change without a unified diff, which would
-                        # otherwise be polluted with replacement characters and
-                        # misrepresent the audit record.
                         changed += 1
                         summary_lines.append(f"{path}: binary or non-UTF-8 file changed")
                         continue
-                    # Treat CRLF and LF as equivalent without hiding other
-                    # newline changes, such as a missing final newline.
                     if head_exists == wt_exists and head_text.replace("\r\n", "\n") == wt_text.replace("\r\n", "\n"):
                         continue
                     head_lines = head_text.splitlines()
@@ -516,7 +441,6 @@ class GitStore:
 
     @staticmethod
     def _head_tree(repo: "Repo") -> "Tree | None":
-        """Return the tree object at HEAD, or None if there are no commits."""
         try:
             head = repo.refs[cast("Ref", b"HEAD")]
         except KeyError:
@@ -533,7 +457,6 @@ class GitStore:
         max_entries: int = 20,
         message_prefix: str | None = None,
     ) -> tuple[CommitInfo, str] | None:
-        """Find a commit and return it with its diff vs its actual parent."""
         try:
             from dulwich.repo import Repo
 
@@ -557,7 +480,6 @@ class GitStore:
         from dulwich import porcelain
         from dulwich.objects import Blob
 
-        # A restore commit uses the whole index. Do not consume pre-staged changes.
         if any(porcelain.get_tree_changes(repo).values()):
             raise GitStoreDirtyError()
 
@@ -584,18 +506,6 @@ class GitStore:
             raise GitStoreDirtyError(path=path)
 
     def revert(self, commit: str, *, message_prefix: str | None = None) -> str | None:
-        """Revert (undo) the changes introduced by the given commit.
-
-        Restores tracked files and directory contents to the commit's parent,
-        removing directory files absent there, then commits the restore. When *message_prefix*
-        is provided, commits outside that history are rejected before any files
-        are changed.
-
-        Refuses staged changes or uncommitted content changes before restoring.
-        Unstaged runtime state may differ from HEAD between versions.
-        Returns the new commit SHA, or ``None`` when the commit cannot be reverted.
-        Repository and filesystem failures raise :class:`GitStoreError`.
-        """
         if not self.is_initialized():
             return None
 
@@ -635,7 +545,6 @@ class GitStore:
                 current_pages = self._directory_files(self._tracked_dirs)
                 self._require_clean_restore(repo, current_pages)
                 target_pages = self._directory_tree_files(repo, tree, self._tracked_dirs)
-                # Validate the complete restore before changing even the fixed files.
                 for filepath in target_pages:
                     self._directory_path(filepath)
 
@@ -670,7 +579,6 @@ class GitStore:
         tree: "Tree",
         filepath: str,
     ) -> str | None:
-        """Read a blob's content from a tree object by walking path parts."""
         parts = Path(filepath).parts
         current = tree
         for part in parts:

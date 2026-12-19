@@ -101,7 +101,6 @@ def test_weixin_markdown_sanitization_and_splitting() -> None:
 async def test_weixin_error_classification_and_retry_contracts(monkeypatch) -> None:
     channel = _channel()
 
-    # Business error classification and retry contracts.
     with pytest.raises(WeixinQuotaError) as quota:
         channel._raise_for_api_error("sendmessage", {"ret": -2})
     with pytest.raises(WeixinAuthError) as auth:
@@ -131,13 +130,11 @@ async def test_weixin_error_classification_and_retry_contracts(monkeypatch) -> N
     )
     assert channel.should_retry_send_error(rejected_http) is False
 
-    # ret and errcode are classified independently.
     with pytest.raises(WeixinQuotaError):
         channel._raise_for_api_error("sendmessage", {"ret": -2, "errcode": -100})
     with pytest.raises(WeixinAuthError):
         channel._raise_for_api_error("getupdates", {"ret": -14, "errcode": -100})
 
-    # ChannelManager does not retry permanent Weixin errors.
     manager = ChannelManager.__new__(ChannelManager)
     manager.config = Config.model_validate({"channels": {"sendMaxRetries": 3}})
     manager.bus = MessageBus()
@@ -164,7 +161,6 @@ async def test_weixin_error_classification_and_retry_contracts(monkeypatch) -> N
 
 @pytest.mark.asyncio
 async def test_weixin_lifecycle_polling_and_http_clients(tmp_path, monkeypatch) -> None:
-    # start() suppresses httpx polling logs.
     log_channel = _channel(token="bot-token")
     redirect = Mock()
 
@@ -178,7 +174,6 @@ async def test_weixin_lifecycle_polling_and_http_clients(tmp_path, monkeypatch) 
         await log_channel.start()
     redirect.assert_called_once_with("httpx", level="WARNING")
 
-    # HTTP clients created across connect, login, and start ignore system proxy.
     captured: list[dict[str, object]] = []
 
     class FakeClient:
@@ -213,7 +208,6 @@ async def test_weixin_lifecycle_polling_and_http_clients(tmp_path, monkeypatch) 
     assert len(captured) == 3
     assert all(kwargs["trust_env"] is False for kwargs in captured)
 
-    # Lifecycle notifications are best effort on timeout and API rejection.
     lifecycle_channel = _ready_channel()
     lifecycle_channel._api_post = AsyncMock(side_effect=[
         httpx.ReadTimeout("upstream unavailable"),
@@ -226,7 +220,6 @@ async def test_weixin_lifecycle_polling_and_http_clients(tmp_path, monkeypatch) 
         "ilink/bot/msg/notifystop",
     ]
 
-    # stop() cancels inflight long poll and clears _poll_task.
     cancel_channel = _channel(token="configured-token")
     poll_started = asyncio.Event()
     poll_cancelled = asyncio.Event()
@@ -254,7 +247,6 @@ async def test_weixin_lifecycle_polling_and_http_clients(tmp_path, monkeypatch) 
 
 @pytest.mark.asyncio
 async def test_weixin_qr_fetch_local_token_handling(tmp_path) -> None:
-    # Posts known persisted local tokens.
     known_dir = tmp_path / "known"
     known_dir.mkdir()
     (known_dir / "account.json").write_text(
@@ -273,7 +265,6 @@ async def test_weixin_qr_fetch_local_token_handling(tmp_path) -> None:
         include_base_info=False,
     )
 
-    # Retries without rejected local tokens on ret=-3.
     retry_dir = tmp_path / "retry"
     retry_dir.mkdir()
     (retry_dir / "account.json").write_text(
@@ -293,7 +284,6 @@ async def test_weixin_qr_fetch_local_token_handling(tmp_path) -> None:
         {"local_token_list": []},
     ]
 
-    # Does not retry invalid request when no local tokens exist.
     empty_channel = _channel(stateDir=str(tmp_path / "empty"))
     empty_channel._api_post = AsyncMock(return_value={"ret": -3})
     with pytest.raises(WeixinAPIError, match="get_bot_qrcode failed.*ret=-3"):
@@ -303,7 +293,6 @@ async def test_weixin_qr_fetch_local_token_handling(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_weixin_outbound_quota_retry_streaming_and_progress() -> None:
-    # Retry reuses client_id and skips already-completed chunks.
     retry_channel = _ready_channel()
     request = httpx.Request("POST", "https://ilinkai.weixin.qq.com/ilink/bot/sendmessage")
     retry_channel._api_post = AsyncMock(
@@ -327,7 +316,6 @@ async def test_weixin_outbound_quota_retry_streaming_and_progress() -> None:
     assert client_ids[1] == client_ids[2]
     assert retry_channel._context_send_counts["ctx-1"] == 2
 
-    # Quota rejection defers final answer until a fresh context arrives.
     defer_channel = _ready_channel()
     defer_channel._api_post = AsyncMock(side_effect=[{"ret": -2}, {"ret": 0}])
     deferred_msg = OutboundMessage(
@@ -347,7 +335,6 @@ async def test_weixin_outbound_quota_retry_streaming_and_progress() -> None:
     assert second_client_id == first_client_id
     assert "wx-user" not in defer_channel._deferred_outbound
 
-    # Local context budget stops before an extra API call.
     budget_channel = _ready_channel(contextMessageBudget=1)
     budget_channel._api_post = AsyncMock(return_value={"ret": 0})
     await budget_channel._send_text("wx-user", "one", "ctx-1")
@@ -355,7 +342,6 @@ async def test_weixin_outbound_quota_retry_streaming_and_progress() -> None:
         await budget_channel._send_text("wx-user", "two", "ctx-1")
     budget_channel._api_post.assert_awaited_once()
 
-    # Bounded block streaming reserves one final message and cleans up stream state.
     stream_channel = _ready_channel(
         blockStreaming=True,
         blockStreamingMinChars=200,
@@ -370,7 +356,6 @@ async def test_weixin_outbound_quota_retry_streaming_and_progress() -> None:
     assert "stream-1" not in stream_channel._stream_buffers
     assert "stream-1" not in stream_channel._stream_sent_counts
 
-    # Structured progress is capped and uses one run_id with reserved budget.
     progress_channel = _ready_channel(
         replyProgressMessages=True,
         replyProgressMaxMessages=2,
@@ -506,7 +491,6 @@ async def test_weixin_media_download_and_upload_ssrf_redirects_and_size_cap(
     ch._client = ch._new_http_client(httpx.Timeout(10.0, connect=5.0))
     try:
         async with secret_server, redir_server, big_server:
-            # 1a. Direct private full_url download is blocked
             res_priv = await ch._download_media_item(
                 {"media": {"full_url": f"http://127.0.0.1:{secret_port}/webui/bootstrap"}},
                 "image",
@@ -514,7 +498,6 @@ async def test_weixin_media_download_and_upload_ssrf_redirects_and_size_cap(
             assert res_priv is None
             assert secret_hits == []
 
-            # 1b. Public full_url redirecting to private IP is blocked
             res_redir = await ch._download_media_item(
                 {"media": {"full_url": f"http://public.example:{redir_port}/img"}},
                 "image",
@@ -522,7 +505,6 @@ async def test_weixin_media_download_and_upload_ssrf_redirects_and_size_cap(
             assert res_redir is None
             assert secret_hits == []
 
-            # 2. Oversized media download stream aborts without writing payload
             res_big = await ch._download_media_item(
                 {"media": {"full_url": f"http://public.example:{big_port}/big.bin"}},
                 "image",
@@ -530,7 +512,6 @@ async def test_weixin_media_download_and_upload_ssrf_redirects_and_size_cap(
             assert res_big is None
             assert list(dl_dir.iterdir()) == []
 
-            # 3a. Private upload_full_url in _send_media_file is rejected
             ch._api_post = AsyncMock(
                 return_value={"upload_full_url": f"http://127.0.0.1:{secret_port}/internal"}
             )
@@ -538,7 +519,6 @@ async def test_weixin_media_download_and_upload_ssrf_redirects_and_size_cap(
                 await ch._send_media_file("wx-user", str(media_file), "ctx-1")
             assert secret_hits == []
 
-            # 3b. Redirecting upload_full_url in _send_media_file is rejected without following
             ch._api_post = AsyncMock(
                 return_value={"upload_full_url": f"http://public.example:{redir_port}/upload"}
             )

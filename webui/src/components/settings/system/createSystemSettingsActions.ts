@@ -286,7 +286,6 @@ export function createSystemSettingsActions({
   };
 
   const handleAutomationChat = async (job: SessionAutomationJob, values: AutomationChatUpdate) => {
-    // The dialog owns the draft and error. Publish only the server acknowledgement.
     const payload = await changeAutomationChat(client, job.id, values);
     state.automationRevision.current++;
     setAutomations(payload);
@@ -357,9 +356,7 @@ export function createSystemSettingsActions({
     const authorizationUrl = flow.authorization_url;
     if (!authorizationUrl) return;
     const popup = mcpOAuthPopupRef.current;
-    // OAuth pages can use Cross-Origin-Opener-Policy, which severs the
-    // WindowProxy and makes an open tab appear closed. Once navigation was
-    // requested, do not mistake that browser isolation for a blocked popup.
+    // An OAuth page's Cross-Origin-Opener-Policy can make popup.closed true while the page is still open.
     if (popup && mcpOAuthNavigatedUrlRef.current === authorizationUrl) return;
     try {
       if (popup && !popup.closed) {
@@ -660,7 +657,6 @@ export function createSystemSettingsActions({
     } catch (err) {
       setMcpError(catalogRequestErrorMessage(err, t));
       if (action === "proxy" && isRequestTimeout(err)) {
-        // Losing the reply does not mean the save failed. Read back; never replay it.
         state.toolsCatalog.invalidateMcpPresets();
       }
     } finally {
@@ -703,7 +699,6 @@ export function createSystemSettingsActions({
       const payload = await importMcpConfig(client, mcpConfigImport);
       applyMcpActionResult(payload);
       if (payload.last_action?.ok !== false) {
-        // The accepted import has been validated by the server; its response has no name list.
         const config: { mcpServers?: object } = JSON.parse(mcpConfigImport);
         retireMcpProxyDrafts(Object.keys(config.mcpServers ?? config));
         setMcpConfigImport(prev => prev === mcpConfigImport ? "" : prev);

@@ -1,9 +1,3 @@
-"""Non-CI endpoint benchmark: python -m pytest -qs tests/webui/benchmark_session_search.py
-
-Cold = empty gateway body cache, not a flushed OS page cache. Includes auth, scoping,
-SQL, Python search, and JSON encoding; excludes network time and fixture construction.
-"""
-
 from statistics import median
 from time import perf_counter
 

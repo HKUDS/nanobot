@@ -154,7 +154,6 @@ async def test_stepfun_sse_event_parsing(audio_file: Path) -> None:
 async def test_stepfun_retry_and_terminal_error_policy(audio_file: Path) -> None:
     provider = StepFunTranscriptionProvider(api_key="sk-test")
 
-    # Exhausts retry budget on 503 with exponential backoff.
     stream_503 = _make_stream_cm(503, [])
     sleep = AsyncMock()
     with patch("httpx.AsyncClient.stream", stream_503), patch("asyncio.sleep", sleep):
@@ -163,7 +162,6 @@ async def test_stepfun_retry_and_terminal_error_policy(audio_file: Path) -> None
     assert stream_503.call_count == 4
     assert [call.args[0] for call in sleep.await_args_list] == [1.0, 2.0, 4.0]
 
-    # Non-retryable HTTP statuses return empty immediately without sleeping.
     for status in (401, 501):
         stream_cm = _make_stream_cm(status, [])
         sleep = AsyncMock()
@@ -173,7 +171,6 @@ async def test_stepfun_retry_and_terminal_error_policy(audio_file: Path) -> None
         assert stream_cm.call_count == 1, f"status={status}"
         sleep.assert_not_awaited()
 
-    # Transient ConnectError retries and succeeds.
     success_lines = [
         f"data: {json.dumps({'type': 'transcript.text.done', 'session_id': 's1', 'text': 'ok'})}",
     ]
@@ -373,8 +370,6 @@ async def test_unread_503_socket_closes_before_backoff(monkeypatch, audio_file: 
 
 
 def _make_stream_cm(status: int, lines: list[str]) -> MagicMock:
-    """Build a mock for `AsyncClient.stream` that yields *lines* as SSE."""
-
     class FakeResponse:
         def __init__(self) -> None:
             self.status_code = status

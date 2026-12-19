@@ -1,5 +1,3 @@
-"""SQLite-maintained read projections for persisted session catalogs."""
-
 from __future__ import annotations
 
 import json
@@ -18,8 +16,7 @@ from nanobot.session.types import (
     SESSION_TYPE_KEY,
 )
 
-# Expressions and field order are persisted in the indexes. Replace the index
-# when changing its definition; an IF NOT EXISTS alone would leave old data.
+# IF NOT EXISTS leaves old expressions and field order in place unless the index is replaced.
 _WEBUI_INDEX = "sessions_catalog_exact_v4"
 _HANDLE_INDEX = "sessions_handle_catalog_exact_v2"
 _WEBUI_FIELDS = (
@@ -27,18 +24,11 @@ _WEBUI_FIELDS = (
     RECOVERY_METADATA_KEY, WORKSPACE_SCOPE_METADATA_KEY,
 )
 _PATHS = [f"'$.{field}'" for field in _WEBUI_FIELDS]
-# Multi-path json_extract returns JSON (including true/false, arrays and
-# arbitrary-size integers), not SQLite scalars. Preserve explicit JSON nulls
-# with a bit per field: absent and null otherwise both become array nulls.
+# Multi-path json_extract returns the same array null for a missing key and an explicit JSON null.
 _NULL_BITS = " | ".join(f"((json_type(metadata, {path}) IS 'null') << {i})" for i, path in enumerate(_PATHS))
 
 
 def _indexed_text(expression: str) -> str:
-    # Indexes persist SQL values, not SQLite's transient JSON subtype. Without
-    # an explicitly subtype-free expression some SQLite planners re-read the
-    # full metadata blob. Reserve SQL NULL for rows where SQLite's JSON paths
-    # might mistake a NUL-suffixed property for a real field. Only those rows
-    # need the original object; an ordinary absent/non-string field is ''.
     return rf"(CASE WHEN instr(metadata, '\u0000') = 0 THEN coalesce({expression}, '') END || '')"
 
 
@@ -46,8 +36,6 @@ _WEBUI_METADATA = _indexed_text(f"json_array(json_extract(metadata, {', '.join(_
 
 
 def _string_field(field: str, *, missing: str | None = None) -> str:
-    # Tag strings so an ordinary name (even one starting with '{') needs no
-    # JSON decoding and cannot be confused with a fallback metadata object.
     path = f"'$.{field}'"
     legacy = f"WHEN json_type(metadata, {path}) IS NULL THEN ':{missing}'" if missing else ""
     return f"CASE WHEN json_type(metadata, {path})='text' THEN ':' || json_extract(metadata, {path}) {legacy} END"
@@ -55,7 +43,6 @@ def _string_field(field: str, *, missing: str | None = None) -> str:
 
 _HANDLE = _indexed_text(_string_field(SESSION_HANDLE_METADATA_KEY))
 _KIND = _indexed_text(_string_field(SESSION_TYPE_KEY, missing=CONVERSATION.name))
-# Subagents are never listed in public catalogs or allocated handles; keep NUL-escaped rows in the fallback path.
 _NOT_SUBAGENT = f"{_KIND} IS NOT ':subagent'"
 _HANDLE_SOURCE = f"FROM sessions INDEXED BY {_HANDLE_INDEX}"
 
@@ -65,8 +52,6 @@ def _exact_or(projection: str) -> str:
 
 
 def ensure_indexes(db: sqlite3.Connection) -> None:
-    # Only built-ins: ordinary SQLite writers (including older v7 gateways)
-    # also maintain the indexes, with no backfill transaction on later opens.
     db.execute(f"""CREATE INDEX IF NOT EXISTS {_WEBUI_INDEX} ON sessions (
         key, updated_at, created_at, generation, title, preview, visible_updated_at, {_WEBUI_METADATA}
     ) WHERE {_NOT_SUBAGENT}""")
@@ -90,8 +75,7 @@ def _decode_string(encoded: str, field: str, *, missing: str | None = None) -> s
 
 
 def list_handle_metadata(db: sqlite3.Connection) -> list[dict[str, Any]]:
-    # Select index values directly: nesting them in a JSON aggregate can make
-    # SQLite recompute the expressions from the underlying session instead.
+    # A JSON aggregate here can make SQLite recompute indexed expressions from full session rows.
     rows = db.execute(
         f"SELECT key, created_at, {_exact_or(_HANDLE)}, {_exact_or(_KIND)} {_HANDLE_SOURCE} WHERE {_NOT_SUBAGENT}",
     )
@@ -102,8 +86,6 @@ def list_handle_metadata(db: sqlite3.Connection) -> list[dict[str, Any]]:
 
 
 def list_webui_key_types(db: sqlite3.Connection, key_prefix: str) -> list[tuple[str, dict[str, Any]]]:
-    # Key-first index: one namespace range, no sidebar data or joins. A missing
-    # legacy kind resolves to conversation, an explicit non-string to no kind.
     rows = db.execute(
         f"SELECT key, {_exact_or(_KIND)} {_HANDLE_SOURCE} WHERE key GLOB ? AND {_NOT_SUBAGENT}",
         (f"{key_prefix}*",),
@@ -131,8 +113,6 @@ def list_metadata(
     metadata = "CASE WHEN json_valid(metadata) AND json_type(metadata)='object' THEN metadata ELSE '{}' END"
     if key_patterns is not None:
         source += f" INDEXED BY {_WEBUI_INDEX}"
-        # Resolve namespace ranges from the partial catalog index (which excludes
-        # private subagents), then read each compact row without touching raw metadata.
         field = "key" if keys is None else "value"
         namespaces = " OR ".join(f"{field} GLOB ?" for _ in key_patterns)
         if keys is None:
@@ -145,9 +125,6 @@ def list_metadata(
     if projected or keys is not None:
         filters.append(f"sessions.key IN ({candidates})")
     where = "WHERE " + " AND ".join(filters) if filters else ""
-    # Return one JSON value rather than crossing the SQLite/Python boundary for
-    # every session when concurrent workers are busy. Only catalog reads narrow
-    # metadata; the general API still carries arbitrary SDK metadata unchanged.
     encoded = db.execute(f"""
         SELECT json_group_array(json_object(
             'key', key, 'created_at', created_at, 'updated_at', updated_at,

@@ -23,7 +23,6 @@ export function LatestActivityWheel({ row, visible }: { row: ReactElement; visib
       setFrame({ previous: previous.row, key: row.key, duration: time - previous.time < 280 ? FAST : SLOW });
       last.current = { row, time };
     } else {
-      // A tool's status or label can change without advancing the wheel.
       last.current = { ...previous, row };
     }
   }, [canRoll, row]);

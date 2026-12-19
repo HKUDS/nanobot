@@ -1,9 +1,3 @@
-/**
- * Validate image bytes independently of filenames and normalize to TARGET_MAX_BYTES
- * before base64 encoding. Used by the Worker and the main-thread fallback.
- * Returns {ok: true, dataUrl, bytes, normalized} or {ok: false, reason}.
- */
-
 /// <reference lib="webworker" />
 
 
@@ -18,7 +12,6 @@ type EncodeSuccess = {
   ok: true;
   dataUrl: string;
   bytes: number;
-  /** True iff the Worker re-encoded the image to hit the size budget. */
   normalized: boolean;
 };
 
@@ -36,20 +29,12 @@ export type EncodeFailure = {
 export type EncodeResponse = EncodeSuccess | EncodeFailure;
 
 
-/** Encoded image byte budget before base64; the server's supplied ingress limits still apply. */
 const TARGET_MAX_BYTES = 6 * 1024 * 1024;
 
-/** Long-edge pixel cap when we resize a large image. 2048 keeps retina UIs
- * crisp while bounding decode cost and matching most LLM vision tiers'
- * internal downscale target. */
 const NORMALIZE_MAX_EDGE = 2048;
 
-/** JPEG/WebP quality during normalization. 0.85 is the sweet spot — visually
- * lossless for content photography, ~30% smaller than libjpeg default. */
 const WEBP_QUALITY = 0.85;
 
-/** PNG / GIF kept as PNG after normalization so crisp UI screenshots stay
- * lossless. JPEG / WebP re-encode as WebP for better compression. */
 const NORMALIZE_LOSSY_MIMES = new Set(["image/jpeg", "image/webp"]);
 
 const SUPPORTED_MIMES = new Set([
@@ -60,10 +45,6 @@ const SUPPORTED_MIMES = new Set([
 ]);
 
 
-/** Sniff the first 12 bytes; returns the canonical MIME or ``null``.
- *
- * Covers PNG, JPEG, WebP, GIF — the same whitelist honoured by the server.
- */
 function sniffImageMime(bytes: Uint8Array): string | null {
   if (bytes.length >= 8) {
     if (
@@ -104,9 +85,9 @@ function sniffImageMime(bytes: Uint8Array): string | null {
 
 
 function bufferToBase64(buf: ArrayBuffer): string {
-  // Bound fromCharCode's argument list to avoid engine argument-count limits.
   const bytes = new Uint8Array(buf);
   let binary = "";
+  // Passing the whole image to fromCharCode.apply can exceed the engine's argument limit.
   const CHUNK = 0x8000;
   for (let i = 0; i < bytes.length; i += CHUNK) {
     binary += String.fromCharCode.apply(
@@ -222,11 +203,6 @@ export async function encodeImageInWorker(
     normalized: true,
   };
 }
-
-// Only attach the message listener when running *inside* a Worker so the same
-// module can be imported by tests (and by the thin ``imageEncode.ts`` wrapper
-// in the main thread, which also calls ``encodeImageInWorker`` as a
-// fall-through path when the Worker isn't available).
 
 declare const self: DedicatedWorkerGlobalScope;
 

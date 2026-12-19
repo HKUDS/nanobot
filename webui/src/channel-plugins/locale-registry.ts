@@ -52,8 +52,6 @@ async function loadChannelLocaleBundle(
         if (!messages) {
           throw new Error(`Channel '${channel}' locale '${locale}' has no messages`);
         }
-        // Get-or-create the shared per-channel map synchronously so concurrent locale
-        // loads append to one Map instead of replacing each other's registration.
         let translations = translationsByChannel.get(channel);
         if (!translations) {
           translations = new Map();

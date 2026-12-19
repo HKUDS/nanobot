@@ -13,7 +13,6 @@ interface MemberAccessSnapshot {
 
 const FRESH_FOR_MS = 60_000;
 
-/** Display cache only. The server still checks membership and access on every request. */
 class LinearMemberAccessStore {
   private snapshot: MemberAccessSnapshot = { payload: null, loading: false, error: null, saves: {} };
   private listeners = new Set<() => void>();
@@ -72,7 +71,6 @@ class LinearMemberAccessStore {
     if (previous?.status === "saving" || previous?.status === "error") return;
     if (!this.snapshot.payload?.members.some((member) => member.id === userId)) return;
     const generation = this.generation;
-    // An older directory response must not overwrite a newer permission change.
     this.readVersion += 1;
     this.update({ loading: false, saves: { ...this.snapshot.saves, [userId]: { status: "saving" } } });
     try {
@@ -95,7 +93,6 @@ class LinearMemberAccessStore {
         saves: { ...this.snapshot.saves, [userId]: { status: "saved" } },
       });
     } catch (error) {
-      // A timeout can mean the server saved the change. Re-read before retrying this member.
       if (generation !== this.generation) return;
       this.fetchedAt = 0;
       this.update({ saves: { ...this.snapshot.saves, [userId]: {
@@ -110,7 +107,6 @@ const caches = new WeakMap<WebUIMutationTransport, {
   stores: Map<string, LinearMemberAccessStore>;
 }>();
 
-/** Keep visited lists across panel closes, never across gateways, logins or app configurations. */
 export function linearMemberAccessStore(
   client: WebUIMutationTransport, token: string, configScope: string, organizationId: string,
 ) {

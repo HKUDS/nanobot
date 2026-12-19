@@ -103,7 +103,6 @@ type AppsCatalogItem =
 type CustomMcpTransport = "stdio" | "streamableHttp" | "sse";
 type CustomMcpAuth = "none" | "oauth" | "headers";
 const EMPTY_MCP_FIELDS: Record<string, string> = {};
-// Load the first screen immediately, even in the two-column catalog.
 const INITIAL_CATALOG_LOGOS = 32;
 export const CLI_APPS_REFRESH_RETRY_MS = 2_000;
 export const CLI_APPS_REFRESH_MAX_RETRIES = 30;
@@ -296,7 +295,6 @@ export function AppsCatalogSettings({
         : item.kind === "mcp" && item.preset.source !== "agent-plugin");
     return matchesKind && (!normalizedQuery || appsSearchText(item).includes(normalizedQuery));
   });
-  // A reconnect temporarily makes the row unready. Keep its open dialog mounted.
   const items = (filter.status === "ready" ? matches.filter(item => appsReady(item) || (item.kind === "mcp" && item.preset.name === managedName)) : matches).sort((left, right) => {
     const rank = Number(!appsReady(left)) - Number(!appsReady(right));
     return rank || appsTitle(left).localeCompare(appsTitle(right));

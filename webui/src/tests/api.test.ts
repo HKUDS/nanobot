@@ -171,8 +171,8 @@ describe("webui API helpers", () => {
   });
 
   it.each([
-    [["chat", "channel.a", "channel.b"], "channel.b"], // Native-only reads cannot yield channel cursors.
-    [["channel.a", "channel.b"], "channel.a"], // Channel-only reads must advance.
+    [["chat", "channel.a", "channel.b"], "channel.b"],
+    [["channel.a", "channel.b"], "channel.a"],
     [["channel.a"], "channel.other"],
     [["channel.a", "chat"], "chat"],
     [["channel.a"], ""],

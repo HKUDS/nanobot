@@ -1,5 +1,4 @@
 @layer components {
-  /* Depth belongs to the enclosing surface. Controls use progressively stronger fills. */
   :root {
     --control-fill: hsl(var(--foreground) / 0.038);
     --control-hover-fill: hsl(var(--foreground) / 0.065);
@@ -153,14 +152,12 @@
   }
 
   @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-    /* Shared smooth spring transition for bespoke nanobot icon parts (stateful icons like ThemeToggleIcon own their transitions) */
     .icon-action svg[data-icon]:not(.theme-toggle-icon),
     .icon-action svg[data-icon]:not(.theme-toggle-icon) > path,
     .icon-action svg[data-icon]:not(.theme-toggle-icon) > circle {
       transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
     }
 
-    /* Settings gear: 6-tooth outer ring rotates smoothly around locked circular hub */
     .icon-action [data-product-icon="settings"] > path {
       transform-box: view-box;
       transform-origin: center;
@@ -171,7 +168,6 @@
       transform: rotate(90deg);
     }
 
-    /* Compose: pen lifts and tilts cleanly while squircle pad stays grounded */
     .icon-action [data-icon="compose"] > path:nth-of-type(2) {
       transform-box: view-box;
       transform-origin: 7px 9px;
@@ -180,12 +176,10 @@
       transform: translate(0.45px, -0.45px) rotate(-6deg);
     }
 
-    /* Search: subtle optical zoom & tilt */
     .icon-action:not(:disabled):hover [data-icon="search"] {
       transform: scale(1.06) rotate(-7deg);
     }
 
-    /* Apps: 4 squircle tiles gently breathe apart diagonally */
     .icon-action:not(:disabled):hover [data-icon="apps"] > path:nth-of-type(1) {
       transform: translate(-0.35px, -0.35px);
     }
@@ -199,7 +193,6 @@
       transform: translate(0.35px, 0.35px);
     }
 
-    /* Automations clock: hands sweep clockwise while squircle frame stays fixed */
     .icon-action [data-icon="automations"] > path:nth-of-type(2) {
       transform-box: view-box;
       transform-origin: 8px 8.25px;
@@ -208,7 +201,6 @@
       transform: rotate(35deg);
     }
 
-    /* Session schedule calendar-clock: badge clock hand ticks forward */
     .icon-action [data-icon="calendar-clock"] > path:last-of-type {
       transform-box: view-box;
       transform-origin: 11px 10.85px;
@@ -217,24 +209,20 @@
       transform: rotate(35deg);
     }
 
-    /* Laptop host: screen lifts subtly above grounded base bar */
     .icon-action:not(:disabled):hover [data-icon="laptop"] > path:first-of-type {
       transform: translateY(-0.55px);
     }
 
-    /* Plus / Close: crisp 90-degree mechanical turn */
     .icon-action:not(:disabled):hover [data-icon="plus"],
     .icon-action:not(:disabled):hover [data-icon="x"] {
       transform: rotate(90deg);
     }
 
-    /* Archive / Restore: lid lifts gently */
     .icon-action:not(:disabled):hover [data-icon="archive"] > path:first-of-type,
     .icon-action:not(:disabled):hover [data-icon="archive-restore"] > path:first-of-type {
       transform: translateY(-0.65px);
     }
 
-    /* Trash: lid tilts open */
     .icon-action [data-icon="trash"] > path:first-of-type {
       transform-box: view-box;
       transform-origin: 3.5px 4.5px;
@@ -243,7 +231,6 @@
       transform: rotate(-10deg) translateY(-0.35px);
     }
 
-    /* Refresh / Rotate / Restart: directional spin preview */
     .icon-action:not(:disabled):hover [data-icon="refresh"],
     .icon-action:not(:disabled):hover [data-icon="rotate-cw"],
     .icon-action:not(:disabled):hover [data-icon="restart"] {
@@ -254,7 +241,6 @@
       transform: rotate(-35deg);
     }
 
-    /* Download / Update: arrow dips / lifts cleanly inside stationary tray */
     .icon-action:not(:disabled):hover [data-icon="download"] > path:first-of-type {
       transform: translateY(0.75px);
     }
@@ -262,18 +248,15 @@
       transform: translateY(-0.75px);
     }
 
-    /* External link / Arrow up-right: diagonal cue */
     .icon-action:not(:disabled):hover [data-icon="external-link"] > path:nth-of-type(2),
     .icon-action:not(:disabled):hover [data-icon="arrow-up-right"] {
       transform: translate(0.5px, -0.5px);
     }
 
-    /* Copy: front sheet nudges cleanly */
     .icon-action:not(:disabled):hover [data-icon="copy"] > path:first-of-type {
       transform: translate(0.45px, 0.45px);
     }
 
-    /* Bell: subtle chime tilt */
     .icon-action [data-icon="bell"],
     .icon-action [data-icon="bell-ring"] {
       transform-box: view-box;
@@ -284,7 +267,6 @@
       transform: rotate(-10deg);
     }
 
-    /* Pin / Edit: subtle active angle */
     .icon-action:not(:disabled):hover [data-icon="pin"] {
       transform: rotate(-10deg) translateY(-0.35px);
     }
@@ -292,7 +274,6 @@
       transform: rotate(-8deg) translate(0.25px, -0.25px);
     }
 
-    /* Directional arrows & chevrons */
     .icon-action:not(:disabled):hover [data-icon="arrow-left"],
     .icon-action:not(:disabled):hover [data-icon="chevron-left"] {
       transform: translateX(-0.75px);
@@ -309,7 +290,6 @@
       transform: translateY(0.75px);
     }
 
-    /* Fallback subtle lift for other icon-action buttons without a specialized motion */
     .icon-action:not(:disabled):hover [data-icon="more-horizontal"],
     .icon-action:not(:disabled):hover [data-icon="panel-left"],
     .icon-action:not(:disabled):hover [data-icon="panel-right-close"],

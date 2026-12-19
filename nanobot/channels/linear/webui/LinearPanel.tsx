@@ -133,12 +133,9 @@ export function LinearPanel({
   }, [workspaceStore, credentialsSaved, dirty]);
 
   useEffect(() => {
-    // Stopping message delivery does not revoke workspace authorizations.
     void loadInstallations();
     let wasOpen = client.status === "open";
     return client.onStatus((status) => {
-      // A gateway restart can interrupt the initial inspection. Recover without
-      // making the user refresh or begin a second OAuth authorization.
       if (status === "open" && !wasOpen) void loadInstallations(true);
       wasOpen = status === "open";
     });
@@ -282,6 +279,7 @@ export function LinearPanel({
     void workspaceStoreRef.current.load(true);
   }, []);
 
+  // Unlike ordinary settings, secrets require an explicit save per field. Blur and reveal don't count.
   const saveSecret = async (key: string, value: string) => {
     if (resetting || Boolean(actionKey) || connecting || secretSavePromiseRef.current) {
       throw new Error("Settings are busy");
@@ -293,7 +291,6 @@ export function LinearPanel({
       setSaving(true);
       setSaved(false);
       try {
-        // Explicit, single-field commit: blur, visibility toggles and cancellation never save.
         const payload = await configureChannel(client, feature.name, { [key]: value });
         if (!payload.saved) throw new Error("Secret was not saved");
         onFeaturesUpdate(payload.nanobot_features ?? await fetchNanobotFeatures(token));

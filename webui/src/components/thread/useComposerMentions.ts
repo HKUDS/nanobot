@@ -139,7 +139,6 @@ export function useBoundSessionMentions(
     });
   }, [mentionSegments]);
   useLayoutEffect(() => {
-    // Pin resolved identities so a catalog refresh cannot retarget an existing reference.
     if (activeSessionMentions.length !== boundSessionMentions.length
       || activeSessionMentions.some((mention, index) => mention !== boundSessionMentions[index])) {
       setBoundSessionMentions(activeSessionMentions);

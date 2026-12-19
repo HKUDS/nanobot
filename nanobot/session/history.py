@@ -43,15 +43,12 @@ def _check_cancelled(cancelled: threading.Event | None) -> None:
 
 
 async def _run_cancellable(operation: Callable[[threading.Event], _T]) -> _T:
-    """Cancel queued work immediately; drain a started transaction before returning."""
     cancelled = threading.Event()
     start_lock = threading.Lock()
     started = False
 
     def run() -> _T:
         nonlocal started
-        # Cancellation and entry into the operation have one atomic ownership
-        # handoff. A dequeued worker may not touch the database after cancellation.
         with start_lock:
             if cancelled.is_set():
                 raise CancelledError()
@@ -72,7 +69,6 @@ async def _run_cancellable(operation: Callable[[threading.Event], _T]) -> _T:
             try:
                 await asyncio.shield(worker)
             except asyncio.CancelledError:
-                # Repeated caller cancellation must not orphan an active reader.
                 continue
             except BaseException:
                 break
@@ -81,7 +77,6 @@ async def _run_cancellable(operation: Callable[[threading.Event], _T]) -> _T:
         except (CancelledError, asyncio.CancelledError):
             pass
         except BaseException as exc:
-            # Preserve unexpected worker failures while cancellation still wins.
             raise cancellation from exc
         raise
 
@@ -159,8 +154,6 @@ _SearchMatch = tuple[int, int, SessionMatch]
 
 
 class SessionHistoryReader:
-    """Search full persisted history, including messages before summary checkpoints."""
-
     def __init__(self, sessions: SessionManager) -> None:
         self._sessions = sessions
 
@@ -187,8 +180,6 @@ class SessionHistoryReader:
         needle = query.casefold()
 
         def headers() -> None:
-            # Capture ranking and visibility together, then release the snapshot
-            # before scanning any history. The last candidate is the next to visit.
             for position, row in enumerate(self._sessions.list_sessions()):
                 _check_cancelled(cancelled)
                 key = row.get("key")
@@ -229,7 +220,6 @@ class SessionHistoryReader:
             _check_cancelled(cancelled)
             rank, position, candidate = candidates.pop()
             if isinstance(candidate, str):
-                # A body match needs a fresh header and history from one snapshot.
                 match = self.read(candidate, query=query, limit=2, cancelled=cancelled, _for_search=True)
                 if match is None:
                     continue
@@ -381,8 +371,6 @@ class SessionHistoryReader:
                         seen.add(name)
                 return ambiguous
 
-            # Another process may have imported a duplicate name after the
-            # resolver snapshot. Do not return a handle that could route away.
             ambiguous = self._sessions.project_session_handle_names(conflicts)
             return [(match, None if handle in ambiguous else handle) for match, handle in valid]
 

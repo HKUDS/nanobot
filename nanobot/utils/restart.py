@@ -27,7 +27,6 @@ class RestartNotice:
 
     @property
     def should_notify_chat(self) -> bool:
-        """WebSocket reconnects are silent except for explicit restarts in admitted WebUI chats."""
         return self.channel != "websocket" or (
             self.metadata.get("webui") is True
             and self.metadata.get(INBOUND_META_RESTART_CONTROL) is not True
@@ -36,7 +35,6 @@ class RestartNotice:
 
 
 def restart_completed_line(started_at_raw: str) -> CommandLine:
-    """Report elapsed time when the requesting process recorded its start time."""
     if started_at_raw:
         with suppress(ValueError):
             elapsed_s = max(0.0, time.time() - float(started_at_raw))
@@ -51,13 +49,11 @@ def format_restart_completed_message(started_at_raw: str, locale: object = None)
 def set_restart_notice_to_env(
     *, channel: str, chat_id: str, metadata: dict[str, Any] | None = None,
 ) -> None:
-    """Write restart notice env values for the next process."""
     os.environ[RESTART_NOTIFY_CHANNEL_ENV] = channel
     os.environ[RESTART_NOTIFY_CHAT_ID_ENV] = chat_id
     os.environ[RESTART_STARTED_AT_ENV] = str(time.time())
     persisted_metadata = dict(metadata or {})
     if channel == "websocket":
-        # Keep the admitted history destination, not the command's turn, owner or input context.
         fields = ("webui", "locale", HISTORY_GENERATION_METADATA_KEY, INBOUND_META_RESTART_CONTROL)
         persisted_metadata = {key: persisted_metadata[key] for key in fields if key in persisted_metadata}
     else:
@@ -75,7 +71,6 @@ def set_restart_notice_to_env(
 
 
 def consume_restart_notice_from_env() -> RestartNotice | None:
-    """Read and clear restart notice env values once for this process."""
     channel = os.environ.pop(RESTART_NOTIFY_CHANNEL_ENV, "").strip()
     chat_id = os.environ.pop(RESTART_NOTIFY_CHAT_ID_ENV, "").strip()
     started_at_raw = os.environ.pop(RESTART_STARTED_AT_ENV, "").strip()
@@ -99,7 +94,6 @@ def consume_restart_notice_from_env() -> RestartNotice | None:
 
 
 def should_show_cli_restart_notice(notice: RestartNotice, session_id: str) -> bool:
-    """Return True when a restart notice should be shown in this CLI session."""
     if notice.channel != "cli":
         return False
     if ":" in session_id:

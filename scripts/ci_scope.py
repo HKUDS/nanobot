@@ -24,8 +24,6 @@ WEBUI = frozenset({"webui_required"})
 TUI = frozenset({"tui_required"})
 NATIVE = frozenset({"native_required"})
 
-# Ordered first-match rules. Keep Docker README inputs before documentation rules,
-# and embedded channel frontend trees before the Python production catch-all.
 RULES = (
     ((".github/workflows/ci.yml", ".github/workflows/native-acceptance.yml",
       "scripts/ci_scope.py", "tests/scripts/test_ci_scope.py",
@@ -47,8 +45,6 @@ RULES = (
     (("Dockerfile", "Dockerfile.*", ".dockerignore", "docker-compose*.yml",
       "deploy/entrypoint.sh", "deploy/render-config.json", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md",
       "tests/test_docker*", "scripts/docker_compose_smoke.py", "scripts/docker_upgrade_smoke.py"), DOCKER, "Docker input or acceptance"),
-    # Shared fixture consumers live in tests/webui and webui/src/tests; the
-    # SQLite migration and release-trust fixtures have separate Python owners.
     (("tests/webui/fixtures/runtime-config-keys.json",), PYTHON | WEBUI,
      "shared Python and WebUI runtime configuration test contract"),
     (("tests/session/fixtures/sqlite_v1.sql",), PYTHON, "Python session schema migration fixture"),
@@ -76,8 +72,6 @@ RULES = (
     (("tui/*",), TUI, "TUI functionality"),
     (("nanobot/channels/websocket/runtime.py", "nanobot/webui/gateway_endpoint.py"),
      PYTHON | DOCKER | WEBUI | TUI | NATIVE, "shared gateway lifecycle and client protocol"),
-    # These modules own wire events, transport and session representations used
-    # by both clients. Other backend WebUI modules need only the WebUI consumer.
     (("nanobot/webui/client_contract.py", "nanobot/webui/outbound_*.py",
       "nanobot/webui/inbound_commands.py", "nanobot/webui/ws_http.py",
       "nanobot/webui/gateway_*.py", "nanobot/webui/session_*.py",
@@ -116,7 +110,6 @@ RULES = (
 
 
 def classify_paths(paths: list[str]) -> dict:
-    """Select the union of requirements, preserving a reason for every path."""
     required = set()
     decisions = []
     for path in paths:
@@ -137,14 +130,12 @@ def classify_paths(paths: list[str]) -> dict:
 
 
 def select_scope(event: str, base: str, head: str, *, cwd: Path | None = None) -> dict:
-    """Use merge-base diff for PRs, endpoint diff for pushes, full for dispatch."""
     if event == "workflow_dispatch":
         result = classify_paths([])
         result["reason"] = "manual dispatch; full validation"
         return result
     if event not in {"pull_request", "push"}:
         raise ValueError(f"unsupported event: {event}")
-    # Accept only commit IDs, never option-like revision expressions from env.
     if not all(re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", sha) for sha in (base, head)):
         result = classify_paths([])
         result["reason"] = "invalid or missing commit SHA; conservative full validation"
@@ -185,8 +176,6 @@ def main() -> int:
                 stream.write(f"{job}={str(required).lower()}\n")
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as stream:
-            # JSON escapes path newlines; HTML escaping also prevents Markdown or
-            # raw HTML in filenames from escaping the summary's preformatted block.
             stream.write("## CI scope\n\n<pre>" + html.escape(report) + "</pre>\n")
     return 0
 

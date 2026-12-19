@@ -28,8 +28,6 @@ function systemFonts(file: (path: string) => FontFile): NonNullable<DiagramInput
       return { path, postscriptName: font.postscriptName }
     }
     const regular = select(regularPath, false)
-    // Use the same CJK-capable family for monospace labels rather than let resvg
-    // silently pick a different system font for glyphs fontkit did not measure.
     return { regular, bold: select(boldPath, true), mono: regular }
   }
   throw new Error("Diagram font unavailable (install Noto Sans CJK)")
@@ -57,7 +55,6 @@ function getFonts(selected?: DiagramInput["fonts"]): FontSet {
   return activeFonts
 }
 
-// Only the isolated child imports this module. Measurement and outlines share one font set.
 export async function renderDiagram(input: DiagramInput): Promise<DiagramAsset> {
   if (Buffer.byteLength(input.source) > SOURCE_LIMIT || !Number.isFinite(input.width)
     || input.width < 1 || input.width > MAX_DIMENSION || !Number.isFinite(input.scale)

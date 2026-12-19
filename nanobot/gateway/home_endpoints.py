@@ -1,5 +1,3 @@
-"""Reserve an explicit home's TCP endpoints without a probe/close/rebind window."""
-
 from __future__ import annotations
 
 import errno
@@ -23,8 +21,6 @@ class HomeEndpoints:
     webui: socket.socket | None
 
 def _bind(host: str, port: int) -> socket.socket:
-    # Use a single concrete address throughout, including published metadata.
-    # Never send the browser back through hostname resolution after the bind.
     if not 0 <= port <= 65535:
         raise OSError(errno.EINVAL, f"Invalid TCP port: {port}")
     family, kind, proto, _, addr = socket.getaddrinfo(
@@ -48,7 +44,6 @@ def _bind(host: str, port: int) -> socket.socket:
 
 
 def _port_conflict(exc: OSError) -> bool:
-    # Winsock may report WSAEACCES for a port already bound exclusively.
     return exc.errno == errno.EADDRINUSE or getattr(exc, "winerror", None) in {10048, 10013}
 
 
@@ -59,8 +54,6 @@ def reserve_home_endpoints(
     specs = {key: spec for key, spec in (("health", health), ("webui", webui)) if spec is not None}
     bound: dict[str, socket.socket] = {}
     with ExitStack() as stack:
-        # Allocate explicit pins first, then both preferred ports before either
-        # fallback. An ephemeral allocation mustn't steal the other preference.
         for key, spec in sorted(specs.items(), key=lambda item: not item[1].pinned):
             if not spec.port:
                 continue

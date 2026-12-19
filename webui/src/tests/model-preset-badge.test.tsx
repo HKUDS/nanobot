@@ -238,7 +238,6 @@ describe("ModelPresetBadge dismissal focus", () => {
     fireEvent.pointerDown(trigger, { pointerId: 1, pointerType: "mouse", button: 0, clientY: 100 });
     act(() => vi.advanceTimersByTime(400));
     fireEvent.pointerMove(trigger, { pointerId: 1, pointerType: "mouse", clientY: 56 });
-    // Release off-pill without a browser-synthesized click; the next click must still open the popover.
     fireEvent.pointerUp(trigger, { pointerId: 1, pointerType: "mouse", clientY: 56 });
     expect(onPresetChange).toHaveBeenCalledWith("codex");
     act(() => vi.advanceTimersByTime(0));

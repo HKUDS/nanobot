@@ -231,7 +231,6 @@ describe("App layout", () => {
       const popup = await screen.findByRole("dialog", { name: "Pair account" });
       expect(within(popup).getByText("Feishu: alice-42")).toBeVisible();
 
-      // Snooze the popup and reopen it from the Channels page toolbar badge.
       fireEvent.click(within(popup).getByRole("button", { name: "Handle later" }));
       expect(screen.queryByRole("dialog", { name: "Pair account" })).not.toBeInTheDocument();
 
@@ -289,7 +288,6 @@ describe("App layout", () => {
         mockFetchRoutes({ "/api/settings/pairing": () => ({ requests }) });
         requestMutationSpy
           .mockRejectedValueOnce(new Error("Approval unavailable"))
-          // Bound the old automatic retry loop while reproducing it.
           .mockImplementation(() => new Promise(() => {}));
         render(<App />);
         await act(async () => {});

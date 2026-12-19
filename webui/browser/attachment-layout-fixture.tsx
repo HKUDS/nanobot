@@ -7,7 +7,6 @@ function image(name: string, color: string): UIMediaAttachment {
   return { kind: "image", name, url: `data:image/svg+xml,${encodeURIComponent(svg)}` };
 }
 
-// A valid 22-byte empty ZIP keeps the native browser download deterministic.
 const archive: UIMediaAttachment = { kind: "file", name: "archive.zip", url: "data:application/zip;base64,UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==" };
 const files: UIMediaAttachment[] = [
   { ...archive, name: "release-deliverables-with-a-very-long-English-filename-for-layout-regression.zip" },

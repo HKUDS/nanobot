@@ -1,4 +1,3 @@
-/** One-shot handoff from a trusted server console, held in memory, never storage. */
 export interface PairReturn { id: string; code: string }
 
 let pending: PairReturn | null = null;
@@ -17,7 +16,6 @@ export function parsePairReturn(hash: string): PairReturn | null {
     const envelope: unknown = JSON.parse(atob(encoded.padEnd(Math.ceil(encoded.length / 4) * 4, "=")));
     if (!envelope || typeof envelope !== "object" || !("id" in envelope)
       || typeof envelope.id !== "string" || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(envelope.id)) return invalid;
-    // The backend must decrypt and validate this. A parsed ID grants no access.
     return { id: envelope.id, code };
   } catch { return invalid; }
 }
@@ -26,7 +24,6 @@ export function initializePairReturn(): void {
   const returned = parsePairReturn(window.location.hash);
   if (!returned) return;
   window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/remote`);
-  // A remote iframe must never become a local connection controller.
   if (window.top === window && window.location.protocol === "http:"
     && ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname)) {
     pending = returned;

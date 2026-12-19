@@ -9,10 +9,6 @@ interface CooperativeEventQueueOptions<T> {
   batchBudgetMs?: number
 }
 
-/**
- * Drains gateway events cooperatively so repaint and terminal input stay responsive.
- * A caller-owned pause predicate keeps IME submission and history hydration atomic.
- */
 export class CooperativeEventQueue<T> {
   private readonly dispatch: (event: T) => void
   private readonly paused: () => boolean
@@ -80,8 +76,6 @@ export class CooperativeEventQueue<T> {
     this.drain = null
     const started = performance.now()
     let processed = 0
-    // Keep each item in the queue while it runs. Handlers can then defer work
-    // until every event already accepted by the transport has been projected.
     while (!this.paused() && processed < this.items.length) {
       const task = this.items[processed++]!
       if (task.kind === "task") task.run()

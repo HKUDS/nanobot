@@ -1,10 +1,3 @@
-"""Explicit server-side authorization for relay-free remote WebUI pairing.
-
-Only an already-authorized server operator runs this module. No daemon, sudoers
-rule, listener or SSH policy is installed. The dedicated key executes one fixed
-stdio bridge, with all OpenSSH forwarding and interactive features disabled.
-"""
-
 from __future__ import annotations
 
 import datetime
@@ -22,9 +15,6 @@ from typing import Any, TypedDict
 from nanobot.webui.remote_pairing import PairReceipt, PairRequest, private_write, public_key, seal
 from nanobot.webui.remote_ssh import RemoteError
 
-# No dynamic command, destination or environment input is accepted by the bridge.
-# SSH_ORIGINAL_COMMAND only negotiates the guard marker, never executed.
-# Each invocation is one TCP stream to the fixed loopback destination.
 _BRIDGE = '''import os, socket, threading, pathlib, sys, time
 # A multiplexed SSH transport authenticates only once. Re-check the exact
 # managed grant on EVERY new channel, including expiry and operator revocation.
@@ -66,7 +56,6 @@ finally:
 
 
 def bridge_source(port: int, until: int) -> str:
-    """Render only fixed, operator-approved destination and authorization expiry."""
     return _BRIDGE.replace("PORT", str(port)).replace("UNTIL", str(until))
 
 
@@ -79,15 +68,12 @@ class PairingTarget(TypedDict):
 
 
 def metadata(config: Path) -> PairingTarget:
-    """Read the fixed loopback target and its credential from the selected config."""
     try:
         raw = json.loads(config.read_text(encoding="utf-8"))
         ws = raw.get("channels", {}).get("websocket", {})
         secret = ws.get("tokenIssueSecret") or ws.get("token_issue_secret") or ws.get("token")
         if not ws.get("enabled") or not isinstance(secret, str) or not secret.strip() or "${" in secret:
             raise RemoteError("webui_auth_required")
-        # publicWsUrl advertises the browser route. The SSH bridge does not
-        # use that URL, but does require a plain HTTP listener on loopback.
         certfile = ws.get("sslCertfile") or ws.get("ssl_certfile") or ""
         if (isinstance(certfile, str) and certfile.strip()) or ws.get("trustedProxyAuth") or ws.get("trusted_proxy_auth"):
             raise RemoteError("incompatible_gateway")
@@ -118,7 +104,6 @@ def _directory(path: Path) -> None:
 
 
 def write_authorization(home: Path, request: PairRequest, port: int, until: int) -> None:
-    """Runs as the SSH account, never with root privileges over another home."""
     import fcntl
 
     request.check_expiry()
@@ -127,7 +112,6 @@ def write_authorization(home: Path, request: PairRequest, port: int, until: int)
     root = ssh / "nanobot-remote"
     _directory(root)
     target = root / request.id
-    # Only our lock file; do not change permissions/content of unrelated keys.
     lock = os.open(root / "lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     with os.fdopen(lock, "r+") as guard:
         fcntl.flock(guard, fcntl.LOCK_EX)
@@ -143,7 +127,6 @@ def write_authorization(home: Path, request: PairRequest, port: int, until: int)
             private_write(target / "authorization", line.encode())
             _update_keys(ssh / "authorized_keys", add=line)
         except BaseException:
-            # Never remove an existing directory or unrelated key on rollback.
             for name in ("bridge.py", "authorization"):
                 (target / name).unlink(missing_ok=True)
             target.rmdir()
@@ -166,7 +149,6 @@ def _update_keys(path: Path, *, add: str = "", remove: str = "") -> None:
             handle.seek(0, 2)
             handle.write(("\n" if original and not original.endswith("\n") else "") + add)
         else:
-            # Exact managed line, not a substring/comment match.
             replacement = "".join(line for line in original.splitlines(keepends=True) if line != remove)
             if replacement == original:
                 return
@@ -189,7 +171,6 @@ def remove_authorization(home: Path, key: str) -> None:
 
     from nanobot.webui.remote_pairing import PairStore
 
-    # Validate before joining any path, even for a manually typed revoke command.
     PairStore(home).path(key)
     root = home / ".ssh" / "nanobot-remote"
     _directory(home / ".ssh")
@@ -204,7 +185,6 @@ def remove_authorization(home: Path, key: str) -> None:
         if not line.endswith(f" nanobot-remote:{key}\n") or "\n" in line[:-1]:
             raise RemoteError("pair_invalid")
         _update_keys(home / ".ssh/authorized_keys", remove=line)
-        # Keep the non-secret receipt/bridge for an auditable, retryable revoke.
 
 
 def as_account(user: str, operation: str, data: dict[str, Any]) -> None:
@@ -216,7 +196,6 @@ def as_account(user: str, operation: str, data: dict[str, Any]) -> None:
     if os.getuid() not in (0, account.pw_uid):
         raise RemoteError("config_permission")
     child = dict(data, home=account.pw_dir, operation=operation)
-    # Drop all supplementary groups *before* any write in a user-owned home.
     options: dict[str, Any] = {}
     if os.getuid() == 0:
         options = {"user": account.pw_uid, "group": account.pw_gid, "extra_groups": []}
@@ -235,7 +214,7 @@ def authorize(request: PairRequest, *, host: str, user: str, ssh_port: int,
     receipt = PairReceipt(id=request.id, ssh_key=request.ssh_key, host=host, user=user,
                           ssh_port=ssh_port, host_key=public_key(host_key), authorized_until=until,
                           **metadata(config))
-    encrypted = seal(request, receipt)  # Fail crypto/validation before authorizing anything.
+    encrypted = seal(request, receipt)
     as_account(user, "install", {"request": request.model_dump(), "port": receipt.port, "until": until})
     return encrypted
 

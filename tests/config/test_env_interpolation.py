@@ -33,7 +33,6 @@ class TestResolveEnvVars:
 
 class TestResolveConfig:
     def test_resolve_config_env_vars_and_missing_error(self, tmp_path, monkeypatch):
-        # Resolves env vars on demand while load_config keeps raw templates.
         with monkeypatch.context() as mp:
             mp.setenv("TEST_API_KEY", "resolved-key")
             config_path = tmp_path / "resolve" / "config.json"
@@ -47,7 +46,6 @@ class TestResolveConfig:
             resolved = resolve_config_env_vars(raw)
             assert resolved.providers.groq.api_key == "resolved-key"
 
-        # Missing env var reports the dotted config field and variable name.
         with monkeypatch.context() as mp:
             name = "NANOBOT_TEST_MISSING_PROVIDER_KEY"
             mp.delenv(name, raising=False)
@@ -94,7 +92,6 @@ class TestResolveConfig:
         assert schedule.expr == "0 */4 * * *"
 
     def test_save_config_excludes_oauth_credentials_while_preserving_settings(self, tmp_path):
-        # Pure-credential OAuth provider blocks are excluded on save.
         excluded_path = tmp_path / "oauth_excluded" / "config.json"
         excluded_path.parent.mkdir()
         excluded_path.write_text(
@@ -119,7 +116,6 @@ class TestResolveConfig:
         assert "githubCopilot" not in saved["providers"]
         assert saved["providers"]["groq"]["apiKey"] == "groq-secret"
 
-        # Non-credential proxy/extraBody settings are preserved for OpenAI Codex.
         proxy = "http://127.0.0.1:23458"
         codex_path = tmp_path / "codex_proxy" / "config.json"
         codex_path.parent.mkdir()
@@ -151,7 +147,6 @@ class TestResolveConfig:
         assert reloaded.providers.openai_codex.extra_body == {"service_tier": "priority"}
         assert reloaded.providers.openai_codex.api_key is None
 
-        # Non-credential settings are preserved for xAI Grok without leaking apiKey.
         grok_path = tmp_path / "grok_proxy" / "config.json"
         grok_path.parent.mkdir()
         save_config(
@@ -181,7 +176,6 @@ class TestResolveConfig:
         assert reloaded.providers.xai_grok.extra_body == {"parallel_tool_calls": False}
         assert reloaded.providers.xai_grok.api_key is None
 
-        # Combined OAuth provider blocks preserve env templates and settings without secrets.
         combined_path = tmp_path / "oauth_combined" / "config.json"
         combined_path.parent.mkdir()
         save_config(
@@ -216,9 +210,6 @@ class TestResolveConfig:
         assert "xai-secret" not in saved_text
 
     def test_resolve_config_preserves_excluded_fields(self, tmp_path, monkeypatch):
-        """Regression: fields with ``exclude=True`` (e.g. ProviderConfig.openai_codex)
-        must survive ``resolve_config_env_vars`` both with and without ``${VAR}``
-        references elsewhere in the config."""
         no_refs_path = tmp_path / "no_refs" / "config.json"
         no_refs_path.parent.mkdir()
         no_refs_path.write_text(

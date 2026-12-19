@@ -20,7 +20,6 @@ function project(transcript: ThreadTranscript, event: ThreadProjectionEvent, per
 
 describe("model request snapshots", () => {
   it("replays file graphs, validates payloads, tracks cumulative usage, and bounds rounds to eight", () => {
-    // 1. Replays each request's matching file graph and usage after reload
     {
       const transcript = new ThreadTranscript();
       const first = { nodes: [{ path: "/a.md", name: "a.md", state: "loaded" as const, tokens: 100 }], edges: [] };
@@ -36,13 +35,11 @@ describe("model request snapshots", () => {
       }))).toEqual([{ graph: first, tokens: 100 }, { graph: second, tokens: 101 }]);
     }
 
-    // 2. Validates request identity, phase, sequence, and usage at the history boundary
     for (const invalid of [{ phase: "unknown" }, { sequence: -1 }, { run_id: null }, { usage: { context_tokens: "123" } }]) {
       expect(() => parseWebuiThreadPayload({ schemaVersion: 3, projection: "events", events: [{ ...request(1), ...invalid }] })).toThrow();
     }
     expect(parseWebuiThreadPayload({ schemaVersion: 3, projection: "events", events: [] }).events).toEqual([]);
 
-    // 3. Updates active usage cumulatively, retains it during the next call, and replaces the final snapshot
     {
       const transcript = new ThreadTranscript();
       const events: ThreadProjectionEvent[] = [{ ...envelope, event: "user_message", text: "hello", starts_turn: true, turn_seq: 0 }];
@@ -69,7 +66,6 @@ describe("model request snapshots", () => {
       expect(composerUsageSnapshots(transcript.messages, transcript.modelRequests).at(-1)?.usage).toEqual(usage(3));
     }
 
-    // 4. Keeps active history snapshots and bounds rounds to the latest eight calls
     {
       const replay = new ThreadTranscript();
       project(replay, request(1, { phase: "completed", usage: usage(10), round_usages: rounds(10) }), true);
@@ -82,7 +78,6 @@ describe("model request snapshots", () => {
 
   it("handles compaction invalidation for live, replayed, turn-end, legacy, and missing-usage completions", () => {
     for (const persisted of [false, true]) {
-      // Invalidates compacted context until fresh completion
       {
         const transcript = new ThreadTranscript();
         const send = (event: ThreadProjectionEvent) => project(transcript, event, persisted);
@@ -109,7 +104,6 @@ describe("model request snapshots", () => {
         expect(projectWebuiThreadMessages(transcript.messages).map((row) => row.kind)).toEqual(["compaction"]);
       }
 
-      // Does not treat turn-end cumulative usage as fresh after compaction
       {
         const transcript = new ThreadTranscript();
         for (const event of [
@@ -123,7 +117,6 @@ describe("model request snapshots", () => {
         expect(snapshot.roundUsages, `turn_end persisted=${persisted}`).toBeUndefined();
       }
 
-      // Does not treat a missing-usage completion as fresh after compaction
       {
         const transcript = new ThreadTranscript();
         project(transcript, request(1, { phase: "completed", usage: usage(1), round_usages: rounds(1) }), persisted);
@@ -136,7 +129,6 @@ describe("model request snapshots", () => {
       }
     }
 
-    // Preserves legacy compaction invalidation and historical rounds without request events
     {
       const transcript = new ThreadTranscript();
       project(transcript, { ...envelope, event: "delta", text: "answer", turn_seq: 1 });
@@ -149,7 +141,6 @@ describe("model request snapshots", () => {
   });
 
   it("reconciles checkpoints, reconnects, proactive usage, and missed history without losing newer live usage", () => {
-    // 1. Rejects duplicates, reordered snapshots, and superseded runs after checkpoint restoration
     {
       const transcript = new ThreadTranscript();
       project(transcript, request(2, { usage: usage(2) }));
@@ -162,7 +153,6 @@ describe("model request snapshots", () => {
       expect(projectWebuiThreadMessages(restored.messages)).toEqual([]);
     }
 
-    // 2. Reconciles reconnect history without replacing newer live usage
     {
       const transcript = new ThreadTranscript();
       const initial = request(1, { phase: "completed", usage: usage(1), round_usages: rounds(1) });
@@ -176,7 +166,6 @@ describe("model request snapshots", () => {
       expect(composerUsageSnapshots(fresh.messages, fresh.modelRequests).at(-1)?.roundUsages).toHaveLength(1);
     }
 
-    // 3. Retains proactive usage without body rows across history and clears it with a completed history reset
     {
       const transcript = new ThreadTranscript();
       const events: ThreadProjectionEvent[] = [
@@ -196,7 +185,6 @@ describe("model request snapshots", () => {
       expect(composerUsageSnapshots(restored.messages, restored.modelRequests)).toEqual([]);
     }
 
-    // 4. Backfills missed answer and tool history while retaining newer live usage
     {
       const transcript = new ThreadTranscript();
       const user: ThreadProjectionEvent = { ...envelope, event: "user_message", text: "question", starts_turn: true, turn_seq: 0 };
@@ -240,7 +228,6 @@ describe("model request snapshots", () => {
 
   it("resets context graph history at compaction and avoids borrowing previous usage for unmeasured phases", () => {
     for (const persisted of [false, true]) {
-      // Starts a new graph history and estimated meter at compaction
       {
         const transcript = new ThreadTranscript();
         const oldGraph = { nodes: [{ path: "/read.md", name: "read.md", state: "loaded" as const, tokens: 300 }], edges: [] };
@@ -269,7 +256,6 @@ describe("model request snapshots", () => {
         expect(composerUsageSnapshots(transcript.messages, transcript.modelRequests).at(-1)).toMatchObject({ compacted: false, usage: { context_tokens: 1300 } });
       }
 
-      // Shows the active system graph immediately after compaction
       {
         const transcript = new ThreadTranscript();
         const oldGraph = { nodes: [{ path: "/before.py", name: "before.py", state: "loaded" as const, tokens: 50 }], edges: [] };
@@ -288,7 +274,6 @@ describe("model request snapshots", () => {
       }
     }
 
-    // Does not borrow previous usage for failed/cancelled/completed requests without measurement
     for (const phase of ["failed", "cancelled", "completed"] as const) {
       const transcript = new ThreadTranscript();
       const graph = { nodes: [{ path: "/a.md", name: "a.md", state: "loaded" as const, tokens: 20 }], edges: [] };

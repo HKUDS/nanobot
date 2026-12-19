@@ -27,8 +27,6 @@ class LinearOAuthFlow:
 
 
 class LinearOAuthFlows:
-    """Process-local, short-lived OAuth state shared with the callback server."""
-
     def __init__(self) -> None:
         self._guard = threading.RLock()
         self._by_state: dict[str, LinearOAuthFlow] = {}

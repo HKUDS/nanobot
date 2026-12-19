@@ -1,5 +1,3 @@
-"""Config-scoped sidebar preferences and one-time import of legacy archive flags."""
-
 from __future__ import annotations
 
 import asyncio
@@ -196,7 +194,6 @@ def _clean_workbench(value: Any) -> dict[str, Any]:
 
 
 def normalize_webui_sidebar_state(raw: Any) -> dict[str, Any]:
-    """Return a validated canonical sidebar state."""
     if not isinstance(raw, dict):
         raw = {}
     raw = cast(dict[str, Any], raw)
@@ -247,13 +244,11 @@ def read_webui_sidebar_state() -> dict[str, Any]:
 
 
 def has_webui_title_override(session_key: str) -> bool:
-    """Return whether the user pinned a manual sidebar title for this session."""
     overrides: object = read_webui_sidebar_state().get("title_overrides")
     return isinstance(overrides, dict) and bool(cast(dict[str, Any], overrides).get(session_key))
 
 
 def read_legacy_archived_keys() -> list[str]:
-    """Do not mark the import complete when the source cannot be read."""
     path = webui_sidebar_state_path()
     try:
         with path.open(encoding="utf-8") as source:
@@ -278,7 +273,6 @@ def remove_legacy_archived_keys() -> None:
 
 
 def write_webui_sidebar_preferences(raw: dict[str, Any]) -> dict[str, Any]:
-    """Archive-only changes must not rewrite the unchanged preference file."""
     with _SIDEBAR_STATE_WRITE_LOCK:
         target = normalize_webui_sidebar_state(raw)
         current: object = None
@@ -288,8 +282,6 @@ def write_webui_sidebar_preferences(raw: dict[str, Any]) -> dict[str, Any]:
             if len(encoded) <= _MAX_STATE_FILE_BYTES:
                 current = json.loads(encoded)
         except (OSError, ValueError):
-            # Comparison is optional; the normal write still validates and
-            # reports errors, and can replace a missing or damaged file.
             pass
         if isinstance(current, dict) and "archived_keys" not in current:
             previous_timestamp = cast(dict[str, Any], current).get("updated_at")

@@ -86,14 +86,11 @@ def test_failed_exec_does_not_leak_leases_to_later_children(tmp_path, monkeypatc
             with pytest.raises(FileNotFoundError):
                 with installation.inherit_for_exec(), data.inherit_for_exec():
                     os.execve(str(tmp_path / "missing-installer"), ["missing-installer"], os.environ)
-            # Deliberately allow inheritable FDs here. Restoration, not Popen's
-            # normal close_fds=True, must prevent this unrelated child retaining them.
             process = subprocess.Popen(
                 [sys.executable, "-I", "-c", _PROGRAM], close_fds=False,
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             )
             if high_stdout_fd:
-                # Full-suite CI can allocate pipes above select()'s FD_SETSIZE.
                 descriptor = fcntl.fcntl(process.stdout.fileno(), fcntl.F_DUPFD_CLOEXEC, 1024)
                 process.stdout.close()
                 process.stdout = os.fdopen(descriptor)

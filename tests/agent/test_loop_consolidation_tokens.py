@@ -110,7 +110,6 @@ async def test_context_overflow_notice_for_chat_and_compaction(tmp_path, history
         loop.sessions.save(session)
 
     def estimate(messages, _tools, _model):
-        # With history, force a summary before the next chat request.
         fits = provider_rejects and (not history or "SNIP" in messages[-1]["content"])
         return (100 if fits else 2_000), "test-counter"
 
@@ -148,7 +147,6 @@ async def test_chat_continues_after_automatic_summary_fails(tmp_path) -> None:
     original = list(session.messages)
 
     def estimate(messages, _tools, _model):
-        # The history triggers chat compaction but fits in a single summary request.
         has_history = any(m.get("content") == "Noted." for m in messages)
         return (600 if has_history else 100), "test-counter"
 

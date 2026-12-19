@@ -59,10 +59,6 @@ function ensureRunning(): void {
   frameId = window.requestAnimationFrame(tick);
 }
 
-/**
- * Subscribe a per-frame callback to the shared loop.
- * Return `true` from `callback` to keep ticking, or `false` once settled.
- */
 export function subscribeStreamingFrame(callback: StreamingFrameCallback): () => void {
   subscribers.add(callback);
   ensureRunning();
@@ -74,7 +70,6 @@ export function subscribeStreamingFrame(callback: StreamingFrameCallback): () =>
   };
 }
 
-/** Test helper exposing whether the shared animation loop is currently active. */
 export function hasActiveStreamingFrames(): boolean {
   return frameId !== null || subscribers.size > 0;
 }

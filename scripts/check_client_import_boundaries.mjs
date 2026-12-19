@@ -221,7 +221,6 @@ function findRuntimeCycles(compiler, root, project, files, options) {
   const graph = new Map(files.map((file) => [key(file), new Set()]));
 
   for (const file of files) {
-    // TypeScript's emitter removes type-only dependencies, including value-spelled type imports.
     const { outputText } = compiler.transpileModule(readFileSync(file, "utf8"), {
       fileName: file,
       compilerOptions: { ...options, noEmit: false, module: compiler.ModuleKind.ESNext },

@@ -34,7 +34,6 @@ def _extract_timing_report_path(args: list[str]) -> Path | None:
 
 
 def build_affected_pytest_args(full_args: list[str], selected: list[str]) -> list[str]:
-    """Filter full-suite pytest flags for an affected-only run."""
     use_xdist = len(selected) > 2
     filtered: list[str] = []
     idx = 0
@@ -68,7 +67,6 @@ def build_affected_pytest_args(full_args: list[str], selected: list[str]) -> lis
             filtered.append(arg)
             idx += 1
             continue
-        # Positional full-suite target (e.g. tests/webui, nanobot/channels, tests/cli/test_commands.py)
         idx += 1
     return [*filtered, *selected]
 
@@ -80,7 +78,6 @@ def build_full_pytest_invocation(
     cov_context: bool = False,
     base_env: Mapping[str, str] | None = None,
 ) -> tuple[list[str], dict[str, str] | None]:
-    """Build the command and optional env overrides for a full-suite pytest run."""
     cmd = [*pytest_cmd, *pytest_args]
     has_cov_context = any(a == "--cov-context" or a.startswith("--cov-context=") for a in pytest_args)
     enable_cov_context = has_cov_context or (cov_context and any(a.startswith("--cov") for a in pytest_args))
@@ -89,10 +86,7 @@ def build_full_pytest_invocation(
     if not has_cov_context:
         cmd.append("--cov-context=test")
     env = dict(os.environ if base_env is None else base_env)
-    # coverage.py defaults to core=sysmon on Python 3.14+, which does not support
-    # dynamic contexts (emitting CoverageWarning on every pytest-cov subprocess and
-    # recording incomplete context data). Force ctrace so dynamic contexts work
-    # cleanly across pytest, xdist workers, and spawned Python subprocesses.
+    # On Python 3.14 coverage.py can default to sysmon, which lacks dynamic test contexts.
     env["COVERAGE_CORE"] = "ctrace"
     return cmd, env
 

@@ -5,8 +5,6 @@ import { McpCatalogContext } from "@/hooks/useMcpPresetCatalog";
 import { useThemeValue } from "@/hooks/useTheme";
 import type { McpServerIcon } from "@/lib/types";
 
-// Image bytes stay in the browser's HTTP cache. Only remember broken candidates,
-// briefly, so opening the same trace in another row doesn't request them again.
 const failedByCatalog = new WeakMap<object, Map<string, number>>();
 const standalone = {};
 const FAILURE_TTL_MS = 60_000;
@@ -19,7 +17,6 @@ function iconSizeRank(sizes: string[] | undefined, pixels: number) {
     const match = /^(\d+)x(\d+)$/.exec(size);
     if (!match) continue;
     const side = Math.min(Number(match[1]), Number(match[2]));
-    // Prefer the closest size that won't need to be upscaled.
     rank = Math.min(rank, side >= pixels ? side - pixels : 100_000 + pixels - side);
   }
   return rank;

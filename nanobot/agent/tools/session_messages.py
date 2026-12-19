@@ -86,8 +86,6 @@ class _PendingReply:
     )
 )
 class SendSessionMessageTool(Tool):
-    """Send text to another persisted session."""
-
     def __init__(
         self,
         *,

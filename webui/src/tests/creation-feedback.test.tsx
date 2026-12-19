@@ -12,7 +12,6 @@ vi.mock("@/lib/bootstrap", async (original) => ({
   deriveWsUrl: () => "ws://test",
 }));
 
-// Keep creation frames in flight until the test supplies the matching gateway reply.
 class Socket {
   static current: Socket;
   readyState = 0;
@@ -96,7 +95,6 @@ describe("creation feedback before the gateway assigns a topic", () => {
     await waitFor(() => expect(socket.frames.filter(f => f.type === "message")).toEqual([
       expect.objectContaining({ chat_id: createdId, content: "Show this immediately" }),
     ]));
-    // Attaching must not replay the bubble's entrance animation.
     expect(within(screen.getByTestId("thread-message-region")).getByText("Show this immediately")).toBe(prompt);
     expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
   });

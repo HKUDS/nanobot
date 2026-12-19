@@ -290,7 +290,6 @@ async def test_tool_followup_reuses_encodes_and_new_image_rechecks_budget(image_
         return save(image, fp, format=format, **params)
 
     monkeypatch.setattr(Image.Image, "save", count_save)
-    # A single uncompressed transparent screenshot exceeds the transport budget.
     original = _messages([image_blocks[3]])
     first = await images.prepare_message_images(original)
     assert ("PNG", True) in saves
@@ -310,7 +309,7 @@ def test_encode_cache_bounds_and_lru():
 
     cache = _EncodeCache(limit=1028)
     a, b, c = [(x, "JPEG", (32, 32), 85) for x in (b"a", b"b", b"c")]
-    cache.put(a, (3, ""))  # Not smaller than the original; still charge metadata.
+    cache.put(a, (3, ""))
     cache.put(b, (2, "xx"))
     assert cache.get(a) == (3, "")
     cache.put(c, (4, "xxxx"))

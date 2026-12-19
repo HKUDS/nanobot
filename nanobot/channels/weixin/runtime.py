@@ -1,12 +1,3 @@
-"""Personal WeChat (微信) channel using HTTP long-poll API.
-
-Uses the ilinkai.weixin.qq.com API for personal WeChat messaging.
-No WebSocket, no local WeChat client needed — just HTTP requests with a
-bot token obtained via QR code login.
-
-Protocol aligned with ``@tencent-weixin/openclaw-weixin`` v2.4.6.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -44,8 +35,6 @@ from nanobot.security.network import PinnedDNSAsyncTransport, UnsafeURLRequestEr
 from nanobot.utils.helpers import safe_filename
 from nanobot.utils.logging_bridge import redirect_lib_logging
 
-# Protocol constants (from openclaw-weixin types.ts)
-
 ITEM_TEXT = 1
 ITEM_IMAGE = 2
 ITEM_VOICE = 3
@@ -54,7 +43,6 @@ ITEM_VIDEO = 5
 ITEM_TOOL_CALL_START = 11
 ITEM_TOOL_CALL_RESULT = 12
 
-# MessageType  (1 = inbound from user, 2 = outbound from bot)
 MESSAGE_TYPE_BOT = 2
 
 MESSAGE_STATE_FINISH = 2
@@ -85,20 +73,17 @@ BASE_INFO: dict[str, str] = {
     "bot_agent": f"nanobot/{__version__} (python)",
 }
 
-# Business error codes observed in the public iLink protocol.
 ERRCODE_CONTEXT_RESTRICTED = -2
 ERRCODE_INVALID_ARGUMENT = -3
 ERRCODE_STALE_TOKEN = -14
 WEIXIN_AUTH_EXPIRED_MESSAGE = "WeChat login expired. Scan again to reconnect."
 _REPLACED_CONFIG_TOKEN_HASH_KEY = "replaced_config_token_sha256"
 
-# iLink context_token is observed to expire server-side after ~90-160s of
-# agent inactivity (openclaw/openclaw#61174). Proactively refresh before
-# sending if the cached token is older than this threshold.
+# iLink context tokens can expire after 90–160 idle seconds, silently losing replies
+# on long turns (openclaw/openclaw#61174).
 CONTEXT_TOKEN_MAX_AGE_S = 60
 
 
-# Retry constants (matching the reference plugin's monitor.ts)
 MAX_CONSECUTIVE_FAILURES = 3
 BACKOFF_DELAY_S = 30
 RETRY_DELAY_S = 2
@@ -110,7 +95,6 @@ TYPING_KEEPALIVE_INTERVAL_S = 5
 CONFIG_CACHE_INITIAL_RETRY_S = 2
 CONFIG_CACHE_MAX_RETRY_S = 60 * 60
 
-# Default long-poll timeout; overridden by server via longpolling_timeout_ms.
 DEFAULT_LONG_POLL_TIMEOUT_S = 35
 DEFAULT_API_TIMEOUT_S = 15
 DEFAULT_CONFIG_TIMEOUT_S = 10
@@ -118,7 +102,6 @@ QR_POLL_TIMEOUT_S = 60
 MAX_DEFERRED_MESSAGES_PER_CHAT = 3
 _RETRYABLE_HTTP_STATUS_CODES = {408, 425, 429}
 
-# Media-type codes for getuploadurl  (1=image, 2=video, 3=file, 4=voice)
 UPLOAD_MEDIA_IMAGE = 1
 UPLOAD_MEDIA_VIDEO = 2
 UPLOAD_MEDIA_FILE = 3
@@ -136,18 +119,15 @@ def _has_downloadable_media_locator(media: dict[str, Any] | None) -> bool:
 
 
 def sanitize_weixin_markdown(content: str) -> str:
-    """Remove constructs known to render badly in the WeChat iLink client."""
     if not content:
         return content
 
-    # Keep complete fenced and inline code regions byte-for-byte. WeChat treats
-    # a bare angle bracket in normal text as markup and may hide everything
-    # after it, so use full-width forms outside code.
     code_pattern = re.compile(r"(```[\s\S]*?```|`[^`\n]*`)")
     parts = code_pattern.split(content)
     for index in range(0, len(parts), 2):
         text = parts[index]
         text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)
+        # Outside code, WeChat can hide everything after a bare angle bracket as markup.
         text = text.replace("<", "＜").replace(">", "＞")
         text = text.replace("~~", "")
         text = re.sub(r"(?m)^#{5,6}\s+", "", text)
@@ -159,7 +139,6 @@ def split_weixin_message(
     content: str,
     max_len: int = WEIXIN_MAX_MESSAGE_LEN,
 ) -> list[str]:
-    """Split sanitized text while balancing fenced code blocks per message."""
     content = sanitize_weixin_markdown(content).strip()
     if not content:
         return []
@@ -205,23 +184,17 @@ class WeixinConfig(Base):
     base_url: str = "https://ilinkai.weixin.qq.com"
     cdn_base_url: str = "https://novac2c.cdn.weixin.qq.com/c2c"
     route_tag: str | int | None = None
-    token: str = ""  # Manually set token, or obtained via QR login
-    state_dir: str = ""  # Defaults to weixin/ in the active instance's data directory.
+    token: str = ""
+    state_dir: str = ""
     poll_timeout: int = DEFAULT_LONG_POLL_TIMEOUT_S
-    # Extra progress messages consume the same undocumented iLink send quota as
-    # final replies. Keep them off unless an operator explicitly opts in.
+    # Progress, hints and streamed blocks all consume the final reply's iLink quota.
     send_progress: bool = False
     send_tool_hints: bool = False
     reply_progress_messages: bool = False
     reply_progress_max_messages: int = Field(default=2, ge=0, le=4)
     context_message_budget: int = Field(default=8, ge=1, le=10)
-    # Default on: use the LLM streaming API even when block_streaming is off
-    # and visible delivery waits for stream end. This avoids upstream Anthropic
-    # relays that drop tool_use id/name/input on the non-streaming Messages path (a common third-party
-    # relay bug). Set to false only if a relay's streaming/SSE path is broken.
+    # Some Anthropic relays omit tool_use IDs, names or inputs on non-streaming Messages requests.
     streaming: bool = True
-    # Optional user-visible block streaming. Disabled by default because every
-    # block is a separate iLink message and consumes the context send budget.
     block_streaming: bool = False
     block_streaming_min_chars: int = Field(default=1200, ge=200, le=1800)
     block_streaming_max_messages: int = Field(default=3, ge=1, le=4)
@@ -235,8 +208,6 @@ class WeixinConfig(Base):
 
 
 class WeixinAPIError(RuntimeError):
-    """A parsed WeChat API failure with an explicit retry contract."""
-
     def __init__(
         self,
         endpoint: str,
@@ -259,11 +230,11 @@ class WeixinAPIError(RuntimeError):
 
 
 class WeixinQuotaError(WeixinAPIError):
-    """The current context token cannot send more messages right now."""
+    pass
 
 
 class WeixinAuthError(WeixinAPIError):
-    """The persisted bot token is stale and interactive login is required."""
+    pass
 
 
 @dataclass(slots=True)
@@ -288,14 +259,6 @@ _SEND_OPTIONS: ContextVar[_SendOptions | None] = ContextVar(
 
 
 class WeixinChannel(BaseChannel):
-    """
-    Personal WeChat channel using HTTP long-poll.
-
-    Connects to ilinkai.weixin.qq.com API to receive and send personal
-    WeChat messages. Authentication is via QR code login which produces
-    a bot token.
-    """
-
     name = "weixin"
     display_name = "WeChat"
     send_progress = False
@@ -325,9 +288,6 @@ class WeixinChannel(BaseChannel):
         self._typing_tickets: dict[str, dict[str, Any]] = {}
         self._context_token_at: dict[str, float] = {}
         self._pending_tool_hints: dict[str, list[str]] = {}
-        # Buffers streamed content deltas per chat. WeChat iLink has no native
-        # incremental delivery. Optional block streaming sends bounded messages
-        # while deltas arrive; stream end flushes the remaining buffered reply.
         self._stream_buffers: dict[str, list[str]] = {}
         self._stream_sent_counts: dict[str, int] = {}
         self._stream_live_disabled: set[str] = set()
@@ -356,7 +316,6 @@ class WeixinChannel(BaseChannel):
 
     @staticmethod
     def _new_http_client(timeout: httpx.Timeout) -> httpx.AsyncClient:
-        """Create a direct-route client shared by login, connect, and polling."""
         return httpx.AsyncClient(
             timeout=timeout,
             follow_redirects=False,
@@ -365,7 +324,6 @@ class WeixinChannel(BaseChannel):
 
     @staticmethod
     def _new_media_http_client() -> httpx.AsyncClient:
-        """Create an SSRF-guarded, direct-route client for CDN media transfers."""
         return httpx.AsyncClient(
             timeout=httpx.Timeout(60.0, connect=30.0),
             follow_redirects=False,
@@ -464,8 +422,6 @@ class WeixinChannel(BaseChannel):
                     and persisted_token != self._token
                     and not configured_token_is_authoritative
                 ):
-                    # A concurrent QR login may have committed a newer token.
-                    # Never let an older runtime snapshot overwrite it.
                     return
             data = {
                 "token": self._token,
@@ -481,8 +437,6 @@ class WeixinChannel(BaseChannel):
     def _commit_account(self, *, token: str, base_url: str) -> None:
         self._token = token
         self._auth_required = False
-        # A successful QR scan replaces only the configured token it was started
-        # against. A later manual token edit must become authoritative again.
         self._replaced_config_token_hash = (
             self._token_fingerprint(self.config.token)
             if self.config.token and self.config.token != token
@@ -491,17 +445,10 @@ class WeixinChannel(BaseChannel):
         if base_url:
             self.config.base_url = base_url
         self._save_state(force=True)
+        # With only account.json updated, enabling in the WebUI can overwrite the new token.
         self._persist_connect_credentials(token=token, base_url=base_url)
 
     def _persist_connect_credentials(self, *, token: str, base_url: str) -> None:
-        """Write the QR-login token and base_url back to config.json.
-
-        The connect flow saves account state to ``account.json`` (via
-        ``_save_state``), but the WebUI's post-connect ``enable`` step calls
-        ``set_channel_config_enabled`` which reads config.json. Without
-        persisting the token here, that step would overwrite it with the
-        default empty value, losing the freshly obtained credential.
-        """
         from nanobot.config.loader import get_config_path, load_config, save_config
 
         try:
@@ -521,15 +468,9 @@ class WeixinChannel(BaseChannel):
         except Exception:
             self.logger.exception("Failed to persist WeChat credentials to config.json")
 
-    # HTTP helpers  (matches api.ts buildHeaders / apiFetch)
-
     @staticmethod
     def _random_wechat_uin() -> str:
-        """X-WECHAT-UIN: random uint32 → decimal string → base64.
-
-        Matches the reference plugin's ``randomWechatUin()`` in api.ts.
-        Generated fresh for **every** request (same as reference).
-        """
+        # openclaw-weixin v2.4.6 api.ts encodes decimal digits, not the four random bytes.
         uint32 = int.from_bytes(os.urandom(4), "big")
         return base64.b64encode(str(uint32).encode()).decode()
 
@@ -713,8 +654,6 @@ class WeixinChannel(BaseChannel):
             headers=self._make_headers(auth=auth),
         )
 
-    # QR Code Login  (matches login-qr.ts)
-
     def _local_token_list(self) -> list[str]:
         candidates = [self._token, self.config.token]
         state_file = self._get_state_dir() / "account.json"
@@ -885,20 +824,16 @@ class WeixinChannel(BaseChannel):
 
     @property
     def connect_base_url(self) -> str:
-        """Base URL currently selected for the interactive connection flow."""
         return self.config.base_url
 
     def connect_reset_pending_credentials(self) -> None:
-        """Clear only in-memory credentials while a replacement QR login is pending."""
         self._token = ""
         self._get_updates_buf = ""
 
     def connect_load_state(self) -> bool:
-        """Load an existing account for the interactive connection flow."""
         return self._load_state()
 
     def connect_open_client(self) -> None:
-        """Open the short-lived HTTP client used by WebUI QR login."""
         self._client = self._new_http_client(httpx.Timeout(60, connect=30))
         self._running = True
 
@@ -949,7 +884,6 @@ class WeixinChannel(BaseChannel):
 
 
     async def login(self, force: bool = False) -> bool:
-        """Perform QR code login and save token. Returns True on success."""
         if force:
             self._token = ""
             self._get_updates_buf = ""
@@ -957,7 +891,7 @@ class WeixinChannel(BaseChannel):
             return True
 
         self._client = self._new_http_client(httpx.Timeout(60, connect=30))
-        self._running = True  # Enable polling loop in _qr_login()
+        self._running = True
         try:
             return await self._qr_login(force=force)
         finally:
@@ -998,7 +932,6 @@ class WeixinChannel(BaseChannel):
                     break
                 raise
             except httpx.TimeoutException:
-                # Normal for long-poll, just retry
                 continue
             except WeixinAuthError:
                 self._running = False
@@ -1048,8 +981,6 @@ class WeixinChannel(BaseChannel):
         except Exception as exc:
             self.logger.warning("WeChat notify{} failed (ignored): {}", action, exc)
 
-    # Polling  (matches monitor.ts monitorWeixinProvider)
-
     def _assert_session_active(self) -> None:
         if self._auth_required:
             raise WeixinAuthError(
@@ -1095,7 +1026,6 @@ class WeixinChannel(BaseChannel):
                 ),
             ) from None
 
-        # Honour server-suggested poll timeout (monitor.ts:102-105)
         server_timeout_ms = data.get("longpolling_timeout_ms")
         if server_timeout_ms and server_timeout_ms > 0:
             self._next_poll_timeout_s = max(server_timeout_ms // 1000, 5)
@@ -1105,15 +1035,12 @@ class WeixinChannel(BaseChannel):
             self._get_updates_buf = new_buf
             self._save_state()
 
-        # Process messages (WeixinMessage[] from types.ts)
         msgs = cast(list[dict[str, Any]], data.get("msgs", []) or [])
         for msg in msgs:
             try:
                 await self._process_message(msg)
             except Exception:
                 self.logger.exception("Failed to process WeChat message")
-
-    # Inbound message processing  (matches inbound.ts + process-message.ts)
 
     async def _process_message(self, msg: dict[str, Any]) -> None:
         if msg.get("message_type") == MESSAGE_TYPE_BOT:
@@ -1177,7 +1104,6 @@ class WeixinChannel(BaseChannel):
                     self._context_token_at.pop(from_user_id, None)
             return
 
-        # Cache context_token (required for all replies — inbound.ts:23-27)
         if ctx_token:
             previous_token = self._context_tokens.get(from_user_id, "")
             self._context_tokens[from_user_id] = ctx_token
@@ -1187,7 +1113,6 @@ class WeixinChannel(BaseChannel):
             self._save_state()
             await self._retry_deferred_messages(from_user_id)
 
-        # Parse item_list (WeixinMessage.item_list — types.ts:161)
         item_list = cast(list[dict[str, Any]], msg.get("item_list") or [])
         content_parts: list[str] = []
         media_paths: list[str] = []
@@ -1200,7 +1125,6 @@ class WeixinChannel(BaseChannel):
                 text_item = cast(dict[str, Any], item.get("text_item") or {})
                 text = cast(str, text_item.get("text", ""))
                 if text:
-                    # Handle quoted/ref messages (inbound.ts:86-98)
                     ref = cast(dict[str, Any] | None, item.get("ref_msg"))
                     if ref:
                         ref_item = cast(
@@ -1246,7 +1170,6 @@ class WeixinChannel(BaseChannel):
 
             elif item_type == ITEM_VOICE:
                 voice_item = cast(dict[str, Any], item.get("voice_item") or {})
-                # Voice-to-text provided by WeChat (inbound.ts:101-103)
                 voice_text = cast(str, voice_item.get("text", ""))
                 if voice_text:
                     content_parts.append(f"[voice] {voice_text}")
@@ -1291,9 +1214,6 @@ class WeixinChannel(BaseChannel):
                 else:
                     content_parts.append("[video]")
 
-        # Fallback: when no top-level media was downloaded, try quoted/referenced media.
-        # This aligns with the reference plugin behavior that checks ref_msg.message_item
-        # when main item_list has no downloadable media.
         if not media_paths and not has_top_level_downloadable_media:
             ref_media_item: dict[str, Any] | None = None
             for item in item_list:
@@ -1370,8 +1290,6 @@ class WeixinChannel(BaseChannel):
             metadata={"message_id": msg_id},
         )
 
-    # Media download  (matches media-download.ts + pic-decrypt.ts)
-
     async def _download_media_item(
         self,
         typed_item: dict[str, Any],
@@ -1386,22 +1304,16 @@ class WeixinChannel(BaseChannel):
             if not encrypt_query_param and not full_url:
                 return None
 
-            # Resolve AES key (media-download.ts:43-45, pic-decrypt.ts:40-52)
-            # image_item.aeskey is a raw hex string (16 bytes as 32 hex chars).
-            # media.aes_key is always base64-encoded.
-            # For images, prefer image_item.aeskey; for others use media.aes_key.
             raw_aeskey_hex = cast(str, typed_item.get("aeskey", ""))
             media_aes_key_b64 = cast(str, media.get("aes_key", ""))
 
             aes_key_b64: str = ""
             if raw_aeskey_hex:
-                # Convert hex → raw bytes → base64 (matches media-download.ts:43-44)
                 aes_key_b64 = base64.b64encode(bytes.fromhex(raw_aeskey_hex)).decode()
             elif media_aes_key_b64:
                 aes_key_b64 = media_aes_key_b64
 
-            # Reference protocol behavior: VOICE/FILE/VIDEO require aes_key;
-            # only IMAGE may be downloaded as plain bytes when key is missing.
+            # Only images may arrive unencrypted in iLink (openclaw-weixin media-download.ts).
             if media_type != "image" and not aes_key_b64:
                 return None
 
@@ -1492,8 +1404,6 @@ class WeixinChannel(BaseChannel):
         except Exception:
             self.logger.exception("Error downloading media")
             return None
-
-    # Outbound  (matches send.ts buildTextMessageReq + sendMessageWeixin)
 
     @staticmethod
     def _delivery_id(msg: OutboundMessage) -> str:
@@ -1667,12 +1577,6 @@ class WeixinChannel(BaseChannel):
     async def _refresh_context_token_if_stale(
         self, chat_id: str, context_token: str
     ) -> str:
-        """Return a fresh context_token if the cached one is too old.
-
-        iLink context_token expires server-side after a short idle period
-        (empirically ~90s). Proactively refreshing before sending prevents
-        silent message loss on long agent turns or cron pushes.
-        """
         if not context_token:
             return context_token
 
@@ -1725,12 +1629,6 @@ class WeixinChannel(BaseChannel):
         return context_token
 
     async def _flush_tool_hints(self, chat_id: str) -> None:
-        """Send any buffered tool hints for *chat_id* as a single message.
-
-        Tool hints are coalesced to reduce message count and avoid hitting the
-        WeChat iLink rate limit (~7 msgs / 5 min).  Failures are logged but
-        not raised so that the main message send is never blocked.
-        """
         hints = self._pending_tool_hints.pop(chat_id, None)
         if not hints:
             return
@@ -1899,8 +1797,6 @@ class WeixinChannel(BaseChannel):
             self._delivery_states.pop(delivery_id, None)
             return
 
-        # Buffer tool hints to coalesce consecutive ones and avoid burning
-        # WeChat iLink's undocumented per-context message quota.
         if progress_event and progress_event.tool_hint:
             if not self.send_tool_hints:
                 self._delivery_states.pop(delivery_id, None)
@@ -1914,8 +1810,6 @@ class WeixinChannel(BaseChannel):
             self._delivery_states.pop(delivery_id, None)
             return
 
-        # Reasoning deltas are invisible in WeChat (there is no reasoning
-        # UI).  Skip them entirely — do not send and do not flush buffer.
         if progress_event and (progress_event.reasoning_delta or progress_event.reasoning):
             self.logger.debug(
                 "Dropped invisible reasoning delta for {}", msg.chat_id
@@ -1925,8 +1819,6 @@ class WeixinChannel(BaseChannel):
 
         content = msg.content.strip()
 
-        # Empty progress messages (e.g. after_iteration tool_events) must
-        # NOT act as separators — they have no visible content.
         if is_progress and not content and not (msg.media or []):
             self.logger.debug(
                 "Skipped empty progress message for {} (no visible content)",
@@ -1941,8 +1833,6 @@ class WeixinChannel(BaseChannel):
         completed = False
 
         try:
-            # Flush buffered legacy hints before visible content. Structured
-            # progress messages bypass this text path entirely.
             await self._flush_tool_hints(msg.chat_id)
 
             if not is_progress:
@@ -1994,9 +1884,6 @@ class WeixinChannel(BaseChannel):
                     )
                     delivery_state.completed_parts.add(media_part)
                 except (httpx.TimeoutException, httpx.TransportError):
-                    # Network/transport errors: do NOT fall back to text —
-                    # the text send would also likely fail, and the outer
-                    # except will re-raise so ChannelManager retries properly.
                     self.logger.opt(exception=True).warning(
                         "Network error sending media {}",
                         media_path,
@@ -2018,7 +1905,6 @@ class WeixinChannel(BaseChannel):
                             media_path,
                         )
                         raise
-                    # 4xx client errors are NOT retryable — fall back to text.
                     filename = Path(media_path).name
                     self.logger.exception("Failed to send media {}", media_path)
                     fallback_part = f"{media_part}:fallback"
@@ -2048,8 +1934,6 @@ class WeixinChannel(BaseChannel):
                     )
                     delivery_state.completed_parts.add(media_part)
                 except Exception:
-                    # Non-network errors (format, file-not-found, etc.):
-                    # notify the user via text fallback.
                     filename = Path(media_path).name
                     self.logger.exception("Failed to send media {}", media_path)
                     fallback_part = f"{media_part}:fallback"
@@ -2077,8 +1961,6 @@ class WeixinChannel(BaseChannel):
             completed = True
         except WeixinQuotaError as error:
             if msg.delivery_id is not None:
-                # The durable outbox owns scheduled results. Do not also retain
-                # one in the channel's independently replayed, volatile queue.
                 if not delivery_state.completed_parts:
                     raise ChannelNotReadyError("WeChat needs a fresh inbound context") from error
                 raise
@@ -2122,23 +2004,11 @@ class WeixinChannel(BaseChannel):
         resuming: bool = False,
         merge_next: bool = False,
     ) -> None:
-        """Deliver a streamed reply to WeChat.
-
-        WeChat iLink has no native incremental delivery. Optional block streaming
-        sends bounded messages while deltas arrive; stream end flushes the
-        remaining reply. The manager skips the final ``StreamedResponseEvent``
-        to avoid duplicate delivery. Reasoning deltas are dropped.
-        """
         buffer_key = stream_id or chat_id
         if stream_end and merge_next:
             if delta:
                 self._stream_buffers.setdefault(buffer_key, []).append(delta)
             return
-        # Accumulate intermediate deltas. The stream_end message's own content
-        # (present when the manager coalesces deltas into the end message) is
-        # folded into `full` below instead of appended here, so a send retry
-        # recomputes the same `full` from an unchanged buffer rather than
-        # double-counting that delta.
         if delta and not stream_end:
             previous_parts = list(self._stream_buffers.get(buffer_key, []))
             self._stream_buffers.setdefault(buffer_key, []).append(delta)
@@ -2151,9 +2021,6 @@ class WeixinChannel(BaseChannel):
             return
         full = ("".join(self._stream_buffers.get(buffer_key, [])) + (delta or "")).strip()
         if full:
-            # Send before clearing the buffer: if the send raises, the buffer is
-            # left intact so ChannelManager._send_with_retry can re-deliver the
-            # same stream_end message instead of silently losing the reply.
             await self.send(
                 OutboundMessage(
                     channel=self.name,
@@ -2304,15 +2171,6 @@ class WeixinChannel(BaseChannel):
         media_path: str,
         context_token: str,
     ) -> None:
-        """Upload a local file to WeChat CDN and send it as a media message.
-
-        Follows the exact protocol from ``@tencent-weixin/openclaw-weixin`` v1.0.3:
-        1. Generate a random 16-byte AES key (client-side).
-        2. Call ``getuploadurl`` with file metadata + hex-encoded AES key.
-        3. AES-128-ECB encrypt the file and POST to CDN (``{cdnBaseUrl}/upload``).
-        4. Read ``x-encrypted-param`` header from CDN response as the download param.
-        5. Send a ``sendmessage`` with the appropriate media item referencing the upload.
-        """
         p = Path(media_path)
         if not p.is_file():
             raise FileNotFoundError(f"Media file not found: {media_path}")
@@ -2344,8 +2202,6 @@ class WeixinChannel(BaseChannel):
         aes_key_raw = (options.aes_key_raw if options else None) or os.urandom(16)
         aes_key_hex = aes_key_raw.hex()
 
-        # Compute encrypted size: PKCS7 padding to 16-byte boundary
-        # Matches aesEcbPaddedSize: Math.ceil((size + 1) / 16) * 16
         padded_size = ((raw_size + 1 + 15) // 16) * 16
 
         file_key = (options.file_key if options else None) or os.urandom(16).hex()
@@ -2403,8 +2259,7 @@ class WeixinChannel(BaseChannel):
                 f"status={cdn_resp.status_code} headers={dict(cdn_resp.headers)}"
             )
 
-        # aes_key for CDNMedia is the hex key encoded as base64
-        # (matches: Buffer.from(uploaded.aeskey).toString("base64"))
+        # CDNMedia expects base64 of the hex text, not the raw key used for the upload.
         cdn_aes_key_b64 = base64.b64encode(aes_key_hex.encode()).decode()
 
         media_item: dict[str, Any] = {
@@ -2423,7 +2278,6 @@ class WeixinChannel(BaseChannel):
             media_item["file_name"] = p.name
             media_item["len"] = str(raw_size)
 
-        # Send each media item as its own message (matching reference plugin)
         client_id = (options.client_id if options else None) or f"nanobot-{uuid.uuid4().hex[:12]}"
         run_id = options.run_id if options else ""
         item_list: list[dict[str, Any]] = [
@@ -2454,20 +2308,9 @@ class WeixinChannel(BaseChannel):
         self._record_context_send(context_token)
 
 
-# AES-128-ECB encryption / decryption  (matches pic-decrypt.ts / aes-ecb.ts)
-
-
 def _parse_aes_key(aes_key_b64: str) -> bytes:
-    """Parse a base64-encoded AES key, handling both encodings seen in the wild.
-
-    From ``pic-decrypt.ts parseAesKey``:
-
-    * ``base64(raw 16 bytes)``            → images (media.aes_key)
-    * ``base64(hex string of 16 bytes)``  → file / voice / video
-
-    In the second case base64-decoding yields 32 ASCII hex chars which must
-    then be parsed as hex to recover the actual 16-byte key.
-    """
+    # After base64 decoding, image keys can be raw bytes while file, voice and video keys
+    # can still be ASCII hex (openclaw-weixin pic-decrypt.ts, parseAesKey).
     decoded = base64.b64decode(aes_key_b64)
     if len(decoded) == 16:
         return decoded
@@ -2485,7 +2328,6 @@ def _encrypt_aes_ecb(data: bytes, aes_key_b64: str) -> bytes:
         logger.warning("Failed to parse AES key for encryption, sending raw: {}", e)
         return data
 
-    # PKCS7 padding
     pad_len = 16 - len(data) % 16
     padded = data + bytes([pad_len] * pad_len)
 

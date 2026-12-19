@@ -13,15 +13,11 @@ from nanobot.webui.goal_state import goal_state_ws_blob
 
 
 class SessionMetadataReader(Protocol):
-    """Narrow persisted-session dependency used by WebUI projections."""
-
     @property
     def state(self) -> SessionState: ...
 
 
 class WebUISessionProjection:
-    """Project session metadata for WebUI clients."""
-
     def __init__(
         self,
         sessions: SessionMetadataReader | None,
@@ -32,7 +28,6 @@ class WebUISessionProjection:
         self._log = log
 
     async def attach_fields(self, session_key: str) -> dict[str, Any]:
-        """Return the session runtime facts sent with an attach handshake."""
         if self._sessions is None:
             return {}
         snapshot = await self._sessions.state.read_metadata(session_key)
@@ -60,7 +55,6 @@ class WebUISessionProjection:
         return fields
 
     async def hydration_events(self, session_key: str, chat_id: str) -> tuple[dict[str, Any], ...]:
-        """Return reconnect events for durable and same-process session state."""
         events: list[dict[str, Any]] = []
         goal_state = await self.persisted_goal_state(session_key)
         if goal_state is not None:
@@ -86,7 +80,6 @@ class WebUISessionProjection:
         return tuple(events)
 
     async def persisted_goal_state(self, session_key: str) -> dict[str, Any] | None:
-        """Return the persisted goal snapshot, including an inactive state on reconnect."""
         if self._sessions is None:
             return None
         snapshot = await self._sessions.state.read_metadata(session_key)
@@ -98,5 +91,4 @@ class WebUISessionProjection:
 
     @staticmethod
     def active_turn_status(chat_id: str) -> tuple[float, str | None] | None:
-        """Return same-process running-turn state for reconnect hydration."""
         return latest_live_websocket_turn(chat_id)

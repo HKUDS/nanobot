@@ -7,7 +7,6 @@ from nanobot.execution.files import WritableFile
 
 
 def test_apply_patch_add_replace_line_endings_and_chaining(tmp_path):
-    # 1. Replace preserves final newline style (none, LF, CRLF)
     for idx, ending in enumerate([b"", b"\n", b"\r\n"]):
         case_dir = tmp_path / f"ending_{idx}"
         case_dir.mkdir()
@@ -22,7 +21,6 @@ def test_apply_patch_add_replace_line_endings_and_chaining(tmp_path):
         assert "update calc.py" in result
         assert target.read_bytes() == header + b"    return a - b" + ending
 
-    # 2. Add new file, preserve trailing blank lines, and append to existing file
     add_dir = tmp_path / "add_ops"
     add_dir.mkdir()
     tool = ApplyPatchTool(workspace=add_dir)
@@ -45,7 +43,6 @@ def test_apply_patch_add_replace_line_endings_and_chaining(tmp_path):
         "import logging\n\nlogger = logging.getLogger(__name__)\ndef debug(msg):\n    logger.debug(msg)\n"
     )
 
-    # 3. Add separates existing file without final newline (with/without leading newline, and CRLF)
     for idx, new_text in enumerate(["beta", "\nbeta"]):
         case_dir = tmp_path / f"sep_{idx}"
         case_dir.mkdir()
@@ -67,7 +64,6 @@ def test_apply_patch_add_replace_line_endings_and_chaining(tmp_path):
     assert "update notes.txt" in res_crlf
     assert crlf_target.read_bytes() == b"alpha\r\nbravo\r\ncharlie\r\n"
 
-    # 4. Chained replace sees text added by an earlier edit in the same batch
     for idx, original in enumerate([None, b"", b"alpha\r\nbravo"]):
         case_dir = tmp_path / f"chain_{idx}"
         case_dir.mkdir()
@@ -83,7 +79,6 @@ def test_apply_patch_add_replace_line_endings_and_chaining(tmp_path):
         assert f"{'add' if original is None else 'update'} notes.txt" in result
         assert target.read_bytes() == (b"alpha\r\nbravo\r\ndelta\r\n" if original else b"delta\n")
 
-    # 5. Batch edit across multiple files
     batch_dir = tmp_path / "batch"
     batch_dir.mkdir()
     a = batch_dir / "a.py"
@@ -103,7 +98,6 @@ def test_apply_patch_add_replace_line_endings_and_chaining(tmp_path):
 def test_apply_patch_validation_dry_run_and_error_handling(tmp_path):
     tool = ApplyPatchTool(workspace=tmp_path)
 
-    # 1. Rejects unknown delete action without modifying file
     utils = tmp_path / "utils.py"
     utils.write_text("def unused():\n    pass\ndef used():\n    return 1\n")
     res_del = asyncio.run(tool.execute(edits=[{
@@ -112,7 +106,6 @@ def test_apply_patch_validation_dry_run_and_error_handling(tmp_path):
     assert "unknown action: delete" in res_del
     assert utils.read_text() == "def unused():\n    pass\ndef used():\n    return 1\n"
 
-    # 2. Rejects ambiguous old_text without modifying file
     repeated = tmp_path / "repeated.txt"
     repeated.write_text("target\nmiddle\ntarget\n")
     res_amb = asyncio.run(tool.execute(edits=[{
@@ -121,7 +114,6 @@ def test_apply_patch_validation_dry_run_and_error_handling(tmp_path):
     assert "old_text appears multiple times" in res_amb
     assert repeated.read_text() == "target\nmiddle\ntarget\n"
 
-    # 3. Dry run validates without writing
     dry = tmp_path / "dry.txt"
     dry.write_text("before\n")
     res_dry = asyncio.run(tool.execute(
@@ -135,7 +127,6 @@ def test_apply_patch_validation_dry_run_and_error_handling(tmp_path):
     assert dry.read_text() == "before\n"
     assert not (tmp_path / "added.txt").exists()
 
-    # 4. Reports invalid edit shapes
     missing_path = asyncio.run(tool.execute(edits=[{"action": "add", "new_text": "x"}]))
     missing_action = asyncio.run(tool.execute(edits=[{"path": "x.txt", "new_text": "x"}]))
     non_object = asyncio.run(tool.execute(edits=["not an object"]))  # type: ignore[list-item]
@@ -143,7 +134,6 @@ def test_apply_patch_validation_dry_run_and_error_handling(tmp_path):
     assert "action required for edit: x.txt" in missing_action
     assert "each edit must be an object" in non_object
 
-    # 5. Preflight rejects missing later file without partial write
     first = tmp_path / "first.txt"
     first.write_text("before\n")
     res_missing = asyncio.run(tool.execute(edits=[
@@ -155,7 +145,6 @@ def test_apply_patch_validation_dry_run_and_error_handling(tmp_path):
 
 
 def test_apply_patch_workspace_and_directory_access_boundaries(tmp_path, monkeypatch):
-    # 1. Unrestricted allows absolute and parent paths
     u_base = tmp_path / "unrestricted"
     u_ws, u_out = u_base / "workspace", u_base / "outside"
     u_ws.mkdir(parents=True)
@@ -172,7 +161,6 @@ def test_apply_patch_workspace_and_directory_access_boundaries(tmp_path, monkeyp
     assert abs_target.read_text() == "absolute\n"
     assert parent_target.read_text() == "parent\n"
 
-    # 2. Restricted rejects absolute and parent paths outside allowed_dir
     r_base = tmp_path / "restricted"
     r_ws, r_out = r_base / "workspace", r_base / "outside"
     r_ws.mkdir(parents=True)
@@ -187,7 +175,6 @@ def test_apply_patch_workspace_and_directory_access_boundaries(tmp_path, monkeyp
     assert not (r_out / "absolute.txt").exists()
     assert not (r_out / "parent.txt").exists()
 
-    # 3. Legacy extra_allowed_dirs are read-only
     skills = r_base / "skills"
     skills.mkdir()
     skill_file = skills / "demo.md"
@@ -199,7 +186,6 @@ def test_apply_patch_workspace_and_directory_access_boundaries(tmp_path, monkeyp
     assert "outside allowed directory" in res_ro
     assert skill_file.read_text(encoding="utf-8") == "before\n"
 
-    # 4. Media directory is read-only by default
     media = r_base / "media"
     media.mkdir()
     media_file = media / "demo.md"
@@ -212,7 +198,6 @@ def test_apply_patch_workspace_and_directory_access_boundaries(tmp_path, monkeyp
     assert "outside allowed directory" in res_media
     assert media_file.read_text(encoding="utf-8") == "before\n"
 
-    # 5. Explicit extra_write_allowed_dirs permits writes while restricted
     writable = r_base / "writable"
     writable.mkdir()
     writable_target = writable / "allowed.txt"

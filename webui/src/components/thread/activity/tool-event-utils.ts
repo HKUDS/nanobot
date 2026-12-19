@@ -124,7 +124,6 @@ export function formatBrandName(name: string): string {
     .join(" ") || name;
 }
 
-/** Split `mcp_<server>_<tool>` preferring the longest matching catalog server prefix. */
 export function splitMcpToolName(
   toolName: string,
   presets: Map<string, McpServer>,

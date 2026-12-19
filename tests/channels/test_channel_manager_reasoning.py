@@ -1,18 +1,3 @@
-"""Tests for ChannelManager routing of model reasoning content.
-
-Reasoning is delivered through plugin streaming primitives
-(``send_reasoning_delta`` / ``send_reasoning_end``) so each channel
-controls in-place rendering — mirroring the existing answer ``send_delta``
-/ ``stream_end`` pair. The manager forwards reasoning frames only to
-channels that opt in via ``channel.show_reasoning``; plugins without a
-low-emphasis UI primitive keep the base no-op and the content silently
-drops at dispatch.
-
-One-shot reasoning frames are represented as typed progress events and
-``BaseChannel.send_reasoning`` expands them to a single delta + end pair so
-plugins only implement the streaming primitives.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -265,7 +250,6 @@ async def test_base_channel_file_edit_events_are_noop_safe():
 
 
 async def _dispatch_through_final(manager: ChannelManager) -> OutboundMessage:
-    """A same-destination send acknowledges completion of earlier callbacks."""
     final = OutboundMessage(channel="mock", chat_id="c1", content="Final")
     delivered = asyncio.Event()
 

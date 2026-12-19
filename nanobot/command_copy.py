@@ -1,5 +1,3 @@
-"""Localized plain text shared by command receipts and native channel surfaces."""
-
 import json
 import os
 import re

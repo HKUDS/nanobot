@@ -146,7 +146,6 @@ def webui(
             raise typer.BadParameter("This home is running on different ports. Stop its gateway first.")
 
     if instance.home is not None:
-        # Two first opens must share one config/secret as well as one gateway.
         setup_lock = home_setup_lock(runtime)
         setup_lock.acquire()
         ctx.call_on_close(setup_lock.release)
@@ -207,7 +206,6 @@ def webui(
         raise typer.Exit(1)
 
     def ensure_shared_gateway(*, client_lease: GatewayClientLease) -> None:
-        """Start or refresh the one managed gateway shared by local clients."""
         result = client_lease.ensure_on_demand_gateway(start_options)
         restart_attempted = False
         if not result.ok and result.message == "gateway_already_running" and changed_webui:
@@ -236,7 +234,6 @@ def webui(
     else:
         import os
 
-        # Legacy selectors support attaching to a gateway without local runtime state.
         expected_instance_id = hashlib.sha256(
             os.fsencode(instance.paths.state_path.resolve())
         ).hexdigest()
@@ -274,7 +271,6 @@ def webui(
         if changed_webui and status.running:
             result = runtime.restart(start_options, timeout_s=20)
             if result.ok:
-                # Restart retains the old lifetime; detached launch promotes it.
                 result = runtime.start_background(start_options)
         else:
             result = runtime.start_background(start_options)

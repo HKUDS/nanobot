@@ -43,7 +43,6 @@ class _FakeClient:
 
 
 def _make_channel_with_local_file(suffix: str = ".png", content: bytes = b"\x89PNG\r\n"):
-    """Create a QQChannel with a fake client and a temp file for media."""
     channel = QQChannel(
         QQConfig(app_id="app", secret="secret", allow_from=["*"]),
         MessageBus(),
@@ -59,7 +58,6 @@ def _make_channel_with_local_file(suffix: str = ".png", content: bytes = b"\x89P
 
 @pytest.mark.asyncio
 async def test_inbound_routing_and_is_dm_flags() -> None:
-    # Group message routes to group_openid on the bus
     channel = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["user1"]), MessageBus())
     await channel._on_message(
         SimpleNamespace(
@@ -72,7 +70,6 @@ async def test_inbound_routing_and_is_dm_flags() -> None:
     assert msg.sender_id == "user1"
     assert msg.chat_id == "group123"
 
-    # C2C passes is_dm=True; group passes is_dm=False
     for is_group, data, expected_chat, expected_dm in (
         (
             False,
@@ -101,7 +98,6 @@ async def test_inbound_routing_and_is_dm_flags() -> None:
 
 @pytest.mark.asyncio
 async def test_outbound_text_and_markdown_routing() -> None:
-    # Plain-text group send
     ch_group = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["*"]), MessageBus())
     ch_group._client = _FakeClient()
     ch_group._chat_type_cache["group123"] = "group"
@@ -111,7 +107,6 @@ async def test_outbound_text_and_markdown_routing() -> None:
     }]
     assert not ch_group._client.api.c2c_calls
 
-    # Plain-text C2C send
     ch_c2c = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["*"]), MessageBus())
     ch_c2c._client = _FakeClient()
     await ch_c2c.send(OutboundMessage(channel="qq", chat_id="user123", content="hello", metadata={"message_id": "msg1"}))
@@ -120,7 +115,6 @@ async def test_outbound_text_and_markdown_routing() -> None:
     }]
     assert not ch_c2c._client.api.group_calls
 
-    # Markdown group send when msg_format="markdown"
     ch_md = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["*"], msg_format="markdown"), MessageBus())
     ch_md._client = _FakeClient()
     ch_md._chat_type_cache["group123"] = "group"
@@ -262,16 +256,13 @@ async def test_read_media_bytes_blocks_redirect_ssrf_dns_rebind_and_oversize(
     channel = QQChannel(QQConfig(app_id="app", secret="secret"), MessageBus())
     try:
         async with secret_server, redir_server, big_server:
-            # 1. Public URL redirecting 302 -> loopback secret server must be blocked
             assert await channel._read_media_bytes(f"http://public.example:{redir_port}/redir.txt") == (None, None)
             assert secret_requests == []
 
-            # 2. DNS-rebinding host must never connect to loopback
             assert await channel._read_media_bytes(f"http://rebind.example:{secret_port}/secret") == (None, None)
             assert secret_requests == []
             assert ("127.0.0.1", secret_port) not in connections
 
-            # 3. Oversized response stream must abort and return (None, None)
             assert await channel._read_media_bytes(f"http://public.example:{big_port}/huge.bin") == (None, None)
             assert chunks_sent >= 1
     finally:
@@ -312,18 +303,16 @@ async def test_send_remote_attachment_preserves_caption(tmp_path, monkeypatch) -
     assert calls[-1]["content"] == "caption"
     assert requests == ["/photo.png"]
 
-    # A tool-only exception does not grant the channel access to a non-public CDN.
     ip = "192.0.2.1"
     monkeypatch.setattr("nanobot.security.network._allowed_networks", [ipaddress.ip_network(ip)])
     await channel.send(msg)
     assert [c["content"] for c in calls[-2:]] == ["[Attachment send failed: photo.png]", "caption"]
     assert requests == ["/photo.png"]
 
-    # A stalled CDN must release the send slot without dropping the caption.
     ip = "93.184.216.34"
     stalled = True
     monkeypatch.setattr(qq, "QQ_REMOTE_MEDIA_TIMEOUT_S", 0.05)
-    async with asyncio.timeout(5):  # Bound the test if the production deadline regresses.
+    async with asyncio.timeout(5):
         await channel.send(msg)
     assert [c["content"] for c in calls[-2:]] == ["[Attachment send failed: photo.png]", "caption"]
     assert len(calls) == 6
@@ -359,14 +348,12 @@ async def test_send_media_error_propagation_and_fallback() -> None:
         result = await channel._send_media(chat_id="user1", media_ref=tmp_path, msg_id="msg1", is_group=False)
         assert result is False, type(exc)
 
-    # send() sends fallback text on API ServerError
     ch_fb, tmp_path = _make_channel_with_local_file()
     ch_fb._client.api._http = SimpleNamespace(request=AsyncMock(side_effect=ServerError("internal server error")))
     await ch_fb.send(OutboundMessage(channel="qq", chat_id="user1", content="", media=[tmp_path], metadata={"message_id": "msg1"}))
     assert len(ch_fb._client.api.c2c_calls) == 1
     assert "Attachment send failed" in ch_fb._client.api.c2c_calls[0]["content"]
 
-    # send() propagates network error without fallback
     ch_net, tmp_path2 = _make_channel_with_local_file()
     ch_net._client.api._http = SimpleNamespace(request=AsyncMock(side_effect=aiohttp.ServerDisconnectedError("connection lost")))
     with pytest.raises(aiohttp.ServerDisconnectedError):

@@ -41,14 +41,11 @@ class WhatsAppConnectSession:
 
 
 class WhatsAppConnectStore:
-    """In-memory WhatsApp linked-device sessions for the WebUI."""
-
     def __init__(self) -> None:
         self._sessions: dict[str, WhatsAppConnectSession] = {}
 
     @property
     def has_pending_work(self) -> bool:
-        """Keep login/native workers owned until completion or confirmed cleanup."""
         return any(
             session.finalize_task is None
             or not session.finalize_task.done()
@@ -148,7 +145,6 @@ class WhatsAppConnectStore:
                 "message": "This WhatsApp login has expired. Start again.",
             }
         if session.discard_task is not None:
-            # A concurrent poll must not promote a login being cancelled.
             return await self.cancel(session_id)
         if not session.result.done():
             return self._pending_payload(session)
@@ -161,8 +157,6 @@ class WhatsAppConnectStore:
             )
             session.finalize_task = finalize_task
         if not finalize_task.done():
-            # Finish fast clients in this request without letting native shutdown
-            # block the polling response path.
             await asyncio.wait({finalize_task}, timeout=_FINALIZE_POLL_WAIT_SECONDS)
         if session.discard_task is not None:
             return await self.cancel(session_id)
@@ -196,8 +190,6 @@ class WhatsAppConnectStore:
             await self._close_session(session)
             self._remove_database(session.pending_path)
             raise
-        # A stop timeout is not proof that the native SQLite writer exited.
-        # Preserve its database and ownership for an explicit cleanup retry.
         await self._close_session(session)
         try:
             await self._commit_database(session.pending_path, session.target_path)
@@ -229,7 +221,6 @@ class WhatsAppConnectStore:
         await self.cancel(session.id)
 
     async def close(self) -> None:
-        """Stop every login client before the gateway event loop closes."""
         sessions = tuple(self._sessions.values())
         for session in sessions:
             await self._discard_session(session)
@@ -242,7 +233,6 @@ class WhatsAppConnectStore:
             )
             task.add_done_callback(self._observe_task)
             session.discard_task = task
-        # Closing a browser/request must not drop the native writer's owner.
         await asyncio.shield(task)
 
     async def _discard_and_remove(self, session: WhatsAppConnectSession) -> None:
@@ -313,9 +303,8 @@ class WhatsAppConnectStore:
             session.result.cancel()
         elif not session.result.cancelled():
             session.result.exception()
-        # Both Stop and Neonize use asyncio.to_thread in the supported SDK.
-        # Cancellation cannot join those threads. Signal, then await actual return;
-        # the bounded caller may time out without cancelling this owned task.
+        # Neonize runs native work via asyncio.to_thread. Cancelling the await can leave
+        # a thread writing to the session database after cleanup starts.
         await session.client.stop()
         await asyncio.shield(asyncio.gather(session.connect_task, return_exceptions=True))
         if session.connect_task.cancelled():

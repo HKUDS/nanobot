@@ -58,7 +58,6 @@ def _make_directory_link(link: Path, target: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_directory_links_enforce_project_and_shared_skill_boundaries(tmp_path: Path) -> None:
-    # Project skill directory links pointing outside the project are ignored
     for idx, link_at in enumerate((".agents", ".agents/skills/foreign")):
         case_dir = tmp_path / f"project_link_{idx}"
         project = case_dir / "project"
@@ -77,7 +76,6 @@ async def test_directory_links_enforce_project_and_shared_skill_boundaries(tmp_p
         with loader.snapshot(project):
             assert loader.build_explicit_skill_runtime_context("Use $foreign") is None, link_at
 
-    # Restricted project can invoke and read linked shared skills
     shared_dir = tmp_path / "linked_shared"
     root = paths.get_shared_skills_dir()
     root.parent.mkdir(parents=True, exist_ok=True)
@@ -101,7 +99,6 @@ async def test_directory_links_enforce_project_and_shared_skill_boundaries(tmp_p
     )
     assert "Shared guide" in await reader.execute(path=str(guide))
 
-    # Restricted project reads history from a linked agent workspace
     linked_case = tmp_path / "linked_agent"
     real_agent_workspace = linked_case / "real-agent"
     linked_agent_workspace = linked_case / "agent-link"
@@ -138,7 +135,6 @@ def test_workspace_scope_validation_resolution_and_prompt_visibility(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Defaults match legacy restrict_to_workspace configuration
     unrestricted = default_workspace_scope(tmp_path, restrict_to_workspace=False)
     restricted = default_workspace_scope(tmp_path, restrict_to_workspace=True)
     assert unrestricted.project_path == tmp_path.resolve()
@@ -147,7 +143,6 @@ def test_workspace_scope_validation_resolution_and_prompt_visibility(
     assert restricted.access_mode == "restricted"
     assert restricted.restrict_to_workspace is True
 
-    # Invalid project paths are rejected
     with pytest.raises(WorkspaceScopeError, match="absolute"):
         validate_workspace_scope_payload(
             {"project_path": "relative/project", "access_mode": "restricted"},
@@ -161,7 +156,6 @@ def test_workspace_scope_validation_resolution_and_prompt_visibility(
             default_restrict_to_workspace=False,
         )
 
-    # Home-relative project paths expand against HOME / USERPROFILE
     home = tmp_path / "home"
     home_project = home / "Desktop" / "Photos"
     home_project.mkdir(parents=True)
@@ -176,7 +170,6 @@ def test_workspace_scope_validation_resolution_and_prompt_visibility(
     assert scope.project_path == home_project.resolve()
     assert scope.metadata()["project_path"] == str(home_project.resolve())
 
-    # Selected websocket project is visible in the system prompt for both access modes
     for access_mode in ("restricted", "full"):
         case_dir = tmp_path / f"prompt_{access_mode}"
         agent_home = case_dir / "agent-home"
@@ -200,7 +193,6 @@ def test_workspace_scope_validation_resolution_and_prompt_visibility(
         assert f"Working directory: {project.resolve()}" in prompt, access_mode
         assert "Use it as the default root for project files" in prompt, access_mode
 
-    # Stale session metadata falls back to the default workspace
     stale = workspace_scope_from_metadata(
         {
             WORKSPACE_SCOPE_METADATA_KEY: {
@@ -217,7 +209,6 @@ def test_workspace_scope_validation_resolution_and_prompt_visibility(
 
 @pytest.mark.asyncio
 async def test_filesystem_tools_enforce_restricted_and_full_workspace_scope(tmp_path: Path) -> None:
-    # Restricted scope overrides an unrestricted ReadFileTool to block outside reads
     basic_dir = tmp_path / "basic_read"
     project = basic_dir / "project"
     project.mkdir(parents=True)
@@ -238,7 +229,6 @@ async def test_filesystem_tools_enforce_restricted_and_full_workspace_scope(tmp_
     finally:
         reset_workspace_scope(token)
 
-    # Restricted project can read agent/shared skills, history, and wiki (read-only), not private files
     ro_dir = tmp_path / "readonly_extras"
     agent_workspace = ro_dir / "agent"
     ro_project = ro_dir / "project"
@@ -308,7 +298,6 @@ async def test_filesystem_tools_enforce_restricted_and_full_workspace_scope(tmp_
     assert skill_file.read_text(encoding="utf-8") == "global skill"
     assert history_file.read_text(encoding="utf-8") == '{"content":"global history"}\n'
 
-    # Full scope allows WriteFileTool to write outside the project
     full_dir = tmp_path / "full_write"
     full_project = full_dir / "project"
     full_outside = full_dir / "outside"
@@ -334,7 +323,6 @@ async def test_exec_tool_respects_workspace_scope_working_directories(
     tmp_path: Path,
     cmd_python: str,
 ) -> None:
-    # Default working directory uses the scope project under restricted mode
     case1 = tmp_path / "default_cwd"
     project1 = case1 / "project"
     project1.mkdir(parents=True)
@@ -358,7 +346,6 @@ async def test_exec_tool_respects_workspace_scope_working_directories(
     assert "Exit code: 0" in result
     assert (project1 / "scoped-marker.txt").read_text() == "ok"
 
-    # Relative working_dir resolves against the scope project
     case2 = tmp_path / "relative_cwd"
     project2 = case2 / "project"
     subdir = project2 / "subdir"
@@ -384,7 +371,6 @@ async def test_exec_tool_respects_workspace_scope_working_directories(
     assert "Exit code: 0" in result
     assert str(subdir.resolve()) in result
 
-    # Full scope permits explicit working_dir outside the project
     case3 = tmp_path / "explicit_outside_cwd"
     project3 = case3 / "project"
     outside3 = case3 / "outside"
@@ -413,7 +399,6 @@ async def test_exec_tool_respects_workspace_scope_working_directories(
 
 
 def test_media_and_image_tools_enforce_workspace_scope(tmp_path: Path) -> None:
-    # ImageGenerationTool reference image resolution respects restricted vs full scope
     img_dir = tmp_path / "image"
     project = img_dir / "project"
     outside = img_dir / "outside"
@@ -450,7 +435,6 @@ def test_media_and_image_tools_enforce_workspace_scope(tmp_path: Path) -> None:
     finally:
         reset_workspace_scope(token)
 
-    # MessageTool media resolution respects restricted vs full scope
     msg_dir = tmp_path / "message"
     msg_project = msg_dir / "project"
     msg_outside = msg_dir / "outside"
@@ -489,7 +473,6 @@ async def test_cli_app_tool_propagates_workspace_scope(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # CliAppsTool enforces restricted vs full workspace scope on working_dir
     cli_dir = tmp_path / "cli_apps"
     project = cli_dir / "project"
     outside = cli_dir / "outside"

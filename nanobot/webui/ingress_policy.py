@@ -1,10 +1,3 @@
-"""Business limits for inbound WebUI messages and attachments.
-
-The WebSocket channel owns its raw frame limit. This module owns semantic
-limits inside a decoded WebUI message so transport capacity isn't mistaken
-for a text or attachment policy.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -22,12 +15,8 @@ class MessageIngressLimits:
 
 @dataclass(frozen=True)
 class WebUIIngressPolicy:
-    """Limits applied after the channel has decoded the transport envelope."""
-
     message: MessageIngressLimits = field(default_factory=MessageIngressLimits)
     attachments: AttachmentIngressLimits = field(default_factory=AttachmentIngressLimits)
-    # Covers JSON keys, IDs, attachment names, MIME prefixes, mentions, and
-    # other non-content fields when the browser estimates whether a frame fits.
     envelope_reserve_bytes: int = 64 * 1024
 
     def validate_text(self, content: str) -> MessageRejection | None:
@@ -50,7 +39,6 @@ class WebUIIngressPolicy:
         }
 
     def minimum_full_policy_frame_bytes(self) -> int:
-        """Conservative frame capacity for messages using HTTP attachments."""
         return self.message.max_text_bytes + self.envelope_reserve_bytes
 
 

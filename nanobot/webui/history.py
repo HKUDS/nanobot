@@ -43,7 +43,6 @@ _CONTENT_FIELDS = frozenset({
 
 
 def fact_from_record(record: Mapping[str, Any]) -> HistoryFact:
-    """Parse the channel boundary once; core storage never sees event/chat_id keys."""
     event = record.get("event")
     if event not in _EVENTS:
         raise ValueError(f"unsupported history event: {event!r}")

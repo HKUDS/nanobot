@@ -1,7 +1,5 @@
 import path from "node:path";
 
-// Use native discovery and execution reports so test-list filtering cannot turn
-// a nonempty planned shard into a successful empty or incomplete execution.
 export function browserTests(report, root) {
   const tests = [];
   function visit(suite) {

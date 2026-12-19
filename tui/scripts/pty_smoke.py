@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Exercise the TUI through a real POSIX pseudo-terminal.
-
-OpenTUI's test renderer proves retained-layout semantics. This smoke test covers
-the OS boundary it cannot: raw Unicode input, SIGWINCH-driven resize, and
-alternate-screen restoration after Ctrl+C.
-"""
-
 from __future__ import annotations
 
 import errno
@@ -63,8 +56,6 @@ def _wait_for(fd: int, needle: bytes, timeout: float) -> bytes:
 def _wait_for_exit(pid: int, fd: int, output: bytearray, timeout: float) -> int:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        # Drain while waiting: a controlling terminal can hold child exit until
-        # the parent consumes its final output (notably on macOS).
         output.extend(_read(fd, min(0.05, deadline - time.monotonic())))
         child, status = os.waitpid(pid, os.WNOHANG)
         if child:
@@ -91,8 +82,6 @@ def smoke(executable: Path | None = None, *, cwd: Path = ROOT) -> float:
         "NANOBOT_TUI_WORKSPACE": "/tmp/nanobot-tui-pty",
         "NANOBOT_TUI_VERSION": "test",
         "NANOBOT_TUI_ACCESS": "workspace access",
-        # A fixed theme keeps this test about PTY behavior rather than the
-        # terminal emulator's optional OSC 10/11 response.
         "NANOBOT_TUI_THEME": "dark",
     }
     env.pop("HERDR_ENV", None)
@@ -102,9 +91,6 @@ def smoke(executable: Path | None = None, *, cwd: Path = ROOT) -> float:
     pid, master = pty.fork()
     if pid == 0:
         if sys.platform == "darwin":
-            # forkpty alone can lose unread output when the last slave closes
-            # on macOS. Opening the controlling tty establishes S_CTTYREF so
-            # exit drains its output, as a real interactive shell would.
             os.close(os.open("/dev/tty", os.O_RDWR))
         os.chdir(cwd)
         os.execvpe(command[0], command, env)
@@ -118,9 +104,6 @@ def smoke(executable: Path | None = None, *, cwd: Path = ROOT) -> float:
         if ENTER_ALT_SCREEN not in output:
             raise AssertionError("TUI did not enter its alternate screen")
 
-        # Feed committed UTF-8 one grapheme at a time. The raw terminal stream
-        # should contain every glyph, even though differential rendering may
-        # place escape sequences between adjacent characters.
         for grapheme in "abc中文🙂":
             os.write(master, grapheme.encode())
             time.sleep(0.03)
@@ -133,8 +116,6 @@ def smoke(executable: Path | None = None, *, cwd: Path = ROOT) -> float:
         if b"\x1b[18;" not in resized or b";42H" not in resized:
             raise AssertionError("TUI did not repaint to the resized PTY dimensions")
 
-        # Ctrl+C clears the draft. The local exit command must still work while
-        # the intentionally unavailable gateway has not attached a chat.
         os.write(master, b"\x03")
         output.extend(_read(master, 0.2))
         os.write(master, b"exit\r")
@@ -168,8 +149,6 @@ def smoke(executable: Path | None = None, *, cwd: Path = ROOT) -> float:
         )
     if output.index(RESUME_COMMAND) < output.index(LEAVE_ALT_SCREEN):
         raise AssertionError("TUI printed the session command before restoring the terminal")
-    # The UI must inherit the host terminal background. Fixed RGB/indexed
-    # surfaces become black strips in embedded terminals after long output.
     for escape in (
         b"\x1b[48;2;14;15;17m",
         b"\x1b[48;2;23;24;27m",

@@ -122,7 +122,6 @@ def _validate_description(description: str) -> Optional[str]:
 
 
 def validate_skill(skill_path: str | Path) -> tuple[bool, str]:
-    """Validate a skill folder structure and required frontmatter."""
     skill_path = Path(skill_path).resolve()
 
     if not skill_path.exists():

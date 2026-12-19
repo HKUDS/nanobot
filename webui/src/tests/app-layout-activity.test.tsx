@@ -194,10 +194,8 @@ describe("App layout", () => {
           key: "websocket:chat-b", sequence: 1, viewed_until_ms: Date.now() + 60_000, active_until_ms: 0,
           running: true, queued: false, recovery: false, unread: false, pinned: false,
         }])));
-        // Wide single-pane chat auto-pins by default.
         expect(screen.getByRole("region", { name: "Active topics" })).toBeVisible();
 
-        // Untouched default yields on Overview and Settings so page content/controls are never blocked.
         await openOverview();
         expect(screen.queryByRole("region", { name: "Active topics" })).not.toBeInTheDocument();
         expect(screen.getByTestId("live-pulse-trigger")).toBeVisible();
@@ -206,7 +204,6 @@ describe("App layout", () => {
         expect(screen.queryByRole("region", { name: "Active topics" })).not.toBeInTheDocument();
         expect(screen.getByTestId("live-pulse-trigger")).toBeVisible();
 
-        // Explicitly pinning keeps the panel available across Overview, Settings, and Chat.
         fireEvent.click(screen.getByTestId("live-pulse-trigger"));
         fireEvent.click(screen.getByRole("button", { name: "Pin panel" }));
         expect(screen.getByRole("region", { name: "Active topics" })).toBeVisible();

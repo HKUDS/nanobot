@@ -13,7 +13,6 @@ interface EditHost {
 type Selection = { phase: "select"; prompt: EditablePrompt }
 type Draft = { phase: "edit" | "sending"; prompt: EditablePrompt; turnId: string }
 
-/** Entering the editor is non-destructive. Only submitting a draft calls chat.edit. */
 export class HistoryEditor {
   private state: Selection | Draft | null = null
   private armTimer?: ReturnType<typeof setTimeout>
@@ -79,7 +78,6 @@ export class HistoryEditor {
         this.host.refresh()
       }
     } else if (state.phase === "edit") {
-      // Route normal cursor movement, typing and Enter to the textarea, not chat shortcuts.
       return true
     }
     key.preventDefault()

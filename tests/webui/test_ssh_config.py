@@ -29,7 +29,6 @@ def _isolated_ssh_home(tmp_path, monkeypatch, name):
 
 
 def test_discover_hosts_parsing_includes_defaults_and_safety(tmp_path, monkeypatch):
-    # Host names, quotes, equals, multiple aliases, patterns, and redaction of sensitive directives.
     with _isolated_ssh_home(tmp_path, monkeypatch, "parsing") as folder:
         config = folder / "config"
         config.write_text('''# Host ignored
@@ -46,7 +45,6 @@ Host ipv6:alias
         assert "private-key-not-returned" not in json.dumps(result)
         assert "not-returned.example" not in json.dumps(result)
 
-    # Recursive includes are sorted relative to .ssh root and deduplicated across cycles.
     with _isolated_ssh_home(tmp_path, monkeypatch, "includes") as folder:
         (folder / "hosts").mkdir()
         (folder / "config").write_text('Include "hosts/*.conf"\nHost final\n')
@@ -57,7 +55,6 @@ Host ipv6:alias
         assert len(result["files"]) == 3
         assert not result["incomplete"]
 
-    # Default ~/.ssh/config is found without pinning a custom ssh_config path.
     with _isolated_ssh_home(tmp_path, monkeypatch, "default") as folder:
         (folder / "config").write_text("Host default-test\n  Port 2222\n")
         result = discover_hosts()
@@ -65,7 +62,6 @@ Host ipv6:alias
         assert host["ssh_config"] == ""
         assert host["source"] == str(folder / "config")
 
-    # Discovery never executes Match exec or ProxyCommand directives.
     with _isolated_ssh_home(tmp_path, monkeypatch, "safety") as folder:
         with monkeypatch.context() as mp:
             def forbidden(*args, **kwargs):
@@ -80,7 +76,6 @@ Host ipv6:alias
 
 
 def test_discover_hosts_errors_validation_and_limits(tmp_path, monkeypatch):
-    # Unresolvable includes and invalid lines mark incomplete without hiding other hosts.
     with _isolated_ssh_home(tmp_path, monkeypatch, "partial") as folder:
         config = folder / "config"
         config.write_text('Host ok\nInclude ${UNSET}/config %h.conf\nHost "unterminated\nHost good\n')
@@ -88,7 +83,6 @@ def test_discover_hosts_errors_validation_and_limits(tmp_path, monkeypatch):
         assert [host["host"] for host in result["hosts"]] == ["ok", "good"]
         assert result["incomplete"]
 
-    # Unreadable (invalid UTF-8) or oversized custom config raises explicit error.
     for label, contents in (("invalid-utf8", b"\xff"), ("oversized", b"x" * 262145)):
         with _isolated_ssh_home(tmp_path, monkeypatch, f"bad_{label}") as folder:
             path = folder / "config"
@@ -96,12 +90,10 @@ def test_discover_hosts_errors_validation_and_limits(tmp_path, monkeypatch):
             with pytest.raises(RemoteError, match="ssh_config_unreadable"):
                 discover_hosts(str(path))
 
-    # Missing explicit config is not silently treated as empty.
     with _isolated_ssh_home(tmp_path, monkeypatch, "missing") as folder:
         with pytest.raises(RemoteError, match="local_file_not_found"):
             discover_hosts(str(folder / "missing"))
 
-    # Host count limit is bounded at 200 and reported.
     with _isolated_ssh_home(tmp_path, monkeypatch, "host_limit") as folder:
         config = folder / "config"
         config.write_text("\n".join(f"Host host-{n}" for n in range(250)))
@@ -109,7 +101,6 @@ def test_discover_hosts_errors_validation_and_limits(tmp_path, monkeypatch):
         assert len(result["hosts"]) == 200
         assert result["incomplete"]
 
-    # Include read budget is bounded and reported while still reading trailing root hosts.
     with _isolated_ssh_home(tmp_path, monkeypatch, "include_budget") as folder:
         config = folder / "config"
         config.write_text("Include large-*\nHost final\n")
@@ -120,7 +111,6 @@ def test_discover_hosts_errors_validation_and_limits(tmp_path, monkeypatch):
         assert len(result["files"]) == 5
         assert result["hosts"][-1]["host"] == "final"
 
-    # Invalid paths are rejected before reading.
     for path in ("\nsecret", "\x00bad", "x" * 2049):
         with pytest.raises(RemoteError, match="invalid_profile"):
             discover_hosts(path)
@@ -134,7 +124,6 @@ def test_system_ssh_inherits_config_port_user_and_identity(ssh_home):
     )
     for override, expected in ((None, "2222"), (2200, "2200")):
         profile = RemoteProfile(name="Test", host="example-test", ssh_config=str(config), port=override)
-        # This controlled fixture has no Match exec; -G makes no network connections.
         result = subprocess.run([*ssh_arguments(profile), "-G", profile.host],
                                 capture_output=True, text=True, check=True)
         settings = dict(line.split(" ", 1) for line in result.stdout.splitlines() if " " in line)

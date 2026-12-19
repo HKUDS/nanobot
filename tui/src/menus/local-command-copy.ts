@@ -3,7 +3,6 @@ import type { TuiCommand } from "./command-menu"
 type Labels = readonly [title: string, description: string]
 type MenuLabels = Record<TuiCommand["action"], Labels>
 
-// Gateway command labels belong to the shared command catalog. These actions exist only in the TUI.
 const labels: Record<string, MenuLabels> = {
   "zh-CN": {
     config: ["配置", "配置模型、提供商、通道和系统设置"],

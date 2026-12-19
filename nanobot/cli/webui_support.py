@@ -98,20 +98,17 @@ def _launch_unix_browser(url: str) -> bool:
         webbrowser.get()
     except webbrowser.Error:
         return False
-    # get() initializes the stdlib's BROWSER-first ordering. Its public API
-    # exposes only the first controller, so read the complete registered order.
+    # get() initializes BROWSER ordering but only returns the first controller.
     choices: list[str] = getattr(webbrowser, "_tryorder")
     for choice in choices:
         browser = webbrowser.get(choice)
+        # BackgroundBrowser.open inherits stderr, where a failed launcher can echo the login URL.
         if isinstance(browser, webbrowser.GenericBrowser):
-            # gio, xdg-open, and BROWSER command templates inherit this class.
-            # BackgroundBrowser.open only polls once and inherits our stderr.
             command = [browser.name, *(arg.replace("%s", url) for arg in browser.args)]
             sys.audit("webbrowser.open", url)
             if _launch_browser_command(command):
                 return True
         elif browser.open(url, new=2, autoraise=True):
-            # Native Unix controllers already isolate their subprocess output.
             return True
     return False
 
@@ -130,7 +127,6 @@ def _launch_browser_command(command: list[str]) -> bool:
     try:
         return process.wait(timeout=5) == 0
     except subprocess.TimeoutExpired:
-        # A direct browser command can stay alive for the whole browsing session.
         threading.Thread(target=process.wait, daemon=True).start()
         return True
 
@@ -165,7 +161,6 @@ def _text_only_browser_name() -> str | None:
 
 
 def _launch_macos_browser(url: str) -> bool:
-    """Deliver URLs through Launch Services, never a credential-bearing argv."""
     import ctypes
 
     try:
@@ -186,14 +181,10 @@ def _launch_macos_browser(url: str) -> bool:
         if not url_ref:
             return False
         try:
-            # HTTP URLs reach the preferred browser in a GURL Apple event, not
-            # through `open <url>` or a BROWSER command's process arguments.
             return services.LSOpenCFURLRef(url_ref, None) == 0
         finally:
             foundation.CFRelease(url_ref)
     except (OSError, AttributeError, UnicodeError):
-        # Callers may display exception text. Keep URLs out of error output and
-        # never retry with a subprocess/controller that can expose credentials.
         return False
 
 
@@ -318,8 +309,6 @@ def _prepare_webui_bundle_for_gateway(
         return typer.confirm(message, default=True)
 
     try:
-        # Interactive WebUI commands keep source and bundle in lockstep.
-        # Warn-only gateway startup must not block on a frontend build.
         if mode not in {"skip", "warn"} and inspect_webui_bundle().source_available:
             mode = "auto"
         ensure_webui_bundle(
@@ -336,7 +325,6 @@ def _prepare_webui_bundle_for_gateway(
 
 
 def _ready_home_webui(runtime: "GatewayRuntime", instance: "GatewayInstance") -> "GatewayWebUI | None":
-    """Check the verified owner's selectors again; the gateway may have changed during startup."""
     assert instance.home is not None
     endpoint = runtime.wait_for_home_webui()
     if endpoint is not None:
@@ -354,14 +342,12 @@ def _gateway_health_url(host: str, port: int) -> str:
 
 
 def _gateway_health_bind_note(host: str) -> str:
-    # The network guard loads httpx; keep that cost out of every CLI command.
     from nanobot.security.network import is_loopback_host
 
     return "" if is_loopback_host(host) else f" [dim](listening on {host})[/dim]"
 
 
 def webui_bootstrap_secret(config: Config) -> str:
-    """Return the shared local bootstrap credential for WebUI protocol clients."""
     ws_cfg = _webui_config_dict(config)
     return str(ws_cfg.get("tokenIssueSecret") or ws_cfg.get("token") or "").strip()
 
@@ -637,7 +623,6 @@ def _print_webui_ready(
     console.print("[bold green]WebUI ready[/bold green]" + (" [dim](development)[/dim]" if dev else ""))
     console.print()
     console.print("Open in your browser:")
-    # Terminal wrapping keeps this one copyable line, including in narrow panes.
     console.print(url, style="cyan", markup=False, highlight=False, soft_wrap=True)
     if webui_bootstrap_secret(config):
         console.print("[dim]This link signs you in. Do not share it.[/dim]")
@@ -811,7 +796,6 @@ def _attach_to_background_gateway(
 
 
 def _nanobot_cli_prefix() -> list[str]:
-    """Return a directly runnable CLI prefix, avoiding bare `nanobot` when off PATH."""
     if shutil.which("nanobot"):
         return ["nanobot"]
     executable = Path(sys.executable)
@@ -853,8 +837,6 @@ def _gateway_instance_command(
 
 @dataclass(frozen=True)
 class PreparedGatewayProfile:
-    """Validated, persisted local gateway profile shared by WebUI, TUI, and onboarding."""
-
     runtime_config: Config
     created_config: bool
     provider_error: str | None
@@ -863,7 +845,6 @@ class PreparedGatewayProfile:
 
 
 def home_setup_lock(runtime: "GatewayRuntime") -> "BaseFileLock":
-    """Return the shared lock serializing first-run setup for a named ``--home``."""
     from filelock import FileLock
 
     runtime.paths.state_path.parent.mkdir(parents=True, exist_ok=True)
@@ -886,7 +867,6 @@ def prepare_local_gateway_profile(
     sync_templates: Callable[..., Any] | None = None,
     workspace_resolver: Callable[[str | Path], Path] | None = None,
 ) -> PreparedGatewayProfile:
-    """Ensure config.json, local WebSocket channel, and workspace templates are ready."""
     import shlex
 
     from nanobot.config.errors import ConfigLoadError

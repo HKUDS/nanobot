@@ -21,10 +21,6 @@ function padCell(text: string, width: number): string {
   return `${clipped}${" ".repeat(pad)}`
 }
 
-/**
- * Align a label and value into two fixed terminal-cell columns separated by
- * three spaces, scaling smoothly across narrow (40-col) and wide terminals.
- */
 export function configColumns(
   label: string,
   value: string,

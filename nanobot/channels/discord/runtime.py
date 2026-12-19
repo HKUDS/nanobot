@@ -37,14 +37,12 @@ if DISCORD_AVAILABLE:
     from discord.abc import Messageable
 
 MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
-MAX_MESSAGE_LEN = 2000  # Discord message character limit
+MAX_MESSAGE_LEN = 2000
 TYPING_INTERVAL_S = 8
 
 
 @dataclass
 class _StreamBuf:
-    """Per-chat streaming accumulator for progressive Discord message edits."""
-
     text: str = ""
     message: discord.Message | None = None
     last_edit: float = 0.0
@@ -57,7 +55,7 @@ class DiscordConfig(Base):
     enabled: bool = False
     token: str = ""
     allow_from: list[str] = Field(default_factory=list)
-    allow_channels: list[str] = Field(default_factory=list)  # Allowed channel IDs (empty = all)
+    allow_channels: list[str] = Field(default_factory=list)
     intents: int = 37377
     group_policy: Literal["mention", "open"] = "mention"
     read_receipt_emoji: str = "👀"
@@ -78,13 +76,10 @@ if DISCORD_AVAILABLE:
             self, string: app_commands.locale_str, locale: discord.Locale,
             context: app_commands.TranslationContextTypes,
         ) -> str | None:
-            # Only descriptions carry a catalog key; command and option names stay literal.
             key = string.extras.get("key")
             return catalog()[key].get(locale_code(locale.value)) if key else None
 
     class DiscordBotClient(discord.Client):
-        """discord.py client that forwards events to the channel."""
-
         def __init__(
             self,
             channel: DiscordChannel,
@@ -266,15 +261,11 @@ if DISCORD_AVAILABLE:
                 )
 
         async def send_outbound(self, msg: OutboundMessage) -> None:
-            """Send a nanobot outbound message using Discord transport rules."""
             compaction = msg.event if isinstance(msg.event, ContextCompactionEvent) else None
             if compaction is not None and not (
                 compaction.notify or self._channel.show_compaction_notices
             ):
                 return
-            # A compaction's outcome replaces its own start notice in place, so
-            # the lifecycle stays visible as one message instead of two (#5719).
-            # Without a stored notice (restart, edit refused) it is sent as usual.
             if compaction is not None and compaction.phase != "started":
                 notice = self._channel._compaction_notices.pop(
                     (msg.chat_id, compaction.compaction_id),
@@ -370,7 +361,6 @@ if DISCORD_AVAILABLE:
 
         @staticmethod
         def _build_chunks(content: str, failed_media: list[str], sent_media: bool) -> list[str]:
-            """Build outbound text chunks, including attachment-failure fallback text."""
             chunks = split_message(content, MAX_MESSAGE_LEN)
             if chunks or not failed_media or sent_media:
                 return chunks
@@ -378,8 +368,6 @@ if DISCORD_AVAILABLE:
             return split_message(fallback, MAX_MESSAGE_LEN)
 
 class DiscordChannel(BaseChannel):
-    """Discord channel using discord.py."""
-
     name = "discord"
     display_name = "Discord"
     uses_shared_proxy = True
@@ -391,13 +379,11 @@ class DiscordChannel(BaseChannel):
 
     @staticmethod
     def _channel_key(channel_or_id: Any) -> str:
-        """Normalize channel-like objects and ids to a stable string key."""
         channel_id = getattr(channel_or_id, "id", channel_or_id)
         return str(channel_id)
 
     @classmethod
     def _channel_allow_keys(cls, channel: Any) -> set[str]:
-        """Return channel IDs that can satisfy allow_channels for this channel."""
         keys = {cls._channel_key(channel)}
         if parent_key := cls._channel_parent_key(channel):
             keys.add(parent_key)
@@ -405,7 +391,6 @@ class DiscordChannel(BaseChannel):
 
     @classmethod
     def _channel_parent_key(cls, channel: Any) -> str | None:
-        """Return the parent channel key for a Discord thread-like channel."""
         parent_id = getattr(channel, "parent_id", None)
         if parent_id is not None:
             return cls._channel_key(parent_id)
@@ -471,7 +456,6 @@ class DiscordChannel(BaseChannel):
         self._known_channels.pop(self._channel_key(channel_or_id), None)
 
     async def start(self) -> None:
-        """Start the Discord client."""
         if not DISCORD_AVAILABLE:
             self.logger.error("discord.py not installed. Run: nanobot plugins enable discord")
             return
@@ -487,6 +471,7 @@ class DiscordChannel(BaseChannel):
             self._client = DiscordBotClient(
                 self,
                 intents=intents,
+                # aiohttp applies URL credentials to the proxy connection, not to Discord.
                 proxy=self._proxy,
             )
         except Exception:
@@ -509,7 +494,6 @@ class DiscordChannel(BaseChannel):
             await self._reset_runtime_state()
 
     async def stop(self) -> None:
-        """Stop the Discord channel."""
         self._running = False
         await self._reset_runtime_state()
 
@@ -522,7 +506,6 @@ class DiscordChannel(BaseChannel):
         self._compaction_notices[(chat_id, compaction_id)] = message
 
     async def send(self, msg: OutboundMessage) -> None:
-        """Send a message through Discord using discord.py."""
         client = self._client
         if client is None or not client.is_ready():
             raise ChannelNotReadyError("Discord client is not ready")
@@ -550,7 +533,6 @@ class DiscordChannel(BaseChannel):
         resuming: bool = False,
         merge_next: bool = False,
     ) -> None:
-        """Progressive Discord delivery: send once, then edit until the stream ends."""
         client = self._client
         if client is None or not client.is_ready():
             self.logger.warning("client not ready; dropping stream delta")
@@ -628,14 +610,6 @@ class DiscordChannel(BaseChannel):
                 self._inbound_tasks.discard(task)
 
     async def _process_discord_message(self, message: discord.Message) -> None:
-        """Handle incoming Discord messages from discord.py.
-
-        Self-loop guard: only drop messages from this bot's own account. Messages
-        from other bots are allowed through so multi-agent setups (one bot asking
-        another for help, a bot mentioning another by @name, etc.) can work.
-        Bot-from-bot loops are still prevented per-instance because each bot
-        still ignores its own outbound messages. (#3217)
-        """
         if self._bot_user_id is not None and str(message.author.id) == self._bot_user_id:
             return
         if self._is_system_message(message):
@@ -668,7 +642,6 @@ class DiscordChannel(BaseChannel):
         except Exception as e:
             self.logger.debug("Failed to add read receipt reaction: {}", e)
 
-        # Delayed working indicator (cosmetic — not tied to subagent lifecycle)
         async def _delayed_working_emoji() -> None:
             await asyncio.sleep(self.config.working_emoji_delay)
             with suppress(Exception):
@@ -750,8 +723,6 @@ class DiscordChannel(BaseChannel):
         sender_id: str,
         content: str,
     ) -> bool:
-        # Reject unauthorized guild messages before any side effects, but let DMs
-        # reach BaseChannel._handle_message so it can issue a pairing code.
         if message.guild is not None and not self.is_allowed(sender_id):
             return False
         allow_channels = self.config.allow_channels
@@ -791,20 +762,17 @@ class DiscordChannel(BaseChannel):
 
     @staticmethod
     def _compose_inbound_content(content: str, attachment_markers: list[str]) -> str:
-        """Combine message text with attachment markers."""
         content_parts = [content] if content else []
         content_parts.extend(attachment_markers)
         return "\n".join(part for part in content_parts if part) or "[empty message]"
 
     @staticmethod
     def _is_system_message(message: discord.Message) -> bool:
-        """Return True for Discord system messages that carry no user prompt."""
         message_type = getattr(message, "type", discord.MessageType.default)
         return message_type not in {discord.MessageType.default, discord.MessageType.reply}
 
     @staticmethod
     def _build_inbound_metadata(message: discord.Message) -> dict[str, str | None]:
-        """Build metadata for inbound Discord messages."""
         reply_to = (
             str(message.reference.message_id)
             if message.reference and message.reference.message_id
@@ -846,7 +814,6 @@ class DiscordChannel(BaseChannel):
 
     @staticmethod
     def _references_bot_message(message: discord.Message, bot_user_id: str) -> bool:
-        """Return True when a Discord reply targets a message authored by this bot."""
         reference = getattr(message, "reference", None)
         if reference is None:
             return False
@@ -882,9 +849,7 @@ class DiscordChannel(BaseChannel):
             await task
 
     async def _clear_reactions(self, chat_id: str) -> None:
-        # Keep tasks owned until done, so a concurrent reset can drain them too.
         tasks = tuple(self._working_emoji_tasks.get(chat_id, ()))
-        # Snapshot before yielding; a newer receipt must survive this cleanup.
         msg_obj = self._pending_reactions.pop(chat_id, None)
         bot_user = self._client.user if self._client else None
         for task in tasks:
@@ -914,7 +879,6 @@ class DiscordChannel(BaseChannel):
 
     async def _reset_runtime_state(self) -> None:
         self._running = False
-        # Drain callbacks before clearing the state they can still create after an await.
         current = asyncio.current_task()
         inbound = tuple(task for task in self._inbound_tasks if task is not current)
         for task in inbound:

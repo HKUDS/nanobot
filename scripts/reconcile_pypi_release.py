@@ -16,7 +16,6 @@ INDEXES = {"pypi": "https://pypi.org", "testpypi": "https://test.pypi.org"}
 
 
 def remove_uploaded_files(directory: Path, *, version: str, destination: str) -> int:
-    """Check the complete remote release before removing any identical local files."""
     if not re.fullmatch(r"\d+\.\d+\.\d+", version) or destination not in INDEXES:
         raise ValueError("Expected a final stable version and supported package index")
     expected = {f"nanobot_ai-{version}-py3-none-{platform}.whl" for platform in PLATFORMS.values()}

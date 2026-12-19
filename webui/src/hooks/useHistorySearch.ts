@@ -8,9 +8,7 @@ export function useHistorySearchInput(value: string) {
   return { ...useSettledSearch(normalizedQuery, 120), normalizedQuery };
 }
 
-/** A catalog requests one hit per chat; a single chat pages through matching messages. */
 export function useHistorySearch(getToken: (() => string) | undefined, query: string, chatIds: string[] | string) {
-  // Catalog reordering must not restart a scan. Use the most recent order at launch.
   const scope = useMemo(() => JSON.stringify(Array.isArray(chatIds) ? [...chatIds].sort() : chatIds), [chatIds]);
   const rankedIds = useRef(chatIds);
   useEffect(() => { rankedIds.current = chatIds; }, [chatIds]);
@@ -42,7 +40,6 @@ export function useHistorySearch(getToken: (() => string) | undefined, query: st
             }
             matches = [...matches, ...page.matches];
             messageCursor = page.messageCursor;
-            // A time slice with no hits is not an empty search result.
             if (messageCursor && !page.matches.length) continue;
           } else {
             matches = page.matches;

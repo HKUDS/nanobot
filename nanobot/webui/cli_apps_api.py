@@ -44,7 +44,6 @@ def _start_catalog_refresh(manager: CliAppManager) -> bool:
 
 
 def normalize_cli_app_mentions(raw: Any) -> list[dict[str, str]]:
-    """Sanitize structured CLI app mentions sent by the WebUI."""
     if not isinstance(raw, list):
         return []
     return mention_rows(cast(list[object], raw), _CLI_APP_ATTACHMENT_KEYS)
@@ -87,10 +86,8 @@ async def cli_apps_payload(
     installed_only: bool = False,
     config_path: Path | None = None,
 ) -> dict[str, Any]:
-    # Configuration, cache reads and executable discovery can all block on disk.
     local = await asyncio.to_thread(_read_local, installed_only=installed_only, config_path=config_path)
     if not installed_only:
-        # Refresh task/throttle state belongs to this event loop, not the reader.
         local.payload["catalog_refresh_pending"] = (
             _start_catalog_refresh(local.refresh_manager) if local.refresh_manager is not None else False
         )

@@ -9,7 +9,6 @@ export interface LocalAttachment {
   url: string;
 }
 
-/** Number by kind in the final attachment list, not by mention order in the sentence. */
 export function attachmentReferences(items: readonly { kind?: LocalAttachment["kind"]; name?: string }[]) {
   const counts = { image: 0, file: 0, video: 0 };
   return items.map(({ kind = "file", name }) => {
@@ -18,7 +17,6 @@ export function attachmentReferences(items: readonly { kind?: LocalAttachment["k
   });
 }
 
-/** Match whole known labels in reading order; brackets inside a filename belong to that label. */
 export function* attachmentLabelRanges(text: string, labels: readonly string[]) {
   for (let start = labels.length ? text.indexOf("[") : -1; start >= 0; start = text.indexOf("[", start + 1)) {
     const index = labels.findIndex(label => text.startsWith(label, start));
@@ -46,7 +44,6 @@ export type AttachmentReference =
   | { reference: string; name?: string; path?: never }
   | { path: string; name?: string; reference?: never };
 
-/** Recognize only a standalone pasted path, never search prose/code for one. */
 export function pastedFilePath(text: string): string | null {
   let value = text.trim();
   if (!value || /[\r\n\0]/.test(value)) return null;
@@ -56,12 +53,10 @@ export function pastedFilePath(text: string): string | null {
   if (!value || /["`<>|]/.test(value) || /^[a-z][a-z\d+.-]*:\/\//i.test(value)
     || /^[a-z]:[\\/]fakepath[\\/]/i.test(value)) return null;
   if (/^(?:[a-z]:[\\/]|\/|\\\\|\.{1,2}[\\/]|~[\\/])/i.test(value)) return value;
-  // Bare relative names and relative directory paths; whitespace needs quotes.
   return (quoted || !/\s/.test(value)) && /(?:[\\/]|\.[\w-]+$)/u.test(value)
     ? value : null;
 }
 
-/** One in-flight paste owns only its original text range, not the whole composer. */
 export class PastedPathRange {
   private bounds: TextRange | null;
   constructor(private value: string, bounds: TextRange) { this.bounds = bounds; }
@@ -83,7 +78,6 @@ export class PastedPathRange {
 
 export interface UploadCapability { path: string; token: string }
 
-// Allow the gateway's five-minute body budget plus request/response overhead.
 const UPLOAD_REQUEST_TIMEOUT_MS = 315_000;
 
 export function uploadCapability(value: unknown): UploadCapability | null {
@@ -93,7 +87,6 @@ export function uploadCapability(value: unknown): UploadCapability | null {
     ? { path: row.path, token: row.token } : null;
 }
 
-/** Preview bodies upload over HTTP; borrowed paths never upload file bytes. */
 export async function uploadAttachments(
   drafts: readonly DraftAttachment[], capability: UploadCapability | null,
   baseUrl: string, stillConnected: () => boolean,
@@ -108,7 +101,6 @@ export async function uploadAttachments(
     if (!capability) throw new Error("Attachment upload connection is not ready");
     const url = new URL(capability.path, baseUrl.replace(/^ws:/, "http:").replace(/^wss:/, "https:"));
     if (!["http:", "https:"].includes(url.protocol)) throw new Error("HTTP upload is unavailable");
-    // Never send capabilities across redirects or forward URL credentials.
     url.search = "";
     url.username = "";
     url.password = "";

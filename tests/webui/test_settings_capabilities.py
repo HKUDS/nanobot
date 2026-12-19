@@ -110,7 +110,6 @@ def test_capability_domain_updates_representative_settings() -> None:
 
 
 def test_native_json_mutation_params_fast_path_and_strict_type_rejection() -> None:
-    # query_first no longer coerces native bool/int/float through strings, while preserving explicit null -> "".
     params = MutationParams({
         "enabled": True,
         "count": 5,
@@ -125,7 +124,6 @@ def test_native_json_mutation_params_fast_path_and_strict_type_rejection() -> No
     assert query_first(params, "label") == "gpt-5"
     assert query_first(params, "missing") is None
 
-    # parse_bool and bounded_int handle native JSON primitives directly and reject bool-as-int.
     assert parse_bool(True, "enabled") is True
     assert parse_bool(False, "enabled") is False
     assert parse_bool("yes", "enabled") is True
@@ -144,7 +142,6 @@ def test_native_json_mutation_params_fast_path_and_strict_type_rejection() -> No
     with pytest.raises(WebUISettingsError, match="temperature must be a number"):
         bounded_float_param(MutationParams({"temperature": False}), "temperature", 0, 2)
 
-    # Domain mutation handlers consume native JSON types directly, including False and camelCase aliases.
     config = Config()
     config.providers.openrouter.api_key = "sk-test"
     config.tools.webui_allow_local_service_access = True

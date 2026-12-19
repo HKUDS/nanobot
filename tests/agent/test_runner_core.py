@@ -43,7 +43,6 @@ async def test_transcript_initialization_and_usage_estimation(monkeypatch) -> No
         state.compaction = compaction
         return state
 
-    # 1. Initial transcript built from structured TranscriptInput
     provider = MagicMock(spec=LLMProvider)
     transcript_input = TranscriptInput(
         history=[{"role": "user", "content": "earlier"}],
@@ -70,7 +69,6 @@ async def test_transcript_initialization_and_usage_estimation(monkeypatch) -> No
     assert compaction is not None and compaction.raw_messages == expected
     transcript_builder.assert_called_once_with(transcript_input)
 
-    # 2. Reported zero replaced with estimate for content response
     tools = MagicMock()
     tools.get_definitions.return_value = []
     with monkeypatch.context() as mp:
@@ -96,7 +94,6 @@ async def test_transcript_initialization_and_usage_estimation(monkeypatch) -> No
     )
     assert usage.source == "estimated" and usage.total_tokens == 19
 
-    # 3. Reported zero counts tool_call output
     captured_message: dict = {}
     with monkeypatch.context() as mp:
         mp.setattr(
@@ -125,7 +122,6 @@ async def test_transcript_initialization_and_usage_estimation(monkeypatch) -> No
     assert usage.total_tokens == 22
     assert captured_message["tool_calls"][0]["function"]["name"] == "lookup"
 
-    # 4. Error responses count requests without estimating tokens
     for provider_usage in (None, LLMUsage.reported(input_tokens=0, output_tokens=0)):
         estimate = MagicMock()
         runner = AgentRunner()
@@ -146,7 +142,6 @@ async def test_transcript_initialization_and_usage_estimation(monkeypatch) -> No
         assert aggregate.request_count == 2
         estimate.assert_not_called()
 
-    # 5. Positive reported total is trusted without estimation
     estimate = MagicMock()
     runner = AgentRunner()
     with monkeypatch.context() as mp:
@@ -173,7 +168,6 @@ async def test_transcript_initialization_and_usage_estimation(monkeypatch) -> No
 async def test_runner_reasoning_tool_markers_usage_and_provider_options():
     from nanobot.agent.runner import AgentRunner
 
-    # 1. Preserves reasoning fields, thinking_blocks, tool results, and accumulates cache-read usage
     provider = MagicMock(spec=LLMProvider)
     captured_second_call: list[dict] = []
     call_count = {"n": 0}
@@ -225,7 +219,6 @@ async def test_runner_reasoning_tool_markers_usage_and_provider_options():
         (100, 80), (200, 150),
     ]
 
-    # 2. Empty tool result replaced with no-output marker
     empty_provider = MagicMock(spec=LLMProvider)
     captured_empty_call: list[dict] = []
     e_count = {"n": 0}
@@ -257,7 +250,6 @@ async def test_runner_reasoning_tool_markers_usage_and_provider_options():
     tool_msg = next(msg for msg in captured_empty_call if msg.get("role") == "tool")
     assert tool_msg["content"] == "(noop completed with no output)"
 
-    # 3. Retry notifications carried in provider_context.events and generation settings forwarded
     captured_opts: dict = {}
 
     async def chat_opts(**kwargs):
@@ -295,7 +287,6 @@ async def test_runner_reasoning_tool_markers_usage_and_provider_options():
 async def test_runner_provider_state_replay_checkpoints_and_error_handling():
     from nanobot.agent.runner import AgentRunner
 
-    # 1. Replays provider_state without chat projection duplicates and checkpoints each phase
     provider = MagicMock(spec=LLMProvider)
     provider.can_resume_conversation_state.return_value = True
     provider.supports_native_compaction.return_value = False
@@ -358,7 +349,6 @@ async def test_runner_provider_state_replay_checkpoints_and_error_handling():
     assert checkpoints[2]["phase"] == "final_response"
     assert checkpoints[2]["provider_state"].payload == second_state.payload
 
-    # 2. Preserves tool result checkpoint before rejecting unfit follow-up with ContextWindowExceededError
     unfit_provider = MagicMock(spec=LLMProvider)
     unfit_provider.can_resume_conversation_state.return_value = True
     u_calls = 0
@@ -401,7 +391,6 @@ async def test_runner_provider_state_replay_checkpoints_and_error_handling():
         "role": "tool", "tool_call_id": "call_1", "name": "read_file", "content": "x" * 5_000,
     }]
 
-    # 3. Injected final response checkpoint includes provider_state
     inj_provider = MagicMock(spec=LLMProvider)
     inj_provider.can_resume_conversation_state.return_value = True
     inj_provider.supports_native_compaction.return_value = False
@@ -433,7 +422,6 @@ async def test_runner_provider_state_replay_checkpoints_and_error_handling():
     assert inj_cps[0]["phase"] == "final_response"
     assert inj_cps[0]["provider_state"].payload == first_state.payload
 
-    # 4. Retryable model error preserves last completed provider_state with placeholder; non-retryable discards it
     err_provider = MagicMock(spec=LLMProvider)
     err_provider.can_resume_conversation_state.return_value = True
     err_provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
@@ -478,7 +466,6 @@ async def test_runner_max_iterations_malformed_and_empty_recovery():
     from nanobot.agent.hook import AgentHook
     from nanobot.agent.runner import AgentRunner
 
-    # 1. Max iterations fallback when finalization still tries tool calls
     p1 = MagicMock(spec=LLMProvider)
     p1.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
         content="still working",
@@ -501,7 +488,6 @@ async def test_runner_max_iterations_malformed_and_empty_recovery():
     assert p1.chat_stream_with_retry.await_args_list[-1].kwargs["tools"] is None
     assert t1.execute.await_count == 2
 
-    # 2. No-tools finalization after max iterations preserves usage & events
     publish2 = AsyncMock()
     p2 = MagicMock(spec=LLMProvider)
     calls2: list[dict] = []
@@ -545,7 +531,6 @@ async def test_runner_max_iterations_malformed_and_empty_recovery():
                   if isinstance(c.args[0], ModelRequestEvent) and c.args[0].phase == "completed"]
     assert completed2[-1].round_usages == tuple(r2.round_usages) and completed2[-1].usage == r2.usage
 
-    # 3. Malformed tool call retry and no-tools recovery accounting
     publish3 = AsyncMock()
     p3 = MagicMock(spec=LLMProvider)
     calls3: list[dict] = []
@@ -592,7 +577,6 @@ async def test_runner_max_iterations_malformed_and_empty_recovery():
     assert [len(e.round_usages) for e in completed3] == [1, 1, 1]
     assert completed3[-1].round_usages == tuple(r3.round_usages) and completed3[-1].usage == r3.usage
 
-    # 4. Empty final response retries with summary prompt, or reports empty_final_response without fabrication
     publish4 = AsyncMock()
     p4 = MagicMock(spec=LLMProvider)
     calls4: list[dict] = []
@@ -630,7 +614,6 @@ async def test_runner_max_iterations_malformed_and_empty_recovery():
     assert r5.messages == [{"role": "user", "content": "do task"}]
     assert r5.stop_reason == "empty_final_response"
 
-    # 5. Empty finalization retry discards candidate provider_state when no-tools call returns tool_calls
     candidate = ProviderConversationState(
         kind="openai_responses", provider="openai:test", model="test-model", version=1,
         payload={"items": [{"type": "function_call", "call_id": "call_1", "name": "exec", "arguments": "{}"}]},
@@ -658,7 +641,6 @@ async def test_runner_max_iterations_malformed_and_empty_recovery():
     t6.execute.assert_not_awaited()
     assert r6.final_content == "finalized without tools" and r6.provider_state is None
 
-    # 6. Empty intermediate response does not break an ongoing tool chain
     p7 = MagicMock(spec=LLMProvider)
     c7 = 0
 
@@ -703,7 +685,6 @@ async def test_runner_policy_terminals_and_length_recovery():
     tools = MagicMock()
     tools.get_definitions.return_value = []
 
-    # 1. Policy terminals (refusal, content_filter) do not retry blank responses or auto-continue goals
     for finish_reason in ("refusal", "content_filter"):
         p_blank = MagicMock(spec=LLMProvider)
         p_blank.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
@@ -735,7 +716,6 @@ async def test_runner_policy_terminals_and_length_recovery():
         assert r_policy.final_content == "Request blocked by provider policy."
         assert r_policy.stop_reason == "completed"
 
-    # 2. Length recovery concatenates all segments and keeps response_input_ids
     p_len = MagicMock(spec=LLMProvider)
     p_len.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(content="first ", finish_reason="length"),
@@ -752,7 +732,6 @@ async def test_runner_policy_terminals_and_length_recovery():
     assert p_len.chat_stream_with_retry.await_count == 3
     assert [m["_meta"]["response_input_ids"] for m in r_len.messages if m.get("role") == "assistant"] == [["long"]] * 3
 
-    # 3. Length recovery preserves partial prefix at max_iterations
     p_lim = MagicMock(spec=LLMProvider)
     p_lim.chat_stream_with_retry = AsyncMock(
         return_value=LLMResponse(content="partial answer", finish_reason="length")
@@ -769,7 +748,6 @@ async def test_runner_policy_terminals_and_length_recovery():
     assert r_lim.pending_stream_content == "\n\nlimit reached"
     assert [m["content"] for m in r_lim.messages if m.get("role") == "assistant"] == ["partial answer", "limit reached"]
 
-    # 4. Length recovery does not leak across tool calls
     p_tc = MagicMock(spec=LLMProvider)
     p_tc.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(content="working", finish_reason="length"),
@@ -799,7 +777,6 @@ async def test_runner_request_and_interrupted_output_ownership(tmp_path):
     from nanobot.session.message_metadata import persisted_message
 
     for automated in (False, True):
-        # 1. Continuation preserves request ownership
         p1 = MagicMock(spec=LLMProvider)
         p1.chat_stream_with_retry = AsyncMock(side_effect=[
             LLMResponse(content="first"), LLMResponse(content="continued"),
@@ -822,7 +799,6 @@ async def test_runner_request_and_interrupted_output_ownership(tmp_path):
             [[], []] if automated else [["new"], ["new"]]
         )
 
-        # 2. Interrupted streamed output ownership survives persistence and later checkpoints
         case_dir = tmp_path / f"interrupted_{automated}"
         case_dir.mkdir()
         p2 = MagicMock(spec=LLMProvider)

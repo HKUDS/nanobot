@@ -57,7 +57,6 @@ async def test_probe_model_reply_caps_tokens_clears_fallbacks_and_redacts_errors
     assert stub.calls[0]["reasoning_effort"] == "low"
     assert seen_configs[0].agents.defaults.fallback_models == []
 
-    # Secret-bearing upstream 401 exception must be categorized without leaking headers/tokens.
     req = httpx.Request("POST", "https://api.openai.com/v1/responses")
     resp = httpx.Response(401, request=req, text="invalid api key sk-secret-leak")
     err_stub = _StubProvider(error=httpx.HTTPStatusError("401", request=req, response=resp))
@@ -69,6 +68,5 @@ async def test_probe_model_reply_caps_tokens_clears_fallbacks_and_redacts_errors
     assert "sk-secret-leak" not in denied["message"]
     assert err_stub.closed is True
 
-    # Invalid preset returns structured error without creating provider.
     missing_preset = await probe_model_reply(cfg, {"preset_name": "nonexistent"})
     assert missing_preset["status"] == "error"

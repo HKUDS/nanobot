@@ -61,14 +61,12 @@ function CompatibilityDetailsDisclosure({ summary, text }: { summary: string; te
   );
 }
 
-/** Informational only: installing packages and restarting a host need explicit consent. */
 export function HostCompatibilityDialog({ profile, clientVersion, onClose }: {
   profile: RemoteProfile | undefined;
   clientVersion?: string;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  // Radix keeps closed content mounted until its exit animation finishes.
   const lastProfile = useRef(profile);
   useEffect(() => { if (profile) lastProfile.current = profile; }, [profile]);
   const displayedProfile = profile || lastProfile.current;

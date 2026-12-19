@@ -1,5 +1,3 @@
-"""Read-only literal body search over the persisted, visible WebUI and channel transcript projections."""
-
 from __future__ import annotations
 
 import asyncio
@@ -121,7 +119,6 @@ def _read_page(history: HistoryReader, chat_id: str, generation: str, before: _P
         body = _visible_body(record, before) if isinstance(record, HistoryFact) else record
         if body is not None:
             bodies.append(body)
-            # Conservative accounting: two Python Unicode strings (up to 4 bytes per codepoint).
             weight += 384 + 4 * (len(body.text) + len(body.folded) + len(body.input_id or ''))
         if weight >= _PAGE_BYTES or count == _PAGE_ROWS:
             return _Page(bodies, before, weight)
@@ -131,7 +128,6 @@ def _read_page(history: HistoryReader, chat_id: str, generation: str, before: _P
 def _match(chat_id: str, body: _Body, offset: int, query_length: int, identity: str, *, lead: int) -> dict[str, str]:
     text = body.text
     if len(text) != len(body.folded):
-        # Lowercasing may expand codepoints before a match (e.g. dotted capital I).
         folded_offset = 0
         for index, char in enumerate(text):
             folded_offset += len(char.lower())
@@ -148,9 +144,6 @@ def _match(chat_id: str, body: _Body, offset: int, query_length: int, identity: 
     return {'chatId': chat_id, 'preview': preview, 'messageId': message_id, 'cursor': encode_page_cursor(turn, pos)}
 
 
-# Under LRU pressure a repeated full miss would otherwise evict the next chat's pages
-# before reading them. A complete chat's folded trigrams can *reject* later queries;
-# positives (including hash collisions) still require an ordinary exact body search.
 _TRIGRAMS = re.compile(r'...', re.DOTALL)
 _FILTER_BYTES = 4096
 _MAX_FILTERS = 1024
@@ -164,7 +157,7 @@ class _TrigramBuilder:
     def add(self, page: _Page) -> bool:
         self.characters += sum(len(body.folded) + 1 for body in page.bodies)
         if self.characters > 1024 * 1024 or page.weight > 2 * _PAGE_BYTES:
-            return False  # Don't build an expensive partial filter for an oversized chat.
+            return False
         text = '\0'.join(body.folded for body in page.bodies)
         for offset in range(3):
             self.grams.update(_TRIGRAMS.findall(text, offset))
@@ -179,14 +172,10 @@ class _TrigramBuilder:
 
 
 class MessageBodyIndex:
-    """Small gateway-local LRU of visible body pages; revisions include the lifetime generation."""
-
     def __init__(self) -> None:
         self.pages: OrderedDict[_PageKey, _Page] = OrderedDict()
         self.filters: OrderedDict[tuple[str, _Revision], bytes] = OrderedDict()
-        # Per chat, remember where its latest literal first occurred, even if its pages are evicted.
         self.starts: OrderedDict[str, tuple[_Revision, str, _Position | None]] = OrderedDict()
-        # The client must not be able to invent a skipped prefix and poison a complete miss.
         self._checkpoints: OrderedDict[tuple[str, str, str], _Checkpoint] = OrderedDict()
         self.under_pressure = False
         self.weight = 0
@@ -252,12 +241,10 @@ class MessageBodyIndex:
                     self.filters.move_to_end(filter_key)
                 start = self.starts.get(history.key)
                 before = start[2] if start and start[0] == revision and start[1] in query else _NEWEST
-                # Reauthorize on every read. A rewrite invalidates both the skip and replay indices.
                 if resume is not None and resume.revision == revision:
                     before = resume.before
                 elif resume is not None and messages:
                     raise ValueError('history changed during search')
-                # Only a scan from the beginning can build a complete rejection filter.
                 build = self.under_pressure and bloom is None and before == _NEWEST
             if before is None:
                 continue
@@ -273,9 +260,7 @@ class MessageBodyIndex:
                 for body in page.bodies:
                     if (offset := body.folded.find(query)) >= 0:
                         if first_raw_match is None:
-                            first_raw_match = before  # Recovery eligibility can change without a body edit.
-                        # Replay can replace all answers of an incomplete turn from canonical
-                        # history. Don't search model transcripts to guess which ones survive.
+                            first_raw_match = before
                         turn, pos = body.position
                         if not channel and not body.is_input and (turn == skipped_turn or history.answers_may_be_recovered(turn)):
                             skipped_turn = turn
@@ -291,10 +276,8 @@ class MessageBodyIndex:
                     if builder is not None and not builder.add(page):
                         builder = None
                     before = page.before
-                    # Stop between cached pages so a continuation never skips part of a page.
                     full = messages and len(matches) + _PAGE_ROWS > _MAX_MATCHES
                     if before is not None and (full or (slice_end is not None and monotonic() >= slice_end)):
-                        # Return before publishing a partial trigram filter or a false complete miss.
                         token = self._pause(history.key, query, _Checkpoint(revision, before, messages))
                         if messages:
                             return {'matches': matches, 'messageCursor': token}
@@ -308,7 +291,6 @@ class MessageBodyIndex:
                         self.filters[filter_key] = bloom
                         if len(self.filters) > _MAX_FILTERS:
                             self.filters.popitem(last=False)
-            # The last page of a multi-hit search says nothing about earlier matches.
             if messages and resume is not None:
                 break
             with self.lock:
@@ -388,12 +370,10 @@ class SessionSearchHTTP:
                             await asyncio.wait((task,), timeout=.05)
                         result = task.result()
                         if native_keys and channel_keys:
-                            # Release native results before starting any canonical channel scan.
                             result['nextChannel'] = channel_session_chat_id(channel_keys[0])
                         response = web.json_response(result)
                 finally:
-                    # Cancelling an asyncio waiter cannot stop a database worker. Signal both
-                    # the row loop and SQLite progress handler, then drain before releasing admission.
+                    # Cancelling the waiter doesn't stop SQLite. Releasing the slot now can overbook workers.
                     stopped.set()
                     await asyncio.gather(task, return_exceptions=True)
         except web.HTTPException as exc:

@@ -25,8 +25,6 @@ _JSON_GZIP_LEVEL = 2
 
 @dataclass(slots=True)
 class JSONResponseMetrics:
-    """Serialization timings and sizes for an HTTP JSON response."""
-
     json_encode_ms: float = 0.0
     gzip_ms: float = 0.0
     response_bytes: int = 0
@@ -55,7 +53,6 @@ def normalize_config_path(path: str) -> str:
 
 
 def case_insensitive_header(headers: Any, key: str) -> str:
-    """Read a header from websockets/http test stubs without assuming casing."""
     try:
         value = headers.get(key)
     except Exception:
@@ -69,7 +66,6 @@ def case_insensitive_header(headers: Any, key: str) -> str:
 
 
 def combined_list_header(headers: Any, key: str) -> str:
-    """Combine repeated values for a comma-separated HTTP list header."""
     try:
         values = headers.get_all(key)
     except (AttributeError, KeyError):
@@ -78,7 +74,6 @@ def combined_list_header(headers: Any, key: str) -> str:
 
 
 def safe_host_header(value: str) -> str:
-    """Return a safe Host header value, or empty when it should not be echoed."""
     value = value.strip()
     if not value:
         return ""
@@ -177,7 +172,6 @@ def http_error(status: int, message: str | None = None) -> Response:
 
 
 def parse_request_path(path_with_query: str) -> tuple[str, QueryParams]:
-    """Parse normalized path and query parameters in one pass."""
     parsed = urlparse("ws://x" + path_with_query)
     path = strip_trailing_slash(parsed.path or "/")
     return path, parse_qs(parsed.query, keep_blank_values=True)
@@ -233,7 +227,6 @@ def is_trusted_proxy_authenticated_request(
     headers: Any,
     config: Any,
 ) -> bool:
-    """Return True when a configured proxy peer presents a non-empty assertion."""
     return trusted_proxy_peer(getattr(connection, "remote_address", None), headers, config)
 
 
@@ -306,7 +299,6 @@ def _all_forwarded_values_are_loopback(headers: Any) -> bool:
 
 
 def is_local_browser_request(connection: Any, headers: Any) -> bool:
-    """Return True only for a local TCP peer presenting a local browser origin."""
     if not is_localhost(connection):
         return False
     host = case_insensitive_header(headers, "Host")

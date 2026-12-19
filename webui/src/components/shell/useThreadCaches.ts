@@ -15,8 +15,6 @@ export function useThreadCaches({ pendingTemporaryDiscardsRef, temporarySessionL
     () => temporarySessionList.map((session) => session.chatId),
     [temporarySessionList],
   );
-  // Pane shells can unmount during navigation. Keep replay state for this app
-  // session, pinning temporary chats because they cannot reload disk history.
   const retainedTemporaryChatIdsRef = useRef(new Set<string>());
   const [filePreviewStore] = useState(() => new FilePreviewStore());
   const [threadMessageCache] = useState(() => new ThreadMessageCache(

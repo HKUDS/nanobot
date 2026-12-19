@@ -19,7 +19,6 @@ from nanobot.webui.sidebar_state import (
 
 
 def test_sidebar_state_defaults_normalization_persistence_and_concurrency(tmp_path, monkeypatch) -> None:
-    # Defaults when file is missing.
     with monkeypatch.context() as mp:
         d1 = tmp_path / "defaults"
         d1.mkdir()
@@ -27,7 +26,6 @@ def test_sidebar_state_defaults_normalization_persistence_and_concurrency(tmp_pa
         assert read_webui_sidebar_state() == default_webui_sidebar_state()
         assert webui_sidebar_state_path() == d1 / "webui" / "sidebar-state.json"
 
-    # Normalizes partial and invalid fields on read.
     with monkeypatch.context() as mp:
         d2 = tmp_path / "normalize"
         d2.mkdir()
@@ -100,7 +98,6 @@ def test_sidebar_state_defaults_normalization_persistence_and_concurrency(tmp_pa
             "sort": "updated_desc",
         }
 
-    # Write is scoped to config data dir and round-trips cleanly.
     with monkeypatch.context() as mp:
         d3 = tmp_path / "scoped"
         d3.mkdir()
@@ -125,7 +122,6 @@ def test_sidebar_state_defaults_normalization_persistence_and_concurrency(tmp_pa
         assert webui_sidebar_state_path().is_file()
         assert read_webui_sidebar_state() == written
 
-    # Persists only visible (explicit) workbench groups and requires supported workbench version.
     with monkeypatch.context() as mp:
         d4 = tmp_path / "workbench_filter"
         d4.mkdir()
@@ -154,7 +150,6 @@ def test_sidebar_state_defaults_normalization_persistence_and_concurrency(tmp_pa
         )
         assert unsupported["workbench"] == {"version": 1, "tabs": {}}
 
-    # Serializes concurrent writes across threads.
     with monkeypatch.context() as mp:
         d5 = tmp_path / "concurrent"
         d5.mkdir()
@@ -182,7 +177,6 @@ def test_sidebar_state_defaults_normalization_persistence_and_concurrency(tmp_pa
 
 
 async def test_sidebar_archive_migration_retry_and_preference_preservation(tmp_path, monkeypatch):
-    # Migration imports archived_keys into SQLite, strips them from JSON, and survives reopen.
     with monkeypatch.context() as mp:
         d1 = tmp_path / "migration"
         d1.mkdir()
@@ -231,7 +225,6 @@ async def test_sidebar_archive_migration_retry_and_preference_preservation(tmp_p
         finally:
             await reopened.state.aclose()
 
-    # Import failure preserves JSON source and rolls back SQLite so retry succeeds.
     with monkeypatch.context() as mp:
         d2 = tmp_path / "retry"
         d2.mkdir()
@@ -261,7 +254,6 @@ async def test_sidebar_archive_migration_retry_and_preference_preservation(tmp_p
         finally:
             await manager.state.aclose()
 
-    # Archive-only updates do not rewrite preferences JSON, while damaged files still repair on write.
     with monkeypatch.context() as mp:
         d3 = tmp_path / "archive_only"
         d3.mkdir()

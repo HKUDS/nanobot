@@ -68,7 +68,6 @@ def test_validate_telegram_token_and_http_error_handling(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Bad token format fails validation immediately.
     bad_dir = tmp_path / "bad_token"
     bad_dir.mkdir()
     bad_config_path = bad_dir / "config.json"
@@ -80,7 +79,6 @@ def test_validate_telegram_token_and_http_error_handling(
     assert result["can_enable"] is False
     assert result["missing_fields"] == []
 
-    # HTTP status handling: 401/404 deny token; 503 stays retryable; never expose token.
     token = "123456:abcdefghijklmnopqrstuvwxyz"
     http_cases = [
         (401, "rejected", "invalid", False),
@@ -126,7 +124,6 @@ def test_validate_telegram_proxy_success_and_env_ref_resolution(
 ) -> None:
     token = "123456:abcdefghijklmnopqrstuvwxyz"
 
-    # Saved proxy with credentials is used without exposing credentials.
     saved_dir = tmp_path / "saved_proxy"
     saved_dir.mkdir()
     saved_proxy = "socks5://proxy-user:proxy-pass@127.0.0.1:1080"
@@ -155,7 +152,6 @@ def test_validate_telegram_proxy_success_and_env_ref_resolution(
     assert captured == {"token": token, "proxy": saved_proxy}
     assert saved_proxy not in str(result)
 
-    # Saved secret env refs for token and proxy resolve without exposing refs or raw values.
     env_dir = tmp_path / "env_refs"
     env_dir.mkdir()
     token_ref = "${TELEGRAM_TOKEN_TEST}"
@@ -186,7 +182,6 @@ def test_validate_telegram_proxy_success_and_env_ref_resolution(
     assert proxy_ref not in str(result)
     assert env_proxy not in str(result)
 
-    # Shared saved proxy is used when opt-in is submitted with a new token.
     opt_in_dir = tmp_path / "opt_in_new_token"
     opt_in_dir.mkdir()
     shared_proxy = "http://127.0.0.1:7890"
@@ -219,7 +214,6 @@ def test_validate_telegram_proxy_failures_and_invalid_proxy_rejection(
 ) -> None:
     token = "123456:abcdefghijklmnopqrstuvwxyz"
 
-    # Proxy transport failure stays configured/enableable and never leaks proxy credentials.
     transport_dir = tmp_path / "proxy_transport"
     transport_dir.mkdir()
     proxy = "http://proxy-user:proxy-pass@127.0.0.1:7890"
@@ -247,7 +241,6 @@ def test_validate_telegram_proxy_failures_and_invalid_proxy_rejection(
     assert proxy not in str(result)
     assert any(check["id"] == "proxy_connection" for check in result["checks"])
 
-    # Unset proxy env ref fails without connecting directly.
     unset_dir = tmp_path / "unset_proxy_ref"
     unset_dir.mkdir()
     proxy_ref = "${TELEGRAM_MISSING_PROXY_TEST}"
@@ -276,7 +269,6 @@ def test_validate_telegram_proxy_failures_and_invalid_proxy_rejection(
     assert proxy_ref not in str(result)
     assert any(check["id"] == "network_proxy" for check in result["checks"])
 
-    # Invalid proxy values resolved from env fail before trying the token.
     for idx, bad_proxy in enumerate(["http://[", "http://localhost:not-a-port"]):
         bad_dir = tmp_path / f"invalid_proxy_{idx}"
         bad_dir.mkdir()

@@ -6,7 +6,6 @@ from nanobot.channels.weixin.validation import validate
 
 SETUP_SPEC = ChannelSetupSpec(
     fields={
-        # QR-managed credentials must not be exposed to generic WebUI autosave.
         "token": field("secret", writable=False, snapshot=False),
         "allowFrom": field("list"),
         "baseUrl": field(default="https://ilinkai.weixin.qq.com"),

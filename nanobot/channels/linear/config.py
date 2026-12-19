@@ -71,7 +71,6 @@ class LinearConfig(Base):
 
 
 def validate_public_base_url(value: str) -> str:
-    """Require the externally reachable HTTPS origin Linear expects."""
     raw = value.strip()
     parsed = urlparse(raw)
     if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:

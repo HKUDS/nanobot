@@ -290,7 +290,6 @@ async def test_mcp_arguments_can_be_corrected_without_rewriting_model_history():
 
 @pytest.mark.asyncio
 async def test_execute_tool_calls_errors_and_concurrency_batching():
-    # Preparation failure propagates without executing
     prep_tools = MagicMock()
     prep_tools.prepare_call.side_effect = RuntimeError("tool preparation failed")
     prep_tools.execute = AsyncMock()
@@ -306,7 +305,6 @@ async def test_execute_tool_calls_errors_and_concurrency_batching():
         )
     prep_tools.execute.assert_not_awaited()
 
-    # Cancellation propagates without firing on_execute_tool_error
     cancel_tools = MagicMock()
     cancel_tools.prepare_call.return_value = (None, {}, None)
     cancel_tools.execute = AsyncMock(side_effect=asyncio.CancelledError)
@@ -344,7 +342,6 @@ async def test_execute_tool_calls_errors_and_concurrency_batching():
         )
     assert hook_events == ["before"]
 
-    # Batches concurrent read-only tools before non-read-only work
     batch_tools = ToolRegistry()
     batch_events: list[str] = []
     batch_tools.register(_DelayTool("read_a", delay=0.05, read_only=True, shared_events=batch_events))
@@ -369,7 +366,6 @@ async def test_execute_tool_calls_errors_and_concurrency_batching():
     assert batch_events.index("end:read_b") < batch_events.index("start:write_a")
     assert batch_events[-2:] == ["start:write_a", "end:write_a"]
 
-    # Exclusive read-only tools are never batched with sibling read-only calls
     excl_tools = ToolRegistry()
     excl_events: list[str] = []
     excl_tools.register(_DelayTool("read_a", delay=0.03, read_only=True, shared_events=excl_events))
@@ -397,7 +393,6 @@ async def test_execute_tool_calls_errors_and_concurrency_batching():
 
 @pytest.mark.asyncio
 async def test_runner_rejects_near_miss_tool_names_and_invalid_provider_arguments():
-    # Near-miss tool name is rejected without executing and preserved in history
     provider = MagicMock()
     call_count = {"n": 0}
     captured_second_call: list[dict] = []
@@ -447,7 +442,6 @@ async def test_runner_rejects_near_miss_tool_names_and_invalid_provider_argument
     ][0]
     assert replayed_assistant["tool_calls"][0]["function"]["name"] == "readFile"
 
-    # OpenAI-compat invalid/non-object arguments are rejected without executing
     for arguments in ('{path:"notes.txt"}', "null"):
         with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
             parsed = OpenAICompatProvider()._parse({
@@ -473,7 +467,6 @@ async def test_runner_rejects_near_miss_tool_names_and_invalid_provider_argument
         assert events == []
         assert "parameters must be a JSON object" in _tool_message(res, "call_1")["content"]
 
-    # OpenAI Responses malformed string and array arguments are rejected without executing
     for bad_args in ("{bad", []):
         parsed = parse_response_output({
             "output": [{
@@ -496,7 +489,6 @@ async def test_runner_rejects_near_miss_tool_names_and_invalid_provider_argument
 
 @pytest.mark.asyncio
 async def test_runner_plugin_results_and_repeated_external_fetch_guard(tmp_path):
-    # Legacy entry-point string error plugin surfaces as error event
     legacy_dir = tmp_path / "legacy"
     legacy_dir.mkdir()
     legacy_provider = MagicMock()
@@ -522,7 +514,6 @@ async def test_runner_plugin_results_and_repeated_external_fetch_guard(tmp_path)
         {"name": "legacy_plugin", "status": "error", "detail": "Error: legacy plugin failed"}
     ]
 
-    # Structured ToolResult starting with "Error:" stays status="ok"
     structured_dir = tmp_path / "structured"
     structured_dir.mkdir()
     structured_provider = MagicMock()
@@ -553,7 +544,6 @@ async def test_runner_plugin_results_and_repeated_external_fetch_guard(tmp_path)
         }
     ]
 
-    # Repeated external fetch blocking preserves case sensitivity in path and query
     fetch_cases = [
         (["https://example.com"] * 3, 2),
         ([f"https://example.com/{path}" for path in ("API", "Api", "api")], 3),

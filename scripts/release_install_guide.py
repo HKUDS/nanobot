@@ -1,10 +1,3 @@
-"""Render the initial manual install handoff for a verified release candidate.
-
-This is not a channel resolver or an updater. The caller must verify the candidate
-bytes first; public availability, migration notes and native acceptance are release
-gates, not properties inferred from a manifest.
-"""
-
 from __future__ import annotations
 
 import re
@@ -22,9 +15,6 @@ PLATFORM_LABELS = {
     "win32-x64": "Windows · x64",
 }
 
-# Uses only Python's standard library, so the first preview can be installed before
-# the user's nanobot has a channel-aware updater. The downloaded file is retained:
-# managers can record its location as the installation source.
 VERIFY_AND_INSTALL = '''from pathlib import Path
 import hashlib
 import subprocess
@@ -43,7 +33,6 @@ subprocess.run([*command, "nanobot-ai @ " + wheel.as_uri()], check=True)
 
 def install_command(manifest: ReleaseManifest, artifact: ReleaseArtifact, *,
                     owner: Owner, existing: bool) -> list[str]:
-    """Verify saved bytes before asking the original owner to install that file."""
     if not artifact.filename.endswith(".whl"):
         raise ValueError("Install instructions require a platform wheel")
     if artifact not in manifest.artifacts:
@@ -61,7 +50,6 @@ def install_command(manifest: ReleaseManifest, artifact: ReleaseArtifact, *,
 
 
 def verification_command(owner: Owner, *, windows: bool) -> str:
-    """Inspect the persistent environment, never an ephemeral uvx/pipx run cache."""
     if owner == "pip":
         return "python -I -m nanobot --version"
     directory = "uv tool dir" if owner == "uv" else "pipx environment --value PIPX_LOCAL_VENVS"
@@ -71,17 +59,14 @@ def verification_command(owner: Owner, *, windows: bool) -> str:
 
 
 def render_install_command(command: list[str], *, windows: bool) -> str:
-    """Render install_command's Python helper for the target shell."""
     if not windows:
         return shlex.join(command)
-    # Windows PowerShell strips embedded quotes from native -c arguments. Feed
-    # the fixed ASCII helper on stdin instead; wheel identity remains in argv.
+    # Windows PowerShell strips embedded quotes from native -c arguments but not stdin.
     arguments = " ".join("'" + value.replace("'", "''") + "'" for value in command[4:])
     return f"@'\n{command[3].rstrip()}\n'@ | python -I - {arguments}"
 
 
 def bootstrap_commands(manifest: ReleaseManifest, manifest_sha256: str) -> tuple[str, str]:
-    """Pin the installer to the candidate and the download to verified manifest bytes."""
     if not re.fullmatch(r"[0-9a-f]{64}", manifest_sha256):
         raise ValueError("Use the verified release manifest SHA-256")
     base = f"https://raw.githubusercontent.com/HKUDS/nanobot/{manifest.candidate_commit}/scripts"

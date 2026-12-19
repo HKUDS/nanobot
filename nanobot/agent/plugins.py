@@ -25,8 +25,6 @@ _MAX_LOGO_BYTES = 256 * 1024
 
 @dataclass(frozen=True, slots=True)
 class AgentPluginSkill:
-    """A skill document captured from the approved package fingerprint."""
-
     name: str
     path: Path
     content: str
@@ -51,16 +49,12 @@ _SKILL_CACHE: dict[tuple[Path, Path], _SkillCacheEntry] = {}
 
 @dataclass(frozen=True, slots=True)
 class AgentPluginSkillSummary:
-    """Metadata for a valid skill discovered inside an Agent Plugin."""
-
     name: str
     description: str
 
 
 @dataclass(frozen=True)
 class AgentPlugin:
-    """A validated, locally installed Agent Plugins v1 package."""
-
     name: str
     root: Path
     description: str
@@ -97,12 +91,10 @@ def _installed_plugins(workspace: Path) -> list[AgentPlugin]:
 
 
 def enabled_agent_plugin_skills(workspace: Path) -> list[tuple[str, Path]]:
-    """Verify and return skills from plugins the user has explicitly enabled."""
     return [(skill.name, skill.path) for skill in enabled_agent_plugin_skill_documents(workspace)]
 
 
 def enabled_agent_plugin_skill_documents(workspace: Path) -> list[AgentPluginSkill]:
-    """Return documents using the same bytes that passed package activation."""
     skills: list[AgentPluginSkill] = []
     packages: list[_PackageSnapshot] = []
     for plugin in _installed_plugins(workspace):
@@ -145,7 +137,6 @@ def enabled_agent_plugin_skill_dirs(
     *,
     requested_path: str | Path | None = None,
 ) -> tuple[Path, ...]:
-    """Return skill roots authorized for one read, revalidating their package."""
     key = _skill_cache_key(workspace)
     cached = _SKILL_CACHE.get(key)
     if cached is None:
@@ -166,8 +157,6 @@ def enabled_agent_plugin_skill_dirs(
         or any(target == root or target.is_relative_to(root) for root in package.skill_dirs)
     )
     if any(_package_fingerprint(package.root) != package.fingerprint for package in packages):
-        # Re-run the full activation check so a changed package loses its
-        # marker and cannot become readable again through this cache.
         _invalidate_skill_cache(workspace)
         enabled_agent_plugin_skills(workspace)
         return ()
@@ -253,7 +242,6 @@ def _load_manifest(plugin_root: Path) -> AgentPlugin | None:
 
 
 def plugin_mcp_server_name(plugin_name: str, server_name: str, server_count: int) -> str:
-    # "--" cannot occur in a valid plugin identity.
     return plugin_name if server_count == 1 else f"{plugin_name}--{server_name}"
 
 
@@ -261,10 +249,6 @@ def agent_plugin_mcp_servers(
     workspace: Path,
     configured: dict[str, MCPServerConfig] | None = None,
 ) -> dict[str, MCPServerConfig]:
-    """Merge explicitly enabled plugin MCP servers with user configuration.
-
-    User configuration wins on the unlikely event of a namespaced collision.
-    """
     servers: dict[str, MCPServerConfig] = {}
     for plugin in _installed_plugins(workspace):
         if not _enabled(workspace, plugin):
@@ -280,7 +264,6 @@ def agent_plugin_mcp_servers(
 
 
 def discover_agent_plugins(workspace: Path) -> list[AgentPlugin]:
-    """Return component and lifecycle state for discovered plugins."""
     return [
         replace(
             plugin,
@@ -307,7 +290,6 @@ def _plugin_skill_summaries(plugin: AgentPlugin) -> tuple[AgentPluginSkillSummar
 
 
 def set_agent_plugin_enabled(workspace: Path, name: str, enabled: bool) -> None:
-    """Enable or disable one installed plugin."""
     plugin = next((item for item in _installed_plugins(workspace) if item.name == name), None)
     if plugin is None:
         raise ValueError(f"unknown Agent Plugin '{name}'")

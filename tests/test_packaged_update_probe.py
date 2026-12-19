@@ -43,7 +43,6 @@ def wheel(tmp_path, version, *, worker=b"# worker\n", fallback=b"# fallback\n",
 
 
 def parallel_controller(tmp_path, monkeypatch, *, mode="success"):
-    """Real stdlib-only controllers exercise orchestration, not native acceptance."""
     script = tmp_path / "fake_controller.py"
     script.write_text(f"MODE = {mode!r}\nTWO = {sorted(probe.TWO_JOURNEY_SCENARIOS)!r}\n" + textwrap.dedent('''\
         import argparse
@@ -206,7 +205,6 @@ async def test_upgrade_allows_only_the_paused_import_topic_and_preserves_history
 
 
 def test_fixture_wheel_instrumentation_and_fault_seams(tmp_path):
-    # Baseline instrumentation must not modify the target wheel and must keep valid RECORD entries.
     base_dir = tmp_path / "baseline_copy"
     base_dir.mkdir()
     source = wheel(base_dir, "0.3.6")
@@ -225,13 +223,11 @@ def test_fixture_wheel_instrumentation_and_fault_seams(tmp_path):
     with pytest.raises(FileExistsError):
         fixture_wheel(source, base_dir / "baseline", "0.3.5", feed=base_dir / "feed.json")
 
-    # Missing or duplicate fault seams must raise instead of silently claiming fault coverage.
     with pytest.raises(ValueError, match="seam changed"):
         replace_once(b"new worker", b"old worker", b"fault")
     with pytest.raises(ValueError, match="seam changed"):
         replace_once(b"old old", b"old", b"fault")
 
-    # Windows CRLF packaged sources keep all fault injection seams reachable and valid Python.
     package = Path(__file__).resolve().parents[1] / "nanobot"
 
     def windows_source(name):
@@ -264,7 +260,6 @@ def test_fixture_wheel_instrumentation_and_fault_seams(tmp_path):
             compile(content, name, "exec")
         assert digest(fault_source) == fault_before, scenario
 
-    # Fixture preflight observer records error type/frame without exporting secrets and preserves refusal.
     preflight_dir = tmp_path / "preflight"
     preflight_dir.mkdir()
     secret = "sensitive-preflight-detail"
@@ -324,7 +319,6 @@ def test_local_release_feed_resolution_and_generation_succession(tmp_path, monke
 
             asyncio.run(check())
 
-    # Consecutive feeds advance generation without rewriting a release.
     gen_dir = tmp_path / "generation"
     gen_dir.mkdir()
     intermediate = wheel(gen_dir, "0.3.6.dev0")
@@ -339,14 +333,12 @@ def test_local_release_feed_resolution_and_generation_succession(tmp_path, monke
 def test_probe_cli_guards_and_sanitized_failure_reporting(tmp_path):
     script = Path(probe.__file__).resolve()
 
-    # Unisolated invocation refuses before creating output directory.
     unisolated_out = tmp_path / "unisolated-must-not-exist"
     unisolated = subprocess.run([sys.executable, str(script), "--output", str(unisolated_out)],
                                 capture_output=True, text=True, timeout=10)
     assert unisolated.returncode == 2 and "python -I" in unisolated.stderr
     assert not unisolated_out.exists()
 
-    # Non-positive worker count refuses before creating output directory.
     workers_out = tmp_path / "workers-must-not-exist"
     bad_workers = subprocess.run(
         [sys.executable, "-I", str(script), "--output", str(workers_out), "--workers", "0"],
@@ -355,7 +347,6 @@ def test_probe_cli_guards_and_sanitized_failure_reporting(tmp_path):
     assert bad_workers.returncode == 2 and "--workers" in bad_workers.stderr
     assert not workers_out.exists()
 
-    # Controller errors redact paths/credentials and omit tracebacks.
     cli_secret = "temporary-credential-must-not-appear"
     missing_target = tmp_path / (cli_secret + ".whl")
     missing = subprocess.run(
@@ -367,7 +358,6 @@ def test_probe_cli_guards_and_sanitized_failure_reporting(tmp_path):
     assert cli_secret not in missing.stdout + missing.stderr
     assert "Traceback" not in missing.stderr
 
-    # phase_failure reports failure details while stripping private values and unknown update phases.
     for idx, update_phase in enumerate(["handoff_failed", "private-value-must-not-be-exported"]):
         case_dir = tmp_path / f"phase_failure_{idx}"
         job = case_dir / "private-job"
@@ -399,7 +389,6 @@ def test_probe_cli_guards_and_sanitized_failure_reporting(tmp_path):
 
 
 def test_timings_checkpoints_and_failure_cleanup_redaction(tmp_path, capsys):
-    # Successful fixture checkpointing keeps timing and result schemas separate.
     ok_dir = tmp_path / "success"
     ok_dir.mkdir()
     capsys.readouterr()
@@ -430,7 +419,6 @@ def test_timings_checkpoints_and_failure_cleanup_redaction(tmp_path, capsys):
     assert "TIMING upgrade/2/verify:" in stdout
     assert "TIMING upgrade/scenario_total:" in stdout
 
-    # Failures across exit, timeout, and assertion persist failure status and cleanup without leaking secrets.
     for failure, error in [
         ("exit", subprocess.CalledProcessError),
         ("timeout", subprocess.TimeoutExpired),
@@ -470,7 +458,6 @@ def test_timings_checkpoints_and_failure_cleanup_redaction(tmp_path, capsys):
 
 
 def test_parallel_lanes_scheduling_isolation_and_report_validation(tmp_path, monkeypatch, capsys):
-    # Scenario grouping balances all 9 scenarios and 15 journeys across worker counts.
     scenarios = list(probe.SCENARIOS)
     assert probe.scenario_groups(scenarios, 1) == [scenarios]
     groups = probe.scenario_groups(scenarios, 2)
@@ -488,7 +475,6 @@ def test_parallel_lanes_scheduling_isolation_and_report_validation(tmp_path, mon
         assert sum(1 + (scenario in probe.TWO_JOURNEY_SCENARIOS)
                    for group in worker_groups for scenario in group) == 15
 
-    # Parallel controllers isolate environment/accounts, redact credentials, and merge in scenario order.
     ok_dir = tmp_path / "parallel_ok"
     ok_dir.mkdir()
     capsys.readouterr()
@@ -522,7 +508,6 @@ def test_parallel_lanes_scheduling_isolation_and_report_validation(tmp_path, mon
     assert "private-credential" not in checkpoint + captured.out + captured.err
     assert "temporary-api-token" in (root / "lane-1/controller.log").read_text()
 
-    # Parallel reports must prove the original candidate hash and complete journey coverage.
     for mode, message in [("wrong-hash", "original candidate"), ("missing-journey", "every required")]:
         case_dir = tmp_path / f"report_{mode}"
         case_dir.mkdir()
@@ -536,7 +521,6 @@ def test_parallel_lanes_scheduling_isolation_and_report_validation(tmp_path, mon
 def test_parallel_lane_failures_deadlines_and_listener_cleanup(tmp_path, monkeypatch, capsys):
     from scripts.verify_installed_release import _wait_for_closed_listeners
 
-    # Failing lane does not abort sibling lane cleanup and reports exit status without secrets.
     exit_dir = tmp_path / "exit"
     exit_dir.mkdir()
     capsys.readouterr()
@@ -553,7 +537,6 @@ def test_parallel_lane_failures_deadlines_and_listener_cleanup(tmp_path, monkeyp
     assert "status 91" in captured.out
     assert "temporary-api-token" not in timings.output.read_text() + captured.out + captured.err
 
-    # Parallel deadline kills owned controller trees and closes their descendant listeners.
     timeout_dir = tmp_path / "timeout"
     timeout_dir.mkdir()
     capsys.readouterr()
@@ -569,7 +552,6 @@ def test_parallel_lane_failures_deadlines_and_listener_cleanup(tmp_path, monkeyp
     assert "deadline exceeded" in captured.out
     assert "temporary-api-token" not in timings.output.read_text() + captured.out + captured.err
 
-    # An exited controller cannot leave a descendant listener running.
     child_dir = tmp_path / "exit_with_child"
     child_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -588,7 +570,6 @@ def test_parallel_lane_failures_deadlines_and_listener_cleanup(tmp_path, monkeyp
 def test_serial_dispatch_lane_cleanup_and_baseline_recovery_chains(tmp_path, monkeypatch):
     import scripts.build_tui_wheels
 
-    # Abnormal lane cleanup runs via the host interpreter without depending on a mutable venv.
     for stop_failure in [False, True]:
         case_dir = tmp_path / f"cleanup_{stop_failure}"
         root = case_dir / "lane-1/run"
@@ -623,7 +604,6 @@ def test_serial_dispatch_lane_cleanup_and_baseline_recovery_chains(tmp_path, mon
             assert options["stdout"] is options["stderr"]
         assert not (root / "managed").exists()
 
-    # Single-scenario serial dispatch reports one lane and verifies candidate wheel immutability.
     for workers in [1, 2]:
         case_dir = tmp_path / f"dispatch_{workers}"
         case_dir.mkdir()
@@ -654,7 +634,6 @@ def test_serial_dispatch_lane_cleanup_and_baseline_recovery_chains(tmp_path, mon
             with pytest.raises(AssertionError):
                 probe.run(args)
 
-    # Serial lanes resolve baseline dependencies and keep recovery chains on the same venv.
     package = Path(__file__).resolve().parents[1] / "nanobot"
     worker_bytes = (package / "update_worker.py").read_bytes()
     fallback_bytes = (package / "update_fallback.py").read_bytes()

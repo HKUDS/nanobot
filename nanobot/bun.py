@@ -19,7 +19,6 @@ from filelock import FileLock
 from loguru import logger
 
 BUN_VERSION = "1.3.13"
-# SHA-256 of the official bun-v1.3.13 release archives.
 _ARCHIVES = {
     "linux-x64-baseline": "9d8a24292a7068090205daac0a5a223f5f69736f5287e37bf88d3b4031edc750",
     "linux-x64-musl-baseline": "88ca7c7ad235b498f549eea2f770f434e9f0f5e9ba95168a2d3a1f235184c394",
@@ -32,20 +31,18 @@ _ARCHIVES = {
 
 
 class BunUnavailableError(RuntimeError):
-    """The required runtime could not be prepared for this platform."""
+    pass
 
 
 @contextmanager
 def bun_environment(executable: str) -> Generator[dict[str, str]]:
-    """Run lifecycle scripts' `node` commands with Bun, without a global Node shim."""
     env = os.environ.copy()
     runtime = Path(shutil.which(executable) or executable).resolve()
     if os.name == "nt" and runtime.suffix.lower() in {".cmd", ".bat"}:
         runtime = Path(subprocess.check_output(
             [str(runtime), "-p", "process.execPath"], text=True, timeout=10,
         ).strip())
-    # `bun --bun install` does not alias node in dependency lifecycle scripts.
-    # Only this subprocess tree sees the alias; Windows hardlinks need no admin rights.
+    # `bun --bun install` doesn't alias node inside dependency lifecycle scripts.
     temporary = tempfile.TemporaryDirectory(prefix="nanobot-bun-")
     try:
         node = Path(temporary.name) / ("node.exe" if os.name == "nt" else "node")
@@ -60,7 +57,7 @@ def bun_environment(executable: str) -> Generator[dict[str, str]]:
 
 
 def _cleanup_bun_alias(temporary: tempfile.TemporaryDirectory[str]) -> None:
-    # Windows may still have the alias open after a lifecycle command exits.
+    # Windows can still hold the alias open after the lifecycle script exits.
     for delay in (0, 0.05, 0.2, 0.5):
         if delay:
             time.sleep(delay)
@@ -109,7 +106,6 @@ def _target() -> str:
 def ensure_bun(
     *, cache_dir: Path | None = None, output: Callable[[str], None] = print, source_tui: bool = False,
 ) -> str:
-    """Reuse a compatible system Bun for the source TUI; always provision the exact pin otherwise."""
     existing = shutil.which("bun")
     if existing and _matches_version(existing, source_tui=source_tui):
         return existing

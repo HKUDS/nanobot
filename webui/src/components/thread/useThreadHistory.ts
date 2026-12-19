@@ -18,7 +18,6 @@ interface ThreadHistoryOptions {
   messageCacheRef: MutableRefObject<ThreadMessageCache>;
 }
 
-/** Publish both windows to search and expand deferred traces in both projections. */
 export function useThreadHistory(
   { historyKey, waitingForSession, searchTarget, messageCacheRef }: ThreadHistoryOptions,
   { messages, messagesReady, execSourceMessages, loadTraceDetails: loadBodyTraceDetails, history }: Pick<
@@ -69,9 +68,6 @@ export function useThreadHistoryRefresh(
     return client.onSessionUpdate((updatedChatId, scope) => {
       if (updatedChatId !== chatId) return;
       if (scope === "metadata" || scope === "subagents") return;
-      // A turn-end thread refresh can arrive while the viewport is easing the
-      // final layout change. User-driven scrolling already disables following,
-      // so keep an active programmatic follow alive across canonical hydration.
       refreshHistory();
     });
   }, [chatId, client, historyKey, refreshHistory]);

@@ -1,5 +1,3 @@
-"""Bounded activity summaries and their unaugmented, replayable detail."""
-
 from __future__ import annotations
 
 import json
@@ -180,8 +178,6 @@ def index_trace_projection(
         trace_count = 0
 
     for index, record in enumerate(lines):
-        # Usage belongs to the turn, not the activity body. It must not split
-        # one deferred tool group into many eagerly loaded fragments.
         if record.get("event") == "model_request":
             continue
         is_activity = (

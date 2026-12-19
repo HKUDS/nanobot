@@ -58,7 +58,6 @@ export function parseAutomationRunAt(value: string): Date | null {
   if (!date || extra !== undefined || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time ?? "")) return null;
   const [hour, minute] = time.split(":").map(Number);
   date.setHours(hour, minute, 0, 0);
-  // Reject impossible dates and local times instead of silently rolling forward.
   return dateKey(date) === day && date.getHours() === hour && date.getMinutes() === minute ? date : null;
 }
 

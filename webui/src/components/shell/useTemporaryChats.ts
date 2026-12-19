@@ -189,9 +189,6 @@ export function useTemporaryChatActions(state: TemporaryState, {
     let fallbackHash: string | null = null;
     if (wasActive) {
       setWorkspaceError(null);
-      // Closing invalidates the source session immediately. Commit its replacement
-      // in the same batch rather than leaving cleanup an invalid active route
-      // while a view-transition capture is pending.
       navigate({
         view: "chat",
         activeKey: remaining[0]?.key ?? null,

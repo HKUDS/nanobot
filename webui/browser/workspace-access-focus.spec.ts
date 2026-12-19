@@ -21,7 +21,6 @@ async function openWithKeyboard(page: Page, trigger: Locator) {
 
 async function expectPointerDismissal(page: Page, trigger: Locator) {
   await expect(page.getByRole("menu")).toHaveCount(0);
-  // Observe the first closed-menu paint, after FocusScope's unmount restoration.
   await page.evaluate(() => new Promise(requestAnimationFrame));
   await expect(trigger).not.toBeFocused();
   expect(await trigger.evaluate(element => element.matches(":focus-visible"))).toBe(false);
@@ -50,7 +49,7 @@ test("Escape restores keyboard focus even after pointer entry", async ({ page })
   const trigger = page.locator(".thread-composer-access");
   await trigger.click();
   const menu = page.getByRole("menu");
-  // Reduced motion can expose the surface before Radix finishes its focus/layer setup.
+  // Under reduced motion the menu can appear before Radix finishes focus and layer setup.
   await expect(menu).toBeFocused();
   await expect(menu).toHaveCSS("pointer-events", "auto");
   await page.keyboard.press("Escape");

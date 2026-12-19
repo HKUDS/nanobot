@@ -1,12 +1,3 @@
-"""Quoted-message context for the QQ channel.
-
-QQ's C2C/group events never send ``message_reference``: the quoted original
-arrives in ``msg_elements``, linked from ``message_scene.ext`` by
-``ref_msg_idx``.  The payload shapes below are copied from real traffic
-captured from the QQ gateway (two C2C and two group messages, plus plain
-messages as the control group).
-"""
-
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -23,8 +14,7 @@ from nanobot.channels.qq.runtime import (
     extract_quoted_content,
 )
 
-# C2C message quoting the bot.  A plain message has no `ref_msg_idx` and no
-# `msg_elements`; both appear only when the user quotes something.
+# These quote shapes come from QQ gateway captures, before botpy drops the extra fields.
 C2C_QUOTING_BOT = {
     "id": "ROBOT1.0_DBiKWe9lNhRwiQwghzMwQg3fHOmxJ90S.B57.sHfcrAMcKMJhlJ4wk5MgsMmqcYidhSYdP-5IbsrfZQ6pOu0mf9OC35zpbTlRPq8A8ILhi0!",
     "content": "test reference agent",
@@ -44,7 +34,6 @@ C2C_QUOTING_BOT = {
     ],
 }
 
-# Group message quoting the user.  Group `ext` carries an extra `auth_token`.
 GROUP_QUOTING_USER = {
     "id": "ROBOT1.0_uZIDPkWlheMbQUYJKntzLfHJEMIGUOnTsFp74wy65spVBJWKV4-TxT7wTHV9biFHC82a05rtkXGkQqRfQFWGypBMNmwvGII5silxxRb-AK4NIqrVm3QhC6-bhktADRFg",
     "content": "  test reference user",
@@ -84,8 +73,6 @@ requires_botpy = pytest.mark.skipif(
 
 
 class _FakeMessage:
-    """Duck-typed stand-in for a botpy message object."""
-
     def __init__(self, message_id: str, **attrs):
         self.id = message_id
         for key, value in attrs.items():
@@ -113,7 +100,6 @@ def _group_message(data: dict) -> SimpleNamespace:
 
 @pytest.fixture
 def captured():
-    """Seed the payload cache the way the botpy hook does, and clean up after."""
     qq_runtime._qq_raw_payloads.clear()
     yield qq_runtime._qq_raw_payloads
     qq_runtime._qq_raw_payloads.clear()

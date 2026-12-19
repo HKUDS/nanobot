@@ -36,8 +36,6 @@ async function notifyClient(source, data) {
   if (!url || typeof data.key !== "string" || data.key.length > 2048 || typeof data.body !== "string" || data.body.length > 300
     || (data.title !== undefined && (typeof data.title !== "string" || data.title.length > 160))) return "displayFailed";
   const title = typeof data.title === "string" && data.title.trim() ? data.title : "nanobot";
-  // One worker serializes all tabs. Retain bounded receipts even after a
-  // notification is dismissed, so a reconnect does not show it again.
   if (!noticeReceipts) {
     try {
       const saved = await (await caches.open(NOTICE_CACHE)).match(NOTICE_RECEIPTS);
@@ -88,9 +86,6 @@ self.addEventListener("notificationclick", (event) => {
       source.postMessage({ type: "nanobot:notification-click", url });
       await source.focus();
     } else {
-      // Other tabs may run older code without the click receiver. Open the
-      // destination normally instead of silently focusing an unrelated page.
-      // Temporary chats belong to their original connection, not another tab.
       await self.clients.openWindow(temporary ? "/#/new" : url);
     }
   })());
@@ -113,9 +108,7 @@ function isPublicIconRequest(request, url) {
 }
 
 function publicIconResponseMayBeCached(response) {
-  // Cross-origin <img> requests produce opaque responses, so their status and
-  // cache headers cannot be inspected. Only the public icon URLs above reach
-  // this path; regular remote images continue to use the browser directly.
+  // Opaque cross-origin images expose neither status nor cache headers, even on errors.
   return response.type === "opaque" || responseMayBeCached(response);
 }
 
@@ -164,9 +157,7 @@ function referencedAssetPaths(html) {
   return refs;
 }
 
-// Vite's build manifest contains every emitted entry, static dependency, and
-// lazy chunk. The HTML alone only references the entry chunk, so pruning from
-// its tags can delete a current build's not-yet-requested dynamic imports.
+// Pruning from HTML alone can evict live lazy chunks referenced only in Vite's build graph.
 async function manifestedAssetPaths(cache) {
   const response = await cache.match(ASSET_MANIFEST_PATH);
   if (!response) return new Set();
@@ -243,13 +234,7 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const { request } = event;
 
-  // Requests are handed to fetch() as-is (never reconstructed), so their
-  // credentials mode is preserved and gateway auth cookies flow through on
-  // every path we touch. WebSocket upgrades are never dispatched to a service
-  // worker's fetch handler, so the WS endpoint cannot be cached.
   if (request.method !== "GET") return;
-  // Privacy-sensitive image callers (including MCP) use the native HTTP cache.
-  // Even an explicitly advertised /favicon.ico may be private or short-lived.
   if (request.destination === "image" && request.referrerPolicy === "no-referrer") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) {
@@ -261,10 +246,6 @@ self.addEventListener("fetch", (event) => {
 
   const path = url.pathname;
 
-  // Static assets: cache-first. Only files under /assets/ carry content hashes
-  // (the gateway serves them immutable); brand icons, the favicon and other
-  // un-hashed files can change between releases and stay on the network-first
-  // path below so updates reach installed clients.
   if (path.startsWith("/assets/")) {
     event.respondWith(
       caches.match(request).then((cached) => {
@@ -281,9 +262,6 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Cache only explicit public files and browser navigations. Dynamic routes
-  // are deliberately passed through because token_issue_path and extension
-  // endpoints are configurable and cannot be safely identified by prefixes.
   const isNavigation = request.mode === "navigate";
   if (!isNavigation && !NETWORK_FIRST_STATIC_PATHS.has(path)) return;
 
@@ -292,16 +270,12 @@ self.addEventListener("fetch", (event) => {
     networkResponse
       .then(async (response) => {
         if (!responseMayBeCached(response)) return;
-        // Clone before the first await. The original response is also handed
-        // to respondWith(), which may lock its body as soon as this callback
-        // yields to the event loop.
+        // respondWith() can lock this shared body as soon as the first await yields.
         const cachedResponse = response.clone();
         const cache = await caches.open(CACHE_NAME);
         await cache.put(isNavigation ? "/" : request, cachedResponse);
-        // Refresh the complete build graph before pruning. A deployment can
-        // change index.html without changing sw.js, so this cannot rely only
-        // on the manifest cached when the worker was installed.
         if (isNavigation || path === "/") {
+          // A new build can change index.html without changing sw.js or triggering another install.
           if (await refreshAssetManifest(cache)) await pruneStaleEntries();
         }
       })
@@ -310,8 +284,6 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     networkResponse
       .catch(() => {
-        // Offline: serve the app shell for navigations (deep links resolve
-        // client-side), the last cached copy for everything else.
         if (request.mode === "navigate") return caches.match("/");
         return caches.match(request);
       })

@@ -33,7 +33,6 @@ export function projectWebuiThreadMessages(messages: UIMessage[]): UIMessage[] {
       latestStart = message.createdAt;
       if (message.turnId) starts.set(message.turnId, message.createdAt);
     }
-    // Replay latency starts at the user prompt, not the first assistant output.
     if (message.role === "assistant" && message.kind !== "trace"
       && message.completedAt === undefined && message.latencyMs !== undefined
       && Number.isFinite(message.latencyMs) && message.latencyMs >= 0) {
@@ -54,7 +53,6 @@ export function projectWebuiThreadMessages(messages: UIMessage[]): UIMessage[] {
   return visible;
 }
 
-/** Compare history admission, not replay identities, completion times or usage telemetry. */
 export function historyContentSnapshot(messages: UIMessage[], forkBoundaryMessageCount: number | null) {
   return { forkBoundary: forkBoundaryMessageCount !== null && forkBoundaryMessageCount > 0,
     messages: projectActivityTimeline(projectWebuiThreadMessages(messages))
@@ -65,7 +63,6 @@ export function historyContentSnapshot(messages: UIMessage[], forkBoundaryMessag
         toolEvents, fileEdits, traceDetail, compaction, cliApps, mcpPresets, sessionMentions, sessionMessage })) };
 }
 
-// Display payloads are JSON values. Shared tool results and media need no byte-by-byte serialization.
 function sameContentValue(left: unknown, right: unknown): boolean {
   if (left === right) return true;
   if (left === null || right === null || typeof left !== "object" || typeof right !== "object") return false;

@@ -24,7 +24,6 @@ async def test_search_trending_and_error_handling(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # skills.sh search filters invalid/path-traversal entries and formats metadata.
     case1 = tmp_path / "skills_sh_search"
     skill_dir = case1 / "skills" / "react-testing"
     skill_dir.mkdir(parents=True)
@@ -90,7 +89,6 @@ async def test_search_trending_and_error_handling(
         ],
     }
 
-    # skillhub search normalizes provider metadata.
     case2 = tmp_path / "skillhub_search"
     case2.mkdir()
     seen.clear()
@@ -156,7 +154,6 @@ async def test_search_trending_and_error_handling(
         }
     ]
 
-    # skillhub search and trending listings both link to public skill details URL.
     row = {
         "slug": "mail-agent-goose",
         "displayName": "邮件管理器",
@@ -192,7 +189,6 @@ async def test_search_trending_and_error_handling(
             "https://skillhub.cn/skills/user_a3ed06bc/mail-agent-goose"
         ), listing
 
-    # skills.sh trending diversifies sources and preserves original rank.
     class TrendingResponse:
         def raise_for_status(self) -> None:
             pass
@@ -226,7 +222,6 @@ async def test_search_trending_and_error_handling(
         ("Another", 3),
     ]
 
-    # Trend history combines cached weekly installs with scraped page values and skips invalid ids.
     class TrendPageResponse:
         text = r"<script>\"values\":[3,5,8,13]</script>"
 
@@ -259,7 +254,6 @@ async def test_search_trending_and_error_handling(
             }
         }
 
-    # Upstream network errors return a safe 502 SkillsMarketplaceError.
     class FailingClient:
         async def __aenter__(self) -> "FailingClient":
             return self
@@ -277,7 +271,6 @@ async def test_search_trending_and_error_handling(
     assert exc_info.value.status == 502
     assert exc_info.value.message == "skills.sh search is temporarily unavailable"
 
-    # Single-character non-ASCII/CJK queries are allowed while 1-character ASCII queries are rejected.
     with pytest.raises(SkillsMarketplaceError) as short_ascii_exc:
         await search_marketplace_skills("a", case2, provider="skillhub")
     assert short_ascii_exc.value.status == 400
@@ -348,7 +341,6 @@ async def test_install_skills_sh_cli_and_idempotency(
     assert (install_dir / "skills" / "react-testing" / "SKILL.md").is_file()
     assert seen["env"]["DISABLE_TELEMETRY"] == "1"
 
-    # Already-installed skill with matching origin is idempotent and skips subprocess launch.
     idem_dir = tmp_path / "idempotent"
     existing_dir = idem_dir / "skills" / "already-here"
     existing_dir.mkdir(parents=True)
@@ -367,7 +359,6 @@ async def test_install_skillhub_fingerprint_and_security_guards(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # SkillHub download verifies content hash, extracts safely, writes origin, and is idempotent.
     archive_buffer = io.BytesIO()
     skill_content = b"---\nname: ima-skills\ndescription: Tencent knowledge skill.\n---\n"
     with zipfile.ZipFile(archive_buffer, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -461,7 +452,6 @@ async def test_install_skillhub_fingerprint_and_security_guards(
         }
         assert (await install_marketplace_skill("", "ima-skills", tmp_path, provider="skillhub"))["already_installed"]
 
-    # Download URL validation allows only pinned HTTPS cloud hosts.
     url_cases = [
         ("https://skillhub.cos.myqcloud.com/skills/example.zip", True),
         ("https://skillhub.cos.myqcloud.com:443/skills/example.zip", True),
@@ -474,7 +464,6 @@ async def test_install_skillhub_fingerprint_and_security_guards(
     for url, valid in url_cases:
         assert _valid_skillhub_download_url(url) is valid, url
 
-    # Archive validation rejects path traversal entries.
     traversal_buf = io.BytesIO()
     with zipfile.ZipFile(traversal_buf, "w") as archive:
         archive.writestr("SKILL.md", "---\nname: safe\n---\n")

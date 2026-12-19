@@ -65,7 +65,6 @@ def _make_tool_def(name="test_tool"):
 
 
 def _make_tool_result(text):
-    """Build a mock tool result with proper MCP TextContent."""
     return SimpleNamespace(content=[mcp_types.TextContent(type="text", text=text)])
 
 
@@ -151,14 +150,12 @@ def test_error_classification_transient_and_session_terminated():
 
 
 async def test_tool_transient_retry_success_and_exhaustion():
-    # First-try success does not retry.
     ok_session = AsyncMock()
     ok_session.call_tool = AsyncMock(return_value=_make_tool_result("hello"))
     ok_wrapper = MCPToolWrapper(ok_session, "test_server", _make_tool_def(), tool_timeout=5, server_info=_TEST_SERVER)
     assert await ok_wrapper.execute() == "hello"
     assert ok_session.call_tool.call_count == 1
 
-    # Transient transport errors retry once and recover.
     retry_cases = (
         (_FakeClosedResourceError("connection lost"), "ok", {"foo": "bar"}),
         (ConnectionResetError("reset by peer"), "recovered", {}),
@@ -173,7 +170,6 @@ async def test_tool_transient_retry_success_and_exhaustion():
         assert output == expected, f"exc={exc!r}"
         assert session.call_tool.call_count == 2, f"exc={exc!r}"
 
-    # Retry exhaustion reports error result after 2 attempts.
     exhausted_session = AsyncMock()
     exhausted_session.call_tool = AsyncMock(side_effect=[
         _FakeClosedResourceError("still dead"),
@@ -191,15 +187,6 @@ async def test_tool_transient_retry_success_and_exhaustion():
 
 
 async def test_tool_non_retryable_errors_and_cancellation():
-    """Non-transient errors, timeouts, and `asyncio.CancelledError` must never retry.
-
-    Regression guard for `CancelledError`: the retry branch lives under
-    ``except Exception``, but ``CancelledError`` inherits from ``BaseException``,
-    so it naturally bypasses the retry branch today. If a future refactor ever
-    widens the retry branch to ``BaseException`` (or re-orders handlers),
-    ``/stop`` would start retrying instead of cancelling — this test pins that
-    invariant.
-    """
     cases = (
         (ValueError("bad input"), "ValueError", "retry"),
         (asyncio.TimeoutError(), "timed out", None),
@@ -219,7 +206,6 @@ async def test_tool_non_retryable_errors_and_cancellation():
 
 
 async def test_tool_reconnect_and_refresh_replay_contract():
-    # Basic reconnect on transient failure replaces stale session without sleep.
     old_session = AsyncMock()
     old_session.call_tool = AsyncMock(side_effect=_FakeClosedResourceError("closed"))
     new_session = AsyncMock()
@@ -242,7 +228,6 @@ async def test_tool_reconnect_and_refresh_replay_contract():
     assert new_session.call_tool.call_count == 1
     mock_sleep.assert_not_called()
 
-    # Refresh rechecks replay contract (idempotent vs unknown vs non-idempotent) and keeps retry budget.
     annotation_cases = (
         ("still-idempotent", mcp_types.ToolAnnotations(idempotentHint=True)),
         ("unknown", None),
@@ -283,8 +268,6 @@ async def test_tool_reconnect_and_refresh_replay_contract():
                 fresh.call_tool.assert_not_awaited()
                 assert effects == [], label
                 sleep.assert_not_awaited()
-                # A later authorized operation uses the new contract too: its lost
-                # response must not acquire the old wrapper's replay permission.
                 later = await stale.execute(value="new input")
                 assert is_tool_error_result(later), label
                 assert "outcome is unknown" in later, label
@@ -297,7 +280,6 @@ async def test_tool_reconnect_and_refresh_replay_contract():
 
 
 async def test_tool_recovery_budget_and_non_retryable_recovery_errors():
-    # Later refresh does not reset transient retry budget.
     old, fresh = AsyncMock(), AsyncMock()
     old.call_tool.side_effect = [ConnectionResetError("first"), _session_terminated_error()]
     fresh.call_tool.side_effect = ConnectionResetError("last")
@@ -314,7 +296,6 @@ async def test_tool_recovery_budget_and_non_retryable_recovery_errors():
     assert reconnect.await_count == 2
     sleep.assert_awaited_once_with(1)
 
-    # Reconnect handler failure propagates directly instead of being treated as a retryable request failure.
     rc_session = AsyncMock()
     rc_session.call_tool.side_effect = ConnectionResetError("request")
     rc_wrapper = MCPToolWrapper(rc_session, "srv", _make_tool_def(), server_info=_SRV)
@@ -329,7 +310,6 @@ async def test_tool_recovery_budget_and_non_retryable_recovery_errors():
     rc_reconnect.assert_awaited_once()
     sleep.assert_not_awaited()
 
-    # Transient-looking render failure cannot replay a successful tool call.
     render_session = AsyncMock()
     render_session.call_tool.return_value = _make_tool_result("ok")
     render_wrapper = MCPToolWrapper(render_session, "srv", _make_tool_def(), server_info=_SRV)
@@ -379,7 +359,6 @@ async def test_tool_real_cancellation_during_recovery_propagates():
 
 
 async def test_resource_retry_and_reconnect():
-    # Retries on transient error.
     retry_session = AsyncMock()
     retry_session.read_resource = AsyncMock(side_effect=[_FakeClosedResourceError("gone"), _make_resource_result("data")])
     retry_wrapper = MCPResourceWrapper(retry_session, "test_server", _make_resource_def())
@@ -387,7 +366,6 @@ async def test_resource_retry_and_reconnect():
         assert await retry_wrapper.execute() == "data"
     assert retry_session.read_resource.call_count == 2
 
-    # Fails after retry exhausted.
     exhausted_session = AsyncMock()
     exc = _FakeClosedResourceError("dead")
     exhausted_session.read_resource = AsyncMock(side_effect=[exc, exc])
@@ -397,14 +375,12 @@ async def test_resource_retry_and_reconnect():
     assert "failed after retry" in output
     assert exhausted_session.read_resource.call_count == 2
 
-    # No retry on non-transient error.
     bad_session = AsyncMock()
     bad_session.read_resource = AsyncMock(side_effect=RuntimeError("bad"))
     bad_wrapper = MCPResourceWrapper(bad_session, "test_server", _make_resource_def())
     assert "RuntimeError" in await bad_wrapper.execute()
     assert bad_session.read_resource.call_count == 1
 
-    # Reconnects on session terminated.
     old_session = AsyncMock()
     old_session.read_resource = AsyncMock(side_effect=_session_terminated_error())
     new_session = AsyncMock()
@@ -425,7 +401,6 @@ async def test_resource_retry_and_reconnect():
 
 
 async def test_prompt_retry_and_reconnect():
-    # Retries on transient error.
     retry_session = AsyncMock()
     retry_session.get_prompt = AsyncMock(side_effect=[_FakeClosedResourceError("gone"), _make_prompt_result("prompt text")])
     retry_wrapper = MCPPromptWrapper(retry_session, "test_server", _make_prompt_def())
@@ -433,7 +408,6 @@ async def test_prompt_retry_and_reconnect():
         assert await retry_wrapper.execute() == "prompt text"
     assert retry_session.get_prompt.call_count == 2
 
-    # Fails after retry exhausted.
     exhausted_session = AsyncMock()
     exc = _FakeClosedResourceError("dead")
     exhausted_session.get_prompt = AsyncMock(side_effect=[exc, exc])
@@ -442,7 +416,6 @@ async def test_prompt_retry_and_reconnect():
         assert "failed after retry" in await exhausted_wrapper.execute()
     assert exhausted_session.get_prompt.call_count == 2
 
-    # No retry on non-transient McpError or RuntimeError.
     for non_retry_exc, expected_substr in (
         (McpError(ErrorData(code=-1, message="not found")), "not found"),
         (RuntimeError("bad"), "RuntimeError"),
@@ -453,7 +426,6 @@ async def test_prompt_retry_and_reconnect():
         assert expected_substr in await wrapper.execute(), repr(non_retry_exc)
         assert session.get_prompt.call_count == 1
 
-    # Reconnects on session-terminated McpError and Connection closed RuntimeError.
     for disconnect_exc in (_session_terminated_error(), RuntimeError("Connection closed")):
         old_session = AsyncMock()
         old_session.get_prompt = AsyncMock(side_effect=disconnect_exc)
@@ -506,7 +478,6 @@ async def test_request_error_logs_hide_content_and_prompt_retains_error_detail()
 
 
 async def test_submitted_tool_transport_loss_and_idempotent_recovery():
-    # Non-replayable (unknown or non-idempotent additive) tool reports unknown outcome without replaying.
     non_replayable_cases = (
         ("unknown", None),
         ("non-idempotent-additive", mcp_types.ToolAnnotations(
@@ -566,15 +537,12 @@ async def test_submitted_tool_transport_loss_and_idempotent_recovery():
         reconnect.assert_not_awaited()
         fresh.call_tool.assert_not_awaited()
 
-        # A later user-authorized call can repair the connection before submitting,
-        # without replaying the first call or inheriting its outcome/retry state.
         assert await registry.execute(wrapper.name, {"title": "second"}) == "created", label
         assert effects == [("create", {"title": "first"}), ("create", {"title": "second"})], label
         reconnect.assert_awaited_once()
         old.call_tool.assert_awaited_once()
         fresh.call_tool.assert_awaited_once_with("create", arguments={"title": "second"})
 
-    # Unknown tool without a reconnect handler also does not retry after side effect.
     no_rc_effects = []
 
     async def submit_then_disconnect(name, arguments):
@@ -595,7 +563,6 @@ async def test_submitted_tool_transport_loss_and_idempotent_recovery():
     assert "outcome is unknown" in no_rc_output
     sleep.assert_not_awaited()
 
-    # Explicitly idempotent tool can recover by replaying the same arguments.
     records_store = {}
     submissions = []
 

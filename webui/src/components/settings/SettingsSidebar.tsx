@@ -233,7 +233,6 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
   );
 }
 
-// Mount only on narrow screens so an open menu cannot survive a switch to desktop.
 function MobileSettingsNavigation({
   navSection,
   activeLabel,

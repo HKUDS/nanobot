@@ -22,7 +22,6 @@ test("graph keyboard controls, pointer hit targets, pixels and replay agree", as
   await expand.focus();
   await page.keyboard.press("Tab");
   await expect(node).toBeFocused();
-  // Sample the top edge of the painted focus frame, away from the dot and label.
   const focusEdge = () => dotWidth(canvas, cx, cy - 22);
   await expect.poll(focusEdge).toBeGreaterThan(0);
   await page.mouse.move(box.x + cx, box.y + cy);
@@ -90,8 +89,6 @@ test.describe("touch graph", () => {
       window.IntersectionObserver = class extends NativeObserver {
         constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
           super((entries, observer) => {
-            // Captured on a real drawer entrance under CPU throttling: the
-            // offscreen record and subsequent onscreen record share a callback.
             const latest = entries[entries.length - 1];
             callback(latest.isIntersecting
               ? [{ ...latest, isIntersecting: false }, ...entries]
@@ -161,7 +158,6 @@ test.describe("normal-motion file loading", () => {
     });
     await page.goto("/browser/context-graph.html?single");
     await expect(page.getByRole("button", { name: "a.md", exact: true })).toBeAttached();
-    // Let the existing labels finish, then leave the stopped animation clock idle.
     await page.waitForTimeout(6500);
     await page.getByRole("button", { name: "Read Python file" }).click();
     await expect(page.getByRole("button", { name: "worker.py", exact: true })).toBeAttached();
@@ -201,8 +197,6 @@ test("500 reduced-motion nodes settle over multiple frames and are all painted",
   await expect.poll(() => page.evaluate(() => window.graphDrawTrace.arcs), { timeout: 15000 }).toBe(500);
   const trace = await page.evaluate(() => window.graphDrawTrace);
   expect(trace.frames).toBeGreaterThan(2);
-  // Allow 50ms of headroom in this page-wide CI budget; layout settlement still
-  // targets separate 4ms slices. This is not an input-latency guarantee.
   expect(trace.maxTask).toBeLessThan(150);
 });
 

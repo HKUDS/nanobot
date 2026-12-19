@@ -144,13 +144,11 @@ describe("session-intelligence", () => {
       nowMs: NOW,
     });
 
-    // Attention orders recovery ahead of running
     expect(snapshot.attention.map((item) => item.session.key)).toEqual([
       "websocket:beta-wait",
       "websocket:alpha-run",
     ]);
 
-    // Both projects still contain their native sessions despite sharing a split workbench
     const alpha = snapshot.projects.find((p) => p.project.name === "alpha")!;
     const beta = snapshot.projects.find((p) => p.project.name === "beta")!;
     expect(alpha.openSessions.map((s) => s.session.key)).toEqual(["websocket:alpha-run"]);
@@ -160,10 +158,8 @@ describe("session-intelligence", () => {
     expect(beta.openSessions.map((s) => s.session.key)).toContain("websocket:beta-wait");
     expect(beta.recoveryCount).toBe(1);
 
-    // Cleanup suggests only beta-stale (beta-auto is protected by automation!)
     expect(snapshot.cleanupCandidates.map((s) => s.session.key)).toEqual(["websocket:beta-stale"]);
 
-    // Workbench split group is surfaced separately with both native projects intact
     expect(snapshot.workbenchGroups).toHaveLength(1);
     expect(snapshot.workbenchGroups[0].panes.map((p) => p.project.name)).toEqual(["alpha", "beta"]);
   });

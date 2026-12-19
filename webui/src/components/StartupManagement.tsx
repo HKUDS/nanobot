@@ -51,8 +51,6 @@ function Rows({ controls, heading = true }: { controls: Control[]; heading?: boo
   </section>;
 }
 
-// Only the selected body is painted. Keep these independent of settings controllers,
-// translations and icons: this markup is rendered at build time, before the URL is known.
 function Settings() {
   return <div className="startup-settings">
     <div className="startup-settings-overview">

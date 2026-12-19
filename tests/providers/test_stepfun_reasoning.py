@@ -1,10 +1,3 @@
-"""Tests for StepFun Plan API reasoning field fallback in OpenAICompatProvider.
-
-StepFun Plan API returns response content in the 'reasoning' field when
-the model is in thinking mode and 'content' is empty. This test module
-verifies the fallback logic for all code paths.
-"""
-
 from unittest.mock import patch
 
 from openai.types.chat import ChatCompletion, ChatCompletionChunk
@@ -68,7 +61,6 @@ def test_parse_stepfun_reasoning_fallback_and_priority() -> None:
     with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
         provider = OpenAICompatProvider(spec=_STEPFUN_SPEC)
 
-    # Dict response: fallback promotes reasoning to content when content is None.
     dict_fallback = provider._parse({
         "choices": [{
             "message": {
@@ -81,7 +73,6 @@ def test_parse_stepfun_reasoning_fallback_and_priority() -> None:
     assert dict_fallback.content == "Let me think... The answer is 42."
     assert dict_fallback.reasoning_content == "Let me think... The answer is 42."
 
-    # Dict response: reasoning fills empty content while reasoning_content keeps precedence.
     dict_priority = provider._parse({
         "choices": [{
             "message": {
@@ -95,14 +86,12 @@ def test_parse_stepfun_reasoning_fallback_and_priority() -> None:
     assert dict_priority.content == "informal thinking"
     assert dict_priority.reasoning_content == "formal reasoning content"
 
-    # SDK response: fallback promotes reasoning to content when content is None.
     sdk_fallback = provider._parse(
         _make_sdk_response(content=None, reasoning="After analysis: result is 4.")
     )
     assert sdk_fallback.content == "After analysis: result is 4."
     assert sdk_fallback.reasoning_content == "After analysis: result is 4."
 
-    # SDK response: reasoning fills empty content while reasoning_content keeps precedence.
     sdk_priority = provider._parse(
         _make_sdk_response(
             content=None,
@@ -118,7 +107,6 @@ def test_parse_non_stepfun_models_keep_reasoning_separate_from_content() -> None
     with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
         provider = OpenAICompatProvider()
 
-    # Normal model with explicit content and reasoning_content.
     normal = provider._parse({
         "choices": [{
             "message": {
@@ -131,7 +119,6 @@ def test_parse_non_stepfun_models_keep_reasoning_separate_from_content() -> None
     assert normal.content == "The answer is 42."
     assert normal.reasoning_content == "Let me think step by step..."
 
-    # Standard model with no reasoning field.
     standard = provider._parse({
         "choices": [{
             "message": {"content": "Hello!"},
@@ -141,7 +128,6 @@ def test_parse_non_stepfun_models_keep_reasoning_separate_from_content() -> None
     assert standard.content == "Hello!"
     assert standard.reasoning_content is None
 
-    # Dict response on non-StepFun spec must not promote reasoning into content.
     dict_non_stepfun = provider._parse({
         "choices": [{
             "message": {
@@ -157,7 +143,6 @@ def test_parse_non_stepfun_models_keep_reasoning_separate_from_content() -> None
         == "internal thought process that should NOT be shown to user"
     )
 
-    # SDK response on non-StepFun spec must not promote reasoning into content.
     sdk_non_stepfun = provider._parse(
         _make_sdk_response(content=None, reasoning="internal monologue")
     )
@@ -166,7 +151,6 @@ def test_parse_non_stepfun_models_keep_reasoning_separate_from_content() -> None
 
 
 def test_parse_chunks_reasoning_fallback_and_precedence() -> None:
-    # Dict chunks: accumulates reasoning delta when reasoning_content is absent.
     dict_fallback = parse_chunks([
         {
             "choices": [{
@@ -190,7 +174,6 @@ def test_parse_chunks_reasoning_fallback_and_precedence() -> None:
     assert dict_fallback.content == "final answer"
     assert dict_fallback.reasoning_content == "Thinking step 1... step 2."
 
-    # Dict chunks: reasoning_content takes precedence over reasoning.
     dict_precedence = parse_chunks([
         {
             "choices": [{
@@ -211,7 +194,6 @@ def test_parse_chunks_reasoning_fallback_and_precedence() -> None:
     ])
     assert dict_precedence.reasoning_content == "formal: "
 
-    # SDK chunks: accumulates reasoning delta when reasoning_content is absent.
     sdk_fallback = parse_chunks([
         _make_sdk_chunk(reasoning="Thinking... ", content=None, finish=None),
         _make_sdk_chunk(reasoning=None, content="answer", finish="stop"),
@@ -219,7 +201,6 @@ def test_parse_chunks_reasoning_fallback_and_precedence() -> None:
     assert sdk_fallback.content == "answer"
     assert sdk_fallback.reasoning_content == "Thinking... "
 
-    # SDK chunks: reasoning_content takes precedence over reasoning.
     sdk_precedence = parse_chunks([
         _make_sdk_chunk(reasoning_content="formal: ", reasoning="informal: ", content=None),
         _make_sdk_chunk(reasoning_content=None, reasoning=None, content="result", finish="stop"),

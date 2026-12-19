@@ -23,7 +23,6 @@ export function preloadHostCompatibilityDialog(): Promise<void> {
   return HostCompatibilityDialog.preload();
 }
 
-/** Keep host views alive; navigation belongs in each view's sidebar, not a second header. */
 export function RemoteInstances({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const hosts = useHostSessions();
@@ -60,16 +59,12 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
   }, [returnLocal]);
   useEffect(() => {
     if (!managing || !selected || !bridge.surface?.theme) return;
-    // Management is drawn by the local shell, beside this host's sidebar.
-    // Match its appearance temporarily without changing either saved preference.
     const root = document.documentElement;
     const wasDark = root.classList.contains("dark");
     root.classList.toggle("dark", bridge.surface.theme === "dark");
     return () => { root.classList.toggle("dark", wasDark); };
   }, [managing, selected?.id, bridge.surface?.theme]);
   useEffect(() => {
-    // A verified remote app can be interactive before optional images/fonts
-    // finish loading. Older bundles still use the iframe load fallback.
     for (const id of bridge.readyIds) hosts.loaded(id);
   }, [bridge.readyIds, hosts.loaded]);
   const restoreFocus = () => {
@@ -92,8 +87,6 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
   const recoveryMessage = recoveryCode ? t(`remote.errors.${recoveryCode}`, { defaultValue: t("remote.errors.unknown") }) : t("remote.noFallback");
   const changeManagement = (open: boolean) => {
     managementOpen.current = open;
-    // Dismissing management cancels only work started there, not an existing
-    // switch or session restoration that happens to be running behind it.
     if (!open && managementConnect.current) hosts.cancel();
     setManaging(open);
   };
@@ -122,7 +115,6 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
   };
   const switchHost = (id: string) => {
     setSwitchFailure(null);
-    // The session module owns attempt-scoped errors, including cancelled work.
     void hosts.connect(id).catch(() => {
       setSwitchFailure((current) => ({ id, attempt: (current?.attempt ?? 0) + 1 }));
     });
@@ -155,7 +147,6 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
     if (managing) return;
     if (selected) restoreFocus();
     else restoreLocalFocus();
-  // Focus only on view changes, not on directory refreshes.
   }, [selected, managing]);
   useEffect(() => {
     if (!selected) return;
@@ -213,8 +204,6 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
             </div>
           </div></div>}
         </div>
-        {/* Older remote bundles cannot host the control. Keep an explicit exit
-            in a compact bottom strip, never cover their sidebar controls. */}
         {!managing && selected && (!bridge.readyIds.includes(selected.id) || offline) && <div ref={legacyFooter} data-testid="legacy-host-footer" className="flex shrink-0 items-center border-t border-border/50 bg-sidebar px-2.5 py-1">
           <div className="flex w-52 min-w-0"><LazyHostSwitcher /></div>
         </div>}

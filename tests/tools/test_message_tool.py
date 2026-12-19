@@ -19,13 +19,9 @@ def _make_tool(**kwargs) -> tuple[MessageTool, list[OutboundMessage]]:
 
 @pytest.mark.asyncio
 async def test_message_tool_input_validation() -> None:
-    # Missing target context returns an error.
     result = await MessageTool().execute(content="test")
     assert result == "Error: No target channel/chat specified"
 
-    # ``buttons`` must be ``list[list[str]]``; the tool validates the shape
-    # up front so a malformed LLM payload errors visibly instead of slipping
-    # into the channel layer where Telegram would silently reject the frame.
     for bad in (
         "not a list",
         [["ok"], "row-not-a-list"],
@@ -43,7 +39,6 @@ async def test_message_tool_input_validation() -> None:
 
 @pytest.mark.asyncio
 async def test_message_tool_metadata_inheritance_and_media_delivery_flag() -> None:
-    # Media deliveries mark channel delivery recording in metadata.
     tool, sent = _make_tool()
     await tool.execute(
         content="image",
@@ -53,7 +48,6 @@ async def test_message_tool_metadata_inheritance_and_media_delivery_flag() -> No
     )
     assert sent[0].metadata == {"_record_channel_delivery": True}
 
-    # Same-target requests inherit context metadata and clear it when absent.
     tool, sent = _make_tool()
     slack_meta = {"slack": {"thread_ts": "111.222", "channel_type": "channel"}}
     with request_context(RequestContext(channel="slack", chat_id="C123", metadata=slack_meta)):
@@ -65,7 +59,6 @@ async def test_message_tool_metadata_inheritance_and_media_delivery_flag() -> No
         await tool.execute(content="plain reply")
     assert sent[0].metadata == {}
 
-    # Cross-target requests do not inherit metadata from the originating context.
     tool, sent = _make_tool()
     with request_context(RequestContext(channel="slack", chat_id="C123", metadata=slack_meta)):
         await tool.execute(content="channel reply", channel="slack", chat_id="C999")
@@ -74,7 +67,6 @@ async def test_message_tool_metadata_inheritance_and_media_delivery_flag() -> No
 
 @pytest.mark.asyncio
 async def test_message_tool_resolves_media_paths(tmp_path) -> None:
-    # Relative path resolves against the default workspace.
     tool, sent = _make_tool()
     await tool.execute(
         content="see attached",
@@ -84,7 +76,6 @@ async def test_message_tool_resolves_media_paths(tmp_path) -> None:
     )
     assert sent[0].media == [str(get_workspace_path() / "output/image.png")]
 
-    # Relative path resolves against an explicitly configured workspace.
     workspace = tmp_path / "workspace"
     tool, sent = _make_tool(workspace=workspace)
     await tool.execute(
@@ -95,7 +86,6 @@ async def test_message_tool_resolves_media_paths(tmp_path) -> None:
     )
     assert sent[0].media == [str(workspace / "output/image.png")]
 
-    # Absolute path passes through unchanged.
     tool, sent = _make_tool()
     abs_path = os.path.abspath(os.path.join(os.sep, "tmp", "abs_image.png"))
     await tool.execute(
@@ -106,7 +96,6 @@ async def test_message_tool_resolves_media_paths(tmp_path) -> None:
     )
     assert sent[0].media == [abs_path]
 
-    # URL media path passes through unchanged.
     tool, sent = _make_tool()
     url = "https://example.com/image.png"
     await tool.execute(
@@ -117,7 +106,6 @@ async def test_message_tool_resolves_media_paths(tmp_path) -> None:
     )
     assert sent[0].media == [url]
 
-    # Mixed relative, absolute, and HTTP(S) URLs resolve independently.
     tool, sent = _make_tool()
     mixed_abs = os.path.abspath(os.path.join(os.sep, "tmp", "absolute.png"))
     await tool.execute(
@@ -148,7 +136,6 @@ async def test_message_tool_workspace_media_restriction(tmp_path) -> None:
     image = workspace / "image.png"
     image.write_text("image", encoding="utf-8")
 
-    # Outside-workspace absolute media is rejected when restricted.
     tool, sent = _make_tool(workspace=workspace, restrict_to_workspace=True)
     result = await tool.execute(
         content="see attached",
@@ -160,7 +147,6 @@ async def test_message_tool_workspace_media_restriction(tmp_path) -> None:
     assert "outside allowed directory" in result
     assert sent == []
 
-    # Inside-workspace absolute media is allowed and resolved when restricted.
     tool, sent = _make_tool(workspace=workspace, restrict_to_workspace=True)
     result = await tool.execute(
         content="see attached",
@@ -178,7 +164,6 @@ async def test_message_tool_websocket_target_isolation(tmp_path) -> None:
     f = tmp_path / "doc.md"
     f.write_text("hello", encoding="utf-8")
 
-    # Websocket context rejects mismatched explicit websocket chat_id.
     tool, sent = _make_tool()
     with request_context(RequestContext(channel="websocket", chat_id=conv, metadata={})):
         result = await tool.execute(
@@ -190,7 +175,6 @@ async def test_message_tool_websocket_target_isolation(tmp_path) -> None:
     assert result.startswith("Error: chat_id does not match")
     assert sent == []
 
-    # Websocket context allows explicit websocket chat_id matching current context.
     tool, sent = _make_tool()
     with request_context(RequestContext(channel="websocket", chat_id=conv, metadata={})):
         result = await tool.execute(
@@ -202,7 +186,6 @@ async def test_message_tool_websocket_target_isolation(tmp_path) -> None:
     assert result.startswith("Message sent")
     assert sent[0].chat_id == conv
 
-    # CLI context may target an explicit websocket chat_id.
     tool, sent = _make_tool()
     with request_context(RequestContext(channel="cli", chat_id="direct", metadata={})):
         result = await tool.execute(

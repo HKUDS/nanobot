@@ -46,7 +46,6 @@ def _clear_turn_wall_clock() -> None:
 
 @pytest.mark.asyncio
 async def test_publish_turn_run_status_wall_clock_and_ownership() -> None:
-    # Running records wall clock & turn id and emits GoalStatusEvent.
     bus = MessageBus()
     bus.publish_outbound = AsyncMock()
     msg_a = InboundMessage(
@@ -66,7 +65,6 @@ async def test_publish_turn_run_status_wall_clock_and_ownership() -> None:
     assert isinstance(call.event, GoalStatusEvent)
     assert call.event.started_at == t0
 
-    # Explicit started_at is reused.
     _reset_turn_registry()
     bus.publish_outbound.reset_mock()
     msg_explicit = InboundMessage(channel="websocket", sender_id="u", chat_id="chat-a", content="hi")
@@ -76,7 +74,6 @@ async def test_publish_turn_run_status_wall_clock_and_ownership() -> None:
     assert isinstance(call.event, GoalStatusEvent)
     assert call.event.started_at == 1234.5
 
-    # Idle retains registry until delivery.
     _reset_turn_registry()
     msg_b = InboundMessage(
         channel="websocket",
@@ -92,7 +89,6 @@ async def test_publish_turn_run_status_wall_clock_and_ownership() -> None:
     assert wth.websocket_turn_wall_started_at("chat-b") is not None
     assert wth.websocket_turn_id("chat-b") == "turn-b"
 
-    # clear_websocket_turn_if_current only clears matching owner.
     _reset_turn_registry()
     owned_msg = InboundMessage(
         channel="websocket", sender_id="u", chat_id="chat-b", content="hi",
@@ -106,7 +102,6 @@ async def test_publish_turn_run_status_wall_clock_and_ownership() -> None:
     assert wth.websocket_turn_wall_started_at("chat-b") is None
     assert wth.websocket_turn_id("chat-b") is None
 
-    # Ownerless turns receive distinct internal owners; clearing first preserves second.
     _reset_turn_registry()
     first = InboundMessage(channel="websocket", sender_id="u", chat_id="chat-ownerless", content="first")
     second = InboundMessage(channel="websocket", sender_id="u", chat_id="chat-ownerless", content="second")
@@ -120,7 +115,6 @@ async def test_publish_turn_run_status_wall_clock_and_ownership() -> None:
     assert wth.websocket_turn_wall_started_at("chat-ownerless") is not None
     assert wth.clear_websocket_turn_if_current("chat-ownerless", second_owner) is True
 
-    # Non-websocket channel does not touch websocket registry.
     _reset_turn_registry()
     tg_msg = InboundMessage(channel="telegram", sender_id="u", chat_id="1", content="hi")
     await wth.publish_turn_run_status(bus, tg_msg, "running")
@@ -130,7 +124,6 @@ async def test_publish_turn_run_status_wall_clock_and_ownership() -> None:
 
 @pytest.mark.asyncio
 async def test_fallback_model_observer_and_coordinator_lifecycle(tmp_path) -> None:
-    # Fallback model observer scopes to websocket chats and ignores non-websocket channels.
     bus = MessageBus()
     bus.publish_outbound = AsyncMock()
     observer = wth.build_webui_fallback_model_observer(bus)
@@ -165,7 +158,6 @@ async def test_fallback_model_observer_and_coordinator_lifecycle(tmp_path) -> No
         await observer(FallbackModelSelection("fallback", "openai_codex"))
     bus.publish_outbound.assert_not_awaited()
 
-    # Coordinator connections disconnect on scope exit and reconnect cleanly.
     conn_bus = MessageBus()
     conn_bus.publish_outbound = AsyncMock()
     coordinator = wth.WebuiTurnCoordinator(bus=conn_bus, sessions=SessionManager(tmp_path / "conn"))
@@ -182,7 +174,6 @@ async def test_fallback_model_observer_and_coordinator_lifecycle(tmp_path) -> No
         await conn_bus.drain()
     assert conn_bus.publish_outbound.await_count == 2
 
-    # TurnRuntimeAdmitted publishes chat-scoped model and preset.
     admit_bus = MessageBus()
     admit_bus.publish_outbound = AsyncMock()
     admit_coord = wth.WebuiTurnCoordinator(bus=admit_bus, sessions=SessionManager(tmp_path / "admit"))
@@ -296,7 +287,6 @@ async def test_session_input_projection_and_generation_guard(tmp_path, monkeypat
                 "name": source.name,
             }
 
-    # Replaced target generation is rejected without outbound delivery or fact persistence.
     gen_dir = tmp_path / "replaced_gen"
     gen_dir.mkdir()
     bus = MessageBus()

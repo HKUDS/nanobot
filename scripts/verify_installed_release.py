@@ -30,7 +30,6 @@ from pathlib import Path, PurePosixPath
 
 
 def host_environment(environment: dict[str, str]) -> dict[str, str]:
-    """Retain OS identity at both isolation boundaries, not user tools/config."""
     return {key: value for key, value in environment.items()
             if key.upper() in {"SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT",
                                "PROCESSOR_ARCHITECTURE", "PROCESSOR_ARCHITEW6432",
@@ -38,7 +37,6 @@ def host_environment(environment: dict[str, str]) -> dict[str, str]:
 
 
 def webui_assets(directory: Path) -> set[str]:
-    """Check Vite's complete manifest, including lazy chunks, before HTTP probing."""
     manifest = json.loads((directory / "asset-manifest.json").read_text(encoding="utf-8"))
     files: set[str] = set()
     for key, record in manifest.items():
@@ -61,7 +59,6 @@ def webui_assets(directory: Path) -> set[str]:
 
 
 def _wait_for_closed_listeners(ports: tuple[int, ...], *, timeout: float = 5) -> None:
-    """Require listener teardown, not just the Windows redirector's exit."""
     deadline = time.monotonic() + timeout
     while True:
         reachable = False
@@ -77,12 +74,9 @@ def _wait_for_closed_listeners(ports: tuple[int, ...], *, timeout: float = 5) ->
 
 
 def gateway_probe(version: str, directory: Path) -> dict[str, object]:
-    """Probe the installed CLI, actual readiness and WebUI, then stop only our child."""
     directory.mkdir(mode=0o700)
     config = directory / "config.json"
     token = secrets.token_urlsafe(32)
-    # If another process wins the bind race, the child must fail; its unique
-    # bootstrap secret prevents accepting that other server's identity response.
     with socket.socket() as health_socket, socket.socket() as web_socket:
         health_socket.bind(("127.0.0.1", 0))
         web_socket.bind(("127.0.0.1", 0))
@@ -106,7 +100,6 @@ def gateway_probe(version: str, directory: Path) -> dict[str, object]:
             connection.close()
 
     command = [sys.executable, "-I", "-m", "nanobot", "gateway", "--foreground", "--config", str(config)]
-    # A file avoids pipe backpressure; print only a bounded, redacted tail on failure.
     with (directory / "gateway.log").open("w+b") as log:
         process = subprocess.Popen(command, cwd=directory, stdout=log, stderr=log)
         try:
@@ -132,10 +125,8 @@ def gateway_probe(version: str, directory: Path) -> dict[str, object]:
                     raise ValueError("Running gateway did not serve the built WebUI")
             finally:
                 if process.poll() is None:
-                    # Windows termination is cleanup, not graceful-shutdown proof.
                     if os.name == "nt":
-                        # A venv python.exe is a redirector: killing it alone
-                        # leaves the actual interpreter and its listeners alive.
+                        # Killing only the venv's python.exe redirector can leave the real listener running.
                         taskkill = Path(os.environ["SYSTEMROOT"]) / "System32/taskkill.exe"
                         subprocess.run([str(taskkill), "/PID", str(process.pid), "/T", "/F"],
                                        check=True, capture_output=True, timeout=10)
@@ -149,9 +140,6 @@ def gateway_probe(version: str, directory: Path) -> dict[str, object]:
                         raise ValueError("Installed gateway required forced cleanup") from None
             if os.name != "nt" and process.returncode != 0:
                 raise ValueError(f"Installed gateway did not exit cleanly: {process.returncode}")
-            # Windows process-tree termination and TCP teardown need not finish
-            # when the venv redirector exits. Wait for the actual postcondition;
-            # a listener that stays alive must still fail acceptance.
             _wait_for_closed_listeners((health_port, web_port))
         except Exception:
             log.flush()
@@ -165,7 +153,6 @@ def gateway_probe(version: str, directory: Path) -> dict[str, object]:
 async def verify_installed_release(
     version: str, commit: str, data_dir: Path, *, gateway: bool = False,
 ) -> dict[str, object]:
-    # Imports deliberately happen only after main has isolated HOME, PATH and cwd.
     from aiohttp import ClientTimeout, web
     from aiohttp.test_utils import TestClient, TestServer
 
@@ -241,15 +228,11 @@ def install_and_probe(
     wheel: Path, *, version: str, commit: str, gateway: bool, report: Path | None,
     pip_cache_dir: Path | None = None,
 ) -> None:
-    """Exercise the public fresh installer with a real native wheel, no toolchain."""
     wheel = wheel.resolve(strict=True)
     scripts = Path(__file__).resolve().parent
     digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
     with tempfile.TemporaryDirectory(prefix="nanobot-release-install-") as temporary:
         root = Path(temporary).resolve()
-        # platform.machine() on Windows reads these OS-provided variables.
-        # Removing them creates an artificial unknown-architecture host, not a
-        # clean installation. Keep host identity, never user package/tool paths.
         system = host_environment(dict(os.environ))
         system.update(HOME=str(root), USERPROFILE=str(root), PYTHON=sys._base_executable,
                       NANOBOT_VENV=str(root / "managed"), NANOBOT_BIN_DIR=str(root / "bin"),

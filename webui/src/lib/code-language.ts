@@ -26,7 +26,6 @@ const FILE_NAME_LANGUAGES: Record<string, string> = {
   procfile: "ruby",
 };
 
-// Other extensions already normalize as language names or Markdown fence aliases.
 const EXTENSION_LANGUAGES: Record<string, string> = {
   cc: "cpp",
   conf: "text",

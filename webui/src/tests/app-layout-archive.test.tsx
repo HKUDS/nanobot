@@ -156,7 +156,6 @@ describe("App layout", () => {
       else await menu("a", "Archive");
       await waitFor(() => expect(archiveSessionsSpy).toHaveBeenLastCalledWith([topicKey("a")], !inverse));
       expect(Boolean(queryDrawerButton(drawer, "Topic a"))).toBe(inverse);
-      // A list notification can still contain the pre-write state.
       await act(async () => sessionsChangedHandlers.forEach(handler => handler()));
       expect(Boolean(queryDrawerButton(drawer, "Topic a"))).toBe(inverse);
       await act(async () => reject(new Error("Disk full")));
@@ -225,7 +224,6 @@ describe("App layout", () => {
   }, 30_000);
 
   it("handles mixed sent+unsent batch archive, batch automation aggregation, empty project rename reset, and pairing queue/Escape isolation", async () => {
-    // 1. NAN-813: Archiving mixed unsent + sent sessions keeps sent session visible in Archived and restores active route on Undo.
     {
       scenario.mockSessions = [
         {
@@ -246,19 +244,16 @@ describe("App layout", () => {
       fireEvent.click(bar.getByRole("button", { name: "Archive" }));
       expect(queryDrawerButton(drawer, "Unsent topic")).not.toBeInTheDocument();
       expect(queryDrawerButton(drawer, "Sent topic")).not.toBeInTheDocument();
-      // Open Archived tab — Sent topic must appear, Unsent topic must stay hidden.
       fireEvent.pointerDown(within(drawer).getByTestId("mission-control-more-menu"), { button: 0 });
       fireEvent.click(await screen.findByRole("menuitem", { name: "Archived" }));
       expect(await within(drawer).findByText("Sent topic")).toBeVisible();
       expect(within(drawer).queryByText("Unsent topic")).not.toBeInTheDocument();
-      // Undo restores both back into Open.
       fireEvent.click(screen.getByRole("button", { name: "Undo" }));
       fireEvent.click(within(drawer).getByRole("button", { name: "Back" }));
       expect(getDrawerButton(drawer, "Unsent topic")).toBeVisible();
       expect(getDrawerButton(drawer, "Sent topic")).toBeVisible();
     }
 
-    // 2. NAN-813: Batch deleting multiple sessions blocked by automations aggregates into ONE persistent Toast.
     await resetAppScenario();
     {
       scenario.mockSessions = ["a", "b"].map((id) => ({
@@ -291,7 +286,6 @@ describe("App layout", () => {
       }
     }
 
-    // 3. NAN-823: Project rename dialog auto-selects, restores focus on Escape, and allows clearing custom name to reset override.
     await resetAppScenario();
     {
       const user = userEvent.setup();
@@ -334,7 +328,6 @@ describe("App layout", () => {
       await waitFor(() => expect(persisted.state?.project_name_overrides["/code/demo"]).toBeUndefined());
     }
 
-    // 4. NAN-828: Pairing popup supports multi-request prev/next, clears errors on snooze, localizes expiry, and does not block unfocused Escape.
     await resetAppScenario();
     {
       await i18n.changeLanguage("zh-CN");
@@ -357,7 +350,6 @@ describe("App layout", () => {
         expect(popup).toHaveTextContent("30 秒后");
         fireEvent.click(within(popup).getByRole("button", { name: "上一条配对请求" }));
         expect(within(popup).getByText("1 / 2")).toBeVisible();
-        // Trigger an error, snooze request 1 — request 2 stays visible with error cleared.
         fireEvent.change(within(popup).getByRole("textbox", { name: "配对码" }), { target: { value: "ABCD-EFGH" } });
         expect(await within(popup).findByRole("alert")).toHaveTextContent("Approval unavailable");
         fireEvent.click(within(popup).getByRole("button", { name: "稍后处理" }));

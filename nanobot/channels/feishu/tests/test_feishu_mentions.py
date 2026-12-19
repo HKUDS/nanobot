@@ -4,7 +4,6 @@ from nanobot.channels.feishu.runtime import FeishuChannel
 
 
 def _mention(key: str, name: str, open_id: str = "", user_id: str = ""):
-    """Build a mock MentionEvent-like object."""
     id_obj = SimpleNamespace(open_id=open_id, user_id=user_id) if (open_id or user_id) else None
     return SimpleNamespace(key=key, name=name, id=id_obj)
 

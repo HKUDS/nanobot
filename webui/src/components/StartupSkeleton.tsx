@@ -3,7 +3,6 @@ import { StartupManagement } from "./StartupManagement";
 
 export type StartupSurface = "landing" | "overview" | "chat" | "settings" | "skills" | "apps" | "channels" | "automations" | "remote";
 
-/** Also inlined in index.html: keep document startup independent of app modules. */
 export function readStartupLayout(settingsSections: readonly string[]) {
   let hash = window.location.hash.slice(1);
   try {
@@ -39,7 +38,6 @@ interface StartupSkeletonProps {
   label?: string;
 }
 
-/** With no surface the build emits all bodies; the inline script selects the route before paint. */
 export function StartupSkeleton({ surface, section = "overview", existingChat = false,
   calendarWeeks = 5, embedded = false, label = "Loading nanobot…" }: StartupSkeletonProps) {
   const Root = embedded ? "section" : "main";

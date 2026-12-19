@@ -216,7 +216,6 @@ export function useRuntimeConfigSettings(
     options?: { focusOnError?: boolean },
   ): Promise<string | null> => {
     if (queue.current.inFlight.length > 0 && !(await queue.current.tail)) return "";
-    // A field can change again while its previous value is being saved.
     while (live.current.settings?.runtime_config) {
       const [group] = groups();
       if (!group) break;

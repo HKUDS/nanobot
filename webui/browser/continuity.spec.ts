@@ -7,7 +7,6 @@ test("menus, popovers, tooltips, and file context menus scale from their anchors
       try {
         await page.setViewportSize({ width, height: 900 });
         await page.goto("/browser/fixture.html?case=continuity");
-        // Capture at animation start, before protocol latency can outlive the 150ms entry.
         await page.evaluate(() => {
           const capture = (event: AnimationEvent) => {
             const element = event.target as HTMLElement;
@@ -23,7 +22,6 @@ test("menus, popovers, tooltips, and file context menus scale from their anchors
         const surface = page.getByRole(name === "Quick note" ? "dialog" : "menu");
         await expect(surface).toBeVisible();
         await expect(surface).toHaveCSS("pointer-events", "auto");
-        // Keep the entry measurable while Radix resolves the anchor's final geometry.
         await surface.evaluate(element => { for (const animation of element.getAnimations()) if (animation instanceof CSSAnimation) animation.pause(); });
         await expect(surface).toHaveCSS("transform-origin", "0px 0px");
         if (name === "Quick note") await expect(page.getByRole("textbox", { name: "Quick note draft" })).toBeFocused();
@@ -47,7 +45,6 @@ test("menus, popovers, tooltips, and file context menus scale from their anchors
         const box = (await surface.boundingBox())!;
         expect(box.x).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width).toBeLessThanOrEqual(width);
-        // Exercise Escape after the first interactive paint, not before Radix's layer effect.
         await surface.evaluate(() => new Promise(requestAnimationFrame));
         if (name === "Quick note") await page.getByRole("textbox", { name: "Quick note draft" }).press("Escape");
         else await surface.press("Escape");
@@ -107,7 +104,6 @@ test("sidebar exit and inline folding preserve drafts and continuous geometry", 
       await toggle.click();
       await expect.poll(() => panel.evaluate(element => Math.round(element.getBoundingClientRect().width))).toBe(420);
       await expect(panel.locator(".file-preview-content")).toHaveCSS("opacity", "1");
-      // The slot must not clip the surface's soft drop shadow along its inner edge.
       await expect(panel).toHaveCSS("overflow", "visible");
       const slotBox = (await panel.boundingBox())!;
       const surfaceBox = (await panel.locator(".file-preview-content").boundingBox())!;
@@ -116,7 +112,6 @@ test("sidebar exit and inline folding preserve drafts and continuous geometry", 
       expect(await pixel(Math.floor(slotBox.x) - 2)).not.toEqual(await pixel(Math.floor(slotBox.x) - 60));
       await page.getByRole("textbox", { name: "Details draft" }).fill("Keep this draft");
       const original = (await panel.elementHandle())!;
-      // Hold the real close in flight; a wall-clock timeout must not remove the surface.
       await page.evaluate(async () => {
         (document.querySelector("button[aria-expanded=true]") as HTMLButtonElement).click();
         await new Promise(requestAnimationFrame);
@@ -126,7 +121,6 @@ test("sidebar exit and inline folding preserve drafts and continuous geometry", 
       });
       await expect(panel).toHaveAttribute("inert");
       await expect(panel).toHaveAttribute("aria-hidden", "true");
-      // This exceeds the old fixed 300ms teardown while the actual exit is paused.
       const heldSince = Date.now();
       await expect.poll(async () => ({
         connected: await original.evaluate(element => element.isConnected),

@@ -44,7 +44,6 @@ class TestReadDedup:
 
     @pytest.mark.asyncio
     async def test_dedup_stub_invalidation_and_mtime_hash_fallback(self, tmp_path, monkeypatch):
-        # 1. Second read returns unchanged stub
         case_dir = tmp_path / "unchanged_stub"
         case_dir.mkdir()
         tool = ReadFileTool(workspace=case_dir)
@@ -58,7 +57,6 @@ class TestReadDedup:
         assert "unchanged" in second.lower()
         assert "line 0" not in second
 
-        # 2. Visible unchanged receipt skips text parsing
         case_dir = tmp_path / "skip_parse"
         case_dir.mkdir()
         tool = ReadFileTool(workspace=case_dir)
@@ -76,7 +74,6 @@ class TestReadDedup:
                 second = await tool.execute(path=str(f), limit=1)
         assert second == f"[File unchanged since last read: {f}]"
 
-        # 3. External modification invalidates dedup
         case_dir = tmp_path / "external_mod"
         case_dir.mkdir()
         tool = ReadFileTool(workspace=case_dir)
@@ -89,7 +86,6 @@ class TestReadDedup:
             second = await tool.execute(path=str(f))
         assert "modified content" in second
 
-        # 4. Content hash fallback detects edits even when mtime is unchanged
         case_dir = tmp_path / "same_mtime"
         case_dir.mkdir()
         tool = ReadFileTool(workspace=case_dir)
@@ -106,7 +102,6 @@ class TestReadDedup:
         assert "modified" in second
         assert "unchanged" not in second.lower()
 
-        # 5. Different offset returns full range
         case_dir = tmp_path / "diff_offset"
         case_dir.mkdir()
         tool = ReadFileTool(workspace=case_dir)
@@ -118,7 +113,6 @@ class TestReadDedup:
             second = await tool.execute(path=str(f), offset=6, limit=5)
         assert "line 6" in second
 
-        # 6. First read after WriteFileTool returns full content
         case_dir = tmp_path / "after_write"
         case_dir.mkdir()
         tool = ReadFileTool(workspace=case_dir)
@@ -130,7 +124,6 @@ class TestReadDedup:
         assert "hello" in read_result
         assert "unchanged" not in read_result.lower()
 
-        # 7. Repeated image reads always return full content
         case_dir = tmp_path / "repeated_image"
         case_dir.mkdir()
         tool = ReadFileTool(workspace=case_dir)
@@ -195,14 +188,12 @@ class TestReadDedup:
     async def test_text_encoding_boms_and_line_endings(self, tmp_path):
         tool = ReadFileTool(workspace=tmp_path)
 
-        # Known text extension falls back to latin-1
         csv_file = tmp_path / "legacy.csv"
         csv_file.write_bytes("name\ncafé".encode("latin-1"))
         result = await tool.execute(path=str(csv_file))
         assert "1| name" in result
         assert "2| café" in result
 
-        # BOM-marked unicode text uses declared encoding; BOM-only is empty
         for encoding in ("utf-8-sig", "utf-16", "utf-32"):
             case_dir = tmp_path / encoding.replace("-", "_")
             case_dir.mkdir()
@@ -220,7 +211,6 @@ class TestReadDedup:
             result = await case_tool.execute(path=str(empty_file))
             assert result == f"(Empty file: {empty_file})", f"encoding={encoding}"
 
-        # CRLF is normalized to LF and LF-only is preserved
         for name, raw in (
             ("crlf.txt", b"alpha\r\nbeta\r\ngamma\r\n"),
             ("lf.txt", b"alpha\nbeta\ngamma\n"),
@@ -232,17 +222,10 @@ class TestReadDedup:
             assert "alpha" in result and "beta" in result and "gamma" in result, f"file={name}"
 
 
-# Cross-session isolation (issue #3571)
-# Each session must keep its own read cache. When session A reads a file,
-# session B reading the same file must still receive the full content, not
-# the "[File unchanged since last read]" dedup stub. Within each session,
-# the original result must also remain in the current model context.
-
 class TestReadDedupSessionIsolation:
 
     @pytest.mark.asyncio
     async def test_session_isolation_across_instances_and_bound_file_states(self, tmp_path):
-        # 1. Separate tool instances do not share dedup state
         f = tmp_path / "shared.txt"
         f.write_text("\n".join(f"line {i}" for i in range(10)), encoding="utf-8")
 
@@ -259,7 +242,6 @@ class TestReadDedupSessionIsolation:
         )
         assert "line 0" in second
 
-        # 2. Shared AgentLoop tool uses task-local FileStates binding
         shared_tool = ReadFileTool(workspace=tmp_path)
         session_a = file_state.FileStates()
         session_b = file_state.FileStates()
@@ -295,14 +277,12 @@ class TestReadPdf:
 
     @pytest.mark.asyncio
     async def test_pdf_text_extraction_page_ranges_and_errors(self, tool, tmp_path):
-        # Missing PDF reports file not found
         missing = await tool.execute(path=str(tmp_path / "nope.pdf"))
         assert "Error" in missing
         assert "not found" in missing
 
         fitz = pytest.importorskip("fitz")
 
-        # Single-page PDF returns text content
         single_path = tmp_path / "test.pdf"
         doc = fitz.open()
         page = doc.new_page()
@@ -313,7 +293,6 @@ class TestReadPdf:
         result = await tool.execute(path=str(single_path))
         assert "Hello PDF World" in result
 
-        # Invalid and out-of-bounds page ranges are rejected
         bad_range = await tool.execute(path=str(single_path), pages="bad")
         assert "Invalid page range" in bad_range
 
@@ -323,7 +302,6 @@ class TestReadPdf:
             "use a page number or range within 1-1."
         )
 
-        # Multi-page PDF honours pages parameter
         multi_path = tmp_path / "multi.pdf"
         doc = fitz.open()
         for i in range(5):
@@ -343,7 +321,6 @@ class TestReadPdf:
     ):
         fitz = pytest.importorskip("pymupdf")
 
-        # Character limit preserves all pages across continuation for 2 and 3 pages
         for page_count in (2, 3):
             case_dir = tmp_path / f"pages_{page_count}"
             case_dir.mkdir()
@@ -379,7 +356,6 @@ class TestReadPdf:
             assert "truncated" not in combined, f"page_count={page_count}"
             assert "Use pages=" not in outputs[-1], f"page_count={page_count}"
 
-        # Oversized single page reports unreturned text and continues on next page
         dense_dir = tmp_path / "dense"
         dense_dir.mkdir()
         pdf_path = dense_dir / "dense.pdf"
@@ -433,7 +409,6 @@ class TestReadOfficeDocuments:
 
     @pytest.mark.asyncio
     async def test_office_document_extraction_and_line_ranges(self, tool, tmp_path):
-        # DOCX extraction
         with patch(
             "nanobot.utils.document.open_document_line_source",
             return_value=_document_source("Title\n\nParagraph 1"),
@@ -445,7 +420,6 @@ class TestReadOfficeDocuments:
         assert "Paragraph 1" in result
         assert "Error" not in result
 
-        # XLSX extraction
         with patch(
             "nanobot.utils.document.open_document_line_source",
             return_value=_document_source("--- Sheet: Sheet1 ---\nName\tAge\nAlice\t30"),
@@ -456,7 +430,6 @@ class TestReadOfficeDocuments:
         assert "Sheet1" in result
         assert "Alice" in result
 
-        # Extracted line ranges (offset/limit)
         extracted = "--- Sheet: Sheet1 ---\nName\tAge\nAlice\t30\nBob\t25"
         with patch(
             "nanobot.utils.document.open_document_line_source",
@@ -469,7 +442,6 @@ class TestReadOfficeDocuments:
         assert "Name\tAge" not in result
         assert "Use offset=4 to continue" in result
 
-        # PPTX extraction
         with patch(
             "nanobot.utils.document.open_document_line_source",
             return_value=_document_source(
@@ -510,7 +482,6 @@ class TestReadOfficeDocuments:
 
     @pytest.mark.asyncio
     async def test_office_document_errors_and_empty_extraction(self, tool, tmp_path):
-        # Missing library error
         with patch(
             "nanobot.utils.document.open_document_line_source",
             side_effect=DocumentExtractionError("python-docx not installed"),
@@ -521,7 +492,6 @@ class TestReadOfficeDocuments:
         assert "Error" in result
         assert "python-docx not installed" in result
 
-        # Corrupt file error
         with patch(
             "nanobot.utils.document.open_document_line_source",
             side_effect=DocumentExtractionError("failed to extract DOCX: bad zip"),
@@ -532,7 +502,6 @@ class TestReadOfficeDocuments:
         assert "Error" in result
         assert "failed to extract DOCX" in result
 
-        # Unsupported extension (extractor returns None)
         with patch("nanobot.utils.document.open_document_line_source", return_value=None):
             f = tmp_path / "unsupported.docx"
             f.write_bytes(b"PK")
@@ -540,7 +509,6 @@ class TestReadOfficeDocuments:
         assert "Error" in result
         assert "Unsupported" in result
 
-        # Empty document returns descriptive message
         with patch(
             "nanobot.utils.document.open_document_line_source",
             return_value=_document_source(""),
@@ -559,7 +527,6 @@ class TestOfficeDocTruncation:
 
     @pytest.mark.asyncio
     async def test_office_document_truncation_behavior(self, tool, tmp_path):
-        # Large document is truncated
         with patch(
             "nanobot.utils.document.open_document_line_source",
             return_value=_document_source("x" * 200_000),
@@ -570,7 +537,6 @@ class TestOfficeDocTruncation:
         assert len(result) <= ReadFileTool._MAX_CHARS + 100
         assert "truncated at ~128K chars" in result
 
-        # Small document is not truncated
         with patch(
             "nanobot.utils.document.open_document_line_source",
             return_value=_document_source("Hello world"),
@@ -581,7 +547,6 @@ class TestOfficeDocTruncation:
         assert "truncated" not in result
         assert "Hello world" in result
 
-        # Error response is not truncated
         with patch(
             "nanobot.utils.document.open_document_line_source",
             side_effect=DocumentExtractionError(
@@ -646,7 +611,6 @@ class TestBoundedTextReads:
 
     @pytest.mark.asyncio
     async def test_chunked_decoding_fallbacks_and_malformed_boms(self, tmp_path, monkeypatch):
-        # 1. Late UTF-8 error falls back to latin-1 for known text files, errors on binary files
         case_dir = tmp_path / "late_utf8"
         case_dir.mkdir()
         raw = b"caf\xc3\xa9\n" + b"x" * 50 + b"\x85last\xff"
@@ -666,7 +630,6 @@ class TestBoundedTextReads:
             assert str(result).startswith(f"Error: Cannot read binary file {binary} (MIME:")
             assert tool._file_states.get(binary) is None
 
-        # 2. Latin-1 fallback preserves prior ASCII and split line boundary
         case_dir = tmp_path / "latin1_boundary"
         case_dir.mkdir()
         f = case_dir / "legacy.txt"
@@ -679,7 +642,6 @@ class TestBoundedTextReads:
         assert result == "1| first\n2| aaaaaaaaa\n3| Ã©ÿ\n4| last\n\n(End of file — 4 lines total)"
         assert tool._file_states.get(f).content_hash == hashlib.sha256(raw).hexdigest()
 
-        # 3. Malformed BOM-marked files keep original UnicodeDecodeError
         malformed_cases = [
             (codecs.BOM_UTF8 + b"a" * 40 + b"\xc3", "utf-8-sig"),
             (codecs.BOM_UTF8 + b"a" * 40 + b"\xfflater", "utf-8-sig"),
@@ -702,7 +664,6 @@ class TestBoundedTextReads:
 
     @pytest.mark.asyncio
     async def test_image_reads_magic_extension_and_growth_limit(self, tmp_path, monkeypatch):
-        # Magic bytes and extension-based image reads
         image_cases = [
             ("image.dat", b"\x89PNG\r\n\x1a\ncontents", "image/png"),
             ("image.png", b"plain text with image extension", "image/png"),
@@ -719,7 +680,6 @@ class TestBoundedTextReads:
             )
             assert result[1] == {"type": "text", "text": f"(Image file: {f})"}
 
-        # Growing image file during read respects size limit
         case_dir = tmp_path / "growing_img"
         case_dir.mkdir()
         f = case_dir / "growing.png"
@@ -756,7 +716,6 @@ class TestBoundedTextReads:
     async def test_hash_precheck_detects_out_of_range_and_concurrent_changes(
         self, tmp_path, monkeypatch,
     ):
-        # 1. Hash and dedup cover changes outside selected line range even with same mtime
         case_dir = tmp_path / "outside_range"
         case_dir.mkdir()
         f = case_dir / "data.txt"
@@ -780,7 +739,6 @@ class TestBoundedTextReads:
             assert reread == first
             assert tool._file_states.get(f).content_hash == hashlib.sha256(changed).hexdigest()
 
-        # 2. Changed file is redetected and hashed after precheck (utf16 and image)
         real_fdopen = os.fdopen
         for new_type in ("utf16", "image"):
             case_dir = tmp_path / f"redetect_{new_type}"
@@ -835,7 +793,6 @@ class TestBoundedTextReads:
     async def test_size_limits_growth_and_nonregular_file_rejection(self, tmp_path, monkeypatch):
         real_fdopen = os.fdopen
 
-        # 1. Growth during hash precheck respects size limit and preserves prior hash
         case_dir = tmp_path / "growth_precheck"
         case_dir.mkdir()
         f = case_dir / "data.txt"
@@ -872,7 +829,6 @@ class TestBoundedTextReads:
         assert "File too large to read" in result
         assert tool._file_states.get(f).content_hash == hashlib.sha256(raw).hexdigest()
 
-        # 2. File exactly at size limit is readable
         case_dir = tmp_path / "exact_limit"
         case_dir.mkdir()
         f = case_dir / "exact.txt"
@@ -886,7 +842,6 @@ class TestBoundedTextReads:
         assert result == "1| " + "x" * 99 + "\n\n(End of file — 1 lines total)"
         assert tool._file_states.get(f).content_hash == hashlib.sha256(raw).hexdigest()
 
-        # 3. Opened non-regular file (TOCTOU pipe replacement) is rejected
         case_dir = tmp_path / "nonregular"
         case_dir.mkdir()
         f = case_dir / "replaced.txt"
@@ -914,7 +869,6 @@ class TestBoundedTextReads:
         assert result.is_error
         assert result == f"Error: Not a file: {f}"
 
-        # 4. Growth after open is read once and respects size limit
         for exceeds_limit in (False, True):
             case_dir = tmp_path / f"growth_after_open_{exceeds_limit}"
             case_dir.mkdir()
@@ -953,7 +907,6 @@ class TestBoundedTextReads:
         if tracemalloc.is_tracing():
             pytest.skip("requires isolated tracemalloc accounting")
 
-        # 1. Small image does not allocate the file size limit
         case_dir = tmp_path / "small_img"
         case_dir.mkdir()
         f = case_dir / "small.png"
@@ -970,7 +923,6 @@ class TestBoundedTextReads:
         assert result[0]["type"] == "image_url"
         assert peak < 2 * 1024 * 1024
 
-        # 2. Shrunk image after receipt check does not allocate old file size
         case_dir = tmp_path / "shrunk_img"
         case_dir.mkdir()
         f = case_dir / "data.txt"
@@ -1013,7 +965,6 @@ class TestBoundedTextReads:
         )
         assert peak < 3 * 1024 * 1024
 
-        # 3. Large unbroken line has bounded Python allocations at offsets 1 and 2
         case_dir = tmp_path / "long_line"
         case_dir.mkdir()
         large_file = case_dir / "large.txt"

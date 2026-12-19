@@ -55,7 +55,6 @@ describe("SessionInfoPopover", () => {
   it("loads automations, opens details, retains cache across refreshes, and coalesces focus fetches", async () => {
     const user = userEvent.setup();
 
-    // 1. Loads and displays session automations when opened, opens detail dialog, and restores focus
     {
       render(
         <SessionInfoPopover
@@ -97,7 +96,6 @@ describe("SessionInfoPopover", () => {
       cleanup();
     }
 
-    // 2. Skeleton on initial request, keeps jobs on reopen/failed refresh, resets on session change
     {
       vi.stubGlobal("fetch", vi.fn().mockResolvedValue(automationsResponse([automationJob()])));
       let finish!: (response: Response) => void;
@@ -124,7 +122,6 @@ describe("SessionInfoPopover", () => {
       cleanup();
     }
 
-    // 3. Coalesces focus refreshes while a session automation request is in flight
     {
       let resolveRequest!: (response: Response) => void;
       const pendingRequest = new Promise<Response>((resolve) => {
@@ -158,7 +155,6 @@ describe("SessionInfoPopover", () => {
   it("manages disable/enable, edit save guards, and undoable deletion through the detail dialog", async () => {
     const user = userEvent.setup();
 
-    // 1. Disable and re-enable a session task
     {
       const boundJob = { ...automationJob(), origin: {
         session_key: "websocket:chat-1", channel: "websocket", chat_id: "chat-1",
@@ -202,7 +198,6 @@ describe("SessionInfoPopover", () => {
       cleanup();
     }
 
-    // 2. Blocks Escape and outside clicks while saving edit, keeps error and draft
     {
       requestMutation.mockReset();
       vi.stubGlobal("fetch", vi.fn().mockResolvedValue(automationsResponse([automationJob()])));
@@ -243,7 +238,6 @@ describe("SessionInfoPopover", () => {
       cleanup();
     }
 
-    // 3. Deletion waits for the Undo window; failures remain visible after the detail closes.
     {
       requestMutation.mockReset();
       vi.stubGlobal("fetch", vi.fn().mockResolvedValue(automationsResponse([automationJob()])));
@@ -270,7 +264,6 @@ describe("SessionInfoPopover", () => {
   it("renders Chinese localization, deferred pending labels, and local trigger details", async () => {
     const user = userEvent.setup();
 
-    // 1. Localizes the panel chrome in Simplified Chinese
     {
       await setAppLanguage("zh-CN");
       render(
@@ -292,7 +285,6 @@ describe("SessionInfoPopover", () => {
       await setAppLanguage("en");
     }
 
-    // 2. Short pending label for deferred automations
     {
       vi.stubGlobal(
         "fetch",
@@ -316,7 +308,6 @@ describe("SessionInfoPopover", () => {
       cleanup();
     }
 
-    // 3. Actual message and command received by a local trigger
     {
       vi.stubGlobal(
         "fetch",

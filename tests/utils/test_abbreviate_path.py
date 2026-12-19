@@ -4,7 +4,6 @@ from nanobot.utils.path import abbreviate_path
 
 
 def test_abbreviate_filesystem_paths() -> None:
-    # Short, exact-length, basename-only, and empty paths stay unchanged.
     for path, max_len, expected in [
         ("/a/b/c", 6, "/a/b/c"),
         ("file.py", None, "file.py"),
@@ -13,7 +12,6 @@ def test_abbreviate_filesystem_paths() -> None:
         result = abbreviate_path(path) if max_len is None else abbreviate_path(path, max_len=max_len)
         assert result == expected, f"unexpected result for {path!r} (max_len={max_len})"
 
-    # Home directory replacement (POSIX-style, short path, and OS-joined nested path).
     home = os.path.expanduser("~")
     home_project = abbreviate_path(f"{home}/project/file.py")
     assert home_project.startswith("~/")
@@ -25,7 +23,6 @@ def test_abbreviate_filesystem_paths() -> None:
     assert home_nested.startswith("~/")
     assert "log.txt" in home_nested
 
-    # Long POSIX paths preserve basename, parent dir when space permits, and obey tight max_len.
     long_filename = abbreviate_path("/a/b/c/d/e/f/g/h/very_long_filename.py", max_len=30)
     assert long_filename.endswith("very_long_filename.py")
     assert "\u2026" in long_filename
@@ -41,21 +38,18 @@ def test_abbreviate_filesystem_paths() -> None:
     assert tight.endswith("file.py")
     assert len(tight) <= 20
 
-    # Windows drive path keeps anchor/project context and filename.
     win_result = abbreviate_path("D:\\Documents\\GitHub\\nanobot\\src\\utils\\helpers.py", max_len=40)
     assert win_result.endswith("helpers.py")
     assert "nanobot" in win_result
 
 
 def test_abbreviate_urls() -> None:
-    # Short and domain-only URLs remain unchanged.
     for url in [
         "https://example.com/api",
         "https://example.com",
     ]:
         assert abbreviate_path(url) == url, f"short URL changed: {url!r}"
 
-    # Long URLs preserve domain, filename/ellipsis, and consistent ellipsis separator under tight budgets.
     cases = [
         (
             "https://example.com/api/v2/long/path/resource.json",

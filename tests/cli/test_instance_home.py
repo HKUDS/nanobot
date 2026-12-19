@@ -28,7 +28,6 @@ def _reset_home_state():
 def test_home_cli_onboard_status_precedence_bare_and_validation(tmp_path, monkeypatch):
     runner = CliRunner()
 
-    # Onboard and status with spaces in --home
     home = tmp_path / "instance with spaces"
     result = runner.invoke(app, ["--home", str(home), "onboard"])
     assert result.exit_code == 0, result.output
@@ -40,7 +39,6 @@ def test_home_cli_onboard_status_precedence_bare_and_validation(tmp_path, monkey
     assert str(home) in "".join(result.output.splitlines())
     assert instance_home.get_selected_home_path() is None
 
-    # Explicit --config and --workspace take precedence over --home
     _reset_home_state()
     prec_home = tmp_path / "prec_home"
     config = tmp_path / "other" / "config.json"
@@ -55,14 +53,12 @@ def test_home_cli_onboard_status_precedence_bare_and_validation(tmp_path, monkey
     assert loaded.workspace_path == workspace
     assert loaded.runtime_data_dir == config.parent
 
-    # Rejects an existing file as --home
     _reset_home_state()
     target = tmp_path / "file"
     target.touch()
     result = runner.invoke(app, ["--home", str(target), "onboard"])
     assert result.exit_code == 2
 
-    # Bare --home command dispatches to agent and restores selection
     _reset_home_state()
     from nanobot.cli import entry
 
@@ -83,7 +79,6 @@ def test_home_cli_onboard_status_precedence_bare_and_validation(tmp_path, monkey
 def test_installed_entry_dispatch_and_retired_serve(tmp_path):
     root = Path(__file__).parents[2]
 
-    # Installed entry dispatch and help
     entry_dir = tmp_path / "entry"
     entry_dir.mkdir()
     for args in (["--home", str(entry_dir), "onboard"], ["-h"], ["--home", str(entry_dir), "status"]):
@@ -94,7 +89,6 @@ def test_installed_entry_dispatch_and_retired_serve(tmp_path):
         assert result.returncode == 0, f"args={args!r}: {result.stderr}"
     assert (entry_dir / "config.json").is_file()
 
-    # Retired `serve` subcommand prints migration hint without initializing
     for i, legacy_args in enumerate([
         [],
         ["--help"],
@@ -124,7 +118,6 @@ def test_home_paths_data_root_and_channel_state_probes(tmp_path):
     from nanobot.channels.whatsapp import state as whatsapp
     from nanobot.config.paths import get_data_dir
 
-    # Default home paths and saved custom workspace
     paths_dir = tmp_path / "paths"
     paths_dir.mkdir()
     instance_home.set_home_path(paths_dir)
@@ -137,7 +130,6 @@ def test_home_paths_data_root_and_channel_state_probes(tmp_path):
     loader.save_config(config)
     assert loader.load_config().workspace_path == paths_dir / "custom"
 
-    # Selected home binds data root independently of external config path
     _reset_home_state()
     bind_dir = tmp_path / "bind"
     bind_dir.mkdir()
@@ -154,7 +146,6 @@ def test_home_paths_data_root_and_channel_state_probes(tmp_path):
     assert loader.load_config().runtime_data_dir == external.parent
     assert get_data_dir() == external.parent
 
-    # Channel state probes keep shared config separate from selected home
     _reset_home_state()
     probes_dir = tmp_path / "probes"
     probes_dir.mkdir()
@@ -163,7 +154,7 @@ def test_home_paths_data_root_and_channel_state_probes(tmp_path):
     for root in (shared, probe_home):
         instance_home.set_home_path(None if root == shared else probe_home)
         assert not any(probe.local_state_present({}) for probe in (linear, weixin, whatsapp))
-        assert not root.exists()  # Inspecting state must not create directories.
+        assert not root.exists()
         db = root / "whatsapp-auth" / "neonize.db"
         db.parent.mkdir(parents=True)
         db.write_bytes(b"saved")
@@ -190,7 +181,6 @@ def test_gateway_instance_home_and_selector_propagation(tmp_path, monkeypatch):
     from nanobot.cli.webui_support import _gateway_instance_command
     from nanobot.gateway import GatewayInstance, build_gateway_command
 
-    # Gateway child receives --home after CLI selection ends
     home = tmp_path / "instance with spaces"
     instance_home.set_home_path(home)
     instance = GatewayInstance.resolve(config_path=home / "config.json")
@@ -201,7 +191,6 @@ def test_gateway_instance_home_and_selector_propagation(tmp_path, monkeypatch):
     assert command[5] == "gateway"
     assert options.config_path == str(home / "config.json")
 
-    # Home identity ignores config/workspace selectors while child options keep them
     _reset_home_state()
     sel_dir = tmp_path / "selectors"
     sel_dir.mkdir()

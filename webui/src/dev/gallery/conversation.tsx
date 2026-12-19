@@ -138,10 +138,10 @@ const contextSnapshots: ContextSnapshot[] = [0, 1, 2].map((round) => ({
       { path: "/workspace/SOUL.md", name: "SOUL.md", state: "loaded", tokens: 380 },
       { path: "/workspace/AGENTS.md", name: "AGENTS.md", state: "loaded", tokens: 1400 },
       { path: "/workspace/skills/nanobot-document/SKILL.md", name: "nanobot-document", state: "loaded", tokens: 550 },
-      { path: "/workspace/skills/nanobot-document/references/architecture.md", name: "architecture.md", state: round ? "loaded" : "discovered", tokens: round * 1600 },
+      { path: "/workspace/skills/nanobot-document/references/concepts.md", name: "concepts.md", state: round ? "loaded" : "discovered", tokens: round * 1600 },
       { path: "/workspace/skills/nanobot-document/references/configuration.md", name: "configuration.md", state: "discovered", tokens: 0 },
     ],
-    edges: ["architecture.md", "configuration.md"].map((name) => ({ source: "/workspace/skills/nanobot-document/SKILL.md", target: `/workspace/skills/nanobot-document/references/${name}` })),
+    edges: ["concepts.md", "configuration.md"].map((name) => ({ source: "/workspace/skills/nanobot-document/SKILL.md", target: `/workspace/skills/nanobot-document/references/${name}` })),
   },
 }));
 

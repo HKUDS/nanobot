@@ -289,8 +289,6 @@ async function runPrebootLocale(storedLocale: string) {
   });
   try {
     preboot.localStorage.setItem(LOCALE_STORAGE_KEY, storedLocale);
-    // Parse the shipped document and execute inline scripts in parser order.
-    // External/module loading stays disabled: React must not repair the splash.
     preboot.document.write(INDEX_HTML);
     return {
       lang: preboot.document.documentElement.lang,
@@ -542,9 +540,6 @@ describe("webui i18n", () => {
 
       if (locale === "en") continue;
       const reference = new Map(english);
-      // i18next requests a distinct form for every plural category that whole
-      // counts reach, even when forms are written alike: "two" in Hebrew, "few"
-      // and "many" in Russian. French "many" only starts at a million.
       const rules = new Intl.PluralRules(locale);
       const categories = new Set(Array.from({ length: 101 }, (_, count) => rules.select(count)));
       for (const category of categories) {
@@ -580,7 +575,6 @@ describe("webui i18n", () => {
         "settings.mcp.args",
         "settings.usage.breakdownModes.cache",
       ].filter(
-        // “Notifications” is also the native French label.
         (key) => current.get(key) === english.get(key)
           && !(locale === "fr" && key === "settings.nav.notifications"),
       );

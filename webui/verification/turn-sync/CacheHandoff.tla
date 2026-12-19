@@ -12,9 +12,6 @@ Complete(l,ids,coverage) == [l EXCEPT !.open = @ \ ids, !.closed = @ \cup ids,
                   !.clock = IF l.latest \in ids THEN 0 ELSE @,
                   !.fenced = IF coverage = "content" THEN @ \cup ids ELSE @]
 Init ==
- \* Reachable checkpoint: A is observed, initial active history already installed;
- \* disconnect lost A's terminal; reconnect R and H share one new request.
- \* Server has persisted turn 1 and is running turn 2, whose WS status is delayed.
  /\ ledger = [c \in Chats |-> [open |-> {1}, closed |-> {}, fenced |-> {},
                               latest |-> 1, clock |-> 1, anonymous |-> FALSE, generation |-> 1]]
  /\ selected = 1 /\ owner = 0 /\ switches = 0 /\ phase = 0
@@ -41,12 +38,9 @@ Process(accept) ==
         idle == ~response.pending /\ response.active = 0
         publish == canCache
         ownerHandoff == publish /\ hasOwner
-        \* R publishes an eligible cache BEFORE its unconditional lifecycle call.
-        \* Owner content reconciliation remains the sole mounted canonical actor.
         ownerContent == ownerHandoff
         backgroundContent == publish /\ idle /\ ~hasOwner
         content == ownerContent \/ backgroundContent
-        \* Admission permits adoption only, not explicit completion settlement.
         adopt == content /\ accept /\ ~response.pending /\ canApply
         next == Complete(ledger[1],ids,IF content THEN "content" ELSE "lifecycle")
     IN /\ ledger' = [ledger EXCEPT ![1] = IF adopt THEN [next EXCEPT !.anonymous = FALSE, !.clock = 0] ELSE next]

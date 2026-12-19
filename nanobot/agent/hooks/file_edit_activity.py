@@ -24,8 +24,6 @@ from nanobot.utils.file_edit_events import (
 
 
 class FileEditActivityHook(AgentHook):
-    """Translate file-editing tool lifecycle events into WebUI progress events."""
-
     def __init__(
         self,
         *,
@@ -127,7 +125,6 @@ class FileEditActivityHook(AgentHook):
 
 
 def create_file_edit_activity_hook(context: AgentTurnHookContext) -> AgentHook | None:
-    """Create the default file-edit observer for one agent turn."""
     if not context.events.accepts(FileEditEvent):
         return None
     return FileEditActivityHook(

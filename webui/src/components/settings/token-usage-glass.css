@@ -1,11 +1,3 @@
-/* Liquid Glass Token Activity & Telemetry Surfaces.
- * Built natively on nanobot's optical Liquid Glass engine (useLiquidGlass + liquid-glass.css)
- * with zero-blue-cast neutral glass and nanobot's official 3-column brand palette:
- *   Amber : #FBCB89 · #F4A949 · #EF8E30 · #C6681B · #AD450B
- *   Teal  : #D9EBE9 · #91D6DE · #207781 · #1B636E · #164F58
- *   Indigo: #E8E8F3 · #C6C9E4 · #646CA4 · #50598E · #3F477C
- */
-
 :root {
   --token-glass-bg: hsl(var(--settings-surface) / 0.84);
   --token-glass-edge: hsl(var(--foreground) / 0.09);
@@ -15,7 +7,6 @@
 
   --token-divider: hsl(var(--foreground) / 0.08);
 
-  /* Official Amber heatmap scale (light mode: #FBCB89 -> #F4A949 -> #EF8E30 -> #C6681B -> #AD450B). */
   --token-cell-0: hsl(var(--foreground) / 0.055);
   --token-cell-1: rgb(251 203 137 / 0.52);
   --token-cell-2: rgb(244 169 73 / 0.68);
@@ -36,7 +27,6 @@
 
   --token-divider: rgb(255 255 255 / 0.08);
 
-  /* Luminous translucent Amber heatmap scale (dark mode: #C6681B -> #EF8E30 -> #F4A949 -> #FBCB89). */
   --token-cell-0: rgb(255 255 255 / 0.055);
   --token-cell-1: rgb(198 104 27 / 0.32);
   --token-cell-2: rgb(239 142 48 / 0.50);
@@ -48,7 +38,6 @@
   --token-bar-primary: var(--inline-reference-highlight);
 }
 
-/* Over custom wallpapers, dial back opacity so the artwork refracts vividly through pure neutral glass. */
 html[data-custom-background] {
   --token-glass-bg: var(--liquid-glass-panel-bg);
 }
@@ -76,12 +65,10 @@ html[data-custom-background] {
       var(--token-glass-shadow);
   }
 
-  /* When useLiquidGlass paints the exact superellipse rim, drop redundant CSS border shadow. */
   .token-glass-surface[data-lg-rim] {
     box-shadow: var(--token-glass-shadow);
   }
 
-  /* Soft left-edge alpha dissolve for the scrollable 32-week heatmap. */
   .token-heatmap-viewport {
     -webkit-mask-image: linear-gradient(to right, rgb(0 0 0 / 0.20) 0%, #000 11%, #000 100%);
     mask-image: linear-gradient(to right, rgb(0 0 0 / 0.20) 0%, #000 11%, #000 100%);
@@ -146,7 +133,6 @@ html[data-custom-background] {
   }
 }
 
-/* Accessibility: honor reduced-transparency, high-contrast, and forced-colors consistently with liquid-glass.css. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .token-glass-surface {
     background-color: hsl(var(--card));

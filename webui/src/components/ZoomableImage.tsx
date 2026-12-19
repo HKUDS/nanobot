@@ -41,7 +41,6 @@ interface ZoomableImageProps {
   onBackdropClick?: () => void;
 }
 
-/** Photo lightbox viewport with zoom/pan gestures, loading/error/retry states, and backdrop close at 1x. */
 export function ZoomableImage({ src, alt, controllerRef, onBackdropClick }: ZoomableImageProps) {
   const { t } = useTranslation();
   const viewport = useRef<HTMLDivElement>(null);

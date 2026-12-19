@@ -115,7 +115,6 @@ function FixtureNav() {
   );
 }
 
-/** Fully task-local fixture: no real gateway, authentication, or network mutations. */
 export function installModelOptionsPreviewApi() {
   const fetch = window.fetch.bind(window);
   window.fetch = async (input, init) => {

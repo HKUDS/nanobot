@@ -32,8 +32,6 @@ async def test_gateway_settings_reach_main_runs_without_retroactive_limits(loop_
             await release.wait()
         return result
 
-    # A runtime-only override and an unrelated persisted save have separate lifetimes.
-    # Another gateway in this process must keep its own defaults.
     other = loop_factory()
     original_limit = other.settings_store.current.max_tool_iterations
     agent.settings_store.update(max_tool_iterations=17)

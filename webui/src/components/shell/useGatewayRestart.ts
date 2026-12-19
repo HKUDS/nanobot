@@ -92,7 +92,6 @@ export function useGatewayRestart({
         });
     };
     const unsubscribe = client.onStatus((status) => {
-      // Another tab can consume the reload marker before this tab reconnects.
       const startedAt = restartStartedAtRef.current || (() => {
         try {
           return Number(window.localStorage.getItem(RESTART_STARTED_KEY) ?? "0");

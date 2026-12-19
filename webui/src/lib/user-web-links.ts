@@ -1,4 +1,3 @@
-// Scan only the text between fenced code blocks, preserving original message offsets.
 function* outsideFences(text: string): Generator<[number, string]> {
   let start = 0, fence = "";
   for (const match of text.matchAll(/^ {0,3}(`{3,}|~{3,})([^\r\n]*)/gm)) {
@@ -15,7 +14,6 @@ function* outsideFences(text: string): Generator<[number, string]> {
   if (!fence) yield [start, text.slice(start)];
 }
 
-// Locate links without treating the rest of a plain-text user message as Markdown.
 export function userWebLinkRanges(text: string): Array<{ start: number; end: number }> {
   const ranges: Array<{ start: number; end: number }> = [];
   if (!/https?:\/\//i.test(text)) return ranges;

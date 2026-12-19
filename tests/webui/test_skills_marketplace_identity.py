@@ -1,5 +1,3 @@
-"""Marketplace identity must not be confused with the loader's local skill name."""
-
 import asyncio
 import json
 from pathlib import Path
@@ -108,7 +106,6 @@ async def test_source_identity_survives_restart_move_delete_and_reinstall(
     moved = tmp_path / "moved"
     workspace.rename(moved)
     assert (await search_marketplace_skills(NAME, moved))["skills"][0]["installed"]
-    # The original loader ignores the receipt: skill content and model-visible summary stay stable.
     loader = SkillsLoader(moved)
     summary = loader.build_skills_summary()
     receipt = moved / "skills" / NAME / ".nanobot-origin.json"

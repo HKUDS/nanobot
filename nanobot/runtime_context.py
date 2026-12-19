@@ -31,7 +31,6 @@ class RuntimeContextBlock:
 
 
 def normalize_webui_quote(value: Any) -> str | None:
-    """Return the bounded quote accepted from the trusted WebUI envelope."""
     if not isinstance(value, str):
         return None
     quote = "".join(
@@ -51,7 +50,6 @@ RuntimeContextProvider: TypeAlias = Callable[
 
 
 def wrap_runtime_context_lines(lines: Iterable[str]) -> str:
-    """Wrap non-empty runtime metadata lines in the established prompt markers."""
     content = "\n".join(line for line in lines if line)
     if not content:
         return ""
@@ -59,7 +57,6 @@ def wrap_runtime_context_lines(lines: Iterable[str]) -> str:
 
 
 def webui_quote_runtime_context(metadata: Mapping[str, Any]) -> RuntimeContextBlock | None:
-    """Project one WebUI-selected assistant excerpt into model-only context."""
     quote = normalize_webui_quote(metadata.get(WEBUI_QUOTE_METADATA))
     if not quote:
         return None
@@ -74,7 +71,6 @@ def webui_quote_runtime_context(metadata: Mapping[str, Any]) -> RuntimeContextBl
 
 
 def normalize_runtime_context_blocks(result: RuntimeContextResult) -> list[RuntimeContextBlock]:
-    """Return validated, non-empty blocks while preserving provider order."""
     if result is None:
         return []
     if isinstance(cast(object, result), RuntimeContextBlock):
@@ -97,7 +93,6 @@ def normalize_runtime_context_blocks(result: RuntimeContextResult) -> list[Runti
 def runtime_context_blocks_from_metadata(
     metadata: Mapping[str, Any],
 ) -> list[RuntimeContextBlock]:
-    """Read trusted, channel-produced context blocks from inbound metadata."""
     result = metadata.get(RUNTIME_CONTEXT_INPUT_META)
     if result is None:
         return []
@@ -108,7 +103,6 @@ async def resolve_runtime_context(
     providers: Iterable[RuntimeContextProvider],
     request: RequestContext,
 ) -> list[RuntimeContextBlock]:
-    """Resolve providers once, sequentially, in the caller's stable order."""
     blocks: list[RuntimeContextBlock] = []
     for provider in providers:
         blocks.extend(normalize_runtime_context_blocks(await provider(request)))
@@ -119,7 +113,6 @@ def append_runtime_context(
     content: Any,
     blocks: Sequence[RuntimeContextBlock],
 ) -> tuple[Any, dict[str, Any] | None]:
-    """Append blocks and return a durable marker for exact display-time removal."""
     if not blocks:
         return content, None
 
@@ -147,7 +140,6 @@ def detach_runtime_context(
     content: Any,
     marker: Mapping[str, Any],
 ) -> tuple[Any, list[str], list[dict[str, Any]]] | None:
-    """Detach one validated runtime-context suffix for safe message merging."""
     marker_data = marker
     if marker_data.get("version") != 1:
         return None
@@ -184,7 +176,6 @@ def reattach_runtime_context(
     sources: Sequence[str],
     blocks: Sequence[Mapping[str, Any]],
 ) -> tuple[Any, dict[str, Any]]:
-    """Append detached runtime-context blocks after visible messages are merged."""
     context_blocks = [deepcopy(dict(block)) for block in blocks]
     if isinstance(content, str) and all(
         block.get("type") == "text" and isinstance(block.get("text"), str)
@@ -211,7 +202,6 @@ def reattach_runtime_context(
 
 
 def public_history_message(message: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a user-visible copy with trusted runtime context removed exactly."""
     cleaned = deepcopy(dict(message))
     marker = cleaned.pop(RUNTIME_CONTEXT_HISTORY_META, None)
     if not isinstance(marker, Mapping):
@@ -239,5 +229,4 @@ def public_history_message(message: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def public_history_messages(messages: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """Return user-visible copies of persisted messages."""
     return [public_history_message(message) for message in messages]

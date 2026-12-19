@@ -1,8 +1,3 @@
-/* Liquid Glass surface tokens and cross-browser optical styles, inspired by 0kzh/glisse.
- * Works across Chrome, Safari, iOS Safari, and Firefox via frosted saturation + painted
- * specular rims, with progressive Chromium SVG bezel refraction (`[data-lg-refract]`)
- * using glisse's exact `blur(...) url(#...) finish` pipeline. */
-
 :root {
   --liquid-glass-blur: 10px;
   --liquid-glass-refract-blur: 3.5px;
@@ -43,7 +38,6 @@
   --liquid-glass-capsule-gain: 1.06;
   --liquid-glass-capsule-saturate: 1.75;
 
-  /* Neutral elevated smoked-quartz tints (slightly lighter than #303030 canvas, zero blue cast). */
   --liquid-glass-capsule-bg: rgb(72 72 72 / 0.46);
   --liquid-glass-panel-bg: rgb(62 62 62 / 0.58);
   --liquid-glass-surface-bg: rgb(60 60 60 / 0.66);
@@ -51,7 +45,6 @@
   --liquid-glass-modal-bg: rgb(54 54 54 / 0.8);
   --liquid-glass-modal-blur: 24px;
 
-  /* Restraint matching glisse's measured dark iOS/macOS rim shine (0.13) — subtle glint, no chalky outline. */
   --liquid-glass-edge: rgb(255 255 255 / 0.08);
   --liquid-glass-specular-top: rgb(255 255 255 / 0.14);
   --liquid-glass-rim-shine: 0.12;
@@ -63,7 +56,6 @@
   --liquid-glass-dock-shadow: 0 -8px 24px -10px rgb(0 0 0 / 0.28);
 }
 
-/* Over custom wallpaper, slightly dial back tint so the artwork refracts vividly through the glass. */
 html[data-custom-background] {
   --liquid-glass-capsule-bg: rgb(255 255 255 / 0.42);
   --liquid-glass-panel-bg: rgb(255 255 255 / 0.5);
@@ -81,7 +73,6 @@ html[data-custom-background].dark {
 }
 
 @layer components {
-  /* Floating topbar capsules and circular action pills (macOS toolbar-style along-rim glass). */
   .liquid-glass-capsule {
     --lg-blur: var(--liquid-glass-blur);
     --lg-gain: var(--liquid-glass-capsule-gain);
@@ -101,7 +92,6 @@ html[data-custom-background].dark {
     --lg-blur: var(--liquid-glass-refract-blur);
   }
 
-  /* Draggable floating panels and popovers (diagonal key+fill rim + Chromium bezel refraction). */
   .liquid-glass-panel {
     --lg-blur: var(--liquid-glass-panel-blur);
     --lg-gain: var(--liquid-glass-gain);
@@ -122,13 +112,11 @@ html[data-custom-background].dark {
     --lg-blur: var(--liquid-glass-panel-refract-blur);
   }
 
-  /* Keep form labels and switches from showing through menus inside a dialog. */
   .liquid-glass-modal .liquid-glass-panel {
     --liquid-glass-panel-bg: var(--liquid-glass-modal-bg);
     --liquid-glass-panel-refract-blur: var(--liquid-glass-panel-blur);
   }
 
-  /* Composer surface: floating frosted glass letting underlying thread gently glide through. */
   .thread-composer-surface.liquid-glass-surface {
     --lg-blur: var(--liquid-glass-surface-blur);
     --lg-gain: var(--liquid-glass-gain);
@@ -145,7 +133,6 @@ html[data-custom-background].dark {
     box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
   }
 
-  /* Subagent drawer attached seamlessly above the composer (no double bottom seam). */
   .subagent-task-dock-surface {
     background-color: var(--liquid-glass-dock-bg);
     -webkit-backdrop-filter: blur(var(--liquid-glass-surface-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
@@ -156,8 +143,6 @@ html[data-custom-background].dark {
       var(--liquid-glass-dock-shadow);
   }
 
-  /* Soft borderless frosted-glass base behind the bottom meta row (model/usage/access/workspace)
-   * so text scrolling behind the dock never collides with meta controls without stacking a second pill. */
   .thread-composer-dock:has(.thread-composer-meta) {
     isolation: isolate;
   }
@@ -182,7 +167,6 @@ html[data-custom-background].dark {
     mask-image: linear-gradient(to bottom, transparent 0%, #000 36%);
   }
 
-  /* Dialogs, alert dialogs, mobile bottom drawers, and side sheets (Regular high-legibility glass). */
   .liquid-glass-modal {
     background-color: var(--liquid-glass-modal-bg);
     -webkit-backdrop-filter: blur(var(--liquid-glass-modal-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
@@ -190,9 +174,7 @@ html[data-custom-background].dark {
     box-shadow: inset 0 1px 0 var(--liquid-glass-specular-top), var(--liquid-glass-panel-shadow);
   }
 
-  /* Transparent wrappers (e.g. GoalIsland morphing panel, expanded ContextGraph) must not gain glass paint.
-   * Match the class via attribute selector so Tailwind v3 does not generate responsive ancestor variants
-   * like `.sm\:bg-transparent .liquid-glass-modal` that strip blur from nested modals. */
+  /* Tailwind v3 can turn .bg-transparent into a responsive ancestor selector that strips blur from nested modals. */
   .liquid-glass-panel[class~="bg-transparent"],
   .liquid-glass-modal[class~="bg-transparent"] {
     background-image: none;
@@ -201,7 +183,6 @@ html[data-custom-background].dark {
   }
 }
 
-/* Accessibility: honor reduced-transparency and high-contrast preferences cleanly. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .liquid-glass-capsule,
   .liquid-glass-panel,

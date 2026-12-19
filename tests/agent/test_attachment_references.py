@@ -309,7 +309,6 @@ async def test_user_images_replay_in_order_after_cold_reload(tmp_path: Path, pro
     finally:
         await loop.aclose()
 
-    # Changes on disk must not rewrite a previously sent model prefix.
     first.unlink()
     second.write_bytes(b"GIF89a" + bytes(second.stat().st_size - 6))
     cold = new_loop()

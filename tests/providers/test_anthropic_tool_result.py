@@ -1,24 +1,9 @@
-"""Tests for AnthropicProvider._tool_result_block image_url conversion.
-
-Regression for: tool results containing OpenAI-format image_url blocks
-(e.g. from read_file on an image file, via build_image_content_blocks)
-were passed to Anthropic unconverted, causing silent image drops with a
-"Non-transient LLM error with image content, retrying without images"
-warning.
-
-Also tests that bare dicts without a "type" field are coerced to text
-blocks, fixing Anthropic "content.0.type: Field required" rejections (#3993).
-"""
-
 from types import SimpleNamespace
 
 from nanobot.providers.anthropic_provider import AnthropicProvider
 
 
 def test_tool_result_block_and_content_coercion():
-    """image_url blocks translate to Anthropic image blocks, strings pass through,
-    typeless dicts/values coerce to text blocks, and malformed tool args repair."""
-    # List tool_result with image_url + sibling text block
     list_block = AnthropicProvider._tool_result_block({
         "role": "tool",
         "tool_call_id": "call_1",
@@ -45,7 +30,6 @@ def test_tool_result_block_and_content_coercion():
     }
     assert content[1] == {"type": "text", "text": "(Image file: /tmp/x.png)"}
 
-    # Plain string tool_result content passes through unchanged
     str_block = AnthropicProvider._tool_result_block({
         "role": "tool",
         "tool_call_id": "call_2",
@@ -55,7 +39,6 @@ def test_tool_result_block_and_content_coercion():
     assert str_block["tool_use_id"] == "call_2"
     assert str_block["content"] == "plain tool output"
 
-    # Bare dicts and non-dict typeless items in user content coerce to text blocks (#3993)
     user_dict = AnthropicProvider._convert_user_content([
         {"foo": "bar"},
         {"type": "text", "text": "ok"},
@@ -70,14 +53,12 @@ def test_tool_result_block_and_content_coercion():
     assert user_mixed[0] == {"type": "text", "text": "42"}
     assert user_mixed[1] == {"type": "text", "text": '{"key": "val"}'}
 
-    # Assistant typeless dict coerces to JSON text block
     assistant_blocks = AnthropicProvider._assistant_blocks({
         "role": "assistant",
         "content": [{"answer": "ok", "count": 2}],
     })
     assert assistant_blocks == [{"type": "text", "text": '{"answer": "ok", "count": 2}'}]
 
-    # Assistant history tool arguments are repaired
     repaired = AnthropicProvider._assistant_blocks({
         "role": "assistant",
         "content": None,
@@ -91,7 +72,6 @@ def test_tool_result_block_and_content_coercion():
 
 
 def test_anthropic_tool_id_sanitization_and_collision_avoidance():
-    # Invalid characters are sanitized identically across tool_use and tool_result
     blocks = AnthropicProvider._assistant_blocks({
         "role": "assistant",
         "content": None,
@@ -110,7 +90,6 @@ def test_anthropic_tool_id_sanitization_and_collision_avoidance():
     assert tool_id != "call_abc|rs.same"
     assert all(ch.isalnum() or ch in "_-" for ch in tool_id)
 
-    # Distinct invalid IDs that differ only in punctuation avoid collisions
     colliding = AnthropicProvider._assistant_blocks({
         "role": "assistant",
         "content": None,
@@ -125,7 +104,6 @@ def test_anthropic_tool_id_sanitization_and_collision_avoidance():
 
 
 def test_anthropic_duplicate_tool_id_remapping():
-    # Duplicate history tool_use/tool_result IDs are deterministically remapped in _convert_messages
     provider = AnthropicProvider.__new__(AnthropicProvider)
     _system, messages = provider._convert_messages([
         {"role": "user", "content": "check both files"},
@@ -168,7 +146,6 @@ def test_anthropic_duplicate_tool_id_remapping():
     assert tool_uses[0]["input"] == {"path": "a.txt"}
     assert tool_uses[1]["input"] == {"path": "b.txt"}
 
-    # Duplicate tool_use IDs in provider response are remapped in _parse_response
     response = SimpleNamespace(
         content=[
             SimpleNamespace(

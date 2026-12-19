@@ -49,7 +49,6 @@ export function ChannelPairingProvider({ children }: { children?: ReactNode }) {
 
   const refreshPairingRequests = useCallback((): Promise<number> => {
     if (pairingRefreshRef.current) {
-      // An earlier snapshot may predate the notice or completed mutation.
       pairingRefreshPendingRef.current = true;
       return pairingRefreshRef.current;
     }
@@ -78,8 +77,6 @@ export function ChannelPairingProvider({ children }: { children?: ReactNode }) {
         if (requests.length === 0) setPairingError(null);
         requestCount = requests.length;
         } catch {
-          // Pairing is an opportunistic WebUI affordance. The slash command path
-          // remains available if this polling request fails.
           requestCount = 0;
         }
       } while (pairingRefreshPendingRef.current);
@@ -148,7 +145,6 @@ export function ChannelPairingProvider({ children }: { children?: ReactNode }) {
         setPairingError({ message: (e as Error).message, action, code });
       } finally {
         setPairingBusyCode(null);
-        // A mutation reply can be older than an already-delivered notification.
         void refreshPairingRequests();
       }
     },

@@ -56,7 +56,6 @@ def test_replay_uses_private_record_not_image_or_sibling(tmp_path, monkeypatch, 
         mp.setattr("builtins.open", no_open)
         assert read_image_dimensions(path) == (40, 30)
 
-    # Replace the image while deliberately preserving size and mtime.
     info = path.stat()
     replacement = tmp_path / "edit"
     replacement.write_bytes(b"x" * info.st_size)
@@ -75,7 +74,6 @@ def test_png_probe_skips_pixel_payload_to_find_trailing_exif(tmp_path):
     raw = path.read_bytes()
     start = raw.index(b"eXIf") - 4
     end = start + 12 + int.from_bytes(raw[start:start + 4], "big")
-    # Move a real EXIF chunk after the real IDAT chunks, keeping their CRCs.
     raw = raw[:start] + raw[end:-12] + raw[start:end] + raw[-12:]
 
     class MeteredStream(io.BytesIO):

@@ -6,7 +6,6 @@ export const McpCatalogContext = createContext<ToolsCatalog | null>(null);
 const noSubscription = () => () => {};
 const emptySnapshot = () => null;
 
-/** Activity, the composer and Settings share one catalog per authenticated client. */
 export function useMcpPresetCatalog(catalog: ToolsCatalog | null, demand: number, userRequested = false) {
   const snapshot = useSyncExternalStore(
     demand && catalog ? catalog.subscribe : noSubscription,

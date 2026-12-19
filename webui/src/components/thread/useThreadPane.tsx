@@ -31,7 +31,6 @@ interface ThreadPaneOptions {
   headerActive: boolean;
 }
 
-/** The pane's file, context and task views share one sidebar and one session lifetime. */
 export function useThreadPane({
   previewSessionKey, chatId, temporary, filePreviewStore, multiplePanes, headerActive,
 }: ThreadPaneOptions) {
@@ -83,7 +82,6 @@ export function useThreadPane({
     if (!previewSessionKey || !previewState.activeId || filePreviewClosing) return;
     cancelPreviewResize();
     setClosingPreview({ key: previewSessionKey, state: previewState });
-    // Record the closed state immediately, even if navigation interrupts the animation.
     closePreview();
     filePreviewCloseTimerRef.current = window.setTimeout(() => {
       filePreviewCloseTimerRef.current = null;
@@ -133,8 +131,6 @@ export function useThreadPane({
     }
   }, [cancelPreviewResize, previewState.tabs.length, handleCloseFilePreview, closeTab]);
 
-  // Markdown blocks can retain rendered links while their text is unchanged.
-  // Keep their callback stable, but always act on the current pane/session state.
   const openFilePreviewRef = useRef(handleOpenFilePreview);
   openFilePreviewRef.current = handleOpenFilePreview;
   const openFilePreview = useCallback((path: string) => openFilePreviewRef.current(path), []);
@@ -143,7 +139,6 @@ export function useThreadPane({
     if (!previewOpen || !headerActive) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
-      // Let a dialog/menu above the pane consume Escape without closing this preview.
       if (hasAnyOverlayMounted()) return;
       event.preventDefault();
       handleCloseFilePreview();

@@ -50,7 +50,6 @@ async def remote(tmp_path, monkeypatch):
         runtime_surface="browser", runtime_capabilities_overrides=None,
     )
     seen, children = [], []
-    # Frozen initial wire declaration: current client vs an independently defined host.
     state = SimpleNamespace(block=asyncio.Event(), entered=asyncio.Event(), ws_redirect=False,
                             binary_upload=False,
                             contract={"version": "0.3.5", "min_protocol": 1, "max_protocol": 1,
@@ -313,7 +312,7 @@ async def test_preview_post_requires_api_auth_direct_and_through_remote_origin(r
 
     configure_web_proxy(None)
     assert (await remote.client.post(proxy, json={"url": url}, headers=headers)).status_code == 422
-    assert fetched == [(url, None)]  # A missing shared proxy never triggers a direct request.
+    assert fetched == [(url, None)]
     configure_web_proxy("http://proxy.test:3128")
     remote.services.http.config.trusted_proxy_auth = TrustedProxyAuthConfig(
         trusted_peer_cidrs=["127.0.0.1/32"], assertion_header="X-Verified-User")
@@ -581,7 +580,6 @@ async def test_token_expiry_pause_resume_and_restarts_lifecycle(remote):
     secret, port = remote.proxy.secret, remote.proxy.port
     await remote.proxy.close()
     tunnel = await open_tunnel(remote.profile, remote.port)
-    # A new origin also works on Windows while its old exclusive socket lingers.
     remote.proxy = await RemoteProxy.open(tunnel, ROOT, remote.services.tokens.instance_id,
                                           excluded_ports={port})
     try:
@@ -605,7 +603,7 @@ async def test_disconnect_during_websocket_close_releases_transport_before_recon
     async def delay_upstream_close(ws, *args, **kwargs):
         if ws.remote_address == ("127.0.0.1", remote.tunnel.port):
             closing.set_result(ws)
-            await asyncio.Future()  # Disconnect while the upstream close handshake is pending.
+            await asyncio.Future()
         await close(ws, *args, **kwargs)
 
     monkeypatch.setattr(ClientConnection, "close", delay_upstream_close)

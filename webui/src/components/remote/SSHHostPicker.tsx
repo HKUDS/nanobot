@@ -52,7 +52,6 @@ export function SSHHostPicker({ configFile, suggestions = true, ...props }: SSHH
     return () => { mounted.current = false; requestId.current += 1; clearTimeout(timer); unsubscribe(); };
   }, [client, file, load, suggestions]);
 
-  // Never select cached suggestions belonging to a different config file.
   const data = suggestions && result?.file === file ? result.data : null;
   return <SSHHostPickerView {...props} suggestions={suggestions} customConfig={!!file}
     discovery={data} busy={busy} error={error} onRefresh={() => { void load(file); }} />;

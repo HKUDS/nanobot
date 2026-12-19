@@ -26,14 +26,11 @@ class WeixinConnectSession:
 
 
 class WeixinConnectStore:
-    """In-memory WeChat QR login sessions for the WebUI."""
-
     def __init__(self) -> None:
         self._sessions: dict[str, WeixinConnectSession] = {}
 
     @property
     def has_pending_work(self) -> bool:
-        # Poll/commit are awaited by the settings request owner, not detached.
         return any(session.deadline > time.monotonic() for session in self._sessions.values())
 
     async def close(self) -> None:
@@ -41,7 +38,6 @@ class WeixinConnectStore:
             await self.cancel(session_id)
 
     async def handle(self, action: str, query: QueryParams) -> dict[str, Any]:
-        """Handle one generic settings connection action."""
         if action == "start":
             force = (query_first(query, "force") or "").strip().lower() in {
                 "1",
@@ -67,7 +63,6 @@ class WeixinConnectStore:
 
         channel = self._build_channel()
         if force:
-            # Preserve the working account until a replacement scan succeeds.
             channel.connect_reset_pending_credentials()
         elif channel.connect_load_state():
             return {

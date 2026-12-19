@@ -27,7 +27,6 @@ class TestMemoryStoreBasicIO:
 
 class TestHistoryWithCursor:
     def test_append_sanitize_and_read_unprocessed_filtering(self, tmp_path):
-        # 1. Monotonic cursor allocation, file persistence, and session_key recording
         s1 = _store(tmp_path, "cursor_basic")
         assert s1.append_history("event 1") == 1
         assert json.loads(s1.read_file(s1.history_file))["cursor"] == 1
@@ -39,7 +38,6 @@ class TestHistoryWithCursor:
         s_key.append_history("event 1", session_key="telegram:chat-1")
         assert json.loads(s_key.read_file(s_key.history_file))["session_key"] == "telegram:chat-1"
 
-        # 2. Sanitization strips thinking blocks and pure/malformed leaks
         for idx, (input_text, expected_content) in enumerate([
             ("<think>reasoning</think>final answer", "final answer"),
             ("<think>nothing user-facing</think>", ""),
@@ -51,7 +49,6 @@ class TestHistoryWithCursor:
             assert data["cursor"] == cursor
             assert data["content"] == expected_content
 
-        # 3. read_unprocessed_history skips entries without cursor and malformed payloads
         s_nocursor = _store(tmp_path, "no_cursor")
         s_nocursor.history_file.write_text(
             '{"timestamp": "2026-04-01 10:00", "content": "no cursor"}\n'
@@ -75,7 +72,6 @@ class TestHistoryWithCursor:
         assert [e["cursor"] for e in entries] == [1, 6]
         assert [e["content"] for e in entries] == ["valid", "also valid"]
 
-        # 4. Fallback cursor when last entry lacks cursor and skipping non-dict JSONL lines
         s_fallback = _store(tmp_path, "fallback_cursor")
         s_fallback.history_file.write_text(
             '{"timestamp": "2026-04-01 10:01", "content": "no cursor"}\n',
@@ -110,7 +106,6 @@ class TestHistoryWithCursor:
         assert s_nondict.append_history("next", session_key="cli:t") == 2
 
     def test_concurrent_writes_compaction_and_atomic_write_cleanup(self, tmp_path, monkeypatch):
-        # 1. Concurrent append_history allocates unique contiguous cursors
         s_conc = _store(tmp_path, "concurrent")
         writers = 16
         start = threading.Barrier(writers)
@@ -135,7 +130,6 @@ class TestHistoryWithCursor:
         persisted = s_conc.read_unprocessed_history(since_cursor=0)
         assert sorted(e["cursor"] for e in persisted) == list(range(1, writers + 1))
 
-        # 2. compact_history drops oldest processed entries while preserving entries after dream cursor
         s_drop = _store(tmp_path, "compact_drop", max_history_entries=2)
         for i in range(1, 6):
             s_drop.append_history(f"event {i}")
@@ -151,7 +145,6 @@ class TestHistoryWithCursor:
         s_preserve.compact_history()
         assert [e["cursor"] for e in s_preserve.read_unprocessed_history(since_cursor=0)] == list(range(21, 101))
 
-        # 3. _write_entries cleans up temporary files on replace failure
         s_err = _store(tmp_path, "write_err")
         s_err.append_history("event 1")
         entries = s_err.read_unprocessed_history(since_cursor=0)
@@ -169,7 +162,6 @@ class TestHistoryWithCursor:
 
 class TestAppendHistoryHardCap:
     def test_hard_cap_truncation_warning_and_custom_limits(self, tmp_path, monkeypatch):
-        # 1. Normal entries unaffected, custom max_chars overrides default
         s_norm = _store(tmp_path, "normal")
         s_norm.append_history("normal short entry")
         assert s_norm.read_unprocessed_history(since_cursor=0)[0]["content"] == "normal short entry"
@@ -178,7 +170,6 @@ class TestAppendHistoryHardCap:
         s_custom.append_history("a" * 500, max_chars=100)
         assert len(s_custom.read_unprocessed_history(since_cursor=0)[0]["content"]) <= 150
 
-        # 2. Oversized entry is truncated and oversize warning emitted once per store
         s_huge = _store(tmp_path, "huge")
         records: list[str] = []
         with monkeypatch.context() as mp:
@@ -199,27 +190,23 @@ class TestAppendHistoryHardCap:
 
 class TestDreamCursor:
     def test_dream_and_latest_cursor_persistence_and_git_revert(self, tmp_path):
-        # 1. Initial/empty latest & dream cursor behavior
         s = _store(tmp_path, "empty")
         assert s.get_last_dream_cursor() == 0
         assert s.get_latest_cursor() == 0
         s.history_file.write_text("", encoding="utf-8")
         assert s.get_latest_cursor() == 0
 
-        # 2. Latest cursor tracks last entry and matches _next_cursor() - 1
         s.append_history("event 1")
         s.append_history("event 2")
         assert s.get_latest_cursor() == max(s._next_cursor() - 1, 0)
         s.append_history("event 3")
         assert s.get_latest_cursor() == 3
 
-        # 3. Dream cursor set/get persists across MemoryStore instances
         s.set_last_dream_cursor(5)
         assert s.get_last_dream_cursor() == 5
         s.set_last_dream_cursor(3)
         assert MemoryStore(s.workspace).get_last_dream_cursor() == 3
 
-        # 4. Git restore rolls back dream cursor for both new and existing workspaces
         for existing_repo in (False, True):
             ws = tmp_path / f"git_revert_{existing_repo}"
             ws.mkdir()
@@ -247,7 +234,6 @@ class TestDreamCursor:
 
 class TestLegacyHistoryMigration:
     def test_legacy_history_md_migration_variants(self, tmp_path):
-        # 1. Full legacy HISTORY.md with partial/un-timestamped chunks, RAW block, and backup
         d1 = tmp_path / "partial"
         (d1 / "memory").mkdir(parents=True)
         legacy1 = d1 / "memory" / "HISTORY.md"
@@ -273,7 +259,6 @@ class TestLegacyHistoryMigration:
         assert not legacy1.exists()
         assert (d1 / "memory" / "HISTORY.md.bak").read_text(encoding="utf-8") == content1
 
-        # 2. Consecutive entries without blank lines
         d2 = tmp_path / "consecutive"
         (d2 / "memory").mkdir(parents=True)
         (d2 / "memory" / "HISTORY.md").write_text(
@@ -285,7 +270,6 @@ class TestLegacyHistoryMigration:
         e2 = MemoryStore(d2).read_unprocessed_history(since_cursor=0)
         assert [e["content"] for e in e2] == ["First event.", "Second event.", "Third event."]
 
-        # 3. RAW archive stays single entry while following events split
         d3 = tmp_path / "raw_split"
         (d3 / "memory").mkdir(parents=True)
         (d3 / "memory" / "HISTORY.md").write_text(
@@ -300,7 +284,6 @@ class TestLegacyHistoryMigration:
         assert e3[0]["content"].startswith("[RAW] 2 messages") and "USER: hello" in e3[0]["content"]
         assert e3[1]["content"] == "Normal event after raw block."
 
-        # 4. Nonstandard date headers still start new entries
         d4 = tmp_path / "nonstandard"
         (d4 / "memory").mkdir(parents=True)
         (d4 / "memory" / "HISTORY.md").write_text(
@@ -314,7 +297,6 @@ class TestLegacyHistoryMigration:
         assert e4[0]["timestamp"] == fallback_ts4 and e4[0]["content"] == "[2026-03-25–2026-04-02] Multi-day summary."
         assert e4[1]["timestamp"] == fallback_ts4 and e4[1]["content"] == "[2026-03-26/27] Cross-day summary."
 
-        # 5. Non-empty history.jsonl skips migration; empty history.jsonl allows migration
         d5 = tmp_path / "existing_jsonl"
         (d5 / "memory").mkdir(parents=True)
         (d5 / "memory" / "history.jsonl").write_text(
@@ -337,7 +319,6 @@ class TestLegacyHistoryMigration:
         assert e6[0]["content"] == "legacy"
         assert not legacy6.exists() and (d6 / "memory" / "HISTORY.md.bak").exists()
 
-        # 6. Invalid UTF-8 bytes still migrate cleanly
         d7 = tmp_path / "invalid_utf8"
         (d7 / "memory").mkdir(parents=True)
         (d7 / "memory" / "HISTORY.md").write_bytes(

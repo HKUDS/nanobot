@@ -41,7 +41,6 @@ _CHECKPOINT = "runtime_checkpoint"
 _INPUTS = ("pending_user_followups",)
 _T = TypeVar("_T")
 
-# The expression below defines the v6 partial index and must stay stable for upgrades.
 _SUBAGENT_ORIGIN = "origin_turn_id"
 _SUBAGENT_PARENT = f"json_extract(metadata, '$.{PARENT_SESSION_KEY}')"
 _SUBAGENT_ORIGIN_FILTER = (
@@ -50,7 +49,6 @@ _SUBAGENT_ORIGIN_FILTER = (
     f"AND json_type(metadata, '$.subagent_task.{_SUBAGENT_ORIGIN}')='text'"
 )
 
-# Field names above are fixed by the schema; all caller-supplied values are bound.
 _CHILD_HEADERS = "SELECT key, created_at, updated_at, metadata FROM sessions INDEXED BY sessions_child_listing"
 _HAS_PARENT = f"json_type(metadata, '$.{PARENT_SESSION_KEY}')='text'"
 _CHILD_OF = f"{_SUBAGENT_PARENT}=? AND {_HAS_PARENT}"
@@ -128,7 +126,6 @@ def _create_schema_v2(db: sqlite3.Connection) -> None:
 
 
 def _create_schema_v3(db: sqlite3.Connection) -> None:
-    # Empty chats can be archived before their first persisted message.
     db.execute("""CREATE TABLE session_archives (
         key TEXT PRIMARY KEY, archived_at TEXT NOT NULL
     )""")
@@ -159,7 +156,6 @@ def _create_schema_v6(db: sqlite3.Connection) -> None:
     ) WHERE {_SUBAGENT_ORIGIN_FILTER}""")
 
 
-# Entries upgrade version N to N+1. Preserve released entries and append upgrades.
 _SCHEMA_MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _create_schema_v1, _create_schema_v2, _create_schema_v3, _create_schema_v4, _create_schema_v5,
     _create_schema_v6, sqlite_archive.migrate_v7,
@@ -174,36 +170,26 @@ def _schema_version(db: sqlite3.Connection) -> int:
 
 
 class SessionConflictError(RuntimeError):
-    """A command refers to a replaced session or obsolete history."""
+    pass
 
 
 class SqliteSessionStore:
-    """Synchronous repository; runtime callers use the session state's worker.
-
-    Nested repository operations share a transaction. Runtime worker threads
-    retain their own connections until their state owner drains and closes;
-    administrative calls close each connection after their transaction.
-    """
-
     def __init__(self, sessions_dir: Path) -> None:
         self.path = sessions_dir / "sessions.sqlite3"
         self._local = threading.local()
 
     def run_write(self, operation: Callable[[], _T]) -> _T:
-        """Run one repository command inside a write transaction."""
         with self.transaction():
             return operation()
 
     def run_read(
         self, operation: Callable[[], _T], *, cancelled: threading.Event | None = None,
     ) -> _T:
-        """Run one repository command against a consistent read snapshot."""
         with self.transaction(write=False) as db:
             if cancelled is None:
                 return operation()
             if cancelled.is_set():
                 raise CancelledError()
-            # Interrupt long SQLite work as well as the Python-level row scans.
             db.set_progress_handler(cancelled.is_set, 1000)
             try:
                 return operation()
@@ -215,7 +201,6 @@ class SqliteSessionStore:
                 db.set_progress_handler(None, 0)
 
     def run_read_batch(self, operation: Callable[[], _T]) -> _T:
-        """Reuse one connection across independent short read transactions."""
         if getattr(self._local, "connection", None) is not None or getattr(self._local, "read_batch", None) is not None:
             return operation()
         connection: sqlite3.Connection | None = getattr(self._local, "worker_connection", None)
@@ -250,7 +235,6 @@ class SqliteSessionStore:
         return connection
 
     def worker_connection(self) -> sqlite3.Connection:
-        """Retain this worker's connection; its owner closes it after the worker exits."""
         connection: sqlite3.Connection | None = getattr(self._local, "worker_connection", None)
         if connection is None:
             connection = self._open_connection(worker=True)
@@ -285,11 +269,9 @@ class SqliteSessionStore:
                 connection.close()
 
     def inspect_import(self, snapshot: SqliteSessionStore | None = None) -> list[sqlite3.Row]:
-        """Inspect a foreign database without initializing it. Stage the same WAL snapshot on request."""
         sidecars = [Path(str(self.path) + suffix) for suffix in ("-wal", "-shm", "-journal")]
         if any(path.is_symlink() for path in [self.path, *sidecars]) or not self.path.is_file():
             raise ValueError("Invalid session database")
-        # A clean, closed WAL database must not acquire new sidecars during discovery.
         options = "mode=ro" if any(path.exists() for path in sidecars) else "mode=ro&immutable=1"
         with closing(sqlite3.connect(f"{self.path.as_uri()}?{options}", uri=True, timeout=1)) as db:
             db.row_factory = sqlite3.Row
@@ -314,13 +296,10 @@ class SqliteSessionStore:
             return rows
 
     def initialize(self) -> None:
-        """Initialize or upgrade the SQLite schema."""
-        # WAL is persistent and must be enabled outside a transaction.
         if self.path.is_symlink():
             raise RuntimeError("session database must not be a symlink")
         connection = sqlite3.connect(self.path, timeout=30, isolation_level=None)
         try:
-            # Reject newer databases before changing their persistent settings.
             _schema_version(connection)
             try:
                 connection.execute("SELECT json_extract('{}', '$'), json_type('{}')")
@@ -335,16 +314,13 @@ class SqliteSessionStore:
         with suppress(OSError):
             os.chmod(self.path, 0o600)
         with self.transaction() as db:
-            # Recheck under the write lock in case another startup upgraded first.
             version = _schema_version(db)
             for target, migrate in enumerate(_SCHEMA_MIGRATIONS[version:], start=version + 1):
                 migrate(db)
                 db.execute(f"PRAGMA user_version = {target}")
-            # Idempotent read-performance indexes; safe on all v7 databases without bumping user_version.
             sqlite_catalog.ensure_indexes(db)
             db.execute("""CREATE INDEX IF NOT EXISTS history_message_bodies ON history_entries
                        (session_key,turn_ordinal,position) WHERE kind IN ('input','answer','answer_segment')""")
-            # Separate seeks for uncapped children and the newest scheduled history per parent.
             db.execute(f"""CREATE INDEX IF NOT EXISTS sessions_child_listing ON sessions (
                 {_SUBAGENT_PARENT}, {_TERMINAL_SCHEDULED}, {_TASK_CREATED}
             ) WHERE {_HAS_PARENT}""")
@@ -400,12 +376,10 @@ class SqliteSessionStore:
                 ) if row["provider_state"] is not None else None,
                 revision=row["revision"], generation=row["generation"], persisted=True,
             )
-            # Headers have no messages against which to validate the archive boundary.
             session.last_archived = last_archived
             return self.load_message_window(session, 0) if history else session
 
     def load_message_window(self, header: Session, offset: int) -> Session:
-        """Attach messages from the same read transaction as the header."""
         key = header.key
         with self.transaction(write=False) as db:
             if offset > 0 and db.execute(
@@ -424,13 +398,11 @@ class SqliteSessionStore:
                 else:
                     if header.last_archived <= offset + len(messages):
                         return replace(header, messages=messages, _message_offset=offset)
-            # A missing anchor or inconsistent suffix must not hide valid history.
             return replace(header, messages=[_object(row[0]) for row in db.execute(
                 "SELECT record FROM messages WHERE session_key=? ORDER BY position", (key,),
             )])
 
     def has_unarchived_messages(self, key: str) -> bool:
-        """Check the indexed suffix without rescanning an idle checkpoint's retained tail."""
         with self.transaction(write=False) as db:
             header = db.execute(
                 """SELECT s.last_archived, json_extract(s.metadata, '$._last_summary.captured_end'), m.position + 1
@@ -440,7 +412,6 @@ class SqliteSessionStore:
             if header is None:
                 return False
             start, captured_end, total = header
-            # A partial checkpoint contains the marker and at least one retained row.
             if isinstance(captured_end, int) and start + 1 < captured_end <= total:
                 start = captured_end
             for row in db.execute(
@@ -520,7 +491,6 @@ class SqliteSessionStore:
         return preview, last_visible
 
     def save(self, session: Session, *, message_start: int = 0) -> None:
-        """Commit history, optionally skipping a prefix verified at this revision."""
         offset = session.message_offset
         total = session.total_message_count
         if offset and message_start < offset:
@@ -557,7 +527,6 @@ class SqliteSessionStore:
                 session.updated_at.isoformat(), provider, session.last_archived,
                 preview, last_visible, session.key,
             ))
-            # Unchanged message rows do not generate writes. Appends only write the suffix.
             db.executemany("""INSERT INTO messages (session_key, position, record) VALUES (?, ?, ?)
                 ON CONFLICT(session_key, position) DO UPDATE SET record=excluded.record
                 WHERE CASE WHEN typeof(messages.record)='blob' THEN archive_decode(messages.record)
@@ -572,7 +541,6 @@ class SqliteSessionStore:
 
     def save_runtime_checkpoint(self, session: Session) -> None:
         with self.transaction() as db:
-            # Only the recovery record and provider state belong to this step.
             updated = db.execute(
                 "UPDATE sessions SET provider_state=?, revision=revision+1 WHERE key=? AND generation=?",
                 (_encode(session.provider_state.to_private_record()) if session.provider_state else None,
@@ -618,7 +586,6 @@ class SqliteSessionStore:
                 db.execute("UPDATE sessions SET updated_at=? WHERE key=?", (updated_at.isoformat(), key))
 
     def read_origin_summary(self, key: str) -> tuple[dict[str, Any], str] | None:
-        """Read (metadata, preview) for a session from canonical messages without loading the full transcript."""
         with self.transaction(write=False) as db:
             row = db.execute(
                 "SELECT metadata FROM sessions WHERE key = ?",
@@ -655,7 +622,6 @@ class SqliteSessionStore:
             return metadata, (preview or fallback_preview)
 
     def read_version(self, key: str) -> tuple[str, int] | None:
-        """Read the committed lifecycle and revision without decoding history or metadata."""
         with self.transaction(write=False) as db:
             row = db.execute("SELECT generation, revision FROM sessions WHERE key=?", (key,)).fetchone()
             return (str(row[0]), int(row[1])) if row is not None else None
@@ -669,14 +635,6 @@ class SqliteSessionStore:
                     "metadata": self._metadata(db, key, row[2])}
 
     def recovery_candidates(self, key_prefix: str) -> list[tuple[str, bool]]:
-        """Return (key, unfinished display tail) in the same order as list_sessions.
-
-        The turn and entry primary keys locate the last ordinal and its last
-        decisive fact. Fork/telemetry facts do not settle activity. As in the
-        transcript reader, an incomplete marker *anywhere in that ordinal*
-        takes precedence, including on imported records. The append cursor's
-        `completed` flag alone cannot answer either question.
-        """
         pattern = f"{key_prefix}*"
         with self.transaction(write=False) as db:
             rows = db.execute(f"""
@@ -712,7 +670,6 @@ class SqliteSessionStore:
             return [(key, bool(unfinished)) for key, unfinished in rows]
 
     def read_history_header(self, key: str) -> SessionHistoryPayload | None:
-        """Read search identity and metadata without runtime checkpoints or inputs."""
         with self.transaction(write=False) as db:
             row = db.execute(
                 "SELECT created_at, updated_at, metadata, generation FROM sessions WHERE key=?", (key,),
@@ -728,7 +685,6 @@ class SqliteSessionStore:
         key: str,
         project: Callable[[SessionHistoryPayload, Iterator[tuple[int, dict[str, Any]]]], _T],
     ) -> _T | None:
-        """Project the header and canonical messages without materializing history."""
         with self.transaction(write=False) as db:
             header = self.read_history_header(key)
             if header is None:
@@ -741,19 +697,16 @@ class SqliteSessionStore:
                 rows.close()
 
     def list_handle_metadata(self) -> list[dict[str, Any]]:
-        """Read just the allocation headers, irrespective of archive membership."""
         with self.transaction(write=False) as db:
             return sqlite_catalog.list_handle_metadata(db)
 
     def list_webui_key_types(self, key_prefix: str) -> list[tuple[str, dict[str, Any]]]:
-        """Read persisted keys under *key_prefix* and effective kinds, including archived sessions."""
         with self.transaction(write=False) as db:
             return sqlite_catalog.list_webui_key_types(db, key_prefix)
 
     def project_session_handle_names(
         self, project: Callable[[Iterator[tuple[str, object]]], _T],
     ) -> _T:
-        """Stream stored names for handle ambiguity checks in the caller's snapshot."""
         with self.transaction(write=False) as db:
             rows = db.execute("SELECT key, json_extract(metadata, '$.session_handle') FROM sessions")
             try:
@@ -770,7 +723,6 @@ class SqliteSessionStore:
                 "metadata": session.metadata, "messages": session.messages}
 
     def project_history(self, key: str, project: Callable[[HistoryReader], _T]) -> _T:
-        """Project durable display facts and canonical messages from one snapshot."""
         with self.transaction(write=False) as db:
             return project(HistoryReader(db, key, self.path))
 
@@ -782,8 +734,6 @@ class SqliteSessionStore:
         errors: list[str] = []
         for fact in facts:
             try:
-                # Freeze all transaction inputs from a single content snapshot; never
-                # revisit caller-owned mutable content after serialization has completed.
                 if fact.kind in {HistoryKind.INPUT, HistoryKind.ANSWER, HistoryKind.ANSWER_SEGMENT}:
                     frozen_content = dict(fact.content)
                     record = replace(fact, content=frozen_content).encode()
@@ -851,7 +801,6 @@ class SqliteSessionStore:
         return errors
 
     def _truncate_display_history(self, key: str, ordinal: int, position: int) -> None:
-        """Drop a display suffix and rebuild its paging/sidebar summaries before appending."""
         with self.transaction() as db:
             db.execute(
                 """DELETE FROM history_entries WHERE session_key=?
@@ -896,7 +845,6 @@ class SqliteSessionStore:
             )
 
     def replace_input_suffix(self, session: Session, ordinal: int, position: int, new_input: HistoryFact) -> None:
-        """Delete only the model/display suffix and persist the journal with its displayed input."""
         if session.message_offset:
             raise ValueError("replace_input_suffix requires full session history")
         key = session.key
@@ -920,7 +868,6 @@ class SqliteSessionStore:
         session.revision += 1
 
     def copy_history_prefix(self, source_key: str, target: Session, before_input: int) -> bool:
-        """Copy a display prefix alongside its canonical fork, in the caller's transaction."""
         def select(reader: HistoryReader) -> list[HistoryFact] | None:
             revision = reader.revision
             if revision is None or revision[1] < 0:
@@ -945,12 +892,10 @@ class SqliteSessionStore:
         return True
 
     def archive_candidates(self, cutoff: str) -> list[str]:
-        """Enumerate unfinished maintenance after the local ISO archive cutoff."""
         with self.transaction(write=False) as db:
             return sqlite_archive.candidates(db, cutoff)
 
     def compress_archived(self, key: str, cutoff: str) -> bool:
-        """Advance one cold-storage unit; skip locks, undone archives and changed snapshots."""
         if getattr(self._local, "connection", None) is not None:
             raise RuntimeError("archive maintenance requires an independent transaction")
         try:
@@ -1008,7 +953,6 @@ class SqliteSessionStore:
                     for row in db.execute("SELECT key, created_at, updated_at, title, preview FROM sessions ORDER BY updated_at DESC")]
 
     def child_session_keys(self, parent_key: str) -> list[str]:
-        """Find all persisted child kinds without decoding unrelated metadata."""
         with self.transaction(write=False) as db:
             return [row[0] for row in db.execute(
                 f"SELECT key FROM sessions WHERE {_CHILD_OF} ORDER BY updated_at DESC",
@@ -1016,7 +960,6 @@ class SqliteSessionStore:
             )]
 
     def active_subagent_headers(self) -> list[tuple[str, dict[str, Any]]]:
-        """Read all sessions (background or promoted) whose subagent_task is still queued or running."""
         with self.transaction(write=False) as db:
             return [(key, _object(metadata)) for key, metadata in db.execute(
                 f"""SELECT key, metadata FROM sessions
@@ -1030,7 +973,6 @@ class SqliteSessionStore:
                     for key, created, updated, metadata in db.execute(query, params)]
 
     def list_child_session_metadata(self, parent_key: str) -> list[SessionMetadataPayload]:
-        """Bound only private, finished scheduled tasks; cleanup uses all child_session_keys."""
         return self._read_headers(f"""
             WITH recent AS (
                 {_CHILD_HEADERS} WHERE {_CHILD_OF} AND {_TERMINAL_SCHEDULED}=1
@@ -1052,7 +994,6 @@ class SqliteSessionStore:
         archived: bool | None = None,
         keys: Sequence[str] | None = None,
     ) -> list[dict[str, Any]]:
-        """Read sidebar rows with only the persisted metadata fields used by the WebUI."""
         with self.transaction(write=False) as db:
             return sqlite_catalog.list_metadata(
                 db, str(self.path), archived=archived, keys=keys, key_patterns=key_patterns,

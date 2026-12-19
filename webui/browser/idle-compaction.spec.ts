@@ -54,7 +54,6 @@ for (const locale of ["en", "zh-CN"]) {
       await expect(input).toHaveValue("-1");
       await expect(persisted).toHaveText("15");
       await input.fill("37");
-      // Arm the failure without moving focus and committing the draft first.
       await page.getByRole("button", { name: "Fail next save" }).evaluate((button: HTMLButtonElement) => button.click());
       await input.press("Enter");
       await expect(page.getByText("Fixture save failed")).toBeVisible();

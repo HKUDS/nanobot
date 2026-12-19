@@ -317,20 +317,17 @@ describe("McpManagementDialog", () => {
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /search_docs/ }));
     expect(within(dialog).getByText("2 enabled")).toBeInTheDocument();
 
-    // Switch to Overview: sticky unsaved bar stays visible, while Overview still shows persisted count (3 / 3).
     fireEvent.click(within(dialog).getByRole("tab", { name: "Overview" }));
     expect(within(dialog).getByRole("button", { name: "Save changes" })).toBeVisible();
     const toolsTerm = within(dialog).getByText("Tools", { selector: "dt" });
     expect(toolsTerm.nextElementSibling).toHaveTextContent("3 / 3");
 
-    // Closing while dirty opens unsaved-changes confirmation instead of silently discarding.
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     const unsavedDialog = await screen.findByRole("alertdialog", { name: "Unsaved tool changes" });
     fireEvent.click(within(unsavedDialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(screen.getByRole("dialog", { name: "Docs MCP" })).toBeVisible();
 
-    // Connection tab: secret reveal toggle, "Not configured" status, Save & reconnect button, and Reconnect unsaved guard.
     fireEvent.click(within(dialog).getByRole("tab", { name: "Connection" }));
     expect(within(dialog).getByText("Not configured")).toBeVisible();
     const apiKeyInput = within(dialog).getByLabelText("API Key");
@@ -343,13 +340,11 @@ describe("McpManagementDialog", () => {
     expect(saveAndReconnect).toBeVisible();
     fireEvent.click(saveAndReconnect);
 
-    // Reconnect while tools are dirty opens confirmation -> Save changes saves tools then reconnects.
     const reconnectConfirm = await screen.findByRole("alertdialog", { name: "Unsaved tool changes" });
     fireEvent.click(within(reconnectConfirm).getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(onToolsChange).toHaveBeenCalledWith("docs", ["write_note", "list_sources"]));
     await waitFor(() => expect(onAction).toHaveBeenCalledWith("reconnect", "docs", { api_key: "sk-new-secret" }));
 
-    // Remove connection requires AlertDialog confirmation before invoking remove.
     cleanup();
     renderDialog({ initialTab: "connection", onAction, preset: secretPreset });
     const removeTargetDialog = screen.getByRole("dialog", { name: "Docs MCP" });
@@ -653,7 +648,6 @@ describe("MCP connection draft lifecycle", () => {
       metabase: { mcp_url: actionDrafts.metabase.mcp_url }, docs: actionDrafts.docs,
     });
 
-    // Successful reconnect clears plaintext credential drafts for that server.
     await act(async () => actionHook.result.current.state.setMcpFieldValues({
       metabase: { api_key: "sk-plaintext" }, docs: { use_proxy: "true" },
     }));

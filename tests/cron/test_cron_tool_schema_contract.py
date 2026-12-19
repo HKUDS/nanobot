@@ -1,12 +1,3 @@
-"""Regression tests for the cron tool's JSON-schema / runtime contract (#3113).
-
-The schema advertised ``required=["action"]`` while ``_add_job`` rejected empty
-``message``; LLMs rationally omitted ``message`` and looped on the runtime
-error. The fix keeps ``required=["action"]`` (so ``list``/``remove`` stay
-callable) but states the per-action requirement in each field's description
-and tightens the runtime error for ``add`` without ``message``.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -19,8 +10,6 @@ from nanobot.agent.tools.registry import ToolRegistry
 
 
 class _SvcStub:
-    """Minimal CronService stand-in; we only exercise schema/dispatch paths."""
-
     def list_jobs(self, include_disabled=False):
         return []
 
@@ -69,9 +58,6 @@ class TestSchemaContract:
     def test_add_without_message_surfaces_actionable_runtime_error(
         self, registry: ToolRegistry
     ) -> None:
-        # Schema permits omitting message; the runtime must return a message
-        # that tells the LLM exactly what's missing and how to retry, so it
-        # doesn't loop like #3113 reports.
         import asyncio
 
         tool = registry._tools["cron"]  # type: ignore[attr-defined]

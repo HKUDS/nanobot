@@ -1,5 +1,3 @@
-"""Size the transcript cache once, using memory limits rather than free RAM."""
-
 from __future__ import annotations
 
 import os
@@ -53,7 +51,6 @@ def _cgroup_limits(proc: Path) -> Iterator[int]:
                        for field in mount.split()[3:5])
         base = Path(point)
         group = groups[kind]
-        # A private cgroup namespace can report '/' for a mounted subtree.
         relative = group.relative_to(root) if group.is_relative_to(root) else group.relative_to("/")
         directory = base if ".." in relative.parts else base.joinpath(*relative.parts)
         filename = "memory.max" if kind == "cgroup2" else "memory.limit_in_bytes"
@@ -62,7 +59,7 @@ def _cgroup_limits(proc: Path) -> Iterator[int]:
                 limit = int((directory / filename).read_bytes())
                 if limit >= 0:
                     yield limit
-            except (OSError, ValueError):  # Includes cgroup v2's unlimited 'max'.
+            except (OSError, ValueError):
                 pass
             if directory == base:
                 break

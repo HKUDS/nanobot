@@ -146,7 +146,6 @@ describe("ThinkingReasoningShell", () => {
       Object.defineProperty(scrollport, "clientHeight", { configurable: true, get: () => 300 });
       Object.defineProperty(scrollport, "scrollHeight", { configurable: true, get: () => mockScrollHeight });
 
-      // Trigger live growth -> glides smoothly across frames instead of teleporting in 0 frames.
       mockScrollHeight = 660;
       view.rerender(renderLive(14, true));
       stepFrames(1);
@@ -155,7 +154,6 @@ describe("ThinkingReasoningShell", () => {
       stepFrames(40);
       expect(scrollport.scrollTop).toBe(360);
 
-      // User manually scrolls up to inspect older steps -> pauses auto-follow.
       scrollport.scrollTop = 40;
       fireEvent.scroll(scrollport);
       mockScrollHeight = 760;
@@ -163,7 +161,6 @@ describe("ThinkingReasoningShell", () => {
       stepFrames(40);
       expect(scrollport.scrollTop).toBe(40);
 
-      // User scrolls back near the bottom -> re-engages auto-follow.
       scrollport.scrollTop = 450;
       fireEvent.scroll(scrollport);
       mockScrollHeight = 840;
@@ -171,7 +168,6 @@ describe("ThinkingReasoningShell", () => {
       stepFrames(40);
       expect(scrollport.scrollTop).toBe(540);
 
-      // Final completion step glides once so the closing row stays visible.
       mockScrollHeight = 880;
       view.rerender(renderLive(19, false));
       stepFrames(40);
@@ -239,11 +235,9 @@ describe("ThinkingReasoningShell", () => {
       expect(liveRegion).toBeInTheDocument();
       expect(liveRegion).toHaveTextContent("");
 
-      // 1s timer ticks must not populate or churn the live announcement region.
       act(() => { vi.advanceTimersByTime(3_000); });
       expect(liveRegion).toHaveTextContent("");
 
-      // Verb transition announces once in the dedicated sr-only region.
       verb = "Running command";
       view.rerender(renderClocked());
       expect(liveRegion).toHaveTextContent("Running command");
@@ -291,7 +285,6 @@ describe("ThinkingReasoningShell", () => {
       stepFrames(40);
       expect(scrollport.scrollTop).toBe(400);
 
-      // Grabbing the scroll rail lens pauses auto-follow even while still near the bottom.
       const lens = view.container.querySelector<HTMLElement>(".trajectory-scroll-lens")!;
       fireEvent.pointerDown(lens, { button: 0, pointerId: 1, clientY: 180 });
       scrollport.scrollTop = 120;
