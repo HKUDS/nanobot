@@ -681,8 +681,6 @@ class SubagentService:
         state: SubagentState,
         stop_reason: str | None,
     ) -> None:
-        if entry.promoted:
-            return
         async with self._settle_slots:
             parent = await self.sessions.state.read_header(entry.parent_key)
         if parent is None:

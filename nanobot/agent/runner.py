@@ -323,9 +323,7 @@ class _ModelStreamSession:
             if text:
                 self.context.streamed_content_parts.append(text)
 
-    def record_generation_delta(self, delta: str) -> None:
-        if not delta:
-            return
+    def record_generation_delta(self) -> None:
         now = time.perf_counter()
         if self.first_output_at is None:
             self.first_output_at = now
@@ -385,7 +383,7 @@ class _ModelStreamSession:
             if self.stream_buf is None:
                 self.stream_buf = io.StringIO()
             self.stream_buf.write(delta)
-            self.record_generation_delta(delta)
+            self.record_generation_delta()
             self.context.streamed_content = True
             await self.close_native_reasoning()
         await self.hook.on_stream(self.context, delta)
@@ -393,7 +391,7 @@ class _ModelStreamSession:
     async def on_thinking_delta(self, delta: str) -> None:
         if not delta:
             return
-        self.record_generation_delta(delta)
+        self.record_generation_delta()
         prev_clean = self.prev_thinking_clean
         self.thinking_buf += delta
         new_clean = strip_reasoning_tags(self.thinking_buf)
@@ -1105,7 +1103,7 @@ class AgentRunner:
         request_state: ModelRequestState,
         transcript: list[dict[str, Any]] | None,
         reasoning_effort_override: str | None = None,
-        new_round: bool = True,
+        new_round: bool,
     ) -> tuple[list[dict[str, Any]], LLMResponse, LLMUsage]:
         _raise_if_cancelling()
         prepared_messages, kwargs = await self._prepare_model_request(
@@ -1189,10 +1187,10 @@ class AgentRunner:
         self, spec: AgentRunSpec, state: ModelRequestState, kwargs: dict[str, Any],
         *,
         record_timing: Callable[[LLMResponse], None] | None = None,
-        new_round: bool = True,
+        new_round: bool,
     ) -> LLMResponse:
         _raise_if_cancelling()
-        if new_round or not state.recent_round_usages:
+        if new_round:
             state.recent_round_usages.append(None)
         request_id = uuid4().hex
         request_usage: LLMUsage | None = None
@@ -1251,7 +1249,7 @@ class AgentRunner:
         request_state: ModelRequestState,
         transcript: list[dict[str, Any]] | None = None,
         reasoning_effort_override: str | None = None,
-        new_round: bool = True,
+        new_round: bool,
     ) -> LLMResponse:
         _raise_if_cancelling()
         _, kwargs = await self._prepare_model_request(
