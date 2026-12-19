@@ -715,14 +715,18 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
     const tree = screen.getByTestId("subagent-task-tree");
     expect(parseFloat(tree.style.maxHeight)).toBe(250);
 
-    // Inline error and result use logical ms-[38px] pe-3 margins and cap result preview height.
+    // Inline errors and results use logical spacing.
     const errorEl = within(tree).getByText("Shard 2 mismatch");
     expect(errorEl).toHaveClass("ms-[38px]", "pe-3");
     expect(errorEl).not.toHaveClass("ml-[38px]", "pr-3");
 
     const resultPreview = screen.getByTestId("subagent-task-result-preview");
-    expect(resultPreview).toHaveClass("max-h-24", "overflow-y-auto");
-    expect(resultPreview.parentElement).toHaveClass("ms-[38px]", "pe-3");
+    expect(resultPreview).toHaveClass("max-h-24", "overflow-y-auto", "pe-3.5");
+    expect(resultPreview.parentElement).toHaveClass("ms-[38px]", "pe-2");
+    const scrollbar = resultPreview.querySelector('[data-scrollbar="y"]');
+    expect(scrollbar).toBeInTheDocument();
+    fireEvent.click(scrollbar!);
+    expect(screen.queryByRole("complementary", { name: "Audit indexes" })).not.toBeInTheDocument();
 
     // Legacy standalone SubagentTaskResults card is never rendered, even with deferred traces or
     // orphan completed tasks; deferred-trace turns surface subagent status in the Reasoning Shell.
