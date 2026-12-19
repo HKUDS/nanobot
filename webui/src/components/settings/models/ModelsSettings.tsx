@@ -64,7 +64,7 @@ export interface AgentSettingsDraft {
   model: string;
   provider: string;
   modelPreset: string;
-  maxTokens: number;
+  maxTokens: number | "auto";
   contextWindowTokens: number;
   temperature: number;
   reasoningEffort: string;
@@ -89,7 +89,7 @@ export const DEFAULT_AGENT_SETTINGS_DRAFT: AgentSettingsDraft = {
   model: "",
   provider: "",
   modelPreset: "",
-  maxTokens: 8192,
+  maxTokens: "auto",
   contextWindowTokens: 200_000,
   temperature: 0.1,
   reasoningEffort: "",
@@ -408,7 +408,7 @@ export function ModelsSettings({
       ? t("settings.models.modelRequired", { defaultValue: "Select or enter a model." })
       : null;
   const temperatureValid = Number.isFinite(form.temperature) && form.temperature >= 0 && form.temperature <= 2;
-  const maxTokensValid = Number.isSafeInteger(form.maxTokens) && form.maxTokens > 0;
+  const maxTokensValid = form.maxTokens === "auto" || (Number.isSafeInteger(form.maxTokens) && form.maxTokens > 0);
   const contextWindowValid = Number.isSafeInteger(form.contextWindowTokens) && form.contextWindowTokens > 0;
   const advancedInvalid = !temperatureValid || !maxTokensValid || !contextWindowValid;
   const advancedDirty = Boolean(
@@ -695,7 +695,7 @@ export function ModelsSettings({
                 ...prev,
                 model,
                 contextWindowTokens: initializeContext ? contextWindow : prev.contextWindowTokens,
-                maxTokens: creating && !presetMaxTokensEditedRef.current
+                maxTokens: creating && !presetMaxTokensEditedRef.current && prev.maxTokens !== "auto"
                   && typeof maxOutputTokens === "number" && Number.isSafeInteger(maxOutputTokens) && maxOutputTokens > 0
                   ? Math.min(prev.maxTokens, maxOutputTokens) : prev.maxTokens,
                 api: model === prev.model ? prev.api : null,
@@ -777,7 +777,7 @@ export function ModelsSettings({
                   context: Number.isFinite(form.contextWindowTokens) ? formatModelContextWindow(form.contextWindowTokens) : "-",
                 })}</span>{" "}
                 <span>{tx("settings.models.outputSummary", "Max {{max}} tokens", {
-                  max: Number.isFinite(form.maxTokens) ? formatContextWindow(form.maxTokens) : "-",
+                  max: form.maxTokens === "auto" ? "auto" : Number.isFinite(form.maxTokens) ? formatContextWindow(form.maxTokens) : "-",
                 })}</span>
               </span>
             </span>
@@ -1304,7 +1304,7 @@ function ModelAdvancedFields({
   temperature,
   onChange,
 }: {
-  maxTokens: number;
+  maxTokens: number | "auto";
   contextWindowTokens: number;
   temperature: number;
   onChange: (
@@ -1329,6 +1329,7 @@ function ModelAdvancedFields({
       <ModelTokenBudgetRow
         label={tx("settings.models.maxTokens", "Max output tokens")}
         value={maxTokens}
+        onAuto={() => onChange({ maxTokens: "auto" })}
         onChange={(value) => onChange({ maxTokens: value })}
       />
       <SettingsRow title={tx("settings.models.temperature", "Temperature")}>
@@ -1374,16 +1375,17 @@ function ModelAdvancedFields({
   );
 }
 
-function ModelTokenBudgetRow({ label, value, onChange }: {
+function ModelTokenBudgetRow({ label, value, onAuto, onChange }: {
   label: string;
-  value: number;
+  value: number | "auto";
+  onAuto?: () => void;
   onChange: (value: number) => void;
 }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<{ text: string; tokens: number } | null>(null);
   const hintId = useId();
-  const valid = Number.isSafeInteger(value) && value > 0;
-  const hint = valid
+  const valid = value === "auto" || (Number.isSafeInteger(value) && value > 0);
+  const hint = value === "auto" ? undefined : valid
     ? t("settings.models.contextWindowHint", { tokens: value.toLocaleString() })
     : t("settings.models.contextWindowError");
   return (
@@ -1395,9 +1397,15 @@ function ModelTokenBudgetRow({ label, value, onChange }: {
           autoCapitalize="none"
           spellCheck={false}
           required
-          value={draft && Object.is(draft.tokens, value) ? draft.text : formatContextWindowInput(value)}
+          placeholder={onAuto ? "auto" : undefined}
+          value={value === "auto" ? value : draft && Object.is(draft.tokens, value) ? draft.text : formatContextWindowInput(value)}
           onChange={(event) => {
             const text = event.target.value;
+            if (onAuto && text.trim().toLowerCase() === "auto") {
+              setDraft(null);
+              onAuto();
+              return;
+            }
             const tokens = parseContextWindowTokens(text);
             setDraft({ text, tokens });
             onChange(tokens);

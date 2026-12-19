@@ -43,7 +43,7 @@ async def probe_model_reply(config: Config, payload: dict[str, Any]) -> dict[str
             response = await provider.chat(
                 [{"role": "user", "content": "Reply with a short hello."}],
                 model=model,
-                max_tokens=min(preset.max_tokens, 256),
+                max_tokens=min(preset.to_generation_settings().max_tokens, 256),
                 temperature=preset.temperature,
                 reasoning_effort=preset.reasoning_effort,
             )

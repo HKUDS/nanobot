@@ -432,6 +432,50 @@ async def test_runner_provider_errors_blocked_finish_reasons_and_length_recovery
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("route", "model", "expected"), [
+    ("custom", "glm-5.3", [32_768, 18_976]),
+    ("zhipu", "glm-5.3", [57_820, 18_976]),
+    ("zhipu", "glm-4.5v", [16_384, 16_384]),
+])
+async def test_default_budget_leaves_room_for_tool_arguments_after_reasoning(monkeypatch, route, model, expected):
+    from agent.runner_helpers import failed_test_consolidator
+    from nanobot.agent.runner import AgentRunner, AgentRunSpec
+    from nanobot.config.schema import Config
+    from nanobot.utils.llm_runtime import LLMRuntime
+
+    preset = Config.model_validate({"agents": {"defaults": {"provider": route, "model": model}}}).resolve_preset()
+    provider = MagicMock(spec=LLMProvider)
+    provider.generation = preset.to_generation_settings()
+    tools = MagicMock()
+    tools.get_definitions.return_value = [{"type": "function", "function": {"name": "apply_patch"}}]
+    tools.execute = AsyncMock(return_value="patched")
+    budgets = []
+    estimates = iter([141_156, 180_000])
+    monkeypatch.setattr("nanobot.agent.context_governance.estimate_prompt_tokens_chain",
+                        lambda *a, **kw: (next(estimates, 180_000), "test"))
+
+    async def chat(*, max_tokens, messages, **kwargs):
+        budgets.append(max_tokens)
+        if messages[-1]["role"] == "tool":
+            return LLMResponse(content="done")
+        return LLMResponse(
+            content=None, finish_reason="length" if max_tokens < 10_000 else "tool_calls",
+            tool_calls=[ToolCallRequest(id="p", name="apply_patch", arguments={})],
+        )
+
+    provider.chat_stream_with_retry = chat
+    result = await AgentRunner().run(AgentRunSpec(
+        runtime=LLMRuntime.capture(provider, preset.model, context_window_tokens=200_000),
+        initial_messages=[{"role": "user", "content": "review"}], tools=tools,
+        consolidate_history=failed_test_consolidator, max_iterations=5,
+        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+    ))
+    assert result.final_content == "done"
+    assert budgets == expected
+    tools.execute.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_runner_length_recovery_reasoning_tool_truncation_and_salvage():
     from nanobot.agent.runner import AgentRunner
     from nanobot.providers.base import GenerationSettings

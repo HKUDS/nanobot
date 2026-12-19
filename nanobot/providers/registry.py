@@ -697,6 +697,10 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         display_name="Zhipu AI",
         backend="openai_compat",
         default_api_base=PROVIDER_ENDPOINTS["zhipu"][0].api_base,
+        builtin_models=(
+            ProviderModelSpec(id="glm-5.3", context_window=1_000_000, max_output_tokens=131_072),
+            ProviderModelSpec(id="glm-4.5v", max_output_tokens=16_384),
+        ),
     ),
     ProviderSpec(
         name="dashscope",

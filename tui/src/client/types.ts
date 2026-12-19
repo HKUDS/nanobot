@@ -415,7 +415,7 @@ export interface SettingsModelPreset {
   resolvedProvider: string
   active: boolean
   isDefault: boolean
-  maxTokens: number
+  maxTokens: number | "auto"
   contextWindowTokens: number
   temperature: number
   supportsImages: boolean
@@ -435,7 +435,7 @@ export interface SettingsPayloadSnapshot {
     provider: string
     resolvedProvider: string
     modelPreset: string
-    maxTokens: number
+    maxTokens: number | "auto"
     contextWindowTokens: number
     temperature: number
   }

@@ -1369,7 +1369,7 @@ def test_request_pressure_prefix_and_resumed_context_estimation(monkeypatch):
             estimate = MagicMock(return_value=(estimated_tokens, "test-counter"))
             mp.setattr("nanobot.agent.context_governance.estimate_prompt_tokens_chain", estimate)
 
-            pressure = ContextGovernor().request_pressure(
+            measured, pressure = ContextGovernor().request_pressure(
                 _governance_config(provider, tools, spec),
                 spec.initial_messages,
                 None,
@@ -1377,6 +1377,7 @@ def test_request_pressure_prefix_and_resumed_context_estimation(monkeypatch):
                 usage_prefixes_messages=True,
                 tool_definitions=tools.get_definitions(),
             )
+            assert measured == estimated_tokens
             assert pressure == expected_pressure
             estimate.assert_called_once()
 
@@ -1400,7 +1401,7 @@ def test_request_pressure_prefix_and_resumed_context_estimation(monkeypatch):
                 AssertionError("resumed provider context must be authoritative")
             ),
         )
-        pressure = ContextGovernor().request_pressure(
+        measured, pressure = ContextGovernor().request_pressure(
             _governance_config(provider, tools, spec),
             spec.initial_messages,
             LLMUsage.reported(input_tokens=900, output_tokens=10),
@@ -1409,10 +1410,12 @@ def test_request_pressure_prefix_and_resumed_context_estimation(monkeypatch):
             tool_definitions=tools.get_definitions(),
             request_context_tokens=100,
         )
+        assert measured == 100
         assert pressure is None
 
 
-async def test_runner_does_not_compact_primary_request_from_fallback_usage(monkeypatch):
+@pytest.mark.parametrize(("limit", "expected"), [(100, 100), ("auto", 7068)])
+async def test_runner_does_not_compact_primary_request_from_fallback_usage(monkeypatch, limit, expected):
     primary = MagicMock(spec=LLMProvider)
     primary._image_input_error.return_value = None
     primary.provider_name = "primary"
@@ -1432,7 +1435,7 @@ async def test_runner_does_not_compact_primary_request_from_fallback_usage(monke
     ))
     provider = FallbackProvider(
         primary=primary,
-        fallback_presets=[ModelPresetConfig(model="backup", max_tokens=100)],
+        fallback_presets=[ModelPresetConfig(model="backup", max_tokens=limit, context_window_tokens=8192)],
         provider_factory=lambda _preset: fallback,
     )
     tools = MagicMock()
@@ -1465,6 +1468,7 @@ async def test_runner_does_not_compact_primary_request_from_fallback_usage(monke
     assert result.final_content == "done"
     assert result.tools_used == ["inspect"]
     consolidate.assert_not_awaited()
+    assert fallback.chat_stream_with_retry.await_args.kwargs["max_tokens"] == expected
     assert [usage.input_tokens for usage in result.round_usages] == [600, 100]
     assert result.usage is not None
     assert result.usage.input_tokens == 700

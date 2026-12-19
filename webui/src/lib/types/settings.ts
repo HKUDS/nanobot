@@ -77,7 +77,7 @@ export interface SettingsPayload extends RestartState {
     resolved_provider: string | null;
     has_api_key: boolean;
     model_preset: string | null;
-    max_tokens: number;
+    max_tokens: number | "auto";
     context_window_tokens: number;
     temperature: number;
     reasoning_effort: string | null;
@@ -93,7 +93,7 @@ export interface SettingsPayload extends RestartState {
     model: string;
     provider: string;
     resolved_provider?: string | null;
-    max_tokens: number;
+    max_tokens: number | "auto";
     context_window_tokens: number;
     temperature: number;
     reasoning_effort: string | null;

@@ -330,6 +330,7 @@ class ModelRequestState:
     checkpoint_summary: Callable[[SessionSummaryCheckpoint], Awaitable[None]] | None = None
     usage: LLMUsage | None = None
     request_is_resumed: bool = False
+    request_input_tokens: int | None = None
     messages: list[dict[str, Any]] | None = None
     tool_definitions: list[dict[str, Any]] | None = None
     provider_compaction_applied: bool = False
@@ -510,10 +511,10 @@ class ContextGovernor:
         *,
         tool_definitions: list[dict[str, Any]] | None,
         token_scale: float = 1.0,
-    ) -> list[dict[str, Any]]:
-        """Validate an exact model request without dropping any messages."""
+    ) -> int | None:
+        """Validate an exact model request and return its scaled input size."""
         if not config.context_window_tokens:
-            return messages
+            return None
         budget = self.input_budget(config)
         estimated, source = estimate_prompt_tokens_chain(
             config.provider,
@@ -523,7 +524,7 @@ class ContextGovernor:
         )
         estimated = math.ceil(estimated * token_scale)
         if budget > 0 and estimated <= budget:
-            return messages
+            return estimated
         raise ContextWindowExceededError(
             session_key=config.session_key,
             estimated_tokens=estimated,
@@ -539,7 +540,7 @@ class ContextGovernor:
         *,
         tool_definitions: list[dict[str, Any]] | None,
         token_scale: float = 1.0,
-    ) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    ) -> tuple[list[dict[str, Any]], dict[str, str], int | None]:
         notice = (
             "Error: read_file result was not sent because the combined request exceeds "
             "the context budget. No file was modified by this recovery. Read one file at a time "
@@ -566,10 +567,10 @@ class ContextGovernor:
         replacements: dict[str, str] = {}
         while True:
             try:
-                fitted = self.ensure_request_fits(
+                tokens = self.ensure_request_fits(
                     config, prepared, tool_definitions=tool_definitions, token_scale=token_scale,
                 )
-                return fitted, replacements
+                return prepared, replacements, tokens
             except ContextWindowExceededError:
                 index = next(candidates, None)
                 if index is None:
@@ -589,10 +590,10 @@ class ContextGovernor:
         usage_prefixes_messages: bool,
         tool_definitions: list[dict[str, Any]] | None,
         request_context_tokens: int | None = None,
-    ) -> tuple[int, str] | None:
-        """Return the authoritative measurement when a request is pressured."""
+    ) -> tuple[int | None, tuple[int, str] | None]:
+        """Share the same prompt measurement between output sizing and compaction."""
         if not config.context_window_tokens:
-            return None
+            return None, None
         budget = self.input_budget(config)
         if request_context_tokens is not None:
             measured = request_context_tokens
@@ -622,8 +623,8 @@ class ContextGovernor:
                 measured = usage.context_tokens
                 source = "prior provider usage plus pending messages"
         if budget > 0 and measured < budget:
-            return None
-        return measured, source
+            return measured, None
+        return measured, (measured, source)
 
     async def summarize_provider_compaction(
         self,
@@ -739,7 +740,7 @@ class ContextGovernor:
                     self.prepare_messages_for_model, state.config, [*replay, *delta_messages],
                 )
                 try:
-                    prepared, replacements = await self.prepare_in_background(
+                    prepared, replacements, input_tokens = await self.prepare_in_background(
                         self._fit_pending_file_reads, state.config, prepared, delta_messages,
                         tool_definitions=tool_definitions, token_scale=summary.scale,
                     )
@@ -798,7 +799,7 @@ class ContextGovernor:
             )
 
         await shield_and_drain(publish_success())
-        return CompactedRequest(prepared, commit if owner is not None else None)
+        return CompactedRequest(prepared, commit if owner is not None else None, input_tokens)
 
     async def prepare_request(
         self,
@@ -835,7 +836,7 @@ class ContextGovernor:
             and tool_definitions == state.tool_definitions
             and _request_extends_measured(state.messages, prepared)
         )
-        pressure = await self.prepare_in_background(
+        state.request_input_tokens, pressure = await self.prepare_in_background(
             self.request_pressure, state.config,
             prepared,
             state.usage,
@@ -877,6 +878,7 @@ class ContextGovernor:
                     state, pending, pressure, tool_definitions=tool_definitions,
                 )
                 prepared = compacted.messages
+                state.request_input_tokens = compacted.input_tokens
                 provider_context = state.conversation.independent_request_context(
                     context_window_tokens=state.config.context_window_tokens,
                 )
@@ -885,12 +887,12 @@ class ContextGovernor:
                 state.config, provider=runtime.provider, model=runtime.model,
                 context_window_tokens=runtime.context_window_tokens, max_tokens=runtime.generation.max_tokens,
             )
-            pressure = await self.prepare_in_background(
+            tokens, pressure = await self.prepare_in_background(
                 self.request_pressure, config, candidate, None, usage_matches_messages=False,
                 usage_prefixes_messages=False, tool_definitions=tool_definitions,
             )
             if pressure is None:
-                return None
+                return CompactedRequest(candidate, input_tokens=tokens)
             compaction = replace(state.compaction, consolidate_history=partial(state.compaction.consolidate_history, runtime=runtime))
             return await self._compact_request_history(
                 replace(state, config=config, compaction=compaction, usage=None), pending, pressure,

@@ -1222,12 +1222,12 @@ export function buildSetupPresetRows(ctx: ConfigPageController): ConfigRow[] {
         description: "Maximum tokens generated per model response.",
         run: () => ctx.openTextInput({
           label: "Max output tokens",
-          hint: "Positive integer or shorthand like 8k, 16k   Enter apply   Esc cancel",
+          hint: "auto or a token limit like 32k   Enter apply   Esc cancel",
           secret: false,
           initialValue: String(draft.maxTokens),
           onSubmit: (val) => {
-            const parsed = parseContextWindow(val)
-            if (parsed === null) return "Enter a positive integer."
+            const parsed = val.trim().toLowerCase() === "auto" ? "auto" : parseContextWindow(val)
+            if (parsed === null) return "Enter auto or a positive integer."
             draft.maxTokens = parsed
             draft.maxTokensTouched = true
             return null

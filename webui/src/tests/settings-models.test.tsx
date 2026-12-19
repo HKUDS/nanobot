@@ -833,6 +833,13 @@ describe("Settings models", () => {
       await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
         "settings.model_configuration.update", expect.objectContaining({ max_tokens: 8192 }), expect.any(Number),
       ));
+      fireEvent.click(screen.getByRole("button", { name: /Advanced options/ }));
+      input = screen.getByRole("textbox", { name: "Max output tokens" });
+      fireEvent.change(input, { target: { value: "auto" } });
+      await returnToPresetEditor();
+      await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
+        "settings.model_configuration.update", expect.objectContaining({ max_tokens: "auto" }), expect.any(Number),
+      ));
       await resetSubtest();
     }
 

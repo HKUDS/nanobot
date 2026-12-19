@@ -432,7 +432,8 @@ class OpenAICodexProvider(LLMProvider):
                         context_window_tokens=(
                             provider_context.context_window_tokens if provider_context else None
                         ),
-                        max_output_tokens=max_tokens, input_budget=input_budget,
+                        max_output_tokens=(provider_context.output_reserve if provider_context else None) or max_tokens,
+                        input_budget=input_budget,
                         should_retry=lambda exc: (
                             provider_context is not None and provider_context.retry_available
                             and self.is_transient_response(_codex_error_response(exc))

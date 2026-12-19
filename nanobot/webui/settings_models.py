@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Callable, Literal, NotRequired, TypedDict, cast
 
 import httpx
 
@@ -1445,6 +1445,12 @@ def _parse_preset_api(
     return api
 
 
+def _max_tokens_param(query: QueryParams) -> int | Literal["auto"] | None:
+    if parameter_value_alias(query, "max_tokens", "maxTokens") == "auto":
+        return "auto"
+    return positive_int_param_alias(query, "max_tokens", "maxTokens")
+
+
 def create_model_configuration(
     config: Config,
     query: QueryParams,
@@ -1470,7 +1476,7 @@ def create_model_configuration(
     )
 
     base = config.resolve_preset()
-    max_tokens = positive_int_param_alias(query, "max_tokens", "maxTokens")
+    max_tokens = _max_tokens_param(query)
     context_window_tokens = positive_int_param_alias(
         query,
         "context_window_tokens",
@@ -1541,7 +1547,7 @@ def update_model_configuration(
 
     _update_model_selection(config, preset, query, oauth_status)
 
-    max_tokens = positive_int_param_alias(query, "max_tokens", "maxTokens")
+    max_tokens = _max_tokens_param(query)
     if max_tokens is not None:
         preset.max_tokens = max_tokens
 

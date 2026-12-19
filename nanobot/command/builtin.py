@@ -234,7 +234,7 @@ async def cmd_model(ctx: CommandContext) -> OutboundMessage:
             switched_preset = runtime.model_preset or "default"
             parts = [line("model.switched", preset=switched_preset), line("model.scope"),
                      line("model.name", model=runtime.model), line("model.window", tokens=runtime.context_window_tokens),
-                     line("model.max", tokens=runtime.generation.max_tokens)]
+                     line("model.max", tokens=runtime.generation.auto_output_limit or runtime.generation.max_tokens)]
     return command_reply(ctx.msg, "/model", *parts, switched_preset=switched_preset)
 
 

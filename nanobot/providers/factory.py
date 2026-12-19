@@ -150,7 +150,7 @@ def _make_provider_core(
             provider_name=provider_name,
         )
 
-    provider.generation = preset.to_generation_settings()
+    provider.generation = preset.to_generation_settings(provider_name)
     provider.supports_images = preset.supports_images
     return provider
 
@@ -270,12 +270,13 @@ def build_provider_snapshot(
         if preset_name is None and preset is None
         else preset_name
     )
+    provider = make_provider(config, preset=resolved)
     return ProviderSnapshot(
-        provider=make_provider(config, preset=resolved),
+        provider=provider,
         model=resolved.model,
         context_window_tokens=resolved.context_window_tokens,
         signature=provider_signature(config, preset=resolved),
-        generation=resolved.to_generation_settings(),
+        generation=provider.generation,
         model_preset=selected_preset,
     )
 

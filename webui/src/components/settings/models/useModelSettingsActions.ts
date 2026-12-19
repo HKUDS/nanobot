@@ -185,8 +185,7 @@ export function useModelSettingsActions({
       !settings ||
       modelCallOrderSaving ||
       modelConfigurationSaving ||
-      !Number.isSafeInteger(form.maxTokens) ||
-      form.maxTokens <= 0 ||
+      (form.maxTokens !== "auto" && (!Number.isSafeInteger(form.maxTokens) || form.maxTokens <= 0)) ||
       !Number.isSafeInteger(form.contextWindowTokens) ||
       form.contextWindowTokens <= 0 ||
       !Number.isFinite(form.temperature) || form.temperature < 0 || form.temperature > 2

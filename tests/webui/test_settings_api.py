@@ -1066,6 +1066,10 @@ def test_model_preset_options_fast_mode_and_image_capability(
         assert row["temperature"] == 0
         assert row["reasoning_effort"] is None
 
+        updated = update_model_configuration({"name": ["Reasoning"], "maxTokens": ["auto"]})
+        row = next(row for row in updated["model_presets"] if row["name"] == "Reasoning")
+        assert row["max_tokens"] == "auto"
+
     # Codex fast_mode overrides and restores connection default
     with monkeypatch.context() as mp:
         config = Config.model_validate(

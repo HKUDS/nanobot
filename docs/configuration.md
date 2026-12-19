@@ -1428,7 +1428,7 @@ Older configs may still contain a `label` inside a preset. It is accepted when l
 |-------|-------------|
 | `model` | Model name to use for this preset. |
 | `provider` | Provider name, or `"auto"` to use provider auto-detection. |
-| `maxTokens` | Maximum completion/output tokens. |
+| `maxTokens` | `"auto"` (default) fits each agent response to the remaining context, up to the model's built-in output limit or 32,768 tokens if unknown. Set a positive integer for a fixed limit. |
 | `contextWindowTokens` | Context window size used by prompt building and consolidation decisions. |
 | `temperature` | Sampling temperature. |
 | `reasoningEffort` | Optional reasoning/thinking setting. Provider support varies. |
