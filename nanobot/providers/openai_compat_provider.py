@@ -623,10 +623,8 @@ class OpenAICompatProvider(LLMProvider):
         return new_messages, new_tools
 
     @staticmethod
-    def _normalize_tool_call_id(tool_call_id: Any) -> Any:
+    def _normalize_tool_call_id(tool_call_id: str) -> str:
         """Normalize to a provider-safe 9-char alphanumeric form."""
-        if not isinstance(tool_call_id, str):
-            return tool_call_id
         if len(tool_call_id) == 9 and tool_call_id.isalnum():
             return tool_call_id
         return hashlib.sha1(tool_call_id.encode()).hexdigest()[:9]
@@ -672,9 +670,7 @@ class OpenAICompatProvider(LLMProvider):
         if is_gemini:
             sanitized = self._ensure_gemini_thought_signatures(sanitized)
 
-        def map_id(value: Any) -> Any:
-            if not isinstance(value, str):
-                return value
+        def map_id(value: str) -> str:
             if not normalize_tool_ids:
                 return value
             return id_map.setdefault(value, self._normalize_tool_call_id(value))
@@ -684,15 +680,13 @@ class OpenAICompatProvider(LLMProvider):
                 base = map_id(value)
             else:
                 base = _short_tool_id()
-            if not isinstance(base, str) or not base:
-                base = _short_tool_id()
             if base not in used_ids:
                 return base
             seed = value if isinstance(value, str) and value else base
             salt = 1
             while True:
                 candidate = self._normalize_tool_call_id(f"{seed}:{idx}:{salt}")
-                if isinstance(candidate, str) and candidate not in used_ids:
+                if candidate not in used_ids:
                     return candidate
                 salt += 1
 
