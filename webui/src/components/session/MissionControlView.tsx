@@ -1523,7 +1523,7 @@ function SessionRows({
                 </div>
 
                 {/* Single Clean Title Line */}
-                <div className="min-w-0 flex-1">
+                <div className="flex h-full min-w-0 flex-1 items-center">
                   {isRenaming ? (
                     <SidebarTopicRename
                       title={item.title}
@@ -1544,7 +1544,7 @@ function SessionRows({
                           onSelectSession(item.session.key);
                         }
                       }}
-                      className="flex w-full min-w-0 items-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground/30"
+                      className="flex h-full w-full min-w-0 items-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground/30"
                     >
                       <span className="min-w-0 truncate text-[14px] font-normal leading-[1.3] text-foreground/90 group-hover:text-foreground">
                         {item.title}

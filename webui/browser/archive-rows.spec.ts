@@ -48,6 +48,29 @@ test.describe("touch topic actions", () => {
   });
 });
 
+for (const touch of [false, true]) {
+  test.describe(`topic hit area (touch=${touch})`, () => {
+    test.use({ hasTouch: touch, viewport: touch ? { width: 390, height: 844 } : { width: 1440, height: 900 } });
+
+    test("the title opens or selects the topic across the full row height", async ({ page }) => {
+      await installArchiveCatalog(page);
+      await page.goto("/#/overview");
+      const row = page.locator('[data-archive-row="websocket:sample-1"]');
+      const select = page.getByRole("button", { name: "Select: Check the illustrations" });
+      const hit = (y: number) => {
+        const position = { x: 64, y };
+        return touch ? row.tap({ position }) : row.click({ position });
+      };
+      await select.click();
+      await expect(select).toHaveAttribute("aria-pressed", "true");
+      await hit((await row.boundingBox())!.height - 4);
+      await expect(select).toHaveAttribute("aria-pressed", "false");
+      await hit(4);
+      await expect(page).toHaveURL(/#\/chat\/websocket%3Asample-1$/);
+    });
+  });
+}
+
 test("a topic's hover actions take clicks where its timestamp was", async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-01-01T10:14:00Z"));
   await installArchiveCatalog(page);
