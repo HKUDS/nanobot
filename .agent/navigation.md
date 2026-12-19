@@ -1,6 +1,6 @@
 # Code and test map
 
-[Gateway and agent](#gateway-and-agent) · [WebUI](#webui) · [TUI](#tui)
+[Gateway and agent](#gateway-and-agent) · [WebUI](#webui) · [TUI](#tui) · [Android](#android)
 
 ## Gateway and agent
 
@@ -68,3 +68,9 @@
 | Transcript, tools, math and diagrams | [Transcript](../tui/src/rendering/transcript.ts), [tools](../tui/src/rendering/tool-renderers.ts), [math](../tui/src/rendering/latex.ts), [diagrams](../tui/src/rendering/mermaid/) | [Transcript](../tui/src/app/transcript.test.ts), [tools](../tui/src/rendering/tool-renderers.test.ts), [math](../tui/src/rendering/latex.test.ts), [diagrams](../tui/src/app/diagrams.test.ts) |
 | Setup and settings | [Editor](../tui/src/views/config/config-editor.ts), [pages](../tui/src/views/config/pages/), [providers](../tui/src/views/config/provider-catalog.ts) | [Editor](../tui/src/views/config/config-editor.test.ts), [config](../tui/src/app/config.test.ts) |
 | Context, usage and diffs | [Context](../tui/src/views/context-panel.ts), [usage](../tui/src/views/usage-panel.ts), [diff](../tui/src/views/diff-viewer.ts), [footer](../tui/src/views/footer-hints.ts) | [Context](../tui/src/views/context-panel.test.ts), [usage](../tui/src/views/usage-panel.test.ts), [diff](../tui/src/views/diff-viewer.test.ts), [footer](../tui/src/views/footer-hints.test.ts) |
+
+## Android
+
+| Behavior | Source | Tests |
+| --- | --- | --- |
+| Native Android client (Kotlin / Jetpack Compose) | [Android client guide](../android/README.md), [app shell](../android/app/src/main/kotlin/ai/nanobot/android/) | [Protocol contract](../android/core/protocol/src/test/), [model tests](../android/core/model/src/test/) |

@@ -16,6 +16,10 @@ webui/coverage/
 webui/.vite/
 tui/node_modules/
 tui/dist/
+android/.gradle/
+android/local.properties
+android/build/
+android/**/build/
 *.tsbuildinfo
 
 *.pyc

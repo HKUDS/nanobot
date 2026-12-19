@@ -6,6 +6,7 @@ __pycache__
 dist/
 build/
 desktop/
+android/
 nanobot/web/dist/
 .git
 .env
