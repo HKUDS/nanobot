@@ -1439,7 +1439,18 @@
       "searchPluginSkills": "スキルを検索",
       "noMatchingPluginSkills": "一致するスキルはありません",
       "viewAllSkills": "すべて表示",
-      "loadFailed": "ツールを読み込めませんでした。"
+      "loadFailed": "ツールを読み込めませんでした。",
+      "pagesSection": "アプリページ",
+      "pluginPages": "ページ",
+      "openPage": "開く",
+      "backToApps": "アプリに戻る",
+      "reloadPage": "ページを再読み込み",
+      "grantPages": "ページを許可",
+      "revokePages": "ページを取り消す",
+      "pagesGrantedToast": "{{name}} のページを許可しました。",
+      "pagesRevokedToast": "{{name}} のページを取り消しました。",
+      "pluginPagesChanged": "パッケージが変更されました。確認して再度許可してください。",
+      "pageUnavailable": "このアプリページは利用できないか許可されていません。"
     },
     "channels": {
       "help": "ヘルプ",

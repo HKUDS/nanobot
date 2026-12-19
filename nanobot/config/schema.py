@@ -491,6 +491,7 @@ RuntimeExtensionCapability = Literal[
     "context.provide",
     "event.notify",
     "tool.call",
+    "webui.request",
     "workspace.path",
     "sender.id",
     "actor.direct",
@@ -509,10 +510,23 @@ class PluginRuntimeAuthorizationConfig(Base):
     context_timeout_ms: int = Field(default=1_500, ge=50, le=15_000)
     notify_timeout_ms: int = Field(default=2_000, ge=50, le=15_000)
     tool_timeout_ms: int = Field(default=3_000, ge=50, le=30_000)
+    webui_timeout_ms: int = Field(default=5_000, ge=50, le=30_000)
     shutdown_timeout_ms: int = Field(default=2_000, ge=100, le=15_000)
     max_context_chars: int = Field(default=4_000, ge=64, le=16_000)
     max_tool_result_chars: int = Field(default=8_000, ge=64, le=16_000)
+    max_webui_result_bytes: int = Field(default=65_536, ge=256, le=131_072)
     queue_size: int = Field(default=64, ge=1, le=1_024)
+
+
+class PluginWebUIAuthorizationConfig(Base):
+    """Explicit host-side authorization for one Agent Plugin's WebUI views."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    fingerprint: str = ""
+    views: list[str] = Field(default_factory=list)
+    grant_id: str = ""
 
 
 class PluginsConfig(Base):
@@ -521,6 +535,7 @@ class PluginsConfig(Base):
     model_config = ConfigDict(extra="forbid")
 
     runtime: dict[str, PluginRuntimeAuthorizationConfig] = Field(default_factory=dict)
+    webui: dict[str, PluginWebUIAuthorizationConfig] = Field(default_factory=dict)
 
 
 class _ExecRuntimeConfigSource(PydanticBaseSettingsSource):
@@ -572,7 +587,7 @@ class Config(BaseSettings):
     tools: ToolsConfig = Field(default_factory=ToolsConfig)
     plugins: PluginsConfig = Field(
         default_factory=PluginsConfig,
-        exclude_if=lambda value: not value.runtime,
+        exclude_if=lambda value: not value.runtime and not value.webui,
     )
     model_presets: dict[str, ModelPresetConfig] = Field(
         default_factory=dict,

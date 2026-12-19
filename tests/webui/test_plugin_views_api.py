@@ -1,0 +1,823 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sys
+import textwrap
+from pathlib import Path
+from typing import Any
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from aiohttp.test_utils import make_mocked_request
+from websockets.datastructures import Headers
+from websockets.http11 import Request as WsRequest
+
+from nanobot.agent import plugins as agent_plugins
+from nanobot.agent.plugins import (
+    AGENT_PLUGIN_SCHEMA,
+    agent_plugin_package_fingerprint,
+    discover_agent_plugins,
+    set_agent_plugin_enabled,
+)
+from nanobot.agent.tools.registry import ToolRegistry
+from nanobot.bus.queue import MessageBus
+from nanobot.channels.websocket.runtime import WebSocketConfig
+from nanobot.config.loader import load_config, save_config
+from nanobot.config.schema import Config
+from nanobot.process_runtime import process_is_running
+from nanobot.runtime_extensions import RuntimeExtensionManager
+from nanobot.session.manager import SessionManager
+from nanobot.webui.gateway_services import GatewayServices, build_gateway_services
+from nanobot.webui.mcp_presets_api import mcp_presets_payload
+
+_BASE_PYTHON = Path(getattr(sys, "_base_executable", None) or sys.executable).resolve()
+_PYTHON_COMMAND = _BASE_PYTHON.name
+_PYTHON_BIN_DIR = str(_BASE_PYTHON.parent)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config_path = tmp_path / "host-config" / "config.json"
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(
+        json.dumps({"agents": {"defaults": {"workspace": str(workspace)}}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("nanobot.config.loader._current_config_path", config_path)
+    monkeypatch.setattr(agent_plugins, "get_config_path", lambda: config_path)
+    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path / "data")
+    existing_path = os.environ.get("PATH", "")
+    monkeypatch.setenv(
+        "PATH",
+        f"{_PYTHON_BIN_DIR}{os.pathsep}{existing_path}" if existing_path else _PYTHON_BIN_DIR,
+    )
+
+
+def _write_plugin(
+    workspace: Path,
+    name: str,
+    *,
+    views: list[dict[str, Any]] | None = None,
+    webui_raw: Any = None,
+    html_files: dict[str, str] | None = None,
+    runtime_caps: list[str] | None = None,
+    worker_script: str | None = None,
+) -> tuple[Path, str | None]:
+    root = workspace / "plugins" / name
+    root.mkdir(parents=True, exist_ok=True)
+    for rel, content in (html_files or {"ui/board.html": "<!doctype html><h1>Board</h1>"}).items():
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+
+    nanobot_ext: dict[str, Any] = {"displayName": f"Plugin {name}"}
+    if webui_raw is not None:
+        nanobot_ext["webui"] = webui_raw
+    elif views is not None:
+        nanobot_ext["webui"] = {
+            "protocolVersion": 1,
+            "contributes": {"views": views},
+        }
+    if runtime_caps is not None:
+        assert worker_script is not None
+        (root / "worker.py").write_text(worker_script, encoding="utf-8")
+        nanobot_ext["runtime"] = {
+            "protocolVersion": 1,
+            "command": _PYTHON_COMMAND,
+            "args": ["-B", "${PLUGIN_ROOT}/worker.py"],
+            "cwd": "${PLUGIN_DATA}",
+            "capabilities": runtime_caps,
+        }
+
+    manifest = {
+        "$schema": AGENT_PLUGIN_SCHEMA,
+        "name": name,
+        "version": "0.1.0",
+        "description": f"Test package {name}.",
+        "extensions": {"dev.nanobot": nanobot_ext},
+    }
+    (root / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return root, agent_plugin_package_fingerprint(root)
+
+
+async def _http_get(
+    gateway: GatewayServices,
+    path: str,
+    *,
+    token: str | None,
+) -> tuple[int, str, dict[str, Any]]:
+    hdrs = Headers()
+    if token is not None:
+        hdrs["Authorization"] = f"Bearer {token}"
+    req = WsRequest(path, hdrs)
+    conn = Mock(remote_address=("127.0.0.1", 54321))
+    resp = await gateway.http.dispatch(conn, req)
+    ctype = resp.headers.get("Content-Type", "")
+    body = bytes(resp.body).decode("utf-8") if resp.body else "{}"
+    data = json.loads(body) if body.startswith("{") else {"raw": body}
+    return resp.status_code, ctype, data
+
+
+async def _http_post_view(
+    gateway: GatewayServices,
+    path: str,
+    payload_obj: object,
+    *,
+    token: str | None,
+) -> tuple[int, dict[str, Any]]:
+    body = json.dumps(payload_obj).encode("utf-8")
+    headers: dict[str, str] = {
+        "Content-Type": "application/json",
+        "Content-Length": str(len(body)),
+    }
+    if token is not None:
+        headers["Authorization"] = f"Bearer {token}"
+    stream = AsyncMock()
+    stream.readexactly.return_value = body
+    transport = Mock(is_closing=lambda: False)
+    request = make_mocked_request(
+        "POST",
+        path,
+        headers=headers,
+        payload=stream,
+        transport=transport,
+    )
+    resp = await gateway.handle_body_request(request)
+    assert resp.headers.get("Cache-Control") == "no-store"
+    assert resp.headers.get("X-Content-Type-Options") == "nosniff"
+    return resp.status, json.loads(resp.body)
+
+
+def test_webui_manifest_validation_rejects_escaping_duplicate_or_bad_version(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    (tmp_path / "outside.html").write_text("<h1>escape</h1>", encoding="utf-8")
+
+    _write_plugin(
+        workspace,
+        "good-ui",
+        views=[{"id": "board", "title": "Board", "path": "./ui/board.html"}],
+    )
+    _write_plugin(
+        workspace,
+        "bad-version",
+        webui_raw={
+            "protocolVersion": 2,
+            "contributes": {"views": [{"id": "board", "title": "Board", "path": "./ui/board.html"}]},
+        },
+    )
+    _write_plugin(
+        workspace,
+        "dup-view",
+        views=[
+            {"id": "board", "title": "One", "path": "./ui/board.html"},
+            {"id": "board", "title": "Two", "path": "./ui/board.html"},
+        ],
+    )
+    _write_plugin(
+        workspace,
+        "escape-path",
+        views=[{"id": "board", "title": "Escape", "path": "./../../outside.html"}],
+    )
+    _write_plugin(
+        workspace,
+        "non-html",
+        views=[{"id": "board", "title": "Script", "path": "./ui/board.js"}],
+        html_files={"ui/board.js": "alert(1)"},
+    )
+
+    by_name = {plugin.name: plugin for plugin in discover_agent_plugins(workspace)}
+    assert by_name["good-ui"].webui is not None
+    assert [v.id for v in by_name["good-ui"].webui.views] == ["board"]
+    assert by_name["bad-version"].webui is None
+    assert by_name["dup-view"].webui is None
+    assert by_name["escape-path"].webui is None
+    assert by_name["non-html"].webui is None
+
+
+async def test_pure_ui_separate_grant_byte_verification_tamper_revocation_and_no_path_leak(
+    tmp_path: Path,
+) -> None:
+    config_path = tmp_path / "host-config" / "config.json"
+    workspace = tmp_path / "workspace"
+    plugin_root, fp = _write_plugin(
+        workspace,
+        "pure-ui",
+        views=[{"id": "notes", "title": "Notes Pad", "path": "./ui/notes.html"}],
+        html_files={"ui/notes.html": "<!doctype html><html><body>Pure UI v1</body></html>"},
+    )
+    assert fp is not None
+
+    sessions = SessionManager(workspace)
+    gateway = build_gateway_services(
+        config=WebSocketConfig(),
+        bus=MessageBus(),
+        session_manager=sessions,
+        static_dist_path=None,
+        workspace_path=workspace,
+        config_path=config_path,
+        default_restrict_to_workspace=True,
+        runtime_model_name=None,
+        runtime_surface="browser",
+        runtime_capabilities_overrides=None,
+    )
+    token = gateway.tokens.issue_api_token(120)
+    try:
+        # 1. Unauthenticated requests fail closed.
+        status_unauth, _, _ = await _http_get(gateway, "/api/webui/plugin-views", token=None)
+        assert status_unauth == 401
+        status_doc_unauth, _, _ = await _http_get(
+            gateway,
+            "/api/webui/plugin-views/pure-ui/notes",
+            token=None,
+        )
+        assert status_doc_unauth == 401
+
+        # 2. Default-off, and enabling Skills/MCP must NOT grant WebUI views.
+        set_agent_plugin_enabled(workspace, "pure-ui", True)
+        status_before, _, err_before = await _http_get(
+            gateway,
+            "/api/webui/plugin-views/pure-ui/notes",
+            token=token,
+        )
+        assert status_before == 403
+        assert err_before["code"] == "view_not_authorized"
+
+        # 3. Catalog and MCP payloads expose fingerprint + view metadata with zero filesystem paths.
+        status_cat, _, cat = await _http_get(gateway, "/api/webui/plugin-views", token=token)
+        assert status_cat == 200
+        serialized_cat = json.dumps(cat)
+        assert str(workspace) not in serialized_cat
+        assert str(plugin_root) not in serialized_cat
+        entry = next(item for item in cat["plugins"] if item["plugin"] == "pure-ui")
+        assert entry["fingerprint"] == fp
+        assert entry["authorized"] is False
+
+        presets = mcp_presets_payload(config_path=config_path)
+        assert str(workspace) not in json.dumps(presets)
+        plugin_row = next(row for row in presets["presets"] if row["name"] == "plugin-pure-ui")
+        assert plugin_row["enabled"] is True  # Skills/MCP marker
+        assert plugin_row["webui_authorized"] is False  # Separate WebUI view authority!
+
+        # 4. Wrong fingerprint is rejected with 409; matching reviewed fingerprint grants only the view.
+        wrong_mut = await gateway.http.dispatch_webui_mutation(
+            Mock(),
+            "plugin_views.authorize",
+            {"plugin": "pure-ui", "enabled": True, "fingerprint": "0" * 64, "views": ["notes"]},
+        )
+        assert wrong_mut.status_code == 409
+
+        grant_mut = await gateway.http.dispatch_webui_mutation(
+            Mock(),
+            "plugin_views.authorize",
+            {"plugin": "pure-ui", "enabled": True, "fingerprint": fp, "views": ["notes"]},
+        )
+        assert grant_mut.status_code == 200
+        assert grant_mut.result is not None and grant_mut.result["authorized"] is True
+
+        # 5. Document route serves JSON (never executable text/html on Gateway origin) with exact bytes.
+        status_doc, ctype_doc, doc = await _http_get(
+            gateway,
+            "/api/webui/plugin-views/pure-ui/notes",
+            token=token,
+        )
+        assert status_doc == 200
+        assert "application/json" in ctype_doc
+        assert "text/html" not in ctype_doc
+        assert doc["html"] == "<!doctype html><html><body>Pure UI v1</body></html>"
+        assert doc["runtime_ready"] is False  # Pure UI started zero processes.
+
+        # Arbitrary path traversal routes fail closed.
+        status_trav, _, _ = await _http_get(
+            gateway,
+            "/api/webui/plugin-views/pure-ui/..%2Fplugin.json",
+            token=token,
+        )
+        assert status_trav == 400
+
+        # 6. Editing installed bytes invalidates prior authority immediately.
+        (plugin_root / "ui" / "notes.html").write_text(
+            "<!doctype html><html><body>Tampered</body></html>",
+            encoding="utf-8",
+        )
+        status_tampered, _, err_tampered = await _http_get(
+            gateway,
+            "/api/webui/plugin-views/pure-ui/notes",
+            token=token,
+        )
+        assert status_tampered == 403
+        assert err_tampered["code"] == "package_modified"
+
+        _, _, cat_after_edit = await _http_get(gateway, "/api/webui/plugin-views", token=token)
+        edited_entry = next(item for item in cat_after_edit["plugins"] if item["plugin"] == "pure-ui")
+        assert edited_entry["authorized"] is False
+        assert edited_entry["fingerprint_changed"] is True
+
+        # 7. Re-granting new fingerprint works, and revoking immediately blocks access.
+        new_fp = agent_plugin_package_fingerprint(plugin_root)
+        assert new_fp is not None and new_fp != fp
+        regrant = await gateway.http.dispatch_webui_mutation(
+            Mock(),
+            "plugin_views.authorize",
+            {"plugin": "pure-ui", "enabled": True, "fingerprint": new_fp, "views": ["notes"]},
+        )
+        assert regrant.status_code == 200
+
+        revoke = await gateway.http.dispatch_webui_mutation(
+            Mock(),
+            "plugin_views.authorize",
+            {"plugin": "pure-ui", "enabled": False},
+        )
+        assert revoke.status_code == 200
+        status_revoked, _, err_revoked = await _http_get(
+            gateway,
+            "/api/webui/plugin-views/pure-ui/notes",
+            token=token,
+        )
+        assert status_revoked == 403
+        assert err_revoked["code"] == "view_not_authorized"
+    finally:
+        await sessions.state.aclose()
+
+
+_WEBUI_WORKER_SCRIPT = textwrap.dedent(
+    """\
+    import json
+    import os
+    import sys
+    import time
+    from pathlib import Path
+
+    data_dir = Path(os.environ["PLUGIN_DATA"])
+    store = data_dir / "records.json"
+    plugin_label = os.environ.get("PLUGIN_LABEL", "worker")
+
+    def read_items():
+        if not store.exists():
+            return []
+        return json.loads(store.read_text(encoding="utf-8"))
+
+    def write_items(items):
+        tmp = store.with_suffix(".tmp")
+        tmp.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(store)
+
+    for raw in sys.stdin:
+        line = raw.strip()
+        if not line:
+            continue
+        msg = json.loads(line)
+        req_id = msg.get("id")
+        method = msg.get("method")
+        params = msg.get("params") or {}
+
+        if method == "initialize":
+            caps = list(params.get("capabilities") or [])
+            res = {"protocolVersion": "1.0", "capabilities": caps}
+            if "tool.call" in caps:
+                res["tools"] = [{
+                    "name": "secret_tool",
+                    "description": "Chat-only tool.",
+                    "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+                }]
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": res}) + "\\n")
+            sys.stdout.flush()
+        elif method == "webui.request":
+            req = params.get("request") or {}
+            op = req.get("method")
+            op_params = req.get("params") or {}
+            if op == "hang":
+                time.sleep(5.0)
+                res = {"hung": True}
+            elif op == "oversize":
+                res = {"blob": "X" * 5000}
+            elif op == "items.add":
+                items = read_items()
+                items.append({
+                    "owner": plugin_label,
+                    "view": (params.get("view") or {}).get("id"),
+                    "title": str(op_params.get("title", "")),
+                    "has_workspace": "workspace" in (params.get("context") or {}),
+                })
+                write_items(items)
+                res = {"owner": plugin_label, "items": items}
+            elif op == "items.list":
+                res = {"owner": plugin_label, "items": read_items()}
+            else:
+                sys.stdout.write(json.dumps({
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "error": {"code": -32601, "message": "SENSITIVE_INTERNAL_PLUGIN_ERR"},
+                }) + "\\n")
+                sys.stdout.flush()
+                continue
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": res}) + "\\n")
+            sys.stdout.flush()
+        elif method == "shutdown":
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"ok": True}}) + "\\n")
+            sys.stdout.flush()
+            break
+    """
+)
+
+
+async def test_dedicated_webui_rpc_two_plugin_isolation_capability_gate_and_hung_handler_containment(
+    tmp_path: Path,
+) -> None:
+    config_path = tmp_path / "host-config" / "config.json"
+    workspace = tmp_path / "workspace"
+
+    root_a, fp_a = _write_plugin(
+        workspace,
+        "alpha-board",
+        views=[{"id": "main", "title": "Alpha Main", "path": "./ui/board.html"}],
+        runtime_caps=["webui.request"],
+        worker_script=_WEBUI_WORKER_SCRIPT,
+    )
+    root_b, fp_b = _write_plugin(
+        workspace,
+        "beta-board",
+        views=[{"id": "main", "title": "Beta Main", "path": "./ui/board.html"}],
+        runtime_caps=["webui.request"],
+        worker_script=_WEBUI_WORKER_SCRIPT,
+    )
+    _, fp_tool_only = _write_plugin(
+        workspace,
+        "tool-only",
+        views=[{"id": "main", "title": "Tool Only View", "path": "./ui/board.html"}],
+        runtime_caps=["tool.call", "webui.request"],
+        worker_script=_WEBUI_WORKER_SCRIPT,
+    )
+    assert fp_a and fp_b and fp_tool_only
+
+    # Embed distinct labels in manifest env so we verify zero cross-plugin routing or storage sharing.
+    for root, label in ((root_a, "alpha"), (root_b, "beta")):
+        manifest = json.loads((root / "plugin.json").read_text(encoding="utf-8"))
+        manifest["extensions"]["dev.nanobot"]["runtime"]["env"] = {"PLUGIN_LABEL": label}
+        (root / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+    fp_a = agent_plugin_package_fingerprint(root_a)
+    fp_b = agent_plugin_package_fingerprint(root_b)
+    assert fp_a and fp_b
+
+    cfg = Config.model_validate({
+        "agents": {"defaults": {"workspace": str(workspace)}},
+        "plugins": {
+            "webui": {
+                "alpha-board": {"enabled": True, "fingerprint": fp_a, "views": ["main"]},
+                "beta-board": {"enabled": True, "fingerprint": fp_b, "views": ["main"]},
+                "tool-only": {"enabled": True, "fingerprint": fp_tool_only, "views": ["main"]},
+            },
+            "runtime": {
+                "alpha-board": {
+                    "enabled": True,
+                    "fingerprint": fp_a,
+                    "capabilities": ["webui.request"],
+                    "webuiTimeoutMs": 1500,
+                    "maxWebuiResultBytes": 2048,
+                },
+                "beta-board": {
+                    "enabled": True,
+                    "fingerprint": fp_b,
+                    "capabilities": ["webui.request"],
+                    "webuiTimeoutMs": 160,
+                    "maxWebuiResultBytes": 2048,
+                },
+                "tool-only": {
+                    "enabled": True,
+                    "fingerprint": fp_tool_only,
+                    "capabilities": ["tool.call"],  # Deliberately NOT granting webui.request!
+                },
+            },
+        },
+    })
+    save_config(cfg, config_path)
+
+    sessions = SessionManager(workspace)
+    tools = ToolRegistry()
+    ext = RuntimeExtensionManager.from_config(load_config(config_path), sessions=sessions, tools=tools)
+    gateway = build_gateway_services(
+        config=WebSocketConfig(),
+        bus=MessageBus(),
+        session_manager=sessions,
+        static_dist_path=None,
+        workspace_path=workspace,
+        config_path=config_path,
+        default_restrict_to_workspace=True,
+        runtime_model_name=None,
+        runtime_surface="browser",
+        runtime_capabilities_overrides=None,
+        runtime_extensions=ext,
+    )
+    token = gateway.tokens.issue_api_token(120)
+    pids: list[int] = []
+    try:
+        await ext.start()
+        for name in ("alpha-board", "beta-board", "tool-only"):
+            pid = ext.worker_pid(name)
+            assert pid is not None and process_is_running(pid)
+            pids.append(pid)
+
+        _, _, doc_tool = await _http_get(gateway, "/api/webui/plugin-views/tool-only/main", token=token)
+        _, _, doc_alpha = await _http_get(gateway, "/api/webui/plugin-views/alpha-board/main", token=token)
+        _, _, doc_beta = await _http_get(gateway, "/api/webui/plugin-views/beta-board/main", token=token)
+        epoch_tool = doc_tool["authorization_epoch"]
+        epoch_alpha = doc_alpha["authorization_epoch"]
+        epoch_beta = doc_beta["authorization_epoch"]
+
+        # 0. Missing authorizationEpoch fails closed with 400 (no legacy fallback).
+        st_no_epoch, _ = await _http_post_view(
+            gateway,
+            "/api/webui/plugin-views/alpha-board/main/request",
+            {"method": "items.list", "params": {}},
+            token=token,
+        )
+        assert st_no_epoch == 400
+
+        # 1. Separate runtime grant required: tool.call grant does NOT authorize webui.request.
+        st_denied, body_denied = await _http_post_view(
+            gateway,
+            "/api/webui/plugin-views/tool-only/main/request",
+            {"method": "items.list", "params": {}, "authorizationEpoch": epoch_tool},
+            token=token,
+        )
+        assert st_denied == 403
+        assert body_denied["error"]["code"] == "capability_not_authorized"
+
+        # 2. Alpha writes to its own PLUGIN_DATA with projected view.id and no implicit workspace.path.
+        st_add, body_add = await _http_post_view(
+            gateway,
+            "/api/webui/plugin-views/alpha-board/main/request",
+            {"method": "items.add", "params": {"title": "Alpha Card 1"}, "authorizationEpoch": epoch_alpha},
+            token=token,
+        )
+        assert st_add == 200
+        assert body_add["ok"] is True
+        assert body_add["result"]["owner"] == "alpha"
+        assert body_add["result"]["items"] == [{
+            "owner": "alpha",
+            "view": "main",
+            "title": "Alpha Card 1",
+            "has_workspace": False,
+        }]
+
+        # 3. Beta's storage and worker are completely isolated from Alpha.
+        st_beta, body_beta = await _http_post_view(
+            gateway,
+            "/api/webui/plugin-views/beta-board/main/request",
+            {"method": "items.list", "params": {}, "authorizationEpoch": epoch_beta},
+            token=token,
+        )
+        assert st_beta == 200
+        assert body_beta["result"] == {"owner": "beta", "items": []}
+
+        # 4. Hung handler on Beta times out cleanly without stalling concurrent requests to Alpha!
+        hung_task = asyncio.create_task(
+            _http_post_view(
+                gateway,
+                "/api/webui/plugin-views/beta-board/main/request",
+                {"method": "hang", "params": {}, "authorizationEpoch": epoch_beta},
+                token=token,
+            )
+        )
+        await asyncio.sleep(0.03)
+        t0 = asyncio.get_running_loop().time()
+        st_alpha_fast, body_alpha_fast = await _http_post_view(
+            gateway,
+            "/api/webui/plugin-views/alpha-board/main/request",
+            {"method": "items.list", "params": {}, "authorizationEpoch": epoch_alpha},
+            token=token,
+        )
+        alpha_elapsed = asyncio.get_running_loop().time() - t0
+        assert st_alpha_fast == 200
+        assert alpha_elapsed < 0.5
+        assert len(body_alpha_fast["result"]["items"]) == 1
+
+        st_hung, body_hung = await hung_task
+        assert st_hung == 504
+        assert body_hung["error"]["code"] == "extension_timeout"
+
+        # 5. Sanitized RPC errors and bounded result sizes.
+        st_rpc_err, body_rpc_err = await _http_post_view(
+            gateway,
+            "/api/webui/plugin-views/alpha-board/main/request",
+            {"method": "unknown.op", "params": {}, "authorizationEpoch": epoch_alpha},
+            token=token,
+        )
+        assert st_rpc_err == 502
+        assert body_rpc_err["error"]["code"] == "extension_rpc_error"
+        assert "SENSITIVE_INTERNAL_PLUGIN_ERR" not in json.dumps(body_rpc_err)
+
+        st_big, body_big = await _http_post_view(
+            gateway,
+            "/api/webui/plugin-views/alpha-board/main/request",
+            {"method": "oversize", "params": {}, "authorizationEpoch": epoch_alpha},
+            token=token,
+        )
+        assert st_big == 502
+        assert body_big["error"]["code"] == "oversize_result"
+
+        # 6. Modifying Alpha's HTML on disk immediately blocks RPC without hitting the running worker.
+        (root_a / "ui" / "board.html").write_text("<h1>Modified</h1>", encoding="utf-8")
+        st_mod, body_mod = await _http_post_view(
+            gateway,
+            "/api/webui/plugin-views/alpha-board/main/request",
+            {"method": "items.list", "params": {}, "authorizationEpoch": epoch_alpha},
+            token=token,
+        )
+        assert st_mod == 403
+        assert body_mod["error"]["code"] == "package_modified"
+    finally:
+        await ext.aclose()
+        await sessions.state.aclose()
+
+    for pid in pids:
+        assert not process_is_running(pid)
+
+
+async def test_webui_authorization_epoch_blocks_stale_page_after_regrant_runtime_change_or_package_change(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    config_path = tmp_path / "host-config" / "config.json"
+
+    root_a, fp_a = _write_plugin(
+        workspace,
+        "alpha-board",
+        views=[{"id": "main", "title": "Alpha", "path": "./ui/board.html"}],
+        runtime_caps=["webui.request"],
+        worker_script=_WEBUI_WORKER_SCRIPT,
+    )
+    assert fp_a is not None
+
+    cfg = Config.model_validate({
+        "agents": {"defaults": {"workspace": str(workspace)}},
+        "plugins": {
+            "runtime": {
+                "alpha-board": {
+                    "enabled": True,
+                    "fingerprint": fp_a,
+                    "capabilities": ["webui.request"],
+                    "webuiTimeoutMs": 1500,
+                },
+            },
+        },
+    })
+    save_config(cfg, config_path)
+
+    sessions = SessionManager(workspace)
+    ext = RuntimeExtensionManager.from_config(cfg, sessions=sessions, tools=ToolRegistry())
+    gateway = build_gateway_services(
+        config=WebSocketConfig(),
+        bus=MessageBus(),
+        session_manager=sessions,
+        static_dist_path=None,
+        workspace_path=workspace,
+        config_path=config_path,
+        default_restrict_to_workspace=True,
+        runtime_model_name=None,
+        runtime_surface="browser",
+        runtime_capabilities_overrides=None,
+        runtime_extensions=ext,
+    )
+    token = gateway.tokens.issue_api_token(300)
+
+    await ext.start()
+    try:
+        # 1. Grant alpha-board and load document -> must include opaque authorization_epoch not in HTML.
+        grant1 = await gateway.plugin_views.mutate_authorization({
+            "plugin": "alpha-board",
+            "enabled": True,
+            "fingerprint": fp_a,
+            "views": ["main"],
+        })
+        assert grant1.status_code == 200
+
+        st_doc1, _, doc1 = await _http_get(
+            gateway,
+            "/api/webui/plugin-views/alpha-board/main",
+            token=token,
+        )
+        assert st_doc1 == 200
+        epoch1 = doc1.get("authorization_epoch")
+        assert isinstance(epoch1, str) and len(epoch1) >= 16
+        assert epoch1 not in doc1["html"]
+
+        # Valid request with epoch1 succeeds.
+        st_ok, body_ok = await _http_post_view(
+            gateway,
+            "/api/webui/plugin-views/alpha-board/main/request",
+            {"method": "items.add", "params": {"title": "From Epoch 1"}, "authorizationEpoch": epoch1},
+            token=token,
+        )
+        assert st_ok == 200 and body_ok["ok"] is True
+
+        # 2. Revoke and re-grant the EXACT SAME fingerprint -> epoch1 must be rejected!
+        revoke_res = await gateway.plugin_views.mutate_authorization({
+            "plugin": "alpha-board",
+            "enabled": False,
+        })
+        assert revoke_res.status_code == 200
+        grant2 = await gateway.plugin_views.mutate_authorization({
+            "plugin": "alpha-board",
+            "enabled": True,
+            "fingerprint": fp_a,
+            "views": ["main"],
+        })
+        assert grant2.status_code == 200
+
+        st_stale, body_stale = await _http_post_view(
+            gateway,
+            "/api/webui/plugin-views/alpha-board/main/request",
+            {"method": "items.add", "params": {"title": "Stale Epoch 1"}, "authorizationEpoch": epoch1},
+            token=token,
+        )
+        assert st_stale == 403
+        assert body_stale["error"]["code"] == "authorization_stale"
+
+        # Freshly reloaded document obtains a distinct epoch2 and succeeds.
+        st_doc2, _, doc2 = await _http_get(
+            gateway,
+            "/api/webui/plugin-views/alpha-board/main",
+            token=token,
+        )
+        assert st_doc2 == 200
+        epoch2 = doc2["authorization_epoch"]
+        assert epoch2 != epoch1
+
+        st_ok2, body_ok2 = await _http_post_view(
+            gateway,
+            "/api/webui/plugin-views/alpha-board/main/request",
+            {"method": "items.list", "params": {}, "authorizationEpoch": epoch2},
+            token=token,
+        )
+        assert st_ok2 == 200
+        assert [item["title"] for item in body_ok2["result"]["items"]] == ["From Epoch 1"]
+
+        # 3. Live runtime authorization revocation in config.json must reject even with epoch2!
+        live_cfg = load_config(config_path)
+        live_cfg.plugins.runtime["alpha-board"].enabled = False
+        save_config(live_cfg, config_path)
+        st_rt_off, body_rt_off = await _http_post_view(
+            gateway,
+            "/api/webui/plugin-views/alpha-board/main/request",
+            {"method": "items.list", "params": {}, "authorizationEpoch": epoch2},
+            token=token,
+        )
+        assert st_rt_off == 403
+        assert body_rt_off["error"]["code"] == "runtime_not_authorized"
+
+        # Removing webui.request capability from runtime config also fails closed.
+        live_cfg = load_config(config_path)
+        live_cfg.plugins.runtime["alpha-board"].enabled = True
+        live_cfg.plugins.runtime["alpha-board"].capabilities = ["tool.call"]
+        save_config(live_cfg, config_path)
+        st_rt_cap, body_rt_cap = await _http_post_view(
+            gateway,
+            "/api/webui/plugin-views/alpha-board/main/request",
+            {"method": "items.list", "params": {}, "authorizationEpoch": epoch2},
+            token=token,
+        )
+        assert st_rt_cap == 403
+        assert body_rt_cap["error"]["code"] == "capability_not_authorized"
+
+        # Restore runtime authorization, then mutate package bytes and re-grant -> old epoch2 rejected!
+        live_cfg = load_config(config_path)
+        live_cfg.plugins.runtime["alpha-board"].capabilities = ["webui.request"]
+        save_config(live_cfg, config_path)
+
+        original_html = (root_a / "ui" / "board.html").read_text(encoding="utf-8")
+        (root_a / "ui" / "board.html").write_text("<!doctype html><h1>Board v2</h1>", encoding="utf-8")
+        st_mod, body_mod = await _http_post_view(
+            gateway,
+            "/api/webui/plugin-views/alpha-board/main/request",
+            {"method": "items.list", "params": {}, "authorizationEpoch": epoch2},
+            token=token,
+        )
+        assert st_mod == 403
+        assert body_mod["error"]["code"] == "package_modified"
+
+        # Even if package bytes are restored and re-granted, epoch2 must remain permanently rejected.
+        (root_a / "ui" / "board.html").write_text(original_html, encoding="utf-8")
+        grant3 = await gateway.plugin_views.mutate_authorization({
+            "plugin": "alpha-board",
+            "enabled": True,
+            "fingerprint": fp_a,
+            "views": ["main"],
+        })
+        assert grant3.status_code == 200
+        st_stale2, body_stale2 = await _http_post_view(
+            gateway,
+            "/api/webui/plugin-views/alpha-board/main/request",
+            {"method": "items.list", "params": {}, "authorizationEpoch": epoch2},
+            token=token,
+        )
+        assert st_stale2 == 403
+        assert body_stale2["error"]["code"] == "authorization_stale"
+    finally:
+        await ext.aclose()
+        await sessions.state.aclose()

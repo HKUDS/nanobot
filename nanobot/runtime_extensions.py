@@ -77,8 +77,12 @@ _MAX_TOOL_DESCRIPTION_BYTES = 1024
 _MAX_TOOL_SCHEMA_BYTES = 8 * 1024
 _MAX_TOOL_SCHEMA_DEPTH = 8
 _MAX_TOOL_ARGS_BYTES = 32 * 1024
+_MAX_WEBUI_PARAMS_BYTES = 32 * 1024
+_MAX_WEBUI_JSON_DEPTH = 12
+_MAX_CONCURRENT_WEBUI_REQUESTS = 4
 
 _TOOL_RAW_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+_WEBUI_METHOD_RE = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
 _TOOL_ERROR_CODE_RE = re.compile(r"^[a-z0-9_.-]{1,64}$")
 _RUNTIME_TAG_ESCAPE_RE = re.compile(r"\[(\s*/?\s*runtime\s+context)", flags=re.IGNORECASE)
 _EXT_TAG_ESCAPE_RE = re.compile(r"<(\s*/?\s*runtime_extension_context)", flags=re.IGNORECASE)
@@ -192,6 +196,41 @@ class _JsonRpcError(RuntimeError):
         raw_code = cast(dict[str, object], payload).get("code") if isinstance(payload, dict) else None
         self.code: int | None = raw_code if type(raw_code) is int else None
         super().__init__(f"jsonrpc_error(code={self.code})" if self.code is not None else "jsonrpc_error")
+
+
+class WebUIExtensionRequestError(RuntimeError):
+    """Sanitized error returned to the host WebUI HTTP layer for ``webui.request``."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        status: int = 400,
+        rpc_code: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status = status
+        self.rpc_code = rpc_code
+
+
+def _validate_json_value(node: object, *, depth: int = 0) -> bool:
+    if depth > _MAX_WEBUI_JSON_DEPTH:
+        return False
+    if node is None or isinstance(node, (bool, str, int)):
+        return True
+    if isinstance(node, float):
+        return math.isfinite(node)
+    if isinstance(node, list):
+        return all(_validate_json_value(item, depth=depth + 1) for item in cast(list[object], node))
+    if isinstance(node, dict):
+        return all(
+            type(key) is str and _validate_json_value(val, depth=depth + 1)
+            for key, val in cast(dict[object, object], node).items()
+        )
+    return False
 
 
 def _clean_text(value: str, *, max_chars: int) -> str:
@@ -389,6 +428,7 @@ class _RuntimeExtensionWorker:
         self._closed = False
         self._unfinished_notifications = 0
         self._inflight_notifications = 0
+        self._inflight_webui_requests = 0
         self.dropped_notifications = 0
         self._tool_registry: ToolRegistry | None = None
         self._registered_tools: dict[str, _RuntimeExtensionTool] = {}
@@ -960,6 +1000,146 @@ class _RuntimeExtensionWorker:
             )
         return cleaned
 
+    async def call_webui(
+        self,
+        *,
+        view_id: str,
+        expected_fingerprint: str,
+        method: str,
+        params: dict[str, Any],
+        workspace: Path | None = None,
+    ) -> object:
+        if not self.is_ready:
+            raise WebUIExtensionRequestError(
+                "runtime_unavailable",
+                "Plugin runtime is not active.",
+                status=503,
+            )
+        if self.spec.fingerprint != expected_fingerprint:
+            raise WebUIExtensionRequestError(
+                "fingerprint_mismatch",
+                "Plugin files changed since the runtime started. Restart nanobot to apply.",
+                status=409,
+            )
+        if "webui.request" not in self._active_capabilities:
+            raise WebUIExtensionRequestError(
+                "capability_not_authorized",
+                "Plugin runtime is not authorized for WebUI requests.",
+                status=403,
+            )
+        if _WEBUI_METHOD_RE.fullmatch(method) is None or not isinstance(params, dict) or not _validate_json_value(params):
+            raise WebUIExtensionRequestError(
+                "invalid_request",
+                "Invalid WebUI request method or parameters.",
+                status=400,
+            )
+        encoded_params = json.dumps(
+            params,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        if len(encoded_params) > _MAX_WEBUI_PARAMS_BYTES:
+            raise WebUIExtensionRequestError(
+                "invalid_request",
+                "WebUI request parameters exceed size limit.",
+                status=413,
+            )
+        if self._inflight_webui_requests >= _MAX_CONCURRENT_WEBUI_REQUESTS:
+            raise WebUIExtensionRequestError(
+                "extension_busy",
+                "Plugin runtime has too many concurrent WebUI requests.",
+                status=429,
+            )
+
+        context: dict[str, Any] = {}
+        if "workspace.path" in self._active_capabilities and workspace is not None:
+            context["workspace"] = str(workspace)
+
+        self._inflight_webui_requests += 1
+        try:
+            result = await self._request(
+                "webui.request",
+                {
+                    "protocolVersion": PROTOCOL_VERSION,
+                    "view": {"id": view_id},
+                    "request": {
+                        "method": method,
+                        "params": params,
+                    },
+                    "context": context,
+                },
+                timeout_s=self.spec.webui_timeout_ms / 1000.0,
+            )
+        except asyncio.CancelledError:
+            raise
+        except TimeoutError as exc:
+            logger.warning(
+                "Runtime extension '{}' webui.request '{}' timed out",
+                self.name,
+                method,
+            )
+            raise WebUIExtensionRequestError(
+                "extension_timeout",
+                "Plugin runtime request timed out.",
+                status=504,
+            ) from exc
+        except _JsonRpcError as exc:
+            logger.warning(
+                "Runtime extension '{}' webui.request '{}' failed ({})",
+                self.name,
+                method,
+                exc,
+            )
+            raise WebUIExtensionRequestError(
+                "extension_rpc_error",
+                "Plugin runtime returned an RPC error.",
+                status=502,
+                rpc_code=exc.code,
+            ) from exc
+        except (_ExtensionUnavailableError, OSError) as exc:
+            logger.warning(
+                "Runtime extension '{}' webui.request '{}' unavailable ({})",
+                self.name,
+                method,
+                type(exc).__name__,
+            )
+            raise WebUIExtensionRequestError(
+                "runtime_unavailable",
+                "Plugin runtime is unavailable.",
+                status=503,
+            ) from exc
+        finally:
+            self._inflight_webui_requests = max(0, self._inflight_webui_requests - 1)
+
+        if not _validate_json_value(result):
+            logger.warning(
+                "Runtime extension '{}' webui.request '{}' returned malformed JSON result",
+                self.name,
+                method,
+            )
+            raise WebUIExtensionRequestError(
+                "invalid_result",
+                "Plugin runtime returned an invalid response.",
+                status=502,
+            )
+        encoded_result = json.dumps(
+            result,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        if len(encoded_result) > self.spec.max_webui_result_bytes:
+            logger.warning(
+                "Runtime extension '{}' webui.request '{}' exceeded response byte limit",
+                self.name,
+                method,
+            )
+            raise WebUIExtensionRequestError(
+                "oversize_result",
+                "Plugin runtime response exceeds size limit.",
+                status=502,
+            )
+        return result
+
     def enqueue_notification(self, params: dict[str, Any]) -> bool:
         if (
             not self._accepting_notifications
@@ -1178,6 +1358,47 @@ class RuntimeExtensionManager:
     def inflight_notifications(self, name: str) -> int:
         worker = next((item for item in self._workers if item.name == name), None)
         return worker.inflight_notifications if worker is not None else 0
+
+    def has_webui_worker(self, plugin_name: str, *, expected_fingerprint: str | None = None) -> bool:
+        worker = next((item for item in self._workers if item.name == plugin_name), None)
+        if worker is None or not worker.is_ready:
+            return False
+        if "webui.request" not in worker.active_capabilities:
+            return False
+        if expected_fingerprint is not None and worker.spec.fingerprint != expected_fingerprint:
+            return False
+        return True
+
+    def webui_worker_identity(self, plugin_name: str) -> tuple[str, int | None] | None:
+        worker = next((item for item in self._workers if item.name == plugin_name), None)
+        if worker is None or not worker.is_ready or "webui.request" not in worker.active_capabilities:
+            return None
+        return (worker.spec.fingerprint, worker.pid)
+
+    async def request_webui(
+        self,
+        plugin_name: str,
+        *,
+        view_id: str,
+        expected_fingerprint: str,
+        method: str,
+        params: dict[str, Any],
+        workspace: Path | None = None,
+    ) -> object:
+        worker = next((item for item in self._workers if item.name == plugin_name), None)
+        if worker is None:
+            raise WebUIExtensionRequestError(
+                "runtime_unavailable",
+                "Plugin runtime is not configured or not started.",
+                status=503,
+            )
+        return await worker.call_webui(
+            view_id=view_id,
+            expected_fingerprint=expected_fingerprint,
+            method=method,
+            params=params,
+            workspace=workspace,
+        )
 
     def bind(self, target: RuntimeExtensionBindTarget) -> Callable[[], None]:
         """Wire context, persistence, and optional tool registry hooks for authorized plugins."""

@@ -4,14 +4,19 @@ import { useSettingsController } from "@/components/settings/useSettingsControll
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import type { ThemePreference } from "@/hooks/useTheme";
 import type { ChatSummary, SettingsPayload, SkillSummary } from "@/lib/types";
+import type { ShellPluginViewTarget } from "@/shell-route";
 
 export type { SettingsSectionKey } from "@/components/settings/contracts";
 
 interface SettingsViewProps {
   registerExitGuard?: (guard: SettingsExitGuard | null) => void;
   themePreference: ThemePreference;
+  resolvedTheme?: "light" | "dark";
   initialSection?: SettingsSectionKey;
   focusTarget?: SettingsFocusTarget;
+  pluginView?: ShellPluginViewTarget | null;
+  onOpenPluginView?: (pluginName: string, viewId: string) => void;
+  onClosePluginView?: () => void;
   initialSettings?: SettingsPayload | null;
   showSidebar?: boolean;
   mainNavigationExpanded?: boolean;
@@ -43,8 +48,12 @@ interface SettingsViewProps {
 export function SettingsView({
   registerExitGuard,
   themePreference,
+  resolvedTheme = "light",
   initialSection = "overview",
   focusTarget,
+  pluginView = null,
+  onOpenPluginView,
+  onClosePluginView,
   initialSettings = null,
   showSidebar = true,
   mainNavigationExpanded = false,
@@ -84,6 +93,10 @@ export function SettingsView({
       focusTarget={focusTarget}
       controller={controller}
       themePreference={themePreference}
+      resolvedTheme={resolvedTheme}
+      pluginView={pluginView}
+      onOpenPluginView={onOpenPluginView}
+      onClosePluginView={onClosePluginView}
       showSidebar={showSidebar}
       mainNavigationExpanded={mainNavigationExpanded}
       onChangeTheme={onChangeTheme}

@@ -1439,7 +1439,18 @@
       "searchPluginSkills": "Search skills",
       "noMatchingPluginSkills": "No skills match this search",
       "viewAllSkills": "View all",
-      "loadFailed": "Could not load tools."
+      "loadFailed": "Could not load tools.",
+      "pagesSection": "App pages",
+      "pluginPages": "Pages",
+      "openPage": "Open",
+      "backToApps": "Back to Apps",
+      "reloadPage": "Reload page",
+      "grantPages": "Allow pages",
+      "revokePages": "Revoke pages",
+      "pagesGrantedToast": "Allowed pages for {{name}}.",
+      "pagesRevokedToast": "Revoked pages for {{name}}.",
+      "pluginPagesChanged": "Package files changed. Review and allow pages again.",
+      "pageUnavailable": "This app page is unavailable or not allowed."
     },
     "channels": {
       "loading": "Loading channels",

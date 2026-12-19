@@ -29,6 +29,10 @@ from nanobot.webui.client_contract import assess_webui_contract, compatibility_e
 from nanobot.webui.http_utils import read_bounded_json_body
 from nanobot.webui.link_preview import LINK_PREVIEW_PATH, read_preview_request
 from nanobot.webui.local_client_assets import LocalClientAssets
+from nanobot.webui.plugin_views_api import (
+    PLUGIN_VIEW_REQUEST_BODY_BYTES,
+    is_plugin_view_body_path,
+)
 from nanobot.webui.remote_ssh import (
     RemoteError,
     Tunnel,
@@ -312,6 +316,8 @@ class RemoteProxy:
             content = await read_preview_request(request)
         elif request.method == "POST" and request.raw_path == SESSION_SEARCH_PATH:
             content = await read_bounded_json_body(request, SEARCH_BODY_BYTES)
+        elif request.method == "POST" and is_plugin_view_body_path(request.raw_path):
+            content = await read_bounded_json_body(request, PLUGIN_VIEW_REQUEST_BODY_BYTES)
         elif request.method not in {"GET", "HEAD"}:
             raise web.HTTPMethodNotAllowed(request.method, ["GET", "HEAD"])
         async with httpx.AsyncClient(trust_env=False, timeout=30) as client:

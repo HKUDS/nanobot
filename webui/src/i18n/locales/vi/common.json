@@ -1439,7 +1439,18 @@
       "searchPluginSkills": "Tìm kiếm kỹ năng",
       "noMatchingPluginSkills": "Không có kỹ năng phù hợp",
       "viewAllSkills": "Xem tất cả",
-      "loadFailed": "Không thể tải danh sách công cụ."
+      "loadFailed": "Không thể tải danh sách công cụ.",
+      "pagesSection": "Trang ứng dụng",
+      "pluginPages": "Trang",
+      "openPage": "Mở",
+      "backToApps": "Quay lại Ứng dụng",
+      "reloadPage": "Tải lại trang",
+      "grantPages": "Cho phép trang",
+      "revokePages": "Thu hồi trang",
+      "pagesGrantedToast": "Đã cho phép trang của {{name}}.",
+      "pagesRevokedToast": "Đã thu hồi trang của {{name}}.",
+      "pluginPagesChanged": "Tệp gói đã thay đổi. Hãy xem lại và cho phép lại.",
+      "pageUnavailable": "Trang ứng dụng này không khả dụng hoặc chưa được cho phép."
     },
     "channels": {
       "help": "Trợ giúp",
