@@ -60,8 +60,10 @@ from nanobot.session.session_messages import SESSION_MESSAGE_METADATA_KEY
 from nanobot.session.turn_continuation import INTERNAL_CONTINUATION_META
 from nanobot.triggers.local_session_turns import LOCAL_TRIGGER_META
 
-_PYTHON_COMMAND = Path(sys.executable).name
-_PYTHON_BIN_DIR = str(Path(sys.executable).resolve().parent)
+# Resolve the underlying base interpreter so Windows venv launcher stubs do not hold child stdio pipes open.
+_BASE_PYTHON = Path(getattr(sys, "_base_executable", None) or sys.executable).resolve()
+_PYTHON_COMMAND = _BASE_PYTHON.name
+_PYTHON_BIN_DIR = str(_BASE_PYTHON.parent)
 
 
 @pytest.fixture(autouse=True)
