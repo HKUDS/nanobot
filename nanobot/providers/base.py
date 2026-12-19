@@ -1425,6 +1425,8 @@ class LLMProvider(ABC):
             detail = (response.content or "").lower()
             if any(marker in detail for marker in (*overflow_codes, "maximum context length", "prompt is too long")):
                 return "context_window_exceeded"
+        if response.error_status_code is None and kind in {"overloaded", "server_error"}:
+            return "server"
         return "unknown"
 
     async def _run_with_retry(

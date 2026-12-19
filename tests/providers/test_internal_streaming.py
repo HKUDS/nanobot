@@ -179,16 +179,17 @@ class _ControlledChatStream(_EventStream):
 async def chat_sdk():
     clients = []
 
-    def make(streams):
+    def make(responses):
         requests = []
 
         def handler(request):
             requests.append(request)
+            response = responses[len(requests) - 1]
+            if isinstance(response, dict):
+                assert not json.loads(request.content).get("stream")
+                return httpx.Response(200, json=response)
             assert json.loads(request.content)["stream"] is True
-            return httpx.Response(
-                200, headers={"content-type": "text/event-stream"},
-                stream=streams[len(requests) - 1],
-            )
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=response)
 
         client = AsyncOpenAI(
             api_key="synthetic", base_url="https://synthetic.invalid/v1", max_retries=0,
@@ -541,12 +542,63 @@ async def test_deepseek_interruption_is_not_a_completed_chat(chat_sdk, reason):
     provider._spec = find_by_name("deepseek")
     streamed = await provider.chat_stream_with_retry(messages=[{"role": "user", "content": "work"}])
     assert len(requests) == 1
-    for result in (provider._parse(response), streamed):
-        assert result.finish_reason == "error"
-        assert result.error_code == reason and result.error_should_retry is False
+    parsed = provider._parse(response)
+    assert parsed.error_should_retry is (reason == "insufficient_system_resource")
+    assert streamed.error_should_retry is False
+    for result in (parsed, streamed):
+        assert result.finish_reason == "error" and result.error_code == reason
         assert "partial reply" not in result.content
         assert not result.tool_calls
         assert result.usage.total_tokens == 7
+        assert result.preserve_provider_state_on_error
+        assert LLMProvider.public_error_kind(result) == "server"
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("reason", ["insufficient_system_resource", "aborted"])
+async def test_deepseek_interruption_retry_and_failover(chat_sdk, streaming, reason):
+    def reply(finish, text):
+        if streaming:
+            return _EventStream([_chat_event({"content": text}, finish=finish)])
+        return {"choices": [{"message": {"role": "assistant", "content": text}, "finish_reason": finish}]}
+
+    primary, attempts = chat_sdk([reply(reason, "" if streaming else "partial") for _ in range(2)])
+    primary._spec = find_by_name("deepseek")
+    backup, failovers = chat_sdk([reply("stop", "recovered")])
+    chain = FallbackProvider(primary, [ModelPresetConfig(model="backup")], Mock(return_value=backup))
+    call = chain.chat_stream_with_retry if streaming else chain.chat_with_retry
+    result = await call([{"role": "user", "content": "work"}])
+    if reason == "aborted":
+        assert len(attempts) == 1 and not failovers
+        assert result.finish_reason == "error" and result.error_code == reason
+    else:
+        assert len(attempts) == 2 and len(failovers) == 1
+        assert result.is_fallback and result.content == "recovered"
+
+
+@pytest.mark.parametrize("delta", [
+    {"content": "partial"}, {"reasoning_content": "thinking"},
+    {"tool_calls": [{"index": 0, "function": {"name": "read_file", "arguments": "{"}}]},
+])
+async def test_deepseek_overload_after_stream_output_never_replays(chat_sdk, delta):
+    stream = _EventStream([_chat_event(delta), _chat_event({}, finish="insufficient_system_resource")])
+    primary, attempts = chat_sdk([stream])
+    primary._spec = find_by_name("deepseek")
+    fallback = Mock()
+    chain = FallbackProvider(primary, [ModelPresetConfig(model="backup")], fallback)
+    seen = []
+
+    async def collect(value):
+        seen.append(value)
+
+    result = await chain.chat_stream_with_retry(
+        [{"role": "user", "content": "work"}],
+        on_content_delta=collect, on_thinking_delta=collect, on_tool_call_delta=collect,
+    )
+    assert len(seen) == len(attempts) == 1
+    fallback.assert_not_called()
+    assert result.error_kind == "overloaded" and result.error_should_retry is False
+    assert not result.tool_calls
 
 
 async def test_chat_parse_failure_interruption_and_retry_precedence(chat_sdk):

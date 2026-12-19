@@ -1337,15 +1337,19 @@ class OpenAICompatProvider(LLMProvider):
         except (TypeError, ValueError):
             return None
 
-    def _chat_interruption(self, reason: str, usage: LLMUsage | None) -> LLMResponse | None:
+    def _chat_interruption(
+        self, reason: str, usage: LLMUsage | None, *, streamed_output: bool = False,
+    ) -> LLMResponse | None:
         if not (self._spec and self._spec.name == "deepseek") or reason not in {
             "insufficient_system_resource", "aborted",
         }:
             return None
-        # Deltas may already be visible. Never replay the request or return unfinished calls.
+        overloaded = reason == "insufficient_system_resource"
         return LLMResponse(
             content=f"DeepSeek generation was interrupted ({reason}).",
-            finish_reason="error", usage=usage, error_code=reason, error_should_retry=False,
+            finish_reason="error", usage=usage, error_code=reason,
+            error_kind="overloaded" if overloaded else "server_error",
+            error_should_retry=overloaded and not streamed_output,
             preserve_provider_state_on_error=True,
         )
 
@@ -1637,7 +1641,11 @@ class OpenAICompatProvider(LLMProvider):
                 if parse_error is not None:
                     raise parse_error
                 result = accumulator.finish()
-                return self._chat_interruption(result.finish_reason, result.usage) or result
+                # The shared retry guard tracks text, but reasoning and tool deltas can also be visible.
+                return self._chat_interruption(
+                    result.finish_reason, result.usage,
+                    streamed_output=bool(result.content or result.reasoning_content or result.tool_calls),
+                ) or result
         except _ChatStreamCallbackError as e:
             response = self._handle_error(e.error, spec=self._spec, api_base=self.api_base)
             response.error_kind = "callback"
