@@ -69,7 +69,8 @@ export function AgentPluginDialog({
   const action = enabled ? "disable" : "enable";
   const busy = hasActionKey(actionKey, `${action}:${plugin.name}`);
   const hasSkillsOrMcp = Boolean((plugin.plugin_skills?.length ?? 0) > 0 || (plugin.plugin_servers?.length ?? 0) > 0 || enabled);
-  const effectiveEnabled = hasSkillsOrMcp ? enabled : pagesAuthorized;
+  const pagesOnlyPlugin = webuiViews.length > 0 && !hasSkillsOrMcp;
+  const effectiveEnabled = pagesOnlyPlugin ? pagesAuthorized : enabled;
   const statusLabel = t(effectiveEnabled ? "settings.values.enabled" : "settings.values.disabled");
   const statusTone = effectiveEnabled ? "success" : "neutral";
   const description = plugin.description || plugin.note || plugin.display_name;
@@ -226,7 +227,7 @@ export function AgentPluginDialog({
               </span>
             ) : null}
           </div>
-          {hasSkillsOrMcp ? (
+          {!pagesOnlyPlugin ? (
             <Button
               type="button"
               variant={enabled ? "outline" : "default"}
