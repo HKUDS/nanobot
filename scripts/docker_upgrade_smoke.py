@@ -66,14 +66,10 @@ def run(args) -> dict:
         container = volume + "-run"
         subprocess.run(["docker", "volume", "create", volume], check=True, capture_output=True)
         try:
-            # Initialize ownership of this newly-created volume only. Both
-            # product phases execute as the image's non-root user.
             subprocess.run(["docker", "run", "--rm", "--network", "none", "--entrypoint", "chown",
                             "-v", volume + ":/data", images["target"], "1000:1000", "/data"], check=True)
             for phase, image, version in (("seed", images["baseline"], args.baseline_version),
                                            ("verify", images["target"], args.version)):
-                # Logs may contain fixture credentials; only the structured
-                # result is published. No host home/config/workspace is mounted.
                 with (root / (phase + ".log")).open("w") as log:
                     result = subprocess.run([
                         "docker", "run", "--rm", "--name", container, "--network", "none",
@@ -84,7 +80,6 @@ def run(args) -> dict:
                         "-I", "/probe/docker_upgrade_smoke.py", "--phase", phase, "--version", version,
                     ], stdout=log, stderr=log, timeout=240)
                     if result.returncode:
-                        # Emit diagnostics without dumping HTTP tokens/config.
                         lines = (root / (phase + ".log")).read_text().splitlines()
                         frames = [line for line in lines if line.lstrip().startswith('File "')]
                         print("\n".join(frames[-12:]), file=sys.stderr)

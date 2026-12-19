@@ -50,7 +50,6 @@ export function useComposerMentionInput({
 
   const selectRaw = useCallback((start: number, end = start, preserveFocus = false) => {
     const el = inputRef.current;
-    // Focus first for user actions; passive attachment confirmation keeps the active control.
     if (!preserveFocus) el?.focus();
     el?.setSelectionRange(
       mentionTextOffset(textRef.current, start, "toDisplay", "start"),
@@ -69,7 +68,6 @@ export function useComposerMentionInput({
       setCompositionValue(null);
       lastEdit.current.type = "";
     }
-    // Keep picker insertion undoable, but never restore a sent draft or another session's text.
     if (text.raw !== textRef.current.raw && !pendingSelection.current) {
       if (!text.raw) history.current = { undo: [], redo: [] };
       else {

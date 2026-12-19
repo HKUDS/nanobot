@@ -36,12 +36,10 @@ if TYPE_CHECKING:
 
 _RESTART_ACK_TIMEOUT_S = 10.0
 USER_SHELL_COMMAND = "/__shell"
-# Both graphical and terminal chat composers provide the $ skill picker.
 CHAT_UI_COMMAND_REPLACEMENTS = {"/skill": "$"}
 
 
 async def cmd_stop(ctx: CommandContext) -> OutboundMessage:
-    """Cancel all active tasks for the session."""
     loop = ctx.loop
     msg = ctx.msg
     await loop._cancel_active_tasks(ctx.key)  # pyright: ignore[reportPrivateUsage]
@@ -49,7 +47,6 @@ async def cmd_stop(ctx: CommandContext) -> OutboundMessage:
 
 
 async def cmd_restart(ctx: CommandContext) -> OutboundMessage:
-    """Restart the process."""
     msg = ctx.msg
     restart_mode = ctx.loop.settings_store.current.restart_mode or "auto"
 
@@ -87,7 +84,6 @@ async def cmd_restart(ctx: CommandContext) -> OutboundMessage:
 
 
 async def cmd_status(ctx: CommandContext) -> OutboundMessage:
-    """Build an outbound status message for a session."""
     loop = ctx.loop
     session = ctx.session or await loop.sessions.state.get_replay(ctx.key)
     runtime = ctx.runtime or await loop.runtime_for_session(session)
@@ -109,9 +105,7 @@ async def cmd_status(ctx: CommandContext) -> OutboundMessage:
             if estimate > 0:
                 context_tokens = estimate
 
-    # Await web search provider usage; network requests have a bounded timeout.
     usage = None
-    # Never let usage fetch break /status
     with suppress(Exception):
         from nanobot.agent.tools.web import WebSearchTool
         from nanobot.utils.searchusage import fetch_search_usage
@@ -132,7 +126,6 @@ async def cmd_status(ctx: CommandContext) -> OutboundMessage:
 
 
 async def cmd_new(ctx: CommandContext) -> OutboundMessage:
-    """Stop active task and start a fresh session."""
     loop = ctx.loop
     await loop._cancel_active_tasks(ctx.key)  # pyright: ignore[reportPrivateUsage]
     loop.discard_session_file_state(ctx.key)
@@ -167,7 +160,6 @@ async def cmd_new(ctx: CommandContext) -> OutboundMessage:
 
 
 async def cmd_compact(ctx: CommandContext) -> OutboundMessage | None:
-    """Compact the current session without resetting the conversation."""
     loop = ctx.loop
     session = ctx.session or await loop.sessions.state.get_header(ctx.key)
     runtime = ctx.runtime or await loop.runtime_for_session(session)
@@ -185,7 +177,6 @@ async def cmd_compact(ctx: CommandContext) -> OutboundMessage | None:
         logger.exception("Manual context compaction failed for {}", ctx.key)
         return None
     if summary == "":
-        # A no-op should not create new history or reset the archive's idle timer.
         ctx.record_exchange = False
         return command_reply(ctx.msg, "/compact", line("compact.empty"))
     return None
@@ -239,7 +230,6 @@ async def cmd_model(ctx: CommandContext) -> OutboundMessage:
 
 
 async def cmd_dream(ctx: CommandContext) -> OutboundMessage:
-    """Manually trigger a Dream consolidation run."""
     import time
 
     loop = ctx.loop
@@ -272,7 +262,6 @@ async def cmd_dream(ctx: CommandContext) -> OutboundMessage:
 
 
 async def cmd_dream_prompt(ctx: CommandContext) -> OutboundMessage:
-    """Show or set up the workspace Dream memory instructions."""
     store = ctx.loop.context.memory
     command = "/dream-prompt"
     path = store.dream_prompt_file
@@ -310,7 +299,6 @@ _DREAM_COMMIT_PREFIX = "dream:"
 
 
 async def cmd_dream_log(ctx: CommandContext) -> OutboundMessage:
-    """Show the diff for the latest Dream commit, or for the requested SHA."""
     store = ctx.loop.consolidator.store
     git = store.git
     if not git.is_initialized():
@@ -347,7 +335,6 @@ async def cmd_dream_log(ctx: CommandContext) -> OutboundMessage:
 
 
 async def cmd_dream_restore(ctx: CommandContext) -> OutboundMessage:
-    """List recent Dream versions or revert the selected Dream change."""
     store = ctx.loop.consolidator.store
     git = store.git
     if not git.is_initialized():
@@ -392,7 +379,6 @@ async def cmd_dream_restore(ctx: CommandContext) -> OutboundMessage:
 
 
 async def cmd_pairing(ctx: CommandContext) -> OutboundMessage:
-    """List, approve, deny or revoke pairing requests."""
     from nanobot.pairing import PAIRING_COMMAND_META_KEY
     from nanobot.pairing.command import pairing_command_lines
     from nanobot.pairing.events import PairingChanged
@@ -405,7 +391,6 @@ async def cmd_pairing(ctx: CommandContext) -> OutboundMessage:
 
 
 async def cmd_skill(ctx: CommandContext) -> OutboundMessage:
-    """List all enabled skills (name and description only)."""
     loop = ctx.loop
     session = ctx.session
     if session is None and ctx.msg.channel == loop.workspace_scopes.scoped_channel:
@@ -430,7 +415,6 @@ async def cmd_skill(ctx: CommandContext) -> OutboundMessage:
 
 
 async def cmd_trigger(ctx: CommandContext) -> OutboundMessage:
-    """Create a local trigger bound to the current session."""
     name = ctx.args.strip()
     if not name:
         return command_reply(ctx.msg, "/trigger", line("trigger.usage"), "", line("palette.trigger.description"))
@@ -514,7 +498,6 @@ def build_help_text(specs: tuple[BuiltinCommandSpec, ...] = CORE_COMMAND_SPECS, 
 
 
 def register_core_commands(router: CommandRouter) -> None:
-    """Register slash commands owned by the core runtime."""
     for spec, handler in _CORE_BINDINGS:
         router.add_spec(spec)
         command = spec.command

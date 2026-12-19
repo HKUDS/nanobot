@@ -32,7 +32,6 @@ from nanobot.providers.request_body import merge_request_body
 _IMAGE_DATA_URL = re.compile(r"^data:image/([a-zA-Z0-9.+-]+);base64,(.*)$", re.DOTALL)
 _TEXT_BLOCK_TYPES = {"text", "input_text", "output_text"}
 _NOOP_TOOL_NAME = "nanobot_noop"
-# Bedrock models supporting four explicit checkpoints across tools, system and messages.
 # https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html
 _CACHE_POINT_MODELS = {
     "claude-opus-4-1-20250805-v1:0", "claude-sonnet-4-5-20250929-v1:0",
@@ -53,8 +52,6 @@ def _next_or_none(iterator: Iterator[dict[str, Any]]) -> dict[str, Any] | None:
 
 
 class BedrockProvider(LLMProvider):
-    """LLM provider using AWS Bedrock Runtime's Converse APIs."""
-
     def __init__(
         self,
         api_key: str | None = None,
@@ -112,8 +109,6 @@ class BedrockProvider(LLMProvider):
 
     @staticmethod
     def _uses_adaptive_thinking_only(model: str) -> bool:
-        # Same model rule as AnthropicProvider: these models reject sampling
-        # parameters and manual thinking budgets.
         return model_version_at_least(model, ADAPTIVE_ONLY_MIN_VERSIONS)
 
     @staticmethod
@@ -393,8 +388,6 @@ class BedrockProvider(LLMProvider):
             return {}
         effort = reasoning_effort.lower()
         if effort == "none":
-            # These models think by default, so omission would not honor an
-            # explicit request to disable thinking.
             if model_version_at_least(model, THINKING_ALWAYS_ON_MIN_VERSIONS):
                 return {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}
             if model_version_at_least(model, BETWEEN_TOOLS_MIN_VERSIONS):
@@ -404,7 +397,6 @@ class BedrockProvider(LLMProvider):
             return {}
         if effort == "adaptive":
             return {"thinking": {"type": "adaptive"}}
-        # Effort is a separate output setting, not a thinking field.
         return {"thinking": {"type": "adaptive"}, "output_config": {"effort": effort}}
 
     def _build_kwargs(
@@ -461,14 +453,12 @@ class BedrockProvider(LLMProvider):
 
     @staticmethod
     def _supports_cache_points(model_id: str) -> bool:
-        # Foundation model and inference profile ARNs end in the same ID as short names.
         resource = model_id.rsplit("/", 1)[-1]
         provider, _, model = resource.rpartition(".")
         return provider.rsplit(".", 1)[-1] == "anthropic" and model in _CACHE_POINT_MODELS
 
     @classmethod
     def _apply_cache_points(cls, kwargs: dict[str, Any]) -> None:
-        """Mirror AnthropicProvider._apply_cache_control with Converse cachePoint blocks."""
         system = cast(list[dict[str, Any]], kwargs.get("system") or [])
         if system:
             kwargs["system"] = [*system, dict(_CACHE_POINT)]

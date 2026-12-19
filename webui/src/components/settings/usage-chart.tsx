@@ -1,7 +1,3 @@
-/**
- * Shared chrome and controls for usage visualizations: peak/average axis,
- * date axis, mode tabs, and source label helper.
- */
 import { useTranslation } from "react-i18next";
 
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
@@ -11,22 +7,18 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 interface UsageAxisTick {
   value: number;
   top: number;
-  /** Stable identity for `data-*-gridline`, independent of which ticks render. */
   gridline: 0 | 1 | 2;
 }
 
-/** Peak at the top, daily average as the reference line, zero as the baseline. */
 export function usageAxisTicks(peak: number, average: number): UsageAxisTick[] {
   if (peak <= 0) return [];
   const meanTop = Math.min(100, (1 - average / peak) * 100);
   const ticks: UsageAxisTick[] = [{ value: peak, top: 0, gridline: 0 }];
-  // A mean hugging the peak would print two labels on top of each other.
   if (meanTop >= 12) ticks.push({ value: average, top: meanTop, gridline: 1 });
   ticks.push({ value: 0, top: 100, gridline: 2 });
   return ticks;
 }
 
-/** Horizontal center of the peak column, in percent of the plot width. */
 export function usagePeakCenter(columns: number, peakIndex: number): number {
   return columns ? ((peakIndex + 0.5) / columns) * 100 : 0;
 }
@@ -66,7 +58,6 @@ export function UsageDateAxis({ start, peak, end, peakCenter, format }: {
   peakCenter: number;
   format: (date: string) => string;
 }) {
-  // Keep the peak label inside the plot instead of letting it hang off an edge.
   const peakStyle = peakCenter < 17
     ? { left: 0 }
     : peakCenter > 83

@@ -54,7 +54,6 @@ async def test_find_files_filtering_sorting_and_pagination(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Filter by query, glob, and type
     filter_dir = _case_dir(tmp_path, "filter")
     (filter_dir / "src").mkdir()
     (filter_dir / "src" / "settings_view.tsx").write_text("export {}\n", encoding="utf-8")
@@ -65,7 +64,6 @@ async def test_find_files_filtering_sorting_and_pagination(
     )
     assert result.splitlines() == ["src/settings_view.tsx"]
 
-    # Include directories
     dirs_root = _case_dir(tmp_path, "include_dirs")
     (dirs_root / "src" / "settings").mkdir(parents=True)
     (dirs_root / "src" / "settings" / "index.ts").write_text("export {}\n", encoding="utf-8")
@@ -75,7 +73,6 @@ async def test_find_files_filtering_sorting_and_pagination(
     assert "src/settings/" in result.splitlines()
     assert "src/settings/index.ts" in result.splitlines()
 
-    # Modified sort and pagination
     modified_dir = _case_dir(tmp_path, "modified")
     (modified_dir / "src").mkdir()
     for idx, name in enumerate(("a.py", "b.py", "c.py"), start=1):
@@ -88,7 +85,6 @@ async def test_find_files_filtering_sorting_and_pagination(
     assert result.splitlines()[0] == "src/b.py"
     assert "pagination: limit=1, offset=1" in result
 
-    # Lexicographic path sort contract
     lex_dir = _case_dir(tmp_path, "lexicographic")
     (lex_dir / "a").mkdir()
     (lex_dir / "a" / "inside.txt").write_text("ok\n", encoding="utf-8")
@@ -99,7 +95,6 @@ async def test_find_files_filtering_sorting_and_pagination(
     )
     assert result.splitlines() == ["a+", "a.py", "a/inside.txt"]
 
-    # Path limit stops after pagination lookahead
     lookahead_dir = _case_dir(tmp_path, "lookahead")
     paths = [lookahead_dir / name for name in ("a.txt", "b.txt", "c.txt")]
     for path in paths:
@@ -124,7 +119,6 @@ async def test_find_files_filtering_sorting_and_pagination(
 
 @pytest.mark.asyncio
 async def test_search_glob_matching_braces_and_invalid_patterns(tmp_path: Path) -> None:
-    # Recursive globs matching zero or more directories
     recursive_dir = _case_dir(tmp_path, "recursive")
     for name in ["main.py", "src/api.py", "src/nested/deep/worker.py", "notes.md"]:
         path = recursive_dir / name
@@ -150,7 +144,6 @@ async def test_search_glob_matching_braces_and_invalid_patterns(tmp_path: Path) 
         )
         assert sorted(grep_result.splitlines()) == expected, f"grep glob={glob!r}"
 
-    # Brace expansion and root-relative paths
     brace_dir = _case_dir(tmp_path, "braces")
     for name in ["webui/App.tsx", "webui/client.ts", "webui/style.css", "backup/webui/Old.tsx"]:
         target = brace_dir / name
@@ -167,7 +160,6 @@ async def test_search_glob_matching_braces_and_invalid_patterns(tmp_path: Path) 
             recursive = await tool.execute(path=".", glob="**/webui/*.{ts,tsx}", **args)
             assert "backup/webui/Old.tsx" in recursive, f"{tool_class.__name__} recursive glob"
 
-    # Invalid globs fail even in an empty directory
     empty_dir = _case_dir(tmp_path, "empty")
     for tool_class in (FindFilesTool, GrepTool):
         tool = tool_class(workspace=empty_dir)
@@ -182,7 +174,6 @@ async def test_search_glob_matching_braces_and_invalid_patterns(tmp_path: Path) 
 async def test_search_skips_generated_directories_and_enforces_workspace_boundaries(
     tmp_path: Path,
 ) -> None:
-    # Skips generated directories during traversal, allows explicit roots
     generated_dir = _case_dir(tmp_path, "generated")
     excluded = [".worktrees/other", ".worktree/other", ".nanobot/tool-results", "webui/.verify-run"]
     for name in ["src", ".agent", *excluded]:
@@ -198,7 +189,6 @@ async def test_search_skips_generated_directories_and_enforces_workspace_boundar
             assert await tool.execute(path=name, **args) == f"{name}/data.txt"
             assert await tool.execute(path=f"{name}/data.txt", **args) == f"{name}/data.txt"
 
-    # Rejects paths outside workspace for both tools
     ws_dir = _case_dir(tmp_path, "workspace_boundary")
     outside_find = tmp_path / "outside-find-files.txt"
     outside_find.write_text("secret\n", encoding="utf-8")
@@ -207,7 +197,6 @@ async def test_search_skips_generated_directories_and_enforces_workspace_boundar
     assert (await FindFilesTool(workspace=ws_dir, allowed_dir=ws_dir).execute(path=str(outside_find))).startswith("Error:")
     assert (await GrepTool(workspace=ws_dir, allowed_dir=ws_dir).execute(pattern="secret", path=str(outside_grep))).startswith("Error:")
 
-    # Workers preserve bound workspace scope
     scope_root = _case_dir(tmp_path, "scope")
     project = scope_root / "project"
     project.mkdir()
@@ -228,7 +217,6 @@ async def test_search_symlink_authorization_and_directory_replacement(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # find_files modified order uses only authorized link timestamps
     ts_case = _case_dir(tmp_path, "timestamps")
     workspace = _case_dir(ts_case, "workspace")
     for name, timestamp in (("target.txt", 20), ("z.txt", 20), ("other.txt", 10)):
@@ -250,7 +238,6 @@ async def test_search_symlink_authorization_and_directory_replacement(
     sparse = await find_tool.execute(sort="modified", glob="{alias,private}.txt", head_limit=0)
     assert sparse.splitlines() == ["alias.txt", "private.txt"]
 
-    # grep authorizes targets of links found during traversal (native & fallback)
     for native in (True, False):
         case_root = _case_dir(tmp_path, f"grep_link_native_{native}")
         ws = _case_dir(case_root, "workspace")
@@ -270,7 +257,6 @@ async def test_search_symlink_authorization_and_directory_replacement(
         assert "needle allowed" in grep_res, f"native={native}"
         assert "needle outside contents" not in grep_res, f"native={native}"
 
-    # grep discards results when unpinned directory is replaced during scan
     unpinned_root = _case_dir(tmp_path, "unpinned_replace")
     unpinned_ws = _case_dir(unpinned_root, "workspace").resolve()
     directory = unpinned_ws / "src"
@@ -308,7 +294,6 @@ async def test_native_dir_fd_handles_directory_replacement_and_cancellation(
 ) -> None:
     original_open = FileSearch._open_search_directory
 
-    # 1. find_files discards timestamps when open directory is replaced
     ts_root = _case_dir(tmp_path, "find_replace")
     workspace = _case_dir(ts_root, "workspace")
     parent = workspace / "parent"
@@ -344,7 +329,6 @@ async def test_native_dir_fd_handles_directory_replacement_and_cancellation(
         "stable.txt", "parent/src/a.txt", "parent/src/b.txt", "parent/src/c.txt", "parent/src/d.txt",
     ]
 
-    # 2. find_files modified cancellation closes directory handle
     cancel_root = _case_dir(tmp_path, "find_cancel")
     for i in range(4):
         (cancel_root / f"{i}.txt").write_text("ordinary\n", encoding="utf-8")
@@ -383,7 +367,6 @@ async def test_native_dir_fd_handles_directory_replacement_and_cancellation(
             resume.set()
     assert await asyncio.to_thread(closed.wait, 2)
 
-    # 3. grep discards partial results when a pinned directory moves
     grep_root = _case_dir(tmp_path, "grep_pinned")
     grep_ws = _case_dir(grep_root, "workspace").resolve()
     grep_dir = grep_ws / "src"
@@ -403,7 +386,6 @@ async def test_native_dir_fd_handles_directory_replacement_and_cancellation(
 
     with monkeypatch.context() as mp:
         mp.setattr(FileSearch, "_open_search_directory", replace_grep_dir_after_open)
-        # Even a page that stops early must not return the old directory's results.
         grep_res = await GrepTool(workspace=grep_ws, allowed_dir=grep_ws).execute(
             pattern="needle", head_limit=1,
         )
@@ -415,7 +397,6 @@ async def test_grep_exact_read_grant_cannot_expand_to_directory(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Static replacement before grep call
     static_root = _case_dir(tmp_path, "static")
     workspace = _case_dir(static_root, "workspace")
     grant = static_root / "history.jsonl"
@@ -430,7 +411,6 @@ async def test_grep_exact_read_grant_cannot_expand_to_directory(
     assert "outside allowed directory" in result
     assert "needle private" not in result
 
-    # TOCTOU replacement after grant check
     race_root = _case_dir(tmp_path, "race")
     race_ws = _case_dir(race_root, "workspace")
     race_grant = race_root / "history.jsonl"
@@ -461,7 +441,6 @@ async def test_search_workers_keep_event_loop_responsive_and_stop_on_cancellatio
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. find_files scan keeps event loop responsive
     resp_dir = _case_dir(tmp_path, "responsive")
     (resp_dir / "match.txt").write_text("ok\n", encoding="utf-8")
     find_tool = FindFilesTool(workspace=resp_dir, allowed_dir=resp_dir)
@@ -487,7 +466,6 @@ async def test_search_workers_keep_event_loop_responsive_and_stop_on_cancellatio
             release.set()
         assert await asyncio.wait_for(task, timeout=0.5) == "match.txt"
 
-    # 2. find_files cancellation stops worker scan
     cancel_find_dir = _case_dir(tmp_path, "cancel_find")
     cancel_find_tool = FindFilesTool(workspace=cancel_find_dir, allowed_dir=cancel_find_dir)
     find_started, find_stopped = threading.Event(), threading.Event()
@@ -509,7 +487,6 @@ async def test_search_workers_keep_event_loop_responsive_and_stop_on_cancellatio
             await asyncio.wait_for(task, timeout=0.2)
     assert await asyncio.to_thread(find_stopped.wait, 0.5)
 
-    # 3. grep scan yields and cancellation stops worker
     cancel_grep_dir = _case_dir(tmp_path, "cancel_grep")
     grep_tool = GrepTool(workspace=cancel_grep_dir)
     grep_started, grep_stopped = threading.Event(), threading.Event()
@@ -543,7 +520,6 @@ async def test_search_enforces_path_and_time_scan_budgets(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # find_files path budget counts directories for both path and modified sorts
     dirs_root = _case_dir(tmp_path, "find_path_budget")
     (dirs_root / "one").mkdir()
     (dirs_root / "two").mkdir()
@@ -555,7 +531,6 @@ async def test_search_enforces_path_and_time_scan_budgets(
             )
         assert result.startswith("Error: find_files scan exceeded 1 paths"), f"sort={sort}"
 
-    # find_files enforces time budget
     time_root = _case_dir(tmp_path, "find_time_budget")
     (time_root / "match.txt").write_text("ok\n", encoding="utf-8")
     with monkeypatch.context() as mp:
@@ -563,7 +538,6 @@ async def test_search_enforces_path_and_time_scan_budgets(
         result = await FindFilesTool(workspace=time_root, allowed_dir=time_root).execute(path=".")
     assert result.startswith("Error: find_files scan exceeded 0 seconds")
 
-    # grep enforces path and time budgets
     grep_root = _case_dir(tmp_path, "grep_budget")
     (grep_root / "source.txt").write_text("ordinary", encoding="utf-8")
     for budget, value in (("_MAX_SCAN_PATHS", 0), ("_MAX_SCAN_SECONDS", 0)):
@@ -575,7 +549,6 @@ async def test_search_enforces_path_and_time_scan_budgets(
 
 @pytest.mark.asyncio
 async def test_grep_content_filtering_and_schema(tmp_path: Path) -> None:
-    # Glob filter and explicit context
     glob_dir = _case_dir(tmp_path, "glob_ctx")
     (glob_dir / "src").mkdir()
     (glob_dir / "src" / "main.py").write_text("alpha\nbeta\nmatch_here\ngamma\n", encoding="utf-8")
@@ -590,7 +563,6 @@ async def test_grep_content_filtering_and_schema(tmp_path: Path) -> None:
     assert "  4| gamma" in result
     assert "README.md" not in result
 
-    # Default match context (5 lines before/after)
     default_ctx_dir = _case_dir(tmp_path, "default_ctx")
     (default_ctx_dir / "src").mkdir()
     (default_ctx_dir / "src" / "main.py").write_text(
@@ -608,7 +580,6 @@ async def test_grep_content_filtering_and_schema(tmp_path: Path) -> None:
     assert "  11| line 11" in result
     assert "line 12" not in result
 
-    # Case-insensitive and fixed-strings literal matching
     flags_dir = _case_dir(tmp_path, "flags")
     (flags_dir / "memory").mkdir()
     (flags_dir / "memory" / "HISTORY.md").write_text(
@@ -626,7 +597,6 @@ async def test_grep_content_filtering_and_schema(tmp_path: Path) -> None:
     assert "memory/HISTORY.md:1" in fixed_res
     assert "[2026-04-02 10:00] OAuth token rotated" in fixed_res
 
-    # Type filter limits files
     type_dir = _case_dir(tmp_path, "type_filter")
     (type_dir / "src").mkdir()
     (type_dir / "src" / "a.py").write_text("needle\n", encoding="utf-8")
@@ -636,7 +606,6 @@ async def test_grep_content_filtering_and_schema(tmp_path: Path) -> None:
     )
     assert type_res.splitlines() == ["src/a.py"]
 
-    # Schema is concise and hides internal limits
     schema_tool = GrepTool(workspace=tmp_path, allowed_dir=tmp_path)
     properties = schema_tool.parameters["properties"]
     assert len(schema_tool.description) < 150
@@ -647,7 +616,6 @@ async def test_grep_content_filtering_and_schema(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_grep_ranked_output_modes_and_counts(tmp_path: Path) -> None:
-    # files_with_matches returns unique paths ordered by mtime
     unique_dir = _case_dir(tmp_path, "unique")
     (unique_dir / "src").mkdir()
     a = unique_dir / "src" / "a.py"
@@ -661,7 +629,6 @@ async def test_grep_ranked_output_modes_and_counts(tmp_path: Path) -> None:
     )
     assert result.splitlines() == ["src/b.py", "src/a.py"]
 
-    # Ranked modes preserve order and totals when paging
     ranked_dir = _case_dir(tmp_path, "ranked")
     (ranked_dir / "src").mkdir()
     for name, mtime, matches in (("c.py", 2, 3), ("b.py", 2, 2), ("a.py", 1, 1)):
@@ -680,7 +647,6 @@ async def test_grep_ranked_output_modes_and_counts(tmp_path: Path) -> None:
             *(["(total matches: 6 in 3 files)"] if mode == "count" else []),
         ], f"mode={mode}"
 
-    # Count mode reports per-file counts and totals
     count_dir = _case_dir(tmp_path, "counts")
     (count_dir / "logs").mkdir()
     (count_dir / "logs" / "one.log").write_text("warn\nok\nwarn\n", encoding="utf-8")
@@ -692,7 +658,6 @@ async def test_grep_ranked_output_modes_and_counts(tmp_path: Path) -> None:
     assert "logs/two.log: 1" in count_res
     assert "total matches: 3 in 2 files" in count_res
 
-    # files_with_matches respects max_results alias
     max_dir = _case_dir(tmp_path, "max_results")
     (max_dir / "src").mkdir()
     for idx, name in enumerate(("a.py", "b.py", "c.py"), start=1):
@@ -711,7 +676,6 @@ async def test_grep_context_merging_long_lines_and_size_pagination(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. Oversized matching line remains visible and within result char budget
     huge_dir = _case_dir(tmp_path, "huge_line")
     (huge_dir / "huge-line.txt").write_text("x" * 130_000 + "needle" + "y" * 10_000, encoding="utf-8")
     res = await GrepTool(workspace=huge_dir, allowed_dir=huge_dir).execute(
@@ -722,7 +686,6 @@ async def test_grep_context_merging_long_lines_and_size_pagination(
     assert "No matches found" not in res
     assert len(res) < GrepTool._MAX_RESULT_CHARS
 
-    # 2. Marks a long line already present as context
     long_ctx_dir = _case_dir(tmp_path, "long_ctx")
     (long_ctx_dir / "source.txt").write_text(
         "needle first\n" + "x" * 3000 + "needle late" + "y" * 1000, encoding="utf-8",
@@ -733,7 +696,6 @@ async def test_grep_context_merging_long_lines_and_size_pagination(
     assert res.count("source.txt:") == 1
     assert len(res) < 2100
 
-    # 3. Size limit returns a resumable offset
     resume_dir = _case_dir(tmp_path, "resumable")
     content = "\n".join(f"needle-{line}-" + "x" * 80 for line in range(1, 11))
     (resume_dir / "many.txt").write_text(content, encoding="utf-8")
@@ -757,7 +719,6 @@ async def test_grep_context_merging_long_lines_and_size_pagination(
     assert second_headers
     assert first_headers.isdisjoint(second_headers)
 
-    # 4. Merges context and pages by matches
     merge_dir = _case_dir(tmp_path, "merge")
     (merge_dir / "source.txt").write_text(
         "before\nneedle one\nneedle two\nneedle three\nafter\n", encoding="utf-8",
@@ -774,7 +735,6 @@ async def test_grep_context_merging_long_lines_and_size_pagination(
     assert re.findall(r"^> (\d+)\|", second_merge, re.M) == ["4"]
     assert "to continue" not in second_merge
 
-    # 5. Size pages do not lose merged matches
     size_merge_dir = _case_dir(tmp_path, "size_merge")
     (size_merge_dir / "source.txt").write_text(
         "\n".join(f"needle {n} " + "x" * 50 for n in range(30)), encoding="utf-8",
@@ -795,7 +755,6 @@ async def test_grep_context_merging_long_lines_and_size_pagination(
             offset = next_offset
     assert seen == [str(n) for n in range(1, 31)]
 
-    # 6. Large first context still advances
     large_first_dir = _case_dir(tmp_path, "large_first")
     (large_first_dir / "source.txt").write_text("x" * 1000 + "\nneedle\n" + "x" * 1000, encoding="utf-8")
     with monkeypatch.context() as mp:
@@ -805,7 +764,6 @@ async def test_grep_context_merging_long_lines_and_size_pagination(
     assert "use offset=1 to continue" in large_res
     assert "No matches" not in large_res
 
-    # 7. Context page counts matches across files
     multi_dir = _case_dir(tmp_path, "multi_file")
     (multi_dir / "a.txt").write_text("needle a1\nneedle a2\n", encoding="utf-8")
     (multi_dir / "b.txt").write_text("needle b1\nneedle b2\n", encoding="utf-8")
@@ -825,7 +783,6 @@ async def test_search_path_pagination_and_json_integer_arguments(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Path pages respect size limit and continue across find_files, files_with_matches, count
     pages_dir = _case_dir(tmp_path, "path_pages")
     for n in range(20):
         target = pages_dir / (f"file-{n:02}-" + "x" * 50 + ".txt")
@@ -850,7 +807,6 @@ async def test_search_path_pagination_and_json_integer_arguments(
                 offset = int(continuation[1])
         assert seen == expected_names, f"mode={mode}"
 
-    # JSON integer floats accepted for pagination and context arguments
     json_dir = _case_dir(tmp_path, "json_ints")
     for name in ("a.txt", "b.txt", "c.txt"):
         (json_dir / name).write_text("before\nneedle\nafter\n", encoding="utf-8")
@@ -888,7 +844,6 @@ async def test_grep_binary_and_file_size_limits(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Skipped binary and large files reporting
     skip_dir = _case_dir(tmp_path, "skip_report")
     (skip_dir / "binary.bin").write_bytes(b"\x00\x01\x02")
     (skip_dir / "large.txt").write_text("x" * 20, encoding="utf-8")
@@ -901,7 +856,6 @@ async def test_grep_binary_and_file_size_limits(
     assert "skipped 1 binary/unreadable files" in result
     assert "skipped 1 large files" in result
 
-    # Keeps read limit when an open file grows during read
     open_regular_file = file_execution._open_regular_file
     for exceeds_limit in (False, True):
         grow_dir = _case_dir(tmp_path, f"grow_{exceeds_limit}")
@@ -927,7 +881,6 @@ async def test_grep_binary_and_file_size_limits(
         else:
             assert grow_res == "growing.log"
 
-    # Explicit file gets a larger bounded limit than directory traversal
     explicit_dir = _case_dir(tmp_path, "explicit_limit")
     large_file = explicit_dir / "history.jsonl"
     large_file.write_text("needle\n" + "x" * 20, encoding="utf-8")
@@ -959,7 +912,6 @@ async def test_grep_document_formats_and_locators(
     from nanobot.utils import document as document_utils
     from nanobot.utils.document import DocumentLineSource, LocatedDocumentLine
 
-    # XLSX with various declared dimensions (including understated ranges)
     for declared_dimension in ("A1:B2", "A1:A1", "A1:A2", "A1:B1"):
         xlsx_dir = _case_dir(tmp_path, f"xlsx_{declared_dimension.replace(':', '_')}")
         with monkeypatch.context() as mp:
@@ -996,7 +948,6 @@ async def test_grep_document_formats_and_locators(
         assert "sheet='People',row=2,cell=B2" in result
         assert "Ada\tEngineer" in result
 
-    # XLSX beyond attachment preview limit
     long_xlsx_dir = _case_dir(tmp_path, "xlsx_long")
     long_wb_path = long_xlsx_dir / "long.xlsx"
     long_wb = Workbook()
@@ -1016,7 +967,6 @@ async def test_grep_document_formats_and_locators(
     assert "sheet='Data',row=20,cell=A20" in long_res
     assert "No matches found" not in long_res
 
-    # DOCX paragraph locator
     docx_dir = _case_dir(tmp_path, "docx")
     document_path = docx_dir / "notes.docx"
     document = Document()
@@ -1029,7 +979,6 @@ async def test_grep_document_formats_and_locators(
     assert "notes.docx:3 [paragraph=2]" in docx_res
     assert "late needle" in docx_res
 
-    # PPTX slide locator
     pptx_dir = _case_dir(tmp_path, "pptx")
     presentation_path = pptx_dir / "deck.pptx"
     presentation = Presentation()
@@ -1043,7 +992,6 @@ async def test_grep_document_formats_and_locators(
     assert "deck.pptx:2 [slide=1,line=1]" in pptx_res
     assert "slide needle" in pptx_res
 
-    # PDF page locator and invalid page ranges
     pdf_dir = _case_dir(tmp_path, "pdf")
     pdf_path = pdf_dir / "notes.pdf"
     pdf_doc = fitz.open()
@@ -1069,7 +1017,6 @@ async def test_grep_document_formats_and_locators(
         "use a page number or range within 1-1."
     )
 
-    # Document stream closes cleanly and preserves locators across output modes
     stream_dir = _case_dir(tmp_path, "doc_stream")
     (stream_dir / "source.pdf").write_bytes(b"placeholder")
     for mode in ("content", "count", "files_with_matches"):
@@ -1144,7 +1091,6 @@ async def test_agent_loop_search_registration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     for use_rg in (True, False):
-        # AgentLoop registers rg or find_files + grep
         loop_dir = _case_dir(tmp_path, f"loop_rg_{use_rg}")
         with monkeypatch.context() as mp:
             mp.setattr("nanobot.agent.tools.rg.RgTool.enabled", lambda ctx, _flag=use_rg: _flag)

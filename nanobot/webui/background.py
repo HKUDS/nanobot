@@ -1,4 +1,3 @@
-"""Instance-wide, sanitized WebUI background image."""
 from __future__ import annotations
 
 import io
@@ -17,7 +16,6 @@ FORMATS = {"image/png": "PNG", "image/jpeg": "JPEG", "image/webp": "WEBP"}
 
 
 def save_background(directory: Path, source: Path | bytes, mime: str) -> None:
-    """Decode and re-encode a bounded static raster before atomic replacement."""
     if mime not in FORMATS or (source.stat().st_size if isinstance(source, Path) else len(source)) > MAX_BYTES:
         raise ValueError("Unsupported or oversized background")
     image_source = source if isinstance(source, Path) else io.BytesIO(source)
@@ -54,7 +52,6 @@ def _valid_veil(veil: object) -> TypeGuard[int]:
 
 
 def load_background_style(directory: Path) -> dict[str, int]:
-    """Read current or legacy instance style, defaulting invalid fields."""
     default = {"blur": 5, "veil": 88}
     try:
         value = json.loads((directory / "background-style").read_text(encoding="utf-8"))
@@ -71,7 +68,6 @@ def load_background_style(directory: Path) -> dict[str, int]:
 
 
 def save_background_style(directory: Path, blur: object, veil: object) -> None:
-    """Validate both values before atomically replacing the instance setting."""
     if not _valid_blur(blur) or not _valid_veil(veil):
         raise ValueError("Invalid background style")
     data = json.dumps({"blur": blur, "veil": veil}, separators=(",", ":")).encode("ascii")

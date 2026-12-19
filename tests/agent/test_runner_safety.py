@@ -14,14 +14,6 @@ from nanobot.providers.base import LLMResponse, ToolCallRequest
 _MAX_TOOL_RESULT_CHARS = AgentDefaults().max_tool_result_chars
 
 async def test_runner_does_not_abort_on_workspace_violation_anymore():
-    """v2 behavior: workspace-bound rejections are *soft* tool errors.
-
-    Previously (PR #3493) any workspace boundary error became a fatal
-    RuntimeError that aborted the turn. That silently killed legitimate
-    workspace commands once the heuristic guard misfired (#3599 #3605), so
-    we now hand the error back to the LLM as a recoverable tool result and
-    rely on ``repeated_workspace_violation_error`` to throttle bypass loops.
-    """
     provider = MagicMock()
     provider.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(
@@ -124,13 +116,6 @@ async def test_runner_returns_non_retryable_hint_on_ssrf_violation():
 
 @pytest.mark.asyncio
 async def test_runner_lets_llm_recover_from_shell_guard_path_outside():
-    """Reporter scenario for #3599 / #3605 -- guard hit, agent recovers.
-
-    The shell `_guard_command` heuristic fires on `2>/dev/null`-style
-    redirects and other shell idioms. Before v2 that abort'd the whole
-    turn (silent hang on Telegram per #3605); now the LLM gets the soft
-    error back and can finalize on the next iteration.
-    """
     provider = MagicMock()
     captured_second_call: list[dict] = []
 
@@ -192,13 +177,6 @@ async def test_runner_lets_llm_recover_from_shell_guard_path_outside():
 
 @pytest.mark.asyncio
 async def test_runner_throttles_repeated_workspace_bypass_attempts():
-    """#3493 motivation: stop the LLM bypass loop without aborting the turn.
-
-    LLM keeps switching tools (read_file -> exec cat -> python -c open(...))
-    against the same outside path. After the soft retry budget is exhausted
-    the runner replaces the tool result with a hard "stop trying" message
-    so the model finally gives up and surfaces the boundary to the user.
-    """
     bypass_attempts = [
         ToolCallRequest(
             id=f"a{i}", name="exec",

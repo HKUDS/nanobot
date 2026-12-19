@@ -108,8 +108,6 @@ async def _encode_payload(payload: Mapping[str, object]) -> str:
 
 
 class WebUIOutboundTransport(Protocol):
-    """Snapshot recipients and enqueue already projected public JSON frames."""
-
     def webui_recipients(self, audience: WebUIAudience) -> tuple[ServerConnection, ...]: ...
 
     async def webui_send_raw(
@@ -119,8 +117,6 @@ class WebUIOutboundTransport(Protocol):
 
 @dataclass
 class _StreamBuffer:
-    """Text and its first wire sequence share the same continuation/reset lifetime."""
-
     chunks: list[str] = field(default_factory=list)
     from_seq: int | None = None
     last_delta: Mapping[str, Any] | None = None
@@ -128,7 +124,6 @@ class _StreamBuffer:
     def observe(self, event: Mapping[str, Any]) -> None:
         if self.from_seq is None:
             self.from_seq = event.get("turn_seq")
-        # A merge_next end keeps the chunks, but history already owns that prefix.
         self.last_delta = event if event["event"] in {"delta", "reasoning_delta"} else None
 
     def snapshot(self) -> dict[str, Any]:
@@ -136,8 +131,6 @@ class _StreamBuffer:
 
 
 class WebUIOutboundDelivery:
-    """Keep presentation, history and delivery-turn policy out of socket writers."""
-
     def __init__(
         self,
         transport: WebUIOutboundTransport,
@@ -209,7 +202,6 @@ class WebUIOutboundDelivery:
         return channel_session_key(chat_id) is None and self._temporary_chats.should_persist_transcript(chat_id)
 
     def discard(self, chat_id: str, *, complete: bool = False) -> None:
-        """Forget unclosed streams when a turn ends or its chat is discarded."""
         if not complete or self._persists_transcript(chat_id):
             self._context_graph.discard(chat_id)
         for buffers in (self._stream_text_buffers, self._reasoning_text_buffers):
@@ -218,7 +210,6 @@ class WebUIOutboundDelivery:
                     buffers.pop(key, None)
 
     async def resume_streams(self, connection: ServerConnection, chat_id: str) -> None:
-        """Queue cumulative text only for the attaching tab, before subsequent deltas."""
         async with self.history_lock(chat_id):
             streams = [
                 stream for buffers in (self._stream_text_buffers, self._reasoning_text_buffers)
@@ -335,7 +326,6 @@ class WebUIOutboundDelivery:
         await flush()
 
     def history_lock(self, chat_id: str) -> asyncio.Lock:
-        """Serialize a delivery (including live buffers and wire enqueue) with replacement."""
         lock = self._history_locks.get(chat_id)
         if lock is None:
             lock = self._history_locks[chat_id] = asyncio.Lock()
@@ -359,13 +349,10 @@ class WebUIOutboundDelivery:
         return not isinstance(generation, str) or await self._is_current(key, generation)
 
     async def deliver(self, messages: Sequence[OutboundMessage]) -> None:
-        # can_batch_send guarantees the same destination, turn and generation.
         msg = messages[0]
         async with self.history_lock(msg.chat_id):
             current = await self._current_delivery(msg)
             if isinstance(msg.event, GoalStatusEvent) and msg.event.status == "idle":
-                # Retire this run's owner even when its display destination was replaced.
-                # The owner token cannot clear the replacement's run.
                 owner = msg.metadata.get(WEBSOCKET_TURN_OWNER_METADATA_KEY)
                 if isinstance(owner, str):
                     clear_websocket_turn_if_current(msg.chat_id, owner, preserve_persistence_failure=current)
@@ -527,7 +514,6 @@ class WebUIOutboundDelivery:
             include_source=include_source,
         )
         if notification_id is not None:
-            # This is the entire notification turn; no turn_end will retire a counter.
             event.update(turn_id=notification_id, turn_phase=phase, turn_seq=1)
         if (
             (metadata or {}).get(WEBUI_RESTART_CONTROL_METADATA_KEY) is True
@@ -539,16 +525,12 @@ class WebUIOutboundDelivery:
         if "media_urls" in record:
             record["media_urls"] = [{k: v for k, v in item.items() if k != "document"} for item in record["media_urls"]]
         if (metadata or {}).get(INBOUND_META_TRIGGER_CONTROL) is True:
-            # The idle worker emits a completion; the inline (busy) path does not.
             if phase == "complete" and event.get("outcome", "completed") == "completed":
                 return True
-            # Successful receipts bypass history. Retained diagnostics need a
-            # visible replay identity, not the hidden live request correlation.
             turn_id = record.get("turn_id")
             if isinstance(turn_id, str):
                 record["turn_id"] = "trigger:" + turn_id.removeprefix(WEBUI_SYSTEM_COMMAND_TURN_PREFIX)
         if deferred_receipt:
-            # Let channel delivery retry storage failures with the original generation, before fanout.
             return await self._transcripts.append_many(chat_id, [record], metadata=metadata, raise_storage_errors=True)
         persisted = await self._transcripts.append(chat_id, record, metadata=metadata)
         return self._retain_turn_on_transcript_failure(
@@ -600,7 +582,6 @@ class WebUIOutboundDelivery:
 
     async def _message_payload(self, msg: OutboundMessage, progress: ProgressEvent | None) -> dict[str, Any]:
         text = msg.content
-        # Help lists literal command syntax; other command receipts can contain Markdown.
         literal = msg.metadata.get(INBOUND_META_USER_SHELL) is True or (
             isinstance(msg.event, CommandResultEvent) and msg.event.command == "/help"
         )
@@ -714,7 +695,6 @@ class WebUIOutboundDelivery:
             )
             if delta:
                 buffered.chunks.append(delta)
-            # Persist source Markdown so a restarted gateway can sign the images again.
             completed_text = "".join(buffered.chunks)
             rewritten = await self._rewrite_markdown_images(completed_text)
             if delta or rewritten != completed_text:
@@ -766,8 +746,6 @@ class WebUIOutboundDelivery:
             )
             clear_websocket_turn_if_current(chat_id, turn_owner, preserve_persistence_failure=not persisted)
             self.discard(chat_id, complete=True)
-            # Include connections that may have seen this owner as live while
-            # the terminal write was pending.
             recipients = self._transport.webui_recipients(audience)
         await self._fanout(recipients, body, label=f" {body['event']} ")
 

@@ -1,5 +1,3 @@
-"""Bounded, explicit checks of saved shell sandbox settings, without a model."""
-
 from __future__ import annotations
 
 import asyncio
@@ -75,8 +73,6 @@ async def check_sandbox(config: ExecToolConfig, workspace: Path) -> SandboxCheck
     config, result = await asyncio.to_thread(_prepare_settings, config, workspace)
     if result["state"] != "unchecked":
         return result
-    # Use synthetic files only. Never run startup/login profiles or an arbitrary
-    # user-provided test command. This is a basic probe, not a full security audit.
     with tempfile.TemporaryDirectory(prefix="nanobot-sandbox-check-") as directory:
         root = Path(directory).resolve()
         project = root / "workspace"
@@ -86,8 +82,6 @@ async def check_sandbox(config: ExecToolConfig, workspace: Path) -> SandboxCheck
         script = (
             "printf checked > inside && "
             f"! test -r {shlex.quote(str(canary))} && "
-            # bwrap may allow writing a new file in its private tmpfs at the
-            # same path. What must stay unchanged is the host-side canary.
             f"(printf changed > {shlex.quote(str(canary))} || true)"
         )
         try:

@@ -1,5 +1,3 @@
-"""Explicit, bounded model reply probe for configuration verification."""
-
 from __future__ import annotations
 
 import asyncio
@@ -16,7 +14,6 @@ from nanobot.providers.factory import make_provider
 
 
 async def probe_model_reply(config: Config, payload: dict[str, Any]) -> dict[str, Any]:
-    """Send one short tool-free prompt to a saved preset or explicit provider+model."""
     preset_name = payload.get("preset_name")
     if preset_name is not None:
         if not isinstance(preset_name, str) or preset_name not in config.model_presets:
@@ -48,8 +45,6 @@ async def probe_model_reply(config: Config, payload: dict[str, Any]) -> dict[str
                 reasoning_effort=preset.reasoning_effort,
             )
     except Exception as exc:
-        # Provider exceptions can contain request headers or response bodies. Return
-        # only structured categories, never raw upstream errors to the client.
         status = getattr(exc, "status_code", None)
         if isinstance(exc, httpx.HTTPStatusError):
             status = exc.response.status_code

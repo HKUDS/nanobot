@@ -52,10 +52,8 @@ def _make_loop(tmp_path, hooks=None, hook_factories=None):
 
 @pytest.mark.asyncio
 async def test_composite_async_fanout_and_error_isolation():
-    # 1. Base hook emit_reasoning is a no-op
     assert await AgentHook().emit_reasoning("should not raise") is None
 
-    # 2. Composite fans out before_iteration in order with context
     iter_calls: list[str] = []
 
     class H1(AgentHook):
@@ -69,7 +67,6 @@ async def test_composite_async_fanout_and_error_isolation():
     await CompositeHook([H1(), H2()]).before_iteration(_ctx())
     assert iter_calls == ["A:0", "B:0"]
 
-    # 3. Composite fans out all async hook methods across multiple hooks
     events: list[str] = []
 
     class RecordingHook(AgentHook):
@@ -151,7 +148,6 @@ async def test_composite_async_fanout_and_error_isolation():
         "on_finally", "on_finally",
     ]
 
-    # 4. Composite isolates errors across all async hook methods so subsequent hooks still run
     iso_calls: list[str] = []
 
     class Bad(AgentHook):
@@ -275,7 +271,6 @@ async def test_composite_async_fanout_and_error_isolation():
 
 @pytest.mark.asyncio
 async def test_composite_finalize_streaming_run_hooks_and_nesting():
-    # 1. finalize_content passthrough for None and chaining order
     assert CompositeHook([AgentHook()]).finalize_content(_ctx(), None) is None
 
     steps: list[str] = []
@@ -293,7 +288,6 @@ async def test_composite_finalize_streaming_run_hooks_and_nesting():
     assert CompositeHook([UpperHook(), ExclaimHook()]).finalize_content(_ctx(), "hi") == "HI!"
     assert steps == ["H1:hi", "H2:HI"]
 
-    # 2. wants_streaming (any true, all false, empty)
     class NoStream(AgentHook):
         def wants_streaming(self):
             return False
@@ -306,7 +300,6 @@ async def test_composite_finalize_streaming_run_hooks_and_nesting():
     assert CompositeHook([AgentHook(), AgentHook()]).wants_streaming() is False
     assert CompositeHook([]).wants_streaming() is False
 
-    # 3. has_run_hooks detection on builtins and nested composites
     assert AgentHook().has_run_hooks() is False
     progress = AgentProgressHook()
     assert progress.has_run_hooks() is False
@@ -315,7 +308,6 @@ async def test_composite_finalize_streaming_run_hooks_and_nesting():
     assert CompositeHook([AgentHook(), CompositeHook([progress])]).has_run_hooks() is False
     assert CompositeHook([progress, CompositeHook([SDKCaptureHook()])]).has_run_hooks() is True
 
-    # 4. Empty composite is a safe no-op for all methods
     empty = CompositeHook([])
     assert empty.has_run_hooks() is False
     ctx = _ctx()
@@ -334,7 +326,6 @@ async def test_composite_finalize_streaming_run_hooks_and_nesting():
     await empty.on_finally(run_ctx)
     assert empty.finalize_content(ctx, "test") == "test"
 
-    # 5. Legacy hook without super().__init__ and nested CompositeHook wrapping
     nested_calls: list[str] = []
 
     class LegacyHook(AgentHook):
@@ -356,7 +347,6 @@ async def test_composite_finalize_streaming_run_hooks_and_nesting():
 async def test_agent_loop_extra_hooks_and_turn_factories(tmp_path):
     from nanobot.providers.base import LLMResponse
 
-    # 1. Extra hook receives run and iteration lifecycle calls
     ws1 = tmp_path / "extra"
     ws1.mkdir()
     events: list[str] = []
@@ -390,7 +380,6 @@ async def test_agent_loop_extra_hooks_and_turn_factories(tmp_path):
     assert "after_iter:0" in events
     assert "after_run:completed" in events
 
-    # 2. Registered and per-turn hook factories receive full AgentTurnHookContext
     ws2 = tmp_path / "factories"
     ws2.mkdir()
     captured: list[tuple[str, AgentTurnHookContext]] = []
@@ -451,7 +440,6 @@ async def test_agent_loop_extra_hooks_and_turn_factories(tmp_path):
 async def test_agent_loop_hook_error_isolation_propagation_and_default(tmp_path):
     from nanobot.providers.base import LLMResponse, ToolCallRequest
 
-    # 1. Broken extra hook is isolated so turn completes
     ws1 = tmp_path / "isolated"
     ws1.mkdir()
 
@@ -470,7 +458,6 @@ async def test_agent_loop_hook_error_isolation_propagation_and_default(tmp_path)
     )
     assert res1.final_content == "still works"
 
-    # 2. Extra hooks do not swallow loop progress hook errors
     ws2 = tmp_path / "propagate"
     ws2.mkdir()
     loop2 = _make_loop(ws2, hooks=[AgentHook()])
@@ -492,7 +479,6 @@ async def test_agent_loop_hook_error_isolation_propagation_and_default(tmp_path)
             events=output_events(on_progress=bad_progress),
         )
 
-    # 3. No hooks backward compatibility with max_tool_iterations
     ws3 = tmp_path / "no_hooks"
     ws3.mkdir()
     loop3 = _make_loop(ws3)

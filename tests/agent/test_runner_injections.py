@@ -18,7 +18,6 @@ _MAX_TOOL_RESULT_CHARS = AgentDefaults().max_tool_result_chars
 
 
 def _make_injection_callback(queue: asyncio.Queue):
-    """Return an async callback that drains *queue* into a list of dicts."""
     async def inject_cb():
         items = []
         while not queue.empty():
@@ -67,10 +66,8 @@ async def test_drain_injections_normalization_filtering_and_error_handling():
             injection_callback=cb,
         )
 
-    # No callback returns empty
     assert await runner._drain_injections(_spec(None)) == []
 
-    # Keeps entire callback snapshot without truncating
     async def cb_snapshot():
         return [{"role": "user", "content": f"msg{i}"} for i in range(8)]
 
@@ -78,7 +75,6 @@ async def test_drain_injections_normalization_filtering_and_error_handling():
         {"role": "user", "content": f"msg{i}"} for i in range(8)
     ]
 
-    # Filters empty/non-user dict payloads while keeping valid string & multimodal content
     multimodal = [{"type": "image_url", "image_url": {"url": "data:image/png;base64,abc"}}]
 
     async def cb_dicts():
@@ -96,7 +92,6 @@ async def test_drain_injections_normalization_filtering_and_error_handling():
         {"role": "user", "content": multimodal},
     ]
 
-    # Handles callback exceptions cleanly
     async def cb_boom():
         raise RuntimeError("boom")
 
@@ -108,7 +103,6 @@ async def test_checkpoint1_and_terminal_wait_ordering():
     from nanobot.agent.runner import AgentRunner
     from nanobot.bus.events import InboundMessage
 
-    # Checkpoint 1 injects follow-up immediately after tool execution
     cp1_provider = MagicMock()
     cp1_calls = {"n": 0}
     cp1_captured = []
@@ -154,7 +148,6 @@ async def test_checkpoint1_and_terminal_wait_ordering():
     ]
     assert len(injected) == 1
 
-    # Terminal wait does not block the next iteration after tool calls
     term_provider = MagicMock()
     second_request_started = asyncio.Event()
     allow_final_response = asyncio.Event()
@@ -214,7 +207,6 @@ async def test_checkpoint1_and_terminal_wait_ordering():
     assert term_result.had_injections is True
     assert term_result.final_content == "combined final answer"
 
-    # Goal continuation precedes terminal wait
     goal_provider = MagicMock()
     goal_provider.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(content="goal checkpoint", tool_calls=[]),
@@ -260,7 +252,6 @@ async def test_checkpoint2_resuming_stream_history_and_uncapped_cycles():
     tools = MagicMock()
     tools.get_definitions.return_value = []
 
-    # Default had_injections is False without injections
     noop_provider = MagicMock()
     noop_provider.chat_stream_with_retry = AsyncMock(
         return_value=LLMResponse(content="done", tool_calls=[], usage=None)
@@ -275,7 +266,6 @@ async def test_checkpoint2_resuming_stream_history_and_uncapped_cycles():
     ))
     assert noop_result.had_injections is False
 
-    # Checkpoint 2 injects after final response with resuming stream and preserves history
     cp2_provider = MagicMock()
     cp2_calls = {"n": 0}
     cp2_captured = []
@@ -328,7 +318,6 @@ async def test_checkpoint2_resuming_stream_history_and_uncapped_cycles():
         {"role": "assistant", "content": "second answer", "_meta": {"response_input_ids": []}},
     ]
 
-    # Injection cycles are not stopped by an arbitrary cap
     cap_provider = MagicMock()
     cap_calls = {"n": 0}
     cap_queue: asyncio.Queue = asyncio.Queue()
@@ -364,7 +353,6 @@ async def test_length_recovery_chain_and_truncated_followup_iteration_budget():
     tools = MagicMock()
     tools.get_definitions.return_value = []
 
-    # Injected follow-up starts a fresh length recovery chain
     chain_provider = MagicMock()
     responses = [
         LLMResponse(content="first-1 ", finish_reason="length"),
@@ -400,7 +388,6 @@ async def test_length_recovery_chain_and_truncated_followup_iteration_budget():
     assert chain_result.final_content == "follow-up answer"
     assert chain_calls == 6
 
-    # Truncated answer follow-up requires remaining iteration budget
     for max_iterations in (1, 3):
         provider = MagicMock()
         queue: asyncio.Queue = asyncio.Queue()
@@ -461,7 +448,6 @@ async def test_loop_injected_followups_preserve_media_and_runtime_context(tmp_pa
         wrap_runtime_context_lines,
     )
 
-    # 1. Image media preserved on injected follow-up
     media_dir = tmp_path / "media"
     media_dir.mkdir()
     image_path = media_dir / "followup.png"
@@ -513,7 +499,6 @@ async def test_loop_injected_followups_preserve_media_and_runtime_context(tmp_pa
     finally:
         await media_loop.aclose()
 
-    # 2. Pending injections each resolve their own runtime context
     ctx_dir = tmp_path / "runtime_ctx"
     ctx_dir.mkdir()
     ctx_provider = MagicMock(aclose=AsyncMock())
@@ -624,7 +609,6 @@ async def test_injected_message_merging_and_marker_preservation():
     )
     from nanobot.session.recovery import PENDING_FOLLOWUP_ID_KEY
 
-    # Model request merges adjacent injected user messages without losing media or mutating history
     provider = MagicMock()
     call_count = {"n": 0}
     captured_messages = []
@@ -687,7 +671,6 @@ async def test_injected_message_merging_and_marker_preservation():
         "and answer briefly",
     ]
 
-    # Recovery follow-ups remain separate when appended
     recovery_messages = [{"role": "user", "content": "first", PENDING_FOLLOWUP_ID_KEY: "one"}]
     AgentRunner._append_injected_messages(
         recovery_messages,
@@ -696,7 +679,6 @@ async def test_injected_message_merging_and_marker_preservation():
     assert [message["content"] for message in recovery_messages] == ["first", "second"]
     assert [message[PENDING_FOLLOWUP_ID_KEY] for message in recovery_messages] == ["one", "two"]
 
-    # Merging adjacent user messages for the model preserves runtime context markers with media
     first_visible = [
         {"type": "text", "text": "first"},
         {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA=="}},
@@ -742,7 +724,6 @@ async def test_injected_message_merging_and_marker_preservation():
 async def test_inbound_routing_to_pending_queue_admission_and_system_route(tmp_path):
     from nanobot.bus.events import InboundMessage
 
-    # 1. Follow-up routed to pending queue for active session
     dir_followup = tmp_path / "followup"
     dir_followup.mkdir()
     loop1 = _make_loop(dir_followup)
@@ -762,7 +743,6 @@ async def test_inbound_routing_to_pending_queue_admission_and_system_route(tmp_p
     assert queued_msg.content == "follow-up"
     assert queued_msg.session_key == "discord:c"
 
-    # 2. Websocket follow-up is admitted before queuing for recovery
     dir_admit = tmp_path / "admission"
     dir_admit.mkdir()
     pending2 = SessionInbox(maxsize=20)
@@ -785,7 +765,6 @@ async def test_inbound_routing_to_pending_queue_admission_and_system_route(tmp_p
     finally:
         await loop2.aclose()
 
-    # 3. Mid-turn system message routes directly to pending queue without invoking route_policy
     dir_sys = tmp_path / "system_midturn"
     dir_sys.mkdir()
     loop3 = _make_loop(dir_sys)
@@ -819,7 +798,6 @@ async def test_pending_queue_snapshot_batching_and_conversion_isolation(tmp_path
     from nanobot.bus.events import InboundMessage
     from nanobot.bus.queue import MessageBus
 
-    # 1. Pending queue batches full snapshot before first model call
     batch_dir = tmp_path / "batch"
     batch_dir.mkdir()
     batch_provider = MagicMock(aclose=AsyncMock())
@@ -873,7 +851,6 @@ async def test_pending_queue_snapshot_batching_and_conversion_isolation(tmp_path
     finally:
         await batch_loop.aclose()
 
-    # 2. Snapshot excludes messages arriving mid-conversion and delivers them in the next call
     conv_dir = tmp_path / "conversion"
     conv_dir.mkdir()
     conv_provider = MagicMock(aclose=AsyncMock())
@@ -930,7 +907,6 @@ async def test_pending_snapshot_rollback_and_persistent_conversion_errors(tmp_pa
     from nanobot.bus.queue import MessageBus
     from nanobot.bus.runtime_events import TurnCompleted
 
-    # 1. Snapshot rolls back ahead of later arrivals on transient error or cancellation
     for cancel_conversion in (False, True):
         case_dir = tmp_path / f"rollback_{cancel_conversion}"
         case_dir.mkdir()
@@ -982,7 +958,6 @@ async def test_pending_snapshot_rollback_and_persistent_conversion_errors(tmp_pa
         finally:
             await loop.aclose()
 
-    # 2. Persistent conversion error fails only the bad message and keeps later inputs
     persist_dir = tmp_path / "persistent"
     persist_dir.mkdir()
     persist_provider = MagicMock(aclose=AsyncMock())
@@ -1035,7 +1010,6 @@ async def test_session_inbox_worker_ordering_leftovers_and_burst_logging(tmp_pat
     from nanobot.bus.queue import MessageBus
     from nanobot.session.manager import SessionPolicy
 
-    # 1. Session inbox is installed before worker start, preserving order across 40 follow-ups
     install_dir = tmp_path / "install"
     install_dir.mkdir()
     loop1 = _make_loop(install_dir)
@@ -1087,7 +1061,6 @@ async def test_session_inbox_worker_ordering_leftovers_and_burst_logging(tmp_pat
             await loop1.aclose()
     assert processed == ["initial", *followups]
 
-    # 2. Busy session burst reaches next model call as one ordered batch (both log_content modes)
     for log_content in (True, False):
         burst_dir = tmp_path / f"burst_{log_content}"
         burst_dir.mkdir()
@@ -1176,7 +1149,6 @@ async def test_session_inbox_worker_ordering_leftovers_and_burst_logging(tmp_pat
         finally:
             logger.remove(sink)
 
-    # 3. Session worker processes leftovers directly without republishing to bus
     leftover_dir = tmp_path / "leftovers"
     leftover_dir.mkdir()
     loop3 = _make_loop(leftover_dir)
@@ -1211,7 +1183,6 @@ async def test_injection_recovery_on_tool_llm_empty_and_uncapped_errors():
     from nanobot.bus.runtime_events import TurnCompleted
     from nanobot.providers.base import LLMProvider
 
-    # 1. Drain injections after recoverable tool error
     tool_provider = MagicMock()
     tool_calls = {"n": 0}
 
@@ -1252,7 +1223,6 @@ async def test_injection_recovery_on_tool_llm_empty_and_uncapped_errors():
         if m.get("role") == "user" and m.get("content") == "follow-up after error"
     ]) == 1
 
-    # 2. Drain injections on LLM error with transcript builder
     err_provider = MagicMock()
     err_calls = {"n": 0}
     err_requests: list[list[dict]] = []
@@ -1302,7 +1272,6 @@ async def test_injection_recovery_on_tool_llm_empty_and_uncapped_errors():
         if message.get("role") == "user"
     ][-2:] == ["trigger error", "follow-up after LLM error"]
 
-    # 3. Drain injections on empty final response after max empty retries
     empty_provider = MagicMock()
     empty_calls = {"n": 0}
     empty_queue: asyncio.Queue = asyncio.Queue()
@@ -1338,7 +1307,6 @@ async def test_injection_recovery_on_tool_llm_empty_and_uncapped_errors():
         if m.get("role") == "user" and "follow-up after empty" in str(m.get("content", ""))
     ]) == 1
 
-    # 4. Late injection recovery completes cleanly and delivers reply for both error & empty paths
     for failed_stop_reason in ("error", "empty_final_response"):
         failed_responses = (
             [LLMResponse(content="temporary failure", finish_reason="error")]
@@ -1400,7 +1368,6 @@ async def test_injection_recovery_on_tool_llm_empty_and_uncapped_errors():
         assert completions[0].failure_kind is None
         assert completions[0].failure_error_kind is None
 
-    # 5. Error path is not stopped by an arbitrary injection cap
     uncapped_provider = MagicMock()
     uncapped_calls = {"n": 0}
     uncapped_queue: asyncio.Queue = asyncio.Queue()
@@ -1437,7 +1404,6 @@ async def test_max_iterations_keeps_late_injection_queued():
     from nanobot.agent.runner import AgentRunner
     from nanobot.bus.events import InboundMessage
 
-    # 1. Without finalization
     p1 = MagicMock()
     c1 = {"n": 0}
 
@@ -1478,7 +1444,6 @@ async def test_max_iterations_keeps_late_injection_queued():
     assert q1.qsize() == 1
     assert (await q1.get()).content == "follow-up after max iters"
 
-    # 2. With finalization
     p2 = MagicMock()
     c2 = {"n": 0}
     captured2: list[list[dict]] = []
@@ -1545,7 +1510,6 @@ async def test_cancelling_input_conversion_preserves_other_concurrent_run(tmp_pa
 
     async def respond(*, messages, **kwargs):
         requests.append((current_request_context().session_key, [dict(row) for row in messages]))
-        # Stop the first execution while the second is inside its model request.
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task

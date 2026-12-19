@@ -25,7 +25,6 @@ export function BrowserNotifications({ client }: { client: Pick<NanobotClient, "
   return null;
 }
 
-// Permission and click ownership survives authentication and route transitions.
 export function useBrowserNotificationLifecycle() {
   useEffect(() => {
     reconcileNotificationPermission();

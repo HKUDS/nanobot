@@ -288,7 +288,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Prepends earlier history while preserving the active answer cursor.
     const client = makeClient();
     const chatId = "running-paged-history";
     const turnId = "current-turn";

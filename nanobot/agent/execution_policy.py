@@ -1,5 +1,3 @@
-"""Execution-local input authorization and optional sustained-run guidance."""
-
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -10,7 +8,7 @@ from nanobot.bus.events import InboundMessage
 
 
 class ExecutionControlError(RuntimeError):
-    """An input control operation failed."""
+    pass
 
 
 class ExecutionScope(Protocol):

@@ -3,7 +3,6 @@
   top: max(var(--toast-top), var(--toast-host-top, 0px));
 }
 
-/* Body portals need the same visual viewport offset as the 3rem workspace bar. */
 :where(body:has([data-workspace-topbar="mobile"])) > [data-toast-viewport] {
   --toast-top: calc(var(--app-viewport-top, 0px) + 3.75rem + env(safe-area-inset-top));
 }
@@ -25,11 +24,9 @@
   container: thread-toast / inline-size;
 }
 
-/* Keep the two label gaps equal without shrinking either button's hit area. */
 .toast-recovery-actions > :first-child { padding-inline: 0.75rem 0.5rem; }
 .toast-recovery-actions > :last-child { padding-inline: 0.5rem 0.75rem; }
 
-/* A persistent notice must not truncate the reason or push actions offscreen. */
 .toast-card[data-toast-timed="false"] :is([role="alert"], [role="status"]) {
   white-space: normal;
   overflow-wrap: anywhere;

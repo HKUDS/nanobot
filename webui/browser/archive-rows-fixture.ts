@@ -1,6 +1,5 @@
 import type { Page } from "@playwright/test";
 
-// Exercise the real overview, optimistic archive, and Undo against a local catalog.
 export async function installArchiveCatalog(page: Page) {
   await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
   const sessions = ["Review the outline", "Check the illustrations", "Proofread the captions", "Prepare the handoff", "Choose a cover"].map((title, i) => ({

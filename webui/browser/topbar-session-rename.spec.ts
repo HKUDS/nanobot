@@ -46,7 +46,6 @@ test("switches split panes with a click and renames directly from the current ti
   startReview();
   await expect(page.getByText("Check the release", { exact: true }).first()).toBeVisible();
 
-  // Split panes bleed to the top viewport edge with a visible divider between them.
   const pane = (await page.getByTestId(`workbench-pane-${key}`).boundingBox())!;
   const x = Math.round(pane.x + pane.width);
   const y = Math.round(pane.y);
@@ -84,12 +83,10 @@ test("renames a lone session from its breadcrumb title and reopens the editor fr
   const lowerEdgeY = newTopicBox.y + newTopicBox.height - 3;
   await page.mouse.move(newTopicBox.x + newTopicBox.width / 2, lowerEdgeY);
   await expect(page.getByRole("tooltip")).toHaveText(/New topic\s*(Ctrl\+Shift\+O|⌘⇧O)/);
-  // Slide horizontally along the lower edge directly into Search without leaving the previous hint's grace area.
   await page.mouse.move(searchBox.x + searchBox.width / 2, lowerEdgeY, { steps: 12 });
   await expect(newTopic).toHaveAttribute("data-state", "closed");
   await expect(search).toHaveAttribute("data-state", "instant-open");
   await expect(page.getByRole("tooltip")).toHaveText(/Search\s*(Ctrl\+K|⌘K)/);
-  // Moving downward onto the open hint bubble keeps it visible.
   const searchTipBox = await page.locator("[data-radix-popper-content-wrapper]").boundingBox();
   if (!searchTipBox) throw new Error("Search tooltip bubble is not visible");
   await page.mouse.move(searchTipBox.x + searchTipBox.width / 2, searchTipBox.y + searchTipBox.height / 2, { steps: 6 });
@@ -113,14 +110,12 @@ test("renames a lone session from its breadcrumb title and reopens the editor fr
   const input = page.getByRole("textbox", { name: "Topic name" });
   await label.dblclick();
   await expect(input).toBeFocused();
-  // Type over the selection rather than filling the field: the old title must be replaced.
   await page.keyboard.insertText("Reviewed release checklist");
   await input.press("Enter");
   const savedTitle = breadcrumb.getByRole("button", { name: "Reviewed release checklist" });
   await expect(savedTitle).toBeVisible();
   await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
   await expect(savedTitle).not.toBeFocused();
-  // On a cold reload the top bar can be interactive before the chat composer mounts.
   let loadThread!: () => void;
   const threadGate = new Promise<void>(resolve => { loadThread = resolve; });
   await page.route("**/components/thread/ThreadShell.tsx*", async route => {
@@ -218,7 +213,6 @@ test.describe("mobile overflow menu", () => {
 
     const dismissDialog = async (name: string) => {
       const dialog = page.getByRole("dialog", { name, exact: true });
-      // A dialog can be visible before its entrance finishes and it accepts input.
       await dialog.click({ trial: true });
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();

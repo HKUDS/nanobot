@@ -78,7 +78,6 @@ def test_child_requires_finished_task_and_still_archived_parent(tmp_path):
     store.save(child)
     assert child.key in store.archive_candidates(cutoff)
 
-    # An undo can arrive after discovery but before the worker reaches this child.
     store.set_archived([parent.key], False)
     assert not store.compress_archived(child.key, cutoff)
     store.set_archived([parent.key], True)

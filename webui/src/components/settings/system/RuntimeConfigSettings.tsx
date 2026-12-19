@@ -216,7 +216,6 @@ export function useRuntimeConfigSettings(
     options?: { focusOnError?: boolean },
   ): Promise<string | null> => {
     if (queue.current.inFlight.length > 0 && !(await queue.current.tail)) return "";
-    // A field can change again while its previous value is being saved.
     while (live.current.settings?.runtime_config) {
       const [group] = groups();
       if (!group) break;
@@ -380,7 +379,6 @@ export function RuntimeConfigSettings({
                     const options = field.kind === "preset"
                       ? ["", ...new Set(["default", ...settings.model_presets.map((preset) => preset.name)])]
                       : [...field.options ?? []];
-                    // Keep a configured preset visible if it is no longer available.
                     if (field.kind === "preset" && current && !options.includes(String(current))) options.push(String(current));
                     if (field.path === "network.proxy") return (
                       <div key={field.path} data-settings-highlight-host="" className="px-4 py-4 sm:px-5">

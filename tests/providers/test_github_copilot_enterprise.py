@@ -1,5 +1,3 @@
-"""Regression tests for GitHub Enterprise / Copilot for Business endpoint overrides (#4220)."""
-
 from __future__ import annotations
 
 from types import SimpleNamespace

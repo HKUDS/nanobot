@@ -1,12 +1,9 @@
-"""QQ C2C cumulative Markdown frames, one stream per reply segment."""
-
 import asyncio
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
-# Local safety margins from receipt, not guaranteed platform limits.
 OPEN_BEFORE = 285
 SEAL_AT = 290
 MAX_CHARS = 4000
@@ -14,7 +11,7 @@ INTERVAL = 0.5
 
 
 class UnconfirmedDeliveryError(RuntimeError):
-    """A write may have succeeded. Replaying the answer could duplicate it."""
+    pass
 
 
 @dataclass
@@ -45,7 +42,6 @@ class ReplyStream:
         }
         if self._id:
             frame["stream_msg_id"] = self._id
-        # Cancellation or a lost response may hide a successful POST.
         self._state = "uncertain"
         try:
             response = await self.post(frame)
@@ -83,7 +79,6 @@ class ReplyStream:
                 self._timer = asyncio.create_task(self._flush_and_close())
 
     async def _flush_and_close(self) -> None:
-        # One pending flush at most. Later deltas simply extend its buffer.
         loop = asyncio.get_running_loop()
         if self._buffer.rstrip() != self.visible:
             await asyncio.sleep(max(0, self._next - loop.time()))
@@ -95,7 +90,6 @@ class ReplyStream:
                 await self._write(self.visible, done=True)
 
     async def finish(self, answer: str | None = None, *, flush: bool = False) -> str:
-        """Return only unsent text. On cancellation freeze the acknowledged prefix."""
         async with self._lock:
             if self._timer:
                 self._timer.cancel()

@@ -129,13 +129,11 @@ async def test_ordinary_and_enriched_trigger_commands_keep_visible_text(
 async def test_trigger_control_failure_is_correlated_live_and_replays_as_visible_text(history, chat, tmp_path):
     turn_id = "webui-system:failed"
     store = LocalTriggerStore(tmp_path)
-    # Simulate a workspace that cannot store new triggers, even when running as root.
     store.root.write_text("not a directory")
     ctx, live = await _deliver_trigger(chat, store, "/trigger fail", turn_id)
     replay, = history.build(ctx.key)["events"]
     assert live["turn_id"] == turn_id and "command_result" not in live
     assert "Could not save" in live["text"] and live["text"] == replay["text"]
-    # A system turn ID belongs to the requesting client; thread projection hides it on reload.
     assert not replay.get("turn_id", "").startswith("webui-system:")
 
 
@@ -145,7 +143,6 @@ async def test_large_dream_log_delivers_and_replays_the_full_diff(history, chat)
     git = ctx.loop.consolidator.store.git
     commit = CommitInfo("abcd1234", "dream: edit", "2026-04-04 12:00")
     git.log.return_value = [commit]
-    # One UTF-8 copy fits; duplicating the diff as structured parts would not.
     count = MAX_HISTORY_FACT_BYTES // 4
     diff = "diff --git a/SOUL.md b/SOUL.md\n+" + "é" * count + "\n"
     git.show_commit_diff.return_value = commit, diff
@@ -177,7 +174,6 @@ async def test_skill_image_is_signed_in_displayed_live_and_replayed_receipt(hist
     live, = _sent_ws_payloads(connection)
     source, = history.read(ctx.key)
     assert image in source["text"]
-    # A restarted gateway re-signs the stored source rather than replaying a stale URL.
     media = _basic_handler(MessageBus(), workspace_path=history.sessions.workspace).media
     replay, = history.build(ctx.key, augment_assistant_text=media.rewrite_local_markdown_images)["events"]
     assert live["text"] != replay["text"]

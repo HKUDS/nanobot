@@ -26,7 +26,6 @@ for (const width of [1280, 360]) {
     await expect(clockRows.nth(3)).toContainText("Wait failed");
     await expect(clockRows.nth(3).locator('[data-icon="clock-activity"]')).toHaveAttribute("data-clock-state", "error");
 
-    // Clock icons align flush with sibling rows (Read, Searched, $)
     const alignment = await region.evaluate((el) => {
       const readLine = Array.from(el.querySelectorAll<HTMLElement>('[data-testid="activity-line"]'))
         .find((line) => line.textContent?.includes("Read"));

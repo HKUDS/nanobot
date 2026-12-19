@@ -89,7 +89,7 @@ _FALLBACK_ERROR_TOKENS = (
     "timeout",
     "timed out",
     "connection",
-    "empty",  # API returned empty choices (e.g. DeepSeek peak hours), transient
+    "empty",
     "insufficient_quota",
     "insufficient quota",
     "quota_exceeded",
@@ -105,8 +105,6 @@ _FALLBACK_ERROR_TOKENS = (
 
 @dataclass(frozen=True)
 class FallbackModelSelection:
-    """Display-safe fallback result; no upstream error text or credentials."""
-
     model: str
     reauth_provider: str | None = None
 
@@ -117,7 +115,6 @@ _ProviderCall = Callable[[LLMProvider, dict[str, Any]], Awaitable[LLMResponse]]
 
 @asynccontextmanager
 async def _chain_context(kwargs: dict[str, Any]) -> AsyncGenerator[None, None]:
-    """Share one compaction scope across all retries and fallback attempts."""
     context = kwargs.get("provider_context")
     if not isinstance(context, ProviderCallContext) or context.compaction is not None:
         yield
@@ -140,25 +137,6 @@ class _StreamOutput:
 
 
 class FallbackProvider(LLMProvider):
-    """Wrap a primary provider and transparently failover to fallback models.
-
-    When the primary model returns a fallbackable error before content has been
-    streamed, the wrapper tries each fallback model in order. Streamed timeout
-    errors are the recovery exception: the caller may close the current stream
-    segment, then the wrapper continues failover with later deltas in a new
-    segment. Each fallback model may reside on a different provider — a factory
-    callable creates the underlying provider on-the-fly.
-
-    Key design:
-    - Failover is request-scoped (the wrapper itself is stateless between turns).
-    - Retrying entry points exhaust one provider's retry policy before failover.
-    - Skipped when content was already streamed to avoid duplicate output,
-      except timeout recovery can resume in a new stream segment.
-    - Recursive failover is prevented by the factory returning plain providers.
-    - Primary provider is circuit-broken after repeated failures to avoid
-      wasting requests on a known-bad endpoint.
-    """
-
     supports_stream_recover_callback = True
 
     def __init__(
@@ -200,11 +178,9 @@ class FallbackProvider(LLMProvider):
         await self._primary.aclose()
 
     def set_fallback_model_observer(self, observer: FallbackModelObserver | None) -> None:
-        """Attach a process-level observer without changing request call signatures."""
         self._fallback_model_observer = observer
 
     def set_llm_call_observer(self, observer: LLMCallObserver | None) -> None:
-        """Attach usage recording to the primary and future fallback leaves."""
         super().set_llm_call_observer(observer)
         self._primary.set_llm_call_observer(observer)
 
@@ -295,7 +271,6 @@ class FallbackProvider(LLMProvider):
                 if on_stream_recover:
                     await on_stream_recover()
 
-            # Unlike direct streams, retrying leaves must see an absent callback as absent.
             if output.on_delta is not None:
                 call_kwargs["on_content_delta"] = output.track
             if on_stream_recover is not None:
@@ -411,8 +386,6 @@ class FallbackProvider(LLMProvider):
         primary_was_attempted = False
         primary_response: LLMResponse | None = None
         primary_error = "unknown error"
-        # A primary error eligible for failover did not return a replacement
-        # continuation, so the incoming primary state remains reusable.
         preserve_primary_state = True
 
         messages = kwargs["messages"]
@@ -589,10 +562,6 @@ class FallbackProvider(LLMProvider):
             if fallback_response.finish_reason != "error":
                 if compacted is not None and compacted.commit is not None:
                     await compacted.commit()
-                # Do not publish a model switch merely because a fallback was
-                # attempted.  A fallback can fail just like the primary, and
-                # the WebUI would otherwise show a misleading success signal.
-                # Publish only after this response is known to be usable.
                 await self._notify_fallback_model(fallback_model, primary_response)
                 logger.info(
                     "Fallback '{}' succeeded after primary '{}' failed",
@@ -620,8 +589,6 @@ class FallbackProvider(LLMProvider):
                     if primary_response is not None and image_error is None else None
                 ),
             )
-        # Primary was skipped and no fallback returned a response. Keep the result
-        # transient until the primary circuit is eligible for another probe.
         retry_after_s = (
             max(
                 0.1,
@@ -644,7 +611,6 @@ class FallbackProvider(LLMProvider):
         provider: LLMProvider,
         kwargs: dict[str, Any],
     ) -> tuple[LLMResponse, Exception | None]:
-        """Turn provider exceptions into error responses without swallowing cancellation."""
         try:
             return await call(provider, kwargs), None
         except (asyncio.CancelledError, ProviderStateCommitError):
@@ -664,9 +630,6 @@ class FallbackProvider(LLMProvider):
         reauth_provider = None
         spec = find_by_name(self._primary.provider_name)
         if spec is not None and spec.is_oauth and primary_response is not None:
-            # Plain 403, rate limits, transport errors, and message substrings are
-            # not evidence of revoked credentials. A skipped circuit has no new
-            # auth result either; never retain credential state on this wrapper.
             if primary_response.error_kind == "oauth_auth_required" or oauth_catalog_auth_rejected(
                 primary_response.error_status_code or 0,
                 {"error": {"code": primary_response.error_code}},

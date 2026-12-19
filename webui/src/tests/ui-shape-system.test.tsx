@@ -45,7 +45,6 @@ describe("UI shape system", () => {
     if (placement === "bottom") {
       expect(dialog).toHaveClass("overflow-y-auto", "max-h-[min(85dvh,100%,var(--app-viewport-height,100dvh))]");
     }
-    // The scroll owner stays inside Radix's overlay/scroll-lock boundary.
     expect(dialog.parentElement?.parentElement).toHaveAttribute("data-state", "open");
     expect(dialog).toHaveClass(placement === "bottom" ? "mt-auto" : "my-auto");
   });

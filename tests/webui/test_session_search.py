@@ -355,7 +355,6 @@ async def test_recovered_turn_does_not_return_a_withdrawn_answer(search_api, mon
     assert (await post('canonical replacement', ['recovered'])) == (200, {'matches': []})
     assert (await post('unique question', ['recovered']))[1]['matches'][0]['preview'] == 'unique question'
 
-    # With no canonical history replay must retain the partial display answer.
     match, = (await post('needle', ['display-only']))[1]['matches']
     assert match['preview'] == 'withdrawn needle'
 
@@ -410,7 +409,7 @@ async def test_search_order_result_bound_and_early_exit(search_api, monkeypatch)
     assert all('NEEDLE' in match['preview'] and len(match['preview']) <= 162 for match in data['matches'])
     phrase = 'NEEDLE' + 'z' * 194
     match, = (await post(phrase, ids[:1]))[1]['matches']
-    assert phrase in match['preview']  # The dialog must be able to highlight the whole search term.
+    assert phrase in match['preview']
 
 
 async def test_invalidate_on_append_reset_and_delete(search_api):
@@ -501,7 +500,6 @@ async def test_refining_search_does_not_reread_evicted_newer_pages(search_api, m
 
     monkeypatch.setattr(HistoryReader, 'message_bodies', record)
     assert (await post('目标完整', ids))[1]['matches'][0]['preview'] == '目标完整'
-    assert len(reads) <= 2  # The two newer, unrelated pages need not be decoded again.
+    assert len(reads) <= 2
     assert not (await post('目标完整无', ids))[1]['matches']
-    # The suffix-only scan above is not a complete trigram filter for this chat.
     assert (await post('different', ids))[1]['matches'][0]['preview'] == 'different at the top'

@@ -15,8 +15,6 @@ export function useProviderModelCatalog({ revision, token, provider, enabled }: 
   const snapshot = useSyncExternalStore(catalog.subscribe, catalog.getSnapshot, catalog.getSnapshot);
 
   useEffect(() => {
-    // The gateway owns freshness TTLs. Each opening revalidates there without
-    // hiding the current list, and closing does not discard a pending result.
     if (enabled) void catalog.load();
   }, [catalog, enabled]);
 

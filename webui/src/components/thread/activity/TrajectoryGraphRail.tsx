@@ -15,7 +15,6 @@ function branchCssColor(color: BranchColorToken | undefined): string {
   return color ? tokenCssColor(color) : "var(--traj-trunk-strong)";
 }
 
-/** Row-1 specular highlight color from nanobot's 3-column brand card for liquid-light shimmer. */
 function branchHighlightColor(color: BranchColorToken | undefined): string {
   switch (color) {
     case "brand":
@@ -63,14 +62,6 @@ const isEdgeSettled = (edge: TrajectoryBranchEdge, rowY: number[]) =>
     ? (edge.outcome === "merged" || edge.outcome === "error") && rowY[edge.joinAfterRow ?? edge.fromRow] !== undefined
     : edge.toRow !== null && rowY[edge.toRow] !== undefined);
 
-/**
- * Precision single-SVG git graph overlay aligned to each row's exact measured header center Y.
- * - Single continuous trunk and branch paths avoid translucent seam dots while animating only
- *   newly appended spans, forks, live downward extensions, and merge-back curves via WAAPI
- *   stroke-frontier progression and a tapered leading-tip glow.
- * - Active running branches carry a soft optical-fiber liquid-light shimmer (流光) using
- *   an animated vertical SVG gradient + ambient bloom (zero harsh dash cutoffs).
- */
 export function TrajectoryGraphRail({
   rows,
   branches,
@@ -82,7 +73,6 @@ export function TrajectoryGraphRail({
 }: TrajectoryGraphRailProps) {
   const gradId = useId();
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
-  // Historical turns mount with active=false and render settled static paths without stroke animations.
   const animateRef = useRef(active);
   if (active) animateRef.current = true;
   const shouldAnimate = !reducedMotion && animateRef.current;
@@ -105,7 +95,6 @@ export function TrajectoryGraphRail({
   const lastRowId = rows[rows.length - 1]?.id ?? "";
   const frontierKey = geometrySynced ? `${rows.length}:${lastRowId}` : (prev.frontierKey || `${rowY.length}`);
 
-  // Wave stagger ordering for branches forking or settling together on this update.
   const hasNewLane0 = geometrySynced && !isInitialPaint
     && rows.some((row) => row.lane === 0 && !prev.seenRowIds.has(row.id));
   const settlingLanes = geometrySynced && !isInitialPaint
@@ -131,7 +120,6 @@ export function TrajectoryGraphRail({
   const mergeDelayForLane = (lane: number) =>
     !shouldAnimate || maxSettlingLane < 0 ? 0 : Math.max(0, maxSettlingLane - lane) * 55;
 
-  // Latch causal bloom delays per row.id so settled commits never re-animate.
   const nextNodeDelays = new Map<string, number>();
   let newLane0Cursor = 0;
   for (let idx = 0; idx < rows.length; idx += 1) {
@@ -217,7 +205,6 @@ export function TrajectoryGraphRail({
         ) : null}
       </defs>
 
-      {/* 1. Main Agent Context Trunk (Lane 0) — single continuous path with incremental frontier growth */}
       {bottomY > topY ? (
         <GrowingPath
           d={`M ${x0} ${topY} L ${x0} ${bottomY}`}
@@ -237,7 +224,6 @@ export function TrajectoryGraphRail({
         />
       ) : null}
 
-      {/* Stopped terminal cap on the trunk */}
       {stopped ? (
         <line
           x1={x0 - 4.5}
@@ -252,7 +238,6 @@ export function TrajectoryGraphRail({
         />
       ) : null}
 
-      {/* 2. Side Branch Edges (Async/Subagent branches + Parallel Tool-Call Braids) */}
       {branches.map((edge, edgeIdx) => {
         if (edge.fromRow >= 0 && rowY[edge.fromRow] === undefined) return null;
         const xB = laneX(edge.lane);
@@ -267,7 +252,6 @@ export function TrajectoryGraphRail({
               ? 0.78
               : 0.7;
 
-        // 2A-sync. Main merges INTO active subagent branch (subagent.send)
         if (edge.kind === "sync-to-branch") {
           const ySync = rowY[edge.fromRow] ?? firstY;
           const prevY = edge.fromRow > 0 ? (rowY[edge.fromRow - 1] ?? ySync - 26) : topY;
@@ -298,7 +282,6 @@ export function TrajectoryGraphRail({
           );
         }
 
-        // 2A. Simultaneous Parallel Tool-Call Batch Strand
         if (edge.kind === "parallel") {
           const forkRow = edge.forkAtRow ?? edge.fromRow;
           const joinRow = edge.joinAfterRow ?? edge.fromRow;
@@ -392,7 +375,6 @@ export function TrajectoryGraphRail({
           );
         }
 
-        // 2B. Long-lived Async Command / Subagent Side Branch
         const isMergedAsync = isEdgeSettled(edge, rowY);
         const yFrom = edge.fromRow >= 0 ? (rowY[edge.fromRow] ?? firstY) : topY;
         const yTo = isMergedAsync && edge.toRow !== null ? rowY[edge.toRow] : Math.min(height - 2, lastY + 9);
@@ -505,7 +487,6 @@ export function TrajectoryGraphRail({
         );
       })}
 
-      {/* 3. Commit Nodes (flush against incoming/outgoing wires — no outer knockout gaps) */}
       {rows.map((row, idx) => {
         const cy = rowY[idx];
         if (cy === undefined) return null;
@@ -624,7 +605,6 @@ export function TrajectoryGraphRail({
           );
         }
 
-        // Command / subagent-fork / tool / command-wait
         const isStopped = row.status === "stopped";
         const fill = isError
           ? "var(--traj-error)"
@@ -662,7 +642,6 @@ export function TrajectoryGraphRail({
 
 interface GrowingPathProps {
   d: string;
-  /** Use the chords between known lane anchors for animation timing, not DOM path measurements. */
   span: number;
   growthKey: string;
   delayMs: number;
@@ -683,7 +662,6 @@ interface GrowingPathProps {
   edgeId?: string;
 }
 
-/** Single continuous SVG stroke with normalized pathLength="1" WAAPI frontier drawing (zero getTotalLength layout flushes). */
 function GrowingPath({
   d, span: total, growthKey, delayMs, durationMs, clampStartFromEnd, animate,
   stroke, strokeOpacity, strokeWidth = "1.5", strokeLinecap = "round", strokeLinejoin,
@@ -816,10 +794,6 @@ function GrowingPath({
   );
 }
 
-/**
- * Optical-fiber liquid-light shimmer (流光): a smooth multi-stop bell-curve gradient
- * with an ambient feathered bloom + specular highlight core sweeping continuously along a live branch.
- */
 function LiquidShimmerPath({
   id,
   d,
@@ -898,7 +872,6 @@ function LiquidShimmerPath({
           />
         </linearGradient>
       </defs>
-      {/* Feathered ambient bloom */}
       <path
         d={d}
         stroke={`url(#${id}-glow)`}
@@ -906,7 +879,6 @@ function LiquidShimmerPath({
         strokeLinecap="round"
         filter={`url(#${glowFilterId})`}
       />
-      {/* Crisp liquid-light specular core inside the wire */}
       <path
         d={d}
         stroke={`url(#${id}-core)`}

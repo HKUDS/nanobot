@@ -4,9 +4,6 @@ import type {
   WebuiThreadPersistedPayload,
 } from "@/lib/types";
 
-// UI-focused tests can describe their expected rows compactly here, but this
-// builder always feeds the application the canonical event protocol. The HTTP
-// boundary separately verifies that message-projected payloads are rejected.
 type MessageFixturePayload = Omit<
   Partial<WebuiThreadPersistedPayload>,
   "events" | "projection"

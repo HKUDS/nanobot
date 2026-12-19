@@ -18,7 +18,6 @@ export function WindowedTimezoneRows({ list, values, activeIndex, children }: Wi
     getItemKey: useCallback((index: number) => values[index], [values]),
     rangeExtractor: useCallback((range: Range) => {
       const visible = defaultRangeExtractor(range);
-      // Keep aria-activedescendant valid when keyboard navigation wraps to the opposite end.
       return activeIndex < 0 || visible.includes(activeIndex) ? visible : [...visible, activeIndex].sort((a, b) => a - b);
     }, [activeIndex]),
   });

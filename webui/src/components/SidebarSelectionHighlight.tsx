@@ -82,8 +82,6 @@ export function SidebarSelectionHighlight({
         const firstPosition = !positionedRef.current;
         if (firstPosition) highlight.style.transitionProperty = "none";
 
-        // Preserve fractional layout coordinates so the highlight shares the
-        // target's edges, including where it meets an adjacent hover background.
         highlight.style.left = "0px";
         highlight.style.top = "0px";
         highlight.style.width = `${targetRect.width}px`;
@@ -103,8 +101,6 @@ export function SidebarSelectionHighlight({
         }
       };
 
-      // Measure once per animation frame so React rerenders do not repeatedly
-      // retarget a transition before the browser has advanced its current frame.
       const schedulePosition = () => {
         const current = trackerRef.current;
         if (!current || !current.container || !current.target) return;

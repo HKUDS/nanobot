@@ -84,7 +84,6 @@ describe("projectWebuiThreadMessages", () => {
     const firstOutputAt = STARTED_AT + 5_000;
     const latencyMs = 13_000;
 
-    // Matching user turn
     const matched = projectWebuiThreadMessages([
       message("user", { turnId: "turn-1" }),
       message("assistant", { turnId: "turn-1", createdAt: firstOutputAt, latencyMs }),
@@ -92,7 +91,6 @@ describe("projectWebuiThreadMessages", () => {
     expect(matched[1]?.completedAt).toBe(STARTED_AT + latencyMs);
     expect(matched[1]?.completedAt).not.toBe(firstOutputAt + latencyMs);
 
-    // Exact live completion time preserved
     const completedAt = STARTED_AT + 13_000;
     const live = projectWebuiThreadMessages([
       message("user", { turnId: "turn-1" }),
@@ -100,21 +98,18 @@ describe("projectWebuiThreadMessages", () => {
     ]);
     expect(live[1]?.completedAt).toBe(completedAt);
 
-    // Different turn is not borrowed
     const mismatched = projectWebuiThreadMessages([
       message("user", { turnId: "turn-1" }),
       message("assistant", { turnId: "turn-2", latencyMs, createdAt: STARTED_AT + 60_000 }),
     ]);
     expect(mismatched[1]?.completedAt).toBeUndefined();
 
-    // Nearest user start when turn metadata is absent
     const nearest = projectWebuiThreadMessages([
       message("user"),
       message("assistant", { latencyMs, createdAt: firstOutputAt }),
     ]);
     expect(nearest[1]?.completedAt).toBe(STARTED_AT + latencyMs);
 
-    // Proactive cron messages do not attach previous user turn
     const proactive = projectWebuiThreadMessages([
       message("user"),
       message("assistant", { source: { kind: "cron" }, latencyMs, createdAt: STARTED_AT + 26 * 60_000 }),
@@ -125,7 +120,6 @@ describe("projectWebuiThreadMessages", () => {
 
 describe("history content admission", () => {
   it("compares visible content, hidden placeholders, fork boundaries, tool payloads, and media", () => {
-    // 1. Displayed answers independent of replay identities and completion telemetry
     const beforeAnswer = historyContentSnapshot([message("assistant", { content: "First\n\nSecond" })], null);
     const afterAnswer = historyContentSnapshot([
       message("assistant", { id: "slice-1", content: "First", turnId: "turn-1", turnSeq: 1 }),
@@ -137,7 +131,6 @@ describe("history content admission", () => {
       message("assistant", { content: "First\n\nSecond\n\nThird" }),
     ], null))).toBe(false);
 
-    // 2. Hidden transport placeholders vs preserved tool traces
     const prompt = message("user");
     const beforePlaceholder = historyContentSnapshot([prompt], null);
     const afterPlaceholder = historyContentSnapshot([prompt,
@@ -150,13 +143,11 @@ describe("history content admission", () => {
     ], null);
     expect(sameHistoryContent(beforePlaceholder, withToolTrace)).toBe(false);
 
-    // 3. Visible fork boundary without treating leading marker as content
     const rows = [message("user"), message("assistant")];
     const beforeFork = historyContentSnapshot(rows, null);
     expect(sameHistoryContent(beforeFork, historyContentSnapshot(rows, 0))).toBe(true);
     expect(sameHistoryContent(beforeFork, historyContentSnapshot(rows, 1))).toBe(false);
 
-    // 4. Nested tool payloads by content, including results and attachments
     const tool = { name: "read_file", phase: "end", arguments: { path: "test.txt" },
       result: { lines: ["first", "second"], truncated: false } };
     const trace = message("assistant", { content: "read_file(test.txt)", kind: "trace", toolEvents: [tool] });
@@ -173,7 +164,6 @@ describe("history content admission", () => {
       expect(sameHistoryContent(beforeTool, historyContentSnapshot([{ ...trace, toolEvents: [changed] }], null))).toBe(false);
     }
 
-    // 5. Newly available media without relying on new message identities
     const original = message("user", { images: [{ name: "picture.png" }] });
     const beforeMedia = historyContentSnapshot([original], null);
     expect(sameHistoryContent(beforeMedia, historyContentSnapshot([

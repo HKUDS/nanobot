@@ -26,9 +26,6 @@ function visualViewportBounds(): { top: number; bottom: number; height: number }
 }
 
 function getVisibleBounds(el: HTMLElement): { top: number; bottom: number } {
-  // The app already follows the visual viewport on touch browsers. Measure
-  // its frame in the same coordinates as the composer, not WebKit's pan offset.
-  // During pinch zoom the app stops fitting, so use the zoomed viewport again.
   const fittedRoot = window.visualViewport?.scale === 1
     ? el.closest("#root.visual-viewport")
     : null;
@@ -157,9 +154,6 @@ export function useComposerPalette(
       const bounds = getVisibleBounds(form);
       const spaceAbove = Math.max(0, rect.top - bounds.top - SLASH_PALETTE_GAP_PX);
       const spaceBelow = Math.max(0, bounds.bottom - rect.bottom - SLASH_PALETTE_GAP_PX);
-      // A landscape keyboard can leave less height than one input and option.
-      // Use the available width instead of clipping an absolute menu in the
-      // short viewport's scrollable composer footer.
       const beside = rect.width >= 640
         && !!form.closest("#root.short-visual-viewport");
       const placement: SlashPalettePlacement =

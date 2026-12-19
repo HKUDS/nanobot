@@ -65,11 +65,11 @@ class _FindFilesEntry:
 
 
 class _SearchCancelledError(Exception):
-    """Stop a worker scan after its owning async task was cancelled."""
+    pass
 
 
 class _SearchBudgetExceededError(Exception):
-    """Stop an unbounded filesystem scan at its configured budget."""
+    pass
 
 
 @dataclass(slots=True)
@@ -98,7 +98,6 @@ def _normalize_pattern(pattern: str) -> str:
 
 @lru_cache(maxsize=128)
 def _glob_patterns(pattern: str) -> tuple[str, ...]:
-    """Expand bounded brace alternatives before matching path segments."""
     pending = [_normalize_pattern(pattern)]
     expanded: list[str] = []
     while pending:
@@ -133,7 +132,6 @@ def _match_path_glob(rel_path: str, name: str, normalized: str) -> bool:
     if "/" in normalized:
         pattern_parts = _glob_path_parts(normalized)
         if len(pattern_parts) == 2 and pattern_parts[0] == "**" and pattern_parts[1] != "**":
-            # Any directory prefix is allowed, so only the basename matters.
             return rel_path != "." and fnmatch.fnmatchcase(name, pattern_parts[1])
         path_parts = PurePosixPath(rel_path).parts
         matched = [True] + [False] * len(path_parts)
@@ -279,7 +277,6 @@ class _SearchTool(_FsTool):
     **_pagination_fields("paths", _DEFAULT_FILE_HEAD_LIMIT),
 }).to_json_schema())
 class FindFilesTool(_SearchTool):
-    """Find files by path fragment, glob, or type."""
     _scopes = {"core"}
 
     @property
@@ -309,9 +306,6 @@ class FindFilesTool(_SearchTool):
                     continue
                 yield entry_for(directory / raw_entry.name, is_dir)
         except OSError:
-            # os.walk silently skips directories that cannot be listed. Preserve
-            # that behavior while still allowing cancellation and budget errors
-            # to propagate from the explicit checkpoints above.
             pass
 
     def _iter_paths(
@@ -372,7 +366,6 @@ class FindFilesTool(_SearchTool):
         if not tree.is_directory:
             return
 
-        # Modified order needs a full scan; only the final selection needs a heap.
         pending = [root]
         while pending:
             directory = pending.pop()
@@ -541,7 +534,6 @@ class FindFilesTool(_SearchTool):
     **_pagination_fields("matches or file entries", _DEFAULT_HEAD_LIMIT),
 }, required=["pattern"]).to_json_schema())
 class GrepTool(_SearchTool):
-    """Search text and document contents using a regex-like pattern."""
     _scopes = {"core"}
 
     _MAX_RENDERED_LINE_CHARS = 2_000
@@ -748,8 +740,6 @@ class GrepTool(_SearchTool):
                     finally:
                         if source is not None:
                             source.close()
-                        # A document can fail after yielding matches. Keep the count
-                        # of those lines even though the failed file is not ranked.
                         if file_matches and output_mode == "count":
                             counts[display_path] += file_matches
                     if file_matches:

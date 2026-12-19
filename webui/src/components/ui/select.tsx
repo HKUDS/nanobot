@@ -28,7 +28,6 @@ export function SelectContent({ children, ...props }: Pick<
   "children" | "onPointerUpCapture" | "onPointerDownOutside" | "onKeyDownCapture" | "onEscapeKeyDown" | "onCloseAutoFocus"
 >) {
   const surfaceRef = useOverlaySurfaceRef<HTMLDivElement>("overlay");
-  // Item-aligned selects use viewport coordinates, not the glass dialog's containing block.
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content ref={surfaceRef} {...props} position="item-aligned" className={cn("z-[60] max-h-[min(24rem,calc(100dvh-2rem))] min-w-[10rem] overflow-hidden rounded-control border border-transparent motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150 transition-none", floatingSurfaceElevationClassName)}>

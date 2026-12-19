@@ -75,8 +75,6 @@ export function UpdateFlowDialog({
   const inFlight = useRef(false);
   const handledOpenSeq = useRef(0);
 
-  // Credentials/host changes revoke this client's unconsumed consent. Restoring
-  // a durable job is a read only; READY after refresh needs another button press.
   useEffect(() => {
     generation.current++;
     approved.current = null;
@@ -87,8 +85,6 @@ export function UpdateFlowDialog({
     setJob(null);
     setError("");
     const id = enabled ? savedJob() : null;
-    // Retain a plain-text host command for an offline gateway, never consent.
-    // It is displayed, not executed by the browser.
     try {
       const saved = JSON.parse(sessionStorage.getItem(RECOVERY_KEY) || "null");
       setRecovery(saved?.id === id && typeof saved.command === "string" ? saved.command : "");
@@ -101,13 +97,11 @@ export function UpdateFlowDialog({
     inFlight.current = true;
     setSubmitting(true);
     const current = generation.current;
-    approved.current = null; // Consume once before the request, including a lost response.
+    approved.current = null;
     try {
       const response = await executeUpdate(client, id);
       if (generation.current === current) setJob(response.job);
     } catch {
-      // The gateway may already be shutting down. Read the journal before
-      // offering a fresh confirmation; never replay execution automatically.
       if (generation.current === current) setError(t("updates.confirmationUnknown"));
     } finally {
       if (generation.current === current) { inFlight.current = false; setSubmitting(false); }
@@ -128,8 +122,6 @@ export function UpdateFlowDialog({
       const feedback = manual ? new Promise(resolve => setTimeout(resolve, 600)) : Promise.resolve();
       let readingReview = false;
       try {
-        // API tokens belong to a gateway process. Let the client's authenticated
-        // reconnect replace them before reading the new process's update journal.
         if (client.status !== "open") {
           reconnecting();
           timer = setTimeout(() => void refresh(), 1500);
@@ -156,7 +148,6 @@ export function UpdateFlowDialog({
         if (!next.recovery_active && terminal.has(next.recorded_phase)
           && !(next.recorded_phase === "succeeded" && next.running_version !== next.target_version)
           && !(next.service_restored && next.running_version !== next.previous_version)) return;
-        // A refresh can recover files already staged, but not installation consent.
         if (next.recorded_phase === "ready" && !next.execution_confirmation_id) {
           readingReview = true;
           const restored = await readUpdateReview(token, next.id);
@@ -171,7 +162,6 @@ export function UpdateFlowDialog({
         if (!active) return;
         if (reason instanceof ApiError && ([403, 404, 409].includes(reason.status)
           || (reason.status === 401 && client.status === "open"))) {
-          // Do not discard an unknown mutation outcome or create a second job.
           approved.current = null;
           setOffline(false);
           setDelayed(false);
@@ -182,7 +172,6 @@ export function UpdateFlowDialog({
         reconnecting();
       } finally {
         if (manual) {
-          // A repeated terminal result still needs a visible acknowledgement.
           await feedback;
           if (active) setCheckingStatus(false);
         }
@@ -203,8 +192,6 @@ export function UpdateFlowDialog({
     let retired = !retireId;
     try {
       if (retireId) {
-        // Only the gateway can establish that no old worker can still execute.
-        // A lost/refused response keeps the original job and recovery entry.
         const response = await settleUpdate(client, retireId);
         if (generation.current !== current) return;
         if ((response.job.recorded_phase !== "cancelled" && response.job.recorded_phase !== "preparation_failed")
@@ -255,9 +242,6 @@ export function UpdateFlowDialog({
     } catch (reason) {
       if (generation.current === current) {
         approved.current = null;
-        // A completed rejection (for example, a channel change in another tab)
-        // plus a missing journal permits a new review, never automatic retry.
-        // A timeout/lost response or an unreadable/existing job is still unknown.
         if (reason instanceof ApiError && reason.status >= 400 && reason.status < 500) {
           try {
             const response = await readUpdateJob(token, id);
@@ -284,12 +268,8 @@ export function UpdateFlowDialog({
   const done = restored || (phase === "succeeded" && job?.running_version === job?.target_version);
   const awaitingRestart = phase === "succeeded" && !done;
   const failed = !job?.recovery_active && !job?.service_restored && !!phase && terminal.has(phase) && phase !== "succeeded";
-  // Backup can fail after shutdown/admission but before any package mutation.
-  // That saved job still needs the standalone recovery path, not another update.
   const needsRecovery = failed && (job?.mutation_started || phase === "failed");
   const preparing = phase === "preparation_requested" || phase === "preparing";
-  // The base update flow can settle preparation, but only the gateway's leases
-  // establish abandonment. Keep this tab's confirmed preparation uninterrupted.
   const reviewAgain = job && !job.mutation_started && ((enabled && preparing && approved.current !== job.id)
     || (canSettleHandoff && (phase === "handoff_failed" || phase === "cancelled"
       || (phase === "ready" && review && review.plan.validity !== "current"))));

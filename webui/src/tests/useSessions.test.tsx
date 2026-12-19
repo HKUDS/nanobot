@@ -170,7 +170,6 @@ describe("useSessions", () => {
   });
 
   it("loads, revalidates cached lists, locks persisted drafts, and coalesces update bursts", async () => {
-    // 1. Distinguishes initial loading from revalidating a successfully loaded empty list
     {
       let finish!: (rows: Awaited<ReturnType<typeof api.listSessions>>) => void;
       vi.mocked(api.listSessions).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
@@ -188,7 +187,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 2. Shows tab-cached sessions while revalidating and removes server-deleted rows
     {
       const cache = new ReloadCache("ws://localhost:8765/");
       cache.write("activeSessions", [{
@@ -212,7 +210,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 3. Coalesces a burst across tasks and preserves unchanged session identities
     {
       const row = { key: "websocket:burst", channel: "websocket", chatId: "burst",
         createdAt: "2026-09-08", updatedAt: "2026-09-08", preview: "Stable" };
@@ -244,7 +241,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 4. Locks a draft project when a session update reports it persisted
     {
       vi.mocked(api.listSessions)
         .mockResolvedValueOnce([])
@@ -277,7 +273,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 5. Coalesces a same-task burst of session updates into one refresh
     {
       vi.mocked(api.listSessions).mockResolvedValue([]);
       const client = fakeClient();
@@ -298,7 +293,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 6. Runs one trailing refresh when an update arrives during a session request
     {
       let resolveInFlight!: (rows: []) => void;
       vi.mocked(api.listSessions)
@@ -344,7 +338,6 @@ describe("useSessions", () => {
   });
 
   it("creates chats with optimistic preview, workspace scope, model preset, and isolates failed drafts", async () => {
-    // 1. Keeps a newly created chat visible until the server session list catches up
     {
       vi.mocked(api.listSessions)
         .mockResolvedValueOnce([])
@@ -386,7 +379,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 2. Stores optimistic workspace scope when creating a chat
     {
       vi.mocked(api.listSessions).mockResolvedValue([]);
       const client = fakeClient();
@@ -408,7 +400,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 3. Does not reuse a failed draft after a host, project, or access change
     for (const change of ["host", "project", "access"] as const) {
       vi.mocked(api.listSessions).mockResolvedValue([]);
       const local = fakeClient();
@@ -430,7 +421,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 4. Stores the confirmed model preset when creating a chat
     {
       vi.mocked(api.listSessions).mockResolvedValue([]);
       const client = fakeClient();
@@ -447,7 +437,6 @@ describe("useSessions", () => {
   });
 
   it("handles session deletion across success, missing drafts, automation blocks, and failures", async () => {
-    // 1. Removes a session from the local list after delete succeeds
     {
       vi.mocked(api.listSessions).mockResolvedValue([
         {
@@ -479,7 +468,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 2. Removes an optimistic chat when the gateway no longer has its draft
     {
       vi.mocked(api.listSessions).mockResolvedValue([]);
       vi.mocked(api.deleteSession).mockResolvedValue({ deleted: false });
@@ -498,7 +486,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 3. Keeps an optimistic chat when delete is blocked by bound automations
     {
       vi.mocked(api.listSessions).mockResolvedValue([]);
       vi.mocked(api.deleteSession).mockResolvedValue({
@@ -520,7 +507,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 4. Keeps a persisted session when delete is blocked by bound automations
     {
       vi.mocked(api.listSessions).mockResolvedValue([
         {
@@ -548,7 +534,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 5. Keeps the session in the list when delete fails
     {
       vi.mocked(api.listSessions).mockResolvedValue([
         {
@@ -573,7 +558,6 @@ describe("useSessions", () => {
   });
 
   it("projects transcript media, video, reasoning, traces, and canonical event streams", async () => {
-    // 1. User media as images and media
     {
       vi.mocked(api.fetchWebuiThread).mockResolvedValue(canonicalThreadPayload({
         schemaVersion: 3,
@@ -616,7 +600,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 2. Assistant video media
     {
       vi.mocked(api.fetchWebuiThread).mockResolvedValue(canonicalThreadPayload({
         schemaVersion: 3,
@@ -641,7 +624,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 3. Assistant reasoning
     {
       vi.mocked(api.fetchWebuiThread).mockResolvedValue(canonicalThreadPayload({
         schemaVersion: 3,
@@ -665,7 +647,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 4. Transcript rows produced by the server replay reducer
     {
       vi.mocked(api.fetchWebuiThread).mockResolvedValue(canonicalThreadPayload({
         schemaVersion: 3,
@@ -696,7 +677,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 5. Projects canonical transcript events with the live event reducer
     {
       vi.mocked(api.fetchWebuiThread).mockResolvedValue(api.parseWebuiThreadPayload({
         schemaVersion: 3,
@@ -764,7 +744,6 @@ describe("useSessions", () => {
   });
 
   it("handles cached transcripts, 304 observations, shared reconnect fan-out, and LRU eviction", async () => {
-    // 1. Shows a cached transcript immediately while revalidating it
     {
       const cached = canonicalThreadPayload({
         schemaVersion: 3,
@@ -792,7 +771,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 2. Reconciles a cached 304 response as a new successful latest-page observation
     {
       const cached = canonicalThreadPayload({
         schemaVersion: 3,
@@ -818,7 +796,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 3. Publishes canonical reconnect history to both mounted readers and ignores their older responses
     {
       const requests: Array<{
         resolve: (body: Awaited<ReturnType<typeof api.fetchWebuiThread>>) => void;
@@ -864,7 +841,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 4. Keeps rendered history visible when its LRU entry was evicted before refresh
     {
       const loaded = canonicalThreadPayload({
         schemaVersion: 3,
@@ -891,7 +867,6 @@ describe("useSessions", () => {
   });
 
   it("derives pending tool-call flags, completion IDs, and missing-transcript defaults accurately", async () => {
-    // 1. Flags transcript ending with a trace row as pending
     {
       vi.mocked(api.fetchWebuiThread).mockResolvedValue(canonicalThreadPayload({
         schemaVersion: 3,
@@ -903,7 +878,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 2. Uses the server pending flag for completed tails that still end with trace rows
     {
       vi.mocked(api.fetchWebuiThread).mockResolvedValue(canonicalThreadPayload({
         schemaVersion: 3,
@@ -920,7 +894,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 3. Exposes valid completion ids from parsed persisted history
     {
       vi.mocked(api.fetchWebuiThread).mockResolvedValue(api.parseWebuiThreadPayload({
         schemaVersion: 3,
@@ -938,7 +911,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 4. Respects an explicit empty completion list for an incomplete persisted transcript
     {
       vi.mocked(api.fetchWebuiThread).mockResolvedValue({
         schemaVersion: 3,
@@ -958,7 +930,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 5. Does not flag transcript as pending when last row is not a trace
     {
       vi.mocked(api.fetchWebuiThread).mockResolvedValue(canonicalThreadPayload({
         schemaVersion: 3,
@@ -970,7 +941,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 6. Treats missing transcript (404) as empty history
     {
       vi.mocked(api.fetchWebuiThread).mockResolvedValue(null);
       const { result } = renderHook(() => useHistoryOnly("websocket:new-chat"), { wrapper: wrap(fakeClient()) });
@@ -981,7 +951,6 @@ describe("useSessions", () => {
   });
 
   it("handles null session resets, token rotation, client switches, and superseded latest aborts", async () => {
-    // 1. Clears the body and paging metadata when no session is selected
     {
       vi.mocked(api.fetchWebuiThread).mockResolvedValue(canonicalThreadPayload({
         schemaVersion: 3,
@@ -1023,7 +992,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 2. Does not reload history when only the auth token rotates
     {
       const tokenSource = { current: "tok-old" };
       vi.mocked(api.fetchWebuiThread).mockResolvedValue(canonicalThreadPayload({
@@ -1051,7 +1019,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 3. Ignores an old client's pending response after the provider switches clients
     {
       let oldSignal: AbortSignal | undefined;
       let finishOld!: (body: Awaited<ReturnType<typeof api.fetchWebuiThread>>) => void;
@@ -1092,7 +1059,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 4. Aborts a superseded latest-history request without surfacing an error
     {
       let firstSignal: AbortSignal | undefined;
       vi.mocked(api.fetchWebuiThread)
@@ -1118,7 +1084,6 @@ describe("useSessions", () => {
   });
 
   it("pages older history, skips empty latest fragments, and continues cleanly across telemetry pages", async () => {
-    // 1. Loads older transcript pages before the current history
     {
       vi.mocked(api.fetchWebuiThread)
         .mockResolvedValueOnce(canonicalThreadPayload({
@@ -1164,7 +1129,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 2. Continues past an empty latest fragment to the visible history
     {
       vi.mocked(api.fetchWebuiThread)
         .mockResolvedValueOnce({
@@ -1193,7 +1157,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 3. Keeps one pull pending through telemetry pages and retries from its failed continuation
     {
       const initial: WebuiThreadPersistedPayload = {
         schemaVersion: 3, projection: "events",
@@ -1239,7 +1202,6 @@ describe("useSessions", () => {
   });
 
   it("isolates older-history errors, releases superseded older reads, and aborts on unmount", async () => {
-    // 1. Keeps older-history failures separate and retries them explicitly
     {
       vi.mocked(api.fetchWebuiThread)
         .mockResolvedValueOnce(canonicalThreadPayload({
@@ -1269,7 +1231,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 2. Preserves a failed history cursor on refresh but clears it for another session
     {
       const latest = canonicalThreadPayload({
         schemaVersion: 3,
@@ -1303,7 +1264,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 3. Releases a superseded older read when the replacement latest read fails
     {
       const latest = canonicalThreadPayload({
         schemaVersion: 3,
@@ -1343,7 +1303,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 4. Aborts an older-history request when the consumer unmounts
     {
       let olderSignal: AbortSignal | undefined;
       vi.mocked(api.fetchWebuiThread)
@@ -1372,7 +1331,6 @@ describe("useSessions", () => {
   });
 
   it("reconciles overlapping prefixes, disjoint lineages, repeated prompts, races, and authoritative states", async () => {
-    // 1. Preserves a loaded prefix when a canonical latest window overlaps its tail
     {
       vi.mocked(api.fetchWebuiThread)
         .mockResolvedValueOnce(canonicalThreadPayload({
@@ -1425,7 +1383,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 2. Starts a new lineage for a disjoint latest window even when row text repeats
     {
       const oldWindow = Array.from({ length: 160 }, (_, index) => ({
         id: `old-${index}`,
@@ -1467,7 +1424,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 3. Preserves repeated prompts by stable turn sources when replay IDs change
     {
       vi.mocked(api.fetchWebuiThread)
         .mockResolvedValueOnce(canonicalThreadPayload({
@@ -1511,7 +1467,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 4. Ignores an older-page response after a latest refresh resets its lineage
     {
       let resolveOlder: ((value: Awaited<ReturnType<typeof api.fetchWebuiThread>>) => void) | null = null;
       vi.mocked(api.fetchWebuiThread)
@@ -1553,7 +1508,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 5. Preserves authoritative active state while prepending older history
     {
       vi.mocked(api.fetchWebuiThread)
         .mockResolvedValueOnce(canonicalThreadPayload({
@@ -1586,7 +1540,6 @@ describe("useSessions", () => {
       resetMocks();
     }
 
-    // 6. Preserves authoritative completed state while prepending trace history
     {
       vi.mocked(api.fetchWebuiThread)
         .mockResolvedValueOnce(canonicalThreadPayload({

@@ -59,7 +59,6 @@ test("cross-target binding selection excludes host payloads, preserves public wr
   const root = await fixture()
   const original = await bundle(root)
   const selected = await bundle(root, "win32-x64")
-  // Both host libc variants are installed: the generic loader pulls them into the bundle.
   expect(original.inputs.filter((path) => /resvg-js-linux-x64-.*\/index\.js$/.test(path))).toHaveLength(2)
   expect(selected.inputs.filter((path) => /resvg-js-.*\/index\.js$/.test(path))).toHaveLength(1)
   expect(selected.value).toEqual({

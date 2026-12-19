@@ -117,7 +117,6 @@ _SKIP_FIELD = object()
 
 
 def docs_version(version: str) -> str:
-    """Map package versions to the matching public docs path."""
     normalized = version.strip()
     if _DOCS_STABLE_VERSION_RE.fullmatch(normalized):
         return normalized
@@ -186,7 +185,6 @@ def system_settings_payload(
 
 
 def settings_usage_payload(config: Config, *, details: bool = False) -> dict[str, Any]:
-    """Return the rolling usage history, adding per-model telemetry in details mode."""
     return llm_usage_payload(
         timezone_name=config.agents.defaults.timezone,
         view="models" if details else "overview",
@@ -389,10 +387,8 @@ def assign_channel_config_value(
         target = cast(dict[str, Any], current)
     key = parts[-1]
     if inheritable:
-        # Do not leave an older snake_case override shadowing this UI edit.
         target.pop(to_snake(key), None)
         if value is None:
-            # Absence restores inheritance and remains readable by older configs.
             target.pop(key, None)
             return
     target[key] = value
@@ -435,8 +431,6 @@ def pairing_payload(
 
 
 class SystemSettingsHandler:
-    """Handle channel and system commands behind a transport-neutral request DTO."""
-
     def __init__(
         self, settings: WebUISettingsServices, logger: Any, admission: RuntimeAdmission,
     ) -> None:
@@ -458,7 +452,6 @@ class SystemSettingsHandler:
         )
 
     async def close(self) -> None:
-        """Release channel-owned setup sessions during gateway shutdown."""
         await self._update_jobs.close()
         if self._remove_update_work is not None:
             self._remove_update_work()
@@ -671,15 +664,11 @@ class SystemSettingsHandler:
         except UpdatePlanNotFoundError:
             return SettingsRouteResult.failure(404, "The update plan is no longer available. Check again.")
         except (RuntimeError, ValueError, OSError, subprocess.SubprocessError, httpx.HTTPError) as exc:
-            # A parser/subprocess error may contain local configuration or source
-            # credentials. Neither belongs in a remote response.
             self.logger.warning("could not inspect the gateway's update plan ({})", type(exc).__name__)
             return SettingsRouteResult.failure(409, "Could not verify an update plan for this installation. No update was started.")
         return SettingsRouteResult.success({
             "plan": review.model_dump(mode="json"),
             "installation_allowed": self.allow_feature_package_install(request),
-            # This exact review is consumed by the durable preparation/handoff
-            # routes, never by the legacy unbound latest-release mutation.
             "execution_available": review.execution_blocked_reason is None,
         })
 
@@ -1038,7 +1027,6 @@ class SystemSettingsHandler:
         try:
             query = request.query
             if isinstance(query, MutationParams):
-                # Channel connectors expose a scalar form interface, not structured JSON fields.
                 query = {
                     key: ["true" if value else "false"] if isinstance(value, bool) else [str(value)]
                     for key, value in query.values.items()
@@ -1211,13 +1199,11 @@ class SystemSettingsHandler:
             try:
                 method = installation_method(await asyncio.to_thread(inspect_update_installation))
             except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
-                method = None  # Unknown owner must not imply one-click eligibility.
+                method = None
             return SettingsRouteResult.success({
                 **update_info, "can_change_channel": self.allow_feature_package_install(request),
                 "installation_method": method,
             })
-        # An older client cannot interpret waiting/withdrawn/unavailable states.
-        # Report a failure rather than converting them to its green "up to date".
         if update_info["releaseStatus"]["state"] not in {"available", "current", "ahead"}:
             return SettingsRouteResult.failure(409, "No verified update result is available. Open this gateway's current WebUI to check its release channel.")
         return SettingsRouteResult.success({"updateAvailable": update_info["updateAvailable"]})

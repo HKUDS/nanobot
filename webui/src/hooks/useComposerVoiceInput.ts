@@ -124,7 +124,6 @@ type VoiceInputOptions = Pick<Parameters<typeof useVoiceRecorder>[0],
   scopeKey?: string | null;
 };
 
-/** Owns press/shortcut recording and how the composer presents voice setup errors. */
 export function useComposerVoiceInput({ disabled, hostRef, scopeKey, onTranscribeAudio, onTranscript, wantsWav }: VoiceInputOptions) {
   const { t } = useTranslation();
   const beginVoiceError = useToastAttempt(scopeKey ?? null);
@@ -226,7 +225,6 @@ export function useComposerVoiceInput({ disabled, hostRef, scopeKey, onTranscrib
     recorder: voiceRecorder,
     shortcutLabel,
     shortcutAria: VOICE_SHORTCUT_ARIA,
-    // Includes the interval while the shortcut is held and permission is still pending.
     canSendQueuedPrompt: () => voiceState === "idle" && !voiceShortcutDownRef.current,
   };
 }

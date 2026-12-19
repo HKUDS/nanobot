@@ -23,8 +23,6 @@ interface RecoveryNoticeProps {
 
 export function RecoveryNotice(props: RecoveryNoticeProps) {
   const { status, recovery_id } = props.state;
-  // A resuming or resolved task is no longer a decision. If it is interrupted
-  // again, even with the same ID, start with a fresh pair of actions.
   if (status !== "awaiting_user" && status !== "failed") return null;
   return <RecoveryDecision key={`${recovery_id}:${status}`} {...props} />;
 }

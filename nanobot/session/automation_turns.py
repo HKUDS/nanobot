@@ -9,7 +9,6 @@ CRON_HISTORY_META = "_cron_turn"
 
 
 def is_automation_history_message(message: Mapping[str, Any] | None) -> bool:
-    """Keep old direct cron inputs hidden when replaying saved sessions."""
     if not message:
         return False
     marker = message.get(AUTOMATION_HISTORY_META)

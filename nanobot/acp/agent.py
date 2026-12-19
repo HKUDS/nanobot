@@ -1,5 +1,3 @@
-"""Session lifetime and streamed nanobot turns, independent of the wire dialect."""
-
 import asyncio
 from collections.abc import Awaitable, Callable
 from contextlib import aclosing
@@ -93,11 +91,9 @@ class NanobotAgent:
                 raise RequestError.resource_not_found(session_id)
             mcp = self._session_setup(cwd, mcp_servers, kwargs)
             old = self._mcp.get(session_id)
-            # Resume supplies the complete current list; an absent list revokes previous servers and credentials.
             if (mcp.servers if mcp else {}) != (old.servers if old else {}):
                 if self.sessions.get(session_id) is not None:
                     raise RequestError.invalid_request({"reason": "Wait for the current prompt to finish"})
-                # Stop admitting prompts until old connections have been torn down.
                 await self._close_session(session_id)
                 if mcp:
                     self._mcp[session_id] = mcp
@@ -109,7 +105,6 @@ class NanobotAgent:
                 turn.cancel()
             await asyncio.gather(turn, return_exceptions=True)
         if mcp := self._mcp.pop(session_id, None):
-            # EOF can cancel a session/close handler. Join the provider teardown before releasing ownership.
             cleanup = asyncio.create_task(mcp.aclose())
             try:
                 await asyncio.shield(cleanup)
@@ -173,7 +168,7 @@ class NanobotAgent:
                     await emit(session_id, ToolUpdate(event.tool_call_id, "in_progress", event.name or "Tool"))
                 elif event.type in ("tool.completed", "tool.failed") and event.tool_call_id:
                     await emit(session_id, ToolUpdate(event.tool_call_id, "completed" if event.type == "tool.completed" else "failed"))
-                    streamed = False  # A later, non-streamed final answer still needs delivery.
+                    streamed = False
             result = await run.wait()
         if result.error:
             raise RequestError.internal_error({"reason": result.failure_error_kind or "Model request failed"})

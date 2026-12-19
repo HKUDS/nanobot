@@ -1,4 +1,3 @@
-/* The image is shared by the whole window; foreground surfaces stay translucent. */
 html[data-custom-background] {
   --custom-background-tint: 0.88;
   --custom-background-blur: 5px;
@@ -18,20 +17,17 @@ html[data-custom-background] body::before {
   pointer-events: none;
 }
 
-/* Match the class without expanding this rule into Tailwind's @apply bg-background. */
 html[data-custom-background] [data-theme-surface][class~="bg-background"],
 html[data-custom-background] .bg-sidebar,
 html[data-custom-background] .bg-settings-canvas {
   background-color: transparent;
 }
 
-/* WorkspaceTopBar paints a vertical gradient instead of bg-background; clear it so the wallpaper reaches the top edge. */
 html[data-custom-background] [data-workspace-topbar] {
   background-image: none;
   background-color: transparent;
 }
 
-/* Soften scrolled content at the 12px overlap below the transparent top bar. */
 html[data-custom-background] [data-settings-scrollport] {
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, transparent 2px, #000 16px);
   mask-image: linear-gradient(to bottom, transparent 0, transparent 2px, #000 16px);

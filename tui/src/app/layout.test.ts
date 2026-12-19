@@ -21,7 +21,6 @@ describe("NanobotTui layout and themes", () => {
   }
 
   test("anchors short transcripts, reflows across resizes, confines controls to composer, sizes headers, and survives narrow CJK/code resizes", async () => {
-    // Keeps short transcripts and composer anchored at the top
     {
       const s = await createRenderer({
         width: 100,
@@ -61,7 +60,6 @@ describe("NanobotTui layout and themes", () => {
       expect(positions()).toEqual(promptPositions)
     }
 
-    // Reflows a single retained layout across terminal resizes
     {
       const s = await createRenderer({
         width: 100,
@@ -113,7 +111,6 @@ describe("NanobotTui layout and themes", () => {
       expect(frame).toContain("Ready  1.2s")
     }
 
-    // Keeps model and access details in the composer controls only
     {
       const s = await createRenderer({ width: 100, height: 24, screenMode: "alternate-screen" })
       NanobotTui.mount(
@@ -136,7 +133,6 @@ describe("NanobotTui layout and themes", () => {
       expect(frame).toContain(options.workspace)
     }
 
-    // Uses available transcript width before wrapping workspace header
     {
       const s = await createRenderer({ width: 100, height: 24, screenMode: "alternate-screen" })
       const workspace = String.raw`D:\Documents\GitHub\nanobot\.worktrees\responsive-header-fixture`
@@ -163,7 +159,6 @@ describe("NanobotTui layout and themes", () => {
       expect(headerWidth()).toBe(s.renderer.width - 4)
     }
 
-    // Survives rapid narrow resizes with long CJK and code
     {
       const s = await createRenderer({ width: 100, height: 30, screenMode: "alternate-screen" })
       const app = mount(s)
@@ -209,7 +204,6 @@ describe("NanobotTui layout and themes", () => {
   })
 
   test("inherits host background, reflows tables, keeps links clickable, renders fenced code and LaTeX", async () => {
-    // Inherits host background after long output fills the viewport
     {
       const s = await createRenderer({ width: 96, height: 24, screenMode: "alternate-screen" })
       const app = mount(s)
@@ -253,7 +247,6 @@ describe("NanobotTui layout and themes", () => {
       }
     }
 
-    // Reflows markdown tables without clipping columns or cell content
     {
       const s = await createRenderer({ width: 96, height: 24, screenMode: "alternate-screen" })
       const app = mount(s)
@@ -292,7 +285,6 @@ describe("NanobotTui layout and themes", () => {
       }
     }
 
-    // Keeps finalized streamed Markdown link labels clickable
     {
       const s = await createRenderer({ width: 100, height: 24, screenMode: "alternate-screen" })
       setRendererCapabilities(s.renderer, { hyperlinks: true })
@@ -329,7 +321,6 @@ describe("NanobotTui layout and themes", () => {
       }
     }
 
-    // Keeps streamed fenced code visible while completing response
     {
       const s = await createRenderer({ width: 100, height: 30, screenMode: "alternate-screen" })
       const app = mount(s)
@@ -369,7 +360,6 @@ describe("NanobotTui layout and themes", () => {
       ))).toBeTrue()
     }
 
-    // Renders fenced plain text from light-theme history
     {
       const s = await createRenderer({ width: 100, height: 30, screenMode: "alternate-screen" })
       const app = NanobotTui.mount(
@@ -411,7 +401,6 @@ describe("NanobotTui layout and themes", () => {
       expect(rail?.fg.toInts().slice(0, 3)).toEqual([212, 212, 216])
     }
 
-    // Renders assistant LaTeX as Unicode text without changing code
     {
       const s = await createRenderer({ width: 96, height: 24, screenMode: "alternate-screen" })
       const app = mount(s)
@@ -443,7 +432,6 @@ describe("NanobotTui layout and themes", () => {
   })
 
   test("rethemes retained UI, styles quiet focus edge, renders asymmetric roles, aligns footer labels, and shows context usage", async () => {
-    // Rethemes the complete retained interface when terminal appearance changes
     {
       const s = await createRenderer({ width: 80, height: 22, screenMode: "alternate-screen" })
       const app = mount(s)
@@ -507,7 +495,6 @@ describe("NanobotTui layout and themes", () => {
         .toEqual([185, 77, 11])
     }
 
-    // Distinguishes composer with a quiet focus edge
     {
       const s = await createRenderer({ width: 72, height: 20, screenMode: "alternate-screen" })
       const app = NanobotTui.mount(
@@ -546,7 +533,6 @@ describe("NanobotTui layout and themes", () => {
       expect(composerLine).not.toContain("┐")
     }
 
-    // Uses asymmetric roles instead of chat bubbles
     {
       const s = await createRenderer({ width: 72, height: 24, screenMode: "alternate-screen" })
       const app = NanobotTui.mount(
@@ -595,7 +581,6 @@ describe("NanobotTui layout and themes", () => {
       expect(assistantMarker?.renderable.fg.toInts().slice(0, 3)).toEqual([161, 161, 170])
     }
 
-    // Aligns footer labels with transcript content
     {
       const s = await createRenderer({ width: 72, height: 24, screenMode: "alternate-screen" })
       const app = mount(s)
@@ -621,7 +606,6 @@ describe("NanobotTui layout and themes", () => {
       expect(composerLine.indexOf("Ask nanobot anything")).toBe(contentColumn)
     }
 
-    // Shows context usage in the idle footer
     {
       const s = await createRenderer({ width: 88, height: 24, screenMode: "alternate-screen" })
       const app = mount(s)
@@ -754,7 +738,6 @@ describe("NanobotTui layout and themes", () => {
   })
 
   test("preserves explicit themes, overlaps auto detection, uses terminal defaults until late mode, and guarantees contrast", async () => {
-    // Keeps explicit theme stable when terminal reports another mode
     {
       const s = await createRenderer({ width: 72, height: 20, screenMode: "alternate-screen" })
       const app = NanobotTui.mount(
@@ -774,7 +757,6 @@ describe("NanobotTui layout and themes", () => {
       expect(internals.palette.referenceBackground).toBe("#FAFAFA")
     }
 
-    // Overlaps automatic terminal detection with connection startup
     {
       const s = await createRenderer({ width: 72, height: 20, screenMode: "alternate-screen" })
       let connected = false
@@ -805,7 +787,6 @@ describe("NanobotTui layout and themes", () => {
       await waitUntil(() => s.captureCharFrame().includes("next input"))
     }
 
-    // Uses terminal defaults until late dark or light theme response
     for (const mode of ["dark", "light"] as const) {
       const s = await createRenderer({ width: 72, height: 20, screenMode: "alternate-screen" })
       let connected = false
@@ -847,8 +828,6 @@ describe("NanobotTui layout and themes", () => {
           if (span.text.trim()) expect(span.fg.intent).toBe("default")
         }
       }
-      // Keep the fallback readable without guessed RGB colors, but do not freeze
-      // the active-status animation while waiting for a terminal theme response.
       app.accept({ event: "reasoning_delta", chat_id: "chat", text: "thinking" })
       await s.flush()
       const terminalFrame = () => (ui.status.content as StyledText).chunks
@@ -870,8 +849,6 @@ describe("NanobotTui layout and themes", () => {
           .slice(0, "Thinking".length)
           .map((chunk) => chunk.fg?.toInts().slice(0, 3).join(",")),
       )
-      // Theme detection updates the palette now; the next animation tick paints
-      // its StyledText chunks. A renderer flush does not advance that timer.
       await waitUntil(() => shimmerColors().size > 1, 2_000)
       expect(shimmerColors().size).toBeGreaterThan(1)
       expect(ui.composer.textColor.intent).toBe("rgb")
@@ -881,7 +858,6 @@ describe("NanobotTui layout and themes", () => {
       expect([...transcript.userRows.keys()][0]?.backgroundColor.intent).toBe("rgb")
     }
 
-    // Semantic colors remain legible across both terminal appearances
     {
       const s = await createRenderer({ width: 72, height: 20, screenMode: "alternate-screen" })
       const app = mount(s)

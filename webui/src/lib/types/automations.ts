@@ -31,7 +31,7 @@ export interface SessionAutomationJob {
       status: "ok" | "error" | "skipped" | string;
       duration_ms?: number;
       error?: string | null;
-      webui_session_key?: string | null; // null: external chat; absent: local_trigger or summary-only record.
+      webui_session_key?: string | null;
     }>;
   };
   origin?: {

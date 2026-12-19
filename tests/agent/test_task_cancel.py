@@ -14,7 +14,6 @@ from nanobot.command.results import message_text
 
 
 def _make_loop(*, tools_config=None):
-    """Create a minimal AgentLoop with mocked dependencies."""
     from nanobot.bus.queue import MessageBus
 
     bus = MessageBus()
@@ -33,7 +32,6 @@ def _make_loop(*, tools_config=None):
 class TestActiveTaskTracking:
     @pytest.mark.asyncio
     async def test_active_task_group_tracking_lifecycle(self):
-        # Single completed task removes empty session group
         loop, _bus = _make_loop()
         release = asyncio.Event()
         task = asyncio.create_task(release.wait())
@@ -43,7 +41,6 @@ class TestActiveTaskTracking:
         await asyncio.sleep(0)
         assert "test:c1" not in loop._active_tasks
 
-        # Session group remains until the last task completes
         loop, _bus = _make_loop()
         releases = [asyncio.Event(), asyncio.Event()]
         tasks = [asyncio.create_task(r.wait()) for r in releases]
@@ -58,7 +55,6 @@ class TestActiveTaskTracking:
         await asyncio.sleep(0)
         assert "test:c1" not in loop._active_tasks
 
-        # Old callback preserves a replacement session group
         loop, _bus = _make_loop()
         old_release = asyncio.Event()
         new_release = asyncio.Event()
@@ -88,7 +84,6 @@ async def _wait_for_background_callbacks(loop) -> None:
 class TestBackgroundTaskTracking:
     @pytest.mark.asyncio
     async def test_background_task_completion_failure_and_cancellation(self, monkeypatch):
-        # Successful background task is removed without error logs
         with monkeypatch.context() as mp:
             loop, _bus = _make_loop()
             mock_logger = MagicMock()
@@ -98,7 +93,6 @@ class TestBackgroundTaskTracking:
             assert not loop._background_tasks
             mock_logger.opt.assert_not_called()
 
-        # Failed background task exception is retrieved and logged once
         with monkeypatch.context() as mp:
             loop, _bus = _make_loop()
             mock_logger = MagicMock()
@@ -127,7 +121,6 @@ class TestBackgroundTaskTracking:
                 task_name,
             )
 
-        # Cancelled background task is removed without error logs
         with monkeypatch.context() as mp:
             loop, _bus = _make_loop()
             mock_logger = MagicMock()
@@ -151,7 +144,6 @@ class TestBackgroundTaskTracking:
 
     @pytest.mark.asyncio
     async def test_shutdown_drains_background_work_failures_and_callbacks(self, tmp_path, monkeypatch):
-        # Shutdown drains a completed task before its done callback (isolated subprocess)
         sub_dir = tmp_path / "subprocess_drain"
         sub_dir.mkdir()
         script = """
@@ -190,7 +182,6 @@ asyncio.run(main())
         )
         assert result.returncode == 0, result.stdout + result.stderr
 
-        # Shutdown drains follow-up work scheduled by a background task
         loop, _bus = _make_loop()
         loop._exec_session_manager.close_all = AsyncMock()
         scan_started = asyncio.Event()
@@ -224,7 +215,6 @@ asyncio.run(main())
         assert not loop._background_tasks
         loop._exec_session_manager.close_all.assert_awaited_once()
 
-        # Shutdown drains a failing background task and logs it once
         with monkeypatch.context() as mp:
             loop, _bus = _make_loop()
             loop._exec_session_manager.close_all = AsyncMock()
@@ -263,14 +253,12 @@ class TestHandleStop:
         from nanobot.command.builtin import cmd_stop
         from nanobot.command.router import CommandContext
 
-        # No active task
         loop, _bus = _make_loop()
         msg = InboundMessage(channel="test", sender_id="u1", chat_id="c1", content="/stop")
         ctx = CommandContext(msg=msg, session=None, key=msg.session_key, raw="/stop", loop=loop)
         out = await cmd_stop(ctx)
         assert message_text(out) == "Stopped."
 
-        # Single active task with done callback
         loop, _bus = _make_loop()
         cancelled = asyncio.Event()
 
@@ -292,7 +280,6 @@ class TestHandleStop:
         assert cancelled.is_set()
         assert "stopped" in message_text(out).lower()
 
-        # Multiple active tasks
         loop, _bus = _make_loop()
         events = [asyncio.Event(), asyncio.Event()]
 
@@ -314,7 +301,6 @@ class TestHandleStop:
 
     @pytest.mark.asyncio
     async def test_aclose_cancels_active_turn_and_serializes_cleanup(self):
-        # Active turn is cancelled before resources are closed
         loop, _bus = _make_loop()
         events: list[str] = []
 
@@ -337,7 +323,6 @@ class TestHandleStop:
         assert events == ["turn_cancelled", "resources_closed"]
         assert task.cancelled()
 
-        # Concurrent aclose() calls serialize cleanup
         loop, _bus = _make_loop()
         entered = asyncio.Event()
         release = asyncio.Event()
@@ -369,7 +354,6 @@ class TestDispatch:
         from nanobot.agent.tools.shell import ExecToolConfig
         from nanobot.config.schema import ToolsConfig
 
-        # run() logs and continues after a leaked CancelledError
         with monkeypatch.context() as mp:
             loop, bus = _make_loop()
             loop.aclose = AsyncMock()
@@ -394,7 +378,6 @@ class TestDispatch:
             assert calls == 2
             assert any("Ignoring leaked CancelledError" in warning for warning in warnings)
 
-        # Disabled exec tool is not registered
         loop, _bus = _make_loop(tools_config=ToolsConfig(exec=ExecToolConfig(enable=False)))
         assert loop.tools.get("exec") is None
 
@@ -402,7 +385,6 @@ class TestDispatch:
     async def test_dispatch_publishes_streams_metadata_and_serializes_session(self):
         from nanobot.bus.events import InboundMessage, OutboundMessage
 
-        # Standard dispatch processes and publishes outbound reply
         loop, bus = _make_loop()
         msg = InboundMessage(channel="test", sender_id="u1", chat_id="c1", content="hello")
         loop._process_message = AsyncMock(
@@ -412,7 +394,6 @@ class TestDispatch:
         out = await asyncio.wait_for(bus.consume_outbound(), timeout=1.0)
         assert out.content == "hi"
 
-        # Streaming dispatch preserves message metadata on delta and end events
         loop, bus = _make_loop()
         stream_msg = InboundMessage(
             channel="matrix",
@@ -443,7 +424,6 @@ class TestDispatch:
         assert second.metadata["thread_reply_to_event_id"] == "$reply1"
         assert isinstance(second.event, StreamEndEvent)
 
-        # Same-session dispatches serialize
         loop, _bus = _make_loop()
         order: list[str] = []
         first_started = asyncio.Event()

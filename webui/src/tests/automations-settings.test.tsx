@@ -990,14 +990,12 @@ describe("Automation task list and detail sheet", () => {
     view.rerender(<Harness payload={{ jobs: [task, secondTask] }} onAction={onAction} error="Run failed on task A" />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Run failed on task A");
 
-    // Closing task A and opening task B must NOT bleed task A's error into task B.
     await user.click(within(screen.getByRole("dialog", { name: "PR watch" })).getByRole("button", { name: "Close" }));
     await user.click(screen.getByRole("button", { name: /Task B/ }));
     expect(screen.getByRole("dialog", { name: "Task B" })).toBeVisible();
     expect(screen.queryByText("Run failed on task A")).not.toBeInTheDocument();
     resetAutomationsView();
 
-    // Edit dialog: radio schedule switcher, per-field role="alert" + aria-describedby, TimezonePicker & live Cron preview.
     const cronJob: SessionAutomationJob = {
       ...task,
       schedule: { kind: "cron", expr: "0 9 * * *", tz: "Asia/Shanghai" },
@@ -1017,7 +1015,6 @@ describe("Automation task list and detail sheet", () => {
     expect(document.getElementById(cronErrorId!)).toHaveAttribute("role", "alert");
     expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
 
-    // Name error links only to Name input and does not attach to AutomationRunAtPicker.
     fireEvent.change(cronInput, { target: { value: "0 9 * * *" } });
     fireEvent.click(within(dialog).getByRole("radio", { name: "Once" }));
     const nameInput = within(dialog).getByRole("textbox", { name: "Name" });

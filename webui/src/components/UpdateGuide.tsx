@@ -35,7 +35,6 @@ function CopyCommandBlock({ command, label }: { command: string; label: string }
   </div>;
 }
 
-/** Display and copy only. The package manager/deployment remains the owner. */
 export function UpdateGuide({ guide, token, targetVersion, docsHref, onClose, onDismissNotice }: {
   guide: Guide;
   token: string;

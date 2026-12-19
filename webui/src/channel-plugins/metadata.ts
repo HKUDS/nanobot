@@ -6,12 +6,6 @@ type ChannelMetadata = {
   displayName: string;
 };
 
-/**
- * Lightweight channel display metadata kept separate from eager channel plugin
- * contributions so shell views (App, SessionSearchDialog) do not pull setup
- * forms, QR flows, and manifests into the initial entry chunk.
- * Parity with `registry.ts` is enforced by `channel-ui-registry.test.ts`.
- */
 export const CHANNEL_METADATA: Readonly<Record<string, ChannelMetadata>> = {
   dingtalk: { owner: "dingtalk", displayName: "DingTalk" },
   discord: { owner: "discord", displayName: "Discord" },
@@ -44,7 +38,6 @@ export function channelPlatformLabel(t: TFunction, platform: string): string {
   const owner = entry?.owner ?? platform;
   const fallback = entry?.displayName ?? platform;
   const ownerDisplayName = CHANNEL_METADATA[owner]?.displayName;
-  // Aliases with their own branding (e.g. Lark) must not take their owner's name.
   if (owner !== platform && fallback !== ownerDisplayName) return fallback;
   return channelTranslator(t, owner)("displayName", fallback);
 }

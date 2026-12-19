@@ -12,13 +12,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class LLMRuntime:
-    """One captured provider/model configuration used for an entire execution.
-
-    The provider itself is stateful, but all mutable selection and generation
-    values are copied into this frozen value.  Consumers must use these fields
-    instead of consulting ``provider.generation`` after admission.
-    """
-
     provider: LLMProvider
     model: str
     generation: GenerationSettings
@@ -45,7 +38,6 @@ class LLMRuntime:
         model_preset: str | None = None,
         snapshot_signature: tuple[object, ...] | None = None,
     ) -> LLMRuntime:
-        """Capture provider defaults without retaining mutable generation state."""
         defaults = GenerationSettings()
         generation = getattr(provider, "generation", defaults)
         return cls(
@@ -72,7 +64,6 @@ class LLMRuntime:
         max_tokens: int | None = None,
         reasoning_effort: str | None = None,
     ) -> LLMRuntime:
-        """Return a derived runtime for explicit per-run generation overrides."""
         generation = self.generation
         return replace(
             self,
@@ -93,7 +84,6 @@ class LLMRuntime:
 def runtime_from_provider_snapshot(
     snapshot: ProviderSnapshot,
 ) -> LLMRuntime:
-    """Convert a provider factory snapshot into the canonical runtime value."""
     if snapshot.generation is not None:
         return LLMRuntime(
             provider=snapshot.provider,

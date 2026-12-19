@@ -22,7 +22,6 @@ function clearTransitionMarkers(root: HTMLElement): void {
 }
 
 function runningInDomTransitions(kind: ShellTransitionKind): Animation[] {
-  // WebKit can crash sorting animations across the document. Query only the entering surfaces.
   const selector = kind === "session"
     ? '.thread-message-viewport, .thread-empty-region, [data-testid="mission-control-glass-panel"]'
     : "[data-workspace-stage]";
@@ -75,7 +74,6 @@ export function transitionSession(
     root.dataset.transitionPhase = "enter";
   });
   active = transition;
-  // Skipped captures still run their update; only the latest navigation may commit.
   void transition.ready.catch(() => {});
   const release = async () => {
     if (active !== transition) return;

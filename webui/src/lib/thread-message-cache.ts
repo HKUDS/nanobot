@@ -4,7 +4,6 @@ import type { UIMessage } from "./types";
 
 export type LoadedThreadMessages = readonly UIMessage[][];
 
-/** Bounded replay cache; temporary chats remain pinned because they have no disk history. */
 export class ThreadMessageCache extends MemoryLruCache<ThreadTranscriptSnapshot> {
   private loaded = new Map<string, LoadedThreadMessages>();
   private listeners = new Set<() => void>();

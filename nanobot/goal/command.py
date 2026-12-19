@@ -1,5 +1,3 @@
-"""User commands for starting and cancelling a sustained goal."""
-
 from __future__ import annotations
 
 import sqlite3
@@ -28,7 +26,6 @@ GOAL_COMMAND_SPEC = BuiltinCommandSpec.localized(
 
 
 async def cmd_goal(ctx: CommandInput) -> CommandExpansion | OutboundMessage:
-    """Expand an explicit goal command into model-only input."""
     goal = ctx.args.strip()
     def reply(key: str) -> OutboundMessage:
         return command_reply(ctx.msg, GOAL_COMMAND, line(key))
@@ -55,7 +52,6 @@ async def cmd_goal(ctx: CommandInput) -> CommandExpansion | OutboundMessage:
 
 
 async def cmd_cancel_goal(ctx: CommandContext) -> OutboundMessage:
-    """Cancel a user's saved goal, stopping active goal work before committing."""
     def reply(key: str) -> OutboundMessage:
         return command_reply(ctx.msg, "/cancel_goal", line(key))
 
@@ -106,7 +102,6 @@ async def cmd_cancel_goal(ctx: CommandContext) -> OutboundMessage:
 
 
 def register_goal_command(router: CommandRouter) -> None:
-    """Register goal input and user-only cancellation."""
     router.input_command(GOAL_COMMAND, cmd_goal)
     router.add_spec(GOAL_COMMAND_SPEC, after="/model")
     router.priority("/cancel_goal", cmd_cancel_goal)

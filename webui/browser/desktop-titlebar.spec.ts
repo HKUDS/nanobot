@@ -1,6 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
 
-// The same WebUI and gateway can open in either a decorated window or a full-size WebView.
 for (const { layout, left, right, top = 0, narrow = [left, right] } of [
   { layout: "", left: 16, right: 16, narrow: [12, 12] },
   { layout: "overlay-left", left: 76, right: 16, narrow: [76, 12] },

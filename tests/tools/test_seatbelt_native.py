@@ -1,9 +1,3 @@
-"""Exercise the kernel policy, not merely the presence of SBPL text.
-
-Linux/Windows CI retain the portable generation tests in test_sandbox.py.
-These native tests use only isolated fixtures and a loopback HTTP service.
-"""
-
 import re
 import shlex
 import shutil
@@ -98,8 +92,6 @@ async def test_native_read_and_write_policy(tmp_path, monkeypatch):
 
 async def test_native_environment_git_launcher_and_network(tmp_path, monkeypatch):
     with _isolated_layout(tmp_path / "env", monkeypatch) as layout:
-        # Apple mktemp with no template prefers confstr's host temp directory even
-        # when TMPDIR is set. Use an explicit template; do not expose host scratch.
         scratch = await run_script(
             layout, 'printf "%s\\n" "$HOME"; mktemp "$TMPDIR/probe.XXXXXX" && printf ok > /dev/null',
         )
@@ -223,8 +215,6 @@ async def test_native_rw_override_ancestor_policy_and_case_sensitivity(tmp_path,
                 assert completed(mv_res) == ("", 0)
                 assert (workspace / "shifted" / "ReadOnly" / "other").read_text() == "writable"
             else:
-                # On a case-sensitive volume the distinct RW directory must not remove
-                # protection from Tree/ReadOnly, even though its spelling differs only by case.
                 assert "Operation not permitted" in mv_res
                 assert sentinel.read_text() == "synthetic-readonly"
 

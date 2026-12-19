@@ -19,7 +19,6 @@ function historyPreviewPage(start: number): WebuiThreadPersistedPayload {
   };
 }
 
-// Only the opt-in browser fixture uses simulated data; production requests are untouched.
 export function installHistoryBoundaryPreviewApi(mode: HistoryPreviewMode) {
   const originalFetch = window.fetch.bind(window);
   let failed = false;

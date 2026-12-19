@@ -1,17 +1,9 @@
 from __future__ import annotations
 
 import re
-from collections import deque
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-
-GUIDANCE_DOC_RELPATHS = (
-    "AGENTS.md",
-    "webui/README.md",
-    "webui/COMPONENTS.md",
-    "tui/README.md",
-)
 
 _LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)\)")
 _HEADING_RE = re.compile(r"^#{1,6}\s+(.*)$")
@@ -35,6 +27,7 @@ def _heading_anchors(md_path: Path) -> set[str]:
             continue
         if in_fence:
             continue
+        anchors.update(re.findall(r'<a id="([^"]+)"', line))
         match = _HEADING_RE.match(line)
         if not match:
             continue
@@ -120,57 +113,24 @@ def find_broken_links(repo_root: Path, docs: list[Path]) -> list[str]:
     return errors
 
 
-def find_orphaned_agent_guides(repo_root: Path) -> list[str]:
-    root = repo_root.resolve()
-    agent_dir = root / ".agent"
-    all_guides = {path.resolve() for path in agent_dir.glob("*.md")}
-    if not all_guides:
-        return []
-
-    visited: set[Path] = set()
-    queue: deque[Path] = deque([(root / "AGENTS.md").resolve()])
-    while queue:
-        current = queue.popleft()
-        if current in visited or not current.is_file():
-            continue
-        visited.add(current)
-        for _, raw_target in _relative_links(current):
-            target_part, _, _ = raw_target.partition("#")
-            if not target_part:
-                continue
-            resolved = (current.parent / target_part).resolve()
-            if resolved in all_guides and resolved not in visited:
-                queue.append(resolved)
-
-    return sorted(path.relative_to(root).as_posix() for path in (all_guides - visited))
-
-
-def test_agent_guidance_links_and_anchors_resolve() -> None:
+def test_documentation_and_navigation_links_resolve() -> None:
     docs = [
-        *(REPO_ROOT / rel for rel in GUIDANCE_DOC_RELPATHS),
-        *sorted((REPO_ROOT / ".agent").glob("*.md")),
+        REPO_ROOT / "AGENTS.md",
+        REPO_ROOT / ".agent/navigation.md",
+        REPO_ROOT / "README.md",
+        REPO_ROOT / "tui/README.md",
+        *sorted((REPO_ROOT / "docs").rglob("*.md")),
     ]
     errors = find_broken_links(REPO_ROOT, docs)
-    assert not errors, "Broken agent navigation links:\n" + "\n".join(errors)
+    assert not errors, "Broken documentation links:\n" + "\n".join(errors)
 
 
-def test_all_agent_guides_are_reachable_from_agents_md() -> None:
-    orphaned = find_orphaned_agent_guides(REPO_ROOT)
-    assert not orphaned, (
-        "Unreachable .agent guides (link from AGENTS.md or .agent/navigation.md): "
-        + ", ".join(orphaned)
-    )
-
-
-def test_navigation_checks_catch_broken_links_anchors_and_orphans(tmp_path: Path) -> None:
-    (tmp_path / ".agent").mkdir()
+def test_navigation_checks_catch_broken_links_and_anchors(tmp_path: Path) -> None:
+    (tmp_path / "docs").mkdir()
     (tmp_path / "src").mkdir()
     (tmp_path / "src/real.py").write_text("", encoding="utf-8")
-    (tmp_path / "AGENTS.md").write_text(
-        "See [nav](.agent/navigation.md).\n",
-        encoding="utf-8",
-    )
-    (tmp_path / ".agent/navigation.md").write_text(
+    index = tmp_path / "docs/README.md"
+    index.write_text(
         "# Index\n\n"
         "Real [`src/real.py`](../src/real.py) and [anchor](guide.md#existing-section).\n"
         "Ignore `[inline](missing-inline.py)`.\n"
@@ -178,15 +138,9 @@ def test_navigation_checks_catch_broken_links_anchors_and_orphans(tmp_path: Path
         "Broken [file](../src/missing.py) and [bad anchor](guide.md#missing-section).\n",
         encoding="utf-8",
     )
-    (tmp_path / ".agent/guide.md").write_text("# Existing Section\n", encoding="utf-8")
-    (tmp_path / ".agent/orphan.md").write_text("# Orphan\n", encoding="utf-8")
+    (tmp_path / "docs/guide.md").write_text("# Existing Section\n", encoding="utf-8")
 
-    errors = find_broken_links(
-        tmp_path,
-        [tmp_path / "AGENTS.md", tmp_path / ".agent/navigation.md", tmp_path / ".agent/guide.md"],
-    )
-    assert errors == [
-        ".agent/navigation.md:8: missing target: ../src/missing.py",
-        ".agent/navigation.md:8: missing heading anchor #missing-section in .agent/guide.md",
+    assert find_broken_links(tmp_path, [index]) == [
+        "docs/README.md:8: missing target: ../src/missing.py",
+        "docs/README.md:8: missing heading anchor #missing-section in docs/guide.md",
     ]
-    assert find_orphaned_agent_guides(tmp_path) == [".agent/orphan.md"]

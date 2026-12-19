@@ -86,7 +86,6 @@ describe("Token usage card", () => {
     expect(screen.getAllByText("50%")).toHaveLength(2);
     expect(screen.getByText("Unclassified")).toBeInTheDocument();
 
-    // Roving tabindex moves focus across active heatmap cells via arrow and Home/End keys.
     activeCells[2].focus();
     fireEvent.keyDown(activeCells[2], { key: "Home" });
     expect(activeCells[0]).toHaveFocus();
@@ -108,7 +107,6 @@ describe("Token usage card", () => {
     expect(weeklyTab).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("group", { name: "Weekly token activity" })).toBeInTheDocument();
 
-    // Keyboard navigation wraps cleanly back to Daily.
     fireEvent.keyDown(weeklyTab, { key: "ArrowRight" });
     expect(within(tabs).getByRole("tab", { name: "Daily" })).toHaveAttribute("aria-selected", "true");
   });
@@ -326,7 +324,6 @@ describe("Token usage card", () => {
     expect(screen.getByText("Requests")).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "24-hour rhythm" })).not.toBeInTheDocument();
 
-    // Default 30-day chart shows Model trends; switching tab reveals Cache & output breakdown.
     expect(screen.getByRole("group", { name: "Model trends" })).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Daily tokens" })).not.toBeInTheDocument();
 

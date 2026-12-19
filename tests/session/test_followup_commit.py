@@ -159,7 +159,6 @@ async def test_injected_inputs_keep_their_own_identity_through_runner_and_commit
     provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="completed answer"))
     loop = make_agent_loop(bus=MessageBus(), provider=provider, workspace=tmp_path / "workspace", model="test-model")
     loop.sessions = SessionManager(tmp_path / "workspace", sessions_root=tmp_path / "sessions")
-    # Plain-text inputs are valid without extension-provided runtime context.
     monkeypatch.setattr(loop, "_resolve_runtime_context_for_request", AsyncMock(return_value=[]))
     checkpoint_saved = asyncio.Event()
     checkpoint = loop._set_runtime_checkpoint

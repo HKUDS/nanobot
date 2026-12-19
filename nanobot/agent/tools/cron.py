@@ -62,8 +62,6 @@ _CRON_PARAMETERS = tool_parameters_schema(
 
 @tool_parameters(_CRON_PARAMETERS)
 class CronTool(Tool):
-    """Tool to schedule reminders and recurring tasks."""
-
     def __init__(self, cron_service: CronService, default_timezone: str = "UTC"):
         self._cron = cron_service
         self._default_timezone = default_timezone
@@ -81,7 +79,6 @@ class CronTool(Tool):
 
     @staticmethod
     def _request_route() -> tuple[str, str, str, dict[str, Any]]:
-        """Return routing from the authoritative request snapshot."""
         ctx = current_request_context()
         if ctx is None:
             return "", "", "", {}

@@ -40,8 +40,6 @@ def test_corrupt_vocabulary_fails_before_counting(monkeypatch):
 
 
 def test_prompt_prefix_uses_the_current_transcript_after_edits():
-    # A tiny offline vocabulary where both appending a letter and inserting a
-    # blank line can merge tokens across the old boundary.
     enc = tiktoken.Encoding(
         name="test-prefix", pat_str=r"\n+|[^\n]+",
         mergeable_ranks={**{bytes([i]): i for i in range(256)}, b"ab": 256, b"\n\n": 257},

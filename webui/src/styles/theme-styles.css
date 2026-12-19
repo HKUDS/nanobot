@@ -1,4 +1,3 @@
-/* Share the actual artwork with the Appearance swatches. Only painted backgrounds load images. */
 :root {
   --style-paper-base:
     radial-gradient(circle at 50% 50%, #50320a14 0.65px, transparent 0.9px) 0 0 / 12px 12px,
@@ -84,7 +83,6 @@
     --style-accent: #ef9847;
   }
 
-  /* Each pane has its own reading column; full-stage pages share one backdrop that reaches the top edge. */
   html[data-theme-style] :is(
     .thread-viewport,
     [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])),
@@ -101,7 +99,6 @@
     mask-image: linear-gradient(to right, black, transparent var(--art-margin), transparent calc(100% - var(--art-margin)), black);
   }
 
-  /* Settings and management pages sit in card/glass panels, so let the backdrop span full width without a center cutout. */
   html[data-theme-style] :is(
     [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])),
     [data-testid="remote-management-surface"]
@@ -124,7 +121,6 @@
     opacity: 1;
   }
 
-  /* Hero-only ambient theme motion: pure compositor transforms & opacity, disabled under reduced motion. */
   @media (prefers-reduced-motion: no-preference) {
     html:is([data-theme-style="paper"], [data-theme-style="sunset"]) .thread-viewport:has(.thread-layout[data-layout="hero"]) > .theme-hero-scene {
       display: block;
@@ -139,7 +135,6 @@
       pointer-events: none;
     }
 
-    /* Paper hero: keep the 12px dot-grid crisp and static on ::before; drift window light across it. */
     html[data-theme-style="paper"] .thread-viewport:has(.thread-layout[data-layout="hero"])::before {
       background: var(--style-paper-base);
     }
@@ -160,7 +155,6 @@
       animation: theme-paper-glow-drift 16s ease-in-out -5s infinite alternate;
     }
 
-    /* Sunset hero: high sky clouds behind Ridge 1, valley mist between Ridge 1 & Ridge 2, foreground ridges on top. */
     html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"]) .theme-sunset-glow {
       display: block;
       inset: -6%;
@@ -209,7 +203,6 @@
     }
   }
 
-  /* The mobile workspace and permission controls sit below the glass composer. */
   @media (max-width: 639px) {
     html:is([data-theme-style="sunset"], [data-theme-style="custom"]) .thread-viewport:has(.thread-layout[data-layout="hero"])::before,
     html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"]) > .theme-hero-scene {
@@ -233,7 +226,6 @@
     mask-image: linear-gradient(to bottom, transparent 0, transparent 2px, #000 16px);
   }
 
-  /* Keep settings/management cards softly frosted over the full-width theme backdrop. */
   html[data-theme-style] .settings-group:not(:where(.liquid-glass-modal *)),
   html[data-theme-style] .bg-settings-surface,
   html[data-theme-style] .automation-panel,

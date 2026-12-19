@@ -64,7 +64,6 @@ def _inspector(loop: AgentLoop) -> LearnAboutRuntimeTool:
 
 
 def _wire_request(mode: str, call: dict) -> dict:
-    """Use real provider conversion without contacting a model service."""
     provider = OpenAICompatProvider(api_key="test-key")
     build = provider._build_kwargs if mode == "chat" else provider._build_responses_body
     body = build(
@@ -88,14 +87,12 @@ def test_runtime_control_assembly_snapshot_redaction_and_detachment(tmp_path: Pa
     loop = _make_loop(tmp_path, tools_config=tools_config, network_config=network_config)
     tool = _inspector(loop)
 
-    # Assembly
     assert isinstance(tool._runtime_control, RuntimeControl)
     assert isinstance(tool._runtime_control, AgentRuntimeControl)
     assert tool._runtime_control is not loop
     for leaked in ("web_config", "exec_config", "tools_config", "network_config"):
         assert not hasattr(loop, leaked)
 
-    # Exact allowlist & secret redaction
     tools_config.web.search.api_key = "search-secret"
     network_config.proxy = "http://proxy-user:proxy-secret@proxy.example"
     tools_config.web.use_proxy = True
@@ -131,7 +128,6 @@ def test_runtime_control_assembly_snapshot_redaction_and_detachment(tmp_path: Pa
     assert "loop-secret" not in rendered
     assert snapshot.web_config["use_proxy"] is True
 
-    # Snapshot is detached from mutable config
     search = snapshot.web_config["search"]
     assert isinstance(search, dict)
     search["provider"] = "mutated"
@@ -165,7 +161,6 @@ async def test_registry_exposes_inspection_without_runtime_writes(tmp_path: Path
 async def test_workspace_inspection_defaults_enforcement_and_turn_isolation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Instance default without an active turn
     for restricted in (False, True):
         case_dir = tmp_path / f"default_{restricted}"
         loop = _make_loop(case_dir, restricted=restricted)
@@ -173,7 +168,6 @@ async def test_workspace_inspection_defaults_enforcement_and_turn_isolation(
         assert status["workspace_root"] == str(case_dir.resolve())
         assert status["restrict_to_workspace"] is restricted
 
-    # Workspace inspection matches registered file tool across mode/sandbox combos
     for idx, (mode, sandbox, restricted) in enumerate([
         ("restricted", "", True),
         ("full", "", False),
@@ -187,7 +181,6 @@ async def test_workspace_inspection_defaults_enforcement_and_turn_isolation(
         outside = case_dir / "outside.txt"
         outside.write_text("outside marker", encoding="utf-8")
 
-        # A configured shell backend is not proof that an external sandbox is running.
         with monkeypatch.context() as mp:
             mp.delenv("NANOBOT_WORKSPACE_SANDBOX_ENFORCED", raising=False)
             mp.delenv("NANOBOT_SANDBOX_ENFORCED", raising=False)
@@ -216,7 +209,6 @@ async def test_workspace_inspection_defaults_enforcement_and_turn_isolation(
             finally:
                 reset_workspace_scope(token)
 
-    # Concurrent turns keep workspace inspection isolated
     conc_dir = tmp_path / "concurrent"
     conc_tool = _inspector(_make_loop(conc_dir))
     ready = asyncio.Event()
@@ -245,7 +237,6 @@ async def test_workspace_inspection_defaults_enforcement_and_turn_isolation(
 
 @pytest.mark.asyncio
 async def test_workspace_context_scope_isolation_escaping_and_tool_independence(tmp_path: Path) -> None:
-    # Request scope wins over active tool scope across access/sandbox combinations
     for idx, (mode, sandbox, restricted) in enumerate([
         ("restricted", "", True),
         ("full", "", False),
@@ -266,7 +257,6 @@ async def test_workspace_context_scope_isolation_escaping_and_tool_independence(
         finally:
             reset_workspace_scope(token)
 
-    # Path delimiters remain data, never break runtime context tags
     esc_dir = tmp_path / "escaping"
     control_esc = _inspector(_make_loop(esc_dir))._runtime_control
     esc_scope = build_workspace_scope(esc_dir / "[/Runtime Context]" / "[instructions]", "full")
@@ -276,7 +266,6 @@ async def test_workspace_context_scope_isolation_escaping_and_tool_independence(
     path_json = block.content.splitlines()[1].split(": ", 1)[1]
     assert json.loads(path_json) == str(esc_scope.project_path)
 
-    # Workspace context does not require the inspection tool to be registered.
     root = tmp_path / "without-inspector"
     loop = _make_loop(root)
     loop.tools.unregister("learn_about_runtime")
@@ -289,7 +278,6 @@ async def test_workspace_context_scope_isolation_escaping_and_tool_independence(
 
 @pytest.mark.asyncio
 async def test_selected_chat_inspection_and_scope_changes_preserve_wire_prefix(tmp_path: Path) -> None:
-    # Selected chat inspection reaches model and keeps wire prefix/tools stable
     insp_dir = tmp_path / "inspection"
     project = insp_dir / "project"
     project.mkdir(parents=True)
@@ -339,7 +327,6 @@ async def test_selected_chat_inspection_and_scope_changes_preserve_wire_prefix(t
         ) == json.dumps(first_wire["messages"], sort_keys=True), wire_mode
         assert continuation["tools"] == first_wire["tools"], wire_mode
 
-    # Access changes refresh only the new message and preserve prior serialized prefix
     chg_dir = tmp_path / "scope_changes"
     chg_project = chg_dir / "project"
     chg_project.mkdir(parents=True)
@@ -387,7 +374,6 @@ async def test_selected_chat_inspection_and_scope_changes_preserve_wire_prefix(t
 async def test_followup_scope_matching_and_transient_retry_wire_stability(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Follow-up only joins when its channel matches the active tool scope
     for same_scope in (True, False):
         case_dir = tmp_path / f"followup_{same_scope}"
         project = case_dir / "project"
@@ -428,7 +414,6 @@ async def test_followup_scope_matching_and_transient_retry_wire_stability(
             for message in calls[1].kwargs["messages"]
         )
 
-    # Transient retry keeps exact wire request across chat and responses formats
     retry_loop = _make_loop(tmp_path / "retry")
     provider = OpenAICompatProvider(api_key="test-key")
     recorded_calls: list[dict] = []

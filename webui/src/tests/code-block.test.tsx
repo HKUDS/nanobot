@@ -8,7 +8,6 @@ import { ThemeProvider } from "@/hooks/useTheme";
 
 const failures = vi.hoisted(() => new Set<string>());
 
-// Test CodeBlock's controls and enhancement boundary here; token/DOM rendering has dedicated real-engine and browser coverage.
 vi.mock("@/components/HighlightedCode", () => ({
   HighlightedCode: ({ code, language, viewportHighlight }: HighlightedCodeProps) => {
     if (failures.has(code)) throw new Error("Grammar download failed");

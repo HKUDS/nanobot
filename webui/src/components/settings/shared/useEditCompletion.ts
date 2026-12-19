@@ -14,7 +14,6 @@ type Draft = {
   onSave: () => void | Promise<unknown>;
 };
 
-/** Completion belongs to the draft owner; queued saves retain that version and target. */
 export function useEditCompletion(value: unknown, dirty: boolean, onSave: Draft["onSave"], enabled = true, identity = "") {
   const signature = JSON.stringify(value);
   const version = useRef({ signature, identity, revision: 0 });

@@ -12,7 +12,6 @@ export type ShellRoute = {
   settingsSection: SettingsSectionKey;
   settingsFocus?: SettingsFocusTarget;
   temporary?: boolean;
-  /** True when the user landed on bare `/` without specifying `/new` or `/chat/...`. */
   landing?: boolean;
 };
 

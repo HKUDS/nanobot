@@ -91,7 +91,6 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
 
   useLayoutEffect(() => {
     const root = document.documentElement;
-    // Keep the uploaded image available for its thumbnail while a local style is active.
     if (imageUrl) root.style.setProperty("--custom-background-image", `url("${imageUrl}")`);
     if (light || dark) {
       root.style.setProperty("--art-light", `url("${light ?? dark}")`);

@@ -7,7 +7,6 @@ import {
 } from "./types";
 
 self.onmessage = async (event: MessageEvent<DiagramInput>) => {
-  // One attempt per Worker. The parent owns watchdogs, termination, URLs and revisions.
   self.onmessage = null;
   const reply = (message: DiagramReply) => self.postMessage(message);
   let started = false;
@@ -15,8 +14,6 @@ self.onmessage = async (event: MessageEvent<DiagramInput>) => {
     const input = event.data;
     if (input.source.length > SOURCE_LIMIT || !Number.isFinite(input.width)
       || input.width <= 0 || input.width > MAX_DIMENSION) throw new DiagramImageError("limit");
-    // detectType preprocesses source config synchronously. The parent's loading
-    // watchdog is already active here; it also covers all lazy module loading.
     const type = detectType(input.source);
     if (!await load(type)) throw new DiagramImageError("unsupported");
     const measurer = canvasTextMeasurer(input.fonts);

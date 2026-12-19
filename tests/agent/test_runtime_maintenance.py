@@ -53,7 +53,6 @@ async def settle(agent):
 
 
 async def test_maintenance_admission_direct_turns_and_dispatch_ownership(loop_factory, monkeypatch):
-    # 1. Idle maintenance refuses all new work and abort restores normal admission
     async with _make_agent(loop_factory) as agent:
         background = asyncio.sleep(0)
         with pytest.raises(ValueError, match="abort"):
@@ -82,7 +81,6 @@ async def test_maintenance_admission_direct_turns_and_dispatch_ownership(loop_fa
         response = await agent.process_direct("accepted after abort")
         assert response.content == "done"
 
-    # 2. Direct turn (normal completion & cancellation) stays busy through final notification
     for cancel in (False, True):
         async with _make_agent(loop_factory) as agent:
             entered, release, notifying, notified = (asyncio.Event() for _ in range(4))
@@ -137,7 +135,6 @@ async def test_maintenance_admission_direct_turns_and_dispatch_ownership(loop_fa
                     task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
 
-    # 3. Dequeue and inline dispatch have no false idle gap
     async with _make_agent(loop_factory) as agent:
         entered, release = asyncio.Event(), asyncio.Event()
         outcomes = []
@@ -187,7 +184,6 @@ async def test_maintenance_admission_direct_turns_and_dispatch_ownership(loop_fa
                 consumer.cancel()
                 await asyncio.gather(consumer, return_exceptions=True)
 
-    # 4. Rejected input keeps failure delivery owned
     async with _make_agent(loop_factory) as agent:
         notice = asyncio.get_running_loop().create_future()
         release = asyncio.Event()
@@ -219,7 +215,6 @@ async def test_maintenance_admission_direct_turns_and_dispatch_ownership(loop_fa
 
 
 async def test_background_tasks_and_events_ownership(loop_factory, monkeypatch):
-    # 1. Scheduled background work blocks maintenance before it starts and while running
     async with _make_agent(loop_factory) as agent:
         entered, release = asyncio.Event(), asyncio.Event()
 
@@ -244,7 +239,6 @@ async def test_background_tasks_and_events_ownership(loop_factory, monkeypatch):
             await agent._check_expired_sessions_if_due()
             assert not agent._background_tasks
 
-    # 2. Queued event dispatch and subscriber-spawned background work cannot be overtaken
     async with _make_agent(loop_factory) as agent:
         entered, release = asyncio.Event(), asyncio.Event()
         background_finished = asyncio.Event()
@@ -279,7 +273,6 @@ async def test_background_tasks_and_events_ownership(loop_factory, monkeypatch):
 
 
 async def test_idle_storage_scan_maintenance_and_single_flight(loop_factory, monkeypatch):
-    # 1. Async idle scan keeps storage work owned
     async with _make_agent(loop_factory) as agent:
         agent.settings_store.update(session_ttl_minutes=15)
         entered, release = asyncio.Event(), asyncio.Event()
@@ -304,7 +297,6 @@ async def test_idle_storage_scan_maintenance_and_single_flight(loop_factory, mon
         with agent.maintenance():
             assert agent.bus.admission.paused
 
-    # 2. Disabled idle scan does not block maintenance on storage
     async with _make_agent(loop_factory) as agent:
         agent.settings_store.update(session_ttl_minutes=0)
         reading, release = asyncio.Event(), asyncio.Event()
@@ -326,7 +318,6 @@ async def test_idle_storage_scan_maintenance_and_single_flight(loop_factory, mon
                 release.set()
                 await scan
 
-    # 3. Idle tick without due work (disabled or not-due) keeps maintenance available
     for ttl, next_check in ((0, 0), (15, float("inf"))):
         async with _make_agent(loop_factory) as agent:
             agent.settings_store.update(session_ttl_minutes=ttl)
@@ -365,7 +356,6 @@ async def test_idle_storage_scan_maintenance_and_single_flight(loop_factory, mon
                     consumer.cancel()
                     await asyncio.gather(consumer, return_exceptions=True)
 
-    # 4. Idle storage scan does not delay /stop while remaining owned against maintenance
     async with _make_agent(loop_factory) as agent:
         agent.settings_store.update(session_ttl_minutes=15)
         model_started, scan_started, release_scan = (asyncio.Event() for _ in range(3))
@@ -405,7 +395,6 @@ async def test_idle_storage_scan_maintenance_and_single_flight(loop_factory, mon
                 agent.stop()
                 await asyncio.wait_for(consumer, timeout=5)
 
-    # 5. Idle tick during maintenance does not start scan
     async with _make_agent(loop_factory) as agent:
         agent.settings_store.update(session_ttl_minutes=15)
 
@@ -422,7 +411,6 @@ async def test_idle_storage_scan_maintenance_and_single_flight(loop_factory, mon
                 check.assert_not_awaited()
                 assert not agent._background_tasks
 
-    # 6. Idle scan is single-flight and drains spawned child work (both success and failure)
     for scan_fails in (False, True):
         async with _make_agent(loop_factory) as agent:
             agent.settings_store.update(session_ttl_minutes=15)
@@ -466,7 +454,6 @@ async def test_idle_storage_scan_maintenance_and_single_flight(loop_factory, mon
 
 
 async def test_exec_session_startup_detached_and_cleanup_ownership(loop_factory, tmp_path, monkeypatch):
-    # 1. Cancelled exec startup stays busy until cleanup finishes
     async with _make_agent(loop_factory) as agent:
         manager = agent._exec_session_manager
         entered, cancelling, release = (asyncio.Event() for _ in range(3))
@@ -506,7 +493,6 @@ async def test_exec_session_startup_detached_and_cleanup_ownership(loop_factory,
         with agent.maintenance():
             assert not manager.has_pending_work
 
-    # 2. Detached real exec blocks maintenance without being killed until it exits
     async with _make_agent(loop_factory) as agent:
         manager = agent._exec_session_manager
         session_id, result = await manager.start(
@@ -527,7 +513,6 @@ async def test_exec_session_startup_detached_and_cleanup_ownership(loop_factory,
         with agent.maintenance():
             assert not manager.has_pending_work
 
-    # 3. Exec cleanup stays owned through failure and retry across all termination entry points
     for operation in ("close_all", "terminate_by_owner", "discard_session"):
         async with _make_agent(loop_factory) as agent:
             manager = agent._exec_session_manager
@@ -582,7 +567,6 @@ async def test_exec_session_startup_detached_and_cleanup_ownership(loop_factory,
                     await asyncio.gather(task, return_exceptions=True)
                     await manager.close_all()
 
-    # 4. Cancelled exec close keeps unfinished cleanup owned
     async with _make_agent(loop_factory) as agent:
         manager = agent._exec_session_manager
         session_id, _ = await manager.start(
@@ -622,7 +606,6 @@ async def test_exec_session_startup_detached_and_cleanup_ownership(loop_factory,
 
 
 async def test_cron_and_local_trigger_maintenance_pause(loop_factory, tmp_path):
-    # 1. Cron timer waits without consuming during maintenance, refuses manual run, handles stop vs resume
     for stop in (False, True):
         case_dir = tmp_path / f"cron_{stop}"
         case_dir.mkdir()
@@ -677,7 +660,6 @@ async def test_cron_and_local_trigger_maintenance_pause(loop_factory, tmp_path):
                 if timer is not None:
                     await asyncio.gather(timer, return_exceptions=True)
 
-    # 2. Local trigger intake does not claim deliveries until maintenance is released
     trig_dir = tmp_path / "triggers"
     trig_dir.mkdir()
     async with _make_agent(loop_factory) as agent:
@@ -722,7 +704,6 @@ async def test_cron_and_local_trigger_maintenance_pause(loop_factory, tmp_path):
 async def test_deleted_session_during_automation_does_not_deadlock_cron_triggers_or_maintenance(
     loop_factory, tmp_path,
 ):
-    # 1. Deleting a bound cron session mid-turn must not stall CronService or agent.maintenance().
     cron_dir = tmp_path / "cron_deleted_session"
     cron_dir.mkdir()
     async with _make_agent(loop_factory) as agent:
@@ -764,8 +745,6 @@ async def test_deleted_session_during_automation_does_not_deadlock_cron_triggers
             with pytest.raises(RuntimeBusyError):
                 with agent.maintenance():
                     pytest.fail("active cron turn was missed")
-            # Schedule a follow-up job due on the next tick without manually re-arming:
-            # only _run_timer's finally -> _arm_timer() can fire it after dead_job settles.
             healthy_job = cron.add_job(
                 name="healthy-session-job",
                 schedule=CronSchedule(kind="every", every_ms=3600000),
@@ -800,7 +779,6 @@ async def test_deleted_session_during_automation_does_not_deadlock_cron_triggers
             if timer is not None:
                 await asyncio.gather(timer, return_exceptions=True)
 
-    # 2. Deleting a local trigger session mid-turn must not stall later deliveries or maintenance.
     trig_dir = tmp_path / "trigger_deleted_session"
     trig_dir.mkdir()
     async with _make_agent(loop_factory) as agent:

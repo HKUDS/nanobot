@@ -46,7 +46,6 @@ def _response(status: int, payload: dict[str, object] | None = None) -> httpx.Re
 
 
 def _raw_response(status: int, content: bytes) -> httpx.Response:
-    """Build a Response with a raw, possibly-malformed body (bypasses json= encoding)."""
     request = httpx.Request("POST", "https://example.test/audio/transcriptions")
     return httpx.Response(status_code=status, content=content, request=request)
 
@@ -63,7 +62,6 @@ def _json_response(
 
 
 def test_resolver_provider_configs_precedence_and_defaults() -> None:
-    # Legacy channel provider fallback when top-level transcription is unset.
     legacy = Config()
     legacy.channels.transcription_provider = "openai"
     legacy.channels.transcription_language = "en"
@@ -77,7 +75,6 @@ def test_resolver_provider_configs_precedence_and_defaults() -> None:
     assert resolved.api_base == "https://proxy.example/v1"
     assert resolved.configured is True
 
-    # Top-level transcription config takes precedence over legacy channel fields.
     precedence = Config()
     precedence.channels.transcription_provider = "openai"
     precedence.channels.transcription_language = "en"
@@ -93,7 +90,6 @@ def test_resolver_provider_configs_precedence_and_defaults() -> None:
     assert resolved.api_key == "gsk-test"
     assert resolved.api_base == "https://groq.example/openai/v1"
 
-    # Explicit configs across OpenRouter, SiliconFlow, Xiaomi MiMo, and AssemblyAI.
     provider_cases = [
         ("openrouter", "nvidia/parakeet-tdt-0.6b-v3", "en", "sk-or-test", "https://openrouter.ai/api/v1"),
         ("siliconflow", "TeleAI/TeleSpeechASR", "zh", "sf-test", "https://api.siliconflow.cn/v1"),
@@ -115,7 +111,6 @@ def test_resolver_provider_configs_precedence_and_defaults() -> None:
         assert res.api_key == api_key
         assert res.api_base == api_base
 
-    # SiliconFlow default model and api_base when unset.
     sf_default = Config()
     sf_default.transcription.provider = "siliconflow"
     sf_default.providers.siliconflow.api_key = "sf-test"
@@ -125,7 +120,6 @@ def test_resolver_provider_configs_precedence_and_defaults() -> None:
     assert res.api_key == "sf-test"
     assert res.api_base == "https://api.siliconflow.cn/v1"
 
-    # Legacy xiaomi alias on channels resolves to xiaomi_mimo.
     xiaomi_alias = Config()
     xiaomi_alias.channels.transcription_provider = "xiaomi"
     xiaomi_alias.channels.transcription_language = "zh"
@@ -136,7 +130,6 @@ def test_resolver_provider_configs_precedence_and_defaults() -> None:
     assert res.language == "zh"
     assert res.api_key == "mimo-test"
 
-    # Effective config repr hides api_key and preserves enabled/limit settings.
     secret_cfg = Config()
     secret_cfg.providers.groq.api_key = "gsk-secret"
     secret_cfg.transcription.enabled = False
@@ -151,7 +144,6 @@ def test_resolver_provider_configs_precedence_and_defaults() -> None:
 
 
 def test_resolver_env_interpolation_and_fallbacks() -> None:
-    # Provider-specific env var for SiliconFlow.
     sf_cfg = Config()
     sf_cfg.transcription.provider = "siliconflow"
     with patch.dict(os.environ, {"SILICONFLOW_API_KEY": "sf-env-key"}, clear=True):
@@ -160,14 +152,12 @@ def test_resolver_env_interpolation_and_fallbacks() -> None:
     assert res.api_key == "sf-env-key"
     assert res.api_base == "https://api.siliconflow.cn/v1"
 
-    # Env ref in api_key resolves when present.
     key_cfg = Config()
     key_cfg.transcription.provider = "groq"
     key_cfg.providers.groq.api_key = "${MY_GROQ_KEY}"
     with patch.dict(os.environ, {"MY_GROQ_KEY": "gsk-real-value"}, clear=True):
         assert resolve_transcription_config(key_cfg).api_key == "gsk-real-value"
 
-    # Missing standalone or embedded api_key env ref degrades to not configured.
     for ref in ("${MISSING_GROQ_KEY}", "Bearer ${MISSING_GROQ_KEY}"):
         missing_key_cfg = Config()
         missing_key_cfg.transcription.provider = "groq"
@@ -177,7 +167,6 @@ def test_resolver_env_interpolation_and_fallbacks() -> None:
         assert not res.api_key, ref
         assert res.configured is False, ref
 
-    # Env ref in api_base interpolates when present, and falls back to default when missing.
     base_cfg = Config()
     base_cfg.transcription.provider = "groq"
     base_cfg.providers.groq.api_key = "gsk-test"
@@ -205,14 +194,12 @@ def test_transcription_registry_audio_format_and_url_normalization() -> None:
     assert get_transcription_provider("assemblyai").default_model == "universal-3-pro,universal-2"
     assert resolve_transcription_provider("mimo").name == "xiaomi_mimo"
 
-    # Audio format extension mapping.
     assert _audio_format(Path("v.oga")) == "ogg"
     assert _audio_format(Path("v.opus")) == "ogg"
     assert _audio_format(Path("v.mp4")) == "m4a"
     assert _audio_format(Path("v.mp3")) == "mp3"
     assert _audio_format(Path("v.wav")) == "wav"
 
-    # Chat-completions URL normalization.
     chat_default = "https://api.xiaomimimo.com/v1/chat/completions"
     assert _resolve_chat_completions_url(None, chat_default) == chat_default
     assert (
@@ -221,7 +208,6 @@ def test_transcription_registry_audio_format_and_url_normalization() -> None:
     )
     assert _resolve_chat_completions_url(chat_default, "https://x/chat/completions") == chat_default
 
-    # Transcription URL normalization (#3637): chat-style base appends endpoint; full endpoint kept.
     stt_default = "https://api.openai.com/v1/audio/transcriptions"
     assert _resolve_transcription_url(None, stt_default) == stt_default
     assert _resolve_transcription_url("", stt_default) == stt_default
@@ -307,7 +293,6 @@ async def test_transcribe_audio_file_routes_providers(audio_file: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_openai_short_circuits_on_missing_key_or_unreadable_file(audio_file: Path) -> None:
-    # Missing API key.
     with patch.dict("os.environ", {}, clear=True):
         provider = OpenAITranscriptionProvider(api_key=None)
         post = AsyncMock()
@@ -315,14 +300,12 @@ async def test_openai_short_circuits_on_missing_key_or_unreadable_file(audio_fil
             assert await provider.transcribe(audio_file) == ""
         assert post.await_count == 0
 
-    # Missing file.
     provider = OpenAITranscriptionProvider(api_key="sk-test")
     post = AsyncMock()
     with patch("httpx.AsyncClient.post", post):
         assert await provider.transcribe("/nonexistent/path/voice.ogg") == ""
     assert post.await_count == 0
 
-    # Unreadable file.
     post = AsyncMock()
     with patch("pathlib.Path.read_bytes", side_effect=PermissionError("denied")), patch(
         "httpx.AsyncClient.post", post
@@ -350,11 +333,9 @@ async def test_multipart_providers_payload_defaults_language_model_and_mime(
         (OpenAITranscriptionProvider, "gpt-transcribe", "en", "languages[]", "whisper-1"),
         (GroqTranscriptionProvider, "whisper-large-v3", "ko", "language", "whisper-large-v3-turbo"),
     ):
-        # Defaults & constructor override.
         assert provider_cls(api_key="k").model == default_model
         assert provider_cls(api_key="k", model="custom-stt").model == "custom-stt"
 
-        # Forwards language when set.
         post = AsyncMock(return_value=_response(200, {"text": "ok"}))
         with patch("httpx.AsyncClient.post", post), patch("asyncio.sleep", AsyncMock()):
             assert await provider_cls(api_key="k", language=language).transcribe(audio_file) == "ok"
@@ -364,14 +345,12 @@ async def test_multipart_providers_payload_defaults_language_model_and_mime(
         assert files[language_field] == (None, language)
         assert set(files) == {"file", "model", language_field}
 
-        # Omits language when unset.
         post = AsyncMock(return_value=_response(200, {"text": "ok"}))
         with patch("httpx.AsyncClient.post", post), patch("asyncio.sleep", AsyncMock()):
             assert await provider_cls(api_key="k").transcribe(audio_file) == "ok"
         assert post.await_count == 1
         assert set(post.await_args_list[0].kwargs["files"]) == {"file", "model"}
 
-        # Sends configured custom model.
         post = AsyncMock(return_value=_response(200, {"text": "ok"}))
         with patch("httpx.AsyncClient.post", post), patch("asyncio.sleep", AsyncMock()):
             provider = provider_cls(api_key="k", model=custom_model, language=language)
@@ -380,7 +359,6 @@ async def test_multipart_providers_payload_defaults_language_model_and_mime(
         assert files["model"] == (None, custom_model)
         assert files["language"] == (None, language)
 
-    # Forwards inferred MIME type for non-ogg audio files.
     webm_audio = tmp_path / "voice.webm"
     webm_audio.write_bytes(b"audio")
     post = AsyncMock(return_value=_response(200, {"text": "ok"}))
@@ -400,7 +378,6 @@ async def test_transcription_terminal_errors_and_max_retry_exhaustion(audio_file
         assert post.await_count == 1
         sleep.assert_not_awaited()
 
-    # Groq does not retry auth error (403).
     groq_provider = GroqTranscriptionProvider(api_key="gsk-test")
     post = AsyncMock(return_value=_response(403))
     sleep = AsyncMock()
@@ -409,7 +386,6 @@ async def test_transcription_terminal_errors_and_max_retry_exhaustion(audio_file
     assert post.await_count == 1
     sleep.assert_not_awaited()
 
-    # OpenAI gives up after 4 attempts with exponential backoff [1.0, 2.0, 4.0].
     for outcome in (_response(503), httpx.ConnectError("offline")):
         post = AsyncMock(side_effect=[outcome] * 4)
         sleep = AsyncMock()
@@ -421,7 +397,6 @@ async def test_transcription_terminal_errors_and_max_retry_exhaustion(audio_file
 
 @pytest.mark.asyncio
 async def test_transcription_retries_every_transient_status_and_exception(audio_file: Path) -> None:
-    # Groq retries on 5xx then succeeds.
     groq = GroqTranscriptionProvider(api_key="gsk-test")
     post = AsyncMock(side_effect=[_response(502), _response(200, {"text": "groq ok"})])
     with patch("httpx.AsyncClient.post", post), patch("asyncio.sleep", AsyncMock()):
@@ -577,7 +552,6 @@ async def test_assemblyai_defaults_upload_create_and_poll_flow(audio_file: Path)
     assert custom.transcript_url == "https://assembly.example/v2/transcript"
     assert custom.model == "universal-3-pro"
 
-    # Upload -> create -> immediate completed poll.
     provider = AssemblyAITranscriptionProvider(
         api_key="aai-test",
         api_base="https://assembly.example/v2",
@@ -619,7 +593,6 @@ async def test_assemblyai_defaults_upload_create_and_poll_flow(audio_file: Path)
     }
     assert get.await_args.args == ("https://assembly.example/v2/transcript/tr_123",)
 
-    # Polls processing status until completed.
     poll_post = AsyncMock(
         side_effect=[
             _json_response(200, {"upload_url": "https://cdn.example/audio"}, url=default.upload_url),
@@ -645,7 +618,6 @@ async def test_assemblyai_defaults_upload_create_and_poll_flow(audio_file: Path)
 async def test_assemblyai_retries_errors_and_short_circuits(audio_file: Path) -> None:
     provider = AssemblyAITranscriptionProvider(api_key="aai-test")
 
-    # Retries transient upload (503) and poll (ReadError) errors.
     post = AsyncMock(side_effect=[
         _json_response(503, {}, url=provider.upload_url),
         _json_response(200, {"upload_url": "https://cdn.example/audio"}, url=provider.upload_url),
@@ -669,7 +641,6 @@ async def test_assemblyai_retries_errors_and_short_circuits(audio_file: Path) ->
     assert get.await_args.args == (poll_url,)
     assert [call.args for call in sleep.await_args_list] == [(1.0,), (1.0,)]
 
-    # Returns empty string on failed transcript status.
     fail_post = AsyncMock(
         side_effect=[
             _json_response(200, {"upload_url": "https://cdn.example/audio"}, url=provider.upload_url),
@@ -684,7 +655,6 @@ async def test_assemblyai_retries_errors_and_short_circuits(audio_file: Path) ->
     ):
         assert await provider.transcribe(audio_file) == ""
 
-    # Missing API key short-circuits without network requests.
     with patch.dict("os.environ", {}, clear=True):
         no_key = AssemblyAITranscriptionProvider(api_key=None)
         empty_post = AsyncMock()

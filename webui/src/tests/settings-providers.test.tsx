@@ -1510,7 +1510,6 @@ describe("Settings providers", () => {
   it("shows provider save errors inside the modal toast viewport without bleeding, autofocuses API key edit with Keep existing cancel, and isolates OAuth sign-out busy state", async () => {
     const user = userEvent.setup();
 
-    // 1. Save failure appears in modal-visible catalog toast viewport and clears on close without bleeding to ModelsSettings.
     const saveErrorPayload = settingsPayload();
     saveErrorPayload.providers = [{
       name: "openai", label: "OpenAI", configured: true,
@@ -1521,7 +1520,6 @@ describe("Settings providers", () => {
     renderProviderManager({ initialSection: "models", initialSettings: saveErrorPayload });
     await user.click(screen.getByRole("button", { name: "OpenAI" }));
 
-    // Edit API key focuses input (not Eye toggle), disables Test connection while empty, and Keep existing restores hint & Test.
     const editKeyBtn = screen.getByRole("button", { name: "Edit API key" });
     await user.click(editKeyBtn);
     const keyInput = screen.getByPlaceholderText("Leave blank to keep the current key");
@@ -1531,7 +1529,6 @@ describe("Settings providers", () => {
     expect(screen.getByRole("button", { name: "Edit API key" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Test connection" })).toBeEnabled();
 
-    // Trigger provider save failure -> alert renders inside modal-visible toast viewport.
     await user.click(screen.getByRole("button", { name: "Edit API key" }));
     await user.type(screen.getByPlaceholderText("Leave blank to keep the current key"), "sk-updated-key");
     await user.click(screen.getByRole("button", { name: "Save provider" }));
@@ -1543,7 +1540,6 @@ describe("Settings providers", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.queryByText("Gateway rejected provider save")).not.toBeInTheDocument();
 
-    // 2. OAuth sign-out keeps sibling "Sign in again" label intact while signing out.
     resetProvidersView();
     let resolveLogout!: (value: SettingsPayload) => void;
     const oauthProvider = {

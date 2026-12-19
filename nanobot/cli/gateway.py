@@ -94,8 +94,6 @@ def create_gateway_app(
         return service_factory() if service_factory is not None else GatewayServiceInstaller()
 
     def interactive_build_mode() -> BuildMode:
-        # `nanobot gateway` is often launched by tests, supervisors, or service managers.
-        # The higher-level `nanobot webui` command owns interactive first-run guidance.
         return "warn"
 
     def start_options(
@@ -206,7 +204,6 @@ def create_gateway_app(
             console.print()
             console.print(result.content)
 
-    # Typer consumes these callbacks through decorator registration.
     @gateway_app.callback(invoke_without_command=True)
     def gateway(  # pyright: ignore[reportUnusedFunction]
         ctx: typer.Context,

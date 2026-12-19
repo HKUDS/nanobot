@@ -1,12 +1,3 @@
-"""Cooperative pre-install shutdown of explicitly reviewed gateway runs.
-
-The private local mailbox carries identities, never commands or arbitrary paths.
-Preparation is reversible: every participant must hold its idle admission gate
-before the coordinator commits normal shutdown. A committed stop is not an
-installation approval, and the installer must still acquire exclusive leases.
-Only a detached update owner runs this protocol, never a request awaiting its own exit.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -37,7 +28,6 @@ class _Request(BaseModel):
     plan_id: str = Field(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
     attempt: str = Field(pattern=r"^[0-9a-f]{32}$")
     phase: Literal["prepare", "commit", "abort", "stopped"]
-    # Monotonic timestamps coordinate processes on this host, not other hosts.
     deadline: float = Field(gt=0, allow_inf_nan=False)
 
 
@@ -94,12 +84,6 @@ async def watch_gateway_stop(
     shutdown_event: asyncio.Event,
     shutdown_gate: ExitStack,
 ) -> None:
-    """Serve this run's mailbox on the same event loop as task admission.
-
-    The runtime must retain shutdown_gate until its consumers and cleanup finish.
-    Cancellation before commit restores intake; after commit the outer runtime
-    owns the gate, so cancelling this watcher cannot reopen task intake.
-    """
     seen: str | None = None
     while not shutdown_event.is_set():
         try:
@@ -110,8 +94,6 @@ async def watch_gateway_stop(
                         and _coordinator_present(profile.environment)):
                     await _prepare_gateway_stop(profile, request, maintenance, shutdown_event, shutdown_gate)
         except (OSError, ValueError):
-            # A malformed/stale local record must not crash an otherwise healthy
-            # gateway. The coordinator times out; it never treats silence as ready.
             pass
         await asyncio.sleep(_POLL_SECONDS)
 
@@ -146,52 +128,30 @@ async def _prepare_gateway_stop(
                         or current.attempt != request.attempt or current.phase not in {"prepare", "commit"}):
                     return
                 if current.phase == "commit":
-                    # Commit is durable and irrevocable even if its coordinator
-                    # exits. Only a prepared run can accept it; startup replay
-                    # or a new run identity cannot enter this branch.
                     shutdown_gate.enter_context(gate.pop_all())
                     committed = True
                     shutdown_event.set()
                     _reply(directory, request, profile, "stopping")
                     return
                 if not _coordinator_present(profile.environment):
-                    # The owner may have committed just before exiting. Read
-                    # once more after observing its released lease, rather than
-                    # undoing that durable decision from an earlier prepare read.
                     latest = _read_request(profile.environment)
                     if (latest is not None and latest.attempt == request.attempt
                             and latest.plan_id == request.plan_id and latest.phase == "commit"):
                         continue
                     return
-                # While its lease remains held, the coordinator owns the
-                # deadline decision. Independently expiring a ready participant
-                # could reopen intake between the ready check and commit.
                 await asyncio.sleep(_POLL_SECONDS)
         finally:
             if not committed:
-                # Release before publishing the acknowledgement. A failed write
-                # cannot keep task intake closed after refusal/cancellation.
                 gate.close()
                 _reply(directory, request, profile, "released")
 
 
 async def stop_reviewed_gateways(directory: Path, *, timeout: float = 30) -> None:
-    """Stop only the plan's selected runs, or abort before any stop is committed.
-
-    Call from the detached update owner, not a gateway request awaiting its own
-    shutdown. Cancellation before commit aborts all holds. After commit, callers
-    must report/recover the saved handoff rather than promise that nobody stopped.
-    The caller revalidates release eligibility and installation identity before
-    requesting shutdown. This operation neither approves nor launches installation.
-    """
     if not 0 < timeout <= 120:
         raise ValueError("Shutdown timeout must be between zero and 120 seconds")
     spec = WorkerSpec.read(directory)
     environment = spec.baseline.environment
     root = installation_state_dir(environment)
-    # The detached parent owns worker.lock. This coordinator owns the stop
-    # mailbox and a runtime lease instead, also protecting standalone callers
-    # and an orphan child when its parent exits before the handoff completes.
     with (installation_access(environment=environment), file_access(root / "stop.lock", exclusive=True),
           file_access(root / "prepare.lock", exclusive=True), file_access(root / "prepare-native.lock", exclusive=True)):
         _, plan = _job(environment, spec.plan_id)
@@ -204,8 +164,6 @@ async def stop_reviewed_gateways(directory: Path, *, timeout: float = 30) -> Non
             raise ValueError("A committed gateway shutdown needs to be resolved before another handoff")
         if not resuming:
             plan.validate_for(plan.installation)
-            # Refuse missing/changed staged inputs before disturbing a running
-            # gateway. Installation will independently recheck them after exit.
             await asyncio.to_thread(spec.verify_inputs, directory)
             plan.validate_for(plan.installation)
             validate_profiles(plan.profiles, environment)
@@ -243,15 +201,10 @@ async def stop_reviewed_gateways(directory: Path, *, timeout: float = 30) -> Non
                         raise TimeoutError("Gateways did not prepare shutdown in time; no stop was committed")
                     await asyncio.sleep(_POLL_SECONDS)
             finally:
-                # Atomic replacement may have succeeded even if its directory
-                # fsync failed. Never overwrite an observable commit with abort.
                 decision = _read_request(environment)
                 if decision is not None and decision.attempt == request.attempt and decision.phase == "prepare":
                     write_record(_request_path(environment), request.model_copy(update={"phase": "abort"}).model_dump())
 
-        # A receipt becomes inactive before its outer process/lease finishes.
-        # Require actual process exit too, and leave lock acquisition to the
-        # installer: neither an acknowledgement nor inventory grants that lock.
         deadline = time.monotonic() + timeout
         reviewed_runs = [item.receipt for item in plan.profiles]
         while True:
@@ -274,12 +227,6 @@ async def stop_reviewed_gateways(directory: Path, *, timeout: float = 30) -> Non
 
 
 def settle_uncommitted_handoff(directory: Path) -> JobStatus:
-    """Retire a prepared/failed handoff without undoing a committed shutdown.
-
-    The requesting gateway can remain running. No worker, orphan preflight or
-    stop coordinator may still own the old job. Keep its files and confirmation
-    for diagnosis; CANCELLED prevents a delayed launcher from using that consent.
-    """
     spec = WorkerSpec.read(directory)
     root = installation_state_dir(spec.baseline.environment)
     with (file_access(root / "worker.lock", exclusive=True),

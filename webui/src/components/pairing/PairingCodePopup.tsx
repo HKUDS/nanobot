@@ -56,7 +56,6 @@ export function PairingCodePopup({
     () => requests.find((request) => request.code === normalizedCode) ?? null,
     [normalizedCode, requests],
   );
-  // Keep delivered and legacy requests usable even when another bot cannot reply.
   const firstRequest = requests.find((request) => (
     !request.delivery_status || request.delivery_status === "sent"
   )) ?? requests[0] ?? null;

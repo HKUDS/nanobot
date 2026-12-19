@@ -37,7 +37,6 @@ def _search(
 
 @pytest.mark.asyncio
 async def test_session_tools_search_and_read_full_compacted_and_canonical_history(tmp_path, monkeypatch):
-    # Full and compacted sessions both expose older matches across search and read tools.
     for compacted in (False, True):
         for tool_name in ("search", "read"):
             case_dir = tmp_path / f"full_{compacted}_{tool_name}"
@@ -81,7 +80,6 @@ async def test_session_tools_search_and_read_full_compacted_and_canonical_histor
             assert [item["content"] for item in matches] == [f"launch decision {i}" for i in expected]
             assert [item["message_index"] for item in matches] == [i * 2 for i in expected]
 
-    # Tools query canonical session records only (ignoring display-only transcripts) without mutating files.
     for state in ("canonical", "transcript", "mixed"):
         case_dir = tmp_path / f"canonical_{state}"
         case_dir.mkdir()
@@ -124,7 +122,6 @@ async def test_session_tools_search_and_read_full_compacted_and_canonical_histor
             if manager._state is not None:
                 await manager.state.aclose()
 
-    # Archived history streams visible messages with Unicode casefold, original indices, and private/automation redaction.
     archived_dir = tmp_path / "archived"
     archived_dir.mkdir()
     manager = SessionManager(archived_dir)
@@ -185,7 +182,6 @@ async def test_session_tools_search_and_read_full_compacted_and_canonical_histor
 
 
 def test_session_reader_ranking_visibility_snapshots_and_lazy_decoding(tmp_path, monkeypatch):
-    # Ranking, visibility filtering, and exclusion remain snapshot-based.
     ranking_dir = tmp_path / "ranking"
     ranking_dir.mkdir()
     manager = SessionManager(ranking_dir)
@@ -223,7 +219,6 @@ def test_session_reader_ranking_visibility_snapshots_and_lazy_decoding(tmp_path,
     assert len(_search(reader, "", limit=2)) == 2
     assert _search(reader, "unmatched", limit=5) == []
 
-    # Search never mixes visibility, title, and messages across concurrent saves.
     consistency_dir = tmp_path / "search_consistency"
     consistency_dir.mkdir()
     manager = SessionManager(consistency_dir)
@@ -248,14 +243,11 @@ def test_session_reader_ranking_visibility_snapshots_and_lazy_decoding(tmp_path,
         mp.setattr(manager, "list_sessions", list_then_commit)
         reader = SessionHistoryReader(manager)
         matches = _search(reader, "needle", limit=5)
-        # A search may omit the now-private session rather than pinning one global
-        # snapshot; if it returns a match, it must not combine the two versions.
         assert [(match["title"], match["updated_at"], match["messages"][0]["content"]) for match in matches] in (
             [], [("Notes", "2024-01-01T00:00:00", "old needle")],
         )
         assert reader.read(session.key, query="", limit=8) is None
 
-    # Read uses a single snapshot for both header and messages.
     read_snap_dir = tmp_path / "read_snapshot"
     read_snap_dir.mkdir()
     manager = SessionManager(read_snap_dir)
@@ -279,7 +271,6 @@ def test_session_reader_ranking_visibility_snapshots_and_lazy_decoding(tmp_path,
         assert match["title"] == "old title"
         assert [message["content"] for message in match["messages"]] == ["old message"]
 
-    # Read decodes only as many rows as needed to satisfy the limit.
     decode_dir = tmp_path / "lazy_decode"
     decode_dir.mkdir()
     manager = SessionManager(decode_dir)
@@ -313,7 +304,6 @@ def test_session_reader_ranking_visibility_snapshots_and_lazy_decoding(tmp_path,
         assert result["messages"] == []
         assert len(decoded_rows) == 101
 
-    # Search preserves recency ordering when a title changes during body scan.
     recency_dir = tmp_path / "recency"
     recency_dir.mkdir()
     manager = SessionManager(recency_dir)
@@ -383,7 +373,6 @@ async def test_session_tool_memory_is_bounded_for_long_persisted_history(tmp_pat
 
 @pytest.mark.asyncio
 async def test_history_tool_cancellation_queued_scanning_and_worker_errors(tmp_path, monkeypatch):
-    # 1. Queued history tool cancels without starting a database transaction.
     for tool_name in ("read", "search"):
         case_dir = tmp_path / f"queued_{tool_name}"
         case_dir.mkdir()
@@ -446,7 +435,6 @@ async def test_history_tool_cancellation_queued_scanning_and_worker_errors(tmp_p
             finally:
                 release.set()
                 await blocker
-                # A fence ensures any previously queued worker has actually been dequeued.
                 await loop.run_in_executor(None, lambda: None)
                 if task is not None:
                     with suppress(asyncio.CancelledError):
@@ -457,7 +445,6 @@ async def test_history_tool_cancellation_queued_scanning_and_worker_errors(tmp_p
                     await manager.state.aclose()
         assert not transaction.is_set(), "cancelled queued work entered the database after return"
 
-    # 2. Cancelled in-flight history scan exits promptly and releases its WAL snapshot.
     for tool_name in ("read", "search", "search-refill"):
         case_dir = tmp_path / f"scan_{tool_name}"
         case_dir.mkdir()
@@ -519,11 +506,11 @@ async def test_history_tool_cancellation_queued_scanning_and_worker_errors(tmp_p
                 assert await asyncio.to_thread(entered.wait, 5)
                 db.execute("UPDATE sessions SET title='while scanning' WHERE key=?", (key,))
                 _, frames, checkpointed = db.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
-                assert frames > checkpointed  # The paused reader really holds the older snapshot.
+                assert frames > checkpointed
                 task.cancel()
                 await asyncio.sleep(0)
                 assert not task.done(), "cancellation returned while the reader still held a snapshot"
-                task.cancel()  # A second stop must not detach the already-started reader.
+                task.cancel()
                 await asyncio.sleep(0)
                 assert not task.done()
                 release.set()
@@ -539,7 +526,6 @@ async def test_history_tool_cancellation_queued_scanning_and_worker_errors(tmp_p
                 if manager._state is not None:
                     await manager.state.aclose()
 
-    # 3. Cancelled running reader preserves unexpected worker failure as __cause__.
     fail_dir = tmp_path / "worker_error"
     fail_dir.mkdir()
     manager = SessionManager(fail_dir)
@@ -581,7 +567,6 @@ async def test_history_tool_cancellation_queued_scanning_and_worker_errors(tmp_p
 
 @pytest.mark.asyncio
 async def test_concurrent_mutations_preserve_snapshot_isolation_without_global_lock(tmp_path, monkeypatch):
-    # 1. Search during reset or delete+recreate never mixes old header with new body.
     for change in ("reset", "recreate"):
         case_dir = tmp_path / f"replace_{change}"
         case_dir.mkdir()
@@ -626,7 +611,6 @@ async def test_concurrent_mutations_preserve_snapshot_isolation_without_global_l
                 if manager._state is not None:
                     await manager.state.aclose()
 
-    # 2. Read during reset does not return old history whether addressed by key or @handle.
     for by_handle in (False, True):
         case_dir = tmp_path / f"read_reset_{by_handle}"
         case_dir.mkdir()
@@ -663,7 +647,6 @@ async def test_concurrent_mutations_preserve_snapshot_isolation_without_global_l
                 await writer.state.aclose()
                 await manager.state.aclose()
 
-    # 3. Search does not hold a global WAL snapshot across histories.
     global_dir = tmp_path / "no_global_snapshot"
     global_dir.mkdir()
     manager = SessionManager(global_dir)

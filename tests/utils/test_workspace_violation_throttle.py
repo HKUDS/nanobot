@@ -32,8 +32,6 @@ def test_signature_for_exec_extracts_first_absolute_path_in_command():
 
 
 def test_signature_collides_across_filesystem_and_exec_for_same_target():
-    """LLM bypass loops jump tools (read_file -> exec cat). Throttle must
-    treat both attempts as targeting the same outside resource."""
     fs_sig = workspace_violation_signature(
         "read_file", {"path": "/Users/x/Downloads/01.md"}
     )
@@ -94,8 +92,6 @@ def test_repeated_workspace_violation_independent_per_target():
 
 
 def test_repeated_workspace_violation_collapses_tool_switching():
-    """LLM switches from read_file to exec cat then to python -c open(...)
-    against the same path; the throttle must escalate on the third attempt."""
     counts: dict[str, int] = {}
 
     repeated_workspace_violation_error(

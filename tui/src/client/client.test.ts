@@ -154,7 +154,6 @@ describe("Desktop attach-only protocol", () => {
 
 describe("gateway protocol", () => {
   test("bootstraps credentials, classifies health, rejects malformed bootstrap, and retries 401 once", async () => {
-    // Bootstraps fresh websocket and API credentials
     {
       const original = globalThis.fetch
       let headers: Headers | undefined
@@ -185,7 +184,6 @@ describe("gateway protocol", () => {
       }
     }
 
-    // Classifies gateway health without sending credentials
     {
       const original = globalThis.fetch
       const requests: Array<{ url: string; headers: Headers }> = []
@@ -221,7 +219,6 @@ describe("gateway protocol", () => {
       }
     }
 
-    // Rejects malformed bootstrap responses without retrying
     {
       const original = globalThis.fetch
       globalThis.fetch = (() => Promise.resolve(new Response("not json"))) as unknown as typeof fetch
@@ -241,7 +238,6 @@ describe("gateway protocol", () => {
       }
     }
 
-    // Retries an API request only once after reauthentication
     {
       const original = globalThis.fetch
       const authorizations: Array<string | null> = []
@@ -273,7 +269,6 @@ describe("gateway protocol", () => {
   })
 
   test("waits for bootstrap, retries startup, escalates/recovers outages, sanitizes errors, and stops on permanent rejection", async () => {
-    // Waits for bootstrap before opening websocket
     {
       const original = globalThis.WebSocket
       let resolveConnection: ((value: {
@@ -323,7 +318,6 @@ describe("gateway protocol", () => {
       }
     }
 
-    // Retries bootstrap while local gateway starts
     {
       const original = globalThis.WebSocket
       let attempts = 0
@@ -363,7 +357,6 @@ describe("gateway protocol", () => {
       }
     }
 
-    // Escalates refused bootstrap with safe endpoint and retry diagnostics
     {
       const original = globalThis.fetch
       const bootstrapUrl = "http://bootstrap-user:bootstrap-pass@127.0.0.1:8769"
@@ -424,7 +417,6 @@ describe("gateway protocol", () => {
       }
     }
 
-    // Recovers after sustained bootstrap failures without hiding the outage
     {
       const original = globalThis.WebSocket
       const sockets: FakeSocket[] = []
@@ -478,7 +470,6 @@ describe("gateway protocol", () => {
       }
     }
 
-    // Sanitizes arbitrary connection errors and authenticated URLs
     {
       const authenticated = "wss://user:password@127.0.0.1:8769/ws"
         + "?token=socket-secret&api_token=api-secret"
@@ -493,7 +484,6 @@ describe("gateway protocol", () => {
       expect(sanitizeConnectionFailure(unknown)).not.toContain("socket-secret")
     }
 
-    // Reports permanent bootstrap rejection without retrying
     {
       let attempts = 0
       const statuses: string[] = []
@@ -515,7 +505,6 @@ describe("gateway protocol", () => {
   })
 
   test("exchanges lifecycle envelopes, launches workspace-scoped chats, reattaches on disconnect, and runs recovery mutations", async () => {
-    // Delivers lifecycle frames with media metadata
     {
       const original = globalThis.WebSocket
       let socket: FakeSocket | undefined
@@ -574,7 +563,6 @@ describe("gateway protocol", () => {
       }
     }
 
-    // Attaches and sends turns through the gateway envelope
     {
       const original = globalThis.WebSocket
       let socket: FakeSocket | undefined
@@ -663,7 +651,6 @@ describe("gateway protocol", () => {
       }
     }
 
-    // Starts fresh chat in launch workspace and preserves it across ready replay
     {
       const original = globalThis.WebSocket
       let socket: FakeSocket | undefined
@@ -695,7 +682,6 @@ describe("gateway protocol", () => {
         socket.emit("message", {
           data: JSON.stringify({ event: "attached", chat_id: "draft-chat" }),
         })
-        // A gateway restart re-sends ready while the TUI keeps the draft chat alive.
         socket.emit("message", {
           data: JSON.stringify({ event: "ready", chat_id: "", client_id: "client" }),
         })
@@ -725,7 +711,6 @@ describe("gateway protocol", () => {
       }
     }
 
-    // Reattaches the same generated chat after transient disconnect
     {
       const original = globalThis.WebSocket
       const sockets: FakeSocket[] = []
@@ -784,7 +769,6 @@ describe("gateway protocol", () => {
       }
     }
 
-    // Sends stale-safe recovery mutations and validates responses
     {
       const original = globalThis.WebSocket
       let socket: FakeSocket | undefined
@@ -872,7 +856,6 @@ describe("gateway protocol", () => {
       }
     }
 
-    // Malformed general gateway events
     withSocket((socket, events, statuses) => {
       socket.emit("message", { data: "[]" })
       socket.emit("message", { data: JSON.stringify({ event: "delta", chat_id: "one" }) })
@@ -940,7 +923,6 @@ describe("gateway protocol", () => {
       })
     })
 
-    // Global session catalog and sidebar state push events
     withSocket((socket, events, statuses) => {
       socket.emit("message", { data: JSON.stringify({ event: "sessions_changed" }) })
       socket.emit("message", {
@@ -987,7 +969,6 @@ describe("gateway protocol", () => {
       expect(statuses.filter((status) => status.includes("invalid event"))).toHaveLength(9)
     })
 
-    // Compaction phases and malformed compaction frames
     withSocket((socket, events, statuses) => {
       const base = { event: "context_compaction", chat_id: "chat", compaction_id: "compact-1" }
       for (const phase of ["started", "succeeded", "failed", "cancelled"]) {
@@ -1009,7 +990,6 @@ describe("gateway protocol", () => {
       expect(statuses.filter((status) => status.includes("invalid event"))).toHaveLength(5)
     })
 
-    // Nested unified diff payloads
     withSocket((socket, events, statuses) => {
       socket.emit("message", { data: JSON.stringify({
         event: "file_edit",
@@ -1035,7 +1015,6 @@ describe("gateway protocol", () => {
       expect(statuses).toContain("error:gateway sent an invalid event")
     })
 
-    // Structured retry and failed turn events
     withSocket((socket, events, statuses) => {
       socket.emit("message", { data: JSON.stringify({
         event: "retry_status",
@@ -1105,7 +1084,6 @@ describe("gateway protocol", () => {
       }
     }
 
-    // Runtime model and access controls (both available and workspace controls 404)
     await withFetch((async (input: string | URL | Request) => {
       const url = String(input)
       if (url.endsWith("/api/settings")) return new Response(JSON.stringify({
@@ -1135,7 +1113,6 @@ describe("gateway protocol", () => {
       })
     })
 
-    // Canonical history pagination
     {
       let requested = ""
       await withFetch(((input: string | URL | Request) => {
@@ -1160,7 +1137,6 @@ describe("gateway protocol", () => {
       })
     }
 
-    // Compaction history as activity rows
     await withFetch(Object.assign(async () => Response.json({
       schemaVersion: 3, projection: "events",
       events: ["started", "succeeded", "failed", "cancelled"].map((phase) => ({
@@ -1175,7 +1151,6 @@ describe("gateway protocol", () => {
       )
     })
 
-    // Explainable session context projection
     await withFetch((() => Promise.resolve(new Response(JSON.stringify({
       total_messages: 24,
       archived_messages: 16,
@@ -1220,7 +1195,6 @@ describe("gateway protocol", () => {
       })
     })
 
-    // Slash command catalog and dropping unknown lifecycle metadata
     {
       let authorization = ""
       await withFetch(((_: string | URL | Request, init?: RequestInit) => {
@@ -1262,7 +1236,6 @@ describe("gateway protocol", () => {
       })
     }
 
-    // Only enabled and available skills
     {
       let authorization = ""
       await withFetch(((_: string | URL | Request, init?: RequestInit) => {
@@ -1316,7 +1289,6 @@ describe("gateway protocol", () => {
       }
     }
 
-    // Loads and normalizes WebUI sessions
     await withFetch(((input: string | URL | Request) => {
       const url = String(input)
       if (url.endsWith("/api/webui/sidebar-state")) {
@@ -1357,7 +1329,6 @@ describe("gateway protocol", () => {
       }])
     })
 
-    // Combines installed tools and saved sessions in one mention namespace
     await withFetch(((input: string | URL | Request) => {
       const url = String(input)
       if (url.includes("cli-apps")) {
@@ -1414,7 +1385,6 @@ describe("gateway protocol", () => {
       ])
     })
 
-    // Reserves canonical session names across tools, renames, and list reordering
     {
       let renamed = false
       const sessions = [
@@ -1455,7 +1425,6 @@ describe("gateway protocol", () => {
       })
     }
 
-    // Keeps sessions navigable without inventing handles for missing or malformed API identities
     await withFetch(((input: string | URL | Request) => Promise.resolve(Response.json(
       String(input).endsWith("/api/sessions") ? {
         sessions: [
@@ -1474,7 +1443,6 @@ describe("gateway protocol", () => {
       expect(await fetchMentionCandidates("http://nanobot.test", "secret")).toEqual([])
     })
 
-    // Reuses live sidebar state in fetchSessionCatalog and restores base titles via applySidebarState
     {
       const calls: string[] = []
       await withFetch(((input: string | URL | Request) => {
@@ -1623,7 +1591,6 @@ test("NanobotClient.requestMutation correlates tui-* requests, formats HTTP erro
       }),
     })
     await expect(errPromise).rejects.toThrow("HTTP 400: Invalid callback URL")
-    // webui_response frames must never leak to chat inbound events.
     expect(inbound.some((e) => (e as { event?: string }).event === "webui_response")).toBe(false)
   } finally {
     client.close()

@@ -37,7 +37,6 @@ class ExecToolConfig(Base):
 
     @property
     def timeout(self) -> int:
-        """Legacy hard-runtime setting backed by ``max_runtime``."""
         return self.max_runtime
 
     @timeout.setter

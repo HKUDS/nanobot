@@ -11,8 +11,6 @@ class AttachmentIngressLimits:
 MAX_VIDEOS_PER_MESSAGE = 1
 MAX_VIDEO_BYTES = 20 * 1024 * 1024
 
-# A 20 MiB upload takes about 168 seconds at 1 Mbps. Keep a finite total
-# budget with room for contention, but release stalled uploads promptly.
 UPLOAD_TIMEOUT_SECONDS = 300.0
 UPLOAD_IDLE_TIMEOUT_SECONDS = 30.0
 UPLOAD_REQUEST_TIMEOUT_SECONDS = 315.0
@@ -42,7 +40,6 @@ UPLOAD_MIME_ALLOWED = IMAGE_MIME_ALLOWED | VIDEO_MIME_ALLOWED | DOCUMENT_MIME_AL
 def validate_attachment_batch(
     mimes: list[str], *, limits: AttachmentIngressLimits,
 ) -> None:
-    """Apply shared format and count limits without imposing an upload budget."""
     videos = sum(mime in VIDEO_MIME_ALLOWED for mime in mimes)
     if videos > MAX_VIDEOS_PER_MESSAGE or len(mimes) - videos > limits.max_count:
         raise ValueError("Too many attachments")
@@ -62,7 +59,6 @@ def validate_upload_size(mime: str, size: int, *, limits: AttachmentIngressLimit
 def validate_upload_batch(
     items: list[tuple[str, int]], *, limits: AttachmentIngressLimits,
 ) -> None:
-    """Upload ownership alone incurs per-file and cumulative byte limits."""
     validate_attachment_batch([mime for mime, _ in items], limits=limits)
     for mime, size in items:
         validate_upload_size(mime, size, limits=limits)

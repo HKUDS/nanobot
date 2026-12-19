@@ -73,7 +73,6 @@ async function reviewed() {
 
 describe("quick pairing", () => {
   it("renders intro branding, progressive disclosures, inert command panel, and SSH entry without leaking illustration into code/review", async () => {
-    // Introduces remote access with the original logo and no duplicate instruction spacer.
     view();
     await waitFor(() => expect(screen.getByRole("button", { name: "Copy command" })).toBeEnabled());
     const dialog = screen.getByRole("dialog");
@@ -89,7 +88,6 @@ describe("quick pairing", () => {
     expect(dialog.querySelector('image[href="/brand/nanobot_mark.svg"]')?.closest("svg")).toBe(illustration);
     expect(screen.queryByText(i18n.t("remote.pair.introHint"))).toBeNull();
 
-    // Keeps the illustration out of code entry and authorization review.
     await resetScenario();
     view();
     await waitFor(() => expect(screen.getByRole("button", { name: "Copy command" })).toBeEnabled());
@@ -103,7 +101,6 @@ describe("quick pairing", () => {
     expect(screen.getByText(i18n.t("remote.pair.access"))).toBeVisible();
     expect(mocks.connect).not.toHaveBeenCalled();
 
-    // Shows only the next action and reveals requirements on demand.
     await resetScenario();
     view();
     await waitFor(() => expect(screen.getByRole("button", { name: "Copy command" })).toBeEnabled());
@@ -117,7 +114,6 @@ describe("quick pairing", () => {
     expect(screen.getByText(request().command)).toBeVisible();
     expect(screen.getByText(/For Linux servers/).closest(".inline-disclosure")).toHaveAttribute("aria-hidden", "true");
 
-    // Keeps closed command details mounted but inert for reversible transitions.
     await resetScenario();
     view();
     const toggle = await screen.findByRole("button", { name: "View command" });
@@ -133,7 +129,6 @@ describe("quick pairing", () => {
     expect(panel).toHaveAttribute("aria-hidden", "true");
     expect(panel).toHaveAttribute("inert");
 
-    // Prepares one command when Add server opens and keeps the SSH entry.
     await resetScenario();
     const ssh = vi.fn();
     view(ssh);
@@ -164,7 +159,6 @@ describe("quick pairing", () => {
     expect(button).toBeEnabled();
     expect(button).toHaveAttribute("aria-busy", "false");
 
-    // Does not flash a delayed status after fast preparation finishes.
     await resetScenario();
     vi.useFakeTimers();
     view();
@@ -173,7 +167,6 @@ describe("quick pairing", () => {
     expect(screen.getByRole("button", { name: "Copy command" })).toBeEnabled();
     expect(screen.queryByText("Preparing your connection…")).toBeNull();
 
-    // Recovers from preparation failure without showing a stuck preparing state.
     await resetScenario();
     mocks.action.mockRejectedValueOnce(new Error("local_io_error"));
     view();
@@ -200,7 +193,6 @@ describe("quick pairing", () => {
     expect(mocks.connect).not.toHaveBeenCalled();
     expect(mocks.action.mock.calls.map(([action]) => action)).toEqual(["remote.pair_start"]);
 
-    // Exposes the command when the clipboard fails without claiming it was copied.
     await resetScenario();
     mocks.copy.mockResolvedValue(false);
     view();
@@ -211,7 +203,6 @@ describe("quick pairing", () => {
     expect(screen.getByRole("heading", { name: "Connect to remote nanobot" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Copy again" })).toBeNull();
 
-    // Replaces copied guidance with recovery when the invitation expires.
     await resetScenario();
     const timer = vi.spyOn(window, "setTimeout");
     view();
@@ -229,7 +220,6 @@ describe("quick pairing", () => {
   });
 
   it("preserves manual connection code across navigation and slow review, and handles invalid/expired/used codes", async () => {
-    // Keeps a manual code when returning to the simpler command screen.
     view();
     await waitFor(() => expect(screen.getByRole("button", { name: "Copy command" })).toBeEnabled());
     chooseOtherWay("Connection code");
@@ -240,7 +230,6 @@ describe("quick pairing", () => {
     chooseOtherWay("Connection code");
     expect(screen.getByRole("textbox", { name: "Connection code" })).toHaveValue("nbpc1.unfinished");
 
-    // Preserves the pasted code and SSH fallback during a slow review.
     await resetScenario();
     const ssh = vi.fn();
     view(ssh);
@@ -256,7 +245,6 @@ describe("quick pairing", () => {
     chooseOtherWay("SSH connection");
     expect(ssh).toHaveBeenCalledOnce();
 
-    // Shows an actionable invalid-code error without losing the pasted value.
     await resetScenario();
     mocks.action.mockImplementation(async (action: string) => {
       if (action === "remote.pair_start") return request();
@@ -271,7 +259,6 @@ describe("quick pairing", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/invalid/);
     expect(screen.getByRole("textbox", { name: "Connection code" })).toHaveValue("bad-code");
 
-    // Offers a new command when manual review reports pair_expired or pair_used.
     for (const code of ["pair_expired", "pair_used"]) {
       await resetScenario();
       mocks.action.mockImplementation(async (action: string) => {
@@ -296,7 +283,6 @@ describe("quick pairing", () => {
   });
 
   it("reviews details, copies revocation command, handles existing instances, and retries connection without re-authorizing", async () => {
-    // Reviews public details before storing and opening the connection.
     const close = vi.fn();
     view(vi.fn(), close);
     await reviewed();
@@ -306,7 +292,6 @@ describe("quick pairing", () => {
     await waitFor(() => expect(close).toHaveBeenCalledOnce());
     expect(mocks.connect).toHaveBeenCalledWith("paired-server", expect.any(Function));
 
-    // Keeps the receipt and saved profile after a network failure, retries without re-authorizing.
     await resetScenario();
     mocks.connect.mockRejectedValueOnce(new Error("ssh_connection_closed"));
     view();
@@ -318,7 +303,6 @@ describe("quick pairing", () => {
     await waitFor(() => expect(mocks.connect).toHaveBeenCalledTimes(2));
     expect(mocks.action.mock.calls.filter(([action]) => action === "remote.pair_finish")).toHaveLength(1);
 
-    // Uses the same copyable revocation code block in pairing details.
     await resetScenario();
     returnedView();
     await screen.findByRole("heading", { name: "Open this nanobot?" });
@@ -330,7 +314,6 @@ describe("quick pairing", () => {
     expect(mocks.connect).not.toHaveBeenCalled();
     expect(mocks.action.mock.calls.some(([action]) => action === "remote.pair_finish")).toBe(false);
 
-    // Explains an existing instance and saves its additional authorization only on confirmation.
     await resetScenario();
     mocks.action.mockImplementation(async (action: string) => {
       if (action === "remote.pair_preview") return { ...preview, existing_connection: { id: "saved-server", name: "My team", connected: true } };
@@ -349,7 +332,6 @@ describe("quick pairing", () => {
   });
 
   it("handles invitation expiry before confirmation versus while saving completes", async () => {
-    // Replaces an expired confirmation with a new-command action.
     const timerBefore = vi.spyOn(window, "setTimeout");
     view();
     await reviewed();
@@ -360,7 +342,6 @@ describe("quick pairing", () => {
     expect(screen.queryByRole("heading", { name: "Open this nanobot?" })).not.toBeInTheDocument();
     expect(mocks.connect).not.toHaveBeenCalled();
 
-    // Keeps retry available if saving finishes as the invitation expires.
     await resetScenario();
     const timerDuringSave = vi.spyOn(window, "setTimeout");
     view();
@@ -379,11 +360,9 @@ describe("quick pairing", () => {
   });
 
   it("guards closing-animation and unmount cleanup without cancelling displayed invitations", async () => {
-    // Does not start work when mounted only for the closing animation.
     render(<Dialog open><DialogContent><QuickPairSetup active={false} onSSH={vi.fn()} onClose={vi.fn()} /></DialogContent></Dialog>);
     expect(mocks.action).not.toHaveBeenCalled();
 
-    // Ignores a preview arriving during the closing animation.
     await resetScenario();
     let resolvePreview!: (value: typeof preview) => void;
     mocks.action.mockImplementation(() => new Promise((done) => { resolvePreview = done; }));
@@ -396,7 +375,6 @@ describe("quick pairing", () => {
     expect(mocks.connect).not.toHaveBeenCalled();
     expect(mocks.action).toHaveBeenCalledTimes(1);
 
-    // Cleans up an invitation arriving during the closing animation.
     await resetScenario();
     let resolveClosing!: (value: ReturnType<typeof request>) => void;
     mocks.action.mockImplementation((action: string) => action === "remote.pair_start" ? new Promise((done) => { resolveClosing = done; }) : Promise.resolve({}));
@@ -406,7 +384,6 @@ describe("quick pairing", () => {
     await act(async () => resolveClosing(request()));
     expect(mocks.action).toHaveBeenCalledWith("remote.pair_cancel", { id: "request-1" }, 65000);
 
-    // Cleans up an invitation returned after closing the dialog.
     await resetScenario();
     let resolveUnmount!: (value: ReturnType<typeof request>) => void;
     mocks.action.mockImplementation((action: string) => action === "remote.pair_start" ? new Promise((done) => { resolveUnmount = done; }) : Promise.resolve({}));
@@ -415,7 +392,6 @@ describe("quick pairing", () => {
     await act(async () => resolveUnmount(request()));
     expect(mocks.action).toHaveBeenCalledWith("remote.pair_cancel", { id: "request-1" }, 65000);
 
-    // Keeps a displayed invitation when navigating away so the return link survives.
     await resetScenario();
     const displayed = view();
     await waitFor(() => expect(screen.getByRole("button", { name: "Copy command" })).toBeEnabled());
@@ -424,7 +400,6 @@ describe("quick pairing", () => {
   });
 
   it("validates returned receipts without regenerating keys, allows revisiting receipt, and recovers invalid links", async () => {
-    // Never asks a returning user to copy another command while validating their link.
     mocks.action.mockImplementation(() => new Promise(() => {}));
     returnedView();
     expect(screen.getByRole("heading", { name: "Review connection" })).toBeVisible();
@@ -433,7 +408,6 @@ describe("quick pairing", () => {
     expect(screen.getByRole("button", { name: "Review connection" })).toBeDisabled();
     expect(mocks.connect).not.toHaveBeenCalled();
 
-    // Reviews a returned receipt without generating another key or connecting automatically.
     await resetScenario();
     returnedView();
     await screen.findByRole("heading", { name: "Open this nanobot?" });
@@ -443,7 +417,6 @@ describe("quick pairing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     await waitFor(() => expect(mocks.connect).toHaveBeenCalledOnce());
 
-    // Can revisit the receipt from return-link confirmation without a disabled copy dead end.
     await resetScenario();
     returnedView();
     await screen.findByRole("heading", { name: "Open this nanobot?" });
@@ -453,7 +426,6 @@ describe("quick pairing", () => {
     expect(screen.queryByRole("button", { name: "Copy command" })).toBeNull();
     expect(mocks.connect).not.toHaveBeenCalled();
 
-    // Offers a fresh command when a returned link is invalid.
     await resetScenario();
     mocks.action.mockRejectedValue(new Error("pair_invalid"));
     render(<Dialog open><DialogContent><QuickPairSetup returned={{ id: "", code: "" }} onSSH={vi.fn()} onClose={vi.fn()} /></DialogContent></Dialog>);
@@ -464,7 +436,6 @@ describe("quick pairing", () => {
   });
 
   it("waits for local socket readiness, explains slow connections, and retries the same returned receipt after 503/504", async () => {
-    // Waits for the local socket on a cold return-link page and reviews only once.
     mocks.client.status = "connecting";
     returnedView();
     expect(mocks.action).not.toHaveBeenCalled();
@@ -478,7 +449,6 @@ describe("quick pairing", () => {
     expect(mocks.action).toHaveBeenCalledWith("remote.pair_preview", { id: "request-1", code: "nbpc1.encrypted" }, 65000);
     expect(mocks.connect).not.toHaveBeenCalled();
 
-    // Waits before preparing an invitation and stops waiting when the dialog closes.
     await resetScenario();
     mocks.client.status = "connecting";
     const waiting = view();
@@ -488,7 +458,6 @@ describe("quick pairing", () => {
     expect(mocks.action).not.toHaveBeenCalled();
     expect(mocks.listeners.size).toBe(0);
 
-    // Explains a slow local connection and recovers without discarding the receipt.
     await resetScenario();
     vi.useFakeTimers();
     mocks.client.status = "connecting";
@@ -502,7 +471,6 @@ describe("quick pairing", () => {
     expect(screen.getByRole("heading", { name: "Open this nanobot?" })).toBeVisible();
     expect(screen.queryByRole("alert")).toBeNull();
 
-    // Retries the same returned receipt after transient 503/504 transport failures.
     for (const [message, status] of [["WebUI connection is not open", 503], ["WebUI request timed out after 65000ms", 504]] as const) {
       await resetScenario();
       mocks.action.mockRejectedValueOnce(Object.assign(new Error(message), { status }));

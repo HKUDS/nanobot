@@ -26,7 +26,6 @@ test("the maskable home screen icon fits Android's circular adaptive viewport", 
   }, icon.src);
   expect(opaque).toBe(true);
   expect(radius).toBeGreaterThan(0);
-  // Android masks the central 72 dp of a 108 dp adaptive icon.
   expect(radius).toBeLessThanOrEqual(36 / 108);
 });
 

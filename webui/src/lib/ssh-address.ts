@@ -1,4 +1,3 @@
-/** Import connection fields, never execute a pasted command or shell syntax. */
 interface SSHAddress {
   host: string;
   port?: number;
@@ -14,9 +13,6 @@ export function parseSSHAddress(input: string): SSHAddress {
     if (!validHost(text)) throw invalid();
     return { host: text };
   }
-  // A deliberately small grammar: quoted paths (including Windows paths),
-  // a destination and -p/-i/-F/-l. No expansions, remote commands or flags
-  // that change trust, forwarding, or execute a local ProxyCommand.
   if (/[;$`|&<>]/.test(text) || [...text].some((char) => char.charCodeAt(0) < 32 && char !== "\t")) throw invalid();
   const token = /\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+))(?:\s+|$)/gy;
   const words: string[] = [];
@@ -36,7 +32,6 @@ export function parseSSHAddress(input: string): SSHAddress {
       result.host = word;
       continue;
     }
-    // Options after the destination are a remote command in ssh, not options.
     if (result.host) throw invalid();
     const flag = word.slice(0, 2);
     if (!["-p", "-i", "-F", "-l"].includes(flag) || seen.has(flag)) throw invalid();

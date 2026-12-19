@@ -32,7 +32,6 @@ def configured_model_presets(config: Config) -> dict[str, ModelPresetConfig]:
 def load_model_preset_catalog(
     config_path: Path | None = None,
 ) -> dict[str, ModelPresetConfig]:
-    """Load the current preset catalog from the configured file."""
     from nanobot.config.loader import load_config, resolve_config_env_vars
 
     return configured_model_presets(

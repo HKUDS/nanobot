@@ -31,7 +31,6 @@ function catalog(
     catalog_kind: "hybrid", source, error_kind,
     models: [{ id: "openai-codex/offline-model", label: "Offline model" }],
     model_count: 1,
-    // Never use raw provider text as a translated, user-facing catalog notice.
     message: "private upstream response fixture",
   };
 }

@@ -73,7 +73,6 @@ def _make_provider(
 
 @pytest.mark.asyncio
 async def test_mcp_progress_notification_filtering():
-    # Flattened SDK message shapes are classified accurately.
     malformed = SimpleNamespace(
         message=SimpleNamespace(
             method="notifications/progress",
@@ -89,7 +88,6 @@ async def test_mcp_progress_notification_filtering():
     assert mcp_runtime._is_malformed_mcp_progress_notification(malformed) is True
     assert mcp_runtime._is_malformed_mcp_progress_notification(valid) is False
 
-    # Stream read filter drops malformed progress notifications and forwards valid messages.
     send, receive = anyio.create_memory_object_stream(4)
     malformed_progress = _mcp_notification(
         "notifications/progress",
@@ -117,7 +115,6 @@ async def test_mcp_progress_notification_filtering():
 
 @pytest.mark.asyncio
 async def test_mcp_connection_lifecycle_and_cancellation(monkeypatch: pytest.MonkeyPatch):
-    # 1. _OwnedMCPConnection closes on its owner task, not the caller task.
     close_requested = asyncio.Event()
     ready = asyncio.Event()
     tasks: dict[str, asyncio.Task] = {}
@@ -138,7 +135,6 @@ async def test_mcp_connection_lifecycle_and_cancellation(monkeypatch: pytest.Mon
     assert tasks["close"] is owner
     assert tasks["close"] is not asyncio.current_task()
 
-    # 2. connect() retries when no servers connect and records failed status.
     with monkeypatch.context() as mp:
         provider, _registry = _make_provider()
         attempts = 0
@@ -155,7 +151,6 @@ async def test_mcp_connection_lifecycle_and_cancellation(monkeypatch: pytest.Mon
         assert provider.connected_server_names == set()
         assert provider.runtime_snapshot().statuses == {"test": "failed"}
 
-    # 3. connect() skips unauthorized OAuth servers without reporting failure.
     with monkeypatch.context() as mp:
         cfg = MCPServerConfig(
             type="streamableHttp",
@@ -173,7 +168,6 @@ async def test_mcp_connection_lifecycle_and_cancellation(monkeypatch: pytest.Mon
         connect.assert_not_awaited()
         assert provider.runtime_snapshot().statuses == {}
 
-    # 4. Provider closes connections on their owning task and unregisters tools.
     with monkeypatch.context() as mp:
         provider, registry = _make_provider(
             mcp_servers={"playwright": _stdio_server("playwright")}
@@ -202,7 +196,6 @@ async def test_mcp_connection_lifecycle_and_cancellation(monkeypatch: pytest.Mon
         assert provider.connected_server_names == set()
         assert registry.get("mcp_playwright_search") is None
 
-    # 5. Internal server CancelledError is ignored on single close and does not block closing others.
     class _ServerCancelledStack:
         async def aclose(self) -> None:
             raise asyncio.CancelledError()
@@ -227,7 +220,6 @@ async def test_mcp_connection_lifecycle_and_cancellation(monkeypatch: pytest.Mon
     assert closed == ["second"]
     assert provider.connected_server_names == set()
 
-    # 6. External cancellation finishes closing remaining connections before propagating.
     started = asyncio.Event()
     closed_after_cancel: list[str] = []
 
@@ -256,7 +248,6 @@ async def test_mcp_connection_lifecycle_and_cancellation(monkeypatch: pytest.Mon
     assert closed_after_cancel == ["second"]
     assert provider.connected_server_names == set()
 
-    # 7. External cancellation is re-raised for both _close_server and aclose.
     for close_all in (False, True):
         provider, _registry = _make_provider()
         case_started = asyncio.Event()
@@ -275,7 +266,6 @@ async def test_mcp_reload_lifecycle_timeout_retry_and_oauth(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    # 1. Config-backed reload adds and removes servers/tools without restart.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "add_remove"
         case_dir.mkdir()
@@ -323,7 +313,6 @@ async def test_mcp_reload_lifecycle_timeout_retry_and_oauth(
         assert provider.connected_server_names == set()
         assert closed == ["browserbase"]
 
-    # 2. Direct provider reload via server_loader requires no agent loop or restart.
     with monkeypatch.context() as mp:
         configured: dict[str, MCPServerConfig] = {
             "browserbase": MCPServerConfig(type="stdio", command="browserbase-mcp")
@@ -361,7 +350,6 @@ async def test_mcp_reload_lifecycle_timeout_retry_and_oauth(
         assert not registry.has("mcp_browserbase_navigate")
         assert direct_closed == ["browserbase"]
 
-    # 3. Reload timeout marks attempted server failed and allows subsequent retry.
     with monkeypatch.context() as mp:
         server = _stdio_server("slow-mcp")
         started = asyncio.Event()
@@ -399,7 +387,6 @@ async def test_mcp_reload_lifecycle_timeout_retry_and_oauth(
         assert provider.runtime_snapshot().statuses == {"test": "connected"}
         await provider.aclose()
 
-    # 4. Reload retries a configured server that has no live connection stack.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "retry_unconnected"
         case_dir.mkdir()
@@ -434,7 +421,6 @@ async def test_mcp_reload_lifecycle_timeout_retry_and_oauth(
         assert registry.has("mcp_browserbase_navigate")
         await provider.aclose()
 
-    # 5. Reload skips OAuth servers waiting for authorization while connecting authorized ones.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "oauth_reload"
         case_dir.mkdir()
@@ -482,8 +468,6 @@ async def test_mcp_reload_lifecycle_timeout_retry_and_oauth(
 async def test_mcp_reconnect_on_session_terminated_and_concurrency(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    # 1. Tool reconnects before submission when send_ping reports terminated session,
-    #    both for plain server names and server names requiring prefix sanitization.
     for server_name, kwargs in [
         ("remote", {"symbol": "AAPL"}),
         ("remote_", {}),
@@ -554,7 +538,6 @@ async def test_mcp_reconnect_on_session_terminated_and_concurrency(
             assert provider.connected_server_names == {server_name}
             assert registry.get("mcp_remote_quote") is not old_tool
 
-    # 2. Concurrent resource reads hitting a terminated session share one reconnect.
     with monkeypatch.context() as mp:
         provider, registry = _make_provider(mcp_servers={"remote": _stdio_server("remote")})
         closed_concurrent: list[str] = []
@@ -803,7 +786,6 @@ async def test_proxy_workers_are_scoped_superseded_and_drained(monkeypatch):
         assert stopped.is_set()
         assert attempts == [("slow", True), ("fast", True), ("slow", False)]
         assert (await provider.reload())["changed"] == []
-        # An owner that dies after initialization must stop confirming the saved target.
         handles["fast"].active_target = None
         assert provider.runtime_snapshot().proxy["fast"].for_target(target("fast")) == "failed"
 

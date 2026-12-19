@@ -15,7 +15,6 @@ const QUICK_CHAT_SPAN_MS = QUICK_CHAT_SPAN_MINUTES * 60 * 1000;
 
 const GENERAL_PROJECT_ID = "workspace:general";
 
-// A navigation workspace only; the gateway still owns the actual tool scope.
 const CHANNEL_WORKSPACE_PREFIX = "workspace:channel:";
 export function isChannelWorkspace(id: string | null | undefined): boolean {
   return id?.startsWith(CHANNEL_WORKSPACE_PREFIX) ?? false;
@@ -110,7 +109,6 @@ export function resolveProjectIdentity(
   channelLabel: SessionIntelligenceOptions["channelLabel"],
 ): ProjectIdentity {
   if (session.kind === "channel") {
-    // Group runtime instances of a platform, never the addresses of their chats or threads.
     const [platform] = session.channel.split(".", 1);
     return {
       id: CHANNEL_WORKSPACE_PREFIX + platform, key: null, path: null, name: channelLabel(platform),
@@ -217,7 +215,6 @@ export function buildSessionIntelligence(
   const updatedSet = new Set(options.updatedChatIds);
   const recoverySet = new Set(options.recoveryChatIds);
 
-  // Build pane -> workbench tab lookup without swallowing sessions from their native projects.
   const workbenchMembership = new Map<string, { tabKey: string; title: string }>();
   const visibleTabEntries: Array<{
     tabKey: string;
@@ -339,7 +336,6 @@ export function buildSessionIntelligence(
       openSessions: group.openSessions.sort(compareByAttentionAndRecency),
     }))
     .sort((a, b) => {
-      // Keep explicit projects ahead of the catch-all general bucket unless general has urgent activity.
       const aUrgent = a.recoveryCount * 100 + a.runningCount * 10 + a.updatedCount;
       const bUrgent = b.recoveryCount * 100 + b.runningCount * 10 + b.updatedCount;
       if (aUrgent !== bUrgent) return bUrgent - aUrgent;

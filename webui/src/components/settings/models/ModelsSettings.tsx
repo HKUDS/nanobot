@@ -998,7 +998,6 @@ export function ModelsSettings({
           </div>
           <div ref={presetDrag.listRef} {...presetDrag.listProps} className="flex flex-col"
             role="list" aria-label={t("settings.models.callOrder")}>
-            {/* Keep card nodes stable while previewing their order. */}
             {presetRows.map(({ key, name, preset }, rowIndex) => {
               const orderIndex = presetDrag.previewKeys.indexOf(key);
               const ordered = orderIndex >= 0;

@@ -38,7 +38,6 @@ export interface ThreadPaging {
   error: string | null;
   olderError: string | null;
   beforeCursor: string | null;
-  /** Null until a history read establishes the oldest loaded boundary. */
   hasMoreBefore: boolean | null;
   userMessageOffset: number;
   forkBoundaryMessageCount: number | null;
@@ -141,11 +140,6 @@ function unitPosition(unit: Unit | undefined, turn: string): number | null {
   return positions.length ? Math.min(...positions) : null;
 }
 
-/** One received projection and accepted history frontier. HTTP replay is scratch only.
- * Record ranges identify stored pages; text_from_seq identifies the live text a
- * stored end replaces, scoped to its turn, phase and stream. Neither range
- * implies that intervening tools or the rest of the turn have been loaded.
- */
 export class ThreadTranscript {
   projection: ThreadProjectionState;
   sideChannelTurnIds = new Set<string>();
@@ -270,7 +264,6 @@ export class ThreadTranscript {
     if (!options.persisted && event.event === "user_message" && !event.provenance?.session_message) {
       event = { turn_seq: 0, ...event };
     }
-    // Telemetry never contributes body sources, memberships, or admission barriers.
     if (event.event === "model_request") {
       this.projection = projectThreadEvent(this.projection, event, options);
       return this.messages;
@@ -293,7 +286,6 @@ export class ThreadTranscript {
       && ((this.installed.get(event.turn_id)?.at(-1)?.[1] ?? -1) > event.turn_seq
         || this.textCoverage.some((item) => item.turn === event.turn_id && item.through > event.turn_seq!));
     if (historical) {
-      // Replay only the identified historical destination; keep foreground pointers intact.
       const callIds = new Set(event.event === "file_edit"
         ? event.edits.flatMap((edit) => edit.call_id ? [edit.call_id] : [])
         : event.event === "message" ? event.tool_events?.flatMap((tool) => tool.call_id ? [tool.call_id] : []) : []);
@@ -310,8 +302,6 @@ export class ThreadTranscript {
       const targets = projection.messages.filter((row) => destinations.has(this.byRow.get(row.id)!));
       const scratchState = { ...copyThreadCheckpoint(this, targets).projection,
         activeAssistantId: null, mergeReasoning: false, activitySegmentId: null, fileEditSegmentId: null };
-      // Sequence ordering proves this belongs before the installed completion,
-      // rather than a new execution that happens to reuse its transport id.
       scratchState.closedTurnIds.delete(event.turn_id!);
       scratchState.turnAliases.delete(event.turn_id!);
       const scratch = projectThreadEvent(scratchState, event, { ...options, effects });
@@ -413,7 +403,6 @@ export class ThreadTranscript {
     gap: PendingFragmentGap | null): true {
     const page = joined.body.page!;
     this.fragments = joined.pages;
-    // The visible projection is retained until admission, including across cache restore.
     for (const event of joined.withdrawn) this.withdrawnSources.add(this.describe(event).source);
     this.pendingFragmentGap = gap;
     this.paging = { ...this.paging, loading: false, loadingOlder: false, error: null, olderError: null,
@@ -443,7 +432,6 @@ export class ThreadTranscript {
     for (let index = reuse ? previous.events.length : 0; index < events.length; index++) {
       candidate.project(events[index], { createId: () => `history-${index}`, now: 0, persisted: true, mutableCollections: true });
     }
-    // Only canonical replay is reusable; live overlays and admission never enter this cache.
     this.historyReplay = { events, generation, owner: candidate };
     return candidate;
   }
@@ -451,7 +439,6 @@ export class ThreadTranscript {
   accept(body: WebuiThreadPersistedPayload | null, read: ThreadRead): boolean {
     this.fragmentCompletedTurnIds = [];
     if (read.kind === "older" && (read.lineage !== this.paging.lineage || read.before !== this.paging.beforeCursor)) return false;
-    // An initial network read may have started just before its cached seed was installed.
     if (read.kind !== "older" && read.lineage !== this.paging.lineage
       && !(read.kind === "initial" && read.lineage === 0 && this.paging.lineage === 1)) return false;
     if (read.kind === "older" && !body?.page) {
@@ -508,8 +495,6 @@ export class ThreadTranscript {
     candidate.installed = facts;
     const durableMembers = joined ? facts : null;
     candidate.textCoverage = Array.from(durableText.values());
-    // Rebuild a fragment only when it has unpersisted contributions. Those
-    // events join the same projection as history, rather than a second overlay.
     const replay = joined && this.replay.merge(joined.body.events, {
       installed: facts, textCoverage: candidate.textCoverage, recoveredAnswers: joined.body.page?.recovered_answers,
       introduced: (event) => this.bySource.get(this.describe(event).source)?.introduced ?? 0,
@@ -526,14 +511,11 @@ export class ThreadTranscript {
       for (const unit of candidate.units) mergeMembers(candidate.installed, unit.members);
       candidate.textCoverage = Array.from(durableText.values());
     }
-    // Canonical recovery may replace an unfinished stream with a final message.
     if (durableMembers && completeSnapshot) for (const event of body?.events ?? []) {
       if (event.event !== "message" || event.kind !== undefined || !event.turn_id || !completed.has(event.turn_id)) continue;
       const unit = candidate.bySource.get(this.describe(event).source);
       if (unit) mergeMembers(durableMembers, unit.members);
     }
-    // An unknown-left end may overwrite an unpersisted live buffer. Stage the
-    // fragment before admission, keeping the visible projection until its prefix arrives.
     if (joined && groupRange && candidate.replay.wouldOverwrite(joined.body.events, facts)) {
       return this.stageFragment(joined, read, groupRange.start > 0
         ? { turn: groupRange.turn, oldEnd: 0, front: groupRange.start } : null);
@@ -548,9 +530,6 @@ export class ThreadTranscript {
     const channelActivity = new Map<string, Set<Unit>>();
     const replacedChannelUnits = new Set<Unit>();
     if (body?.sessionKey && !body.sessionKey.startsWith("websocket:")) {
-      // Channel history stores final replies and recorded tool names rather than
-      // live streamed records. A completed turn's canonical answer replaces its
-      // streamed answer and retires live activity/reasoning rows for that turn.
       for (const event of body.events) {
         if (event.event !== "message" || event.turn_seq !== undefined) continue;
         const unit = candidate.bySource.get(candidate.describe(event).source);
@@ -643,7 +622,6 @@ export class ThreadTranscript {
     if (cut < 0) cut = rows.length;
     const lastRow = new Map<Unit, number>();
     rows.forEach((row, index) => lastRow.set(candidate.byRow.get(row.id)!, index));
-    // A whole source can straddle several rows: never install only part of it.
     for (let changed = true; changed;) {
       changed = false;
       for (let index = 0; index < cut; index++) {

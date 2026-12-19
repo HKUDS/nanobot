@@ -77,7 +77,6 @@ function ingressLimits({
 beforeEach(() => {
   encodeImage.mockReset();
   let id = 0;
-  // Tests never read the preview URL contents so a stable blob: stub is fine.
   if (!(globalThis.URL as unknown as { createObjectURL?: unknown }).createObjectURL) {
     (globalThis.URL as unknown as { createObjectURL: (b: Blob) => string }).createObjectURL =
       () => `blob:mock/${++id}`;
@@ -764,7 +763,6 @@ describe("local attachment paths and video ingress", () => {
     expect(onSend).toHaveBeenCalledWith("Node.js", undefined, undefined);
     expect(screen.queryByTestId("composer-path-inspecting")).not.toBeInTheDocument();
 
-    // Late resolution from the canceled inspection must not re-attach a chip.
     await act(async () => { resolveInspect(local); });
     expect(screen.queryByTestId("composer-chip")).not.toBeInTheDocument();
   });

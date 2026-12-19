@@ -60,7 +60,6 @@ def _request_state(provider, *, prior_tokens=180_000, repetitions=12_000, checkp
         ],
         usage=LLMUsage.reported(input_tokens=prior_tokens, output_tokens=10),
     )
-    # The default delta pressures prior state but fits after compaction.
     delta = {"role": "tool", "name": "read_file", "tool_call_id": "read-1",
              "content": "source_line\n" * repetitions}
     raw = [*deepcopy(accepted), delta]
@@ -152,7 +151,6 @@ def transport(monkeypatch):
 
 
 async def test_pressure_compaction_normal_and_parallel_call_paths(transport):
-    # Pressured resumable state compacts before sending tool results (direct & wrapped).
     for prior_tokens, wrapped in [(160_000, False), (180_000, True)]:
         bodies, _ = _reset_transport(transport)
         leaf = OpenAICodexProvider()
@@ -190,7 +188,6 @@ async def test_pressure_compaction_normal_and_parallel_call_paths(transport):
         ]
         assert not any(item.get("type") == "reasoning" for item in bodies[1]["input"])
 
-    # Unpressured request preserves normal provider behavior.
     bodies, _ = _reset_transport(transport)
     provider = OpenAICodexProvider()
     state, raw, consolidate = _request_state(provider, prior_tokens=160_000, repetitions=10)
@@ -205,7 +202,6 @@ async def test_pressure_compaction_normal_and_parallel_call_paths(transport):
     consolidate.assert_not_awaited()
     assert len(bodies) == 1
 
-    # Compaction preserves parallel calls with reordered pending outputs.
     bodies, _ = _reset_transport(transport)
     provider = OpenAICodexProvider()
     completed_exchange = [
@@ -273,7 +269,6 @@ async def test_compaction_exhausts_shared_budget_before_sending_tool_output(tran
 
 
 async def test_compaction_survives_generation_retries_and_terminal_error(transport, monkeypatch):
-    # Generation retry (non-stream and stream) reuses accepted compaction.
     for stream in (False, True):
         bodies, behavior = _reset_transport(transport)
         provider = OpenAICodexProvider()
@@ -300,7 +295,6 @@ async def test_compaction_survives_generation_retries_and_terminal_error(transpo
         ]
         await provider.aclose()
 
-    # Accepted compaction survives terminal generation response.
     bodies, behavior = _reset_transport(transport)
     provider = OpenAICodexProvider()
     state, raw, _ = _request_state(provider)
@@ -323,7 +317,6 @@ async def test_compaction_survives_generation_retries_and_terminal_error(transpo
     assert len(bodies) == 3
     await provider.aclose()
 
-    # Persistent fallback retries reuse accepted compaction.
     bodies, behavior = _reset_transport(transport)
     primary = OpenAICodexProvider()
     provider = FallbackProvider(
@@ -355,7 +348,6 @@ async def test_compaction_survives_generation_retries_and_terminal_error(transpo
 
 
 async def test_compaction_fallbacks_failures_and_budget_overflow(transport, monkeypatch):
-    # Without pre-request compaction, pressure falls back to local summary.
     for mode in ("disabled", "inline_only", "incompatible_state"):
         with monkeypatch.context() as mp:
             provider = OpenAICodexProvider()
@@ -378,7 +370,6 @@ async def test_compaction_fallbacks_failures_and_budget_overflow(transport, monk
             assert context.conversation_state is None
             assert context.compaction_input_budget is None
 
-    # Failed required compaction does not send oversized generation.
     for error in (
         _CodexHTTPError("unsupported", status_code=400, compaction_unsupported=True),
         httpx.ReadTimeout("compaction timed out"),
@@ -405,7 +396,6 @@ async def test_compaction_fallbacks_failures_and_budget_overflow(transport, monk
             await ContextGovernor().prepare_request(state, raw, tool_definitions=[], transcript=raw)
             consolidate.assert_awaited_once()
 
-    # Compaction that still exceeds budget stops before generation.
     for oversized in ("delta", "compaction"):
         bodies, behavior = _reset_transport(transport)
         provider = OpenAICodexProvider()
@@ -432,7 +422,6 @@ async def test_compaction_fallbacks_failures_and_budget_overflow(transport, monk
 
 
 async def test_fallback_policies_and_checkpoint_commit_failures(transport, tmp_path, monkeypatch):
-    # Fallback cannot discard required compaction across modes and failure stages.
     for failure_stage in ("compaction", "generation"):
         for mode in ("incompatible_state", "compaction_unavailable", "compatible", "smaller_window"):
             bodies, behavior = _reset_transport(transport)
@@ -498,7 +487,6 @@ async def test_fallback_policies_and_checkpoint_commit_failures(transport, tmp_p
                 else:
                     assert saved == context.conversation_state
 
-    # Compaction checkpoint failure aborts retry and fallback (non-stream and stream).
     for stream in (False, True):
         bodies, _ = _reset_transport(transport)
         primary = OpenAICodexProvider()
@@ -524,7 +512,6 @@ async def test_fallback_policies_and_checkpoint_commit_failures(transport, tmp_p
         assert state.conversation.checkpoint(raw) == context.conversation_state
         await provider.aclose()
 
-    # Finalization compaction commit failure preserves previous checkpoint.
     bodies, behavior = _reset_transport(transport)
     case_dir = tmp_path / "finalization_commit_failure"
     case_dir.mkdir()
@@ -563,7 +550,6 @@ async def test_fallback_policies_and_checkpoint_commit_failures(transport, tmp_p
 
 
 async def test_compaction_survives_stop_restore_and_sdk_ephemeral(transport, tmp_path, monkeypatch):
-    # Compaction survives stop, restart, temporary fallback, and checkpoint cancellation.
     for mode, cancel_at in (
         ("stop", "generation"),
         ("restart", "generation"),
@@ -682,7 +668,6 @@ async def test_compaction_survives_stop_restore_and_sdk_ephemeral(transport, tmp
             finally:
                 await loop.aclose()
 
-    # SDK ephemeral compaction does not commit to session owner (new or existing session).
     from nanobot import Nanobot
 
     for existing in (False, True):
@@ -715,7 +700,7 @@ async def test_compaction_survives_stop_restore_and_sdk_ephemeral(transport, tmp
         try:
             result = await bot.run("Read source.py", session_key=key, ephemeral=True)
             assert result.content == "done"
-            assert len(bodies) == 4  # Tool call, compaction, generation, memory-only summary.
+            assert len(bodies) == 4
             assert bodies[1]["input"][-1] == {"type": "compaction_trigger"}
             assert bodies[3]["input"][0]["type"] == "compaction"
             assert loop.sessions.read_session_file(key) == before
@@ -839,7 +824,6 @@ async def test_persistent_works_via_extra_body_and_fallback_and_excludes_dream(
     from nanobot.providers.fallback_provider import FallbackProvider
 
     bodies, behavior = transport
-    # 1. Preset opting into persistent via extra_body still receives policy and budget.
     extra_provider = OpenAICodexProvider(extra_body={"reasoning": {"effort": "persistent"}})
     extra_loop = make_agent_loop(
         bus=MessageBus(), provider=extra_provider, workspace=tmp_path, model=extra_provider.default_model,
@@ -852,7 +836,6 @@ async def test_persistent_works_via_extra_body_and_fallback_and_excludes_dream(
     finally:
         await extra_loop.aclose()
 
-    # 2. Dream runs never receive persistent guidance, deadlines, or clock even on Codex Persistent.
     bodies.clear()
     dream_provider = OpenAICodexProvider()
     dream_provider.generation = GenerationSettings(reasoning_effort="persistent")
@@ -867,7 +850,6 @@ async def test_persistent_works_via_extra_body_and_fallback_and_excludes_dream(
     finally:
         await dream_loop.aclose()
 
-    # 3. Failing over from a non-Codex primary to a Codex Persistent preset keeps one turn budget across tool calls.
     bodies.clear()
     behavior["tool_call"] = ToolCallRequest("time-fb", "clock", {})
 

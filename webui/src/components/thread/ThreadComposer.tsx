@@ -116,7 +116,6 @@ interface ThreadComposerProps {
   inputAriaLabel?: string;
   targetPaneControl?: ReactNode;
   expandable?: boolean;
-  /** Force the narrow single-row thread layout inside narrow side sheets. */
   narrow?: boolean;
   isStreaming?: boolean;
   activeTurnId?: string | null;
@@ -153,7 +152,6 @@ interface ThreadComposerProps {
   surfaceRef?: Ref<HTMLDivElement>;
   onTranscribeAudio?: (dataUrl: string, options?: { durationMs?: number }) => Promise<string>;
   onInspectAttachment?: (path: string) => Promise<LocalAttachment>;
-  /** Sustained objective for this chat (WebSocket ``goal_state``). */
   goalState?: GoalStateWsPayload;
   workspaceScope?: WorkspaceScopePayload | null;
   workspaceControlsHidden?: boolean;
@@ -365,8 +363,6 @@ export const ThreadComposer = memo(function ThreadComposer({
   const [cliAppMenuDismissed, setCliAppMenuDismissed] = useState(false);
   const [cursorPosition, setCursorPosition] = useState(0);
   const hasTouchPrimaryPointer = useMediaQuery("(hover: none) and (pointer: coarse)");
-  // Coarser than hasTouchPrimaryPointer on purpose: tablets with a physical
-  // keyboard still get the newline-on-Enter behavior.
   const hasCoarsePointer = useMediaQuery("(pointer: coarse)");
   const viewportMobileControls = useMediaQuery("(max-width: 639px)");
   const mobileWorkspaceControls = narrow || viewportMobileControls;
@@ -457,7 +453,6 @@ export const ThreadComposer = memo(function ThreadComposer({
     draft, images, isUserShell, { cliApps, mcpPresets, sessions, boundSessionMentions },
   );
   const editMentionInput = useCallback((edit: ComposerInputEdit, fromHistory = false) => {
-    // Undo restores references, not files that were explicitly removed from the tray.
     setDraft({ value: edit.value, anchors: fromHistory ? edit.anchors.filter(r => images.some(i => i.local?.path === r.path)) : edit.anchors });
     setSlashMenuDismissed(false);
     setCliAppMenuDismissed(false);
@@ -486,7 +481,6 @@ export const ThreadComposer = memo(function ThreadComposer({
     && !encodingFiles
     && !hasErrors
     && hasComposerContent
-    // Without command metadata, let the gateway classify slash input immediately.
     && (slashCommands.length > 0
       ? !isRegisteredSlashCommand(value, slashCommands)
       : !value.trimStart().startsWith("/"));
@@ -508,7 +502,6 @@ export const ThreadComposer = memo(function ThreadComposer({
       setPathInspection((current) => current?.generation === generation ? { ...current, attachment } : current);
     }).catch((error: unknown) => {
       if (generation !== pathCheckGeneration.current || pathCheckScope.current !== scopeIdentity) return;
-      // Attachment recognition is optional; the pasted text is already in the draft.
       setPathInspection(null);
       if (error && typeof error === "object" && (error as { status?: unknown }).status === 403) {
         showToast?.({
@@ -529,7 +522,6 @@ export const ThreadComposer = memo(function ThreadComposer({
       setPathInspection(null);
       return;
     }
-    // Let the native IME commit before replacing the path with a reference.
     if (!pathInspection.attachment || mentionInput.isComposing) return;
     const file = pathInspection.attachment;
     if (images.some(img => img.local?.path === file.path) || !addLocal(file)) {
@@ -691,7 +683,6 @@ export const ThreadComposer = memo(function ThreadComposer({
     wantsWav: transcriptionProvider === "xiaomi_mimo",
   });
 
-  // Runs before paint so switching sessions never flashes stale draft text.
   useLayoutEffect(() => {
     if (previousPendingQueueKeyRef.current === pendingQueueKey) return;
     previousPendingQueueKeyRef.current = pendingQueueKey;
@@ -795,8 +786,6 @@ export const ThreadComposer = memo(function ThreadComposer({
       reportError(textTooLargeMessage());
       return;
     }
-    // Keep self-contained local previews across drafts and optimistic bubbles.
-    // The client decodes these to HTTP binary; WS messages contain only refs.
     const payload = queuedImagesToSendImages(outgoingImages);
     const attachedCliApps = activeCliMentionApps.map(cliAppMentionPayload);
     const attachedMcpPresets = activeMcpPresetMentions.map(mcpPresetMentionPayload);
@@ -852,13 +841,10 @@ export const ThreadComposer = memo(function ThreadComposer({
     }
     const submittedDraft = draftKey ? draftStore?.get(draftKey) : undefined;
     const finishSend = () => {
-      // A pending send can finish after this composer unmounts and a newer draft is started.
       if (draftKey && draftStore && draftStore.get(draftKey) !== submittedDraft) return;
       if (!preservesQuoteOnSlash && draftKey) draftStore?.discard(draftKey);
       if (hasTouchPrimaryPointer) textareaRef.current?.blur();
       if ((!isStreaming && !isUserShell) || finalizeActiveTurn) clearQueuedPrompt();
-      // Bubble owns the data URL copy; safe to revoke every staged blob
-      // preview here without affecting the rendered message.
       if (!preservesQuoteOnSlash) clear();
       clearComposerText(!hasTouchPrimaryPointer);
       if (!preservesQuoteOnSlash) onQuotedContextChange?.(null);
@@ -929,12 +915,9 @@ export const ThreadComposer = memo(function ThreadComposer({
   ]);
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-    // WebKit can clear isComposing before dispatching the IME's confirmation Enter.
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || mentionInput.isComposing) return;
     mentionInput.onKeyDown(e);
     if (e.defaultPrevented || onPaletteKeyDown(e)) return;
-    // Touch keyboards: a plain Enter inserts a newline; sending stays on the
-    // send button. The select-on-Enter menu branches above take precedence.
     if (
       e.key === "Enter"
       && !e.shiftKey
@@ -951,7 +934,6 @@ export const ThreadComposer = memo(function ThreadComposer({
         if (!e.repeat) queueGuidancePrompt();
         return;
       }
-      // Empty Enter explicitly sends the visible pending message, including restored drafts.
       if (
         queuedPrompt
         && value.length === 0
@@ -990,7 +972,6 @@ export const ThreadComposer = memo(function ThreadComposer({
   const voiceButtonTooltip = voiceState === "idle"
     ? (connectionOffline ? t("thread.composer.offlineBeforeSending") : t("thread.composer.voice.hint"))
     : voiceButtonLabel;
-  // Touch users need an explicit send action; keep Stop while sending is unavailable.
   const showStopButton = !!onCancelSend || (isStreaming && !!onStop && !canSend);
   const stopDisabled = !onCancelSend && (interactionDisabled || stopPending);
   const actionState: ComposerActionState = showVoiceButton
@@ -1066,7 +1047,6 @@ export const ThreadComposer = memo(function ThreadComposer({
   const usageControl = !isRecording
     ? renderContextUsage?.({ showLabel: usageInMeta, compactLabel: mobileWorkspaceControls }) : null;
   const inputTextClasses = cn(
-    // The native input and its reference overlay must wrap and space text alike.
     "w-full resize-none bg-transparent text-composer [text-autospace:no-autospace]",
     mobileInlineThread
       ? "min-h-[36px] py-[7px] pl-[2.5rem] pr-[2.5rem] leading-[1.375]"
@@ -1190,7 +1170,6 @@ export const ThreadComposer = memo(function ThreadComposer({
             value={onCancelSend ? "" : mentionInput.value}
             onChange={mentionInput.onChange}
             onCompositionStart={event => {
-              // Provisional IME text must not move the transcript before the user commits it.
               const input = event.currentTarget;
               if (nativeDraftSizing) input.style.height = `${input.offsetHeight}px`;
               mentionInput.onCompositionStart();
@@ -1388,7 +1367,6 @@ export const ThreadComposer = memo(function ThreadComposer({
                         event.stopPropagation();
                       }}
                       onClick={onCancelSend ? event => {
-                        // Restoring the draft turns this same button back into a submit button.
                         event.preventDefault();
                         onCancelSend();
                       } : showVoiceButton ? voiceRecorder.handleClick : showStopButton ? handleStop : undefined}

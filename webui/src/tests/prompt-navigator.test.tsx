@@ -240,7 +240,6 @@ it("scrolls only when highlighted option leaves bounds, keeps a single synced hi
   expect(input).toHaveAttribute("aria-activedescendant", second.id);
   expect(second).toHaveAttribute("aria-selected", "true");
 
-  // Moving focus into the list via Tab syncs highlight so only one row is selected.
   await user.tab();
   const first = screen.getByRole("option", { name: "Jump to message: Prompt item 0" });
   expect(first).toHaveFocus();
@@ -248,7 +247,6 @@ it("scrolls only when highlighted option leaves bounds, keeps a single synced hi
   expect(second).toHaveAttribute("aria-selected", "false");
   expect(first).toHaveClass("focus-visible:ring-2");
 
-  // Moving past the 4-row visible viewport scrolls minimally rather than snapping to top.
   for (let step = 0; step < 4; step += 1) {
     await user.keyboard("{ArrowDown}");
     const targetOption = screen.getByRole("option", { name: `Jump to message: Prompt item ${step + 1}` });

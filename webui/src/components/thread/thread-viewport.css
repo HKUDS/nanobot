@@ -1,10 +1,4 @@
 @layer utilities {
-  /**
-   * The composer is one persistent grid item in both landing and thread
-   * layouts. On desktop, the landing's trailing flexible row holds it at the
-   * visual center; collapsing only that row lets the same element dock at the
-   * bottom without a remount or a transform clone.
-   */
   .thread-layout {
     --thread-composer-fade-height: 2.25rem;
     grid-template-columns: minmax(0, 1fr);
@@ -36,18 +30,10 @@
     }
   }
 
-  /**
-   * Keep the transcript and composer visually continuous. The scrollport owns
-   * the fade because overflow clips its contents before an adjacent overlay
-   * can soften the edge. On phones, the same mask keeps a clear top edge even
-   * after the initial inset scrolls away. The matching bottom in-flow gap keeps
-   * the last line fully visible once the user reaches the bottom.
-   */
   .thread-message-viewport {
     --thread-top-clearance: 0px;
     --thread-top-fade-height: 0px;
     --thread-prompt-top-inset: 1rem;
-    /* Even a custom background's fade must not mask an unobstructed prompt. */
     --thread-top-mask: transparent min(var(--thread-top-clearance), var(--thread-prompt-top-inset)),
       #000 min(var(--thread-top-fade-height), var(--thread-prompt-top-inset));
     scroll-padding-top: var(--thread-prompt-top-inset);
@@ -85,7 +71,6 @@
     --thread-prompt-top-inset: var(--thread-title-inset, 3rem);
   }
   @media (hover: hover) and (pointer: fine) {
-    /* A hover-only title should not push the conversation down, even on reveal. */
     :where(:has(> [data-topbar-overlay] .session-crumb-region)) {
       --thread-title-inset: 1rem;
     }
@@ -143,9 +128,6 @@
     }
   }
 
-  /* Markdown table cells retain whole-word minimum widths. The renderer's
-     overflow-x:auto wrapper contains tables wider than the preview or chat. */
-
   .thread-viewport-scrollbar {
     overflow-x: hidden;
   }
@@ -183,7 +165,6 @@
   }
 }
 
-/* Mark the selected transcript row without changing its measured scroll geometry. */
 .thread-message-row[data-search-hit-id] {
   outline: 2px solid hsl(var(--ring));
   outline-offset: 2px;

@@ -169,14 +169,12 @@ def test_gateway_foreground_identity_and_error_handling(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    # Default config resolves to the same gateway identity as explicit config path.
     with monkeypatch.context() as mp:
         config_path = tmp_path / "config.json"
         mp.setattr("nanobot.config.loader._current_config_path", config_path)
         assert _resolved_config_selector(None) == config_path
         assert _resolved_config_selector(str(config_path)) == config_path
 
-    # Default invocation runs in the foreground with port and resolved instance.
     app, _runtime, _service, calls, _prepare_calls = _test_app(_case_dir(tmp_path, "default"))
     result = runner.invoke(app, ["gateway", "--port", "18791"])
     assert result.exit_code == 0
@@ -187,7 +185,6 @@ def test_gateway_foreground_identity_and_error_handling(
         config_path=_resolved_config_selector(None)
     )
 
-    # Configured workspace does not split the foreground instance identity.
     ws_dir = _case_dir(tmp_path, "workspace")
     config = Config()
     config.agents.defaults.workspace = str(ws_dir / "configured-workspace")
@@ -198,7 +195,6 @@ def test_gateway_foreground_identity_and_error_handling(
         config_path=_resolved_config_selector(None)
     )
 
-    # Competing live instance error is surfaced cleanly with exit code 1.
     competing_dir = _case_dir(tmp_path, "competing")
     status = GatewayStatus(
         running=True,
@@ -217,7 +213,6 @@ def test_gateway_foreground_identity_and_error_handling(
     assert "Gateway is already running" in result.output
     assert "PID: 12345" in result.output
 
-    # Recoverable provider startup error is passed through to the foreground runner.
     setup_error = "No provider is configured."
     app, runtime, _service, calls, _prepare_calls = _test_app(
         _case_dir(tmp_path, "recoverable"),
@@ -229,7 +224,6 @@ def test_gateway_foreground_identity_and_error_handling(
     assert calls[0][3] == setup_error
     assert len(runtime.validated_configs) == 1
 
-    # Conflicting --foreground and --background flags are rejected.
     app, _runtime, _service, _calls, _prepare_calls = _test_app(_case_dir(tmp_path, "conflict"))
     result = runner.invoke(app, ["gateway", "--foreground", "--background"])
     assert result.exit_code == 1
@@ -237,7 +231,6 @@ def test_gateway_foreground_identity_and_error_handling(
 
 
 def test_gateway_background_launch_adoption_and_errors(tmp_path: Path) -> None:
-    # Starts detached background runtime and prepares WebUI bundle.
     config = Config()
     config.gateway.port = 18792
     app, fake_runtime, _service, _calls, prepare_calls = _test_app(
@@ -251,7 +244,6 @@ def test_gateway_background_launch_adoption_and_errors(tmp_path: Path) -> None:
     ).start_options(port=18792)
     assert prepare_calls == [(config, "warn")]
 
-    # Adopts an existing on-demand gateway and removes lease state.
     app, fake_runtime, _service, _calls, _prepare_calls = _test_app(_case_dir(tmp_path, "adopt"))
     lease_state = fake_runtime.paths.state_path.with_name("gateway.clients.json")
     lease_state.parent.mkdir(parents=True, exist_ok=True)
@@ -273,7 +265,6 @@ def test_gateway_background_launch_adoption_and_errors(tmp_path: Path) -> None:
     assert "will keep running after all local clients exit" in result.stdout
     assert not lease_state.exists()
 
-    # Reports an existing persistent background gateway cleanly.
     app, fake_runtime, _service, _calls, _prepare_calls = _test_app(_case_dir(tmp_path, "persistent"))
     fake_runtime.start_background = (  # type: ignore[method-assign]
         lambda _options: RuntimeResult(False, "gateway_already_running", fake_runtime.status_value)
@@ -282,7 +273,6 @@ def test_gateway_background_launch_adoption_and_errors(tmp_path: Path) -> None:
     assert result.exit_code == 0
     assert "already running in persistent background mode" in result.stdout
 
-    # Refuses to claim a foreground gateway.
     app, fake_runtime, _service, _calls, _prepare_calls = _test_app(_case_dir(tmp_path, "foreground"))
     fake_runtime.status_value = GatewayStatus(
         running=True,
@@ -301,7 +291,6 @@ def test_gateway_background_launch_adoption_and_errors(tmp_path: Path) -> None:
     assert "service manager" in result.stdout
     assert "nanobot gateway stop" in result.stdout
 
-    # Managed starts (--background and restart) allow recoverable provider startup errors.
     for args, runtime_attribute in (
         (["gateway", "--background"], "started_options"),
         (["gateway", "restart"], "restarted_options"),
@@ -318,7 +307,6 @@ def test_gateway_background_launch_adoption_and_errors(tmp_path: Path) -> None:
 
 
 def test_gateway_management_instance_selectors_and_placement(tmp_path: Path) -> None:
-    # Trailing --config and --workspace selectors are forwarded for every management subcommand.
     for command in (
         ["status"],
         ["logs", "--no-follow"],
@@ -347,7 +335,6 @@ def test_gateway_management_instance_selectors_and_placement(tmp_path: Path) -> 
                 config_path=config_path, workspace=workspace,
             ).start_options(port=18790)
 
-    # Misplaced selectors before a management subcommand fail cleanly before side effects.
     for command, options in (
         (["status"], ["--config"]),
         (["logs", "--no-follow"], ["--workspace"]),
@@ -373,7 +360,6 @@ def test_gateway_management_instance_selectors_and_placement(tmp_path: Path) -> 
 
 
 def test_gateway_status_endpoints_and_logs(tmp_path: Path) -> None:
-    # Status displays runtime fields.
     app, _runtime, _service, _calls, _prepare_calls = _test_app(_case_dir(tmp_path, "status"))
     result = runner.invoke(app, ["gateway", "status"])
     assert result.exit_code == 0
@@ -383,13 +369,11 @@ def test_gateway_status_endpoints_and_logs(tmp_path: Path) -> None:
     assert "Lifetime: explicit" in result.stdout
     assert "Clients: 0" in result.stdout
 
-    # Logs can read a tail without following.
     app, _runtime, _service, _calls, _prepare_calls = _test_app(_case_dir(tmp_path, "logs"))
     result = runner.invoke(app, ["gateway", "logs", "--tail", "12", "--no-follow"])
     assert result.exit_code == 0
     assert "line 12" in result.stdout
 
-    # Status and background launch distinguish health and WebUI endpoints.
     ep_dir = _case_dir(tmp_path, "endpoints")
     config = Config(
         gateway={"port": 18792},
@@ -416,8 +400,6 @@ def test_gateway_status_endpoints_and_logs(tmp_path: Path) -> None:
     assert "Health Endpoint (18792): http://127.0.0.1:18792/health" in status_result.stdout
     assert "WebUI Endpoint (8766): http://127.0.0.1:8766" in status_result.stdout
 
-    # Even before the child process publishes webui_port to gateway.json,
-    # `gateway --background` still reports both endpoints clearly from config.
     fake_runtime.status_value = GatewayStatus(
         running=True,
         pid=12345,
@@ -440,7 +422,6 @@ def test_gateway_stop_and_restart_lifecycles(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    # Stop treats not-running as clean and clears stale lease state.
     app, fake_runtime, _service, _calls, _prepare_calls = _test_app(_case_dir(tmp_path, "stop"))
     lease_state = fake_runtime.paths.state_path.with_name("gateway.clients.json")
     lease_state.parent.mkdir(parents=True, exist_ok=True)
@@ -458,7 +439,6 @@ def test_gateway_stop_and_restart_lifecycles(
     assert fake_runtime.stop_timeout == 3
     assert not lease_state.exists()
 
-    # Restart restarts background runtime with options, prepares bundle, and preserves lease file.
     config = Config()
     config.gateway.port = 18793
     app, fake_runtime, _service, _calls, prepare_calls = _test_app(
@@ -477,7 +457,6 @@ def test_gateway_stop_and_restart_lifecycles(
     assert prepare_calls == [(config, "warn")]
     assert json.loads(lease_state.read_text(encoding="utf-8"))["auto_stop"] is True
 
-    # Restart refuses to create a new persistent gateway when none is running.
     app, fake_runtime, _service, _calls, _prepare_calls = _test_app(_case_dir(tmp_path, "restart_none"))
 
     def not_running(_options: GatewayStartOptions, *, timeout_s: int) -> RuntimeResult:
@@ -490,7 +469,6 @@ def test_gateway_stop_and_restart_lifecycles(
     assert "there is nothing to restart" in result.stdout
     assert "nanobot gateway --background" in result.stdout
 
-    # Restart explains foreground lifecycle when running in the foreground.
     app, fake_runtime, _service, _calls, _prepare_calls = _test_app(_case_dir(tmp_path, "restart_fg"))
 
     def foreground_restart(_options: GatewayStartOptions, *, timeout_s: int) -> RuntimeResult:
@@ -513,7 +491,6 @@ def test_gateway_stop_and_restart_lifecycles(
     assert "running in the foreground" in result.stdout
     assert "service manager" in result.stdout
 
-    # Home gateway restart preserves pinned --webui-port and auto_gateway_port.
     with monkeypatch.context() as mp:
         from nanobot.config import home as instance_home
 
@@ -542,7 +519,6 @@ def test_gateway_stop_and_restart_lifecycles(
 
 
 def test_gateway_service_install_and_uninstall(tmp_path: Path) -> None:
-    # Install service dry-run passes configured port and manager.
     config = Config()
     config.gateway.port = 18794
     app, _runtime, service, _calls, _prepare_calls = _test_app(
@@ -556,7 +532,6 @@ def test_gateway_service_install_and_uninstall(tmp_path: Path) -> None:
     assert service.installed_options.start.port == 18794
     assert service.installed_options.manager == "systemd"
 
-    # Uninstall service dry-run passes name and manager.
     app, _runtime, service, _calls, _prepare_calls = _test_app(_case_dir(tmp_path, "uninstall"))
     result = runner.invoke(
         app,

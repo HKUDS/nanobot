@@ -54,7 +54,6 @@ export function IconSearchField({ inputRef, containerClassName, className, place
   </div>;
 }
 
-/** Keep the controlled field immediate, but never filter intermediate IME text. */
 export function useSettledSearch(value: string, delayMs = 250) {
   const [settled, setSettled] = useState(value);
   const [composing, setComposing] = useState(false);
@@ -66,7 +65,6 @@ export function useSettledSearch(value: string, delayMs = 250) {
   }, [value, composing, delayMs]);
   const query = !composing && !value ? "" : settled;
   return { query, pending: composing || value !== query, inputProps: {
-    // Explicit keyboard navigation commits the draft before the list handles the key.
     onKeyDownCapture: (event: KeyboardEvent<HTMLInputElement>) => {
       if (!composing && !event.nativeEvent.isComposing && value !== query && ["Enter", "ArrowDown", "ArrowUp", "Tab"].includes(event.key)) {
         flushSync(() => setSettled(value));
@@ -84,7 +82,6 @@ export function SearchSummary({ query, count, pending = false }: { query: string
   </span>;
 }
 
-/** Literal matches only: never rewrite the source text, identifiers or their casing. */
 export function SearchMark({ text, query }: { text: string; query: string | readonly string[] }) {
   const terms = (typeof query === "string" ? [query] : query).map(term => term.trim()).filter(Boolean);
   if (!terms.length) return <>{text}</>;

@@ -93,7 +93,6 @@ describe("settings provider icons", () => {
   });
 
   it("handles image failures, disabled logos, and unknown or custom providers without changing footprint", () => {
-    // 1. Placeholder through alternate URLs and complete image failure
     {
       const { container } = render(<ProviderIcon provider="openai_codex" showBrandLogos />);
       const icon = container.firstElementChild!;
@@ -116,7 +115,6 @@ describe("settings provider icons", () => {
       cleanup();
     }
 
-    // 2. Disabled brand logos without changing footprint, including cached logos
     {
       __clearLogoFallbackCacheForTests();
       const { container, rerender } = render(<ProviderIcon provider="openai_codex" showBrandLogos />);
@@ -138,7 +136,6 @@ describe("settings provider icons", () => {
       cleanup();
     }
 
-    // 3. Unknown and custom providers
     {
       __clearLogoFallbackCacheForTests();
       const { container, rerender } = render(<ProviderIcon provider="custom" showBrandLogos />);

@@ -12,7 +12,6 @@ import { preloadMarkdownText } from "@/components/MarkdownText";
 import { projectThreadEvents } from "@/lib/thread-event-projection";
 import type { UIMessage } from "@/lib/types";
 
-// These DOM tests exercise disclosure/source contracts; the real shadow renderer runs in browser tests.
 vi.mock("@/components/thread/activity/DiffSyntaxHighlight", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/thread/activity/DiffSyntaxHighlight")>();
   return { ...actual, DiffSyntaxHighlight: actual.PlainDiffLines };
@@ -67,7 +66,6 @@ describe("ThreadMessages", () => {
     expect(link).toHaveFocus();
     expect(link).toHaveAttribute("href", "https://example.com/?q=one#two");
     expect(link).toHaveAttribute("target", "_blank");
-    // Happy DOM follows native links; verify the event without accessing the network.
     const navigation = (window as unknown as HappyWindow).happyDOM.settings.navigation;
     const previous = navigation.disableMainFrameNavigation;
     navigation.disableMainFrameNavigation = true;
@@ -123,7 +121,6 @@ describe("ThreadMessages", () => {
     expect(onQuoteSelection).toHaveBeenCalledWith("selected answer", { unit: "a1", start: 4, end: 19 }, true);
     expect(removeAllRanges).toHaveBeenCalled();
 
-    // Pointer drag selections wait until pointerup before showing the floating quote capsule.
     fireEvent.pointerDown(screen.getByText("The selected answer excerpt"), { button: 0, pointerType: "mouse" });
     document.dispatchEvent(new Event("selectionchange"));
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -335,8 +332,6 @@ describe("ThreadMessages", () => {
         expect(unit.style.height).toBe("240px");
 
         const getComputedStyleSpy = vi.spyOn(window, "getComputedStyle");
-        // Leading discrete resize applies immediately (avoiding delayed scroll shifts),
-        // while subsequent rapid drag ticks coalesce into a single settled update without getComputedStyle.
         act(() => {
           triggerResize(600);
           triggerResize(500);

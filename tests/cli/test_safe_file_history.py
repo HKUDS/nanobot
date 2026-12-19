@@ -1,8 +1,3 @@
-"""Regression tests for SafeFileHistory (issue #2846).
-
-Surrogate characters in CLI input must not crash history file writes.
-"""
-
 from nanobot.cli.terminal import SafeFileHistory
 
 

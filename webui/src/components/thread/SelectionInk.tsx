@@ -18,7 +18,6 @@ export function selectionInk(range: Range, kind: "selection" | "quote", key = 0)
     if ((first !== last && !block.matches("p")) ||
         block.querySelector("pre, ul, ol, p, img, svg:not(.selection-ink), .katex")) return null;
 
-    // Measure the text, not a whole paragraph box or its previous SVG overlay.
     const part = first === last ? range : range.cloneRange();
     if (block !== first) part.setStart(block, 0);
     if (block !== last) {
@@ -40,7 +39,6 @@ function blockInk(block: Element, range: Range, kind: "selection" | "quote", key
   const lines: DOMRect[] = [];
   for (const r of fragments) {
     const last = lines.at(-1);
-    // Adjacent inline elements can contribute overlapping boxes on the same line.
     if (last && r.top < last.bottom - Math.min(r.height, last.height) / 2 &&
         r.left <= last.right + 1 && r.right >= last.left - 1) {
       const left = Math.min(last.left, r.left);

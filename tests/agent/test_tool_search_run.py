@@ -1,5 +1,3 @@
-"""Exercise tool discovery at the model request boundary, without a server or LLM."""
-
 import asyncio
 import json
 from contextlib import aclosing, asynccontextmanager
@@ -28,7 +26,7 @@ _STATION = {"type": "object", "properties": {"station": {"type": "string"}}, "re
 
 
 class _Hygrometer(Tool):
-    name = "mcp_plugin_hygrometer"  # A plugin's chosen name is not proof of MCP origin.
+    name = "mcp_plugin_hygrometer"
     description = "Read station humidity."
     parameters = _STATION
 
@@ -80,7 +78,6 @@ def _dispatch(name, **arguments):
 
 
 def _serialized(schemas):
-    # Keep list and key order: dict equality would miss changes to the wire prefix.
     return json.dumps(schemas, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
@@ -100,7 +97,6 @@ async def _catalog_run(tmp_path, *responses):
 
 
 async def test_native_tools_and_discovery_lifecycle(tmp_path, monkeypatch):
-    # 1) Native file tools work on the first request without search or exec.
     native_dir = tmp_path / "native_files"
     native_dir.mkdir()
     (native_dir / "input.txt").write_text("fresh measurement\n", encoding="utf-8")
@@ -131,7 +127,6 @@ async def test_native_tools_and_discovery_lifecycle(tmp_path, monkeypatch):
         for path in ("write.txt", "edit.txt", "patch.txt"):
             assert (native_dir / path).read_text(encoding="utf-8") == "new\n"
 
-    # 2) Search returns original functions without changing wire schemas or gating calls.
     discovery_dir = tmp_path / "discovery"
     discovery_dir.mkdir()
     pressure = _dispatch(_BAROMETER, station="north")
@@ -168,13 +163,11 @@ async def test_native_tools_and_discovery_lifecycle(tmp_path, monkeypatch):
             ("pressure", _BAROMETER, "north"),
             ("humidity", _Hygrometer.name, "south"),
         ):
-            # Progress hooks observe the real operation; the provider sees the gateway it called.
             activity = [(e["phase"], e["name"], e["arguments"]) for e in events if e["call_id"] == call_id]
             assert activity == [(phase, name, {"station": station}) for phase in ("start", "end")]
             message = next(m for m in final.messages if m.get("tool_call_id") == call_id)
             assert message["name"] == ("call_tool" if name == _BAROMETER else _Hygrometer.name)
 
-        # A later turn can reuse the known name without repeating the search.
         await loop.process_direct("Check again.", session_key="cli:weather")
         assert provider.requests[-1].tool_reply("again") == "1013 hPa"
         for request in provider.requests[1:]:
@@ -182,7 +175,6 @@ async def test_native_tools_and_discovery_lifecycle(tmp_path, monkeypatch):
         assert client.call_tool.await_count == 3
         client.call_tool.assert_awaited_with("barometer", arguments={"station": "north"})
 
-    # 3) Native repeated lookup guard still applies when MCP tools are present.
     guard_dir = tmp_path / "repeat_guard"
     guard_dir.mkdir()
     args = {"url": "https://fixture.invalid/forecast"}
@@ -200,7 +192,6 @@ async def test_native_tools_and_discovery_lifecycle(tmp_path, monkeypatch):
 
 
 async def test_policy_and_gateway_exposure_boundaries(tmp_path):
-    # 1) SessionPolicy blocks discovery and dispatch for disabled tools.
     policy_dir = tmp_path / "policy"
     policy_dir.mkdir()
     async with _catalog_run(
@@ -233,7 +224,6 @@ async def test_policy_and_gateway_exposure_boundaries(tmp_path):
         client.call_tool.assert_not_awaited()
         assert not (policy_dir / "blocked.txt").exists()
 
-    # 2) Disabling either gateway exposes only permitted direct tools.
     for disabled_gateway in sorted(_GATEWAYS):
         gw_dir = tmp_path / f"disabled_{disabled_gateway}"
         gw_dir.mkdir()
@@ -252,7 +242,6 @@ async def test_policy_and_gateway_exposure_boundaries(tmp_path):
             assert "not found" in final.tool_reply("blocked"), disabled_gateway
             client.call_tool.assert_not_awaited()
 
-    # 3) Resource- and prompt-only MCP server exposes its helpers directly without gateways.
     helpers_dir = tmp_path / "helpers_only"
     helpers_dir.mkdir()
     async with _catalog_run(helpers_dir, LLMResponse(content="done")) as (loop, provider, client):
@@ -268,7 +257,6 @@ async def test_policy_and_gateway_exposure_boundaries(tmp_path):
         assert _GATEWAYS.isdisjoint(request.by_name())
         assert mcp_server_directory(tool_view(loop.tools)) == ()
 
-    # 4) Gateway name collision preserves the registered plugin and closes the MCP bridge.
     for collision in sorted(_GATEWAYS):
         client = AsyncMock(spec=ClientSession)
         source = ToolRegistry()
@@ -287,7 +275,6 @@ async def test_policy_and_gateway_exposure_boundaries(tmp_path):
         assert (await view.execute(_BAROMETER, {"station": "north"})).is_error, collision
         client.call_tool.assert_not_awaited()
 
-    # 5) Directory deduplicates and orders only reachable server records.
     dir_client = AsyncMock(spec=ClientSession)
     dir_source = ToolRegistry()
     first = MCPServerInfo("first", "  \n", "  \n")
@@ -320,7 +307,6 @@ async def test_policy_and_gateway_exposure_boundaries(tmp_path):
 
 
 async def test_search_validation_suggestions_and_pagination(tmp_path):
-    # 1) call_tool validates both the envelope and the tool's arguments without a search.
     val_dir = tmp_path / "validation"
     val_dir.mkdir()
     async with _catalog_run(val_dir) as (loop, _, client):
@@ -340,7 +326,6 @@ async def test_search_validation_suggestions_and_pagination(tmp_path):
         assert not (val_dir / "blocked.txt").exists()
         client.call_tool.assert_not_awaited()
 
-    # 2) Search can suggest a name, but dispatch still requires an exact match.
     miss_client = AsyncMock(spec=ClientSession)
     miss_source = ToolRegistry()
     miss_source.register(_sensor(miss_client, "barometer", server_info=MCPServerInfo("Weather Station")))
@@ -353,7 +338,6 @@ async def test_search_validation_suggestions_and_pagination(tmp_path):
     assert (await miss_view.execute("call_tool", _dispatch("mcp_lab_baromter", station="north"))).is_error
     miss_client.call_tool.assert_not_awaited()
 
-    # 3) Overflow matches in other_matches can be selected by exact name without changing definitions.
     page_dir = tmp_path / "pagination"
     page_dir.mkdir()
     async with _catalog_run(page_dir) as (_, _provider, client):
@@ -382,7 +366,6 @@ async def test_search_validation_suggestions_and_pagination(tmp_path):
         assert await view.execute("call_tool", _dispatch(first[0], station="south")) == "1013 hPa"
         assert _serialized(view.get_definitions()) == initial
 
-    # 4) Long server_instructions survive max_tool_result_chars without offloading, while call_tool and plugins still offload.
     offload_dir = tmp_path / "offload"
     offload_dir.mkdir()
     long_instructions = "Start rule.\n" + "guidance " * 300 + "End rule."
@@ -429,19 +412,16 @@ async def test_search_validation_suggestions_and_pagination(tmp_path):
 
 
 async def test_wrapper_retirement_and_reconnect_invalidation(tmp_path):
-    # 1) A new call uses the current wrapper even if the model searched before reconnecting.
     for reconnect, label in ((False, "retired"), (True, "replaced-under-same-name")):
         case_dir = tmp_path / label
         case_dir.mkdir()
         async with _catalog_run(case_dir) as (loop, _, client):
             source = loop.tools
-            # A restricted session must see reconnects too; copying its allowed wrappers would leave them stale.
             view = tool_view(source.excluding(frozenset({"exec"})))
             params = _dispatch(_BAROMETER, station="north")
             await view.execute("tool_search", {"query": "barometer"})
             source.unregister(_BAROMETER)
             if reconnect:
-                # There need not be a model request between removal and re-registration.
                 replacement = AsyncMock(spec=ClientSession)
                 replacement.call_tool.return_value = client.call_tool.return_value
                 source.register(_sensor(replacement, "barometer"))
@@ -454,7 +434,6 @@ async def test_wrapper_retirement_and_reconnect_invalidation(tmp_path):
                 assert not view.has("tool_search") and mcp_server_directory(view) == (), label
             client.call_tool.assert_not_awaited()
 
-    # 2) Reconnect occurring inside before_execute_tool invalidates the pending dispatch.
     hook_dir = tmp_path / "reconnect_hook"
     hook_dir.mkdir()
     async with _catalog_run(

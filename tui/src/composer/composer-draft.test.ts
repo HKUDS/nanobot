@@ -4,7 +4,6 @@ import { ComposerDraft, MAX_DRAFT_IMAGES } from "./composer-draft"
 
 describe("ComposerDraft", () => {
   test("binds, renumbers, and reconciles local files and mixed attachments without filename marker collisions", () => {
-    // Same-named local images in final media order without moving text or punctuation
     {
       const draft = new ComposerDraft()
       const file = { name: "chart.png", size: 6, kind: "image" as const, mime: "image/png", url: "" }
@@ -23,7 +22,6 @@ describe("ComposerDraft", () => {
       expect(repeated.media).toHaveLength(2)
     }
 
-    // Remaining slots after removing a mixed attachment
     {
       const draft = new ComposerDraft()
       const file = { name: "chart.png", size: 6, kind: "image" as const, mime: "image/png", url: "" }
@@ -39,13 +37,11 @@ describe("ComposerDraft", () => {
       expect(sent.media.map(item => item.path ?? item.name)).toEqual(["clipboard-image-2.png", "/new/chart.png"])
     }
 
-    // Deleting the first reference and its separator keeps the adjacent file
     {
       const draft = new ComposerDraft()
       const file = { name: "chart.png", size: 6, kind: "image" as const, mime: "image/png", url: "" }
       const a = draft.localFile({ ...file, path: "/old/chart.png" })!.text
       const b = draft.localFile({ ...file, path: "/new/chart.png" }, a)!.text
-      // A delayed inspection can complete at the end after the user moves the caret back to the start.
       const added = draft.reconcileImageEdit(a, a + " " + b, 0)
       expect(added.value).toBe(a + " " + b)
       const edit = draft.reconcileImageEdit(added.value, b, 0)
@@ -54,7 +50,6 @@ describe("ComposerDraft", () => {
       expect(draft.project(edit.value).media.map(item => item.path)).toEqual(["/new/chart.png"])
     }
 
-    // Marker inside a filename is never treated as a second clipboard image
     {
       const draft = new ComposerDraft()
       const clip = draft.image({ mimeType: "image/png", dataUrl: "data:image/png;base64,AAAA" })!.text.trim()
@@ -71,7 +66,6 @@ describe("ComposerDraft", () => {
   })
 
   test("handles ordinary and compacted pastes and prunes removed placeholders", () => {
-    // Ordinary paste stays editable text
     {
       const draft = new ComposerDraft()
       const insertion = draft.paste("first\r\nsecond")
@@ -79,7 +73,6 @@ describe("ComposerDraft", () => {
       expect(draft.project(`before ${insertion.text} after`).content).toBe("before first\nsecond after")
     }
 
-    // Large paste compaction, expansion, and pruning
     {
       const draft = new ComposerDraft()
       const content = Array.from({ length: 12 }, (_, index) => `line ${index}`).join("\n")
@@ -97,7 +90,6 @@ describe("ComposerDraft", () => {
   })
 
   test("manages clipboard image placeholders, atomic deletion, cursor snapping, and max capacity", () => {
-    // Out-of-band image bytes and pruning
     {
       const draft = new ComposerDraft()
       const first = draft.image({ mimeType: "image/png", dataUrl: "data:image/png;base64,AAAA" })
@@ -119,7 +111,6 @@ describe("ComposerDraft", () => {
       expect(draft.project(second?.text || "").media).toEqual([])
     }
 
-    // Atomic removal of partially edited placeholder
     {
       const draft = new ComposerDraft()
       const image = draft.image({ mimeType: "image/png", dataUrl: "data:image/png;base64,AAAA" })
@@ -135,7 +126,6 @@ describe("ComposerDraft", () => {
       expect(draft.project(value).media).toEqual([])
     }
 
-    // Removal of edited duplicate occurrence without leaving a fragment
     {
       const draft = new ComposerDraft()
       const image = draft.image({ mimeType: "image/png", dataUrl: "data:image/png;base64,AAAA" })
@@ -150,7 +140,6 @@ describe("ComposerDraft", () => {
       expect(draft.imageCount).toBe(1)
     }
 
-    // Cursor snapping and directional movement across complete image placeholders
     {
       const draft = new ComposerDraft()
       const image = draft.image({ mimeType: "image/png", dataUrl: "data:image/png;base64,AAAA" })
@@ -164,7 +153,6 @@ describe("ComposerDraft", () => {
       expect(draft.moveImageCursor(visible, 12, -1)).toBe(2)
     }
 
-    // Gateway maximum image count limit
     {
       const draft = new ComposerDraft()
       for (let index = 0; index < MAX_DRAFT_IMAGES; index += 1) {
@@ -183,7 +171,6 @@ describe("ComposerDraft", () => {
   })
 
   test("allocates image labels around literal and compacted text and detects post-insertion conflicts", () => {
-    // Allocates around literal composer text
     {
       const draft = new ComposerDraft()
       const content = "Explain [Image #1]"
@@ -201,7 +188,6 @@ describe("ComposerDraft", () => {
       expect(draft.project(edit.value).content).toBe("Explain [Image #1]  [Image #2: chart.png]")
     }
 
-    // Detects duplicated label added after insertion
     {
       const draft = new ComposerDraft()
       const image = draft.image({ mimeType: "image/png", dataUrl: "data:image/png;base64,AAAA" })
@@ -211,7 +197,6 @@ describe("ComposerDraft", () => {
       expect(draft.project(visible).content).toBe(visible)
     }
 
-    // Detects label inside compacted paste added afterward
     {
       const draft = new ComposerDraft()
       const image = draft.image({ mimeType: "image/png", dataUrl: "data:image/png;base64,AAAA" })
@@ -223,7 +208,6 @@ describe("ComposerDraft", () => {
       expect(draft.project(visible).content).toContain("Explain [Image #1]")
     }
 
-    // Allocates around hidden compacted paste text
     {
       const draft = new ComposerDraft()
       const content = ["Explain [Image #1]", ...Array.from({ length: 11 }, () => "detail")].join("\n")

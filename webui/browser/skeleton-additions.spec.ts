@@ -61,7 +61,6 @@ for (const width of [390, 1440]) for (const locale of ["en", "zh-CN"]) {
         if (state === "loading") await accessibleSkeleton(page);
       }
 
-      // Where both route and data loading have placeholders, compare them to the same live layout.
       for (const [surface, firstCard, startupCard] of [
         ["sandbox"],
         ["capabilities", ".settings-row", ".startup-capabilities .startup-setting"],
@@ -78,7 +77,6 @@ for (const width of [390, 1440]) for (const locale of ["en", "zh-CN"]) {
         if (section === "runtime") await expect(target.getByText("Langfuse", { exact: true })).toBeVisible();
         await settle(page);
         const firstBounds = firstCard ? await boxes(target.locator(firstCard).first()) : null;
-        // Collapsed options remain mounted for drafts but do not occupy the visible layout.
         const selector = section === "overview" ? "section button.group" : section === "models" ? '[data-testid^="model-call-order-row"], .settings-footer' : section === "about" ? ".settings-list-row" : ".settings-row:not([inert] *)";
         const proxyForm = section === "advanced" ? ", [data-shared-proxy-editor]" : "";
         const loaded = await boxes(target.locator(selector + proxyForm));
@@ -97,7 +95,6 @@ for (const width of [390, 1440]) for (const locale of ["en", "zh-CN"]) {
         }
       }
 
-      // Notifications is a browser-local section like Appearance and stays interactive during gateway load/error.
       {
         const extra = "&section=notifications&notificationPermission=granted";
         await page.context().grantPermissions(["notifications"]);

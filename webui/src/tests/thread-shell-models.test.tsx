@@ -125,7 +125,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Does not navigate away when clicking the chat title.
     {
       const client = makeClient();
       render(wrap(client, <ThreadShell session={session("chat-title")} title="Important conversation" onToggleSidebar={() => {}} />));
@@ -136,7 +135,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Waits for parent settings and retries only on failure.
     for (const success of [true, false]) {
       const client = makeClient();
       const settings = modelSettings("deepseek-v4-pro", "deepseek");
@@ -160,7 +158,6 @@ describe("ThreadShell", () => {
   });
 
   it("updates composer model logo, keeps model/provider synced, and resolves active, stale-renamed, and auto session presets", async () => {
-    // Updates composer model logo when settings snapshot changes.
     {
       const client = makeClient();
       const { rerender } = render(wrap(client, <ThreadShell session={session("model-logo")} title="Model logo"
@@ -174,7 +171,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Keeps composer model name and provider on the same settings snapshot.
     {
       render(wrap(makeClient(), <ThreadShell session={session("model-settings-sync")} title="Model settings sync"
         onToggleSidebar={() => {}} settingsSnapshot={modelSettings("openai-codex/gpt-5.5", "openai_codex")} />, "ling/ling-3.0-flash"));
@@ -184,7 +180,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Resolves composer model from active session preset.
     {
       render(wrap(makeClient(), <ThreadShell session={session("chat-fast", "fast")} title="Fast session"
         onToggleSidebar={() => {}} settingsSnapshot={settingsWithFastPreset()} />, "deepseek-v4-pro"));
@@ -195,7 +190,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Falls back to current preset while renamed session reference is stale.
     {
       const settings = settingsWithFastPreset();
       settings.agent.model_preset = "fast";
@@ -209,7 +203,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Uses backend-resolved provider for an auto session preset.
     const settings = modelSettings("deepseek-v4-pro", "deepseek");
     settings.providers.push({ name: "companyproxy", label: "Company Proxy", configured: true });
     settings.model_presets.push({
@@ -266,7 +259,6 @@ describe("ThreadShell", () => {
   });
 
   it("attributes replies to fallback sources and handles dismissible fallback, reauth, and replay notices", async () => {
-    // Keeps selected composer preset and attributes only the reply to its actual source.
     {
       const client = makeClient();
       render(wrap(client, <ThreadShell session={session("fallback-model")} title="Fallback model" onToggleSidebar={() => {}}
@@ -314,7 +306,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Dismissible session-scoped fallback notice without changing composer preset.
     {
       const client = makeClient();
       const openSettings = vi.fn();
@@ -359,7 +350,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Prioritizes rejected provider login over fallback details.
     {
       const client = makeClient();
       const openSettings = vi.fn();
@@ -388,7 +378,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Does not show a live fallback notice just from replayed response attribution.
     vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => Promise.resolve(
       String(input).includes("/webui-thread") ? httpJson({
         schemaVersion: 3,
@@ -433,7 +422,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Opens model settings directly without clearing the draft.
     {
       const client = makeClient();
       const settings = modelSettings("openai-codex/gpt-5.1-codex", "openai_codex");
@@ -464,7 +452,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Keeps image generation controls out of the composer.
     const client = makeClient();
     const disabledSettings = modelSettings("deepseek-v4-pro", "deepseek");
     const enabledSettings: SettingsPayload = {

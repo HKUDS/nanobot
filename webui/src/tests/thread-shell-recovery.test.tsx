@@ -59,7 +59,6 @@ describe("ThreadShell", () => {
   });
 
   it("surfaces uncorrelated size errors, preset action toasts for image failures, and localized delivery failures", async () => {
-    // Uncorrelated message_too_big dismissible banner.
     {
       const client = makeClient();
       render(wrap(client, <ThreadShell session={session("chat-a")} title="Chat chat-a" onToggleSidebar={() => {}} />));
@@ -73,7 +72,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Image failure preset action toasts when there is no work to recover.
     for (const [errorKind, toastTitle] of [
       ["unsupported_image", "Image input is off for this preset"],
       ["image_request_rejected", "The model rejected the image request"],
@@ -109,7 +107,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Localized delivery failures without ending the active turn, then turn failure.
     await i18n.changeLanguage("zh-CN");
     const client = makeClient();
     const chatId = "delivery-failure";
@@ -225,7 +222,6 @@ describe("ThreadShell", () => {
   });
 
   it("handles temporary-chat rejected commands, inline rejected message tooltips, and clears stream error banners on chat switch", async () => {
-    // Temporary chat rejects unsupported typed command.
     {
       const client = makeClient();
       const chatId = "temp-help";
@@ -241,7 +237,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Keeps rejected text editable and explains the failure via inline message tooltip.
     {
       const client = makeClient();
       client.sendMessage.mockImplementationOnce((chatId, _content, _media, options) => {
@@ -264,7 +259,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Clears the stream error banner when switching to another chat.
     const client = makeClient();
     const { rerender } = render(wrap(client, <ThreadShell session={session("chat-a")} title="Chat chat-a" onToggleSidebar={() => {}} />));
     await act(async () => {});
@@ -295,7 +289,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Keeps normal running controls when attaching to a resumed task.
     {
       const client = makeClient();
       render(wrap(client, <ThreadShell session={session("resuming-chat")} title="Resuming chat" onToggleSidebar={() => {}} />));
@@ -312,7 +305,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Allows a new turn after terminal recovery states.
     for (const status of ["awaiting_user", "failed", "recovered"] as const) {
       const client = makeClient();
       render(wrap(client, <ThreadShell session={session("recovered-chat")} title="Recovered chat" onToggleSidebar={() => {}} />));

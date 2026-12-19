@@ -60,7 +60,6 @@ describe("App layout", () => {
       expect(createChatSpy).not.toHaveBeenCalled();
     }
 
-    // Rejected /restart resets isRestarting, clears restart storage keys, and toasts with Retry.
     await resetAppScenario();
     {
       scenario.mockDefaultChatId = "restart-fixture";
@@ -83,7 +82,6 @@ describe("App layout", () => {
       await waitFor(() => expect(sendSystemCommandSpy).toHaveBeenCalledTimes(2));
     }
 
-    // Missing chatId or disconnected socket fails fast without spinning forever.
     await resetAppScenario();
     {
       scenario.mockDefaultChatId = null;

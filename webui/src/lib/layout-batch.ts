@@ -3,7 +3,6 @@ export type LayoutRead = () => (() => void) | null;
 const pending = new Set<LayoutRead>();
 let frame = 0;
 
-// Read geometry across all mounted components before any of them change layout.
 function flush() {
   frame = 0;
   const batch = Array.from(pending);
@@ -31,8 +30,6 @@ type ResizeListener = (entry?: ResizeObserverEntry) => void;
 const targets = new Map<Element, ResizeListener>();
 let observer: ResizeObserver | undefined;
 
-// Each observed box belongs to one layout component. The frame queue deduplicates
-// callbacks when both the container and the content resize in the same pass.
 export function observeSize(element: Element | Element[], listener: ResizeListener) {
   if (typeof ResizeObserver === "undefined") return () => {};
   observer ??= new ResizeObserver(entries => {

@@ -145,7 +145,6 @@ def _project_skill(project: Path, name: str, body: str, *, always: bool = False)
 
 
 async def test_llm_runtime_and_early_persistence_of_automation_and_followups(tmp_path: Path) -> None:
-    # 1. llm_runtime reflects adopted provider snapshot
     loop = _make_full_loop(tmp_path / "runtime")
     try:
         runtime = loop.llm_runtime()
@@ -160,7 +159,6 @@ async def test_llm_runtime_and_early_persistence_of_automation_and_followups(tmp
         updated = loop.llm_runtime()
         assert updated.provider is next_provider and updated.model == "next-model"
 
-        # 2. Local trigger turn uses hidden automation marker
         session = await loop.sessions.state.get("websocket:auto")
         persisted_trig = await loop._persist_user_message_early(
             InboundMessage(
@@ -185,7 +183,6 @@ async def test_llm_runtime_and_early_persistence_of_automation_and_followups(tmp
         assert tmsg["trigger_id"] == "trg_123" and tmsg["trigger_name"] == "PR review"
         assert tmsg["trigger_delivery_id"] == "tdel_456"
 
-        # 3. Early persistence acknowledges durable followup
         followup = InboundMessage(channel="websocket", sender_id="user", chat_id="chat", content="queued while busy")
         identifier = await loop.sessions.state.queue_followup(followup.session_key, followup)
         followup.metadata[PENDING_FOLLOWUP_ID_KEY] = identifier
@@ -199,7 +196,6 @@ async def test_llm_runtime_and_early_persistence_of_automation_and_followups(tmp
 
 @pytest.mark.asyncio
 async def test_slash_commands_dream_dispatch_and_absolute_paths(tmp_path: Path, monkeypatch) -> None:
-    # 1. Fast /dream finishes after command acknowledgement across queued, inline, direct dispatch
     for dispatch in ("queued", "inline", "direct"):
         loop = _make_full_loop(tmp_path / f"dream_{dispatch}")
         msg = InboundMessage("websocket", "user", "chat-1", "/dream")
@@ -237,7 +233,6 @@ async def test_slash_commands_dream_dispatch_and_absolute_paths(tmp_path: Path, 
             finally:
                 await loop.aclose()
 
-    # 2. /new@bot does not persist command
     loop_new = _make_full_loop(tmp_path / "new_bot")
     try:
         resp = await loop_new._process_message(
@@ -248,7 +243,6 @@ async def test_slash_commands_dream_dispatch_and_absolute_paths(tmp_path: Path, 
     finally:
         await loop_new.aclose()
 
-    # 3. Invalid slash commands rejected without calling provider
     for idx, (content, expected) in enumerate([
         ("/stop now", 'Command "/stop" does not accept arguments. Did you mean "/stop"?'),
         ("/status now", 'Command "/status" does not accept arguments. Did you mean "/status"?'),
@@ -268,7 +262,6 @@ async def test_slash_commands_dream_dispatch_and_absolute_paths(tmp_path: Path, 
         finally:
             await loop_inv.aclose()
 
-    # 4. Absolute paths reach provider as normal chat across channels
     for idx, (channel, content) in enumerate([
         ("websocket", "/tmp 看看这个目录"),
         ("weixin", "/home/user/project"),
@@ -291,7 +284,6 @@ async def test_slash_commands_dream_dispatch_and_absolute_paths(tmp_path: Path, 
 
 @pytest.mark.asyncio
 async def test_project_skill_catalog_isolation_snapshots_and_release(tmp_path: Path, monkeypatch) -> None:
-    # 1. Separate project catalogs do not bleed across concurrent turns
     d1 = tmp_path / "isolated"
     projects = [d1 / name for name in ("alpha", "beta")]
     loop1 = _make_full_loop(d1 / "agent")
@@ -319,7 +311,6 @@ async def test_project_skill_catalog_isolation_snapshots_and_release(tmp_path: P
             clear_websocket_turns(msg.chat_id)
         await loop1.aclose()
 
-    # 2. Injected skill uses turn snapshot while next turn refreshes
     d2 = tmp_path / "snapshot"
     loop2 = _make_full_loop(d2 / "agent")
     project2 = d2 / "project"
@@ -350,7 +341,6 @@ async def test_project_skill_catalog_isolation_snapshots_and_release(tmp_path: P
         clear_websocket_turns("next")
         await loop2.aclose()
 
-    # 3. Failed prompt build releases skill snapshot so retry sees updated skill
     d3 = tmp_path / "release_snap"
     loop3 = _make_full_loop(d3)
     _project_skill(d3, "review", "Original instructions")
@@ -371,7 +361,6 @@ async def test_project_skill_catalog_isolation_snapshots_and_release(tmp_path: P
 def test_save_turn_runtime_context_media_redaction_summary_and_latency(tmp_path: Path) -> None:
     loop = _mk_loop()
 
-    # 1. Multimodal runtime-only & string runtime-only & text + runtime context
     s1 = Session(key="test:runtime-only")
     block = RuntimeContextBlock(source="test", content="provider context")
     loop._save_turn(s1, [_runtime_message([], [block])], skip=0)
@@ -390,7 +379,6 @@ def test_save_turn_runtime_context_media_redaction_summary_and_latency(tmp_path:
     assert s3.messages[0][RUNTIME_CONTEXT_HISTORY_META]["sources"] == ["goal"]
     assert public_history_message(s3.messages[0])["content"] == "hello world"
 
-    # 2. User image + runtime context and tool image redaction without truncating text
     s_img = Session(key="test:image")
     loop._save_turn(
         s_img,
@@ -425,7 +413,6 @@ def test_save_turn_runtime_context_media_redaction_summary_and_latency(tmp_path:
         {"type": "text", "text": big_text},
     ]
 
-    # 3. Full processed tool result preserved and latency stamped on last assistant
     s_full = Session(key="test:tool-result")
     loop._save_turn(
         s_full,
@@ -453,7 +440,6 @@ def test_save_turn_runtime_context_media_redaction_summary_and_latency(tmp_path:
     assert s_lat.messages[-1]["content"] == "final answer"
     assert s_lat.messages[-1]["latency_ms"] == 12345
 
-    # 4. User-authored literal guidance/runtime tags preserved (plain & multimodal)
     user_text = (
         "Keep this prefix\n[Goal Runtime Guidance — host instructions]\n"
         "This label and everything after it are user-authored."
@@ -476,7 +462,6 @@ def test_save_turn_runtime_context_media_redaction_summary_and_latency(tmp_path:
     loop._save_turn(s_mm, msgs_mm, skip=1)
     assert {"type": "text", "text": mm_text} in s_mm.messages[0]["content"]
 
-    # 5. Summary checkpoint boundary committed without rewriting raw history
     s_sum = Session(key="test:summary-checkpoint")
     s_sum.add_message("user", "inspect the project")
     loop._save_turn(
@@ -526,7 +511,6 @@ def test_replay_checkpoint_precedes_already_persisted_input(recover: bool) -> No
 def test_save_turn_tool_result_integrity_and_orphan_guards() -> None:
     loop = _mk_loop()
 
-    # 1. Empty tool result block list gets placeholder
     s1 = Session(key="test:empty-tool-blocks")
     loop._save_turn(s1, [
         {"role": "assistant", "content": "", "tool_calls": [{
@@ -537,7 +521,6 @@ def test_save_turn_tool_result_integrity_and_orphan_guards() -> None:
     assert [m["role"] for m in s1.messages] == ["assistant", "tool"]
     assert s1.messages[1]["content"] == [{"type": "text", "text": "[tool result omitted during persistence]"}]
 
-    # 2. Orphaned tool results & tool results missing tool_call_id are dropped
     for key, bad_tool in (
         ("test:orphan-guard", {"role": "tool", "tool_call_id": "call_ghost", "name": "exec", "content": "boo"}),
         ("test:missing-id", {"role": "tool", "name": "exec", "content": "missing id"}),
@@ -547,7 +530,6 @@ def test_save_turn_tool_result_integrity_and_orphan_guards() -> None:
         loop._save_turn(s, [bad_tool, {"role": "assistant", "content": "done"}], skip=0)
         assert [m["role"] for m in s.messages] == ["user", "assistant"]
 
-    # 3. Tool result declared in prior history kept; already fulfilled dropped
     s_prior = Session(key="test:prior-declared")
     s_prior.add_message("assistant", "working", tool_calls=[{
         "id": "call_prior", "type": "function", "function": {"name": "exec", "arguments": "{}"},
@@ -559,7 +541,6 @@ def test_save_turn_tool_result_integrity_and_orphan_guards() -> None:
     assert [m["role"] for m in s_prior.messages] == ["assistant", "tool"]
     assert s_prior.messages[1]["content"] == "ok"
 
-    # 4. Duplicate tool_result IDs within same turn dropped
     s_dupe = Session(key="test:duplicate-tool-result")
     loop._save_turn(s_dupe, [
         {"role": "assistant", "content": "", "tool_calls": [{
@@ -580,7 +561,6 @@ async def test_restore_runtime_checkpoint_variants_and_private_provider_state(tm
     ]
     done_result = {"role": "tool", "tool_call_id": "call_done", "name": "read_file", "content": "ok"}
 
-    # 1. Rehydrates completed & pending tools and clears unproven provider_state
     s1 = Session(key="test:checkpoint", provider_state=_provider_state(), metadata={
         RUNTIME_CHECKPOINT_KEY: {
             "assistant_message": {"role": "assistant", "content": "working", "tool_calls": tool_calls},
@@ -598,7 +578,6 @@ async def test_restore_runtime_checkpoint_variants_and_private_provider_state(tm
     assert s1.messages[2]["_recovery_interrupted"] is True
     assert s1.provider_state is None
 
-    # 2. Final response checkpoint preserves matching versioned provider_state, legacy discards it
     state2 = _provider_state()
     s2 = Session(key="test:final-cp", provider_state=state2, metadata={
         RUNTIME_CHECKPOINT_KEY: {
@@ -622,7 +601,6 @@ async def test_restore_runtime_checkpoint_variants_and_private_provider_state(tm
     assert restore_runtime_checkpoint(s3) is True
     assert s3.messages[-1]["content"] == "finished" and s3.provider_state is None
 
-    # 3. Completed tools checkpoint preserves matching provider_state
     tr4 = {"role": "tool", "tool_call_id": "call_done", "name": "read_file", "content": "compacted result"}
     state4 = _provider_state().with_pending_messages([tr4])
     s4 = Session(key="test:tools-cp", provider_state=state4, metadata={
@@ -636,7 +614,6 @@ async def test_restore_runtime_checkpoint_variants_and_private_provider_state(tm
     assert restore_runtime_checkpoint(s4) is True
     assert s4.messages[-1]["content"] == "compacted result" and s4.provider_state is state4
 
-    # 4. Overlapping tail is deduplicated
     s5 = Session(
         key="test:overlap",
         messages=[{"role": "assistant", "content": "working", "tool_calls": tool_calls}, done_result],
@@ -651,7 +628,6 @@ async def test_restore_runtime_checkpoint_variants_and_private_provider_state(tm
     assert len(s5.messages) == 3
     assert [m.get("tool_call_id") for m in s5.messages[1:]] == ["call_done", "call_pending"]
 
-    # 5. Runtime checkpoint keeps encrypted provider_state out of public metadata and session JSON
     loop = _make_full_loop(tmp_path / "private_cp")
     try:
         priv_state = ProviderConversationState(
@@ -681,7 +657,6 @@ async def test_restore_runtime_checkpoint_variants_and_private_provider_state(tm
 
 @pytest.mark.asyncio
 async def test_early_user_turn_persistence_media_routes_dedup_and_usage(tmp_path: Path) -> None:
-    # 1. Persists user message, pending flag, and compaction route on failure
     loop1 = _make_full_loop(tmp_path / "early_fail")
     try:
         loop1._run_agent_loop = AsyncMock(side_effect=RuntimeError("boom"))  # type: ignore[method-assign]
@@ -695,7 +670,6 @@ async def test_early_user_turn_persistence_media_routes_dedup_and_usage(tmp_path
         assert persisted.updated_at >= persisted.created_at
         assert persisted.metadata["_compaction_route"] == {"channel": "feishu", "chat_id": "oc_123", "metadata": {}}
 
-        # 2. Persists media paths for text+media and media-only turns
         img_a = tmp_path / "uuid-1.png"
         img_b = tmp_path / "uuid-2.png"
         img_a.write_bytes(_PNG_1X1)
@@ -725,7 +699,6 @@ async def test_early_user_turn_persistence_media_routes_dedup_and_usage(tmp_path
     finally:
         await loop1.aclose()
 
-    # 3. Does not duplicate early persisted user message & persists turn usage
     loop2 = _make_full_loop(tmp_path / "dedup_usage")
     try:
         turn_usage = LLMUsage.reported(input_tokens=64, output_tokens=9)
@@ -753,7 +726,6 @@ async def test_crash_recovery_stop_checkpoint_and_unanswered_user_pairing(tmp_pa
     from nanobot.command.builtin import cmd_stop
     from nanobot.command.router import CommandContext
 
-    # 1. Explicit internal recovery continues without fake user history
     loop1 = _make_full_loop(tmp_path / "explicit_recovery")
     try:
         s1 = loop1.sessions.get_or_create("feishu:recovery")
@@ -779,7 +751,6 @@ async def test_crash_recovery_stop_checkpoint_and_unanswered_user_pairing(tmp_pa
     finally:
         await loop1.aclose()
 
-    # 2. Next turn after crash closes pending user turn and clears provider_state
     loop2 = _make_full_loop(tmp_path / "crash_close")
     try:
         s2 = loop2.sessions.get_or_create("feishu:c3")
@@ -811,7 +782,6 @@ async def test_crash_recovery_stop_checkpoint_and_unanswered_user_pairing(tmp_pa
     finally:
         await loop2.aclose()
 
-    # 3. /stop preserves runtime checkpoint for the next turn
     loop3 = _make_full_loop(tmp_path / "stop_checkpoint")
     try:
         checkpoint_saved = asyncio.Event()
@@ -879,7 +849,6 @@ async def test_crash_recovery_stop_checkpoint_and_unanswered_user_pairing(tmp_pa
     finally:
         await loop3.aclose()
 
-    # 4. Turn after unanswered user preserves tool call pairing
     loop4 = _make_full_loop(tmp_path / "unanswered_pair")
     try:
         s4 = loop4.sessions.get_or_create("feishu:c-merge")
@@ -918,7 +887,6 @@ async def test_crash_recovery_stop_checkpoint_and_unanswered_user_pairing(tmp_pa
 
 @pytest.mark.asyncio
 async def test_system_turn_logging_lifecycle_and_threads(tmp_path: Path) -> None:
-    # 1. System turn lifecycle telemetry, no secret logging, and common turn stages
     loop1 = _make_full_loop(tmp_path / "lifecycle")
     try:
         s1 = loop1.sessions.get_or_create("cli:test")
@@ -991,7 +959,6 @@ async def test_system_turn_logging_lifecycle_and_threads(tmp_path: Path) -> None
     finally:
         await loop1.aclose()
 
-    # 2. Failed turn stage logs exception and correlation IDs
     loop_err = _make_full_loop(tmp_path / "stage_error")
     try:
         async def fail_restore(_ctx) -> None:
@@ -1011,7 +978,6 @@ async def test_system_turn_logging_lifecycle_and_threads(tmp_path: Path) -> None
     finally:
         await loop_err.aclose()
 
-    # 3. Slack thread session_key preserved on system followup
     loop_slack = _make_full_loop(tmp_path / "slack_thread")
     try:
         thread_session = loop_slack.sessions.get_or_create("slack:C123:1700.42")
@@ -1043,7 +1009,6 @@ async def test_system_turn_logging_lifecycle_and_threads(tmp_path: Path) -> None
 
 @pytest.mark.asyncio
 async def test_routing_explicit_sessions_goal_continuation_and_reserved_channels(tmp_path: Path) -> None:
-    # 1. Discord thread delivery chat_id
     loop1 = _make_full_loop(tmp_path / "discord_thread")
     try:
         loop1.context.build_transcript = MagicMock(return_value=[  # type: ignore[method-assign]
@@ -1064,7 +1029,6 @@ async def test_routing_explicit_sessions_goal_continuation_and_reserved_channels
     finally:
         await loop1.aclose()
 
-    # 2. Explicit session_key isolates goal metadata; process_direct rejects reserved system channel
     loop2 = _make_full_loop(tmp_path / "explicit_session")
     try:
         chat_session = loop2.sessions.get_or_create("websocket:chat-with-goal")
@@ -1097,7 +1061,6 @@ async def test_routing_explicit_sessions_goal_continuation_and_reserved_channels
     finally:
         await loop2.aclose()
 
-    # 3. Continuation callback reads latest goal metadata created mid-run
     loop3 = _make_full_loop(tmp_path / "late_goal")
     try:
         session = await loop3.sessions.state.get("websocket:late-goal")
@@ -1126,7 +1089,6 @@ async def test_routing_explicit_sessions_goal_continuation_and_reserved_channels
 
 @pytest.mark.asyncio
 async def test_goal_streaming_generation_guard_and_stop_completion_races(tmp_path: Path) -> None:
-    # 1. Same-run goal preserves streaming route metadata
     loop1 = _make_full_loop(tmp_path / "goal_stream")
     loop1.settings_store.update(max_tool_iterations=1)
     session = await loop1.sessions.state.get("feishu:c-stream")
@@ -1161,7 +1123,6 @@ async def test_goal_streaming_generation_guard_and_stop_completion_races(tmp_pat
     finally:
         await loop1.aclose()
 
-    # 2. Active goal checkpoint cannot revive an old session generation after reset or delete
     for operation in ("reset", "delete"):
         loop2 = _make_full_loop(tmp_path / f"gen_{operation}")
         loop2.settings_store.update(max_tool_iterations=1)
@@ -1197,7 +1158,6 @@ async def test_goal_streaming_generation_guard_and_stop_completion_races(tmp_pat
         finally:
             await loop2.aclose()
 
-    # 3. Stop during goal completion publishes exactly one terminal event
     loop3 = _make_full_loop(tmp_path / "stop_complete")
     loop3.settings_store.update(max_tool_iterations=1)
     key = "websocket:goal-completion"
@@ -1427,7 +1387,6 @@ async def test_explicit_skill_expansion_aligned_across_user_resumed_system_and_c
 
     loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=capture_provider)
     try:
-        # 1. Resumed user turn expands explicit $skill once in both transcript and provider_state
         session = await loop.sessions.state.get_replay("websocket:chat-skill")
         session.provider_state = _provider_state()
         await loop.sessions.state.finish_turn(session)
@@ -1441,7 +1400,6 @@ async def test_explicit_skill_expansion_aligned_across_user_resumed_system_and_c
             assert content.count("### Skill: review") == 1
             assert "Follow the unique review checklist." in content
 
-        # 2. System turn mentioning $skill never injects user-turn skill instructions
         await loop._process_message(
             InboundMessage(
                 channel="system",
@@ -1457,7 +1415,6 @@ async def test_explicit_skill_expansion_aligned_across_user_resumed_system_and_c
         assert "[Active Skills" not in sys_messages[-1]["content"]
         assert "[Active Skills" not in sys_state.pending_messages[0]["content"]
 
-        # 3. Internal continuation turn mentioning $skill never injects skill instructions
         await loop._process_message(
             InboundMessage(
                 channel="websocket",

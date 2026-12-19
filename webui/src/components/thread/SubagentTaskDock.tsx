@@ -17,8 +17,6 @@ function needsReview(task: ObservedSubagentTask) {
   return task.state === "error" || task.state === "incomplete" || task.state === "interrupted";
 }
 
-// Match the initial height slope to the drag. Keeping the Bézier control point
-// inside the measured panel bounds also keeps fast reversals inside those bounds.
 function releaseEasing(from: number, to: number, maxHeight: number, velocity: number) {
   const controlHeight = Math.max(0, Math.min(maxHeight, from + velocity * 200 / 3));
   return `cubic-bezier(${1 / 3}, ${(controlHeight - from) / (to - from)}, ${2 / 3}, 1)`;
@@ -82,7 +80,6 @@ function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentT
     const preventNativeDrag = (event: TouchEvent) => {
       if (gesture.current && suppressClick.current) event.preventDefault();
     };
-    // React touch handlers are passive; cancel native inertia only after tap slop.
     node.addEventListener("touchmove", preventNativeDrag, { passive: false });
     return () => node.removeEventListener("touchmove", preventNativeDrag);
   }, [visible]);
@@ -167,7 +164,6 @@ function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentT
     const outside = (event: PointerEvent) => {
       const target = event.target;
       if (gesture.current || ownedPointerDown.current === event || !(target instanceof Element) || root.current?.closest(".thread-composer-stack")?.contains(target)) return;
-      // Dismissing on blank space must not strand focus after the last task.
       const focusable = target.closest("button, a[href], input, textarea, select, [tabindex], [contenteditable=true]");
       const returnFocus = !running && !focusable;
       if (returnFocus) event.preventDefault();
@@ -233,7 +229,6 @@ function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentT
           onPointerDown={event => {
             if (event.button !== 0 || !event.isPrimary || gesture.current) return;
             event.currentTarget.setPointerCapture(event.pointerId);
-            // Capture the rendered reveal so a drag can interrupt a settling drawer.
             const height = root.current!.getBoundingClientRect().bottom - event.currentTarget.getBoundingClientRect().bottom;
             gesture.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, height, wasOpen: open, dragged: false,
               lastHeight: height, lastTime: event.timeStamp, velocity: 0 };
@@ -271,7 +266,6 @@ function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentT
             changeOpen(next, start.dragged && !next, !start.wasOpen && !next);
             const target = next ? expandedHeight : 0;
             if (start.dragged && target !== start.lastHeight) {
-              // Holding still before lifting is a release from rest, not a flick.
               const freshness = Math.max(0, 1 - (event.timeStamp - start.lastTime) / 80);
               setRelease({ target, easing: releaseEasing(start.lastHeight, target, expandedHeight, start.velocity * freshness) });
             }

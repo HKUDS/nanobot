@@ -1,4 +1,3 @@
-# Scoped to agent tools: transport owners and other HTTP clients have different contracts.
 [lint]
 select = ["TID251"]
 

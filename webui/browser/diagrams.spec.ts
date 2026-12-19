@@ -45,7 +45,6 @@ test("streaming fence, viewer camera, and Chinese/mixed styles render cleanly wi
       await expect(dialog).toBeVisible();
       for (let step = 0; step < 3; step++) await dialog.getByRole("button", { name: "Zoom in" }).click();
       await expect(dialog.getByRole("button", { name: "Fit image" })).toHaveText("338%");
-      // CDP screenshots can hide fit-size raster caching, so check the compositor hint.
       await expect(dialog.locator("img")).toHaveCSS("will-change", "auto");
       const viewport = dialog.getByTestId("image-viewport");
       await viewport.focus();
@@ -305,7 +304,6 @@ test("a real blocked Worker hits its deadline while sibling diagrams finish", as
         while (true) {}
       };` });
   });
-  // The render deadline starts at the worker's handshake, not at page load.
   await Promise.all([
     page.waitForEvent("console", (message) => message.text() === "blocking diagram worker"),
     page.goto("/browser/fixture.html?case=diagrams&multiple"),

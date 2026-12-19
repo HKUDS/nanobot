@@ -77,7 +77,6 @@ test("a topic's hover actions take clicks where its timestamp was", async ({ pag
   await page.goto("/#/overview");
   await page.getByRole("button", { name: "Check the illustrations", exact: true }).hover();
   const actions = page.getByRole("button", { name: "Topic actions for Check the illustrations" });
-  // Once the fade finishes, the invisible timestamp must not cover the button again.
   await expect.poll(() => actions.evaluate(el => getComputedStyle(el.parentElement!).opacity)).toBe("1");
   await actions.click();
   await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
@@ -118,7 +117,6 @@ for (const reduced of [false, true]) {
     })).toBe(true);
     await page.keyboard.press("Tab");
     await expect(row(1)).toBeFocused();
-    // Arm the observer before sending the key; [] is a valid sample only after removal.
     const sample = await row(1).evaluateHandle(archived => {
       const result = { moving: null as string[] | null };
       const observer = new MutationObserver(() => {

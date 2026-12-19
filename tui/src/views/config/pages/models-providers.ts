@@ -466,7 +466,6 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
       const next = index < 0
         ? (delta === 1 ? 0 : choices.length - 1)
         : (index + delta + choices.length) % choices.length
-      // Keep aliases and implicit defaults when returning to a saved endpoint.
       const saved = provider.apiBase ?? (provider.configured ? defaultBase : "")
       draft.apiBase = indexFor(saved) === next ? (provider.apiBase ?? "") : choices[next]!.apiBase
       ctx.clearProviderTest()

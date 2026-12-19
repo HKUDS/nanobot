@@ -187,7 +187,6 @@ export function buildHeatmapGrid(usage: UsagePayload | undefined, today: string,
     }),
   );
 
-  // Use a 94th-percentile ceiling when enough active days exist so outlier spikes do not flatten gradation.
   let scaleMax = peakTokens;
   if (activeValues.length >= 12) {
     activeValues.sort((a, b) => a - b);

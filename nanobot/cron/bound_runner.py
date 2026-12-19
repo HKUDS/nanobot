@@ -30,7 +30,6 @@ async def run_bound_cron_job(
     agent: BoundCronAgent,
     cron: CronRunRecorder,
 ) -> CronRunResult:
-    """Record one child run independently of any later reply in the saved chat."""
     session_key = job.payload.session_key
     if not session_key:
         raise ValueError(f"cron job {job.id} is missing payload.session_key")

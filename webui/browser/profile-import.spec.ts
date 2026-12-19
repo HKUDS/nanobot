@@ -59,7 +59,6 @@ test.describe("desktop import", () => {
       await expect(dialog.getByText(/Already present: 6/)).toBeVisible();
       const details = dialog.getByRole("button", { name: "Data source", exact: true });
       await expect(source(page)).toBeFocused();
-      // macOS WebKit requires Option to include buttons in keyboard navigation.
       const option = browserName === "webkit" && process.platform === "darwin";
       await page.keyboard.press(option ? "Alt+Shift+Tab" : "Shift+Tab");
       await expect(details).toBeFocused();

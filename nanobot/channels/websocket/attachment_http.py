@@ -35,8 +35,6 @@ class AttachmentHTTP:
             self.store.discard_owner(owner)
 
     async def handle(self, request: web.BaseRequest) -> web.StreamResponse:
-        # Never reflect credentials, enable CORS, accept cookies, or reuse the
-        # one-shot WS handshake token. The capability is valid on one live WS.
         if request.path != UPLOAD_PATH or request.method != "POST":
             response = web.json_response({"error": "not_found"}, status=404)
         else:
@@ -50,7 +48,6 @@ class AttachmentHTTP:
                 response = web.json_response({"error": "unsupported_expectation"}, status=417)
             else:
                 async def body():
-                    # Iteration starts only after metadata and quota validation.
                     if request.headers.get("Expect", "").lower() == "100-continue":
                         await request.writer.write(b"HTTP/1.1 100 Continue\r\n\r\n")
                     async for chunk in request.content.iter_chunked(64 * 1024):
@@ -72,7 +69,5 @@ class AttachmentHTTP:
                 except (AttachmentUploadError, OSError) as exc:
                     response = web.json_response({"error": str(exc)}, status=400)
         response.headers["Cache-Control"] = "no-store"
-        # A POST connection cannot later switch to the GET/WS parser. Closing
-        # also avoids draining an unauthenticated or rejected large body.
         response.force_close()
         return response

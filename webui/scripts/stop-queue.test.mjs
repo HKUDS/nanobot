@@ -30,7 +30,7 @@ test("stop retries cannot settle a run or release paused guidance", () => {
   timers[0]();
   expect(runs.getSnapshot("a").active).toBe(true);
   stops.request("a", send);
-  timers[0](); // A late callback must not clear the retry.
+  timers[0]();
   expect(stops.getSnapshot("a")).toBe(true);
   stops.request("b", send);
   runs.observe({ kind: "completed", chatId: "a", turnId: "first" });

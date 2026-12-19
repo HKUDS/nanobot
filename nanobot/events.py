@@ -10,13 +10,11 @@ from nanobot.llm_usage.types import LLMUsage
 
 
 class AgentEvent:
-    """A typed event; only explicitly projected events cross a client boundary."""
+    pass
 
 
 @dataclass(frozen=True)
 class ModelRequestEvent(AgentEvent):
-    """Bounded snapshot of logical calls (provider retries stay inside a call)."""
-
     request_id: str
     run_id: str
     sequence: int
@@ -25,21 +23,16 @@ class ModelRequestEvent(AgentEvent):
     round_usages: tuple[LLMUsage, ...] = ()
     context_window_tokens: int | None = None
     request_usage: LLMUsage | None = None
-    # Only set on started: inputs this request is answering, not its full history.
     response_input_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class ResponseInputsEvent(AgentEvent):
-    """Identify the inputs being answered by the next model request."""
-
     input_ids: tuple[str, ...]
 
 
 @dataclass(frozen=True)
 class ResponseSource:
-    """Display-safe identity captured at the actual provider invocation."""
-
     provider: str
     model: str
     preset: str
@@ -48,11 +41,7 @@ class ResponseSource:
 
 @dataclass(frozen=True)
 class ResponseSourceEvent(AgentEvent):
-    """Set the source of subsequent answer text in this operation only."""
-
     source: ResponseSource | None
-    # Completed provider text authorizes attribution of a non-streamed reply;
-    # synthetic runner/command messages must not inherit the last model's name.
     content: str | None = None
 
 
@@ -63,8 +52,6 @@ CompactionReason = Literal["idle", "context_pressure", "manual", "provider_nativ
 class ContextCompactionEvent(AgentEvent):
     compaction_id: str
     phase: Literal["started", "succeeded", "failed", "cancelled"]
-    # Request a chat notice (e.g. /compact), not event delivery or persistence.
-    # Interactive clients still consume every phase when this is false.
     notify: bool = False
     reason: CompactionReason | None = None
 
@@ -76,8 +63,6 @@ class RetryWaitEvent(AgentEvent):
 
 @dataclass(frozen=True)
 class RetryStatusEvent(AgentEvent):
-    """Sanitized retry lifecycle for one model request chain."""
-
     state: Literal["waiting", "recovered", "cleared", "exhausted"]
     attempt: int
     max_attempts: int | None
@@ -101,19 +86,10 @@ class RecoveryStateEvent(AgentEvent):
 
 @dataclass(frozen=True)
 class EventSink:
-    """A thin send callback bound to one operation's MessageBus route.
-
-    Operations use best-effort emit; execution hooks await publish directly so
-    output failures retain their runner error semantics. Both propagate
-    cancellation. This owns no queue or subscribers. accepts lets expensive
-    producers skip work when the bound consumer cannot use their event type.
-    """
-
     publish: Callable[[AgentEvent], Awaitable[None]] | None = None
     accepts_type: Callable[[type[AgentEvent]], bool] | None = None
 
     def accepts(self, event_type: type[AgentEvent]) -> bool:
-        """Whether producing this event has a consumer in the bound scope."""
         return self.publish is not None and (
             self.accepts_type is None or self.accepts_type(event_type)
         )

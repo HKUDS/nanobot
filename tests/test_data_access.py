@@ -57,8 +57,6 @@ def process_access(environment, paths, *, updating=False, job_id=None, grant=Non
 
 
 def crash_process(process):
-    # Windows venv python.exe redirects to a child interpreter. Killing only
-    # that launcher leaves the actual lease holder alive until stdin closes.
     if os.name == "nt":
         subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
                        check=True, capture_output=True, timeout=10)

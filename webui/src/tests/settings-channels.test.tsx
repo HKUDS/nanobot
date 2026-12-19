@@ -266,7 +266,6 @@ describe("Settings channels", () => {
   }
 
   it("applies default enabled filters, dependency grouping, always-enabled WebUI, and agent privacy notice", async () => {
-    // 1. Agent chat privacy before entering credentials or enabling the channel
     {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
@@ -301,7 +300,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 2. Shows enabled channels by default when any are enabled
     {
       const enabled = catalogFeature("Enabled channel", true);
       const enabledWithDependencies = catalogFeature("Enabled dependency channel", true, true);
@@ -330,7 +328,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 3. Shows all channels by default when none are enabled
     {
       const first = catalogFeature("First channel", false);
       const second = catalogFeature("Second channel", false);
@@ -351,7 +348,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 4. Shows all channels by default when only the always-enabled WebUI is enabled
     {
       const websocket = {
         ...catalogFeature("websocket", true),
@@ -376,7 +372,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 5. Groups already-installed channels under No installation needed even when declaring dependencies
     {
       const installedWeixin: NanobotFeatureInfo = {
         ...uninstalledConnectFeature("weixin"),
@@ -415,7 +410,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 6. Keeps WebUI websocket channel enabled without opening a setup dialog
     {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
@@ -565,7 +559,6 @@ describe("Settings channels", () => {
   });
 
   it("handles dependency install restarts, install failures, and missing-support or runtime failures", async () => {
-    // 1. Replaces installed channel switch with in-row restart action
     {
       const restart = vi.fn();
       const whatsappFeature = {
@@ -649,7 +642,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 2. Keeps a refreshed pending restart on its channel and restores switches after restart
     {
       let restartPending = true;
       const installed = { ...uninstalledConnectFeature("whatsapp"), installed: true };
@@ -688,7 +680,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 3. Announces an install-only failure and logs action context
     {
       const feature = uninstalledConnectFeature("whatsapp");
       const installError = new Error("Package install failed");
@@ -727,7 +718,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 4. Shows an enabled channel with missing support as failed
     {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
@@ -791,7 +781,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 5. Shows a configured channel as failed when its runtime did not start
     {
       const runtimeError = "Channel failed to start. Check gateway logs.";
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
@@ -832,7 +821,6 @@ describe("Settings channels", () => {
   });
 
   it("previews dependencies before connect panels and manages WeChat disable, recovery, and autosave", async () => {
-    // 1. Previews Feishu and WeChat dependencies and installs support before mounting connect panel
     for (const [name, displayName, dependencies] of [
       ["feishu", "Feishu", ["lark-oapi>=1.4.0"]],
       ["weixin", "WeChat", ["qrcode[pil]>=8.0", "pycryptodome>=3.20.0"]],
@@ -918,7 +906,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 2. Turns off failed WeChat from the channel list (installed true and false)
     for (const installed of [true, false]) {
       const feature: NanobotFeatureInfo = {
         ...uninstalledConnectFeature("weixin"), installed, configured: true, enabled: true,
@@ -946,7 +933,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 3. Keeps WeChat login recovery visible across transient channel refreshes
     {
       const expiredFeature: NanobotFeatureInfo = {
         name: "weixin",
@@ -1011,7 +997,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 4. Opens WeChat advanced settings from the header and preserves autosave
     {
       const feature: NanobotFeatureInfo = {
         name: "weixin",
@@ -1072,7 +1057,6 @@ describe("Settings channels", () => {
   });
 
   it("manages Feishu connect flows, configured assistants, multi-assistant Advanced settings, and failures", async () => {
-    // 1. Starts Feishu connect in WebUI instead of showing a CLI command
     {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
@@ -1126,7 +1110,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 2. Enables configured Feishu assistant without starting a new connect flow
     {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
@@ -1212,7 +1195,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 3. Opens and saves each Feishu assistant's settings directly from Advanced
     {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
@@ -1335,7 +1317,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 4. Shows a single Feishu assistant without a duplicate assistant list
     {
       const feishuPayload = {
         features: [{
@@ -1392,7 +1373,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 5. Does not call a configured Feishu assistant connected after runtime failure
     {
       const runtimeError = "Channel failed to start. Check gateway logs.";
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
@@ -1448,7 +1428,6 @@ describe("Settings channels", () => {
   });
 
   it("renders multi-instance channels, compact dialogs, and Discord configuration/prefill/collapse flows", async () => {
-    // 1. Renders external multi-instance channels from the shared contract
     {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
@@ -1520,7 +1499,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 2. Preserves advanced field edits when collapsed and reopened with the keyboard
     {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
@@ -1575,7 +1553,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 3. Uses a list-to-detail navigation stack on compact screens
     {
       vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
         matches: false,
@@ -1626,7 +1603,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 4. Saves Discord credentials and reports whether they were applied (true and false)
     for (const applied of [true, false]) {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
@@ -1752,7 +1728,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 5. Prefills saved channel config without exposing secrets
     {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
@@ -1839,7 +1814,6 @@ describe("Settings channels", () => {
   });
 
   it("validates Email consent, commits edits on blur before closing, and preserves focused advanced edits", async () => {
-    // 1. Requires Email consent to be granted before validating or enabling
     {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
@@ -1971,7 +1945,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 2. Commits Email edits on blur and waits for the save before closing
     {
       let resolveConfigure: ((value: Record<string, unknown>) => void) | undefined;
       const configureResult = new Promise<Record<string, unknown>>((resolve) => {
@@ -2035,7 +2008,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 3. Keeps focused Email advanced edits unsaved when an earlier blur save completes
     {
       const user = userEvent.setup();
       let resolveConfigure: ((value: Record<string, unknown>) => void) | undefined;
@@ -2107,7 +2079,6 @@ describe("Settings channels", () => {
   });
 
   it("opens channel setup guides from Help menus and uses radio choices for enum and boolean fields", async () => {
-    // 1. Channel setup guides across all 15 channels (including Telegram's exact URL)
     {
       const channels = [
         ["telegram", "Telegram", "Open Telegram setup"],
@@ -2168,7 +2139,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 2. Uses choices for channel enum and boolean fields
     {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
@@ -2229,7 +2199,6 @@ describe("Settings channels", () => {
   });
 
   it("connects QQ by QR scan and handles saved setup, manual credentials, and rebind confirmation", async () => {
-    // 1. Connects QQ by QR scan and fills AppID from saved credentials
     {
       const qqFeature: NanobotFeatureInfo = {
         name: "qq",
@@ -2297,7 +2266,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 2. Keeps saved QQ setup distinct from running connection, manual credentials, and rebind dialog
     {
       const qqFeature: NanobotFeatureInfo = {
         ...catalogFeature("qq", false),
@@ -2362,7 +2330,6 @@ describe("Settings channels", () => {
   });
 
   it("shows all Email validation checks, confirms secret removal safely, serializes blur saves with Enable, and exposes Email primary fields", async () => {
-    // 1. Shows all 8 Email validation checks including SMTP failures and surfaces failed check message
     {
       const email = configuredEmailFeature({
         setup: { ...channelSetupContract("email"), verifies_connection: true },
@@ -2406,7 +2373,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 2. Stages secret removal with Keep undo and requires AlertDialog confirmation before clearing
     {
       const discord: NanobotFeatureInfo = {
         ...catalogFeature("discord", false),
@@ -2448,7 +2414,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 3. Serializes in-flight blur autosave before Enable so stale autosave does not revert the switch
     {
       let resolveDraft!: (value: Record<string, unknown>) => void;
       const baseDiscord: NanobotFeatureInfo = {
@@ -2511,7 +2476,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 4. Surfaces Email trustedAuthservIds in primary setup when DKIM/SPF is on and defaults postAction to Keep in inbox
     {
       const emailContract = channelSetupContract("email");
       const email: NanobotFeatureInfo = {
@@ -2542,7 +2506,6 @@ describe("Settings channels", () => {
   });
 
   it("handles multi-instance toasts, connect-mode enable controls, configured WeChat controls, WhatsApp steps, Feishu remove, and hidden search matches", async () => {
-    // 1. Multi-instance success toast tone, instance runtime error, aria-controls, and instance-switch commit guard
     {
       const multi: NanobotFeatureInfo = {
         ...catalogFeature("multiplugin", true),
@@ -2606,7 +2569,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 2. Connect-mode channels expose Enable & Save and Enable and cancel active QR polling when switching to manual mode
     {
       const qq: NanobotFeatureInfo = {
         ...catalogFeature("qq", false),
@@ -2639,7 +2601,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 3. Configured running WeChat dialog shows connected status, Enable toggle, Switch / Reconnect (force: true), and flushes edits on Close
     {
       const weixin: NanobotFeatureInfo = {
         ...catalogFeature("weixin", true),
@@ -2693,7 +2654,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 4. WhatsApp pending view shows setup instructions, Refresh, and Cancel; WhatsApp Agent uses field description
     {
       const whatsapp: NanobotFeatureInfo = {
         ...catalogFeature("whatsapp", false),
@@ -2737,7 +2697,6 @@ describe("Settings channels", () => {
       resetSubScenario();
     }
 
-    // 5. Feishu uses configured Lark domain, allows Reauthorize and Remove with confirmation, and ChannelsSettings surfaces hidden disabled search matches
     {
       const feishu: NanobotFeatureInfo = {
         ...catalogFeature("feishu", true),

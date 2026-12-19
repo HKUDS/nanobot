@@ -45,8 +45,6 @@ EnqueueIfIdle = Callable[[InboundMessage, Callable[[], Awaitable[bool]]], Awaita
 
 @dataclass(frozen=True)
 class GatewayServices:
-    """Explicit dependencies shared by WebSocket transport and HTTP routes."""
-
     http: GatewayHTTPHandler
     endpoint: WebUIGatewayEndpoint
     settings: WebUISettingsServices

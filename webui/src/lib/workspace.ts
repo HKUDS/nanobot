@@ -84,7 +84,6 @@ export function windowsDriveRoot(path: string | null | undefined): string | null
   return match ? `${match[1].toUpperCase()}:\\` : null;
 }
 
-/** Build navigation from the gateway path, never the browser's operating system. */
 export function workspaceBreadcrumbs(path: string): { name: string; path: string }[] {
   const windows = /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\");
   const separator = windows ? "\\" : "/";

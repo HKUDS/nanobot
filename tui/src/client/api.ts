@@ -242,7 +242,6 @@ export async function fetchHistory(
           messages.push({ role: "assistant", content: event.text, forkIndex: userIndex,
             ...(event.render_as === "text" ? { renderAs: event.render_as } : {}) })
         } else {
-          // A final message can repeat the answer already saved by stream_end.
           if (stream && stream.turnId === event.turn_id) {
             stream.row.content = event.text
             lastAnswer = stream
@@ -513,7 +512,6 @@ export async function fetchSessions(
   return catalog.sessions
 }
 
-/** Installed capabilities and saved chats share one mention namespace. */
 export async function fetchMentionCandidates(
   apiUrl: string,
   apiToken: string,

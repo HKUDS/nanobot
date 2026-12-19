@@ -12,11 +12,6 @@ from nanobot.update_channel import read_update_channel
 
 
 async def check_for_update() -> dict[str, Any]:
-    """Check fresh release data on the caller's event loop without installing.
-
-    The feed shares the gateway's pinned-DNS transport lock. Keep discovery on
-    that loop rather than creating a temporary event loop in a worker thread.
-    """
     selection = read_update_channel()
     current = nanobot.__version__
     status: dict[str, Any] = {
@@ -41,7 +36,6 @@ async def check_for_update() -> dict[str, Any]:
         if withdrawn:
             status["state"] = "withdrawn"
     except ReleaseFeedError as exc:
-        # This concerns the candidate, not necessarily the installed version.
         status["state"] = "unavailable" if exc.code == "withdrawn" else exc.code
     except (httpx.HTTPError, ValueError, OSError):
         status["state"] = "unavailable"

@@ -1,5 +1,3 @@
-"""Exercise input and output validation with in-memory MCP sessions."""
-
 from typing import Annotated
 from unittest.mock import AsyncMock
 

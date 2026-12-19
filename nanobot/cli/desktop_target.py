@@ -22,13 +22,11 @@ _SCHEMA_VERSION = 1
 
 
 class DesktopTargetError(RuntimeError):
-    """Raised when a discovered Desktop target cannot be used safely."""
+    pass
 
 
 @dataclass(frozen=True)
 class DesktopReply:
-    """Validated reply from the Desktop rendezvous protocol."""
-
     state: str
     capabilities: frozenset[str]
     webui_url: str | None = None
@@ -37,14 +35,11 @@ class DesktopReply:
 
 @dataclass(frozen=True)
 class DesktopTarget:
-    """Authenticated-on-use handle for one advertised Desktop instance."""
-
     instance_id: str
     transport: Literal["unix", "namedPipe"]
     address: str
 
     def request(self, operation: Literal["status", "webui", "tui"]) -> DesktopReply:
-        """Perform one bounded, side-effect-free Desktop rendezvous request."""
         payload = json.dumps(
             {
                 "schemaVersion": _SCHEMA_VERSION,
@@ -66,7 +61,6 @@ class DesktopTarget:
 
 
 def discover_desktop_target() -> DesktopTarget | None:
-    """Return the current user's advertised Desktop target, if one exists."""
     directory = _desktop_terminal_directory()
     if directory is None:
         return None
@@ -83,12 +77,6 @@ def discover_desktop_target() -> DesktopTarget | None:
 
 
 def dispatch_bare_desktop_target(args: list[str]) -> int | None:
-    """Handle Desktop selection for a bare interactive command.
-
-    ``None`` means the caller should continue through the current Python
-    environment. An integer means the invocation was handled here and should
-    exit with that status.
-    """
     if (
         args not in ([], ["webui"])
         or os.environ.get("_NANOBOT_COMPLETE")
@@ -123,8 +111,6 @@ def dispatch_bare_desktop_target(args: list[str]) -> int | None:
         _print_python_target()
         return None
 
-    # Revalidate after selection. A status probe is never treated as authority
-    # to reuse stale bootstrap data or silently choose another backend.
     if not args:
         from nanobot.cli.desktop_tui import launch_desktop_tui
 
@@ -145,8 +131,6 @@ def dispatch_bare_desktop_target(args: list[str]) -> int | None:
     try:
         opened = _launch_browser(url)
     except (OSError, ValueError, webbrowser.Error):
-        # Browser exceptions can embed the credential-bearing URL. Report only
-        # the failure, never the exception, and never fall back to Python.
         opened = False
     if not opened:
         _print_desktop_error("The default browser could not open Nanobot Desktop.")
@@ -163,7 +147,6 @@ def _interactive_shell() -> bool:
 
 
 def _python_target_label() -> str:
-    # Resolving a venv's symlink points at the base interpreter, losing identity.
     return os.path.abspath(sys.executable)
 
 
@@ -366,7 +349,7 @@ def _desktop_webui_url(reply: DesktopReply) -> str:
         raise DesktopTargetError("Desktop returned an invalid WebUI URL")
     try:
         parsed = urlsplit(reply.webui_url)
-        port = parsed.port  # Validate invalid/out-of-range ports before browser handoff.
+        port = parsed.port
     except ValueError as exc:
         raise DesktopTargetError("Desktop returned an invalid WebUI URL") from exc
     if (
@@ -516,7 +499,6 @@ def _windows_pipe_request(address: str, payload: bytes) -> bytes:
     generic_write = 0x40000000
     open_existing = 3
     file_flag_overlapped = 0x40000000
-    # Permit identity checks, but never let the pipe server impersonate us.
     security_identification = 0x00010000
     security_sqos_present = 0x00100000
     error_io_pending = 997
@@ -572,8 +554,6 @@ def _windows_pipe_request(address: str, payload: bytes) -> bytes:
             return int(transferred.value)
         finally:
             if pending:
-                # CancelIoEx only requests cancellation. The OS still owns these
-                # buffers and OVERLAPPED until completion (also on Ctrl+C).
                 kernel32.CancelIoEx(handle, ctypes.byref(overlapped))
                 kernel32.GetOverlappedResult(
                     handle, ctypes.byref(overlapped), ctypes.byref(transferred), True
@@ -605,11 +585,6 @@ def _windows_pipe_request(address: str, payload: bytes) -> bytes:
 
 
 def _verify_windows_pipe_owner(handle: Any, *, kernel32: Any) -> None:
-    """Authenticate the opened pipe, not its spoofable discovery filename.
-
-    Match the process token's owner SID, as .NET CurrentUserOnly does (including
-    elevation). No request or bootstrap URL is exchanged before verification.
-    """
     from ctypes import wintypes
 
     loader = getattr(ctypes, "WinDLL")
@@ -662,7 +637,6 @@ def _verify_windows_pipe_owner(handle: Any, *, kernel32: Any) -> None:
             token, token_owner, owner_info, len(owner_info), ctypes.byref(required)
         ):
             raise DesktopTargetError("Current Windows user could not be verified")
-        # TOKEN_OWNER contains one PSID backed by this token-information buffer.
         current_owner = ctypes.cast(owner_info, pointer).contents
         if not current_owner.value or not advapi32.EqualSid(owner, current_owner):
             raise DesktopTargetError("Desktop named pipe owner is not the current user")

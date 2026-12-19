@@ -72,10 +72,8 @@ export default tseslint.config(
   {
     files: ["webui/src/**/*.{ts,tsx}", "nanobot/channels/*/webui/**/*.{ts,tsx}"],
     ignores: [
-      // Unit tests and the dev-only component gallery render fixture harnesses and live state readouts.
       "webui/src/tests/**",
       "webui/src/dev/gallery/**",
-      // Shared Toast primitive owns feedback-surface presentation.
       "webui/src/components/ui/toast.tsx",
     ],
     rules: {

@@ -1,4 +1,3 @@
-// A delivered failure can belong to another task; don't imply that the active turn ended.
 const messages = {
   en: { tool: "A tool failed before the request could finish", internal: "An internal error prevented the request from finishing" },
   es: { tool: "Una herramienta falló antes de completar la solicitud", internal: "Un error interno impidió completar la solicitud" },
