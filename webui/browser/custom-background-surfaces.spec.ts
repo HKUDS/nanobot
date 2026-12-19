@@ -172,6 +172,18 @@ test("built-in styles follow the theme and preserve the wallpaper across reloads
   await expect(root).toHaveAttribute("data-custom-background", "");
 });
 
+test("Paper keeps a faint texture when there are no margins beside the conversation", async ({ page }) => {
+  const { artwork, threadViewport } = await openAppearance(page, "light");
+  await page.getByRole("radio", { name: "Paper" }).check();
+  await page.goto("/#/chat/websocket%3Atopic-1");
+  await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
+  await expect.poll(artwork).toMatchObject({ mask: expect.stringContaining("linear-gradient(to right") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(artwork).toMatchObject({ content: '""', image: expect.stringContaining("radial-gradient"), mask: "none" });
+  await page.emulateMedia({ contrast: "more" });
+  await expect.poll(artwork).toMatchObject({ content: "none" });
+});
+
 test("Sunset spans settings, management, overview and active chats without a center cutout", async ({ page }) => {
   const { root, threadViewport, artwork } = await openAppearance(page, "dark");
   const shell = page.locator("[data-workspace-shell]");
@@ -332,7 +344,22 @@ test("hero theme motion animates Paper and layered Sunset only in hero and respe
   await expect(scene.locator(".theme-sunset-ridge-near")).toHaveCSS("background-image", /sunset-dark-ridge-near/);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect.poll(() => scene.evaluate((node) => getComputedStyle(node).maskImage)).toContain("linear-gradient");
+  const panel = page.getByTestId("mission-control-glass-panel");
+  await expect(panel).toBeVisible();
+  const backdrop = () => page.locator(".thread-viewport").evaluate(node => {
+    const style = getComputedStyle(node, "::before");
+    return { height: parseFloat(style.height), mask: style.maskImage };
+  });
+  const { height, mask } = await backdrop();
+  expect(mask).toContain("linear-gradient");
+  await expect(scene).toHaveCSS("mask-image", mask);
+  expect((await scene.boundingBox())!.height).toBeCloseTo(height, 0);
+  // The sun and the first ridge occupy the band around 70% of the source artwork.
+  expect(height * 0.75).toBeLessThan((await panel.boundingBox())!.y);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(scene).toBeHidden();
+  expect(await backdrop()).toEqual({ height, mask });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.setViewportSize({ width: 1280, height: 720 });
 
   await page.goto("/#/chat/websocket%3Atopic-1");

@@ -208,8 +208,47 @@
   }
 
   @media (max-width: 639px) {
-    html:is([data-theme-style="sunset"], [data-theme-style="custom"]) .thread-viewport:has(.thread-layout[data-layout="hero"])::before,
+    html[data-theme-style="paper"] .thread-viewport:has(.thread-layout:not([data-layout="hero"]))::before {
+      -webkit-mask-image: none;
+      mask-image: none;
+      opacity: 0.6;
+    }
+
+    html[data-theme-style="paper"] .thread-viewport:has(.thread-layout[data-layout="hero"]) :is(.theme-paper-beam, .theme-paper-glow) {
+      background-position: bottom;
+      background-size: 100% 165%;
+    }
+
+    html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout:not([data-layout="hero"]))::before {
+      top: auto;
+      bottom: 2rem;
+      height: min(135vw, 80%);
+      -webkit-mask-image: linear-gradient(to top, transparent, black 26%, #0006 50%, transparent 85%);
+      mask-image: linear-gradient(to top, transparent, black 26%, #0006 50%, transparent 85%);
+    }
+
+    html[data-theme-style="sunset"] .thread-viewport:has(.thread-overview-layout) {
+      --sunset-height: min(75vw, var(--app-viewport-height, 100dvh) * 0.3);
+    }
+
+    /* The sun is at 69% of the image. Keep the ridge above Topics unless the keyboard needs the space. */
+    html[data-theme-style="sunset"] .thread-overview-layout:not(:has([data-expanded-topics])) {
+      padding-top: max(3.5rem, env(safe-area-inset-top),
+        min(var(--sunset-height) * 0.8, var(--app-viewport-height, 100dvh) - 22rem));
+    }
+
+    html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"])::before,
     html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"]) > .theme-hero-scene {
+      height: var(--sunset-height, calc(100% - 5rem));
+      -webkit-mask-image: linear-gradient(black 75%, transparent);
+      mask-image: linear-gradient(black 75%, transparent);
+    }
+
+    html[data-theme-style="sunset"] .thread-viewport:has(.thread-overview-layout[data-layout="hero"]) .theme-sunset-clouds {
+      width: max(200%, var(--sunset-height) * 4);
+    }
+
+    html[data-theme-style="custom"] .thread-viewport:has(.thread-layout[data-layout="hero"])::before {
       -webkit-mask-image: linear-gradient(to top, transparent 2.5rem, black 9rem);
       mask-image: linear-gradient(to top, transparent 2.5rem, black 9rem);
     }
@@ -264,6 +303,12 @@
   }
 
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    @media (max-width: 639px) {
+      html[data-theme-style="paper"] .thread-viewport:has(.thread-layout:not([data-layout="hero"]))::before {
+        content: none;
+      }
+    }
+
     html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout:not([data-layout="hero"]))::before {
       content: none;
     }
