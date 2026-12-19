@@ -267,7 +267,7 @@ describe("ThreadMessages", () => {
     resetScenario();
 
     {
-      let notify: (entries: Array<{ isIntersecting: boolean }>) => void = () => {};
+      let notify: (entries: Array<{ isIntersecting: boolean; boundingClientRect?: DOMRect }>) => void = () => {};
       vi.stubGlobal("IntersectionObserver", class {
         constructor(callback: typeof notify) { notify = callback; }
         observe() {}
@@ -281,7 +281,8 @@ describe("ThreadMessages", () => {
       const unit = screen.getByText("historical answer").closest<HTMLElement>("[data-thread-display-unit]")!;
       vi.spyOn(unit, "getBoundingClientRect").mockReturnValue({ height: 240 } as DOMRect);
 
-      act(() => notify([{ isIntersecting: false }]));
+      // The split pane added an action row after the observer sampled the message.
+      act(() => notify([{ isIntersecting: false, boundingClientRect: new DOMRect(0, 0, 640, 192) }]));
       expect(unit.style.height).toBe("240px");
       expect(unit.childElementCount).toBe(0);
       act(() => notify([{ isIntersecting: false }, { isIntersecting: true }]));
