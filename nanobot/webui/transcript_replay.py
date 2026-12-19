@@ -9,6 +9,7 @@ import json
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from itertools import chain
 from typing import Any, Callable, Mapping, NamedTuple, NotRequired, TypedDict, cast
 
 from nanobot.session.display_history import HistoryFact, HistoryReader, HistoryTurn
@@ -329,13 +330,13 @@ def select_transcript_page(
         # Cap prefetch to ~page_limit * 2 records so we fetch just enough turns in 1 query
         # without decoding dozens of extra turns past page_limit.
         prefetch_record_cap = min(max_records, max(page_limit * 2, 48))
-        remaining_first_ref: HistoryTurn | None = None
         for ref in turns_iter:
             if (
                 est_records + ref.record_count > prefetch_record_cap
                 or est_bytes + ref.byte_count > max_bytes
             ):
-                remaining_first_ref = ref
+                # The first overflow turn was consumed but not prefetched.
+                turns_iter = chain((ref,), turns_iter)
                 break
             candidate_refs.append(ref)
             est_records += ref.record_count
@@ -344,37 +345,7 @@ def select_transcript_page(
             min_ord = min(r.ordinal for r in candidate_refs)
             max_ord = max(r.ordinal for r in candidate_refs)
             batched_entries = batch_reader(min_ord, max_ord + 1)
-            last_ord = candidate_refs[-1].ordinal
-            if forward:
-                def _turn_stream() -> Iterator[HistoryTurn]:
-                    yield from candidate_refs
-                    if remaining_first_ref is not None:
-                        yield remaining_first_ref
-                        yield from history.turns(before=upper, after=remaining_first_ref.ordinal + 1, reverse=False)
-                    else:
-                        yield from history.turns(before=upper, after=last_ord + 1, reverse=False)
-            else:
-                def _turn_stream() -> Iterator[HistoryTurn]:
-                    yield from candidate_refs
-                    if remaining_first_ref is not None:
-                        yield remaining_first_ref
-                        yield from history.turns(before=remaining_first_ref.ordinal, after=lower, reverse=True)
-                    else:
-                        yield from history.turns(before=last_ord, after=lower, reverse=True)
-            turns_iter = _turn_stream()
-        elif remaining_first_ref is not None:
-            first_overflow = remaining_first_ref
-            if forward:
-                def _turn_stream() -> Iterator[HistoryTurn]:
-                    yield first_overflow
-                    yield from history.turns(before=upper, after=first_overflow.ordinal + 1, reverse=False)
-            else:
-                def _turn_stream() -> Iterator[HistoryTurn]:
-                    yield first_overflow
-                    yield from history.turns(before=first_overflow.ordinal, after=lower, reverse=True)
-            turns_iter = _turn_stream()
-        else:
-            turns_iter = iter(())
+            turns_iter = chain(candidate_refs, turns_iter)
 
     for ref in turns_iter:
         start, end = 0, ref.record_count

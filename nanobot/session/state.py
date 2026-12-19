@@ -434,7 +434,7 @@ class SessionState:
 
     @staticmethod
     def _draft(
-        session: Session, *, present: bool = True, previous: Session | None = None,
+        session: Session, *, previous: Session | None = None,
     ) -> Session:
         raw = replace(session, _baseline=None)
         if previous is None or previous.message_offset != raw.message_offset:
@@ -445,7 +445,7 @@ class SessionState:
             draft = replace(raw, messages=messages, metadata=deepcopy(raw.metadata),
                             provider_state=deepcopy(raw.provider_state))
         draft._baseline = raw  # pyright: ignore[reportPrivateUsage]
-        draft.persisted = present
+        draft.persisted = True
         return draft
 
     def _cached_view(self, key: str) -> Session | None:
