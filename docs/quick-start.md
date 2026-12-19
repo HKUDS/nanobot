@@ -175,8 +175,6 @@ python -m pip install -e .
 nanobot webui
 ```
 
-For contributor details, see [`CONTRIBUTING.md`](../CONTRIBUTING.md).
-
 <details>
 <summary>If the <code>nanobot</code> command is not found</summary>
 
