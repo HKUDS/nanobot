@@ -336,6 +336,7 @@ def _provider_settings_row(
         "adapter_request_apis": list(spec.request_apis),
         "api": provider_config.api.model_dump(mode="json") if provider_config.api else None,
         "provider_api_configurable": spec.provider_api_configurable,
+        "supports_output_limit": spec.supports_output_limit,
         "codex_fast_mode_supported": spec.backend == "openai_codex",
         "advanced_fields": _provider_advanced_field_names(spec),
         "extra_headers": request_settings.redact_request_secrets(provider_config.extra_headers),

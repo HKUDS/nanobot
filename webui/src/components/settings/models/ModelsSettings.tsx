@@ -341,6 +341,10 @@ export function ModelsSettings({
 
   const configuredProviders = settings.providers.filter((provider) => provider.configured);
   const selectedProvider = settings.providers.find((provider) => provider.name === form.provider);
+  const effectiveProvider = selectedProvider ?? settings.providers.find(
+    (provider) => provider.name === (resolvedAutomaticAPI?.provider ?? selectedPreset?.resolved_provider),
+  );
+  const outputLimit = effectiveProvider?.supports_output_limit === false ? undefined : form.maxTokens;
   const savedSpeed = form.provider === selectedPreset?.provider && form.model === selectedPreset.model
     ? selectedPreset.model_options?.codex_fast_mode : undefined;
   const speedProvider = selectedProvider ?? (savedSpeed
@@ -776,9 +780,9 @@ export function ModelsSettings({
                 <span>{tx("settings.models.contextSummary", "Context {{context}}", {
                   context: Number.isFinite(form.contextWindowTokens) ? formatModelContextWindow(form.contextWindowTokens) : "-",
                 })}</span>{" "}
-                <span>{tx("settings.models.outputSummary", "Max {{max}} tokens", {
-                  max: form.maxTokens === "auto" ? "auto" : Number.isFinite(form.maxTokens) ? formatContextWindow(form.maxTokens) : "-",
-                })}</span>
+                {outputLimit !== undefined && <span>{tx("settings.models.outputSummary", "Max {{max}} tokens", {
+                  max: outputLimit === "auto" ? "auto" : Number.isFinite(outputLimit) ? formatContextWindow(outputLimit) : "-",
+                })}</span>}
               </span>
             </span>
             <span className="settings-control">
@@ -799,15 +803,13 @@ export function ModelsSettings({
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div className="settings-grid !px-0 pb-4 [&_.settings-row>div:first-child]:pl-3">
               <ModelAPIControl
-                provider={selectedProvider ?? settings.providers.find(
-                  (provider) => provider.name === (resolvedAutomaticAPI?.provider ?? selectedPreset?.resolved_provider),
-                )}
+                provider={effectiveProvider}
                 automaticAPI={resolvedAutomaticAPI?.api}
                 value={form.api}
                 onChange={(api) => setForm((prev) => ({ ...prev, api }))}
               />
               <ModelAdvancedFields
-                maxTokens={form.maxTokens}
+                maxTokens={outputLimit}
                 contextWindowTokens={form.contextWindowTokens}
                 temperature={form.temperature}
                 onChange={(value) => {
@@ -826,9 +828,7 @@ export function ModelsSettings({
                     ? tx("settings.models.savePresetBeforeParameters", "Save pending preset changes before editing request parameters.")
                     : undefined}
                   onSave={creating ? undefined : onSaveRequestSettings}
-                  fields={(selectedProvider ?? settings.providers.find(
-                    (provider) => provider.name === (resolvedAutomaticAPI?.provider ?? selectedPreset?.resolved_provider),
-                  ))?.advanced_fields ?? []}
+                  fields={effectiveProvider?.advanced_fields ?? []}
                   form={form}
                   onChange={(value) => setForm((prev) => ({ ...prev, ...value }))}
                 />
@@ -1304,7 +1304,7 @@ function ModelAdvancedFields({
   temperature,
   onChange,
 }: {
-  maxTokens: number | "auto";
+  maxTokens?: number | "auto";
   contextWindowTokens: number;
   temperature: number;
   onChange: (
@@ -1326,12 +1326,14 @@ function ModelAdvancedFields({
     : t("settings.models.temperatureError", { min: 0, max: 2, defaultValue: "Enter a temperature between {{min}} and {{max}}." });
   return (
     <>
-      <ModelTokenBudgetRow
-        label={tx("settings.models.maxTokens", "Max output tokens")}
-        value={maxTokens}
-        onAuto={() => onChange({ maxTokens: "auto" })}
-        onChange={(value) => onChange({ maxTokens: value })}
-      />
+      {maxTokens !== undefined && (
+        <ModelTokenBudgetRow
+          label={tx("settings.models.maxTokens", "Max output tokens")}
+          value={maxTokens}
+          onAuto={() => onChange({ maxTokens: "auto" })}
+          onChange={(value) => onChange({ maxTokens: value })}
+        />
+      )}
       <SettingsRow title={tx("settings.models.temperature", "Temperature")}>
         <div className="w-full">
           <Input

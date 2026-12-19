@@ -186,16 +186,19 @@ class ModelPresetConfig(RequestOverrides):
     api: ModelAPIConfig | None = None
 
     def to_generation_settings(self, provider_name: str | None = None) -> GenerationSettings:
-        limit = None
-        reserve = self.max_tokens
-        if reserve == "auto":
-            from nanobot.providers.registry import find_by_name
+        from nanobot.providers.registry import find_by_name
 
-            spec = find_by_name(provider_name or self.provider)
-            metadata = spec.model_metadata(self.model) if spec else None
-            limit = (metadata.max_output_tokens if metadata else None) or 32_768
-            # Don't displace most of a small window or reserve the entire catalog limit.
-            reserve = min(limit, 8192, max(1, self.context_window_tokens // 4))
+        spec = find_by_name(provider_name or self.provider)
+        limit = None
+        # Leave room for a response even when the provider manages its own output.
+        reserve = min(8192, max(1, self.context_window_tokens // 4))
+        if not spec or spec.supports_output_limit:
+            if self.max_tokens == "auto":
+                metadata = spec.model_metadata(self.model) if spec else None
+                limit = (metadata.max_output_tokens if metadata else None) or 32_768
+                reserve = min(limit, reserve)
+            else:
+                reserve = self.max_tokens
         return GenerationSettings(
             temperature=self.temperature,
             max_tokens=reserve,

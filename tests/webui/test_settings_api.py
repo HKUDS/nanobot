@@ -2432,6 +2432,8 @@ def test_codex_draft_and_preset_capabilities_share_cache_only_catalog(monkeypatc
     })
     peek.assert_called_once_with("http://proxy.test")
     provider = next(row for row in payload["providers"] if row["name"] == "openai_codex")
+    assert not provider["supports_output_limit"]
+    assert next(row for row in payload["providers"] if row["name"] == "openai")["supports_output_limit"]
     assert model in provider["codex_ultrafast_models"]
     assert "gpt-6.2-sol" not in provider["codex_ultrafast_models"]
     assert "gpt-6.2-astra" in provider["codex_ultrafast_models"]

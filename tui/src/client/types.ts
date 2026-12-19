@@ -393,6 +393,7 @@ export interface SettingsProvider {
   adapterRequestApis: string[]
   api: ModelAPIConfig | null
   providerApiConfigurable: boolean
+  supportsOutputLimit: boolean
   codexFastModeSupported: boolean
   codexUltrafastModels: string[]
   advancedFields: string[]

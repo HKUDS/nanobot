@@ -681,6 +681,7 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
           adapterRequestApis: asStringArray(raw.adapter_request_apis),
           api: decodeModelApiConfig(raw.api),
           providerApiConfigurable: raw.provider_api_configurable === true,
+          supportsOutputLimit: raw.supports_output_limit !== false,
           codexFastModeSupported: raw.codex_fast_mode_supported === true,
           codexUltrafastModels: asStringArray(raw.codex_ultrafast_models),
           advancedFields: asStringArray(raw.advanced_fields),

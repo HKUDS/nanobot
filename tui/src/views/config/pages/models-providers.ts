@@ -1170,13 +1170,17 @@ export function buildSetupPresetRows(ctx: ConfigPageController): ConfigRow[] {
     onLeftRight: togglePrimary,
   })
 
+  const effectiveProvider = draft.provider === "auto" && existingPreset?.model === draft.model
+    ? ctx.findProvider(existingPreset.resolvedProvider) : provider
+  const supportsOutputLimit = effectiveProvider?.supportsOutputLimit !== false
+  const outputSummary = supportsOutputLimit ? `   Max ${draft.maxTokens}` : ""
   rows.push({
     kind: "action",
     id: "preset-advanced-toggle",
     label: draft.showAdvanced ? "▾ Advanced options" : "▸ Advanced options",
-    value: `Context ${formatContextWindow(draft.contextWindowTokens)}   Max ${draft.maxTokens}   Temp ${draft.temperature}`,
+    value: `Context ${formatContextWindow(draft.contextWindowTokens)}${outputSummary}   Temp ${draft.temperature}`,
     tone: "muted",
-    description: "Context window, output token limit, temperature, API protocol, and request overrides.",
+    description: "Context window, temperature, API protocol, and request overrides.",
     run: () => { draft.showAdvanced = !draft.showAdvanced; ctx.rebuildAndRender() },
   })
 
@@ -1214,6 +1218,8 @@ export function buildSetupPresetRows(ctx: ConfigPageController): ConfigRow[] {
           },
         }),
       },
+    )
+    if (supportsOutputLimit) rows.push(
       {
         kind: "action",
         id: "preset-max-tokens",
@@ -1234,6 +1240,8 @@ export function buildSetupPresetRows(ctx: ConfigPageController): ConfigRow[] {
           },
         }),
       },
+    )
+    rows.push(
       {
         kind: "action",
         id: "preset-temp",

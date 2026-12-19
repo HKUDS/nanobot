@@ -717,6 +717,8 @@ Model presets are the recommended model configuration surface. Use them when you
 
 When available, the selected provider's model catalog supplies reasoning-effort suggestions; you can still enter a custom value. Choosing a catalog model for a new preset can initialize its context window. Existing presets and manually entered context values are preserved. If reasoning or tool calls keep hitting a saved limit such as `8192`, enter `auto` in **Max output tokens** or set `"maxTokens": "auto"` in the active preset. Larger responses can take longer and cost more. If your endpoint has a lower limit than nanobot expects, set that number instead. See [preset fields](./configuration.md#model-presets).
 
+Codex OAuth handles response length itself. nanobot omits output limits even if you set `maxTokens` or supply `max_output_tokens`, `max_completion_tokens` or `max_tokens` in `extraBody`. This does not affect the OpenAI API provider.
+
 Direct OpenAI Responses, OpenAI Codex, Azure OpenAI Responses, and eligible GitHub Copilot models can retain server-provided conversation state; [native context compaction](./configuration.md#responses-state-and-compaction) depends on provider support. The WebUI offers switches for OpenAI web search, Codex Fast mode, and Grok X Search.
 
 <details>

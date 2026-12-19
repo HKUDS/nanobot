@@ -715,18 +715,27 @@ async def test_codex_transport_env_proxy_cache_keys_and_extra_body(monkeypatch) 
         bodies.clear()
         headers_seen.clear()
         config = Config.model_validate({
-            "agents": {"defaults": {"model": "openai-codex/gpt-5.6-sol", "provider": "openai_codex"}},
+            "agents": {"defaults": {"model": "openai-codex/gpt-5.6-sol", "maxTokens": 1}},
             "providers": {
                 "openaiCodex": {
                     "extraBody": {
                         "service_tier": "priority",
                         "prompt_cache_key": "explicit-cache-key",
+                        "max_output_tokens": 1,
+                        "max_completion_tokens": 2,
+                        "max_tokens": 3,
                     },
                 },
             },
         })
-        cfg_resp = await make_provider(config).chat([{"role": "user", "content": "hello"}])
+        configured = make_provider(config)
+        cfg_resp = await configured.chat([{"role": "user", "content": "hello"}], max_tokens=1)
         assert cfg_resp.content == "ok"
+        assert not {"max_tokens", "max_completion_tokens", "max_output_tokens"}.intersection(bodies[0])
+        # An ignored limit must not change when nanobot compacts history either.
+        auto = ModelPresetConfig(provider="openai_codex", model=configured.get_default_model())
+        assert configured.generation == auto.to_generation_settings()
+        assert configured.generation.auto_output_limit is None
         assert bodies[0]["service_tier"] == "priority"
         assert bodies[0]["prompt_cache_key"] == "explicit-cache-key"
         assert headers_seen[0]["session-id"] == "explicit-cache-key"

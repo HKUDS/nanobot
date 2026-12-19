@@ -23,7 +23,7 @@ from nanobot.session.model_selection import SessionModelPreset
 
 
 def _provider(default_model: str, max_tokens: int = 123) -> MagicMock:
-    provider = MagicMock()
+    provider = MagicMock(provider_name="custom")
     provider.get_default_model.return_value = default_model
     provider.generation = SimpleNamespace(
         max_tokens=max_tokens,
@@ -149,6 +149,15 @@ async def test_model_command_listing_switching_and_session_isolation(tmp_path) -
         "- Max output tokens: 4096",
     ])
     assert _saved_model_preset(router_loop) == "fast"
+
+    # The Codex provider reserves context locally but sends no output limit.
+    codex_loop = _make_loop(tmp_path / "codex", model_presets={
+        "codex": ModelPresetConfig(model="openai-codex/gpt-6.3-astra", max_tokens=1),
+    })
+    codex_loop.runtime_resolver.runtime.provider.provider_name = "openai_codex"
+    codex = await cmd_model(_ctx(codex_loop, "/model codex", args="codex"))
+    assert "Switched model preset" in message_text(codex)
+    assert "Max output tokens" not in message_text(codex)
 
 
 @pytest.mark.asyncio

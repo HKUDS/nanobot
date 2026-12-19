@@ -26,6 +26,7 @@ from nanobot.command.spec import CommandLifecycle as CommandLifecycle
 from nanobot.command.status import status_lines
 from nanobot.command.user_shell import cmd_user_shell
 from nanobot.providers.base import LLMUsage
+from nanobot.providers.registry import find_by_name
 from nanobot.utils.cancellation import shield_and_drain
 from nanobot.utils.gitstore import GitStoreDirtyError
 from nanobot.utils.restart import set_restart_notice_to_env
@@ -233,8 +234,10 @@ async def cmd_model(ctx: CommandContext) -> OutboundMessage:
         else:
             switched_preset = runtime.model_preset or "default"
             parts = [line("model.switched", preset=switched_preset), line("model.scope"),
-                     line("model.name", model=runtime.model), line("model.window", tokens=runtime.context_window_tokens),
-                     line("model.max", tokens=runtime.generation.auto_output_limit or runtime.generation.max_tokens)]
+                     line("model.name", model=runtime.model), line("model.window", tokens=runtime.context_window_tokens)]
+            spec = find_by_name(runtime.provider.provider_name)
+            if not spec or spec.supports_output_limit:
+                parts.append(line("model.max", tokens=runtime.generation.auto_output_limit or runtime.generation.max_tokens))
     return command_reply(ctx.msg, "/model", *parts, switched_preset=switched_preset)
 
 

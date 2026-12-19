@@ -84,6 +84,7 @@ class ProviderSpec:
 
     strip_model_prefix: bool = False  # strip "provider/" before sending to gateway
     strip_model_prefixes: tuple[str, ...] = ()  # strip only when the first model segment matches
+    supports_output_limit: bool = True
     supports_max_completion_tokens: bool = False
 
     model_overrides: tuple[tuple[str, dict[str, Any]], ...] = ()
@@ -578,6 +579,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
             ),
         ),
         backend="openai_codex",
+        supports_output_limit=False,
         detect_by_base_keyword="codex",
         default_api_base="https://chatgpt.com/backend-api",
         is_oauth=True,

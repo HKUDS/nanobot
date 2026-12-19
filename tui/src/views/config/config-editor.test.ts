@@ -10,7 +10,7 @@ import {
 import { DARK, configEditorTheme } from "../../app/theme"
 import { ConfigEditor } from "./config-editor"
 import { decodeChannelValidationResult } from "./drafts"
-import { buildCustomProviderRows, buildSetupConnectRows } from "./pages/models-providers"
+import { buildCustomProviderRows, buildSetupConnectRows, buildSetupPresetRows } from "./pages/models-providers"
 import type { ConfigEditorOptions } from "./types"
 
 // Deliberately vary the order to check that the picker follows the gateway.
@@ -51,6 +51,7 @@ function rawSettingsFixture(overrides: Record<string, unknown> = {}): Record<str
         api: null,
         provider_api_configurable: false,
         codex_fast_mode_supported: true,
+        supports_output_limit: false,
         codex_ultrafast_models: ["gpt-5.3-codex-spark"],
         advanced_fields: ["extra_body", "use_proxy"],
         extra_headers: null,
@@ -610,6 +611,13 @@ describe("ConfigEditor WebUI-parity flows", () => {
       await flush(setup)
       expect(mutations.some((m) => m.action === "settings.model.probe")).toBe(true)
       expect(setup.captureCharFrame()).toContain("Hello there!")
+
+      for (const name of ["backup", "sonnet"]) {
+        editor.openEditPreset(editor.settings!.modelPresets.find((p) => p.name === name)!, "models")
+        editor.presetDraft!.showAdvanced = true
+        const rows = buildSetupPresetRows(editor)
+        expect(rows.some((r) => r.kind === "action" && r.id === "preset-max-tokens")).toBe(name === "sonnet")
+      }
     } finally {
       editor.destroy()
       setup.renderer.destroy()

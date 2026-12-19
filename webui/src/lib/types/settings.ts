@@ -143,6 +143,7 @@ export interface SettingsPayload extends RestartState {
     request_apis?: ProviderRequestAPI[];
     adapter_request_apis?: ProviderRequestAPI[];
     provider_api_configurable?: boolean;
+    supports_output_limit?: boolean;
     codex_fast_mode_supported?: boolean;
     codex_ultrafast_models?: string[];
     api?: ModelAPIConfig | null;
