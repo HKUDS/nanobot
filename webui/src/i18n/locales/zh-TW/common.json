@@ -2835,5 +2835,37 @@
       "cancel": "取消",
       "switchDirectory": "切換目錄"
     }
+  },
+  "mobileDevices": {
+    "section": "行動裝置",
+    "pairTitle": "配對手機用戶端",
+    "pairDescription": "目前區域網路內已配對 {{count}} 台使用中的行動裝置。",
+    "pairButton": "顯示 QR Code",
+    "enableLan": "開啟區域網路監聽",
+    "lanEnabledRestart": "已儲存區域網路監聽位址（0.0.0.0），重新啟動閘道後手機即可連線。",
+    "lanAlreadyEnabled": "區域網路監聽已開啟。",
+    "lanEnableFailed": "無法更新區域網路監聽設定。",
+    "loopbackWarning": "目前閘道僅監聽本機位址（{{host}}）。請先開啟區域網路監聽並重新啟動閘道。",
+    "refresh": "重新整理行動裝置",
+    "deviceMeta": "{{platform}}, {{status}}, 上次連線 {{lastSeen}}",
+    "statusActive": "使用中",
+    "statusRevoked": "已撤銷",
+    "revoke": "撤銷",
+    "revoked": "已撤銷 {{name}}。",
+    "revokeFailed": "無法撤銷行動裝置。",
+    "delete": "移除裝置",
+    "deleted": "已移除 {{name}}。",
+    "deleteFailed": "無法移除行動裝置。",
+    "loadFailed": "無法載入行動裝置清單。",
+    "pairFailed": "無法產生配對碼。",
+    "dialogTitle": "配對 nanobot 行動端",
+    "dialogDescription": "使用同一 Wi-Fi 下的手機掃描此一次性 QR Code，或複製配對碼貼到 App 中。",
+    "qrAlt": "行動裝置配對 QR Code",
+    "lanUrls": "區網位址",
+    "expiresAt": "到期時間",
+    "copyCode": "複製配對碼",
+    "copied": "已複製配對碼。",
+    "regenerate": "重新產生",
+    "done": "完成"
   }
 }

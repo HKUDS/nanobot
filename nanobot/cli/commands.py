@@ -89,9 +89,11 @@ app = typer.Typer(
 console = Console()
 app.command()(update)
 
+from nanobot.cli.mobile import app as mobile_app  # noqa: E402
 from nanobot.cli.remote import app as remote_app  # noqa: E402
 
 app.add_typer(remote_app, name="remote")
+app.add_typer(mobile_app, name="mobile")
 
 def version_callback(value: bool):
     if value:

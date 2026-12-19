@@ -2835,5 +2835,37 @@
       "cancel": "取消",
       "switchDirectory": "切换目录"
     }
+  },
+  "mobileDevices": {
+    "section": "移动设备",
+    "pairTitle": "配对手机客户端",
+    "pairDescription": "当前局域网内已配对 {{count}} 台活跃移动设备。",
+    "pairButton": "显示二维码",
+    "enableLan": "开启局域网监听",
+    "lanEnabledRestart": "已保存局域网监听地址（0.0.0.0），重启网关后手机即可连接。",
+    "lanAlreadyEnabled": "局域网监听已开启。",
+    "lanEnableFailed": "无法更新局域网监听配置。",
+    "loopbackWarning": "当前网关仅监听本机地址（{{host}}）。请先开启局域网监听并重启网关，手机才能连接。",
+    "refresh": "刷新移动设备列表",
+    "deviceMeta": "{{platform}}, {{status}}, 最近连接 {{lastSeen}}",
+    "statusActive": "活跃",
+    "statusRevoked": "已吊销",
+    "revoke": "吊销",
+    "revoked": "已吊销 {{name}}。",
+    "revokeFailed": "无法吊销该移动设备。",
+    "delete": "移除设备",
+    "deleted": "已移除 {{name}}。",
+    "deleteFailed": "无法移除该移动设备。",
+    "loadFailed": "无法加载移动设备列表。",
+    "pairFailed": "无法生成配对码。",
+    "dialogTitle": "配对 nanobot 移动端",
+    "dialogDescription": "用同一局域网下的手机扫描此一次性二维码，或复制下方配对码粘贴到 App 中。",
+    "qrAlt": "移动端配对二维码",
+    "lanUrls": "局域网地址",
+    "expiresAt": "过期时间",
+    "copyCode": "复制配对码",
+    "copied": "配对码已复制。",
+    "regenerate": "重新生成",
+    "done": "完成"
   }
 }
