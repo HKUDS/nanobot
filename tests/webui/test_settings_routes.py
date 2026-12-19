@@ -842,6 +842,30 @@ async def test_automatic_model_api_read_resolves_drafts_without_saving_or_probin
 
 
 @pytest.mark.asyncio
+async def test_delete_preset_keeps_dream_settings_in_sync(tmp_path: Path) -> None:
+    from nanobot.config.live_settings import SettingsStore
+    from nanobot.config.loader import load_config, save_config
+    from nanobot.config.schema import Config, ModelPresetConfig
+
+    path = tmp_path / "config.json"
+    config = Config()
+    config.model_presets = {name: ModelPresetConfig(model="gpt-4o-mini") for name in ("spare", "dream")}
+    config.agents.defaults.dream.model_override = "dream"
+    save_config(config, path)
+    store = SettingsStore.from_defaults(config.agents.defaults)
+    router = _router(config_path=path, apply_state=SettingsApplyState(config, store.apply_config))
+
+    for name, expected in (("spare", "dream"), ("dream", None)):
+        request = _mutation_request("/api/settings/model-configurations/delete", {"name": name})
+        response = await _mutate(router, request)
+        assert response.status_code == 200
+        saved = load_config(path)
+        assert name not in saved.model_presets
+        assert saved.agents.defaults.dream.model_override == expected
+        assert store.current.dream_model_preset == expected
+
+
+@pytest.mark.asyncio
 async def test_config_and_provider_mutations_refresh_live_runtime_and_guard_schema(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1256,33 +1280,4 @@ async def test_model_probe_route_enforces_ws_and_dispatches_probe(
     )
     assert probe_res.status_code == 200
     assert probe_res.result == {"status": "ok", "message": "hello", "elapsed_seconds": 0.4}
-
-
-@pytest.mark.asyncio
-async def test_delete_dream_override_model_preset_updates_live_settings_store(
-    tmp_path: Path,
-) -> None:
-    from nanobot.config.live_settings import SettingsStore
-    from nanobot.config.loader import load_config, save_config
-    from nanobot.config.schema import Config, ModelPresetConfig
-    from nanobot.webui.settings_apply import SettingsApplyState
-
-    cfg_path = tmp_path / "config.json"
-    cfg = Config()
-    cfg.model_presets["dream-fast"] = ModelPresetConfig(model="openai/gpt-4.1-mini")
-    cfg.agents.defaults.dream.model_override = "dream-fast"
-    save_config(cfg, cfg_path)
-
-    store = SettingsStore.from_defaults(cfg.agents.defaults)
-    assert store.current.dream_model_preset == "dream-fast"
-    apply_state = SettingsApplyState(load_config(cfg_path), store.apply_config)
-    router = _router(config_path=cfg_path, apply_state=apply_state)
-
-    response = await _mutate(
-        router,
-        _mutation_request("/api/settings/model-configurations/delete", {"name": "dream-fast"}),
-    )
-    assert response.status_code == 200, response
-    assert load_config(cfg_path).agents.defaults.dream.model_override is None
-    assert store.current.dream_model_preset is None
 
