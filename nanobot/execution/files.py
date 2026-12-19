@@ -33,6 +33,17 @@ if TYPE_CHECKING:
 
 _FILE_EXCLUSIONS: ContextVar[tuple[Path, ...]] = ContextVar("file_exclusions", default=())
 _FILE_WRITE_EXCLUSIONS: ContextVar[tuple[Path, ...]] = ContextVar("file_write_exclusions", default=())
+_STRICT_WORKSPACE_ONLY: ContextVar[bool] = ContextVar("strict_workspace_only", default=False)
+
+
+@contextmanager
+def strict_workspace_only() -> Generator[None]:
+    """Restrict file reads strictly to the active workspace root with no ambient extra read roots."""
+    token = _STRICT_WORKSPACE_ONLY.set(True)
+    try:
+        yield
+    finally:
+        _STRICT_WORKSPACE_ONLY.reset(token)
 
 
 @contextmanager
@@ -533,8 +544,9 @@ class WorkspaceFiles:
 
     def _read_path(self, path: str | Path, *, include_file_grants: bool = True) -> Path:
         workspace, root = self._roots()
+        strict_only = _STRICT_WORKSPACE_ONLY.get()
         extra_roots: list[Path] = []
-        if root is not None:
+        if root is not None and not strict_only:
             extra_roots = [get_media_dir(), *self._read_dirs]
             if self._workspace is not None:
                 try:
@@ -546,7 +558,9 @@ class WorkspaceFiles:
             workspace=workspace,
             allowed_root=root,
             extra_allowed_roots=extra_roots,
-            extra_allowed_files=self._read_files if root is not None and include_file_grants else (),
+            extra_allowed_files=(
+                self._read_files if root is not None and include_file_grants and not strict_only else ()
+            ),
         )
         return _require_visible(target, _FILE_EXCLUSIONS.get())
 
@@ -582,7 +596,7 @@ class WorkspaceFiles:
     def read_file(self, path: str) -> ReadableFile:
         _reject_device(path)
         target = self._read_path(path)
-        if not target.exists():
+        if not target.exists() and not _STRICT_WORKSPACE_ONLY.get():
             requested = Path(path)
             parts = requested.parts
             if not requested.is_absolute() and len(parts) >= 2 and parts[0] == "skills":

@@ -31,7 +31,7 @@ from telegram.ext import Application, CallbackQueryHandler, ContextTypes, Messag
 from telegram.request import BaseRequest, HTTPXRequest
 
 from nanobot.bus.delivery import ChannelNotReadyError, DeliveryRejectedError
-from nanobot.bus.events import OutboundMessage
+from nanobot.bus.events import DirectActorProvenance, OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent, TurnEndEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import TurnCompleted
@@ -1835,6 +1835,50 @@ class TelegramChannel(BaseChannel):
         sid = str(user.id)
         return f"{sid}|{user.username}" if user.username else sid
 
+    def _verified_direct_actor(
+        self,
+        message: Message,
+        user: User,
+    ) -> DirectActorProvenance | None:
+        """Return direct actor proof only for a verified 1:1 human private chat on a cached bot."""
+        bot_id = self._bot_user_id
+        if type(bot_id) is not int or bot_id <= 0:
+            return None
+        chat = getattr(message, "chat", None)
+        if chat is None or getattr(chat, "type", None) != "private":
+            return None
+        chat_id = getattr(message, "chat_id", None)
+        if chat_id is None:
+            chat_id = getattr(chat, "id", None)
+        user_id = getattr(user, "id", None)
+        if type(chat_id) is not int or chat_id <= 0:
+            return None
+        if type(user_id) is not int or user_id <= 0:
+            return None
+        if user_id != chat_id or user_id == bot_id:
+            return None
+        if getattr(user, "is_bot", None) is not False:
+            return None
+        from_user = getattr(message, "from_user", None)
+        if (
+            from_user is None
+            or getattr(from_user, "id", None) != user_id
+            or getattr(from_user, "is_bot", None) is not False
+        ):
+            return None
+        if (
+            getattr(message, "sender_chat", None) is not None
+            or getattr(message, "sender_business_bot", None) is not None
+            or getattr(message, "business_connection_id", None) is not None
+            or getattr(message, "via_bot", None) is not None
+        ):
+            return None
+        return DirectActorProvenance(
+            transport=self.name,
+            account_id=str(bot_id),
+            actor_id=str(user_id),
+        )
+
     async def _send_pairing_code_if_private(
         self, sender_id: str, message: Message, user: User
     ) -> None:
@@ -2140,6 +2184,7 @@ class TelegramChannel(BaseChannel):
             metadata=self._build_message_metadata(message, user),
             session_key=self._derive_topic_session_key(message),
             is_dm=message.chat.type == "private",
+            direct_actor=self._verified_direct_actor(message, user),
         )
 
     async def _on_topic_update(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2261,6 +2306,7 @@ class TelegramChannel(BaseChannel):
         str_chat_id = str(chat_id)
         metadata = self._build_message_metadata(message, user)
         session_key = self._derive_topic_session_key(message)
+        direct_actor = self._verified_direct_actor(message, user)
 
         if self.config.auto_topic_title and message.chat.type == "private" and message.message_thread_id:
             topic_key = (str_chat_id, message.message_thread_id)
@@ -2277,10 +2323,13 @@ class TelegramChannel(BaseChannel):
                     "contents": [], "media": [],
                     "metadata": metadata,
                     "session_key": session_key,
+                    "direct_actor": direct_actor,
                 }
                 self._start_typing(str_chat_id)
                 await self._add_reaction(str_chat_id, message.message_id, self.config.react_emoji)
             buf = self._media_group_buffers[key]
+            if buf.get("direct_actor") != direct_actor:
+                buf["direct_actor"] = None
             if content and content != "[empty message]":
                 buf["contents"].append(content)
             buf["media"].extend(media_paths)
@@ -2298,6 +2347,7 @@ class TelegramChannel(BaseChannel):
             media=media_paths,
             metadata=metadata,
             session_key=session_key,
+            direct_actor=direct_actor,
         )
 
     async def _flush_media_group(self, key: str) -> None:
@@ -2311,6 +2361,7 @@ class TelegramChannel(BaseChannel):
                 content=content, media=list(dict.fromkeys(buf["media"])),
                 metadata=buf["metadata"],
                 session_key=buf.get("session_key"),
+                direct_actor=buf.get("direct_actor"),
             )
         finally:
             self._media_group_tasks.pop(key, None)

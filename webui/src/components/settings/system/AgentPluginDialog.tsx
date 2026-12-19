@@ -23,7 +23,11 @@ import { RollingNumber, SlideSwap } from "@/components/ui/motion-primitives";
 import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { LocalToastViewport } from "@/components/ui/toast";
-import type { AgentPluginSkillInfo, McpPresetInfo } from "@/lib/types";
+import type {
+  AgentPluginSkillInfo,
+  AgentPluginWebUIViewInfo,
+  McpPresetInfo,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Scrollbar } from "@/components/ui/scrollbar";
 
@@ -38,6 +42,8 @@ export function AgentPluginDialog({
   icon,
   onOpenChange,
   onAction,
+  onAuthorizePages,
+  onOpenPage,
 }: {
   plugin: McpPresetInfo;
   open: boolean;
@@ -45,14 +51,28 @@ export function AgentPluginDialog({
   icon?: ReactNode;
   onOpenChange: (open: boolean) => void;
   onAction: (action: "enable" | "disable", name: string) => void;
+  onAuthorizePages?: (
+    pluginName: string,
+    enabled: boolean,
+    options: { fingerprint?: string; views?: string[]; displayName?: string },
+  ) => void | Promise<boolean | void>;
+  onOpenPage?: (pluginName: string, viewId: string) => void;
 }) {
   const { t } = useTranslation();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   const enabled = Boolean(plugin.enabled);
+  const packageName = plugin.name.startsWith("plugin-") ? plugin.name.slice("plugin-".length) : plugin.name;
+  const webuiViews = useMemo(() => plugin.webui_views ?? [], [plugin.webui_views]);
+  const pagesAuthorized = Boolean(plugin.webui_authorized);
+  const pagesChanged = Boolean(plugin.webui_fingerprint_changed);
+  const pagesBusy = hasActionKey(actionKey, `webui:${packageName}`);
   const action = enabled ? "disable" : "enable";
   const busy = hasActionKey(actionKey, `${action}:${plugin.name}`);
-  const statusLabel = t(enabled ? "settings.values.enabled" : "settings.values.disabled");
-  const statusTone = enabled ? "success" : "neutral";
+  const hasSkillsOrMcp = Boolean((plugin.plugin_skills?.length ?? 0) > 0 || (plugin.plugin_servers?.length ?? 0) > 0 || enabled);
+  const pagesOnlyPlugin = webuiViews.length > 0 && !hasSkillsOrMcp;
+  const effectiveEnabled = pagesOnlyPlugin ? pagesAuthorized : enabled;
+  const statusLabel = t(effectiveEnabled ? "settings.values.enabled" : "settings.values.disabled");
+  const statusTone = effectiveEnabled ? "success" : "neutral";
   const description = plugin.description || plugin.note || plugin.display_name;
   const permissions = useMemo(
     () => (plugin.permissions?.length ? plugin.permissions : splitCommaItems(plugin.requires)),
@@ -64,7 +84,6 @@ export function AgentPluginDialog({
   );
   const skills = useMemo(() => plugin.plugin_skills ?? [], [plugin.plugin_skills]);
   const hasSkillsTab = skills.length > 0;
-  const packageName = plugin.name.startsWith("plugin-") ? plugin.name.slice("plugin-".length) : plugin.name;
   const formattedVersion = plugin.version ? `v${plugin.version.replace(/^v/i, "")}` : "";
 
   const [tab, setTab] = useState<AgentPluginTab>("overview");
@@ -153,10 +172,20 @@ export function AgentPluginDialog({
               {activeTab === "overview" ? (
                 <PluginOverviewPanel
                   plugin={plugin}
+                  packageName={packageName}
                   description={description}
                   permissions={permissions}
                   servers={servers}
                   skills={skills}
+                  webuiViews={webuiViews}
+                  pagesAuthorized={pagesAuthorized}
+                  pagesChanged={pagesChanged}
+                  pagesBusy={pagesBusy}
+                  onAuthorizePages={onAuthorizePages}
+                  onOpenPage={onOpenPage ? (viewId) => {
+                    onOpenChange(false);
+                    onOpenPage(packageName, viewId);
+                  } : undefined}
                   onOpenSkills={() => setTab("skills")}
                 />
               ) : (
@@ -171,10 +200,20 @@ export function AgentPluginDialog({
           ) : (
             <PluginOverviewPanel
               plugin={plugin}
+              packageName={packageName}
               description={description}
               permissions={permissions}
               servers={servers}
               skills={skills}
+              webuiViews={webuiViews}
+              pagesAuthorized={pagesAuthorized}
+              pagesChanged={pagesChanged}
+              pagesBusy={pagesBusy}
+              onAuthorizePages={onAuthorizePages}
+              onOpenPage={onOpenPage ? (viewId) => {
+                onOpenChange(false);
+                onOpenPage(packageName, viewId);
+              } : undefined}
             />
           )}
         </div>
@@ -188,28 +227,30 @@ export function AgentPluginDialog({
               </span>
             ) : null}
           </div>
-          <Button
-            type="button"
-            variant={enabled ? "outline" : "default"}
-            disabled={busy}
-            onClick={() => {
-              onOpenChange(false);
-              onAction(action, plugin.name);
-            }}
-            className={cn(
-              "h-9 shrink-0 rounded-full ps-3.5 pe-4 text-[13px] font-semibold",
-              enabled && "bg-background",
-            )}
-          >
-            {busy ? (
-              <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
-            ) : enabled ? (
-              <PauseCircle className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-            ) : (
-              <PlayCircle className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-            )}
-            {t(enabled ? "settings.nanobotFeatures.disable" : "settings.nanobotFeatures.enable")}
-          </Button>
+          {!pagesOnlyPlugin ? (
+            <Button
+              type="button"
+              variant={enabled ? "outline" : "default"}
+              disabled={busy}
+              onClick={() => {
+                onOpenChange(false);
+                onAction(action, plugin.name);
+              }}
+              className={cn(
+                "h-9 shrink-0 rounded-full ps-3.5 pe-4 text-[13px] font-semibold",
+                enabled && "bg-background",
+              )}
+            >
+              {busy ? (
+                <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
+              ) : enabled ? (
+                <PauseCircle className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+              ) : (
+                <PlayCircle className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+              )}
+              {t(enabled ? "settings.nanobotFeatures.disable" : "settings.nanobotFeatures.enable")}
+            </Button>
+          ) : null}
         </div>
       </DialogContent>
     </Dialog>
@@ -218,23 +259,42 @@ export function AgentPluginDialog({
 
 function PluginOverviewPanel({
   plugin,
+  packageName,
   description,
   permissions,
   servers,
   skills,
+  webuiViews,
+  pagesAuthorized,
+  pagesChanged,
+  pagesBusy,
+  onAuthorizePages,
+  onOpenPage,
   onOpenSkills,
 }: {
   plugin: McpPresetInfo;
+  packageName: string;
   description: string;
   permissions: string[];
   servers: string[];
   skills: AgentPluginSkillInfo[];
+  webuiViews: AgentPluginWebUIViewInfo[];
+  pagesAuthorized: boolean;
+  pagesChanged: boolean;
+  pagesBusy: boolean;
+  onAuthorizePages?: (
+    pluginName: string,
+    enabled: boolean,
+    options: { fingerprint?: string; views?: string[]; displayName?: string },
+  ) => void | Promise<boolean | void>;
+  onOpenPage?: (viewId: string) => void;
   onOpenSkills?: () => void;
 }) {
   const { t } = useTranslation();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   const previewSkills = skills.slice(0, 4);
   const categoryLabel = plugin.category && plugin.category !== "Plugin" ? plugin.category : "";
+  const fingerprint = plugin.plugin_fingerprint ?? "";
 
   return (
     <div className="space-y-3.5">
@@ -269,6 +329,95 @@ function PluginOverviewPanel({
           {description}
         </p>
       </section>
+
+      {webuiViews.length ? (
+        <section
+          data-testid="plugin-pages-section"
+          className={cn(APPS_DIALOG_CARD_CLASS, "overflow-hidden")}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-foreground/[0.06] bg-foreground/[0.02] px-4 py-2.5 dark:border-white/[0.07] dark:bg-white/[0.02]">
+            <div className="flex min-w-0 items-center gap-2">
+              <h3 className="text-[13px] font-semibold text-foreground">
+                {tx("settings.apps.pluginPages", "Pages")}
+              </h3>
+              {fingerprint ? (
+                <code
+                  data-testid="plugin-package-fingerprint"
+                  title={fingerprint}
+                  className="truncate rounded-full bg-foreground/[0.06] px-2 py-0.5 font-mono text-[11px] text-muted-foreground select-all dark:bg-white/[0.08]"
+                >
+                  {fingerprint.slice(0, 12)}
+                </code>
+              ) : null}
+            </div>
+            {onAuthorizePages ? (
+              <Button
+                type="button"
+                size="sm"
+                variant={pagesAuthorized ? "outline" : "default"}
+                data-testid="plugin-pages-auth-toggle"
+                disabled={pagesBusy || (!pagesAuthorized && !fingerprint)}
+                onClick={() => {
+                  void onAuthorizePages(packageName, !pagesAuthorized, {
+                    fingerprint,
+                    views: webuiViews.map((item) => item.id),
+                    displayName: plugin.display_name,
+                  });
+                }}
+                className="h-8 rounded-full px-3 text-[12px] font-semibold"
+              >
+                {pagesBusy ? (
+                  <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
+                ) : pagesAuthorized ? (
+                  <PauseCircle className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                ) : (
+                  <PlayCircle className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                )}
+                {pagesAuthorized
+                  ? tx("settings.apps.revokePages", "Revoke pages")
+                  : tx("settings.apps.grantPages", "Allow pages")}
+              </Button>
+            ) : null}
+          </div>
+          {pagesChanged ? (
+            <p
+              data-testid="plugin-pages-changed"
+              className="border-b border-foreground/[0.055] px-4 py-2 text-[12px] font-medium text-amber-700 dark:border-white/[0.06] dark:text-amber-300"
+            >
+              {tx("settings.apps.pluginPagesChanged", "Package files changed. Review and allow pages again.")}
+            </p>
+          ) : null}
+          <ul>
+            {webuiViews.map((view) => (
+              <li
+                key={view.id}
+                className="flex items-center justify-between gap-3 border-b border-foreground/[0.055] px-4 py-2.5 last:border-b-0 dark:border-white/[0.06]"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[13px] font-medium text-foreground">
+                    {view.title}
+                  </div>
+                  <code className="font-mono text-[11.5px] text-muted-foreground">
+                    {view.id}
+                  </code>
+                </div>
+                {view.authorized && onOpenPage ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid={`dialog-open-plugin-view:${packageName}:${view.id}`}
+                    onClick={() => onOpenPage(view.id)}
+                    className="h-8 shrink-0 rounded-full px-3 text-[12px] font-semibold"
+                  >
+                    {tx("settings.apps.openPage", "Open")}
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {previewSkills.length ? (
         <section className="rounded-floating bg-muted/45 px-4 py-3.5">

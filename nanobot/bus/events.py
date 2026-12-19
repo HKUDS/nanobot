@@ -1,7 +1,7 @@
 import asyncio
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from nanobot.bus.delivery import DeliveryRequest
 
@@ -31,6 +31,32 @@ INBOUND_META_MESSAGE_SOURCE = "_webui_message_source"
 INBOUND_META_RESTART_CONTROL = "_webui_restart_control"
 
 
+@dataclass(frozen=True, slots=True)
+class DirectActorProvenance:
+    """Trusted adapter proof of a verified direct 1:1 human audience."""
+
+    transport: str
+    account_id: str = field(repr=False)
+    actor_id: str = field(repr=False)
+
+    def __post_init__(self) -> None:
+        for label, value in (
+            ("transport", self.transport),
+            ("account_id", self.account_id),
+            ("actor_id", self.actor_id),
+        ):
+            if (
+                type(value) is not str
+                or not value
+                or value != value.strip()
+                or "\0" in value
+                or any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+            ):
+                raise ValueError(
+                    f"DirectActorProvenance.{label} must be a clean non-empty string"
+                )
+
+
 @dataclass
 class InboundMessage:
     """Message received from a chat channel."""
@@ -46,8 +72,20 @@ class InboundMessage:
     require_existing_session: bool = False
     input_role: Literal["user", "system"] | None = None
     session_generation: str | None = None  # Trusted identity assigned at session admission
+    direct_actor: DirectActorProvenance | None = field(
+        default=None,
+        kw_only=True,
+        repr=False,
+    )
 
     def __post_init__(self) -> None:
+        if self.direct_actor is not None and not isinstance(
+            cast(object, self.direct_actor),
+            DirectActorProvenance,
+        ):
+            raise TypeError(
+                "InboundMessage.direct_actor must be a DirectActorProvenance or None"
+            )
         raw = self.metadata.get("message_id")
         if raw is not None and not isinstance(raw, str):
             message_id = str(raw) if isinstance(raw, int) and not isinstance(raw, bool) else None

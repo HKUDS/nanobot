@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from loguru import logger
 
+from nanobot.runtime_context import PublicTurnMessage, public_history_message
+from nanobot.session.history_visibility import is_hidden_history_message
 from nanobot.session.image_attachments import persist_user_image_blocks
 from nanobot.session.manager import Session, SessionPolicy
 from nanobot.session.message_metadata import persisted_message
@@ -178,6 +180,60 @@ def save_turn(
     )
     if summary_checkpoint is not None and boundary is not None:
         session.commit_summary_checkpoint(summary_checkpoint.summary, insert_at=boundary)
+
+
+def _public_turn_message_text(content: object) -> str:
+    if isinstance(content, str):
+        return content.strip()
+    if not isinstance(content, list):
+        return ""
+    parts: list[str] = []
+    for raw_block in cast(list[object], content):
+        if not isinstance(raw_block, dict):
+            continue
+        block = cast(dict[str, object], raw_block)
+        meta = block.get("_meta")
+        if isinstance(meta, dict) and cast(dict[str, object], meta).get("image_source"):
+            continue
+        text = block.get("text")
+        if block.get("type") == "text" and isinstance(text, str) and text.strip():
+            parts.append(text.strip())
+    return "\n".join(parts).strip()
+
+
+def extract_public_turn_messages(
+    session: Session,
+    start_index: int,
+) -> tuple[PublicTurnMessage, ...]:
+    local_start = max(0, start_index - session.message_offset)
+    items: list[PublicTurnMessage] = []
+    for index, raw in enumerate(
+        session.messages[local_start:],
+        start=session.message_offset + local_start,
+    ):
+        role = raw.get("role")
+        if (
+            role not in {"user", "assistant"}
+            or raw.get("_command")
+            or is_hidden_history_message(raw)
+            or raw.get("_recovery_interrupted")
+            or raw.get("_channel_delivery")
+        ):
+            continue
+        public = public_history_message(raw)
+        text = _public_turn_message_text(public.get("content"))
+        if not text:
+            continue
+        raw_timestamp = public.get("timestamp")
+        raw_input_id = public.get("input_id")
+        items.append({
+            "message_index": index,
+            "role": cast("Literal['user', 'assistant']", role),
+            "content": text,
+            "timestamp": raw_timestamp if isinstance(raw_timestamp, str) else None,
+            "input_id": raw_input_id if isinstance(raw_input_id, str) and raw_input_id else None,
+        })
+    return tuple(items)
 
 
 def is_historical_summary(

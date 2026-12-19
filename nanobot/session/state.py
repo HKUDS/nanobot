@@ -583,11 +583,7 @@ class SessionState:
                             raise SessionConflictError("parent session was deleted")
                     parent = Session(key=parent_key, policy=policy)
                     self._commit(parent)
-                effective = SessionPolicy(
-                    persist=parent.policy.persist and policy.persist,
-                    log_content=parent.policy.log_content and policy.log_content,
-                    disabled_tools=parent.policy.disabled_tools | policy.disabled_tools,
-                )
+                effective = parent.policy.merged(policy)
                 child = Session(key=key, policy=effective, metadata=values)
                 child.metadata[PARENT_SESSION_KEY] = parent_key
                 if content is not None:
@@ -596,7 +592,12 @@ class SessionState:
                 return child
 
             child = self._store.run_write(write)
-            if child.policy.persist and (not child.policy.log_content or child.policy.disabled_tools):
+            if child.policy.persist and (
+                not child.policy.log_content
+                or child.policy.disabled_tools
+                or child.policy.allowed_tools is not None
+                or child.policy.strict_workspace_root
+            ):
                 with self._cache_lock:
                     self._policies[key] = child.policy
             self._publish(child)

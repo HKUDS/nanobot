@@ -19,6 +19,12 @@ from nanobot.webui.gateway_tokens import GatewayTokenStore
 from nanobot.webui.ingress_policy import DEFAULT_WEBUI_INGRESS_POLICY, WebUIIngressPolicy
 from nanobot.webui.link_preview import LINK_PREVIEW_PATH, LinkPreviewHTTP
 from nanobot.webui.media_gateway import WebUIMediaGateway
+from nanobot.webui.plugin_jobs_api import WebUIPluginJobsService
+from nanobot.webui.plugin_views_api import (
+    PluginWebUIRuntimeDispatcher,
+    WebUIPluginViewsService,
+    is_plugin_view_body_path,
+)
 from nanobot.webui.session_projection import WebUISessionProjection
 from nanobot.webui.session_search import SESSION_SEARCH_PATH, SessionSearchHTTP
 from nanobot.webui.settings_services import WebUISettingsServices
@@ -34,6 +40,7 @@ if TYPE_CHECKING:
     from nanobot.bus.queue import MessageBus
     from nanobot.channels.websocket.runtime import WebSocketConfig
     from nanobot.cron.service import CronService
+    from nanobot.plugin_jobs import PluginJobService
     from nanobot.session.automation_spec import PendingAutomationLookup
     from nanobot.session.manager import SessionManager
     from nanobot.triggers.local_store import LocalTriggerStore
@@ -65,6 +72,8 @@ class GatewayServices:
     local_trigger_store: LocalTriggerStore | None
     pending_automations_for_session: PendingAutomationLookup | None
     subagent_service: SubagentService | None = None
+    plugin_views: WebUIPluginViewsService | None = None
+    plugin_jobs: WebUIPluginJobsService | None = None
     enqueue_if_idle: EnqueueIfIdle | None = None
 
     async def handle_body_request(self, request: web.BaseRequest) -> web.StreamResponse:
@@ -72,6 +81,8 @@ class GatewayServices:
             return await self.session_search.handle(request)
         if request.raw_path == LINK_PREVIEW_PATH:
             return await self.link_previews.handle(request)
+        if self.plugin_views is not None and is_plugin_view_body_path(request.raw_path):
+            return await self.plugin_views.handle_post(request)
         return await self.uploads.handle(request)
 
 
@@ -104,6 +115,8 @@ def build_gateway_services(
     request_gateway_stop: Callable[[], None] | None = None,
     discard_session: Callable[[str], Awaitable[None]] | None = None,
     subagent_service: SubagentService | None = None,
+    runtime_extensions: PluginWebUIRuntimeDispatcher | None = None,
+    plugin_jobs: PluginJobService | None = None,
     enqueue_if_idle: EnqueueIfIdle | None = None,
     logger: Any = default_logger,
 ) -> GatewayServices:
@@ -153,6 +166,13 @@ def build_gateway_services(
         logger=logger,
     )
     session_projection = WebUISessionProjection(session_manager, log=logger)
+    plugin_views = WebUIPluginViewsService(
+        settings=settings,
+        tokens=tokens,
+        ws_config=config,
+        runtime_extensions=runtime_extensions,
+    )
+    plugin_jobs_api = WebUIPluginJobsService(jobs=plugin_jobs)
     http = GatewayHTTPHandler(
         config=config,
         session_manager=session_manager,
@@ -188,6 +208,8 @@ def build_gateway_services(
         request_gateway_stop=request_gateway_stop,
         discard_session=discard_session,
         subagent_service=subagent_service,
+        plugin_views=plugin_views,
+        plugin_jobs=plugin_jobs_api,
         log=logger,
     )
     endpoint = WebUIGatewayEndpoint(config=config, http=http, tokens=tokens)
@@ -210,5 +232,7 @@ def build_gateway_services(
         local_trigger_store=local_trigger_store,
         pending_automations_for_session=pending_automations_for_session,
         subagent_service=subagent_service,
+        plugin_views=plugin_views,
+        plugin_jobs=plugin_jobs_api,
         enqueue_if_idle=enqueue_if_idle,
     )

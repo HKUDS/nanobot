@@ -57,10 +57,12 @@ if TYPE_CHECKING:
 
     from nanobot.agent.subagent import SubagentService
     from nanobot.cron.service import CronService
+    from nanobot.plugin_jobs import PluginJobService
     from nanobot.session.automation_spec import PendingAutomationLookup
     from nanobot.session.manager import SessionManager
     from nanobot.triggers.local_store import LocalTriggerStore
     from nanobot.webui.gateway_services import EnqueueIfIdle
+    from nanobot.webui.plugin_views_api import PluginWebUIRuntimeDispatcher
     from nanobot.webui.settings_apply import SettingsApplyState
 
 
@@ -135,6 +137,8 @@ class ChannelManager:
         ) = None,
         webui_discard_session: Callable[[str], Awaitable[None]] | None = None,
         webui_subagent_service: SubagentService | None = None,
+        webui_runtime_extensions: PluginWebUIRuntimeDispatcher | None = None,
+        webui_plugin_jobs: PluginJobService | None = None,
         enqueue_if_idle: EnqueueIfIdle | None = None,
         config_path: Path | None = None,
     ):
@@ -166,6 +170,8 @@ class ChannelManager:
         self._webui_request_gateway_stop = webui_request_gateway_stop
         self._webui_discard_session = webui_discard_session
         self._webui_subagent_service = webui_subagent_service
+        self._webui_runtime_extensions = webui_runtime_extensions
+        self._webui_plugin_jobs = webui_plugin_jobs
         self._enqueue_if_idle = enqueue_if_idle
         self.channels: dict[str, BaseChannel] = {}
         self._channel_owners: dict[str, str] = {}
@@ -269,6 +275,8 @@ class ChannelManager:
                 request_gateway_stop=self._webui_request_gateway_stop,
                 discard_session=self._webui_discard_session,
                 subagent_service=self._webui_subagent_service,
+                runtime_extensions=self._webui_runtime_extensions,
+                plugin_jobs=self._webui_plugin_jobs,
                 enqueue_if_idle=self._enqueue_if_idle,
                 logger=logger,
             )

@@ -19,6 +19,7 @@ from nanobot.agent.plugins import (
     AgentPlugin,
     discover_agent_plugins,
     plugin_mcp_server_name,
+    plugin_webui_view_state,
     set_agent_plugin_enabled,
 )
 from nanobot.agent.tools.mcp_metadata import MCPIcon, MCPRuntimeSnapshot, mcp_connection_target
@@ -29,7 +30,7 @@ from nanobot.config.errors import ConfigLoadError
 from nanobot.config.loader import load_config, resolve_config_env_vars, save_config
 from nanobot.config.network import NetworkConfig
 from nanobot.config.paths import get_runtime_subdir
-from nanobot.config.schema import Config, MCPServerConfig
+from nanobot.config.schema import Config, MCPServerConfig, PluginWebUIAuthorizationConfig
 from nanobot.utils.helpers import ensure_dir
 from nanobot.webui.mcp_presets import MCP_PRESETS, McpPreset, McpPresetField
 from nanobot.webui.mentions import MENTION_NAME, mention_rows
@@ -523,7 +524,13 @@ def _custom_payload(
     }
 
 
-def _agent_plugin_payload(plugin: AgentPlugin, configured: Mapping[str, MCPServerConfig]) -> dict[str, Any]:
+def _agent_plugin_payload(
+    plugin: AgentPlugin,
+    configured: Mapping[str, MCPServerConfig],
+    *,
+    webui_authorizations: Mapping[str, PluginWebUIAuthorizationConfig] | None = None,
+) -> dict[str, Any]:
+    webui_state = plugin_webui_view_state(plugin, webui_authorizations)
     return {
         "name": f"plugin-{plugin.name}",
         "mcp_server_names": [
@@ -542,6 +549,16 @@ def _agent_plugin_payload(plugin: AgentPlugin, configured: Mapping[str, MCPServe
             for skill in plugin.skills
         ],
         "plugin_servers": list(plugin.mcp_servers),
+        **(
+            {
+                "plugin_fingerprint": webui_state["fingerprint"],
+                "webui_views": webui_state["views"],
+                "webui_authorized": webui_state["authorized"],
+                "webui_fingerprint_changed": webui_state["fingerprint_changed"],
+            }
+            if webui_state["views"]
+            else {}
+        ),
         **({"version": plugin.version} if plugin.version else {}),
         "note": "",
         "install_supported": False,
@@ -591,7 +608,12 @@ def mcp_presets_payload(
     existing_names = {str(row["name"]) for row in (*preset_rows, *custom_rows)}
     managed_plugins = CliAppManager(workspace=config.workspace_path).managed_plugin_owners()
     plugin_rows: list[dict[str, Any]] = [
-        _agent_plugin_payload(plugin, config.tools.mcp_servers) | {"managed_by_cli": managed_plugins.get(plugin.root)}
+        _agent_plugin_payload(
+            plugin,
+            config.tools.mcp_servers,
+            webui_authorizations=config.plugins.webui,
+        )
+        | {"managed_by_cli": managed_plugins.get(plugin.root)}
         for plugin in discover_agent_plugins(config.workspace_path)
     ]
     # A plugin card groups its servers. Activity instead names the precise runtime

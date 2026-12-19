@@ -23,6 +23,114 @@ export interface AgentPluginSkillInfo {
   description: string;
 }
 
+export interface AgentPluginWebUIViewInfo {
+  id: string;
+  title: string;
+  authorized: boolean;
+  runtime_declared: boolean;
+  runtime_ready?: boolean;
+}
+
+export interface PluginWebUICatalogEntry {
+  plugin: string;
+  display_name: string;
+  description: string;
+  version: string;
+  logo_url?: string | null;
+  brand_color?: string | null;
+  fingerprint: string;
+  authorized: boolean;
+  fingerprint_changed: boolean;
+  runtime_ready: boolean;
+  views: AgentPluginWebUIViewInfo[];
+}
+
+export interface PluginWebUICatalogPayload {
+  plugins: PluginWebUICatalogEntry[];
+}
+
+export interface PluginWebUIDocumentPayload {
+  plugin: string;
+  display_name: string;
+  view: {
+    id: string;
+    title: string;
+  };
+  fingerprint: string;
+  authorization_epoch: string;
+  html: string;
+  runtime_declared: boolean;
+  runtime_ready: boolean;
+}
+
+export interface PluginWebUIAuthorizeResult {
+  plugin: string;
+  enabled: boolean;
+  fingerprint: string;
+  views: AgentPluginWebUIViewInfo[];
+  authorized: boolean;
+  fingerprint_changed: boolean;
+}
+
+export type PluginJobStatus =
+  | "pending_approval"
+  | "denied"
+  | "expired"
+  | "revoked"
+  | "scheduled"
+  | "dispatching"
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "interrupted";
+
+export interface PluginJobSessionOption {
+  key: string;
+  title: string;
+  workspace_label?: string;
+}
+
+export interface PluginJobRecord {
+  job_id: string;
+  plugin: string;
+  display_name: string;
+  package_fingerprint: string;
+  title: string;
+  instructions: string;
+  status: PluginJobStatus;
+  delay_seconds: number;
+  share_result: boolean;
+  approved_share_result: boolean | null;
+  requires_session: boolean;
+  created_at: number;
+  expires_at: number;
+  decided_at: number | null;
+  run_at: number | null;
+  completed_at: number | null;
+  workspace_label: string;
+  effective_workspace_label?: string;
+  allowed_tools?: string[];
+  capability_mode?: "workspace_readonly" | "reasoning_only";
+  destination_label: string;
+  target_session_key: string | null;
+  target_session_title: string | null;
+  result: string | null;
+  error_code: string | null;
+  error: string | null;
+  policy_valid: boolean;
+  policy_reason: string | null;
+}
+
+export interface PluginJobsPayload {
+  jobs: PluginJobRecord[];
+  sessions: PluginJobSessionOption[];
+}
+
+export interface PluginJobActionResult {
+  job: PluginJobRecord;
+}
+
 export type McpPresetAction = "enable" | "disable" | "remove" | "test" | "reconnect" | "sign_out" | "proxy";
 
 export interface McpPresetInfo {
@@ -40,6 +148,10 @@ export interface McpPresetInfo {
   permissions?: string[];
   plugin_skills?: AgentPluginSkillInfo[];
   plugin_servers?: string[];
+  plugin_fingerprint?: string;
+  webui_views?: AgentPluginWebUIViewInfo[];
+  webui_authorized?: boolean;
+  webui_fingerprint_changed?: boolean;
   version?: string;
   note: string;
   install_supported: boolean;

@@ -214,6 +214,8 @@ if TYPE_CHECKING:
     from nanobot.agent.subagent import SubagentService
     from nanobot.bus.queue import MessageBus
     from nanobot.channels.websocket.runtime import WebSocketConfig
+    from nanobot.webui.plugin_jobs_api import WebUIPluginJobsService
+    from nanobot.webui.plugin_views_api import WebUIPluginViewsService
     from nanobot.webui.settings_services import WebUISettingsServices
 
 _API_KEY_RE = re.compile(r"^[A-Za-z0-9_:.-]{1,128}$")
@@ -416,6 +418,8 @@ class GatewayHTTPHandler:
         ) = None,
         discard_session: Callable[[str], Awaitable[None]] | None = None,
         subagent_service: SubagentService | None = None,
+        plugin_views: WebUIPluginViewsService | None = None,
+        plugin_jobs: WebUIPluginJobsService | None = None,
         log: Any = logger,
     ) -> None:
         self.config = config
@@ -444,6 +448,8 @@ class GatewayHTTPHandler:
         self.request_gateway_stop = request_gateway_stop
         self.discard_session = discard_session
         self.subagent_service = subagent_service
+        self.plugin_views = plugin_views
+        self.plugin_jobs = plugin_jobs
         self._skill_install_lock = asyncio.Lock()
         self.automation_routes = automation_routes
         self._log = log
@@ -1682,6 +1688,20 @@ class GatewayHTTPHandler:
             return await self._handle_webui_skill_detail(request, m.group(1))
         if got == "/api/webui/sidebar-state":
             return await self._handle_webui_sidebar_state(request)
+        if self.plugin_views is not None and (
+            got == "/api/webui/plugin-views" or got.startswith("/api/webui/plugin-views/")
+        ):
+            return await self.plugin_views.dispatch_get(
+                request,
+                got,
+                check_api_token=self.check_api_token,
+            )
+        if self.plugin_jobs is not None and got == "/api/webui/plugin-jobs":
+            return await self.plugin_jobs.dispatch_get(
+                request,
+                got,
+                check_api_token=self.check_api_token,
+            )
         return None
 
     def _handle_commands(self, request: WsRequest) -> Response:
@@ -1718,6 +1738,26 @@ class GatewayHTTPHandler:
         except WorkspaceScopeError as exc:
             return MutationResult.failure(exc.status, exc.message)
         return MutationResult.success(project)
+
+    async def _handle_plugin_views_authorize(self, payload: dict[str, Any]) -> MutationResult:
+        if self.plugin_views is None:
+            return MutationResult.failure(503, "plugin page service unavailable")
+        return await self.plugin_views.mutate_authorization(payload)
+
+    async def _handle_plugin_jobs_approve(self, payload: dict[str, Any]) -> MutationResult:
+        if self.plugin_jobs is None:
+            return MutationResult.failure(503, "plugin job service unavailable")
+        return await self.plugin_jobs.mutate_approve(payload)
+
+    async def _handle_plugin_jobs_deny(self, payload: dict[str, Any]) -> MutationResult:
+        if self.plugin_jobs is None:
+            return MutationResult.failure(503, "plugin job service unavailable")
+        return await self.plugin_jobs.mutate_deny(payload)
+
+    async def _handle_plugin_jobs_cancel(self, payload: dict[str, Any]) -> MutationResult:
+        if self.plugin_jobs is None:
+            return MutationResult.failure(503, "plugin job service unavailable")
+        return await self.plugin_jobs.mutate_cancel(payload)
 
     async def _handle_workspace_directories(self, request: WsRequest) -> Response:
         if not self.check_api_token(request):
@@ -2074,6 +2114,22 @@ class GatewayHTTPHandler:
             lambda self, _conn, _hdrs, payload, _params: asyncio.to_thread(
                 self._handle_workspace_resolve_project, payload,
             ),
+        ),
+        "plugin_views.authorize": _WebUIDirectMutation(
+            "/api/webui/plugin-views/authorize",
+            lambda self, _conn, _hdrs, payload, _params: self._handle_plugin_views_authorize(payload),
+        ),
+        "plugin_jobs.approve": _WebUIDirectMutation(
+            "/api/webui/plugin-jobs/approve",
+            lambda self, _conn, _hdrs, payload, _params: self._handle_plugin_jobs_approve(payload),
+        ),
+        "plugin_jobs.deny": _WebUIDirectMutation(
+            "/api/webui/plugin-jobs/deny",
+            lambda self, _conn, _hdrs, payload, _params: self._handle_plugin_jobs_deny(payload),
+        ),
+        "plugin_jobs.cancel": _WebUIDirectMutation(
+            "/api/webui/plugin-jobs/cancel",
+            lambda self, _conn, _hdrs, payload, _params: self._handle_plugin_jobs_cancel(payload),
         ),
     }
     _STATIC_MUTATION_PATHS: ClassVar[frozenset[str]] = frozenset({

@@ -81,6 +81,24 @@ class SessionPolicy:
     persist: bool = True
     log_content: bool = True
     disabled_tools: frozenset[str] = frozenset()
+    allowed_tools: frozenset[str] | None = None
+    strict_workspace_root: bool = False
+
+    def merged(self, other: SessionPolicy) -> SessionPolicy:
+        """Intersect two policies so child or turn policies can only narrow authority."""
+        if self.allowed_tools is not None and other.allowed_tools is not None:
+            allowed: frozenset[str] | None = self.allowed_tools & other.allowed_tools
+        elif self.allowed_tools is not None:
+            allowed = self.allowed_tools
+        else:
+            allowed = other.allowed_tools
+        return SessionPolicy(
+            persist=self.persist and other.persist,
+            log_content=self.log_content and other.log_content,
+            disabled_tools=self.disabled_tools | other.disabled_tools,
+            allowed_tools=allowed,
+            strict_workspace_root=self.strict_workspace_root or other.strict_workspace_root,
+        )
 
 
 @dataclass(frozen=True)

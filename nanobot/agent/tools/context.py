@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from nanobot.agent.tools.exec_session import ExecSessionManager
     from nanobot.agent.tools.file_state import FileStates
     from nanobot.agent.tools.runtime_control import RuntimeControl
+    from nanobot.bus.events import DirectActorProvenance
     from nanobot.bus.queue import MessageBus
     from nanobot.config.schema import ProvidersConfig, ToolsConfig
     from nanobot.cron.service import CronService
@@ -35,6 +36,7 @@ class RequestContext:
     """Per-request context injected into tools at message-processing time."""
     channel: str
     chat_id: str
+    inbound_channel: str | None = field(default=None, kw_only=True)
     message_id: str | None = None
     session_key: str | None = None
     session_generation: str | None = field(default=None, kw_only=True)
@@ -53,6 +55,11 @@ class RequestContext:
     workspace_scope: WorkspaceScope | None = None
     # Check for queued input without consuming it or storing session state on a shared tool.
     inbox_empty: Callable[[], bool] | None = field(default=None, repr=False, compare=False)
+    direct_actor: DirectActorProvenance | None = field(
+        default=None,
+        kw_only=True,
+        repr=False,
+    )
 
 
 @runtime_checkable
