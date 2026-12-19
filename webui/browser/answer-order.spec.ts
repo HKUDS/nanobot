@@ -117,6 +117,8 @@ test.describe("answer order", () => {
       await expect(page.getByRole("button", { name: "Stop response" })).toBeVisible();
       await copy.click();
       await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("First answer");
+      // The reveal animation replaces its temporary spans with text nodes, clearing a selection on them.
+      await expect(row.locator("[data-stream-blur-unit]")).toHaveCount(0);
       await first.dblclick({ position: { x: 10, y: 10 } });
       expect(await page.evaluate(() => getSelection()?.toString().trim())).toBe("First");
       const addQuote = page.getByRole("button", { name: "Add quote and keep reading" });
