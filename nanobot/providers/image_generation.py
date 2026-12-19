@@ -610,6 +610,7 @@ class GeminiImageGenerationClient(ImageGenerationProvider):
     default_timeout = _GEMINI_DEFAULT_TIMEOUT_S
 
     def _default_base_url(self) -> str:
+        # Gemini image generation needs the native API, not the registry's OpenAI chat shim.
         return "https://generativelanguage.googleapis.com/v1beta"
 
     def _resolve_base_url(self, api_base: str | None) -> str:
@@ -706,6 +707,8 @@ class GeminiImageGenerationClient(ImageGenerationProvider):
         generation_config: dict[str, Any] = {"responseModalities": ["TEXT", "IMAGE"]}
         image_config = _gemini_flash_image_config(model, aspect_ratio, image_size)
         if image_config:
+            # gemini-3.1-flash-lite-image rejects these strings under responseFormat.image
+            # with INVALID_ARGUMENT, but accepts them under generationConfig.imageConfig.
             generation_config["imageConfig"] = image_config
 
         body: dict[str, Any] = {
@@ -1594,6 +1597,7 @@ async def _zhipu_images_from_payload(
     for item in _as_json_objects(payload.get("data")):
         url = item.get("url")
         if isinstance(url, str) and url:
+            # Zhipu image URLs expire after 30 days.
             images.append(await _download_image_data_url(url, proxy=proxy))
     return images
 

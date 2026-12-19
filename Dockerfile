@@ -43,6 +43,7 @@ RUN for channel in $(printf '%s' "$NANOBOT_CHANNELS" | tr ',' ' '); do \
         python -m scripts.install_channel_dependencies "$channel"; \
     done
 
+# Render's persistent disk hides any template baked into the data directory.
 COPY deploy/render-config.json ./
 
 RUN useradd -m -u 1000 -s /bin/bash nanobot && \
@@ -52,6 +53,7 @@ RUN useradd -m -u 1000 -s /bin/bash nanobot && \
 COPY deploy/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN sed -i 's/\r$//' /usr/local/bin/entrypoint.sh && chmod +x /usr/local/bin/entrypoint.sh
 
+# Render mounts the disk as root. The entrypoint needs to fix ownership before dropping privileges.
 USER root
 ENV HOME=/home/nanobot
 ENV PYTHONUNBUFFERED=1 PYTHONFAULTHANDLER=1

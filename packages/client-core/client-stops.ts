@@ -34,6 +34,7 @@ export class ClientStops {
   request(chatId: string, send: (command: "/stop") => boolean): void {
     if (this.connection.getSnapshot() !== "open" || this.pending.has(chatId) || !this.runs.getSnapshot(chatId).active) return;
     const attempt: { cancel?: Cancel } = {};
+    // A transport can report a close or terminal frame synchronously inside send().
     this.pending.set(chatId, attempt);
     try {
       if (!send("/stop") || this.pending.get(chatId) !== attempt) return;

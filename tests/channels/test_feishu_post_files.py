@@ -4,6 +4,8 @@ import json
 
 from nanobot.channels.feishu import runtime as feishu_runtime
 
+# Captured in Feishu P2P with file keys replaced. Text and a file arrive as one post,
+# with attachments in top-level files rather than in the rich-text rows.
 _POST_WITH_FILE = json.loads(
     '{"title": "",'
     ' "content": [[{"tag": "text", "text": "see attached", "style": []}]],'

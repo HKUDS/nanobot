@@ -64,6 +64,7 @@ from nanobot.utils.helpers import estimate_prompt_tokens
 
 DEFAULT_CODEX_URL = "https://chatgpt.com/backend-api/codex/responses"
 DEFAULT_OPENAI_CODEX_MODELS_URL = "https://chatgpt.com/backend-api/codex/models"
+# A pinned client version can hide newer models from the Codex catalog.
 OPENAI_CODEX_CATALOG_CLIENT_VERSION = "99.99.99"
 DEFAULT_ORIGINATOR = "nanobot"
 CODEX_STREAM_IDLE_TIMEOUT_S = 300.0
@@ -812,6 +813,7 @@ def _codex_login_required(exc: RuntimeError) -> bool:
     detail = str(exc)
     if detail == "OAuth credentials not found. Please run the login command.":
         return True
+    # oauth-cli-kit embeds refresh failures in exception text, not typed HTTP errors.
     prefix = "Token refresh failed: "
     if detail.startswith(prefix):
         status, _, body = detail[len(prefix):].partition(" ")

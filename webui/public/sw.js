@@ -108,6 +108,7 @@ function isPublicIconRequest(request, url) {
 }
 
 function publicIconResponseMayBeCached(response) {
+  // Opaque cross-origin images expose neither status nor cache headers, even on errors.
   return response.type === "opaque" || responseMayBeCached(response);
 }
 
@@ -156,6 +157,7 @@ function referencedAssetPaths(html) {
   return refs;
 }
 
+// Pruning from HTML alone can evict live lazy chunks referenced only in Vite's build graph.
 async function manifestedAssetPaths(cache) {
   const response = await cache.match(ASSET_MANIFEST_PATH);
   if (!response) return new Set();
@@ -268,10 +270,12 @@ self.addEventListener("fetch", (event) => {
     networkResponse
       .then(async (response) => {
         if (!responseMayBeCached(response)) return;
+        // respondWith() can lock this shared body as soon as the first await yields.
         const cachedResponse = response.clone();
         const cache = await caches.open(CACHE_NAME);
         await cache.put(isNavigation ? "/" : request, cachedResponse);
         if (isNavigation || path === "/") {
+          // A new build can change index.html without changing sw.js or triggering another install.
           if (await refreshAssetManifest(cache)) await pruneStaleEntries();
         }
       })

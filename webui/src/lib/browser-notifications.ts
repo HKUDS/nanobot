@@ -33,6 +33,7 @@ function bounded<T>(operation: Promise<T>, timeoutMs = TIMEOUT_MS): Promise<T> {
 }
 
 async function activeWorker(): Promise<ServiceWorker | null> {
+  // navigator.serviceWorker.ready can stay pending forever when registration is blocked.
   const registration = await bounded(navigator.serviceWorker.getRegistration());
   return registration?.active ?? null;
 }

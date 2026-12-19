@@ -177,6 +177,7 @@ class _WebUIDirectMutation:
     http_path: str | None
     dispatch: Callable[[GatewayHTTPHandler, Any, Any, dict[str, Any], MutationParams], Awaitable[MutationResult]]
 
+# The Windows registry can override .js to text/plain. Browsers then reject module scripts (#5190).
 _MIME_FIXES: dict[str, str] = {
     ".js":    "application/javascript",
     ".mjs":   "application/javascript",

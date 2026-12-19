@@ -80,6 +80,7 @@ function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentT
     const preventNativeDrag = (event: TouchEvent) => {
       if (gesture.current && suppressClick.current) event.preventDefault();
     };
+    // React's passive touchmove listener cannot cancel native scrolling once the drag starts.
     node.addEventListener("touchmove", preventNativeDrag, { passive: false });
     return () => node.removeEventListener("touchmove", preventNativeDrag);
   }, [visible]);

@@ -192,6 +192,7 @@ class _AppKit:
 
     def send(self, target: int, selector: str, *args: object,
              types: tuple[Any, ...] = (), result: Any = c.c_void_p) -> Any:
+        # On Apple Silicon, variadic arguments use a different ABI from the actual method.
         function = c.CFUNCTYPE(result, c.c_void_p, c.c_void_p, *types)(("objc_msgSend", self.objc))
         return function(target, self.selector(selector), *args)
 

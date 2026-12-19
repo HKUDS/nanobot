@@ -154,6 +154,7 @@ export class ThreadCameraController {
       return;
     }
 
+    // Native scrolling can change scrollTop before the queued scroll event reaches us.
     if (Math.abs(this.scrollDelta(viewport)) > SETTLE_DISTANCE_PX) {
       this.cancel();
       return;

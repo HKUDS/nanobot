@@ -18,6 +18,7 @@ function renderImage() {
 
 function wheel(target: Element, deltaY: number, ctrlKey = true) {
   const event = new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true });
+  // happy-dom 16's WheelEvent extends UIEvent instead of MouseEvent and drops these fields.
   Object.defineProperties(event, { ctrlKey: { value: ctrlKey }, clientX: { value: 400 }, clientY: { value: 300 } });
   return fireEvent(target, event);
 }

@@ -60,6 +60,7 @@ _PENDING_TOPICS_MAX = 256
 TelegramApplication: TypeAlias = Application[Any, Any, Any, Any, Any, Any]
 _T = TypeVar("_T")
 
+# PTB retries getUpdates timeouts silently. Even idle polls normally complete about every 10 seconds.
 POLL_STALE_SECONDS = 120.0
 POLL_WATCH_INTERVAL = 1.0
 RESTART_BACKOFF_INITIAL_SECONDS = 5.0
@@ -407,6 +408,7 @@ def _split_telegram_markdown_html_chunks(
             chunks.append((chunk, html))
             continue
 
+        # HTML tags and entities can expand a Markdown chunk past 4096 characters (#3315).
         next_limit = max(1, int(len(chunk) * max_html_len / len(html)) - 8)
         next_limit = min(next_limit, len(chunk) - 1)
         if next_limit <= 0:
@@ -519,6 +521,7 @@ class TelegramConfig(Base):
         return self
 
 
+# Telegram stops the tappable command entity at a hyphen but accepts underscores.
 _TELEGRAM_COMMAND_ALIASES = {
     "/dream_log": "/dream-log",
     "/dream_restore": "/dream-restore",
@@ -665,6 +668,7 @@ class TelegramChannel(BaseChannel):
             try:
                 await self._start_app()
             except InvalidToken:
+                # PTB's exception text can contain the bot token.
                 await self._teardown_app()
                 self._running = False
                 self.logger.error("bot token rejected by Telegram")
@@ -801,6 +805,7 @@ class TelegramChannel(BaseChannel):
         self._menu_task = asyncio.create_task(self._register_command_menus(bot))
 
     async def _register_command_menus(self, bot: Bot) -> None:
+        # setMyCommands takes only two-letter codes, so both Chinese scripts share zh.
         languages: dict[str, list[str]] = {}
         for locale in BOT_LANGUAGES:
             languages.setdefault(locale.split("-")[0], []).append(locale)
@@ -824,6 +829,7 @@ class TelegramChannel(BaseChannel):
 
     @staticmethod
     def _is_transient_startup_error(exc: Exception) -> bool:
+        # PTB wraps httpx failures. A raw OSError can mean the webhook port is already in use.
         return isinstance(exc, NetworkError | TimedOut | asyncio.TimeoutError)
 
     async def _wait_for_app(self) -> TelegramApplication | None:
@@ -870,6 +876,7 @@ class TelegramChannel(BaseChannel):
                 except Exception as e:
                     self.logger.debug("teardown step failed: {}", e)
             try:
+                # Application.shutdown() skips the HTTPX pools if initialization never finished.
                 await app.bot.shutdown()
             except Exception as e:
                 self.logger.debug("bot shutdown failed: {}", e)
@@ -965,6 +972,7 @@ class TelegramChannel(BaseChannel):
         }
         if silent:
             payload["disable_notification"] = True
+        # Bot API 10.1 sendRichMessage takes reply_parameters, not reply_to_message_id.
         if reply_params is not None:
             if hasattr(reply_params, "message_id"):
                 payload["reply_parameters"] = {
@@ -1331,6 +1339,7 @@ class TelegramChannel(BaseChannel):
                 **options,
             )
         except BadRequest as e:
+            # Plain-text fallback after a timeout could duplicate an accepted message (#3050).
             self.logger.warning("HTML parse failed, falling back to plain text: {}", e)
             try:
                 await self._call_with_retry(
@@ -1521,6 +1530,7 @@ class TelegramChannel(BaseChannel):
         stream_thread_kwargs: dict[str, int] = {}
         if message_thread_id := meta.get("message_thread_id"):
             stream_thread_kwargs["message_thread_id"] = message_thread_id
+        # Telegram supports sendRichMessageDraft only in private chats.
         rich_draft_allowed = (
             self._rich_streaming_enabled() and meta.get("is_group") is False
         )
@@ -1757,6 +1767,7 @@ class TelegramChannel(BaseChannel):
         quote = getattr(message, "quote", None)
         reply = getattr(message, "reply_to_message", None)
         external = getattr(message, "external_reply", None)
+        # PTB 22.x keeps rich quote selections and rich messages in api_kwargs, not typed fields.
         if quote:
             self.logger.debug("Telegram reply context: quote")
             text = quote.text or "\n".join(
@@ -2296,6 +2307,7 @@ class TelegramChannel(BaseChannel):
 
     @staticmethod
     def _safe_callback_data(label: str) -> str:
+        # Telegram's 64-byte callback_data limit counts UTF-8 bytes, not characters.
         encoded = label.encode("utf-8")
         if len(encoded) <= 64:
             return label

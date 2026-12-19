@@ -22,6 +22,7 @@ export function configureOpenTuiEnvironment(
 ): void {
   if (platform !== "win32") return
 
+  // Some Windows hosts fail to restore the main-screen cursor after OpenTUI's OSC 66 probe.
   environment.OPENTUI_FORCE_EXPLICIT_WIDTH ??= "false"
 }
 

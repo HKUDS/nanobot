@@ -653,6 +653,7 @@ def prepare(root: Path) -> None:
         async with ReleaseFeed(state / "feed") as feed:
             return await prepare_job(plan, feed)
     directory = asyncio.run(plan_update())
+    # Starting the update before this process exits leaves DLLs locked during Windows rollback.
     with patch("nanobot.update_jobs.subprocess.Popen") as spawn:
         start_handoff(directory, once=True)
         command = spawn.call_args.args[0]

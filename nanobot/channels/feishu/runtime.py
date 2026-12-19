@@ -77,6 +77,7 @@ def _ignore_event(_: Any) -> None:
 def _load_lark_runtime() -> tuple[Any, str, str]:
     import sys
 
+    # lark_oapi creates a loop at import. Concurrent startups could close that same loop twice.
     with _LARK_RUNTIME_LOCK:
         ws_client_already_imported = "lark_oapi.ws.client" in sys.modules
         import lark_oapi as lark
@@ -446,6 +447,7 @@ def _extract_post_attachments(
             return None
         files: list[dict[str, Any]] = []
         folders: list[str] = []
+        # Feishu posts can put only the caption in content and all attachments in files.
         for item in _as_json_list(obj.get("files")) or []:
             entry = _as_json_object(item)
             if entry is None:
@@ -508,6 +510,7 @@ def _post_registration(base_url: str, body: dict[str, str]) -> dict[str, Any]:
         headers={"Content-Type": "application/x-www-form-urlencoded"},
     )
     try:
+        # Registration polling returns authorization_pending in an HTTP 400 JSON body.
         parsed = resp.json()
         return _as_json_object(parsed) or {}
     except json.JSONDecodeError:
@@ -893,6 +896,7 @@ _NEW_SESSION_DIVIDER_CONTENT = json.dumps({
 class _FeishuStreamBuf:
     text: str = ""
     card_id: str | None = None
+    # CardKit requires strictly increasing sequence numbers across both text and settings updates.
     sequence: int = 0
     last_edit: float = 0.0
 
@@ -1289,6 +1293,7 @@ class FeishuChannel(BaseChannel):
 
     @classmethod
     def _strip_md_formatting(cls, text: str) -> str:
+        # Feishu table cells display Markdown markers literally.
         text = cls._MD_BOLD_RE.sub(r"\1", text)
         text = cls._MD_BOLD_UNDERSCORE_RE.sub(r"\1", text)
         text = cls._MD_ITALIC_RE.sub(r"\1", text)
@@ -1358,6 +1363,7 @@ class FeishuChannel(BaseChannel):
         table_count = 0
         for el in elements:
             if el.get("tag") == "table":
+                # Feishu rejects the entire card if it contains a second table (error 11310).
                 if table_count >= max_tables:
                     if current:
                         groups.append(current)
@@ -1601,6 +1607,7 @@ class FeishuChannel(BaseChannel):
     ) -> tuple[bytes | None, str | None]:
         from lark_oapi.api.im.v1 import GetMessageResourceRequest
 
+        # The download API accepts only image or file, even for voice and video messages.
         if resource_type in ("audio", "media"):
             resource_type = "file"
 
@@ -1681,6 +1688,7 @@ class FeishuChannel(BaseChannel):
                 filename = supplied_name if isinstance(supplied_name, str) and supplied_name else fallback_filename
 
             if msg_type == "audio":
+                # Feishu voice messages contain Ogg-wrapped Opus, not raw Opus packets.
                 if not any(filename.endswith(ext) for ext in (".opus", ".ogg", ".oga")):
                     filename = f"{filename}.ogg"
 
@@ -1851,6 +1859,7 @@ class FeishuChannel(BaseChannel):
         return last_message_id
 
     def _should_use_reply_in_thread(self, metadata: dict[str, Any]) -> bool:
+        # Feishu already keeps replies in the target's topic. This flag can create a new one.
         return metadata.get("chat_type", "group") == "group" and self.config.reply_to_message
 
     def _thread_reply_target(self, metadata: dict[str, Any]) -> str | None:
@@ -2028,6 +2037,7 @@ class FeishuChannel(BaseChannel):
             return False
 
     def _close_streaming_mode_sync(self, card_id: str, sequence: int) -> bool:
+        # A final text update alone leaves the chat list preview stuck on generating.
         return self._set_streaming_mode_sync(card_id, False, sequence)
 
     def _stream_update_text_with_reopen_sync(
@@ -2306,6 +2316,7 @@ class FeishuChannel(BaseChannel):
                         if ext in self._AUDIO_EXTS:
                             media_type = "audio"
                         elif ext in self._VIDEO_EXTS:
+                            # Feishu requires the message type "media" for inline video playback.
                             media_type = "media"
                         else:
                             media_type = "file"

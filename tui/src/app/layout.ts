@@ -72,6 +72,7 @@ export function createAppLayout(
   components: LayoutComponents,
   handlers: LayoutHandlers,
 ): AppLayout {
+  // Some embedded terminals paint an RGB background only under occupied cells, leaving stripes.
   renderer.setBackgroundColor(RGBA.defaultBackground())
   const shell = new BoxRenderable(renderer, {
     id: "nanobot-tui-footer",
@@ -84,6 +85,7 @@ export function createAppLayout(
     onMouseDown: (event) => {
       if (event.button !== 0) return
       if (handlers.onPrimaryMouseDown()) event.preventDefault()
+      // Differential repaints can leave selected blank cells opaque on a default background.
       if (event.target && !event.target.selectable) renderer.clearSelection()
     },
   })

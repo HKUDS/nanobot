@@ -45,6 +45,7 @@ export function useClipboardAndDrop(
   { disabled = false }: { disabled?: boolean } = {},
 ): UseClipboardAndDropApi {
   const [isDragging, setIsDragging] = useState(false);
+  // Entering a nested textarea can fire dragleave while the pointer is still inside the drop zone.
   const dragDepth = useRef(0);
 
   useEffect(() => {

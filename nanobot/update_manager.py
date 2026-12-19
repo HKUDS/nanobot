@@ -125,6 +125,7 @@ def read_manager_policy(environment: Path, manager: Literal["uv", "pipx"], expec
                                           for item in receipt.tool.requirements if item is not requirement}),
             )
         pipx = _PipxReceipt.model_validate_json(raw)
+        # pipx 1.7.1 (0.5) and 1.17.13 (0.12) agree on the receipt fields used here.
         if pipx.pipx_metadata_version not in {"0.5", "0.12"}:
             raise ValueError("Unknown pipx receipt schema")
         if canonicalize_name(pipx.main_package.package) != "nanobot-ai":

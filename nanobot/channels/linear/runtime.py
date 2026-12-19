@@ -127,6 +127,7 @@ class LinearChannel(BaseChannel):
                 self._issue_contexts.pop(msg.chat_id, None)
             if not (event.notify or self.show_compaction_notices):
                 return
+            # Posting a thought on a cached route can reactivate a completed Linear session.
             if _linear_route(msg.metadata) is None:
                 return
             await self._create_activity(
@@ -542,6 +543,7 @@ class LinearChannel(BaseChannel):
         organization_id = str(payload.get("organizationId") or "").strip()
         if organization_id and action in {"remove", "removed", "revoke", "revoked"}:
             try:
+                # webhookTimestamp dates delivery, so an old revocation can postdate a new grant.
                 created_at = datetime.fromisoformat(str(payload.get("createdAt") or ""))
                 if created_at.tzinfo is None:
                     raise ValueError("Missing timezone")

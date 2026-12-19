@@ -120,6 +120,7 @@ def _make_bot_class(channel: QQChannel) -> type[Any]:
             super().__init__(  # pyright: ignore[reportUnknownMemberType]
                 intents=intents,
                 timeout=120,
+                # botpy's default file handler fails on read-only filesystems.
                 ext_handlers=False,
             )
             self._ws_backoff: dict[int, int] = {}
@@ -192,6 +193,7 @@ def extract_quoted_content(raw: Mapping[str, Any] | None) -> str | None:
     if not isinstance(raw, Mapping):
         return None
 
+    # C2C and group events link quotes by index, not the guild-only message_reference.
     ref_idx = _flatten_scene_ext(raw.get("message_scene")).get("ref_msg_idx")
     if not ref_idx:
         return None
@@ -222,6 +224,7 @@ def _install_qq_payload_capture() -> None:
     try:
         from botpy import message as botpy_message
 
+        # botpy's slotted messages discard message_scene and msg_elements after construction.
         for message_cls in (botpy_message.C2CMessage, botpy_message.GroupMessage):
             original_init = cast("Callable[..., Any]", message_cls.__init__)
             if getattr(original_init, "_nanobot_qq_capture", False):
@@ -273,6 +276,7 @@ class QQConfig(Base):
     download_chunk_size: int = 1024 * 256
     download_max_bytes: int = 1024 * 1024 * 200
 
+    # QQ cannot edit or recall C2C/group notices, so each phase leaves a permanent message (#5784).
     show_compaction_notices: bool | None = None
 
 
@@ -297,6 +301,7 @@ class QQChannel(BaseChannel):
         self._finished: deque[tuple[str, str]] = deque(maxlen=1000)
         self._streams: dict[tuple[str, str], ReplyStream] = {}
         self._processed_ids: deque[str] = deque(maxlen=1000)
+        # QQ can deduplicate distinct replies that reuse the same msg_seq for one inbound message.
         self._msg_seq: int = 1
         self._chat_type_cache: dict[str, str] = {}
 
@@ -409,6 +414,7 @@ class QQChannel(BaseChannel):
             self.logger.warning("QQ stream unavailable before submission")
             return None
         try:
+            # botpy.request may replay a POST even if QQ already accepted the frame.
             async with self._http.post(
                 route.url, headers=headers, json=frame, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=5),
             ) as response:
@@ -679,6 +685,7 @@ class QQChannel(BaseChannel):
             self.logger.warning("outbound media download error url={} err={}", media_ref, e)
             return None, None
 
+    # QQ accepts base64 in file_data. Adding file_name turns inline images into file attachments.
     # https://github.com/tencent-connect/botpy/issues/198
     # https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/send-receive/rich-media.html
     async def _post_base64file(

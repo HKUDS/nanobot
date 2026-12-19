@@ -260,6 +260,7 @@ class XAIOAuthLoginFlow:
 
 
 def get_xai_oauth_storage_path() -> Path:
+    # Sharing Grok Build's credentials would let either client invalidate the other's refresh token.
     return get_data_dir() / "auth" / "xai.json"
 
 

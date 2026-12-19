@@ -245,6 +245,7 @@ def _build_matrix_text_content(
             "event_id": event_id,
         }
         if thread_relates_to:
+            # The outer relation targets the original event, not the thread root.
             new_content["m.relates_to"] = thread_relates_to
     elif thread_relates_to:
         content["m.relates_to"] = thread_relates_to
@@ -409,6 +410,7 @@ class MatrixChannel(BaseChannel):
         return self.client
 
     def _callback_registrar(self) -> _MatrixCallbackRegistrar:
+        # matrix-nio accepts filtered subtype and async callbacks that its annotations reject.
         return cast(_MatrixCallbackRegistrar, self._require_client())
 
     async def stop(self) -> None:
@@ -955,6 +957,7 @@ class MatrixChannel(BaseChannel):
 
     async def _on_sync_error(self, response: SyncError) -> None:
         self._log_response_error("sync", response)
+        # nio can retry sync with invalid credentials every two seconds indefinitely (#1851).
         if self._is_fatal_auth_response(response):
             self.logger.error("Authentication failed irrecoverably; stopping sync loop")
             self._running = False
@@ -964,6 +967,7 @@ class MatrixChannel(BaseChannel):
 
     async def _join_room_safe(self, room_id: str) -> bool:
         client = self._require_client()
+        # Continuwuity rejects nio's empty join body with M_BAD_JSON but accepts {}.
         method, path = Api.join(client.access_token, room_id)
         try:
             resp = cast(
@@ -984,6 +988,7 @@ class MatrixChannel(BaseChannel):
         return True
 
     async def _on_sync_invite_fallback(self, response: SyncResponse) -> None:
+        # Continuwuity can stop delivering an invite after sync advances, even if joining failed.
         if not response.rooms or not response.rooms.invite:
             return
         for room_id, invite_info in response.rooms.invite.items():
@@ -1072,6 +1077,7 @@ class MatrixChannel(BaseChannel):
         )
 
     def _is_pre_startup_event(self, event: RoomMessage) -> bool:
+        # Initial sync replays room history after restart and can trigger duplicate replies (#3553).
         ts = getattr(event, "server_timestamp", None)
         return isinstance(ts, int) and ts < self._started_at_ms
 

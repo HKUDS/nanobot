@@ -126,6 +126,7 @@ def record_image_dimensions(path: Path) -> None:
                 size = _measure(stream, info.st_size)
             except Exception:
                 return
+            # Windows lstat and fstat can disagree on ctime for the same unchanged file.
             if not size or key != _file_key(path, path.lstat()):
                 return
         index = _index_path()

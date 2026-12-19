@@ -85,10 +85,12 @@ export function installFocusModality(doc: Document = document): () => void {
 
   const setPointer = (event: Event) => {
     root.dataset.focusModality = "pointer";
+    // A tap can also dispatch a compatibility mousedown before focus is restored.
     if (event.type === "touchstart") entry.lastPointerWasTouch = true;
     else if ("pointerType" in event) entry.lastPointerWasTouch = event.pointerType === "touch";
   };
   const onKeyDown = (event: KeyboardEvent) => {
+    // Even non-navigation shortcuts can activate native :focus-visible during pointer use.
     if (isKeyboardFocusKey(event)) markKeyboardFocus(doc);
   };
 

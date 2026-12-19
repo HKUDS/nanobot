@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path"
 import type { BunPlugin } from "bun"
 import type { TargetPlan } from "./targets"
 
+// With both Linux bindings installed, Bun bundles both through resvg's generated loader.
 const resvgVersion = "2.6.2"
 const resvgSources = {
   "index.js": "b670803d88b380b0610edf743d8b74dcc132d9e2aa6aaa04cfaa06b2fcad397d",

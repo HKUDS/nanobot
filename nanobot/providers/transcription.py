@@ -39,6 +39,7 @@ def _resolve_endpoint(path: str, api_base: str | None, default_url: str) -> str:
     if not api_base:
         return default_url
     base = api_base.rstrip("/")
+    # A full transcription endpoint in api_base would otherwise get the path twice (#3637).
     return base if base.endswith(path) else f"{base}/{path}"
 
 
@@ -66,6 +67,7 @@ def _audio_format(path: Path) -> str:
 
 _MAX_RETRIES = 3
 _BACKOFF_S = (1.0, 2.0, 4.0)
+# Whisper can return transient 502/503 under load, losing the voice transcript on a single try.
 _RETRYABLE_STATUS = {408, 429, 500, 502, 503, 504}
 _RETRYABLE_EXCEPTIONS = (
     httpx.TimeoutException,

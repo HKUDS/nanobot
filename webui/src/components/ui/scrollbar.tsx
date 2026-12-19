@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, type RefObject } from "react";
 
 import { cancelLayout, scheduleLayout } from "@/lib/layout-batch";
 
+// A trackpad and a mouse can both report pointerType="mouse" despite different scrollbar settings.
 function observeNativeGutter() {
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;inset:0 auto auto -100px;visibility:hidden;pointer-events:none";
@@ -105,6 +106,7 @@ export function Scrollbar({ viewport, horizontal, compact, onInteract }: Scrollb
       return () => {
         if (resizing) {
           if (inside) {
+            // Until the shorter rail is laid out, its old height can inflate scrollHeight.
             if (parseFloat(rail.style.height) > length) measure();
             rail.style.insetInlineEnd = inset;
             rail.style.height = `${length}px`;

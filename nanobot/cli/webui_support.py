@@ -98,9 +98,11 @@ def _launch_unix_browser(url: str) -> bool:
         webbrowser.get()
     except webbrowser.Error:
         return False
+    # get() initializes BROWSER ordering but only returns the first controller.
     choices: list[str] = getattr(webbrowser, "_tryorder")
     for choice in choices:
         browser = webbrowser.get(choice)
+        # BackgroundBrowser.open inherits stderr, where a failed launcher can echo the login URL.
         if isinstance(browser, webbrowser.GenericBrowser):
             command = [browser.name, *(arg.replace("%s", url) for arg in browser.args)]
             sys.audit("webbrowser.open", url)

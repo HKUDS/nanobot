@@ -127,6 +127,7 @@ const DialogPositionedContent = React.forwardRef<
 >(({ contained, layoutAnchor, centerInLayoutAnchor, placement, overlayClassName, ...props }, ref) => {
   const inheritedAnchor = React.useContext(DialogLayoutContext);
   const positionerStyle = useDialogPosition(contained || placement === "bottom" ? null : layoutAnchor ?? inheritedAnchor, centerInLayoutAnchor);
+  // Radix checks the portal ref for exit animations. A ref on the plain wrapper would unmount the content early.
   const surfaceRef = useOverlaySurfaceRef("dialog", ref);
   const Overlay = contained ? "div" : DialogOverlay;
   return <Overlay data-dialog-backdrop {...(contained ? {} : { forceMount: true })} className={cn(contained && "absolute inset-0 z-50", overlayClassName)}>

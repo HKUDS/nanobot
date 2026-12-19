@@ -543,9 +543,11 @@ def _installer_child(directory: Path, confirmation_id: str | None = None) -> Non
         target = "nanobot-ai" + suffix + " @ " + (directory / "wheels" / app.filename).as_uri()
         env = uv_environment(tools=Path(spec.baseline.environment).parent,
                              binaries=Path(spec.uv.binaries), cache=uv_cache)
+        # Adding --no-build to the real upgrade would persist it in the user's uv tool receipt.
         arguments = [spec.uv.executable, "tool", "upgrade", "--no-config", "--offline", "--reinstall", target]
         with installation.inherit_for_exec(), data.inherit_for_exec():
             os.execve(spec.uv.executable, arguments, env)
+    # A pip subprocess could outlive this lease owner. Windows handle inheritance doesn't transfer locks.
     arguments = ["--disable-pip-version-check", "--no-input", "install",
                  "--no-index", "--no-deps", "--only-binary=:all:", "--no-compile",
                  "--force-reinstall", *wheels]

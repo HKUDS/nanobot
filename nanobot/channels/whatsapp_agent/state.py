@@ -24,6 +24,7 @@ def default_state_dir() -> Path:
 
 @dataclass
 class WhatsAppAgentState:
+    # next_offset is an opaque signed 64-bit cursor. The server rejects computed offsets.
     offset: int | None = None
     initialized: bool = False
     ignore_before: int | None = None

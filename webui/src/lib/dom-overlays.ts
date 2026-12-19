@@ -4,6 +4,7 @@ import { attachLiquidGlass } from "@/lib/liquid-glass";
 type OverlayKind = "dialog" | "overlay" | "popup";
 const surfaces = new Map<HTMLElement, OverlayKind>();
 
+// Radix can keep closed content mounted through its exit animation.
 export function useOverlaySurfaceRef<T extends HTMLElement>(
   kind: OverlayKind,
   forwardedRef?: ForwardedRef<T>,

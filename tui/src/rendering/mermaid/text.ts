@@ -13,6 +13,7 @@ export function shapeDiagramText(fonts: DiagramFonts, text: string, size: number
     if (!face.hasGlyphForCodePoint(char.codePointAt(0)!)) throw new Error("Diagram font missing glyph")
   }
   const run = face.layout(text)
+  // Pele passes the original size for sub/sup (mask 24), but its SVG already uses the reduced size.
   const scale = (style & 24 ? size / SMALLER_RATIO : size) / face.unitsPerEm
   return { run, face, scale, width: run.positions.reduce((width, position) => width + position.xAdvance, 0) * scale }
 }

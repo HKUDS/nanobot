@@ -47,6 +47,7 @@ _ANYSEARCH_SEARCH_API_URL = "https://api.anysearch.com/v1/search"
 _DEEPSEEK_SEARCH_API_URL = "https://api.deepseek.com/v1/tools/search"
 _DEEPSEEK_MAX_QUERY_CHARS = 128
 _DEEPSEEK_MAX_RESULTS = 50
+# DeepSeek summaries have reached ~4,500 characters despite the documented 600–800.
 _DEEPSEEK_MAX_SUMMARY_CHARS = 500
 _DEEPSEEK_ERROR_DETAIL_MAX_CHARS = 300
 _DEEPSEEK_RETRY_DELAY_S = 1.0
@@ -140,6 +141,7 @@ def _url_carries_credentials(url: str) -> bool:
         return True
     if parsed.username is not None or parsed.password is not None:
         return True
+    # Some servers also split on semicolons, so a credential can hide inside a parsed value.
     query = parsed.query.replace(";", "&")
     for name, _value in parse_qsl(query, keep_blank_values=True):
         lowered = name.strip().lower()
@@ -1137,6 +1139,7 @@ class WebFetchTool(Tool):
                 _redact_url_for_log(url),
             )
             return None
+        # OAuth fragments can contain tokens that must not become part of the extractor URL.
         forwarded_url = url.split("#", 1)[0]
         try:
             headers = {"Accept": "application/json", "User-Agent": self.user_agent}

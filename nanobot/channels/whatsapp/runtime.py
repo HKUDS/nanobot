@@ -70,6 +70,7 @@ _LEGACY_BRIDGE_CONFIG_FIELDS = ("bridgeUrl", "bridgeToken", "bridge_url", "bridg
 _REMOTE_MEDIA_MAX_BYTES = 32 * 1024 * 1024
 _REMOTE_MEDIA_MAX_REDIRECTS = 5
 _REMOTE_MEDIA_TIMEOUT_SECONDS = 120.0
+# WhatsApp accepts Ogg only with mono Opus, which the MIME type alone cannot establish.
 _DIRECT_AUDIO_MIMETYPES = {"audio/aac", "audio/amr", "audio/mp4", "audio/mpeg"}
 _MIMETYPE_ALIASES = {
     "audio/x-hx-aac-adts": "audio/aac",
@@ -718,6 +719,7 @@ class WhatsAppChannel(BaseChannel):
         if chat_jid == "status@broadcast":
             return
 
+        # Neonize's MessageInfo.Timestamp is in Unix milliseconds.
         timestamp = float(_safe_attr(info, "Timestamp", 0) or 0) / 1000
         if self._started_at and timestamp and timestamp < self._started_at:
             return

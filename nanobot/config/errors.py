@@ -33,6 +33,7 @@ class ConfigIssue:
     def location(self) -> str:
         if not self.path:
             return "<root>"
+        # Pydantic locations can include arbitrary mapping keys, even URLs with credentials.
         return ".".join(_display_location_part(part) for part in self.path)
 
 
@@ -85,6 +86,7 @@ def _friendly_validation_message(message: str, code: str) -> str:
         return "Unknown setting."
     if code == "missing":
         return "This setting is required."
+    # include_input=False doesn't redact a value interpolated into a validator's message.
     if code in {"assertion_error", "value_error"}:
         return "Value does not satisfy this setting's requirements."
     if message.startswith("Value error, "):

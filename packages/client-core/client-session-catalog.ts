@@ -108,6 +108,7 @@ export class ClientSessionCatalog<Result extends DeleteResult> {
   private updateDemand(first: boolean) {
     const full = [...this.views].some(view => view.includeArchived);
     if (!first && full === this.full) return;
+    // Separate active and archived reads can miss a session moved between the two requests.
     this.full = full;
     this.request = undefined;
     void this.refresh();

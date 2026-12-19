@@ -57,6 +57,7 @@
       html.window-controls-left :is(.startup-topbar, [data-workspace-topbar]) {
         padding-left: 76px;
       }
+      /* GTK can place caption buttons on both physical edges, independent of text direction. */
       html.window-controls-overlay :is(.startup-topbar, [data-workspace-topbar]) {
         padding-left: var(--window-controls-left, 16px);
         padding-right: var(--window-controls-right, 16px);
@@ -66,6 +67,9 @@
         margin-top: var(--window-controls-top, 0px);
       }
 
+      /* iOS standalone scroll-edge blur (#5772). WebKit's edge sampler skips transparent
+         backgrounds and strips ≤10px tall. Empty text clips the paint without hiding the color.
+         https://github.com/WebKit/WebKit/blob/d620932d8ce37cf83f60d5c50dace2d50fed4f80/Source/WebCore/page/LocalFrameView.cpp#L2088 */
       .pwa-status-bar-surface { display: none; }
       @supports (-webkit-touch-callout: none) and (background-clip: text) {
         @media (display-mode: standalone) {

@@ -463,6 +463,7 @@ test("touch pulls handle partial ready, armed hold, multi-touch cancellation, an
         type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }],
       });
       await touch("touchStart");
+      // A rightward swipe can trigger Chromium's native back gesture.
       await touch("touchMove", 210, 60);
       await touch("touchEnd");
       expect(await displacement(body)).toBe(0);

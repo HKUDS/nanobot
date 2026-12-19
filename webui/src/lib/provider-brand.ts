@@ -39,6 +39,7 @@ export function faviconUrls(domain: string): string[] {
   ];
 }
 
+// Many sites serve favicons with Cross-Origin-Resource-Policy: same-origin.
 export function browserSafeFaviconUrls(domain: string): string[] {
   const faviconDomain = faviconDomainFromValue(domain);
   return [

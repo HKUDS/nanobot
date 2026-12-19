@@ -25,6 +25,7 @@ def _clear_current_line(console: Console) -> None:
 
 
 def _make_console() -> Console:
+    # Forcing Rich terminal mode leaks spinner frames and cursor escapes into piped output.
     return Console(file=sys.stdout, force_terminal=sys.stdout.isatty())
 
 

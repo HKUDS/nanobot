@@ -247,6 +247,7 @@ function tokenizeTexMathText(effects: Effects, ok: State, nok: State): State {
       return between;
     }
 
+    // A TeX command can immediately follow the opener. Micromark rejects empty data tokens.
     effects.enter("mathTextData");
     effects.consume(code);
     return data;
@@ -382,6 +383,7 @@ function tokenizeMathFlow(
     return factorySpace(effects, afterClose, "whitespace")(code);
   }
 
+  // Micromark flow constructs must end at EOL or EOF, even with Remend's synthetic link suffixes.
   function afterClose(code: Code): State | undefined {
     return code === null || isLineEnding(code) ? ok(code) : nok(code);
   }

@@ -22,6 +22,7 @@ class BinaryHTTPBridge:
                 connection.request_started()
             return await handler(request)
 
+        # aiohttp's default decompression can deliver more bytes than Content-Length reserves.
         self.http_server = web.Server(request_started, auto_decompress=False, keepalive_timeout=5)
         self.pending_connections: set[_BridgeConnection] = set()
 
@@ -65,6 +66,7 @@ class _BridgeConnection(ServerConnection):
             self._bridge.pending_connections.discard(self)
             if self._prefix_timeout is not None:
                 self._prefix_timeout.cancel()
+            # The websockets handshake parser rejects POST before process_request runs.
             if data.startswith(b"GET "):
                 super().connection_made(self.transport)
             else:

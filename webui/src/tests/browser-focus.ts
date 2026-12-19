@@ -1,5 +1,7 @@
 import { vi } from "vitest";
 
+// happy-dom 16 gives native controls tabIndex -1 and treats FILTER_SKIP as FILTER_REJECT,
+// hiding nested inputs and buttons from Radix's autofocus traversal.
 export function mockBrowserFocus() {
   const tabIndex = vi.spyOn(HTMLElement.prototype, "tabIndex", "get")
     .mockImplementation(function (this: HTMLElement) {

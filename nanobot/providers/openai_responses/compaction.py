@@ -17,6 +17,7 @@ def split_compaction_input(
         if item.get("type") == "function_call_output" and isinstance(item.get("call_id"), str)
     }
     history: list[dict[str, Any]] = []
+    # Compaction rejects unanswered calls, but generation still needs them before their outputs.
     pending_calls: list[dict[str, Any]] = []
     for item in history_items:
         if item.get("type") == "function_call" and item.get("call_id") in pending_ids:

@@ -180,6 +180,7 @@ if (process.platform !== "win32") {
       output += decoder.decode()
     })()
 
+    // OpenTUI imports can exceed 250 ms on Intel runners. Alternate-screen setup follows signal registration.
     await waitUntil(() => output.includes("\x1b[?1049h"), 5_000)
     child.kill("SIGTERM")
     const exitCode = await child.exited

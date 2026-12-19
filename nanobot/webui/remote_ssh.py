@@ -140,6 +140,7 @@ async def run_check(
                     await stop_process(process)
                 if process.returncode == 0:
                     break
+                # Windows sshd can report a missing command as exit 1 after an arbitrary login banner.
                 diagnostic = b"\n".join(stderr.splitlines()[-2:])
                 if not sudo and (process.returncode in {49, 127, 9009} or (
                     process.returncode == 1 and (
@@ -355,6 +356,7 @@ def _listen(local_port: int, excluded_ports: set[int]) -> socket.socket:
         for _ in range(128):
             listener = socket.socket()
             try:
+                # On Windows SO_REUSEADDR can bind over another process's active listener.
                 if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
                     listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
                 else:

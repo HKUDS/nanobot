@@ -942,6 +942,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       openingMessagesRef.current = null;
       const frameHeight = viewportFrameRef.current?.clientHeight ?? 0;
       const scrollHeight = scrollRef.current?.clientHeight ?? 0;
+      // During the welcome-to-thread transition the grid can briefly size the scrollport to the entire transcript.
       if (frameHeight > 0 && scrollHeight > frameHeight) {
         finishOpeningAfterLayoutRef.current = true;
       } else {
@@ -1271,6 +1272,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         deps.reattachToLatest();
         return;
       }
+      // At the upper limit, including on a page too short to scroll, backward input emits no scroll event.
       if (direction === "backward" && canLoadAtTop()) {
         deps.loadEarlierMessages();
         return;
@@ -1400,6 +1402,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     };
     const observeHistoryTouchTarget = (target: Node) => {
       if (target === el) return;
+      // Touch events still target the original node after React detaches it, bypassing viewport listeners.
       const detached = (handler: (event: TouchEvent) => void) => (event: Event) => {
         if (historyTouchRef.current?.target === target && !event.composedPath().includes(el)) handler(event as TouchEvent);
       };

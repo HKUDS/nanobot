@@ -10,6 +10,7 @@ import { prefetchInitialBootstrap } from "./lib/bootstrap-prefetch";
 import { installFocusModality } from "./lib/focus-modality";
 import { initializePairReturn } from "./lib/remote-pair-return";
 
+// Browsers expose crypto but not randomUUID on plain HTTP LAN origins, unlike localhost.
 if (typeof globalThis.crypto !== "undefined" && !("randomUUID" in globalThis.crypto)) {
   Object.defineProperty(globalThis.crypto, "randomUUID", {
     value: () =>

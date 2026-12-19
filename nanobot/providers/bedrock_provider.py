@@ -32,6 +32,7 @@ from nanobot.providers.request_body import merge_request_body
 _IMAGE_DATA_URL = re.compile(r"^data:image/([a-zA-Z0-9.+-]+);base64,(.*)$", re.DOTALL)
 _TEXT_BLOCK_TYPES = {"text", "input_text", "output_text"}
 _NOOP_TOOL_NAME = "nanobot_noop"
+# These models share a limit of four explicit cache points across tools, system and messages.
 # https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html
 _CACHE_POINT_MODELS = {
     "claude-opus-4-1-20250805-v1:0", "claude-sonnet-4-5-20250929-v1:0",

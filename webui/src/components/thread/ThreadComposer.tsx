@@ -916,6 +916,7 @@ export const ThreadComposer = memo(function ThreadComposer({
   ]);
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    // WebKit can fire compositionend before the IME's Enter, leaving only keyCode 229.
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || mentionInput.isComposing) return;
     mentionInput.onKeyDown(e);
     if (e.defaultPrevented || onPaletteKeyDown(e)) return;

@@ -160,6 +160,7 @@ class RotatingTextOutput(io.TextIOBase):
                 try:
                     self._path.replace(self._backup_path(1))
                 except PermissionError:
+                    # A Windows `gateway logs --follow` reader can prevent renaming the live file.
                     shutil.copyfile(self._path, self._backup_path(1))
                     self._path.open("wb").close()
             self._size = 0

@@ -100,6 +100,7 @@ class ToolCallRequest:
     function_provider_specific_fields: dict[str, Any] | None = None
 
     def has_valid_name(self) -> bool:
+        # Gateways can emit null names. Persisting one makes Anthropic reject every replay.
         runtime_name = cast(object, self.name)
         return isinstance(runtime_name, str) and bool(runtime_name)
 
@@ -330,6 +331,7 @@ class LLMResponse:
     def should_execute_tools(self) -> bool:
         if not self.has_tool_calls:
             return False
+        # Gateways can attach tool calls even to refusal, content_filter or error responses (#3220).
         return self.finish_reason in ("tool_calls", "function_call", "stop")
 
 
@@ -915,6 +917,7 @@ class LLMProvider(ABC):
             recovered["role"] = "user"
             merged.append(recovered)
 
+        # GLM rejects a system prompt followed directly by a bare assistant turn (error 1214).
         for i, msg in enumerate(merged):
             if msg.get("role") != "system":
                 if msg.get("role") == "assistant" and not msg.get("tool_calls"):

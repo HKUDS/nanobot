@@ -337,6 +337,7 @@ function remarkSafeHtmlSubset() {
 const remarkClosedMermaidFences: Plugin<[], Root> = function () {
   const data = this.data();
   (data.fromMarkdownExtensions ??= []).push({ enter: {
+    // CommonMark also emits a code node for an unclosed fence at EOF.
     codeFencedFenceSequence() {
       const code = this.stack.at(-2);
       if (code?.type === "code" && code.lang?.toLowerCase() === "mermaid") {
@@ -371,6 +372,7 @@ function loadMathPlugin(): Promise<MathPlugin> {
   });
 }
 
+// Remend mistakes comparisons like j<i for incomplete HTML and truncates the rest of the formula.
 const REMEND_OPTIONS = { htmlTags: false } as const;
 const DIRECT_LINKS = { enabled: false } as const;
 const SAFE_MARKDOWN_PROTOCOL = /^(https?|ircs?|mailto|xmpp)$/i;

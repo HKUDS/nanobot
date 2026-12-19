@@ -199,6 +199,7 @@ export function ReadingSettings({ preferences, onChange }: {
   const commitDraft = (keepHintOpen = true) => {
     if (!custom) return true;
     const value = draft.trim() ? Number(draft) : preferences.customReadingTextSize;
+    // Native number inputs expose unfinished values such as "-" as an empty string.
     if (inputRef.current?.validity.badInput || !Number.isInteger(value) || value < MIN_READING_SIZE || value > MAX_READING_SIZE) {
       setShowError(true);
       setErrorCount((count) => count + 1);

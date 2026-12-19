@@ -69,6 +69,7 @@ class FeishuWsRunner:
         try:
             import lark_oapi.ws.client as lark_ws_client
 
+            # All SDK clients share this module global, even across different bot instances.
             lark_ws_client.loop = loop
             self._loop = loop
             self._ready.set()
@@ -90,6 +91,8 @@ class FeishuWsRunner:
             auto_reconnect=client._auto_reconnect,
         )
 
+        # The SDK discards the task handle. Closing with recv() pending makes it treat
+        # even a normal close (1000) as an error and reconnect during shutdown.
         async def tracked_receive_loop() -> None:
             if stop_event.is_set():
                 return
@@ -110,6 +113,8 @@ class FeishuWsRunner:
         runtime = self._clients.pop(key, None)
         if runtime is None:
             return
+        # lark.ws.Client exposes no public stop method.
+        # https://github.com/larksuite/oapi-sdk-python/blob/v2_main/lark_oapi/ws/client.py#L86
         runtime.stop_event.set()
         runtime.client._auto_reconnect = False
         try:

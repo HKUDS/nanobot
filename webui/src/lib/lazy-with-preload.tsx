@@ -54,6 +54,7 @@ function createPreloadableLazy<T extends AnyComponent>(
     if (resolved) return resolved;
     if (failed && !resetScheduled) {
       resetScheduled = true;
+      // Replacing Lazy before React's error-recovery pass can retry the import before the boundary commits.
       queueMicrotask(() => {
         setTimeout(resetIfFailed, 0);
       });

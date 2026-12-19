@@ -15,8 +15,10 @@ export function canvasTextMeasurer(fonts: DiagramInput["fonts"]): {
       if (!Number.isFinite(size) || size <= 0 || size > 200 || (style & ~63) !== 0) {
         throw new DiagramImageError("unsupported");
       }
+      // Pele 1.9 passes the unscaled size for subscript (8) and superscript (16).
       const effectiveSize = style & (8 | 16) ? size / 1.2 : size;
       const font = `${style & 2 ? "italic " : ""}${style & 1 ? "bold " : ""}${effectiveSize}px ${style & 4 ? fonts.mono : fonts.sans}`;
+      // An invalid canvas font silently leaves the previous measurement's font in effect.
       canvas.font = "1px serif";
       canvas.font = font;
       if (canvas.font === "1px serif") throw new DiagramImageError("capability");

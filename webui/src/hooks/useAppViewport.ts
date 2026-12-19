@@ -11,8 +11,10 @@ export function useAppViewport() {
     const viewportStyle = document.documentElement.style;
 
     const update = () => {
+      // Pinch zoom shrinks the visual viewport without changing the layout viewport.
       if (viewport.scale !== 1) return;
       viewportStyle.setProperty("--app-viewport-height", `${viewport.height}px`);
+      // WebKit can report a negative offset after rotating a PWA with an input focused.
       viewportStyle.setProperty("--app-viewport-top", `${Math.max(0, viewport.offsetTop)}px`);
       root.classList.add("visual-viewport");
       root.classList.toggle("short-visual-viewport", viewport.height < 240);

@@ -72,6 +72,7 @@ interface ActivityPreviewItem {
 }
 
 const ACTIVITY_PREVIEW_LINES = 4
+// OpenTUI paints at 30 FPS. Re-parsing the full Markdown buffer per token costs quadratic time.
 const STREAM_FLUSH_MS = 32
 const CODE_RAIL_INDENT = 2
 
@@ -213,6 +214,7 @@ export class Transcript {
         ? parseColor(theme.userBackground)
         : RGBA.defaultBackground()
     }
+    // An in-flight Markdown frame can still dereference the previous native style after a theme change.
     void this.renderer.idle().catch(() => {}).finally(() => previousSyntax.destroy())
   }
 

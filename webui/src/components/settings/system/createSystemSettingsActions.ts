@@ -356,6 +356,7 @@ export function createSystemSettingsActions({
     const authorizationUrl = flow.authorization_url;
     if (!authorizationUrl) return;
     const popup = mcpOAuthPopupRef.current;
+    // An OAuth page's Cross-Origin-Opener-Policy can make popup.closed true while the page is still open.
     if (popup && mcpOAuthNavigatedUrlRef.current === authorizationUrl) return;
     try {
       if (popup && !popup.closed) {

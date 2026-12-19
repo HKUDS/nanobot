@@ -444,6 +444,7 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
             logger.info("Gateway shutdown requested by local CLI")
             shutdown_event.set()
         finally:
+            # Cancelling to_thread leaves the native wait alive and blocks executor shutdown.
             signal.signal()
             await waiter
 
@@ -639,6 +640,7 @@ class GatewayClientLease:
             )
 
     def begin_orphan_shutdown(self) -> bool:
+        # Explicit stop holds the transition lock while it waits for this gateway to exit.
         try:
             transition = self.transition_lock.acquire(timeout=0)
         except Timeout:

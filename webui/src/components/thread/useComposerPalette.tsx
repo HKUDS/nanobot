@@ -26,6 +26,7 @@ function visualViewportBounds(): { top: number; bottom: number; height: number }
 }
 
 function getVisibleBounds(el: HTMLElement): { top: number; bottom: number } {
+  // The fitted root already accounts for WebKit's keyboard pan, but fitting stops during pinch zoom.
   const fittedRoot = window.visualViewport?.scale === 1
     ? el.closest("#root.visual-viewport")
     : null;

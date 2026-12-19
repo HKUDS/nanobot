@@ -757,6 +757,7 @@ async def test_activity_batch_cancellation_limits_and_fault_isolation(
     metadata = await history.metadata(chat, {"webui_turn_id": "turn-encoding"})
     connection = _RecordingConnection()
     channel._attach(cast(Any, connection), chat)
+    # Python accepts a lone surrogate in JSON, but UTF-8 encoding fails on the resulting string.
     arguments = json.loads('{"query":"\\ud800"}')
     messages = [
         OutboundMessage("websocket", chat, "first", metadata=metadata, event=ProgressEvent(content="first")),

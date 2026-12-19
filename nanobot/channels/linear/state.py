@@ -48,6 +48,7 @@ class LinearStateStore:
 
     @contextmanager
     def _connect(self) -> Generator[sqlite3.Connection, None, None]:
+        # sqlite3's own context manager ends the transaction but leaves the connection open.
         with closing(sqlite3.connect(self.path, timeout=10)) as connection:
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA journal_mode=WAL")

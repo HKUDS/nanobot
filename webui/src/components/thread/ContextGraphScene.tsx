@@ -146,6 +146,7 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("resize", schedule);
     const intersection = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((entries) => {
+      // Drawer entry can batch offscreen and onscreen records in one observer callback.
       const entry = entries[entries.length - 1];
       clock.current.visible = entry.isIntersecting;
       if (entry.isIntersecting) { clock.current.previous = 0; schedule(); }
@@ -286,6 +287,7 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
           return;
         }
       } else if (e.button !== 0 || !e.isPrimary) return;
+      // A compatibility mouse event after touch can move focus and dismiss the popover.
       e.preventDefault();
       interacted.current = true;
       const path = nodeAt(e.clientX, e.clientY, e.pointerType === "mouse" ? 12 : 22);

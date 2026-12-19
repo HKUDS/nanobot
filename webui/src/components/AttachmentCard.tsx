@@ -59,6 +59,7 @@ export function AttachmentCard({ name, description, children, action, buttonId, 
           </PopoverTrigger>
           <PopoverContent side="top" aria-label={name}
             onOpenAutoFocus={(event) => event.preventDefault()}
+            // Radix's deferred focus restoration can undo the next Tab when focus never left the trigger.
             onCloseAutoFocus={(event) => event.preventDefault()}
             className="w-max max-w-[min(20rem,calc(100vw-2rem))] break-words px-3 py-1.5 text-caption">
             {details}

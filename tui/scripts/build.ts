@@ -12,6 +12,7 @@ await mkdir(outputDir, { recursive: true })
 const result = await Bun.build({
   entrypoints: [join(import.meta.dir, "..", "src", "index.ts")],
   define: { NANOBOT_COMPILED: "true" },
+  // Bun retains the JS in standalone binaries, so bytecode adds about 22 MiB on x64.
   bytecode: false,
   format: "esm",
   plugins: [await targetBindings(plan, root)],

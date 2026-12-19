@@ -345,6 +345,7 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, side = 
     </span>
   ) : children;
 
+  // Radix's pointer grace area can block adjacent triggers while the pointer crosses between hints.
   return (
     <Tooltip open={visible} onOpenChange={handleOpenChange} disableHoverableContent>
       <TooltipTrigger asChild ref={setTriggerNode}

@@ -167,6 +167,7 @@ class NanobotDingTalkHandler(_CallbackHandlerBase):
                     if not isinstance(item_value, dict):
                         continue
                     item = cast(dict[str, Any], item_value)
+                    # One richText item can carry both text and a downloadCode (#4497).
                     t = cast(str, item.get("text", "")).strip()
                     if t:
                         fmt = item.get("type", "")
@@ -226,6 +227,7 @@ class NanobotDingTalkHandler(_CallbackHandlerBase):
 
         except Exception:
             self.channel.logger.exception("Error processing message")
+            # DingTalk redelivers the callback on a non-OK acknowledgement.
             return AckMessage.STATUS_OK, "Error"
 
 
@@ -335,6 +337,7 @@ class DingTalkChannel(BaseChannel):
         if start_task and start_task is not asyncio.current_task() and not start_task.done():
             start_task.cancel()
             await asyncio.sleep(0)
+            # The DingTalk stream SDK can swallow the first cancellation.
             if not start_task.done():
                 start_task.cancel()
             with suppress(asyncio.CancelledError):
@@ -700,6 +703,7 @@ class DingTalkChannel(BaseChannel):
                 token,
                 chat_id,
                 "sampleImageMsg",
+                # Despite the field name, sampleImageMsg accepts an uploaded media_id here.
                 {"photoURL": media_id},
             )
             if ok:
@@ -731,6 +735,7 @@ class DingTalkChannel(BaseChannel):
                 else ""
             )
             if msg.chat_id.startswith("group:") and safe_sender_name:
+                # DingTalk markdown displays the @name but does not notify the user.
                 content = f"# @{safe_sender_name}\n\n{content}"
             if not await self._send_markdown_text(token, msg.chat_id, content):
                 raise RuntimeError("DingTalk text message was not delivered")

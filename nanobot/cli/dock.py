@@ -43,6 +43,7 @@ def _private_directory(path: Path) -> None:
 
 
 def _directory(instance: Path, url: str) -> Path:
+    # TMPDIR alone can exhaust the 104-byte sun_path buffer on macOS.
     root = Path("/tmp") / f"nanobot-dock-{os.getuid()}"
     _private_directory(root)
     origin = urlsplit(url)._replace(query="", fragment="").geturl()

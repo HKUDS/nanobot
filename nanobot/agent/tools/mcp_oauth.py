@@ -579,6 +579,8 @@ def _oauth_error_code(response: httpx.Response) -> str | None:
     return error if isinstance(error, str) else None
 
 
+# Older SDKs could guess the token endpoint before discovery or reopen the browser on 401
+# despite a stored refresh token (modelcontextprotocol/python-sdk#3328).
 class _RefreshingOAuthClientProvider(OAuthClientProvider):
     def __init__(
         self,

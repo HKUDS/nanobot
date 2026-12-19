@@ -258,6 +258,7 @@ class LinearClient:
                 raise LinearApiError(
                     f"Linear authorization revocation failed: {exc}", retryable=True
                 ) from exc
+            # Linear can return 400 or 401 when the token is already unusable.
             if response.status_code not in {200, 400, 401}:
                 raise LinearApiError(
                     f"Linear authorization revocation failed with HTTP {response.status_code}",

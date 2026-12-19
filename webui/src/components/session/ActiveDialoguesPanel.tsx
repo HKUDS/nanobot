@@ -1217,6 +1217,7 @@ function Panel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSes
     )}
   </button>;
 
+  // WebKit can skip the desktop popover's actions without explicit tab stops.
   const list = <PanelList controls={controls} items={items} activeKey={activeKey} visibleKeys={visibleKeys} mobile={mobile}
     mobileGroupId={mobileGroupId} onSelectMobileGroup={setMobileGroupId} tabIndex={mobile ? undefined : 0}
     onSelectSession={key => { setOpen(false); onSelectSession(key); }}

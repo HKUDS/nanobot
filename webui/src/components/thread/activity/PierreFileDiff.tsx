@@ -109,6 +109,7 @@ function PierreFileDiffView({
   const options = useMemo<FileDiffOptions<undefined, undefined>>(() => ({
     theme: THEME, themeType: theme, preferredHighlighter: "highlights", diffStyle: "unified", diffIndicators: "classic",
     disableFileHeader: true, lineDiffType: "word",
+    // Function separators disable Pierre's incremental row updates and destroy native selections.
     hunkSeparators: "line-info",
     onPostRender: (node, _instance, phase) => {
       if (phase === "unmount") return;

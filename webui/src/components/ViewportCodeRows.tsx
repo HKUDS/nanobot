@@ -40,6 +40,7 @@ export function ViewportCodeRows({ lines }: { lines: CodeLine[] }) {
     if (!root || typeof IntersectionObserver === "undefined") return;
     const intersecting = new Set<number>();
     const update = () => {
+      // Replacing token spans can collapse a live selection even when the text is identical.
       const selection = document.getSelection();
       if (selection && !selection.isCollapsed && selection.rangeCount
         && selection.getRangeAt(0).intersectsNode(root)) return;

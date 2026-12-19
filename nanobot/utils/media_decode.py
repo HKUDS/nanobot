@@ -9,6 +9,7 @@ from nanobot.utils.helpers import safe_filename
 
 DEFAULT_MAX_BYTES = 10 * 1024 * 1024
 
+# On macOS mimetypes can suggest .weba or .oga, which some transcription APIs reject.
 _MIME_EXTENSION_OVERRIDES = {
     "application/ogg": ".ogg",
     "audio/ogg": ".ogg",

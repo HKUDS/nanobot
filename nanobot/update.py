@@ -189,6 +189,7 @@ def _release_windows_launchers() -> Generator[None]:
         if sys.platform == "win32":
             import gc
 
+            # Metadata discovery can leave the launcher's embedded ZIP open on Windows.
             importlib.invalidate_caches()
             MetadataPathFinder().invalidate_caches()
             gc.collect()
@@ -296,6 +297,7 @@ def update_installation(
                 _mark_installing()
                 _install([target], upgrade=True)
                 if repairing or (editable and _is_editable()):
+                    # An interrupted install can leave matching version metadata but missing files.
                     _install(["--force-reinstall", "--no-deps", target])
                 source = "pypi"
             output("Verifying the installed version…")

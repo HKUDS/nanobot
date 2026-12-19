@@ -558,6 +558,7 @@ class WebSocketChannel(BaseChannel):
         try:
             return bool(sock.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN))
         except OSError as exc:
+            # macOS/BSD can reject SO_ACCEPTCONN with ENOPROTOOPT even on a healthy listener.
             if exc.errno in (errno.ENOPROTOOPT, errno.EOPNOTSUPP):
                 return True
             raise
@@ -721,6 +722,7 @@ class WebSocketChannel(BaseChannel):
                     else:
                         bind: dict[str, Any] = {"host": self.config.host, "port": self.config.port}
                         if self._listener_socket is not None:
+                            # asyncio takes ownership and closes this socket on shutdown.
                             listener = self._listener_socket.dup()
                             bind = {"sock": listener}
                         server = await serve(

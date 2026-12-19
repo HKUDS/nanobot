@@ -80,8 +80,11 @@ class SlackConfig(Base):
 
 
 SLACK_MAX_MESSAGE_LEN = 39_000
+# Slack displays blocks instead of the fallback text, and caps each section at 3,000 characters.
 SLACK_SECTION_TEXT_MAX_LEN = 3_000
 SLACK_DOWNLOAD_TIMEOUT = 30.0
+# slack_sdk.socket_mode.websockets.SocketModeClient.connect doesn't forward HTTP(S)_PROXY
+# to websockets.connect, so auth_test can succeed while the WSS handshake stalls.
 SLACK_SOCKET_CONNECT_TIMEOUT_S = 45.0
 _HTML_DOWNLOAD_PREFIXES = (b"<!doctype html", b"<html")
 
@@ -425,6 +428,7 @@ class SlackChannel(BaseChannel):
         chat_id = event.get("channel")
 
         subtype = event.get("subtype")
+        # Slack gives ordinary user messages with attachments the file_share subtype.
         if subtype and subtype != "file_share":
             return
         if self._bot_user_id and sender_id == self._bot_user_id:
@@ -433,6 +437,7 @@ class SlackChannel(BaseChannel):
         text = event.get("text") or ""
         if not isinstance(text, str):
             return
+        # Slack delivers a channel mention twice, as both message and app_mention.
         if event_type == "message" and self._bot_user_id and f"<@{self._bot_user_id}>" in text:
             return
 

@@ -46,6 +46,7 @@ function getFonts(selected?: DiagramInput["fonts"]): FontSet {
   const font = (face: DiagramFont): Font => {
     const loaded = file(face.path)
     const available = "fonts" in loaded ? loaded.fonts : [loaded]
+    // Fontkit returns an ASCII Buffer for some legacy macOS name-table records.
     const result = available.find(font => String(font.postscriptName) === face.postscriptName)
     if (!result) throw new Error(`Diagram font unavailable: ${face.postscriptName}`)
     return result

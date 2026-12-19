@@ -126,6 +126,7 @@ def gateway_probe(version: str, directory: Path) -> dict[str, object]:
             finally:
                 if process.poll() is None:
                     if os.name == "nt":
+                        # Killing only the venv's python.exe redirector can leave the real listener running.
                         taskkill = Path(os.environ["SYSTEMROOT"]) / "System32/taskkill.exe"
                         subprocess.run([str(taskkill), "/PID", str(process.pid), "/T", "/F"],
                                        check=True, capture_output=True, timeout=10)

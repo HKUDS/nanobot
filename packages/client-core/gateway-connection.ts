@@ -96,6 +96,7 @@ export class GatewayConnection {
     this.retire();
     const attempt: Attempt = {};
     this.current = attempt;
+    // A retry can replace the socket before the browser delivers its queued close event.
     if (opened) this.options.disconnected(true);
     return attempt;
   }

@@ -19,6 +19,7 @@ export function areFontsReady(): boolean {
 
 export function onFontsReady(listener: () => void): () => void {
   if (areFontsReady()) return () => {};
+  // Even reading document.fonts.ready can force layout.
   if (!waiting) {
     const listeners = waiting = new Set<() => void>();
     const finish = () => {

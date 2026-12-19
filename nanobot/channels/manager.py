@@ -927,6 +927,8 @@ class ChannelManager:
                 if pending:
                     msg = pending.pop(0)
                 else:
+                    # In Python 3.11 wait_for can dequeue in a child task, leaving a gap
+                    # where the last message is neither queued nor counted as busy.
                     async with asyncio.timeout(1.0):
                         msg = await self.bus.consume_outbound()
                 self._outbound_dispatching = True

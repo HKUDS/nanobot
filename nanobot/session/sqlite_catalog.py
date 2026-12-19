@@ -16,6 +16,7 @@ from nanobot.session.types import (
     SESSION_TYPE_KEY,
 )
 
+# IF NOT EXISTS leaves old expressions and field order in place unless the index is replaced.
 _WEBUI_INDEX = "sessions_catalog_exact_v4"
 _HANDLE_INDEX = "sessions_handle_catalog_exact_v2"
 _WEBUI_FIELDS = (
@@ -23,6 +24,7 @@ _WEBUI_FIELDS = (
     RECOVERY_METADATA_KEY, WORKSPACE_SCOPE_METADATA_KEY,
 )
 _PATHS = [f"'$.{field}'" for field in _WEBUI_FIELDS]
+# Multi-path json_extract returns the same array null for a missing key and an explicit JSON null.
 _NULL_BITS = " | ".join(f"((json_type(metadata, {path}) IS 'null') << {i})" for i, path in enumerate(_PATHS))
 
 
@@ -73,6 +75,7 @@ def _decode_string(encoded: str, field: str, *, missing: str | None = None) -> s
 
 
 def list_handle_metadata(db: sqlite3.Connection) -> list[dict[str, Any]]:
+    # A JSON aggregate here can make SQLite recompute indexed expressions from full session rows.
     rows = db.execute(
         f"SELECT key, created_at, {_exact_or(_HANDLE)}, {_exact_or(_KIND)} {_HANDLE_SOURCE} WHERE {_NOT_SUBAGENT}",
     )

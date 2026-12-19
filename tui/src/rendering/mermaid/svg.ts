@@ -1,5 +1,6 @@
 import { DOMParser, XMLSerializer } from "@xmldom/xmldom"
 import type { CssNode, ListItem, List } from "css-tree"
+// The css-tree barrel loads Node-only syntax data that breaks compiled workers.
 // @ts-expect-error The package types declare only the barrel entrypoint.
 import parseRuntime from "css-tree/parser"
 // @ts-expect-error The package types declare only the barrel entrypoint.

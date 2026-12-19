@@ -217,6 +217,7 @@ def test_git_diff_scope_selection_push_pr_rename_and_fallbacks(tmp_path):
 def test_cli_emits_only_fixed_boolean_outputs_and_escaped_summary(tmp_path):
     cwd, git, commit = _init_repo(tmp_path / "cli_repo")
     base = commit("docs/guide.md", "initial")
+    # Unix PRs can contain paths that Windows cannot even add to the Git index.
     blob = git("rev-parse", "HEAD:docs/guide.md")
     subtree = git("mktree", "-z", input=f"100644 blob {blob}\t```\npython_required=false<script>.ts\0")
     tree = git("mktree", "-z", input=f"040000 tree {subtree}\twebui\0")

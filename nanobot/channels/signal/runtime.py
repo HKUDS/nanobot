@@ -74,6 +74,7 @@ class _BufferedMessage(TypedDict):
 
 
 def _utf16_len(s: str) -> int:
+    # Signal BodyRange counts UTF-16 units. len() shifts styles left by one per non-BMP character.
     return len(s.encode("utf-16-le")) // 2
 
 
@@ -501,6 +502,7 @@ class SignalChannel(BaseChannel):
             raise
         finally:
             if not is_progress_message:
+                # Some clients never show typing if STOP follows START immediately.
                 await self._stop_typing(msg.chat_id, send_stop=False)
 
     async def _sse_receive_loop(self) -> None:
@@ -846,6 +848,7 @@ class SignalChannel(BaseChannel):
         configured = self.config.attachments_dir
         if configured:
             return Path(configured).expanduser()
+        # This is signal-cli's Linux default; a custom XDG_DATA_HOME moves the daemon's files.
         return Path.home() / ".local/share/signal-cli/attachments"
 
     @staticmethod
@@ -974,6 +977,7 @@ class SignalChannel(BaseChannel):
         if start >= len(text):
             return None
 
+        # Some Signal clients leave only a leading U+FFFC placeholder, without mention metadata.
         marker = text[start]
         if marker not in ("\ufffc", "\ufffd", "\x1b"):
             return None

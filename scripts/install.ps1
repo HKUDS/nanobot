@@ -57,6 +57,7 @@ function Show-Usage {
 
 function Test-AvailableCommand {
     param([string]$Name)
+    # Get-Command can auto-import modules for missing tools even with an application filter.
     foreach ($Command in $ExecutionContext.InvokeCommand.GetCommands(
         $Name, [System.Management.Automation.CommandTypes]::All, $false)) {
         return $true
@@ -180,6 +181,7 @@ if len(sys.argv) > 2 and sys.argv[2] and distribution("nanobot-ai").version != s
 print(json.dumps(str(Path(sys.executable).absolute())))
 '@
     $ExpectedRoot = if ($ExpectedEnvironment) { $ExpectedEnvironment } else { "-" }
+    # Passing the probe via -c lets Windows PowerShell strip embedded quotes.
     $Result = $Probe | & $Command -I - $ExpectedRoot $ExpectedVersion
     if ($LASTEXITCODE -ne 0 -or -not $Result) {
         Fail "The installed nanobot environment could not be verified. No setup or other installation was attempted."
@@ -393,6 +395,7 @@ else:
 
 $PreviousOutputEncoding = [Console]::OutputEncoding
 try {
+# The default Windows console code page can corrupt UTF-8 paths printed by uv and pipx.
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 foreach ($Arg in $RemainingArgs) {
@@ -633,6 +636,7 @@ if sys.argv[3] != "-" and record.is_file():
 requirement = "nanobot-ai" + ("[" + ",".join(extras) + "]" if extras else "")
 print(requirement + " @ " + path.as_uri() + "|" + version)
 '@
+    # Windows PowerShell 5.1 drops empty arguments, shifting every subsequent position.
     $WheelArg = if ($Wheel) { $Wheel } else { "-" }
     $HashArg = if ($Sha256) { $Sha256 } else { "-" }
     $ReleaseArg = if ($Release) { $Release } else { "-" }

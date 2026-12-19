@@ -170,6 +170,7 @@ export class UsagePanel {
               cell.bg = parseColor(theme.accent)
               chunks.push(cell)
             } else {
+              // A partial cell can contain cached, uncached and empty regions but has only two colors.
               const color = cachedFill === null ? theme.muted
                 : cachedFill > 0 && cachedFill * 2 >= fill ? theme.cached : theme.accent
               chunks.push(chunk((blocks[fill] ?? " ").repeat(barWidth), color))

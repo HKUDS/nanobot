@@ -497,6 +497,7 @@ function Shell({
       return;
     }
     if (topicSessions.some((session) => session.key === activeKey)) return;
+    // WebKit can commit the new chat route before useSessions' optimistic insert.
     if (pendingCreatedKey === activeKey || !catalogLoaded) return;
     navigate(
       currentRoute.view === "chat"

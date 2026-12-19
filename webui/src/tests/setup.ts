@@ -5,6 +5,7 @@ import { beforeAll, beforeEach } from "vitest";
 import i18n, { initializeI18n, loadLocaleResources } from "@/i18n";
 import { normalizeLocale } from "@/i18n/config";
 
+// Radix Select uses pointer capture, which happy-dom lacks.
 if (!HTMLElement.prototype.hasPointerCapture) {
   HTMLElement.prototype.hasPointerCapture = () => false;
   HTMLElement.prototype.setPointerCapture = () => {};

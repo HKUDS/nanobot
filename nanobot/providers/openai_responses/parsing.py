@@ -307,6 +307,7 @@ async def iter_sse(response: httpx.Response) -> AsyncGenerator[dict[str, Any], N
 
     async for line in response.aiter_lines():
         if first_line:
+            # SSE permits a single UTF-8 BOM before the first field name.
             line = line.removeprefix("\ufeff")
             first_line = False
         if line == "":
@@ -317,6 +318,7 @@ async def iter_sse(response: httpx.Response) -> AsyncGenerator[dict[str, Any], N
             continue
         buffer.append(line)
 
+    # EOF without a final blank line would otherwise lose the last event (#10).
     if buffer:
         event = _flush()
         if event is not None:

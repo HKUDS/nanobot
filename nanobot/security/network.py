@@ -62,6 +62,7 @@ def configure_ssrf_whitelist(cidrs: list[str]) -> None:
 def _normalize_addr(
     addr: ipaddress.IPv4Address | ipaddress.IPv6Address,
 ) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    # ipaddress won't match ::ffff:127.0.0.1 against either 127.0.0.0/8 or ::1/128.
     if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
         return addr.ipv4_mapped
     return addr
@@ -96,6 +97,7 @@ def resolve_url_target(
     allow_loopback: bool = False,
     trust_remote_dns: bool = False,
 ) -> tuple[bool, str, tuple[str, ...]]:
+    # urlparse silently strips some control characters before validation can see them.
     if _URL_CONTROL_RE.search(url):
         return False, "Invalid URL: control characters are not allowed", ()
 
@@ -159,6 +161,7 @@ def validate_url_target(url: str, *, allow_loopback: bool = False, trust_remote_
 
 
 def _matches_no_proxy(url: httpx.URL, entry: str) -> bool:
+    # HTTPX drops default ports even when the URL spells them out.
     port = url.port if url.port is not None else (443 if url.scheme == "https" else 80)
     host = url.host.rstrip(".")
     if entry == "*" or entry == host:
@@ -308,6 +311,7 @@ class PublicProxyTransport(httpx.AsyncHTTPTransport):
             raise ValueError("Configured proxy transport is unavailable") from exc
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        # The proxy may resolve the host differently and must also block private destinations.
         await _require_public_ips(request)
         return await super().handle_async_request(request)
 

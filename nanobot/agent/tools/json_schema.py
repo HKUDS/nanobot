@@ -20,6 +20,7 @@ from referencing.exceptions import Unresolvable
 
 
 def _finite_number(_checker: TypeChecker, value: Any) -> bool:
+    # Python's JSON decoder accepts NaN and Infinity, neither of which is a JSON number.
     return Draft202012Validator.TYPE_CHECKER.is_type(value, "number") and (
         not isinstance(value, float) or math.isfinite(value)
     )

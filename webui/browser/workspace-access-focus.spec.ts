@@ -49,6 +49,7 @@ test("Escape restores keyboard focus even after pointer entry", async ({ page })
   const trigger = page.locator(".thread-composer-access");
   await trigger.click();
   const menu = page.getByRole("menu");
+  // Under reduced motion the menu can appear before Radix finishes focus and layer setup.
   await expect(menu).toBeFocused();
   await expect(menu).toHaveCSS("pointer-events", "auto");
   await page.keyboard.press("Escape");

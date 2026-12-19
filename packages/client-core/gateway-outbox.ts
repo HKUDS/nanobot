@@ -52,6 +52,7 @@ export class GatewayOutbox {
       this.host.effects(this.runs.transition({ kind: "submit", chatId, turnId, role }));
     }
     if (liveOnly) {
+      // A stop sent on a replacement connection could cancel a different turn.
       if (this.connection.writableSession === session && this.write(frame)) return true;
       if (turnId && role !== "system") this.host.effects(this.runs.transition({ kind: "reject", chatId, turnId }));
       return false;
@@ -73,6 +74,7 @@ export class GatewayOutbox {
   private flush(checked?: Pending) {
     for (const frame of this.pending) {
       if (!this.connection.writableSession) break;
+      // A reconnect can negotiate a smaller frame limit while messages are queued.
       if (frame !== checked && !this.host.fits(frame.data)) {
         this.pending.delete(frame);
         const { chatId, turnId } = frame;
@@ -93,6 +95,7 @@ export class GatewayOutbox {
     return true;
   }
 
+  // WebSocket close code 1009 does not identify which write exceeded the limit.
   otherWritten() { this.lastMessage = null; }
 
   discard(chatId: string, turnId?: string) {

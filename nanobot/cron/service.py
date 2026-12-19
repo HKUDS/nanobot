@@ -562,6 +562,7 @@ class CronService:
         reload_store = self._active_executions == 0
         self._serial_executions += 1
         try:
+            # A tick can deliver messages before the schedule save fails. Reloading would replay it.
             if self._store_dirty:
                 await self._save_store_async(coalesce=False)
                 return
@@ -706,6 +707,7 @@ class CronService:
             try:
                 self._write_store(candidate)
             except OSError as write_error:
+                # Directory fsync may fail after the new binding has already replaced the old one.
                 try:
                     saved = self._load_jobs()
                 except _UnreadableStoreError as load_error:

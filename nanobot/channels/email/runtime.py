@@ -191,6 +191,7 @@ class EmailChannel(BaseChannel):
                         self.logger.exception("Error retrying seen acknowledgement for UID {}", uid)
                     else:
                         self._pending_seen.discard(uid)
+                # MOVE/COPY may succeed before the connection drops. Retrying can duplicate mail.
                 ready = self._deferred_post_actions - self._pending_seen
                 if ready:
                     self._deferred_post_actions.difference_update(ready)
@@ -614,6 +615,7 @@ class EmailChannel(BaseChannel):
             raise RuntimeError("IMAP UIDVALIDITY missing or invalid; refusing UID operations")
         if self._uidvalidity is None and establish:
             self._uidvalidity = value
+        # After UIDVALIDITY changes, a pending UID can refer to a different message.
         if self._uidvalidity != value:
             if establish and allow_epoch_switch:
                 self._processed_uids.clear()
@@ -766,6 +768,7 @@ class EmailChannel(BaseChannel):
         return self._uid_store_flag(client, uid, "\\Deleted", features)
 
     def _uid_store_flag(self, client: Any, uid: str, flag: str, features: _ServerFeatures) -> bool:
+        # Some servers reject UID STORE. Sequence numbers can change after an expunge.
         if features.uid_store is not False:
             status, _ = client.uid("STORE", uid, "+FLAGS", f"({flag})")
             if status == "OK":
@@ -790,6 +793,7 @@ class EmailChannel(BaseChannel):
             if status == "OK":
                 return
             self.logger.warning("UID EXPUNGE failed for UID {}, falling back to EXPUNGE", uid)
+        # Plain EXPUNGE also removes unrelated messages already flagged \Deleted.
         if self.config.post_action_expunge:
             client.expunge()
 
@@ -891,6 +895,7 @@ class EmailChannel(BaseChannel):
             return False, False
 
         trusted_headers: list[tuple[_AuthenticationResult, ...]] = []
+        # RFC 2047 decoding can turn display text into apparent Authentication-Results syntax.
         for name, raw_header in parsed_msg.raw_items():
             if name.casefold() != "authentication-results":
                 continue
@@ -901,6 +906,7 @@ class EmailChannel(BaseChannel):
             if authserv_id in trusted_ids:
                 trusted_headers.append(header_results)
 
+        # A forged header naming the same receiver can survive alongside its genuine result.
         if len(trusted_headers) != 1:
             return False, False
         results = trusted_headers[0]
@@ -1065,6 +1071,7 @@ class EmailChannel(BaseChannel):
                 if escaped:
                     return None
                 item_value = "".join(parsed_value)
+                # RFC 8601 permits a quoted local part followed by an unquoted @domain.
                 if index < length and value[index] == "@" and key.casefold() in {"smtp.mailfrom", "header.i"}:
                     domain_start = index
                     while index < length and not value[index].isspace():
@@ -1131,6 +1138,7 @@ class EmailChannel(BaseChannel):
         if not candidate or any(char.isspace() for char in candidate):
             return ""
         try:
+            # Python's IDNA 2003 codec can collapse distinct domains, e.g. ß into ss.
             ascii_domain = candidate.encode("idna").decode("ascii")
             if not candidate.isascii() and ascii_domain.encode("ascii").decode("idna") != candidate:
                 return ""

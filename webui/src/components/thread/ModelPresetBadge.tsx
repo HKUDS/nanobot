@@ -214,6 +214,7 @@ export function ModelPresetBadge({
   const suppressNextClick = () => {
     clearSuppressClick();
     suppressClickRef.current = true;
+    // A synthesized click follows pointerup before the next task, but dragging off the pill can omit it.
     suppressClickTimerRef.current = setTimeout(() => {
       suppressClickTimerRef.current = null;
       suppressClickRef.current = false;
@@ -475,6 +476,7 @@ export function ModelPresetBadge({
           } else escapeFocus.contentProps.onEscapeKeyDown();
         }}
         onCloseAutoFocus={(event) => {
+          // The previous Radix focus scope can restore focus after a new picker mounts.
           if (pickerRef.current) {
             event.preventDefault();
             return;

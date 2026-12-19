@@ -373,6 +373,7 @@ class SessionSearchHTTP:
                             result['nextChannel'] = channel_session_chat_id(channel_keys[0])
                         response = web.json_response(result)
                 finally:
+                    # Cancelling the waiter doesn't stop SQLite. Releasing the slot now can overbook workers.
                     stopped.set()
                     await asyncio.gather(task, return_exceptions=True)
         except web.HTTPException as exc:

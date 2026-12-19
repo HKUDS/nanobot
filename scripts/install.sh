@@ -127,6 +127,7 @@ ensure_pip() {
 }
 
 select_installed_python() {
+  # Resolving the venv symlink selects base Python. Without -I a checkout can shadow the install.
   nanobot_python="$("$1" -I - "$2" "$expected_version" <<'PY'
 import sys
 from importlib.metadata import distribution

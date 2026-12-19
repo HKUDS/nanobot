@@ -471,6 +471,7 @@ class DiscordChannel(BaseChannel):
             self._client = DiscordBotClient(
                 self,
                 intents=intents,
+                # aiohttp applies URL credentials to the proxy connection, not to Discord.
                 proxy=self._proxy,
             )
         except Exception:

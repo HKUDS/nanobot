@@ -763,6 +763,7 @@ function paintBezelDisplacement(
         continue;
       }
 
+      // Math.round breaks ties toward +Infinity, so mirroring a rounded channel can be off by one.
       const gxLeft = GREY_PIXEL_LUT[clamp(Math.round(rawXLeft), 0, 255)]!;
       const gxRight = GREY_PIXEL_LUT[clamp(Math.round((0.5 - 0.5 * ux * amount) * 255), 0, 255)]!;
       const gyTop = GREY_PIXEL_LUT[clamp(Math.round(rawYTop), 0, 255)]!;
@@ -803,6 +804,7 @@ function ensureBezelFilter(shape: Shape): string | null {
   const surface = getCanvas2d(cols, rows);
   if (!surface) return null;
 
+  // Display-P3 conversion can distort X and Y offsets packed into separate color channels.
   const acrossImg = surface.ctx.createImageData(cols, rows);
   const downImg = surface.ctx.createImageData(cols, rows);
   paintBezelDisplacement(acrossImg.data, downImg.data, cols, rows, shape, depth);
@@ -823,6 +825,7 @@ function ensureBezelFilter(shape: Shape): string | null {
     primitiveUnits: "userSpaceOnUse",
     "color-interpolation-filters": "sRGB",
   });
+  // Canvas premultiplies alpha, so encoding 0.5 in the PNG would distort displacement values (0kzh/glisse).
   const xHalf = createSvg("feComponentTransfer", { in: "xraw", result: "xmap" });
   xHalf.append(createSvg("feFuncA", { type: "linear", slope: 0, intercept: 0.5 }));
   const yHalf = createSvg("feComponentTransfer", { in: "yraw", result: "ymap" });

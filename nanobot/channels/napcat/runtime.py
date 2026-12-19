@@ -122,6 +122,7 @@ class NapcatChannel(BaseChannel):
                         login_payload = cast(dict[str, Any], payload)
                     else:
                         login_payload = None
+                    # NapCat can send meta_event frames before the login echo.
                     if login_payload is not None and login_payload.get("echo") == echo:
                         data = login_payload.get("data")
                         login_data = cast(dict[str, Any], data) if isinstance(data, dict) else {}
@@ -511,6 +512,7 @@ class NapcatChannel(BaseChannel):
                     return None
                 buf = bytearray()
                 truncated = False
+                # aiohttp read(n) can return before EOF, silently truncating a chunked image.
                 async for chunk in resp.content.iter_chunked(64 * 1024):
                     buf.extend(chunk)
                     if len(buf) > max_bytes:

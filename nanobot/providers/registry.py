@@ -669,6 +669,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         display_name="Kimi Coding",
         backend="anthropic",
         default_api_base=PROVIDER_ENDPOINTS["kimi_coding"][0].api_base,
+        # Kimi Coding requires this User-Agent for sk-kimi-* keys.
         default_extra_headers=(("User-Agent", "claude-code/0.1.0"),),
     ),
     ProviderSpec(
@@ -721,8 +722,10 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
             ("high", "high"),
             ("none", "none"),
         ),
+        # Magistral always reasons and rejects reasoning_effort even when set to "none".
         implicit_reasoning_models=("magistral",),
         extract_thinking_blocks=True,
+        # Mistral rejects reasoning_content in history even though other APIs require it.
         strip_history_reasoning_content=True,
     ),
     ProviderSpec(
@@ -733,6 +736,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         display_name="Step Fun",
         backend="openai_compat",
         default_api_base=PROVIDER_ENDPOINTS["stepfun"][0].api_base,
+        # StepFun can put the final answer in reasoning and leave content empty.
         reasoning_as_content=True,
     ),
     ProviderSpec(

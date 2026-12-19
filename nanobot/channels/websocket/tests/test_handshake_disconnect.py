@@ -21,6 +21,7 @@ def listener_path(tmp_path):
     if sys.platform != "darwin":
         yield tmp_path
         return
+    # pytest's tmp_path can exceed macOS's 104-byte sockaddr_un path field.
     with tempfile.TemporaryDirectory(prefix="nb-ws-", dir="/tmp") as root:
         yield Path(root)
 

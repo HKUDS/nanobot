@@ -9,6 +9,7 @@ type TargetSpec = Readonly<{
 )
 
 const MiB = 1024 * 1024
+// Wheel tags cannot distinguish x64 CPU features, so every x64 build needs Bun's baseline runtime.
 const targets = {
   "darwin-arm64": {
     platform: "darwin", bunTarget: "bun-darwin-arm64", executableBudgetBytes: 150 * MiB,

@@ -319,6 +319,7 @@ def _prune_before_latest_output_compaction(
     for index, item in enumerate(output_items):
         if item.get("type") in _COMPACTION_ITEM_TYPES:
             latest = index
+    # Compacted input can retain messages before its marker. Pruning there again loses them.
     if latest is None:
         return [*input_items, *output_items]
     return output_items[latest:]

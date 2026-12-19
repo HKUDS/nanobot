@@ -18,6 +18,7 @@ CONNECT_URL = "https://q.qq.com/qqbot/openclaw/connect.html?task_id={task_id}&_w
 POLL_INTERVAL_MS = 2000
 SESSION_TTL_SECONDS = 600
 _REQUEST_TIMEOUT = 10.0
+# q.qq.com can return a JavaScript challenge instead of JSON for non-browser clients.
 _HEADERS = {"Accept": "application/json", "User-Agent": "Mozilla/5.0 (QQBot/1.0)"}
 
 

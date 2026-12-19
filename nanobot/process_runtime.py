@@ -337,6 +337,7 @@ class ManagedProcessRuntime(Generic[_StartOptionsT]):
         return self._wait_for_exit(pid, 2)
 
     def _terminate_windows(self, pid: int, *, timeout_s: int) -> bool:
+        # CTRL_BREAK_EVENT targets a console group, not a PID, and can interrupt the caller.
         try:
             self._subprocess_run(
                 ["taskkill", "/PID", str(pid), "/T", "/F"],
@@ -457,6 +458,7 @@ def process_is_running(pid: int, *, platform_name: str | None = None) -> bool:
     if pid <= 0:
         return False
     host_platform = _platform_name()
+    # On Windows signal 0 is CTRL_C_EVENT, not the harmless POSIX existence probe.
     if host_platform == "Windows" or platform_name == "Windows":
         return _windows_process_identity(pid) is not None
     try:
@@ -625,6 +627,7 @@ def _darwin_process_birth(pid: int) -> tuple[int, int, int] | None:
     proc_pidinfo = _darwin_proc_pidinfo()
     if proc_pidinfo is None:
         return None
+    # The size and offsets below come from macOS struct proc_bsdinfo in sys/proc_info.h.
     buffer = ctypes.create_string_buffer(136)
     try:
         written = proc_pidinfo(pid, 3, 0, buffer, len(buffer))
@@ -640,6 +643,7 @@ def _darwin_process_birth(pid: int) -> tuple[int, int, int] | None:
     return process_group, started_at_seconds, started_at_microseconds
 
 
+# Before Python 3.14 ctypes cached each pointer type globally. Defining this per poll leaks types.
 class _FileTime(ctypes.Structure):
     _fields_ = [("low", ctypes.c_uint32), ("high", ctypes.c_uint32)]
 

@@ -245,6 +245,7 @@ export class StatusShimmer {
     const band = palette === TERMINAL ? TERMINAL_SHIMMER_BAND : SHIMMER_BAND - 1
     if (position < chars.length + band) return shimmerFrame(chars, suffix, position, palette)
 
+    // OpenTUI skips redraws when the StyledText instance is unchanged.
     const last = this.paused
     if (last && last.label === label && last.suffix === suffix && last.palette === palette) return last.text
     const text = shimmerFrame(chars, suffix, position, palette)

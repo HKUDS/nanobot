@@ -26,6 +26,7 @@ function runningInDomTransitions(kind: ShellTransitionKind): Animation[] {
     ? '.thread-message-viewport, .thread-empty-region, [data-testid="mission-control-glass-panel"]'
     : "[data-workspace-stage]";
   const names: readonly string[] = ENTER_ANIMATIONS[kind];
+  // WebKit can crash sorting animations for a document-wide getAnimations() call.
   return [...document.querySelectorAll(selector)]
     .flatMap(element => element.getAnimations?.() ?? [])
     .filter(animation => "animationName" in animation

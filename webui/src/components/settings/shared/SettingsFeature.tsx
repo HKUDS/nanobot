@@ -92,6 +92,7 @@ export function SettingsFeature({
         </SettingsRow>
       </SettingsGroup>
       {children ? <DialogContent aria-describedby={undefined} onCloseAutoFocus={(event) => {
+        // Saving on close can disable the switch before Radix attempts to restore focus.
         const fallback = opener.current?.isConnected && !opener.current.matches(":disabled")
           ? opener.current
           : configureButton.current;

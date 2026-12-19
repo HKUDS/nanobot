@@ -216,6 +216,7 @@ class _ExecSession:
 
     async def _complete(self) -> None:
         await self.process.wait()
+        # Descendants can still hold the pipes open after the root process exits.
         readers = asyncio.gather(self._stdout_task, self._stderr_task)
         stopped = asyncio.create_task(self._stop_complete.wait())
         try:

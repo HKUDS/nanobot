@@ -215,6 +215,7 @@ class UpdateJobService:
 
     @staticmethod
     async def _reap(process: subprocess.Popen[bytes]) -> None:
+        # A pool thread in process.wait would block gateway shutdown while the child waits for it.
         while process.poll() is None:
             await asyncio.sleep(0.2)
 

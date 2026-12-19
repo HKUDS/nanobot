@@ -79,6 +79,8 @@ ERRCODE_STALE_TOKEN = -14
 WEIXIN_AUTH_EXPIRED_MESSAGE = "WeChat login expired. Scan again to reconnect."
 _REPLACED_CONFIG_TOKEN_HASH_KEY = "replaced_config_token_sha256"
 
+# iLink context tokens can expire after 90–160 idle seconds, silently losing replies
+# on long turns (openclaw/openclaw#61174).
 CONTEXT_TOKEN_MAX_AGE_S = 60
 
 
@@ -125,6 +127,7 @@ def sanitize_weixin_markdown(content: str) -> str:
     for index in range(0, len(parts), 2):
         text = parts[index]
         text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)
+        # Outside code, WeChat can hide everything after a bare angle bracket as markup.
         text = text.replace("<", "＜").replace(">", "＞")
         text = text.replace("~~", "")
         text = re.sub(r"(?m)^#{5,6}\s+", "", text)
@@ -184,11 +187,13 @@ class WeixinConfig(Base):
     token: str = ""
     state_dir: str = ""
     poll_timeout: int = DEFAULT_LONG_POLL_TIMEOUT_S
+    # Progress, hints and streamed blocks all consume the final reply's iLink quota.
     send_progress: bool = False
     send_tool_hints: bool = False
     reply_progress_messages: bool = False
     reply_progress_max_messages: int = Field(default=2, ge=0, le=4)
     context_message_budget: int = Field(default=8, ge=1, le=10)
+    # Some Anthropic relays omit tool_use IDs, names or inputs on non-streaming Messages requests.
     streaming: bool = True
     block_streaming: bool = False
     block_streaming_min_chars: int = Field(default=1200, ge=200, le=1800)
@@ -440,6 +445,7 @@ class WeixinChannel(BaseChannel):
         if base_url:
             self.config.base_url = base_url
         self._save_state(force=True)
+        # With only account.json updated, enabling in the WebUI can overwrite the new token.
         self._persist_connect_credentials(token=token, base_url=base_url)
 
     def _persist_connect_credentials(self, *, token: str, base_url: str) -> None:
@@ -464,6 +470,7 @@ class WeixinChannel(BaseChannel):
 
     @staticmethod
     def _random_wechat_uin() -> str:
+        # openclaw-weixin v2.4.6 api.ts encodes decimal digits, not the four random bytes.
         uint32 = int.from_bytes(os.urandom(4), "big")
         return base64.b64encode(str(uint32).encode()).decode()
 
@@ -1306,6 +1313,7 @@ class WeixinChannel(BaseChannel):
             elif media_aes_key_b64:
                 aes_key_b64 = media_aes_key_b64
 
+            # Only images may arrive unencrypted in iLink (openclaw-weixin media-download.ts).
             if media_type != "image" and not aes_key_b64:
                 return None
 
@@ -2251,6 +2259,7 @@ class WeixinChannel(BaseChannel):
                 f"status={cdn_resp.status_code} headers={dict(cdn_resp.headers)}"
             )
 
+        # CDNMedia expects base64 of the hex text, not the raw key used for the upload.
         cdn_aes_key_b64 = base64.b64encode(aes_key_hex.encode()).decode()
 
         media_item: dict[str, Any] = {
@@ -2300,6 +2309,8 @@ class WeixinChannel(BaseChannel):
 
 
 def _parse_aes_key(aes_key_b64: str) -> bytes:
+    # After base64 decoding, image keys can be raw bytes while file, voice and video keys
+    # can still be ASCII hex (openclaw-weixin pic-decrypt.ts, parseAesKey).
     decoded = base64.b64decode(aes_key_b64)
     if len(decoded) == 16:
         return decoded

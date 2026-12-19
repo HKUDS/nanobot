@@ -87,6 +87,7 @@ function sniffImageMime(bytes: Uint8Array): string | null {
 function bufferToBase64(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
   let binary = "";
+  // Passing the whole image to fromCharCode.apply can exceed the engine's argument limit.
   const CHUNK = 0x8000;
   for (let i = 0; i < bytes.length; i += CHUNK) {
     binary += String.fromCharCode.apply(

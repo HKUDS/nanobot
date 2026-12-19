@@ -42,6 +42,7 @@ def bun_environment(executable: str) -> Generator[dict[str, str]]:
         runtime = Path(subprocess.check_output(
             [str(runtime), "-p", "process.execPath"], text=True, timeout=10,
         ).strip())
+    # `bun --bun install` doesn't alias node inside dependency lifecycle scripts.
     temporary = tempfile.TemporaryDirectory(prefix="nanobot-bun-")
     try:
         node = Path(temporary.name) / ("node.exe" if os.name == "nt" else "node")
@@ -56,6 +57,7 @@ def bun_environment(executable: str) -> Generator[dict[str, str]]:
 
 
 def _cleanup_bun_alias(temporary: tempfile.TemporaryDirectory[str]) -> None:
+    # Windows can still hold the alias open after the lifecycle script exits.
     for delay in (0, 0.05, 0.2, 0.5):
         if delay:
             time.sleep(delay)

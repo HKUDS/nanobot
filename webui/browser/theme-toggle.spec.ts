@@ -349,6 +349,7 @@ test("crossfades the whole palette without a blank stage across widths and initi
           await page.keyboard.press("Tab");
         }
         await expect(input).toBeFocused();
+        // WebKit can restore the caret at the start on keyboard focus.
         await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End");
         await page.keyboard.type(" — typed during the crossfade");
         await expect(input).toHaveValue("Crossfade keeps the draft and layout — typed during the crossfade");

@@ -271,6 +271,7 @@ async def _close_gateway_runtime(
     task_wait_timeout: float = 15.0,
     close_timeout: float = 15.0,
 ) -> None:
+    # Some channel SDKs swallow cancellation while reconnecting until the transport closes.
     await channels.stop_all()
     for task in tasks:
         if not task.done():

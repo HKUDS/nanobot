@@ -18,6 +18,7 @@ function quoteRange(root: HTMLElement, { source, text }: DraftQuote): Range | un
     if (source.start >= offset && source.start < next) range.setStart(node, source.start - offset);
     if (source.end <= next) {
       range.setEnd(node, source.end - offset);
+      // Native selection text can include line breaks between blocks that Range.toString() omits.
       if (range.toString().replace(/\s/g, "") === text.replace(/\s/g, "")) return range;
       return;
     }

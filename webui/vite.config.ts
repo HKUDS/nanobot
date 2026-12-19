@@ -359,6 +359,7 @@ export function webuiManualChunk(id: string): string | undefined {
     ?? /\/src\/i18n\/locales\/([^/]+)\/common\.json$/.exec(id)?.[1];
   if (locale) return `locale-${locale}`;
   if (id.endsWith("/src/lib/clipboard.ts")) return "clipboard";
+  // micromark-extension-math re-exports an HTML renderer that imports KaTeX even for parser-only consumers.
   if (id.endsWith("/src/lib/markdown-math.ts")
     || id.includes("node_modules/rehype-katex/")
     || (id.includes("node_modules/micromark-extension-math/") && id.endsWith("/html.js"))) {
@@ -413,13 +414,16 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: [
         { find: "@", replacement: path.resolve(__dirname, "./src") },
+        // motion@14.4.0 reads fm.motion at module scope in dist/es/react.mjs, preventing Rollup from dropping domMax.
         { find: /^motion\/react$/, replacement: "framer-motion" },
       ],
       dedupe: ["react", "react-dom", "react-i18next", "qrcode"],
     },
     optimizeDeps: {
       include: [
+        // An unbundled Dialog gets a separate focus and layer stack from prebundled Radix menus.
         "@radix-ui/react-dialog",
+        // Vite's HTML scan misses lazy worker imports. Late discovery reloads the page on first use.
         "@pierre/diffs", "@pierre/diffs/worker", "@pierre/highlights",
         "shiki/core", "shiki/langs", "shiki/engine/javascript",
         "pele/lazy", "saxes", "css-tree/parser", "css-tree/walker", "css-tree/generator",
@@ -464,6 +468,7 @@ export default defineConfig(({ mode }) => {
       ],
       coverage: {
         provider: "v8",
+        // With external sources, V8 matches absolute paths rather than paths relative to webui.
         allowExternal: true,
         include: ["**/webui/src/**/*.{ts,tsx}", "**/packages/client-core/**/*.ts"],
         exclude: ["**/webui/src/tests/**", "**/webui/src/dev/**", "**/*.d.ts"],

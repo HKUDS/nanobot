@@ -247,6 +247,7 @@ def _log_mcp_connection_failure(
             if userinfo:
                 for value in (userinfo, urllib.parse.unquote(userinfo)):
                     details = details.replace(f"{value}@", "[redacted]@")
+        # Passing live frames to Loguru with diagnose=True can print credentials from locals.
         exception = Exception("\n" + details.rstrip())
     if _is_transient_connection_failure(exc):
         logger.warning("MCP server '{}': transient connection failure", name)
@@ -264,6 +265,7 @@ def _is_tool_output_error(exc: BaseException) -> bool:
     if isinstance(exc, RuntimeError):
         cause = exc.__cause__ or exc.__context__
         if cause is None:
+            # MCP 1.x reports missing structured content without a typed validation cause.
             message = str(exc)
             return message.startswith("Tool ") and message.endswith(
                 " has an output schema but did not return structured content"
@@ -597,6 +599,7 @@ class _MCPWrapperBase(Tool):
         async def attempt(session: ClientSession, replay_safe: bool) -> _MCPResultT:
             nonlocal request_started
             if not replay_safe and self._reconnect is not None:
+                # A failed ping proves the tool never ran. A lost call response does not.
                 await session.send_ping()
             request_started = True
             return await request(session)
@@ -615,6 +618,7 @@ class _MCPWrapperBase(Tool):
                 )
                 return ToolResult.error(f"(MCP {operation} timed out after {timeout}s)")
             except asyncio.CancelledError:
+                # An SDK cancel scope can raise CancelledError without cancelling our task.
                 if task_is_cancelling():
                     raise
                 logger.warning("MCP {} '{}' was cancelled by server/SDK", capability_kind, self._name)

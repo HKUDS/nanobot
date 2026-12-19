@@ -89,6 +89,7 @@ class WecomChannel(BaseChannel):
             self.logger.error("bot_id and secret not configured")
             return
 
+        # websockets 15+ uses the system proxy by default. WeCom's SDK doesn't expose proxy=None.
         _bypass_system_proxy(WECOM_WEBSOCKET_HOST)
 
         from wecom_aibot_sdk import WSClient, generate_req_id
@@ -342,6 +343,7 @@ class WecomChannel(BaseChannel):
                 return None
 
             media_dir = get_media_dir("wecom")
+            # WeCom can omit file.name even when the SDK download supplies a filename (#3737).
             fallback_name = fname or f"{media_type}_{hash(file_url) % 100000}"
             filename = _sanitize_filename(cast(str, filename or fallback_name), fallback=fallback_name)
 
@@ -410,6 +412,7 @@ class WecomChannel(BaseChannel):
                     msg.chat_id,
                 )
             else:
+                # Without an inbound frame WeCom only supports proactive Markdown messages.
                 await self._client.send_message(msg.chat_id, {
                     "msgtype": "markdown",
                     "markdown": {"content": content},

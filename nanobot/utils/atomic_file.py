@@ -36,6 +36,7 @@ def _open_snapshot(path: Path) -> BinaryIO:
     close = kernel.CloseHandle
     close.argtypes = [wintypes.HANDLE]
     close.restype = wintypes.BOOL
+    # Python's open omits FILE_SHARE_DELETE (4), so even a status poll can block replacement.
     handle = create(str(io_path(path)), 0x80000000, 1 | 2 | 4, None, 3, 0x80, None)
     if handle == wintypes.HANDLE(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
@@ -81,6 +82,8 @@ def replace_atomic(source: Path, destination: Path) -> None:
         info.Flags = 1 | 2
         info.FileNameLength = len(name)
         ctypes.memmove(ctypes.addressof(buffer) + RenameInfo.FileName.offset, name, len(name))
+        # Unlike FileRenameInfoEx (22) with POSIX semantics, os.replace can reject an open
+        # destination even when every reader shares DELETE.
         if not rename(handle, 22, buffer, len(buffer)):
             error = ctypes.get_last_error()
             if error not in (1, 50, 87):

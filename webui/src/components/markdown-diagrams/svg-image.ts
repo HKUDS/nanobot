@@ -124,6 +124,7 @@ function typography(
         if (text !== expected) fail("unsupported");
         return family(fonts.sans);
       }
+      // Pele measures its built-in mono runs but ignores author font-family declarations during layout.
       if (!attribute || text !== "var(--_fm)") fail("unsupported");
       break;
     case "font-size":

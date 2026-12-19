@@ -61,6 +61,7 @@ def verification_command(owner: Owner, *, windows: bool) -> str:
 def render_install_command(command: list[str], *, windows: bool) -> str:
     if not windows:
         return shlex.join(command)
+    # Windows PowerShell strips embedded quotes from native -c arguments but not stdin.
     arguments = " ".join("'" + value.replace("'", "''") + "'" for value in command[4:])
     return f"@'\n{command[3].rstrip()}\n'@ | python -I - {arguments}"
 

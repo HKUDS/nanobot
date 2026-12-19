@@ -3,6 +3,7 @@ import { homedir } from "node:os"
 import { isAbsolute } from "node:path"
 import type { DiagramFont, DiagramInput } from "./types"
 
+// macOS 15 can resolve PingFang to private HVGL-only fonts whose outlines fontkit cannot read.
 const query = `
 ObjC.import("CoreText");
 JSON.stringify(["STHeitiSC-Light", "STHeitiSC-Medium"].map(function(name) {

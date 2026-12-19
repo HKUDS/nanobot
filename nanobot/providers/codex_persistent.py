@@ -79,6 +79,7 @@ class PersistentMode:
         )
         if guidance:
             guidance += "\nStay within the user's request and existing permissions. Use only the tools available here."
+            # A changing deadline in top-level instructions would invalidate WebSocket continuation.
             body["instructions"] = "\n\n".join(filter(None, (body.get("instructions"), guidance)))
         reading = timestamp(now)
         if self.budget:

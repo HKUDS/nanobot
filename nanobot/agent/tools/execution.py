@@ -121,6 +121,7 @@ async def execute_tool_calls(
                 try:
                     await asyncio.gather(*tasks)
                 except BaseException:
+                    # gather propagates the first error while sibling tools can still act.
                     for task in tasks:
                         task.cancel()
                     await asyncio.gather(*tasks, return_exceptions=True)
@@ -191,6 +192,7 @@ async def _execute_tool_call_inner(
     await hook.before_execute_tool(context, tool_call, tool, params)
     try:
         with file_read_context(tool_call.id, read_results):
+            # A reconnect during the hook can put a different tool under the approved name.
             current, _ = discovery_target(run_tools, wire_call)
             if current is not tools or (binding is not None and tools.get(tool_call.name) is not binding):
                 result = ToolResult.error("Tool availability changed before execution. Check the available tools again.")

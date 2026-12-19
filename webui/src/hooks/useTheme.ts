@@ -116,6 +116,7 @@ export function useTheme(): {
         flushSync(() => setPreference(update.value));
       });
       viewTransition.current = transition;
+      // A skipped view transition rejects ready but still runs the DOM update.
       void transition.ready.catch(() => {});
       const release = () => {
         if (viewTransition.current !== transition) return;

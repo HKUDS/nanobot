@@ -197,6 +197,7 @@ class ExecTool(Tool):
             r">\s*/dev/sd",
             r"\b(shutdown|reboot|poweroff)\b",
             r":\(\)\s*\{.*\};\s*:",
+            # Direct writes can leave /dream with an invalid history cursor (#2989).
             r">>?\s*\S*(?:history\.jsonl|\.dream_cursor)",
             r"\btee\b[^|;&<>]*(?:history\.jsonl|\.dream_cursor)",
             r"\b(?:cp|mv)\b(?:\s+[^\s|;&<>]+)+\s+\S*(?:history\.jsonl|\.dream_cursor)",
@@ -614,6 +615,7 @@ class ExecTool(Tool):
             for raw in self._extract_absolute_paths(cmd):
                 try:
                     expanded = os.path.expandvars(raw.strip())
+                    # expanduser() doesn't understand shell directory stacks. ~- can point outside cwd.
                     if expanded == "~+":
                         p = cwd_path
                     elif expanded.startswith("~+/"):
@@ -634,6 +636,7 @@ class ExecTool(Tool):
                                 + _WORKSPACE_BOUNDARY_NOTE
                             )
                         p = home_path.resolve()
+                    # On Linux, resolving /dev/stderr can follow /proc/self/fd/2 to a pipe.
                     if self._is_benign_device_path(expanded):
                         continue
                 except Exception:

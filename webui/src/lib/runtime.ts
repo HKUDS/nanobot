@@ -160,6 +160,7 @@ const MAX_EARLY_EVENTS = 128;
 function openNativeSocket(api: HostSocketBridge, url: string, events: GatewayEvents): GatewaySocket {
   let id: string | undefined;
   let closed = false;
+  // The native bridge can emit open and ready before openSocket resolves the socket ID.
   const early: HostSocketEvent[] = [];
   const release = (owned: string) => { void api.closeSocket(owned).catch(() => {}); };
   function receive(event: HostSocketEvent) {

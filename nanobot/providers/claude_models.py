@@ -18,6 +18,7 @@ THINKING_DISABLE_MIN_VERSIONS = {
     "opus": (5, 0),
     "sonnet": (5, 0),
 }
+# On Bedrock, Sonnet 5.5 uses "between_tools" instead of "disabled" to turn thinking off.
 BETWEEN_TOOLS_MIN_VERSIONS = {"sonnet": (5, 5)}
 THINKING_ALWAYS_ON_MIN_VERSIONS = {"opus": (5, 5), "fable": (5, 1), "mythos": (5, 1)}
 

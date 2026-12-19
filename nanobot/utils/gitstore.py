@@ -137,6 +137,7 @@ class GitStore:
         try:
             from dulwich import porcelain
 
+            # Before staging, Dulwich status can miss a rewrite with unchanged size and mtime.
             self._stage()
             st = porcelain.status(str(self._workspace))
             staged = cast(dict[object, list[object]], st.staged)

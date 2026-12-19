@@ -21,6 +21,7 @@ class WirePrompt(s.PromptRequest):
     idempotency_key: str | None = Field(None, alias="idempotencyKey", min_length=1, max_length=255)
 
 
+# The alpha.7 lifecycle parser silently drops malformed MCP entries.
 _MCP_LIST = TypeAdapter(list[Annotated[s.StdioMcpServer | s.HttpMcpServer, Field(discriminator="type")]])
 
 
@@ -179,6 +180,7 @@ class V2Agent:
         async with rec.changed:
             try:
                 if reason == "error":
+                    # The preview SDK's IdleSessionStateUpdate drops the error next to stopReason.
                     await self.notify("session/update", {"sessionId": session_id, "update": {
                         "sessionUpdate": "state_update", "state": "idle", "stopReason": "error",
                         "error": {"code": code, "message": "Nanobot could not complete the prompt; check stderr"},

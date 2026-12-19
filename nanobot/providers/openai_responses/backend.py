@@ -287,6 +287,7 @@ class ResponsesBackend:
         elif body.get("stream"):
             options["timeout"] = idle_timeout
         sdk_body = dict(body)
+        # Older OpenAI SDKs accept context_management through extra_body but not as a keyword.
         if "context_management" in sdk_body:
             options["extra_body"] = {"context_management": sdk_body.pop("context_management")}
         try:

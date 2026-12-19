@@ -78,6 +78,7 @@ async def check_sandbox(config: ExecToolConfig, workspace: Path) -> SandboxCheck
         project = root / "workspace"
         project.mkdir()
         canary = root / "outside"
+        # A write can succeed in bwrap's private tmpfs without touching the host file.
         canary.write_text("unchanged")
         script = (
             "printf checked > inside && "

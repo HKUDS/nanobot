@@ -71,6 +71,7 @@ class AzureOpenAIProvider(LLMProvider):
             client_api_key = api_key
         else:
             self._token_provider = _AzureTokenProvider()
+            # AsyncOpenAI calls this per request. Azure caches valid tokens on the credential.
             client_api_key = self._token_provider
 
         base_url = api_base if api_base.endswith("/openai/v1/") else f"{api_base}openai/v1/"

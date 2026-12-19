@@ -14,6 +14,7 @@ from nanobot.channels.qq.runtime import (
     extract_quoted_content,
 )
 
+# These quote shapes come from QQ gateway captures, before botpy drops the extra fields.
 C2C_QUOTING_BOT = {
     "id": "ROBOT1.0_DBiKWe9lNhRwiQwghzMwQg3fHOmxJ90S.B57.sHfcrAMcKMJhlJ4wk5MgsMmqcYidhSYdP-5IbsrfZQ6pOu0mf9OC35zpbTlRPq8A8ILhi0!",
     "content": "test reference agent",

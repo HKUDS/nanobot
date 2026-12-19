@@ -102,6 +102,7 @@ def _paths(spec: WorkerSpec) -> tuple[Path, Path, Path]:
 
 def _copy_program_file(source: str, destination: str) -> str:
     shutil.copyfile(source, destination)
+    # Windows fsync needs a writable handle, which copystat may prevent us from opening later.
     with Path(destination).open("rb+") as stream:
         shutil.copystat(source, destination)
         os.fsync(stream.fileno())

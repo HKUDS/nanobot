@@ -22,6 +22,7 @@ async def serve(bot: Nanobot, *, version: str = "auto", allow_client_mcp: bool =
         await run_protocol(NanobotAgent(bot, allow_client_mcp=allow_client_mcp), version)
 
 
+# ACP SDK 1.1.0's experimental router predates -32022 and repeat initialization.
 class _Handshake:
     def __init__(self, v1_agent: V1Agent, v2_agent: V2Agent, supported: list[int]) -> None:
         self.v1, self.v2, self.supported = v1_agent, v2_agent, supported
@@ -58,6 +59,7 @@ class _Handshake:
                 if params.get("additionalDirectories") or params.get("configOptions") or params.get("systemPrompt") is not None:
                     raise RequestError.invalid_params({"reason": "Unsupported session options"})
                 self.v2.validate_mcp(params.get("mcpServers"))
+        # Both SDK dialects expand _meta into kwargs, which can override validated arguments.
         if "_meta" in params:
             params = {k: v for k, v in params.items() if k != "_meta"}
         return await handler(method, params, notification)

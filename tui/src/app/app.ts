@@ -579,6 +579,7 @@ export class NanobotTui {
     if (this.submitPending) return
     this.submitPending = true
     const generation = ++this.submitGeneration
+    // An IME can commit the final glyph after OpenTUI dispatches Enter.
     setTimeout(() => setTimeout(() => this.flushSubmit(generation), 0), 0)
   }
 
@@ -1528,6 +1529,7 @@ export class NanobotTui {
   }
 
   private handleKey = (key: KeyEvent): void => {
+    // OpenTUI dispatches here before the focused textarea inserts the next draft's first character.
     if (this.submitPending) {
       this.flushSubmit()
       if (this.quitting || this.composer.isDestroyed) {
@@ -1692,6 +1694,7 @@ export class NanobotTui {
         return
       }
     }
+    // Legacy terminals can deliver two fast Esc presses as one Meta+Esc event.
     const pairedEscape = key.sequence === "\x1b\x1b"
     if (key.name === "escape" && !key.ctrl && (!key.meta || pairedEscape) && !key.shift
       && this.ready && !this.activeTurn && !this.composer.plainText
@@ -1745,6 +1748,7 @@ export class NanobotTui {
             Math.min(cursorOffset, targetOffset),
             Math.max(cursorOffset, targetOffset),
           )
+          // OpenTUI 0.5.10's public cursor setter clears the placeholder selection.
           this.composer.editBuffer.setCursorByOffset(targetOffset)
         } else {
           this.setComposerStringCursor(this.composer.plainText, target)
@@ -1786,6 +1790,7 @@ export class NanobotTui {
         this.clearComposer()
         this.status.content = this.readyStatus()
       } else {
+        // Restoring terminal input during ETX dispatch can leak the same Ctrl+C to the Windows shell.
         setTimeout(() => this.quit(), 0)
       }
       return
@@ -1993,6 +1998,7 @@ export class NanobotTui {
     const activePlaceholder = this.renderer.width >= 40
       ? ACTIVE_COMPOSER_PLACEHOLDER
       : COMPACT_ACTIVE_COMPOSER_PLACEHOLDER
+    // OpenTUI hides the placeholder on input but differential repaints can leave its old cells visible.
     const placeholder = this.composer.plainText
       ? null
       : this.historyEditor.phase === "select" ? "Select a message to edit"

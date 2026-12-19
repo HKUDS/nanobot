@@ -10,6 +10,7 @@ USER_AGENT = "nanobot-whatsapp-agent"
 
 TEXT_MAX_CHARS = 4096
 
+# The Agent Platform counts each method separately over a rolling 60 seconds (Developer Manual §6).
 RATE_LIMITS = {
     "messages": 12,
     "statuses": 12,
@@ -129,6 +130,8 @@ class APIError:
     def invalid_token(self) -> bool:
         if self.status_code == 401:
             return True
+        # An invalid token can produce 400/100 instead of 401. Media endpoints also use
+        # 400/100 for unknown or expired media IDs, so it cannot establish auth failure there.
         if self.media_endpoint:
             return False
         return (
@@ -141,6 +144,7 @@ class APIError:
     def _is_length_rejection(self) -> bool:
         if self.status_code not in (400, 404):
             return False
+        # For length violations the platform reports just the offending field name.
         return self.message.strip() in {"text.body", "text", "caption", "body"}
 
     @property
@@ -153,6 +157,7 @@ class APIError:
 
     @property
     def retryable(self) -> bool:
+        # 503/131016 confirms non-delivery. A plain 500 can follow a successful send.
         return self.rate_limited or self.code == CODE_NOT_ACCEPTED
 
     @property
@@ -269,6 +274,7 @@ def parse_message(raw: Any) -> InboundMessage | None:
         reaction = _as_dict(message.get("reaction"))
         if reaction is not None:
             reaction_to = _text(reaction.get("message_id"))
+            # An empty emoji reports a removed reaction.
             reaction_emoji = _text(reaction.get("emoji"))
     elif kind in {"image", "audio", "video", "document", "sticker"}:
         media = _parse_media(kind, message.get(kind))

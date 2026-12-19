@@ -173,6 +173,7 @@ def convert_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "name": name,
             "description": fn.get("description") or "",
             "parameters": params if isinstance(params, dict) else {},
+            # Omitting strict lets Responses turn optional parameters into required ones.
             "strict": strict if isinstance(strict, bool) else False,
         })
     return converted

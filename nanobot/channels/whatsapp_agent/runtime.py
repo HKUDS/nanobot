@@ -52,6 +52,7 @@ _RATE_WINDOW_SECONDS = 60.0
 _MIN_POLL_GAP_SECONDS = 4.1
 
 _DEFAULT_POLL_LIMIT = 50
+# WhatsApp clears the indicator after 25 seconds even if the agent is still working.
 _TYPING_REFRESH_SECONDS = 20.0
 
 _BACKOFF_MAX_SECONDS = 60.0
@@ -336,6 +337,7 @@ class WhatsAppAgentChannel(BaseChannel):
 
     async def _poll_once(self) -> PollBatch | None:
         if self._state.offset is None:
+            # Repeating a poll without an offset after a 204 skips intervening messages.
             self._state.offset = 0
             self._state.ignore_before = int(time.time())
             self._persist()
@@ -368,6 +370,7 @@ class WhatsAppAgentChannel(BaseChannel):
                 continue
             if self._state.has_message(message.wamid):
                 continue
+            # Polling doesn't consume updates, but a read receipt can delete one on the server.
             self._state.note_message(message.wamid)
             self._persist()
             try:
@@ -396,6 +399,7 @@ class WhatsAppAgentChannel(BaseChannel):
             self.logger.warning("Ignoring unsupported WhatsApp Agent message type")
             return
 
+        # Re-registration can change the creator ID. Only the latest ID is valid in `to`.
         self._state.note_creator(message.sender)
 
         if self.config.mark_read or self.config.typing_indicator:
@@ -665,6 +669,7 @@ class WhatsAppAgentChannel(BaseChannel):
             "text": {"body": body},
         }
         if reply_to:
+            # Inbound quote context uses id, but the send endpoint requires message_id.
             payload["context"] = {"message_id": reply_to}
         response = await self._request_ok(
             "POST", "/messages", method_key="messages", json_body=payload
@@ -713,6 +718,7 @@ class WhatsAppAgentChannel(BaseChannel):
             "messaging_product": "whatsapp",
             "to": to,
             "type": kind,
+            # WhatsApp validates even unused media objects, not just the one selected by type.
             kind: media_object,
         }
         response = await self._request_ok(

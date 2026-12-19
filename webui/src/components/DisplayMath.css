@@ -49,6 +49,7 @@
   font-size: 1.1em;
 }
 
+/* KaTeX positions tags out of flow, so their width is missing from the centered formula. */
 .math-fit .katex-html:has(> .tag) {
   position: static;
   width: max-content;

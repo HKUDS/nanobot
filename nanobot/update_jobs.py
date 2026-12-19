@@ -520,6 +520,7 @@ def _spawn_worker(directory: Path, spec: WorkerSpec, *, handoff: bool = False,
     else:
         command.extend(["--handoff", str(directory)] if handoff else [str(directory)])
     if os.name == "nt":
+        # DETACHED_PROCESS can make Windows open a visible console for the worker's first child.
         return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                 cwd=directory, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW)
     return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

@@ -262,6 +262,7 @@
 }
 
 @media (pointer: coarse) {
+  /* iOS Safari can zoom on focus when form text is smaller than 16px. */
   .touch-text-input {
     font-size: max(16px, 1rem);
   }

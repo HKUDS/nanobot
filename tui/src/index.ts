@@ -10,6 +10,7 @@ if (process.argv.slice(2).join(" ") === "--desktop-protocol") {
   process.stdout.write("1\n")
   process.exit(0)
 }
+// In Bun's compiled async import cycle, loading the app first can expose an uninitialized CliRenderer.
 await import("@opentui/core")
 const { NanobotTui, sessionExitMessage } = await import("./app")
 const desktop = desktopConnectionSource()

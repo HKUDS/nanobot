@@ -72,6 +72,7 @@ export function FileActions({
     } else {
       setCopyStatus(success ? "copied" : "failed");
     }
+    // A modal menu hides the toast from assistive technology until the menu closes.
     if (success || showToast) changeOpen(false);
   };
   const openMenu = (target: EventTarget, x: number, y: number) => {

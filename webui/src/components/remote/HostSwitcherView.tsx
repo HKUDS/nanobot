@@ -99,6 +99,7 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
     onPointerOutCapture={(event) => { if (!isSheet && document.activeElement === search.current) event.preventDefault(); }}
     onKeyDown={(event) => {
     if (!searchable || isSheet) return;
+    // Radix menu typeahead can consume spaces and IME keystrokes from the search field.
     if (event.nativeEvent.isComposing) { event.stopPropagation(); return; }
     const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'));
     const noMatches = !showLocal && !profiles.length && Boolean(query);

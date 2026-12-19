@@ -11,6 +11,7 @@ function autosizeTextarea(input: HTMLTextAreaElement) {
   const container = input.parentElement!;
   const previousMinHeight = container.style.minHeight;
   const scrollTop = input.scrollTop;
+  // Even a temporary one-row measurement can expand the transcript and clamp its scrollTop.
   container.style.minHeight = `${container.getBoundingClientRect().height}px`;
   try {
     input.style.height = "auto";

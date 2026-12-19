@@ -28,6 +28,7 @@ test("Other ways opens with every pairing option reachable before the pointer mo
   await dialog.getByRole("button", { name: "Other ways" }).click();
   const options = page.getByRole("menuitem");
   await expect(options).toHaveCount(3);
+  // Clipped items still have boxes, and a Playwright click can scroll them into view.
   await expect.poll(() => options.evaluateAll(items => items.map(item => {
     const rect = item.getBoundingClientRect();
     return item.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));

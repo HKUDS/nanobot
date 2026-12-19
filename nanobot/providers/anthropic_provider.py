@@ -38,6 +38,7 @@ def _gen_tool_id() -> str:
     return "toolu_" + "".join(secrets.choice(_ALNUM) for _ in range(22))
 
 
+# Anthropic rejects pipes and dots in tool IDs replayed from other providers (HTTP 400).
 _VALID_TOOL_ID = re.compile(r"^[a-zA-Z0-9_-]+$")
 
 _BINDING_BETA = "thinking-binding-controls-2026-08-01"
@@ -45,6 +46,7 @@ _PREFIX_BOUND_THINKING_MIN_VERSIONS = {
     "fable": (5, 1), "mythos": (5, 1),
     "opus": (5, 5), "sonnet": (5, 5), "haiku": (5, 5),
 }
+# Mythos Preview rejects temperature but still accepts manual thinking budgets.
 _SAMPLING_DEPRECATED_MODELS = {"claude-mythos-preview"}
 
 
@@ -95,6 +97,7 @@ class AnthropicProvider(LLMProvider):
     @staticmethod
     def _normalize_base_url(api_base: str) -> str:
         normalized = api_base.rstrip("/")
+        # The Anthropic SDK already includes /v1 in its request paths.
         if normalized.endswith("/v1"):
             return normalized[: -len("/v1")]
         return normalized
@@ -358,6 +361,7 @@ class AnthropicProvider(LLMProvider):
         while merged and merged[-1].get("role") == "assistant":
             last_popped = merged.pop()
 
+        # Reassigning an assistant turn with tool_use to the user makes /messages reject it.
         if (
             not merged
             and last_popped is not None
@@ -471,6 +475,7 @@ class AnthropicProvider(LLMProvider):
         check_binding = model_version_at_least(model_name, _PREFIX_BOUND_THINKING_MIN_VERSIONS) and any(
             msg.get("thinking_blocks") for msg in messages if msg.get("role") == "assistant"
         )
+        # Anthropic rejects block_binding when thinking is disabled.
         if check_binding and disable_thinking:
             messages = [
                 {k: v for k, v in msg.items() if k != "thinking_blocks"}
@@ -534,6 +539,7 @@ class AnthropicProvider(LLMProvider):
                 kwargs["tool_choice"] = tc
 
         headers = self.extra_headers
+        # Only Anthropic can verify a replayed thinking signature against the current prefix.
         if check_binding and not disable_thinking:
             kwargs.setdefault("thinking", {"type": "adaptive"})["block_binding"] = {
                 "prefix_mismatch_behavior": "drop_block",
@@ -618,6 +624,7 @@ class AnthropicProvider(LLMProvider):
 
     @staticmethod
     def _is_streaming_required_error(e: Exception) -> bool:
+        # The SDK refuses non-streaming calls whose token budget risks a 10-minute timeout (#2709).
         return isinstance(e, ValueError) and "streaming is required" in str(e).lower()
 
     async def chat(
@@ -672,6 +679,7 @@ class AnthropicProvider(LLMProvider):
         try:
             async with self._client.messages.stream(**kwargs) as stream:
                 tool_blocks: dict[int, dict[str, str]] = {}
+                # text_stream can stay silent for minutes while thinking or tool deltas arrive.
                 while True:
                     try:
                         chunk = await asyncio.wait_for(

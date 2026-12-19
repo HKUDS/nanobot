@@ -267,6 +267,7 @@ export function RemoteConnectionsPage({
     const attempt = ++operation.current;
     setBusy("save"); setErrorCode("");
     try {
+      // Enter can submit the form without firing the address field's blur handler.
       const address = parseSSHAddress(form.host);
       const normalized = { ...form, ...address, name: form.name.trim() || address.host };
       setForm({ ...form, ...address });

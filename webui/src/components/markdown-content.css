@@ -60,6 +60,7 @@
     text-wrap: balance;
   }
 
+  /* A single unbroken URL can widen the whole thread and push the composer offscreen (#4693). */
   .markdown-content {
     min-width: 0;
     max-width: 100%;

@@ -86,6 +86,7 @@ def build_full_pytest_invocation(
     if not has_cov_context:
         cmd.append("--cov-context=test")
     env = dict(os.environ if base_env is None else base_env)
+    # On Python 3.14 coverage.py can default to sysmon, which lacks dynamic test contexts.
     env["COVERAGE_CORE"] = "ctrace"
     return cmd, env
 

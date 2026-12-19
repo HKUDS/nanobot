@@ -96,6 +96,7 @@ _SEATBELT_SYSTEM_READ_LITERALS = (
     "/var/db/xcode_select_link",
 )
 
+# Resolving /private/var stats /private, which a subpath grant on /private/var doesn't cover.
 _SEATBELT_TRAVERSABLE_LITERALS = ("/private",)
 
 
@@ -140,6 +141,7 @@ def _seatbelt(
         "(allow mach*)",
         "(allow ipc*)",
         "(allow network*)",
+        # macOS sh can abort at startup if it can't read the root directory.
         '(allow file-read* (literal "/"))',
         f"(allow file-read* {subpaths(_SEATBELT_SYSTEM_READ_SUBPATHS)})",
         "(allow file-read* "
@@ -148,6 +150,7 @@ def _seatbelt(
         '(allow file-write* (literal "/dev/null") (literal "/dev/zero"))',
     ]
 
+    # Seatbelt's last matching rule wins per operation. Denying the parent last hides the workspace.
     parent = ws.parent
     if parent != ws and str(parent) != "/":
         rules.append(f"(deny file-read* file-write* (subpath {_sbpl_quote(str(parent))}))")
@@ -173,6 +176,7 @@ def _seatbelt(
 
     for p in ro_binds:
         rules.append(f"(allow file-read* (subpath {_sbpl_quote(p)}))")
+        # A read grant doesn't revoke write access inherited from the workspace.
         rules.append(f"(deny file-write* (subpath {_sbpl_quote(p)}))")
     for p in rw_binds:
         rules.append(f"(allow file-read* file-write* (subpath {_sbpl_quote(p)}))")
@@ -198,6 +202,7 @@ def _seatbelt(
         f"TMPDIR={ws}",
         "sh",
         "-c",
+        # With `cd ... && a; b`, a failed cd still runs b in the wrong directory.
         f"cd {shlex.quote(sandbox_cwd)} || exit\n{command}",
     ]
 

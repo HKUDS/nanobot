@@ -49,6 +49,7 @@ def launch_browser(url: str) -> bool:
             ]
         else:
             kernel = getattr(ctypes, "WinDLL")("kernel32")
+            # A browser outside the Python app package can't see its redirected AppData files.
             package_name = _bind(kernel, "GetCurrentPackageFullName", wintypes.LONG,
                                  ctypes.POINTER(wintypes.UINT), wintypes.LPWSTR)
             if package_name(ctypes.byref(wintypes.UINT()), None) != 15700:

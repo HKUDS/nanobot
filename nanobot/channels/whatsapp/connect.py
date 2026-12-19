@@ -303,6 +303,8 @@ class WhatsAppConnectStore:
             session.result.cancel()
         elif not session.result.cancelled():
             session.result.exception()
+        # Neonize runs native work via asyncio.to_thread. Cancelling the await can leave
+        # a thread writing to the session database after cleanup starts.
         await session.client.stop()
         await asyncio.shield(asyncio.gather(session.connect_task, return_exceptions=True))
         if session.connect_task.cancelled():

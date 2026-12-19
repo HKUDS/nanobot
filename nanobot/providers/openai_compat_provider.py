@@ -102,6 +102,7 @@ _KIMI_SERVER_MANAGED_TEMPERATURE_MODELS: frozenset[str] = frozenset({
     "kimi-k2.6",
 })
 _MIMO_V26_MODELS = frozenset({"mimo-v2.6-pro", "mimo-v2.6-flash", "mimo-v2.6-pro-ultraspeed"})
+# mimo-v2-flash lacks the v2.6 thinking toggle (tests/providers/test_xiaomi_mimo_thinking.py).
 _MIMO_THINKING_MODELS: frozenset[str] = frozenset({
     *_MIMO_V26_MODELS,
     "mimo-v2.5-pro",
@@ -204,6 +205,7 @@ def _thinking_styles_for(spec: ProviderSpec | None, model_name: str) -> list[str
     if spec and spec.thinking_style:
         styles.append(spec.thinking_style)
     elif spec and spec.name == "zhipu" and _model_slug(model_name) in {
+        # GLM-5.3 cannot disable thinking, so a GLM-5 prefix match would be too broad.
         "glm-4.6", "glm-4.7", "glm-5", "glm-5.1", "glm-5.2",
     }:
         styles.append("thinking_type")
@@ -245,6 +247,7 @@ def _float_env(name: str, default: float) -> float:
 
 
 def _short_tool_id() -> str:
+    # Mistral requires exactly nine alphanumeric characters in a tool call ID.
     return "".join(secrets.choice(_ALNUM) for _ in range(9))
 
 
@@ -352,6 +355,7 @@ def _responses_circuit_key(
 def _apply_extra_tools(merged: dict[str, Any], extra_body: dict[str, Any]) -> None:
     if "tools" not in extra_body:
         return
+    # The OpenAI SDK lets extra_body.tools replace the entire top-level function list.
     current = merged.get("tools")
     configured = extra_body["tools"]
     merged["tools"] = [*current, *configured] if isinstance(current, list) and isinstance(configured, list) else configured
@@ -414,6 +418,7 @@ async def _chat_completion(client: AsyncOpenAIType, **body: Any) -> object:
     from openai.types.chat import ChatCompletion
 
     create = client.chat.completions.create
+    # Langfuse can wrap create process-wide without changing the client class or failing isinstance.
     if type(client) is not StandardClient or type(create) is not MethodType or tracing.requested():
         return cast(object, await create(**body))
 
@@ -496,6 +501,8 @@ class OpenAICompatProvider(LLMProvider):
                 follow_redirects=True,
             )
         elif self._is_local:
+            # Local servers such as Ollama can close idle sockets before httpx expires them,
+            # causing APIConnectionError on the first request after a pause.
             _local_limits = httpx.Limits(keepalive_expiry=0)
             http_client = httpx.AsyncClient(
                 limits=_local_limits,
@@ -740,6 +747,8 @@ class OpenAICompatProvider(LLMProvider):
                 continue
 
             clean_calls = typed_calls
+            # Gemini signs only the first parallel call. Reordering breaks validation;
+            # Google documents the skip marker for imported history without a signature.
             if self._gemini_thought_signature(typed_calls[0]) is None:
                 first = dict(typed_calls[0])
                 extra_value = first.get("extra_content")
@@ -774,6 +783,7 @@ class OpenAICompatProvider(LLMProvider):
             return False
         name = model_name.lower()
         if "gpt-6" in name:
+            # GPT-6 defaults to reasoning, so omitting effort doesn't allow temperature.
             return bool(reasoning_effort and reasoning_effort.lower() == "none")
         return not any(token in name for token in ("gpt-5", "o1", "o3", "o4"))
 
@@ -837,6 +847,7 @@ class OpenAICompatProvider(LLMProvider):
             and spec.name == "moonshot"
             and _model_slug(model_name) in _KIMI_SERVER_MANAGED_TEMPERATURE_MODELS
         ):
+            # Moonshot accepts only 1.0 with thinking and 0.6 without it on K2.5/K2.6.
             kwargs.pop("temperature", None)
 
         semantic_effort: str | None = None
@@ -852,6 +863,7 @@ class OpenAICompatProvider(LLMProvider):
             and semantic_effort not in ("none", "minimal")
         ):
             kwargs.pop("temperature", None)
+        # Kimi K3 always reasons and accepts only low, high or max effort.
         if slug in KIMI_K3_MODELS and semantic_effort is not None:
             if semantic_effort in ("none", "minimal"):
                 wire_effort = None
@@ -860,6 +872,7 @@ class OpenAICompatProvider(LLMProvider):
                     semantic_effort = "max"
                 wire_effort = semantic_effort
         if spec and spec.name == "dashscope" and semantic_effort == "minimal":
+            # DashScope returns HTTP 400 for OpenAI's spelling "minimal".
             wire_effort = "minimum"
         elif spec and spec.name == "deepseek" and semantic_effort == "minimal":
             semantic_effort = wire_effort = "low"
@@ -904,6 +917,7 @@ class OpenAICompatProvider(LLMProvider):
                 if extra:
                     kwargs.setdefault("extra_body", {}).update(extra)
 
+            # Moonshot rejects requests with both thinking and reasoning_effort.
             if slug in _KIMI_THINKING_MODELS:
                 kwargs.pop("reasoning_effort", None)
 
@@ -928,6 +942,8 @@ class OpenAICompatProvider(LLMProvider):
                 or any(t in model_name.lower() for t in ("deepseek-v4", "deepseek-reasoner"))
             )
         )
+        # DeepSeek thinking mode rejects assistant history missing reasoning_content;
+        # an empty string means the turn had no reasoning (#3554, #3584).
         if explicit_thinking or implicit_deepseek_thinking:
             for msg in kwargs["messages"]:
                 if msg.get("role") == "assistant" and "reasoning_content" not in msg:
@@ -960,6 +976,7 @@ class OpenAICompatProvider(LLMProvider):
     def _validate_persistent_request(
         self, model: str | None, reasoning_effort: str | None, api: ModelAPICapabilities,
     ) -> None:
+        # OPENAI_BASE_URL can change the SDK's destination even without a configured endpoint.
         base = str(self._client.base_url) if self._client else self._effective_base
         if (
             not self._spec or self._spec.name != "openai"
@@ -1537,6 +1554,7 @@ class OpenAICompatProvider(LLMProvider):
             )
             kwargs = await prepare_inline_images(kwargs)
             if self._spec and self._spec.name == "zhipu" and tools and on_tool_call_delta:
+                # GLM withholds argument deltas by default, even with stream=True.
                 kwargs.setdefault("extra_body", {})["tool_stream"] = True
             kwargs["stream"] = True
             kwargs["timeout"] = idle_timeout_s

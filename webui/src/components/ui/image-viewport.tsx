@@ -79,6 +79,7 @@ export function ImageViewport({
         apply({ ...viewRef.current, x: viewRef.current.x - event.deltaX * unit, y: viewRef.current.y - event.deltaY * unit });
       }
     };
+    // React's passive wheel listener cannot cancel browser zoom.
     element.addEventListener("wheel", onWheel, { passive: false });
     const resize = new ResizeObserver(() => apply(viewRef.current));
     resize.observe(element);

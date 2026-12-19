@@ -19,6 +19,7 @@ from nanobot.installation_lock import (
 )
 from nanobot.utils.atomic_file import atomic_write_lines, io_path
 
+# Returning from main is too early to release these leases. pip can still touch files in atexit.
 child_leases = ExitStack()
 
 

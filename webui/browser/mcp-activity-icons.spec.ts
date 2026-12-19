@@ -7,6 +7,7 @@ const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwM
 test.use({ ignoreHTTPSErrors: true });
 
 test("direct and restored MCP calls share catalog reads and reuse a cacheable HTTPS icon", async ({ page }, info) => {
+  // Playwright HTTP routing disables Chromium's native HTTP cache.
   let pem: string | undefined;
   try {
     pem = execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost", "-days", "1", "-keyout", "-", "-out", "-"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });

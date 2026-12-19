@@ -284,6 +284,7 @@ class ReadFileTool(_FsTool):
         **kwargs: Any,
     ) -> Any:
         try:
+            # JSON Schema accepts 2.0 as an integer; Python sequence indices do not.
             offset = int(offset)
             limit = int(limit) if limit is not None else None
             if not path:
@@ -316,6 +317,7 @@ class ReadFileTool(_FsTool):
                         return self._file_too_large(len(first))
 
                     mime = detect_image_mime(first) or mimetypes.guess_type(path)[0]
+                    # Some providers reject the entire request if SVG is sent as an image.
                     if mime and mime.startswith("image/") and mime != "image/svg+xml":
                         chunks = [first]
                         bytes_read = len(first)
@@ -410,6 +412,7 @@ class ReadFileTool(_FsTool):
                 try:
                     text.feed(decoder.decode(payload, final=False))
                 except UnicodeDecodeError as e:
+                    # utf-8-sig reports errors relative to the payload; UTF-16/32 count the BOM.
                     base = bom_length if encoding != "utf-8" else 0
                     decode_error = _decode_error_message(e, base + decoded_bytes - buffered)
                 decoded_bytes += len(payload)
