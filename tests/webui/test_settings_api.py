@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import builtins
 import json
-import socket
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -2212,14 +2211,34 @@ def test_oauth_login_and_completion_invalidate_catalog_cache(
             assert after["models"][0]["id"] == "provider/new-model", provider
 
 
+@pytest.mark.parametrize(("base", "value"), [
+    ("${PRIVATE_API_BASE}", None),
+    ("${PRIVATE_API_BASE}", ""),
+    ("${PRIVATE_API_BASE}", "   "),
+    ("https://${PRIVATE_API_BASE}.example.test/v1", None),
+])
+def test_provider_models_reject_unresolved_base(tmp_path, monkeypatch, base, value):
+    config = Config()
+    config.providers.openai.api_base = base
+    config.providers.openai.api_key = "private-key"
+    save_config(config, tmp_path / "config.json")
+    if value is None:
+        monkeypatch.delenv("PRIVATE_API_BASE", raising=False)
+    else:
+        monkeypatch.setenv("PRIVATE_API_BASE", value)
+    get = Mock()
+    monkeypatch.setattr("nanobot.webui.settings_api.httpx.get", get)
+
+    payload = provider_models_payload({"provider": ["openai"]})
+
+    get.assert_not_called()
+    assert payload["status"] == "error"
+
+
 def test_provider_models_payload_http_endpoints_and_filtering(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        "nanobot.webui.settings_models.resolve_url_target",
-        lambda *_args, **_kwargs: (True, "", ("93.184.216.34",)),
-    )
     # OpenAI-compatible provider (deepseek)
     with monkeypatch.context() as mp:
         config = Config()
@@ -2509,19 +2528,11 @@ def test_provider_models_payload_oauth_hybrid_catalogs_and_fallbacks(
         ]
 
 
-@pytest.fixture
-def public_provider_dns(monkeypatch):
-    """The mocked public HTTP endpoints do not require a live DNS resolver."""
-    monkeypatch.setattr(socket, "getaddrinfo", lambda host, port, *_args, **_kwargs: [
-        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 0)),
-    ])
-
-
 @pytest.mark.parametrize(("base", "url"), [
     (None, "https://api.anthropic.com/v1/models"),
     ("https://proxy.example/claude/v1/", "https://proxy.example/claude/v1/models"),
 ])
-def test_anthropic_models_use_versioned_messages_endpoint(tmp_path, monkeypatch, public_provider_dns, base, url):
+def test_anthropic_models_use_versioned_messages_endpoint(tmp_path, monkeypatch, base, url):
     config = Config()
     config.providers.anthropic.api_key = "test-key"
     config.providers.anthropic.api_base = base
@@ -2554,7 +2565,7 @@ def _connection_check(query):
     ("opencode_go", "https://proxy.test/openai/v1", "/models", "Authorization", "Bearer draft"),
 ])
 def test_provider_connection_test_checks_only_selected_endpoint(
-    tmp_path, monkeypatch, public_provider_dns, provider, base, path, auth, value,
+    tmp_path, monkeypatch, provider, base, path, auth, value,
 ):
     config_path = tmp_path / "config.json"
     save_config(Config(), config_path)
@@ -2576,7 +2587,7 @@ def test_provider_connection_test_checks_only_selected_endpoint(
     ("openrouter", "https://openrouter.ai/api/v1/key", {"data": {"label": "private key label"}}),
 ])
 def test_provider_connection_test_uses_authenticated_metadata_only_for_official_base(
-    tmp_path, monkeypatch, public_provider_dns, provider, url, payload,
+    tmp_path, monkeypatch, provider, url, payload,
 ):
     save_config(Config(), tmp_path / "config.json")
     get = Mock(return_value=httpx.Response(200, json=payload))
@@ -2609,7 +2620,7 @@ def test_provider_connection_test_requires_new_minimax_region(tmp_path, monkeypa
     (httpx.ConnectError("contains secret"), "networkError"),
 ])
 def test_provider_connection_test_does_not_expose_errors_or_trust_public_lists(
-    tmp_path, monkeypatch, public_provider_dns, response, expected,
+    tmp_path, monkeypatch, response, expected,
 ):
     save_config(Config(), tmp_path / "config.json")
     get = Mock(side_effect=[response, response])
@@ -2658,7 +2669,7 @@ def test_provider_save_cannot_restore_masked_secrets_across_plans(tmp_path, fiel
     assert getattr(load_config(path).providers.byteplus_coding_plan, field) is None
 
 
-def test_provider_connection_test_saved_credential_stays_with_original_endpoint(tmp_path, monkeypatch, public_provider_dns):
+def test_provider_connection_test_saved_credential_stays_with_original_endpoint(tmp_path, monkeypatch):
     config = Config()
     config.providers.openai.api_key = "stored-key"
     config.providers.openai.extra_headers = {"X-Api-Key": "stored-header"}
@@ -2696,7 +2707,7 @@ def test_provider_connection_test_new_custom_has_no_saved_secrets_and_uses_draft
     assert get.call_args.kwargs["params"] == {"api-version": "1"}
 
 
-def test_provider_connection_test_resolves_saved_settings_without_exposing_them(tmp_path, monkeypatch, public_provider_dns):
+def test_provider_connection_test_resolves_saved_settings_without_exposing_them(tmp_path, monkeypatch):
     config = Config()
     config.providers.deepseek.api_key = "${SAVED_TEST_KEY}"
     config.network.proxy = "http://127.0.0.1:8181"

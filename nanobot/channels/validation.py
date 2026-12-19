@@ -10,7 +10,6 @@ from __future__ import annotations
 import re
 import socket
 import ssl
-from copy import deepcopy
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -66,24 +65,17 @@ def validate_channel_config(
     config = load_config()
     section = getattr(config.channels, channel, None)
     plugin, setup_spec = _channel_contract(channel)
-    saved_values = _channel_config(
+    values = _channel_config(
         section,
         plugin=plugin,
         instance_id=instance_id,
     )
-    values, submitted_fields = _merge_form_values(
-        channel,
-        saved_values,
-        raw_values or {},
-        setup_spec=setup_spec,
-    )
+    values = _merge_form_values(channel, values, raw_values or {}, setup_spec=setup_spec)
 
     if setup_spec is not None and setup_spec.validator is not None:
         context = ChannelValidationContext(
             allow_local_service_access=config.tools.webui_allow_local_service_access,
             network=config.network,
-            saved_values=saved_values,
-            submitted_fields=submitted_fields,
         )
         custom_payload = setup_spec.validator(values, context)
         if cast(object, custom_payload) is not None:
@@ -136,9 +128,8 @@ def _merge_form_values(
     raw_values: dict[str, Any],
     *,
     setup_spec: ChannelSetupSpec | None = None,
-) -> tuple[dict[str, Any], frozenset[str]]:
-    merged = deepcopy(values)
-    submitted: set[str] = set()
+) -> dict[str, Any]:
+    merged = dict(values)
     prefix = f"channels.{name}."
     spec = setup_spec
     secrets: frozenset[str] = spec.secrets if spec is not None else frozenset()
@@ -148,9 +139,8 @@ def _merge_form_values(
         field = raw_key[len(prefix):] if raw_key.startswith(prefix) else raw_key
         if field in secrets and raw_value is not None and not _str(raw_value):
             continue
-        submitted.add(field)
         assign_channel_field(merged, field, "" if field in secrets and raw_value is None else raw_value)
-    return merged, frozenset(submitted)
+    return merged
 
 
 def _required_checks(
@@ -376,7 +366,7 @@ def _http_post(
     return cast(dict[str, Any], data) if isinstance(data, dict) else {}
 
 
-def _probe_tcp(host: str, port: int, *, allow_loopback: bool = False) -> str:
+def _probe_tcp(host: str, port: int, *, allow_loopback: bool = False) -> None:
     url_host = host if ":" not in host or host.startswith("[") else f"[{host}]"
     ok, error, resolved_ips = resolve_url_target(
         f"http://{url_host}:{port}/",
@@ -392,8 +382,8 @@ def _probe_tcp(host: str, port: int, *, allow_loopback: bool = False) -> str:
             with socket.create_connection((target_ip, port), timeout=_TIMEOUT_SECONDS) as sock:
                 if port in {465, 993, 995}:
                     with context.wrap_socket(sock, server_hostname=host.strip("[]")):
-                        return target_ip
-                return target_ip
+                        return
+                return
         except OSError as exc:
             last_error = exc
     if last_error is not None:
