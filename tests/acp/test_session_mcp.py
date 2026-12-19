@@ -82,7 +82,6 @@ async def test_remote_mcp_keeps_the_network_guard(tmp_path, transport, monkeypat
 
 
 async def test_real_session_tools_configured_tools_resume_and_teardown(tmp_path):
-    # A real stdio subprocess identifies its instance, session environment and launch directory on invocation.
     script = tmp_path / "server.py"
     script.write_text('''
 import json, os
@@ -98,7 +97,6 @@ server.run()
                                                              env={"LABEL": "base"}, cwd=str(tmp_path))}, base)
 
     async def process_direct(message, *, tools=None, **_):
-        # Stand in for the model: discover then call via the same catalog that the runner consumes.
         view = tool_view(base if tools is None else tools)
         found = await view.execute("tool_search", {"query": message})
         names = [s["name"] for s in json.loads(found)["tools"]]
@@ -126,7 +124,7 @@ server.run()
     try:
         with pytest.raises(RequestError, match="Invalid params"):
             await agent.new_session(str(tmp_path), [server("ignored").model_copy(update={"name": "configured"})])
-        assert not configured.connected_server_names  # Reserve names even before configured servers connect.
+        assert not configured.connected_server_names
         a = (await agent.new_session(str(tmp_path), [server("A")])).session_id
         b = (await agent.new_session(str(tmp_path), [server("B")])).session_id
         plain = (await agent.new_session(str(tmp_path))).session_id
@@ -147,7 +145,6 @@ server.run()
         )])
         label, _, pid_c = json.loads(await call(a, name))
         assert label == "C"
-        # Omitting mcpServers on an active resume must revoke the previous environment and connection.
         await agent.resume_session(b, str(tmp_path))
         assert not psutil.pid_exists(pid_b)
         assert await call(b, name) == "unavailable"

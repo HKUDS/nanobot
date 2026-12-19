@@ -1,5 +1,3 @@
-"""Session-owned MCP connections for trusted ACP clients; never modify the bot's registry."""
-
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +13,6 @@ from nanobot.nanobot import Nanobot
 
 
 def client_servers(servers: list[object], cwd: Path, reserved: set[str]) -> dict[str, MCPServerConfig]:
-    """Translate only supported transports and validate the whole list before starting any commands."""
     result: dict[str, MCPServerConfig] = {}
     occupied = reserved | {NANOBOT_OP_SERVER}
     for server in servers:
@@ -35,8 +32,6 @@ def client_servers(servers: list[object], cwd: Path, reserved: set[str]) -> dict
 
 
 class _SessionTools(ToolRegistry):
-    """Read through to configured tools, including registrations made lazily by the SDK."""
-
     def __init__(self, base: ToolRegistry, client: ToolRegistry) -> None:
         super().__init__()
         self.base = base

@@ -45,15 +45,10 @@ _BOCHA_SEARCH_API_URL = "https://api.bochaai.com/v1/web-search"
 _KEENABLE_SEARCH_API_URL = "https://api.keenable.ai/v1/search"
 _ANYSEARCH_SEARCH_API_URL = "https://api.anysearch.com/v1/search"
 _DEEPSEEK_SEARCH_API_URL = "https://api.deepseek.com/v1/tools/search"
-# The Search API accepts 1-128 Unicode characters per query and 1-50 results.
 _DEEPSEEK_MAX_QUERY_CHARS = 128
 _DEEPSEEK_MAX_RESULTS = 50
-# `summary` is documented at 600-800 characters but real responses have been
-# observed near 4,500, so each result is capped like Exa/Jina's content cap.
-# Ten uncapped summaries would otherwise cost roughly 10k tokens per call.
 _DEEPSEEK_MAX_SUMMARY_CHARS = 500
 _DEEPSEEK_ERROR_DETAIL_MAX_CHARS = 300
-# One retry after a transient status; this does not coordinate account-wide QPS.
 _DEEPSEEK_RETRY_DELAY_S = 1.0
 _VOLCENGINE_SEARCH_API_URL = "https://open.feedcoopapi.com/search_api/web_search"
 _VOLCENGINE_TRAFFIC_TAG = "nanobot"
@@ -61,9 +56,6 @@ _VOLCENGINE_TIME_RANGES = {"OneDay", "OneWeek", "OneMonth", "OneYear"}
 _VOLCENGINE_DATE_RANGE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\.\.\d{4}-\d{2}-\d{2}$")
 
 
-# Single source of truth for selectable search providers (CLI wizard + WebUI).
-# "credential" describes what each provider needs: none / api_key / base_url /
-# optional_api_key.
 SEARCH_PROVIDER_OPTIONS: tuple[dict[str, str], ...] = (
     {"name": "duckduckgo", "label": "DuckDuckGo", "credential": "none"},
     {"name": "brave", "label": "Brave Search", "credential": "api_key"},
@@ -94,7 +86,6 @@ def _normalize(text: str) -> str:
 
 
 def _validate_url(url: str) -> tuple[bool, str]:
-    """Validate the configured endpoint's syntax without resolving DNS."""
     try:
         p = urlparse(url)
         if p.scheme not in ('http', 'https'):
@@ -112,7 +103,6 @@ def _redirect_error(url: str, error: UnsafeURLRequestError | RedirectLimitError)
 
 
 def _image_content_type(content_type: str) -> str | None:
-    # Media types are case-insensitive; parameter values retain their case.
     media_type, separator, parameters = content_type.partition(";")
     media_type = media_type.strip().lower()
     return media_type + separator + parameters if media_type.startswith("image/") else None
@@ -132,11 +122,6 @@ def _web_fetch_text_result(
     }, ensure_ascii=False)
 
 
-# Forwarding a URL to the remote Jina reader discloses it to a third party, so
-# URLs that embed credential material (userinfo, signed-URL parameters, token
-# or key query values) must never leave the machine. Matching is by parameter
-# name: over-matching only costs the local readability fallback, while
-# under-matching leaks a secret.
 _CREDENTIAL_QUERY_PARAMS = frozenset({
     "access_token", "api-key", "api-token", "apikey", "api_key", "api_token",
     "auth", "authorization", "client_assertion", "client_secret", "code",
@@ -155,9 +140,6 @@ def _url_carries_credentials(url: str) -> bool:
         return True
     if parsed.username is not None or parsed.password is not None:
         return True
-    # Some frameworks still accept semicolons as query separators. Treating
-    # them as separators here may over-match a value, but the safe consequence
-    # is only using the local extractor instead of disclosing a credential.
     query = parsed.query.replace(";", "&")
     for name, _value in parse_qsl(query, keep_blank_values=True):
         lowered = name.strip().lower()
@@ -217,12 +199,6 @@ def _deepseek_text(value: object) -> str:
 
 
 def _deepseek_error_detail(response: httpx.Response) -> str:
-    """Read ``error.message`` from the OpenAI-compatible error envelope.
-
-    Returns plain text: the message is tag-stripped and whitespace-collapsed
-    because the upstream body is untrusted and is echoed into the model
-    context. Nothing from the request headers is logged or returned.
-    """
     try:
         payload: object = response.json()
     except Exception:
@@ -284,7 +260,6 @@ def _normalize_volcengine_auth_level(value: Any) -> int | None:
     )
 )
 class WebSearchTool(Tool):
-    """Search the web using configured provider."""
     _scopes = {"core"}
 
     name = "web_search"  # pyright: ignore[reportIncompatibleMethodOverride, reportAssignmentType]
@@ -361,7 +336,6 @@ class WebSearchTool(Tool):
 
     @property
     def exclusive(self) -> bool:
-        """DuckDuckGo searches are serialized because ddgs is not concurrency-safe."""
         return self._effective_provider() == "duckduckgo"
 
     async def execute(
@@ -536,7 +510,6 @@ class WebSearchTool(Tool):
             "User-Agent": self.user_agent,
             "X-Keenable-Title": "nanobot",
         }
-        # Without a key, the token-less /public endpoint serves the free tier.
         url = _KEENABLE_SEARCH_API_URL
         if api_key:
             headers["X-API-Key"] = api_key
@@ -700,12 +673,6 @@ class WebSearchTool(Tool):
             return _search_failure("Serper", e)
 
     async def _search_anysearch(self, query: str, n: int) -> str:
-        """Search via AnySearch (https://anysearch.com).
-
-        An API key is optional: without one the request uses AnySearch's
-        anonymous quota with lower rate limits, so the provider works out of
-        the box.
-        """
         api_key = self._api_key("anysearch")
         headers = {
             "Content-Type": "application/json",
@@ -751,7 +718,6 @@ class WebSearchTool(Tool):
         payload = {
             "query": normalized_query,
             "count": min(max(n, 1), _DEEPSEEK_MAX_RESULTS),
-            # Keep full page bodies out of the model's context; summaries suffice.
             "need_content": False,
         }
         headers = {
@@ -800,8 +766,6 @@ class WebSearchTool(Tool):
                         "Retry later."
                     )
                 if not r.is_success:
-                    # Matches raise_for_status() semantics used by the other
-                    # providers: non-2xx, including 3xx, is a failure.
                     detail = _deepseek_error_detail(r)
                     suffix = f": {detail}" if detail else ""
                     return ToolResult.error(
@@ -830,9 +794,6 @@ class WebSearchTool(Tool):
                 if not isinstance(result_value, dict):
                     continue
                 result = cast(dict[str, Any], result_value)
-                # Prefer the long summary written for models; snippet is a
-                # frontend-oriented short abstract. Both are stripped, so a
-                # whitespace-only summary falls through to the snippet.
                 content = _deepseek_text(result.get("summary")) or _deepseek_text(
                     result.get("snippet")
                 )
@@ -964,7 +925,6 @@ class WebSearchTool(Tool):
 
     async def _search_duckduckgo(self, query: str, n: int) -> str:
         try:
-            # DDGS.text performs synchronous requests; run it in a thread to avoid blocking the loop.
             from ddgs import DDGS  # pyright: ignore[reportUnknownVariableType]
 
             ddgs_type = cast(Any, DDGS)
@@ -972,9 +932,7 @@ class WebSearchTool(Tool):
             proxy = routes.proxy_for("https://html.duckduckgo.com/html/")
             ddgs = ddgs_type(timeout=self.config.timeout, proxy=proxy)
             if proxy is None and os.getenv("DDGS_PROXY"):
-                # DDGS restores its own environment proxy when given None.
                 ddgs._proxy = None
-            # DDGS auto mode shares one route across unrelated search engines.
             options = {"backend": "duckduckgo"} if routes.exclusions else {}
             raw = await asyncio.wait_for(
                 asyncio.to_thread(ddgs.text, query, max_results=n, **options),
@@ -1078,7 +1036,6 @@ class WebSearchTool(Tool):
     )
 )
 class WebFetchTool(Tool):
-    """Fetch and extract content from a URL."""
     _scopes = {"core"}
 
     name = "web_fetch"  # pyright: ignore[reportIncompatibleMethodOverride, reportAssignmentType]
@@ -1129,8 +1086,6 @@ class WebFetchTool(Tool):
         if not is_valid:
             return ToolResult.error(json.dumps({"error": f"URL validation failed: {error_msg}", "url": url}, ensure_ascii=False))
 
-        # Detect and fetch images directly to avoid Jina's textual image captioning.
-        # Only a completed local preflight supplies a redirect chain to Jina.
         redirect_chain: tuple[str, ...] = ()
         try:
             async with self._open_page(url, timeout=15.0) as (r, chain):
@@ -1182,9 +1137,6 @@ class WebFetchTool(Tool):
                 _redact_url_for_log(url),
             )
             return None
-        # httpx already drops the fragment when building the request; strip it
-        # explicitly so client-side-only data (OAuth implicit flows put tokens
-        # there) stays out of this path even if the transport changes.
         forwarded_url = url.split("#", 1)[0]
         try:
             headers = {"Accept": "application/json", "User-Agent": self.user_agent}

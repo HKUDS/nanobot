@@ -1,5 +1,3 @@
-"""Regression tests for concurrent token refresh in GitHubCopilotProvider (#4677)."""
-
 from __future__ import annotations
 
 import asyncio

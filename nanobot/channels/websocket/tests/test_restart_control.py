@@ -111,7 +111,6 @@ async def test_restart_completion_after_gateway_start(history, tmp_path, monkeyp
             await task
         frames = _sent_ws_payloads(subscriber)
         if scenario in {"busy", "reset_during_retry"}:
-            # A retry for a reset chat is rejected before the next history append.
             generation = message.metadata[HISTORY_GENERATION_METADATA_KEY]
             assert [call.args[0].metadata[HISTORY_GENERATION_METADATA_KEY] for call in send.await_args_list] == [
                 generation, generation,

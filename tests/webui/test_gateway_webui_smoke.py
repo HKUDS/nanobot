@@ -31,8 +31,6 @@ _BOOTSTRAP_SECRET = "smoke-secret"
 async def test_remote_proxy_with_real_gateway_chat_settings_and_renewal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Python CI runs from a clean source tree without a frontend build. Supply
-    # this transport smoke's own local shell instead of relying on build leftovers.
     assets = tmp_path / "local-dist"
     assets.mkdir()
     shell = "<!doctype html><title>Local smoke client</title>"
@@ -47,8 +45,6 @@ async def test_remote_proxy_with_real_gateway_chat_settings_and_renewal(
     proxy = None
     try:
         upstream = _wait_for_bootstrap(f"http://127.0.0.1:{ws_port}", process, log_path)
-        # The real gateway already owns this private listener. SSH pipe ownership
-        # and shutdown are exercised separately by test_remote_proxy/remote_tunnel.
         transport = MagicMock(spec=Tunnel, port=ws_port, active=True,
                               pause=AsyncMock(), close=AsyncMock())
         proxy = await RemoteProxy.open(transport, _BOOTSTRAP_SECRET, upstream["terminal"]["gatewayId"])
@@ -74,8 +70,6 @@ async def test_remote_proxy_with_real_gateway_chat_settings_and_renewal(
                 assert mutation["ok"] is True, mutation
                 assert mutation["result"]["requires_restart"] is False
                 assert load_config(config_path).agents.defaults.max_tool_iterations == 2
-                # Change search while this exact chat/socket is active. /status reads
-                # the running agent, not the WebUI's persisted settings payload.
                 await ws.send(json.dumps({"type": "webui_request", "request_id": "live-search",
                                          "action": "settings.web_search.update",
                                          "payload": {"provider": "searxng", "base_url": "http://localhost:9", "use_jina_reader": False}}))
@@ -84,8 +78,6 @@ async def test_remote_proxy_with_real_gateway_chat_settings_and_renewal(
                 await ws.send(json.dumps({"type": "message", "chat_id": chat_id,
                                          "content": "/status", "webui": True, "turn_id": "after-save"}))
                 assert "searxng" in (await _recv_until(ws, "message"))["text"].lower()
-                # An atomic external edit goes through the same gateway coordinator.
-                # Wait for its cold field to be observed rather than sleeping for a watcher tick.
                 from nanobot.config.loader import save_config
 
                 changed = load_config(config_path)
@@ -118,7 +110,6 @@ async def test_remote_proxy_with_real_gateway_chat_settings_and_renewal(
         _stop_gateway(process)
 
 
-# Test-only injection: report locations without task names, frame data or source.
 _TASK_DIAGNOSTICS = """
 import asyncio, os, signal, sys
 if sys.platform.startswith('linux') and os.name == 'posix':
@@ -222,7 +213,6 @@ def test_two_home_webuis_open_and_stop_independently(tmp_path: Path, monkeypatch
     from nanobot.gateway.runtime import GatewayRuntime
     from nanobot.update_profiles import inspect_profiles
 
-    # Both children publish receipts to this installation inventory, not the user's.
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
 
@@ -290,16 +280,13 @@ def test_two_home_webuis_open_and_stop_independently(tmp_path: Path, monkeypatch
                 time.sleep(0.1)
             assert not second_runtime.status().running
             assert GatewayRuntime(paths=receipts[homes[0]].runtime_paths).status().ready
-            # A failed launch with different selectors must not replace the last working ones.
             rejected = cli(homes[1], "gateway", "--foreground", "--port", str(ports["gateway_port"]),
                            "--config", str(homes[0] / "config.json"))
             assert rejected.returncode == 1 and "bind failed" in rejected.stdout
-            # A busy pinned --port must fail without mutating the external shared config.
             busy_pin = cli(homes[1], *launch, "--port", str(ports["ws_port"]))
             assert busy_pin.returncode == 1 and custom.read_bytes() == original_config
             inspected = cli(homes[1], "status")
             assert inspected.returncode == 0 and str(custom) in inspected.stdout and str(workspace) in inspected.stdout
-            # A cold launch from the home alone must still use both overrides.
             marker = workspace / "AGENTS.md"
             marker.unlink()
             cold = cli(homes[1], *launch)
@@ -312,7 +299,6 @@ def test_two_home_webuis_open_and_stop_independently(tmp_path: Path, monkeypatch
             assert _get_bootstrap(cold_page + "/webui/bootstrap")["model_name"] == "custom/smoke-model"
             assert custom.read_bytes() == original_config
             assert not (homes[1] / "config.json").exists()
-            # A pinned --port on a home must bind that port without rewriting the external config.
             assert cli(homes[1], "gateway", "stop").returncode == 0
             with socket.socket() as free:
                 free.bind(("127.0.0.1", 0))
@@ -326,7 +312,7 @@ def test_two_home_webuis_open_and_stop_independently(tmp_path: Path, monkeypatch
             for foreign in (health, webui):
                 foreign.setblocking(False)
                 with pytest.raises(BlockingIOError):
-                    foreign.accept()  # Not even a readiness probe reached either configured listener.
+                    foreign.accept()
         finally:
             for home in homes:
                 cli(home, "gateway", "stop")
@@ -358,8 +344,6 @@ def _stop_gateway(process: subprocess.Popen[bytes]) -> None:
     if process.poll() is not None:
         return
     if sys.platform == "win32":
-        # Target only this gateway's console group and let it close its SQLite worker.
-        # TerminateProcess also races the child behind a venv's Python launcher.
         process.send_signal(signal.CTRL_BREAK_EVENT)
     else:
         process.terminate()
@@ -371,7 +355,6 @@ def _stop_gateway(process: subprocess.Popen[bytes]) -> None:
         pytest.fail("gateway did not shut down gracefully within 30s")
     if returncode != 0:
         message = f"gateway shutdown failed with exit code {returncode}"
-        # Called from finally: keep the original smoke failure as pytest's headline.
         if (failure := sys.exception()) is not None:
             failure.add_note(message)
         else:
@@ -397,7 +380,6 @@ def _get_bootstrap(url: str) -> dict:
 
 
 def _wait_for_bootstrap(base_url: str, process: subprocess.Popen[bytes], log_path: Path) -> dict:
-    # On shared Windows runners a cold gateway can still be starting after 20s.
     deadline = time.monotonic() + (60 if sys.platform == "win32" else 20)
     last_error: Exception | None = None
     while time.monotonic() < deadline:
@@ -478,7 +460,7 @@ async def test_gateway_webui_bootstrap_message_and_thread_hydration(tmp_path: Pa
             }))
             answer = await _recv_until(ws, "message")
             assert "Current model: `custom/smoke-model`" in answer["text"]
-            assert "render_as" not in answer  # Keep the model's inline code as Markdown.
+            assert "render_as" not in answer
             await _recv_until(ws, "turn_end")
 
             await ws.send(json.dumps({
@@ -665,7 +647,6 @@ def test_gateway_restart_restores_a_completed_answer_without_replaying_model(
 
 @pytest.mark.parametrize("stop_during_checkpoint", [False, True])
 async def test_real_gateway_goal_single_run_and_stop(tmp_path: Path, stop_during_checkpoint: bool) -> None:
-    """Exercise the actual gateway and WebSocket with a synthetic local model."""
     checkpoint_waiting = asyncio.Event()
     release_checkpoint = asyncio.Event()
     closing_request = asyncio.Event()
@@ -817,8 +798,6 @@ with Path(config).with_name('gateway-stacks.log').open('w') as stacks:
                         if predicate(event):
                             return event
 
-            # Bound each model round, not all 16 durable rounds with one deadline.
-            # Drain the real client while the gateway advances to the stop barrier.
             for request_count in range(1, 17):
                 await receive_until(lambda event: (
                     event.get("event") == "model_request"
@@ -836,7 +815,6 @@ with Path(config).with_name('gateway-stacks.log').open('w') as stacks:
                 await receive_until(lambda event: event.get("event") == "goal_status" and event.get("status") == "idle")
                 assert len(requests) == 16
                 running = [event for event in events if event.get("event") == "goal_status" and event.get("status") == "running"]
-                # Submitting Stop hydrates the current status before cancellation.
                 assert {event.get("turn_id") for event in running} == {"goal-e2e"}
                 assert running[0]["started_at"] > 0
                 assert len({event["started_at"] for event in running}) == 1
@@ -848,7 +826,6 @@ with Path(config).with_name('gateway-stacks.log').open('w') as stacks:
                 assert followup.get("turn_id") == "follow-up"
                 assert len(requests) == 17
                 assert not any(event.get("event") == "message" and event.get("turn_id") == "stop-e2e" for event in events)
-                # A reloaded client needs only turn_end, not model telemetry or a stop receipt.
                 history_url = f"http://127.0.0.1:{ws_port}/api/sessions/{quote('websocket:' + chat_id, safe='')}/webui-thread"
                 async with httpx.AsyncClient(trust_env=False) as client:
                     history = await client.get(history_url, headers={"Authorization": f"Bearer {bootstrap['api_token']}"})
@@ -899,7 +876,6 @@ with Path(config).with_name('gateway-stacks.log').open('w') as stacks:
         release_checkpoint.set()
         try:
             if process is not None:
-                # Keep the model/barrier server live while its client exits.
                 await _stop_inline_gateway(process, diagnostics=diagnostics)
         finally:
             await server.cleanup()

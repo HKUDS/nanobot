@@ -1,5 +1,3 @@
-"""ACP v2 session lifecycle over the shared nanobot agent and official SDK bindings."""
-
 from __future__ import annotations
 
 import asyncio
@@ -23,7 +21,6 @@ class WirePrompt(s.PromptRequest):
     idempotency_key: str | None = Field(None, alias="idempotencyKey", min_length=1, max_length=255)
 
 
-# Unlike alpha.7's lifecycle request parser, never silently drop a malformed MCP entry.
 _MCP_LIST = TypeAdapter(list[Annotated[s.StdioMcpServer | s.HttpMcpServer, Field(discriminator="type")]])
 
 
@@ -32,7 +29,7 @@ class _Session:
     info: s.SessionInfo
     active: bool = True
     turn: asyncio.Task[None] | None = None
-    generation: int = 0  # Cancel also withdraws prompts waiting for insertion.
+    generation: int = 0
     assistant_id: str = ""
     history: list[Any] = field(default_factory=list)
     keys: dict[str, str] = field(default_factory=dict)
@@ -178,8 +175,6 @@ class V2Agent:
         except Exception as exc:
             logger.exception("ACP v2 foreground work failed")
             reason = "error"
-            # Current v2 adds an Error next to stopReason. The installed preview binding
-            # would strip this field, so send just this update via the SDK connection.
             code = exc.code if isinstance(exc, RequestError) else -32603
         async with rec.changed:
             try:
@@ -203,7 +198,7 @@ class V2Agent:
                 out = s.SessionToolCallUpdate(tool_call_id=event.id, status=event.status)
                 if event.title:
                     out.title = event.title
-                rec.assistant_id = uuid4().hex  # The next assistant message follows the tool in the timeline.
+                rec.assistant_id = uuid4().hex
             rec.history.append(out)
             await self.client.session_update(session_id, out)
 

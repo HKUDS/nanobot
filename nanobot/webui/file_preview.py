@@ -12,7 +12,6 @@ from nanobot.security.workspace_policy import WorkspaceBoundaryError, resolve_al
 
 MAX_FILE_PREVIEW_BYTES = 384 * 1024
 MAX_IMAGE_PREVIEW_BYTES = 8 * 1024 * 1024
-# Non-printable ASCII control bytes, excluding \t, \n, \v, \f, \r, and ESC (ANSI logs).
 _BINARY_CONTROL_RE = re.compile(rb"[\x00-\x08\x0e-\x1a\x1c-\x1f\x7f]")
 
 
@@ -21,7 +20,6 @@ def _is_binary_content(sample: bytes) -> bool:
 
 
 def _image_mime(prefix: bytes) -> str | None:
-    # Only inert raster formats; SVG/HTML continue to be shown as source.
     if prefix.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
     if prefix.startswith(b"\xff\xd8\xff"):
@@ -34,8 +32,6 @@ def _image_mime(prefix: bytes) -> str | None:
 
 
 class WebUIFilePreviewError(ValueError):
-    """Raised when a file cannot be previewed through the WebUI."""
-
     def __init__(self, status: int, message: str) -> None:
         super().__init__(message)
         self.status = status
@@ -43,7 +39,6 @@ class WebUIFilePreviewError(ValueError):
 
 
 def file_reference_payload(raw_path: str | None, *, scope: WorkspaceScope) -> dict[str, str | None]:
-    """Resolve copyable paths through the preview policy without reading file contents."""
     resolved = resolve_file_path(raw_path, scope=scope)
     try:
         relative = resolved.relative_to(scope.project_path).as_posix()
@@ -58,8 +53,6 @@ def file_preview_payload(
     scope: WorkspaceScope,
     max_bytes: int = MAX_FILE_PREVIEW_BYTES,
 ) -> dict[str, Any]:
-    """Return a bounded source or raster preview within the session workspace scope."""
-
     resolved = resolve_file_path(raw_path, scope=scope)
 
     try:
@@ -112,8 +105,6 @@ def file_preview_availability_payload(
     *,
     scope: WorkspaceScope,
 ) -> dict[str, bool]:
-    """Probe a readable source or raster candidate without loading it fully."""
-
     resolved = resolve_file_path(raw_path, scope=scope)
     try:
         with open(resolved, "rb") as f:

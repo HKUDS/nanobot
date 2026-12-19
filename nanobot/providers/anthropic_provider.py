@@ -41,7 +41,6 @@ def _gen_tool_id() -> str:
 _VALID_TOOL_ID = re.compile(r"^[a-zA-Z0-9_-]+$")
 
 _BINDING_BETA = "thinking-binding-controls-2026-08-01"
-# Only models with preserved thinking bind signatures to the request prefix.
 _PREFIX_BOUND_THINKING_MIN_VERSIONS = {
     "fable": (5, 1), "mythos": (5, 1),
     "opus": (5, 5), "sonnet": (5, 5), "haiku": (5, 5),
@@ -50,13 +49,6 @@ _SAMPLING_DEPRECATED_MODELS = {"claude-mythos-preview"}
 
 
 def _sanitize_tool_id(tid: str) -> str:
-    """Ensure tool_use/tool_result IDs match Anthropic's required pattern.
-
-    The Anthropic API rejects tool IDs that don't match ``^[a-zA-Z0-9_-]+$``
-    with a 400 ("String should match pattern") error. IDs coming from other
-    providers or restored sessions can contain pipes, dots or other invalid
-    characters, so coerce them to the allowed charset.
-    """
     if not tid or _VALID_TOOL_ID.match(tid):
         return tid
     safe_prefix = re.sub(r"[^a-zA-Z0-9_-]", "_", tid)[:48].strip("_") or "toolu"
@@ -65,12 +57,6 @@ def _sanitize_tool_id(tid: str) -> str:
 
 
 class AnthropicProvider(LLMProvider):
-    """LLM provider using the native Anthropic SDK for Claude models.
-
-    Handles message format conversion (OpenAI → Anthropic Messages API),
-    prompt caching, extended thinking, tool calls, and streaming.
-    """
-
     def __init__(
         self,
         api_key: str | None = None,
@@ -103,13 +89,11 @@ class AnthropicProvider(LLMProvider):
             client_kw["default_query"] = extra_query
         if proxy:
             client_kw["http_client"] = DefaultAsyncHttpxClient(proxy=proxy, trust_env=False)
-        # Keep retries centralized in LLMProvider._run_with_retry to avoid retry amplification.
         client_kw["max_retries"] = 0
         self._client = AsyncAnthropic(**client_kw)
 
     @staticmethod
     def _normalize_base_url(api_base: str) -> str:
-        """Anthropic SDK appends /v1 to request paths internally."""
         normalized = api_base.rstrip("/")
         if normalized.endswith("/v1"):
             return normalized[: -len("/v1")]
@@ -263,9 +247,6 @@ class AnthropicProvider(LLMProvider):
                 if isinstance(item, dict):
                     content_block = cast(dict[str, Any], item)
                     if not content_block.get("type"):
-                        # Anthropic requires every content block to declare a "type".
-                        # A tool that returned a bare dict lands here; coerce it to
-                        # a text block instead of emitting one that the API rejects.
                         blocks.append({
                             "type": "text",
                             "text": AnthropicProvider._stringify_typeless_block(content_block),
@@ -297,7 +278,6 @@ class AnthropicProvider(LLMProvider):
 
     @staticmethod
     def _convert_user_content(content: Any) -> Any:
-        """Convert user message content, translating image_url blocks."""
         if isinstance(content, str) or content is None:
             return content or "(empty)"
         if not isinstance(content, list):
@@ -315,10 +295,6 @@ class AnthropicProvider(LLMProvider):
                     result.append(converted)
                 continue
             if not content_block.get("type"):
-                # Anthropic requires every content block to declare a "type".
-                # A tool that returned a bare dict (or a list of dicts) lands
-                # here; coerce it to a text block instead of emitting a block
-                # the API rejects with "content.0.type: Field required".
                 result.append({
                     "type": "text",
                     "text": AnthropicProvider._stringify_typeless_block(content_block),
@@ -333,7 +309,6 @@ class AnthropicProvider(LLMProvider):
 
     @staticmethod
     def _convert_image_block(block: dict[str, Any]) -> dict[str, Any] | None:
-        """Convert OpenAI image_url block to Anthropic image block."""
         image_url = cast(dict[str, Any], block.get("image_url") or {})
         url = cast(str, image_url.get("url", ""))
         if not url:
@@ -351,11 +326,6 @@ class AnthropicProvider(LLMProvider):
 
     @staticmethod
     def _has_tool_use(msg: dict[str, Any]) -> bool:
-        """True if ``msg.content`` carries any ``tool_use`` block.
-
-        Anthropic forbids ``tool_use`` inside ``user`` turns, so messages that
-        issued a tool call cannot be safely rerouted when we patch the role.
-        """
         content = msg.get("content")
         if not isinstance(content, list):
             return False
@@ -369,24 +339,6 @@ class AnthropicProvider(LLMProvider):
 
     @staticmethod
     def _merge_consecutive(msgs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Normalize a message sequence for Anthropic's ``/messages`` endpoint.
-
-        Anthropic's contract is stricter than OpenAI's:
-
-        1. Consecutive same-role turns must be collapsed into one.
-        2. The conversation cannot end with an ``assistant`` turn — Anthropic
-           does not support assistant-message prefill and returns 400.
-        3. The conversation cannot start with an ``assistant`` turn — the
-           first message must be ``user``.
-
-        Rules 2 and 3 mirror ``LLMProvider._enforce_role_alternation`` in
-        ``base.py``, which applies the equivalent invariants to OpenAI-compat
-        providers.  The only Anthropic-specific wrinkle: ``tool_use`` blocks
-        live inside ``content`` (not a separate ``tool_calls`` field) and are
-        invalid inside ``user`` turns, so the recovery paths below must skip
-        any message carrying them rather than silently producing a malformed
-        request.
-        """
         merged: list[dict[str, Any]] = []
         for msg in msgs:
             if merged and merged[-1]["role"] == msg["role"]:
@@ -402,14 +354,10 @@ class AnthropicProvider(LLMProvider):
             else:
                 merged.append(msg)
 
-        # Rule 2: strip trailing assistant turns — Anthropic rejects prefill.
         last_popped: dict[str, Any] | None = None
         while merged and merged[-1].get("role") == "assistant":
             last_popped = merged.pop()
 
-        # Recovery for rule 2: if stripping removed every turn, reroute the
-        # last popped assistant as a user turn so upstream code still gets a
-        # valid request instead of a secondary "messages array empty" 400.
         if (
             not merged
             and last_popped is not None
@@ -417,12 +365,6 @@ class AnthropicProvider(LLMProvider):
         ):
             merged.append({"role": "user", "content": last_popped.get("content")})
 
-        # Rule 3: prepend a synthetic opener if the first surviving turn is an
-        # assistant (e.g. upstream history truncation dropped the original
-        # user request).  ``tool_use``-carrying assistants are left alone —
-        # that message will still fail validation, but injecting an opener
-        # before it would orphan the tool_use/tool_result pair that follows,
-        # turning a recoverable 400 into a harder-to-diagnose one.
         if (
             merged
             and merged[0].get("role") == "assistant"
@@ -530,7 +472,6 @@ class AnthropicProvider(LLMProvider):
             msg.get("thinking_blocks") for msg in messages if msg.get("role") == "assistant"
         )
         if check_binding and disable_thinking:
-            # Binding controls are not accepted with thinking off.
             messages = [
                 {k: v for k, v in msg.items() if k != "thinking_blocks"}
                 for msg in messages
@@ -546,8 +487,6 @@ class AnthropicProvider(LLMProvider):
         max_tokens = max(1, max_tokens)
         thinking_enabled = reasoning_effort_lower not in (None, "", "none")
         adaptive_only = model_version_at_least(model_name, ADAPTIVE_ONLY_MIN_VERSIONS)
-        # Mythos Preview rejects sampling parameters but still accepts manual
-        # thinking budgets, so it is not part of the adaptive-only capability.
         omit_temperature = (
             adaptive_only or model_name.lower() in _SAMPLING_DEPRECATED_MODELS
         )
@@ -563,24 +502,17 @@ class AnthropicProvider(LLMProvider):
 
         minimax_effort = self.provider_name == "minimax_anthropic" and model_name.lower() in MINIMAX_EFFORT_MODELS
         if minimax_effort:
-            # Always-on reasoning uses output_config, never a Claude token budget.
             if reasoning_effort_lower in ("none", "minimal"):
                 kwargs["output_config"] = {"effort": "low"}
             elif reasoning_effort_lower and reasoning_effort_lower != "adaptive":
                 kwargs["output_config"] = {"effort": reasoning_effort_lower}
         elif disable_thinking:
-            # These models think by default, so omission would not honor an
-            # explicit request to disable thinking.
             kwargs["thinking"] = {"type": "disabled"}
         elif reasoning_effort_lower == "adaptive":
-            # Adaptive thinking: model decides when and how much to think
-            # Also auto-enables interleaved thinking between tool calls.
             kwargs["thinking"] = {"type": "adaptive"}
             if not omit_temperature:
                 kwargs["temperature"] = 1.0
         elif thinking_enabled and adaptive_only:
-            # Newer Claude models removed manual token budgets. Their effort
-            # control is independent from the adaptive thinking mode.
             kwargs["thinking"] = {"type": "adaptive"}
             kwargs["output_config"] = {"effort": reasoning_effort_lower}
         elif thinking_enabled:
@@ -603,7 +535,6 @@ class AnthropicProvider(LLMProvider):
 
         headers = self.extra_headers
         if check_binding and not disable_thinking:
-            # Only Anthropic can tell which replayed signatures still match the request prefix.
             kwargs.setdefault("thinking", {"type": "adaptive"})["block_binding"] = {
                 "prefix_mismatch_behavior": "drop_block",
             }
@@ -687,9 +618,6 @@ class AnthropicProvider(LLMProvider):
 
     @staticmethod
     def _is_streaming_required_error(e: Exception) -> bool:
-        """Anthropic SDK rejects long non-stream requests with a ValueError
-        whose message starts with 'Streaming is required'. Match defensively
-        on substring so a future SDK message tweak doesn't break detection."""
         return isinstance(e, ValueError) and "streaming is required" in str(e).lower()
 
     async def chat(
@@ -711,11 +639,6 @@ class AnthropicProvider(LLMProvider):
             return self._parse_response(response)
         except Exception as e:
             if self._is_streaming_required_error(e):
-                # Anthropic SDK refuses non-stream calls when max_tokens (plus
-                # extended thinking budget) could push the request past the
-                # 10-minute server-side timeout (#2709). Transparently retry
-                # via the streaming path so callers don't need to know the
-                # provider-specific limit.
                 return await self.chat_stream(
                     messages=messages,
                     tools=tools,
@@ -748,15 +671,6 @@ class AnthropicProvider(LLMProvider):
         kwargs["timeout"] = idle_timeout_s
         try:
             async with self._client.messages.stream(**kwargs) as stream:
-                # Idle timeout must track *any* SSE chunk (thinking_delta,
-                # tool JSON deltas, etc.), not only text_stream tokens.
-                # Otherwise extended thinking can stall text_stream for minutes
-                # while the connection is healthy (e.g. MiniMax Anthropic).
-                # Drain the whole stream with per-chunk idle waits so the
-                # timeout measures inactivity, not total generation time: a
-                # long but continuously-active stream must never be killed.
-                # The SDK accumulates the final message snapshot during
-                # iteration, so get_final_message() below returns instantly.
                 tool_blocks: dict[int, dict[str, str]] = {}
                 while True:
                     try:

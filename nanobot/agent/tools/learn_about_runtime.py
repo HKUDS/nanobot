@@ -1,4 +1,3 @@
-# Tool.execute accepts heterogeneous schemas.
 # pyright: reportIncompatibleMethodOverride=false
 
 from __future__ import annotations
@@ -15,8 +14,6 @@ if TYPE_CHECKING:
 
 
 class LearnAboutRuntimeTool(Tool):
-    """Read allowlisted runtime facts for the current turn."""
-
     @classmethod
     def enabled(cls, ctx: ToolContext) -> bool:
         return ctx.runtime_control is not None
@@ -48,7 +45,6 @@ class LearnAboutRuntimeTool(Tool):
         self._runtime_control = runtime_control
 
     def __deepcopy__(self, memo: dict[int, Any]) -> LearnAboutRuntimeTool:
-        # Keep the live snapshot source; never copy the agent loop.
         return type(self)(self._runtime_control)
 
     @property
@@ -116,7 +112,6 @@ class LearnAboutRuntimeTool(Tool):
                 return ToolResult.error(f"Error: '{key}' not found")
             return self._format_value(key, routing[field])
 
-        # The turn's admitted model can differ from the loop's current default.
         admitted: dict[str, object] = {}
         if request is not None and request.runtime is not None:
             admitted = {
@@ -134,7 +129,6 @@ class LearnAboutRuntimeTool(Tool):
         return self._read_path(key, snapshot)
 
     def _read_path(self, key: str, value: object) -> str:
-        # Traverse only detached mappings, never attributes on the loop or config.
         for part in key.split("."):
             blocked = part in self._BLOCKED and key != "workspace_sandbox.restrict_to_workspace"
             if blocked or part.startswith("__") or part.lower() in self._SENSITIVE_NAMES:

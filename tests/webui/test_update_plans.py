@@ -158,7 +158,6 @@ async def execution_plan(fixture):
 async def test_channel_mutations_validation_and_discovery_race(tmp_path, monkeypatch):
     from nanobot.update_channel import UpdateChannelRequest, read_update_channel
 
-    # Channel mutation validates untrusted payloads.
     invalid_payloads = [
         {"channel": "preview"},
         {"channel": "beta", "revision": 0},
@@ -171,7 +170,6 @@ async def test_channel_mutations_validation_and_discovery_race(tmp_path, monkeyp
             response = await gateway.http.dispatch_webui_mutation(connection(local=True), CHANNEL, payload)
             assert response.status_code == 400, f"payload={payload!r}"
 
-    # Channel mutation preserves authority, increments revision, and invalidates prior reviews.
     with _gateway_env(tmp_path / "authority", monkeypatch, preparation=True) as fixture:
         gateway, plan = await preparation_plan(fixture)
         response = await fetch(gateway, "/api/settings/nanobot-update/channel")
@@ -195,7 +193,6 @@ async def test_channel_mutations_validation_and_discovery_race(tmp_path, monkeyp
             connection(local=True), CHANNEL, {"channel": "stable", "revision": 1},
         )).status_code == 409
 
-    # Review uses saved channel and rejects a concurrent channel change during discovery.
     with _gateway_env(tmp_path / "race", monkeypatch, preparation=True) as fixture:
         gateway, stable = await preparation_plan(fixture)
         service = update_service.UpdateJobService()
@@ -229,7 +226,6 @@ async def test_channel_mutations_validation_and_discovery_race(tmp_path, monkeyp
 
 
 async def test_execution_consent_cancellation_and_authority_guards(tmp_path, monkeypatch):
-    # Execution consent survives a cancelled response and duplicate requests; shutdown does not block on updater.
     with _gateway_env(tmp_path / "consent", monkeypatch, preparation=True) as fixture:
         gateway, plan, directory = await execution_plan(fixture)
         entered, release = threading.Event(), threading.Event()
@@ -283,7 +279,6 @@ async def test_execution_consent_cancellation_and_authority_guards(tmp_path, mon
         assert launches == [plan.id]
         assert "webui.update-jobs.execute.v1" in webui_contract()["capabilities"]
 
-    # Execution requires explicit restart consent, local authority, and non-native surface.
     with _gateway_env(tmp_path / "authority", monkeypatch, preparation=True) as fixture:
         gateway, plan, directory = await execution_plan(fixture)
 
@@ -302,7 +297,6 @@ async def test_execution_consent_cancellation_and_authority_guards(tmp_path, mon
             assert result.status_code == 400
         assert ExecutionConfirmation.read(directory) is None
 
-    # Execution refuses unreviewed gateway lifecycles.
     for problem in ("self_not_selected", "peer_not_selected", "no_restart"):
         with _gateway_env(tmp_path / f"lifecycle_{problem}", monkeypatch, preparation=True) as fixture:
             gateway, plan, directory = await execution_plan(fixture)
@@ -331,7 +325,6 @@ async def test_execution_consent_cancellation_and_authority_guards(tmp_path, mon
 async def test_retry_and_handoff_settlement_routes(tmp_path, monkeypatch):
     from nanobot import update_stop
 
-    # Retry is explicit, authorized, and repeated/old submissions only read history.
     with _gateway_env(tmp_path / "retry", monkeypatch, preparation=True) as fixture:
         gateway, plan, directory = await execution_plan(fixture)
         previous = ExecutionConfirmation(uuid4().hex, plan.id, "a" * 64, plan.created_at, plan.expires_at)
@@ -367,7 +360,6 @@ async def test_retry_and_handoff_settlement_routes(tmp_path, monkeypatch):
         assert calls == [previous.id]
         assert "webui.update-jobs.retry-handoff.v1" in webui_contract()["capabilities"]
 
-    # Busy retry returns 409 without leaking internal lease details or replacing prior confirmation.
     with _gateway_env(tmp_path / "busy_retry", monkeypatch, preparation=True) as fixture:
         gateway, plan, directory = await execution_plan(fixture)
         previous = ExecutionConfirmation(uuid4().hex, plan.id, "a" * 64, plan.created_at, plan.expires_at)
@@ -386,7 +378,6 @@ async def test_retry_and_handoff_settlement_routes(tmp_path, monkeypatch):
         assert "private lease" not in response.message
         assert ExecutionConfirmation.read(directory) == previous
 
-    # Handoff settlement route enforces local permission and reads cancelled job state.
     with _gateway_env(tmp_path / "settle_handoff", monkeypatch, preparation=True) as fixture:
         gateway, plan, directory = await execution_plan(fixture)
         previous = ExecutionConfirmation(uuid4().hex, plan.id, "a" * 64, plan.created_at, plan.expires_at)
@@ -415,7 +406,6 @@ async def test_retry_and_handoff_settlement_routes(tmp_path, monkeypatch):
 
 
 async def test_preparation_lifecycle_durability_and_revalidation_failure(tmp_path, monkeypatch):
-    # Preparation is durable, idempotent, holds admission & install leases across shutdown cancellation.
     with _gateway_env(tmp_path / "durable", monkeypatch, preparation=True) as fixture:
         gateway, plan = await preparation_plan(fixture)
         entered, release = asyncio.Event(), asyncio.Event()
@@ -484,7 +474,6 @@ async def test_preparation_lifecycle_durability_and_revalidation_failure(tmp_pat
         assert not (fixture.directory / "stop.json").exists()
         assert "webui.update-jobs.prepare.v1" in webui_contract()["capabilities"]
 
-    # Preparation revalidation failure is saved without leaking secrets and never retried on refresh.
     with _gateway_env(tmp_path / "revalidation_fail", monkeypatch, preparation=True) as fixture:
         gateway, plan = await preparation_plan(fixture)
         targets = []
@@ -512,7 +501,6 @@ async def test_preparation_lifecycle_durability_and_revalidation_failure(tmp_pat
 
 
 async def test_preparation_authority_unexecutable_reviews_and_settlement(tmp_path, monkeypatch):
-    # Application owner guides to native update and refuses preparation.
     with _gateway_env(tmp_path / "application_owner", monkeypatch, preparation=True) as fixture:
         snapshot = fixture.snapshot.model_copy(update={"owner": "application"})
         fixture.mp.setattr(update_plan, "inspect_installation", lambda: snapshot)
@@ -528,7 +516,6 @@ async def test_preparation_authority_unexecutable_reviews_and_settlement(tmp_pat
         assert prepared.status_code == 409
         assert not (fixture.directory / "jobs").exists()
 
-    # Prepare and settle mutations enforce HTTP method, local authority, non-native surface, and exact id.
     for operation in (PREPARE, SETTLE):
         with _gateway_env(tmp_path / f"auth_{operation}", monkeypatch, preparation=True) as fixture:
             gateway, plan = await preparation_plan(fixture)
@@ -544,7 +531,6 @@ async def test_preparation_authority_unexecutable_reviews_and_settlement(tmp_pat
                 assert response.status_code == 400
             assert not (fixture.directory / "jobs").exists()
 
-    # Preparation rejects expired, source-owned, unknown-extras, and foreign reviews before creating work.
     for problem in ("expired", "source", "unknown_extras", "foreign"):
         with _gateway_env(tmp_path / f"unexec_{problem}", monkeypatch, preparation=True) as fixture:
             gateway, plan = await preparation_plan(fixture)
@@ -563,7 +549,6 @@ async def test_preparation_authority_unexecutable_reviews_and_settlement(tmp_pat
             assert response.status_code == 409, f"problem={problem}"
             assert not (fixture.directory / "jobs").exists()
 
-    # Explicit settlement checks lock ownership and transitions interrupted preparation without retrying.
     for phase in (Phase.PREPARATION_REQUESTED, Phase.PREPARING):
         with _gateway_env(tmp_path / f"settle_{phase.value}", monkeypatch, preparation=True) as fixture:
             gateway, plan = await preparation_plan(fixture)
@@ -596,7 +581,6 @@ async def test_preparation_authority_unexecutable_reviews_and_settlement(tmp_pat
 
 
 async def test_review_creation_persistence_and_owner_policy(tmp_path, monkeypatch):
-    # Exact review survives router recreation without reselecting latest or installing.
     with _gateway_env(tmp_path / "exact", monkeypatch) as fixture:
         gateway = fixture.gateway()
         denied = await fetch(gateway, READ + "?id=" + str(uuid4()), authorized=False)
@@ -633,7 +617,6 @@ async def test_review_creation_persistence_and_owner_policy(tmp_path, monkeypatc
         assert len(fixture.requests) == 1, "Reading an existing review must not resolve a different latest target"
         assert "webui.update-plans.v1" in webui_contract()["capabilities"]
 
-    # Live update review requires this gateway process and preserves owner policy.
     with _gateway_env(tmp_path / "live_owner", monkeypatch) as fixture:
         running = fixture.observed[0]
         fixture.observed[0] = running.model_copy(update={"receipt": running.receipt.model_copy(update={"pid": os.getpid()})})
@@ -652,7 +635,6 @@ async def test_review_creation_persistence_and_owner_policy(tmp_path, monkeypatc
         )
         assert not (fixture.directory / "jobs").exists(), "Review must not prepare or install"
 
-    # Unverified uv manager versions route to the installation owner.
     for idx, manager_version in enumerate((None, "0.11.15", "0.11.17")):
         with _gateway_env(tmp_path / f"uv_{idx}", monkeypatch) as fixture:
             snapshot = fixture.snapshot.model_copy(update={"manager_version": manager_version})
@@ -669,7 +651,6 @@ async def test_review_creation_persistence_and_owner_policy(tmp_path, monkeypatc
             assert update_plan.inline_update_blocked_reason(plan) == "installation_owner"
             assert not (fixture.directory / "jobs").exists()
 
-    # Plan cannot invent restart ownership or replace manager extras.
     for problem in ("unknown", "supervisor", "extras"):
         with _gateway_env(tmp_path / f"ownership_{problem}", monkeypatch) as fixture:
             req_payload = {"restart_running": True}
@@ -698,7 +679,6 @@ async def test_review_creation_persistence_and_owner_policy(tmp_path, monkeypatc
 
 
 async def test_review_validity_invalidation_and_input_rejection(tmp_path, monkeypatch):
-    # Review reports profile and installation changes without overwriting stored plan bytes.
     with _gateway_env(tmp_path / "drift", monkeypatch) as fixture:
         gateway = fixture.gateway()
         created = await gateway.http.dispatch_webui_mutation(connection(local=True), "settings.nanobot.update.plan", {})
@@ -722,7 +702,6 @@ async def test_review_validity_invalidation_and_input_rejection(tmp_path, monkey
         assert changed["installed_version"] == "0.3.5"
         assert (fixture.directory / "plans" / f"{review['id']}.json").read_bytes() == saved_bytes
 
-    # Invalid client requests cannot select untrusted code or environment.
     bad_payloads = [
         {"channel": "dev"}, {"restart_running": "true"}, {"extras": ["--index-url"]},
         {"target": "https://untrusted.example/wheel"}, {"installation": "/another/tool"},
@@ -736,7 +715,6 @@ async def test_review_validity_invalidation_and_input_rejection(tmp_path, monkey
             assert fixture.requests == []
             assert not (fixture.directory / "plans").exists()
 
-    # Expired, unknown, traversal, and foreign plans return explicit results.
     with _gateway_env(tmp_path / "expiry_foreign", monkeypatch) as fixture:
         gateway = fixture.gateway()
         response = await gateway.http.dispatch_webui_mutation(connection(), "settings.nanobot.update.plan", {})
@@ -756,7 +734,6 @@ async def test_review_validity_invalidation_and_input_rejection(tmp_path, monkey
 
 
 async def test_discovery_failures_races_and_missing_interpreter(tmp_path, monkeypatch):
-    # Native desktop surface and failed installation probes return 409 without leaking secrets.
     with _gateway_env(tmp_path / "desktop_fail", monkeypatch) as fixture:
         desktop = await fixture.gateway("native").http.dispatch_webui_mutation(
             connection(), "settings.nanobot.update.plan", {},
@@ -773,7 +750,6 @@ async def test_discovery_failures_races_and_missing_interpreter(tmp_path, monkey
         assert "secret" not in failed.message
         assert not (fixture.directory / "plans").exists()
 
-    # Environment replaced mid-discovery does not return a valid review.
     with _gateway_env(tmp_path / "replaced", monkeypatch) as fixture:
         calls = 0
 
@@ -793,7 +769,6 @@ async def test_discovery_failures_races_and_missing_interpreter(tmp_path, monkey
         assert calls == 2
         assert not (fixture.directory / "jobs").exists()
 
-    # Missing interpreter during plan read returns 409 without leaking path or deleting saved plan.
     with _gateway_env(tmp_path / "missing_python", monkeypatch) as fixture:
         gateway = fixture.gateway()
         response = await gateway.http.dispatch_webui_mutation(connection(), "settings.nanobot.update.plan", {})
@@ -810,7 +785,6 @@ async def test_discovery_failures_races_and_missing_interpreter(tmp_path, monkey
 
 
 async def test_job_reads_durability_sanitization_and_rejection(tmp_path, monkeypatch):
-    # Job reads survive refresh, plan expiry, active update lock, and unavailable installation.
     with _gateway_env(tmp_path / "durable_read", monkeypatch) as fixture:
         gateway = fixture.gateway()
         response = await gateway.http.dispatch_webui_mutation(connection(), "settings.nanobot.update.plan", {})
@@ -873,7 +847,6 @@ async def test_job_reads_durability_sanitization_and_rejection(tmp_path, monkeyp
         assert job["recorded_phase"] == "failed" and job["service_restored"] is True
         assert b"Private recovery detail" not in response.body
 
-    # Job reads reject invalid queries, missing, corrupt, foreign, and native-surface requests.
     with _gateway_env(tmp_path / "reject_read", monkeypatch) as fixture:
         gateway = fixture.gateway()
         response = await gateway.http.dispatch_webui_mutation(connection(), "settings.nanobot.update.plan", {})

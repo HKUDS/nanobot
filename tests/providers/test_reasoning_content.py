@@ -45,12 +45,6 @@ def test_parse_dict_reasoning_content_none_when_absent() -> None:
 
 
 def test_parse_dict_reasoning_content_empty_string_preserved() -> None:
-    """reasoning_content=\"\" is preserved, not coerced to None.
-
-    Some providers (e.g. DeepSeek) require the reasoning_content key to
-    be present in subsequent requests even when empty.  Coercing \"\" to
-    None drops the key downstream and causes API errors.
-    """
     with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
         provider = OpenAICompatProvider()
 

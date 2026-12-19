@@ -46,7 +46,6 @@ def _make_pair(root):
 
 
 def test_pair_store_round_trip_wrapping_expiry_tampering_and_cancel(tmp_path, monkeypatch):
-    # Round-trip preview hides secrets, persists across restart, sets strict permissions, and encrypts receipt
     store, start, request, value, code = _make_pair(tmp_path / "round_trip")
     assert "secret" not in json.dumps(start)
     assert "private-webui-credential" not in code
@@ -62,15 +61,12 @@ def test_pair_store_round_trip_wrapping_expiry_tampering_and_cancel(tmp_path, mo
         assert store.path(request.id).stat().st_mode & 0o777 == 0o700
     assert value.secret not in (store.path(request.id) / "receipt").read_text()
 
-    # Legacy request without return origin falls back to empty return link
     assert remote_pairing.return_link(request, code) == ""
 
-    # Wrapped console code is accepted
     store, _, request, _, code = _make_pair(tmp_path / "wrapped")
     wrapped = "\n".join(code[i:i + 80] for i in range(0, len(code), 80))
     assert store.preview(request.id, wrapped)["id"] == request.id
 
-    # Request expiry and reconnect authorization have distinct lifetimes
     store, _, request, _, code = _make_pair(tmp_path / "expiry")
     store.finish(request.id, code)
     with monkeypatch.context() as mp:
@@ -79,7 +75,6 @@ def test_pair_store_round_trip_wrapping_expiry_tampering_and_cancel(tmp_path, mo
             store.preview(request.id, code)
         assert store.connection(request.id)["secret"]
 
-    # Wrong request, tampering, and SSH key option injection fail closed
     store, start, request, _, code = _make_pair(tmp_path / "tamper")
     another = store.start()
     for invalid in [code[:-20] + "AAAAAAAAAAAAAAAAAAAA", "garbage", "nbpc1." + "A" * 32769]:
@@ -93,7 +88,6 @@ def test_pair_store_round_trip_wrapping_expiry_tampering_and_cancel(tmp_path, mo
     with pytest.raises(RemoteError, match="pair_invalid"):
         read_request(remote_pairing.pack("nbpr1.", raw))
 
-    # Cancel only deletes pending pair files and rejects path traversal
     store, _, request, _, code = _make_pair(tmp_path / "cancel")
     pending = store.start()
     store.cancel(pending["id"])
@@ -137,7 +131,6 @@ def test_return_link_loopback_validation_and_rejection(tmp_path):
 
 
 async def test_authorization_expiry_and_corrupt_receipt_handling(tmp_path, monkeypatch):
-    # Expired device cannot connect, while authorization_until still reports expiry timestamp
     store, _, request, value, code = _make_pair(tmp_path / "expired")
     store.finish(request.id, code)
     with monkeypatch.context() as mp:
@@ -146,7 +139,6 @@ async def test_authorization_expiry_and_corrupt_receipt_handling(tmp_path, monke
             store.connection(request.id)
         assert store.authorization_until(request.id) == value.authorized_until
 
-    # Corrupt receipt returns None for authorization_until and fails closed on connection
     store, _, request, _, code = _make_pair(tmp_path / "corrupt")
     store.finish(request.id, code)
     (store.path(request.id) / "receipt").write_text("invalid")
@@ -154,7 +146,6 @@ async def test_authorization_expiry_and_corrupt_receipt_handling(tmp_path, monke
     with pytest.raises(RemoteError, match="pair_invalid"):
         store.connection(request.id)
 
-    # Saved pair snapshot exposes only expiry and public metadata, and blocks connect when expired
     store, _, request, value, code = _make_pair(tmp_path / "snapshot")
     manager = RemoteInstances(store.root.parent)
     await manager.action("pair_finish", {"id": request.id, "code": code})
@@ -170,7 +161,6 @@ async def test_authorization_expiry_and_corrupt_receipt_handling(tmp_path, monke
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Linux server authorization uses POSIX ownership and flock")
 def test_server_authorization_restricted_key_revoke_and_symlink_rejection(tmp_path):
-    # Appends restricted key, rejects duplicate authorization, and revoke preserves existing keys
     _, _, request, _, _ = _make_pair(tmp_path / "grant_pair")
     home = tmp_path / "server-home"
     home.mkdir()
@@ -192,7 +182,6 @@ def test_server_authorization_restricted_key_revoke_and_symlink_rejection(tmp_pa
     remote_pair_server.remove_authorization(home, request.id)
     assert keys.read_text() == original
 
-    # Refuses symlinked authorized_keys without touching target
     _, _, symlink_request, _, _ = _make_pair(tmp_path / "symlink_pair")
     symlink_home = tmp_path / "server"
     (symlink_home / ".ssh").mkdir(parents=True, mode=0o700)
@@ -205,7 +194,6 @@ def test_server_authorization_restricted_key_revoke_and_symlink_rejection(tmp_pa
 
 
 def test_server_authorize_public_ws_requirements_and_failure_safety(tmp_path, monkeypatch):
-    # Public WebSocket config keeps only the private gateway target and leaves config file untouched
     for idx, field in enumerate(["publicWsUrl", "public_ws_url"]):
         case_dir = tmp_path / f"public_ws_{idx}"
         store, _, request, original, _ = _make_pair(case_dir / "pair")
@@ -231,7 +219,6 @@ def test_server_authorize_public_ws_requirements_and_failure_safety(tmp_path, mo
         )
         assert path.read_text() == before, field
 
-    # Public WebSocket does not override SSH pairing requirements
     incompatible_cases = [
         ({"trustedProxyAuth": {"assertionHeader": "X-User", "trustedPeerCidrs": ["127.0.0.1/32"]}},
          "incompatible_gateway"),
@@ -256,7 +243,6 @@ def test_server_authorize_public_ws_requirements_and_failure_safety(tmp_path, mo
                                              config=path, host_key=original.host_key, until=original.authorized_until)
         install.assert_not_called()
 
-    # Missing config failure before authorizing does not invoke key installation
     _, _, request, value, _ = _make_pair(tmp_path / "missing_config")
     install = Mock()
     with monkeypatch.context() as mp:
@@ -269,7 +255,6 @@ def test_server_authorize_public_ws_requirements_and_failure_safety(tmp_path, mo
 
 
 async def test_ssh_transport_arguments_route_import_and_non_posix_import(tmp_path, monkeypatch):
-    # Paired transport cannot fall back to generic probe or forwarding
     store, _, request, value, _ = _make_pair(tmp_path / "transport")
     with monkeypatch.context() as mp:
         mp.setattr(remote_ssh.shutil, "which", lambda _: "/usr/bin/ssh")
@@ -282,7 +267,6 @@ async def test_ssh_transport_arguments_route_import_and_non_posix_import(tmp_pat
         assert transport[-1] == "nanobot-remote-bridge-v2"
         assert "sudo" not in " ".join(transport)
 
-    # Route import copies only network options and rejects mismatched hostname
     config = tmp_path / "ssh_config"
     config.write_text("")
     process = SimpleNamespace(returncode=0, communicate=AsyncMock(return_value=(
@@ -297,7 +281,6 @@ async def test_ssh_transport_arguments_route_import_and_non_posix_import(tmp_pat
         with pytest.raises(RemoteError, match="pair_route_mismatch"):
             await remote_ssh.pairing_route(ssh_profile, "different.example")
 
-    # Windows clients still exercise encryption, import, reconnect and metadata without fcntl/pwd
     script = """
 import sys
 sys.modules['fcntl'] = None
@@ -312,7 +295,6 @@ assert remote_pairing.PairStore
 
 
 def test_bridge_streaming_and_guard_rejections(tmp_path):
-    # Fixed bridge streams only to baked-in loopback port regardless of SSH_ORIGINAL_COMMAND
     for idx, command in enumerate(["echo MUST-NOT-EXECUTE", "nanobot-remote-bridge-v2"]):
         case_dir = tmp_path / f"stream_{idx}"
         listener = socket.socket()
@@ -346,7 +328,6 @@ def test_bridge_streaming_and_guard_rejections(tmp_path):
         prefix = remote_ssh._BRIDGE_READY if command == "nanobot-remote-bridge-v2" else b""
         assert result.stdout == prefix + b"received:hello-webui", command
 
-    # Guarded bridge rejects expired, revoked, missing, or mismatched authorizations without connecting
     for reason in ["expired", "revoked", "missing", "another-device"]:
         case_dir = tmp_path / f"guard_{reason}"
         target = case_dir / ".ssh" / "nanobot-remote" / "device"
@@ -371,7 +352,6 @@ def test_bridge_streaming_and_guard_rejections(tmp_path):
 
 
 async def test_api_pair_lifecycle_and_failed_forget_recovery(tmp_path, monkeypatch):
-    # API pair finalization pins host, hides credentials, blocks manual save, ignores cancel, and removes cleanly
     api_dir = tmp_path / "api_lifecycle"
     api_dir.mkdir()
     manager = RemoteInstances(api_dir)
@@ -396,7 +376,6 @@ async def test_api_pair_lifecycle_and_failed_forget_recovery(tmp_path, monkeypat
     assert not manager.pairing.path(request.id).exists()
     assert manager.snapshot()["profiles"] == []
 
-    # Failed forget preserves saved pair files across restart and allows subsequent rename/remove retry
     forget_dir = tmp_path / "failed_forget"
     forget_dir.mkdir()
     manager = RemoteInstances(forget_dir)
@@ -428,7 +407,6 @@ async def test_api_pair_lifecycle_and_failed_forget_recovery(tmp_path, monkeypat
 
 
 async def test_repeated_pairing_grouping_isolation_and_rename(tmp_path, monkeypatch):
-    # Repeated pairing groups one instance without deleting existing authorizations
     group_dir = tmp_path / "group"
     group_dir.mkdir()
     manager = RemoteInstances(group_dir)
@@ -460,7 +438,6 @@ async def test_repeated_pairing_grouping_isolation_and_rename(tmp_path, monkeypa
     assert manager.pairing.path(first.id).joinpath("identity").read_bytes() == before
     assert len(manager.snapshot()["profiles"]) == 1
 
-    # Different pairing destinations are never grouped even with same name or IP
     changes = [
         {"host": "203.0.113.2"}, {"user": "other"}, {"ssh_port": 2222},
         {"config_path": "/srv/other/config.json"}, {"port": 9876},
@@ -482,7 +459,6 @@ async def test_repeated_pairing_grouping_isolation_and_rename(tmp_path, monkeypa
         other_result = await case_mgr.action("pair_finish", {"id": req2.id, "code": other_code})
         assert len({item["instance_id"] for item in other_result["profiles"]}) == 2, change
 
-    # Rename updates only verified sibling grants without touching receipts or pausing live proxy
     rename_dir = tmp_path / "rename"
     rename_dir.mkdir()
     rename_mgr = RemoteInstances(rename_dir)
@@ -507,7 +483,6 @@ async def test_repeated_pairing_grouping_isolation_and_rename(tmp_path, monkeypa
         assert rename_mgr._read()[item.id].model_dump(exclude={"name"}) == before_profiles[item.id].model_dump(exclude={"name"})
     live.proxy.pause.assert_not_awaited()
 
-    # Grouping old receipts is read-only and tolerates expired or missing grants
     readonly_dir = tmp_path / "readonly_group"
     readonly_dir.mkdir()
     ro_mgr = RemoteInstances(readonly_dir)
@@ -532,7 +507,6 @@ async def test_repeated_pairing_grouping_isolation_and_rename(tmp_path, monkeypa
 
 
 async def test_repair_route_retention_and_moved_data_root(tmp_path, monkeypatch):
-    # Re-pairing retains route and reuses only a healthy existing connection
     for healthy in (True, False):
         case_dir = tmp_path / f"repair_{healthy}"
         case_dir.mkdir()
@@ -570,7 +544,6 @@ async def test_repair_route_retention_and_moved_data_root(tmp_path, monkeypatch)
             assert new_route.stat().st_mode & 0o777 == 0o600, healthy
         assert manager._read()[second.id].ssh_config == str(new_route), healthy
 
-    # Paired profile follows a moved data root with or without an imported route
     for with_route in (False, True):
         case_dir = tmp_path / f"moved_{with_route}"
         case_dir.mkdir()

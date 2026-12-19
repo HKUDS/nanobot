@@ -83,7 +83,6 @@ def test_split_message_exhaustive_invariants():
 def test_write_text_atomic_fsync_behavior(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Fsyncs both file and parent directory when directory open succeeds.
     dir_supported = tmp_path / "supported"
     dir_supported.mkdir()
     target = dir_supported / "pairing.json"
@@ -103,7 +102,6 @@ def test_write_text_atomic_fsync_behavior(
     assert fsync_calls[1] == 12345
     assert closed_fds == [12345]
 
-    # Keeps file when directory fsync is unsupported.
     dir_unsupported = tmp_path / "unsupported"
     dir_unsupported.mkdir()
     target2 = dir_unsupported / "pairing.json"
@@ -123,7 +121,6 @@ def test_write_text_atomic_fsync_behavior(
 
 
 def test_atomic_write_text_and_lines_round_trip_and_siblings(tmp_path: Path) -> None:
-    # atomic_write_text creates parent and preserves exact newline bytes.
     for index, newline in enumerate(["\n", "\r\n", "\r"]):
         case_dir = tmp_path / f"text_{index}"
         target = case_dir / "runs" / "record.json"
@@ -137,7 +134,6 @@ def test_atomic_write_text_and_lines_round_trip_and_siblings(tmp_path: Path) -> 
         atomic_write_text(target, "")
         assert target.read_text(encoding="utf-8") == ""
 
-    # atomic_write_lines round-trip replaces target and cleans temp files.
     lines_dir = tmp_path / "lines_round_trip"
     lines_dir.mkdir()
     target = lines_dir / "history.jsonl"
@@ -147,7 +143,6 @@ def test_atomic_write_text_and_lines_round_trip_and_siblings(tmp_path: Path) -> 
     assert target.read_bytes() == '{"a": 1}\ncafé\n'.encode("utf-8")
     assert list(lines_dir.glob("*.tmp")) == []
 
-    # Empty lines input replaces target with empty file.
     empty_dir = tmp_path / "lines_empty"
     empty_dir.mkdir()
     empty_target = empty_dir / "history.jsonl"
@@ -156,7 +151,6 @@ def test_atomic_write_text_and_lines_round_trip_and_siblings(tmp_path: Path) -> 
     assert empty_target.read_text(encoding="utf-8") == ""
     assert list(empty_dir.glob("*.tmp")) == []
 
-    # Leaves unrelated .tmp sibling untouched.
     sibling_dir = tmp_path / "lines_sibling"
     sibling_dir.mkdir()
     sibling_target = sibling_dir / "history.jsonl"
@@ -211,12 +205,6 @@ def test_atomic_writes_clean_temp_when_replace_fails(
 def test_atomic_writes_fsync_options_and_directory_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Covers disabled fsync, directory open PermissionError suppression, and directory fsync errors.
-
-    The directory fd is faked in the directory-fsync cases so that path runs where ``os.open``
-    of a directory raises ``PermissionError`` (Windows).
-    """
-    # Skips fsync when disabled.
     no_fsync_dir = tmp_path / "no_fsync"
     no_fsync_dir.mkdir()
     no_fsync_target = no_fsync_dir / "session.jsonl"
@@ -227,7 +215,6 @@ def test_atomic_writes_fsync_options_and_directory_errors(
     assert no_fsync_target.read_text(encoding="utf-8") == "line\n"
     assert disabled_fsync_calls == []
 
-    # Suppresses directory PermissionError on os.open.
     perm_dir = tmp_path / "perm_denied"
     perm_dir.mkdir()
     perm_target = perm_dir / "history.jsonl"
@@ -246,7 +233,6 @@ def test_atomic_writes_fsync_options_and_directory_errors(
     assert perm_target.read_text(encoding="utf-8") == "ok\n"
     assert perm_opened == [(str(atomic_file.io_path(perm_dir)), os.O_RDONLY)]
 
-    # Only unsupported directory fsync errors are ignored; descriptors always close.
     writers: list[tuple[str, Callable[[Path, str], None], str]] = [
         ("text", atomic_write_text, "ok"),
         ("lines", lambda path, text: atomic_write_lines(path, [text]), "ok\n"),

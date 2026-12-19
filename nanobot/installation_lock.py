@@ -1,11 +1,3 @@
-"""Coordinate nanobot entrypoints with updates of their shared Python installation.
-
-This module uses only the standard library so startup and a detached update worker
-can use the same lock without importing dependencies they are about to replace.
-The OS releases leases on process exit, including a crash. Never unlink the lock
-file: replacing its inode would let two processes acquire different locks.
-"""
-
 from __future__ import annotations
 
 import errno
@@ -22,24 +14,15 @@ from nanobot.utils.atomic_file import io_path
 
 
 class InstallationBusyError(RuntimeError):
-    """Another runtime or updater holds an incompatible installation lease."""
+    pass
 
 
 @dataclass(frozen=True)
 class FileLease:
-    """An OS lease owned by the enclosing file_access context."""
-
     _handle: BinaryIO = field(repr=False)
 
     @contextmanager
     def inherit_for_exec(self) -> Generator[None]:
-        """Keep a dedicated POSIX worker's lease when exec replaces its program.
-
-        Enter only immediately around exec, not a spawned child or normal runtime
-        work. The new program must retain the descriptors and must not delegate
-        mutation to unprotected children. Windows byte-range locks do not provide
-        this ownership transfer. A failed exec restores the original FD flags.
-        """
         if os.name != "posix":
             raise OSError("Lease inheritance requires a POSIX exec handoff")
         descriptor = self._handle.fileno()
@@ -56,8 +39,6 @@ def installation_id(environment: str | Path | None = None) -> str:
 
 
 def installation_state_dir(environment: str | Path | None = None) -> Path:
-    # Deliberately independent of --home/config/workspace: profiles sharing this
-    # interpreter must not get independent update locks.
     return Path.home() / ".nanobot" / "updates" / installation_id(environment)
 
 
@@ -83,11 +64,10 @@ def _lock_windows(handle: BinaryIO, *, exclusive: bool) -> None:
                      wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(Overlapped)]
     lock.restype = wintypes.BOOL
     overlap = Overlapped()
-    # LOCKFILE_FAIL_IMMEDIATELY, plus LOCKFILE_EXCLUSIVE_LOCK for an updater.
     if not lock(msvcrt.get_osfhandle(handle.fileno()), 1 | (2 if exclusive else 0),
                 0, 1, 0, ctypes.byref(overlap)):
         code = ctypes.get_last_error()
-        if code in {32, 33}:  # sharing/lock violation
+        if code in {32, 33}:
             raise BlockingIOError(errno.EAGAIN, "Installation is in use")
         raise ctypes.WinError(code)
 
@@ -105,7 +85,6 @@ def ensure_lock_directory(directory: Path) -> None:
 
 @contextmanager
 def file_access(path: Path, *, exclusive: bool) -> Generator[FileLease]:
-    """Hold a nonblocking OS lease; never replace or delete its file."""
     ensure_lock_directory(path.parent)
     path = io_path(path)
     descriptor = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
@@ -127,13 +106,6 @@ def file_access(path: Path, *, exclusive: bool) -> Generator[FileLease]:
 @contextmanager
 def installation_access(*, updating: bool = False, allow_incomplete: bool = False,
                         environment: str | Path | None = None) -> Generator[FileLease]:
-    """Hold a shared runtime lease, or refuse an update until all runtimes exit.
-
-    This protects cooperating entrypoints in this account, not arbitrary Python
-    imports or externally managed deployments. Process-owner shutdown/restart is
-    still required before enabling an in-app installation handoff. Diagnostics and
-    stop commands may allow an incomplete install; they still cannot race a writer.
-    """
     acquired = False
     try:
         with file_access(installation_state_dir(environment) / "runtime.lock", exclusive=updating) as lease:

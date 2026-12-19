@@ -1,5 +1,3 @@
-"""Regression coverage for nonstandard sandbox launcher installations."""
-
 import asyncio
 import os
 import signal
@@ -21,13 +19,11 @@ from nanobot.security.sandbox_launcher import SandboxLauncherError, resolve_sand
 
 @pytest.mark.asyncio
 async def test_sandbox_settings_validation_and_non_launching_states(tmp_path, monkeypatch):
-    # Copied custom launcher config does not assume Unix permissions on Windows
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.security.sandbox_launcher.os", SimpleNamespace(name="nt"))
         with pytest.raises(SandboxLauncherError, match="platform_unsupported"):
             resolve_sandbox_launcher("bwrap", "C:\\tools\\bwrap.exe")
 
-    # Disabled / off settings do not launch a probe subprocess
     async def unexpected(*args, **kwargs):
         pytest.fail("non-runnable sandbox must not start a process")
 
@@ -36,7 +32,6 @@ async def test_sandbox_settings_validation_and_non_launching_states(tmp_path, mo
             mp.setattr("asyncio.create_subprocess_exec", unexpected)
             assert (await check_sandbox(ExecToolConfig(**settings), tmp_path))["state"] == expected_state
 
-    # Unsupported platform/backend combinations report unsupported without spawning
     for platform, backend, supported in (
         ("win32", "bwrap", None),
         ("linux", "seatbelt", "bwrap"),
@@ -49,7 +44,6 @@ async def test_sandbox_settings_validation_and_non_launching_states(tmp_path, mo
             assert status["state"] == "unsupported", f"platform={platform}, backend={backend}"
             assert status["supported_backend"] == supported, f"platform={platform}, backend={backend}"
 
-    # Unresolved environment variable launcher does not fall back or spawn
     with monkeypatch.context() as mp:
         mp.setattr(sys, "platform", "linux")
         mp.delenv("SANDBOX_TEST_MISSING_LAUNCHER", raising=False)
@@ -60,7 +54,6 @@ async def test_sandbox_settings_validation_and_non_launching_states(tmp_path, mo
         assert status["reason"] == "path_unavailable"
         assert status["launcher"] is None
 
-    # Probe revision changes when saved policy or workspace changes
     rev_config = ExecToolConfig(sandbox="bwrap")
     before = sandbox_settings_status(rev_config, tmp_path)["revision"]
     rev_config.sandbox_rw_binds = ["/opt/agent-cache"]
@@ -71,7 +64,6 @@ async def test_sandbox_settings_validation_and_non_launching_states(tmp_path, mo
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.name != "posix", reason="requires Unix launcher preparation and permissions")
 async def test_posix_launcher_resolution_and_rejection(tmp_path, monkeypatch):
-    # Nonstandard bwrap only on PATH (not os.defpath) is not silently run without sandbox
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "nonstandard"
         workspace = case_dir / "workspace"
@@ -100,7 +92,6 @@ async def test_posix_launcher_resolution_and_rejection(tmp_path, monkeypatch):
         assert not (workspace / "launcher-ran").exists()
         assert not marker.exists()
 
-    # Writable custom launcher in workspace or apphome is rejected before execution
     for location in ("workspace", "apphome"):
         case_dir = tmp_path / f"writable_{location}"
         workspace = case_dir / "workspace"
@@ -112,7 +103,6 @@ async def test_posix_launcher_resolution_and_rejection(tmp_path, monkeypatch):
         launcher.write_text(f"#!/bin/sh\ntouch {marker}\n")
         launcher.chmod(0o755)
         config = ExecToolConfig(sandbox="bwrap", sandbox_launcher=str(launcher))
-        # Rejection is independent of the selected shell and PATH.
         tool = ExecTool(working_dir=str(workspace), sandbox="bwrap", sandbox_launcher=str(launcher))
         response = await tool.execute(command="echo command-ran", shell="/bin/sh", login=True)
         assert "sandbox launcher rejected" in response, f"location={location}"
@@ -126,7 +116,6 @@ async def test_posix_launcher_resolution_and_rejection(tmp_path, monkeypatch):
             assert status["reason"] in {"agent_writable", "unprotected_installation"}
             assert not marker.exists()
 
-    # Root-owned override accepted unless covered by expanded writable bind
     with monkeypatch.context() as mp:
         root_launcher = Path("/bin/sh").resolve()
         assert resolve_sandbox_launcher("bwrap", str(root_launcher)) == str(root_launcher)
@@ -134,7 +123,6 @@ async def test_posix_launcher_resolution_and_rejection(tmp_path, monkeypatch):
         with pytest.raises(SandboxLauncherError, match="agent_writable"):
             resolve_sandbox_launcher("bwrap", str(root_launcher), writable_roots=(Path("$SANDBOX_TEST_BIND"),))
 
-    # Custom launcher requires an existing absolute file
     for path, reason in (
         ("bin/bwrap", "path_not_absolute"),
         ("/nonexistent-nanobot-launcher", "path_unavailable"),
@@ -167,9 +155,6 @@ async def test_native_probe_checks_isolation_without_touching_workspace(tmp_path
             original.write_text("user data")
             result = await check_sandbox(config, workspace)
             if backend == "bwrap":
-                # An installed launcher is not proof that the host permits namespaces.
-                # Establish this independently of nanobot's wrapper and probe. In that
-                # environment, detection must report failure and execution stay closed.
                 baseline = subprocess.run(
                     [status["launcher"], "--ro-bind", "/", "/", "--", "/bin/true"],
                     capture_output=True, text=True, timeout=5,
@@ -193,7 +178,6 @@ async def test_native_probe_checks_isolation_without_touching_workspace(tmp_path
                 assert config.sandbox_launcher == "${SANDBOX_TEST_LAUNCHER}"
                 mp.setenv("SANDBOX_TEST_WORKSPACE", str(case_dir / "other"))
                 assert sandbox_settings_status(config, workspace)["revision"] != result["revision"]
-            # The same resolver and backend must work for actual command execution.
             tool = ExecTool(working_dir=str(case_dir), sandbox=backend, sandbox_launcher=result["launcher"])
             assert "actual-command" in await tool.execute(command="printf actual-command")
             clock = await tool.execute(command="date +%s")
@@ -207,7 +191,6 @@ async def test_native_probe_checks_isolation_without_touching_workspace(tmp_path
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.name != "posix", reason="Unix launch boundary and process-group cleanup")
 async def test_posix_launch_error_classification_and_probe_reaping(tmp_path, monkeypatch):
-    # Only an OSError for the launcher itself is classified as a sandbox failure
     backend = "seatbelt" if sys.platform == "darwin" else "bwrap"
     launcher = "/usr/bin/sandbox-exec" if backend == "seatbelt" else "/bin/sh"
     for failure_target in ("launcher", "cwd"):
@@ -232,7 +215,6 @@ async def test_posix_launch_error_classification_and_probe_reaping(tmp_path, mon
                 "sandbox_start_failed" if failure_target == "launcher" else None
             ), f"target={failure_target}"
 
-    # Probe reaps its process group on timeout and request cancellation
     for finish in ("timeout", "cancel"):
         with monkeypatch.context() as mp:
             case_dir = tmp_path / f"reap_{finish}"

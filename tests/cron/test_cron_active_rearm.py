@@ -114,7 +114,6 @@ async def test_due_job_edited_while_waiting_is_skipped(tmp_path: Path, action: s
         for job in jobs:
             job.state.next_run_at_ms = 1
         service._save_store()
-        # Edit after the tick has reserved all three jobs but before their first step.
         await service._on_timer()
         assert len(service._checks) == 3
         if action == "remove":

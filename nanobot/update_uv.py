@@ -1,9 +1,3 @@
-"""Private uv tool preparation; cache copies never change the owner's saved policy.
-
-Keep this module stdlib-only: its verification/copy operations also run from the
-frozen update worker after the installed application has stopped.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -20,9 +14,6 @@ from typing import cast
 
 from nanobot.update_process import PreparationProcess
 
-# Cache/receipt and exec-lease behavior must be exercised before expanding this
-# internal native route to another manager release. Unsupported versions use
-# the installation owner's workflow; they are never downgraded automatically.
 UV_TRANSACTION_VERSION = "0.11.16"
 _TRANSPORT_SETTINGS = {"UV_HTTP_TIMEOUT", "UV_HTTP_RETRIES", "UV_SYSTEM_CERTS", "UV_NATIVE_TLS"}
 
@@ -88,8 +79,6 @@ def _requirement(value: object) -> str:
     suffix = "[" + ",".join(cast(list[str], extras)) + "]" if extras else ""
     url = item.get("url")
     if url is not None:
-        # Source/editable installs can run build children; they are not a wheel
-        # transaction and must not be quietly converted into one.
         from urllib.parse import urlsplit
 
         parsed = urlsplit(_text(url))
@@ -104,7 +93,6 @@ def _requirement(value: object) -> str:
 
 
 def uv_environment(*, tools: Path, binaries: Path, cache: Path) -> dict[str, str]:
-    """Use frozen receipt policy, retaining credentials and transport settings only."""
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith(("UV_", "PIP_", "PIPX_"))
            or key in _TRANSPORT_SETTINGS or (key.startswith("UV_INDEX_") and key.endswith(("_USERNAME", "_PASSWORD")))}
     env.update(UV_TOOL_DIR=str(tools), UV_TOOL_BIN_DIR=str(binaries), UV_CACHE_DIR=str(cache),
@@ -115,24 +103,16 @@ def uv_environment(*, tools: Path, binaries: Path, cache: Path) -> dict[str, str
 def _run(process: PreparationProcess, executable: str, arguments: list[str], *, env: dict[str, str], cwd: Path) -> str:
     result = process.run(executable, arguments, kind="native", env=env, cwd=cwd)
     if result.returncode:
-        # Index URLs, raw resolver messages and TOML parse diagnostics may carry
-        # credentials. The public job stores a stage, not these raw strings.
         raise ValueError("Could not prepare the uv transaction; inspect the installation's manager settings")
     return result.stdout.strip()
 
 
 def cache_digest(source: Path, *, copy_to: Path | None = None) -> str:
-    """Seal/copy a private cache without its absolute internal symlink locations.
-
-    uv writes its working cache during apply. A fresh verified copy keeps both the
-    original preparation and interrupted-update retries bound to the same inputs.
-    No shared uv cache is read, moved, rewritten or cleared by this operation.
-    """
     root = source.resolve(strict=True)
     if source.is_symlink() or not root.is_dir():
         raise ValueError("Invalid private uv cache")
     if copy_to is not None:
-        copy_to.mkdir(mode=0o700)  # Never merge into an existing apply cache.
+        copy_to.mkdir(mode=0o700)
     digest = hashlib.sha256()
     count, size = 0, 0
     for current, directories, files in os.walk(root, followlinks=False):
@@ -208,8 +188,6 @@ def _remote_location(value: object) -> None:
     elif isinstance(value, dict):
         _remote_location(_record(cast(dict[object, object], value)).get("url"))
     elif urlsplit(_text(value)).scheme not in {"https", "http"}:
-        # --offline still reads local indexes/find-links. Such a directory can
-        # change the resolved target after preparation even with a sealed cache.
         raise ValueError("Local package sources need their owner's update workflow")
 
 
@@ -265,7 +243,6 @@ class UVPreparation:
 def prepare_uv(*, environment: str, python: str, receipt_sha256: str, app_wheel: Path,
                version: str, extras: list[str], directory: Path, executable: str,
                process: PreparationProcess) -> UVPreparation:
-    """Resolve in a separate tool home; never change the user's tool or receipt."""
     _receipt_only_policy()
     if Path(environment).resolve().name != "nanobot-ai":
         raise ValueError("This tool layout needs the uv owner's update workflow")
@@ -317,8 +294,6 @@ def prepare_uv(*, environment: str, python: str, receipt_sha256: str, app_wheel:
     except (ValueError, KeyError, TypeError):
         raise ValueError("These uv settings need the installation owner's update workflow") from None
     before = _versions(process, python)
-    # Unique attempts prevent an orphan preparing process from writing a cache
-    # reused by a subsequent request after its parent exits.
     staging = Path(tempfile.mkdtemp(prefix=".uv-prepare-", dir=directory))
     cache = staging / "cache"
     config = staging / "uv.toml"
@@ -329,8 +304,6 @@ def prepare_uv(*, environment: str, python: str, receipt_sha256: str, app_wheel:
     if manager_version.split()[:2] != ["uv", UV_TRANSACTION_VERSION]:
         raise ValueError("This uv version needs the installation owner's update workflow")
     target = "nanobot-ai" + (f"[{','.join(extras)}]" if extras else "") + " @ " + app_wheel.as_uri()
-    # --no-build is private to this disposable receipt. Supplying it to the real
-    # tool upgrade would permanently change the user's stored options.
     _run(process, executable, ["tool", "install", "--config-file", str(config), "--python", python,
                       "--no-build", *injected, target], env=env, cwd=staging)
     prepared_python = staging / "tools/nanobot-ai" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")

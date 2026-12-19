@@ -134,7 +134,6 @@ async def test_http_delegates_authorization_and_preserves_endpoint_result(
 
 
 def _session_namespace_literal_lines(source: str) -> list[int]:
-    """Locate executable namespace literals, not prose or type annotations."""
     tree = ast.parse(source)
     ignored = set()
     for node in ast.walk(tree):

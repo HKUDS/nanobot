@@ -96,7 +96,7 @@ async def test_import_preserves_replay_and_display_but_not_live_permissions(src,
     assert (await dst.state.project_history(key, lambda reader: reader.all_facts()))[0].content["text"] == "shown"
     assert (await dst.state.read(original.key)).messages[0]["content"] == "new"
     assert (await profiles.apply(request))["chats"] == 0
-    assert profiles.preview("") == []  # nothing left to import
+    assert profiles.preview("") == []
     assert len(await dst.state.list_metadata()) == 2
     assert len(await src.state.list_metadata()) == 4
 
@@ -124,7 +124,6 @@ async def test_cli_chat_opens_in_desktop_after_restart_and_keeps_its_summary(tmp
         imported = await reopened.state.read(key)
         assert imported.metadata["_last_summary"] == chat.metadata["_last_summary"]
         assert imported.get_history() == chat.get_history()
-        # A copy must not come back as a new chat in its original profile.
         reverse = LocalProfiles(src, WebUISettingsConfig(tmp_path / "source/config.json"))
         assert reverse.preview(str(reopened.workspace.parent)) == []
     finally:
@@ -168,7 +167,7 @@ async def test_refresh_cannot_expand_an_earlier_selection(src, dst, profiles):
 
     assert await dst.state.delete(old.key)
     request = {"id": before["id"], "parts": ["chats"]}
-    assert (await profiles.apply(request))["chats"] == 1  # never restore the excluded chat
+    assert (await profiles.apply(request))["chats"] == 1
     [copied] = await dst.state.list_metadata()
     assert (await dst.state.read(copied["key"])).metadata["title"] == "New chat"
     assert await dst.state.delete(copied["key"])
@@ -224,12 +223,10 @@ async def test_discovery_separates_temporary_workspaces_from_regular_profiles(tm
 def test_auto_and_manual_import_never_offer_current_desktop_data(tmp_path):
     root = tmp_path / ".nanobot"
     dst = manager(root)
-    # Another workspace in the same installation is still our own data.
     sibling = SessionManager(root / "other", sessions_root=root / "sessions")
     sibling.save(Session("websocket:other"))
     profiles = LocalProfiles(dst, WebUISettingsConfig(root / "config.json"))
     assert profiles.preview("") == profiles.preview(str(root)) == []
-    # A directory can have a second spelling on case-insensitive volumes.
     alias = root.with_name(".NANOBOT")
     if alias.exists():
         assert profiles.preview(str(alias)) == []
@@ -342,7 +339,6 @@ async def test_discovery_uses_registered_data_locations_once_without_running_any
     assert (await profiles.apply({"id": item["id"], "parts": ["chats"]}))["chats"] == 1
     assert profiles.preview("") == []
 
-    # A stale registration must not hide the default profile at the same data root.
     config = tmp_path / ".nanobot/config.json"
     config.write_text(json.dumps({"providers": {"openai": {"apiKey": "example"}}}))
     stale = receipt.model_copy(update={"data_dir": str(config.parent), "config": str(tmp_path / "gone.json")})

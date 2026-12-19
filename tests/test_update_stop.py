@@ -43,7 +43,6 @@ from nanobot.update_worker import (
 
 
 def prepared_job(profiles, *, stop=None):
-    """Synthetic wheel metadata: not an actual nanobot installation fixture."""
     identifier = str(uuid4())
     directory = installation_state_dir() / "jobs" / identifier
     directory.mkdir(parents=True)
@@ -163,7 +162,6 @@ async def test_handoff_approval_and_catalogue_rollback_rejections(tmp_path, monk
         release_filenames,
     )
 
-    # 1. Approval rejections (ValueError, TimeoutError) block before requesting gateway shutdown
     for idx, failure in enumerate([
         ValueError("Invalid release approval"),
         TimeoutError("Trust service unavailable"),
@@ -186,7 +184,6 @@ async def test_handoff_approval_and_catalogue_rollback_rejections(tmp_path, monk
             assert "shutdown was not requested" in state.message
             assert not (directory / "handoff-approval.json").exists()
 
-    # 2. Observed catalogue rollback is rejected before gateway shutdown
     with monkeypatch.context() as mp:
         directory, plan, _, _ = _setup_protocol(tmp_path / "rollback", mp)
         artifact = plan.target.artifact
@@ -250,7 +247,6 @@ async def test_handoff_approval_and_catalogue_rollback_rejections(tmp_path, monk
 
 
 def test_settlement_expiry_locks_and_authority_boundaries(tmp_path, monkeypatch):
-    # 1. Expired uncommitted handoff settles idempotently while gateway remains running
     for phase in (Phase.READY, Phase.HANDOFF_FAILED):
         with monkeypatch.context() as mp:
             directory, plan, _, stops = _setup_protocol(tmp_path / f"settle_{phase.value}", mp)
@@ -270,7 +266,6 @@ def test_settlement_expiry_locks_and_authority_boundaries(tmp_path, monkeypatch)
                 for path in directory.iterdir() if path.is_file() and path.name != "status.json"
             }
 
-    # 2. Settlement refuses live handoff lock owners without changing saved state
     for lock in ("worker.lock", "handoff-child.lock", "stop.lock"):
         with monkeypatch.context() as mp:
             directory, plan, _, _ = _setup_protocol(tmp_path / f"lock_{lock}", mp)
@@ -280,7 +275,6 @@ def test_settlement_expiry_locks_and_authority_boundaries(tmp_path, monkeypatch)
                     settle_uncommitted_handoff(directory)
             assert (directory / "status.json").read_bytes() == before
 
-    # 3. Settlement never undoes shutdown or installation authority
     for boundary in ("commit", "stopped", "approval", "mutation"):
         with monkeypatch.context() as mp:
             directory, plan, _, _ = _setup_protocol(tmp_path / f"boundary_{boundary}", mp)
@@ -296,7 +290,6 @@ def test_settlement_expiry_locks_and_authority_boundaries(tmp_path, monkeypatch)
                 settle_uncommitted_handoff(directory)
             assert (directory / "status.json").read_bytes() == before
 
-    # 4. Old or externally owned gateway cannot be selected for cooperative stop
     with monkeypatch.context() as mp:
         _, plan, _, _ = _setup_protocol(tmp_path / "cooperative_stop", mp)
         for change in ({"stop_protocol": None}, {"launch_mode": "foreground"}):
@@ -307,7 +300,6 @@ def test_settlement_expiry_locks_and_authority_boundaries(tmp_path, monkeypatch)
 
 
 async def test_stop_protocol_commit_precommit_refusals_and_abandoned_prepare(tmp_path, monkeypatch):
-    # 1. All selected runs hold admission through committed shutdown even if watchers cancel
     with monkeypatch.context() as mp:
         directory, plan, gates, stops = _setup_protocol(tmp_path / "committed", mp)
         outer = [ExitStack(), ExitStack()]
@@ -336,7 +328,6 @@ async def test_stop_protocol_commit_precommit_refusals_and_abandoned_prepare(tmp
                 stack.close()
         assert not any(gate.paused for gate in gates)
 
-    # 2. Precommit failures (busy, cancel, timeout) release every hold without shutdown and allow retry
     for reason in ("busy", "cancel", "timeout"):
         with monkeypatch.context() as mp:
             directory, plan, gates, stops = _setup_protocol(tmp_path / f"precommit_{reason}", mp)
@@ -390,7 +381,6 @@ async def test_stop_protocol_commit_precommit_refusals_and_abandoned_prepare(tmp
                     stack.close()
                 holds.close()
 
-    # 3. Abandoned prepare releases intake when coordinator lease disappears
     with monkeypatch.context() as mp:
         directory, plan, gates, stops = _setup_protocol(tmp_path / "abandoned", mp)
         gate = ExitStack()
@@ -415,7 +405,6 @@ async def test_stop_protocol_commit_precommit_refusals_and_abandoned_prepare(tmp
 async def test_stop_protocol_selection_staging_commit_write_and_exit_verification(tmp_path, monkeypatch):
     from nanobot import update_stop
 
-    # 1. Changed run_id cannot accept old stop selection
     with monkeypatch.context() as mp:
         directory, plan, gates, stops = _setup_protocol(tmp_path / "changed_run", mp)
         different = plan.profiles[0].receipt.model_copy(update={"run_id": uuid4().hex})
@@ -432,7 +421,6 @@ async def test_stop_protocol_selection_staging_commit_write_and_exit_verificatio
             await asyncio.gather(watcher, return_exceptions=True)
             outer.close()
 
-    # 2. Unselected running gateway refuses before writing stop.json
     with monkeypatch.context() as mp:
         _, plan, _, stops = _setup_protocol(tmp_path / "unselected", mp)
         directory, _ = prepared_job(plan.profiles, stop=[plan.profiles[0].receipt.id])
@@ -441,7 +429,6 @@ async def test_stop_protocol_selection_staging_commit_write_and_exit_verificatio
         assert not (installation_state_dir() / "stop.json").exists()
         assert not any(stop.is_set() for stop in stops)
 
-    # 3. Corrupted staged wheel refuses before closing task intake
     with monkeypatch.context() as mp:
         directory, plan, gates, stops = _setup_protocol(tmp_path / "changed_staging", mp)
         (directory / "wheels" / plan.target.artifact.filename).write_bytes(b"interrupted download")
@@ -451,7 +438,6 @@ async def test_stop_protocol_selection_staging_commit_write_and_exit_verificatio
         assert not any(gate.paused for gate in gates)
         assert not any(stop.is_set() for stop in stops)
 
-    # 4. Written commit is not aborted if acknowledging the write fails
     with monkeypatch.context() as mp:
         directory, plan, gates, stops = _setup_protocol(tmp_path / "commit_fsync", mp)
         outer = [ExitStack(), ExitStack()]
@@ -485,7 +471,6 @@ async def test_stop_protocol_selection_staging_commit_write_and_exit_verificatio
             for stack in outer:
                 stack.close()
 
-    # 5. Stop acknowledgement does not prove process exit until PID disappears
     with monkeypatch.context() as mp:
         directory, plan, gates, stops = _setup_protocol(tmp_path / "exit_check", mp)
         expire_stop_deadline = _make_deadline_expirer(mp)
@@ -518,7 +503,6 @@ async def test_stop_protocol_selection_staging_commit_write_and_exit_verificatio
             for stack in outer:
                 stack.close()
 
-    # 6. Inactive unselected profile must also finish its process exit
     with monkeypatch.context() as mp:
         _, original, gates, stops = _setup_protocol(tmp_path / "inactive_exit", mp)
         expire_stop_deadline = _make_deadline_expirer(mp)

@@ -21,7 +21,6 @@ class CronBinding:
 
 
 def binding_revision(job: CronJob) -> str:
-    """Compare all editable state, including changes within the same millisecond."""
     value = asdict(job)
     value.pop("state")
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()

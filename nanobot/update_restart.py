@@ -1,11 +1,3 @@
-"""Post-install handoff to reviewed, explicitly managed background gateways.
-
-Entered through the frozen worker while holding a shared installation lease. The
-coordinator grants scoped data initialization, verifies all parked runtimes, then
-durably authorizes those exact run identities to accept work. It never reinstalls
-packages, kills another owner, or invents launch options from resolved paths.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -74,7 +66,6 @@ class GatewayStartup:
         validate_restart_identity(self.previous, current, version=nanobot.__version__, job_id=self.grant.job_id)
 
     async def wait_for_activation(self, identity: GatewayHealthIdentity) -> None:
-        """An approval for an earlier attempt/run cannot activate this process."""
         deadline = time.monotonic() + 240
         while time.monotonic() < deadline:
             status = JobStatus.read(self.directory)
@@ -93,7 +84,6 @@ class GatewayStartup:
 
 
 def run_gateway(directory: Path, participant: str) -> None:
-    # Remove the bearer before configuration, channels, MCP or tools can inherit it.
     token = os.environ.pop(_TOKEN_ENV, "")
     spec, plan = _read_plan(directory)
     previous = next(item.receipt for item in plan.profiles if item.receipt.id == participant)
@@ -132,7 +122,6 @@ def _start_gateway(directory: Path, previous: ProfileReceipt, grant: DataStartup
         raise ValueError("Original gateway launch selectors are unavailable")
 
     def spawn(_command: list[str], **kwargs: Any) -> subprocess.Popen[bytes] | subprocess.Popen[str]:
-        # Preserve the existing runtime's detached-process and rotating-log setup.
         kwargs["env"] = {**kwargs["env"], _TOKEN_ENV: grant.token}
         return subprocess.Popen([previous.python, "-I", "-S", str(directory / "worker.pyz"),
                                  "--gateway", str(directory), previous.id],
@@ -158,7 +147,6 @@ def _wait_verified(profiles: list[ProfileReceipt], spec: WorkerSpec, *,
 
 
 def run_restarts(directory: Path) -> None:
-    """Resume only this job's startup/activation; never rerun its pip transaction."""
     spec, plan = _read_plan(directory)
     status = JobStatus.read(directory)
     if status.phase not in _HANDOFF_PHASES:
@@ -171,13 +159,10 @@ def run_restarts(directory: Path) -> None:
     final_message = ("The original service is running; the update was not installed and user data was not restored"
                      if restored else "The reviewed gateways are running the verified target version")
     if status.phase in {Phase.SUCCEEDED, Phase.RESTORED}:
-        # Completed jobs are history, not authority to relaunch stopped gateways.
         return
     if pending.exists() and read_record(pending).get("job_id") != spec.plan_id:
         raise ValueError("The installation is reserved by another update")
     if status.phase == Phase.FINALIZING:
-        # Verification was durably committed before either fence was cleared.
-        # Do not rerun or reactivate applications to recover only this cleanup.
         finish_data_handoff((item.path for item in spec.backup_sources), job_id=spec.plan_id)
         pending.unlink(missing_ok=True)
         status.advance(directory, final_phase, final_message)
@@ -189,7 +174,6 @@ def run_restarts(directory: Path) -> None:
         observed = {item.receipt.id: item for item in inspect_profiles(spec.baseline.environment)}
         if set(observed) != {item.receipt.id for item in plan.profiles}:
             raise ValueError("Gateway inventory changed during the update")
-        # Do not start or ignore a newly changed, unreviewed runtime.
         for item in plan.profiles:
             current = observed[item.receipt.id]
             previous = item.receipt
@@ -201,8 +185,6 @@ def run_restarts(directory: Path) -> None:
             elif current.state == "unconfirmed":
                 raise ValueError("The restart participant's process owner is unconfirmed")
             elif not unchanged:
-                # A failed, parked candidate may have recorded its run before
-                # exiting. Its stopped receipt is history, not launch authority.
                 version = plan.target.version if restored and current.state == "stopped" else spec.version
                 validate_restart_identity(previous, current.receipt, version=version, job_id=spec.plan_id)
             elif current.state != "stopped":
@@ -217,8 +199,6 @@ def run_restarts(directory: Path) -> None:
                 )
                 _start_gateway(directory, previous, grant)
 
-        # A resumed activation can include already active runs; their durable
-        # job identity still has to match. A fresh handoff must prove intake shut.
         resuming_activation = (directory / "activation.json").exists()
         parked = _wait_verified(profiles, spec, maintenance=None if resuming_activation else True, deadline=deadline)
         status.advance(directory, Phase.ACTIVATING, "Verified runtime identities; enabling the reviewed gateways", mutation_started=True)
@@ -227,8 +207,6 @@ def run_restarts(directory: Path) -> None:
         })
         _wait_verified(profiles, spec, maintenance=False, deadline=deadline)
         status.advance(directory, Phase.FINALIZING, "Verified running gateways; completing maintenance cleanup", mutation_started=True)
-        # Clearing data first retains the installation fence if either operation
-        # fails. Active participants continue holding their own shared leases.
         data.release_reservation()
         pending.unlink()
         status.advance(directory, final_phase, final_message)

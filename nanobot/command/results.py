@@ -1,5 +1,3 @@
-"""Slash-command receipts: named facts for clients and readable text for IM."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -31,7 +29,6 @@ def render(parts: tuple[CommandPart, ...], locale: object = None) -> str:
 
 
 def message_text(msg: OutboundMessage) -> str:
-    """Plain-text projection for text channels, direct calls and the session log."""
     if isinstance(msg.event, CommandResultEvent):
         return render(msg.event.parts, msg.metadata.get("locale"))
     return msg.content
@@ -40,7 +37,6 @@ def message_text(msg: OutboundMessage) -> str:
 def as_text_message(msg: OutboundMessage) -> OutboundMessage:
     if not isinstance(msg.event, CommandResultEvent):
         return msg
-    # Preserve literal command syntax and diagnostics on Markdown-capable text channels.
     literal = msg.event.command in {
         "/help", "/__shell", "/status", "/model", "/goal", "/cancel_goal", "/dream-prompt",
         "/dream-log", "/dream-restore", "/trigger",

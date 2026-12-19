@@ -1,5 +1,3 @@
-"""Project Markdown replies for channels that send images as attachments."""
-
 import asyncio
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
@@ -23,7 +21,6 @@ def is_reply(msg: OutboundMessage) -> bool:
 
 @dataclass(slots=True)
 class ReplyImageStream:
-    # Keep the Markdown context before the opener (notably code fences).
     chunks: list[str] = field(default_factory=list)
     published: int = 0
     pending: str | None = ""
@@ -36,7 +33,6 @@ class ReplyImageStream:
         if "![" in text:
             self.pending = None
             return ""
-        # The opener may be split across two deltas.
         visible = text[:-1].rstrip() if text.endswith("!") else text
         self.pending = text[len(visible):]
         self.published += len(visible)
@@ -61,7 +57,6 @@ async def prepare_reply_images(
                 delta += stream.pending
         if delta and delta == msg.content:
             return (msg,)
-        # Some adapters finalize only previously received deltas on stream end.
         parts = (replace_outbound_event(msg, StreamDeltaEvent(delta, event.stream_id)),) if delta else ()
         if isinstance(event, StreamEndEvent):
             return (*parts, replace_outbound_event(msg, replace(event, content="")))
@@ -70,7 +65,6 @@ async def prepare_reply_images(
     if msg.media or "![" not in msg.content:
         return (msg,)
     text, paths = await asyncio.to_thread(extract_reply_images, msg.content, workspace, media_dir)
-    # Only a completed answer may upload files. Streamed text is already visible.
     streamed = isinstance(event, StreamedResponseEvent)
     if streamed and not paths:
         return ()

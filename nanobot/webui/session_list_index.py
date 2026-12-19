@@ -22,7 +22,6 @@ _MAX_INDEXED_WORKSPACE_SCOPE_BYTES = 4096
 
 
 def conversation_activity_ms(row: dict[str, Any]) -> int:
-    """The last interaction, not the last title or metadata edit."""
     return max(int(_timestamp(row["visible_updated_at"]) * 1000), row["history_updated_at_ms"] or 0)
 
 
@@ -34,7 +33,6 @@ def list_webui_sessions(
     session_manager: SessionManager,
     stored_sessions: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Read one database snapshot; no display files or sidebar sidecar cache."""
     stored = session_manager.list_session_metadata() if stored_sessions is None else stored_sessions
     rows: list[dict[str, Any]] = []
     for row in stored:
@@ -64,7 +62,6 @@ def list_webui_sessions(
 
 
 def indexed_workspace_scope(row: dict[str, Any]) -> tuple[bool, object]:
-    """Return the cached sidebar scope value while preserving missing vs null."""
     return (
         row.get(_WORKSPACE_SCOPE_PRESENT_FIELD) is True,
         cast(object, row.get(_WORKSPACE_SCOPE_VALUE_FIELD)),
@@ -95,7 +92,6 @@ def _indexed_workspace_scope_fields(metadata: object) -> dict[str, object]:
             for key in _INDEXED_WORKSPACE_SCOPE_KEYS
             if key in scope_data
         }
-        # Fast path for the common case (3 primitive strings/bools): avoid JSON round-trip.
         if all(
             v is None or isinstance(v, (str, bool, int, float))
             for v in recognized.values()

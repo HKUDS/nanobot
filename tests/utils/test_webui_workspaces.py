@@ -20,7 +20,6 @@ from nanobot.webui.workspaces import (
 
 
 def test_workspace_state_and_payload_defaults(tmp_path, monkeypatch) -> None:
-    # Missing file defaults and payload scoping.
     case1 = tmp_path / "defaults"
     case1.mkdir()
     default = case1 / "default"
@@ -60,7 +59,6 @@ def test_workspace_state_and_payload_defaults(tmp_path, monkeypatch) -> None:
         assert updated_payload["default_scope"]["project_path"] == str(default.resolve())
         assert updated_payload["default_scope"]["access_mode"] == "full"
 
-    # Legacy "restricted" value maps to "default".
     case2 = tmp_path / "legacy_restricted"
     case2.mkdir()
     with monkeypatch.context() as mp:
@@ -70,7 +68,6 @@ def test_workspace_state_and_payload_defaults(tmp_path, monkeypatch) -> None:
 
 
 async def test_webui_default_and_indexed_scope_resolution(tmp_path, monkeypatch) -> None:
-    # Unscoped old sessions inherit WebUI default access mode.
     case1 = tmp_path / "unscoped"
     case1.mkdir()
     default = case1 / "default"
@@ -92,7 +89,6 @@ async def test_webui_default_and_indexed_scope_resolution(tmp_path, monkeypatch)
         assert scope.access_mode == "full"
         assert new_scope.access_mode == "full"
 
-        # Indexed metadata distinguishes missing vs explicit null scope.
         webui_default = controller.default_scope()
         missing = controller.scope_for_indexed_metadata(
             None, scope_present=False, default_scope=webui_default,
@@ -103,7 +99,6 @@ async def test_webui_default_and_indexed_scope_resolution(tmp_path, monkeypatch)
         assert missing.access_mode == "full"
         assert explicit_null.access_mode == "restricted"
 
-    # Connection authority for legacy sessions with missing vs explicit null scope.
     for idx, scope_present in enumerate((False, True)):
         case_dir = tmp_path / f"authority_{idx}"
         case_dir.mkdir()
@@ -136,7 +131,6 @@ async def test_webui_default_and_indexed_scope_resolution(tmp_path, monkeypatch)
 
 
 async def test_explicit_session_scope_lookup_and_store_freshness(tmp_path, monkeypatch) -> None:
-    # Explicit session scope is preserved and read via metadata without full history.
     case1 = tmp_path / "explicit"
     case1.mkdir()
     default = case1 / "default"
@@ -162,7 +156,6 @@ async def test_explicit_session_scope_lookup_and_store_freshness(tmp_path, monke
         assert scope.project_path == project.resolve()
         assert scope.access_mode == "full"
 
-    # scope_for_session_key always reads the active store instead of stale cache.
     case2 = tmp_path / "fresh_store"
     case2.mkdir()
     default2 = case2 / "default"
@@ -213,7 +206,6 @@ async def test_explicit_session_scope_lookup_and_store_freshness(tmp_path, monke
 
 
 async def test_draft_staging_locking_and_project_selection(tmp_path, monkeypatch) -> None:
-    # Draft staging, locking after persist, and access reduction on existing chat.
     case1 = tmp_path / "staging"
     case1.mkdir()
     default = case1 / "default"
@@ -242,7 +234,6 @@ async def test_draft_staging_locking_and_project_selection(tmp_path, monkeypatch
         await controller.stage_scope("draft-chat", default_workspace_scope(project, True))
         assert controller.scope_for_session_key("websocket:draft-chat").access_mode == "restricted"
 
-        # Remote existing chat can reduce workspace access via scope_for_set_request.
         await controller.persist_scope(
             "remote-chat",
             default_workspace_scope(project, restrict_to_workspace=False),
@@ -256,7 +247,6 @@ async def test_draft_staging_locking_and_project_selection(tmp_path, monkeypatch
         assert reduced.project_path == project.resolve()
         assert reduced.access_mode == "restricted"
 
-    # Missing bound project still refuses rebinding to default.
     case2 = tmp_path / "missing_bound"
     case2.mkdir()
     missing_proj = case2 / "project"
@@ -274,7 +264,6 @@ async def test_draft_staging_locking_and_project_selection(tmp_path, monkeypatch
         saved = sessions.read_session_metadata("websocket:missing-project")
         assert saved["metadata"][WORKSPACE_SCOPE_METADATA_KEY]["project_path"] == str(missing_proj)
 
-    # New chat allows project selection in either access mode, but blocks untrusted connections.
     selection_cases = [
         (False, "default", "restricted"),
         (True, "default", "full"),
@@ -324,7 +313,6 @@ async def test_draft_staging_locking_and_project_selection(tmp_path, monkeypatch
 
 
 async def test_recent_and_favorite_projects_persistence(tmp_path, monkeypatch) -> None:
-    # Recent projects survive controller restart without changing default access.
     recent_dir = tmp_path / "recent"
     recent_dir.mkdir()
     r_default = recent_dir / "default"
@@ -359,7 +347,6 @@ async def test_recent_and_favorite_projects_persistence(tmp_path, monkeypatch) -
         other.rmdir()
         assert restarted.payload(can_change_project=True)["recent_projects"] == payload["recent_projects"]
 
-    # Favorites keep pin order across restart and allow removing deleted folder.
     fav_dir = tmp_path / "favorites"
     fav_dir.mkdir()
     f_default, alpha, beta = (fav_dir / name for name in ("default", "alpha", "beta"))

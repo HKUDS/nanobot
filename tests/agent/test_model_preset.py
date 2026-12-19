@@ -106,7 +106,6 @@ async def test_model_preset_resolver_selection_events_and_no_legacy_loop_shims(t
 
 
 def test_model_preset_provider_snapshot_replacement_and_rollback(tmp_path) -> None:
-    # Preset snapshot loader replaces provider and runtime state.
     replace_dir = tmp_path / "replace"
     replace_dir.mkdir()
     old_provider = _provider("base-model", max_tokens=123)
@@ -137,7 +136,6 @@ def test_model_preset_provider_snapshot_replacement_and_rollback(tmp_path) -> No
     assert replace_loop.runtime_resolver.runtime.context_window_tokens == 200_000
     assert replace_loop.llm_runtime().generation.max_tokens == 2048
 
-    # Failed preset snapshot load leaves previous state untouched.
     fail_dir = tmp_path / "rollback"
     fail_dir.mkdir()
     fast_preset = ModelPresetConfig(model="openai/gpt-4.1", max_tokens=4096)
@@ -161,7 +159,6 @@ def test_model_preset_provider_snapshot_replacement_and_rollback(tmp_path) -> No
 
 
 def test_model_preset_behavior_across_config_refresh(tmp_path) -> None:
-    # Unchanged config refresh preserves the active model preset.
     keep_dir = tmp_path / "unchanged_refresh"
     keep_dir.mkdir()
     base_provider = _provider("base-model", max_tokens=123)
@@ -196,7 +193,6 @@ def test_model_preset_behavior_across_config_refresh(tmp_path) -> None:
     assert keep_loop.runtime_resolver.runtime.provider is fast_provider
     assert keep_loop.runtime_resolver.runtime.model == "openai/gpt-4.1"
 
-    # Changed config model refresh clears the active model preset.
     clear_dir = tmp_path / "changed_refresh"
     clear_dir.mkdir()
     webui_provider = _provider("anthropic/claude-opus-4-5", max_tokens=2048)
@@ -227,7 +223,6 @@ def test_model_preset_behavior_across_config_refresh(tmp_path) -> None:
 
 
 def test_from_config_default_preset_and_static_loader(tmp_path) -> None:
-    # from_config injects a 'default' preset matching defaults.model.
     default_dir = tmp_path / "default_preset"
     default_dir.mkdir()
     default_config = Config.model_validate({
@@ -244,7 +239,6 @@ def test_from_config_default_preset_and_static_loader(tmp_path) -> None:
     assert "default" in default_loop.runtime_resolver.model_presets
     assert default_loop.runtime_resolver.model_presets["default"].model == "openai/gpt-4.1"
 
-    # Static preset resolution does not enable hot-reload or mutate the default runtime.
     static_dir = tmp_path / "static_loader"
     static_dir.mkdir()
     static_config = Config.model_validate({

@@ -67,7 +67,6 @@ async def test_idle_input_and_racing_ordinary_input_share_fifo(loop, admit):
         try:
             await asyncio.sleep(0)
             assert not followup.done()
-            # Once preparation begins, disconnecting must not drop a committed input.
             task.cancel()
         finally:
             release.set()

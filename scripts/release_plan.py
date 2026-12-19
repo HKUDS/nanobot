@@ -46,7 +46,6 @@ def workflow_runs(workflow: str, source: str, query: str) -> list[WorkflowRun]:
 
 
 def daily_needed(source: str, base: str, ci: list[WorkflowRun], candidates: list[WorkflowRun]) -> bool:
-    """Only prepare the scheduled main SHA after its latest push CI succeeds."""
     matching = [run for run in ci if run.head_sha == source and run.event == "push"]
     latest = max(matching, key=lambda run: (run.run_number, run.run_attempt), default=None)
     if latest is None or latest.status != "completed" or latest.conclusion != "success":
@@ -61,7 +60,6 @@ def daily_needed(source: str, base: str, ci: list[WorkflowRun], candidates: list
 
 
 def previous_tag(root: Path, source: str, version: str) -> str:
-    """Choose the preceding release on this source line, not the newest tag by date."""
     target = Version(version)
     candidates: list[tuple[Version, str]] = []
     for tag in git(root, "tag", "--list", "v*").splitlines():
@@ -73,7 +71,6 @@ def previous_tag(root: Path, source: str, version: str) -> str:
             continue
         candidates.append((parsed, tag))
     for parsed, tag in sorted(candidates, reverse=True):
-        # Preview preparation adds a version-only child that is not merged into main.
         ref = f"{tag}^" if parsed.is_devrelease else tag
         result = subprocess.run(["git", "merge-base", "--is-ancestor", ref, source], cwd=root,
                                 capture_output=True, check=False, timeout=30)

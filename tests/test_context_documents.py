@@ -6,7 +6,6 @@ from nanobot.agent.context import ContextBuilder
 
 
 def _make_builder(tmp_path: Path) -> ContextBuilder:
-    """Create a minimal ContextBuilder for testing."""
     return ContextBuilder(workspace=tmp_path, timezone="UTC")
 
 

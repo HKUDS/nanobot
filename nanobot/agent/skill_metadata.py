@@ -17,7 +17,6 @@ SKILL_NAME = re.compile(r"^(?!.*--)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
 
 
 def parse_skill_metadata(content: str) -> dict[str, object] | None:
-    """Parse a skill document's YAML frontmatter."""
     if not (match := SKILL_FRONTMATTER.match(content)):
         return None
     try:
@@ -30,7 +29,6 @@ def parse_skill_metadata(content: str) -> dict[str, object] | None:
 
 
 def valid_skill_metadata(metadata: dict[str, object], name: str) -> bool:
-    """Return whether metadata satisfies the Agent Skills identity contract."""
     description = metadata.get("description")
     return (
         metadata.get("name") == name

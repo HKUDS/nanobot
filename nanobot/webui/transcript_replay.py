@@ -1,5 +1,3 @@
-"""Cursor, source page budgets, and stable replay record identity."""
-
 from __future__ import annotations
 
 import base64
@@ -84,8 +82,6 @@ def decode_transcript_cursor(value: str | None) -> _PageCursor | None:
 
 @dataclass(slots=True)
 class TranscriptReplayStats:
-    """Selected-source page diagnostics; canonical recovery reads are separate."""
-
     effective_limit: int = 0
     source_bytes: int = 0
     parsed_records: int = 0
@@ -161,8 +157,6 @@ def compact_completed_stream_deltas(
         if not chunks:
             continue
         completed = dict(record)
-        # The sealed snapshot is authoritative even when media rewriting changes
-        # its text. Only old ends without text need their preceding fragments.
         if not isinstance(completed.get("text"), str):
             completed["text"] = "".join(str(chunk.get("text") or "") for _, chunk in chunks)
         replacements[index] = completed
@@ -313,8 +307,6 @@ def select_transcript_page(
     selected: list[_TranscriptTurnRef] = []
     event_count = record_count = byte_count = 0
     turns_iter: Iterator[HistoryTurn] = history.turns(before=upper, after=lower, reverse=not forward)
-    # Pre-select candidate full turns and fetch their entries in a single SQL query
-    # instead of issuing 2 SQL queries per turn (N+1).
     batched_entries: dict[int, list[tuple[int, HistoryFact, int]]] = {}
     raw_batch_reader: object = getattr(history, "read_turns_entries_batch", None)
     if callable(raw_batch_reader) and not (after_cursor is not None and after_cursor.position > 0) and not (before_cursor is not None and before_cursor.position > 0):
@@ -325,9 +317,6 @@ def select_transcript_page(
         candidate_refs: list[HistoryTurn] = []
         est_records = 0
         est_bytes = 0
-        # Most turns contain 2-5 records (input + activity + answer + completion).
-        # Cap prefetch to ~page_limit * 2 records so we fetch just enough turns in 1 query
-        # without decoding dozens of extra turns past page_limit.
         prefetch_record_cap = min(max_records, max(page_limit * 2, 48))
         remaining_first_ref: HistoryTurn | None = None
         for ref in turns_iter:
@@ -430,8 +419,6 @@ def select_transcript_page(
         if not turn:
             break
         partial = first_position > 0 or end_position < ref.record_count
-        # A partial turn is always a page of its own, even when a size estimate
-        # from older stored metadata understated the actual encoded bytes.
         if selected and partial:
             break
         raw_count = len(turn)
@@ -447,7 +434,6 @@ def select_transcript_page(
         if partial or event_count >= page_limit:
             break
     chronological = selected if forward else list(reversed(selected))
-    # turn_record_page has already annotated each raw source position.
     records = [record for ref in chronological for record in ref.records]
     stats.measure_selected(records)
     if not chronological:

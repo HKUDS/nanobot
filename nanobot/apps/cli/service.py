@@ -81,8 +81,6 @@ _ARTIFACT_IGNORE_DIRS = frozenset({
 
 
 class CliAppError(ValueError):
-    """User-facing CLI Apps failure."""
-
     def __init__(self, message: str, *, status: int = 400) -> None:
         super().__init__(message)
         self.message = message
@@ -91,8 +89,6 @@ class CliAppError(ValueError):
 
 @dataclass(slots=True)
 class CliAppsRuntimeConfig:
-    """Runtime knobs for CLI Apps."""
-
     install_timeout: int = 300
     run_timeout: int = 60
     catalog_ttl_seconds: int = 3600
@@ -225,7 +221,6 @@ def _plugin_skill_relative_path(name: str) -> str:
 
 
 def cli_app_skill_relative_path(workspace: Path, name: str) -> str:
-    """Return a CLI App's skill path, including the legacy location."""
     canonical = _plugin_skill_relative_path(name)
     legacy = f"skills/{_skill_name(name, legacy=True)}/SKILL.md"
     if not (workspace / canonical).is_file() and (workspace / legacy).is_file():
@@ -422,8 +417,6 @@ def _catalog_description(app: dict[str, Any]) -> str:
 
 
 class CliAppManager:
-    """Manage CLI-Anything registry entries and local install state."""
-
     def __init__(
         self,
         *,
@@ -465,18 +458,15 @@ class CliAppManager:
         invalidate_catalog_commands()
 
     def installed_names(self) -> list[str]:
-        """Return registry names explicitly installed through CLI Apps."""
         return sorted(str(name) for name in self._load_installed())
 
     def managed_plugin_owners(self) -> dict[Path, str]:
-        """Map the plugin directories managed by installed CLI Apps to their owners."""
         return {
             (self.workspace / _plugin_skill_relative_path(name)).parents[2].resolve(): name
             for name in self.installed_names()
         }
 
     def installed_skill_aliases(self) -> dict[str, str]:
-        """Map pre-plugin CLI App skill names to their portable identities."""
         aliases: dict[str, str] = {}
         for name in self.installed_names():
             legacy = _skill_name(name, legacy=True)
@@ -611,7 +601,6 @@ class CliAppManager:
         raise CliAppError(f"CLI app '{name}' not found", status=404)
 
     def mentioned_installed_apps(self, text: str) -> list[dict[str, str]]:
-        """Return installed CLI Apps referenced as ``@name`` in user text."""
         if "@" not in text:
             return []
         installed = self._load_installed()
@@ -840,7 +829,6 @@ class CliAppManager:
 
     @staticmethod
     def _pip_available() -> bool:
-        """Return True if pip is importable for the current interpreter."""
         from importlib.util import find_spec
 
         return find_spec("pip") is not None
@@ -983,7 +971,6 @@ class CliAppManager:
         if strategy == "uv":
             key = {"install": "install_cmd", "update": "update_cmd", "uninstall": "uninstall_cmd"}[action]
             argv = self._split_safe_command(app, key, "uv")
-            # uv tool owns a separate environment. Other uv recipes can target this Python.
             isolated_tool = argv[1:3] in (["tool", "install"], ["tool", "upgrade"], ["tool", "uninstall"])
             if not isolated_tool and (reason := application_package_blocked_reason()):
                 raise CliAppError(reason, status=409)
@@ -993,11 +980,6 @@ class CliAppManager:
         raise CliAppError("this CLI app uses an unsupported install strategy")
 
     def _subprocess_env(self) -> dict[str, str]:
-        """Minimal env for CLI app subprocesses — no API keys or secrets.
-
-        Uses an explicit allowlist so installed apps cannot read
-        provider credentials from the parent process environment.
-        """
         if sys.platform == "win32":
             sr = os.environ.get("SYSTEMROOT", r"C:\Windows")
             env = {
@@ -1020,7 +1002,6 @@ class CliAppManager:
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
             "PYTHONUNBUFFERED": "1",
         }
-        # Desktop CLIs use this directory to locate the running application.
         if "XDG_RUNTIME_DIR" in os.environ:
             env["XDG_RUNTIME_DIR"] = os.environ["XDG_RUNTIME_DIR"]
         return env

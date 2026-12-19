@@ -73,7 +73,6 @@ def _mock_model_capabilities(
 
 
 def test_registry_reasoning_and_error_body_formatting() -> None:
-    # Registry exposes curated x_search models
     spec = find_by_name("xai_grok")
     assert spec is not None
     assert spec.is_oauth is True
@@ -86,17 +85,14 @@ def test_registry_reasoning_and_error_body_formatting() -> None:
     assert spec.builtin_models[0].context_window == 500000
     assert "when supported" in spec.builtin_models[0].description
 
-    # Disabled reasoning effort omits effort key
     assert _build_reasoning_options("none") == {"summary": "concise"}
 
-    # Plain error body redacts bearer token, collapses newlines, and bounds length
     plain_detail = _bounded_error_body("Bearer secret-token\n" + "x" * 1100)
     assert plain_detail is not None
     assert plain_detail.startswith("Bearer [REDACTED] ")
     assert plain_detail.endswith("…")
     assert len(plain_detail) == 1001
 
-    # Client version rejection (426) explains update and preserves body
     raw_upgrade = json.dumps(
         {
             "code": "upgrade-required",
@@ -115,7 +111,6 @@ def test_registry_reasoning_and_error_body_formatting() -> None:
     assert response.error_status_code == 426
     assert error.response_body in (response.content or "")
 
-    # Large JSON error body redacts camelCase/kebab-case credentials before bounding
     json_detail = _bounded_error_body(
         json.dumps(
             {
@@ -160,7 +155,6 @@ async def test_provider_request_building_hosted_search_and_factory(monkeypatch) 
         "strict": False,
     }
 
-    # Case 1: injects hosted x_search, drops colliding local tool, sets required proxy headers
     with monkeypatch.context() as mp:
         _mock_token(mp)
         _mock_model_capabilities(mp, supports_backend_search=True)
@@ -198,7 +192,6 @@ async def test_provider_request_building_hosted_search_and_factory(monkeypatch) 
         assert headers["x-grok-client-mode"] == "headless"
         assert headers["x-grok-model-override"] == "grok-4.6"
 
-    # Case 2: explicit parameterized x_search is preserved without catalog lookup
     with monkeypatch.context() as mp:
         _mock_token(mp)
         bodies: list[dict[str, Any]] = []
@@ -239,7 +232,6 @@ async def test_provider_request_building_hosted_search_and_factory(monkeypatch) 
             {"type": "code_interpreter", "container": "auto"},
         ]
 
-    # Case 3: explicit empty tools disables catalog lookup and hosted tool
     with monkeypatch.context() as mp:
         _mock_token(mp)
         bodies = []
@@ -266,7 +258,6 @@ async def test_provider_request_building_hosted_search_and_factory(monkeypatch) 
         assert bodies[0]["tools"] == [expected_read_file]
         assert "max_turns" not in bodies[0]
 
-    # Case 4: keeps local x_search when model does not support hosted search
     with monkeypatch.context() as mp:
         _mock_token(mp)
         _mock_model_capabilities(mp, supports_backend_search=False)
@@ -303,7 +294,6 @@ async def test_provider_request_building_hosted_search_and_factory(monkeypatch) 
         assert "max_turns" not in bodies[0]
         assert bodies[0]["instructions"] == ""
 
-    # Case 5: factory builds XAIGrokProvider with proxy and explicit body overrides
     with monkeypatch.context() as mp:
         _mock_token(mp)
         _mock_model_capabilities(mp, supports_backend_search=True)
@@ -347,7 +337,6 @@ async def test_provider_request_building_hosted_search_and_factory(monkeypatch) 
 
 @pytest.mark.asyncio
 async def test_provider_auth_401_refresh_and_stream_eof_retry(monkeypatch) -> None:
-    # Case 1: retries stream EOF before returning content
     with monkeypatch.context() as mp:
         _mock_token(mp)
         _mock_model_capabilities(mp, supports_backend_search=False)
@@ -369,7 +358,6 @@ async def test_provider_auth_401_refresh_and_stream_eof_retry(monkeypatch) -> No
         assert response.finish_reason == "stop"
         assert calls == 2
 
-    # Case 2: refreshes and retries exactly once after 401
     with monkeypatch.context() as mp:
         _mock_model_capabilities(mp, supports_backend_search=False)
         token_calls: list[tuple[str | None, bool]] = []
@@ -398,7 +386,6 @@ async def test_provider_auth_401_refresh_and_stream_eof_retry(monkeypatch) -> No
         ]
         assert request_tokens == ["Bearer stale-token", "Bearer fresh-token"]
 
-    # Case 3: second 401 is non-retryable and prompts reauthentication
     with monkeypatch.context() as mp:
         _mock_token(mp)
         _mock_model_capabilities(mp, supports_backend_search=False)
@@ -444,7 +431,6 @@ async def test_raw_response_streams_text_usage_and_hosted_search_lifecycles(monk
 
         mp.setattr("nanobot.providers.xai_grok_provider.httpx.AsyncClient", fake_client)
 
-    # Case 1: streams text deltas, usage, and inline citations
     with monkeypatch.context() as mp:
         captured: dict[str, Any] = {}
         _install_sse_client(
@@ -479,7 +465,6 @@ async def test_raw_response_streams_text_usage_and_hosted_search_lifecycles(monk
         assert deltas == ["Live result ", "[[1]](https://x.com/example/status/1)"]
         assert captured["json"]["tools"] == [{"type": "x_search"}]
 
-    # Case 2: streams custom_tool_call hosted x_search lifecycle without leaking output
     with monkeypatch.context() as mp:
         _install_sse_client(
             mp,
@@ -534,7 +519,6 @@ async def test_raw_response_streams_text_usage_and_hosted_search_lifecycles(monk
         ]
         assert "large hosted result" not in json.dumps(tool_events)
 
-    # Case 3: streams official x_search_call lifecycle
     with monkeypatch.context() as mp:
         _install_sse_client(
             mp,
@@ -582,7 +566,6 @@ async def test_raw_response_streams_text_usage_and_hosted_search_lifecycles(monk
 async def test_raw_response_unfinished_hosted_tool_and_http_error_redaction(monkeypatch) -> None:
     original_client = httpx.AsyncClient
 
-    # Case 1: rejects unfinished hosted tool and emits error progress event with usage
     with monkeypatch.context() as mp:
         events = [
             {
@@ -625,7 +608,6 @@ async def test_raw_response_unfinished_hosted_tool_and_http_error_redaction(monk
         assert [event["phase"] for event in tool_events] == ["start", "error"]
         assert "before this hosted tool completed" in tool_events[-1]["error"]
 
-    # Case 2: HTTP 400 error preserves bounded redacted response body
     with monkeypatch.context() as mp:
         raw = json.dumps(
             {
@@ -672,7 +654,6 @@ async def test_raw_response_unfinished_hosted_tool_and_http_error_redaction(monk
 
 @pytest.mark.asyncio
 async def test_provider_unfinished_hosted_tool_recovery_and_usage_accounting(monkeypatch) -> None:
-    # Case 1: recovers once with fresh req-id, notifies on_stream_recover, and sums usage
     with monkeypatch.context() as mp:
         _mock_token(mp)
         _mock_model_capabilities(mp, supports_backend_search=True)
@@ -715,7 +696,6 @@ async def test_provider_unfinished_hosted_tool_recovery_and_usage_accounting(mon
         assert response.content == "Final researched answer."
         assert response.usage == first_usage + second_usage
 
-    # Case 2: preserves summed usage when recovery attempt also fails
     with monkeypatch.context() as mp:
         _mock_token(mp)
         _mock_model_capabilities(mp, supports_backend_search=True)

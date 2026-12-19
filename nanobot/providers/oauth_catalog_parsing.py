@@ -1,5 +1,3 @@
-"""Field readers for the JSON model catalogs returned by OAuth providers."""
-
 from collections.abc import Iterator
 from typing import Any, cast
 

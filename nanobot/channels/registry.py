@@ -30,7 +30,6 @@ def _channel_package_names() -> list[str]:
 def discover_plugins(
     enabled_names: set[str] | None = None,
 ) -> dict[str, ChannelPlugin]:
-    """Load dependency-free descriptors from self-contained channel packages."""
     plugins: dict[str, ChannelPlugin] = {}
     for name in _channel_package_names():
         if enabled_names is not None and name not in enabled_names:
@@ -45,7 +44,6 @@ def discover_plugins(
 
 
 def make_reply_format_resolver(**local_formats: str) -> Callable[[str], str]:
-    """Resolve named channel instances against the application's manifest snapshot."""
     formats = {"sms": PLAIN_TEXT} | {
         name: plugin.reply_format for name, plugin in discover_plugins().items() if plugin.reply_format
     } | local_formats
@@ -57,7 +55,6 @@ def make_reply_format_resolver(**local_formats: str) -> Callable[[str], str]:
 
 
 def load_channel_plugin(name: str) -> ChannelPlugin:
-    """Load one channel package descriptor."""
     plugin = discover_plugins({name}).get(name)
     if plugin is None:
         raise ImportError(f"Unknown channel: {name}")
@@ -65,7 +62,6 @@ def load_channel_plugin(name: str) -> ChannelPlugin:
 
 
 def channel_default_enabled(name: str) -> bool:
-    """Return the activation default declared by a channel descriptor."""
     try:
         return load_channel_plugin(name).default_enabled
     except ImportError:
@@ -78,7 +74,6 @@ def discover_enabled(
     _plugins: dict[str, ChannelPlugin] | None = None,
     warn_import_errors: bool = False,
 ) -> dict[str, type[BaseChannel]]:
-    """Load runtime classes only for enabled descriptors."""
     plugins = _plugins if _plugins is not None else discover_plugins(enabled_names)
     result: dict[str, type[BaseChannel]] = {}
     for name, plugin in plugins.items():
@@ -96,7 +91,6 @@ def discover_enabled(
 
 
 def discover_all() -> dict[str, type[BaseChannel]]:
-    """Load every available channel runtime."""
     plugins = discover_plugins()
     return discover_enabled(set(plugins), _plugins=plugins)
 

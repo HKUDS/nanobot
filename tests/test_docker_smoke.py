@@ -101,7 +101,6 @@ def test_concurrent_smoke_runs_use_distinct_resources_and_cleanup(docker_boundar
 
 
 def test_smoke_accepts_markers_before_large_diagnostic_output(docker_boundary):
-    # Status captures stderr too. Early grep exit must not turn valid output into SIGPIPE failure.
     result, calls = docker_boundary("large", status_output=STATUS_OUTPUT + "\ndiagnostic" * 8192)
     assert result.returncode == 0, result.stdout[-2000:] + result.stderr
     assert "All checks passed" in result.stdout

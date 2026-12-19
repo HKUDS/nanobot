@@ -1,10 +1,3 @@
-"""Old-runtime preflight for the immutable, detached update owner.
-
-Entered by the frozen worker only after taking this installation's shared lease.
-This child must exit before the base-Python parent approves package mutation.
-No client route calls it, and it never launches an installer itself.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -32,8 +25,6 @@ async def _prepare(directory: Path) -> None:
         raise ValueError("Shutdown preflight requires an unchanged prepared job")
     try:
         plan.validate_for(plan.installation)
-        # This process already owns the old runtime's lease, including startup
-        # and atexit. Do not create an unprotected nested interpreter here.
         check_environment(spec, repairing=False, current=current_environment(uv=spec.uv is not None))
         async with ReleaseFeed(installation_state_dir(spec.baseline.environment) / "releases") as feed:
             await feed.revalidate(plan.target)
@@ -53,5 +44,4 @@ async def _prepare(directory: Path) -> None:
 
 
 def prepare_handoff(directory: Path) -> None:
-    """Revalidate and cooperatively stop; installation remains unapproved."""
     asyncio.run(_prepare(directory))

@@ -1,9 +1,3 @@
-"""Release identities shared by packaging and channel-aware update discovery.
-
-This module validates data and selects artifacts. It never installs packages, trusts
-arbitrary download URLs, or treats a build manifest as publication approval.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -21,7 +15,6 @@ Channel = Literal["stable", "preview"]
 Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Commit = Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
 
-# Minimums verified against BOTH Bun and the embedded OpenTUI library.
 PLATFORMS = {
     "darwin-arm64": "macosx_13_0_arm64",
     "darwin-x64": "macosx_13_0_x86_64",
@@ -33,7 +26,6 @@ RELEASE_DOWNLOAD = "https://github.com/HKUDS/nanobot/releases/download"
 
 
 def release_version(value: str) -> str:
-    """Accept canonical versions we publish, not epochs, local builds or refs."""
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:\.dev\d+|\.post\d+)?", value):
         raise ValueError("Expected a stable or development release version")
     if str(Version(value)) != value:
@@ -42,7 +34,6 @@ def release_version(value: str) -> str:
 
 
 def release_filenames(version: str) -> set[str]:
-    """The complete upload set, excluding the intermediate universal wheel."""
     release_version(version)
     names = {f"nanobot_ai-{version}-py3-none-{platform}.whl" for platform in PLATFORMS.values()}
     names.add(f"nanobot_ai-{version}.tar.gz")
@@ -87,7 +78,6 @@ class ReleaseManifest(ReleaseRecord):
         return self
 
     def wheel_for(self, *, python_version: str, supported_tags: Iterable[Tag]) -> ReleaseArtifact:
-        """Select using the target interpreter's tags, never the browser platform."""
         if not SpecifierSet(self.requires_python).contains(python_version, prereleases=True):
             raise ValueError(f"Release {self.version} requires Python {self.requires_python}")
         wheels = {
@@ -146,7 +136,6 @@ class ReleaseCatalogue(ReleaseRecord):
         return self
 
     def validate_successor(self, previous: Self) -> None:
-        """A new index generation cannot rewrite already observed releases."""
         if self.generation < previous.generation or (self.generation == previous.generation and self != previous):
             raise ValueError("Release catalogue changed without a newer generation")
         if not previous.withdrawn.keys() <= self.withdrawn.keys():

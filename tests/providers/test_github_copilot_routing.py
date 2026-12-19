@@ -10,7 +10,6 @@ from nanobot.providers.registry import find_by_name
 
 
 def _make_copilot_provider() -> OpenAICompatProvider:
-    """Build a bare provider with the real github_copilot spec (no network)."""
     p = OpenAICompatProvider(api_key="fixture", spec=find_by_name("github_copilot"))
     p.default_model = "github_copilot/gpt-5.4-mini"
     p._spec = find_by_name("github_copilot")
@@ -52,7 +51,6 @@ async def test_github_copilot_does_not_fall_back_from_responses_error():
     mock_client.api_key = "no-key"
 
     class _CompatError(Exception):
-        """Looks like a fallback-eligible error on other providers."""
         status_code = 400
         body = "Unsupported parameter responses api"
 

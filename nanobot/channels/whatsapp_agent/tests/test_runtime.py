@@ -108,7 +108,6 @@ def _message(raw: dict[str, Any]):
 def test_retry_policy_and_progress_defaults(tmp_path: Path):
     channel = _channel(tmp_path)
 
-    # Confirmed non-delivery and connection errors are retried
     assert channel.should_retry_send_error(
         WhatsAppAgentAPIError(APIError(429, 130429, "", "", ""))
     )
@@ -117,7 +116,6 @@ def test_retry_policy_and_progress_defaults(tmp_path: Path):
     )
     assert channel.should_retry_send_error(httpx.ConnectError("refused")) is True
 
-    # Ambiguous 500, plain 4xx, and auth errors are not retried by default
     assert channel.should_retry_send_error(
         WhatsAppAgentAPIError(APIError(500, 2, "", "", ""))
     ) is False
@@ -126,11 +124,9 @@ def test_retry_policy_and_progress_defaults(tmp_path: Path):
     ) is False
     assert channel.should_retry_send_error(WhatsAppAgentAuthError("bad token")) is False
 
-    # Progress traffic is off by default
     assert channel.progress_transport_defaults() == (False, False)
     assert channel.config.send_progress is False
 
-    # Ambiguous 500 retry can be opted in
     opt_in = _channel(tmp_path / "opt_in", retryAmbiguousSends=True)
     assert opt_in.should_retry_send_error(
         WhatsAppAgentAPIError(APIError(500, 2, "", "", ""))
@@ -140,7 +136,6 @@ def test_retry_policy_and_progress_defaults(tmp_path: Path):
 def test_empty_poll_offset_reuse_and_no_skipped_traffic(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ):
-    # 1. Empty 204 reuses the same offset
     reuse_dir = tmp_path / "reuse"
     reuse_dir.mkdir()
     channel = _channel(reuse_dir)
@@ -158,7 +153,6 @@ def test_empty_poll_offset_reuse_and_no_skipped_traffic(
         assert asyncio.run(channel._poll_once()) is None
     assert seen_params[0]["offset"] == 77
 
-    # 2. First empty poll does not skip traffic arriving between requests
     for poll_timeout in (0, 25):
         case_dir = tmp_path / f"timeout_{poll_timeout}"
         case_dir.mkdir()
@@ -171,7 +165,6 @@ def test_empty_poll_offset_reuse_and_no_skipped_traffic(
             async def fake_request(
                 method, path, *, method_key, params=None, _messages=messages, **kwargs,
             ):
-                # Official semantics: omission resolves the head at each request.
                 offset = params.get("offset", len(_messages))
                 pending = _messages[offset:]
                 return (200, _poll_body(pending, len(_messages))) if pending else (204, None)
@@ -193,7 +186,6 @@ def test_empty_poll_offset_reuse_and_no_skipped_traffic(
 def test_bootstrap_history_filtering_and_boundary_retention(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ):
-    # 1. Bootstrap filters history across pages and restarts
     pages_dir = tmp_path / "pages"
     pages_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -232,7 +224,6 @@ def test_bootstrap_history_filtering_and_boundary_retention(
         asyncio.run(run_pages())
     assert offsets == [0, 10]
 
-    # 2. Empty bootstrap retains boundary after restart and backoff
     empty_dir = tmp_path / "empty_bootstrap"
     empty_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -267,7 +258,6 @@ def test_bootstrap_history_filtering_and_boundary_retention(
 def test_batch_persistence_deduplication_and_state_write_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ):
-    # 1. State write failure stops before poll or acknowledgement
     fail_dir = tmp_path / "write_fail"
     fail_dir.mkdir()
     channel = _channel(fail_dir)
@@ -290,7 +280,6 @@ def test_batch_persistence_deduplication_and_state_write_failure(
     request.assert_not_awaited()
     dispatch.assert_not_awaited()
 
-    # 2. Batch advances and persists cursor
     cursor_dir = tmp_path / "cursor"
     cursor_dir.mkdir()
     channel = _channel(cursor_dir)
@@ -309,7 +298,6 @@ def test_batch_persistence_deduplication_and_state_write_failure(
     persisted = json.loads((cursor_dir / "state.json").read_text(encoding="utf-8"))
     assert persisted["offset"] == 4242
 
-    # 3. Replayed batch does not dispatch twice even if offset resets
     replay_dir = tmp_path / "replay"
     replay_dir.mkdir()
     channel = _channel(replay_dir)
@@ -328,7 +316,6 @@ def test_batch_persistence_deduplication_and_state_write_failure(
         asyncio.run(channel._process_batch(batch))
     assert replayed_ids == ["wamid.1"]
 
-    # 4. Failed message is not retried as a duplicate on replay
     err_dir = tmp_path / "failed_replay"
     err_dir.mkdir()
     channel = _channel(err_dir)
@@ -351,7 +338,6 @@ def test_batch_persistence_deduplication_and_state_write_failure(
 def test_inbound_dispatch_quotes_and_non_replyable_filtering(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ):
-    # 1. Inbound text reaches bus with quote metadata and records creator
     text_dir = tmp_path / "text"
     text_dir.mkdir()
     bus = _Bus()
@@ -376,7 +362,6 @@ def test_inbound_dispatch_quotes_and_non_replyable_filtering(
     assert inbound.metadata["message_id"] == "wamid.1"
     assert channel._state.creator_id == "user:55"
 
-    # 2. Non-replyable messages (reaction, unknown) are not forwarded
     for kind in ("reaction", "unknown"):
         case_dir = tmp_path / f"non_replyable_{kind}"
         case_dir.mkdir()
@@ -396,14 +381,12 @@ def test_inbound_dispatch_quotes_and_non_replyable_filtering(
 def test_outbound_text_chunking_quoting_receipts_and_missing_creator(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ):
-    # 1. Send without known creator fails loudly
     no_creator = _channel(tmp_path / "no_creator")
     with pytest.raises(ChannelNotReadyError):
         asyncio.run(
             no_creator.send(OutboundMessage(channel="whatsapp_agent", chat_id=CREATOR_CHAT_ID, content="hi"))
         )
 
-    # 2. Text is chunked to API limit and sent in order without context
     chunk_dir = tmp_path / "chunk"
     chunk_dir.mkdir()
     channel = _channel(chunk_dir)
@@ -423,7 +406,6 @@ def test_outbound_text_chunking_quoting_receipts_and_missing_creator(
     assert all("context" not in chunk for chunk in sent)
     assert all(chunk["to"] == "user:55" for chunk in sent)
 
-    # 3. Reply quotes the originating message only on the first chunk
     quote_dir = tmp_path / "quote"
     quote_dir.mkdir()
     channel = _channel(quote_dir)
@@ -449,7 +431,6 @@ def test_outbound_text_chunking_quoting_receipts_and_missing_creator(
     assert quoted[0]["context"] == {"message_id": "wamid.in"}
     assert "context" not in quoted[1]
 
-    # 4. Outbound wamid is remembered for receipts
     receipt_dir = tmp_path / "receipt"
     receipt_dir.mkdir()
     channel = _channel(receipt_dir)
@@ -529,7 +510,6 @@ async def test_retry_preserves_partial_progress_on_disconnect_and_api_errors(
 ):
     from nanobot.config.schema import Config
 
-    # 1. Normal retry keeps partial progress after disconnect
     disc_dir = tmp_path / "disconnect"
     disc_dir.mkdir()
     channel = _channel(disc_dir)
@@ -553,7 +533,6 @@ async def test_retry_preserves_partial_progress_on_disconnect_and_api_errors(
     assert sent == ["x" * 4096, "x" * 904]
     assert not channel._pending_sends
 
-    # 2. Manager retry resumes after acknowledged parts on 429 and 503 API errors
     for status, code in ((429, 130429), (503, 131016)):
         case_dir = tmp_path / f"api_{status}"
         case_dir.mkdir()
@@ -648,7 +627,6 @@ async def test_manager_structured_tool_hint_retry_preserves_multipart_progress(
 def test_outbound_media_payload_fallback_and_size_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ):
-    # 1. Supported media uses the matching payload object only
     img_dir = tmp_path / "img"
     img_dir.mkdir()
     channel = _channel(img_dir)
@@ -679,7 +657,6 @@ def test_outbound_media_payload_fallback_and_size_limit(
     assert sent[0]["image"] == {"id": "MEDIA1"}
     assert set(sent[0]) == {"messaging_product", "to", "type", "image"}
 
-    # 2. Unsupported media format is sent as a generic document
     svg_dir = tmp_path / "svg"
     svg_dir.mkdir()
     channel = _channel(svg_dir)
@@ -700,7 +677,6 @@ def test_outbound_media_payload_fallback_and_size_limit(
     assert payload["document"] == {"id": "MEDIA1", "filename": "chart.svg"}
     assert "image" not in payload
 
-    # 3. Oversized media is skipped before upload (both custom config cap and WhatsApp image cap)
     for max_mb, size_mb in ((1, 2), (16, 6)):
         case_dir = tmp_path / f"oversize_{max_mb}_{size_mb}"
         case_dir.mkdir()
@@ -734,7 +710,6 @@ def test_media_failure_never_replays_and_abandoned_sends_release_progress(
 ):
     from nanobot.config.schema import Config
 
-    # 1. Media failure never replays accepted text or attachments
     for retry_ambiguous in (False, True):
         case_dir = tmp_path / f"retry_ambiguous_{retry_ambiguous}"
         case_dir.mkdir()
@@ -771,7 +746,6 @@ def test_media_failure_never_replays_and_abandoned_sends_release_progress(
         assert media_attempts == (3 if retry_ambiguous else 2)
         assert not channel._pending_sends
 
-    # 2. Abandoned (GC) or cancelled sends release retry progress
     abandon_dir = tmp_path / "abandon"
     abandon_dir.mkdir()
     channel = _channel(abandon_dir)
@@ -855,7 +829,6 @@ async def test_manager_dispatch_respects_progress_opt_ins(
 def test_inbound_media_verification_ssrf_guard_and_transcription(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ):
-    # 1. Valid inbound media is downloaded and verified against sha256 digest
     valid_dir = tmp_path / "valid"
     valid_dir.mkdir()
     channel = _channel(valid_dir)
@@ -888,7 +861,6 @@ def test_inbound_media_verification_ssrf_guard_and_transcription(
     assert Path(paths[0]).read_bytes() == content
     assert "report.pdf" in text
 
-    # 2. Media with mismatched digest is discarded
     bad_dir = tmp_path / "bad_digest"
     bad_dir.mkdir()
     channel = _channel(bad_dir)
@@ -910,7 +882,6 @@ def test_inbound_media_verification_ssrf_guard_and_transcription(
     assert paths == []
     assert text == "[image]"
 
-    # 3. Internal/metadata media URLs are refused (SSRF protection)
     ssrf_dir = tmp_path / "ssrf"
     ssrf_dir.mkdir()
     channel = _channel(ssrf_dir)
@@ -930,7 +901,6 @@ def test_inbound_media_verification_ssrf_guard_and_transcription(
         paths, _ = asyncio.run(channel._materialize(_message(raw_ssrf)))
     assert paths == []
 
-    # 4. Voice note is transcribed when a provider is available
     voice_dir = tmp_path / "voice"
     voice_dir.mkdir()
     channel = _channel(voice_dir)
@@ -960,18 +930,15 @@ def test_inbound_media_verification_ssrf_guard_and_transcription(
 def test_auth_validation_actionable_error_and_poll_stop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ):
-    # 1. Start requires a token
     empty_token = _channel(tmp_path / "empty", token="")
     with pytest.raises(WhatsAppAgentAuthError):
         asyncio.run(empty_token.start())
 
-    # 2. Start error message is actionable
     channel = _channel(tmp_path / "msg")
     message = channel.start_error_message(WhatsAppAgentAuthError("nope"))
     assert message is not None
     assert "API key" in message
 
-    # 3. Invalid token during poll stops the loop
     poll_dir = tmp_path / "poll_stop"
     poll_dir.mkdir()
     channel = _channel(poll_dir)
@@ -997,7 +964,6 @@ def test_auth_validation_actionable_error_and_poll_stop(
 def test_rolling_window_limiter_pacing_and_per_method_isolation(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(runtime_module, "_RATE_WINDOW_SECONDS", 0.25)
 
-    # 1. Paces calls exceeding window capacity for a single method
     pacing_limiter = runtime_module._RollingWindowLimiter({"messages": 2}, margin=0)
 
     async def run_pacing() -> float:
@@ -1009,7 +975,6 @@ def test_rolling_window_limiter_pacing_and_per_method_isolation(monkeypatch: pyt
 
     assert asyncio.run(run_pacing()) >= 0.24
 
-    # 2. Counts each method bucket separately
     isolated_limiter = runtime_module._RollingWindowLimiter({"messages": 1, "updates": 1}, margin=0)
 
     async def run_isolated() -> None:
@@ -1024,7 +989,6 @@ def test_restart_cursor_token_rotation_redaction_and_plugin_coexistence(
 ):
     from nanobot.channels.registry import discover_plugins
 
-    # 1. Restart resumes from persisted offset and dedup history
     resume_dir = tmp_path / "resume"
     resume_dir.mkdir()
     first = _channel(resume_dir)
@@ -1053,7 +1017,6 @@ def test_restart_cursor_token_rotation_redaction_and_plugin_coexistence(
     assert seen[0]["offset"] == 500
     assert second._state.has_message("wamid.1") is True
 
-    # 2. Restart with a new token does not reuse the old cursor
     rotate_dir = tmp_path / "rotate"
     rotate_dir.mkdir()
     orig = _channel(rotate_dir)
@@ -1075,7 +1038,6 @@ def test_restart_cursor_token_rotation_redaction_and_plugin_coexistence(
         asyncio.run(replacement._poll_once())
     assert rotated_seen[0]["offset"] == 0
 
-    # 3. Secret token never appears in logs or persisted state
     secret_dir = tmp_path / "secret"
     secret_dir.mkdir()
     secret = "EAAG-super-secret-agent-token"
@@ -1101,7 +1063,6 @@ def test_restart_cursor_token_rotation_redaction_and_plugin_coexistence(
     assert secret not in "".join(records)
     assert secret not in (secret_dir / "state.json").read_text(encoding="utf-8")
 
-    # 4. Does not regress the neonize whatsapp channel plugin
     plugins = discover_plugins()
     assert "whatsapp" in plugins
     assert "whatsapp_agent" in plugins

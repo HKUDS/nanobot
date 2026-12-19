@@ -29,7 +29,6 @@ def _manager(root: Path) -> SessionManager:
 
 
 async def test_display_history_persistence_context_usage_and_projection(tmp_path: Path):
-    # Latest context usage resets at successful compaction and tracks snapshot vs completed usage.
     compact_dir = tmp_path / "compact"
     compact_sessions = _manager(compact_dir)
     compact_session = await compact_sessions.state.get("websocket:compact")
@@ -57,7 +56,6 @@ async def test_display_history_persistence_context_usage_and_projection(tmp_path
     assert meter() == (220, 1000, False)
     await compact_sessions.state.aclose()
 
-    # Display facts survive reopen without entering model history and project into thread response.
     durable_dir = tmp_path / "durable"
     sessions = _manager(durable_dir)
     session = await sessions.state.get("websocket:durable")
@@ -95,7 +93,6 @@ async def test_display_history_persistence_context_usage_and_projection(tmp_path
     assert next(event for event in payload["events"] if event["event"] == "stream_end")["response_sources"] == facts[3].content["response_sources"]
     await reopened.state.aclose()
 
-    # Message projection adapter round-trips reply_to and agent_ui activity metadata.
     record = {
         "event": "message", "chat_id": "activity", "kind": "progress",
         "text": "Inspecting workspace", "reply_to": "message-1", "created_at_ms": 1000,
@@ -106,7 +103,6 @@ async def test_display_history_persistence_context_usage_and_projection(tmp_path
 
 
 async def test_display_history_generation_and_stream_recording(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    # Unbound display append targets the current session after reset.
     unbound_sessions = _manager(tmp_path / "unbound")
     unbound_key = "websocket:current"
     await unbound_sessions.state.get(unbound_key)
@@ -116,7 +112,6 @@ async def test_display_history_generation_and_stream_recording(tmp_path: Path, m
     assert await unbound_sessions.state.project_history(unbound_key, lambda history: list(history.all_facts())) == [unbound_fact]
     await unbound_sessions.state.aclose()
 
-    # Delete and recreate reject writes carrying the previous generation.
     gen_sessions = _manager(tmp_path / "generation")
     gen_key = "websocket:generation"
     first = await gen_sessions.state.get(gen_key)
@@ -136,7 +131,6 @@ async def test_display_history_generation_and_stream_recording(tmp_path: Path, m
     assert await gen_sessions.state.project_history(gen_key, lambda history: history.all_facts()) == []
     await gen_sessions.state.aclose()
 
-    # Stream recorder stores only completed segments, not intermediate deltas.
     stream_sessions = _manager(tmp_path / "stream")
     stream_key = "websocket:stream"
     generation, _ = await stream_sessions.state.open_with_metadata(stream_key, {})
@@ -154,7 +148,6 @@ async def test_display_history_generation_and_stream_recording(tmp_path: Path, m
     assert stream_facts[0].content["text"] == "x" * 8
     await stream_sessions.state.aclose()
 
-    # Large display fact encoding and copying happen off the runtime loop thread.
     large_sessions = _manager(tmp_path / "large")
     large_session = await large_sessions.state.get_header("websocket:large-activity")
     runtime_thread = threading.get_ident()
@@ -183,7 +176,6 @@ async def test_display_history_generation_and_stream_recording(tmp_path: Path, m
 
 
 async def test_fork_atomicity_rollback_crash_safety_and_timestamps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    # Fork rolls back both model and display histories if display copy fails.
     rollback_sessions = _manager(tmp_path / "rollback")
     rollback_source = await rollback_sessions.state.get("websocket:source")
     rollback_source.add_message("user", "question")
@@ -205,7 +197,6 @@ async def test_fork_atomicity_rollback_crash_safety_and_timestamps(tmp_path: Pat
     assert (await rollback_sessions.state.get(rollback_source.key)).messages == rollback_source.messages
     await rollback_sessions.state.aclose()
 
-    # Real process exit before or after commit never splits fork model and display histories.
     for committed in (False, True):
         case_dir = tmp_path / f"crash_committed_{committed}"
         case_dir.mkdir()
@@ -250,7 +241,6 @@ asyncio.run(run())
         assert reopened.read_session_file(source.key)["messages"] == source.messages
         await reopened.state.aclose()
 
-    # New fork activity uses creation time rather than inherited source history timestamps.
     for stored_display in (False, True):
         case_dir = tmp_path / f"fork_time_{stored_display}"
         sessions = _manager(case_dir)

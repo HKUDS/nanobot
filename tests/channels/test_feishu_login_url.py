@@ -24,8 +24,6 @@ def _begin_response(uri: str) -> dict:
     ],
 )
 def test_launcher_url_rewritten_to_cli_page(returned: str) -> None:
-    """The registration endpoint returns /page/launcher, which rejects these
-    device codes instantly; the CLI page is the one that works."""
     with patch.object(feishu_runtime, "_post_registration",
                       return_value=_begin_response(returned)):
         start = feishu_runtime._begin_registration("feishu")

@@ -94,8 +94,6 @@ async def _deliver_to_channel(
         msg = replace(msg, metadata=metadata)
     if record and msg.channel != "cli" and msg.content.strip():
         if expected_generation is None:
-            # Cross-target sends admit their target before recording; subsequent
-            # deletion or reset must still revoke this delivery's generation.
             target = await session_manager.state.get_header(key)
             expected_generation = target.generation
         extra: dict[str, Any] = {"_channel_delivery": True}
@@ -108,8 +106,6 @@ async def _deliver_to_channel(
 
 
 class _MCPReadinessHook(AgentHook):
-    """Retry application-owned MCP connections before the runner reads tools."""
-
     def __init__(self, provider: MCPProvider) -> None:
         super().__init__()
         self._provider = provider
@@ -275,28 +271,12 @@ async def _close_gateway_runtime(
     task_wait_timeout: float = 15.0,
     close_timeout: float = 15.0,
 ) -> None:
-    """Cancel runtime tasks, then deterministically close application resources.
-
-    Order matters: runtime tasks (including the agent loop and any in-flight
-    turn) are cancelled and awaited -- bounded -- before the loop-owned resources
-    and the application-owned MCP provider are torn down. The final close is
-    bounded and idempotent, so it also covers a cancelled or incomplete loop
-    cleanup without leaving subprocess transports alive past ``loop.close()``.
-    """
-    # Some SDKs swallow task cancellation while attempting to reconnect.
-    # Close channel transports before waiting for their runners to exit.
     await channels.stop_all()
     for task in tasks:
         if not task.done():
             task.cancel()
     if tasks:
-        # Bounded: a coroutine that swallows cancellation (e.g. an SDK reconnect
-        # loop) must not hold the stop open until systemd's timeout kills the
-        # cgroup. Anything still pending is abandoned and closed underneath.
         _done, pending = await asyncio.wait(tasks, timeout=task_wait_timeout)
-        # A task can swallow the first cancellation while unwinding. Re-cancel
-        # timed-out tasks so an agent loop stuck draining background work reaches
-        # its resource-cleanup phase before the explicit final close below.
         for task in pending:
             task.cancel()
     if runtime_tasks is not None and not runtime_tasks.done():
@@ -309,8 +289,6 @@ async def _close_gateway_runtime(
             await asyncio.wait_for(close(), timeout=close_timeout)
         except BaseException as exc:  # noqa: BLE001 - shutdown must proceed
             logger.warning("Gateway shutdown: {} cleanup incomplete: {}", label, exc)
-    # Retrieving an already-finished gather prevents noisy unhandled exceptions,
-    # but never wait for it here: its children were bounded individually above.
     if runtime_tasks is not None and runtime_tasks.done():
         with suppress(asyncio.CancelledError, Exception):
             await runtime_tasks
@@ -521,7 +499,6 @@ def _run_claimed_gateway(
             raise typer.Exit(1) from exc
     session_manager = SessionManager(config.workspace_path)
 
-    # Use the same runtime identity for foreground and managed gateway processes.
     from nanobot.gateway.runtime import (
         GatewayClientLease,
         monitor_gateway_clients,
@@ -529,7 +506,6 @@ def _run_claimed_gateway(
 
     config_path = str(gateway_instance.config_path)
 
-    # Preserve existing single-workspace installs, but keep custom workspaces clean.
     if is_default_workspace(config.workspace_path):
         _migrate_cron_store(config)
 
@@ -676,8 +652,6 @@ def _run_claimed_gateway(
         try:
             await apply_state.file_changed(load_saved_config, _webui_image_generation_reload)
         except Exception:
-            # An editor may leave an invalid or incomplete file. Keep the running
-            # configuration and the watcher so the next valid save can recover.
             logger.exception("Could not apply the changed gateway configuration")
 
     if channels.enabled_channels:
@@ -746,8 +720,6 @@ def _run_claimed_gateway(
                   else await asyncio.start_server(handle, host, health_port))
         _print_gateway_health_endpoint(host, health_port)
         async with server:
-            # A PID claim (or even a reserved port) isn't a successful launch.
-            # Publish before reporting ready, even when nobody polls /health.
             if binding_home is not None:
                 from nanobot.config.selectors import remember_home_selectors
 
@@ -768,7 +740,6 @@ def _run_claimed_gateway(
         console.print(f"[green]✓[/green] Dream: {dream_cfg.describe_schedule()}")
     else:
         console.print("[yellow]○[/yellow] Dream: disabled")
-        # Cursor repair must not depend on a healthy cron store.
         _advance_dream_cursor_if_behind(agent.context.memory)
         cron.remove_system_job("dream")
 
@@ -777,9 +748,6 @@ def _run_claimed_gateway(
             return
         from urllib.parse import urlparse
 
-        # Channels start asynchronously. When the caller supplies a backend
-        # readiness route, wait for an actual HTTP response rather than probing
-        # the WebSocket listener with an incomplete TCP connection.
         if open_browser_ready_url:
             for _ in range(40):
                 if await asyncio.to_thread(
@@ -831,18 +799,12 @@ def _run_claimed_gateway(
                 from nanobot.webui.mcp import register_nanobot_op_tools
 
                 register_nanobot_op_tools(tools, session_manager, bus)
-            # Re-read once on first admission to close the watcher subscription window.
             agent.runtime_resolver.invalidate()
-            # Recovery must finish before WebSocket and other channels begin
-            # accepting new input.  That makes a new user message reliably
-            # supersede an old recoverable turn instead of racing its queue.
             await recovery.scan()
             subagents = getattr(agent, "subagents", None)
             if subagents is not None:
                 await subagents.recover_interrupted()
             if update_startup is not None:
-                # Recovery may reconstruct queued work, but no consumer or
-                # external listener has started. Keep that work parked too.
                 startup_gate.enter_context(bus.admission.pause_before_start())
             await try_import_heartbeat_task(config, Path(config_path), cron, session_manager)
             cron_job_count = cast(int, cron.status()["jobs"])
@@ -966,13 +928,8 @@ def _run_claimed_gateway(
                     with suppress(asyncio.CancelledError):
                         await shutdown_task
                 await cron.aclose()
-                # A gateway exit interrupts ownership of active turns; it is
-                # not the same as the user stopping a turn.  Keep checkpoints
-                # so the next gateway can offer an explicit Continue action.
                 agent.preserve_inflight_turns_on_shutdown()
                 agent.stop()
-                # Cancel runtime tasks first, then deterministically close
-                # exec/MCP resources while the event loop is still alive.
                 await _close_gateway_runtime(
                     agent,
                     mcp_provider,
@@ -982,8 +939,6 @@ def _run_claimed_gateway(
                 )
                 await bus.drain()
             finally:
-                # On a failed/aborted startup, keep intake closed until all
-                # runtime consumers have been cancelled and cleanup finished.
                 startup_gate.close()
                 restore_shutdown_handlers()
 

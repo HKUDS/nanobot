@@ -90,12 +90,10 @@ def test_public_context_overflow_requires_an_input_limit_error() -> None:
 
 
 def test_extract_retry_after_body_and_headers() -> None:
-    # Common provider text formats
     assert LLMProvider._extract_retry_after('{"error":{"retry_after":20}}') == 20.0
     assert LLMProvider._extract_retry_after("Rate limit reached, please try again in 20s") == 20.0
     assert LLMProvider._extract_retry_after("retry-after: 20") == 20.0
 
-    # Compound duration sums
     compound_cases = [
         ("Rate limit reached for gpt-x. Please try again in 1m30s.", 90.0),
         ("Please try again in 2m0.5s", 120.5),
@@ -109,10 +107,8 @@ def test_extract_retry_after_body_and_headers() -> None:
     for message, expected in compound_cases:
         assert LLMProvider._extract_retry_after(message) == pytest.approx(expected), message
 
-    # retry_after takes precedence over try_again_in
     assert LLMProvider._extract_retry_after("retry after 5s; otherwise try again in 1m30s") == 5.0
 
-    # Numeric, HTTP-date, and retry-after-ms headers
     assert LLMProvider._extract_retry_after_from_headers({"Retry-After": "20"}) == 20.0
     assert LLMProvider._extract_retry_after_from_headers({"retry-after": "20"}) == 20.0
     assert LLMProvider._extract_retry_after_from_headers(
@@ -127,7 +123,6 @@ def test_extract_retry_after_body_and_headers() -> None:
 
 @pytest.mark.asyncio
 async def test_chat_with_retry_classification_and_backoff(monkeypatch) -> None:
-    # Transient errors retry once and succeed
     retry_cases = [
         (
             "transient-429-text",
@@ -194,7 +189,6 @@ async def test_chat_with_retry_classification_and_backoff(monkeypatch) -> None:
             else:
                 assert delays == expected_delays, label
 
-    # Non-transient / quota / error_should_retry=False errors do not retry
     no_retry_cases = [
         (
             "non-transient-401",
@@ -250,7 +244,6 @@ async def test_chat_with_retry_status_lifecycle_and_exhaustion(monkeypatch) -> N
     async def _noop_sleep(_delay: float) -> None:
         return None
 
-    # Waiting -> recovered structured lifecycle
     with monkeypatch.context() as mp:
         provider = ScriptedProvider([
             LLMResponse(content="network connection failed", finish_reason="error", error_kind="connection"),
@@ -274,7 +267,6 @@ async def test_chat_with_retry_status_lifecycle_and_exhaustion(monkeypatch) -> N
         assert statuses[0].next_retry_at is not None
         assert statuses[1].attempt == 2
 
-    # Waiting -> cleared on terminal non-transient error
     with monkeypatch.context() as mp:
         provider = ScriptedProvider([
             LLMResponse(content="network connection failed", finish_reason="error", error_kind="connection"),
@@ -300,7 +292,6 @@ async def test_chat_with_retry_status_lifecycle_and_exhaustion(monkeypatch) -> N
         assert statuses[-1].attempt == 2
         assert statuses[-1].error_kind == "authentication"
 
-    # Exhaustion returns final error with jitter bounds and next_retry_at
     for fraction in (0.0, 1.0):
         with monkeypatch.context() as mp:
             provider = ScriptedProvider([
@@ -333,7 +324,6 @@ async def test_chat_with_retry_status_lifecycle_and_exhaustion(monkeypatch) -> N
             ], f"fraction={fraction}"
             assert statuses[-1].state == "exhausted", f"fraction={fraction}"
 
-    # Terminal progress via on_retry_wait and exact RetryStatusEvent on exhaustion
     with monkeypatch.context() as mp:
         provider = ScriptedProvider([
             LLMResponse(content="429 rate limit a", finish_reason="error"),
@@ -362,7 +352,6 @@ async def test_chat_with_retry_status_lifecycle_and_exhaustion(monkeypatch) -> N
             state="exhausted", attempt=4, max_attempts=4, error_kind="server",
         )
 
-    # Terminal progress routed to explicit on_retry_exhausted callback
     with monkeypatch.context() as mp:
         provider = ScriptedProvider([
             LLMResponse(content="429 rate limit a", finish_reason="error"),
@@ -392,7 +381,6 @@ async def test_chat_with_retry_status_lifecycle_and_exhaustion(monkeypatch) -> N
 
 @pytest.mark.asyncio
 async def test_chat_with_retry_retry_after_delay_and_precedence(monkeypatch) -> None:
-    # Provider-directed Retry-After is never jittered and emits wait progress in both modes
     for retry_mode in ("standard", "persistent"):
         with monkeypatch.context() as mp:
             provider = ScriptedProvider([
@@ -423,7 +411,6 @@ async def test_chat_with_retry_retry_after_delay_and_precedence(monkeypatch) -> 
             assert delays == [7.0 + RETRY_AFTER_BUFFER], retry_mode
             assert progress and f"{int(7 + RETRY_AFTER_BUFFER)}s" in progress[0], retry_mode
 
-    # Structured retry_after and error_retry_after_s take precedence over text parsing
     structured_cases = [
         (
             "structured-retry-after",
@@ -486,7 +473,6 @@ async def test_persistent_retry_aborts_after_ten_identical_errors(monkeypatch) -
 
 @pytest.mark.asyncio
 async def test_chat_stream_with_retry_partial_content_and_timeout_recovery(monkeypatch) -> None:
-    # Non-timeout error after emitting content does not retry
     with monkeypatch.context() as mp:
         first = LLMResponse(content="stream stalled", finish_reason="error")
         first._test_stream_delta = "partial"  # type: ignore[attr-defined]
@@ -510,7 +496,6 @@ async def test_chat_stream_with_retry_partial_content_and_timeout_recovery(monke
         assert deltas == ["partial"]
         assert delays == []
 
-    # Timeout after emitting content retries without streaming callback when no recovery hook
     with monkeypatch.context() as mp:
         first = LLMResponse(
             content="Error calling LLM: stream stalled for more than 30 seconds",
@@ -540,7 +525,6 @@ async def test_chat_stream_with_retry_partial_content_and_timeout_recovery(monke
         assert_local_backoff(delays, (1,))
         assert provider.last_kwargs.get("on_content_delta") is None
 
-    # Timeout after emitting content retries in a new stream segment when on_stream_recover is provided
     with monkeypatch.context() as mp:
         first = LLMResponse(
             content="Error calling LLM: stream stalled for more than 30 seconds",
@@ -581,7 +565,6 @@ async def test_chat_stream_with_retry_partial_content_and_timeout_recovery(monke
 
 @pytest.mark.asyncio
 async def test_generation_settings_defaults_overrides_and_none_normalization() -> None:
-    # Provider generation defaults apply when omitted
     provider = ScriptedProvider([LLMResponse(content="ok")])
     provider.generation = GenerationSettings(temperature=0.2, max_tokens=321, reasoning_effort="high")
     await provider.chat_with_retry(messages=[{"role": "user", "content": "hello"}])
@@ -589,7 +572,6 @@ async def test_generation_settings_defaults_overrides_and_none_normalization() -
     assert provider.last_kwargs["max_tokens"] == 321
     assert provider.last_kwargs["reasoning_effort"] == "high"
 
-    # Explicit overrides beat provider defaults
     provider = ScriptedProvider([LLMResponse(content="ok")])
     provider.generation = GenerationSettings(temperature=0.2, max_tokens=321, reasoning_effort="high")
     await provider.chat_with_retry(
@@ -602,7 +584,6 @@ async def test_generation_settings_defaults_overrides_and_none_normalization() -
     assert provider.last_kwargs["max_tokens"] == 9999
     assert provider.last_kwargs["reasoning_effort"] == "low"
 
-    # Explicit max_tokens=None / temperature=None normalize to defaults (regression #3102)
     for streaming in (False, True):
         provider = ScriptedProvider([LLMResponse(content="ok")])
         call = provider.chat_stream_with_retry if streaming else provider.chat_with_retry
@@ -618,7 +599,6 @@ async def test_generation_settings_defaults_overrides_and_none_normalization() -
 
 @pytest.mark.asyncio
 async def test_image_requests_error_handling_and_input_preservation(monkeypatch) -> None:
-    # Account failures preserve images and context without retry
     account_errors = [
         LLMResponse(content="unauthorized", finish_reason="error", error_status_code=401),
         LLMResponse(content="login expired", finish_reason="error", error_kind="authentication"),
@@ -646,7 +626,6 @@ async def test_image_requests_error_handling_and_input_preservation(monkeypatch)
         assert context.conversation_state is state
         assert LLMProvider.public_error_kind(response) in {"authentication", "billing"}
 
-    # Non-transient image errors report rejection without retry
     rejection_errors = [
         LLMResponse(content="API调用参数有误,请检查文档", finish_reason="error", error_status_code=400),
         LLMResponse(
@@ -671,7 +650,6 @@ async def test_image_requests_error_handling_and_input_preservation(monkeypatch)
             assert LLMProvider.public_error_kind(response) == "image_request_rejected", (streaming, error)
             assert LLMProvider.public_error_kind(error) == "unknown", (streaming, error)
 
-    # Transient failure followed by terminal image error preserves input and clears status
     for streaming in (False, True):
         with monkeypatch.context() as mp:
             error = LLMResponse(content="invalid request", finish_reason="error", error_status_code=400)
@@ -814,12 +792,10 @@ async def test_concurrent_requests_keep_retry_status_and_attempts_local(monkeypa
 
 @pytest.mark.asyncio
 async def test_cancellation_propagates_and_interrupts_retry_wait() -> None:
-    # Immediate CancelledError is preserved
     provider = ScriptedProvider([asyncio.CancelledError()])
     with pytest.raises(asyncio.CancelledError):
         await provider.chat_with_retry(messages=[{"role": "user", "content": "hello"}])
 
-    # Cancellation during retry sleep aborts without another attempt
     provider = ScriptedProvider([LLMResponse(
         content="rate limited", finish_reason="error", error_status_code=429, error_retry_after_s=120,
     )])

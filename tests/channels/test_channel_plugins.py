@@ -118,8 +118,6 @@ class _StubResponse:
 
 
 class _ChannelWithAllowFrom(BaseChannel):
-    """Channel with configurable allow_from."""
-
     name = "withallow"
     display_name = "With Allow"
 
@@ -141,8 +139,6 @@ class _ChannelWithAllowFrom(BaseChannel):
 
 
 class _StartableChannel(BaseChannel):
-    """Channel that tracks start/stop calls."""
-
     name = "startable"
     display_name = "Startable"
 
@@ -204,7 +200,6 @@ def _channel_plugin(
     default_enabled: bool = False,
     management: ChannelManagementSpec | None = None,
 ) -> ChannelPlugin:
-    """Create a descriptor whose lazy runtime resolves inside this test module."""
     runtime_attr = f"_runtime_{channel_cls.name.replace('-', '_')}"
     globals()[runtime_attr] = channel_cls
     if management is None:
@@ -292,8 +287,6 @@ def _stub_optional_feature_cli(
 
 
 def _stub_async_client(captured: dict[str, object]):
-    """Return an httpx.AsyncClient stub that records POST calls into *captured*."""
-
     class _AsyncClient:
         async def __aenter__(self):
             return self
@@ -516,7 +509,6 @@ def test_discover_enabled_imports_only_enabled_and_warns_on_errors():
 def test_channel_manager_initialization_expansion_and_disabled_skipping(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    # Multi-instance expansion delegates to channel management spec.
     with monkeypatch.context() as mp:
         _stub_channel_registry(mp, _channel_plugin(_FakeMultiChannel))
         cfg = Config.model_validate({
@@ -536,7 +528,6 @@ def test_channel_manager_initialization_expansion_and_disabled_skipping(
         assert manager.channels["multi"].name == "multi"
         assert manager.channels["multi.product"].name == "multi.product"
 
-    # Loads descriptor without importing disabled runtime.
     with monkeypatch.context() as mp:
         load_calls: list[str] = []
         plugin = ChannelPlugin(
@@ -561,7 +552,6 @@ def test_channel_manager_initialization_expansion_and_disabled_skipping(
         assert manager.channels == {}
         assert load_calls == ["descriptor"]
 
-    # Preserves single-instance plugin-owned "instances" config field.
     with monkeypatch.context() as mp:
         _stub_channel_registry(mp, _channel_plugin(_FakePlugin))
         config = Config.model_validate({
@@ -576,7 +566,6 @@ def test_channel_manager_initialization_expansion_and_disabled_skipping(
         assert set(manager.channels) == {"fakeplugin"}
         assert manager.channels["fakeplugin"].config["instances"] == ["plugin-owned-value"]
 
-    # Loads plugin from dict config with and without network proxy.
     for proxy in ("", "http://127.0.0.1:7890"):
         with monkeypatch.context() as mp:
             fake_config = Config.model_validate({
@@ -590,7 +579,6 @@ def test_channel_manager_initialization_expansion_and_disabled_skipping(
             assert "fakeplugin" in mgr.channels, f"proxy={proxy!r}"
             assert isinstance(mgr.channels["fakeplugin"], _FakePlugin)
 
-    # _init_channels skips disabled channel packages.
     with monkeypatch.context() as mp:
         fake_config = SimpleNamespace(
             channels=ChannelsConfig.model_validate({"fakeplugin": {"enabled": False}}),
@@ -619,7 +607,6 @@ def test_channel_manager_manifest_dependency_install_and_failure_status(
     })
     plugin = _channel_plugin(_FakePlugin, dependencies=("fake-sdk>=1",))
 
-    # Installs missing manifest dependencies before loading enabled channel.
     with monkeypatch.context() as mp:
         _stub_channel_registry(mp, plugin)
         installed = False
@@ -641,7 +628,6 @@ def test_channel_manager_manifest_dependency_install_and_failure_status(
         assert installs == [("fakeplugin", ["fake-sdk>=1"])]
         assert "fakeplugin" in manager.channels
 
-    # Reports dependency install failure as runtime failure status.
     with monkeypatch.context() as mp:
         _stub_channel_registry(mp, plugin)
         mp.setattr("nanobot.optional_features.extra_installed", lambda _name, _deps: False)
@@ -702,7 +688,6 @@ def test_plugin_setup_contract_drives_feature_payload_and_isolates_errors(
 ):
     from nanobot.optional_features import optional_features_payload
 
-    # Valid setup contract populates feature payload metadata and masks secrets.
     with monkeypatch.context() as mp:
         config = Config.model_validate({
             "channels": {
@@ -747,7 +732,6 @@ def test_plugin_setup_contract_drives_feature_payload_and_isolates_errors(
         ]
         assert feature["config_values"] == {"channels.setupplugin.region": "eu"}
 
-    # Contract error on one plugin is isolated without breaking sibling plugins.
     with monkeypatch.context() as mp:
         class _BrokenPlugin(_FakePlugin):
             name = "broken"
@@ -816,7 +800,6 @@ def test_plugin_setup_save_validation_and_duplicate_feishu_rejection(
             )
         )
 
-    # Setup contract drives WebUI settings save and custom plugin validator.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "save_and_validate"
         case_dir.mkdir()
@@ -840,7 +823,6 @@ def test_plugin_setup_save_validation_and_duplicate_feishu_rejection(
         assert validation["status"] == "connected"
         assert validation["checks"][0]["id"] == "plugin"
 
-    # Generic plugin validation enforces composite one_of requirements.
     with monkeypatch.context() as mp:
         class _CompositeSetupPlugin(_FakePlugin):
             name = "compositeplugin"
@@ -886,7 +868,6 @@ def test_plugin_setup_save_validation_and_duplicate_feishu_rejection(
         assert complete["status"] == "configured"
         assert complete["can_enable"] is True
 
-    # WebUI save rejects duplicate Feishu instance ids without modifying disk.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "dup_feishu"
         case_dir.mkdir()
@@ -926,7 +907,6 @@ async def test_base_channel_transcription_config_reload_and_disable(
 ):
     from nanobot.providers import transcription as transcription_mod
 
-    # Reads current transcription config from disk on every transcribe_audio call.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "reload"
         case_dir.mkdir()
@@ -1001,7 +981,6 @@ async def test_base_channel_transcription_config_reload_and_disable(
             },
         ]
 
-    # Respects disabled transcription config without instantiating provider.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "disabled"
         case_dir.mkdir()
@@ -1075,7 +1054,6 @@ def test_cli_channels_login_and_status_with_custom_config(
 
     runner = CliRunner()
 
-    # channels login invokes discovered plugin class with --force.
     with monkeypatch.context() as mp:
         seen: dict[str, object] = {}
 
@@ -1096,7 +1074,6 @@ def test_cli_channels_login_and_status_with_custom_config(
         assert seen["force"] is True
         assert isinstance(seen["bus"], MessageBus)
 
-    # channels login honors --config and calls set_config_path.
     with monkeypatch.context() as mp:
         seen = {}
         config_path = tmp_path / "login-config.json"
@@ -1122,7 +1099,6 @@ def test_cli_channels_login_and_status_with_custom_config(
         assert result.exit_code == 0
         assert seen["config_path"] == config_path.resolve()
 
-    # channels status uses effective custom config for enabled/disabled markers.
     status_cases = [
         ({"feishu": {"instances": [{"id": "product", "enabled": True}]}}, "✓", "✓"),
         (
@@ -1228,7 +1204,6 @@ def test_cli_plugins_enable_channel_extras_logs_and_already_installed(
 
     runner = CliRunner()
 
-    # Channel enable installs missing extra and writes defaults while preserving fields.
     with monkeypatch.context() as mp:
         class _WeixinChannel(_FakePlugin):
             name = "weixin"
@@ -1268,7 +1243,6 @@ def test_cli_plugins_enable_channel_extras_logs_and_already_installed(
         assert data["channels"]["weixin"]["token"] == "keep"
         assert data["channels"]["weixin"]["allowFrom"] == []
 
-    # Non-channel extra installs without creating config and suppresses logs by default.
     with monkeypatch.context() as mp:
         commands = []
         log_flags: list[bool] = []
@@ -1299,7 +1273,6 @@ def test_cli_plugins_enable_channel_extras_logs_and_already_installed(
         assert "Installing optional feature" not in result.output
         assert not config_path.exists()
 
-    # --logs option enables nanobot logs during plugins enable.
     with monkeypatch.context() as mp:
         log_flags = []
         case_dir = tmp_path / "enable_logs"
@@ -1327,7 +1300,6 @@ def test_cli_plugins_enable_channel_extras_logs_and_already_installed(
         assert log_flags == [True]
         assert "Enabled feature 'bedrock'" in result.output
 
-    # Skips installation when optional extra is already present.
     with monkeypatch.context() as mp:
         commands = []
         case_dir = tmp_path / "already_installed"
@@ -1359,7 +1331,6 @@ def test_cli_plugins_disable_channel_websocket_and_non_channel_rejection(
 
     runner = CliRunner()
 
-    # Disabling a channel writes enabled=False while preserving existing keys.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "disable_channel"
         case_dir.mkdir()
@@ -1381,7 +1352,6 @@ def test_cli_plugins_disable_channel_websocket_and_non_channel_rejection(
         assert data["channels"]["matrix"]["enabled"] is False
         assert data["channels"]["matrix"]["homeserver"] == "keep"
 
-    # Rejects disabling non-channel extra while allowing websocket disable.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "disable_non_channel_and_ws"
         case_dir.mkdir()
@@ -1416,7 +1386,6 @@ def test_repository_dependency_installer_cli_selection_and_error_reporting(
 ):
     from scripts import install_channel_dependencies as dependencies
 
-    # --all-channels selects every discovered channel manifest.
     with monkeypatch.context() as mp:
         plugins = {
             "second": ChannelPlugin(
@@ -1443,13 +1412,11 @@ def test_repository_dependency_installer_cli_selection_and_error_reporting(
         assert prepared == [(set(plugins), plugins)]
         capsys.readouterr()
 
-    # Unknown channel exits 2 with stderr message.
     with monkeypatch.context() as mp:
         mp.setattr(dependencies, "discover_plugins", lambda: {})
         assert dependencies.main(["missing"]) == 2
         assert "Unknown channels: missing" in capsys.readouterr().err
 
-    # Install failure exits 1 and prints per-channel failure reason.
     with monkeypatch.context() as mp:
         plugin = ChannelPlugin(
             name="demo",
@@ -1472,7 +1439,6 @@ def test_repository_dependency_installer_batch_recheck_fallback_and_conflicts(
     from nanobot.optional_features import InstallResult
     from scripts import install_channel_dependencies as dependencies
 
-    # Batches missing manifests, deduplicates shared deps, skips already-ready channel.
     with monkeypatch.context() as mp:
         plugins = {
             "second": ChannelPlugin(
@@ -1533,7 +1499,6 @@ def test_repository_dependency_installer_batch_recheck_fallback_and_conflicts(
         for name in ("first", "second")
     }
 
-    # Falls back to per-channel install after batch failure.
     with monkeypatch.context() as mp:
         fallbacks: list[set[str]] = []
         fallback_finished = False
@@ -1562,7 +1527,6 @@ def test_repository_dependency_installer_batch_recheck_fallback_and_conflicts(
         assert failures == {"second": "install failed"}
         assert fallbacks == [set(two_plugins)]
 
-    # Rechecks each channel after batch and falls back only for channels still missing.
     with monkeypatch.context() as mp:
         batch_finished = False
         fallback_finished = False
@@ -1597,7 +1561,6 @@ def test_repository_dependency_installer_batch_recheck_fallback_and_conflicts(
         assert failures == {}
         assert fallbacks == [{"first"}]
 
-    # Reports conflict if a channel remains uninstalled after fallback returns empty failures.
     with monkeypatch.context() as mp:
         fallback_finished = False
 
@@ -1638,7 +1601,6 @@ async def test_webui_features_actions_multi_instance_install_only_and_hot_reload
     from nanobot.optional_features import InstallResult
     from nanobot.webui.nanobot_features_api import nanobot_features_action
 
-    # Multi-instance plugin actions default to the "default" instance.
     with monkeypatch.context() as mp:
         class _ManagedMultiPlugin(_FakeMultiChannel):
             name = "managedmulti"
@@ -1688,7 +1650,6 @@ async def test_webui_features_actions_multi_instance_install_only_and_hot_reload
         assert [item["enabled"] for item in saved["instances"]] == [False, True]
         assert explicit["features"][0]["enabled"] is True
 
-    # Single-channel enable writes default config before hot reload.
     with monkeypatch.context() as mp:
         class _SingleDefaultsPlugin(_FakePlugin):
             name = "singleplugin"
@@ -1737,7 +1698,6 @@ async def test_webui_features_actions_multi_instance_install_only_and_hot_reload
         assert manager.channels["singleplugin"].endpoint == "https://plugin.example/api"
         assert manager.channels["singleplugin"].retries == 3
 
-    # install_only adds channel dependency support without mutating config or enabling.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "install_only"
         case_dir.mkdir()
@@ -1787,7 +1747,6 @@ def test_desktop_and_disallowed_optional_feature_install_guards(
         ensure_enabled_channel_dependencies,
     )
 
-    # Desktop runtime only permits bundled dependencies and never invokes a package manager.
     for bundled in (False, True):
         with monkeypatch.context() as mp:
             case_dir = tmp_path / f"desktop_{'bundled' if bundled else 'missing'}"
@@ -1827,7 +1786,6 @@ def test_desktop_and_disallowed_optional_feature_install_guards(
                 assert exc.value.status == 409
                 assert not config_path.exists()
 
-    # Blocks install with 403 when allow_install=False.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "disallowed"
         case_dir.mkdir()
@@ -1857,7 +1815,6 @@ def test_enable_optional_feature_restart_semantics_and_install_failure(
         enable_optional_feature,
     )
 
-    # Bedrock requires restart only when a new install is performed.
     for already_installed in (True, False):
         with monkeypatch.context() as mp:
             case_dir = tmp_path / f"bedrock_{'present' if already_installed else 'new'}"
@@ -1903,7 +1860,6 @@ def test_enable_optional_feature_restart_semantics_and_install_failure(
             assert payload["requires_restart"] is (not already_installed)
             assert not config_path.exists()
 
-    # Install failure raises 500 with command output and leaves config untouched.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "install_fail"
         case_dir.mkdir()
@@ -1945,7 +1901,6 @@ def test_disable_optional_feature_and_feishu_duplicate_id_guard(
         set_channel_config_enabled,
     )
 
-    # Rejects unknown features (404) and non-channel extras (400).
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "rejects"
         case_dir.mkdir()
@@ -1968,7 +1923,6 @@ def test_disable_optional_feature_and_feishu_duplicate_id_guard(
         assert non_channel.value.message == "Feature 'bedrock' cannot be disabled"
         assert not config_path.exists()
 
-    # Disables matrix (preserving existing fields) and websocket.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "write_disabled"
         case_dir.mkdir()
@@ -1993,7 +1947,6 @@ def test_disable_optional_feature_and_feishu_duplicate_id_guard(
         assert data["channels"]["websocket"]["enabled"] is False
         assert payload["last_action"]["message"] == "Disabled channel 'websocket'"
 
-    # Disables a specific multi-instance channel instance without importing runtime.
     with monkeypatch.context() as mp:
         plugin = ChannelPlugin(
             name="managedmulti",
@@ -2036,7 +1989,6 @@ def test_disable_optional_feature_and_feishu_duplicate_id_guard(
         assert feature["enabled"] is True
         assert [item["enabled"] for item in feature["instances"]] == [True, False]
 
-    # set_channel_config_enabled rejects duplicate Feishu instance ids without writing.
     case_dir = tmp_path / "dup_feishu_enable"
     case_dir.mkdir()
     config_path = case_dir / "config.json"
@@ -2064,7 +2016,6 @@ def test_optional_features_payload_activation_missing_deps_manifest_and_runtime_
 ):
     from nanobot.optional_features import optional_features_payload, with_channel_runtime_status
 
-    # Unified instance activation marks multi-instance feature enabled even if top-level is False.
     with monkeypatch.context() as mp:
         config = Config.model_validate({
             "channels": {
@@ -2083,7 +2034,6 @@ def test_optional_features_payload_activation_missing_deps_manifest_and_runtime_
         assert payload["features"][0]["status"] == "enabled"
         assert payload["enabled_count"] == 1
 
-    # Counts enabled channel even when optional dependency is missing.
     with monkeypatch.context() as mp:
         config = Config.model_validate({"channels": {"matrix": {"enabled": True}}})
         _stub_channel_packages(mp, "matrix")
@@ -2103,7 +2053,6 @@ def test_optional_features_payload_activation_missing_deps_manifest_and_runtime_
         assert matrix["ready"] is False
         assert payload["enabled_count"] == 1
 
-    # Live runtime status overrides enabled configuration for WebUI.
     base_payload = {
         "features": [{
             "name": "feishu",
@@ -2138,7 +2087,6 @@ def test_optional_features_payload_activation_missing_deps_manifest_and_runtime_
     assert feature["instances"][0]["runtime_status"] == "failed"
     assert decorated["enabled_count"] == 0
 
-    # Package manifest metadata drives display_name, capabilities, webui, and dependency checks.
     with monkeypatch.context() as mp:
         plugin = ChannelPlugin(
             name="demo",
@@ -2176,7 +2124,6 @@ def test_optional_features_payload_discord_weixin_and_matrix_configuration_state
     from nanobot.config import loader
     from nanobot.optional_features import optional_features_payload
 
-    # Discord: saved config populates values/fields while redacting secrets.
     with monkeypatch.context() as mp:
         config = Config.model_validate({
             "channels": {
@@ -2207,7 +2154,6 @@ def test_optional_features_payload_discord_weixin_and_matrix_configuration_state
         ]
         assert "discord-secret-token" not in json.dumps(payload)
 
-    # Discord: enabled without credentials is marked unconfigured.
     with monkeypatch.context() as mp:
         config = Config.model_validate({"channels": {"discord": {"enabled": True}}})
         _stub_channel_packages(mp, "discord")
@@ -2220,7 +2166,6 @@ def test_optional_features_payload_discord_weixin_and_matrix_configuration_state
         assert "config_values" not in discord
         assert "configured_fields" not in discord
 
-    # Weixin: detects saved login state in explicit stateDir.
     with monkeypatch.context() as mp:
         state_dir = tmp_path / "weixin-state"
         state_dir.mkdir()
@@ -2239,7 +2184,6 @@ def test_optional_features_payload_discord_weixin_and_matrix_configuration_state
         assert weixin["enabled"] is True
         assert weixin["configured"] is True
 
-    # Weixin: detects legacy default state directory next to config.json.
     with monkeypatch.context() as mp:
         legacy_dir = tmp_path / "weixin-legacy"
         legacy_dir.mkdir()
@@ -2260,7 +2204,6 @@ def test_optional_features_payload_discord_weixin_and_matrix_configuration_state
         assert weixin["enabled"] is False
         assert weixin["configured"] is True
 
-    # Matrix: token login requires non-empty deviceId.
     for device_id in ("", "DEVICE-ID"):
         with monkeypatch.context() as mp:
             config = Config.model_validate({
@@ -2292,7 +2235,6 @@ def test_optional_features_payload_feishu_configured_and_multi_instance_listing(
     assert plugin is not None
     no_runtime_plugin = replace(plugin, runtime="missing.feishu.runtime:FeishuChannel")
 
-    # Disabled flat Feishu config is still marked configured without importing runtime.
     with monkeypatch.context() as mp:
         config = Config.model_validate({
             "channels": {
@@ -2315,7 +2257,6 @@ def test_optional_features_payload_feishu_configured_and_multi_instance_listing(
         assert feishu["setup"]["fields"][0]["key"] == "channels.feishu.appId"
         assert payload["enabled_count"] == 0
 
-    # Multi-instance Feishu config exposes per-instance metadata and configured fields.
     with monkeypatch.context() as mp:
         config = Config.model_validate({
             "channels": {
@@ -2375,7 +2316,6 @@ def test_feishu_identity_refresh_only_on_enable_and_preserves_legacy_flat_config
     from nanobot.config import loader
     from nanobot.optional_features import enable_optional_feature, optional_features_payload
 
-    # Feature discovery does not call Feishu or overwrite saved config.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "no_refresh"
         case_dir.mkdir()
@@ -2412,7 +2352,6 @@ def test_feishu_identity_refresh_only_on_enable_and_preserves_legacy_flat_config
         assert instance["avatar_url"] == ""
         assert config_path.read_text(encoding="utf-8") == before
 
-    # Enabling Feishu refreshes and persists Feishu app identity.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "refresh_on_enable"
         case_dir.mkdir()
@@ -2459,7 +2398,6 @@ def test_feishu_identity_refresh_only_on_enable_and_preserves_legacy_flat_config
         assert saved["avatarUrl"] == "https://example.com/assistant.png"
         assert saved["identityFetchedAt"] == "2026-07-06T00:00:00Z"
 
-    # Legacy flat Feishu config is preserved untouched during discovery.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "legacy_flat"
         case_dir.mkdir()
@@ -2503,7 +2441,6 @@ def test_install_extra_uv_fallback_ensurepip_logging_and_timeout(
 ):
     from nanobot import optional_features
 
-    # Falls back to uv when pip is missing, forwarding proxy and optional PIP_INDEX_URL.
     for index_url in ("", "https://mirror.example/simple"):
         with monkeypatch.context() as mp:
             calls: list[list[str]] = []
@@ -2559,7 +2496,6 @@ def test_install_extra_uv_fallback_ensurepip_logging_and_timeout(
             else:
                 assert "UV_INDEX_URL" not in call_envs[1]
 
-    # Bootstraps pip with ensurepip when uv is unavailable.
     with monkeypatch.context() as mp:
         calls = []
 
@@ -2577,7 +2513,6 @@ def test_install_extra_uv_fallback_ensurepip_logging_and_timeout(
             [sys.executable, "-m", "pip", "install", "nanobot-ai[bedrock]"],
         ]
 
-    # Logs command, exit code, and stdout output.
     with monkeypatch.context() as mp:
         records: list[str] = []
 
@@ -2601,7 +2536,6 @@ def test_install_extra_uv_fallback_ensurepip_logging_and_timeout(
         )
         assert any("install ok" in record for record in records)
 
-    # run_install_command returns code 124 and timeout message on TimeoutExpired.
     with monkeypatch.context() as mp:
         def _timeout(*args, **kwargs):
             raise subprocess.TimeoutExpired(
@@ -2625,7 +2559,7 @@ def test_optional_dependency_metadata_for_enable():
     assert "boto3>=1.43.0" not in data["project"]["dependencies"]
     assert deps["bedrock"] == ["boto3>=1.43.0", "botocore>=1.43.0,<2.0.0"]
     assert "aiohttp>=3.14.3,<4.0.0" in required
-    assert deps["api"] == []  # Older updaters preserve this recorded extra.
+    assert deps["api"] == []
     for dep_name in (
         "dingtalk-stream",
         "lark-oapi",
@@ -2730,7 +2664,6 @@ def test_optional_dependency_metadata_fallback_markers_validation_and_extras(
 
     from nanobot import optional_features
 
-    # Falls back to package metadata when pyproject data is empty.
     with monkeypatch.context() as mp:
         class _FallbackMetadata:
             def get_all(self, key: str):
@@ -2755,13 +2688,11 @@ def test_optional_dependency_metadata_fallback_markers_validation_and_extras(
             "bedrock support",
         )
 
-    # Propagates malformed TOML from load_pyproject.
     bad_toml = tmp_path / "pyproject.toml"
     bad_toml.write_text("[project\nname = 'nanobot'", encoding="utf-8")
     with pytest.raises(tomllib.TOMLDecodeError):
         optional_features.load_pyproject(bad_toml)
 
-    # Propagates InvalidRequirement from metadata parsing.
     with monkeypatch.context() as mp:
         class _BadReqMetadata:
             def get_all(self, key: str):
@@ -2776,7 +2707,6 @@ def test_optional_dependency_metadata_fallback_markers_validation_and_extras(
         with pytest.raises(InvalidRequirement):
             optional_features.optional_dependency_groups_from_metadata()
 
-    # Resolves platform markers for sys.platform.
     marker_deps = [
         f"current-platform-package>=1.0; sys_platform == '{sys.platform}' and extra == 'matrix'",
         "other-platform-package>=1.0; sys_platform == 'never' and extra == 'matrix'",
@@ -2786,7 +2716,6 @@ def test_optional_dependency_metadata_fallback_markers_validation_and_extras(
         "matrix support",
     )
 
-    # requirement_installed validates requested extras transitively.
     with monkeypatch.context() as mp:
         class _ExtrasMetadata:
             def __init__(self, extras: list[str] | None = None) -> None:
@@ -2832,7 +2761,6 @@ def test_optional_dependency_metadata_fallback_markers_validation_and_extras(
 
 @pytest.mark.asyncio
 async def test_send_with_retry_attempts_backoff_and_cancellation():
-    # Succeeds on first try.
     ok_calls = 0
 
     class _OkChannel(BaseChannel):
@@ -2855,7 +2783,6 @@ async def test_send_with_retry_attempts_backoff_and_cancellation():
     await mgr._send_with_retry(ch_ok, OutboundMessage(channel="ok", chat_id="123", content="test"))
     assert ok_calls == 1
 
-    # Retries on failure with backoff sleep between attempts, and skips retries when max is 0.
     for max_retries, expected_calls, expected_sleeps in ((3, 3, 2), (0, 1, 0)):
         fail_calls = 0
 
@@ -2883,7 +2810,6 @@ async def test_send_with_retry_attempts_backoff_and_cancellation():
         assert fail_calls == expected_calls, f"max_retries={max_retries}"
         assert mock_sleep.call_count == expected_sleeps, f"max_retries={max_retries}"
 
-    # Propagates CancelledError raised directly from send().
     class _CancellingChannel(BaseChannel):
         name = "cancelling"
         display_name = "Cancelling"
@@ -2906,7 +2832,6 @@ async def test_send_with_retry_attempts_backoff_and_cancellation():
             OutboundMessage(channel="cancelling", chat_id="123", content="test"),
         )
 
-    # Propagates CancelledError raised during retry sleep after first failed attempt.
     sleep_cancel_calls = 0
 
     class _FailThenCancelChannel(BaseChannel):
@@ -3001,7 +2926,6 @@ async def test_send_with_retry_streaming_deltas_and_streamed_skip():
         ("123", "", "s1", True, True, True),
     ]
 
-    # StreamedResponseEvent skips both send and send_delta.
     send_called = False
     send_delta_called = False
     streamed_msg = outbound_message_for_event(
@@ -3049,7 +2973,6 @@ def test_outbound_duplicate_suppression_scoping_and_lru_bound() -> None:
     assert mgr._should_suppress_outbound(separate_turn) is False
     assert mgr._should_suppress_outbound(new_origin_content) is False
 
-    # Fingerprint cache is bounded with LRU eviction.
     bounded_mgr = ChannelManager.__new__(ChannelManager)
     bounded_mgr._origin_reply_fingerprints = OrderedDict()
 
@@ -3153,7 +3076,6 @@ async def test_channel_manager_start_and_stop_lifecycle_handling():
         mgr._dispatch_task = None
         return mgr, fake_config
 
-    # stop_all cancels dispatcher task and stops running channels.
     mgr, cfg = _new_manager()
     ch = _StartableChannel(cfg, mgr.bus)
     mgr.channels = {"startable": ch}
@@ -3168,7 +3090,6 @@ async def test_channel_manager_start_and_stop_lifecycle_handling():
     assert dispatch_task.cancelled()
     assert ch.stopped is True
 
-    # _start_channel catches and logs start failures.
     class _FailingStartChannel(BaseChannel):
         name = "failing"
         display_name = "Failing"
@@ -3187,7 +3108,6 @@ async def test_channel_manager_start_and_stop_lifecycle_handling():
     assert bare_mgr.channels == {}
     assert bare_mgr._dispatch_task is None
 
-    # stop_all tolerates RuntimeError from a channel's stop().
     class _StopFailingChannel(BaseChannel):
         name = "stopfailing"
         display_name = "Stop Failing"
@@ -3207,7 +3127,6 @@ async def test_channel_manager_start_and_stop_lifecycle_handling():
     assert list(mgr.channels) == ["stopfailing"]
     assert mgr._dispatch_task is None
 
-    # stop_all tolerates CancelledError from one channel and still stops remaining channels.
     class _StopCancelledChannel(BaseChannel):
         name = "stopcancelled"
         display_name = "Stop Cancelled"
@@ -3230,13 +3149,11 @@ async def test_channel_manager_start_and_stop_lifecycle_handling():
     await mgr.stop_all()
     assert next_channel.stopped is True
 
-    # start_all with no channels leaves _dispatch_task unset.
     mgr, _ = _new_manager()
     mgr.channels = {}
     await mgr.start_all()
     assert mgr._dispatch_task is None
 
-    # start_all with a channel creates _dispatch_task.
     mgr, cfg = _new_manager()
     mgr.channels = {"startable": _StartableChannel(cfg, mgr.bus)}
 
@@ -3261,7 +3178,6 @@ async def test_channel_manager_start_and_stop_lifecycle_handling():
 
 @pytest.mark.asyncio
 async def test_channel_manager_restart_notice_delivery_and_retries():
-    # Waits until target channel starts before sending /restart notice.
     mgr, cfg = _make_bare_manager()
     channel = _StartableChannel(cfg, mgr.bus)
     mgr.channels = {"feishu": channel}
@@ -3286,7 +3202,6 @@ async def test_channel_manager_restart_notice_delivery_and_retries():
     assert sent_msg.event.command == "/restart"
     assert sent_msg.content == ""
 
-    # WebSocket restart notice skips outbound delivery so recovery state is not overwritten.
     mgr, cfg = _make_bare_manager()
     ws_channel = _StartableChannel(cfg, mgr.bus)
     ws_channel._running = True
@@ -3298,7 +3213,6 @@ async def test_channel_manager_restart_notice_delivery_and_retries():
     )
     mgr._send_with_retry.assert_not_awaited()
 
-    # Retries restart notice delivery until running channel accepts it.
     class _EventuallyDeliverableChannel(_StartableChannel):
         def __init__(self, config, bus):
             super().__init__(config, bus)
@@ -3317,7 +3231,6 @@ async def test_channel_manager_restart_notice_delivery_and_retries():
     mgr.channels = {"discord": discord_channel}
 
     with patch("nanobot.channels.manager._SEND_RETRY_DELAYS", (0,)):
-        # Test delivery retries, not a 100 ms scheduling deadline under CI load.
         async with asyncio.timeout(3):
             await mgr._send_restart_notice_when_started(
                 RestartNotice(channel="discord", chat_id="123", started_at_raw="")

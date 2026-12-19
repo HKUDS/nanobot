@@ -12,7 +12,6 @@ from nanobot.config.schema import Config
 
 
 def test_exec_timing_schema_defaults_aliases_and_mutations() -> None:
-    # Default values.
     default_config = Config().tools.exec
     assert default_config.max_runtime == 3600
     assert default_config.max_runtime_limit == 86400
@@ -20,7 +19,6 @@ def test_exec_timing_schema_defaults_aliases_and_mutations() -> None:
     assert default_config.idle_action == "report"
     assert default_config.timeout == default_config.max_runtime
 
-    # Aliases and canonical serialization round-trip.
     alias_cases = [
         {"maxRuntime": 172800, "maxRuntimeLimit": 14400, "idleTimeout": 90, "idleAction": "terminate"},
         {"max_runtime": 172800, "max_runtime_limit": 14400, "idle_timeout": 90, "idle_action": "terminate"},
@@ -41,7 +39,6 @@ def test_exec_timing_schema_defaults_aliases_and_mutations() -> None:
         assert not {"timeout", "max_runtime", "max_runtime_limit", "idle_timeout", "idle_action"} & dumped.keys()
         assert ExecToolConfig.model_validate_json(config.model_dump_json(by_alias=True)) == config
 
-    # Runtime settings across all spellings do not raise default model limit.
     for name in ("timeout", "maxRuntime", "max_runtime"):
         for runtime in (0, 60, 3600, 172800):
             config = ExecToolConfig.model_validate({name: runtime})
@@ -49,14 +46,12 @@ def test_exec_timing_schema_defaults_aliases_and_mutations() -> None:
             assert config.timeout == runtime, (name, runtime)
             assert config.max_runtime_limit == 86400, (name, runtime)
 
-    # Unlimited default keeps a positive model limit.
     unlimited = ExecToolConfig(max_runtime=0, max_runtime_limit=1, idle_timeout=0)
     assert unlimited.max_runtime == 0
     assert unlimited.max_runtime_limit == 1
     assert unlimited.idle_timeout == 0
     assert ExecToolConfig(max_runtime=1, max_runtime_limit=1).max_runtime == 1
 
-    # Legacy timeout property writes canonical runtime.
     mutable = ExecToolConfig()
     mutable.timeout = 42
     assert mutable.max_runtime == 42
@@ -90,7 +85,6 @@ def test_exec_timing_validation_rejects_conflicts_and_invalid_values() -> None:
 def test_exec_config_persistence_webui_updates_and_source_precedence(tmp_path, monkeypatch) -> None:
     from nanobot.webui.settings_api import update_agent_settings, update_runtime_config_settings
 
-    # Legacy config loads and saves canonical fields.
     legacy_dir = tmp_path / "legacy"
     legacy_dir.mkdir()
     legacy_path = legacy_dir / "config.json"
@@ -109,7 +103,6 @@ def test_exec_config_persistence_webui_updates_and_source_precedence(tmp_path, m
     assert saved["idleAction"] == "report"
     assert "timeout" not in saved
 
-    # Legacy WebUI timeout editor updates canonical runtime.
     for runtime in (0, 42, 14400):
         case_dir = tmp_path / f"webui_{runtime}"
         case_dir.mkdir()
@@ -133,7 +126,6 @@ def test_exec_config_persistence_webui_updates_and_source_precedence(tmp_path, m
         assert result["requires_restart"]
         assert json.loads(path.read_text(encoding="utf-8"))["tools"]["exec"]["maxRuntime"] == runtime
 
-    # Source precedence survives settings saves across file/env alias combinations.
     precedence_cases = [
         ("timeout", "TIMEOUT"),
         ("timeout", "MAX_RUNTIME"),
@@ -160,7 +152,6 @@ def test_exec_config_persistence_webui_updates_and_source_precedence(tmp_path, m
             assert saved["maxRuntime"] == 42
             assert "timeout" not in saved
 
-    # Rejects runtime aliases from the same source (file or environment).
     for source in ("file", "environment"):
         case_dir = tmp_path / f"same_source_{source}"
         case_dir.mkdir()
@@ -175,7 +166,6 @@ def test_exec_config_persistence_webui_updates_and_source_precedence(tmp_path, m
             with pytest.raises(ConfigLoadError):
                 load_config(path)
 
-    # Source precedence covers both canonical spellings in env.
     with monkeypatch.context() as mp:
         mp.setenv("NANOBOT_TOOLS__EXEC", json.dumps({
             "maxRuntime": 90, "max_runtime": 120,

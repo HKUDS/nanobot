@@ -15,7 +15,6 @@ from nanobot.config.schema import Config
 
 
 def test_webui_ready_output_and_port_conflict_diagnostics(monkeypatch) -> None:
-    # 1) Login URL stays copyable across narrow and wide consoles.
     password = "local/中文+#?" * 5
     config = Config(channels={"websocket": {"tokenIssueSecret": password}})
     url = webui_support._webui_browser_url(config)
@@ -51,7 +50,6 @@ def test_webui_ready_output_and_port_conflict_diagnostics(monkeypatch) -> None:
             str(config_path),
         ], width
 
-    # 2) Ready banner distinguishes stop vs detach Ctrl+C lifecycle.
     lifecycle_config = Config(channels={"websocket": {"tokenIssueSecret": "fixture-secret"}})
     lifecycle_url = webui_support._webui_browser_url(lifecycle_config)
     with monkeypatch.context() as mp:
@@ -76,7 +74,6 @@ def test_webui_ready_output_and_port_conflict_diagnostics(monkeypatch) -> None:
         )
         assert "Press Ctrl+C to detach (gateway keeps running)." in detach_output.getvalue()
 
-    # 3) Foreground port conflict distinguishes ports, foreign vs nanobot processes, and redacts secret.
     def render(**kwargs) -> str:
         output = StringIO()
         with monkeypatch.context() as mp:
@@ -134,7 +131,6 @@ def test_webui_ready_output_and_port_conflict_diagnostics(monkeypatch) -> None:
 
 
 def test_unix_browser_launch_fallback_and_redacted_errors(monkeypatch, tmp_path, capfd) -> None:
-    # 1) Delayed launcher failure is reported cleanly without leaking URL or raw launcher output.
     delayed_dir = tmp_path / "delayed"
     delayed_dir.mkdir()
     launcher = delayed_dir / "failing_browser.py"
@@ -165,7 +161,6 @@ def test_unix_browser_launch_fallback_and_redacted_errors(monkeypatch, tmp_path,
     assert "Operation not supported" not in captured.out + captured.err
     assert "launcher stdout" not in captured.out + captured.err
 
-    # 2) Custom $BROWSER command with spaces preserves candidate order and URL arguments.
     custom_dir = tmp_path / "custom"
     custom_dir.mkdir()
     custom_launcher = custom_dir / "custom browser.py"
@@ -188,7 +183,6 @@ def test_unix_browser_launch_fallback_and_redacted_errors(monkeypatch, tmp_path,
         assert webui_support._launch_browser(custom_url)
     assert result.read_text(encoding="utf-8") == custom_url
 
-    # 3) Missing or failing $BROWSER falls back to platform browser without leaking credentials.
     for failure in ("missing", "exits"):
         case_dir = tmp_path / f"fallback_{failure}"
         case_dir.mkdir()
@@ -230,7 +224,6 @@ def test_unix_browser_launch_fallback_and_redacted_errors(monkeypatch, tmp_path,
         captured = capfd.readouterr()
         assert "private-test-credential" not in captured.out + captured.err, failure
 
-    # 4) Native controller preserves new-tab / autoraise open options.
     opened = []
     controller = SimpleNamespace(open=lambda url, **options: opened.append((url, options)) or True)
     with monkeypatch.context() as mp:
@@ -242,7 +235,6 @@ def test_unix_browser_launch_fallback_and_redacted_errors(monkeypatch, tmp_path,
 
 
 def test_webui_bundle_build_mode_and_local_channel_config(monkeypatch) -> None:
-    # 1) Source checkout passes through both "warn" and "skip" bundle build modes.
     for mode in ("warn", "skip"):
         modes: list[str] = []
         with monkeypatch.context() as mp:
@@ -258,7 +250,6 @@ def test_webui_bundle_build_mode_and_local_channel_config(monkeypatch) -> None:
             _prepare_webui_bundle_for_gateway(Config(), mode=mode)
         assert modes == [mode], mode
 
-    # 2) Explicit non-loopback hosts are preserved on port change.
     for host in ("0.0.0.0", "::", "192.168.1.25"):
         config = Config(
             channels={
@@ -277,7 +268,6 @@ def test_webui_bundle_build_mode_and_local_channel_config(monkeypatch) -> None:
         assert websocket["port"] == 9001, host
         assert websocket["tokenIssueSecret"] == "existing-secret", host
 
-    # 3) Fresh config defaults to loopback with generated tokenIssueSecret.
     fresh = Config()
     assert webui_support._ensure_local_webui_channel(fresh, port=9002, yes=True) is True
     websocket = fresh.channels.websocket
@@ -292,7 +282,6 @@ def test_gateway_health_and_background_attach_lifecycle(monkeypatch, tmp_path: P
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
-    # 1) Health check accepts matching instance_id and rejects foreign instance_id.
     payload = json.dumps({
         "status": "ok",
         "ready": True,
@@ -322,7 +311,6 @@ def test_gateway_health_and_background_attach_lifecycle(monkeypatch, tmp_path: P
         server.shutdown()
         server.server_close()
 
-    # 2) Background attach distinguishes stopping (sole on-demand client) vs detaching.
     def _interrupt(_seconds: float) -> None:
         raise KeyboardInterrupt
 
@@ -367,7 +355,6 @@ def test_gateway_instance_command_resolution_and_platform_quoting(
     monkeypatch,
     tmp_path: Path,
 ) -> None:
-    # 1) Unix: uses full sibling executable path when off PATH, then falls back to `python -m nanobot`.
     unix_dir = tmp_path / "unix"
     venv_bin = unix_dir / "managed venv" / "bin"
     venv_bin.mkdir(parents=True)
@@ -407,7 +394,6 @@ def test_gateway_instance_command_resolution_and_platform_quoting(
             str(fake_python), "-m", "nanobot", "gateway", "logs", "--config", str(unix_config),
         ]
 
-    # 2) Windows: formats Scripts/nanobot.exe without POSIX single quotes.
     win_dir = tmp_path / "windows"
     scripts_dir = win_dir / "venv" / "Scripts"
     scripts_dir.mkdir(parents=True)

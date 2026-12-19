@@ -54,7 +54,6 @@ async def test_startup_scan_preserves_retired_settled_and_recovered_sessions(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Interrupted retired session is preserved without resuming.
     retired_dir = _case_dir(tmp_path, "retired")
     coordinator, bus, sessions = _coordinator(retired_dir)
     shared = sessions.get_or_create("unified:default")
@@ -70,7 +69,6 @@ async def test_startup_scan_preserves_retired_settled_and_recovered_sessions(
     assert retained.metadata == shared.metadata
     assert bus.inbound.empty() and bus.outbound.empty()
 
-    # Scan loads only sessions that need WebUI recovery and avoids settled transcript bodies.
     with monkeypatch.context() as mp:
         selective_dir = _case_dir(tmp_path, "selective")
         sessions = _sessions(selective_dir)
@@ -86,8 +84,6 @@ async def test_startup_scan_preserves_retired_settled_and_recovered_sessions(
         pending = sessions.get_or_create("websocket:pending")
         pending.metadata[PENDING_USER_TURN_KEY] = True
         _persist(sessions, pending)
-        # Identical timestamps from an import must retain list_sessions' order,
-        # even when the two candidates are found via different kinds of evidence.
         active = Session(key="websocket:activity", updated_at=pending.updated_at)
         sessions.save(active)
         append_session_history(sessions, active.key, [HistoryFact(HistoryKind.REASONING)])
@@ -113,7 +109,6 @@ async def test_startup_scan_preserves_retired_settled_and_recovered_sessions(
         await coordinator.scan()
         assert loaded == [pending.key, active.key]
 
-    # Bus remains quiet after an already recovered state.
     quiet_dir = _case_dir(tmp_path, "quiet")
     coordinator, bus, sessions = _coordinator(quiet_dir)
     session = sessions.get_or_create("websocket:chat")
@@ -129,7 +124,6 @@ async def test_startup_scan_preserves_retired_settled_and_recovered_sessions(
     assert bus.inbound.empty()
     assert bus.outbound.empty()
 
-    # Persisted completion wins over a stale resuming marker.
     committed_dir = _case_dir(tmp_path, "committed")
     sessions = _sessions(committed_dir)
     session = sessions.get_or_create("websocket:chat")
@@ -161,7 +155,6 @@ async def test_startup_scan_interrupted_turns_and_transcript_discovery(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Restart before model call waits for confirmation.
     before_model_dir = _case_dir(tmp_path, "before_model")
     sessions = _sessions(before_model_dir)
     session = sessions.get_or_create("websocket:chat")
@@ -178,7 +171,6 @@ async def test_startup_scan_interrupted_turns_and_transcript_discovery(
     assert restored.metadata[RECOVERY_METADATA_KEY]["status"] == "awaiting_user"
     assert restored.metadata[RECOVERY_METADATA_KEY]["reason"] == "restart_requires_confirmation"
 
-    # Stale incomplete transcript waits for confirmation without duplicating facts.
     stale_dir = _case_dir(tmp_path, "stale_incomplete")
     sessions = _sessions(stale_dir)
     session = sessions.get_or_create("websocket:chat")
@@ -198,7 +190,6 @@ async def test_startup_scan_interrupted_turns_and_transcript_discovery(
     assert isinstance(event, RecoveryStateEvent)
     assert event.status == "awaiting_user"
 
-    # Materialized interruption with saved tool context can continue.
     materialized_dir = _case_dir(tmp_path, "materialized")
     sessions = _sessions(materialized_dir)
     session = sessions.get_or_create("websocket:chat")
@@ -210,8 +201,6 @@ async def test_startup_scan_interrupted_turns_and_transcript_discovery(
         ]
     )
     _persist(sessions, session)
-    # A model request after a saved tool result is not a terminal reply. On
-    # restart the last decisive display fact is still the earlier tool activity.
     append_session_history(sessions, session.key, [
         HistoryFact(HistoryKind.TOOL_ACTIVITY, {"text": "search"}, turn_id="work", sequence=3),
         HistoryFact(HistoryKind.MODEL_REQUEST, {"request_id": "next"}, turn_id="work", sequence=4),
@@ -237,7 +226,6 @@ async def test_startup_scan_interrupted_turns_and_transcript_discovery(
     continuation = bus.inbound.get_nowait()
     assert continuation.session_key_override == "websocket:chat"
 
-    # Transcript-only interruptions are discovered without materializing completed history.
     for case_id, tail in (
         ("open-activity", [{"event": "message", "kind": "progress", "text": "Working"}]),
         ("earlier-incomplete-marker", [
@@ -282,7 +270,6 @@ async def test_startup_scan_interrupted_turns_and_transcript_discovery(
 
 @pytest.mark.asyncio
 async def test_followup_journal_and_restart_requeue(tmp_path: Path) -> None:
-    # Restart closes interrupted turn before requeuing follow-up and stays idempotent on repeat scan.
     for index, (interrupted_turn, activity) in enumerate([
         ("original", False),
         ("original", True),
@@ -321,12 +308,10 @@ async def test_followup_journal_and_restart_requeue(tmp_path: Path) -> None:
         assert await coordinator.admit(queued)
         assert (await restarted.state.get(session.key)).metadata[RECOVERY_METADATA_KEY]["reason"] == "superseded"
 
-        # Repeated startup must not append another completion or lose the queued input.
         await coordinator.scan()
         assert await restarted.state.project_history(session.key, completions) == ended
         assert len(pending_followups(await restarted.state.get(session.key))) == 1
 
-    # Live turn follow-up (same-session and cross-session) survives restart until acknowledged.
     for cross_session in (False, True):
         case = _case_dir(tmp_path, f"live_followup_{cross_session}")
         sessions = _sessions(case)
@@ -364,7 +349,6 @@ async def test_followup_journal_and_restart_requeue(tmp_path: Path) -> None:
         acknowledge_pending_followups(restored, [followup_id])
         assert PENDING_FOLLOWUPS_KEY not in restored.metadata
 
-    # Follow-up journal keeps every uncommitted message across restart.
     many_dir = _case_dir(tmp_path, "journal_many")
     sessions = _sessions(many_dir)
     session = sessions.get_or_create("websocket:chat")
@@ -389,7 +373,6 @@ async def test_followup_journal_and_restart_requeue(tmp_path: Path) -> None:
         f"follow-up-{index}" for index in range(21)
     ]
 
-    # Requeued follow-up preserves its original journal ID without duplicating.
     id_dir = _case_dir(tmp_path, "journal_id")
     sessions = _sessions(id_dir)
     session = sessions.get_or_create("websocket:chat")
@@ -413,7 +396,6 @@ async def test_followup_journal_and_restart_requeue(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_runtime_checkpoint_recovery_phases(tmp_path: Path) -> None:
-    # Completed tools checkpoint waits for user confirmation after restart.
     tools_dir = _case_dir(tmp_path, "tools_completed")
     sessions = _sessions(tools_dir)
     session = sessions.get_or_create("websocket:chat")
@@ -447,7 +429,6 @@ async def test_runtime_checkpoint_recovery_phases(tmp_path: Path) -> None:
     assert RUNTIME_CHECKPOINT_KEY not in restored.metadata
     assert restored.metadata[RECOVERY_METADATA_KEY]["status"] == "awaiting_user"
 
-    # Uncertain awaiting_tools checkpoint is never replayed.
     uncertain_dir = _case_dir(tmp_path, "awaiting_tools")
     sessions = _sessions(uncertain_dir)
     session = sessions.get_or_create("websocket:chat")
@@ -479,7 +460,6 @@ async def test_runtime_checkpoint_recovery_phases(tmp_path: Path) -> None:
     assert isinstance(event, RecoveryStateEvent)
     assert event.status == "awaiting_user"
 
-    # Final answer checkpoint is restored directly without a model call (with or without pending flag).
     for pending in (True, False):
         final_dir = _case_dir(tmp_path, f"final_answer_{pending}")
         sessions = _sessions(final_dir)
@@ -511,7 +491,6 @@ async def test_runtime_checkpoint_recovery_phases(tmp_path: Path) -> None:
 async def test_unknown_and_malformed_checkpoints_block_continue_and_allow_dismiss(
     tmp_path: Path,
 ) -> None:
-    # Unknown checkpoint phase blocks continue and allows dismiss.
     unknown_dir = _case_dir(tmp_path, "unknown_phase")
     sessions = _sessions(unknown_dir)
     session = sessions.get_or_create("websocket:chat")
@@ -550,7 +529,6 @@ async def test_unknown_and_malformed_checkpoints_block_continue_and_allow_dismis
     )
     assert dismissed["status"] == "recovered"
 
-    # Malformed unknown checkpoint can always be dismissed.
     malformed_unknown_dir = _case_dir(tmp_path, "malformed_unknown")
     sessions = _sessions(malformed_unknown_dir)
     session = sessions.get_or_create("websocket:chat")
@@ -575,7 +553,6 @@ async def test_unknown_and_malformed_checkpoints_block_continue_and_allow_dismis
     assert result["status"] == "recovered"
     assert RUNTIME_CHECKPOINT_KEY not in restored.metadata
 
-    # Known phase with malformed tool results cannot continue.
     malformed_known_dir = _case_dir(tmp_path, "malformed_known")
     sessions = _sessions(malformed_known_dir)
     session = sessions.get_or_create("websocket:chat")
@@ -602,7 +579,6 @@ async def test_unknown_and_malformed_checkpoints_block_continue_and_allow_dismis
             {"chat_id": "chat", "recovery_id": state["recovery_id"]},
         )
 
-    # Malformed final_response is not reported as restored.
     malformed_final_dir = _case_dir(tmp_path, "malformed_final")
     sessions = _sessions(malformed_final_dir)
     session = sessions.get_or_create("websocket:chat")
@@ -630,7 +606,6 @@ async def test_unknown_and_malformed_checkpoints_block_continue_and_allow_dismis
     assert restored.messages[-1]["_recovery_interrupted"] is True
     assert all("tool_calls" not in message for message in restored.messages)
 
-    # Missing tool result in current or earlier round marks checkpoint invalid.
     for earlier_round in (False, True):
         missing_dir = _case_dir(tmp_path, f"missing_tool_{earlier_round}")
         sessions = _sessions(missing_dir)
@@ -682,7 +657,6 @@ async def test_unknown_and_malformed_checkpoints_block_continue_and_allow_dismis
         assert restored.messages[-1]["_recovery_interrupted"] is True, earlier_round
         assert all("tool_calls" not in message for message in restored.messages), earlier_round
 
-    # Empty final response content is not reported as restored.
     empty_final_dir = _case_dir(tmp_path, "empty_final")
     sessions = _sessions(empty_final_dir)
     session = sessions.get_or_create("websocket:chat")
@@ -707,7 +681,6 @@ async def test_unknown_and_malformed_checkpoints_block_continue_and_allow_dismis
 
 @pytest.mark.asyncio
 async def test_recovery_actions_continue_dismiss_and_stale_rejection(tmp_path: Path) -> None:
-    # Explicit continue queues work once.
     continue_dir = _case_dir(tmp_path, "continue")
     sessions = _sessions(continue_dir)
     session = sessions.get_or_create("websocket:chat")
@@ -727,7 +700,6 @@ async def test_recovery_actions_continue_dismiss_and_stale_rejection(tmp_path: P
     assert result["status"] == "resuming"
     assert bus.inbound.get_nowait().metadata["_webui_recovery_id"] == state["recovery_id"]
 
-    # Rejects stale recovery_id and continues current recovery_id.
     stale_dir = _case_dir(tmp_path, "stale_action")
     coordinator, bus, sessions = _coordinator(stale_dir)
     session = sessions.get_or_create("websocket:chat")
@@ -751,7 +723,6 @@ async def test_recovery_actions_continue_dismiss_and_stale_rejection(tmp_path: P
     assert result["status"] == "resuming"
     assert bus.inbound.get_nowait().metadata["_webui_recovery_id"] == "current"
 
-    # Dismiss transitions to recovered without queueing work.
     dismiss_dir = _case_dir(tmp_path, "dismiss")
     coordinator, bus, sessions = _coordinator(dismiss_dir)
     session = sessions.get_or_create("websocket:chat")
@@ -772,7 +743,6 @@ async def test_recovery_actions_continue_dismiss_and_stale_rejection(tmp_path: P
 
 @pytest.mark.asyncio
 async def test_new_input_superseding_and_channel_isolation(tmp_path: Path) -> None:
-    # New user message supersedes waiting recovery with a single interrupted marker.
     waiting_dir = _case_dir(tmp_path, "waiting")
     coordinator, _, sessions = _coordinator(waiting_dir)
     session = sessions.get_or_create("websocket:chat")
@@ -796,7 +766,6 @@ async def test_new_input_superseding_and_channel_isolation(tmp_path: Path) -> No
     ) == 1
     assert restored.metadata[RECOVERY_METADATA_KEY]["reason"] == "superseded"
 
-    # Active resuming recovery is superseded only by websocket input, not discord.
     for channel in ("websocket", "discord"):
         channel_dir = _case_dir(tmp_path, f"channel_{channel}")
         coordinator, bus, sessions = _coordinator(channel_dir)
@@ -846,7 +815,6 @@ async def test_new_input_superseding_and_channel_isolation(tmp_path: Path) -> No
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
 
-    # New input after model failure supersedes without altering saved messages or provider state.
     model_fail_dir = _case_dir(tmp_path, "after_model_failure")
     coordinator, _, sessions = _coordinator(model_fail_dir)
     session = sessions.get_or_create("websocket:chat")
@@ -870,7 +838,6 @@ async def test_new_input_superseding_and_channel_isolation(tmp_path: Path) -> No
 
 @pytest.mark.asyncio
 async def test_model_failure_recovery_image_rejection_and_sanitization(tmp_path: Path) -> None:
-    # Model failure waits across restart, rejects duplicate continue, and rotates recovery_id on repeat failure.
     for error_kind, reply_preserved in (
         ("connection", True),
         ("empty_final_response", False),
@@ -912,7 +879,6 @@ async def test_model_failure_recovery_image_rejection_and_sanitization(tmp_path:
         with pytest.raises(RecoveryActionError, match="stale"):
             await coordinator.handle_action("continue", payload)
 
-    # Image request rejection waits for recovery only when prior work (reply or tool) is saved.
     for progress in ("none", "reply", "tool"):
         case = _case_dir(tmp_path, f"image_reject_{progress}")
         coordinator, bus, sessions = _coordinator(case)
@@ -946,7 +912,6 @@ async def test_model_failure_recovery_image_rejection_and_sanitization(tmp_path:
             assert (event.status, event.reason) == ("awaiting_user", "model_request_failed")
             assert saved.metadata[RECOVERY_METADATA_KEY]["status"] == "awaiting_user"
 
-    # Model failure persists sanitized provider, model, and redacted error detail.
     sanitize_dir = _case_dir(tmp_path, "sanitize")
     coordinator, bus, sessions = _coordinator(sanitize_dir)
     session = sessions.get_or_create("websocket:chat")

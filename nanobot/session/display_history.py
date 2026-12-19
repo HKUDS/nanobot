@@ -29,7 +29,6 @@ class HistoryKind(StrEnum):
     FORK_BOUNDARY = "fork_boundary"
     COMPACTION = "compaction"
     MODEL_REQUEST = "model_request"
-    # Only old transcripts can contain unfinished transport fragments.
     ANSWER_FRAGMENT = "answer_fragment"
     REASONING_FRAGMENT = "reasoning_fragment"
 
@@ -87,15 +86,11 @@ class HistoryEntryPage:
 
 
 class HistoryReader:
-    """A single-session view valid only inside its owner's read transaction."""
-
     def __init__(self, db: sqlite3.Connection, key: str, storage_path: Path) -> None:
         self._db = db
         self.key = key
         self.storage_path = storage_path
 
-    # A reader belongs to one transaction snapshot. Page cursors, edit sources and
-    # conditional responses can reuse its header, never one from an earlier request.
     @cached_property
     def _versions(self) -> tuple[str, int, int] | None:
         row = self._db.execute(
@@ -133,7 +128,6 @@ class HistoryReader:
             yield HistoryTurn(*row)
 
     def latest_context_usage(self, generation: str) -> tuple[int, int, bool] | None:
-        """Read (tokens, window, estimated) from the latest request or compaction boundary."""
         revision = self.revision
         if revision is None or revision[0] != generation:
             return None
@@ -158,14 +152,12 @@ class HistoryReader:
         return None
 
     def open_tail_sequences(self) -> dict[str, int]:
-        """Last sequence for each identity in an unclosed tail, in first-appearance order."""
         ordinal = self.turn_count - 1
         last = self._db.execute(
             """SELECT kind FROM history_entries WHERE session_key=? AND turn_ordinal=?
                ORDER BY position DESC LIMIT 1""", (self.key, ordinal),
         ).fetchone()
         if last is None or last[0] == HistoryKind.COMPLETION:
-            # Do not append over a terminal transcript_incomplete marker.
             return {}
         return {turn_id: sequence for turn_id, sequence in self._db.execute(
             """SELECT json_extract(record, '$.turn_id') AS turn_id,
@@ -178,7 +170,6 @@ class HistoryReader:
         self, ordinal: int, *, start: int, end: int, reverse: bool,
         max_records: int, max_bytes: int, allow_oversized: bool = False,
     ) -> HistoryEntryPage:
-        """Read a contiguous range, budgeting encoded and expanded source bytes."""
         order = "DESC" if reverse else "ASC"
         sizes = self._db.execute(
             f"""SELECT position, max(length(CAST(record AS BLOB)),
@@ -190,8 +181,6 @@ class HistoryReader:
         positions: list[int] = []
         used = 0
         for position, size in sizes:
-            # A single persisted fact can exceed a configured page budget. It
-            # must still be returned to make progress; storage caps each fact.
             if used + size > max_bytes and (positions or not allow_oversized):
                 break
             positions.append(position)
@@ -225,7 +214,6 @@ class HistoryReader:
     def read_turns_entries_batch(
         self, start_ordinal: int, end_ordinal: int,
     ) -> dict[int, list[tuple[int, HistoryFact, int]]]:
-        """Batch-read all decoded entries and byte sizes for [start_ordinal, end_ordinal) in one query."""
         by_turn: dict[int, list[tuple[int, HistoryFact, int]]] = {}
         for ordinal, position, raw, size in self._db.execute(
             """SELECT turn_ordinal, position, record,
@@ -261,7 +249,6 @@ class HistoryReader:
         return found >= len(input_ids)
 
     def has_missing_input_references(self, ordinal: int) -> bool:
-        """Detect backfill across page boundaries without loading answer bodies."""
         return self._db.execute(
             """SELECT 1 FROM decoded_history_entries AS answer,
                           json_each(answer.record, '$.content.response_input_ids') AS reference
@@ -284,7 +271,6 @@ class HistoryReader:
         return int(positions[0][0]) if len(positions) == 1 else None
 
     def incomplete_completion_marker(self, ordinal: int, position: int) -> bool:
-        """Inspect the terminal marker without decoding the full fact."""
         row = self._db.execute(
             """SELECT json_type(record, '$.content.transcript_incomplete')
                FROM history_entries WHERE session_key=? AND turn_ordinal=? AND position=? AND kind=?""",
@@ -300,9 +286,6 @@ class HistoryReader:
         ).fetchone() is not None
 
     def recent_context_facts(self) -> Iterator[HistoryFact]:
-        """Stream potential graph checkpoints and reads, newest first until restore stops."""
-        # Project rather than filter: sqlite3 steps to the next row before yielding,
-        # which must not scan past the latest checkpoint to find an older match.
         for row in self._db.execute(
             """SELECT CASE WHEN kind IN (?, ?) OR json_type(record, '$.content.tool_events')='array'
                            THEN record END FROM decoded_history_entries WHERE session_key=?
@@ -313,7 +296,6 @@ class HistoryReader:
                 yield HistoryFact.decode(row[0])
 
     def inputs_by_id(self, input_id: str | None) -> Iterator[tuple[int, int, HistoryFact]]:
-        """Use history_input_identity; NULL selects only legacy inputs with no stored ID."""
         for ordinal, position, record in self._db.execute(
             """SELECT turn_ordinal, position, record FROM decoded_history_entries WHERE session_key=?
                AND kind='input' AND json_extract(header, '$.content.input_id') IS ?""", (self.key, input_id),
@@ -321,7 +303,6 @@ class HistoryReader:
             yield ordinal, position, HistoryFact.decode(record)
 
     def answers_may_be_recovered(self, ordinal: int) -> bool:
-        """A replay of this incomplete turn may withdraw every stored answer."""
         return self._db.execute(
             """SELECT 1 FROM history_turns AS t JOIN history_entries AS e
                ON e.session_key=t.session_key AND e.turn_ordinal=t.ordinal AND e.position=t.record_count-1
@@ -333,7 +314,6 @@ class HistoryReader:
     def canonical_messages(
         self, *, before: tuple[int, int] | None = None, limit: int = -1,
     ) -> Generator[tuple[int, int, dict[str, Any]]]:
-        """Seek by storage position, but expose replay indices even when positions are sparse."""
         if before is None:
             index = self._db.execute("SELECT count(*) FROM messages WHERE session_key=?", (self.key,)).fetchone()[0]
             rows = self._db.execute(
@@ -354,7 +334,6 @@ class HistoryReader:
             rows.close()
 
     def message_bodies(self, before: tuple[int, int], limit: int) -> Iterator[tuple[int, int, HistoryFact]]:
-        """Seek past trace records without decoding them (including compressed archives)."""
         for ordinal, position, record in self._db.execute(
             """SELECT turn_ordinal, position, record FROM decoded_history_entries WHERE session_key=?
                AND kind IN ('input','answer','answer_segment') AND (turn_ordinal,position)<(?,?)
@@ -363,7 +342,6 @@ class HistoryReader:
             yield ordinal, position, HistoryFact.decode(record)
 
     def navigation(self) -> Iterator[tuple[int, int, HistoryFact]]:
-        """Read input/answer records only, never file diffs or tool result bodies."""
         kinds = (HistoryKind.INPUT, HistoryKind.ANSWER, HistoryKind.ANSWER_SEGMENT,
                  HistoryKind.ANSWER_FRAGMENT, HistoryKind.COMPLETION)
         for row in self._db.execute(

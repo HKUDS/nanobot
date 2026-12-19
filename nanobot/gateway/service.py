@@ -17,8 +17,6 @@ ServiceManagerKind = Literal["auto", "systemd", "launchd"]
 
 @dataclass(frozen=True)
 class GatewayServiceOptions:
-    """Inputs used to render one system service."""
-
     start: GatewayStartOptions
     name: str = "nanobot-gateway"
     manager: ServiceManagerKind = "auto"
@@ -29,8 +27,6 @@ class GatewayServiceOptions:
 
 @dataclass(frozen=True)
 class GatewayServiceResult:
-    """Result from service install/uninstall operations."""
-
     ok: bool
     message: str
     manager: str
@@ -40,8 +36,6 @@ class GatewayServiceResult:
 
 
 class GatewayServiceInstaller:
-    """Render and install systemd user services or macOS LaunchAgents."""
-
     def __init__(
         self,
         *,

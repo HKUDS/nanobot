@@ -1,10 +1,3 @@
-"""Stable compatibility facade for WebUI settings.
-
-The gateway owns serialization and the explicit config path. Business DTOs,
-validation, and updates live in the model/provider, capability, and system
-domains; this module preserves the established Python and HTTP-facing seams.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
@@ -29,7 +22,6 @@ if TYPE_CHECKING:
 
 RuntimeSurface = Literal["browser", "native"]
 
-# Preserve established direct import of focused helper.
 _oauth_provider_status = models.oauth_provider_status
 
 
@@ -75,7 +67,6 @@ def decorate_settings_payload(
     restart_required_sections: list[str] | None = None,
     apply_state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Attach runtime-surface metadata without changing the core settings shape."""
     surface_value = _normalize_surface(surface)
     sections = restart_required_sections
     if sections is None:

@@ -40,19 +40,6 @@ def sanitize_surrogates(text: _T) -> _T: ...
 
 
 def sanitize_surrogates(text: Any) -> Any:
-    """Reconstruct surrogate pairs and replace unpaired surrogates.
-
-    Lone UTF-16 surrogate code points (``U+D800``..``U+DFFF``) cannot be
-    encoded as UTF-8 and cause ``UnicodeEncodeError`` when the message is
-    serialized for an HTTP request body. This helper round-trips through
-    UTF-16 to reconstruct genuine surrogate pairs (produced e.g. by Windows
-    console input for emoji) and substitutes lone surrogates with
-    ``U+FFFD``.
-
-    Non-string inputs are returned unchanged so this helper is safe to call
-    on arbitrary message payload leaves.
-    """
-    # Preserve clean strings by identity. ASCII needs no scan at all.
     if not isinstance(text, str) or text.isascii() or not _SURROGATE.search(text):
         return text
     return text.encode("utf-16-le", errors="surrogatepass").decode(
@@ -61,12 +48,6 @@ def sanitize_surrogates(text: Any) -> Any:
 
 
 def sanitize_surrogates_deep(value: Any) -> Any:
-    """Recursively apply :func:`sanitize_surrogates` to every string leaf.
-
-    Lists and dicts are rebuilt only when a nested string actually changes,
-    so the common case (no surrogates present) returns the original object
-    without allocations.
-    """
     if isinstance(value, str):
         return sanitize_surrogates(value)
     if isinstance(value, list):
@@ -121,7 +102,6 @@ def _estimate_tools_tokens(
     *,
     leading_separator: bool,
 ) -> int:
-    # ToolRegistry keeps the returned definitions list alive until the registry changes.
     tools_id = id(tools)
     fingerprint = tuple(id(tool) for tool in tools)
     with _TOOLS_TOKEN_CACHE_LOCK:
@@ -161,51 +141,16 @@ _PARTIAL_THINKING_TAG = rf"</?(?:{_THINKING_TAG_PREFIX})>?"
 
 
 def strip_think(text: str) -> str:
-    """Remove thinking blocks, unclosed trailing tags, and tokenizer-level
-    template leaks occasionally emitted by some models (notably Gemma 4's
-    Ollama renderer).
-
-    Covers:
-      1. Well-formed `<think>...</think>`, `<thinking>...</thinking>`,
-         and `<thought>...</thought>` blocks.
-      2. Streaming prefixes where the block is never closed.
-      3. *Malformed* opening tags missing the `>` — e.g. `<think广场…`. The
-         model sometimes emits the tag name directly followed by user-facing
-         content with no delimiter; without this step the literal `<think`
-         leaks into the rendered message.
-      4. Harmony-style channel markers like `<channel|>` / `<|channel|>`
-         **at the start of the text** — conservative to avoid eating
-         explanatory prose that mentions these tokens.
-      5. Orphan closing tags `</think>` / `</thinking>` / `</thought>`
-         **at the very start or end of the text** only, for the same reason.
-      6. Trailing partial control tags split across stream chunks, such as
-         `<thi`, `<thin`, or `<tho`.
-
-    Since this is also applied before persisting to history (memory.py),
-    the edge-only stripping of (4) and (5) is deliberate: stripping those
-    tokens mid-text would silently rewrite any message where a user or the
-    assistant discusses the tokens themselves.
-    """
     if "<" not in text:
         return text.strip()
     text = re.sub(rf"<(?P<tag>{_THINKING_TAG})>[\s\S]*?</(?P=tag)>", "", text)
     text = re.sub(rf"^\s*<{_THINKING_TAG}>[\s\S]*$", "", text)
-    # Self-closing `<thinking/>` is an empty marker, not user-visible text.
     text = re.sub(rf"^\s*<{_INLINE_SELF_CLOSING_THINKING_TAG}/>\s*", "", text)
     text = re.sub(rf"\s*<{_INLINE_SELF_CLOSING_THINKING_TAG}/>\s*$", "", text)
-    # Malformed opening tags: `<think` / `<thinking` / `<thought` where the next char is
-    # NOT one that could continue a valid tag / identifier name. Explicitly
-    # listing ASCII tag-name chars (letters, digits, `_`, `-`, `:`) plus
-    # `>` / `/` — we can't use `\w` here because in Python's default
-    # Unicode regex mode it matches CJK characters too, which would defeat
-    # the primary fix for `<think广场…` leaks.
     text = re.sub(rf"<{_THINKING_TAG}(?![A-Za-z0-9_\-:>/])", "", text)
     text = re.sub(rf"^\s*</{_THINKING_TAG}>\s*", "", text)
     text = re.sub(rf"\s*</{_THINKING_TAG}>\s*$", "", text)
-    # Edge-only channel markers (harmony / Gemma 4 variant leaks).
     text = re.sub(r"^\s*<\|?channel\|?>\s*", "", text)
-    # Stream chunks may end in the middle of a control tag. Strip only known
-    # control-token prefixes at the very end.
     partial_control_tag = (
         rf"{_PARTIAL_THINKING_TAG}|"
         r"<\|?(?:c|ch|cha|chan|chann|channe|channel)(?:\|?>?)?"
@@ -216,7 +161,6 @@ def strip_think(text: str) -> str:
 
 
 def strip_reasoning_tags(text: object) -> str:
-    """Remove wrapper tags from text that is already known to be reasoning."""
     if not isinstance(text, str):
         return ""
     if "<" not in text:
@@ -230,12 +174,6 @@ def strip_reasoning_tags(text: object) -> str:
 
 
 def extract_think(text: str) -> tuple[str | None, str]:
-    """Extract thinking content from inline thinking tags.
-
-    Returns ``(thinking_text, cleaned_text)``. Only closed blocks are
-    extracted; unclosed streaming prefixes are stripped from the cleaned
-    text but not surfaced — :func:`strip_think` handles that case.
-    """
     if "<" not in text:
         return None, text.strip()
     parts: list[str] = []
@@ -246,15 +184,6 @@ def extract_think(text: str) -> tuple[str | None, str]:
 
 
 class IncrementalThinkExtractor:
-    """Stateful inline ``<think>`` extractor for streaming buffers.
-
-    Streaming providers expose only a single content delta channel. When a
-    model embeds reasoning in ``<think>...</think>`` blocks inside that
-    channel, callers need to surface the reasoning incrementally as it
-    arrives without re-emitting earlier text. This holds the "already
-    emitted" cursor so the runner and the loop hook share one shape.
-    """
-
     __slots__ = ("_emitted",)
 
     def __init__(self) -> None:
@@ -264,12 +193,6 @@ class IncrementalThinkExtractor:
         self._emitted = ""
 
     async def feed(self, buf: str, emit: Any) -> bool:
-        """Emit any new thinking text found in ``buf``.
-
-        Returns True if anything was emitted this call. ``emit`` is an
-        async callable taking a single string (typically
-        ``hook.emit_reasoning``).
-        """
         thinking, _ = extract_think(buf)
         if not thinking or thinking == self._emitted:
             return False
@@ -286,21 +209,6 @@ def extract_reasoning(
     thinking_blocks: list[dict[str, Any]] | None,
     content: str | None,
 ) -> tuple[str | None, str | None]:
-    """Return ``(reasoning_text, cleaned_content)`` from one model response.
-
-    Single source of truth for "what reasoning did this response carry, and
-    what answer text remains after we peel it out". Fallback order:
-
-    1. Dedicated ``reasoning_content`` (DeepSeek-R1, Kimi, MiMo, OpenAI
-       reasoning models, Bedrock).
-    2. Anthropic ``thinking_blocks``.
-    3. Inline ``<think>`` / ``<thought>`` blocks in ``content``.
-
-    Only one source contributes per response; lower-priority sources are
-    ignored if a higher-priority one is present, but inline ``<think>``
-    tags are still stripped from ``content`` so they never leak into the
-    final answer.
-    """
     if reasoning_content:
         return strip_reasoning_tags(reasoning_content), strip_think(content) if content else content
     if thinking_blocks:
@@ -317,7 +225,6 @@ def extract_reasoning(
 
 
 def detect_image_mime(data: bytes) -> str | None:
-    """Detect image MIME type from magic bytes, ignoring file extension."""
     if data[:8] == b"\x89PNG\r\n\x1a\n":
         return "image/png"
     if data[:3] == b"\xff\xd8\xff":
@@ -332,7 +239,6 @@ def detect_image_mime(data: bytes) -> str | None:
 def build_image_content_blocks(
     raw: bytes, mime: str, path: str, label: str
 ) -> list[dict[str, Any]]:
-    """Build native image blocks plus a short text label."""
     b64 = base64.b64encode(raw).decode()
     return [
         {
@@ -352,17 +258,14 @@ _TRUNCATED_SUFFIX = "\n... (truncated)"
 
 
 def safe_filename(name: str) -> str:
-    """Replace unsafe path characters with underscores."""
     return _UNSAFE_CHARS.sub("_", name).strip()
 
 
 def image_placeholder_text(path: str | None, *, empty: str = "[image]") -> str:
-    """Build an image placeholder string."""
     return f"[image: {path}]" if path else empty
 
 
 def truncate_text(text: str, max_chars: int) -> str:
-    """Truncate text with a stable suffix."""
     if max_chars <= 0 or len(text) <= max_chars:
         return text
     return text[:max_chars] + _TRUNCATED_SUFFIX
@@ -374,7 +277,6 @@ def recent_message_start_index(
     *,
     extend_to_user: bool = False,
 ) -> int:
-    """Return the start index for a recent replay window."""
     if max_messages <= 0:
         return len(messages)
     start_idx = max(0, len(messages) - max_messages)
@@ -407,7 +309,6 @@ def message_content_blocks(value: Any) -> list[dict[str, Any]]:
 
 
 def find_legal_message_start(messages: list[dict[str, Any]]) -> int:
-    """Find the first index whose tool results have matching assistant calls."""
     declared: set[str] = set()
     start = 0
     for i, msg in enumerate(messages):
@@ -441,7 +342,6 @@ def stringify_text_blocks(content: list[object]) -> str | None:
 
 
 def _tool_result_preview(content: str, budget: int, marker: str) -> str:
-    """Fit both ends of oversized text and the omission marker in a positive budget."""
     if budget < 3:
         return content[:budget - 1] + "…"
     if budget < len(marker) + 2:
@@ -496,10 +396,6 @@ def maybe_persist_tool_result(
     *,
     max_chars: int,
 ) -> str:
-    """Bound one text block, saving the full output when possible.
-
-    Only a complete file reference may exceed the per-block ``max_chars`` budget.
-    """
     if max_chars <= 0 or len(content) <= max_chars:
         return content
     if workspace is None:
@@ -530,7 +426,6 @@ def maybe_persist_tool_result(
 
 
 def split_message(content: str, max_len: int = 2000) -> list[str]:
-    """Split at newlines, then words, then the channel limit; keep next-line indentation."""
     if not content:
         return []
     size = len(content)
@@ -554,7 +449,7 @@ def split_message(content: str, max_len: int = 2000) -> list[str]:
                     if gap := re.compile(r"[ \t]+(?:\r?\n)?|\r?\n").match(content, start):
                         start = gap.end()
                 continue
-            newline = end  # A hard cut between CR and LF consumes the whole delimiter.
+            newline = end
         end = newline - 1 if newline > start and content[newline - 1] == "\r" else newline
         chunk = content[start:end]
         if chunk and not chunk.isspace():
@@ -573,7 +468,6 @@ def build_assistant_message(
     reasoning_content: str | None = None,
     thinking_blocks: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Build a provider-safe assistant message with optional reasoning fields."""
     msg: dict[str, Any] = {"role": "assistant", "content": content or ""}
     if tool_calls:
         msg["tool_calls"] = tool_calls
@@ -631,7 +525,6 @@ def estimate_prompt_tokens(
 
 
 def estimate_message_tokens(message: dict[str, Any]) -> int:
-    """Estimate prompt tokens contributed by one persisted message."""
     content = message.get("content")
     parts: list[str] = []
     if isinstance(content, str):
@@ -673,7 +566,6 @@ def estimate_prompt_tokens_chain(
     *,
     prefix: PromptPrefix | None = None,
 ) -> tuple[int, str]:
-    """Prefer the provider's counter; otherwise count locally with tiktoken."""
     provider_counter = getattr(provider, "estimate_prompt_tokens", None)
     if callable(provider_counter):
         with suppress(Exception):
@@ -684,7 +576,6 @@ def estimate_prompt_tokens_chain(
 
 
 def sync_workspace_templates(workspace: Path, silent: bool = False) -> list[str]:
-    """Sync bundled templates to workspace. Creates missing files without overwriting user files."""
     from importlib.resources import files as pkg_files
 
     try:
@@ -729,7 +620,6 @@ def sync_workspace_templates(workspace: Path, silent: bool = False) -> list[str]
 
 
 def load_bundled_template(template_name: str) -> str | None:
-    """Read a bundled template file from the nanobot package."""
     from importlib.resources import files as pkg_files
 
     with suppress(Exception):

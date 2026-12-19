@@ -63,7 +63,6 @@ def feed(tmp_path, handler, *, platform=PLATFORM, python="3.11.4"):
 
 @pytest.mark.asyncio
 async def test_catalogue_history_etag_cache_and_rollback_protection(tmp_path):
-    # 1. New catalogue generation cannot rewrite observed release history across channels & mutation kinds
     for channel in ("stable", "preview"):
         for change in ("older", "changed_bytes", "reinstate", "removed_pointer"):
             case_dir = tmp_path / f"hist_{channel}_{change}"
@@ -94,7 +93,6 @@ async def test_catalogue_history_etag_cache_and_rollback_protection(tmp_path):
                 selected = old.model_copy(update={"generation": 2, channel: newer})
                 assert getattr(await client.catalogue(), channel) == newer
 
-    # 2. Cache survives new process ETag 304 and rejects rollback, equivocation, or 503
     cache_dir = tmp_path / "etag_cache"
     cache_dir.mkdir()
     pointer, _, _ = preview()
@@ -122,7 +120,6 @@ async def test_catalogue_history_etag_cache_and_rollback_protection(tmp_path):
 
 @pytest.mark.asyncio
 async def test_stable_selection_revalidation_and_metadata_validation(tmp_path):
-    # 1. Stable selects and revalidates exact target, not new latest
     exact_dir = tmp_path / "exact"
     exact_dir.mkdir()
     requests = []
@@ -139,7 +136,6 @@ async def test_stable_selection_revalidation_and_metadata_validation(tmp_path):
         await client.revalidate(target)
     assert requests == [f"{PYPI_URL}/json", f"{PYPI_URL}/0.3.5/json"]
 
-    # 2. Bad stable metadata never becomes an offer
     for change in ("partial", "duplicate", "yanked", "prerelease", "other_host", "other_name"):
         case_dir = tmp_path / f"bad_{change}"
         case_dir.mkdir()
@@ -161,7 +157,6 @@ async def test_stable_selection_revalidation_and_metadata_validation(tmp_path):
             with pytest.raises((ReleaseFeedError, ValueError)):
                 await client.latest("stable")
 
-    # 3. Unsupported runtime has no source-build fallback
     for idx, (platform, python) in enumerate([("win_arm64", "3.11.4"), (PLATFORM, "3.10.0")]):
         case_dir = tmp_path / f"unsupported_{idx}"
         case_dir.mkdir()
@@ -174,7 +169,6 @@ async def test_stable_selection_revalidation_and_metadata_validation(tmp_path):
 
 @pytest.mark.asyncio
 async def test_preview_pinning_withdrawal_and_failure_isolation(tmp_path):
-    # 1. Changed day feed does not alter already-approved preview, but withdrawal blocks revalidation
     pin_dir = tmp_path / "pin"
     pin_dir.mkdir()
     selected, manifest, _ = preview()
@@ -198,7 +192,6 @@ async def test_preview_pinning_withdrawal_and_failure_isolation(tmp_path):
         with pytest.raises(ReleaseFeedError, match="withdrawn"):
             await client.revalidate(target)
 
-    # 2. Preview failure never falls back to checkout or PyPI
     absent_dir = tmp_path / "absent"
     absent_dir.mkdir()
     requests = []
@@ -212,7 +205,6 @@ async def test_preview_pinning_withdrawal_and_failure_isolation(tmp_path):
             await client.latest("preview")
     assert requests == [CATALOGUE_URL]
 
-    # 3. Corrupt manifest cannot select a different build
     corrupt_dir = tmp_path / "corrupt"
     corrupt_dir.mkdir()
     pointer, manifest2, _ = preview()
@@ -226,7 +218,6 @@ async def test_preview_pinning_withdrawal_and_failure_isolation(tmp_path):
 
 @pytest.mark.asyncio
 async def test_download_verification_redirects_yank_and_cleanup(tmp_path):
-    # 1. Untrusted redirect and oversized metadata rejected
     sec_dir = tmp_path / "sec"
     sec_dir.mkdir()
     requests = []
@@ -243,7 +234,6 @@ async def test_download_verification_redirects_yank_and_cleanup(tmp_path):
         with pytest.raises(ReleaseFeedError, match="size limit"):
             await client.catalogue()
 
-    # 2. Stages actual wheel across trusted redirect and reuses only verified bytes
     stage_dir = tmp_path / "stage"
     stage_dir.mkdir()
     data = wheel_bytes("0.3.5")
@@ -266,7 +256,6 @@ async def test_download_verification_redirects_yank_and_cleanup(tmp_path):
             await client.download(target, wheel.parent)
         assert wheel.read_bytes() != data
 
-    # 3. Download redirect does not inherit metadata host allowlist
     allow_dir = tmp_path / "allow"
     allow_dir.mkdir()
     allow_requests = []
@@ -284,7 +273,6 @@ async def test_download_verification_redirects_yank_and_cleanup(tmp_path):
     assert not any("raw.githubusercontent.com" in url for url in allow_requests)
     assert list((allow_dir / "staging").iterdir()) == []
 
-    # 4. Download size mismatch cleans partial file and never publishes bad wheel
     partial_dir = tmp_path / "partial"
     partial_dir.mkdir()
 
@@ -298,7 +286,6 @@ async def test_download_verification_redirects_yank_and_cleanup(tmp_path):
             await client.download(target, partial_dir / "staging")
     assert list((partial_dir / "staging").iterdir()) == []
 
-    # 5. PyPI yank after confirmation blocks download without creating staging dir
     yank_dir = tmp_path / "yank"
     yank_dir.mkdir()
     metadata = pypi()

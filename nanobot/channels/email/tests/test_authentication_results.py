@@ -14,7 +14,6 @@ _PASS = "mx.receiver.example; spf=pass smtp.mailfrom=alice@example.com; dkim=pas
 
 
 def _channel(monkeypatch, headers: list[str], *, extra_headers: bytes = b"", **config):
-    # Insert wire bytes directly: EmailMessage may otherwise refold/decode them.
     raw = b"".join(b"Authentication-Results: " + value.encode() + b"\r\n" for value in headers)
     raw += extra_headers + _make_raw_email()
     fake = _make_fake_imap(raw, uid=b"1")

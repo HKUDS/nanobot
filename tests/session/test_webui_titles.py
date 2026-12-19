@@ -134,7 +134,6 @@ async def test_background_webui_subagent_can_rename_and_notifies_parent_subagent
         assert await set_webui_title(sessions=sessions, bus=bus, context=context, title="Beijing weather")
         header = await sessions.state.read_header(child_key)
         assert header is not None and header.metadata["title"] == "Beijing weather"
-        # Private child notifies parent's subagents dock without broadcasting a public metadata update.
         assert bus.outbound_size == 1
         notice = await bus.consume_outbound()
         assert (notice.channel, notice.chat_id) == ("websocket", "parent-1")

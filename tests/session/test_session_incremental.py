@@ -280,7 +280,6 @@ async def test_cold_turn_and_second_compaction_keep_compressed_prefix_untouched(
     manager.save(seeded)
     original_preview = manager.list_sessions()[0]["preview"]
 
-    # Compress archived blobs and ensure cold replay never inflates archived rows.
     cutoff = (datetime.now() + timedelta(minutes=1)).isoformat()
     manager._store.set_archived([key], True)
     assert manager._store.compress_archived(key, cutoff)
@@ -308,26 +307,22 @@ async def test_cold_turn_and_second_compaction_keep_compressed_prefix_untouched(
             assert state.peek_header(key) is not None
             assert state.peek_header(key).last_archived == 40
 
-            # In-process metadata, checkpoint, followup, and delivery compose cleanly.
             await state.update_metadata(key, {"title": "retained"})
             draft.add_message("user", "next q")
             await state.prepare_input(draft)
             await state.checkpoint_view(draft, {"phase": "model_input"})
             await state.record_delivery(key, "proactive note", {}, expected_generation=draft.generation)
 
-            # Even after cache eviction with no external writes, next turn draft commits cleanly.
             draft2 = await state.read_replay(key)
             assert draft2 is not None
             reopened.state.forget_transient(key)
             draft2.add_message("assistant", "next a")
             await state.finish_turn(draft2)
 
-            # Second compaction advances last_archived without reading archived prefix.
             await state.commit_summary(draft2, "Summary 2", archive_end=draft2.total_message_count)
             with pytest.raises(SessionConflictError):
                 await state.commit_summary(draft2, "obsolete summary", archive_end=draft2.total_message_count)
 
-        # Archived rows 0..39 were never inflated during replay/save/delivery/compaction.
         assert not any("old " in text for text in inflated)
 
         stored = reopened.read_session_snapshot(key)
@@ -412,7 +407,6 @@ async def test_open_replay_turn_merges_deliveries_without_a_revision_limit(tmp_p
         assert turn.provider_state is None
         assert [m["content"] for m in turn.messages[1:]] == [*map(str, range(65)), "turn reply"]
 
-        # The next turn has seen the deliveries and can start a new continuation.
         fresh = await state.get_replay(seed.key)
         fresh.provider_state = continuation
         fresh.metadata["_last_usage"] = {"input_tokens": 300}

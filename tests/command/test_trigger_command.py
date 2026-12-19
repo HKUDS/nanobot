@@ -102,7 +102,7 @@ async def test_trigger_create_storage_failure_returns_actionable_reply(tmp_path:
     router = CommandRouter()
     register_builtin_commands(router)
     store = LocalTriggerStore(tmp_path)
-    store.root.touch()  # The trigger directory cannot be created.
+    store.root.touch()
     msg = InboundMessage(
         channel="websocket", sender_id="user", chat_id="chat-1", content="/trigger Review",
         metadata={"webui": True, INBOUND_META_TRIGGER_CONTROL: True},

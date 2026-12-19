@@ -1,11 +1,3 @@
-"""Model-message governance and compaction for agent runner requests.
-
-This module owns model-facing message shaping, request pressure, H/delta
-compaction state, and tool-result content normalization. It may return copied
-messages or persisted-result placeholders, but it must not mutate an existing
-session history list in place.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -76,8 +68,6 @@ SummaryTranscriptBuilder = Callable[[str], list[dict[str, Any]]]
 
 @dataclass(frozen=True, slots=True)
 class MeasuredArchivePrefix:
-    """One independent request, excluding the assistant's reply."""
-
     provider: LLMProvider
     model: str
     messages: list[dict[str, Any]]
@@ -91,7 +81,6 @@ class MeasuredArchivePrefix:
         )
 
     def digest(self, runtime: LLMRuntime) -> str:
-        # Delivery metadata is not part of the provider input.
         request = (
             type(self.provider).__qualname__, self.model, runtime.model_preset, runtime.snapshot_signature,
             self.tools, [{k: v for k, v in m.items() if k != "_meta"} for m in self.messages],
@@ -102,7 +91,7 @@ class MeasuredArchivePrefix:
 @dataclass(frozen=True, slots=True)
 class HistorySummary:
     text: str
-    retained: int = 0  # Unmerged rows left at the end of the supplied history.
+    retained: int = 0
     scale: float = 1.0
 
 
@@ -124,7 +113,6 @@ ProviderCompactionConsolidator = Callable[
     Awaitable[str | None],
 ]
 
-# read_file has its own bound; exempt it to avoid persist->read->persist loops.
 TOOL_RESULT_OFFLOAD_EXEMPT_TOOLS = frozenset({"read_file"})
 BACKFILL_CONTENT = "[Tool result unavailable — call was interrupted or lost]"
 PLACEHOLDER_TEXTS = frozenset({
@@ -135,8 +123,6 @@ _PreparationResult = TypeVar("_PreparationResult")
 
 
 class ContextWindowExceededError(RuntimeError):
-    """Raised before a request that exceeds its local context budget."""
-
     def __init__(
         self,
         *,
@@ -180,12 +166,6 @@ def _split_runtime_context(
 
 
 def _tool_call_name_is_valid(tool_call: Any) -> bool:
-    """Whether a persisted OpenAI-style tool_call carries a usable name.
-
-    Mirrors ``ToolCallRequest.has_valid_name`` for the dict shape stored in
-    message history: a degenerate call with ``name=None`` / ``""`` cannot be
-    executed and is rejected by upstream APIs if replayed.
-    """
     if not isinstance(tool_call, dict):
         return False
     tool_call_data = cast(dict[str, Any], tool_call)
@@ -209,8 +189,6 @@ class ContextGovernanceConfig:
 
 @dataclass(slots=True)
 class ContextCompactionState:
-    """Track accepted provider input H separately from the unsent delta."""
-
     raw_messages: list[dict[str, Any]]
     accepted_messages: list[dict[str, Any]]
     raw_accepted_boundary: int
@@ -229,7 +207,6 @@ class ContextCompactionState:
         consolidate_history: HistoryConsolidator,
         consolidate_provider_compaction: ProviderCompactionConsolidator | None,
     ) -> tuple[list[dict[str, Any]], ContextCompactionState]:
-        """Build the raw transcript and its initial H/delta boundary."""
         messages = list(transcript_builder(transcript_input))
         recovered = transcript_input.recovered_batch
         accepted_history_boundary = recovered.transcript_boundary if recovered else 1 + len(transcript_input.history)
@@ -273,7 +250,6 @@ class ContextCompactionState:
         consolidate_history: HistoryConsolidator,
         consolidate_provider_compaction: ProviderCompactionConsolidator | None,
     ) -> ContextCompactionState:
-        """Create compaction state for a standalone runner transcript."""
         return cls(
             raw_messages=messages,
             accepted_messages=deepcopy(messages),
@@ -311,19 +287,15 @@ class ContextCompactionState:
         self,
         raw_messages: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        # Preparation reads these rows and detaches the provider-facing copy.
         return self.accepted_messages + raw_messages[self.raw_accepted_boundary:]
 
     def accept_request(self, snapshot: list[dict[str, Any]], *, raw_boundary: int) -> None:
-        """Keep the detached request snapshot and its position in the raw transcript."""
         self.accepted_messages = snapshot
         self.raw_accepted_boundary = raw_boundary
 
 
 @dataclass(slots=True)
 class ModelRequestState:
-    """Context state shared by every provider request in one runner turn."""
-
     config: ContextGovernanceConfig
     conversation: ProviderConversationStateController
     compaction: ContextCompactionState
@@ -338,9 +310,7 @@ class ModelRequestState:
     request_run_id: str = field(default_factory=lambda: uuid4().hex)
     request_sequence: int = 0
     request_usage: LLMUsage | None = None
-    # Current response targets, shared by requests that recover the same answer.
     response_input_ids: tuple[str, ...] = ()
-    # Reported usage per runner round; recovery requests update the same slot.
     recent_round_usages: list[LLMUsage | None] = field(default_factory=list)
 
     def measured_prefix(self) -> MeasuredArchivePrefix | None:
@@ -366,8 +336,6 @@ class ModelRequestState:
 
 
 class ContextGovernor:
-    """Own model-request context while preserving persisted history."""
-
     def __init__(self) -> None:
         self._preparation_slots = asyncio.Semaphore(1)
         self._preparation_jobs: set[Awaitable[object]] = set()
@@ -376,7 +344,6 @@ class ContextGovernor:
         self, operation: Callable[_PreparationArgs, _PreparationResult],
         *args: _PreparationArgs.args, **kwargs: _PreparationArgs.kwargs,
     ) -> _PreparationResult:
-        """Run read-only prompt preparation with one physical job at a time."""
         await self._preparation_slots.acquire()
         context = copy_context()
 
@@ -397,7 +364,6 @@ class ContextGovernor:
                 done.exception()
 
         future.add_done_callback(finished)
-        # The caller can stop immediately; its worker holds the slot until it exits.
         return await asyncio.shield(future)
 
     @staticmethod
@@ -421,7 +387,6 @@ class ContextGovernor:
         cls,
         messages: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        """Merge compatible consecutive inputs only in the model-facing copy."""
         prepared: list[dict[str, Any]] = []
         for source in messages:
             injection = deepcopy(source)
@@ -467,8 +432,6 @@ class ContextGovernor:
                 continue
             prepared.append(injection)
 
-        # Keep every raw result separate for history. The inbox already verified
-        # the destination; give the model a single numbered request for the batch.
         projected: list[dict[str, Any]] = []
         for scheduled, rows in groupby(prepared, cls._is_scheduled_result):
             if not scheduled:
@@ -488,7 +451,6 @@ class ContextGovernor:
         config: ContextGovernanceConfig,
         messages: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        """Build the normalized model-facing copy of a raw transcript."""
         governed = self.prepare_for_model(config, messages)
         return self.merge_adjacent_users(governed)
 
@@ -511,7 +473,6 @@ class ContextGovernor:
         tool_definitions: list[dict[str, Any]] | None,
         token_scale: float = 1.0,
     ) -> list[dict[str, Any]]:
-        """Validate an exact model request without dropping any messages."""
         if not config.context_window_tokens:
             return messages
         budget = self.input_budget(config)
@@ -574,8 +535,6 @@ class ContextGovernor:
                 index = next(candidates, None)
                 if index is None:
                     raise
-                # Only unread results can change. Record the same text for replay,
-                # so a later turn does not restore content the model never received.
                 replacements[prepared[index]["tool_call_id"]] = notice
                 prepared[index] = {**prepared[index], "content": notice}
 
@@ -590,7 +549,6 @@ class ContextGovernor:
         tool_definitions: list[dict[str, Any]] | None,
         request_context_tokens: int | None = None,
     ) -> tuple[int, str] | None:
-        """Return the authoritative measurement when a request is pressured."""
         if not config.context_window_tokens:
             return None
         budget = self.input_budget(config)
@@ -632,11 +590,8 @@ class ContextGovernor:
         *,
         current_request_boundary: int | None,
     ) -> None:
-        """Materialize the exact input replaced by provider-native compaction."""
         compaction = state.compaction
         if response.provider_compaction_applied:
-            # Native compaction can omit results while the local transcript keeps
-            # their full text. They no longer prove what the model can read.
             replaced_messages = (
                 compaction.accepted_messages
                 if response.provider_compaction_scope == "prior_context"
@@ -685,7 +640,6 @@ class ContextGovernor:
         await state.commit_summary(summary, transcript_boundary)
 
     def _archive_rows(self, state: ModelRequestState) -> tuple[list[dict[str, Any]], list[int]]:
-        """Restore user boundaries only if they reproduce the accepted provider input."""
         compaction = state.compaction
         accepted = self.prepare_messages_for_model(state.config, compaction.accepted_messages)
         checkpoint = compaction.summary_checkpoint
@@ -696,7 +650,6 @@ class ContextGovernor:
         rows = self.prepare_for_model(state.config, [
             dict(row, _source_index=i) for i, row in enumerate(compaction.raw_messages[start:end], start)
         ])
-        # Normalization drops placeholders and inserts missing tool results.
         positions = [row.pop("_source_index", -1) for row in rows]
         merged = self.merge_adjacent_users(rows)
         if merged and accepted[-len(merged):] == merged:
@@ -721,11 +674,8 @@ class ContextGovernor:
         try:
             delta_messages = await self.prepare_in_background(deepcopy, pending)
             rows, positions = await self.prepare_in_background(self._archive_rows, state)
-            # A previous checkpoint may already cover everything before the
-            # recovered batch. Its system prefix alone needs no archive call.
             summary = (compaction.recovered_prefix_summary if compaction.raw_accepted_boundary == 1 else None)
             summary = summary or await compaction.consolidate_history(rows, state.measured_prefix())
-            # The retry question comes *after* the recovered call/result pair.
             needs_opener = compaction.recovered_batch is not None and delta_messages and delta_messages[0].get("tool_calls")
             while summary:
                 if isinstance(summary, str):
@@ -747,7 +697,6 @@ class ContextGovernor:
                 except ContextWindowExceededError:
                     if not summary.retained:
                         raise
-                    # Only accepted messages belong in the next summary, never the pending input.
                     summary = await compaction.consolidate_history(replay, summary)
             else:
                 raise ContextWindowExceededError(
@@ -762,7 +711,6 @@ class ContextGovernor:
                     raise ValueError("Cannot map the retained history to the original transcript")
                 boundary = positions[-summary.retained]
 
-            # A failed fallback must leave the transcript intact for the next candidate.
             async def commit() -> None:
                 for message in compaction.raw_messages[compaction.raw_accepted_boundary:]:
                     if message.get("role") == "tool" and message.get("tool_call_id") in replacements:
@@ -808,7 +756,6 @@ class ContextGovernor:
         tool_definitions: list[dict[str, Any]] | None,
         transcript: list[dict[str, Any]] | None = None,
     ) -> tuple[list[dict[str, Any]], ProviderCallContext | None]:
-        """Prepare or compact and record the exact provider payload."""
         prepared = await self.prepare_in_background(
             self.prepare_messages_for_model, state.config, messages,
         )
@@ -865,8 +812,6 @@ class ContextGovernor:
                 and provider_context.conversation_state is not None
                 and state.config.provider.supports_pre_request_compaction(state.config.model) is True
             ):
-                # Keep the resumable state until its owner has compacted it. Inline
-                # server compaction alone cannot make an oversized request safe.
                 provider_context = replace(provider_context, compaction_input_budget=input_budget)
                 logger.info(
                     "Request requires provider pre-request compaction for {}: tokens={} budget={} via {}",
@@ -902,8 +847,6 @@ class ContextGovernor:
                 provider_context or ProviderCallContext(), events=state.events, prepare_fallback=prepare_fallback,
             )
         state.request_is_resumed = provider_context is not None and provider_context.conversation_state is not None
-        # Prior snapshots are already detached from model and hook mutations.
-        # Compaction rewrites the prefix, so always snapshot its result in full.
         prefix = state.messages if (
             usage_prefixes_messages and pressure is None and state.messages is not None
             and len(messages) >= len(state.messages)
@@ -964,7 +907,6 @@ class ContextGovernor:
         if not isinstance(result, list):
             return result
 
-        # Validate the whole list before writing any block.
         result = cast(list[object], result)
         blocks: list[dict[str, Any]] = []
         for raw_block in result:
@@ -976,7 +918,6 @@ class ContextGovernor:
             if block["type"] == "text" and not isinstance(block.get("text"), str):
                 return result
             blocks.append(block)
-        # Image redaction must not change how neighboring text is normalized.
         return [
             {**block, "text": normalize_text(block["text"], f"{tool_call_id}_text_{index}")}
             if block["type"] == "text" else block
@@ -987,16 +928,6 @@ class ContextGovernor:
     def strip_placeholder_assistant_messages(
         messages: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        """Remove assistant messages that are compaction placeholders.
-
-        Messages like ``[Previous assistant message omitted.]`` carry no useful
-        context for the model and can cause it to repeatedly attempt tool calls
-        that previously failed, producing malformed responses in a loop.
-        Consecutive same-role messages that result from removal are handled
-        downstream by the provider's merge-consecutive logic. Only the
-        model-facing copy is repaired; the persisted transcript is untouched
-        (a copy is returned, or the same list object when nothing changes).
-        """
         updated: list[dict[str, Any]] | None = None
         for idx, msg in enumerate(messages):
             if msg.get("role") != "assistant":
@@ -1025,18 +956,6 @@ class ContextGovernor:
     def strip_malformed_tool_calls(
         messages: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        """Drop persisted assistant tool_calls whose name is missing/non-string.
-
-        A degenerate tool call (``name=None`` or ``""``) that slipped into the
-        saved history before this guard existed gets replayed on every turn and
-        makes upstream APIs reject the whole request
-        (``messages.content.N.tool_use.name: Input should be a valid string``),
-        permanently wedging the session. Removing the bad call here lets the
-        existing orphan-result cleanup drop its now-dangling tool result, so a
-        polluted session self-heals on its next turn. The persisted transcript
-        is left untouched; only the model-facing copy is repaired (a copy is
-        returned, or the same list object when nothing changes).
-        """
         updated: list[dict[str, Any]] | None = None
         for idx, msg in enumerate(messages):
             if msg.get("role") != "assistant":
@@ -1065,8 +984,6 @@ class ContextGovernor:
                 repaired["tool_calls"] = kept
             else:
                 repaired.pop("tool_calls", None)
-            # An assistant turn with neither content nor any valid tool call is
-            # itself invalid upstream; drop it entirely in that case.
             has_content = bool(repaired.get("content"))
             if not kept and not has_content:
                 continue
@@ -1080,7 +997,6 @@ class ContextGovernor:
     def drop_orphan_tool_results(
         messages: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        """Drop invalid tool results before history is sent back to providers."""
         declared: set[str] = set()
         fulfilled: set[str] = set()
         updated: list[dict[str, Any]] | None = None
@@ -1111,7 +1027,6 @@ class ContextGovernor:
     def backfill_missing_tool_results(
         messages: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        """Insert synthetic error results for assistant tool_calls with missing tool outputs."""
         declared: list[tuple[int, str, str]] = []
         fulfilled: set[str] = set()
         for idx, msg in enumerate(messages):

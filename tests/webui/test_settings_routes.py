@@ -88,7 +88,6 @@ async def _mutate(
 async def test_privileged_system_mutations_enforce_websocket_permission_and_serialization(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. Sandbox check is WebSocket-only and serialized while an active probe runs.
     sandbox_dir = tmp_path / "sandbox"
     sandbox_dir.mkdir()
     sandbox_path = "/api/settings/sandbox/check"
@@ -113,7 +112,6 @@ async def test_privileged_system_mutations_enforce_websocket_permission_and_seri
         assert (await first).status_code == 200
         assert (await _mutate(router, _mutation_request(sandbox_path, {}))).status_code == 200
 
-    # 2. Nanobot update requires WebSocket, local permission, valid id, and non-native surface.
     update_dir = tmp_path / "update"
     update_dir.mkdir()
     router = _router(config_path=update_dir / "config.json")
@@ -127,7 +125,6 @@ async def test_privileged_system_mutations_enforce_websocket_permission_and_seri
         router._runtime_surface = "native"
         assert (await _mutate(router, _mutation_request(update_path, {}))).status_code == 409
 
-    # 3. HTTP GET on a mutation route returns 405 with explicit WebSocket error.
     mutation_path = "/api/settings/provider/update"
     get_request = SimpleNamespace(
         path=f"{mutation_path}?provider=openrouter&api_key=must-not-run",
@@ -147,7 +144,6 @@ async def test_provider_oauth_lifecycle_retains_admission_and_reads_completion_p
 ) -> None:
     import nanobot.providers.openai_codex_oauth as oauth
 
-    # 1. Provider login keeps maintenance busy until worker exits across cancel/logout/shutdown.
     for finish in ("cancel", "logout", "shutdown"):
         case_dir = tmp_path / f"login_{finish}"
         case_dir.mkdir()
@@ -203,7 +199,6 @@ async def test_provider_oauth_lifecycle_retains_admission_and_reads_completion_p
             with router.bus.admission.pause_if_idle(lambda: False):
                 pass
 
-    # 2. Failed codex login start still owns late background worker until close.
     codex_dir = tmp_path / "codex_failed"
     codex_dir.mkdir()
     router = _router(config_path=codex_dir / "config.json")
@@ -235,7 +230,6 @@ async def test_provider_oauth_lifecycle_retains_admission_and_reads_completion_p
         with router.bus.admission.pause_if_idle(lambda: False):
             pass
 
-    # 3. OAuth completion forwards WebSocket payload for each provider format.
     for provider, authorization_response in (
         ("xai_grok", "secret"),
         ("openai_codex", "http://localhost:1455/auth/callback?code=secret&state=test"),
@@ -286,7 +280,6 @@ async def test_provider_oauth_lifecycle_retains_admission_and_reads_completion_p
 async def test_channel_connector_lifecycle_blocks_maintenance_until_confirmed_cleanup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. Close releases idle channel connectors.
     router = _router()
     closed = False
 
@@ -305,7 +298,6 @@ async def test_channel_connector_lifecycle_blocks_maintenance_until_confirmed_cl
     assert closed is True
     assert router._system._channel_connectors == {}
 
-    # 2. Channel setup blocks maintenance until confirmed cleanup (both normal and failing close).
     for close_fails in (False, True):
         case_dir = tmp_path / f"connector_{close_fails}"
         case_dir.mkdir()
@@ -356,7 +348,6 @@ async def test_channel_connector_lifecycle_blocks_maintenance_until_confirmed_cl
             with router.bus.admission.pause_if_idle(lambda: False):
                 pass
 
-    # 3. Legacy connector without pending-work tracking can connect but never claims idle.
     legacy_dir = tmp_path / "legacy_connector"
     legacy_dir.mkdir()
     legacy_connector = SimpleNamespace(handle=AsyncMock(return_value={"status": "pending"}))
@@ -379,7 +370,6 @@ async def test_mcp_oauth_flow_callback_completion_proxy_flag_and_shutdown(
 ) -> None:
     from nanobot.config.loader import load_config
 
-    # 1. Settings shutdown joins browser authorization and releases admission only after cleanup.
     shutdown_dir = tmp_path / "oauth_shutdown"
     shutdown_dir.mkdir()
     oauth_cfg = MCPServerConfig(type="streamableHttp", auth="oauth", url="https://mcp.example/mcp")
@@ -421,7 +411,6 @@ async def test_mcp_oauth_flow_callback_completion_proxy_flag_and_shutdown(
         with router.bus.admission.pause_if_idle(lambda: False):
             pass
 
-    # 2. Start uses gateway callback URI and sanitizes upstream errors.
     xmind_cfg = SimpleNamespace(type="streamableHttp", auth="oauth", url="https://app.xmind.com/api/mcp")
     network = SimpleNamespace(proxy="http://shared.example:8080")
     with monkeypatch.context() as mp:
@@ -458,7 +447,6 @@ async def test_mcp_oauth_flow_callback_completion_proxy_flag_and_shutdown(
         assert failed_response.status_code == 500
         assert failed_response.message == "MCP OAuth start failed"
 
-    # 3. Callback is state-authenticated (no bearer token required) and returns close page without leaking code.
     cb_router = _router(authorized=False)
     submit_cb = MagicMock(return_value="xmind")
     cb_router._mcp_oauth = SimpleNamespace(submit_callback=submit_cb)
@@ -478,7 +466,6 @@ async def test_mcp_oauth_flow_callback_completion_proxy_flag_and_shutdown(
     assert b"oauth-code" not in cb_response.body
     submit_cb.assert_called_once_with(state="state-123", code="oauth-code", error=None)
 
-    # 4. Manual completion reads WebSocket payload without leaking callback code.
     callback_url = "http://127.0.0.1:8765/auth/mcp/callback?code=oauth-code&state=state-123"
     manual_router = _router()
     submit_url = MagicMock(
@@ -501,7 +488,6 @@ async def test_mcp_oauth_flow_callback_completion_proxy_flag_and_shutdown(
     assert "oauth-code" not in json.dumps(manual_response.result)
     submit_url.assert_called_once_with(flow_id="flow-123", callback_url=callback_url)
 
-    # 5. First MCP OAuth request persists proxy flag before starting flow.
     proxy_dir = tmp_path / "oauth_first_proxy"
     proxy_dir.mkdir()
     config_path = proxy_dir / "config.json"
@@ -540,7 +526,6 @@ async def test_mcp_list_reload_and_proxy_validation(
     from nanobot.config.loader import load_config, save_config
     from nanobot.config.schema import Config
 
-    # 1. MCP list serializes local runtime failure snapshot once.
     list_dir = tmp_path / "mcp_list"
     list_dir.mkdir()
     config_path = list_dir / "config.json"
@@ -572,7 +557,6 @@ async def test_mcp_list_reload_and_proxy_validation(
     assert b'"runtime_status": "failed"' in response.body
     assert snapshot_calls == 1
 
-    # 2. MCP reload callback is bounded by timeout.
     started = asyncio.Event()
 
     async def reload_mcp() -> dict[str, object]:
@@ -590,7 +574,6 @@ async def test_mcp_list_reload_and_proxy_validation(
             "requires_restart": True,
         }
 
-    # 3. MCP proxy mutation requires wired runtime and resolvable target headers.
     proxy_dir = tmp_path / "mcp_proxy_guard"
     proxy_dir.mkdir()
     proxy_config_path = proxy_dir / "config.json"
@@ -746,7 +729,6 @@ async def test_read_queries_offload_from_event_loop_and_support_caching(
 ) -> None:
     calling_thread = threading.get_ident()
 
-    # 1. Usage query runs off the event loop.
     usage_threads: list[int] = []
     with monkeypatch.context() as mp:
         def usage_payload(**_kwargs):
@@ -763,7 +745,6 @@ async def test_read_queries_offload_from_event_loop_and_support_caching(
         assert json.loads(resp.body) == {"days": []}
         assert usage_threads and usage_threads[0] != calling_thread
 
-    # 2. Full settings query runs off the event loop.
     settings_threads: list[int] = []
     router = _router()
     with monkeypatch.context() as mp:
@@ -777,7 +758,6 @@ async def test_read_queries_offload_from_event_loop_and_support_caching(
         assert resp is not None and resp.status_code == 200
         assert settings_threads and settings_threads[0] != calling_thread
 
-    # 3. Usage query supports lazy details, gzip compression, ETag/304, validation, and auth.
     calls: list[bool] = []
     payload = {"days": [{"date": "2026-06-03", "total_tokens": 12}] * 100, "revision": "overview"}
     with monkeypatch.context() as mp:
@@ -852,7 +832,6 @@ async def test_automatic_model_api_read_resolves_drafts_without_saving_or_probin
 async def test_config_and_provider_mutations_refresh_live_runtime_and_guard_schema(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. Runtime config mutation routes forward payloads and refresh live runtime.
     routes = (
         ("/api/settings/update", "update_agent_settings", {"model_preset": "Codex"}),
         ("/api/settings/model-configurations/create", "create_model_configuration", {"name": "Codex", "model": "openai-codex/gpt-5.6"}),
@@ -882,7 +861,6 @@ async def test_config_and_provider_mutations_refresh_live_runtime_and_guard_sche
             assert captured["query"] == MutationParams(payload)
             refresh_runtime_config.assert_called_once_with()
 
-    # 2. Model update route forwards session rename dependency and refreshes runtime.
     rename_model_preset = MagicMock(return_value=2)
     refresh_runtime_config = MagicMock()
     captured_update: dict[str, object] = {}
@@ -904,7 +882,6 @@ async def test_config_and_provider_mutations_refresh_live_runtime_and_guard_sche
         }
         refresh_runtime_config.assert_called_once_with()
 
-    # 3. Older client payload does not partially update provider settings.
     case_dir = tmp_path / "older_client"
     case_dir.mkdir()
     config_path = case_dir / "config.json"
@@ -928,7 +905,6 @@ async def test_version_check_route_contract_auth_channel_status_and_owner(
 ) -> None:
     from nanobot.webui import settings_system
 
-    # 1. Stable payload when current or when update is available.
     stable_cases = (
         (None, {"updateAvailable": None}),
         (
@@ -957,7 +933,6 @@ async def test_version_check_route_contract_auth_channel_status_and_owner(
             assert response is not None and response.status_code == 200
             assert json.loads(response.body) == expected
 
-    # 2. Auth enforcement and sanitized upstream failures.
     with monkeypatch.context() as mp:
         check = AsyncMock(side_effect=RuntimeError("upstream secret body"))
         mp.setattr("nanobot.webui.settings_routes.check_for_update", check)
@@ -972,7 +947,6 @@ async def test_version_check_route_contract_auth_channel_status_and_owner(
         assert "upstream secret body" not in failed.body.decode()
         check.assert_awaited_once_with()
 
-    # 3. Non-current channel status states return 409 to legacy clients and 200 with no-store to modern clients.
     for state in ("waiting_stable", "withdrawn", "unavailable", "publishing", "unsupported"):
         result = {"updateAvailable": None, "releaseStatus": {
             "channel": "stable", "revision": 2, "currentVersion": "0.3.7.dev42", "state": state,
@@ -988,7 +962,6 @@ async def test_version_check_route_contract_auth_channel_status_and_owner(
             assert json.loads(response.body)["releaseStatus"] == result["releaseStatus"]
             assert response.headers["Cache-Control"] == "no-store"
 
-    # 4. Installation owner is additive, read-only, and failure does not fail releaseStatus.
     with monkeypatch.context() as mp:
         result = {"updateAvailable": None, "releaseStatus": {"state": "current"}}
         mp.setattr("nanobot.webui.settings_routes.check_for_update", AsyncMock(return_value=result))
@@ -1093,7 +1066,6 @@ async def test_restart_tracking_across_runtime_web_image_and_mcp_settings(tmp_pa
 
     runtime_path = "/api/settings/runtime-config/update"
 
-    # 1. Runtime config requires WebSocket, validates keys, persists, and tracks restart.
     case_dir = tmp_path / "runtime_ws"
     case_dir.mkdir()
     config_path = case_dir / "config.json"
@@ -1115,7 +1087,6 @@ async def test_restart_tracking_across_runtime_web_image_and_mcp_settings(tmp_pa
     refreshed = await router.dispatch(None, SimpleNamespace(path="/api/settings", headers=Headers()), "/api/settings")
     assert json.loads(refreshed.body)["restart_required_sections"] == ["runtime"]
 
-    # 2. Runtime settings only save without refreshing or rebinding live runtime.
     norefresh_dir = tmp_path / "runtime_no_refresh"
     norefresh_dir.mkdir()
     refresh = MagicMock()
@@ -1127,7 +1098,6 @@ async def test_restart_tracking_across_runtime_web_image_and_mcp_settings(tmp_pa
     assert response.result["requires_restart"]
     refresh.assert_not_called()
 
-    # 3. Reverting one runtime switch preserves other pending changes; reverting all clears restart.
     revert_dir = tmp_path / "runtime_revert"
     revert_dir.mkdir()
     router = _router(config_path=revert_dir / "config.json")
@@ -1149,7 +1119,6 @@ async def test_restart_tracking_across_runtime_web_image_and_mcp_settings(tmp_pa
     refreshed = await router.dispatch(None, SimpleNamespace(path="/api/settings", headers=Headers()), "/api/settings")
     assert json.loads(refreshed.body)["requires_restart"] is False
 
-    # 4. Reverting web reader clears browser restart while preserving runtime restart.
     web_dir = tmp_path / "web_revert"
     web_dir.mkdir()
     router = _router(config_path=web_dir / "config.json")
@@ -1172,7 +1141,6 @@ async def test_restart_tracking_across_runtime_web_image_and_mcp_settings(tmp_pa
     reverted = await _mutate(router, _mutation_request(runtime_path, {"values": {"gateway.port": original_port}}))
     assert reverted.status_code == 200 and reverted.result["restart_required_sections"] == []
 
-    # 5. Failed image reload retries only on image save and not on unrelated runtime save.
     image_retry_dir = tmp_path / "image_retry"
     image_retry_dir.mkdir()
     reload_image = AsyncMock(side_effect=[{"ok": False}, {"ok": True}])
@@ -1190,7 +1158,6 @@ async def test_restart_tracking_across_runtime_web_image_and_mcp_settings(tmp_pa
     await _mutate(router, image_req)
     assert reload_image.await_count == 2
 
-    # 6. Image switch round-trip clears restart for both initial enabled states.
     for enabled in (False, True):
         img_dir = tmp_path / f"image_roundtrip_{enabled}"
         img_dir.mkdir()
@@ -1211,7 +1178,6 @@ async def test_restart_tracking_across_runtime_web_image_and_mcp_settings(tmp_pa
         assert reverted.result["requires_restart"] is False
         assert reverted.result["restart_required_sections"] == []
 
-    # 7. Restart reasons follow fields across forms and MCP hot-reload recovery.
     cross_dir = tmp_path / "cross_forms"
     cross_dir.mkdir()
     cross_cfg = Config.model_validate({"tools": {"mcpServers": {"demo": {"command": "fixture-not-executed"}}}})
@@ -1300,7 +1266,6 @@ async def test_single_source_route_registries_and_native_json_mutations(tmp_path
         GatewayHTTPHandler,
     )
 
-    # 1. Settings route registry partitions cleanly into read routes vs WebSocket-only mutations.
     assert set(_SETTINGS_READ_ROUTES) | set(_SETTINGS_MUTATION_PATHS) == set(_SETTINGS_ROUTES)
     assert set(_SETTINGS_READ_ROUTES).isdisjoint(_SETTINGS_MUTATION_PATHS)
     assert len(_SETTINGS_WS_ROUTES) == len(_SETTINGS_MUTATION_PATHS)
@@ -1311,7 +1276,6 @@ async def test_single_source_route_registries_and_native_json_mutations(tmp_path
             assert WebUISettingsRouter.is_mutation_path(path) is True
             assert _SETTINGS_WS_ROUTES[route.mutation] is route
 
-    # 2. GatewayHTTPHandler derives HTTP 405 paths from the same mutation registry without duplicates.
     cfg_path = tmp_path / "config.json"
     cfg = Config.model_validate({
         "providers": {"openai": {"apiKey": "sk-test"}},
@@ -1348,7 +1312,6 @@ async def test_single_source_route_registries_and_native_json_mutations(tmp_path
             res = await gateway.http.dispatch_webui_mutation(None, unknown_action, {})
             assert res.status_code == 404, unknown_action
 
-        # 3. Native JSON bool/int/float values round-trip over dispatch_webui_mutation without stringification.
         created = await gateway.http.dispatch_webui_mutation(
             None,
             "settings.model_configuration.create",

@@ -187,7 +187,6 @@ async def test_inline_image_and_attachment_share_a_sized_url_live_and_in_history
 async def test_signed_snapshots_survive_http_pagination_and_restart_without_rewriting_history(history, tmp_path, monkeypatch):
     Image.new("RGB", (18, 5)).save(tmp_path / "diagram.png")
     gateway, channel = _gateway(history, tmp_path, monkeypatch)
-    # A relative image must not switch to a different file when the thread reloads.
     project = tmp_path / "project"
     project.mkdir()
     Image.new("RGB", (3, 2)).save(project / "diagram.png")
@@ -206,7 +205,6 @@ async def test_signed_snapshots_survive_http_pagination_and_restart_without_rewr
     await channel.send_reasoning_delta("snapshots", "thinking", metadata, stream_id="primary")
     await delta(".png)")
 
-    # A second tab attaches before either stream ends. Nothing has been sealed yet.
     await channel.send_delta("elsewhere", "different chat", metadata, stream_id="primary")
     tab = AsyncMock()
     channel._webui_connections.add(tab)
@@ -288,7 +286,6 @@ async def test_signed_snapshots_survive_http_pagination_and_restart_without_rewr
         restarted, _ = _gateway(SimpleNamespace(sessions=restarted_sessions), tmp_path, monkeypatch)
         restarted_pages, replay = await all_pages(restarted)
         assert [page["page"] for page in restarted_pages] == [page["page"] for page in pages]
-        # Only the signed URL should change, in both the partial and final snapshots.
         new_url = check_image(restarted, next(e["text"] for e in replay if e["event"] == "stream_end"))
         assert new_url != signed_url
         assert replay == [

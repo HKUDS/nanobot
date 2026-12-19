@@ -21,7 +21,6 @@ import zipfile
 from email.parser import BytesParser
 from pathlib import Path, PurePosixPath
 
-# Packaging must use the same archive checks as the installed launcher.
 from nanobot.cli.tui_launcher import (
     _verified_release_archive,  # pyright: ignore[reportPrivateUsage]
 )
@@ -35,7 +34,6 @@ def _digest(data: bytes) -> str:
 
 
 def source_files(raw: bytes) -> dict[str, bytes]:
-    """Compare archive contents without extracting any untrusted path to disk."""
     files: dict[str, bytes] = {}
     with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as archive:
         for member in archive:
@@ -69,7 +67,6 @@ def _verify_architecture(binary: bytes, target: str) -> None:
 
 
 def wheel_files(wheel: Path, version: str, *, platform: str = "any") -> tuple[dict[str, bytes], dict[str, int], str]:
-    """Verify identity and every RECORD entry for an intermediate or final wheel."""
     prefix = f"nanobot_ai-{version}"
     if wheel.name != f"{prefix}-py3-none-{platform}.whl":
         kind = "universal wheel" if platform == "any" else "platform wheel"
@@ -105,7 +102,6 @@ def wheel_files(wheel: Path, version: str, *, platform: str = "any") -> tuple[di
 
 
 def release_bundle(tui_dir: Path, target: str, *, root: Path = ROOT) -> dict[str, bytes]:
-    """Validate the archive, architecture and corresponding source once at its owner."""
     asset = f"nanobot-tui-{target}" + (".exe" if target.startswith("win32-") else "")
     archive = tui_dir / f"{asset}.zip"
     raw = archive.read_bytes()
@@ -127,7 +123,6 @@ def release_bundle(tui_dir: Path, target: str, *, root: Path = ROOT) -> dict[str
 
 def build_wheel(wheel: Path, tui_dir: Path, out_dir: Path, target: str, *,
                 root: Path = ROOT) -> Path:
-    """Fail closed on stale sources, damaged archives, or existing output files."""
     version = tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]
     tag = f"py3-none-{PLATFORMS[target]}"
     output = out_dir / f"nanobot_ai-{version}-{tag}.whl"
@@ -163,7 +158,6 @@ def build_wheel(wheel: Path, tui_dir: Path, out_dir: Path, target: str, *,
                 entry.external_attr = (modes.get(name, stat.S_IFREG | 0o644) or 0o100644) << 16
                 entry.compress_type = zipfile.ZIP_DEFLATED
                 result.writestr(entry, content)
-        # Exclusive creation: a second invocation must not replace an accepted candidate.
         output.hardlink_to(candidate)
     return output
 

@@ -94,7 +94,6 @@ async def test_committed_model_failure_continues_with_tool_results_without_resen
         assert any(message.get("role") == "tool" and "saved evidence" in message["content"] for message in requests[-1]["messages"])
         continuation = requests[-1]["messages"][-1]
         assert continuation["_hidden_history"] == {"kind": "internal_continuation"}
-        # The marker is runner bookkeeping, not part of an OpenAI-compatible wire request.
         wire_messages = OpenAICompatProvider._sanitize_messages(
             OpenAICompatProvider(api_key="test"), requests[-1]["messages"], model="test-model",
         )

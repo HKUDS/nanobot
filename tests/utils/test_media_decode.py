@@ -16,7 +16,6 @@ def _data_url(payload: bytes, mime: str = "image/png") -> str:
 
 
 def test_saves_valid_media_types_parameters_and_filenames(tmp_path: Path) -> None:
-    # PNG with correct extension
     png_dir = tmp_path / "png"
     png_dir.mkdir()
     png_res = save_base64_data_url(_data_url(b"fake png"), png_dir)
@@ -25,7 +24,6 @@ def test_saves_valid_media_types_parameters_and_filenames(tmp_path: Path) -> Non
     assert Path(png_res).parent == png_dir
     assert Path(png_res).read_bytes() == b"fake png"
 
-    # MIME parameters
     for i, mime in enumerate(("audio/webm;codecs=opus", "audio/webm;codecs=opus;name=voice.webm")):
         case_dir = tmp_path / f"mime_param_{i}"
         case_dir.mkdir()
@@ -33,7 +31,6 @@ def test_saves_valid_media_types_parameters_and_filenames(tmp_path: Path) -> Non
         assert res is not None and res.endswith(".webm"), mime
         assert Path(res).read_bytes() == b"voice"
 
-    # Common audio/video API-friendly extensions
     for i, (mime, suffix) in enumerate((
         ("audio/webm", ".webm"),
         ("video/webm", ".webm"),
@@ -46,7 +43,6 @@ def test_saves_valid_media_types_parameters_and_filenames(tmp_path: Path) -> Non
         res = save_base64_data_url(_data_url(b"voice", mime=mime), case_dir)
         assert res is not None and res.endswith(suffix), f"{mime} -> {suffix}"
 
-    # Document with safe original name
     doc_dir = tmp_path / "doc"
     doc_dir.mkdir()
     doc_res = save_base64_data_url(
@@ -57,7 +53,6 @@ def test_saves_valid_media_types_parameters_and_filenames(tmp_path: Path) -> Non
     assert doc_res is not None and doc_res.endswith("_quarterly report.pdf")
     assert Path(doc_res).read_bytes() == b"%PDF-1.4"
 
-    # Document with long unicode names (CJK and emoji)
     for tag, stem in (("cjk", "报告" * 40), ("emoji", "📄" * 60)):
         case_dir = tmp_path / f"unicode_{tag}"
         case_dir.mkdir()
@@ -74,7 +69,6 @@ def test_saves_valid_media_types_parameters_and_filenames(tmp_path: Path) -> Non
         assert "\ufffd" not in saved.name
         assert saved.read_bytes() == b"%PDF-1.4"
 
-    # Document filename cannot escape media dir
     esc_dir = tmp_path / "escape"
     esc_dir.mkdir()
     esc_res = save_base64_data_url(
@@ -88,7 +82,6 @@ def test_saves_valid_media_types_parameters_and_filenames(tmp_path: Path) -> Non
     assert esc_saved.suffix == ".pdf"
     assert esc_saved.read_bytes() == b"%PDF-1.4"
 
-    # RFC 2397 case-insensitive base64 marker
     encoded = base64.b64encode(b"hello").decode()
     for i, marker in enumerate(("BASE64", "Base64")):
         case_dir = tmp_path / f"marker_{i}"
@@ -96,7 +89,6 @@ def test_saves_valid_media_types_parameters_and_filenames(tmp_path: Path) -> Non
         res = save_base64_data_url(f"data:text/plain;charset=utf-8;{marker},{encoded}", case_dir)
         assert res is not None and Path(res).read_bytes() == b"hello", marker
 
-    # Unknown MIME falls back to .bin
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     bin_res = save_base64_data_url(_data_url(b"xyz", mime="unknown/type"), bin_dir)

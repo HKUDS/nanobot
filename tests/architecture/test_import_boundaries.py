@@ -9,7 +9,6 @@ from scripts.check_import_boundaries import IMPORT_RULES, Violation, find_violat
 
 
 def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
-    # Runtime owners do not depend on update policy
     for module in (
         "nanobot.agent.loop",
         "nanobot.session.state",
@@ -21,7 +20,6 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
             Violation("update-policy-direction", "nanobot.update_service.UpdateService", 1),
         ], module
 
-    # Updater uses process contracts, not agent or client implementations
     assert find_violations("from nanobot.agent.loop import AgentLoop", "nanobot.update_stop") == [
         Violation("update-domain", "nanobot.agent.loop.AgentLoop", 1),
     ]
@@ -32,7 +30,6 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
         Violation("update-restart-adapter", "nanobot.agent.loop.AgentLoop", 1),
     ]
 
-    # Core rejects adapter imports in all supported spellings
     adapter_spellings = [
         ("import nanobot.webui.metadata", "nanobot.webui.metadata", 1),
         ("from nanobot import webui", "nanobot.webui", 1),
@@ -64,7 +61,6 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
             Violation("core-execution", target, line),
         ], source
 
-    # Core boundary includes TYPE_CHECKING imports
     for source in (
         "from typing import TYPE_CHECKING as TC\nif TC:\n    from nanobot.webui import metadata",
         "import typing as t\nif t.TYPE_CHECKING:\n    from nanobot.webui import metadata",
@@ -73,7 +69,6 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
             Violation("core-execution", "nanobot.webui.metadata", 3),
         ], source
 
-    # Storage, security, routing, and config modules do not depend on adapters
     for module, rule in (
         ("nanobot.session.manager", "session-storage"),
         ("nanobot.session.recovery", "session-storage"),
@@ -123,7 +118,6 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
         Violation("shared-primitives", "nanobot.cli.gateway", 1),
     ]
 
-    # WebSocket transport leaves event and history policy to outbound delivery
     for dependency in (
         "nanobot.bus.outbound_events.ProgressEvent",
         "nanobot.command.router",
@@ -139,7 +133,6 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
         ], dependency
         assert find_violations(src, "nanobot.webui.outbound_delivery") == []
 
-    # Tool configs import shared Base directly
     for source in (
         "from nanobot.config.schema import Base",
         "from ...config.schema import Base as ConfigBase",

@@ -1,11 +1,3 @@
-"""Application-level audio transcription service.
-
-This module owns nanobot's transcription behavior: config resolution,
-legacy channel fallback, upload validation, temporary-file handling, and
-dispatch to provider adapters. It deliberately does not know provider-specific
-HTTP details; those live in ``nanobot.providers.transcription``.
-"""
-
 from __future__ import annotations
 
 import os
@@ -61,8 +53,6 @@ class EffectiveTranscriptionConfig:
 
 
 class TranscriptionIngressError(Exception):
-    """Stable transcription upload error surfaced to WebUI clients."""
-
     def __init__(self, detail: str, **extra: Any):
         super().__init__(detail)
         self.detail = detail
@@ -120,7 +110,6 @@ def _extract_data_url_mime(url: str) -> str | None:
 
 
 def resolve_transcription_config(config: Config) -> EffectiveTranscriptionConfig:
-    """Resolve top-level transcription settings with legacy channel fallback."""
     top = getattr(config, "transcription", None)
     channels = getattr(config, "channels", None)
     provider = (
@@ -153,7 +142,6 @@ async def transcribe_audio_data_url(
     *,
     duration_ms: Any = None,
 ) -> str:
-    """Validate, persist, transcribe, and remove a WebUI audio data URL."""
     if not isinstance(data_url, str) or not data_url:
         raise TranscriptionIngressError("missing_audio")
     if not config.enabled:
@@ -200,7 +188,6 @@ async def transcribe_audio_file(
     file_path: str | Path,
     config: EffectiveTranscriptionConfig,
 ) -> str:
-    """Transcribe *file_path* using the already-resolved transcription config."""
     if not config.enabled or not config.configured:
         return ""
     spec = get_transcription_provider(config.provider)

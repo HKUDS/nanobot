@@ -254,8 +254,6 @@ async def test_same_effective_signature_still_validates_preset_input(configured_
     )
     config.providers.openai_codex.extra_headers = {"X-Route": "fixture"}
     first = resolve(config, resolver, "openai_codex/override")
-    # Connection headers and preset headers merge to the same effective signature,
-    # but Codex does not support a preset-level header override.
     config.model_presets["codex"].extra_headers = {"X-Route": "fixture"}
     with pytest.raises(ValueError, match="extra_headers is not supported"):
         resolve(config, resolver, "openai_codex/override")

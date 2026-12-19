@@ -35,7 +35,6 @@ _CLASSIC_DEPENDENCIES = {
 
 
 def __getattr__(name: str) -> Any:
-    """Preserve patchable classic-agent symbols without loading them for the TUI."""
     dependency = _CLASSIC_DEPENDENCIES.get(name)
     if dependency is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
@@ -255,7 +254,6 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
 
     bus = MessageBus()
 
-    # Preserve existing single-workspace installs, but keep custom workspaces clean.
     if is_default_workspace(runtime_config.workspace_path):
         _migrate_cron_store(runtime_config)
 
@@ -357,7 +355,6 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
                         on_stream_end=renderer.on_end,
                     )
                 except Exception as exc:
-                    # Unlike a bus turn, direct execution can raise before returning a notice.
                     await renderer.close()
                     console.print(turn_failure_notice_text(failure_notice_for_exception(exc)))
                     raise typer.Exit(1) from None
@@ -404,11 +401,8 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
             sys.exit(0)
 
         signal.signal(signal.SIGTERM, _handle_signal)
-        # SIGHUP is not available on Windows
         if hasattr(signal, "SIGHUP"):
             signal.signal(signal.SIGHUP, _handle_signal)
-        # Ignore SIGPIPE to prevent silent process termination when writing to closed pipes
-        # SIGPIPE is not available on Windows
         if hasattr(signal, "SIGPIPE"):
             signal.signal(signal.SIGPIPE, signal.SIG_IGN)
 
@@ -511,8 +505,6 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
                             channel=cli_channel, chat_id=cli_chat_id, sender_id="user",
                             content="/stop", metadata={"_classic_interrupt": True},
                         ))
-                        # A final reply can race the interrupt. Wait for /stop itself
-                        # before accepting input so it cannot cancel the next turn.
                         await stop_done.wait()
                     return interrupts
                 finally:
@@ -524,7 +516,6 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
                 while True:
                     try:
                         cli_terminal._flush_pending_tty_input()
-                        # Stop spinner before user input to avoid prompt_toolkit conflicts
                         if renderer:
                             renderer.stop_for_input()
                         user_input = _sanitize_surrogates(

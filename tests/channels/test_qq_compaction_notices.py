@@ -1,11 +1,3 @@
-"""QQ drops compaction notices it cannot present as one message.
-
-QQ's C2C/group message API has no edit or recall endpoint, so the
-compaction lifecycle would land as two separate permanent messages. The
-channel drops automatic notices by default; ``showCompactionNotices: true``
-restores them (#5784). Manual requests keep their feedback independently.
-"""
-
 from __future__ import annotations
 
 from unittest.mock import AsyncMock

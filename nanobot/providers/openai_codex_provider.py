@@ -64,7 +64,6 @@ from nanobot.utils.helpers import estimate_prompt_tokens
 
 DEFAULT_CODEX_URL = "https://chatgpt.com/backend-api/codex/responses"
 DEFAULT_OPENAI_CODEX_MODELS_URL = "https://chatgpt.com/backend-api/codex/models"
-# Avoid restricting model discovery to a pinned Codex client release.
 OPENAI_CODEX_CATALOG_CLIENT_VERSION = "99.99.99"
 DEFAULT_ORIGINATOR = "nanobot"
 CODEX_STREAM_IDLE_TIMEOUT_S = 300.0
@@ -74,7 +73,6 @@ _LANGFUSE_TRACE_WARNING = "Langfuse tracing failed for Codex request: {}"
 
 
 def _usage_details(usage: LLMUsage | None) -> dict[str, int] | None:
-    """Split inclusive input usage into Langfuse's exclusive token buckets."""
     if usage is None:
         return None
     cached_tokens = (usage.cache_read_tokens or 0) + (usage.cache_write_tokens or 0)
@@ -91,8 +89,6 @@ def _usage_details(usage: LLMUsage | None) -> dict[str, int] | None:
 
 
 class _CodexGenerationTracer:
-    """Best-effort Langfuse updates; the request owns generation closure."""
-
     def __init__(self, generation: Any | None) -> None:
         self._generation = generation
 
@@ -140,11 +136,6 @@ def _start_codex_langfuse_generation(
     model: str,
     body: dict[str, Any],
 ) -> _CodexGenerationTracer:
-    """Start a Langfuse generation for a Codex request, or a no-op tracer.
-
-    Detection and the SDK call share one try/except so a broken
-    ``find_spec`` can't fail the Codex request itself.
-    """
     try:
         if not tracing.requested():
             return _CodexGenerationTracer(None)
@@ -180,8 +171,6 @@ def _start_codex_langfuse_generation(
 
 
 class OpenAICodexProvider(LLMProvider):
-    """Use Codex OAuth to call the Responses API."""
-
     _chat_accepts_provider_context = True
 
     def __init__(
@@ -207,11 +196,9 @@ class OpenAICodexProvider(LLMProvider):
         await self._responses.aclose()
 
     def _ssl_context(self) -> ssl.SSLContext:
-        """Reuse synchronous TLS setup across requests on the shared event loop."""
         if self._tls_context is None:
             self._tls_context = httpx.create_ssl_context(
                 verify=True,
-                # CA trust is independent of explicit proxy routing.
                 trust_env=True,
             )
         return self._tls_context
@@ -264,7 +251,6 @@ class OpenAICodexProvider(LLMProvider):
         if reasoning_options:
             body["reasoning"] = reasoning_options
         if self._extra_body:
-            # Keep legacy provider/preset JSON precedence, then apply explicit model options.
             body.update(self._extra_body)
         options = provider_context.model_options if provider_context is not None else None
         if options is not None and options.reasoning_effort is not None:
@@ -449,11 +435,9 @@ class OpenAICodexProvider(LLMProvider):
                             provider_context.on_native_compaction if provider_context else None,
                         )
 
-            # Only generation needs the turn policy, not the compactor or auxiliary calls.
             if mode and provider_context and provider_context.turn_clock:
                 mode.apply(body, provider_context.turn_clock)
             elif replayed:
-                # A fixed-effort request must not inherit the previous turn's deadline.
                 body["input"] = [item for item in body["input"] if not is_time_reminder(item)]
             if input_budget is not None:
                 estimated = await asyncio.to_thread(estimate_prompt_tokens, [{
@@ -570,7 +554,6 @@ class OpenAICodexProvider(LLMProvider):
         )
 
     def supports_native_compaction(self, model: str | None = None) -> bool:
-        """Use the Codex backend's inline compaction trigger when needed."""
         _ = model
         return self._responses.native_compaction_available
 
@@ -594,7 +577,6 @@ def _build_reasoning_options(reasoning_effort: str | None) -> dict[str, str] | N
 
 
 def _codex_wire_effort(mode: str, metadata: ProviderModelSpec) -> str:
-    # Codex advertises client modes alongside its fixed wire effort levels.
     if mode == "persistent":
         return "disabled"
     fixed = [effort for effort in metadata.reasoning_efforts if effort.lower() not in ("ultra", "persistent")]
@@ -712,8 +694,6 @@ def _codex_error_details(raw: str) -> tuple[str | None, str | None]:
     fields = cast(dict[str, object], error)
     param = _diagnostic_token(fields.get("param"))
     message = fields.get("message")
-    # Arbitrary upstream messages may contain credentials or user input. Only
-    # retain this bounded rejection template with known reasoning/verbosity values.
     enum = r"'(?:none|minimal|low|medium|high|xhigh|max|ultra|auto|concise|detailed)'"
     if (
         param in {"reasoning.effort", "text.verbosity"}
@@ -826,8 +806,6 @@ def invalidate_openai_codex_model_catalog() -> None:
 
 
 def _codex_login_required(exc: RuntimeError) -> bool:
-    # oauth-cli-kit exposes refresh failures as strings, not typed HTTP errors.
-    # Interpret only its exact envelope; never propagate the raw token response.
     detail = str(exc)
     if detail == "OAuth credentials not found. Please run the login command.":
         return True

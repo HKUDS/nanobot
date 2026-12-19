@@ -64,8 +64,6 @@ class _MatrixChannel(BaseChannel):
 
 
 class _FakeConn:
-    """Minimal connection stub with a configurable remote_address."""
-
     def __init__(self, remote_address: tuple[str, int]):
         self.remote_address = remote_address
 
@@ -76,8 +74,6 @@ class _FakeConn:
 
 
 class _FakeReq:
-    """Minimal request stub with configurable headers."""
-
     def __init__(self, headers: dict[str, str] | None = None, *, path: str = "/"):
         self.headers = headers or {}
         self.path = path
@@ -283,16 +279,10 @@ async def _webui_mutate(
     )
 
 
-# ---------------------------------------------------------------------------
-# Group 1: Bootstrap, Localhost, Auth, Wildcard Hosts, Model Name, Trusted Proxy
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_bootstrap_localhost_tokens_model_name_and_token_pool(
     bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. Full localhost HTTP bootstrap payload, headers, limits, and distinct tokens
     port = _free_port()
     channel = _ch(bus, session_manager=_seed_session(tmp_path), port=port, maxMessageBytes=1_048_576)
     server_task = asyncio.create_task(channel.start())
@@ -319,7 +309,6 @@ async def test_bootstrap_localhost_tokens_model_name_and_token_pool(
         await channel.stop()
         await server_task
 
-    # 2. Localhost without auth, authenticated secret, and static token all issue distinct tokens
     for extra_cfg, conn, req in (
         ({"host": "127.0.0.1"}, _LOCAL, _LOCAL_BROWSER_REQ),
         ({"host": "127.0.0.1", "tokenIssueSecret": "s3cret"}, _LOCAL, _FakeReq({"Authorization": "Bearer s3cret"})),
@@ -334,7 +323,6 @@ async def test_bootstrap_localhost_tokens_model_name_and_token_pool(
         assert not ch.gateway.tokens.check_api_token(_FakeReq({"Authorization": f"Bearer {b['token']}"}))
         assert ch.gateway.tokens.check_api_token(_FakeReq({"Authorization": f"Bearer {b['api_token']}"}))
 
-    # 3. Runtime model name preference & fallback (trimmed / empty / raising)
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.webui.ws_http._default_model_name_from_config", lambda _config_path=None: "from-disk")
 
@@ -350,7 +338,6 @@ async def test_bootstrap_localhost_tokens_model_name_and_token_pool(
             r = await ch_m.gateway.http._handle_bootstrap(_LOCAL, _LOCAL_BROWSER_REQ)
             assert r.status_code == 200 and json.loads(r.body)["model_name"] == expected
 
-    # 4. API token pool purges expired tokens while keeping live tokens
     ch_pool = _ch(bus, session_manager=_seed_session(tmp_path / "pool"), port=_free_port())
     ch_pool.gateway.tokens.api_tokens["expired"] = time.monotonic() - 1
     ch_pool.gateway.tokens.api_tokens["live"] = time.monotonic() + 60
@@ -362,7 +349,6 @@ async def test_bootstrap_localhost_tokens_model_name_and_token_pool(
 async def test_bootstrap_auth_enforcement_urls_and_wildcard_hosts(bus: MagicMock) -> None:
     from nanobot.webui.http_utils import is_local_browser_request
 
-    # Wildcard IPv4/IPv6 host validation
     for host in ("0.0.0.0", "::"):
         with pytest.raises(ValidationError, match="token"):
             _ch(bus, host=host)
@@ -375,7 +361,6 @@ async def test_bootstrap_auth_enforcement_urls_and_wildcard_hosts(bus: MagicMock
     assert r_v6.status_code == 200
     assert json.loads(r_v6.body)["ws_url"] == f"ws://[::1]:{ch_v6.config.port}/"
 
-    # WS URL derivation: forwarded https host, configured publicWsUrl, and path mismatch validation
     ch_fwd = _ch(bus, host="127.0.0.1", port=29931, tokenIssueSecret="s3cret")
     r_fwd = await ch_fwd.gateway.http._handle_bootstrap(
         _LOCAL, _FakeReq({"Authorization": "Bearer s3cret", "Host": "nanobot.example", "X-Forwarded-Proto": "https"}),
@@ -391,7 +376,6 @@ async def test_bootstrap_auth_enforcement_urls_and_wildcard_hosts(bus: MagicMock
     with pytest.raises(ValidationError, match="publicWsUrl path must match path"):
         WebSocketConfig.model_validate({"path": "/socket", "publicWsUrl": "wss://claw.wasapi.xyz/"})
 
-    # Unauthenticated bootstrap rejects remote peers, reverse-proxy headers, and forged forwarding headers
     ch_local = _ch(bus, host="127.0.0.1")
     assert (await ch_local.gateway.http._handle_bootstrap(_REMOTE, _NO_HEADERS)).status_code == 403
     assert (await ch_local.gateway.http._handle_bootstrap(_LOCAL, _FakeReq({"Host": "nanobot.example", "X-Forwarded-For": "203.0.113.42"}))).status_code == 403
@@ -399,7 +383,6 @@ async def test_bootstrap_auth_enforcement_urls_and_wildcard_hosts(bus: MagicMock
         _REMOTE, _FakeReq({"Host": "nanobot.example", "X-Forwarded-For": "127.0.0.1", "Forwarded": "for=127.0.0.1", "X-Real-IP": "127.0.0.1"}),
     )).status_code == 403
 
-    # Secret enforcement across remote/localhost/Bearer/X-Nanobot-Auth
     ch_sec = _ch(bus, host="0.0.0.0", tokenIssueSecret="s3cret")
     assert (await ch_sec.gateway.http._handle_bootstrap(_REMOTE, _FakeReq({"Authorization": "Bearer wrong"}))).status_code == 401
     assert (await ch_sec.gateway.http._handle_bootstrap(_LOCAL, _NO_HEADERS)).status_code == 401
@@ -407,7 +390,6 @@ async def test_bootstrap_auth_enforcement_urls_and_wildcard_hosts(bus: MagicMock
     assert r_ok.status_code == 200 and json.loads(r_ok.body)["token"].startswith("nbwt_")
     assert (await ch_sec.gateway.http._handle_bootstrap(_REMOTE, _FakeReq({"X-Nanobot-Auth": "s3cret"}))).status_code == 200
 
-    # Local browser request detection
     assert is_local_browser_request(_LOCAL, {"Host": "127.0.0.1:8765"}) is True
     assert is_local_browser_request(_LOCAL, {"Host": "localhost:8765"}) is True
     assert is_local_browser_request(_LOCAL, {"Host": "localhost:8765", "X-Forwarded-For": "127.0.0.1"}) is True
@@ -422,14 +404,12 @@ async def test_bootstrap_auth_enforcement_urls_and_wildcard_hosts(bus: MagicMock
 async def test_trusted_proxy_auth_validation_and_request_authorization(bus: MagicMock) -> None:
     from nanobot.webui.http_utils import is_trusted_proxy_authenticated_request
 
-    # Requires non-empty assertion and rejects untrusted peer spoofing
     ch = _ch(bus, **_trusted_proxy_config())
     for assertion in (None, "", "   "):
         headers = {"Cf-Access-Jwt-Assertion": assertion} if assertion is not None else {}
         assert (await ch.gateway.http._handle_bootstrap(_LOCAL, _FakeReq(headers))).status_code == 403
     assert (await ch.gateway.http._handle_bootstrap(_REMOTE, _FakeReq({"Cf-Access-Jwt-Assertion": "spoofed"}))).status_code == 403
 
-    # Bootstrap returns no tokens and never logs or echoes assertion
     assertion = "opaque-upstream-assertion"
     log = MagicMock()
     ch.gateway.http._log = log
@@ -448,7 +428,6 @@ async def test_trusted_proxy_auth_validation_and_request_authorization(bus: Magi
     payload = json.loads(body_text)
     assert "token" not in payload and "api_token" not in payload and payload["ws_path"] == "/"
 
-    # Authorizes REST (reaches 503 when session_manager is absent) and WebSocket without tokens
     rest = await ch.gateway.http.dispatch(
         _LOCAL, _FakeReq({"Host": "nanobot.example", "Cf-Access-Jwt-Assertion": "present"}, path="/api/sessions"),
     )
@@ -456,14 +435,12 @@ async def test_trusted_proxy_auth_validation_and_request_authorization(bus: Magi
     assert ch.gateway.endpoint.authorize_websocket_handshake(_LOCAL, {}, {"Cf-Access-Jwt-Assertion": "present"}) is None
     assert _LOCAL in ch._webui_connections
 
-    # Bypasses bootstrap secret when trusted proxy auth is configured
     ch_both = _ch(bus, tokenIssueSecret="route-secret", **_trusted_proxy_config())
     r_both = await ch_both.gateway.http._handle_bootstrap(_LOCAL, _FakeReq({"Cf-Access-Jwt-Assertion": "present"}))
     assert r_both.status_code == 200
     p_both = json.loads(r_both.body)
     assert "token" not in p_both and "api_token" not in p_both
 
-    # IP version matching and IPv4-mapped IPv6 peers
     for peer, cidr in (
         ("127.0.0.1", "127.0.0.1/32"),
         ("::1", "::1/128"),
@@ -473,7 +450,6 @@ async def test_trusted_proxy_auth_validation_and_request_authorization(bus: Magi
         cfg = WebSocketConfig.model_validate(_trusted_proxy_config([cidr]))
         assert is_trusted_proxy_authenticated_request(_FakeConn((peer, 12345)), {"Cf-Access-Jwt-Assertion": "present"}, cfg)
 
-    # Rejects invalid/universal CIDRs and proxy-generated routing headers
     for bad_cidr in ("not-a-cidr", "0.0.0.0/0", "::/0", "::/1", "::ffff:0:0/96"):
         with pytest.raises(ValidationError):
             WebSocketConfig.model_validate(_trusted_proxy_config([bad_cidr]))
@@ -482,16 +458,10 @@ async def test_trusted_proxy_auth_validation_and_request_authorization(bus: Magi
             WebSocketConfig.model_validate(_trusted_proxy_config(assertion_header=bad_header))
 
 
-# ---------------------------------------------------------------------------
-# Group 2: Sessions List, Thread Replay, Gzip, ETag/Trace, Media Resign, Sidebar
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_sessions_list_auth_filtering_gzip_and_sidebar_state(
     bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. Requires bearer token and omits filesystem paths
     d1 = tmp_path / "auth_list"
     d1.mkdir()
     port1 = _free_port()
@@ -508,7 +478,6 @@ async def test_sessions_list_auth_filtering_gzip_and_sidebar_state(
         await ch1.stop()
         await t1
 
-    # 2. Lists native and known public channels, exposes workbench-keys, handles, and workspace_scope
     d2 = tmp_path / "filter_list"
     d2.mkdir()
     sm2 = _seed_many(d2, ["cli:direct", "slack:C123", "lark:oc_abc", "websocket:alpha", "websocket:beta"])
@@ -544,7 +513,6 @@ async def test_sessions_list_auth_filtering_gzip_and_sidebar_state(
         await ch2.stop()
         await t2
 
-    # 3. Negotiates gzip across repeated Accept-Encoding headers
     d3 = tmp_path / "gzip_list"
     d3.mkdir()
     sm3 = _seed_many(d3, [f"websocket:gzip-{i:03d}" for i in range(80)])
@@ -565,7 +533,6 @@ async def test_sessions_list_auth_filtering_gzip_and_sidebar_state(
         await ch3.stop()
         await t3
 
-    # 4. WebUI sidebar state routes are config-dir scoped and ignore archived_keys
     d4 = tmp_path / "sidebar"
     d4.mkdir()
     with monkeypatch.context() as mp:
@@ -612,7 +579,6 @@ async def test_sessions_list_auth_filtering_gzip_and_sidebar_state(
 async def test_webui_thread_restore_skip_canonical_and_media_resign(
     bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. Restores display transcript without model messages
     d1 = tmp_path / "restore"
     d1.mkdir()
     with monkeypatch.context() as mp:
@@ -648,7 +614,6 @@ async def test_webui_thread_restore_skip_canonical_and_media_resign(
             if sm1._state is not None:
                 await sm1.state.aclose()
 
-    # 2. Resigns assistant media URLs stably and serves signed bytes
     d2 = tmp_path / "media_resign"
     d2.mkdir()
     media_root = d2 / "media"
@@ -693,7 +658,6 @@ async def test_webui_thread_restore_skip_canonical_and_media_resign(
             if sm2._state is not None:
                 await sm2.state.aclose()
 
-    # 3. Complete transcript skips canonical read_session_file
     d3 = tmp_path / "skip_canonical"
     d3.mkdir()
     with monkeypatch.context() as mp:
@@ -733,7 +697,6 @@ async def test_webui_thread_restore_skip_canonical_and_media_resign(
 async def test_webui_thread_gzip_revalidation_and_trace_details(
     bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. Negotiates gzip for large payloads and honors q=0 / 401
     d1 = tmp_path / "gzip"
     d1.mkdir()
     with monkeypatch.context() as mp:
@@ -770,7 +733,6 @@ async def test_webui_thread_gzip_revalidation_and_trace_details(
             if sm1._state is not None:
                 await sm1.state.aclose()
 
-    # 2. ETag / 304 revalidation and on-demand trace-detail loading
     d2 = tmp_path / "revalidate"
     d2.mkdir()
     with monkeypatch.context() as mp:
@@ -822,11 +784,6 @@ async def test_webui_thread_gzip_revalidation_and_trace_details(
                 await sm_rev.state.aclose()
 
 
-# ---------------------------------------------------------------------------
-# Group 3: Session Delete, Validation, Automation Blocking/Cascade, SQLite Lock
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_session_delete_canonical_display_unpersisted_and_key_validation(
     history, bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -834,19 +791,16 @@ async def test_session_delete_canonical_display_unpersisted_and_key_validation(
     monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
     sm = history.sessions
 
-    # 1. Deletes canonical + display history
     draft = sm.get_or_create("websocket:doomed")
     draft.add_message("user", "canonical")
     sm.save(draft)
     history.append("websocket:doomed", {"event": "user", "chat_id": "doomed", "text": "x"})
 
-    # 2. Deletes display-only transcript without model messages
     tr_key = "websocket:transcript-only"
     history.append(tr_key, {"event": "user", "chat_id": "transcript-only", "text": "recover me"})
     assert sm.read_session_snapshot(tr_key).messages == []
     assert history.read(tr_key)[0]["text"] == "recover me"
 
-    # 3. Accepts encoded/plain websocket keys; rejects non-websocket and invalid keys
     for k in ("websocket:encoded-key", "websocket:kept", "cli:direct", "slack:C123"):
         s = Session(key=k)
         s.add_message("user", f"hi from {k}")
@@ -881,7 +835,6 @@ async def test_session_delete_canonical_display_unpersisted_and_key_validation(
         await ch.stop()
         await t
 
-    # 4. Deletes unpersisted new_chat and resets workspace scope
     d_new = tmp_path / "unpersisted_new_chat"
     d_new.mkdir()
     sm_new = SessionManager(d_new / "sessions")
@@ -909,7 +862,6 @@ async def test_session_delete_canonical_display_unpersisted_and_key_validation(
 async def test_session_delete_automation_blocking_and_cascade(
     bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. Blocks when bound cron job exists (including origin automation)
     for case_name, job_name, job_msg in (
         ("bound_cron", "Daily check", "Check the repo"),
         ("origin_unified", "Chat daily check", "Check this chat"),
@@ -937,7 +889,6 @@ async def test_session_delete_automation_blocking_and_cascade(
                 await ch.stop()
                 await t
 
-    # 2. Blocks and cascades local triggers (verifying stale confirmation set re-blocks)
     c_trig = tmp_path / "local_triggers"
     c_trig.mkdir()
     with monkeypatch.context() as mp:
@@ -966,7 +917,6 @@ async def test_session_delete_automation_blocking_and_cascade(
             await ch.stop()
             await t
 
-    # 3. Cascades bound & legacy cron jobs when confirmed
     c_casc = tmp_path / "cascade_cron"
     c_casc.mkdir()
     with monkeypatch.context() as mp:
@@ -1026,16 +976,10 @@ async def test_session_delete_waiting_on_sqlite_does_not_block_event_loop(
         blocker.close()
 
 
-# ---------------------------------------------------------------------------
-# Group 4: Session & WebUI Automations + Local Triggers
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_session_automations_filtering_unified_and_local_triggers(
     bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. Filters cron jobs by WebUI session and pending state
     d1 = tmp_path / "filter"
     d1.mkdir()
     cron = CronService(d1 / "cron" / "jobs.json")
@@ -1065,7 +1009,6 @@ async def test_session_automations_filtering_unified_and_local_triggers(
         await ch1.stop()
         await t1
 
-    # 2. Ignores unified:default owner on per-session automations route
     d2 = tmp_path / "unified"
     d2.mkdir()
     cron2 = CronService(d2 / "cron" / "jobs.json")
@@ -1084,7 +1027,6 @@ async def test_session_automations_filtering_unified_and_local_triggers(
         await ch2.stop()
         await t2
 
-    # 3. Lists local triggers and latest enqueued message
     d3 = tmp_path / "triggers"
     d3.mkdir()
     port3 = _free_port()
@@ -1126,7 +1068,6 @@ async def test_global_automations_query_pending_once_per_session(
     other = cron.add_job("Notify", hourly, "notify", session_key="websocket:other",
                          origin_channel="websocket", origin_chat_id="other")
     other_trigger = triggers.create(name="Ping", channel="websocket", chat_id="other", session_key="websocket:other")
-    # Force a cross-kind ID collision in the same session.
     monkeypatch.setattr("nanobot.triggers.local_store._new_trigger_id", lambda _: shared.id)
     triggers.create(name="Review", channel="websocket", chat_id="shared", session_key="websocket:shared")
 
@@ -1155,7 +1096,6 @@ async def test_global_automations_query_pending_once_per_session(
 async def test_webui_automations_list_actions_edit_and_result(
     bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. Editing an automation preserves pending next_run_at_ms across every/cron/at schedules
     for kind in ("every", "cron", "at"):
         cdir = tmp_path / f"edit_{kind}"
         cdir.mkdir()
@@ -1198,7 +1138,6 @@ async def test_webui_automations_list_actions_edit_and_result(
             finally:
                 await ch_e.stop()
 
-    # 2. Automation result endpoint auth, privacy, and query validation
     d_res = tmp_path / "result_route"
     d_res.mkdir()
     port_r = _free_port()
@@ -1240,7 +1179,6 @@ async def test_webui_automations_list_actions_edit_and_result(
         await ch_r.stop()
         await t_r
 
-    # 3. Full WebUI automations listing, counts, redaction, update/disable/enable/run/delete & protected guards
     d_all = tmp_path / "all_jobs"
     d_all.mkdir()
     port_a = _free_port()
@@ -1363,16 +1301,10 @@ async def test_webui_automations_route_manages_local_triggers(
         await server_task
 
 
-# ---------------------------------------------------------------------------
-# Group 5: WebUI Skills & Marketplace Routes
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_webui_skills_read_management_and_marketplace_routes(
     bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. List & detail auth, path redaction, availability & requirements
     d1 = tmp_path / "skills_read"
     ws_skill = d1 / "skills" / "workspace-skill"
     ws_skill.mkdir(parents=True)
@@ -1421,7 +1353,6 @@ async def test_webui_skills_read_management_and_marketplace_routes(
         await ch1.stop()
         await t1
 
-    # 2. Skill management mutations (enable/disable & delete)
     d2 = tmp_path / "skills_mgmt"
     c_skill = d2 / "skills" / "custom-skill"
     c_skill.mkdir(parents=True)
@@ -1457,7 +1388,6 @@ async def test_webui_skills_read_management_and_marketplace_routes(
             await ch2.stop()
             await t2
 
-    # 3. Marketplace search, trending, trends, and install
     d3 = tmp_path / "skills_mkt"
     d3.mkdir()
     search = AsyncMock(return_value={
@@ -1512,7 +1442,6 @@ async def test_webui_skills_read_management_and_marketplace_routes(
             await ch3.stop()
             await t3
 
-    # 4. Source identity enforcement across public reads and install mutations
     d4 = tmp_path / "skills_origin"
     odir = d4 / "skills" / "agent-browser"
     odir.mkdir(parents=True)
@@ -1593,7 +1522,6 @@ async def test_webui_skill_reads_do_not_block_other_http_routes(
 async def test_webui_skill_install_concurrency_and_remote_policies(
     bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. Overlapping skill.install requests return 409
     d1 = tmp_path / "overlap"
     d1.mkdir()
     started, finish = asyncio.Event(), asyncio.Event()
@@ -1617,7 +1545,6 @@ async def test_webui_skill_install_concurrency_and_remote_policies(
         finish.set()
         assert (await first).status_code == 200 and install_mock.await_count == 1
 
-    # 2. Remote skill.delete remains blocked even when remote install opt-in is true
     d2 = tmp_path / "remote_del"
     d2.mkdir()
     delete_mock = MagicMock()
@@ -1631,7 +1558,6 @@ async def test_webui_skill_install_concurrency_and_remote_policies(
         assert r_del.status_code == 403 and "remote skill deletion is disabled" in r_del.message
         delete_mock.assert_not_called()
 
-    # 3. Remote skill.install succeeds when remote install opt-in is enabled in config
     d3 = tmp_path / "remote_inst"
     d3.mkdir()
 
@@ -1652,11 +1578,6 @@ async def test_webui_skill_install_concurrency_and_remote_policies(
         assert r_inst.status_code == 200 and r_inst.result["last_action"]["name"] == "react-testing"
 
 
-# ---------------------------------------------------------------------------
-# Group 6: CLI Apps & MCP Presets Routes
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_cli_apps_routes_and_non_blocking_catalog(
     bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -1665,7 +1586,6 @@ async def test_cli_apps_routes_and_non_blocking_catalog(
     from nanobot.config import loader
     from nanobot.config.schema import Config
 
-    # 1. Auth, full payload, installed_only flag, and install mutation
     calls: list[bool] = []
 
     async def fake_payload(*, installed_only: bool = False, config_path: Path | None = None) -> dict[str, Any]:
@@ -1710,7 +1630,6 @@ async def test_cli_apps_routes_and_non_blocking_catalog(
             await ch1.stop()
             await t1
 
-    # 2. Catalog scan runs off event loop for both installed_only=False and True
     for installed_only in (False, True):
         cdir = tmp_path / f"cli_nonblock_{installed_only}"
         workspace = cdir / "workspace"
@@ -1859,16 +1778,10 @@ async def test_mcp_presets_routes_require_token_and_return_payload(
         await server_task
 
 
-# ---------------------------------------------------------------------------
-# Group 7: Nanobot Features, Pairing, Channel Connect, Channel Configure
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_nanobot_feature_routes_enable_disable_failure_and_hot_reload(
     bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. Auth, catalog, enable/disable matrix, reject disabling websocket
     d1 = tmp_path / "feat_basic"
     d1.mkdir()
     cfg1 = d1 / "config.json"
@@ -1902,7 +1815,6 @@ async def test_nanobot_feature_routes_enable_disable_failure_and_hot_reload(
             await ch1.stop()
             await t1
 
-    # 2. Reports live channel failure status
     d2 = tmp_path / "feat_failure"
     d2.mkdir()
     cfg2 = d2 / "config.json"
@@ -1932,7 +1844,6 @@ async def test_nanobot_feature_routes_enable_disable_failure_and_hot_reload(
             await ch2.stop()
             await t2
 
-    # 3. Channel feature action can hot-reload without restart
     d3 = tmp_path / "feat_hot"
     d3.mkdir()
     calls3: list[tuple[str, str, str | None]] = []
@@ -1950,7 +1861,6 @@ async def test_nanobot_feature_routes_enable_disable_failure_and_hot_reload(
         assert r3.result["last_action"]["hot_reload"] is True
         assert r3.result["last_action"]["message"].endswith("Matrix channel applied without restart.")
 
-    # 4. install_only tracks pending restart without starting channel (installed_now=True/False)
     for installed_now in (True, False):
         d4 = tmp_path / f"feat_instonly_{installed_now}"
         d4.mkdir()
@@ -2002,7 +1912,6 @@ async def test_nanobot_feature_routes_enable_disable_failure_and_hot_reload(
 async def test_nanobot_feature_install_policy_local_remote_and_proxy(
     bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. Remote client and loopback reverse-proxy both require opt-in for package install
     for name, mutate_kwargs in (
         ("remote", {"connection": _REMOTE}),
         ("proxy", {"headers": {"Host": "nanobot.example", "X-Forwarded-For": "203.0.113.42"}}),
@@ -2023,7 +1932,6 @@ async def test_nanobot_feature_install_policy_local_remote_and_proxy(
             allowed = await _webui_mutate(ch, "settings.feature.enable", {"name": "matrix"}, **mutate_kwargs)
             assert allowed.status_code == 200 and install_calls == ["matrix"]
 
-    # 2. Local install allowed by default
     d_loc = tmp_path / "policy_local"
     d_loc.mkdir()
     cfg_loc = d_loc / "config.json"
@@ -2035,7 +1943,6 @@ async def test_nanobot_feature_install_policy_local_remote_and_proxy(
         assert r.status_code == 200 and loc_calls == ["matrix"]
         assert json.loads(cfg_loc.read_text(encoding="utf-8"))["channels"]["matrix"]["enabled"] is True
 
-    # 3. Remote enable without install (already installed) is allowed
     d_en = tmp_path / "policy_remote_en"
     d_en.mkdir()
     cfg_en = d_en / "config.json"
@@ -2047,7 +1954,6 @@ async def test_nanobot_feature_install_policy_local_remote_and_proxy(
         assert r.status_code == 200 and en_calls == []
         assert json.loads(cfg_en.read_text(encoding="utf-8"))["channels"]["matrix"]["enabled"] is True
 
-    # 4. Remote disable does not require install policy and preserves existing config keys
     d_dis = tmp_path / "policy_remote_dis"
     d_dis.mkdir()
     cfg_dis = d_dis / "config.json"
@@ -2069,7 +1975,6 @@ async def test_pairing_routes_and_committed_snapshot_events(
     from nanobot.pairing import store
     from nanobot.pairing.events import PairingChanged
 
-    # 1. Pairing GET requires token and approve/deny/missing-code mutations work
     pending = [{"code": "ABCD-EFGH", "channel": "feishu", "sender_id": "ou_123", "created_at": 1_000.0, "expires_at": 1_600.0}]
     approved: list[str] = []
     denied: list[str] = []
@@ -2102,7 +2007,6 @@ async def test_pairing_routes_and_committed_snapshot_events(
         missing = await _webui_mutate(ch, "settings.pairing.approve")
         assert missing.status_code == 400 and "Missing pairing code" in missing.message
 
-    # 2. Approve and deny mutations publish committed PairingChanged snapshot once
     for action in ("approve", "deny"):
         cdir = tmp_path / f"pair_evt_{action}"
         cdir.mkdir()
@@ -2133,7 +2037,6 @@ async def test_channel_connect_and_configure_routes(
     from nanobot.config import loader
     from nanobot.config.schema import Config
 
-    # 1. Runtime ImportError in connector returns 500 rather than unsupported
     class BrokenConnector:
         async def handle(self, _action: str, _query: dict[str, list[str]]) -> dict[str, Any]:
             raise ImportError("missing optional sdk")
@@ -2149,7 +2052,6 @@ async def test_channel_connect_and_configure_routes(
         r = await _webui_mutate(ch, "settings.channel.connect.start", {"channel": "fake"})
         assert r.status_code == 500 and "failed to start fake connection" in r.message
 
-    # 2. WhatsApp connect reports libmagic failure as 400
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.webui.settings_routes.load_channel_plugin", lambda _name: WHATSAPP_PLUGIN)
 
@@ -2161,7 +2063,6 @@ async def test_channel_connect_and_configure_routes(
         r = await _webui_mutate(ch, "settings.channel.connect.start", {"channel": "whatsapp", "force": True})
         assert r.status_code == 400 and "WhatsApp could not load libmagic" in r.message
 
-    # 3. Feishu connect start/poll writes config, redacts secret, and hot-reloads; create mode appends & dedupes
     d_fs = tmp_path / "feishu_connect"
     d_fs.mkdir()
     cfg_fs = d_fs / "config.json"
@@ -2235,7 +2136,6 @@ async def test_channel_connect_and_configure_routes(
         assert p2["instance_id"] == p1["instance_id"]
         assert len(json.loads(cfg_fsc.read_text(encoding="utf-8"))["channels"]["feishu"]["instances"]) == 2
 
-    # 4. Channel configure: Discord save+hot-reload, preserve existing values, Matrix deviceId, Mattermost setup
     d_disc = tmp_path / "cfg_discord"
     d_disc.mkdir()
     cfg_disc = d_disc / "config.json"
@@ -2324,18 +2224,12 @@ async def test_channel_connect_and_configure_routes(
         }
 
 
-# ---------------------------------------------------------------------------
-# Group 8: Static Assets, 404, Recovery, Star Prompt, Workspaces & Projects
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_static_assets_404_recovery_and_star_prompt(
     bus: MagicMock, tmp_path: Path,
 ) -> None:
     from nanobot.webui.star_prompt import StarPromptState, get_webui_dir
 
-    # 1. Static index, asset, SPA fallback, path traversal guard, and 404 on unknown API route
     dist = tmp_path / "dist"
     dist.mkdir()
     (dist / "index.html").write_text("<!doctype html><title>nbweb</title>")
@@ -2358,14 +2252,12 @@ async def test_static_assets_404_recovery_and_star_prompt(
         await ch.stop()
         await t
 
-    # 2. recovery.continue mutation dispatches to recovery_action
     recovery_action = AsyncMock(return_value={"status": "resuming", "recovery_id": "recovery-1"})
     ch_rec = _ch(bus, recovery_action=recovery_action, port=_free_port())
     r_rec = await _webui_mutate(ch_rec, "recovery.continue", {"chat_id": "chat-1", "recovery_id": "recovery-1"})
     assert r_rec.status_code == 200 and r_rec.result["status"] == "resuming"
     recovery_action.assert_awaited_once_with("continue", {"chat_id": "chat-1", "recovery_id": "recovery-1"})
 
-    # 3. Star prompt requires authenticated mutation, claims once, and persists dismissal
     state_path = get_webui_dir() / "star-prompt.json"
     state_path.write_text(StarPromptState(
         completed_replies=10, active_days=["2026-09-20", "2026-09-21", "2026-09-22"],
@@ -2389,7 +2281,6 @@ async def test_static_assets_404_recovery_and_star_prompt(
 async def test_workspace_controls_directories_project_selection_and_remote_new_chat(
     bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. Workspace payload controls & locations picker for local and remote clients
     for conn, headers in (
         (_REMOTE, {"Host": "nas.example", "X-Forwarded-For": "203.0.113.42"}),
         (_LOCAL, {"Host": "nas.example", "X-Forwarded-For": "203.0.113.42"}),
@@ -2408,7 +2299,6 @@ async def test_workspace_controls_directories_project_selection_and_remote_new_c
         controls = payload["controls"]
         assert all(controls[k] is True for k in ("can_change_project", "can_browse_directories", "can_resolve_project", "can_manage_favorites"))
 
-    # 2. Remote new_chat accepts server project path with restricted & full access
     d_rem = tmp_path / "remote_chat"
     proj_a, proj_b = d_rem / "remote-project", d_rem / "other-project"
     proj_a.mkdir(parents=True)
@@ -2429,7 +2319,6 @@ async def test_workspace_controls_directories_project_selection_and_remote_new_c
             scope = ch_rem.gateway.workspaces.scope_for_session_key(f"websocket:{attached['chat_id']}")
             assert scope.project_path == proj.resolve() and scope.access_mode == mode
 
-    # 3. Project directory HTTP read, project resolution, and favorites for both local & remote
     for label, conn in (("local", _LOCAL), ("remote", _REMOTE)):
         cdir = tmp_path / f"proj_{label}"
         root = cdir / "folders"
@@ -2440,7 +2329,6 @@ async def test_workspace_controls_directories_project_selection_and_remote_new_c
 
         with monkeypatch.context() as mp:
             mp.setattr("nanobot.config.paths.get_data_dir", lambda _d=cdir: _d)
-            # Directories read requires auth, filters files, supports partial=1, keeps default scope
             ch = _ch(bus, workspace_path=cdir, port=_free_port())
             dpath = f"/api/workspaces/directories?path={root}"
             unauth = await ch.gateway.http.dispatch(conn, _FakeReq({}, path=dpath))
@@ -2457,7 +2345,6 @@ async def test_workspace_controls_directories_project_selection_and_remote_new_c
             assert json.loads(partial.body)["entries"] == [{"name": "project", "path": str(root / "project")}]
             assert ch.gateway.workspaces.default_scope().project_path == cdir
 
-            # workspace.favorite persists without selecting project or adding to recents
             fav_on = await _webui_mutate(ch, "workspace.favorite", {"path": str(pinned), "pinned": True}, connection=conn)
             assert fav_on.status_code == 200 and fav_on.result == {"favorite_projects": [{"name": "pinned", "path": str(pinned)}]}
             pl_fav = ch.gateway.workspaces.payload(can_change_project=True)
@@ -2466,7 +2353,6 @@ async def test_workspace_controls_directories_project_selection_and_remote_new_c
             fav_off = await _webui_mutate(ch, "workspace.favorite", {"path": str(pinned), "pinned": False}, connection=conn)
             assert fav_off.status_code == 200 and fav_off.result == {"favorite_projects": []}
 
-            # workspace.resolve_project remembers resolved path without changing default scope; missing returns 400
             scope_before = ch.gateway.workspaces.default_scope()
             res_ok = await _webui_mutate(ch, "workspace.resolve_project", {"path": str(root / "project")}, connection=conn)
             assert res_ok.status_code == 200 and res_ok.result == {"name": "project", "path": str(root / "project")}

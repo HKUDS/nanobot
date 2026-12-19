@@ -1,5 +1,3 @@
-"""Offer the current automatic title to the agent handling a saved WebUI chat."""
-
 from __future__ import annotations
 
 import asyncio
@@ -19,7 +17,6 @@ _BIDI_CONTROL_CHARS = frozenset("\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u206
 
 
 def normalize_webui_title(raw: object) -> str | None:
-    """Validate and normalize a single-line automatic WebUI title, or return None."""
     if not isinstance(raw, str):
         return None
     if any(
@@ -52,7 +49,6 @@ async def webui_title_context(sessions: SessionManager, request: RequestContext)
         return None
     title = metadata_title(header.metadata)
     if title:
-        # Older sessions may contain arbitrary text; keep it bounded and inside a JSON string.
         label = json.dumps(title[:WEBUI_TITLE_MAX_CHARS], ensure_ascii=False).replace("[", "\\u005b").replace("]", "\\u005d")
         guidance = (
             f"Current title: {label}\n"

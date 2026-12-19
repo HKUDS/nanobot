@@ -54,13 +54,6 @@ _saved_term_attrs: list[Any] | None = None
 
 
 class SafeFileHistory(FileHistory):
-    """FileHistory subclass that sanitizes surrogate characters on write.
-
-    On Windows, special Unicode input (emoji, mixed-script) can produce
-    surrogate characters that crash prompt_toolkit's file write.
-    See issue #2846.
-    """
-
     def store_string(self, string: str) -> None:
         super().store_string(_sanitize_surrogates(string))
 
@@ -98,18 +91,6 @@ def _restore_terminal() -> None:
 
 
 def _build_cli_key_bindings() -> KeyBindings:
-    """Key bindings for the interactive prompt.
-
-    Behaviour:
-      * Enter       -> submit the current input (keeps the familiar
-                       single-line Enter-to-send feel even though the buffer
-                       is multiline-capable).
-      * Alt+Enter   -> insert a newline for multi-line input.
-      * Shift+Enter -> insert a newline on terminals that emit the CSI-u
-                       (kitty / fixterms) keyboard-protocol encoding for it.
-    """
-    # prompt_toolkit does not recognize CSI-u, so register its Shift+Enter
-    # sequence as a best-effort addition without overriding existing mappings.
     with suppress(Exception):
         from prompt_toolkit.input import ansi_escape_sequences as _aes
 
@@ -121,16 +102,15 @@ def _build_cli_key_bindings() -> KeyBindings:
     def _(event: KeyPressEvent) -> None:
         event.current_buffer.validate_and_handle()
 
-    @kb.add("escape", "enter")  # Alt+Enter / Meta+Enter (ESC + CR, "\x1b\r")
+    @kb.add("escape", "enter")
     def _(event: KeyPressEvent) -> None:
         event.current_buffer.insert_text("\n")
 
-    # LF-as-Enter terminals send Alt+Enter as ESC + LF rather than ESC + CR.
-    @kb.add("escape", Keys.ControlJ)  # Alt+Enter on LF-as-Enter terminals
+    @kb.add("escape", Keys.ControlJ)
     def _(event: KeyPressEvent) -> None:
         event.current_buffer.insert_text("\n")
 
-    @kb.add(Keys.ControlF3)  # Shift+Enter on CSI-u capable terminals
+    @kb.add(Keys.ControlF3)
     def _(event: KeyPressEvent) -> None:
         event.current_buffer.insert_text("\n")
 

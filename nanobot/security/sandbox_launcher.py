@@ -1,5 +1,3 @@
-"""Resolve sandbox launchers without trusting the agent's command search path."""
-
 from __future__ import annotations
 
 import os
@@ -28,12 +26,6 @@ def supported_sandbox_backend() -> Literal["bwrap", "seatbelt"] | None:
 def resolve_sandbox_launcher(
     backend: str, custom_path: str = "", *, writable_roots: tuple[Path, ...] = (),
 ) -> str:
-    """Keep default lookup unchanged; explicit overrides require a protected install.
-
-    A configured filename is not proof of provenance. The administrator must
-    trust its publisher. Root ownership and non-writable ancestors prevent
-    ordinary agent processes from replacing an override before confinement.
-    """
     name = "bwrap" if backend == "bwrap" else "/usr/bin/sandbox-exec"
     if not custom_path:
         launcher = shutil.which(name, path=os.defpath)

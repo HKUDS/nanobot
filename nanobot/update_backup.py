@@ -1,11 +1,3 @@
-"""Private, scoped pre-update snapshots for the standalone update worker.
-
-Only named nanobot stores are included, never the whole home or user project.
-The caller must stop writers first; checking a stable inventory detects concurrent
-changes but is not a substitute for that ownership handoff. This module deliberately
-does not implement automatic restore or claim to snapshot external services.
-"""
-
 from __future__ import annotations
 
 import errno
@@ -110,7 +102,6 @@ def _file_digest(path: Path) -> str:
 
 
 def current_file_hashes(sources: tuple[BackupSource, ...]) -> dict[str, str]:
-    """Compare user contents with a backup using the same bounded path policy."""
     entries = _inventory(sources)
     result = {item.path: _file_digest(Path(item.path)) for item in entries if item.kind == "file"}
     if _inventory(sources) != entries:
@@ -119,7 +110,6 @@ def current_file_hashes(sources: tuple[BackupSource, ...]) -> dict[str, str]:
 
 
 def verify_backup(directory: Path, sources: tuple[BackupSource, ...], request_sha256: str, *, unchanged: bool = False) -> Path:
-    """Verify the original snapshot; before first mutation, require unchanged data."""
     root = directory / "backup"
     receipt, archive = root / "receipt.json", root / "data.zip"
     if root.is_symlink() or receipt.is_symlink() or receipt.stat().st_size > 16 * 1024:
@@ -142,7 +132,6 @@ def verify_backup(directory: Path, sources: tuple[BackupSource, ...], request_sh
 
 
 def ensure_backup(directory: Path, sources: tuple[BackupSource, ...], request_sha256: str, *, mutated: bool) -> Path:
-    """Commit one complete backup, or retain it unchanged across exact-job retries."""
     final = directory / "backup"
     if final.exists() or final.is_symlink():
         return verify_backup(directory, sources, request_sha256, unchanged=not mutated)
@@ -155,8 +144,6 @@ def ensure_backup(directory: Path, sources: tuple[BackupSource, ...], request_sh
     total = sum(item.size for item in entries)
     if shutil.disk_usage(directory).free < total + 16 * 1024**2 + len(entries) * 1024:
         raise ValueError("Not enough space for the required pre-update backup; no packages were changed")
-    # A crash leaves a private incomplete attempt, never a plausible completed
-    # backup. A retry uses a new attempt; no original recovery material is deleted.
     staging = Path(tempfile.mkdtemp(prefix=".backup-", dir=directory))
     archive = staging / "data.zip"
     records: list[dict[str, object]] = []
@@ -203,7 +190,6 @@ def ensure_backup(directory: Path, sources: tuple[BackupSource, ...], request_sh
     atomic_write_lines(staging / "receipt.json", [json.dumps(record, sort_keys=True)])
     (staging / "receipt.json").chmod(0o600)
     os.rename(staging, final)
-    # Publish the directory durably; Windows may not permit directory fsync.
     with suppress(PermissionError):
         descriptor = os.open(directory, os.O_RDONLY)
         try:

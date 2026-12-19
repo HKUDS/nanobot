@@ -28,12 +28,10 @@ def read_update_channel(environment: str | Path | None = None) -> UpdateChannel:
             raise ValueError("Invalid update channel record")
         return UpdateChannel.model_validate_json(read_atomic_bytes(path, max_bytes=4097))
     except FileNotFoundError:
-        # Existing installations remain on Stable. A dev version is not consent.
         return UpdateChannel()
 
 
 def write_update_channel(selection: UpdateChannel, environment: str | Path | None = None) -> None:
-    """Caller holds channel.lock and has checked the active job lifecycle."""
     root = installation_state_dir(environment)
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = root / "channel.json"

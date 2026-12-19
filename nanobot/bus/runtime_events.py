@@ -15,8 +15,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class RuntimeEventContext:
-    """Routing context common to turn-scoped runtime events."""
-
     channel: str
     chat_id: str
     session_key: str
@@ -27,31 +25,23 @@ class RuntimeEventContext:
 
 @dataclass(frozen=True)
 class SessionTurnStarted(AgentEvent):
-    """A user/system turn has loaded its session and is about to build context."""
-
     context: RuntimeEventContext
 
 
 @dataclass(frozen=True)
 class UserInputAccepted(AgentEvent):
-    """User input was accepted for dispatch or injection into a session."""
-
     context: RuntimeEventContext
     content: str
 
 
 @dataclass(frozen=True)
 class TurnRuntimeAdmitted(AgentEvent):
-    """The immutable model runtime selected for one admitted turn."""
-
     context: RuntimeEventContext
     runtime: LLMRuntime
 
 
 @dataclass(frozen=True)
 class TurnRunStatusChanged(AgentEvent):
-    """Visible run status changed for a turn."""
-
     context: RuntimeEventContext
     status: str
     started_at: float | None = None
@@ -59,13 +49,10 @@ class TurnRunStatusChanged(AgentEvent):
 
 @dataclass(frozen=True)
 class TurnCompleted(AgentEvent):
-    """A turn has delivered its final user-visible response."""
-
     context: RuntimeEventContext
     latency_ms: int | None = None
     runtime: LLMRuntime | None = None
     usage: LLMUsage | None = None
-    # Logical model rounds in display order; recovery dispatches are aggregated.
     round_usages: tuple[LLMUsage, ...] = ()
     outcome: str = "completed"
     failure_kind: str | None = None
@@ -85,16 +72,12 @@ class SessionTurnPersisted(AgentEvent):
 
 @dataclass(frozen=True)
 class GoalStateChanged(AgentEvent):
-    """A session's sustained-goal state changed."""
-
     context: RuntimeEventContext
     session_metadata: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class RuntimeModelChanged(AgentEvent):
-    """The active runtime model/preset changed."""
-
     model: str
     model_preset: str | None
 
@@ -108,12 +91,6 @@ class _TurnFacts:
 
 
 class RuntimeEventPublisher:
-    """Convenience publisher for turn-scoped runtime events.
-
-    Agent code should decide when state transitions happen; this helper owns
-    the mechanics of building event contexts and carrying per-turn metadata.
-    """
-
     def __init__(self, bus: MessageBus) -> None:
         self.bus = bus
         self._turns: defaultdict[tuple[str, str | None], _TurnFacts] = defaultdict(_TurnFacts)
@@ -196,7 +173,6 @@ class RuntimeEventPublisher:
         runtime: LLMRuntime,
         *, run_id: str | None = None,
     ) -> None:
-        """Record and publish the runtime selected for one turn."""
         self.record_turn_runtime(session_key, runtime, run_id=run_id)
         await self.bus.publish(TurnRuntimeAdmitted(context=self._inbound_context(msg, session_key), runtime=runtime))
 

@@ -48,7 +48,6 @@ async def test_file_tools_treat_runtime_memory_state_as_read_only(tmp_path):
                 await write.execute(path=path, content="Editable notes")
                 assert (project / path).read_text(encoding="utf-8") == "Editable notes"
             if project != agent_workspace:
-                # Protection belongs to the agent's state, not to every file with the same name.
                 await write.execute(path="memory/.cursor", content="Project-specific cursor")
                 assert (project / "memory" / ".cursor").read_text(encoding="utf-8") == "Project-specific cursor"
         finally:
@@ -121,7 +120,6 @@ async def test_file_mutation_does_not_follow_a_symlink_swapped_in_after_authoriz
 
 @pytest.mark.asyncio
 async def test_file_mutation_exact_grant_and_newline_preservation(tmp_path):
-    # Exact edit grant does not list sibling files and allows adding the approved file
     grant_dir = tmp_path / "grant"
     workspace = grant_dir / "workspace"
     workspace.mkdir(parents=True)
@@ -144,7 +142,6 @@ async def test_file_mutation_exact_grant_and_newline_preservation(tmp_path):
     assert not getattr(created, "is_error", False)
     assert target.read_text(encoding="utf-8") == "approved contents\n"
 
-    # File creation preserves provided LF, CRLF, and CR newlines byte-for-byte
     for index, newline in enumerate(("\n", "\r\n", "\r")):
         case_dir = tmp_path / f"newline_{index}"
         case_dir.mkdir()
@@ -172,26 +169,22 @@ class TestReadFileTool:
     async def test_read_pagination_dedup_builtin_json_ints_and_errors(self, tool, sample_file, tmp_path):
         from nanobot.agent.tools.registry import ToolRegistry, is_tool_error_result
 
-        # Basic read has line numbers
         basic = await tool.execute(path=str(sample_file))
         assert "1| line 1" in basic
         assert "20| line 20" in basic
 
-        # Offset and limit pagination
         paged = await tool.execute(path=str(sample_file), offset=5, limit=3)
         assert "5| line 5" in paged
         assert "7| line 7" in paged
         assert "8| line 8" not in paged
         assert "Use offset=8 to continue" in paged
 
-        # Offset beyond end and end-of-file marker
         beyond = await tool.execute(path=str(sample_file), offset=999)
         assert "Error" in beyond
         assert "beyond end" in beyond
         eof = await tool.execute(path=str(sample_file), offset=1, limit=9999)
         assert "End of file" in eof
 
-        # Empty file, not found, and missing path errors
         empty_file = tmp_path / "empty.txt"
         empty_file.write_text("", encoding="utf-8")
         assert "Empty file" in await tool.execute(path=str(empty_file))
@@ -201,12 +194,10 @@ class TestReadFileTool:
         assert "not found" in not_found
         assert await tool.execute() == "Error reading file: Unknown path"
 
-        # Workspace-relative builtin skill read falls back to packaged skill
         builtin = await tool.execute(path="skills/weather/SKILL.md", limit=5)
         assert "Error" not in builtin
         assert "weather" in builtin.lower()
 
-        # Force bypasses dedup within file_read_context
         dedup_target = tmp_path / "data.txt"
         dedup_target.write_text("alpha\n", encoding="utf-8")
         with file_read_context("read-1", lambda: {}):
@@ -219,7 +210,6 @@ class TestReadFileTool:
         assert "alpha" in forced
         assert "unchanged" not in forced.lower()
 
-        # Registry accepts JSON float-typed integers without mutating caller argument types
         int_path = tmp_path / "integer-offset.txt"
         int_path.write_text("first\nsecond\nthird\n", encoding="utf-8")
         registry = ToolRegistry()
@@ -235,7 +225,6 @@ class TestReadFileTool:
 
     @pytest.mark.asyncio
     async def test_read_image_multimodal_and_oversized_file_guard(self, tool, tmp_path, monkeypatch):
-        # Image file returns multimodal blocks
         img = tmp_path / "pixel.png"
         img.write_bytes(b"\x89PNG\r\n\x1a\nfake-png-data")
         img_result = await tool.execute(path=str(img))
@@ -260,7 +249,6 @@ class TestReadFileTool:
         assert isinstance(latin1_source, str)
         assert "2| <svg><title>Café</title></svg>" in latin1_source
 
-        # Oversized file is rejected before reading bytes
         huge = tmp_path / "huge.txt"
         with huge.open("wb") as stream:
             stream.truncate(ReadFileTool._MAX_FILE_SIZE_BYTES + 1)
@@ -277,14 +265,12 @@ class TestReadFileTool:
 
     @pytest.mark.asyncio
     async def test_read_char_budget_and_long_line_truncation(self, tool, tmp_path):
-        # Char budget trims large multi-line files
         big = tmp_path / "big.txt"
         big.write_text("\n".join("x" * 110 for _ in range(2000)), encoding="utf-8")
         big_result = await tool.execute(path=str(big))
         assert len(big_result) <= ReadFileTool._MAX_CHARS + 500
         assert "Use offset=" in big_result
 
-        # Oversized first line is explicitly truncated (with and without following lines)
         for index, following in enumerate(("", "\nsecond line")):
             case_dir = tmp_path / f"minified_{index}"
             case_dir.mkdir()
@@ -318,7 +304,6 @@ class TestReadFileTool:
                 assert "End of file" in first
                 assert "Use offset=" not in first
 
-        # Long middle line advances cleanly to following content
         bundle = tmp_path / "bundle.txt"
         bundle.write_text("first\n" + "z" * (ReadFileTool._MAX_CHARS * 2) + "\nlast\n")
         first = await tool.execute(path=str(bundle))
@@ -333,7 +318,6 @@ class TestReadFileTool:
         assert "3| last" in third
         assert "End of file" in third
 
-        # Line exactly fitting budget is not truncated
         exact = tmp_path / "exact.txt"
         line = "x" * (ReadFileTool._MAX_CHARS - len("1| "))
         exact.write_text(line + "\nlast")
@@ -363,14 +347,12 @@ class TestListDirTool:
 
     @pytest.mark.asyncio
     async def test_list_dir_basic_recursive_and_ignore_scope(self, tool, populated_dir, tmp_path):
-        # Basic non-recursive listing
         basic = await tool.execute(path=str(populated_dir))
         assert "README.md" in basic
         assert "src" in basic
         assert ".git" not in basic
         assert "node_modules" not in basic
 
-        # Recursive listing
         recursive = await tool.execute(path=str(populated_dir), recursive=True)
         normalized = recursive.replace("\\", "/")
         assert "src/main.py" in normalized
@@ -379,7 +361,6 @@ class TestListDirTool:
         assert ".git" not in recursive
         assert "node_modules" not in recursive
 
-        # Recursive ignores only descendants, even under an ignored-named ancestor like build/
         for index, relative_root in enumerate(("build", "build/project")):
             case_dir = tmp_path / f"ignore_{index}"
             root = case_dir / relative_root
@@ -408,7 +389,6 @@ class TestListDirTool:
 
     @pytest.mark.asyncio
     async def test_list_dir_truncation_empty_and_errors(self, tool, tmp_path):
-        # Flat max_entries truncation
         flat_dir = tmp_path / "flat"
         flat_dir.mkdir()
         for i in range(10):
@@ -417,7 +397,6 @@ class TestListDirTool:
         assert "truncated" in truncated
         assert "3 of 10" in truncated
 
-        # Recursive limit preserves sorted prefix and exact total excluding ignored dirs
         rec_dir = tmp_path / "rec"
         rec_dir.mkdir()
         (rec_dir / "z").mkdir()
@@ -435,7 +414,6 @@ class TestListDirTool:
             "a/", "a/z.txt", "b.txt", "", "(truncated, showing first 3 of 5 entries)",
         ]
 
-        # Empty dir, not found, and missing path errors
         empty = tmp_path / "empty"
         empty.mkdir()
         assert "empty" in (await tool.execute(path=str(empty))).lower()
@@ -471,13 +449,11 @@ class TestWorkspaceRestriction:
         media_file = media_dir / "photo.txt"
         media_file.write_text("shared media", encoding="utf-8")
 
-        # Blocked outside workspace
         strict_tool = ReadFileTool(workspace=workspace, allowed_dir=workspace)
         blocked = await strict_tool.execute(path=str(secret))
         assert "Error" in blocked
         assert "outside" in blocked.lower()
 
-        # Allowed with extra_read_allowed_dirs
         extra_read_tool = ReadFileTool(
             workspace=workspace, allowed_dir=workspace,
             extra_read_allowed_dirs=[skills_dir],
@@ -486,14 +462,12 @@ class TestWorkspaceRestriction:
         assert "Test Skill" in skill_res
         assert "Error" not in skill_res
 
-        # Allowed in shared media dir
         with monkeypatch.context() as mp:
             mp.setattr("nanobot.config.loader._current_config_path", tmp_path / "config.json")
             media_res = await strict_tool.execute(path=str(media_file))
         assert "shared media" in media_res
         assert "Error" not in media_res
 
-        # Legacy extra_allowed_dirs keeps unrelated dirs blocked and workspace readable
         legacy_tool = ReadFileTool(
             workspace=workspace, allowed_dir=workspace,
             extra_allowed_dirs=[skills_dir],
@@ -521,7 +495,6 @@ class TestWorkspaceRestriction:
         allowed_file = outside / "allowed.txt"
         child_path = allowed_file / "child.txt"
 
-        # Blocked in media dir by default
         with monkeypatch.context() as mp:
             mp.setattr("nanobot.config.loader._current_config_path", tmp_path / "config.json")
             media_write = await WriteFileTool(workspace=workspace, allowed_dir=workspace).execute(
@@ -531,7 +504,6 @@ class TestWorkspaceRestriction:
         assert "outside" in media_write.lower()
         assert not (media_dir / "hack.txt").exists()
 
-        # Legacy extra_allowed_dirs does not widen write
         legacy_write = await WriteFileTool(
             workspace=workspace, allowed_dir=workspace, extra_allowed_dirs=[skills_dir],
         ).execute(path=str(skills_dir / "hack.txt"), content="pwned")
@@ -539,14 +511,12 @@ class TestWorkspaceRestriction:
         assert "outside" in legacy_write.lower()
         assert not (skills_dir / "hack.txt").exists()
 
-        # Allowed with extra_write_allowed_dirs
         writable_res = await WriteFileTool(
             workspace=workspace, allowed_dir=workspace, extra_write_allowed_dirs=[writable],
         ).execute(path=str(writable / "ok.txt"), content="allowed")
         assert "Successfully wrote" in writable_res
         assert (writable / "ok.txt").read_text(encoding="utf-8") == "allowed"
 
-        # extra_write_allowed_files allows only the exact file, not children beneath it
         exact_tool = WriteFileTool(
             workspace=workspace, allowed_dir=workspace, extra_write_allowed_files=[allowed_file],
         )

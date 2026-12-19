@@ -40,7 +40,6 @@ def _isolated_config(tmp_path, monkeypatch: pytest.MonkeyPatch):
 async def test_qq_connect_store_lifecycle_recovery_and_decrypt(
     monkeypatch: pytest.MonkeyPatch, _isolated_config: Path,
 ):
-    # 1. Start, poll, persist scanned credentials, then report expired on re-poll
     with monkeypatch.context() as mp:
         async def fake_create() -> tuple[str, str]:
             return "task-1", base64.b64encode(b"k" * 32).decode()
@@ -77,7 +76,6 @@ async def test_qq_connect_store_lifecycle_recovery_and_decrypt(
         assert qq["secret"] == "s3cret"
         assert qq["allowFrom"] == ["42"]
 
-    # 2. Clears retrying flag after transient portal error recovers, then cancels cleanly
     with monkeypatch.context() as mp:
         async def fake_create_2() -> tuple[str, str]:
             return "task-2", base64.b64encode(b"k" * 32).decode()
@@ -113,7 +111,6 @@ async def test_qq_connect_store_lifecycle_recovery_and_decrypt(
         assert cancelled["status"] == "cancelled"
         assert cancelled["retrying"] is False
 
-    # 3. Closing store during start() does not leave a pending session
     with monkeypatch.context() as mp:
         creating = asyncio.Event()
         release = asyncio.Event()
@@ -135,7 +132,6 @@ async def test_qq_connect_store_lifecycle_recovery_and_decrypt(
             await start
         assert not store.has_pending_work
 
-    # 4. Decrypt rejects wrong key
     key = base64.b64encode(b"k" * 32).decode()
     encrypted = _encrypt("s3cret", key)
     with pytest.raises(Exception):
@@ -150,7 +146,6 @@ async def test_qq_connect_session_termination_and_writer_drain(
 
     key = base64.b64encode(b"k" * 32).decode()
 
-    # 1. Late portal result cannot save after cancel / close / expire
     for stop in ("cancel", "close", "expire"):
         with monkeypatch.context() as mp:
             config_path = _init_config(tmp_path / f"late_{stop}", mp)
@@ -181,7 +176,6 @@ async def test_qq_connect_session_termination_and_writer_drain(
             assert (await poll)["status"] == "expired", stop
             assert config_path.read_bytes() == before, stop
 
-    # 2. Cleanup waits for active credential writer after poll request is cancelled
     for stop in ("cancel", "close"):
         with monkeypatch.context() as mp:
             config_path = _init_config(tmp_path / f"drain_{stop}", mp)
@@ -242,7 +236,6 @@ async def test_qq_login_and_forced_login_flows(
 
     key = base64.b64encode(b"k" * 32).decode()
 
-    # 1. Store login scans and persists
     with monkeypatch.context() as mp:
         config_path = _init_config(tmp_path / "login_scan", mp)
 
@@ -260,7 +253,6 @@ async def test_qq_login_and_forced_login_flows(
         saved = json.loads(config_path.read_text(encoding="utf-8"))["channels"]["qq"]
         assert (saved["appId"], saved["secret"]) == ("2048", "new")
 
-    # 2. Channel login skips scan when credentials are already configured
     with monkeypatch.context() as mp:
         async def fail_scan(*_args, **_kwargs):
             raise AssertionError("scan should not start")
@@ -269,7 +261,6 @@ async def test_qq_login_and_forced_login_flows(
         channel = runtime.QQChannel({"appId": "1024", "secret": "s3cret"}, MessageBus())
         assert await channel.login() is True
 
-    # 3. Forced login commits model only after saving succeeds
     for outcome in ("connected", "expired", "save_failed"):
         with monkeypatch.context() as mp:
             config_path = _init_config(tmp_path / f"forced_{outcome}", mp)
@@ -312,7 +303,6 @@ def test_qq_credentials_serialization_and_login_save(
     from nanobot.webui import settings_api
     from nanobot.webui.settings_services import WebUISettingsServices
 
-    # 1. Credential saves serialize cleanly with concurrent WebUI settings mutations
     with monkeypatch.context() as mp:
         config_path = _init_config(tmp_path / "serialize", mp)
         settings = WebUISettingsServices.create(config_path)
@@ -387,7 +377,6 @@ def test_qq_credentials_serialization_and_login_save(
         assert (saved.channels.qq["appId"], saved.channels.qq["secret"]) == ("2048", "new")
         assert saved.channels.qq["allowFrom"] == ["42"]
 
-    # 2. QQ channel login persists scanned credentials and preserves unrelated config
     with monkeypatch.context() as mp:
         import asyncio
 

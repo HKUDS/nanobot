@@ -30,14 +30,12 @@ def pointer(version):
 
 
 def test_catalogue_selection_withdrawal_and_validation():
-    # Preview is opt-in and subscribers receive the final release once promoted.
     catalogue = ReleaseCatalogue(generation=10, stable=pointer("0.3.5"), preview=pointer("0.3.6.dev42"))
     assert catalogue.latest("stable").version == "0.3.5"
     assert catalogue.latest("preview").version == "0.3.6.dev42"
     released = ReleaseCatalogue(generation=11, stable=pointer("0.3.6"), preview=catalogue.preview)
     assert released.latest("preview").version == "0.3.6"
 
-    # Withdrawn releases, stale catalogues, and empty catalogues are not update offers.
     withdrawn = ReleaseCatalogue(generation=10, stable=pointer("0.3.5"), preview=pointer("0.3.6.dev42"),
                                  withdrawn={"0.3.6.dev42": "Broken startup"})
     assert withdrawn.latest("preview").version == "0.3.5"
@@ -45,7 +43,6 @@ def test_catalogue_selection_withdrawal_and_validation():
         withdrawn.latest("preview", minimum_generation=11)
     assert ReleaseCatalogue(generation=10).latest("stable") is None
 
-    # Stable catalogue never accepts unreleased or noncanonical targets.
     for version in ("0.3.6.dev42", "0.3.6rc1", "0.3.6+local", "../main", "00.3.6"):
         with pytest.raises(ValueError, match="."):
             ReleaseCatalogue.model_validate({
@@ -53,7 +50,6 @@ def test_catalogue_selection_withdrawal_and_validation():
                 "stable": {"version": version, "candidate_commit": "a" * 40, "manifest_sha256": "b" * 64},
             })
 
-    # Unknown schema versions and blank withdrawal reasons fail closed.
     with pytest.raises(ValidationError):
         ReleaseCatalogue.model_validate_json('{"schema_version":2,"generation":1}')
     with pytest.raises(ValidationError, match="withdrawal reason"):
@@ -63,7 +59,6 @@ def test_catalogue_selection_withdrawal_and_validation():
 def test_wheel_selection_and_platform_guards():
     release = manifest()
 
-    # Target wheel and download URL are owned by the manifest across supported platforms.
     for platform in (
         "macosx_13_0_arm64", "macosx_13_0_x86_64", "manylinux_2_17_aarch64",
         "manylinux_2_17_x86_64", "win_amd64",
@@ -75,18 +70,15 @@ def test_wheel_selection_and_platform_guards():
             f"{artifact.filename}#sha256={'c' * 64}"
         ), platform
 
-    # Newer macOS uses the compatible minimum platform tag.
     tags = [Tag("py3", "none", platform) for platform in mac_platforms((15, 0), "arm64")]
     assert release.wheel_for(python_version="3.14.0", supported_tags=tags).filename.endswith(
         "macosx_13_0_arm64.whl"
     )
 
-    # Unsupported platforms never fall back to source builds.
     for platform in ("musllinux_1_2_x86_64", "win_arm64"):
         with pytest.raises(ValueError, match="No compatible"):
             release.wheel_for(python_version="3.11.4", supported_tags=[Tag("py3", "none", platform)])
 
-    # Python version requirement is checked before platform selection.
     with pytest.raises(ValueError, match="requires Python"):
         release.wheel_for(python_version="3.10.0", supported_tags=[Tag("py3", "none", "win_amd64")])
 
@@ -102,7 +94,6 @@ def test_manifest_verification_and_upload_integrity():
     with pytest.raises(ValueError, match="identity"):
         other_commit.verify_manifest(payload)
 
-    # Manifest rejects partial, duplicate, mixed-version, universal, or redirected uploads.
     for change in ("missing", "duplicate", "mixed_version", "universal", "url"):
         doc = manifest().model_dump(mode="json")
         if change == "missing":

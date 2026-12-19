@@ -244,13 +244,11 @@ def _client_with_channel(target: _FakeChannel) -> tuple[DiscordChannel, "Discord
 
 @pytest.mark.asyncio
 async def test_start_and_stop_failure_and_partial_cleanup(monkeypatch) -> None:
-    # Missing token returns without starting.
     channel = DiscordChannel(DiscordConfig(enabled=True, allow_from=["*"]), MessageBus())
     await channel.start()
     assert channel.is_running is False
     assert channel._client is None
 
-    # Missing discord dependency returns without starting.
     with monkeypatch.context() as mp:
         channel = DiscordChannel(
             DiscordConfig(enabled=True, token="token", allow_from=["*"]),
@@ -261,7 +259,6 @@ async def test_start_and_stop_failure_and_partial_cleanup(monkeypatch) -> None:
         assert channel.is_running is False
         assert channel._client is None
 
-    # Client construction failure leaves channel stopped with no client.
     with monkeypatch.context() as mp:
         channel = DiscordChannel(
             DiscordConfig(enabled=True, token="token", allow_from=["*"]),
@@ -276,7 +273,6 @@ async def test_start_and_stop_failure_and_partial_cleanup(monkeypatch) -> None:
         assert channel.is_running is False
         assert channel._client is None
 
-    # Client start failure closes the constructed client and clears state.
     with monkeypatch.context() as mp:
         channel = DiscordChannel(
             DiscordConfig(enabled=True, token="token", allow_from=["*"]),
@@ -294,7 +290,6 @@ async def test_start_and_stop_failure_and_partial_cleanup(monkeypatch) -> None:
         finally:
             _FakeDiscordClient.start_error = None
 
-    # Stopping after a partial start closes the client cleanly.
     channel = DiscordChannel(
         DiscordConfig(enabled=True, token="token", allow_from=["*"]),
         MessageBus(),
@@ -310,7 +305,6 @@ async def test_start_and_stop_failure_and_partial_cleanup(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_stop_drains_reactions_and_inflight_messages() -> None:
-    # Pending reaction tasks and pending reaction records are cancelled on stop.
     channel = DiscordChannel(DiscordConfig(enabled=True, allow_from=["*"]), MessageBus())
     started = asyncio.Event()
 
@@ -327,7 +321,6 @@ async def test_stop_drains_reactions_and_inflight_messages() -> None:
     assert channel._working_emoji_tasks == {}
     assert channel._pending_reactions == {}
 
-    # Stop (including idempotent second stop) drains reactions for every inbound message.
     for second_channel in (456, 789):
         channel = DiscordChannel(
             DiscordConfig(enabled=True, allow_from=["*"], working_emoji_delay=60), MessageBus()
@@ -352,7 +345,6 @@ async def test_stop_drains_reactions_and_inflight_messages() -> None:
         for message in messages:
             message.add_reaction.assert_awaited_once_with(channel.config.read_receipt_emoji)
 
-    # Stop drains in-flight messages blocked during download or read-receipt before cleanup.
     for blocked_stage in ("download", "receipt"):
         channel = DiscordChannel(DiscordConfig(enabled=True, allow_from=["*"]), MessageBus())
         client = DiscordBotClient(channel, intents=discord.Intents.default())
@@ -391,7 +383,6 @@ async def test_stop_drains_reactions_and_inflight_messages() -> None:
 
 @pytest.mark.asyncio
 async def test_reply_drains_reactions_and_completed_tasks_release_registry(monkeypatch) -> None:
-    # Reply drains all same-channel reactions whether outbound send succeeds or fails.
     for send_fails in (False, True):
         channel = DiscordChannel(
             DiscordConfig(enabled=True, allow_from=["*"], working_emoji_delay=60), MessageBus()
@@ -438,7 +429,6 @@ async def test_reply_drains_reactions_and_completed_tasks_release_registry(monke
             finally:
                 await channel.stop()
 
-    # Completed reaction tasks release their registry entries automatically.
     channel = DiscordChannel(
         DiscordConfig(enabled=True, allow_from=["*"], working_emoji_delay=0), MessageBus()
     )
@@ -457,7 +447,6 @@ async def test_reply_drains_reactions_and_completed_tasks_release_registry(monke
 async def test_reaction_draining_preserves_newer_message_and_stop_waits_for_active_drain(
     monkeypatch,
 ) -> None:
-    # Reaction cleanup preserves a newer inbound message arriving while draining.
     channel = DiscordChannel(
         DiscordConfig(enabled=True, allow_from=["*"], working_emoji_delay=0), MessageBus()
     )
@@ -504,7 +493,6 @@ async def test_reaction_draining_preserves_newer_message_and_stop_waits_for_acti
         await asyncio.gather(clearing, return_exceptions=True)
         await channel.stop()
 
-    # Stop waits for an already-draining reaction task before closing the client.
     for cleanup_kind in ("reply", "stop"):
         channel = DiscordChannel(
             DiscordConfig(enabled=True, allow_from=["*"], working_emoji_delay=0), MessageBus()
@@ -555,7 +543,6 @@ async def test_reaction_draining_preserves_newer_message_and_stop_waits_for_acti
 
 @pytest.mark.asyncio
 async def test_on_message_bot_filtering_and_handle_exception_cleanup() -> None:
-    # Self messages are ignored.
     channel = DiscordChannel(DiscordConfig(enabled=True, allow_from=["*"]), MessageBus())
     channel._bot_user_id = "999"
     handled: list[dict] = []
@@ -563,7 +550,6 @@ async def test_on_message_bot_filtering_and_handle_exception_cleanup() -> None:
     await channel._handle_discord_message(_make_message(author_id=999, author_bot=True))
     assert handled == []
 
-    # Messages from other bots are accepted.
     channel = DiscordChannel(DiscordConfig(enabled=True, allow_from=["*"]), MessageBus())
     channel._bot_user_id = "999"
     handled = []
@@ -576,7 +562,6 @@ async def test_on_message_bot_filtering_and_handle_exception_cleanup() -> None:
     assert len(handled) == 1
     assert handled[0]["sender_id"] == "123"
 
-    # Exception in _handle_message cleans up typing tasks.
     channel = DiscordChannel(DiscordConfig(enabled=True, allow_from=["*"]), MessageBus())
 
     async def fail_handle(**kwargs) -> None:
@@ -590,7 +575,6 @@ async def test_on_message_bot_filtering_and_handle_exception_cleanup() -> None:
 
 @pytest.mark.asyncio
 async def test_on_message_dm_authorization_and_pairing(monkeypatch) -> None:
-    # Allowlisted DM is forwarded with message metadata.
     channel = DiscordChannel(DiscordConfig(enabled=True, allow_from=["123"]), MessageBus())
     handled: list[dict] = []
 
@@ -603,7 +587,6 @@ async def test_on_message_dm_authorization_and_pairing(monkeypatch) -> None:
     assert handled[0]["chat_id"] == "456"
     assert handled[0]["metadata"] == {"message_id": "789", "guild_id": None, "reply_to": None}
 
-    # Unauthorized DM replies with a pairing code and does not leave typing active.
     channel = DiscordChannel(DiscordConfig(enabled=True, allow_from=[]), MessageBus())
     client = _FakeDiscordClient(channel, intents=None)
     message = _make_message(author_id=123, channel_id=456)
@@ -623,7 +606,6 @@ async def test_on_message_dm_authorization_and_pairing(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_on_message_channel_and_thread_allowlist_and_lifecycle() -> None:
-    # Direct channel in allow_channels is accepted.
     channel = DiscordChannel(
         DiscordConfig(enabled=True, allow_from=["*"], allow_channels=["456"]),
         MessageBus(),
@@ -638,7 +620,6 @@ async def test_on_message_channel_and_thread_allowlist_and_lifecycle() -> None:
     assert len(handled) == 1
     assert handled[0]["chat_id"] == "456"
 
-    # Discord threads inherit allowlist access from their parent channel for mentions and replies.
     channel = DiscordChannel(
         DiscordConfig(
             enabled=True,
@@ -683,7 +664,6 @@ async def test_on_message_channel_and_thread_allowlist_and_lifecycle() -> None:
     assert handled[0]["metadata"]["context_chat_id"] == "456"
     assert handled[0]["session_key"] == "discord:456:thread:777"
 
-    # Thread lifecycle / system messages are ignored even under open group_policy.
     channel = DiscordChannel(
         DiscordConfig(
             enabled=True,
@@ -711,7 +691,6 @@ async def test_on_message_channel_and_thread_allowlist_and_lifecycle() -> None:
         )
     assert handled == []
 
-    # Disallowed channel and disallowed thread/parent are both dropped.
     channel = DiscordChannel(
         DiscordConfig(enabled=True, allow_from=["*"], allow_channels=["999"]),
         MessageBus(),
@@ -754,7 +733,6 @@ async def test_on_message_guild_mention_policy() -> None:
 
 @pytest.mark.asyncio
 async def test_on_message_attachment_downloads_and_failures(tmp_path, monkeypatch) -> None:
-    # Successful attachment download records saved path and marker.
     ok_dir = tmp_path / "ok"
     ok_dir.mkdir()
     channel = DiscordChannel(DiscordConfig(enabled=True, allow_from=["*"]), MessageBus())
@@ -773,7 +751,6 @@ async def test_on_message_attachment_downloads_and_failures(tmp_path, monkeypatc
     assert handled[0]["media"] == [str(ok_dir / "12_photo.png")]
     assert "[attachment:" in handled[0]["content"]
 
-    # Failed attachment download emits failure marker with empty media list.
     fail_dir = tmp_path / "fail"
     fail_dir.mkdir()
     handled.clear()
@@ -789,13 +766,11 @@ async def test_on_message_attachment_downloads_and_failures(tmp_path, monkeypatc
 
 @pytest.mark.asyncio
 async def test_send_channel_resolution_and_thread_cache_lifecycle() -> None:
-    # Sending before client is ready raises and leaves typing tasks empty.
     channel = DiscordChannel(DiscordConfig(enabled=True, allow_from=["*"]), MessageBus())
     with pytest.raises(RuntimeError, match="client is not ready"):
         await channel.send(OutboundMessage(channel="discord", chat_id="123", content="hello"))
     assert channel._typing_tasks == {}
 
-    # Unresolvable channel propagates fetch error.
     owner = DiscordChannel(DiscordConfig(enabled=True, allow_from=["*"]), MessageBus())
     client = DiscordBotClient(owner, intents=discord.Intents.none())
     fetch_calls: list[int] = []
@@ -812,7 +787,6 @@ async def test_send_channel_resolution_and_thread_cache_lifecycle() -> None:
     assert client.get_channel(123) is None
     assert fetch_calls == [123]
 
-    # Uncached channel is fetched and delivered to.
     owner = DiscordChannel(DiscordConfig(enabled=True, allow_from=["*"]), MessageBus())
     client = DiscordBotClient(owner, intents=discord.Intents.none())
     target = _FakeChannel(channel_id=123)
@@ -824,7 +798,6 @@ async def test_send_channel_resolution_and_thread_cache_lifecycle() -> None:
     await client.send_outbound(OutboundMessage(channel="discord", chat_id="123", content="hello"))
     assert target.sent_payloads == [{"content": "hello"}]
 
-    # Seen thread channel in _known_channels is used when get_channel/fetch_channel cannot resolve it.
     owner = DiscordChannel(DiscordConfig(enabled=True, allow_from=["*"]), MessageBus())
     client = DiscordBotClient(owner, intents=discord.Intents.none())
     thread = _FakeChannel(channel_id=777, parent_id=456)
@@ -834,7 +807,6 @@ async def test_send_channel_resolution_and_thread_cache_lifecycle() -> None:
     await client.send_outbound(OutboundMessage(channel="discord", chat_id="777", content="hello"))
     assert thread.sent_payloads == [{"content": "hello"}]
 
-    # Thread deletion and archiving evict cached entries from _known_channels.
     owner._remember_channel(thread)
     await client.on_thread_delete(thread)
     assert "777" not in owner._known_channels
@@ -885,7 +857,6 @@ async def test_send_delta_streaming_reply_merge_and_splitting(monkeypatch) -> No
         client.channels[123] = target
         return owner, target
 
-    # Delta streaming edits initial message in place and clears buffer on stream_end.
     owner, target = _make_streaming_owner()
     with monkeypatch.context() as mp:
         times = iter([1.0, 3.0, 5.0])
@@ -897,7 +868,6 @@ async def test_send_delta_streaming_reply_merge_and_splitting(monkeypatch) -> No
     assert target.sent_messages[0].edits == [{"content": "hello"}, {"content": "hello"}]
     assert owner._stream_bufs == {}
 
-    # reply_to_message attaches non-pinging reference on initial streamed message.
     owner, target = _make_streaming_owner(reply_to_message=True)
     await owner.send_delta("123", "hello", {"message_id": "789"}, stream_id="s1")
     reference = target.sent_payloads[0]["reference"]
@@ -905,7 +875,6 @@ async def test_send_delta_streaming_reply_merge_and_splitting(monkeypatch) -> No
     assert reference.to_dict()["fail_if_not_exists"] is False
     assert target.sent_payloads[0]["allowed_mentions"].replied_user is False
 
-    # merge_next keeps a single streamed message across boundary.
     owner, target = _make_streaming_owner()
     with monkeypatch.context() as mp:
         times = iter([1.0, 3.0, 5.0])
@@ -922,7 +891,6 @@ async def test_send_delta_streaming_reply_merge_and_splitting(monkeypatch) -> No
     ]
     assert owner._stream_bufs == {}
 
-    # Oversized streamed reply splits cleanly on stream_end.
     owner, target = _make_streaming_owner()
     prefix = "a" * (MAX_MESSAGE_LEN - 100)
     suffix = "b" * 150
@@ -954,7 +922,7 @@ async def test_native_menu_sync_payload_localizes_descriptions_but_keeps_command
         assert {tag: translations[tag] for tag in locales} == {
             tag: command_text(key, tag) for tag in locales
         }
-        assert "de" not in translations  # Discord uses the base description.
+        assert "de" not in translations
         assert payload["name_localizations"] == {}
         options = payload["options"]
         if cmd.name in {"model", "trigger"}:
@@ -973,7 +941,6 @@ async def test_native_menu_sync_payload_localizes_descriptions_but_keeps_command
 
 @pytest.mark.asyncio
 async def test_slash_new_authorization_and_thread_routing() -> None:
-    # Allowlisted user forwards /new with localized ephemeral ack and metadata.
     channel = DiscordChannel(DiscordConfig(enabled=True, allow_from=["123"]), MessageBus())
     handled: list[dict] = []
 
@@ -997,7 +964,6 @@ async def test_slash_new_authorization_and_thread_routing() -> None:
     assert handled[0]["metadata"]["interaction_id"] == "321"
     assert handled[0]["metadata"]["is_slash_command"] is True
 
-    # Thread under an allowed parent channel forwards and caches the thread.
     channel = DiscordChannel(
         DiscordConfig(enabled=True, allow_from=["*"], allow_channels=["456"]),
         MessageBus(),
@@ -1020,7 +986,6 @@ async def test_slash_new_authorization_and_thread_routing() -> None:
     assert handled[0]["session_key"] == "discord:456:thread:777"
     assert channel._known_channels["777"] is thread
 
-    # Channel outside allow_channels is rejected with ephemeral error.
     channel = DiscordChannel(
         DiscordConfig(enabled=True, allow_from=["*"], allow_channels=["999"]),
         MessageBus(),
@@ -1042,7 +1007,6 @@ async def test_slash_new_authorization_and_thread_routing() -> None:
     ]
     assert handled == []
 
-    # Disallowed user gets localized denial message.
     channel = DiscordChannel(DiscordConfig(enabled=True, allow_from=["999"]), MessageBus())
     handled = []
     channel._handle_message = capture_handle  # type: ignore[method-assign]
@@ -1059,7 +1023,6 @@ async def test_slash_new_authorization_and_thread_routing() -> None:
 
 @pytest.mark.asyncio
 async def test_slash_commands_and_help_forwarding() -> None:
-    # Standard slash commands forward via _handle_message.
     for slash_name in ("stop", "cancel_goal", "restart", "status", "model"):
         channel = DiscordChannel(DiscordConfig(enabled=True, allow_from=["*"]), MessageBus())
         handled: list[dict] = []
@@ -1083,7 +1046,6 @@ async def test_slash_commands_and_help_forwarding() -> None:
         assert handled[0]["content"] == f"/{slash_name}"
         assert handled[0]["metadata"]["is_slash_command"] is True
 
-    # /model optional preset and /trigger required name forward arguments cleanly.
     for cmd_name, kwargs, expected_text in (
         ("model", {"preset": "fast"}, "/model fast"),
         ("trigger", {"name": "PR review"}, "/trigger PR review"),
@@ -1110,7 +1072,6 @@ async def test_slash_commands_and_help_forwarding() -> None:
         assert handled[0]["content"] == expected_text
         assert handled[0]["metadata"]["is_slash_command"] is True
 
-    # /help responds ephemerally in user locale without invoking _handle_message.
     channel = DiscordChannel(DiscordConfig(enabled=True, allow_from=["*"]), MessageBus())
     handled = []
 
@@ -1129,7 +1090,6 @@ async def test_slash_commands_and_help_forwarding() -> None:
     ]
     assert handled == []
 
-    # /help respects allow_channels with localized denial.
     channel = DiscordChannel(
         DiscordConfig(enabled=True, allow_from=["*"], allow_channels=["999"]),
         MessageBus(),
@@ -1162,7 +1122,6 @@ async def test_client_send_outbound_chunking_replies_and_attachments(tmp_path) -
         client.get_channel = lambda channel_id: target if channel_id == 123 else None  # type: ignore[method-assign]
         return client, target
 
-    # Long content is chunked after uploading media and attaching explicit reply_to.
     client, target = _make_bound_client()
     file_path = tmp_path / "demo.txt"
     file_path.write_text("hi")
@@ -1181,7 +1140,6 @@ async def test_client_send_outbound_chunking_replies_and_attachments(tmp_path) -
     assert target.sent_payloads[1]["content"] == "a" * 2000
     assert target.sent_payloads[2]["content"] == "a" * 100
 
-    # reply_to_message replies to triggering message_id without pinging author.
     client, target = _make_bound_client(reply_to_message=True)
     await client.send_outbound(
         OutboundMessage(
@@ -1196,7 +1154,6 @@ async def test_client_send_outbound_chunking_replies_and_attachments(tmp_path) -
     assert reference.to_dict()["fail_if_not_exists"] is False
     assert target.sent_payloads[0]["allowed_mentions"].replied_user is False
 
-    # Explicit reply_to takes precedence over reply_to_message metadata.
     client, target = _make_bound_client(reply_to_message=True)
     await client.send_outbound(
         OutboundMessage(
@@ -1211,7 +1168,6 @@ async def test_client_send_outbound_chunking_replies_and_attachments(tmp_path) -
     assert reference.message_id == 55
     assert reference.to_dict()["fail_if_not_exists"] is True
 
-    # Reply attaches to first successful attachment when an earlier file is missing.
     client, target = _make_bound_client(reply_to_message=True)
     missing_file = tmp_path / "missing.txt"
     valid_file = tmp_path / "valid.txt"
@@ -1228,7 +1184,6 @@ async def test_client_send_outbound_chunking_replies_and_attachments(tmp_path) -
     assert target.sent_payloads[0]["file_name"] == "valid.txt"
     assert target.sent_payloads[0]["reference"].message_id == 789
 
-    # Failed attachment with no text reports fallback failure line.
     client, target = _make_bound_client()
     await client.send_outbound(
         OutboundMessage(
@@ -1243,7 +1198,6 @@ async def test_client_send_outbound_chunking_replies_and_attachments(tmp_path) -
 
 @pytest.mark.asyncio
 async def test_typing_lifecycle_and_context_fallback() -> None:
-    # Final messages stop typing while progress events keep typing active.
     channel = DiscordChannel(DiscordConfig(enabled=True, allow_from=["*"]), MessageBus())
     client = _FakeDiscordClient(channel, intents=None)
     channel._client = client
@@ -1285,7 +1239,6 @@ async def test_typing_lifecycle_and_context_fallback() -> None:
     await asyncio.sleep(0)
     assert channel._typing_tasks == {}
 
-    # Channels exposing only typing() context manager (without trigger_typing) work cleanly.
     channel = DiscordChannel(DiscordConfig(enabled=True, allow_from=["*"]), MessageBus())
     channel._running = True
     entered = asyncio.Event()
@@ -1321,7 +1274,6 @@ async def test_typing_lifecycle_and_context_fallback() -> None:
 
 @pytest.mark.asyncio
 async def test_start_proxy_wiring_and_credentials(monkeypatch) -> None:
-    # Opt-in passes proxy address to DiscordBotClient.
     with monkeypatch.context() as mp:
         _FakeDiscordClient.instances.clear()
         channel = DiscordChannel(
@@ -1336,7 +1288,6 @@ async def test_start_proxy_wiring_and_credentials(monkeypatch) -> None:
         assert _FakeDiscordClient.instances[0].proxy == "http://127.0.0.1:7890"
         assert _FakeDiscordClient.instances[0].proxy_auth is None
 
-    # Without opt-in, shared proxy credentials are ignored.
     with monkeypatch.context() as mp:
         _FakeDiscordClient.instances.clear()
         channel = DiscordChannel(
@@ -1350,7 +1301,6 @@ async def test_start_proxy_wiring_and_credentials(monkeypatch) -> None:
         assert _FakeDiscordClient.instances[0].proxy is None
         assert _FakeDiscordClient.instances[0].proxy_auth is None
 
-    # Shared URL credentials flow through aiohttp as Proxy-Authorization.
     aiohttp = pytest.importorskip("aiohttp")
     with monkeypatch.context() as mp:
         _FakeDiscordClient.instances.clear()
@@ -1366,7 +1316,6 @@ async def test_start_proxy_wiring_and_credentials(monkeypatch) -> None:
         assert len(_FakeDiscordClient.instances) == 1
         client = _FakeDiscordClient.instances[0]
         assert client.proxy == network.proxy
-        # aiohttp extracts URL credentials for the proxy connection, not the destination request.
         proxy_connection = AsyncMock(side_effect=RuntimeError("stop before opening proxy socket"))
         mp.setattr(aiohttp.TCPConnector, "_create_direct_connection", proxy_connection)
         async with aiohttp.ClientSession() as session:
@@ -1387,7 +1336,6 @@ async def test_start_proxy_wiring_and_credentials(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_send_success_and_error_propagation_cleans_typing() -> None:
-    # Normal send forwards OutboundMessage to client.send_outbound.
     channel = DiscordChannel(DiscordConfig(enabled=True, allow_from=["*"]), MessageBus())
     client = _FakeDiscordClient(channel, intents=None)
     channel._client = client
@@ -1403,7 +1351,6 @@ async def test_send_success_and_error_propagation_cleans_typing() -> None:
     assert sent_messages[0].content == "hello world"
     assert sent_messages[0].chat_id == "123"
 
-    # Network and generic exceptions propagate unchanged.
     for exc_type, message in (
         (ConnectionError, "network unreachable"),
         (RuntimeError, "discord API failure"),
@@ -1415,7 +1362,6 @@ async def test_send_success_and_error_propagation_cleans_typing() -> None:
         with pytest.raises(exc_type, match=message):
             await channel.send(OutboundMessage(channel="discord", chat_id="123", content="hello"))
 
-    # Typing is still stopped when send fails.
     start = asyncio.Event()
     release = asyncio.Event()
 
@@ -1441,7 +1387,6 @@ async def test_send_success_and_error_propagation_cleans_typing() -> None:
 
 @pytest.mark.asyncio
 async def test_compaction_notice_lifecycle_fallbacks_and_reset() -> None:
-    # Outcome edits the start notice in place without re-resolving the channel (#5719).
     target = _FakeChannel(channel_id=123)
     owner, client = _client_with_channel(target)
     await client.send_outbound(_compaction_message("Compressing context…", "started"))
@@ -1455,7 +1400,6 @@ async def test_compaction_notice_lifecycle_fallbacks_and_reset() -> None:
     assert target.sent_messages[0].content == "Context compacted."
     assert owner._compaction_notices == {}
 
-    # Automatic compaction (notify=False) is received silently.
     target = _FakeChannel(channel_id=123)
     _owner, client = _client_with_channel(target)
     await client.send_outbound(
@@ -1468,7 +1412,6 @@ async def test_compaction_notice_lifecycle_fallbacks_and_reset() -> None:
     )
     assert target.sent_payloads == []
 
-    # Outcome without a start notice is sent directly.
     target = _FakeChannel(channel_id=123)
     owner, client = _client_with_channel(target)
     await client.send_outbound(_compaction_message("Unable to compact context.", "failed"))
@@ -1476,7 +1419,6 @@ async def test_compaction_notice_lifecycle_fallbacks_and_reset() -> None:
         "Unable to compact context."
     ]
 
-    # Edit failure falls back to sending a fresh notice and clears tracking.
     target = _FakeChannel(channel_id=123)
     owner, client = _client_with_channel(target)
     await client.send_outbound(_compaction_message("Compressing context…", "started"))
@@ -1492,7 +1434,6 @@ async def test_compaction_notice_lifecycle_fallbacks_and_reset() -> None:
     ]
     assert owner._compaction_notices == {}
 
-    # All concurrent in-flight compaction notices are retained until their outcomes arrive.
     owner = DiscordChannel(DiscordConfig(enabled=True, allow_from=["*"]), MessageBus())
     client = DiscordBotClient(owner, intents=discord.Intents.none())
     targets = {str(index): _FakeChannel(channel_id=index) for index in range(17)}
@@ -1510,7 +1451,6 @@ async def test_compaction_notice_lifecycle_fallbacks_and_reset() -> None:
     assert all(ch.sent_messages[0].content == "Context compacted." for ch in targets.values())
     assert owner._compaction_notices == {}
 
-    # Runtime reset discards in-flight compaction notices.
     target = _FakeChannel(channel_id=123)
     owner, client = _client_with_channel(target)
     await client.send_outbound(_compaction_message("Compressing context…", "started"))

@@ -22,7 +22,6 @@ class TestEnforceRoleAlternation:
         ]
         assert LLMProvider._enforce_role_alternation(only_assistants) == []
 
-        # Original messages must not be mutated when merging consecutive user turns.
         immutable_input = [
             {"role": "user", "content": "Hello"},
             {"role": "user", "content": "World"},
@@ -153,7 +152,6 @@ class TestEnforceRoleAlternation:
             assert result[2]["role"] == "tool", label
 
     def test_trailing_assistant_removal_and_recovery(self):
-        # Multiple trailing assistants after a user message are stripped.
         multiple_trailing = LLMProvider._enforce_role_alternation([
             {"role": "user", "content": "Hi"},
             {"role": "assistant", "content": "A"},
@@ -162,8 +160,6 @@ class TestEnforceRoleAlternation:
         assert len(multiple_trailing) == 1
         assert multiple_trailing[0]["role"] == "user"
 
-        # A trailing assistant after only [system] is recovered as a user message
-        # so providers do not receive a system-only prompt.
         recovered = LLMProvider._enforce_role_alternation([
             {"role": "system", "content": "You are helpful."},
             {"role": "assistant", "content": "Subagent completed successfully."},
@@ -173,7 +169,6 @@ class TestEnforceRoleAlternation:
         assert recovered[1]["role"] == "user"
         assert "Subagent completed successfully." in recovered[1]["content"]
 
-        # When a user message is already present, trailing assistant is dropped.
         with_user = LLMProvider._enforce_role_alternation([
             {"role": "system", "content": "You are helpful."},
             {"role": "user", "content": "Hi"},
@@ -182,8 +177,6 @@ class TestEnforceRoleAlternation:
         assert len(with_user) == 2
         assert with_user[-1]["role"] == "user"
 
-        # When [system, tool, assistant] remains, recovery is not needed because
-        # tool messages are valid non-system content.
         with_tool = LLMProvider._enforce_role_alternation([
             {"role": "system", "content": "You are helpful."},
             {"role": "tool", "content": "result", "tool_call_id": "1"},
@@ -193,7 +186,6 @@ class TestEnforceRoleAlternation:
         assert with_tool[-1]["role"] == "tool"
 
     def test_leading_non_system_message_handling(self):
-        # Leading plain assistant after system inserts a synthetic user message (GLM error 1214).
         patched = LLMProvider._enforce_role_alternation([
             {"role": "system", "content": "sys"},
             {"role": "assistant", "content": "previous reply"},
@@ -205,7 +197,6 @@ class TestEnforceRoleAlternation:
         assert non_system[0]["content"] == SYNTHETIC_USER_CONTENT
         assert non_system[1]["role"] == "assistant"
 
-        # Leading assistant with tool_calls is left as-is because tool results follow.
         tool_call_leading = LLMProvider._enforce_role_alternation([
             {"role": "system", "content": "sys"},
             {"role": "assistant", "content": None, "tool_calls": [
@@ -217,7 +208,6 @@ class TestEnforceRoleAlternation:
         assert non_system[0]["role"] == "assistant"
         assert non_system[0].get("tool_calls") is not None
 
-        # Leading user message after system is not patched.
         user_leading = LLMProvider._enforce_role_alternation([
             {"role": "system", "content": "sys"},
             {"role": "user", "content": "hello"},

@@ -103,13 +103,11 @@ def test_mcp_presets_payload_and_unknown_or_missing_secret_errors(
     assert manifest["remove"]["verification"] == ["config_absent"]
     assert manifest["trust"]["review_status"] == "builtin_preset"
 
-    # Enabling a preset without its required secret fails with 400
     with pytest.raises(McpPresetError) as missing_exc:
         mcp_presets_action("enable", {"name": ["browserbase"]})
     assert missing_exc.value.status == 400
     assert "Browserbase API key" in missing_exc.value.message
 
-    # Unknown OAuth placeholder fails with 404
     with pytest.raises(McpPresetError) as unknown_exc:
         mcp_presets_action("enable", {"name": ["asana"]})
     assert unknown_exc.value.status == 404
@@ -119,7 +117,6 @@ def test_agent_plugin_catalog_runtime_icons_and_cli_ownership(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. Agent plugin reuses MCP catalog and runtime actions
     plugin_case = tmp_path / "plugin_runtime"
     with monkeypatch.context() as mp:
         _use_config(plugin_case, mp)
@@ -182,7 +179,6 @@ def test_agent_plugin_catalog_runtime_icons_and_cli_ownership(
         rows = [item for item in mcp_presets_payload()["presets"] if item["name"] == "plugin-desktop"]
         assert len(rows) == 1 and rows[0]["source"] == "custom"
 
-    # 2. Multi-server plugin projects icons by instance and respects overrides
     icons_case = tmp_path / "plugin_icons"
     with monkeypatch.context() as mp:
         _use_config(icons_case, mp)
@@ -210,7 +206,6 @@ def test_agent_plugin_catalog_runtime_icons_and_cli_ownership(
         assert disabled["plugin_server_icons"] == {}
         assert next(row for row in disabled["presets"] if row["name"] == "plugin-desktop")["icons"] == []
 
-    # 3. CLI installer exposes managed plugin owner without claiming unrelated plugins
     cli_case = tmp_path / "cli_owner"
     with monkeypatch.context() as mp:
         _use_config(cli_case, mp)
@@ -273,7 +268,6 @@ async def test_oauth_presets_lifecycle_and_instance_endpoint_setup(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. One-click OAuth preset lifecycle and token cleanup on remove
     lifecycle_case = tmp_path / "lifecycle"
     with monkeypatch.context() as mp:
         _use_config(lifecycle_case, mp)
@@ -317,7 +311,6 @@ async def test_oauth_presets_lifecycle_and_instance_endpoint_setup(
         mcp_presets_action("remove", {"name": ["xmind"]})
         assert await MCPOAuthStorage("xmind", cfg.url).get_tokens() is None
 
-    # 2. Instance OAuth setup saves/updates endpoint while preserving allowlist
     endpoint_case = tmp_path / "instance_endpoint"
     with monkeypatch.context() as mp:
         _use_config(endpoint_case, mp)
@@ -342,7 +335,6 @@ async def test_oauth_presets_lifecycle_and_instance_endpoint_setup(
         assert updated.enabled_tools == ["search"]
         assert load_config().tools.mcp_servers[name].url == updated.url
 
-    # 3. Missing endpoint is rejected without saving an empty connection
     missing_case = tmp_path / "missing_endpoint"
     with monkeypatch.context() as mp:
         _use_config(missing_case, mp)
@@ -350,7 +342,6 @@ async def test_oauth_presets_lifecycle_and_instance_endpoint_setup(
             ensure_mcp_oauth_server({"name": ["metabase"]})
         assert load_config().tools.mcp_servers == {}
 
-    # 4. Replacing OAuth config with non-OAuth removes stored credentials
     replace_case = tmp_path / "replace_oauth"
     with monkeypatch.context() as mp:
         _use_config(replace_case, mp)
@@ -432,7 +423,6 @@ def test_enable_secret_and_env_backed_presets_scrub_catalog(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Browserbase writes scrubbed URL query param
     with monkeypatch.context() as mp:
         _use_config(tmp_path / "browserbase", mp)
         payload = mcp_presets_action(
@@ -448,7 +438,6 @@ def test_enable_secret_and_env_backed_presets_scrub_catalog(
         assert "bb_live_secret" not in str(payload)
         assert "browserbaseApiKey=bb_live_secret" in load_config().tools.mcp_servers["browserbase"].url
 
-    # Service keys survive reconnect without leaking to catalog
     for name, field, header, expected in (
         ("deepnote", "deepnote_api_key", "Authorization", "Bearer preset-test-secret"),
         ("agentmail", "agentmail_api_key", "x-api-key", "preset-test-secret"),
@@ -471,7 +460,6 @@ def test_enable_secret_and_env_backed_presets_scrub_catalog(
             assert saved.tool_timeout == 90
             assert next(row for row in payload["presets"] if row["name"] == name)["configured"]
 
-    # Service bearer key resolves environment reference without leaking value
     with monkeypatch.context() as mp:
         _use_config(tmp_path / "env_ref", mp)
         mp.setenv("DEEPNOTE_API_KEY", "environment-test-secret")
@@ -486,7 +474,6 @@ def test_enable_secret_and_env_backed_presets_scrub_catalog(
         }
         assert "environment-test-secret" not in json.dumps(payload)
 
-    # Account endpoint and bearer token saved together
     with monkeypatch.context() as mp:
         _use_config(tmp_path / "datadog", mp)
         payload = mcp_presets_action(
@@ -505,7 +492,6 @@ def test_enable_secret_and_env_backed_presets_scrub_catalog(
         assert row["connection_summary"] == saved.url
         assert "datadog-test-secret" not in json.dumps(payload)
 
-    # Optional Context7 API key appends CLI arg and is scrubbed
     with monkeypatch.context() as mp:
         _use_config(tmp_path / "context7", mp)
         payload = mcp_presets_action(
@@ -522,7 +508,6 @@ def test_enable_stdio_managed_cwd_and_cli_credential_presets(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Google Workspace uses managed stdio cwd and environment credentials
     gws_dir = tmp_path / "google_workspace"
     with monkeypatch.context() as mp:
         _use_config(gws_dir, mp)
@@ -544,7 +529,6 @@ def test_enable_stdio_managed_cwd_and_cli_credential_presets(
         assert Path(saved.cwd) == gws_dir / "mcp" / "google-workspace"
         assert "google-test-secret" not in json.dumps(payload)
 
-    # Redis URL passed to CLI (direct or env reference) and kept secret
     redis_url = "rediss://default:redis-test-secret@cache.example.com:16380/3"
     for from_environment in (False, True):
         redis_dir = tmp_path / f"redis_env_{from_environment}"
@@ -568,7 +552,6 @@ def test_enable_stdio_managed_cwd_and_cli_credential_presets(
             assert row["required_fields"][0]["secret"] is True
             assert "redis-test-secret" not in json.dumps(payload)
 
-    # Stdio preset uses config-scoped cwd and creates directory
     pw_dir = tmp_path / "playwright"
     with monkeypatch.context() as mp:
         _use_config(pw_dir, mp)
@@ -592,7 +575,6 @@ def test_enable_keyless_and_no_auth_remote_presets(
     assert config.tools.mcp_servers["microsoft-learn"].url == "https://learn.microsoft.com/api/mcp"
     assert config.tools.mcp_servers["exa"].url == "https://mcp.exa.ai/mcp"
 
-    # Firecrawl is keyless
     firecrawl_row = next(item for item in firecrawl_payload["presets"] if item["name"] == "firecrawl")
     assert firecrawl_row["transport"] == "streamableHttp"
     assert firecrawl_row["requires"] == "Network access"
@@ -604,7 +586,6 @@ def test_enable_keyless_and_no_auth_remote_presets(
     assert firecrawl_cfg.url == "https://mcp.firecrawl.dev/v2/mcp"
     assert firecrawl_cfg.env == {}
 
-    # Parallel Search is keyless and tool-limited
     parallel_row = next(item for item in parallel_payload["presets"] if item["name"] == "parallel-search")
     assert parallel_row["transport"] == "streamableHttp"
     assert parallel_row["requires"] == "Network access"
@@ -622,7 +603,6 @@ def test_remove_presets_and_custom_servers_cleanup_behavior(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Removing a managed preset deletes its managed runtime cwd
     preset_dir = tmp_path / "remove_preset"
     with monkeypatch.context() as mp:
         _use_config(preset_dir, mp)
@@ -638,7 +618,6 @@ def test_remove_presets_and_custom_servers_cleanup_behavior(
         assert not managed_cwd.exists()
         assert "playwright" not in load_config().tools.mcp_servers
 
-    # Removing a custom server preserves user-supplied cwd
     custom_dir = tmp_path / "remove_custom"
     with monkeypatch.context() as mp:
         _use_config(custom_dir, mp)
@@ -676,7 +655,6 @@ def test_mcp_preset_connection_testing_and_error_scrubbing(
         def to_schema(self):
             return {"name": self.name, "description": self.description, "parameters": {}}
 
-    # 1. Reports missing stdio dependency
     with monkeypatch.context() as mp:
         _use_config(tmp_path / "missing_dep", mp)
         mcp_presets_action("enable", {"name": ["playwright"]})
@@ -685,7 +663,6 @@ def test_mcp_preset_connection_testing_and_error_scrubbing(
         assert payload["last_action"]["ok"] is False
         assert "npx" in payload["last_action"]["message"]
 
-    # 2. Connects and reports discovered tools
     with monkeypatch.context() as mp:
         _use_config(tmp_path / "connect_ok", mp)
         mcp_presets_action("enable", {"name": ["playwright"]})
@@ -712,7 +689,6 @@ def test_mcp_preset_connection_testing_and_error_scrubbing(
             "mcp_playwright_browser_navigate": "Navigate to a URL in the active page.",
         }
 
-    # 3. Inspects all tools outside the configured enabled_tools allowlist
     with monkeypatch.context() as mp:
         _use_config(tmp_path / "inspect_all", mp)
         mcp_presets_action("enable", {"name": ["playwright"]})
@@ -733,7 +709,6 @@ def test_mcp_preset_connection_testing_and_error_scrubbing(
         row = next(item for item in payload["presets"] if item["name"] == "playwright")
         assert row["enabled_tools"] == ["mcp_playwright_browser_navigate"]
 
-    # 4. Scrubs secrets from connection errors
     with monkeypatch.context() as mp:
         _use_config(tmp_path / "scrub_err", mp)
         mcp_presets_action(
@@ -754,7 +729,6 @@ def test_custom_server_and_import_config_allowlist_and_oauth_detection(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 1. Custom stdio server writes config and scrubbed catalog row
     with monkeypatch.context() as mp:
         _use_config(tmp_path / "custom_stdio", mp)
         payload = custom_mcp_action(
@@ -782,7 +756,6 @@ def test_custom_server_and_import_config_allowlist_and_oauth_detection(
         assert config.tools.mcp_servers["internal-docs"].args == ["server.js"]
         assert config.tools.mcp_servers["internal-docs"].env["DOCS_TOKEN"] == "docs-secret-value"
 
-    # 2. Import MCP config and update tool allowlist
     with monkeypatch.context() as mp:
         _use_config(tmp_path / "import_allowlist", mp)
         payload = custom_mcp_action(
@@ -817,7 +790,6 @@ def test_custom_server_and_import_config_allowlist_and_oauth_detection(
         assert next(item for item in payload["presets"] if item["name"] == "docs")["enabled_tools"] == []
         assert load_config().tools.mcp_servers["docs"].enabled_tools == []
 
-    # 3. Import recognizes known and explicit OAuth servers while respecting bearer headers
     with monkeypatch.context() as mp:
         _use_config(tmp_path / "import_oauth", mp)
         payload = custom_mcp_action(
@@ -850,7 +822,6 @@ def test_normalize_mcp_preset_mentions_across_builtin_custom_and_explicit_config
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Built-in presets kept, unknown and malformed entries dropped
     builtin_payload = normalize_mcp_preset_mentions([
         {
             "name": "browserbase",
@@ -870,7 +841,6 @@ def test_normalize_mcp_preset_mentions_across_builtin_custom_and_explicit_config
         "logo_url": "https://example.invalid/logo.svg",
     }]
 
-    # Configured custom server accepted from current config
     with monkeypatch.context() as mp:
         _use_config(tmp_path / "custom_mention", mp)
         custom_mcp_action(
@@ -881,7 +851,6 @@ def test_normalize_mcp_preset_mentions_across_builtin_custom_and_explicit_config
             {"name": "docs", "display_name": "Docs", "transport": "streamableHttp"},
         ]) == [{"name": "docs", "display_name": "Docs", "transport": "streamableHttp"}]
 
-    # Explicit gateway config_path overrides default config
     with monkeypatch.context() as mp:
         explicit_dir = tmp_path / "explicit_gateway"
         explicit_dir.mkdir()
@@ -910,7 +879,6 @@ def test_proxy_settings_across_presets_oauth_custom_and_import(
         config.network.proxy = "http://shared.example:8080"
         save_config(config)
 
-    # 1. OAuth setup persists proxy choice for first-authorization and existing preset
     for installed in (False, True):
         with monkeypatch.context() as mp:
             _configure_shared_proxy(tmp_path / f"oauth_proxy_{installed}", mp)
@@ -933,7 +901,6 @@ def test_proxy_settings_across_presets_oauth_custom_and_import(
             assert updated.use_proxy is False
             assert load_config().tools.mcp_servers[name].use_proxy is False
 
-    # 2. Proxy action preserves existing custom server fields and materializes presets
     for name in ("xmind", "custom-docs"):
         with monkeypatch.context() as mp:
             _configure_shared_proxy(tmp_path / f"proxy_action_{name}", mp)
@@ -958,7 +925,6 @@ def test_proxy_settings_across_presets_oauth_custom_and_import(
                 assert after.enabled_tools == ["search"]
                 assert after.tool_timeout == 90
 
-    # 3. Custom server saves explicit proxy flag across transports
     for transport in ("sse", "streamableHttp"):
         with monkeypatch.context() as mp:
             _configure_shared_proxy(tmp_path / f"custom_proxy_{transport}", mp)
@@ -969,7 +935,6 @@ def test_proxy_settings_across_presets_oauth_custom_and_import(
             assert load_config().tools.mcp_servers["company-docs"].use_proxy is True
             assert next(row for row in payload["presets"] if row["name"] == "company-docs")["use_proxy"] is True
 
-    # 4. Import preserves boolean proxy flag
     for use_proxy in (False, True):
         with monkeypatch.context() as mp:
             _configure_shared_proxy(tmp_path / f"import_proxy_{use_proxy}", mp)
@@ -978,7 +943,6 @@ def test_proxy_settings_across_presets_oauth_custom_and_import(
             }})]})
             assert load_config().tools.mcp_servers["company-docs"].use_proxy is use_proxy
 
-    # 4b. Import preserves oauthClientMetadataUrl and rejects invalid values
     with monkeypatch.context() as mp:
         _use_config(tmp_path / "import_oauth_metadata_url", mp)
         metadata_url = "https://example.com/oauth/client.json"
@@ -1007,7 +971,6 @@ def test_proxy_settings_across_presets_oauth_custom_and_import(
                 },
             }})]})
 
-    # 5. Re-enabling a preset preserves existing proxy choice unless overridden
     with monkeypatch.context() as mp:
         _configure_shared_proxy(tmp_path / "enable_preserves_proxy", mp)
         mcp_presets_action("enable", {"name": ["xmind"], "use_proxy": ["true"]})
@@ -1022,7 +985,6 @@ def test_proxy_validation_rejects_invalid_flags_and_missing_shared_proxy(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Non-boolean useProxy flags rejected without saving any imported servers
     for idx, invalid in enumerate(("true", "false", 1, None)):
         with monkeypatch.context() as mp:
             _use_config(tmp_path / f"invalid_flag_{idx}", mp)
@@ -1033,7 +995,6 @@ def test_proxy_validation_rejects_invalid_flags_and_missing_shared_proxy(
                 }})]})
             assert load_config().tools.mcp_servers == {}
 
-    # Explicit proxy requires shared proxy address across all entry points
     for action in ("enable", "proxy", "oauth", "custom", "import"):
         with monkeypatch.context() as mp:
             _use_config(tmp_path / f"missing_proxy_{action}", mp)

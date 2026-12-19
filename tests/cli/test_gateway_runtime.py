@@ -1,12 +1,3 @@
-"""Regression tests for gateway runtime resource teardown on stop.
-
-Covers the lifecycle contract of ``_close_gateway_runtime``: runtime tasks
-(including the agent loop and in-flight turns) are cancelled and awaited --
-bounded -- before exec sessions, subagents, and MCP servers are closed, the
-close is deterministic and idempotent, and a stuck or failing cleanup cannot
-block the stop.
-"""
-
 import asyncio
 import time
 from contextlib import suppress
@@ -78,7 +69,6 @@ async def _cancellable_task(events: list[str]) -> None:
 
 
 async def _stubborn_task(events: list[str]) -> None:
-    """Task that swallows cancellation and keeps running."""
     try:
         while True:
             await asyncio.sleep(3600)
@@ -90,7 +80,6 @@ async def _stubborn_task(events: list[str]) -> None:
 async def test_readiness_mcp_hook_and_health_status_publication(tmp_path) -> None:
     from nanobot.gateway import GatewayRuntime, GatewayRuntimePaths, GatewayStartOptions
 
-    # Degraded readiness when required websocket channel is not running
     channels = type(
         "Channels",
         (),
@@ -114,13 +103,11 @@ async def test_readiness_mcp_hook_and_health_status_publication(tmp_path) -> Non
         "websocket": "starting",
     }
 
-    # MCP readiness hook delegates before_run to provider.connect
     provider = _TrackingMCPProvider()
     hook = _MCPReadinessHook(provider)
     await hook.before_run(AgentRunHookContext(messages=[]))
     assert provider.connect_calls == 1
 
-    # publish_health_host records webui endpoint for gateway status
     paths = GatewayRuntimePaths.for_instance(data_dir=tmp_path)
     runtime = GatewayRuntime(paths=paths)
     options = GatewayStartOptions(port=18790, config_path=str(tmp_path / "config.json"))
@@ -135,13 +122,12 @@ async def test_readiness_mcp_hook_and_health_status_publication(tmp_path) -> Non
 
 
 async def test_close_gateway_runtime_cancels_tasks_drains_work_and_handles_gather_states() -> None:
-    # 1. Runtime tasks cancelled before resources closed
     events: list[str] = []
     agent = _FakeAgent(events)
     provider = _FakeMCPProvider(events)
     channels = _FakeChannels()
     task = asyncio.create_task(_cancellable_task(events))
-    await asyncio.sleep(0)  # let the task start (cancellation pre-start skips its body)
+    await asyncio.sleep(0)
 
     await _close_gateway_runtime(agent, provider, channels, [task], None)
     assert events == ["cancelled", "aclose", "mcp_closed"]
@@ -149,7 +135,6 @@ async def test_close_gateway_runtime_cancels_tasks_drains_work_and_handles_gathe
     assert agent.close_calls == 1
     assert task.cancelled()
 
-    # 2. Pending background work is drained before close returns
     agent = _FakeAgent()
     provider = _FakeMCPProvider()
     channels = _FakeChannels()
@@ -164,7 +149,6 @@ async def test_close_gateway_runtime_cancels_tasks_drains_work_and_handles_gathe
     assert done["done"] is True
     assert agent.close_calls == 1
 
-    # 3. Finished runtime_tasks gather is retrieved cleanly
     agent = _FakeAgent()
     provider = _FakeMCPProvider()
     channels = _FakeChannels()
@@ -178,7 +162,6 @@ async def test_close_gateway_runtime_cancels_tasks_drains_work_and_handles_gathe
     assert agent.close_calls == 1
     assert provider.close_calls == 1
 
-    # 4. Cancelled runtime_tasks gather does not raise
     agent = _FakeAgent()
     provider = _FakeMCPProvider()
     channels = _FakeChannels()
@@ -194,13 +177,12 @@ async def test_close_gateway_runtime_cancels_tasks_drains_work_and_handles_gathe
 
 
 async def test_close_gateway_runtime_bounds_stubborn_tasks_and_close_failures() -> None:
-    # 1. Stubborn task does not block past wait timeout
     agent = _FakeAgent()
     provider = _FakeMCPProvider()
     channels = _FakeChannels()
     events: list[str] = []
     task = asyncio.create_task(_stubborn_task(events))
-    await asyncio.sleep(0)  # let the task start (cancellation pre-start skips its body)
+    await asyncio.sleep(0)
     runtime_tasks = asyncio.gather(task)
 
     start = time.monotonic()
@@ -223,7 +205,6 @@ async def test_close_gateway_runtime_bounds_stubborn_tasks_and_close_failures() 
     assert provider.close_calls == 1
     assert elapsed < 1.0
 
-    # 2. Hanging close is bounded and does not raise
     agent = _FakeAgent()
     provider = _FakeMCPProvider()
     agent.hang_on_close = True
@@ -245,7 +226,6 @@ async def test_close_gateway_runtime_bounds_stubborn_tasks_and_close_failures() 
     assert channels.stopped == 1
     assert elapsed < 1.0
 
-    # 3. Failing close is logged but shutdown proceeds
     agent = _FakeAgent()
     provider = _FakeMCPProvider()
     agent.raise_on_close = True

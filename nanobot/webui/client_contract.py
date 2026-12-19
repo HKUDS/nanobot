@@ -1,10 +1,3 @@
-"""The contract between a shipped WebUI and an independently updated gateway.
-
-Package versions are display metadata, not compatibility decisions. Adding an
-optional capability must not raise the protocol floor for unrelated features.
-See .agent/review-guide.md before changing this contract.
-"""
-
 from __future__ import annotations
 
 from typing import Literal, TypedDict, cast
@@ -60,8 +53,6 @@ def webui_contract(*, can_stop_gateway: bool = False, can_import_profile: bool =
 def gateway_identity(
     gateway_id: str, *, can_stop_gateway: bool = False, can_import_profile: bool = False,
 ) -> dict[str, object]:
-    # protocolVersion belongs to the pre-existing terminal transport contract.
-    # Do not overload it with the version of the independently shipped WebUI.
     return {
         "protocolVersion": 1, "gatewayId": gateway_id,
         "webui": webui_contract(can_stop_gateway=can_stop_gateway, can_import_profile=can_import_profile),

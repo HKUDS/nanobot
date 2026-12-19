@@ -21,7 +21,6 @@ class LocalAttachment(TypedDict):
     kind: Literal["image", "video", "file"]
 
 
-# Match the upload ingress formats even on hosts with different MIME registries.
 _MIME_BY_SUFFIX = {
     ".md": "text/markdown", ".log": "text/plain", ".txt": "text/plain",
     ".ini": "text/plain", ".cfg": "text/plain", ".csv": "text/csv",
@@ -33,7 +32,6 @@ _MIME_BY_SUFFIX = {
 def inspect_local_attachment(
     path: str, *, scope: WorkspaceScope, limits: AttachmentIngressLimits,
 ) -> LocalAttachment:
-    """Check accessibility and metadata without reading or copying the file body."""
     resolved = resolve_file_path(path, scope=scope, literal=True)
     try:
         fd = os.open(resolved, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))

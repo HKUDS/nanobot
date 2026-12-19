@@ -1,9 +1,3 @@
-"""Workspace path boundary helpers.
-
-These helpers are application-level guards.  They make path decisions
-consistent across tools, but they are not a replacement for an OS sandbox.
-"""
-
 from __future__ import annotations
 
 import os
@@ -18,11 +12,10 @@ WORKSPACE_BOUNDARY_NOTE = (
 
 
 class WorkspaceBoundaryError(PermissionError):
-    """Raised when a requested path escapes an allowed workspace boundary."""
+    pass
 
 
 def resolve_path(path: str | Path, workspace: str | Path | None = None, *, strict: bool = False) -> Path:
-    """Resolve *path*, interpreting relative paths against *workspace* when set."""
     candidate = Path(path).expanduser()
     if not candidate.is_absolute() and workspace is not None:
         candidate = Path(workspace).expanduser() / candidate
@@ -41,7 +34,6 @@ def _path_key(path: str | Path) -> str:
 
 
 def is_path_within(path: str | Path, root: str | Path) -> bool:
-    """Return True when *path* resolves to *root* or a descendant of *root*."""
     try:
         resolved_path = Path(path).expanduser().resolve(strict=False)
         resolved_root = Path(root).expanduser().resolve(strict=False)
@@ -52,7 +44,6 @@ def is_path_within(path: str | Path, root: str | Path) -> bool:
 
 
 def is_path_allowed(path: str | Path, roots: Iterable[str | Path]) -> bool:
-    """Return True when *path* is inside any allowed root."""
     return any(is_path_within(path, root) for root in roots)
 
 
@@ -70,8 +61,6 @@ def _is_path_exactly_allowed(
         except (OSError, RuntimeError, TypeError, ValueError):
             continue
         if _path_key(allowed_file) == logical_key:
-            # A missing file can be created, but an exact file grant cannot
-            # become a directory grant if the path now refers to a directory.
             return not resolved_path.is_dir()
     return False
 
@@ -82,7 +71,6 @@ def require_path_within(
     *,
     message: str | None = None,
 ) -> Path:
-    """Resolve *path* and require it to be inside *root*."""
     resolved = Path(path).expanduser().resolve(strict=False)
     if not is_path_within(resolved, root):
         raise WorkspaceBoundaryError(
@@ -102,7 +90,6 @@ def resolve_allowed_path(
     extra_allowed_files: Iterable[str | Path] | None = None,
     strict: bool = False,
 ) -> Path:
-    """Resolve a path and enforce containment in allowed roots when configured."""
     resolved = resolve_path(path, workspace, strict=False)
     files = list(extra_allowed_files or [])
     if allowed_root is None and not files:

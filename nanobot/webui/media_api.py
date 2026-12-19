@@ -37,12 +37,10 @@ SignedMediaPath = Callable[[Path, str], dict[str, str] | None]
 
 
 def b64url_encode(data: bytes) -> str:
-    """URL-safe base64 without padding."""
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
 def b64url_decode(value: str) -> bytes:
-    """Reverse of :func:`b64url_encode`; caller handles decode errors."""
     pad = "=" * (-len(value) % 4)
     return base64.urlsafe_b64decode(value + pad)
 
@@ -51,10 +49,6 @@ def _default_media_dir(channel: str | None = None) -> Path:
     return get_media_dir(channel)
 
 
-# Allowed MIME types we actually serve from the media endpoint. Anything
-# outside this set is degraded to ``application/octet-stream`` so an
-# attacker who somehow gets a signed URL for an unexpected file type can't
-# trick the browser into sniffing executable content.
 _MEDIA_ALLOWED_MIMES: frozenset[str] = frozenset({
     "image/png",
     "image/jpeg",
@@ -105,7 +99,6 @@ def sign_media_path(
     secret: bytes,
     media_dir: MediaDirProvider = _default_media_dir,
 ) -> str | None:
-    """Return a signed ``/api/media/<sig>/<payload>`` URL for a media-root path."""
     try:
         media_root = media_dir(None).resolve()
         resolved = abs_path.resolve()
@@ -122,14 +115,12 @@ def sign_media_path(
 
 
 def sign_local_attachment(path: str, *, session_key: str, secret: bytes) -> str:
-    """Bind a borrowed path to its session; serving rechecks the current scope."""
     payload = b64url_encode(b"\0" + json.dumps([session_key, path], ensure_ascii=False).encode("utf-8"))
     mac = hmac.new(secret, payload.encode("ascii"), hashlib.sha256).digest()[:16]
     return f"/api/media/{b64url_encode(mac)}/{payload}"
 
 
 def _saved_snapshot(url: str, name: str, media_dir: MediaDirProvider) -> Path | None:
-    """Recover only the versioned copy we staged, never a path or signature supplied by history."""
     match = re.fullmatch(r"/api/media/[\w-]+/([\w-]+)", url, re.ASCII)
     if not match:
         return None
@@ -151,7 +142,6 @@ def sign_or_stage_media_path(
     document_ticket: Callable[[Path, os.stat_result], str | None] | None = None,
     saved_url: str | None = None,
 ) -> dict[str, str] | None:
-    """Sign an existing media-root path, or stage an arbitrary file before signing."""
     safe_name = safe_filename(path.name) or "attachment"
     snapshot = None
     if saved_url is not None:
@@ -212,7 +202,6 @@ def sign_or_stage_media_path(
 
 
 def media_attachment_kind(name: str) -> str:
-    """Infer the WebUI media attachment kind from a filename."""
     mime, _ = mimetypes.guess_type(name)
     if mime and mime.startswith("video/"):
         return "video"
@@ -227,7 +216,6 @@ def signed_media_attachments(
     saved_urls: list[str] | None,
     sign_path: SignedMediaPath,
 ) -> list[dict[str, Any]]:
-    """Keep every attachment in order, signing only files available at projection time."""
     out: list[dict[str, Any]] = []
     aligned = saved_urls if saved_urls and len(saved_urls) == len(paths) else None
     for index, pstr in enumerate(paths):
@@ -254,7 +242,6 @@ def serve_signed_media(
     media_dir: MediaDirProvider = _default_media_dir,
     scope_for_session: Callable[[str], WorkspaceScope | None] | None = None,
 ) -> Response:
-    """Serve a signed media URL, including browser-friendly byte ranges."""
     try:
         provided_mac = b64url_decode(sig)
     except (ValueError, binascii.Error):
@@ -267,7 +254,6 @@ def serve_signed_media(
         rel_str = rel_bytes.decode("utf-8")
     except (ValueError, binascii.Error, UnicodeDecodeError):
         return _http_error(400, "invalid payload")
-    # NUL cannot start a legacy filesystem-relative path.
     borrowed = rel_str.startswith("\0")
     if borrowed:
         try:

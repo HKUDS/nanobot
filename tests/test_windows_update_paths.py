@@ -18,8 +18,6 @@ pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows filesys
 
 
 def record_path(root: Path, length: int) -> Path:
-    # Only fixture setup/inspection uses the extended namespace. Every product
-    # operation below receives an ordinary absolute path, including at 280 chars.
     root = Path(str(root).removeprefix("\\\\?\\"))
     padding = length - len(str(root)) - len("\\status.json") - 1
     assert 0 < padding < 255

@@ -37,7 +37,6 @@ def master_child(monkeypatch):
 
 @pytest.mark.skipif(os.name == "nt" or not shutil.which("ssh"), reason="requires Unix OpenSSH")
 def test_openssh_reads_one_pinned_file_in_application_support(tmp_path):
-    # An unquoted # starts a comment. Plain spaces alone look identical in ssh -G output.
     known = tmp_path / "Application Support" / 'Team #1 "测试"' / "remote-hosts" / "id"
     known.parent.mkdir(parents=True)
     known.touch()
