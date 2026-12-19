@@ -1,5 +1,9 @@
+import cloudsHigh from "@/assets/sunset-clouds-high-dark.webp";
+import cloudsValley from "@/assets/sunset-clouds-valley-dark.webp";
 import daylight from "@/assets/sunset-light-ridges.webp";
 import dusk from "@/assets/sunset-dark.webp";
+import ridgeFar from "@/assets/sunset-dark-ridge-far.webp";
+import ridgeNear from "@/assets/sunset-dark-ridge-near.webp";
 import wind from "@/assets/sunset-wind.webp";
 import fragment from "./sunset.frag?raw";
 
@@ -17,7 +21,10 @@ async function loadImage(url: string) {
 }
 
 export async function paintSunset(canvas: HTMLCanvasElement, dark: boolean, reading: boolean, signal: AbortSignal) {
-  const textures = await Promise.all([loadImage(wind), loadImage(dark ? dusk : daylight)]);
+  const sources = Object.entries(dark
+    ? { wind, art: dusk, cloudsHigh, cloudsValley, ridgeFar, ridgeNear }
+    : { wind, art: daylight });
+  const textures = await Promise.all(sources.map(([, url]) => loadImage(url)));
   if (signal.aborted) return;
   const gl = canvas.getContext("webgl2", { alpha: dark, depth: false, antialias: false, powerPreference: "low-power" });
   if (!gl) return;
@@ -37,22 +44,25 @@ export async function paintSunset(canvas: HTMLCanvasElement, dark: boolean, read
   }
   gl.useProgram(program);
   const maps = textures.map((image, index) => {
+    const [name] = sources[index];
     const texture = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + index);
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    if (index === 1) {
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    }
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
-    gl.uniform1i(gl.getUniformLocation(program, index ? "art" : "wind"), index);
+    // Clouds tile horizontally. Only the painted ridges' occlusion masks are needed here.
+    const mask = name === "ridgeFar" || name === "ridgeNear";
+    const format = mask ? gl.ALPHA : gl.RGBA;
+    if (mask || name === "art") gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    if (name !== "wind") gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, format, format, gl.UNSIGNED_BYTE, image);
+    gl.uniform1i(gl.getUniformLocation(program, name), index);
     return texture;
   });
   gl.uniform1i(gl.getUniformLocation(program, "dark"), Number(dark));
   gl.uniform1i(gl.getUniformLocation(program, "reading"), Number(reading));
   const portrait = gl.getUniformLocation(program, "portrait");
   const resolution = gl.getUniformLocation(program, "resolution");
+  const cell = gl.getUniformLocation(program, "cell");
   const time = gl.getUniformLocation(program, "time");
   const interval = 1000 / (reading ? 12 : 30);
   let last = 0;
@@ -82,6 +92,7 @@ export async function paintSunset(canvas: HTMLCanvasElement, dark: boolean, read
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.uniform1i(portrait, Number(!dark && !reading && width < 640 && width <= height * .9));
     gl.uniform2f(resolution, canvas.width, canvas.height);
+    gl.uniform1f(cell, Math.max(2, Math.round(scale * 4)));
     last = 0;
   });
   const intersection = new IntersectionObserver(([entry]) => {

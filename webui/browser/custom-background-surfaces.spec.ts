@@ -340,6 +340,58 @@ test("Paper and Sunset load their own home scenes and follow theme changes", asy
   await expect.poll(animationNames).toEqual(["theme-sunset-clouds-drift", "theme-sunset-clouds-drift", "theme-sunset-glow-breathe"]);
 });
 
+test("dark Sunset clouds change shape, fog rolls between ridges and the forest stirs", async ({ page }) => {
+  await openAppearance(page, "dark");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole("radio", { name: "Sunset" }).check();
+  await page.goto("/#/new");
+  const scene = page.locator('[data-scene="hero"]');
+  const overlay = scene.locator('canvas[data-sunset="dark"][data-ready]');
+  await expect(overlay).toHaveCSS("opacity", "1");
+  await expect(scene.locator(".theme-sunset-clouds-high")).toHaveCSS("opacity", "0");
+  await expect(scene.locator(".theme-sunset-clouds-valley")).toHaveCSS("opacity", "0");
+  const motion = await overlay.evaluate((canvas: HTMLCanvasElement) => {
+    // Render two instants synchronously, before the browser discards the drawing buffer.
+    const gl = canvas.getContext("webgl2")!;
+    const program = gl.getParameter(gl.CURRENT_PROGRAM);
+    const time = gl.getUniformLocation(program, "time")!;
+    const original = gl.getUniform(program, time);
+    const { width, height } = canvas;
+    const draw = (t: number) => {
+      gl.uniform1f(time, t);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+    const sample = (t: number) => {
+      draw(t);
+      const pixels = new Uint8Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      return pixels;
+    };
+    const a = sample(3);
+    const b = sample(6.2);
+    draw(original);
+    // Track the same patch after 3.2s of drift. A rigid 64s/128s scrolling layer fails.
+    const changed = (top: number, bottom: number, shift = 0) => {
+      let count = 0;
+      let total = 0;
+      for (let y = Math.floor(height * top); y < height * bottom; y += 3) {
+        for (let x = 0; x < width * .9; x += 3) {
+          const i = ((height - y - 1) * width + x) * 4;
+          const j = i + Math.round(width * shift) * 4;
+          if (Math.abs(a[i] - b[j]) + Math.abs(a[i + 3] - b[j + 3]) > 3) count++;
+          total++;
+        }
+      }
+      return count / total;
+    };
+    return { error: gl.getError(), clouds: changed(.22, .55, .05), fog: changed(.7, .78, .025), trees: changed(.84, .96) };
+  });
+  expect(motion.error).toBe(0);
+  expect.soft(motion.clouds).toBeGreaterThan(.1);
+  expect.soft(motion.fog).toBeGreaterThan(.1);
+  expect.soft(motion.trees).toBeGreaterThan(.03);
+});
+
 test("portrait Sunset fills the viewport after reload and with reduced motion", async ({ page }) => {
   await openAppearance(page, "light");
   await page.getByRole("radio", { name: "Sunset" }).check();

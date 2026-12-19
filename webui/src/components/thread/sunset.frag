@@ -3,15 +3,46 @@ precision highp float;
 
 uniform vec2 resolution;
 uniform float time;
+uniform float cell;
 uniform bool dark;
 uniform bool reading;
 uniform bool portrait;
 uniform sampler2D wind;
 uniform sampler2D art;
+uniform sampler2D cloudsHigh;
+uniform sampler2D cloudsValley;
+uniform sampler2D ridgeFar;
+uniform sampler2D ridgeNear;
 out vec4 pixel;
 
 float field(vec2 p) { return texture(wind, p).r - .5; }
 float hash(vec2 p) { return fract(52.982 * fract(dot(p, vec2(.06711056, .00583715)))); }
+float luma(vec3 c) { return dot(c, vec3(.299, .587, .114)); }
+
+float bayer2(vec2 q) {
+  vec2 m = mod(floor(q), 2.);
+  return mod(m.x * 2. + m.y * 3., 4.);
+}
+
+// 8x8 ordered threshold spanning 64 distinct steps for smooth clustered dot transitions.
+float bayer8(vec2 q) {
+  return (bayer2(q) * 16. + bayer2(floor(q * .5)) * 4. + bayer2(floor(q * .25))) / 80.;
+}
+
+// Premultiplied source-over composition onto the transparent dark-mode overlay.
+vec4 over(vec4 dst, vec3 rgb, float a) {
+  float alpha = clamp(a, 0., 1.);
+  return vec4(clamp(rgb, 0., 1.) * alpha, alpha) + dst * (1. - alpha);
+}
+
+float ditherDot(float density, float threshold, vec2 local) {
+  vec2 d = abs(local - .5);
+  float pin = step(d.x, .27) * step(d.y, .27);
+  float weave = max(step(d.x, .27) * step(d.y, .48), step(d.y, .27) * step(d.x, .48));
+  float core = smoothstep(threshold - .10, threshold + .14, density);
+  float dense = smoothstep(threshold + .18, threshold + .44, density);
+  return clamp(core * pin + dense * .55 * (weave - pin), 0., 1.);
+}
 
 // Sample the same moving front at different scales, from the cloud deck to the trees.
 float gust(vec2 p, float t) {
@@ -59,33 +90,191 @@ float birds(vec2 p, float t, float height) {
   return 0.;
 }
 
-// Night is a premultiplied overlay. The original sky, sun, clouds and ridges stay in CSS.
-vec4 nightMotion(vec2 p, float t, float height) {
-  if (p.y > .83) {
-    float wave = gust(p,t);
-    float sway = .0014 * wave * sin(2.6*t + p.x*38.);
-    vec3 trees = texture(art, p + vec2(sway,0.)).rgb;
-    return vec4(trees * (1. + .12*wave), 1.) * (.44 * smoothstep(.83,.95,p.y));
+// Night is a premultiplied overlay over the original dark artwork. Sky, sun and ridges stay faithful.
+vec4 nightMotion(vec2 px, vec2 uv, vec2 size, vec2 p, float t) {
+  vec3 base = texture(art, p).rgb;
+  float farA = p.y > .67 ? texture(ridgeFar, p).a : 0.;
+  float nearA = p.y > .69 ? texture(ridgeNear, p).a : 0.;
+  float skyMask = (1. - farA) * (1. - nearA);
+  float valleyMask = 1. - nearA;
+
+  // Fixed screen-space dot grid: cluster density evolves smoothly per cell without random flicker.
+  vec2 cellId = floor(px / cell);
+  vec2 local = fract(px / cell);
+  vec2 cp = p + (.5 - local) * cell / size;
+  float threshold = bayer8(cellId);
+
+  float sunR = length((p - vec2(.756, .689)) * vec2(1.6, 1.));
+  float sunCore = 1. - smoothstep(.036, .056, sunR);
+  float sunHalo = exp(-sunR * sunR * 15.);
+  float sunQuiet = 1. - smoothstep(.04, .23, sunR);
+
+  vec4 outCol = vec4(0.);
+
+  // Twinkling pinpoints restricted strictly to stars already painted in the original night sky.
+  if (p.y < .40 && skyMask > .001) {
+    float star = smoothstep(.24, .42, base.r) * skyMask;
+    float spark = star * (.09 + .09 * sin(1.8 * t + 30. * hash(floor(p * 128.))));
+    outCol = over(outCol, vec3(1.), spark);
   }
-  float ink = reading ? 0. : birds(p,t,height) * .72;
-  float spark = 0.;
-  if (p.y < .35) {
-    // Only the bright pinpoints already in the painting can twinkle.
-    float star = smoothstep(.24,.42,texture(art,p).r);
-    spark = star * (.08 + .08*sin(1.7*t + 30.*hash(floor(p*128.))));
+
+  // Domain-warped wind & slow coherent print-boil field shared by the ordered dither clusters.
+  vec2 cw = vec2(
+    field(vec2(cp.x * .95 - t * .025, cp.y * 1.9 + t * .014)),
+    field(vec2(cp.x * 1.05 + .41 + t * .017, cp.y * 2.1 - t * .019))
+  );
+  float boil = field(cellId * .026 + vec2(t * .042, -t * .028)) * .34;
+
+  // High clouds: two counter-shearing domain-warped layers that continuously billow, curl and morph.
+  if (p.y > .08 && p.y < .78 && skyMask > .001) {
+    float cy = (p.y - .12) / .66;
+    vec2 q = p * vec2(.85, 1.85);
+    vec2 wA = vec2(
+      field(q * vec2(.65, .75) + vec2(-t * .016, t * .010)),
+      field(q * vec2(.72, .85) + vec2(.37 + t * .012, -t * .014))
+    );
+    vec2 wB = vec2(
+      field(q * vec2(1.55, 1.85) + wA * vec2(.55, .42) + vec2(-t * .031, -t * .013)),
+      field(q * vec2(1.70, 1.95) + vec2(-wA.y * .45 + .61 - t * .020, wA.x * .38 + t * .020))
+    );
+    vec2 flow = wA * vec2(.088, .044) + wB * vec2(.040, .022);
+
+    vec4 c1 = texture(cloudsHigh, vec2(p.x * .90 - t * .011, cy) + flow);
+    vec4 c2 = texture(
+      cloudsHigh,
+      vec2(p.x * 1.24 - t * .021 + .47 - flow.x * .65 + wB.y * .038,
+           cy * 1.04 - .02 + flow.y * .75 - wA.x * .030)
+    );
+    float billow = field(q * vec2(1.10, 1.35) + wA * vec2(.75, .62) + vec2(-t * .024, t * .014))
+                 + .52 * field(q * vec2(2.25, 2.75) + wB * vec2(.52, .45) + vec2(-t * .038, -t * .017));
+    float condense = smoothstep(-.40, .42, billow);
+
+    float cTexA = clamp(c1.a * (.38 + .88 * condense) + c2.a * (.26 + .66 * (1. - .30 * condense)), 0., .85);
+    float cWisp = smoothstep(.16, .58, billow) * smoothstep(.18, .34, p.y) * (1. - smoothstep(.58, .72, p.y)) * .16;
+    float cBand = smoothstep(.11, .21, p.y) * (1. - smoothstep(.64, .76, p.y));
+    float cloudA = clamp(cTexA * .84 + cWisp, 0., .68) * cBand * skyMask * (1. - .60 * sunCore);
+
+    float wSum = c1.a + c2.a;
+    vec3 cRgb = wSum > .01 ? (c1.rgb * c1.a + c2.rgb * c2.a) / wSum : vec3(.78, .50, .36);
+    float shade = .36 + .42 * smoothstep(.22, .62, p.y) + .22 * smoothstep(-.20, .42, wB.y + billow * .45);
+    vec3 cloudCol = mix(cRgb * vec3(.68, .64, .72), cRgb * (.96 + .16 * sunHalo), shade);
+
+    // Clustered ordered dither across cloud folds and open sky flanks; quiet over the sun halo.
+    float cCluster = field(cp * vec2(1.55, 2.9) + cw * vec2(.85, .75) + vec2(-t * .040, t * .017))
+                   + .48 * field(cp * vec2(3.1, 4.8) + vec2(cw.y * .55 - t * .060, -cw.x * .50 - t * .025))
+                   + boil;
+    float flank = .48 + .52 * smoothstep(.10, .42, abs(uv.x - .5));
+    float skyEnv = smoothstep(.08, .22, p.y) * (1. - smoothstep(.66, .76, p.y)) * skyMask * (1. - .75 * sunQuiet);
+    float cPos = smoothstep(.03, .54, cCluster);
+    float cNeg = smoothstep(.03, .54, -cCluster);
+    float sLd = ditherDot(clamp(cloudA * 1.18 * (.45 + .75 * cPos) + cPos * .70 * flank * skyEnv, 0., .92), threshold, local);
+    float sDd = ditherDot(clamp((cloudA * .95 + .62 * flank * skyEnv) * cNeg, 0., .88), threshold, local);
+
+    outCol = over(outCol, cloudCol, cloudA * (.89 + .17 * sLd - .13 * sDd));
+    outCol = over(outCol, base * 1.28 + cloudCol * .24 + .03, sLd * skyEnv * (.16 * cPos * flank + .16 * cloudA));
+    outCol = over(outCol, base * .48, sDd * skyEnv * (.17 * cNeg * flank + .15 * cloudA));
+
+    if (!reading) {
+      float birdA = birds(p, t, size.y) * .78 * skyMask;
+      outCol = over(outCol, vec3(9., 6., 17.) / 255., birdA);
+    }
   }
-  return vec4(vec3(spark), spark + ink*(1.-spark));
+
+  // Valley mist: flowing ribbons forming and dissipating between far and near ridges, occluded by near.
+  if (p.y > .64 && p.y < .87 && valleyMask > .001) {
+    float vy = (p.y - .65) / .21;
+    vec2 vq = p * vec2(1.25, 5.8);
+    vec2 vw1 = vec2(
+      field(vq * vec2(.80, .45) + vec2(-t * .026, t * .013)),
+      field(vq * vec2(.92, .55) + vec2(.29 + t * .016, -t * .017))
+    );
+    float vw2x = field(vq * vec2(1.85, .90) + vw1 * vec2(.55, .40) - vec2(t * .045, 0.));
+
+    vec4 v1 = texture(cloudsValley, vec2(p.x * .88 - t * .017 + vw1.x * .10 + vw2x * .045, vy + vw1.y * .14));
+    vec4 v2 = texture(cloudsValley, vec2(p.x * 1.36 + t * .010 + .51 - vw1.x * .075 + vw2x * .045, vy * 1.08 - .04 - vw1.y * .12));
+
+    float puff = field(vq * vec2(1.05, .65) + vw1 * vec2(.78, .55) + vec2(-t * .035, t * .013))
+               + .52 * field(vq * vec2(2.35, 1.30) + vec2(-vw1.y * .50 - t * .056, t * .019));
+    float life = smoothstep(-.30, .36, puff);
+    float vBand = smoothstep(.65, .71, p.y) * (1. - smoothstep(.81, .86, p.y));
+    float ridgeHug = .26 + .74 * farA;
+    float vTex = v1.a * (.30 + .95 * life) + v2.a * (.22 + .74 * life);
+    float mistA = clamp(vTex * .72 + smoothstep(.08, .50, puff) * .26 * farA, 0., .66)
+                * vBand * ridgeHug * valleyMask * (1. - .78 * sunCore);
+
+    float vwSum = v1.a + v2.a;
+    vec3 mistCol = (vwSum > .01 ? (v1.rgb * v1.a + v2.rgb * v2.a) / vwSum : vec3(.79, .47, .37)) * (.94 + .16 * sunHalo);
+
+    float vmCluster = field(cp * vec2(2.0, 5.4) + cw * vec2(.78, .55) + vec2(-t * .046, t * .016))
+                    + .45 * field(cp * vec2(4.2, 8.0) + vec2(-cw.y * .48 - t * .072, -t * .022))
+                    + boil;
+    float vmPos = smoothstep(.02, .50, vmCluster);
+    float vmNeg = smoothstep(.02, .50, -vmCluster);
+    float vmLd = ditherDot(clamp(mistA * (1.15 + 1.35 * vmPos), 0., .92), threshold, local);
+    float vmDd = ditherDot(clamp(mistA * (.65 + 1.25 * vmNeg), 0., .86), threshold, local);
+
+    outCol = over(outCol, mistCol, mistA * (.88 + .18 * vmLd - .12 * vmDd));
+    outCol = over(outCol, mistCol * 1.16 + .03, vmLd * mistA * (.18 + .26 * vmPos) * (1. - .65 * sunQuiet));
+    outCol = over(outCol, base * .50, vmDd * mistA * (.15 + .22 * vmNeg));
+  }
+
+  // Foreground tree canopies: local staggered sway in traveling wind waves while mountain bodies stay fixed.
+  if (p.y > .76 && nearA > .001) {
+    float l0 = luma(base);
+    float lUp1 = luma(texture(art, p - vec2(0., .009)).rgb);
+    float lUp2 = luma(texture(art, p - vec2(0., .022)).rgb);
+    float lDn1 = luma(texture(art, p + vec2(0., .009)).rgb);
+    float lDn2 = luma(texture(art, p + vec2(0., .016)).rgb);
+
+    float fgBoost = 1. + .55 * smoothstep(.87, .96, p.y);
+    float drop = fgBoost * (max(lUp1 - l0, 0.) * 4.6 + max(lUp1 - lDn1, 0.) * 4.4 + max(lUp2 - lDn2, 0.) * 5.8);
+    float darkPine = 1. - smoothstep(.14, .28, min(l0, lDn2));
+    float crown = clamp(drop, 0., 1.) * darkPine * smoothstep(.77, .83, p.y) * nearA;
+    float lowCrown = smoothstep(.90, .97, p.y) * clamp(max(lUp2 - lDn2, 0.) * 9. + .28, 0., 1.) * darkPine * nearA;
+    crown = max(crown, lowCrown * .90);
+
+    float front = gust(p * vec2(1.15, .55), t * 1.55);
+    float cluster = field(vec2(p.x * 10.5 - t * .13, p.y * 5.5 + t * .04));
+    float flutter = .44 * sin(t * 2.6 + p.x * 48. + front * 5.8)
+                  + .31 * sin(t * 4.2 - p.x * 86. + cluster * 6.2)
+                  + .25 * sin(t * 1.45 + p.x * 21.);
+    float gustEnv = .48 + .52 * smoothstep(-.32, .40, front);
+    float bend = gustEnv * (.42 * front + .58 * flutter) + .22 * cluster;
+
+    float swayX = crown * bend * (.0056 + .0020 * smoothstep(.84, .97, p.y));
+    float swayY = abs(swayX) * .28;
+    vec3 swayed = texture(art, clamp(p - vec2(swayX, swayY), 0., 1.)).rgb;
+    swayed *= 1. + crown * gustEnv * (.06 * front + .08 * cluster);
+
+    outCol = over(outCol, swayed, smoothstep(.02, .22, crown) * nearA);
+
+    // Coherent wind-wave micro-stipple across the dark pine foliage.
+    float fWave = field(cp * vec2(2.4, 5.0) + vec2(cw.x * .55 - t * .082, t * .022))
+                + .48 * field(cp * vec2(5.2, 8.5) + vec2(-t * .118, -t * .026))
+                + boil;
+    float fZone = smoothstep(.79, .86, p.y) * darkPine * nearA;
+    float fPos = smoothstep(.03, .54, fWave);
+    float fNeg = smoothstep(.03, .54, -fWave);
+    float fLd = ditherDot(clamp(fPos * .88 * fZone, 0., .90), threshold, local);
+    float fDd = ditherDot(clamp(fNeg * .88 * fZone, 0., .90), threshold, local);
+
+    outCol = over(outCol, swayed * 1.58 + .045, fLd * fZone * (.16 + .20 * crown) * fPos);
+    outCol = over(outCol, swayed * .40, fDd * fZone * (.18 + .18 * crown) * fNeg);
+  }
+
+  return outCol;
 }
 
 void main() {
-  vec2 uv = vec2(gl_FragCoord.x, resolution.y - gl_FragCoord.y) / resolution;
+  vec2 px = vec2(gl_FragCoord.x, resolution.y - gl_FragCoord.y);
+  vec2 uv = px / resolution;
   // In portrait the horizon sits above Topics. Keep the sky in proportion and extend only the foothills.
   float horizon = portrait ? .40 : .70;
   vec2 size = vec2(1.6, 1.) * max(resolution.x/1.6, resolution.y * horizon/.70);
   vec2 p = (uv - vec2(.78, horizon)) * resolution/size + vec2(.78, .70);
   float t = reading ? time * .48 : time;
   if (dark) {
-    pixel = nightMotion(p,t,size.y) * smoothstep(0.,2.,time);
+    pixel = nightMotion(px, uv, size, p, t);
     return;
   }
   float set = 1. - exp(-t / 115.);
