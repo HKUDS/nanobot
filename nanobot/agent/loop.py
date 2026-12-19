@@ -66,6 +66,7 @@ from nanobot.bus.outbound_events import (
     StreamEndEvent,
 )
 from nanobot.bus.queue import MessageBus
+from nanobot.bus.runtime_events import RuntimeEventContext
 from nanobot.channels.notification_routes import TurnRoute, notification_metadata
 from nanobot.command import CommandContext, CommandRouter
 from nanobot.command.builtin import register_core_commands
@@ -183,6 +184,7 @@ class TurnContext:
     final_content: str | None = None
     all_messages: list[dict[str, Any]] = field(default_factory=list)
     stop_reason: str = ""
+    execution_failure: str | None = None
     failure_error_kind: str | None = None
     failure_message: str | None = None
     streamed_content: bool = False
@@ -1381,6 +1383,32 @@ class AgentLoop:
         if ctx.streaming:
             self._wrap_streaming_tracker(ctx)
 
+        try:
+            response = await self._execute_turn(ctx)
+        except Exception:
+            # A stream cleanup error during a user stop is still cancellation.
+            if task_is_cancelling():
+                raise asyncio.CancelledError() from None
+            await self._report_execution_failure(ctx, "exception")
+            raise
+        if ctx.execution_failure:
+            await self._report_execution_failure(ctx, ctx.execution_failure)
+        return response
+
+    async def _report_execution_failure(self, ctx: TurnContext, reason: str) -> None:
+        if self.execution_policy is None or ctx.ephemeral or not ctx.commit_session or not ctx.session.policy.persist:
+            return
+        context = RuntimeEventContext(
+            channel=ctx.delivery.route.channel, chat_id=ctx.delivery.route.chat_id,
+            session_key=ctx.session_key, session_generation=ctx.session.generation,
+            metadata=dict(ctx.msg.metadata),
+        )
+        try:
+            await self.execution_policy.on_failure(context, reason)
+        except Exception:
+            logger.opt(exception=ctx.session.policy.log_content).error("Failed to record execution failure")
+
+    async def _execute_turn(self, ctx: TurnContext) -> OutboundMessage | None:
         with logger.contextualize(turn_id=ctx.turn_id, session_key=ctx.session_key):
             await self._run_turn_stage(ctx, "restore", self._restore_turn)
             await self._run_turn_stage(ctx, "compact", self._compact_session)
@@ -1681,6 +1709,7 @@ class AgentLoop:
         if not ctx.ephemeral and result.usage is not None:
             ctx.session.metadata["_archive_input_digest"] = result.archive_input_digest
         ctx.stop_reason = result.stop_reason
+        ctx.execution_failure = result.terminal_failure
         ctx.failure_error_kind = result.failure_error_kind
         ctx.failure_message = result.error
         ctx.suppress_response = result.reply_delivered
