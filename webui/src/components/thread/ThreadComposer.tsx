@@ -139,6 +139,7 @@ interface ThreadComposerProps {
   footerGoal?: ReactNode;
   selectionToolbarRef?: (node: HTMLDivElement | null) => void;
   variant?: "thread" | "hero";
+  withOverview?: boolean;
   slashCommands?: SlashCommand[];
   onMentionSearch?: () => void;
   cliApps?: CliAppInfo[];
@@ -249,6 +250,7 @@ export const ThreadComposer = memo(function ThreadComposer({
   footerGoal,
   selectionToolbarRef,
   variant = "thread",
+  withOverview = false,
   slashCommands = [],
   onMentionSearch,
   cliApps = [],
@@ -1006,6 +1008,7 @@ export const ThreadComposer = memo(function ThreadComposer({
         }
       : undefined
   ), [connectionOffline, onWorkspaceScopeChange, workspaceError]);
+  const mobileOverview = withOverview && viewportMobileControls;
   const accessControl = workspaceScope && !workspaceControlsHidden ? (
     <WorkspaceAccessMenu
       scope={workspaceScope}
@@ -1061,6 +1064,8 @@ export const ThreadComposer = memo(function ThreadComposer({
       onClick={modelNeedsSetup ? onModelBadgeClick : undefined}
     />
   ) : null;
+  const metaWorkspace = mobileOverview ? null : workspaceControl;
+  const metaAccess = mobileWorkspaceControls && !mobileOverview ? accessControl : null;
   const usageInMeta = mobileWorkspaceControls || narrowUsageControls;
   const usageControl = !isRecording
     ? renderContextUsage?.({ showLabel: usageInMeta, compactLabel: mobileWorkspaceControls }) : null;
@@ -1079,6 +1084,7 @@ export const ThreadComposer = memo(function ThreadComposer({
   return (
     <form
       ref={formRef}
+      data-hero-draft={withOverview && value.trim() ? "" : undefined}
       data-compact-controls={compactControls ? "true" : undefined}
       data-mobile-inline-thread={mobileInlineThread ? "true" : undefined}
       data-palette-beside={paletteBeside || undefined}
@@ -1275,7 +1281,8 @@ export const ThreadComposer = memo(function ThreadComposer({
             >
               <AttachIcon className="h-3.5 w-3.5" />
             </Button>
-            {!mobileWorkspaceControls ? accessControl : null}
+            {mobileOverview ? workspaceControl : null}
+            {mobileOverview || !mobileWorkspaceControls ? accessControl : null}
             {!mobileWorkspaceControls ? targetPaneControl : null}
             {recording ? (
               <VoiceRecordingMeter isHero={isHero} recording={recording} />
@@ -1445,7 +1452,7 @@ export const ThreadComposer = memo(function ThreadComposer({
           </div>
         </div>
       </div>
-      {workspaceControl || footerGoal || (mobileWorkspaceControls && (accessControl || (mobileInlineThread && modelControl))) || (usageInMeta && usageControl) ? (
+      {metaWorkspace || metaAccess || footerGoal || (mobileInlineThread && modelControl) || (usageInMeta && usageControl) ? (
         <div ref={mobileInlineThread ? selectionToolbarRef : undefined} className={cn(
           "thread-composer-meta mx-auto flex w-full min-w-0 items-center gap-x-2 pr-2 sm:pr-3",
           mobileWorkspaceControls ? "mt-0.5 flex-nowrap gap-x-1 pr-0" : "mt-1 flex-wrap gap-y-1",
@@ -1453,15 +1460,15 @@ export const ThreadComposer = memo(function ThreadComposer({
           paletteBeside && "col-start-1 row-start-2",
         )}>
           <div className={cn("thread-composer-workspace-group flex min-w-0 items-center gap-1", mobileWorkspaceControls ? "flex-1" : "flex-auto max-[359px]:flex-wrap")}>
-            {workspaceControl}
+            {metaWorkspace}
             {!workspaceControl && !footerGoal && mobileInlineThread ? modelControl : null}
             {footerGoal}
           </div>
-          {(usageInMeta && usageControl) || (mobileWorkspaceControls && (accessControl || ((workspaceControl || footerGoal) && mobileInlineThread && modelControl))) ? (
+          {metaAccess || (usageInMeta && usageControl) || ((metaWorkspace || footerGoal) && mobileInlineThread && modelControl) ? (
             <div className={cn("ml-auto flex shrink-0 items-center gap-1", mobileWorkspaceControls && "h-7 max-w-[calc(100%-3rem)]")}>
               {(workspaceControl || footerGoal) && mobileInlineThread ? modelControl : null}
               {usageInMeta ? usageControl : null}
-              {mobileWorkspaceControls ? accessControl : null}
+              {metaAccess}
             </div>
           ) : null}
         </div>

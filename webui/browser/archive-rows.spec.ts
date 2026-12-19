@@ -52,6 +52,59 @@ for (const touch of [false, true]) {
   test.describe(`topic hit area (touch=${touch})`, () => {
     test.use({ hasTouch: touch, viewport: touch ? { width: 390, height: 844 } : { width: 1440, height: 900 } });
 
+    test("scrolls only the topic rows and restores their position after drafting", async ({ page }) => {
+      await installArchiveCatalog(page, 30);
+      await page.goto("/#/overview");
+      const panel = page.getByTestId("mission-control-glass-panel");
+      const rows = page.getByTestId("mission-control-scrollport");
+      const composer = page.getByTestId("thread-composer-motion");
+      const input = composer.locator("textarea");
+      await expect(rows.getByText("Draft 20", { exact: true })).toBeAttached();
+      await page.evaluate(() => document.fonts.ready);
+      const initial = (await composer.boundingBox())!;
+      const top = (await panel.boundingBox())!.y;
+      if (touch) {
+        expect(top).toBeLessThan(initial.y);
+        expect(initial.y + initial.height).toBeGreaterThan(800);
+      } else {
+        expect(top).toBeGreaterThan(initial.y + initial.height);
+      }
+      await rows.hover({ position: { x: 20, y: 40 } });
+      await page.mouse.wheel(0, 180);
+      await expect.poll(() => rows.evaluate(el => el.scrollTop)).toBeGreaterThan(170);
+      expect((await composer.boundingBox())!.y).toBeCloseTo(initial.y);
+      expect((await panel.boundingBox())!.y).toBeCloseTo(top);
+      await input.focus();
+      if (touch) await page.setViewportSize({ width: 390, height: 440 });
+      await expect(panel).toBeVisible();
+      const send = composer.locator(".composer-primary-action");
+      await expect(send).toBeInViewport({ ratio: 1 });
+      const sendY = (await send.boundingBox())!.y;
+      await input.fill("Draft");
+      await expect(panel).toBeHidden();
+      await expect(input).toBeFocused();
+      expect((await send.boundingBox())!.y).toBeCloseTo(sendY);
+      if (touch) {
+        await input.fill("A paragraph\n".repeat(20));
+        expect((await send.boundingBox())!.y).toBeCloseTo(sendY);
+        await expect(send).toBeInViewport({ ratio: 1 });
+      }
+      await input.fill("");
+      await expect(panel).toBeVisible();
+      expect(await rows.evaluate(el => el.scrollTop)).toBeGreaterThan(170);
+      await panel.getByRole("button", { name: "Expand Topics" }).click();
+      await expect(input).toBeHidden();
+      await expect(panel).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press("Escape");
+      await expect(input).toBeVisible();
+      await input.fill("Keep this draft");
+      await expect(panel).toBeHidden();
+      await page.getByTestId("topbar-overview-button").click();
+      await panel.getByRole("button", { name: "Collapse Topics" }).click();
+      await expect(input).toHaveValue("Keep this draft");
+      await expect(input).toBeVisible();
+    });
+
     test("the title opens or selects the topic across the full row height", async ({ page }) => {
       await installArchiveCatalog(page);
       await page.goto("/#/overview");

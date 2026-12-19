@@ -260,7 +260,7 @@ function Shell({
   const [topBarThreadActionsHost, setTopBarThreadActionsHost] = useState<HTMLDivElement | null>(null);
   const [topBarGoalHost, setTopBarGoalHost] = useState<HTMLDivElement | null>(null);
   const [overviewScope, setOverviewScope] = useState<OverviewScope>("all");
-  const [overviewScrollTopSignal, setOverviewScrollTopSignal] = useState(0);
+  const [overviewRequest, setOverviewRequest] = useState({ id: 0, expand: false });
   const sessionProjectsRef = useRef<readonly ProjectWorkspaceGroup[]>([]);
   const mobileWorkbench = useMediaQuery("(max-width: 767px)");
   const lastActivePaneByTabRef = useRef(new Map<string, string>());
@@ -656,7 +656,7 @@ function Shell({
     }) : null);
     setWorkspaceError(null);
     setSessionSearchOpen(false);
-    setOverviewScrollTopSignal((count) => count + 1);
+    setOverviewRequest(({ id }) => ({ id: id + 1, expand: false }));
     navigate(defaultShellRoute(), { focusComposer: true });
   }, [navigate, workspaces?.default_scope.access_mode]);
 
@@ -785,15 +785,14 @@ function Shell({
     setSessionSearchOpen(false);
     setTemporaryChatEnabled(false);
     if (scope !== undefined) handleOverviewScopeChange(scope);
-    if (view === "overview" || (view === "chat" && activeKey === null)) {
-      setOverviewScrollTopSignal((count) => count + 1);
-    }
+    const expand = Boolean(draftStore.get("new:chat", true)?.text.trim());
+    setOverviewRequest(({ id }) => ({ id: id + 1, expand }));
     if ((scope === undefined || scope === "all") && !sidebarStateLoading && sessionsError === null && topicSessions.length === 0 && temporarySessionList.length === 0) {
       navigate({ view: "chat", activeKey: null, settingsSection: "overview" });
       return;
     }
     navigate(overviewShellRoute(null));
-  }, [activeKey, handleOverviewScopeChange, navigate, sessionsError, sidebarStateLoading, temporarySessionList.length, topicSessions.length, view]);
+  }, [draftStore, handleOverviewScopeChange, navigate, sessionsError, sidebarStateLoading, temporarySessionList.length, topicSessions.length]);
 
   const onOpenSessionSearch = useCallback(() => {
     setSessionSearchOpen(true);
@@ -1429,15 +1428,16 @@ function Shell({
                               onOpenSubagentChat={temporaryChatActive ? undefined : onOpenSubagentChat}
                               onSelectSession={onSelectChat}
                               skills={skills}
-                              heroScrollToTopSignal={overviewScrollTopSignal}
+                              heroScrollToTopSignal={overviewRequest.id}
                               heroBelowComposer={workspaceSurfaceVisible && !chatActiveKey && showHeroOverview ? (
                                 <div
-                                  className={sessionsEmptyOnError ? "hidden" : "w-full"}
+                                  className={sessionsEmptyOnError ? "hidden" : "h-full w-full"}
                                   aria-hidden={sessionsEmptyOnError || undefined}
                                   {...(sessionsEmptyOnError ? { inert: "" } : {})}
                                 >
                                   <Suspense fallback={<StartupShell embedded surface="overview" />}>
                                     <MissionControlView
+                                      request={overviewRequest}
                                       refreshAutomationCounts={refreshAutomationCounts}
                                       intelligence={sessionIntelligence}
                                       temporarySessions={sidebarStateLoading ? [] : temporarySessionList}

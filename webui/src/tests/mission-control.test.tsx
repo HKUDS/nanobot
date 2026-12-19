@@ -692,19 +692,18 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     );
   });
 
-  it("renders Hero-matched Liquid Glass surface, hands off wheel scroll to ancestor frame, and protects external textarea input", async () => {
+  it("renders Hero-matched Liquid Glass and protects external textarea input", async () => {
     const user = userEvent.setup();
     const props = missionProps();
-    const { container } = render(
-      <div className="thread-viewport-frame" data-testid="outer-frame">
+    render(
+      <>
         <textarea aria-label="Hero prompt" />
         <MissionControlView {...props} />
-      </div>,
+      </>,
     );
 
     const view = screen.getByTestId("mission-control-view");
     const glassPanel = screen.getByTestId("mission-control-glass-panel");
-    const scrollport = screen.getByTestId("mission-control-scrollport");
     const header = view.querySelector("header")!;
 
     expect(view).not.toHaveClass("bg-background");
@@ -720,26 +719,5 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(textarea).toHaveFocus();
     expect(textarea).toHaveValue("jke");
     expect(props.onArchiveMany).not.toHaveBeenCalled();
-
-    // Smooth wheel handoff: lifts outer frame first, then carries overflow into inner scrollport, and reverses cleanly.
-    const outer = container.querySelector<HTMLElement>('[data-testid="outer-frame"]')!;
-    Object.defineProperty(outer, "clientHeight", { value: 900, configurable: true });
-    Object.defineProperty(outer, "scrollHeight", { value: 1260, configurable: true });
-    Object.defineProperty(scrollport, "clientHeight", { value: 600, configurable: true });
-    Object.defineProperty(scrollport, "scrollHeight", { value: 1000, configurable: true });
-    outer.scrollTop = 0;
-    scrollport.scrollTop = 0;
-
-    fireEvent.wheel(scrollport, { deltaY: 200 });
-    expect(outer.scrollTop).toBe(200);
-    expect(scrollport.scrollTop).toBe(0);
-
-    fireEvent.wheel(scrollport, { deltaY: 200 });
-    expect(outer.scrollTop).toBe(360);
-    expect(scrollport.scrollTop).toBe(40);
-
-    fireEvent.wheel(scrollport, { deltaY: -100 });
-    expect(scrollport.scrollTop).toBe(0);
-    expect(outer.scrollTop).toBe(300);
   });
 });

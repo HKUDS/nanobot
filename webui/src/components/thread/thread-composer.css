@@ -144,6 +144,33 @@
   max-width: 58%;
 }
 
+@media (max-width: 639px) {
+  .thread-overview-layout .thread-composer-footer-primary {
+    gap: 0;
+    container-type: inline-size;
+  }
+  .thread-overview-layout .thread-composer-footer-actions {
+    max-width: min(48%, 100% - 8.25rem);
+  }
+  .thread-overview-layout .thread-composer-footer :is(.thread-composer-workspace, .thread-composer-access) {
+    min-width: 44px;
+    height: 44px;
+    justify-content: center;
+    gap: 4px;
+    padding-inline: 4px;
+  }
+  .thread-overview-layout .thread-composer-footer .thread-composer-access > svg {
+    display: none;
+  }
+  @container (max-width: 215px) {
+    .thread-overview-layout .thread-composer-access > :nth-child(2) { display: none; }
+    .thread-overview-layout .thread-composer-access { flex: none; }
+  }
+  @container (max-width: 157px) {
+    .thread-overview-layout .thread-composer-workspace > :not(:first-child) { display: none; }
+  }
+}
+
 .thread-composer-meta {
   padding-inline-start: calc(var(--composer-footer-inset) + var(--composer-action-margin) + (var(--composer-action-size) - 0.875rem) / 2 - 0.5rem);
 }
