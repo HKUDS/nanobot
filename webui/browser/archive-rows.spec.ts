@@ -60,6 +60,24 @@ test("a topic's hover actions take clicks where its timestamp was", async ({ pag
   await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
 });
 
+test("Home reaches the first topic and its actions without tabbing through the composer", async ({ page }) => {
+  await installArchiveCatalog(page);
+  await page.goto("/#/overview");
+  const first = page.locator("[data-mission-session-row]").first();
+  await expect(first).toBeVisible();
+  await page.getByTestId("topbar-overview-button").press("ArrowDown");
+  await expect(first).toBeFocused();
+  await page.keyboard.press("Tab");
+  const actions = page.getByRole("button", { name: "Topic actions for Review the outline" });
+  await expect(actions).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Archive", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(actions).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(first).toBeFocused();
+});
+
 for (const reduced of [false, true]) {
   test(`archiving settles only siblings and leaves keyboard and Undo available (reduce=${reduced})`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });

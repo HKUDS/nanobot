@@ -354,6 +354,7 @@ export function WorkspaceTopBar({
   }, [activeSession, intelligence.byKey]);
   const onUnifiedHero = view === "overview" || (inChat && !activeSession && !activeTemporaryTitle);
   const showNewChatButton = !onUnifiedHero && !(inChat && channelChat);
+  const canJumpToTopics = onUnifiedHero && (intelligence.open.length > 0 || temporarySessions.length > 0);
   const activeScope: OverviewScope = activeSession ? { projectId: activeSession.project.id } : "all";
   const currentProjectSessions = useMemo(() => {
     if (!activeSession) return intelligence.open.filter(item => item.session.kind !== "channel");
@@ -634,6 +635,7 @@ export function WorkspaceTopBar({
               <kbd className="font-sans text-muted-foreground">
                 {sidebarShortcutLabel("overview", apple)}
               </kbd>
+              {canJumpToTopics && <span>{t("chat.groups.all")} <kbd>↓</kbd></span>}
             </span>
           }
         >
@@ -641,7 +643,16 @@ export function WorkspaceTopBar({
             type="button"
             data-testid="topbar-overview-button"
             aria-label={homeHintLabel}
-            aria-keyshortcuts={sidebarShortcutAria("overview")}
+            aria-keyshortcuts={canJumpToTopics ? `${sidebarShortcutAria("overview")} ArrowDown` : sidebarShortcutAria("overview")}
+            onKeyDown={event => {
+              if (!canJumpToTopics || event.key !== "ArrowDown" || event.defaultPrevented
+                || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+              const first = event.currentTarget.closest("[data-workspace-shell]")
+                ?.querySelector<HTMLButtonElement>("button[data-mission-session-row]:enabled");
+              if (!first) return;
+              event.preventDefault();
+              first.focus();
+            }}
             aria-current={onUnifiedHero ? "page" : undefined}
             onPointerEnter={onOverviewIntent}
             onFocus={onOverviewIntent}
