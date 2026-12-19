@@ -47,6 +47,7 @@ import {
   SettingsSectionTitle,
 } from "@/components/settings/shared/SettingsControls";
 import { AgentPluginDialog } from "@/components/settings/system/AgentPluginDialog";
+import { PluginJobsPanel } from "@/components/settings/system/PluginJobsPanel";
 import { CatalogLogoImage } from "./CatalogLogoImage";
 import {
   McpManagementDialog,
@@ -428,6 +429,11 @@ export function AppsCatalogSettings({
             isRestarting={isRestarting}
           />
         </AnimatedPresencePanel>
+
+        <PluginJobsPanel
+          visible={filter.kind === "all" || filter.kind === "plugins"}
+          searchQuery={normalizedQuery}
+        />
 
         {permittedViews.length > 0 && onOpenPluginView ? (
           <section

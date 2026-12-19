@@ -46,6 +46,7 @@ from nanobot.config.schema import Config
 from nanobot.gateway.home_endpoints import HomeEndpoints, ListenerSpec, reserve_home_endpoints
 from nanobot.gateway.runtime import GatewayHealthIdentity, GatewayInstance, GatewayRuntime
 from nanobot.installation_lock import installation_access
+from nanobot.plugin_jobs import PluginJobService
 from nanobot.runtime_extensions import RuntimeExtensionManager
 from nanobot.security.network import is_loopback_host
 from nanobot.session.manager import SessionManager
@@ -290,6 +291,7 @@ async def _close_gateway_runtime(
     runtime_tasks: asyncio.Future[list[Any]] | None,
     *,
     runtime_extensions: RuntimeExtensionManager | None = None,
+    plugin_jobs: PluginJobService | None = None,
     task_wait_timeout: float = 15.0,
     close_timeout: float = 15.0,
 ) -> None:
@@ -320,6 +322,8 @@ async def _close_gateway_runtime(
     if runtime_tasks is not None and not runtime_tasks.done():
         runtime_tasks.cancel()
     closers: list[tuple[str, Callable[[], Awaitable[None]]]] = [("agent", agent.aclose)]
+    if plugin_jobs is not None:
+        closers.append(("plugin jobs", plugin_jobs.aclose))
     if runtime_extensions is not None:
         closers.append(("runtime extensions", runtime_extensions.aclose))
     closers.append(("MCP provider", mcp_provider.aclose))
@@ -595,6 +599,15 @@ def _run_claimed_gateway(
         agent,
         sessions=session_manager,
     )
+    plugin_jobs = PluginJobService(
+        workspace=config.workspace_path,
+        sessions=session_manager,
+        subagents=getattr(agent, "subagents", None),
+        config_path=Path(config_path),
+        registered_tool_names=lambda: frozenset(agent.tools.tool_names),
+        default_restrict_to_workspace=config.tools.restrict_to_workspace,
+    )
+    runtime_extensions.set_job_service(plugin_jobs)
 
     webui_turn_coordinator = WebuiTurnCoordinator(
         bus=bus,
@@ -692,6 +705,7 @@ def _run_claimed_gateway(
         webui_discard_session=agent.discard_session,
         webui_subagent_service=getattr(agent, "subagents", None),
         webui_runtime_extensions=runtime_extensions,
+        webui_plugin_jobs=plugin_jobs,
         enqueue_if_idle=agent.enqueue_if_idle,
         config_path=Path(config_path),
     )
@@ -878,13 +892,17 @@ def _run_claimed_gateway(
                 try:
                     await bus.admission.wait_until_open()
                     await mcp_provider.connect()
+                    await plugin_jobs.start()
                     await runtime_extensions.start()
                     await agent.run()
                 finally:
                     try:
-                        await runtime_extensions.aclose()
+                        await plugin_jobs.aclose()
                     finally:
-                        await mcp_provider.aclose()
+                        try:
+                            await runtime_extensions.aclose()
+                        finally:
+                            await mcp_provider.aclose()
 
             async def _monitor_local_clients() -> None:
                 orphaned = await monitor_gateway_clients(
@@ -1009,6 +1027,7 @@ def _run_claimed_gateway(
                     tasks,
                     runtime_tasks,
                     runtime_extensions=runtime_extensions,
+                    plugin_jobs=plugin_jobs,
                 )
                 await bus.drain()
             finally:

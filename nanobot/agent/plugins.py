@@ -34,6 +34,7 @@ RUNTIME_EXTENSION_ACTION_CAPABILITIES: frozenset[str] = frozenset({
     "event.notify",
     "tool.call",
     "webui.request",
+    "job.propose",
 })
 RUNTIME_EXTENSION_DATA_CAPABILITIES: frozenset[str] = frozenset({
     "workspace.path",
@@ -473,13 +474,17 @@ def _parse_webui_manifest(raw: object, plugin_root: Path) -> AgentPluginWebUIMan
         logger.warning("Ignoring invalid webui.contributes fields in '{}'", plugin_root)
         return None
     raw_views = contributes.get("views")
-    if not isinstance(raw_views, list) or not (1 <= len(raw_views) <= _MAX_WEBUI_VIEWS):
+    if not isinstance(raw_views, list):
+        logger.warning("Ignoring invalid webui.contributes.views in '{}'", plugin_root)
+        return None
+    raw_view_list = cast(list[object], raw_views)
+    if not (1 <= len(raw_view_list) <= _MAX_WEBUI_VIEWS):
         logger.warning("Ignoring invalid webui.contributes.views in '{}'", plugin_root)
         return None
 
     views: list[AgentPluginWebUIView] = []
     seen_ids: set[str] = set()
-    for item in cast(list[object], raw_views):
+    for item in raw_view_list:
         if not isinstance(item, dict):
             logger.warning("Ignoring invalid webui view entry in '{}'", plugin_root)
             return None
@@ -888,7 +893,7 @@ def plugin_webui_view_state(
         and current_fp
         and approved_fp != current_fp
     )
-    granted_ids = set(auth.views) if fp_matches and auth is not None else set()
+    granted_ids: set[str] = set(auth.views) if fp_matches and auth is not None else set()
     declares_runtime_webui = bool(plugin.runtime and "webui.request" in plugin.runtime.capabilities)
     views = [
         {
@@ -1040,7 +1045,7 @@ def update_agent_plugin_webui_authorization(
     if view_ids is None:
         selected = declared_order
     else:
-        requested = [item.strip() for item in view_ids if isinstance(item, str) and item.strip()]
+        requested = [item.strip() for item in view_ids if item.strip()]
         if not requested or any(item not in declared_set for item in requested):
             raise PluginWebUIViewError("invalid_views", "Requested WebUI page IDs are invalid.", status=400)
         requested_set = set(requested)
