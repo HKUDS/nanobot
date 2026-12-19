@@ -595,10 +595,6 @@
           "label": "Acesso à web",
           "help": "Permita pesquisar e ler páginas web.\n\nPermite pesquisar na web e obter páginas."
         },
-        "tools_cli_apps_enable": {
-          "label": "Apps CLI",
-          "help": "Permita instalar, gerenciar e executar apps CLI.\n\nPermite que o agente gerencie e execute aplicativos de linha de comando."
-        },
         "tools_exec_timeout": {
           "label": "Duração dos comandos",
           "help": "Limite padrão de duração dos comandos de shell.\n\nA saída e a espera não prolongam esse limite. Escolha Sem limite de tempo para remover o limite de duração."
@@ -690,78 +686,51 @@
       },
       "groups": {
         "chat": {
-          "title": "Permissões WebUI",
-          "help": "Configure acesso a serviços locais e permissões padrão das conversas.\n\nAcesso a serviços locais e permissões padrão das conversas."
+          "title": "Permissões WebUI"
         },
         "identity": {
-          "title": "Fuso horário",
-          "help": "Escolha o fuso horário das tarefas agendadas."
+          "title": "Fuso horário"
         },
         "memory": {
-          "title": "Memória",
-          "help": "Ative ou desative a organização automática de memória."
+          "title": "Memória"
         },
         "execution": {
-          "title": "Limites de execução",
-          "help": "Configure limites de ferramentas e novas tentativas."
+          "title": "Limites de execução"
         },
         "sessions": {
-          "title": "Conversas",
-          "help": "Configure conversas compartilhadas entre plataformas."
+          "title": "Conversas"
         },
         "tools": {
-          "title": "Ferramentas integradas",
-          "help": "Escolha as ferramentas que o agente pode usar."
+          "title": "Ferramentas integradas"
         },
         "shell": {
-          "title": "Shell e sandbox",
-          "help": "Configure tempos limite, ambiente e regras de acesso dos comandos."
+          "title": "Shell e sandbox"
         },
         "proxy": {
-          "title": "Proxy compartilhado",
-          "help": "Defina um endereço para os recursos que usam proxy."
+          "title": "Proxy compartilhado"
         },
         "network": {
-          "title": "Conexões web",
-          "help": "Configure o uso de proxy e o User-Agent das solicitações web."
+          "title": "Conexões web"
         },
         "safety": {
-          "title": "Permissões globais",
-          "help": "Configure limites do espaço, exceções de rede e instalações remotas.\n\nRestrições do espaço de trabalho, redes privadas e instalações remotas."
+          "title": "Permissões globais"
         },
         "cli": {
-          "title": "Limites CLI",
-          "help": "Configure tempos limite de instalação e execução e duração do cache.\n\nTempos de instalação, execução e cache do catálogo."
+          "title": "Limites CLI"
         },
         "gateway": {
-          "title": "Gateway",
-          "help": "Configure implantação e reinício."
+          "title": "Gateway"
         },
         "storage": {
-          "title": "Armazenamento de imagens",
-          "help": "Escolha onde salvar as imagens geradas."
-        },
-        "maintenance": {
-          "title": "Organização de memória",
-          "help": ""
+          "title": "Armazenamento de imagens"
         },
         "web": {
-          "title": "Acesso web",
-          "help": ""
-        },
-        "applications": {
-          "title": "Apps CLI",
-          "help": ""
+          "title": "Acesso web"
         }
       },
       "save": "Salvar alterações",
-      "saving": "Salvando",
       "discard": "Descartar alterações",
       "saved": "Salvo.",
-      "restart": "Reiniciar nanobot",
-      "search": "Buscar uma configuração avançada",
-      "noResults": "Nenhuma configuração correspondente",
-      "pending": "Alterações não salvas",
       "idleCompaction": {
         "label": "Compactação automática por inatividade",
         "help": "Compacta o contexto automaticamente ao atingir o limite de inatividade para reduzir o uso de tokens nas próximas solicitações.",
@@ -770,12 +739,8 @@
         "numberError": "Digite um número inteiro de minutos maior ou igual a zero."
       },
       "numberError": "Digite um número válido dentro do intervalo permitido.",
-      "activeModel": "Usar o modelo ativo",
       "none": "Nenhum",
       "auto": "Automático",
-      "manual": "Manual",
-      "standard": "Padrão",
-      "persistent": "Contínuo",
       "unavailable": "Atualize o gateway para editar estas configurações.",
       "advancedOptions": "Opções avançadas",
       "numberMinError": "Digite um número inteiro maior ou igual a {{min}}.",

@@ -595,10 +595,6 @@
           "label": "网页访问",
           "help": "允许搜索网页和读取网页内容"
         },
-        "tools_cli_apps_enable": {
-          "label": "CLI 应用",
-          "help": "允许安装、管理和运行 CLI 应用"
-        },
         "tools_exec_timeout": {
           "label": "运行上限",
           "help": "Shell 命令的默认运行上限\n\n命令输出或继续等待都不会延长此上限。选择“不限时”可取消运行时限。"
@@ -690,78 +686,51 @@
       },
       "groups": {
         "chat": {
-          "title": "WebUI 权限",
-          "help": "设置对话的本机服务访问和默认权限\n\nWebUI 会话的本地服务访问和默认权限。"
+          "title": "WebUI 权限"
         },
         "identity": {
-          "title": "时区",
-          "help": "选择计划任务使用的时区"
+          "title": "时区"
         },
         "memory": {
-          "title": "记忆",
-          "help": "开启或关闭自动记忆整理"
+          "title": "记忆"
         },
         "execution": {
-          "title": "运行限制",
-          "help": "设置工具上限和请求重试方式"
+          "title": "运行限制"
         },
         "sessions": {
-          "title": "会话",
-          "help": "设置跨平台对话共享"
+          "title": "会话"
         },
         "tools": {
-          "title": "内置工具",
-          "help": "选择智能体可以使用的工具"
+          "title": "内置工具"
         },
         "shell": {
-          "title": "Shell 与沙箱",
-          "help": "设置命令超时、环境和访问规则"
+          "title": "Shell 与沙箱"
         },
         "proxy": {
-          "title": "共享代理",
-          "help": "为使用代理的功能设置共享地址。"
+          "title": "共享代理"
         },
         "network": {
-          "title": "网页连接",
-          "help": "设置网页请求的代理开关和 User-Agent。"
+          "title": "网页连接"
         },
         "safety": {
-          "title": "全局权限",
-          "help": "设置目录限制、网络例外和远程安装\n\n设置工作区访问限制、网络访问例外和远程安装权限。"
+          "title": "全局权限"
         },
         "cli": {
-          "title": "CLI 限制",
-          "help": "设置安装、运行超时和列表缓存\n\n设置安装和运行超时，以及应用列表的缓存时长。"
+          "title": "CLI 限制"
         },
         "gateway": {
-          "title": "网关",
-          "help": "设置部署和重启方式"
+          "title": "网关"
         },
         "storage": {
-          "title": "图片存储",
-          "help": "选择生成图片的保存位置"
-        },
-        "maintenance": {
-          "title": "记忆整理",
-          "help": ""
+          "title": "图片存储"
         },
         "web": {
-          "title": "网页访问",
-          "help": ""
-        },
-        "applications": {
-          "title": "CLI 应用",
-          "help": ""
+          "title": "网页访问"
         }
       },
       "save": "保存修改",
-      "saving": "正在保存",
       "discard": "放弃修改",
       "saved": "已保存。",
-      "restart": "重启 nanobot",
-      "search": "搜索高级设置",
-      "noResults": "没有匹配的设置",
-      "pending": "有未保存的修改",
       "idleCompaction": {
         "label": "空闲自动压缩",
         "help": "空闲超时后压缩上下文，减少后续用量。",
@@ -770,12 +739,8 @@
         "numberError": "请输入非负整数分钟数。"
       },
       "numberError": "请输入允许范围内的有效数字。",
-      "activeModel": "使用当前模型",
       "none": "无",
       "auto": "自动",
-      "manual": "手动",
-      "standard": "标准",
-      "persistent": "持续",
       "unavailable": "更新网关后可编辑这些设置。",
       "advancedOptions": "高级选项",
       "numberMinError": "请输入不小于 {{min}} 的整数。",
