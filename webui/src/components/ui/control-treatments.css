@@ -125,7 +125,7 @@
         scale 150ms cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    .icon-action:not(:disabled):active {
+    .icon-action:not(:disabled, [aria-haspopup="menu"]):active {
       scale: 0.94;
     }
   }
