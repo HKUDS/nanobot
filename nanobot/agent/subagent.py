@@ -92,6 +92,7 @@ class _ActiveChild:
     prompt: str
     workspace_scope: WorkspaceScope | None
     turn_future: asyncio.Future[SubagentTurnOutcome]
+    origin_turn_id: str | None = None
     origin_message_id: str | None = None
     log_content: bool = True
     check_route: TurnRoute | None = None
@@ -436,6 +437,7 @@ class SubagentService:
                     workspace_scope=workspace_scope,
                     suppress_notice=suppress_notice,
                     turn_future=loop.create_future(),
+                    origin_turn_id=origin_turn_id,
                     origin_message_id=origin_message_id,
                     log_content=child.policy.log_content,
                     check_route=check_route,
@@ -672,6 +674,29 @@ class SubagentService:
 
         return result_text
 
+    def _pending_announcement_count(self, entry: _ActiveChild) -> int:
+        def group(child: _ActiveChild) -> tuple[str, str] | None:
+            if child.origin_turn_id:
+                return "turn", child.origin_turn_id
+            if child.origin_message_id:
+                return "message", child.origin_message_id
+            return None
+
+        origin = group(entry)
+        if origin is None:
+            return 0
+        # A finished turn may still be settling. The runner returns immediately
+        # after publish_inbound enqueues its notice without yielding.
+        return sum(
+            other is not entry
+            and other.parent_key == entry.parent_key
+            and other.parent_generation == entry.parent_generation
+            and not other.suppress_notice and not other.promoted
+            and other.check_route is None and group(other) == origin
+            and other.runner_task is not None and not other.runner_task.done()
+            for other in self._active.values()
+        )
+
     async def _announce_result(
         self,
         entry: _ActiveChild,
@@ -695,6 +720,7 @@ class SubagentService:
         ):
             return
         route = entry.check_route
+        remaining_count = 0 if route else self._pending_announcement_count(entry)
         content = render_template(
             "agent/cron_result.md" if route else "agent/subagent_announce.md",
             instructions=entry.task_text,
@@ -703,6 +729,7 @@ class SubagentService:
             result=result,
             state=state,
             stop_reason=stop_reason,
+            remaining_count=remaining_count,
         )
         metadata: dict[str, Any] = {
             **(route.metadata if route else {}),
@@ -716,6 +743,8 @@ class SubagentService:
                 "subagent_task_id": entry.task_id,
             },
         }
+        if not route:
+            metadata["subagent_remaining_count"] = remaining_count
         if entry.origin_message_id:
             metadata["origin_message_id"] = entry.origin_message_id
         await self.bus.publish_inbound(InboundMessage(
