@@ -30,11 +30,6 @@ export interface RuntimeFieldSpec {
   keywords?: string
 }
 
-/**
- * Mirrors nanobot/webui/settings_runtime.py (RUNTIME_CONFIG_PATHS) and
- * webui/src/components/settings/system/runtime-config-fields.ts so the TUI
- * edits the exact same validated gateway contract as the WebUI.
- */
 export const RUNTIME_GROUPS: readonly RuntimeGroupSpec[] = [
   {
     id: "safety",
@@ -74,7 +69,6 @@ export const RUNTIME_GROUPS: readonly RuntimeGroupSpec[] = [
 ]
 
 export const RUNTIME_FIELDS: readonly RuntimeFieldSpec[] = [
-  // Safety
   {
     group: "safety",
     path: "tools.restrict_to_workspace",
@@ -100,7 +94,6 @@ export const RUNTIME_FIELDS: readonly RuntimeFieldSpec[] = [
     keywords: "ssrf cidr network security whitelist",
   },
 
-  // Shell & sandbox
   {
     group: "shell",
     path: "tools.exec.enable",
@@ -189,7 +182,6 @@ export const RUNTIME_FIELDS: readonly RuntimeFieldSpec[] = [
     kind: "list",
   },
 
-  // Network & proxy
   {
     group: "network",
     path: "network.proxy",
@@ -213,7 +205,6 @@ export const RUNTIME_FIELDS: readonly RuntimeFieldSpec[] = [
     kind: "nullable",
   },
 
-  // Execution & limits
   {
     group: "execution",
     path: "agents.defaults.provider_retry_mode",
@@ -264,7 +255,6 @@ export const RUNTIME_FIELDS: readonly RuntimeFieldSpec[] = [
     min: 1,
   },
 
-  // Identity, sessions, memory, observability
   {
     group: "identity",
     path: "agents.defaults.timezone_mode",
@@ -306,7 +296,6 @@ export const RUNTIME_FIELDS: readonly RuntimeFieldSpec[] = [
     keywords: "observability telemetry",
   },
 
-  // Built-in tools & CLI apps
   {
     group: "tools",
     path: "tools.file.enable",
@@ -359,7 +348,6 @@ export const RUNTIME_FIELDS: readonly RuntimeFieldSpec[] = [
     when: { path: "tools.cli_apps.enable", value: true },
   },
 
-  // Gateway & storage
   {
     group: "gateway",
     path: "gateway.host",

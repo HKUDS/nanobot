@@ -147,7 +147,6 @@ describe("trajectory-graph-model", () => {
       }),
     ]);
 
-    // Live batch: running strand stays open (toRow: null), error strand turns red, leading/trailing flags set
     const live = build(
       [
         traceMessage("t-live", [
@@ -183,7 +182,6 @@ describe("trajectory-graph-model", () => {
       }),
     ]);
 
-    // Large parallel batch caps side strands at 3 parallel lanes (maxLane === 3)
     const fiveWay = build([
       traceMessage("t-five", [
         { call_id: "f1", batch_id: "b3", name: "read_file", arguments: { path: "a.ts" }, phase: "end" },
@@ -196,7 +194,6 @@ describe("trajectory-graph-model", () => {
     expect(fiveWay.maxLane).toBe(3);
     expect(fiveWay.rows.map((r) => r.lane)).toEqual([0, 1, 2, 3, 3]);
 
-    // Subsequent batch reuses freed Lane 1 without unbounded lane growth
     const twoBatches = build([
       traceMessage("t-two", [
         { call_id: "a1", batch_id: "b-first", name: "read_file", arguments: { path: "a.ts" }, phase: "end" },
@@ -215,7 +212,6 @@ describe("trajectory-graph-model", () => {
     const initialWait = `Process running. session_id: ${sid}\nRuntime remaining: 120.0s\nElapsed: 1.0s\nInitial wait ended; session remains active.`;
     const stillRunning = `Process running. session_id: ${sid}\nRuntime remaining: 110.0s\nElapsed: 2.0s`;
 
-    // Immediately adjacent exec -> single exec_session squashes onto Lane 0 without branch noise
     const squashed = build([
       traceMessage("t-squash", [
         { call_id: "e1", name: "exec", arguments: { command: "bun test" }, phase: "end", result: initialWait },
@@ -232,8 +228,6 @@ describe("trajectory-graph-model", () => {
       payload: { type: "exec-session", commandOverride: "bun test" },
     });
 
-    // Overlapping exec -> intervening work -> intermediate running check (elided) -> terminal merge
-    // Also verify stdout mentioning "Exit code: 1" before a real "Exit code: 0" footer stays green.
     const merged = build([
       traceMessage("t-async-ok", [
         { call_id: "e1", name: "exec", arguments: { command: "bun test" }, phase: "end", result: initialWait },
@@ -266,7 +260,6 @@ describe("trajectory-graph-model", () => {
       }),
     ]);
 
-    // Non-zero exit code colors both originating fork row, branch edge, and merge commit as error
     const errored = build([
       traceMessage("t-async-err", [
         { call_id: "e1", name: "exec", arguments: { command: "bun test" }, phase: "end", result: initialWait },
@@ -293,7 +286,6 @@ describe("trajectory-graph-model", () => {
       }),
     ]);
 
-    // Unfinished async exec when turn is stopped caps branch with stopped color
     const stopped = build(
       [
         traceMessage("t-async-stop", [
@@ -366,7 +358,6 @@ describe("trajectory-graph-model", () => {
       }),
     ]);
 
-    // Failed subagent check paints fork, merge, and edge in error color
     const failedMerge = build([
       traceMessage("t-sub-err", [
         { call_id: "s-create", name: "subagent", arguments: { action: "create", label: "audit" }, phase: "end" },
@@ -388,7 +379,6 @@ describe("trajectory-graph-model", () => {
       toRow: 1,
     });
 
-    // Subagent cancel terminates the side branch with a stopped cap and frees its lane
     const cancelled = build([
       traceMessage("t-sub-cancel", [
         { call_id: "s-create", name: "subagent", arguments: { action: "create", label: "scraper" }, phase: "end" },
@@ -424,7 +414,6 @@ describe("trajectory-graph-model", () => {
       ]),
     );
 
-    // Distinct subagents & unnamed trace-only lifecycle count accurately without double-counting
     const twoTasks = build([
       traceMessage("t-two", [
         { call_id: "c1", name: "subagent", arguments: { action: "create", label: "research" }, phase: "end" },
@@ -443,7 +432,6 @@ describe("trajectory-graph-model", () => {
   });
 
   it("merges wait=true subagent branches back into Lane 0 (single and parallel batches) and closes background subagents on read_session", () => {
-    // 1. Parallel wait=true subagent batch fans out onto lanes 1..3 and merges all strands back into Lane 0.
     const parallelWaitSettled = build([
       traceMessage("t-wait-batch", [
         { call_id: "w1", batch_id: "i0:b0", name: "subagent", arguments: { action: "create", label: "Beijing weather", wait: true }, phase: "end", result: "Sunny -3.4C" },
@@ -468,7 +456,6 @@ describe("trajectory-graph-model", () => {
       expect.objectContaining({ kind: "parallel", lane: 3, fromRow: 2, forkAtRow: 2, toRow: 2, joinAfterRow: 2, outcome: "merged" }),
     ]);
 
-    // 2. While running, unfinished wait=true strands stay open; finished strands merge back individually.
     const parallelWaitLive = build([
       traceMessage("t-wait-live", [
         { call_id: "w1", batch_id: "i0:b1", name: "subagent", arguments: { action: "create", label: "Beijing weather", wait: true }, phase: "end", result: "Sunny" },
@@ -480,7 +467,6 @@ describe("trajectory-graph-model", () => {
       expect.objectContaining({ kind: "parallel", lane: 2, fromRow: 1, forkAtRow: 1, toRow: null, joinAfterRow: 1, outcome: "open" }),
     ]);
 
-    // 3. Single wait=true subagent merges back immediately and frees Lane 1 for subsequent steps.
     const singleWaitThenNext = build([
       traceMessage("t-wait-single", [
         { call_id: "w1", name: "subagent", arguments: { action: "create", label: "Check A", wait: true }, phase: "end", result: "OK A" },
@@ -493,7 +479,6 @@ describe("trajectory-graph-model", () => {
       expect.objectContaining({ kind: "parallel", lane: 1, fromRow: 1, forkAtRow: 1, toRow: 1, joinAfterRow: 1, outcome: "merged" }),
     ]);
 
-    // 4. Background subagent (wait=false) merges cleanly when read via read_session(session_key="subagent:<task_id>").
     const bgReadMerge = build([
       traceMessage("t-bg-read", [
         {
@@ -516,7 +501,6 @@ describe("trajectory-graph-model", () => {
       expect.objectContaining({ kind: "async", lane: 1, fromRow: 0, toRow: 2, outcome: "merged" }),
     ]);
 
-    // 5. Cross-turn read_session("subagent:<task_id>") renders an incoming inherited merge into Lane 0.
     const inheritedRead = build([
       traceMessage("t-bg-inherited", [
         { call_id: "rs2", name: "read_session", arguments: { session_key: "subagent:task-prior-9" }, phase: "end" },
@@ -525,8 +509,6 @@ describe("trajectory-graph-model", () => {
     expect(inheritedRead.rows[0]).toMatchObject({ kind: "subagent-merge", lane: 0, subagentLabel: "task-prior-9", subagentTaskId: "task-prior-9" });
     expect(inheritedRead.branches[0]).toMatchObject({ kind: "async", lane: 1, fromRow: -1, toRow: 0, outcome: "merged" });
 
-    // 6. WebUI-owned background subagents use websocket:<task_id>; reading that session_key merges the matching branch
-    // while reading an unrelated websocket chat stays a plain inspect node on Lane 0.
     const wsReadMerge = build([
       traceMessage("t-bg-ws-read", [
         {
@@ -549,8 +531,6 @@ describe("trajectory-graph-model", () => {
       expect.objectContaining({ kind: "async", lane: 1, fromRow: 0, toRow: 2, outcome: "merged" }),
     ]);
 
-    // 7. Cross-turn WebUI read_session("websocket:<task_id>") merges via knownSubagentTaskIds OR task_state in result,
-    // and never mis-closes a different active subagent in the current turn.
     const wsCrossTurnKnown = build(
       [
         traceMessage("t-ws-cross-known", [
@@ -591,7 +571,6 @@ describe("trajectory-graph-model", () => {
     expect(wsCrossTurnByResult.rows[0]).toMatchObject({ kind: "subagent-merge", lane: 0, subagentLabel: "task-ws-9" });
     expect(wsCrossTurnByResult.branches[0]).toMatchObject({ kind: "async", lane: 1, fromRow: -1, toRow: 0, outcome: "merged" });
 
-    // 8. Cancelling a background subagent by task_id caps its branch as stopped.
     const cancelledById = build([
       traceMessage("t-bg-cancel", [
         {
@@ -608,22 +587,17 @@ describe("trajectory-graph-model", () => {
       expect.objectContaining({ kind: "async", lane: 1, color: "stopped", fromRow: 0, toRow: null, outcome: "stopped" }),
     ]);
 
-    // 9. Polling read_session while task_state is still running does NOT prematurely close the branch or spawn
-    // overlapping fromRow:-1 phantom dashed lines; intermediate running polls are elided once a terminal read arrives.
     const polledThree = build([
       traceMessage("t-poll-3", [
         { call_id: "s1", batch_id: "b0", name: "subagent", arguments: { action: "create", label: "Beijing" }, phase: "end", result: "Subagent [Beijing] started (id: bj, session_key: websocket:bj)." },
         { call_id: "s2", batch_id: "b0", name: "subagent", arguments: { action: "create", label: "Nanjing" }, phase: "end", result: "Subagent [Nanjing] started (id: nj, session_key: websocket:nj)." },
         { call_id: "s3", batch_id: "b0", name: "subagent", arguments: { action: "create", label: "Tokyo" }, phase: "end", result: "Subagent [Tokyo] started (id: tyo, session_key: websocket:tyo)." },
-        // Poll 1: all running
         { call_id: "p1a", batch_id: "b1", name: "read_session", arguments: { session_key: "websocket:bj" }, phase: "end", result: JSON.stringify({ task_state: "running" }) },
         { call_id: "p1b", batch_id: "b1", name: "read_session", arguments: { session_key: "websocket:nj" }, phase: "end", result: JSON.stringify({ task_state: "running" }) },
         { call_id: "p1c", batch_id: "b1", name: "read_session", arguments: { session_key: "websocket:tyo" }, phase: "end", result: JSON.stringify({ task_state: "running" }) },
-        // Poll 2: bj & nj done, tyo still running
         { call_id: "p2a", batch_id: "b2", name: "read_session", arguments: { session_key: "websocket:bj" }, phase: "end", result: JSON.stringify({ task_state: "done" }) },
         { call_id: "p2b", batch_id: "b2", name: "read_session", arguments: { session_key: "websocket:nj" }, phase: "end", result: JSON.stringify({ task_state: "done" }) },
         { call_id: "p2c", batch_id: "b2", name: "read_session", arguments: { session_key: "websocket:tyo" }, phase: "end", result: JSON.stringify({ task_state: "running" }) },
-        // Poll 3: tyo done + re-reading already-merged bj
         { call_id: "p3c", name: "read_session", arguments: { session_key: "websocket:tyo" }, phase: "end", result: JSON.stringify({ task_state: "done" }) },
         { call_id: "p3a", name: "read_session", arguments: { session_key: "websocket:bj" }, phase: "end", result: JSON.stringify({ task_state: "done" }) },
       ]),
@@ -643,7 +617,6 @@ describe("trajectory-graph-model", () => {
       expect.objectContaining({ kind: "async", lane: 3, fromRow: 2, toRow: 5, outcome: "merged" }),
     ]);
 
-    // 10. Multiple genuine cross-turn inherited merges allocate distinct lanes (1, 2, 3) instead of stacking on Lane 1.
     const multiInherited = build([
       traceMessage("t-multi-inherited", [
         { call_id: "i1", name: "read_session", arguments: { session_key: "websocket:old-1" }, phase: "end", result: JSON.stringify({ task_state: "done" }) },
@@ -657,7 +630,6 @@ describe("trajectory-graph-model", () => {
       { lane: 3, fromRow: -1, toRow: 2 },
     ]);
 
-    // 11. Label-less subagent(action="create", task=...) derives a compact fallback preview and merges by task_id.
     const labellessMerge = build([
       traceMessage("t-no-label", [
         {
@@ -698,7 +670,6 @@ describe("trajectory-graph-model", () => {
     expect(liveHeader([]).header).toBe("Thinking");
     expect(liveHeader([reasoningMessage("r1", "Checking options", true)]).header).toBe("Thinking");
 
-    // Inherited single-lane async exec_session (fromRow: -1 on lane 1) must NOT be double-counted as parallel
     const inherited = liveHeader([
       traceMessage("orphan-session", [
         { call_id: "poll-1", name: "exec_session", arguments: { session_id: "012345abcdef" }, phase: "start" },
@@ -711,7 +682,6 @@ describe("trajectory-graph-model", () => {
     ]);
     expect(inherited.header).toBe("Running command");
 
-    // Single open async exec branch alone vs + concurrent lane 0 tool
     const sid = "abcdef012345";
     const openAsyncExec = `Process running. session_id: ${sid}\nRuntime remaining: 60.0s\nElapsed: 1.0s\nInitial wait ended; session remains active.`;
     expect(
@@ -738,7 +708,6 @@ describe("trajectory-graph-model", () => {
       ]).header,
     ).toBe("Running in parallel");
 
-    // Catalog display names & fallbacks + built-in inspect tools
     for (const [event, expectedHeader, expectedKind] of [
       [{ call_id: "m1", name: "mcp_browserbase_browser_navigate", arguments: { url: "https://example.com" }, phase: "start" }, "Calling Browserbase", "tool"],
       [{ call_id: "m2", name: "mcp_linear_list_issues", arguments: {}, phase: "start" }, "Calling Linear", "tool"],
@@ -757,7 +726,6 @@ describe("trajectory-graph-model", () => {
       build([traceMessage("lt", [{ call_id: "lt1", name: "local_trigger", arguments: { action: "list" }, phase: "end" }])]).rows[0]?.kind,
     ).toBe("inspect");
 
-    // call_tool wrapping an mcp_* tool unwraps into a first-class catalog-mcp row and live MCP header
     for (const [innerName, innerArgs, expectedHeader] of [
       ["mcp_browserbase_browser_navigate", { url: "https://example.com" }, "Calling Browserbase"],
       ["mcp_linear_list_issues", {}, "Calling Linear"],

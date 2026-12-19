@@ -18,8 +18,6 @@ export type CapabilityMentionSegment =
 export function composerMentionLabel(segment: CapabilityMentionSegment): string {
   const app = segment.kind === "cli" ? segment.app : segment.kind === "mcp" ? segment.preset : null;
   if (!app) return segment.text;
-  // A no-break space gives logos breathing room without separating them from the name.
-  // Keep it in both the textarea and overlay, including while a logo is loading or unavailable.
   const gap = app.logo_url ? "\u00a0" : "";
   return `@${gap}${app.display_name?.trim().replace(/[\r\n\t]/g, " ") || app.name}`;
 }
@@ -31,7 +29,6 @@ interface ComposerMentionText {
   mentions: MentionRange[];
 }
 
-/** The textarea and its overlay share display text; only the draft uses invocation identifiers. */
 export function composerMentionText(segments: CapabilityMentionSegment[]): ComposerMentionText {
   let raw = "";
   let display = "";
@@ -52,7 +49,6 @@ export function composerMentionText(segments: CapabilityMentionSegment[]): Compo
   return { raw, display, mentions };
 }
 
-/** Decorate only untouched mentions while mirroring the IME's exact, uncommitted text. */
 export function composerCompositionSegments(
   segments: CapabilityMentionSegment[],
   display: string,
@@ -101,7 +97,6 @@ export function mentionTextOffset(
   return offset + delta;
 }
 
-/** Apply a native textarea edit, retaining the identities of untouched mentions. */
 export function editComposerMentionText(
   text: ComposerMentionText,
   nextDisplay: string,
@@ -109,12 +104,10 @@ export function editComposerMentionText(
   selection?: { start: number; end: number },
   anchors: AttachmentAnchor[] = [],
 ) {
-  // Canceling IME composition is not an edit, even when its caret is inside a token.
   if (nextDisplay === text.display) {
     return { value: text.raw, cursor: mentionTextOffset(text, caret, "toRaw"), anchors };
   }
   const { start, end, nextEnd } = changedTextRange(text.display, nextDisplay, selection, caret);
-  // A partial deletion/replacement removes the mention as a unit, never a broken identifier.
   const rawStart = mentionTextOffset(text, start, "toRaw", "start");
   const rawEnd = mentionTextOffset(text, end, "toRaw", "end");
   const inserted = nextDisplay.slice(start, nextEnd);

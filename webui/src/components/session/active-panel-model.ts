@@ -43,13 +43,11 @@ const matchesStatus = (item: ActiveDialogue, statuses: readonly ActiveDialogueSt
 const matchesProject = (item: ActiveDialogue, projects: readonly string[]) =>
   projects.length === 0 || projects.includes(dialogueProjectKey(item));
 
-/** Union within the same dimension, intersection across dimensions; preserves feed order. */
 export function filterActiveDialogues(items: readonly ActiveDialogue[], filter: ActiveDialogueFilter): ActiveDialogue[] {
   if (!countActiveFilters(filter)) return [...items];
   return items.filter((item) => matchesStatus(item, filter.statuses) && matchesProject(item, filter.projects));
 }
 
-/** Faceted counts reflect the other dimension's selection while preserving multi-select within a dimension. */
 export function getActiveDialogueFilterFacets(
   items: readonly ActiveDialogue[],
   filter: ActiveDialogueFilter,
@@ -103,7 +101,6 @@ export function buildActiveDialogueGroups(
     });
   }
 
-  // Filtering changes the displayed rows, not the project's activity.
   const activity = new Map<string, ProjectActivity>();
   for (const item of allItems) {
     const key = dialogueProjectKey(item);
@@ -148,7 +145,6 @@ export function buildActiveDialogueGroups(
   return groups;
 }
 
-/** 5-point safe polygon from trigger exit point to open submenu corners for diagonal pointer sweeps. */
 export function createSubmenuGraceArea(
   exitPoint: PointerPoint,
   rect: Pick<DOMRect, "left" | "right" | "top" | "bottom">,

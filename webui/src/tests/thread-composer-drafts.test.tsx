@@ -177,7 +177,6 @@ describe("session composer drafts", () => {
     expect(setItem).toHaveBeenCalledTimes(1);
     expect(new ComposerDraftStore().get(key, true)?.text).toBe("hello test");
 
-    // Edit and immediately send before debounce expires: removes saved draft and never resurrects.
     setItem.mockClear();
     fireEvent.change(input, { target: { value: "hello test updated" } });
     expect(draftStore.get(key)?.text).toBe("hello test updated");
@@ -189,7 +188,6 @@ describe("session composer drafts", () => {
     expect(setItem).not.toHaveBeenCalled();
     expect(new ComposerDraftStore().get(key, true)).toBeUndefined();
 
-    // Pending draft flushes synchronously on pagehide before reload/tab close.
     fireEvent.change(input, { target: { value: "reload safe" } });
     expect(setItem).not.toHaveBeenCalled();
     act(() => { window.dispatchEvent(new Event("pagehide")); });
@@ -284,7 +282,6 @@ describe("session composer drafts", () => {
     );
     const input = screen.getByRole("textbox", { name: "Message input" });
 
-    // NAN-830: leading spaces and uppercase slash command mirror textarea verbatim with matching scroll geometry.
     fireEvent.change(input, { target: { value: "  /INSPECT now", selectionStart: 14 } });
     const overlay = container.querySelector<HTMLElement>(".composer-inline-overlay");
     expect(overlay).not.toBeNull();
@@ -292,7 +289,6 @@ describe("session composer drafts", () => {
     expect(overlay).toHaveClass("composer-inline-overlay", "overflow-x-hidden", "overflow-y-auto");
     expect(screen.getByTestId("composer-slash-command")).toHaveTextContent("/INSPECT");
 
-    // NAN-837: combobox ARIA on textbox, Shift+Tab does not accept palette completion, keyCode 229 Enter ignored.
     fireEvent.change(input, { target: { value: "/ins", selectionStart: 4 } });
     const listbox = screen.getByRole("listbox", { name: "Slash commands" });
     expect(input).toHaveAttribute("aria-haspopup", "listbox");
@@ -306,13 +302,11 @@ describe("session composer drafts", () => {
     expect(input).toHaveValue("/ins");
     expect(onSend).not.toHaveBeenCalled();
 
-    // NAN-837: side-channel slash command preserves quotedContext instead of wiping it.
     fireEvent.change(input, { target: { value: "/inspect 5", selectionStart: 10 } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     expect(onSend).toHaveBeenCalledWith("/inspect 5", undefined, { sideChannel: true });
     expect(onQuotedContextChange).not.toHaveBeenCalledWith(null);
 
-    // NAN-837: /stop with staged attachment still invokes onStop without sending literal "/stop" or dropping the attachment.
     const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
     await act(async () => {
       fireEvent.change(fileInput, { target: { files: [new File(["img"], "keep.png", { type: "image/png" })] } });
@@ -324,7 +318,6 @@ describe("session composer drafts", () => {
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("composer-chip")).toBeInTheDocument();
 
-    // NAN-832: IME provisional input immediately flips Mic to Send without starting phantom recording.
     resetComposerTest();
     const { getUserMedia } = mockVoiceRecorder();
     render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={vi.fn(async () => "phantom")} />);
@@ -337,7 +330,6 @@ describe("session composer drafts", () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 180)); });
     expect(getUserMedia).not.toHaveBeenCalled();
 
-    // NAN-842: workspaceError surfaces via shared Error Toast even when workspaceProjectLocked hides the picker.
     resetComposerTest();
     const lockedScope: WorkspaceScopePayload = { project_path: "/srv/workspace", access_mode: "restricted" };
     render(

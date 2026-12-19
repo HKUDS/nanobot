@@ -26,7 +26,6 @@ export interface RemoteProfile {
   connection_error?: string;
   health_check?: number;
   paired?: boolean;
-  /** Opaque grouping ID supplied only after the local backend verifies receipts. */
   instance_id?: string;
   revoke_command?: string;
   authorized_until?: number;
@@ -39,7 +38,6 @@ interface RemoteProfileGroup {
   connections: RemoteProfile[];
 }
 
-/** One visible instance; keep every underlying grant available in details. */
 export function groupRemoteProfiles(profiles: RemoteProfile[], currentId: string | null): RemoteProfileGroup[] {
   const groups = new Map<string, RemoteProfile[]>();
   for (const profile of profiles) {
@@ -57,7 +55,6 @@ export function groupRemoteProfiles(profiles: RemoteProfile[], currentId: string
   });
 }
 
-/** Persistent setup problems need a repair path, not an endless Retry button. */
 export function needsRemoteSetup(code: string): boolean {
   return isCompatibilityError(code) || /^(pair_|host_key_|ssh_auth_failed$|ssh_agent_refused$|ssh_key_permissions$|ssh_config_|local_file_not_found$|local_webui_unavailable$|remote_auth_failed$|incompatible_gateway$|webui_disabled$|profile_not_found$)/.test(code);
 }
@@ -114,7 +111,6 @@ export function remoteAction<T>(
   return client.requestMutation<T>(`remote.${action}`, payload, action === "pick_file" ? 310_000 : 65_000);
 }
 
-/** Never let a server response navigate the shell to an arbitrary origin. */
 export function validateRemoteConnection(connection: RemoteConnection): RemoteConnection {
   const url = new URL(connection.url);
   if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port
@@ -128,7 +124,6 @@ export type SelectedRemote = Pick<RemoteConnection, "id" | "name" | "hostname">;
 const SELECTED_REMOTE = "nanobot.remote-instance";
 const RECENT_REMOTES = "nanobot.recent-remote-instances";
 
-/** Only profile IDs are persisted, never connection URLs or credentials. */
 export function readRecentRemotes(): string[] {
   try {
     const value: unknown = JSON.parse(window.localStorage.getItem(RECENT_REMOTES) || "[]");
@@ -146,7 +141,6 @@ export function rememberRecentRemote(id: string, previous: string[]): string[] {
 
 export function readSelectedRemote(): SelectedRemote | null {
   try {
-    // A remote WebUI embedded by another nanobot must not inherit a local host's selector.
     if (window.top !== window) return null;
     const value = JSON.parse(window.sessionStorage.getItem(SELECTED_REMOTE) || "null") as SelectedRemote | null;
     return value && /^[a-f0-9-]{36}$/.test(value.id) && typeof value.name === "string"

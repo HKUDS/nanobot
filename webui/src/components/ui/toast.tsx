@@ -214,7 +214,6 @@ export function ToastViewport({ children, surface = "global" }: { children: Reac
       ));
       const modalCovered = [anchor, ...ancestors].some((node) => node.getAttribute("data-aria-hidden") === "true")
         && hasActiveModalDialog(doc);
-      // Mobile menus open in the toast lane. Pause Undo until the menu closes.
       const menuOpen = topbar?.dataset.workspaceTopbar === "mobile"
         && !!topbar.querySelector('[aria-haspopup="menu"][aria-expanded="true"]');
       const hidden = inactive || (local && modalCovered) || menuOpen;
@@ -292,7 +291,6 @@ export function ToastViewport({ children, surface = "global" }: { children: Reac
   </ToastHostContext.Provider>;
 }
 
-/** Place inside the positioned conversation panel, outside its scrolling transcript. */
 export function ThreadToastViewport({ children }: { children?: ReactNode }) {
   return <LocalToastViewport surface="thread">{children}</LocalToastViewport>;
 }
@@ -472,7 +470,6 @@ function TimedToast({ entry, finish, update, dismiss }: {
     onFocusChange={!persistent && entry.action ? setFocused : undefined} />;
 }
 
-/** A state-owned decision: it leaves the viewport when its owner unmounts, never on a timer. */
 export function PersistentToast({ details, ...notice }: Pick<ToastNotice, "statusId" | "icon" | "iconClassName" | "message" | "detail" | "tone" | "action" | "secondaryAction"> & {
   details?: { label: string; content: ReactNode };
 }) {
@@ -482,8 +479,6 @@ export function PersistentToast({ details, ...notice }: Pick<ToastNotice, "statu
     onAction={() => notice.action?.run()} onSecondaryAction={() => notice.secondaryAction?.run?.()} />;
 }
 
-// Repeated plain errors need only one alert. Recovery callbacks need an explicit
-// identity; never merge time-limited Undo or notices with expiry side effects.
 function canCoalesce(notice: ToastNotice) {
   if (notice.onExpire) return false;
   if (notice.dedupeKey) return notice.tone === "error" || !notice.action || notice.persistent;
@@ -492,7 +487,6 @@ function canCoalesce(notice: ToastNotice) {
 
 export function ToastProvider({ children, scopeKey }: { children: ReactNode; scopeKey?: string | null }) {
   const nextId = useRef(0);
-  // Late callbacks retain the old queue, not the new conversation's viewport.
   const live = useMemo(() => new Map<number, ToastEntry>(), [scopeKey]);
   const [, publish] = useReducer((version: number) => version + 1, 0);
   const update = useCallback((entry: ToastEntry, next: ToastNotice) => {
@@ -518,7 +512,6 @@ export function ToastProvider({ children, scopeKey }: { children: ReactNode; sco
     const entry = { ...notice, id: ++nextId.current, step: 0 };
     live.set(entry.id, entry);
     publish();
-    // A late acknowledgement cannot replace a notice the user already acted on.
     return { update: next => update(entry, next), dismiss: () => dismiss(entry) };
   }, [dismiss, live, update]);
   const finish = useCallback((entry: ToastEntry, reason: ToastFinishReason) => {

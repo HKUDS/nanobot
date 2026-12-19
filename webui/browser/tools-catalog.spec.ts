@@ -39,7 +39,6 @@ test("loads visible brand icons and keeps a distant app reachable by scrolling a
   await first.hover();
   await page.mouse.wheel(0, 800);
   await expect(first).not.toBeInViewport();
-  // A wheel gesture must move the list; its distance is up to the browser.
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport();
   await expect.poll(() => last.locator("img").evaluate(loaded)).toBe(true);

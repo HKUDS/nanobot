@@ -198,7 +198,6 @@ function CalendarOverflowEntries({ entries, dayLabel, formatTime, copy, onInspec
           const entry = pendingSelection.current;
           pendingSelection.current = null;
           if (!entry || !triggerRef.current?.isConnected) return;
-          // Hand off after the day popover exits, retaining a mounted return target.
           event.preventDefault();
           onInspect(entry, triggerRef.current);
         }}

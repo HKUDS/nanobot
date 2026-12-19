@@ -79,7 +79,6 @@ export function useThreadModel({
     return client.onChat(chatId, (event) => {
       if (event.event !== "turn_model_updated") return;
       if (event.fallback !== true) {
-        // The next turn starts with its configured model, not the previous fallback.
         setModelFallback(null);
         return;
       }
@@ -87,12 +86,8 @@ export function useThreadModel({
       if (!model) return;
       const reauthProvider = typeof event.reauth_provider === "string"
         ? event.reauth_provider.trim() || undefined : undefined;
-      // A tool loop may report the same fallback repeatedly. Closing the notice
-      // lasts until the next turn/model change, without changing the actual preset.
       setModelFallback((current) => {
         if (current?.chatId === chatId && current.model === model) {
-          // An explicit auth rejection is actionable even after dismissing a
-          // generic fallback. A circuit-skipped call must not erase that reason.
           return reauthProvider && reauthProvider !== current.reauthProvider
             ? { ...current, reauthProvider, dismissed: false } : current;
         }
@@ -106,7 +101,6 @@ export function useThreadModel({
     sessionKey: session?.key ?? null, preset: activeModelPreset, settings,
     open: modelMenuOpen, disabled: temporary, storedValue: session?.modelOptions,
   });
-  // A receipt for the previous chat must not change the newly opened chat's badge.
   const modelScope = useRef(0);
   const [requestedModel, setRequestedModel] = useState<{ scope: number; name: string } | null>(null);
   useLayoutEffect(() => () => { modelScope.current++; }, [client, chatId]);
@@ -126,7 +120,6 @@ export function useThreadModel({
     () => modelPresetOptionsFromSettings(settings),
     [settings],
   );
-  // Only the label previews a request: options and payloads use the receipt.
   const displayedModelPreset = requestedModel?.scope === modelScope.current ? requestedModel.name : activeModelPreset;
   const modelBadge = useMemo(
     () => toModelBadgeInfo(modelName, settings, displayedModelPreset),

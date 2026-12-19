@@ -236,7 +236,6 @@ describe("ThreadShell", () => {
     await screen.findByTestId("composer-chip");
     expect(screen.getByRole("textbox")).toHaveValue("inspect this clip");
 
-    // 1. At t=0 on Send, composer clears immediately and stays unlocked while upload is pending.
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     expect(client.sendAttachments).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("textbox")).toHaveValue("");
@@ -244,17 +243,14 @@ describe("ThreadShell", () => {
     expect(screen.queryByTestId("composer-chip")).not.toBeInTheDocument();
     expect(screen.getByText("inspect this clip")).toBeVisible();
 
-    // 2. Upload failure while composer is empty recalls the single copy back into the composer.
     await act(async () => {
       failFirstUpload(new Error("upload interrupted"));
     });
     await waitFor(() => expect(screen.getByRole("textbox")).toHaveValue("inspect this clip"));
     expect(within(await screen.findByTestId("composer-chip")).getByRole("button", { name: "demo.mp4" })).toBeVisible();
-    // Recalled out of the thread so there is never a duplicate failed bubble alongside the composer draft.
     expect(screen.queryAllByText("inspect this clip")).toHaveLength(1);
     expect(screen.getByRole("alert")).toHaveTextContent("upload interrupted");
 
-    // 3. Re-send, then start typing a new draft in the composer before the upload fails.
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     expect(client.sendAttachments).toHaveBeenCalledTimes(2);
     const nextInput = screen.getByRole("textbox");
@@ -272,7 +268,6 @@ describe("ThreadShell", () => {
       });
       failFirstUpload(new Error("temporary 503"));
     });
-    // New composer draft is preserved untouched; failed bubble stays in thread and Toast offers Retry.
     expect(screen.getByRole("textbox")).toHaveValue("follow-up question in progress");
     expect(screen.queryByTestId("composer-chip")).not.toBeInTheDocument();
     const retryBtn = await screen.findByRole("button", { name: "Retry" });

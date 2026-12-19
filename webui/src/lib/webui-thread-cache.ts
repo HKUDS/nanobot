@@ -3,7 +3,6 @@ import { parseWebuiThreadPayload } from "./endpoints/history";
 import type { ReloadCache } from "./reload-cache";
 import type { ContextGraph, WebuiThreadPersistedPayload } from "./types";
 
-/** Persist shared graph entities instead of expanding them in every replay frame. */
 function reloadPayload(body: WebuiThreadPersistedPayload): unknown {
   function table<T extends object>(key: (value: T) => string) {
     const values: T[] = [];
@@ -55,7 +54,6 @@ function reloadPayload(body: WebuiThreadPersistedPayload): unknown {
     context_graph_nodes: nodes.values, context_graph_edges: edges.values } : body;
 }
 
-/** Bounded canonical replay cache; the most recent snapshot also survives tab reloads. */
 export class WebuiThreadCache extends MemoryLruCache<WebuiThreadPersistedPayload> {
   private readonly listeners = new Map<string, Set<(body: WebuiThreadPersistedPayload) => void>>();
 

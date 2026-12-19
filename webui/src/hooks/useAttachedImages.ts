@@ -12,16 +12,11 @@ interface AttachedAttachment {
   kind: AttachmentKind;
   file: Pick<File, "name" | "size" | "type">;
   local?: LocalAttachment;
-  /** Preview URL; owned ``blob:`` URLs are revoked on removal, clearing or unmount. */
   previewUrl?: string;
   status: AttachmentStatus;
-  /** Encoded payload; ready local attachments use ``local`` instead. */
   dataUrl?: string;
-  /** Size of the final encoded payload (base64 bytes decoded). */
   encodedBytes?: number;
-  /** Whether image bytes were re-encoded to meet the size budget. */
   normalized?: boolean;
-  /** Machine-readable error code for callers to localize when ``status === "error"``. */
   error?: AttachmentError;
 }
 
@@ -36,19 +31,16 @@ interface RestoredReadyAttachment {
 
 export type RestoredReadyImage = RestoredReadyAttachment;
 
-/** Machine-readable rejection reasons surfaced as inline chip errors.
- *
- * Callers localize these via the ``composer.imageRejected.*`` i18n table. */
 export type AttachmentError =
   | "unsupported_type"
   | "empty_file"
-  | "too_many_attachments" // non-video per-message cap reached before enqueue
-  | "too_many_videos"      // video slot is already occupied
-  | "total_too_large"    // decoded attachments exceed the business-policy total
-  | "magic_mismatch"     // bytes lack a supported image signature
-  | "decode_failed"      // Worker couldn't decode / re-encode
-  | "too_large"          // even after normalization we exceed the budget
-  | "io";                // file read failed at the browser layer
+  | "too_many_attachments"
+  | "too_many_videos"
+  | "total_too_large"
+  | "magic_mismatch"
+  | "decode_failed"
+  | "too_large"
+  | "io";
 
 type AttachmentCountError = Extract<AttachmentError, "too_many_attachments" | "too_many_videos">;
 
@@ -69,7 +61,6 @@ const IMAGE_MIME_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
   [".gif", "image/gif"],
 ]);
 
-/** MIME whitelist — mirrors the server's and the ``<input accept>`` attr. */
 const ACCEPTED_IMAGE_MIMES: ReadonlySet<string> = new Set(IMAGE_MIME_BY_EXTENSION.values());
 
 const DOCUMENT_MIME_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
@@ -235,25 +226,14 @@ function mapEncodeFailure(reason: EncodeFailure["reason"]): AttachmentError {
 
 interface UseAttachedImagesApi {
   images: AttachedAttachment[];
-  /** Enqueue new files. Returns the list of rejected files so the caller can
-   * surface inline errors. Files rejected client-side (wrong MIME, limit) are
-   * *not* added to ``images`` — only recoverable read/encoding failures show
-   * up as error chips. Restoring an existing draft preserves overflow so users
-   * can remove files themselves; send validation still enforces ingress limits. */
   enqueue: (files: Iterable<File>, options?: { restoringDraft: boolean }) => {
     rejected: Array<{ file: File; reason: AttachmentError }>;
   };
   addLocal: (attachment: LocalAttachment, options?: { restoringDraft: boolean }) => AttachmentCountError | null;
   remove: (id: string) => { nextFocusId: string | null };
-  /** Revoke owned blob previews and clear staged entries; submitted attachments
-   * retain independent data URLs or local references. */
   clear: () => void;
-  /** Restore ready encoded payloads or local references, preserving draft overflow
-   * for the user to resolve before sending. */
   restoreReadyImages: (images: RestoredReadyAttachment[]) => void;
-  /** ``true`` when at least one attachment is still encoding — Send should wait. */
   encoding: boolean;
-  /** ``true`` when both the non-video and video attachment quotas are full. */
   full: boolean;
 }
 
@@ -277,9 +257,6 @@ export function useAttachedImages({
     ingressLimits?.attachments.max_total_bytes,
     MAX_TOTAL_ATTACHMENT_BYTES,
   );
-  // Ref mirror so ``enqueue`` can see the authoritative length when invoked
-  // multiple times in a single tick (rapid file selection, drag of many
-  // files, paste storms). ``state`` is stale for that second + call.
   const imagesRef = useRef<AttachedAttachment[]>([]);
   imagesRef.current = images;
 
@@ -344,7 +321,6 @@ export function useAttachedImages({
         const next = [...imagesRef.current, ...toAdd];
         imagesRef.current = next;
         setImages(next);
-        // Fire the Worker after the commit so chips render first (good INP).
         for (const entry of toAdd) {
           queueMicrotask(() => {
             const work = entry.kind === "image"

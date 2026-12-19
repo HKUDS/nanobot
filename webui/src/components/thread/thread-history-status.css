@@ -23,7 +23,6 @@
     backdrop-filter: blur(var(--liquid-glass-blur, 12px)) brightness(var(--liquid-glass-gain, 1)) saturate(var(--liquid-glass-saturate, 1));
     box-shadow: inset 0 1px 0 var(--liquid-glass-specular-top, transparent), var(--liquid-glass-capsule-drop, 0 4px 16px rgb(0 0 0 / 0.12));
   }
-  /* Clear the mobile 3rem floating WorkspaceTopBar so top status and retry stay visible and clickable. */
   :where(body:has([data-workspace-topbar="mobile"][data-topbar-overlay])) .thread-viewport-frame > .thread-history-status[data-placement="top"] {
     top: calc(var(--app-viewport-top, 0px) + 3rem + env(safe-area-inset-top));
   }
@@ -48,7 +47,6 @@
     display: flex;
     width: 120px;
     height: 44px;
-    /* Focusing retry should keep its whole 48px history slot in view. */
     scroll-margin-block: 2px;
     align-items: center;
     justify-content: center;

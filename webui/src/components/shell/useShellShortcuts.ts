@@ -53,7 +53,6 @@ export function useShellShortcuts({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [activeKey, localActive, managingConnections, onBackToChat, onNewChat, onOpenApps, onOpenAutomations, onOpenOverview, onOpenSettings, sessionSearchOpen, view]);
 
-  // Allow Escape to return to chat from secondary surfaces (Settings, Apps, Automations).
   useEffect(() => {
     if (!localActive || managingConnections || view === "chat" || view === "overview" || view === "remote") return;
     const handleEscape = (event: globalThis.KeyboardEvent) => {

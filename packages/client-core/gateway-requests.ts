@@ -19,7 +19,6 @@ export type GatewayReply =
   | { event: "webui_response"; request_id: string; ok: false; error: { status: number; message: string } };
 
 interface RequestHost {
-  /** Generate a fresh, globally unique ID, including across reconnects. */
   requestId(): string;
   schedule(delayMs: number, run: () => void): () => void;
   fits(frame: string): boolean;
@@ -40,7 +39,6 @@ export class ChatCreationCancelledError extends Error {
   }
 }
 
-// Stop confirmation and the two uncached path lookups belong to one connection.
 const connectionOnly = new Set(["gateway.stop", "attachment.inspect", "temporary_chat.file_preview"]);
 const chatNames = { new_chat: "newChat", new_temporary_chat: "newTemporaryChat", fork_chat: "forkChat" };
 
@@ -54,7 +52,6 @@ interface Pending {
   reject: (error: Error) => void;
 }
 
-/** One client's request_id namespace. The pending entry is also the only send queue. */
 export class GatewayRequests {
   private readonly pending = new Map<string, Pending>();
   private chatRequestId?: string;
@@ -129,12 +126,11 @@ export class GatewayRequests {
         ? new WebUIMutationError(503, "Could not send WebUI request") : new Error(`Could not send ${pending.kind} request`));
       return;
     }
-    if (!pending.replayable) pending.frame = ""; // Release audio and connection-local paths immediately.
+    if (!pending.replayable) pending.frame = "";
     this.host.written?.();
   }
 
   opened() {
-    // Open observers may already have submitted work on this very socket.
     for (const [id, pending] of this.pending) {
       if (!pending.sent) this.send(id, pending);
     }
@@ -151,7 +147,6 @@ export class GatewayRequests {
     }
   }
 
-  /** Uncorrelated attachments still carry stream metadata for the chat owner. */
   attached(id: string | undefined, chatId: string): boolean {
     if (!id || id !== this.chatRequestId || !this.pending.get(id)?.sent) return false;
     this.finish(id, undefined, chatId);

@@ -168,7 +168,6 @@ it("migrates a draft snapshot to the first session, clears both choices on prese
   act(() => view.result.current.moveToSession("websocket:created", chosen));
   view.rerender({ ...initial, sessionKey: "websocket:created" });
   expect(view.result.current.sendValue()).toEqual(chosen);
-  // ThreadShell resets options and selects the preset in the same action.
   act(() => {
     view.result.current.reset("other");
     view.rerender({ ...initial, sessionKey: "websocket:created", preset: "other" });

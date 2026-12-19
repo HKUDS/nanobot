@@ -914,7 +914,6 @@ function ProvidersSettingsContent({
       if (!next?.endpoint_presets || next.name === provider.name || saving) return;
       const mappedBase = apiBase ?? next.endpoint_presets.choices.find((choice) =>
         choice.region === endpoint?.region && choice.plan === endpoint.plan)?.api_base;
-      // Only carry draft edits. Each adapter may already have its own headers and proxy settings.
       const edits = Object.fromEntries(changedFields.map((key) => [key, form[key]]));
       onResetProviderDraft(provider.name);
       editProvider(next.name, true);

@@ -1,4 +1,3 @@
-// Also rendered to static HTML by Vite. Keep this body independent of app modules and hooks.
 export function TranscriptSkeleton() {
   return <>
     <div className="conversation-turn"><i className="conversation-prompt" /></div>

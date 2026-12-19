@@ -250,7 +250,6 @@ export function buildCapabilitiesRows(ctx: ConfigPageController): ConfigRow[] {
     run: () => ctx.navigate("home"),
   }]
 
-  // Web Search & Fetch
   rows.push({ kind: "divider", label: "Web search & browsing" })
   const toggleWeb = () => void ctx.saveRuntimeFields({ "tools.web.enable": !settings.web.enable }, "Web tools updated.")
   rows.push({
@@ -387,7 +386,6 @@ export function buildCapabilitiesRows(ctx: ConfigPageController): ConfigRow[] {
     onLeftRight: toggleJina,
   })
 
-  // Image Generation
   rows.push({ kind: "divider", label: "Image generation" })
   const img = settings.imageGeneration
   const toggleImage = () => {
@@ -469,7 +467,6 @@ export function buildCapabilitiesRows(ctx: ConfigPageController): ConfigRow[] {
     })
   }
 
-  // Voice / Transcription
   rows.push({ kind: "divider", label: "Voice transcription" })
   const tr = settings.transcription
   const toggleVoice = () => void ctx.mutateSettings(
@@ -505,7 +502,6 @@ export function buildCapabilitiesRows(ctx: ConfigPageController): ConfigRow[] {
     })
   }
 
-  // Dream memory
   rows.push({ kind: "divider", label: "Memory" })
   const dreamEnabled = settings.runtimeConfig["agents.defaults.dream.enabled"] === true
   const toggleDream = () => void ctx.saveRuntimeFields(

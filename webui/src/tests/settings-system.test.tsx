@@ -151,7 +151,6 @@ describe("Settings system domains", () => {
     expect(screen.getAllByText("Could not export diagnostics.")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-    // NAN-890: Exported diagnostics path is announced via visible Toast with a Copy path action (not hidden in a closed tooltip).
     expect(await screen.findByRole("status")).toHaveTextContent("Diagnostics exported to /diagnostics/report.zip.");
     const copyPathButton = screen.getByRole("button", { name: "Copy path" });
     expect(copyPathButton).toBeVisible();
@@ -178,7 +177,6 @@ describe("Settings system domains", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("These actions are only available in the desktop app.");
     resetScenario();
 
-    // Channel feature failure must not bleed into RuntimeSettings Observability (Langfuse), while Langfuse failure emits an alert Toast.
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url === "/api/settings") return jsonResponse(settingsPayload());
@@ -211,12 +209,10 @@ describe("Settings system domains", () => {
     fireEvent.click(telegramSwitch);
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(1));
 
-    // Switch to System (RuntimeSettings): Telegram error must not appear under Langfuse.
     fireEvent.click(screen.getByRole("button", { name: "System" }));
     expect(await screen.findByRole("button", { name: "Install tracing support" })).toBeVisible();
     expect(screen.queryByText("Telegram channel failed")).not.toBeInTheDocument();
 
-    // Trigger Langfuse install failure -> emits role="alert" Toast.
     fireEvent.click(screen.getByRole("button", { name: "Install tracing support" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Langfuse install failed");
   });
@@ -758,7 +754,6 @@ describe("Settings system domains", () => {
     expect(uninstallFetch.mock.calls.filter(([url]) => String(url).includes("cli-apps"))).toHaveLength(0);
     resetScenario();
 
-    // NAN-878: Initial catalog load error unwraps JSON error, avoids blank 0 / empty message, and recovers on Retry.
     let failFirst = true;
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);

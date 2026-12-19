@@ -60,19 +60,6 @@ interface ImageLightboxProps {
   returnFocusTo?: HTMLElement | null;
 }
 
-/**
- * Modal image viewer. Uses the Radix Dialog primitives directly so we can
- * fill the viewport (the shared `DialogContent` wrapper caps at max-w-lg,
- * which is much too small for a photo preview).
- *
- * Implementation notes:
- * - Image-local pinch/pan uses transforms; switching images resets the view.
- * - Adjacent images are rendered in hidden `<img>` tags so the browser
- *   decodes them eagerly; pressing left/right feels instant.
- * - Radix handles `Escape` + focus trapping; we only wire up ←/→ + Home/End.
- * - Respects `prefers-reduced-motion` by dropping the fade + zoom-in
- *   keyframes via `motion-reduce:*` variants.
- */
 export function ImageLightbox({
   images,
   index,
@@ -87,7 +74,6 @@ export function ImageLightbox({
     return index !== null && image?.url ? { url: image.url, name: image.name, index, total } : null;
   }, [images, index, total]);
   const open = selected !== null;
-  // The controlled index closes immediately; Radix still paints the last view until exit.
   const lastView = useRef(selected);
   const wasOpen = useRef(false);
   const opener = useRef<HTMLElement | null>(null);

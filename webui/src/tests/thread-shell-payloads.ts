@@ -36,7 +36,6 @@ export type StreamedFixtureRow =
       mergeNext?: boolean;
     };
 
-// Stream replacement requires the actual input and wire sources, not display IDs.
 export function streamedThreadPayload(
   chatId: string,
   rows: StreamedFixtureRow[],

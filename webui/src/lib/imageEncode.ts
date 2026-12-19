@@ -1,11 +1,3 @@
-/**
- * Main-thread client for the image encoder Worker.
- *
- * Lazily boots a single ``imageEncode.worker`` and multiplexes requests onto
- * it by a random request id. Falls back to an inline call when the Worker
- * can't be constructed (tests, ancient browsers) so the Composer always has a
- * working path.
- */
 import {
   encodeImageInWorker,
   type EncodeResponse,
@@ -59,8 +51,6 @@ function newId(): string {
   return `img-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-/** Encode off the main thread when possible. Validation and encoding failures
- * return ``{ok: false, reason}``; Worker and message-transport failures reject. */
 export async function encodeImage(
   file: File,
   options?: { maxBytes?: number },

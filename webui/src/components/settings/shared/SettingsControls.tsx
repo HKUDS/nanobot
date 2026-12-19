@@ -176,7 +176,6 @@ export function SettingsGroup({ children }: { children: ReactNode }) {
 
 const RowFieldContext = createContext<{ titleId?: string; description?: string }>({});
 
-/** Single-field rows use their visible title, even when it also opens a help tip. */
 export function SettingsInput({ className, "aria-describedby": describedBy, ...props }: ComponentProps<typeof Input>) {
   const { titleId, description } = useContext(RowFieldContext);
   const helpId = useId();

@@ -584,7 +584,6 @@ function AssistantMessageBody({
                 streamingPaced={!!message.isStreaming}
               />
             ) : (
-              /* A mode switch rebuilds Streamdown's subtree and moves the scroll anchor. */
               <MarkdownText
                 streaming={!!message.isStreaming}
                 preserveStreamingLayout
@@ -693,7 +692,6 @@ function UserTextBubble({
       if (fullTextHeight <= 0) return;
 
       const naturalBubbleHeight = fullTextHeight + normalPaddingY;
-      // Only bubbles taller than the minimum collapse threshold can ever change state on viewport height changes.
       syncViewportWatch(naturalBubbleHeight > MIN_USER_MESSAGE_COLLAPSE_THRESHOLD_PX);
       const collapseThreshold = Math.max(
         MIN_USER_MESSAGE_COLLAPSE_THRESHOLD_PX,

@@ -12,7 +12,6 @@
   max-width: calc(var(--composer-content-width, 49.5rem) - 2 * var(--subagent-handle-inset));
 }
 
-/* Clip at the composer seam without creating a backdrop root between the glass and the thread. */
 .subagent-task-dock-viewport {
   position: absolute;
   inset: auto -1px 0;
@@ -152,7 +151,6 @@
   .thread-composer-form { --composer-action-size: 2.75rem; }
 }
 
-/* Compact composers keep their primary actions on a stable 44px touch grid. */
 .thread-composer-form[data-compact-controls] {
   --composer-action-size: 2.25rem;
   --composer-action-margin: 0.25rem;
@@ -179,9 +177,6 @@
   align-items: center;
 }
 
-/* Keep a 44px hit area around the quieter 36px attachment/send controls.
- * The transparent pseudo-element belongs to the button, including its disabled
- * state; margins reserve its space so adjacent controls never overlap it. */
 [data-compact-controls] .thread-composer-round-action.touch-target {
   position: relative;
   width: var(--composer-action-size);
@@ -206,10 +201,6 @@
   height: 1.75rem;
 }
 
-/* WeChat-style single-row mobile thread bar: keep input and controls on one row
- * when short, while growing upward cleanly for multi-line drafts. Keep padding on
- * the textarea and its reference overlay instead of this wrapper so `inset-0`
- * overlays share identical scroll geometry. */
 .thread-composer-form[data-mobile-inline-thread="true"] {
   --composer-action-margin: 0px;
   --composer-footer-inset: 0.25rem;
@@ -244,7 +235,6 @@
   gap: 0.25rem;
 }
 
-/* Keep the normal controls in layout so selecting text never moves the input. */
 .thread-composer-meta:has(> [data-selection-follow-up]) {
   position: relative;
 }
@@ -317,7 +307,6 @@
       display: none;
     }
   }
-  /* A wrapped placeholder must not resize the empty composer. */
   .thread-composer-input textarea:placeholder-shown {
     overflow: hidden;
     white-space: nowrap;

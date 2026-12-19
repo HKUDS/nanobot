@@ -94,7 +94,6 @@ it("switches immediately to an adjacent hint when sliding along the lower edge",
     expect(first).toHaveAttribute("data-state", "delayed-open");
     expect(screen.getByRole("tooltip")).toHaveTextContent("First help");
 
-    // Slide horizontally along the lower edge into the adjacent button inside First's grace area.
     fireEvent.pointerLeave(first, { ...mouse, clientX: 28, clientY: 25 });
     fireEvent.pointerMove(second, { ...mouse, clientX: 38, clientY: 25 });
     expect(first).toHaveAttribute("data-state", "closed");
@@ -121,14 +120,12 @@ it("keeps a hint open while hovering its bubble and still quick-switches to a ne
     const tooltip = screen.getByRole("tooltip");
     expect(tooltip).toHaveTextContent("First help");
 
-    // Move downward through the offset gap onto the tooltip bubble and pause beyond skipDelayDuration.
     fireEvent.pointerLeave(first, { ...mouse, clientX: 14, clientY: 28 });
     fireEvent.pointerMove(document.body, { ...mouse, clientX: 14, clientY: 30 });
     fireEvent.pointerMove(tooltip, { ...mouse, clientX: 14, clientY: 44 });
     act(() => vi.advanceTimersByTime(500));
     expect(screen.getByRole("tooltip")).toHaveTextContent("First help");
 
-    // Moving onto the neighbouring trigger still switches immediately, and moving into empty space closes it.
     fireEvent.pointerMove(second, { ...mouse, clientX: 44, clientY: 14 });
     expect(first).toHaveAttribute("data-state", "closed");
     expect(second).toHaveAttribute("data-state", "instant-open");
@@ -286,7 +283,6 @@ it("checks TruncatedLabelsHint overflow lazily on hover and focus and reflects r
 
     const mouse = { pointerType: "mouse" };
 
-    // Non-truncated controls do not open on focus or hover.
     fireEvent.focus(row);
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
     fireEvent.blur(row);
@@ -298,7 +294,6 @@ it("checks TruncatedLabelsHint overflow lazily on hover and focus and reflects r
     fireEvent.pointerLeave(row, mouse);
     expect(activeTargets).toBe(0);
 
-    // Resize between hovers makes the model label overflow; next focus and hover open immediately / after delay.
     setOverflowMetrics(model, 240, 100);
     fireEvent.focus(row);
     expect(screen.getByRole("tooltip").textContent).toBe("openai-codex/gpt-6.1-sol");
@@ -314,7 +309,6 @@ it("checks TruncatedLabelsHint overflow lazily on hover and focus and reflects r
     act(() => vi.advanceTimersByTime(1));
     expect(screen.getByRole("tooltip").textContent).toBe("openai-codex/gpt-6.1-sol");
 
-    // While open, a second label truncating updates the tooltip, and widening all labels closes it cleanly.
     setOverflowMetrics(title, 200, 100);
     notifyResize();
     expect(screen.getByRole("tooltip").textContent).toBe("Primary preset\nopenai-codex/gpt-6.1-sol");
@@ -369,7 +363,6 @@ it("quick-switches to an adjacent truncated label hint while ignoring non-trunca
     act(() => vi.advanceTimersByTime(900));
     expect(screen.getByRole("tooltip")).toHaveTextContent("First help");
 
-    // Passing across a non-truncated TruncatedLabelsHint inside First's grace area does not close First.
     fireEvent.pointerLeave(first, { ...mouse, clientX: 28, clientY: 25 });
     fireEvent.pointerEnter(short, { ...mouse, clientX: 38, clientY: 25 });
     fireEvent.pointerMove(short, { ...mouse, clientX: 38, clientY: 25 });
@@ -377,7 +370,6 @@ it("quick-switches to an adjacent truncated label hint while ignoring non-trunca
     expect(screen.getByRole("tooltip")).toHaveTextContent("First help");
     fireEvent.pointerLeave(short, { ...mouse, clientX: 58, clientY: 25 });
 
-    // Moving onto an adjacent truncated TruncatedLabelsHint immediately switches to it.
     fireEvent.pointerEnter(clipped, { ...mouse, clientX: 68, clientY: 25 });
     fireEvent.pointerMove(clipped, { ...mouse, clientX: 68, clientY: 25 });
     expect(first).toHaveAttribute("data-state", "closed");
@@ -385,7 +377,6 @@ it("quick-switches to an adjacent truncated label hint while ignoring non-trunca
     expect(clipped).toHaveAttribute("data-hover-hint-trigger", "");
     expect(screen.getByRole("tooltip")).toHaveTextContent("Clipped");
 
-    // Leaving into a truncated trigger in a separate TooltipProvider still yields the grace area immediately.
     fireEvent.pointerLeave(clipped, { ...mouse, clientX: 88, clientY: 25 });
     fireEvent.pointerEnter(isolatedClipped, { ...mouse, clientX: 98, clientY: 25 });
     fireEvent.pointerMove(isolatedClipped, { ...mouse, clientX: 98, clientY: 25 });
@@ -417,7 +408,6 @@ it("keeps disabled HoverHint triggers keyboard-focusable and toggles them on tou
   fireEvent.blur(wrapper);
   expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 
-  // Touch tap toggles open on first tap and closes on second tap.
   fireEvent.pointerDown(wrapper, { pointerType: "touch" });
   fireEvent.click(wrapper);
   expect(screen.getByRole("tooltip")).toHaveTextContent("Restart gateway before changing");
@@ -469,12 +459,10 @@ it("toggles SettingsHint cleanly on repeated touch taps and outside taps", () =>
   fireEvent.click(trigger, { detail: 1 });
   expect(screen.getByRole("tooltip")).toHaveTextContent("Detailed explanation");
 
-  // Second tap closes instead of staying stuck open.
   fireEvent.pointerDown(trigger, { pointerType: "touch" });
   fireEvent.click(trigger, { detail: 1 });
   expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 
-  // Reopen and dismiss via outside tap.
   fireEvent.pointerDown(trigger, { pointerType: "touch" });
   fireEvent.click(trigger, { detail: 1 });
   expect(screen.getByRole("tooltip")).toHaveTextContent("Detailed explanation");

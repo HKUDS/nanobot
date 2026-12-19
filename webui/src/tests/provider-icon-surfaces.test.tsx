@@ -76,7 +76,6 @@ describe("provider logo surfaces", () => {
         }
       }
 
-      // Avoids the Moonshot halo and insets unknown fallback images.
       resetScenario();
       {
         const view = renderIcon(surface, "moonshot");
@@ -96,7 +95,6 @@ describe("provider logo surfaces", () => {
         expect(image).toHaveClass("opacity-100");
       }
 
-      // Falls back to initials when every URL fails.
       resetScenario();
       {
         const view = renderIcon(surface, "moonshot");

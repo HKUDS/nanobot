@@ -20,7 +20,6 @@ const GAP = 16;
 const EDGE = 20;
 const WIDTHS = [28, 22, 16, 11];
 
-/** Complete logical list; only the visible markers and one preview are mounted. */
 export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToPrompt, scrollRef, navigationFrame }: PromptRailProps) {
   const { t } = useTranslation();
   const motionAllowed = useMotionAllowed();
@@ -42,16 +41,12 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
   useLayoutEffect(() => {
     const rail = railRef.current;
     if (!rail) return;
-    // The rail is a direct child of ThreadViewport. Unlike offsetParent this
-    // remains available while the narrow-pane CSS hides the rail.
     const pane = frameRef.current?.parentElement;
     const measure = () => {
       if (navigationFrame && pane) {
         const target = navigationFrame.getBoundingClientRect();
         const bounds = pane.getBoundingClientRect();
         const center = target.top + target.height / 2 - bounds.top;
-        // Keep the centered rail inside the transcript, even when a shared
-        // composer outside this viewport grows. It must not be clipped below.
         const height = Math.max(0, Math.min(target.height * 0.8, 2 * (Math.min(center, bounds.height - center) - 12)));
         setFrame((previous) => previous?.center === center && previous.height === height ? previous : { center, height });
       } else setFrame(null);
@@ -71,7 +66,6 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || !showRail) return;
-    // Measure only mounted messages, not the complete navigation index.
     let positions: { id: string; top: number }[] = [];
     let lastPromptElement: HTMLElement | null = null;
     let lastPromptTop = Number.NaN;

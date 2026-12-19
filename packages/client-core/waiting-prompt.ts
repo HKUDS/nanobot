@@ -20,7 +20,6 @@ export interface WaitingRun {
 
 type Snapshot<P> = Readonly<{ prompt: P | null; sending: boolean; error: string | null }>;
 
-/** One waiting draft per topic. Its execution permission is shorter lived than its content. */
 export class WaitingPromptStore<P extends WaitingPrompt> {
   private snapshot: Snapshot<P>;
   private listeners = new Set<() => void>();
@@ -76,8 +75,6 @@ export class WaitingPromptStore<P extends WaitingPrompt> {
     if (prompt && !prompt.autoPaused) this.set(pausePrompt(prompt));
   };
 
-  /** An identified durable turn requires its own completion. Only a temporary
-   * or anonymous run may rely on an observed transition to idle. */
   observe(run: WaitingRun, disabled: boolean): P | null {
     const previous = this.wasStreaming;
     this.wasStreaming = run.isStreaming;
@@ -96,7 +93,6 @@ export class WaitingPromptStore<P extends WaitingPrompt> {
   }
 
   send(expected: P | null, prompt: P, send: () => void | boolean | Promise<void | boolean>): boolean {
-    // Another view may already have consumed or paused the same render's draft.
     if (this.snapshot.prompt !== expected || this.snapshot.sending || this.host.retired()) return false;
     const retained = pausePrompt(prompt);
     this.publish({ prompt: retained, sending: true, error: null });

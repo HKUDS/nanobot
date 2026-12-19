@@ -1,6 +1,3 @@
-// The bundled completion chime is opt-in and plays in both foreground and
-// background tabs, independently of browser notification permissions.
-
 import { readLocalPreferences } from "@/lib/local-preferences";
 
 export const TURN_COMPLETE_SOUND_PATH = "/notification.wav";

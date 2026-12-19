@@ -52,7 +52,6 @@ it("opens a cold assistant search hit with one bounded read and keeps the live t
     const navigation = usePromptHistory("a", 1, messages, undefined, selection);
     return <ThreadViewport messages={messages} navigation={navigation} isStreaming />;
   }
-  // Search cursors don't depend on downloading a prompt directory.
   const view = render(<Conversation messages={latest} />, { wrapper: wrapper(false) });
   const region = screen.getByTestId("thread-message-region");
   Object.defineProperties(region, {
@@ -120,7 +119,6 @@ it("marks the folded bubble for a matching live answer slice without reading his
   const messages: UIMessage[] = [latest[0],
     { id: "a", role: "assistant", content: "first part", createdAt: 2001 },
     { id: "b", role: "assistant", content: "second part", createdAt: 2002 },
-    // The selected slice is outside the viewport's initial tail window.
     ...Array.from({ length: 125 }, (_, i) => ({ id: `later-${i}`, role: "user" as const, content: `Later ${i}`, createdAt: 2003 + i })),
   ];
   const selection = { messageId: "b" };

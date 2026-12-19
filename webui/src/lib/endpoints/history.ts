@@ -7,7 +7,6 @@ import type {
 import { fetchWithTimeout } from "../http";
 import { ApiError } from "./transport";
 
-/** Disk-backed WebUI display thread snapshot (separate from agent session). */
 interface FetchWebuiThreadOptions {
   limit?: number;
   direction?: "latest";

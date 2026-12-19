@@ -360,7 +360,6 @@ export function PaneWorkbench({
 
   useLayoutEffect(() => {
     const previous = previousLayout.current;
-    // A reused tab-root element is not a shared pane across session navigation.
     const continuesLayout = previous && [...paneRefs.current.keys()].some(key => previous.byKey.has(key));
     if (!continuesLayout) {
       for (const animation of animationsRef.current.values()) animation.cancel();
@@ -502,7 +501,6 @@ export function PaneWorkbench({
     applyPaneOrder(paneKey, targetKey);
   }, [applyPaneOrder, measurePanes]);
 
-  // Prevent narrow multi-column squishing (e.g. 3 columns at 768px -> 255px each).
   const MIN_COLUMN_WIDTH_PX = 360;
   const columnsConstrained = !compact
     && displayedPanes.length >= 3

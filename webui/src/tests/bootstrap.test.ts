@@ -117,14 +117,12 @@ describe("bootstrap helpers", () => {
     const { result, unmount } = renderHook(() => useLocalGateway(prefetchChat));
     await waitFor(() => expect(result.current.state.status).toBe("auth"));
 
-    // Unrelated hash changes must not trigger re-bootstrap.
     act(() => {
       window.history.replaceState(null, "", "/#/settings");
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    // Pasting the terminal login URL with bootstrapSecret logs in automatically and clears the hash secret.
     act(() => {
       window.history.replaceState(null, "", "/#/?bootstrapSecret=pasted-secret");
       window.dispatchEvent(new HashChangeEvent("hashchange"));

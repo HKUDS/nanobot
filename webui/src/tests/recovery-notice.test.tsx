@@ -19,7 +19,6 @@ describe("RecoveryNotice", () => {
     const onContinue = vi.fn().mockResolvedValue(undefined);
     const onDismiss = vi.fn().mockResolvedValue(undefined);
 
-    // Uncertain tool explanation + acceptance hides resuming state + stays hidden after remount.
     const { unmount } = render(
       <RecoveryNotice state={INTERRUPTED} onContinue={onContinue} onDismiss={onDismiss} />,
     );
@@ -43,7 +42,6 @@ describe("RecoveryNotice", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     cleanup();
 
-    // Failed Continue keeps the notice visible with retry guidance.
     const failingContinue = vi.fn().mockRejectedValue(new Error("offline"));
     render(
       <RecoveryNotice
@@ -58,7 +56,6 @@ describe("RecoveryNotice", () => {
     });
     cleanup();
 
-    // Shows the decision surface again when continuation returns to awaiting_user or failed.
     for (const status of ["awaiting_user", "failed"] as const) {
       const retryContinue = vi.fn().mockResolvedValue(undefined);
       const { rerender } = render(
@@ -89,7 +86,6 @@ describe("RecoveryNotice", () => {
       cleanup();
     }
 
-    // Does not offer Continue when saved conversation context is unavailable.
     render(
       <RecoveryNotice
         state={{ ...INTERRUPTED, can_continue: false }}

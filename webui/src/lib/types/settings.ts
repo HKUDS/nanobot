@@ -109,7 +109,6 @@ export interface SettingsPayload extends RestartState {
   model_call_order: string[];
   model_call_order_editable: boolean;
   image_fallback_configured?: boolean;
-  /** Whether an actual legacy model configuration is available to convert. */
   model_configuration_migratable?: boolean;
   created_model_preset?: string;
   created_provider?: string;
@@ -139,7 +138,6 @@ export interface SettingsPayload extends RestartState {
     default_api_base?: string | null;
     model_selectable?: boolean;
     model_catalog?: ProviderModelsPayload["catalog_kind"];
-    /** Request formats allowed by this connection, or adapter formats when undeclared. */
     request_apis?: ProviderRequestAPI[];
     adapter_request_apis?: ProviderRequestAPI[];
     provider_api_configurable?: boolean;

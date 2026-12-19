@@ -29,8 +29,6 @@ function channelBody(event: ReplayEvent): boolean {
     || (event.event === "message" && (!event.kind || event.kind === "tool_hint" || event.kind === "reasoning"));
 }
 
-/** One thread's unconfirmed events. Revisions order local arrivals across turns;
- * turn_seq orders facts within a turn. Neither clock is a history page cursor. */
 export class ThreadReplay<E extends ReplayEvent> {
   private live: Contribution<E>[];
   private current: number;
@@ -55,16 +53,12 @@ export class ThreadReplay<E extends ReplayEvent> {
 
   markConnected(session: symbol): void {
     if (!this.reconnect || this.reconnect.session === session) return;
-    // A cached thread can miss another outage while unmounted. In that case
-    // everything already in its journal predates the current connection.
     const revision = this.reconnect.session === undefined ? this.reconnect.revision : this.current;
     this.reconnect = { revision, session };
   }
 
   finishReconnect(): void { this.reconnect = undefined; }
 
-  /** The response identifies a replaced history, but the socket disconnect is
-   * the ordering boundary. New traffic may predate the replacement HTTP read. */
   afterReplacement(readRevision: number): Contribution<E>[] {
     const boundary = this.reconnect?.revision ?? readRevision;
     return this.live.filter((entry) => entry.revision > boundary);
@@ -76,7 +70,6 @@ export class ThreadReplay<E extends ReplayEvent> {
 
   record(event: E, options: { now: number; startSeq?: number; sideChannel?: boolean;
     persisted?: boolean; sourceRevision?: number; contributions?: E[] }): number {
-    // A cumulative reattach replaces only the prefix of its own wire.
     const { event: kind, turn_id, stream_id, text_from_seq: start, turn_seq: through } = event;
     if ((kind === "delta" || kind === "reasoning_delta") && start !== undefined && through !== undefined) {
       this.live = this.live.filter(({ event: prior }) => !(prior.event === kind && prior.turn_id === turn_id
@@ -86,7 +79,6 @@ export class ThreadReplay<E extends ReplayEvent> {
     if (options.persisted) return 0;
     const revision = options.sourceRevision ?? this.advance();
     this.current = Math.max(this.current, revision);
-    // Display batching must not erase the individual facts needed to fill holes.
     if (this.retain) for (const contribution of options.contributions ?? [event]) {
       this.live.push({ event: contribution, now: options.now, revision,
         startSeq: contribution.turn_seq ?? options.startSeq, sideChannel: options.sideChannel });
@@ -94,7 +86,6 @@ export class ThreadReplay<E extends ReplayEvent> {
     return revision;
   }
 
-  /** Null means the canonical replay is reusable without a second projection. */
   merge(events: readonly E[], options: { installed: Members; textCoverage: readonly TextSource[];
     recoveredAnswers?: boolean; introduced: (input: E) => number }): ReplayItem<E>[] | null {
     if (!this.hasLive) return null;
@@ -102,7 +93,6 @@ export class ThreadReplay<E extends ReplayEvent> {
     const remaining = this.live.filter(({ event }) => event.turn_id && event.turn_seq !== undefined
       && turns.has(event.turn_id) && !represented(event, options.installed, options.textCoverage));
     if (!remaining.length) return null;
-    // Recovery appends unsequenced answers just before turn_end. Keep unconfirmed live text before them.
     const replay: ReplayItem<E>[] = events.map((event) => ({ event, recovered: !!options.recoveredAnswers
       && event.event === "message" && !event.kind && event.turn_seq === undefined }));
     for (const entry of remaining) {
@@ -119,7 +109,6 @@ export class ThreadReplay<E extends ReplayEvent> {
     return replay;
   }
 
-  /** A fragment missing its left boundary must wait rather than overwrite a live buffer. */
   wouldOverwrite(events: readonly E[], durable: Members): boolean {
     return this.live.some(({ event }) => {
       if ((event.event !== "delta" && event.event !== "reasoning_delta") || !event.turn_id
@@ -135,7 +124,6 @@ export class ThreadReplay<E extends ReplayEvent> {
     });
   }
 
-  /** Only admitted history can retire contributions, not a speculative replay. */
   confirm(events: readonly E[], options: { installed: Members; textCoverage: readonly TextSource[];
     admittedInput: (input: E) => boolean; channelTurns: ReadonlySet<string> }): void {
     if (!this.hasLive) return;

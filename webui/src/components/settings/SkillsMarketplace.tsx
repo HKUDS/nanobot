@@ -501,7 +501,6 @@ function MarketplaceSkillRow({
   onSelect: (skill: MarketplaceSkillSummary) => void;
 }) {
   const { t } = useTranslation();
-  // Older hosts only know the name, so their boolean cannot prove a source match.
   const status = skill.installation_status ?? (skill.installed ? "unknown" : "available");
   const installed = status === "installed";
   const conflict = status === "conflict" || status === "unknown";

@@ -1,4 +1,3 @@
-/* Body only; the shell (or the live app surrounding an embedded fallback) owns the bar. */
 .startup-overview, .startup-conversation { display: none; height: 100%; }
 [data-startup-surface="overview"] .startup-overview,
 [data-startup-surface="chat"] .startup-conversation { display: block; }
@@ -6,7 +5,6 @@
   display: block; height: 12px; border-radius: 4px; background: var(--startup-fill);
 }
 
-/* MissionControlView: one quiet filter rail and a flat project list inside the 58rem panel. */
 .startup-overview { overflow: hidden; }
 .startup-overview-column { width: 100%; max-width: 58rem; margin: auto; padding: 24px 24px 24px; }
 .startup-overview-tabs { display: flex; height: 41px; align-items: end; gap: 16px; padding-bottom: 10px; border-bottom: 1px solid var(--startup-fill); margin-bottom: 20px; }
@@ -49,7 +47,6 @@
   .startup-composer .startup-workspace-row { margin-top: 2px; }
 }
 @media (max-width: 639px) {
-  /* Compact controls follow the form's measured width, before its 4px surface insets. */
   [data-existing-chat="true"] .startup-conversation .startup-composer { width: calc(100% - 24px); padding-top: 4px; --inset: 4px; --action: 36px; --action-margin: 0px; --footer-bottom: 4px; --input-height: 44px; --input-top: 16px; --input-side: 44px; --radius: 22px; }
   [data-existing-chat="true"] .startup-composer :is(.startup-composer-surface, .startup-workspace-row) { margin-inline: 4px; }
   [data-existing-chat="true"] .startup-composer .startup-composer-footer { margin-top: -44px; gap: 6px; padding: 4px; }

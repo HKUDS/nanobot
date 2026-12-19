@@ -3,7 +3,6 @@ import type { GatewayConnection } from "./gateway-connection";
 
 type Cancel = () => void;
 
-/** A stop is live-only. A timeout permits retry; it never settles a run. */
 export class ClientStops {
   private readonly pending = new Map<string, { cancel?: Cancel }>();
   private readonly listeners = new Map<string, Set<() => void>>();
@@ -34,7 +33,6 @@ export class ClientStops {
 
   request(chatId: string, send: (command: "/stop") => boolean): void {
     if (this.connection.getSnapshot() !== "open" || this.pending.has(chatId) || !this.runs.getSnapshot(chatId).active) return;
-    // The transport can synchronously report a close or a terminal frame during send.
     const attempt: { cancel?: Cancel } = {};
     this.pending.set(chatId, attempt);
     try {

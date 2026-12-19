@@ -16,7 +16,6 @@ import { cn } from "@/lib/utils";
 import type { CliAppInfo, McpPresetInfo, RetryStatus, SlashCommand, UIMessage } from "@/lib/types";
 
 interface ThreadMessagesProps {
-  /** Only the primary list may act on the selected chat (never a nested subagent thread). */
   editScope?: string | null;
   historyComplete?: boolean;
   historyRows?: WeakMap<HTMLElement, HistoryRowIdentity>;
@@ -27,7 +26,6 @@ interface ThreadMessagesProps {
   temporary?: boolean;
   isStreaming?: boolean;
   activeTurnId?: string | null;
-  /** Optimistic or canonical active-turn start, in unix seconds. */
   runStartedAt?: number | null;
   retryStatus?: RetryStatus | null;
   hiddenUserMessageCount?: number;
@@ -62,8 +60,6 @@ export function assistantForkFlags(units: DisplayUnit[]): boolean[] {
       unit.type === "message"
       && (unit.message.kind === "compaction" || unit.message.kind === "turn_stopped")
     ) {
-      // Lifecycle notices are not assistant answers.
-      // They must neither expose nor displace the answer-level fork action.
       flags[i] = false;
       continue;
     }
@@ -85,8 +81,6 @@ function ThreadPromptInset() {
     const bar = shell?.querySelector<HTMLElement>(":scope > [data-workspace-topbar]");
     if (!viewport || !frame || !bar) return;
 
-    // The conversation need not be centered on the window (e.g. a docked preview).
-    // Size changes to either capsule group can matter even without a window resize.
     const capsules = () => Array.from(bar.querySelectorAll(".liquid-glass-capsule"));
     const update = () => {
       const { left, right } = column.getBoundingClientRect();
@@ -95,13 +89,10 @@ function ThreadPromptInset() {
         const bounds = control.getBoundingClientRect();
         return bounds.bottom > top && bounds.width > 0 && bounds.left < right && left < bounds.right;
       };
-      // Pinning Active topics changes the title's visibility without resizing it.
-      // Measure it separately so CSS can handle that change without a resize.
       const controls = capsules();
       const title = controls.find((control) => control.classList.contains("session-crumb-detail"));
       const overlay = bar.getBoundingClientRect().bottom > top;
       const titleOverlap = overlay && !!title && overlaps(title);
-      // A native window's drag surface can take hits between its controls as well.
       const obstructed = overlay && (
         getComputedStyle(bar).pointerEvents !== "none" || controls.some((control) => control !== title && overlaps(control))
       );
@@ -117,7 +108,7 @@ function ThreadPromptInset() {
     for (const element of [bar, frame, column]) observer.observe(element);
     for (const capsule of capsules()) {
       observer.observe(capsule);
-      observer.observe(capsule.parentElement!); // Optional capsules join or leave this group.
+      observer.observe(capsule.parentElement!);
     }
     return () => {
       observer.disconnect();
@@ -238,9 +229,6 @@ export function ThreadMessages({
     };
     const scheduleWidthFanOut = () => {
       if (layoutListenersRef.current.size === 0) return;
-      // Apply the leading discrete resize immediately (e.g. sidebar toggle or maximize)
-      // so offscreen placeholder height settles in the same frame without a delayed scroll shift,
-      // then coalesce subsequent rapid drag ticks until the burst settles.
       if (!inResizeBurst) {
         inResizeBurst = true;
         notifyListeners();
@@ -450,7 +438,6 @@ export function ThreadMessages({
           && next.message.kind === "turn_stopped"
             ? "stopped"
             : undefined;
-        // Track hover before the answer closes so a stationary pointer reveals Copy.
         const contextBlockKey = unit.type === "message" && unit.message.kind !== "compaction"
           ? `message-block-${unitKeys[index]}`
           : undefined;
@@ -559,7 +546,6 @@ export function ThreadMessages({
             hasBodyBelow={false}
             retryStatus={retryStatus}
             startedAtMs={
-              // Match the activity timeline's prompt-based clock across the first output.
               pendingActivity.startedAtMs ?? (runStartedAt != null ? runStartedAt * 1000 : undefined)
             }
           />
@@ -595,7 +581,6 @@ function pendingTurnProjection(
   const prompt = messages[promptIndex];
   const hasVisibleOutput = messages.slice(promptIndex + 1).some((message) => {
     if (message.role === "user") return false;
-    // Assistant-only runs have no prompt boundary; only their own turn's rows count.
     if (activeTurnId && (message.turnId ? message.turnId !== activeTurnId : promptIndex < 0)) return false;
     return (
       message.content.trim().length > 0
@@ -1079,7 +1064,6 @@ export function unitKeysForDisplay(units: DisplayUnit[]): string[] {
 function scrollAnchorsForUnits(units: DisplayUnit[]): HistoryRowIdentity[] {
   const sourceKeys = units.map((unit) => {
     const messages = unit.type === "message" ? [unit.message] : unit.messages;
-    // Either edge of an activity cluster can survive when the other grows.
     const edges = messages.length > 1 ? [messages[0], messages[messages.length - 1]] : messages;
     const streams: HistoryRowSource[] = [];
     const sequences: HistoryRowSource[] = [];
@@ -1104,8 +1088,6 @@ function scrollAnchorsForUnits(units: DisplayUnit[]): HistoryRowIdentity[] {
   for (const base of bases) baseCounts.set(base, (baseCounts.get(base) ?? 0) + 1);
   return sourceKeys.map((sources, index) => ({
     sources: sources.filter((source) => sourceCounts.get(source.key) === 1),
-    // A sole turn/phase row can keep its live identity when replay replaces
-    // both its source id and sequence. Occurrence keys are unsafe otherwise.
     ...(bases[index].startsWith("turn-") && baseCounts.get(bases[index]) === 1
       ? { fallback: bases[index] } : {}),
   }));

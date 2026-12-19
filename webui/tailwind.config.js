@@ -25,7 +25,6 @@ export default {
       },
     },
     extend: {
-      // Text roles own their metrics; reading preferences never change the rem grid.
       fontSize: {
         ui: ["0.8125rem", { lineHeight: "1.25rem", fontWeight: "400" }],
         "ui-label": ["0.75rem", { lineHeight: "1.125rem", fontWeight: "500" }],
@@ -150,11 +149,7 @@ export default {
     typography,
     plugin(({ addVariant, matchVariant, addUtilities }) => {
       addUtilities({ ".rounded-full": { cornerShape: "round" } });
-      // Revealing controls on emulated hover can consume the first Safari
-      // tap. Keep these sidebar hover effects on hover-capable pointers.
       addVariant("media-hover", "@media (hover: hover)");
-      // Gate focus rings on explicit keyboard navigation modality so pointer
-      // clicks, auto-focus after clicks, Shift+click, Escape, and shortcuts stay quiet.
       addVariant(
         "focus-visible",
         ':where(:root:not([data-focus-modality="pointer"])) &:focus-visible',

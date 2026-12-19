@@ -22,7 +22,6 @@ test("the home mark stays visible and in place when switching themes", async ({ 
   const [stripe, face] = await logo.evaluate((image) => {
     const img = image as HTMLImageElement;
     const ctx = document.createElement("canvas").getContext("2d")!;
-    // Magnify the same strip across the forehead and the face to locate the light/dark split.
     return [200, 350].map((y) => {
       ctx.drawImage(img, img.naturalWidth / 2 - 4, y, 8, 1, 0, 0, 64, 8);
       const row = ctx.getImageData(0, 4, 64, 1).data;

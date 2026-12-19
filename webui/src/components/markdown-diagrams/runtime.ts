@@ -23,7 +23,6 @@ const QUEUE_LIMIT = 4;
 const BYTE_LIMIT = 8 * OUTPUT_LIMIT;
 const PIXEL_LIMIT = 32_000_000;
 const PALETTE_LIMIT = 4096;
-// Reserve one largest replacement inside the totals so retained images can always be recolored.
 const ADMISSION_BYTE_LIMIT = BYTE_LIMIT - OUTPUT_LIMIT;
 const ADMISSION_PIXEL_LIMIT = PIXEL_LIMIT - MAX_PIXELS;
 const tasks = new Set<Task>();
@@ -35,7 +34,6 @@ let retainedPixels = 0;
 
 function pump() {
   queue.length = 0;
-  // Prioritize before bounding admission, including a viewer opened behind a full queue.
   for (const demand of ["dialog", "visible"] as const) {
     for (const task of tasks) {
       if (queue.length >= QUEUE_LIMIT) break;
@@ -232,13 +230,10 @@ class Task implements DiagramRequest {
       const palette = paletteStyle(this.palette);
       paletteBytes = new Blob([palette]).size;
       if (paletteBytes > PALETTE_LIMIT) { this.fail("limit"); return; }
-      // The previous image stays readable on its own paper while a new theme decodes.
       const style = escapeAttribute(`${template.style};${palette};background-color:var(--_bg)`);
       blob = new Blob([`<svg xmlns="http://www.w3.org/2000/svg" width="${template.width}" height="${template.height}" viewBox="0 0 ${template.width} ${template.height}" fill="var(--_fg)" style="${style}">${template.content}</svg>`], { type: "image/svg+xml" });
     } catch { this.fail("image"); return; }
     const pixels = template.width * template.height;
-    // Only the bounded palette can vary for this template. Its envelope stays constant
-    // across themes, preserving replacement headroom without charging small SVGs 1 MiB.
     const reservedBytes = Math.min(blob.size - paletteBytes + PALETTE_LIMIT, OUTPUT_LIMIT);
     const byteLimit = this.asset ? BYTE_LIMIT : ADMISSION_BYTE_LIMIT;
     const pixelLimit = this.asset ? PIXEL_LIMIT : ADMISSION_PIXEL_LIMIT;

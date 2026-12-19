@@ -65,7 +65,6 @@ export function useUsagePolling({
       try {
         const next = await fetchSettingsUsage(getToken(), { details, cached: cache[key], signal: controller.signal });
         if (!controller.signal.aborted) {
-          // Both responses contain totals. Never prefer an older summary over a newer detail read.
           visits.usage = { day, timeZone, data: next, expires: Date.now() + POLL_MS };
           cache.overview = next;
           cache.models = next.model_days_30d ? next : undefined;
@@ -73,8 +72,6 @@ export function useUsagePolling({
           setError(false);
         }
       } catch {
-        // Keep the last telemetry snapshot during transient failures; surface an error whenever
-        // the active view (`overview` or `models` details) has not loaded a snapshot yet.
         if (!controller.signal.aborted && !cache[key]) {
           setError(true);
         }

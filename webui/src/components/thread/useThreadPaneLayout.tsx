@@ -16,7 +16,6 @@ export function useThreadPaneLayout({
   const [composerMount] = useState(() => document.createElement("div"));
   const detachedFocus = useRef<HTMLElement | null>(null);
   const setInlineHost = useCallback((host: HTMLDivElement | null) => {
-    // Capture focus before React removes the loading viewport's inline host.
     if (!host) {
       const active = document.activeElement;
       detachedFocus.current = active instanceof HTMLElement && composerMount.contains(active) ? active : null;
@@ -26,13 +25,10 @@ export function useThreadPaneLayout({
   const inlineComposer = composerPortalTarget === undefined || (!multiplePanes && sidebarOpen && composerActive);
   const composerDestination = inlineComposer ? localComposerHost : composerPortalTarget;
   useLayoutEffect(() => {
-    // The inline host ref arrives on the next render. Keep the focused input
-    // attached until that destination is ready.
     const previousFocus = detachedFocus.current;
     detachedFocus.current = null;
     if (!composerDestination) { if (!inlineComposer) composerMount.remove(); return; }
     if (composerMount.parentElement === composerDestination) return;
-    // Move the host, not the React subtree, to preserve the input and its draft.
     const active = document.activeElement === document.body ? previousFocus : document.activeElement;
     const focused = active instanceof HTMLElement && composerMount.contains(active) ? active : null;
     const selection = document.getSelection();
@@ -47,8 +43,6 @@ export function useThreadPaneLayout({
   const [composerSurface, setComposerSurface] = useState<HTMLDivElement | null>(null);
   const alignSidebar = useCallback(() => {
     if (!sidebarOpen || !inlineComposer || !contextSidebarHost || !composerSurface) return;
-    // Metadata can wrap below the input card. The viewport also reports grid
-    // movement, which changes the surface's position without resizing it.
     const inset = Math.max(0, contextSidebarHost.getBoundingClientRect().bottom - composerSurface.getBoundingClientRect().bottom);
     const nextValue = `${inset}px`;
     if (contextSidebarHost.style.getPropertyValue("--sidebar-bottom-inset") !== nextValue) {

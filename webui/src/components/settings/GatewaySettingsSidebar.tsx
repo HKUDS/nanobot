@@ -37,7 +37,6 @@ export function GatewaySettingsSidebar({ requestExit, ...sidebar }: ComponentPro
     const confirmedConnection = connection.current;
     const attempt = beginAttempt();
     requestExit(async () => {
-      // Saving drafts may outlive the socket the user confirmed.
       if (!attempt.current() || connection.current !== confirmedConnection || client.status !== "open") return;
       setStopping(true);
       try {

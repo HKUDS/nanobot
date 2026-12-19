@@ -12,7 +12,6 @@ import {
   BlurMorph,
 } from "@/components/ui/motion-primitives";
 
-/** A saved secret is a status, never a placeholder or a value sent back to the browser. */
 export function LinearSecretField({ field, configured, disabled, onSave, onDraftChange }: {
   field: ChannelConfigField;
   configured: boolean;
@@ -74,7 +73,6 @@ export function LinearSecretField({ field, configured, disabled, onSave, onDraft
       restoreFocus.current = true;
       setEditing(false);
     } catch {
-      // Keep the draft and existing configured state; never echo credentials from an error.
       setError(tx("custom.secretSaveFailed", "Could not confirm the save. Try again or cancel."));
     } finally {
       inFlight.current = false;

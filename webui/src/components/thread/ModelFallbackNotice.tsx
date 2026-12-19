@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { PersistentToast } from "@/components/ui/toast";
 import { PresetProviderIcon } from "@/components/thread/ModelPresetBadge";
 
-/** A live fallback is informative, not a failed message or a changed preset. */
 export function ModelFallbackNotice({ model, reauthProvider, reauthProviderLabel, onDismiss, onOpenSettings }: {
   model: string;
   reauthProvider?: string;

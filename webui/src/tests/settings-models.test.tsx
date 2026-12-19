@@ -249,7 +249,6 @@ describe("Settings models", () => {
   });
 
   it("saves Anthropic Messages for a custom gateway and explicit API after Auto provider model resolution", async () => {
-    // Anthropic Messages on custom gateway.
     {
       let payload = settingsPayload();
       payload.providers = [{
@@ -290,7 +289,6 @@ describe("Settings models", () => {
       await resetSubtest();
     }
 
-    // Explicit API after Auto provider resolves changed model to a new connection.
     const payload = settingsPayload();
     payload.model_presets[0] = {
       ...payload.model_presets[0], provider: "auto", model: "anthropic/claude-sonnet-4",
@@ -406,7 +404,6 @@ describe("Settings models", () => {
   });
 
   it("resolves host automatic API labels, updates Auto without changing declaration, and discards stale reasoning resolutions", async () => {
-    // Discards older reasoning resolution.
     {
       const payload = settingsPayload();
       payload.model_presets[0].provider = "openai";
@@ -453,7 +450,6 @@ describe("Settings models", () => {
       await resetSubtest();
     }
 
-    // Updates Auto label from valid host result without changing preset declaration.
     const payload = settingsPayload();
     payload.model_presets[0].provider = "openai";
     payload.providers = [{
@@ -592,7 +588,6 @@ describe("Settings models", () => {
   });
 
   it("uses preset name as canonical identity, edits legacy case-conflicting presets, renames presets, and maps 409 conflicts", async () => {
-    // Canonical identity uses preset name.
     {
       const payload = settingsPayload();
       payload.model_presets[0] = { ...payload.model_presets[0], name: "openai" };
@@ -606,7 +601,6 @@ describe("Settings models", () => {
       await resetSubtest();
     }
 
-    // Legacy case-conflicting preset edits without treating own name as rename.
     {
       const payload = settingsPayload();
       const primary = { ...payload.model_presets[0], name: "Fast", active: true };
@@ -633,7 +627,6 @@ describe("Settings models", () => {
       await resetSubtest();
     }
 
-    // Renames existing preset without losing editor selection.
     {
       const payload = settingsPayload();
       const renamedPayload: SettingsPayload = {
@@ -657,7 +650,6 @@ describe("Settings models", () => {
       await resetSubtest();
     }
 
-    // Maps server-side 409 name conflict back to the preset name field.
     const payload = settingsPayload();
     let rejectRename!: (reason: unknown) => void;
     requestMutationMock.mockImplementationOnce(() => new Promise((_, reject) => { rejectRename = reject; }));
@@ -697,7 +689,6 @@ describe("Settings models", () => {
   });
 
   it("opens preset editor and advanced options dialogs, protects primary deletion, and preserves advanced drafts", async () => {
-    // Generation parameters and primary preset deletion protection.
     {
       stubSettingsFetch(settingsPayload());
       renderSettingsView({ initialSection: "models" });
@@ -730,7 +721,6 @@ describe("Settings models", () => {
       await resetSubtest();
     }
 
-    // Separate advanced options dialog preserves preset draft on close.
     const payload = settingsPayload();
     requestMutationMock.mockResolvedValue({
       ...payload, model_presets: payload.model_presets.map((preset) => ({ ...preset, context_window_tokens: 128000 })),
@@ -1009,7 +999,6 @@ describe("Settings models", () => {
   });
 
   it("handles post-drag switch clicks, cancelled pointer drags, repeated fallback rows, and call-order save failure rollback", async () => {
-    // Next switch click works after drag without click event.
     {
       const { payload } = settingsPayloadWithBackup();
       requestMutationMock
@@ -1034,7 +1023,6 @@ describe("Settings models", () => {
       await resetSubtest();
     }
 
-    // Cancelled pointer drag restores primary preview without saving.
     {
       const { payload } = settingsPayloadWithBackup();
       renderSettingsView({ initialSection: "models", initialSettings: payload });
@@ -1049,7 +1037,6 @@ describe("Settings models", () => {
       await resetSubtest();
     }
 
-    // Keeps repeated fallback preset rows stable when changing primary preset.
     {
       const { payload, backupPreset } = settingsPayloadWithBackup();
       const initialPayload: SettingsPayload = {
@@ -1096,7 +1083,6 @@ describe("Settings models", () => {
       await resetSubtest();
     }
 
-    // Restores model call order and announces transient save failure.
     const { payload } = settingsPayloadWithBackup();
     const fetchMock = stubSettingsFetch(payload);
     requestMutationMock.mockRejectedValueOnce(new ApiError(503, "WebUI connection is not open"));
@@ -1118,7 +1104,6 @@ describe("Settings models", () => {
   });
 
   it("adds presets outside the call order, blocks disabling the last preset, and validates duplicate new preset names", async () => {
-    // Adds preset outside call order.
     {
       const { payload } = settingsPayloadWithBackup();
       const codexPreset = {
@@ -1155,7 +1140,6 @@ describe("Settings models", () => {
       await resetSubtest();
     }
 
-    // Cannot disable the last preset.
     {
       renderSettingsView({ initialSection: "models", initialSettings: settingsPayload() });
       const toggle = screen.getByRole("switch", { name: "Disable preset" });
@@ -1166,7 +1150,6 @@ describe("Settings models", () => {
       await resetSubtest();
     }
 
-    // Inline error on duplicate new preset name.
     const { payload } = settingsPayloadWithBackup();
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) }) as Response));
     renderSettingsView({ initialSection: "models", initialSettings: payload });
@@ -1258,7 +1241,6 @@ describe("Settings models", () => {
   });
 
   it("adopts typed custom model IDs on first preset setup and supports creating/cancelling presets in a dialog", async () => {
-    // Adopts typed custom model ID when clicking Save directly and offers Back to chat.
     {
       const user = userEvent.setup();
       const base = settingsPayload();
@@ -1325,7 +1307,6 @@ describe("Settings models", () => {
       await resetSubtest();
     }
 
-    // Creates presets in a dialog, restores focus on cancel, and auto-fills name until customized.
     const payload = settingsPayload();
     payload.providers = [{ name: "openai", label: "OpenAI", configured: true }];
     stubSettingsFetch(payload);
@@ -1360,7 +1341,6 @@ describe("Settings models", () => {
   });
 
   it("handles legacy migration, fresh empty lists, and hides synthetic default presets in models and overview", async () => {
-    // Converts legacy model settings into presets.
     {
       const migratedPayload = settingsPayload();
       const defaultPreset = { ...migratedPayload.model_presets[0], name: "default", is_default: true };
@@ -1382,7 +1362,6 @@ describe("Settings models", () => {
       await resetSubtest();
     }
 
-    // Starts fresh users with an empty preset list instead of legacy conversion.
     {
       const base = settingsPayload();
       const freshPayload: SettingsPayload = {
@@ -1405,7 +1384,6 @@ describe("Settings models", () => {
       await resetSubtest();
     }
 
-    // Does not expose synthetic default configuration as a WebUI preset.
     {
       const base = settingsPayload();
       const payload: SettingsPayload = {
@@ -1443,7 +1421,6 @@ describe("Settings models", () => {
       await resetSubtest();
     }
 
-    // Does not expose synthetic default preset in the overview summary.
     const base = settingsPayload();
     const overviewPayload: SettingsPayload = {
       ...base,
@@ -1502,7 +1479,6 @@ describe("Settings models", () => {
   });
 
   it("excludes unsigned OAuth providers from picker and skips fetching their model lists", async () => {
-    // Keeps unsigned OAuth providers out of the active provider picker.
     {
       const payload: SettingsPayload = {
         ...settingsPayload(),
@@ -1536,7 +1512,6 @@ describe("Settings models", () => {
       await resetSubtest();
     }
 
-    // Does not fetch model lists for unsigned OAuth providers.
     const payload: SettingsPayload = {
       ...settingsPayload(),
       agent: { ...settingsPayload().agent, model: "", provider: "openai_codex", resolved_provider: "openai_codex" },
@@ -1628,7 +1603,6 @@ describe("Settings models", () => {
   });
 
   it("loads curated builtin and hybrid online catalogs for configured OAuth providers", async () => {
-    // Curated builtin catalog.
     {
       const base = settingsPayload();
       const payload: SettingsPayload = {
@@ -1668,7 +1642,6 @@ describe("Settings models", () => {
       await resetSubtest();
     }
 
-    // Hybrid online catalog.
     const base = settingsPayload();
     const payload: SettingsPayload = {
       ...base,
@@ -1901,7 +1874,6 @@ describe("Model preset image input", () => {
   installSettingsViewTestHooks();
 
   it("focuses targeted backup image switch, saves capability per preset across reopen, and defaults new presets to enabled", async () => {
-    // Opens targeted backup preset and focuses its Image input switch.
     {
       const { payload, backupPreset } = settingsPayloadWithBackup();
       payload.model_presets[1] = { ...backupPreset, supports_images: false };
@@ -1915,7 +1887,6 @@ describe("Model preset image input", () => {
       await resetSubtest();
     }
 
-    // Saves image input capability per preset and restores it after reopening.
     {
       let { payload } = settingsPayloadWithBackup();
       vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(payload)));
@@ -1949,7 +1920,6 @@ describe("Model preset image input", () => {
       await resetSubtest();
     }
 
-    // Starts new presets with image input enabled and discards cancelled changes.
     const { payload } = settingsPayloadWithBackup();
     payload.model_presets[0] = { ...payload.model_presets[0], supports_images: false };
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(payload)));
@@ -1970,24 +1940,20 @@ describe("Model preset image input", () => {
     payload.model_presets[0].provider = "openai";
     renderSettingsView({ initialSection: "models", initialSettings: payload });
 
-    // NAN-797: Primary preset uses compact mobile icon/actions so title & model aren't crushed beside trailing controls while matching skeleton height.
     const primaryRow = screen.getByTestId("model-call-order-row-primary");
     expect(primaryRow).toHaveClass("grid-cols-[auto_minmax(0,1fr)_auto_auto_auto]", "gap-x-2", "sm:gap-x-3");
     const configureBtn = within(primaryRow).getByRole("button", { name: "Configure" });
     expect(configureBtn).toHaveClass("w-5", "sm:w-auto");
     expect(configureBtn).not.toHaveClass("[@media(pointer:coarse)]:min-w-12");
 
-    // NAN-867: aria-pressed reflects editorOpen, and Fallback presets heading follows primary in DOM order.
     const primaryInfoBtn = within(primaryRow).getAllByRole("button")[0];
     expect(primaryInfoBtn).toHaveAttribute("aria-pressed", "false");
     const fallbackHeading = screen.getByRole("heading", { name: "Fallback presets" });
     expect(primaryRow.compareDocumentPosition(fallbackHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    // Open editor -> aria-pressed becomes true.
     fireEvent.click(primaryInfoBtn);
     expect(primaryInfoBtn).toHaveAttribute("aria-pressed", "true");
 
-    // NAN-861: Clearing or reserving preset name shows inline alert and never sends new_name: "".
     const nameInput = screen.getByRole("textbox", { name: "Preset name" });
     fireEvent.change(nameInput, { target: { value: "" } });
     expect(nameInput).toHaveAttribute("aria-invalid", "true");
@@ -1996,12 +1962,10 @@ describe("Model preset image input", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/default/i);
     expect(requestMutationMock).not.toHaveBeenCalled();
 
-    // Discard changes escapes invalid state without trapping the dialog open.
     fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(requestMutationMock).not.toHaveBeenCalled();
 
-    // NAN-861: Switching provider clears model -> shows inline model alert + Discard escape hatch.
     await togglePresetEditor("primary");
     const providerPicker = await screen.findByRole("combobox", { name: /OpenAI/ });
     fireEvent.keyDown(providerPicker, { key: "ArrowDown" });
@@ -2010,7 +1974,6 @@ describe("Model preset image input", () => {
     fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
-    // NAN-861: Out-of-range Temperature & invalid Context window render role="alert" + Discard escape hatch.
     await togglePresetEditor("primary");
     fireEvent.click(screen.getByRole("button", { name: /Advanced options/ }));
     const tempInput = screen.getByLabelText("Temperature");
@@ -2050,7 +2013,6 @@ describe("Model preset image input", () => {
     });
     expect(screen.getByText("Moved backup to position 1 of 2.")).toBeInTheDocument();
 
-    // Dirty preset disables ProviderParameterFields buttons with explicit disabled reason.
     await togglePresetEditor("backup");
     fireEvent.change(screen.getByRole("textbox", { name: "Preset name" }), { target: { value: "backup-renamed" } });
     fireEvent.click(screen.getByRole("button", { name: /Advanced options/ }));

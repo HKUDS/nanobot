@@ -3,11 +3,6 @@ EXTENDS Naturals, FiniteSets
 CONSTANTS NChats, MaxOutages, MaxSwitches, MaxInvalidations
 Chats == 1..NChats
 Readers == {"H", "R"}
-\* At most H and R actively await one key; each attaches to at most one network
-\* object. Thus two live slots are sufficient, not an arbitrary request cutoff.
-\* Released/aborted network identities with no consumers are observationally
-\* merged into late[key]; they may deliver but cannot regain an active wrapper.
-\* Same authenticated client/token, two distinct websocket:<chat> keys.
 Slots == {1,2}
 EmptyNet == [phase |-> 0, shareable |-> FALSE, baseline |-> 0, body |-> 0]
 EmptyConsumer == [phase |-> 0, slot |-> 0, owner |-> 0, epoch |-> 0, body |-> 0]

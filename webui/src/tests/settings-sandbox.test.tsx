@@ -168,7 +168,6 @@ describe("Saved sandbox settings", () => {
     const sandbox = within(screen.getByRole("region", { name: "Command sandbox" }));
     fireEvent.click(sandbox.getByRole("button", { name: "Advanced options" }));
 
-    // 1. Launcher supports Cancel and Enter submit.
     const launcher = sandbox.getByRole("textbox", { name: "Trusted launcher path" });
     fireEvent.change(launcher, { target: { value: "/opt/custom/bwrap" } });
     fireEvent.click(sandbox.getByRole("button", { name: "Cancel" }));
@@ -185,13 +184,11 @@ describe("Saved sandbox settings", () => {
       "settings.runtime_config.update", { values: { "tools.exec.sandbox_launcher": "/opt/custom/bwrap" } }, 20_000,
     ));
 
-    // 2. Invalid Command runtime renders exactly one alert (not duplicated in sandbox status card).
     const timeoutInput = sandbox.getByRole("spinbutton", { name: "Custom runtime (seconds)" });
     fireEvent.change(timeoutInput, { target: { value: "86401" } });
     expect(sandbox.getAllByRole("alert")).toHaveLength(1);
     expect(sandbox.getByRole("alert")).toHaveTextContent("1 to 86,400");
 
-    // 3. Path priority server error renders adjacent to field with valid aria-describedby target (no dangling ID).
     requestMutationMock.mockRejectedValueOnce(new Error("tools.exec.path_prepend: Invalid path"));
     const pathPrepend = sandbox.getByRole("textbox", { name: "PATH priority" });
     fireEvent.change(pathPrepend, { target: { value: "/bad/path" } });
@@ -204,7 +201,6 @@ describe("Saved sandbox settings", () => {
       expect(document.getElementById(id), `missing aria-describedby target #${id}`).not.toBeNull();
     }
 
-    // 4. Disabling Shell tool disables Trusted launcher path input and Save button.
     resetSubtest();
     const disabledShell = payload();
     disabledShell.runtime_config!["tools.exec.enable"] = false;

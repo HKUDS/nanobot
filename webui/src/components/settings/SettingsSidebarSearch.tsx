@@ -113,8 +113,6 @@ export function SettingsSidebarSearch({
     optionRefs.current.get(activeItem.id)?.scrollIntoView?.({ block: "nearest" });
   }, [activeIndex, hasMatches, matches]);
 
-  // Measure the inner list height so the floating popup container smoothly springs
-  // between heights as results narrow or expand during typing.
   useLayoutEffect(() => {
     if (!hasMatches) {
       setListHeight(null);

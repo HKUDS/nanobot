@@ -4,8 +4,6 @@ import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import { cn } from "@/lib/utils";
 import "./PlayPauseIcon.css";
 
-// Two 4-vertex polygons with identical topology so the Play triangle morphs
-// seamlessly into the two Pause bars (and back) with rounded corners.
 const LEFT_PLAY = "M 4.6 3.1 L 8.9 5.56 L 8.9 10.44 L 4.6 12.9 Z";
 const RIGHT_PLAY = "M 8.75 5.47 L 12.9 8.0 L 12.9 8.0 L 8.75 10.53 Z";
 

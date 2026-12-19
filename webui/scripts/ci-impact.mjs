@@ -13,7 +13,6 @@ const RESOLVE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs"
 const INDEX_FILES = ["index.ts", "index.tsx", "index.mts", "index.js", "index.jsx"];
 const IGNORED_DIRS = new Set(["node_modules", "dist", "coverage", "test-results", ".git", "__pycache__"]);
 
-// Global/foundation files whose changes must fail-closed to full WebUI suites.
 const GLOBAL_WEBUI_FILES = new Set([
   "webui/package.json",
   "webui/bun.lock",
@@ -234,7 +233,7 @@ function stringLiteralText(ts, node) {
 function isPureTypeImport(ts, node) {
   if (ts.isImportDeclaration(node)) {
     const clause = node.importClause;
-    if (!clause) return false; // side-effect import: import "./foo.css"
+    if (!clause) return false;
     if (clause.isTypeOnly) return true;
     if (clause.name) return false;
     const bindings = clause.namedBindings;
@@ -269,7 +268,6 @@ function parseCodeDependencies(ts, relPath, sourceText, fileSet, allFiles) {
         addSpec(stringLiteralText(ts, node.moduleSpecifier));
       }
     } else if (ts.isCallExpression(node) && node.arguments.length > 0) {
-      // Dynamic import("...") — skip inside fixture.tsx's switch (handled per-case)
       if (node.expression.kind === ts.SyntaxKind.ImportKeyword && !isFixtureRouter) {
         addSpec(stringLiteralText(ts, node.arguments[0]));
       } else if (ts.isIdentifier(node.expression) && node.expression.text === "require") {
@@ -277,7 +275,6 @@ function parseCodeDependencies(ts, relPath, sourceText, fileSet, allFiles) {
       } else if (ts.isPropertyAccessExpression(node.expression)) {
         const obj = node.expression.expression;
         const prop = node.expression.name.text;
-        // vi.mock / vi.doMock / vi.unmock / vi.importActual / vi.importMock
         if (
           ts.isIdentifier(obj)
           && obj.text === "vi"
@@ -285,7 +282,6 @@ function parseCodeDependencies(ts, relPath, sourceText, fileSet, allFiles) {
         ) {
           addSpec(stringLiteralText(ts, node.arguments[0]));
         }
-        // import.meta.glob(...)
         if (
           prop === "glob"
           && ts.isMetaProperty(obj)
@@ -306,7 +302,6 @@ function parseCodeDependencies(ts, relPath, sourceText, fileSet, allFiles) {
       && node.arguments
       && node.arguments.length >= 2
     ) {
-      // new URL("./pele.worker.ts", import.meta.url)
       addSpec(stringLiteralText(ts, node.arguments[0]));
     }
     ts.forEachChild(node, visit);
@@ -391,7 +386,6 @@ function extractBrowserSpecRoutes(helperTexts, fixtureRouter, fileSet) {
   const combined = helperTexts.join("\n");
   let matchedAnyRoute = false;
 
-  // 1. /browser/fixture.html?case=<name>
   const cases = new Set();
   for (const m of combined.matchAll(/case=([a-z0-9-]+)/g)) {
     cases.add(m[1]);
@@ -403,7 +397,6 @@ function extractBrowserSpecRoutes(helperTexts, fixtureRouter, fileSet) {
       for (const d of mapped) deps.add(d);
       for (const d of fixtureRouter.commonDeps) deps.add(d);
     } else {
-      // Unknown fixture case — fail-closed by attaching full app + all fixtures
       if (fileSet.has("webui/src/main.tsx")) deps.add("webui/src/main.tsx");
       for (const [, dSet] of fixtureRouter.caseDeps) {
         for (const d of dSet) deps.add(d);
@@ -411,7 +404,6 @@ function extractBrowserSpecRoutes(helperTexts, fixtureRouter, fileSet) {
     }
   }
 
-  // 2. /browser/fixture.html without ?case= (uses default case: tall-dialog-fixture)
   if (/\/browser\/fixture\.html(?![?]|`\?case=|\?case=)/.test(combined) || /\/browser\/fixture\.html\?(?!case=)/.test(combined)) {
     matchedAnyRoute = true;
     const defaultDeps = fixtureRouter.caseDeps.get("__default__");
@@ -421,7 +413,6 @@ function extractBrowserSpecRoutes(helperTexts, fixtureRouter, fileSet) {
     for (const d of fixtureRouter.commonDeps) deps.add(d);
   }
 
-  // 3. Dedicated HTML fixtures
   if (combined.includes("context-graph.html")) {
     matchedAnyRoute = true;
     if (fileSet.has("webui/browser/context-graph-fixture.tsx")) deps.add("webui/browser/context-graph-fixture.tsx");
@@ -431,7 +422,6 @@ function extractBrowserSpecRoutes(helperTexts, fixtureRouter, fileSet) {
     if (fileSet.has("webui/browser/overlay-focus-fixture.tsx")) deps.add("webui/browser/overlay-focus-fixture.tsx");
   }
 
-  // 4. /gallery.html#component=<encoded> vs general /gallery.html
   const galleryComponents = [...combined.matchAll(/gallery\.html#component=([^'"`\s&]+)/g)];
   if (galleryComponents.length > 0) {
     matchedAnyRoute = true;
@@ -445,13 +435,11 @@ function extractBrowserSpecRoutes(helperTexts, fixtureRouter, fileSet) {
     if (fileSet.has("webui/src/dev/gallery/main.tsx")) deps.add("webui/src/dev/gallery/main.tsx");
   }
 
-  // 5. Root / hash app navigation (/, /#/..., /?...)
   if (/goto\([^)]*['"`]\/(?!browser\/|gallery\.html)/.test(combined)) {
     matchedAnyRoute = true;
     if (fileSet.has("webui/src/main.tsx")) deps.add("webui/src/main.tsx");
   }
 
-  // Fail-closed: if we couldn't identify any route for a spec, connect it to main app entry
   if (!matchedAnyRoute && fileSet.has("webui/src/main.tsx")) {
     deps.add("webui/src/main.tsx");
   }
@@ -509,17 +497,14 @@ export function buildWebuiGraph(repoRoot) {
     }
   }
 
-  // Startup skeleton CSS files are inlined by webui/vite.config.ts into index.html
   if (fileSet.has("webui/src/main.tsx")) {
     for (const css of STARTUP_SKELETON_CSS) {
       if (fileSet.has(css)) addEdge("webui/src/main.tsx", css);
     }
   }
 
-  // Connect Playwright specs to their fixture cases / HTML entries / app entrypoints
   const fixtureRouter = parseFixtureRouter(ts, repoRoot, fileSet);
   for (const spec of browserSpecs) {
-    // Collect spec text + directly imported browser helper texts
     const helperTexts = [textCache.get(spec) ?? ""];
     for (const dep of forwardDeps.get(spec) ?? []) {
       if (dep.startsWith("webui/browser/") && textCache.has(dep)) {
@@ -592,20 +577,17 @@ export function analyzeWebuiImpact({
     };
   }
 
-  // Fail-closed on global/foundation files
   for (const file of relevant) {
     if (isGlobalWebuiTrigger(file)) {
       return fullResult(`global WebUI foundation file changed: ${file}`);
     }
   }
 
-  // Fail-closed on unmapped files under webui/ or channel webui/
   const seeds = [];
   for (const file of relevant) {
     if (g.fileSet.has(file)) {
       seeds.push(file);
     } else if (!existsSync(path.join(repoRoot, file))) {
-      // Deleted file — we don't know its prior dependents safely without base graph
       return fullResult(`deleted WebUI file requires full suite: ${file}`);
     } else {
       return fullResult(`unmapped WebUI file requires full suite: ${file}`);
@@ -637,7 +619,6 @@ export function analyzeWebuiImpact({
       }
     }
 
-    // Fail-closed: a changed production WebUI source with 0 affected tests must not silently skip CI
     if (isProductionWebuiSource(seed) && seedUnits.size === 0 && seedBrowsers.size === 0) {
       return fullResult(`changed production WebUI file has 0 mapped tests: ${seed}`);
     }

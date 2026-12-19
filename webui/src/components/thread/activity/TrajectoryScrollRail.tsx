@@ -25,12 +25,6 @@ function markerColor(tone: TrajectoryMinimapMarker["tone"]): string {
   return branchCssColor(tone);
 }
 
-/**
- * Graph-native miniature commit rail replacing the OS default scrollbar:
- * - Mirrors the 1.5px git trunk line on the right edge
- * - Plots subtle proportional commit pips (branch colors, edits, errors) across the full trajectory
- * - Shows a sleek draggable viewport capsule indicating the currently visible commit window
- */
 export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
   scrollNode,
   scrollTop,
@@ -133,7 +127,6 @@ export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
       ? Math.min(1, Math.max(0, marker.ratio))
       : (idx + 0.5) / Math.max(1, markers.length);
 
-  // Sample markers gently if extremely long so pips stay airy and legible
   const sampled = markers.length <= 28
     ? markers.map((m, idx) => ({ marker: m, ratio: resolveRatio(m, idx) }))
     : markers
@@ -151,7 +144,6 @@ export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
         dragging && "is-dragging",
       )}
     >
-      {/* 1.5px hairline trunk spine mirroring the git graph */}
       <div
         className="pointer-events-none absolute bottom-1 top-1 left-1/2 w-[1.5px] -translate-x-1/2 rounded-full"
         style={{
@@ -159,7 +151,6 @@ export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
         }}
       />
 
-      {/* Proportional miniature commit pips along the spine */}
       <div className="pointer-events-none absolute inset-x-0 bottom-1.5 top-1.5">
         {sampled.map(({ marker, ratio }) => {
           const pct = ratio * 100;
@@ -185,7 +176,6 @@ export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
         })}
       </div>
 
-      {/* Translucent viewport lens framing the visible commit window along the miniature git rail */}
       <div
         onPointerDown={handleThumbPointerDown}
         onPointerMove={handleThumbPointerMove}

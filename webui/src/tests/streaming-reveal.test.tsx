@@ -83,26 +83,22 @@ describe("streaming reveal algorithms", () => {
   });
 
   it("stabilizes in-progress Markdown code blocks, tables, and half-written markers", () => {
-    // Empty opening fence held; shows as soon as first code characters arrive.
     expect(stabilizeStreamingMarkdown("Intro\n\n```ts", true)).toBe("Intro");
     expect(stabilizeStreamingMarkdown("Intro\n\n```ts\n", true)).toBe("Intro");
     expect(stabilizeStreamingMarkdown("Intro\n\n```ts\nconst x = 1", true)).toBe(
       "Intro\n\n```ts\nconst x = 1",
     );
 
-    // Table held until header and separator rows are complete.
     expect(stabilizeStreamingMarkdown("Summary\n\n| A | B |", true)).toBe("Summary");
     expect(stabilizeStreamingMarkdown("Summary\n\n| A | B |\n| --- | ---", true)).toBe("Summary");
     expect(stabilizeStreamingMarkdown("Summary\n\n| A | B |\n| --- | --- |\n| 1 | 2 |", true)).toBe(
       "Summary\n\n| A | B |\n| --- | --- |\n| 1 | 2 |",
     );
 
-    // Half-written trailing markers hidden without stripping balanced markers.
     expect(stabilizeStreamingMarkdown("Hello **", true)).toBe("Hello ");
     expect(stabilizeStreamingMarkdown("Hello `", true)).toBe("Hello ");
     expect(stabilizeStreamingMarkdown("Hello **bold**", true)).toBe("Hello **bold**");
 
-    // Non-streaming returns untouched.
     expect(stabilizeStreamingMarkdown("Hello **", false)).toBe("Hello **");
   });
 });

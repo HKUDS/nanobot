@@ -77,7 +77,6 @@ function TranscriptionLanguageInput({ value, onChange }: { value: string; onChan
         const valid = !code || /^[a-z]{2,3}$/.test(code);
         setInvalidDraft(valid ? null : text);
         if (valid) setShowError(false);
-        // Keep invalid text in the dialog, not in autosave. Don't save a partial prefix ("zh" in "zh-CN") either.
         const language = valid ? text : beforeEdit.current;
         if (language !== value) onChange(language);
       }}

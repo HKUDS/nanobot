@@ -52,7 +52,6 @@ describe("settings edit completion", () => {
       const option = screen.getByRole("option", { name: "Default" });
       option.focus();
       fireEvent.click(option);
-      // The enclosing Radix focus scope recovers here after the option is removed.
       screen.getByRole("dialog").focus();
       await act(async () => { vi.runOnlyPendingTimers(); });
       expect(effort).toHaveFocus();
@@ -102,7 +101,6 @@ describe("settings edit completion", () => {
   });
 
   it("handles repeated-text edits, unmount flush, pending reverts, focused drafts after discrete saves, and object switches", async () => {
-    // Does not confuse a later edit with an earlier successful draft containing the same text.
     const sameTextPending = deferred<boolean>();
     const sameTextSave = vi.fn().mockResolvedValueOnce(true).mockReturnValueOnce(sameTextPending.promise).mockResolvedValue(true);
     render(<Editor save={sameTextSave} />);
@@ -119,7 +117,6 @@ describe("settings edit completion", () => {
     expect(sameTextSave).toHaveBeenLastCalledWith("a", "selected");
     cleanup();
 
-    // Flushes the focused version on unmount, including after a request already in flight.
     const unmountFirst = deferred<boolean>();
     const unmountSave = vi.fn().mockReturnValueOnce(unmountFirst.promise).mockResolvedValue(true);
     const unmountView = render(<Editor save={unmountSave} />);
@@ -132,7 +129,6 @@ describe("settings edit completion", () => {
     await waitFor(() => expect(unmountSave).toHaveBeenLastCalledWith("a", "unmounted"));
     cleanup();
 
-    // Persists a revert to the old baseline when an earlier save is still pending.
     const revertFirst = deferred<boolean>();
     const revertSave = vi.fn().mockReturnValueOnce(revertFirst.promise).mockResolvedValue(true);
     render(<Editor save={revertSave} />);
@@ -144,7 +140,6 @@ describe("settings edit completion", () => {
     await waitFor(() => expect(revertSave).toHaveBeenLastCalledWith("a", ""));
     cleanup();
 
-    // Does not flush a newer focused text draft when a discrete save finishes.
     const focusedFirst = deferred<boolean>();
     const focusedSave = vi.fn().mockReturnValueOnce(focusedFirst.promise).mockResolvedValue(true);
     render(<Editor save={focusedSave} />);
@@ -158,7 +153,6 @@ describe("settings edit completion", () => {
     await waitFor(() => expect(focusedSave).toHaveBeenLastCalledWith("a", "still typing"));
     cleanup();
 
-    // Retains each source object when blur and an object switch share a turn.
     const switchFirst = deferred<boolean>();
     const switchSave = vi.fn().mockReturnValueOnce(switchFirst.promise).mockResolvedValue(true);
     let edits!: EditCompletion;
@@ -242,7 +236,6 @@ describe("model editor completion boundaries", () => {
     expect(requestMutationMock).toHaveBeenCalledTimes(2);
     await resetSettingsSubtest();
 
-    // Failed context-window save stays visible in the advanced dialog.
     requestMutationMock.mockRejectedValueOnce(new Error("Save failed"));
     renderSettingsView({ initialSection: "models", initialSettings: settingsPayload() });
     fireEvent.click(within(screen.getByTestId("model-call-order-row-primary")).getAllByRole("button")[0]);
@@ -256,7 +249,6 @@ describe("model editor completion boundaries", () => {
     expect(context).toHaveValue("500k");
     await resetSettingsSubtest();
 
-    // Unchanged reasoning selection does not complete subsequent typing.
     renderSettingsView({ initialSection: "models", initialSettings: settingsPayload() });
     fireEvent.click(within(screen.getByTestId("model-call-order-row-primary")).getAllByRole("button")[0]);
     const effort = screen.getByRole("combobox", { name: "Reasoning effort" });
@@ -274,7 +266,6 @@ describe("model editor completion boundaries", () => {
   });
 
   it("queues overlapping model renames and flushes/guards runtime config edits on exit", async () => {
-    // Queues a rename back to its original name using the latest catalog.
     const revertPayload = settingsPayload();
     const revertFirst = deferred<ReturnType<typeof settingsPayload>>();
     requestMutationMock.mockReturnValueOnce(revertFirst.promise).mockResolvedValueOnce(revertPayload);
@@ -301,7 +292,6 @@ describe("model editor completion boundaries", () => {
     expect(requestMutationMock).toHaveBeenCalledTimes(2);
     await resetSettingsSubtest();
 
-    // Preserves and queues a later rename while the previous rename response is pending.
     const nextPayload = settingsPayload();
     const nextFirst = deferred<ReturnType<typeof settingsPayload>>();
     requestMutationMock.mockReturnValueOnce(nextFirst.promise).mockImplementationOnce(async (_action, args) => ({
@@ -331,7 +321,6 @@ describe("model editor completion boundaries", () => {
     expect(screen.getByTestId("model-call-order-row-Latest")).toBeInTheDocument();
     await resetSettingsSubtest();
 
-    // Flushes debounced runtime config edits and intercepts unsaved manual edits through the exit guard.
     const base = settingsPayload();
     const runtimePayload = {
       ...base,

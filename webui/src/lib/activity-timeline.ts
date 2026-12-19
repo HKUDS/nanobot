@@ -1,12 +1,9 @@
 import type { UIMessage } from "@/lib/types";
 
-/** A turn is projected into ordered answer messages and collapsible activity
- * runs. Folding changes presentation only; it never changes semantic order. */
 export type TurnUnit =
   | {
       type: "activity";
       messages: UIMessage[];
-      /** Number of raw UI messages represented by this display unit. */
       sourceMessageCount: number;
       turnLatencyMs?: number;
       startedAtMs?: number;
@@ -14,9 +11,7 @@ export type TurnUnit =
   | {
       type: "message";
       message: UIMessage;
-      /** Projected message ids sharing this bubble when answer slices were folded. */
       answerIds?: string[];
-      /** Number of raw UI messages represented by this display unit. */
       sourceMessageCount: number;
     };
 
@@ -35,20 +30,16 @@ function isAgentActivityMember(message: UIMessage): boolean {
   return isReasoningOnlyAssistant(message) || message.kind === "trace" || message.activityKind === "model";
 }
 
-/** Empty transport rows do not split an activity run at the history window boundary. */
 export function isActivityWindowMember(message: UIMessage): boolean {
   return isAgentActivityMember(message) || isDisplayNoop(message);
 }
 
-/** Count transport rows before the first displayable row in a history window. */
 export function leadingDisplayNoopCount(messages: UIMessage[]): number {
   const first = messages.findIndex((message) => !isDisplayNoop(message));
   return first < 0 ? messages.length : first;
 }
 
 function isPendingActivityMember(message: UIMessage): boolean {
-  // An empty streamed answer can still indicate an unfinished turn on replay,
-  // without representing a reasoning step in the visible timeline.
   return isAgentActivityMember(message) || (!!message.isStreaming && isDisplayNoop(message));
 }
 
@@ -59,8 +50,6 @@ export function hasPendingAgentActivity(messages: UIMessage[]): boolean {
 
   const lastTurnId = last.turnId;
   const previous = messages.at(-2);
-  // A trace without a visible answer is an unfinished turn on replay. Once a
-  // final assistant answer exists after it, the activity is simply history.
   return !previous
     || previous.role !== "assistant"
     || isPendingActivityMember(previous)
@@ -77,15 +66,6 @@ const TIMELINE_CACHE_LIMIT = 4;
 const timelineCache: TimelineCacheEntry[] = [];
 const singleAnswerCache = new WeakMap<UIMessage, UIMessage>();
 
-/** Project gateway rows without changing their causal order.
- *
- * Messages use their first contributing sequence (legacy rows use ``turnSeq``)
- * when every row provides one, and stable arrival order otherwise. Only contiguous rows of the same
- * display class are combined: activity rows share a collapsible surface, and
- * adjacent answer slices share an answer bubble. A visible answer is always a
- * hard boundary between activity surfaces; empty transport frames have no
- * display semantics and therefore create no boundary, even during streaming.
- */
 export function normalizeActivityTimeline(
   messages: UIMessage[],
 ): TurnUnit[] {
@@ -152,9 +132,6 @@ export function normalizeActivityTimeline(
       leadingNoopSourceMessageCount = 0;
       const previous = units.at(-1);
       if (previous?.type === "activity" && projected[0].type === "activity") {
-        // Merge directly adjacent activity runs across turn boundaries (e.g.
-        // interrupted + continued turns without an intermediate prompt/reply)
-        // so the UI never stacks two adjacent activity shells.
         units[units.length - 1] = {
           type: "activity",
           messages: [...previous.messages, ...projected[0].messages],
@@ -167,9 +144,6 @@ export function normalizeActivityTimeline(
         units.push(...projected);
       }
     } else if (units.length) {
-      // A turn containing only transport placeholders has no display surface.
-      // Keep its source count on the preceding prompt so
-      // persisted fork-boundary offsets still map to a visible unit.
       const lastIndex = units.length - 1;
       const last = units[lastIndex];
       units[lastIndex] = {
@@ -312,8 +286,6 @@ function projectOrderedTurn(
     }
     if (isAssistantAnswer(message)) {
       if (message.reasoning?.trim() || message.reasoningStreaming) {
-        // This raw message contributes one answer source plus a synthetic
-        // reasoning row, so count it only on the answer unit.
         appendActivity(reasoningOnlyMessageFromAnswer(message), 0);
       }
       flushActivity();
@@ -346,8 +318,6 @@ function projectOrderedTurn(
   return units;
 }
 
-/** File rows span activity surfaces; answers, non-file traces and source counts
- * stay in sequence. Never mutate cached transcript messages or their arrays. */
 function anchorTurnFileEdits(messages: UIMessage[]): (UIMessage | null)[] {
   const anchors = new Map<string, number>();
   const editsByIndex = new Map<number, NonNullable<UIMessage["fileEdits"]>>();
@@ -374,8 +344,6 @@ function anchorTurnFileEdits(messages: UIMessage[]): (UIMessage | null)[] {
   });
 }
 
-/** A transport placeholder carries ordering/accounting metadata but no
- * user-visible semantics, so it cannot define a display boundary. */
 function isDisplayNoop(message: UIMessage): boolean {
   return (
     message.role === "assistant"

@@ -11,7 +11,6 @@ const makeFrame = (id = "host-a"): HostFrame => ({
 const rect = { left: 60, top: 600, width: 120, height: 32 };
 function addFrame() {
   const node = document.createElement("iframe");
-  // A detached frame avoids loading a page in the unit-test environment.
   Object.defineProperty(node, "contentWindow", { value: { postMessage: vi.fn() } });
   vi.spyOn(node, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 20, 800, 800));
   return node;

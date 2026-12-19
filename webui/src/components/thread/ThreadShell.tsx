@@ -328,7 +328,6 @@ function ThreadShellContent({
   }, [hasAppMentions, requestMentionCatalogs]);
   const { composerContextUsage, composerRoundUsage, contextGraphSnapshots, hasHistory } = useThreadUsage(stream);
   const currentGoalState = session && messagesReady ? goalState : undefined;
-  // Recovery decisions gate queued input, not the ledger-owned run state.
   const recoveryNeedsDecision = !channelSession && (recoveryState?.status === "awaiting_user"
     || recoveryState?.status === "failed");
   const submittedViewportTurnId = submittedViewportTurn?.chatId === chatId
@@ -365,7 +364,6 @@ function ThreadShellContent({
   }, [booting, cancelOpeningMessage, heroScrollToTopSignal, session]);
   const availableSlashCommands = useThreadSlashCommands(temporary, channelSession);
 
-  // Keep the preview out of history and the run ledger until the gateway assigns its chat.
   const opening = !session && !openingHistoryKey && openingMessage?.draftKey === draftKey;
   const landingChat = !!chatId && chatId === landingChatId;
   const firstPrompt = opening || landingChat ? openingMessage?.prompt : undefined;
@@ -373,7 +371,6 @@ function ThreadShellContent({
   const initialHistoryFailed = Boolean((session || openingHistoryKey) && historyError && viewportMessages.length === 0 && !initialHistoryLoading);
   const showHeroComposer = viewportMessages.length === 0 && !initialHistoryLoading && !initialHistoryFailed;
   const composerVariant = showHeroComposer ? emptyComposerVariant : "thread";
-  // Hide the picker through the first-send handoff, before the saved session row arrives.
   const projectLocked = !session ? booting : session.projectLocked !== false
     || pendingFirstTargetChatId === chatId || pendingFirstMessage?.chatId === chatId
     || (messagesReady && messages.some(row => row.role === "user" && row.deliveryStatus !== "failed"));
@@ -644,8 +641,6 @@ function ThreadShellContent({
     return resolved ? { ...resolved, navigable: resolved.navigable && Boolean(onSelectSession) } : null;
   }, [onSelectSession, session, sessions]);
 
-  // Fetch the viewport in parallel with history, but don't replace a live
-  // loading skeleton with a second copy when the code arrives first.
   const waitingForHistory = initialHistoryLoading && viewportMessages.length === 0;
   const [coldStart, setColdStart] = useState(waitingForHistory);
   if (coldStart && !waitingForHistory) setColdStart(false);

@@ -14,7 +14,6 @@ function parseWebLink(value: string): URL | null {
 
 export function WebLink({ href = "", children, target, rel, ...props }: ComponentPropsWithoutRef<"a">) {
   const url = parseWebLink(href);
-  // Keep the renderer's relative media/document and mail links unchanged.
   const relative = !/^[a-z][a-z\d+.-]*:/i.test(href)
     && !href.includes("\\") && !Array.from(href).some((char) => char.charCodeAt(0) < 32);
   const inPageOrExternalScheme = /^(mailto:|tel:|#)/i.test(href);

@@ -12,7 +12,6 @@ describe("ThreadShell", () => {
   beforeEach(setupThreadShell);
 
   it("shows legacy and live context usage, clears on compaction, closes on new chat, and restores only with newer usage", async () => {
-    // Legacy history usage and compaction clearing.
     {
       const client = makeClient();
       vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
@@ -68,7 +67,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Closes the context sidebar when starting a new conversation.
     {
       const client = makeClient();
       const envelope = { chat_id: "live-usage", turn_id: "live-turn" };
@@ -108,7 +106,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Updates composer usage from active model snapshots without changing the body.
     {
       const client = makeClient();
       const envelope = { chat_id: "live-usage", turn_id: "live-turn" };
@@ -176,7 +173,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Restores context after compaction only with newer usage.
     for (const newReply of [false, true]) {
       const client = makeClient();
       const messages: UIMessage[] = [

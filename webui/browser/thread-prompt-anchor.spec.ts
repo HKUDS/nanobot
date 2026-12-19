@@ -73,7 +73,6 @@ test("anchors submitted prompt smoothly at the top inset on send and with reduce
       await openThread(page, true, false, {
         shortHistory: true,
         beforeSend: async () => {
-          // Control animation time rather than requiring a minimum CI runner frame rate.
           await page.clock.pauseAt(new Date("2026-01-01T00:01:00Z"));
           await page.evaluate(() => {
             const samples: number[] = [];
@@ -144,7 +143,6 @@ test("anchors submitted prompts without following streamed text across widths an
         await expect.poll(anchoredInset).toBe(width === 390 ? 48 : desktopPromptInset);
         if (width === 1440 && withHistory) {
           const beforeResize = await viewport.evaluate((node) => node.scrollTop);
-          // A taller window must not move the prompt before the transcript rewraps.
           await page.setViewportSize({ width, height: 1000 });
           await expect.poll(anchoredInset).toBe(desktopPromptInset);
           expect(await viewport.evaluate((node) => node.scrollTop)).toBe(beforeResize);
@@ -244,7 +242,6 @@ test("keeps prompt anchored through immediate completion/lazy layout and clears 
       await expect(page.getByText("My anchored question", { exact: true })).toHaveCount(1);
       await expect(viewport).toContainText("Output while away.");
       await expect.poll(() => viewport.evaluate((node) => node.clientHeight)).toBeLessThan(800);
-      // The composer footer also transitions on return and changes the scrollport's height.
       await expect.poll(() => page.locator(".thread-layout").evaluate((node) =>
         node.getAnimations({ subtree: true }).some((animation) => animation instanceof CSSTransition && animation.playState === "running"),
       )).toBe(false);
@@ -277,7 +274,6 @@ test("can scroll the latest prompt back to its send position after reopening a s
   await expect(prompt).toHaveCount(0);
   await switchTopic.click();
   await expect(prompt).toHaveCount(1);
-  // Reopening still lands at the answer; only a fresh send auto-aligns the question.
   await expect.poll(offset).toBeGreaterThan(inset + 100);
   await viewport.hover();
   await page.mouse.wheel(0, -600);
@@ -436,7 +432,6 @@ test("keeps anchored prompts reachable around the floating chat topbar as its co
       });
       const clearOfControls = { capsuleOverlaps: true, belowBar: true, topHitInsideBubble: true };
       if (!hasTouch) {
-        // The long title still reaches into the column, but only appears on hover while pinned.
         const detail = page.locator(".session-crumb-detail");
         await expect(detail).toHaveCSS("opacity", "0");
         await expect.poll(promptInset).toBe(desktopPromptInset);

@@ -70,12 +70,10 @@ describe("channel UI contributions", () => {
     try {
       const config = loadConfig(resolve(process.cwd(), "tailwind.config.js"));
       assert(Array.isArray(config.content));
-      // Keep production channel globs and exclusions without rebuilding unrelated app/test CSS.
       const content = config.content.filter((entry) => typeof entry === "string"
         && (entry.includes("../nanobot/channels/") || entry.startsWith("!")));
       const result = await postcss([tailwindcss({ ...config, content })]).process("@tailwind utilities;", { from: undefined });
 
-      // Linear's connecting indicator uses a channel-only arbitrary color.
       let backgroundColor: string | undefined;
       result.root.walkRules(".bg-\\[\\#5E6AD2\\]", (rule) => {
         rule.walkDecls("background-color", (declaration) => {

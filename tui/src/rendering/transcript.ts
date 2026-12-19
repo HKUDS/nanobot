@@ -59,7 +59,6 @@ interface Activity {
   expanded: boolean
 }
 
-// Only live updates need the raw tool payloads. Scrollback expands from lines.
 interface ActivityBuilder {
   activity: Activity
   keys: Map<string, number>
@@ -73,10 +72,6 @@ interface ActivityPreviewItem {
 }
 
 const ACTIVITY_PREVIEW_LINES = 4
-// OpenTUI renders at 30 FPS. Re-parsing the entire Markdown buffer for every
-// provider token turns long answers into quadratic work without producing any
-// additional visible frames. Paint the first token immediately, then coalesce
-// subsequent deltas to the renderer cadence.
 const STREAM_FLUSH_MS = 32
 const CODE_RAIL_INDENT = 2
 
@@ -109,8 +104,6 @@ function projectUserMessage(media: readonly UserMessageMedia[]): UserMessageProj
   const imageNames: Array<string | undefined> = []
   const attachmentNames: string[] = []
   for (const item of media) {
-    // Outbound TUI media has no explicit kind because this path currently only
-    // sends clipboard images. Gateway and history media carry the kind.
     if (item.kind === undefined || item.kind === "image") imageNames.push(item.name)
     else if (item.name) attachmentNames.push(item.name)
   }
@@ -220,9 +213,6 @@ export class Transcript {
         ? parseColor(theme.userBackground)
         : RGBA.defaultBackground()
     }
-    // Markdown may still be rendering this frame. Release the prior native
-    // style only after the renderer reaches idle, matching OpenCode's retained
-    // theme lifecycle and avoiding both leaks and use-after-free transitions.
     void this.renderer.idle().catch(() => {}).finally(() => previousSyntax.destroy())
   }
 
@@ -346,7 +336,6 @@ export class Transcript {
   }
 
   selectEditable(direction: "latest" | -1 | 1): EditablePrompt | null {
-    // Render order includes prepended pages; insertion order does not.
     const choices = this.root.getChildren().flatMap((row) => {
       const item = this.userRows.get(row as BoxRenderable)
       return item?.editSourceId ? [{ row, item, sourceId: item.editSourceId }] : []
@@ -385,7 +374,6 @@ export class Transcript {
   }
 
   deliveryFailure(content: string): void {
-    // This notice can arrive mid-stream. Leave the current answer and activity row open.
     this.noteOutput()
     this.writeRole("×", content, "error")
   }
@@ -400,7 +388,6 @@ export class Transcript {
 
   compaction(compaction: ContextCompaction, index?: number): boolean {
     let entry = this.compactions.get(compaction.id)
-    // Hydration can replay a terminal state before an already queued start event.
     if (!acceptsCompactionPhase(entry?.phase, compaction.phase)) return false
     const added = !entry
     if (index === undefined) {
@@ -447,8 +434,6 @@ export class Transcript {
     this.flushStream()
     if (this.live) {
       const content = fallback || this.live.content
-      // Finalize the retained Markdown node in place. This preserves scroll
-      // anchors and avoids the one-frame jump caused by replacing the row.
       this.live.markdown.content = renderLatexAsUnicode(content)
       this.live.markdown.streaming = false
       const state = this.diagramStates.get(this.live.markdown)

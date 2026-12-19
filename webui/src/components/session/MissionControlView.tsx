@@ -172,8 +172,6 @@ export function MissionControlView({
     }
   }, [loading, projectFilter, selectedProject, onScopeChange]);
 
-  // Live items (recovery + running) get the quiet top grid ONLY in "All projects" view.
-  // They are excluded from the project list below so NO session ever renders twice!
   const liveNowItems = useMemo(() => {
     if (scope !== "all") return [];
     return [...intelligence.recovery, ...intelligence.running];
@@ -302,8 +300,6 @@ export function MissionControlView({
     }
   }, [scope, tab]);
 
-  // Smooth wheel handoff: lift Hero composer + glass panel to dock first, then scroll rows inside;
-  // reverse smoothly back to Hero vertical center.
   useEffect(() => {
     const panel = panelRef.current;
     const inner = innerScrollRef.current;
@@ -392,7 +388,6 @@ export function MissionControlView({
         }
         return;
       }
-      // Native controls (including Hero composer textarea and other buttons) retain their own key behavior.
       const isPassiveSurface =
         target === document.body
         || target === root
@@ -574,7 +569,6 @@ export function MissionControlView({
     groupFeedbackTimersRef.current = [];
   }, []);
 
-  // Detect newly created groups so their row animates in smoothly.
   useEffect(() => {
     const nextKeys = new Set(intelligence.workbenchGroups.map((group) => group.tabKey));
     const prevKeys = prevGroupKeysRef.current;
@@ -703,7 +697,6 @@ export function MissionControlView({
         data-testid="mission-control-glass-panel"
         className="thread-composer-surface liquid-glass-surface relative flex max-h-[var(--hero-below-max-height,calc(100dvh-14rem))] w-full flex-col overflow-clip rounded-prominent px-6 pb-6 pt-4 sm:px-7 sm:pb-7 sm:pt-5"
       >
-        {/* Single Quiet Navigation Row: Full-width Projects + compact overflow menu */}
         <header
           className={cn(
             "flex shrink-0 items-end justify-between gap-2 border-b border-foreground/[0.08] bg-transparent pt-1 dark:border-white/[0.08]",
@@ -840,7 +833,6 @@ export function MissionControlView({
           <Scrollbar />
           {tab === "open" ? (
           <div key="tab-open" className={cn("zen-tab-enter flex flex-col gap-7 sm:gap-8", hasSelection && "pb-16")}>
-            {/* Running / Waiting — same serene flat editorial list as projects */}
             {liveNowItems.length > 0 ? (
               <section aria-label={t("missionControl.liveSessions")} className="space-y-1">
                 <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-foreground/[0.08] pb-1.5 dark:border-white/[0.08]">
@@ -852,7 +844,6 @@ export function MissionControlView({
               </section>
             ) : null}
 
-            {/* Split Workspace Groups — same serene flat editorial list as projects (desktop only) */}
             {filteredWorkbenchGroups.length > 0 ? (
               <section aria-label={t("missionControl.groups")} className="hidden space-y-1 md:block">
                 <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-foreground/[0.08] pb-1.5 dark:border-white/[0.08]">
@@ -877,7 +868,6 @@ export function MissionControlView({
               </section>
             ) : null}
 
-            {/* Temporary Chats (ephemeral, unpersisted) */}
             {showTemporary ? (
               <section
                 aria-label={t("temporaryChat.sectionTitle")}
@@ -930,7 +920,6 @@ export function MissionControlView({
               </section>
             ) : null}
 
-            {/* Borderless Single-Line Project Lists (Zero duplication with Live tiles above!) */}
             {empty && loading ? (
               <SkeletonStatus label={t("chat.loading")} className="w-full">
                 <OverviewRowsSkeleton />
@@ -967,7 +956,6 @@ export function MissionControlView({
             )}
           </div>
         ) : (
-          /* Serene Done View */
           <section key="tab-done" className="zen-tab-enter space-y-5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -1071,7 +1059,6 @@ export function MissionControlView({
         </div>
       </div>
 
-      {/* Floating Concentric Pill Bar for Batch Selection */}
       {tab === "open" && hasSelection ? (
         <div className="pointer-events-none fixed inset-x-0 bottom-6 z-30 flex justify-center px-4">
           <m.div
@@ -1204,7 +1191,6 @@ export function MissionControlView({
   );
 }
 
-/** Flat editorial single-line row for split workspace groups, aligned 1:1 with project rows. */
 function GroupSessionRow({
   group,
   isNewlyCreated,
@@ -1348,7 +1334,6 @@ function ProjectSection({
 
   return (
     <section aria-label={project.name} className="group/section space-y-1">
-      {/* Whisper-quiet Project Header (omitted when filtered to a single project tab to avoid repeating the active tab name) */}
       {!isFilteredProject ? (
       <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-foreground/[0.08] pb-1.5 dark:border-white/[0.08]">
         <div className="flex min-w-0 items-center gap-2">
@@ -1508,7 +1493,6 @@ function SessionRows({
                   isRecentlyGrouped && "zen-row-grouped",
                 )}
               >
-                {/* Left slot: 16px box aligns SessionStatusDot and selection circle on the exact same optical axis */}
                 <div className="relative flex h-4 w-4 shrink-0 items-center justify-center">
                   {showStatus ? (
                     <span className="pointer-events-none absolute inset-0 inline-flex items-center justify-center transition-[opacity,transform] duration-150 motion-reduce:transition-none group-hover:opacity-0 motion-safe:group-hover:scale-75 group-focus-within:opacity-0 group-focus-within:transition-none">
@@ -1522,7 +1506,6 @@ function SessionRows({
                   </div>
                 </div>
 
-                {/* Single Clean Title Line */}
                 <div className="flex h-full min-w-0 flex-1 items-center">
                   {isRenaming ? (
                     <SidebarTopicRename
@@ -1561,7 +1544,6 @@ function SessionRows({
                   )}
                 </div>
 
-                {/* Right: Quiet time -> smooth hover actions (Archive, Pin, overflow) */}
                 {!isRenaming ? (
                   <div className="flex h-7 shrink-0 items-center gap-1 media-hover:grid media-hover:justify-items-end">
                     <span className="text-[12px] tabular-nums text-muted-foreground/50 media-hover:pointer-events-none media-hover:col-start-1 media-hover:row-start-1 transition-opacity duration-150 media-hover:group-hover:opacity-0 media-hover:group-focus-within:opacity-0 media-hover:group-has-[[data-state=open]]:opacity-0">
@@ -1578,7 +1560,6 @@ function SessionRows({
                     </span>
 
                     <div className="flex items-center gap-0.5 transition-opacity duration-150 media-hover:pointer-events-none media-hover:col-start-1 media-hover:row-start-1 media-hover:opacity-0 media-hover:group-hover:pointer-events-auto media-hover:group-hover:opacity-100 media-hover:group-focus-within:pointer-events-auto media-hover:group-focus-within:opacity-100 media-hover:group-has-[[data-state=open]]:pointer-events-auto media-hover:group-has-[[data-state=open]]:opacity-100">
-                      {/* The following shortcuts duplicate items in the keyboard-accessible row menu. */}
                       {canHover && <>
                         {canArchive ? (
                           <HoverHint content={t("chat.archive")} side="top">
