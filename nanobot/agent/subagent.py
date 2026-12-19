@@ -326,7 +326,7 @@ class SubagentService:
         try:
             return await asyncio.shield(entry.runner_task)
         except asyncio.CancelledError:
-            await self._cancel_entry(entry, suppress_notice=True)
+            await self._cancel_entry(entry)
             raise
 
     async def _start(
@@ -733,7 +733,6 @@ class SubagentService:
         self,
         entry: _ActiveChild,
         *,
-        suppress_notice: bool = False,
         force: bool = False,
     ) -> bool:
         if not force:
@@ -743,7 +742,7 @@ class SubagentService:
             if header is not None and self.sessions.types.public_history(header.metadata):
                 # Already promoted to foreground chat: parent never cancels it.
                 return False
-        entry.suppress_notice |= suppress_notice
+        entry.suppress_notice = True
         entry.cancelled = True
         if entry.dispatched:
             await self._cancel_session(entry.session_key)
@@ -766,7 +765,7 @@ class SubagentService:
 
         entry = self._active.get(task_id)
         if entry is not None:
-            await self._cancel_entry(entry, suppress_notice=True)
+            await self._cancel_entry(entry)
         else:
             await self._cancel_session(key)
             record = self._project_record(key, header.metadata, expected_parent=owner)
@@ -786,7 +785,6 @@ class SubagentService:
         self,
         entries: list[_ActiveChild],
         *,
-        suppress_notice: bool = False,
         force: bool = False,
     ) -> int:
         # Cancel queued (not yet dispatched) children first so freeing run slots on running
@@ -799,7 +797,7 @@ class SubagentService:
         for start in range(0, len(ordered), self.CANCEL_BATCH_SIZE):
             batch = ordered[start:start + self.CANCEL_BATCH_SIZE]
             results = await asyncio.gather(*(
-                self._cancel_entry(entry, suppress_notice=suppress_notice, force=force)
+                self._cancel_entry(entry, force=force)
                 for entry in batch
             ))
             cancelled += sum(1 for item in results if item)
@@ -812,7 +810,7 @@ class SubagentService:
             return 0
         self._cancelling_parents[parent_key] = self._cancelling_parents.get(parent_key, 0) + 1
         try:
-            return await self._cancel_entries(entries, suppress_notice=True)
+            return await self._cancel_entries(entries)
         finally:
             remaining = self._cancelling_parents.get(parent_key, 1) - 1
             if remaining <= 0:
@@ -930,7 +928,7 @@ class SubagentService:
         entries = list(self._active.values())
         if not entries:
             return
-        await self._cancel_entries(entries, suppress_notice=True, force=True)
+        await self._cancel_entries(entries, force=True)
 
     def get_running_count_by_parent(self, parent_key: str) -> int:
         return sum(

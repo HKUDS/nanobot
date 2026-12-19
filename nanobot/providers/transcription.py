@@ -163,7 +163,6 @@ async def _request_json_with_retry(
             )
             return None
         return cast(dict[str, Any], payload)
-    return None
 
 
 async def _post_transcription_with_retry(

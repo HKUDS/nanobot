@@ -31,7 +31,6 @@ class ShellOutputFilter:
                     self._state = "csi"
                 elif self._state == "escape" and char in "]PX^_":
                     self._state = "osc" if char == "]" else "string"
-                    self._string_escape = False
                 elif " " <= char <= "/":
                     self._state = "intermediate"
                 else:
