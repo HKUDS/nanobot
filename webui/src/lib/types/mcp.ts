@@ -27,26 +27,6 @@ export interface AgentPluginWebUIViewInfo {
   id: string;
   title: string;
   authorized: boolean;
-  runtime_declared: boolean;
-  runtime_ready?: boolean;
-}
-
-export interface PluginWebUICatalogEntry {
-  plugin: string;
-  display_name: string;
-  description: string;
-  version: string;
-  logo_url?: string | null;
-  brand_color?: string | null;
-  fingerprint: string;
-  authorized: boolean;
-  fingerprint_changed: boolean;
-  runtime_ready: boolean;
-  views: AgentPluginWebUIViewInfo[];
-}
-
-export interface PluginWebUICatalogPayload {
-  plugins: PluginWebUICatalogEntry[];
 }
 
 export interface PluginWebUIDocumentPayload {
@@ -59,8 +39,6 @@ export interface PluginWebUIDocumentPayload {
   fingerprint: string;
   authorization_epoch: string;
   html: string;
-  runtime_declared: boolean;
-  runtime_ready: boolean;
 }
 
 export interface PluginWebUIAuthorizeResult {
@@ -88,7 +66,7 @@ export type PluginJobStatus =
 export interface PluginJobSessionOption {
   key: string;
   title: string;
-  workspace_label?: string;
+  workspace_label: string;
 }
 
 export interface PluginJobRecord {
@@ -109,10 +87,7 @@ export interface PluginJobRecord {
   run_at: number | null;
   completed_at: number | null;
   workspace_label: string;
-  effective_workspace_label?: string;
-  allowed_tools?: string[];
-  capability_mode?: "workspace_readonly" | "reasoning_only";
-  destination_label: string;
+  allowed_tools: string[];
   target_session_key: string | null;
   target_session_title: string | null;
   result: string | null;

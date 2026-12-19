@@ -268,12 +268,14 @@ def _assemble_runtime_extensions(
     agent: AgentLoop,
     *,
     sessions: SessionManager,
+    job_service: PluginJobService | None = None,
 ) -> RuntimeExtensionManager:
     """Create and bind host-authorized runtime extensions; no-op when none enabled."""
     extensions = RuntimeExtensionManager.from_config(
         config,
         sessions=sessions,
         tools=agent.tools,
+        job_service=job_service,
     )
     extensions.bind(agent)
     return extensions
@@ -571,11 +573,6 @@ def _run_claimed_gateway(
         recovery_admission=recovery,
         builtin_assembly=install_goal,
     )
-    runtime_extensions = _assemble_runtime_extensions(
-        config,
-        agent,
-        sessions=session_manager,
-    )
     plugin_jobs = PluginJobService(
         workspace=config.workspace_path,
         sessions=session_manager,
@@ -584,7 +581,12 @@ def _run_claimed_gateway(
         registered_tool_names=lambda: frozenset(agent.tools.tool_names),
         default_restrict_to_workspace=config.tools.restrict_to_workspace,
     )
-    runtime_extensions.set_job_service(plugin_jobs)
+    runtime_extensions = _assemble_runtime_extensions(
+        config,
+        agent,
+        sessions=session_manager,
+        job_service=plugin_jobs,
+    )
 
     webui_turn_coordinator = WebuiTurnCoordinator(
         bus=bus,

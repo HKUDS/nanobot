@@ -44,12 +44,12 @@ A plugin may ship **pure UI** (only `webui`, starting zero processes), a **runti
 
 ### Manifest Rules
 
-- `webui.protocolVersion`: must be `1`.
+- `webui.protocolVersion`: required explicit integer `1` (missing, non-integer, or alternate keys are rejected).
 - `webui.contributes.views`: `1..8` views per plugin.
   - `id`: unique within the plugin, matching `^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$`.
   - `title`: `1..80` printable characters shown in host chrome.
   - `path`: package-relative `./...html` file (`<= 512 KiB`, UTF-8, contained inside the plugin root; inline CSS, JS, and `data:` images/fonts only).
-- `runtime.protocolVersion`: must be `1`.
+- `runtime.protocolVersion`: required explicit integer `1` (missing, non-integer, or alternate keys are rejected).
 - `runtime.command`: bare executable name on `PATH` or `./...` executable inside the plugin root (never invoked through a shell).
 - `runtime.capabilities`:
   - Action capabilities (at least one required for a runtime worker): `"context.provide"`, `"event.notify"`, `"tool.call"`, `"webui.request"`, `"job.propose"`.

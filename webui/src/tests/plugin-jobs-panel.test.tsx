@@ -28,10 +28,7 @@ function makeJob(overrides: Partial<PluginJobRecord> = {}): PluginJobRecord {
     run_at: null,
     completed_at: null,
     workspace_label: "workspace-demo",
-    effective_workspace_label: "workspace-demo",
     allowed_tools: ["list_dir", "read_file"],
-    capability_mode: "workspace_readonly",
-    destination_label: "Host workspace (read-only)",
     target_session_key: null,
     target_session_title: null,
     result: null,
@@ -167,7 +164,6 @@ describe("PluginJobsPanel", () => {
       job_id: "job_222222222222222222222222",
       title: "Tampered request",
       allowed_tools: [],
-      capability_mode: "reasoning_only",
       policy_valid: false,
       policy_reason: "Package files changed.",
     });

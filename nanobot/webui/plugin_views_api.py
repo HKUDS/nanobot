@@ -17,9 +17,7 @@ from websockets.http11 import Response
 from nanobot.agent.plugins import (
     PluginWebUIViewError,
     VerifiedPluginWebUIDocument,
-    discover_agent_plugins,
     load_authorized_agent_plugin_webui_document,
-    plugin_webui_view_state,
     update_agent_plugin_webui_authorization,
 )
 from nanobot.config.loader import load_config, save_config
@@ -39,7 +37,6 @@ if TYPE_CHECKING:
     from nanobot.webui.gateway_tokens import GatewayTokenStore
     from nanobot.webui.settings_services import WebUISettingsServices
 
-PLUGIN_VIEWS_LIST_PATH = "/api/webui/plugin-views"
 PLUGIN_VIEW_DOCUMENT_RE = re.compile(
     r"^/api/webui/plugin-views/([a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?)/([a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?)$"
 )
@@ -56,13 +53,6 @@ _SAFE_JSON_HEADERS: list[tuple[str, str]] = [
 
 class PluginWebUIRuntimeDispatcher(Protocol):
     """Narrow runtime-extension capability consumed by the WebUI plugin page service."""
-
-    def has_webui_worker(
-        self,
-        plugin_name: str,
-        *,
-        expected_fingerprint: str | None = None,
-    ) -> bool: ...
 
     def webui_worker_identity(
         self,
@@ -102,24 +92,6 @@ class WebUIPluginViewsService:
         self._ws_config = ws_config
         self._runtime_extensions = runtime_extensions
 
-    def _runtime_ready(self, cfg: Config, plugin_name: str, fingerprint: str) -> bool:
-        runtime_auth = cfg.plugins.runtime.get(plugin_name)
-        if (
-            runtime_auth is None
-            or not runtime_auth.enabled
-            or runtime_auth.fingerprint.strip().lower() != fingerprint
-            or "webui.request" not in runtime_auth.capabilities
-        ):
-            return False
-        return bool(
-            fingerprint
-            and self._runtime_extensions is not None
-            and self._runtime_extensions.has_webui_worker(
-                plugin_name,
-                expected_fingerprint=fingerprint,
-            )
-        )
-
     def _authorization_epoch(
         self,
         cfg: Config,
@@ -154,40 +126,6 @@ class WebUIPluginViewsService:
         ).encode("utf-8")
         return sha256(material).hexdigest()[:32]
 
-    def _catalog_sync(self) -> dict[str, Any]:
-        cfg = self._settings.config.load()
-        plugins_out: list[dict[str, Any]] = []
-        for plugin in discover_agent_plugins(cfg.workspace_path):
-            if plugin.webui is None or not plugin.webui.views:
-                continue
-            state = plugin_webui_view_state(plugin, cfg.plugins.webui)
-            fingerprint = str(state["fingerprint"])
-            ready = self._runtime_ready(cfg, plugin.name, fingerprint)
-            views = [
-                {
-                    **view,
-                    "runtime_ready": ready if bool(view["runtime_declared"]) else False,
-                }
-                for view in cast(list[dict[str, Any]], state["views"])
-            ]
-            plugins_out.append({
-                "plugin": plugin.name,
-                "display_name": plugin.display_name,
-                "description": plugin.description or "Agent Plugin",
-                "version": plugin.version,
-                "logo_url": plugin.logo,
-                "brand_color": plugin.accent_color,
-                "fingerprint": fingerprint,
-                "authorized": bool(state["authorized"]),
-                "fingerprint_changed": bool(state["fingerprint_changed"]),
-                "runtime_ready": ready,
-                "views": views,
-            })
-        return {"plugins": plugins_out}
-
-    async def catalog_payload(self) -> dict[str, Any]:
-        return await asyncio.to_thread(self._catalog_sync)
-
     def _load_document_sync(self, plugin_name: str, view_id: str) -> dict[str, Any]:
         cfg = self._settings.config.load()
         doc = load_authorized_agent_plugin_webui_document(
@@ -206,8 +144,6 @@ class WebUIPluginViewsService:
             "fingerprint": doc.fingerprint,
             "authorization_epoch": self._authorization_epoch(cfg, doc),
             "html": doc.html,
-            "runtime_declared": doc.declares_runtime_webui,
-            "runtime_ready": self._runtime_ready(cfg, doc.plugin_name, doc.fingerprint),
         }
 
     async def dispatch_get(
@@ -217,12 +153,6 @@ class WebUIPluginViewsService:
         *,
         check_api_token: Any,
     ) -> Response | None:
-        if got == PLUGIN_VIEWS_LIST_PATH:
-            if not check_api_token(request):
-                return http_error(401, "Unauthorized")
-            payload = await self.catalog_payload()
-            return http_json_response(payload, extra_headers=_SAFE_JSON_HEADERS)
-
         if PLUGIN_VIEW_REQUEST_RE.fullmatch(got) is not None:
             return http_error(405, "Plugin page requests require POST")
 
@@ -271,8 +201,6 @@ class WebUIPluginViewsService:
             view_ids = cast(list[str], raw_views)
 
         plugin_name = raw_plugin.strip()
-        if plugin_name.startswith("plugin-"):
-            plugin_name = plugin_name.removeprefix("plugin-")
 
         def _apply(config_path: Path) -> dict[str, Any]:
             cfg = load_config(config_path)
@@ -306,27 +234,27 @@ class WebUIPluginViewsService:
             plugin_name=plugin_name,
             view_id=view_id,
         )
+        if not doc.declares_runtime_webui:
+            raise PluginWebUIViewError(
+                "runtime_not_declared",
+                "Plugin does not declare a WebUI runtime worker.",
+                status=403,
+            )
         runtime_auth = cfg.plugins.runtime.get(plugin_name)
-        if runtime_auth is not None:
-            if (
-                not runtime_auth.enabled
-                or runtime_auth.fingerprint.strip().lower() != doc.fingerprint
-            ):
-                raise PluginWebUIViewError(
-                    "runtime_not_authorized",
-                    "Plugin runtime authorization is disabled or outdated.",
-                    status=403,
-                )
-            if "webui.request" not in runtime_auth.capabilities:
-                raise PluginWebUIViewError(
-                    "capability_not_authorized",
-                    "Plugin runtime is not authorized for WebUI requests.",
-                    status=403,
-                )
-        elif doc.declares_runtime_webui:
+        if (
+            runtime_auth is None
+            or not runtime_auth.enabled
+            or runtime_auth.fingerprint.strip().lower() != doc.fingerprint
+        ):
             raise PluginWebUIViewError(
                 "runtime_not_authorized",
-                "Plugin runtime is not authorized.",
+                "Plugin runtime authorization is disabled or outdated.",
+                status=403,
+            )
+        if "webui.request" not in runtime_auth.capabilities:
+            raise PluginWebUIViewError(
+                "capability_not_authorized",
+                "Plugin runtime is not authorized for WebUI requests.",
                 status=403,
             )
 

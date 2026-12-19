@@ -451,7 +451,12 @@ class _RuntimeExtensionTool(Tool):
 class _RuntimeExtensionWorker:
     """Own one runtime extension subprocess, its JSON-RPC multiplexor, and its notify queue."""
 
-    def __init__(self, spec: ResolvedAgentPluginRuntime) -> None:
+    def __init__(
+        self,
+        spec: ResolvedAgentPluginRuntime,
+        *,
+        job_service: PluginJobRPCHandler | None = None,
+    ) -> None:
         self.spec = spec
         self._correlation_key: bytes = spec.correlation_key or secrets.token_bytes(32)
         self._tree: ProcessTree | None = None
@@ -475,11 +480,8 @@ class _RuntimeExtensionWorker:
         self.dropped_notifications = 0
         self._tool_registry: ToolRegistry | None = None
         self._registered_tools: dict[str, _RuntimeExtensionTool] = {}
-        self._job_service: PluginJobRPCHandler | None = None
+        self._job_service: PluginJobRPCHandler | None = job_service
         self._host_rpc_tasks: set[asyncio.Task[None]] = set()
-
-    def set_job_service(self, job_service: PluginJobRPCHandler | None) -> None:
-        self._job_service = job_service
 
     @property
     def registered_tool_names(self) -> frozenset[str]:
@@ -547,16 +549,14 @@ class _RuntimeExtensionWorker:
         init_payload: dict[str, object],
         *,
         negotiated: frozenset[str],
-        tool_registry: ToolRegistry | None,
-        tool_invoker: _ToolInvoker | None,
+        tool_registry: ToolRegistry,
+        tool_invoker: _ToolInvoker,
     ) -> list[_RuntimeExtensionTool]:
         if "tool.call" not in negotiated:
             if "tools" in init_payload and init_payload["tools"] is not None:
                 raise _InitValidationError("unauthorized_tools")
             return []
 
-        if tool_registry is None or tool_invoker is None:
-            raise _InitValidationError("missing_tool_registry")
         if "tools" not in init_payload or init_payload["tools"] is None:
             raise _InitValidationError("missing_tools")
         raw_tools = init_payload["tools"]
@@ -635,8 +635,8 @@ class _RuntimeExtensionWorker:
     async def start(
         self,
         *,
-        tool_registry: ToolRegistry | None = None,
-        tool_invoker: _ToolInvoker | None = None,
+        tool_registry: ToolRegistry,
+        tool_invoker: _ToolInvoker,
     ) -> bool:
         if self._closed:
             return False
@@ -720,7 +720,7 @@ class _RuntimeExtensionWorker:
                 tool_invoker=tool_invoker,
             )
             self._active_capabilities = negotiated
-            if prepared_tools and tool_registry is not None:
+            if prepared_tools:
                 self._tool_registry = tool_registry
                 for tool_wrapper in prepared_tools:
                     tool_registry.register(tool_wrapper)
@@ -1540,17 +1540,14 @@ class RuntimeExtensionManager:
         specs: Sequence[ResolvedAgentPluginRuntime],
         *,
         sessions: SessionManager,
-        tools: ToolRegistry | None = None,
+        tools: ToolRegistry,
         job_service: PluginJobRPCHandler | None = None,
     ) -> None:
         self._sessions = sessions
         self._tools = tools
         self._workers: tuple[_RuntimeExtensionWorker, ...] = tuple(
-            _RuntimeExtensionWorker(spec) for spec in specs
+            _RuntimeExtensionWorker(spec, job_service=job_service) for spec in specs
         )
-        if job_service is not None:
-            for worker in self._workers:
-                worker.set_job_service(job_service)
         self._context_workers: tuple[_RuntimeExtensionWorker, ...] = tuple(
             worker for worker in self._workers if "context.provide" in worker.spec.capabilities
         )
@@ -1561,10 +1558,6 @@ class RuntimeExtensionManager:
         self._close_lock = asyncio.Lock()
         self._started = False
         self._closed = False
-
-    def set_job_service(self, job_service: PluginJobRPCHandler | None) -> None:
-        for worker in self._workers:
-            worker.set_job_service(job_service)
 
     @property
     def registered_tool_names(self) -> frozenset[str]:
@@ -1579,7 +1572,7 @@ class RuntimeExtensionManager:
         config: Config,
         *,
         sessions: SessionManager,
-        tools: ToolRegistry | None = None,
+        tools: ToolRegistry,
         job_service: PluginJobRPCHandler | None = None,
     ) -> RuntimeExtensionManager:
         specs = authorized_agent_plugin_runtimes(
@@ -1607,16 +1600,6 @@ class RuntimeExtensionManager:
     def inflight_notifications(self, name: str) -> int:
         worker = next((item for item in self._workers if item.name == name), None)
         return worker.inflight_notifications if worker is not None else 0
-
-    def has_webui_worker(self, plugin_name: str, *, expected_fingerprint: str | None = None) -> bool:
-        worker = next((item for item in self._workers if item.name == plugin_name), None)
-        if worker is None or not worker.is_ready:
-            return False
-        if "webui.request" not in worker.active_capabilities:
-            return False
-        if expected_fingerprint is not None and worker.spec.fingerprint != expected_fingerprint:
-            return False
-        return True
 
     def webui_worker_identity(self, plugin_name: str) -> tuple[str, int | None] | None:
         worker = next((item for item in self._workers if item.name == plugin_name), None)
@@ -1649,28 +1632,14 @@ class RuntimeExtensionManager:
             workspace=workspace,
         )
 
-    def bind(self, target: RuntimeExtensionBindTarget) -> Callable[[], None]:
-        """Wire context, persistence, and optional tool registry hooks for authorized plugins."""
-        if self._tools is None:
-            candidate_tools = getattr(target, "tools", None)
-            if isinstance(candidate_tools, ToolRegistry):
-                self._tools = candidate_tools
+    def bind(self, target: RuntimeExtensionBindTarget) -> None:
+        """Wire context and persistence hooks for authorized plugins."""
         if not self._workers:
-            return lambda: None
-        callbacks: list[Callable[[], None]] = []
+            return
         if self._context_workers:
-            callbacks.append(target.register_runtime_context_provider(self.provide_context))
+            self._unsubscribers.append(target.register_runtime_context_provider(self.provide_context))
         if self._notify_workers:
-            callbacks.append(target.register_persisted_turn_observer(self.on_persisted_turn))
-        self._unsubscribers.extend(callbacks)
-
-        def _unbind() -> None:
-            for worker in self._workers:
-                worker.unregister_owned_tools()
-            for callback in callbacks:
-                callback()
-
-        return _unbind
+            self._unsubscribers.append(target.register_persisted_turn_observer(self.on_persisted_turn))
 
     async def start(self) -> None:
         if self._started or self._closed or not self._workers:

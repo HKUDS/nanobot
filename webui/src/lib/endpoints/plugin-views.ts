@@ -3,7 +3,6 @@ import type {
   PluginJobActionResult,
   PluginJobsPayload,
   PluginWebUIAuthorizeResult,
-  PluginWebUICatalogPayload,
   PluginWebUIDocumentPayload,
 } from "../types";
 import {
@@ -13,10 +12,6 @@ import {
   request,
   type WebUIMutationTransport,
 } from "./transport";
-
-export const fetchPluginWebuiCatalog = /*#__PURE__*/ readEndpoint<PluginWebUICatalogPayload>(
-  "/api/webui/plugin-views",
-);
 
 export const fetchPluginJobs = /*#__PURE__*/ readEndpoint<PluginJobsPayload>(
   "/api/webui/plugin-jobs",

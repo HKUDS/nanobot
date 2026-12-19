@@ -65,6 +65,7 @@ def _write_plugin(
     webui_raw: Any = None,
     html_files: dict[str, str] | None = None,
     runtime_caps: list[str] | None = None,
+    runtime_raw: Any = None,
     worker_script: str | None = None,
 ) -> tuple[Path, str | None]:
     root = workspace / "plugins" / name
@@ -82,7 +83,9 @@ def _write_plugin(
             "protocolVersion": 1,
             "contributes": {"views": views},
         }
-    if runtime_caps is not None:
+    if runtime_raw is not None:
+        nanobot_ext["runtime"] = runtime_raw
+    elif runtime_caps is not None:
         assert worker_script is not None
         (root / "worker.py").write_text(worker_script, encoding="utf-8")
         nanobot_ext["runtime"] = {
@@ -158,19 +161,31 @@ def test_webui_manifest_validation_rejects_escaping_duplicate_or_bad_version(
     workspace = tmp_path / "workspace"
     (tmp_path / "outside.html").write_text("<h1>escape</h1>", encoding="utf-8")
 
-    _write_plugin(
-        workspace,
-        "good-ui",
-        views=[{"id": "board", "title": "Board", "path": "./ui/board.html"}],
-    )
-    _write_plugin(
-        workspace,
-        "bad-version",
-        webui_raw={
-            "protocolVersion": 2,
-            "contributes": {"views": [{"id": "board", "title": "Board", "path": "./ui/board.html"}]},
-        },
-    )
+    # Unified table covering webui & runtime protocolVersion strictness (only explicit int 1).
+    version_cases: dict[str, dict[str, object]] = {
+        "v1-ok": {"protocolVersion": 1},
+        "v2-bad": {"protocolVersion": 2},
+        "missing-ver": {},
+        "snake-alias": {"protocol_version": 1},
+        "both-keys": {"protocolVersion": 1, "protocol_version": 1},
+        "bool-ver": {"protocolVersion": True},
+        "str-ver": {"protocolVersion": "1"},
+    }
+    for name, ver_fields in version_cases.items():
+        _write_plugin(
+            workspace,
+            name,
+            webui_raw={
+                **ver_fields,
+                "contributes": {"views": [{"id": "board", "title": "Board", "path": "./ui/board.html"}]},
+            },
+            runtime_raw={
+                **ver_fields,
+                "command": "python3",
+                "args": ["-c", "pass"],
+                "capabilities": ["context.provide"],
+            },
+        )
     _write_plugin(
         workspace,
         "dup-view",
@@ -192,9 +207,12 @@ def test_webui_manifest_validation_rejects_escaping_duplicate_or_bad_version(
     )
 
     by_name = {plugin.name: plugin for plugin in discover_agent_plugins(workspace)}
-    assert by_name["good-ui"].webui is not None
-    assert [v.id for v in by_name["good-ui"].webui.views] == ["board"]
-    assert by_name["bad-version"].webui is None
+    assert by_name["v1-ok"].webui is not None
+    assert [v.id for v in by_name["v1-ok"].webui.views] == ["board"]
+    assert by_name["v1-ok"].runtime is not None
+    for bad in ("v2-bad", "missing-ver", "snake-alias", "both-keys", "bool-ver", "str-ver"):
+        assert by_name[bad].webui is None
+        assert by_name[bad].runtime is None
     assert by_name["dup-view"].webui is None
     assert by_name["escape-path"].webui is None
     assert by_name["non-html"].webui is None
@@ -228,15 +246,17 @@ async def test_pure_ui_separate_grant_byte_verification_tamper_revocation_and_no
     )
     token = gateway.tokens.issue_api_token(120)
     try:
-        # 1. Unauthenticated requests fail closed.
-        status_unauth, _, _ = await _http_get(gateway, "/api/webui/plugin-views", token=None)
-        assert status_unauth == 401
+        # 1. Unauthenticated discovery and document requests fail closed; standalone list route is removed.
+        status_presets_unauth, _, _ = await _http_get(gateway, "/api/settings/mcp-presets", token=None)
+        assert status_presets_unauth == 401
         status_doc_unauth, _, _ = await _http_get(
             gateway,
             "/api/webui/plugin-views/pure-ui/notes",
             token=None,
         )
         assert status_doc_unauth == 401
+        status_removed_list, _, _ = await _http_get(gateway, "/api/webui/plugin-views", token=token)
+        assert status_removed_list == 404
 
         # 2. Default-off, and enabling Skills/MCP must NOT grant WebUI views.
         set_agent_plugin_enabled(workspace, "pure-ui", True)
@@ -248,21 +268,17 @@ async def test_pure_ui_separate_grant_byte_verification_tamper_revocation_and_no
         assert status_before == 403
         assert err_before["code"] == "view_not_authorized"
 
-        # 3. Catalog and MCP payloads expose fingerprint + view metadata with zero filesystem paths.
-        status_cat, _, cat = await _http_get(gateway, "/api/webui/plugin-views", token=token)
-        assert status_cat == 200
-        serialized_cat = json.dumps(cat)
-        assert str(workspace) not in serialized_cat
-        assert str(plugin_root) not in serialized_cat
-        entry = next(item for item in cat["plugins"] if item["plugin"] == "pure-ui")
-        assert entry["fingerprint"] == fp
-        assert entry["authorized"] is False
-
-        presets = mcp_presets_payload(config_path=config_path)
-        assert str(workspace) not in json.dumps(presets)
-        plugin_row = next(row for row in presets["presets"] if row["name"] == "plugin-pure-ui")
+        # 3. Real Apps discovery (mcp-presets) exposes fingerprint + view metadata with zero filesystem paths.
+        status_presets, _, presets_http = await _http_get(gateway, "/api/settings/mcp-presets", token=token)
+        assert status_presets == 200
+        serialized_presets = json.dumps(presets_http)
+        assert str(workspace) not in serialized_presets
+        assert str(plugin_root) not in serialized_presets
+        plugin_row = next(row for row in presets_http["presets"] if row["name"] == "plugin-pure-ui")
+        assert plugin_row["plugin_fingerprint"] == fp
         assert plugin_row["enabled"] is True  # Skills/MCP marker
         assert plugin_row["webui_authorized"] is False  # Separate WebUI view authority!
+        assert plugin_row["webui_views"] == [{"id": "notes", "title": "Notes Pad", "authorized": False}]
 
         # 4. Wrong fingerprint is rejected with 409; matching reviewed fingerprint grants only the view.
         wrong_mut = await gateway.http.dispatch_webui_mutation(
@@ -290,7 +306,15 @@ async def test_pure_ui_separate_grant_byte_verification_tamper_revocation_and_no
         assert "application/json" in ctype_doc
         assert "text/html" not in ctype_doc
         assert doc["html"] == "<!doctype html><html><body>Pure UI v1</body></html>"
-        assert doc["runtime_ready"] is False  # Pure UI started zero processes.
+        # Pure UI has no runtime worker: backend request fails closed with zero worker processes.
+        status_pure_rpc, body_pure_rpc = await _http_post_view(
+            gateway,
+            "/api/webui/plugin-views/pure-ui/notes/request",
+            {"method": "items.list", "params": {}, "authorizationEpoch": doc["authorization_epoch"]},
+            token=token,
+        )
+        assert status_pure_rpc == 403
+        assert body_pure_rpc["error"]["code"] == "runtime_not_declared"
 
         # Arbitrary path traversal routes fail closed.
         status_trav, _, _ = await _http_get(
@@ -313,10 +337,10 @@ async def test_pure_ui_separate_grant_byte_verification_tamper_revocation_and_no
         assert status_tampered == 403
         assert err_tampered["code"] == "package_modified"
 
-        _, _, cat_after_edit = await _http_get(gateway, "/api/webui/plugin-views", token=token)
-        edited_entry = next(item for item in cat_after_edit["plugins"] if item["plugin"] == "pure-ui")
-        assert edited_entry["authorized"] is False
-        assert edited_entry["fingerprint_changed"] is True
+        presets_after_edit = mcp_presets_payload(config_path=config_path)
+        edited_row = next(row for row in presets_after_edit["presets"] if row["name"] == "plugin-pure-ui")
+        assert edited_row["webui_authorized"] is False
+        assert edited_row["webui_fingerprint_changed"] is True
 
         # 7. Re-granting new fingerprint works, and revoking immediately blocks access.
         new_fp = agent_plugin_package_fingerprint(plugin_root)
@@ -820,4 +844,84 @@ async def test_webui_authorization_epoch_blocks_stale_page_after_regrant_runtime
         assert body_stale2["error"]["code"] == "authorization_stale"
     finally:
         await ext.aclose()
+        await sessions.state.aclose()
+
+
+async def test_plugin_prefix_package_name_does_not_collide_with_unprefixed_sibling(
+    tmp_path: Path,
+) -> None:
+    config_path = tmp_path / "host-config" / "config.json"
+    workspace = tmp_path / "workspace"
+    _, fp_foo = _write_plugin(
+        workspace,
+        "foo",
+        views=[{"id": "main", "title": "Foo View", "path": "./ui/main.html"}],
+        html_files={"ui/main.html": "<!doctype html><h1>FOO_PAGE</h1>"},
+    )
+    _, fp_prefixed = _write_plugin(
+        workspace,
+        "plugin-foo",
+        views=[{"id": "main", "title": "Plugin Foo View", "path": "./ui/main.html"}],
+        html_files={"ui/main.html": "<!doctype html><h1>PLUGIN_FOO_PAGE</h1>"},
+    )
+    cfg = Config.model_validate({"agents": {"defaults": {"workspace": str(workspace)}}})
+    save_config(cfg, config_path)
+
+    sessions = SessionManager(workspace)
+    gateway = build_gateway_services(
+        config=WebSocketConfig(),
+        bus=MessageBus(),
+        session_manager=sessions,
+        static_dist_path=None,
+        workspace_path=workspace,
+        config_path=config_path,
+        default_restrict_to_workspace=True,
+        runtime_model_name=None,
+        runtime_surface="browser",
+        runtime_capabilities_overrides=None,
+    )
+    token = gateway.tokens.issue_api_token(300)
+    try:
+        # Apps catalog preserves legacy preset IDs ("plugin-foo" and "plugin-plugin-foo").
+        st_presets, _, presets_before = await _http_get(gateway, "/api/settings/mcp-presets", token=token)
+        assert st_presets == 200
+        by_preset = {p["name"]: p for p in presets_before["presets"]}
+        assert "plugin-foo" in by_preset and "plugin-plugin-foo" in by_preset
+
+        # Authorizing package "plugin-foo" must grant ONLY "plugin-foo", never "foo".
+        grant_prefixed = await gateway.plugin_views.mutate_authorization({
+            "plugin": "plugin-foo",
+            "enabled": True,
+            "fingerprint": fp_prefixed,
+            "views": ["main"],
+        })
+        assert grant_prefixed.status_code == 200
+        assert grant_prefixed.result["plugin"] == "plugin-foo"
+
+        st_doc_pref, _, doc_pref = await _http_get(gateway, "/api/webui/plugin-views/plugin-foo/main", token=token)
+        assert st_doc_pref == 200
+        assert "PLUGIN_FOO_PAGE" in doc_pref["html"]
+        st_doc_foo, _, _ = await _http_get(gateway, "/api/webui/plugin-views/foo/main", token=token)
+        assert st_doc_foo == 403
+
+        # Authorizing "foo" independently grants "foo"; revoking "plugin-foo" must leave "foo" authorized!
+        grant_foo = await gateway.plugin_views.mutate_authorization({
+            "plugin": "foo",
+            "enabled": True,
+            "fingerprint": fp_foo,
+            "views": ["main"],
+        })
+        assert grant_foo.status_code == 200
+        revoke_prefixed = await gateway.plugin_views.mutate_authorization({
+            "plugin": "plugin-foo",
+            "enabled": False,
+        })
+        assert revoke_prefixed.status_code == 200
+
+        st_doc_pref2, _, _ = await _http_get(gateway, "/api/webui/plugin-views/plugin-foo/main", token=token)
+        assert st_doc_pref2 == 403
+        st_doc_foo2, _, doc_foo2 = await _http_get(gateway, "/api/webui/plugin-views/foo/main", token=token)
+        assert st_doc_foo2 == 200
+        assert "FOO_PAGE" in doc_foo2["html"]
+    finally:
         await sessions.state.aclose()

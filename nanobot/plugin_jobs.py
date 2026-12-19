@@ -27,7 +27,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import Any, Literal, cast
 
 from loguru import logger
 
@@ -36,7 +36,7 @@ from nanobot.agent.plugins import (
     discover_agent_plugins,
 )
 from nanobot.agent.subagent import SubagentControlError, SubagentService
-from nanobot.config.loader import get_config_path, load_config
+from nanobot.config.loader import load_config
 from nanobot.security.workspace_access import (
     WORKSPACE_SCOPE_METADATA_KEY,
     WorkspaceScopeError,
@@ -45,9 +45,6 @@ from nanobot.security.workspace_access import (
 )
 from nanobot.session.keys import is_internal_session
 from nanobot.session.manager import SessionManager, SessionPolicy
-
-if TYPE_CHECKING:
-    from nanobot.config.schema import Config
 
 PluginJobStatus = Literal[
     "pending_approval",
@@ -234,16 +231,14 @@ class PluginJobService:
         workspace: Path,
         sessions: SessionManager,
         subagents: SubagentService | None,
-        config_path: Path | None = None,
-        load_config_fn: Callable[[], Config] | None = None,
-        registered_tool_names: Callable[[], frozenset[str]] | None = None,
+        config_path: Path,
+        registered_tool_names: Callable[[], frozenset[str]],
         default_restrict_to_workspace: bool = True,
     ) -> None:
         self._workspace = workspace.expanduser().resolve()
         self._sessions = sessions
         self._subagents = subagents
-        self._config_path = (config_path or get_config_path()).expanduser().resolve()
-        self._load_config_fn = load_config_fn or (lambda: load_config(self._config_path))
+        self._config_path = config_path.expanduser().resolve()
         self._registered_tool_names = registered_tool_names
         self._default_restrict_to_workspace = default_restrict_to_workspace
         self._db_path = _plugin_jobs_db_path(self._config_path, self._workspace)
@@ -252,8 +247,6 @@ class PluginJobService:
         self._started = False
 
     def _effective_allowed_tools(self) -> frozenset[str]:
-        if self._registered_tool_names is None:
-            return BACKGROUND_READONLY_ALLOWED_TOOLS
         return BACKGROUND_READONLY_ALLOWED_TOOLS & self._registered_tool_names()
 
     def _resolve_session_workspace(self, metadata: dict[str, Any]) -> Path:
@@ -302,7 +295,7 @@ class PluginJobService:
         expected_fingerprint: str,
     ) -> _PolicyCheckResult:
         try:
-            cfg = self._load_config_fn()
+            cfg = load_config(self._config_path)
         except Exception:
             return _PolicyCheckResult(False, "policy_unavailable", "Host configuration could not be read.")
         auth = cfg.plugins.runtime.get(plugin_name)
@@ -399,7 +392,6 @@ class PluginJobService:
             out.append({
                 "key": key,
                 "title": title[:120],
-                "generation": header.generation,
                 "workspace_label": resolved_ws.name or "workspace",
             })
             if len(out) >= 50:
@@ -482,18 +474,12 @@ class PluginJobService:
     ) -> dict[str, Any]:
         target_title = str(row["target_session_title"]) if row["target_session_title"] else None
         target_ws_raw = str(row["target_workspace_path"]) if row["target_workspace_path"] else None
-        effective_ws_label = (
+        workspace_label = (
             (Path(target_ws_raw).name or "workspace")
             if target_ws_raw
             else self.workspace_label
         )
         allowed_tools = sorted(self._effective_allowed_tools())
-        capability_mode = "workspace_readonly" if allowed_tools else "reasoning_only"
-        destination = (
-            f"Conversation: {target_title}"
-            if target_title
-            else ("Select conversation on approval" if bool(row["requires_session"]) else "Host workspace (read-only)")
-        )
         return {
             "job_id": str(row["job_id"]),
             "plugin": str(row["plugin_name"]),
@@ -513,11 +499,8 @@ class PluginJobService:
             "decided_at": float(row["decided_at"]) if row["decided_at"] is not None else None,
             "run_at": float(row["run_at"]) if row["run_at"] is not None else None,
             "completed_at": float(row["completed_at"]) if row["completed_at"] is not None else None,
-            "workspace_label": effective_ws_label,
-            "effective_workspace_label": effective_ws_label,
+            "workspace_label": workspace_label,
             "allowed_tools": allowed_tools,
-            "capability_mode": capability_mode,
-            "destination_label": destination,
             "target_session_key": str(row["target_session_key"]) if row["target_session_key"] else None,
             "target_session_title": target_title,
             "result": str(row["result_text"]) if row["result_text"] is not None else None,

@@ -22,6 +22,7 @@ from nanobot.agent.tools.base import Tool
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket.runtime import WebSocketConfig
+from nanobot.cli.gateway_runtime import _assemble_runtime_extensions
 from nanobot.config.loader import load_config, save_config
 from nanobot.config.schema import Config
 from nanobot.plugin_jobs import BACKGROUND_READONLY_ALLOWED_TOOLS, PluginJobError, PluginJobService
@@ -284,7 +285,6 @@ async def test_plugin_jobs_end_to_end_approval_denial_isolation_delay_revoke_and
         tool_registry=tools,
         context_builder=build_context_builder(cfg),
     )
-    ext = RuntimeExtensionManager.from_config(load_config(config_path), sessions=sessions, tools=tools)
     jobs = PluginJobService(
         workspace=workspace,
         sessions=sessions,
@@ -293,7 +293,12 @@ async def test_plugin_jobs_end_to_end_approval_denial_isolation_delay_revoke_and
         registered_tool_names=lambda: frozenset(tools.tool_names),
         default_restrict_to_workspace=True,
     )
-    ext.set_job_service(jobs)
+    ext = _assemble_runtime_extensions(
+        load_config(config_path),
+        agent,
+        sessions=sessions,
+        job_service=jobs,
+    )
     gateway = build_gateway_services(
         config=WebSocketConfig(),
         bus=bus,
@@ -676,7 +681,6 @@ async def test_plugin_jobs_delayed_run_session_generation_change_expiry_and_quot
         tool_registry=tools,
         context_builder=build_context_builder(cfg),
     )
-    ext = RuntimeExtensionManager.from_config(load_config(config_path), sessions=sessions, tools=tools)
     jobs = PluginJobService(
         workspace=workspace,
         sessions=sessions,
@@ -685,7 +689,12 @@ async def test_plugin_jobs_delayed_run_session_generation_change_expiry_and_quot
         registered_tool_names=lambda: frozenset(tools.tool_names),
         default_restrict_to_workspace=True,
     )
-    ext.set_job_service(jobs)
+    ext = _assemble_runtime_extensions(
+        load_config(config_path),
+        agent,
+        sessions=sessions,
+        job_service=jobs,
+    )
 
     target_key = "websocket:chat-gen-test"
     s1 = sessions.get_or_create(target_key)
@@ -1012,8 +1021,7 @@ async def test_plugin_jobs_strict_readonly_allowlist_workspace_boundary_and_reas
             },
         )
         approved_sub = await jobs.approve(job_id=p_sub["jobId"], session_key=sub_key)
-        assert approved_sub["effective_workspace_label"] == "subproj"
-        assert approved_sub["capability_mode"] == "workspace_readonly"
+        assert approved_sub["workspace_label"] == "subproj"
         assert set(approved_sub["allowed_tools"]) <= BACKGROUND_READONLY_ALLOWED_TOOLS
         assert "future_mystery_tool" not in approved_sub["allowed_tools"]
         assert "mcp_demo_tool" not in approved_sub["allowed_tools"]
@@ -1092,7 +1100,6 @@ async def test_plugin_jobs_strict_readonly_allowlist_workspace_boundary_and_reas
             )
             approved_reason = await jobs2.approve(job_id=p_reason["jobId"])
             assert approved_reason["allowed_tools"] == []
-            assert approved_reason["capability_mode"] == "reasoning_only"
             deadline2 = time.monotonic() + 8.0
             while time.monotonic() < deadline2:
                 snap2 = await jobs2.get_for_plugin(
@@ -1143,6 +1150,7 @@ async def test_plugin_jobs_stays_lazy_without_storage_or_startup_io_when_unused(
         sessions=sessions,
         subagents=None,
         config_path=config_path,
+        registered_tool_names=frozenset,
     )
     try:
         # Constructing PluginJobService must NOT create plugin-jobs dir or SQLite file.
@@ -1200,6 +1208,18 @@ async def test_plugin_jobs_stays_lazy_without_storage_or_startup_io_when_unused(
                 },
             )
         assert unauth_exc.value.code == "runtime_revoked"
+        assert not jobs.db_path.exists()
+        assert not jobs.db_path.parent.exists()
+
+        # Formal constructor DI with job_service=None keeps no-job-service runtime extensions working cleanly.
+        ext_no_jobs = RuntimeExtensionManager.from_config(
+            load_config(config_path),
+            sessions=sessions,
+            tools=ToolRegistry(),
+            job_service=None,
+        )
+        await ext_no_jobs.start()
+        await ext_no_jobs.aclose()
         assert not jobs.db_path.exists()
         assert not jobs.db_path.parent.exists()
 

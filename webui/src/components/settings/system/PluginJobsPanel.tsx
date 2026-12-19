@@ -263,11 +263,8 @@ export function PluginJobsPanel({
           const chosenSession = sessions.find((item) => item.key === chosenSessionKey);
           const sessionHint = sessionHints[job.job_id];
           const sharesResult = job.approved_share_result ?? job.share_result;
-          const allowedTools = job.allowed_tools ?? [];
-          const effectiveWorkspace =
-            (isPending && chosenSession?.workspace_label)
-            || job.effective_workspace_label
-            || job.workspace_label;
+          const allowedTools = job.allowed_tools;
+          const workspaceLabel = isPending && chosenSession ? chosenSession.workspace_label : job.workspace_label;
 
           return (
             <article
@@ -321,7 +318,7 @@ export function PluginJobsPanel({
                     data-testid={`plugin-job-workspace:${job.job_id}`}
                     className="mt-0.5 break-words font-medium text-foreground"
                   >
-                    {t("settings.apps.jobsWorkspaceValue", { workspace: effectiveWorkspace })}
+                    {t("settings.apps.jobsWorkspaceValue", { workspace: workspaceLabel })}
                     {!isPending ? (
                       <span className="block text-[11px] font-normal text-muted-foreground">
                         {job.target_session_title
@@ -415,9 +412,7 @@ export function PluginJobsPanel({
                     </option>
                     {sessions.map((session) => (
                       <option key={session.key} value={session.key}>
-                        {session.workspace_label
-                          ? `${session.title} (${session.workspace_label})`
-                          : session.title}
+                        {`${session.title} (${session.workspace_label})`}
                       </option>
                     ))}
                   </select>

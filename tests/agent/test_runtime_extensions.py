@@ -602,6 +602,7 @@ async def test_authorization_gate_fingerprint_tampering_and_env_isolation(
                 "extensions": {
                     "dev.nanobot": {
                         "runtime": {
+                            "protocolVersion": 1,
                             "command": "./bin/entry",
                             "capabilities": ["context.provide"],
                         }

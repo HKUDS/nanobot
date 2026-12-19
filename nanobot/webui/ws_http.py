@@ -1652,9 +1652,7 @@ class GatewayHTTPHandler:
             return await self._handle_webui_skill_detail(request, m.group(1))
         if got == "/api/webui/sidebar-state":
             return await self._handle_webui_sidebar_state(request)
-        if self.plugin_views is not None and (
-            got == "/api/webui/plugin-views" or got.startswith("/api/webui/plugin-views/")
-        ):
+        if self.plugin_views is not None and got.startswith("/api/webui/plugin-views/"):
             return await self.plugin_views.dispatch_get(
                 request,
                 got,

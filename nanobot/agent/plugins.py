@@ -49,7 +49,7 @@ _PLUGIN_NAME = re.compile(r"^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$"
 _WEBUI_VIEW_ID = re.compile(r"^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$")
 _SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 _MCP_SERVER_FIELDS = {"type", "command", "args", "env", "cwd"}
-_WEBUI_MANIFEST_FIELDS = {"protocolVersion", "protocol_version", "contributes"}
+_WEBUI_MANIFEST_FIELDS = {"protocolVersion", "contributes"}
 _WEBUI_CONTRIBUTES_FIELDS = {"views"}
 _WEBUI_VIEW_FIELDS = {"id", "title", "path"}
 _MAX_WEBUI_VIEWS = 8
@@ -57,7 +57,6 @@ _MAX_WEBUI_VIEW_TITLE_CHARS = 80
 _MAX_WEBUI_VIEW_HTML_BYTES = 512 * 1024
 _RUNTIME_MANIFEST_FIELDS = {
     "protocolVersion",
-    "protocol_version",
     "command",
     "args",
     "env",
@@ -139,7 +138,6 @@ class AgentPluginWebUIView:
 class AgentPluginWebUIManifest:
     """WebUI contribution declaration inside ``extensions["dev.nanobot"].webui``."""
 
-    protocol_version: int
     views: tuple[AgentPluginWebUIView, ...]
 
 
@@ -171,7 +169,6 @@ class VerifiedPluginWebUIDocument:
 class AgentPluginRuntimeManifest:
     """Runtime extension declaration inside ``extensions["dev.nanobot"].runtime``."""
 
-    protocol_version: int
     command: str
     args: tuple[str, ...] = ()
     env: tuple[tuple[str, str], ...] = ()
@@ -192,7 +189,6 @@ class ResolvedAgentPluginRuntime:
     root: Path
     data_dir: Path
     fingerprint: str
-    protocol_version: int
     command: str
     args: tuple[str, ...]
     env: dict[str, str]
@@ -436,17 +432,7 @@ def _parse_webui_manifest(raw: object, plugin_root: Path) -> AgentPluginWebUIMan
     if payload.keys() - _WEBUI_MANIFEST_FIELDS:
         logger.warning("Ignoring invalid webui component in '{}': unknown fields", plugin_root)
         return None
-    if (
-        "protocolVersion" in payload
-        and "protocol_version" in payload
-        and payload["protocolVersion"] != payload["protocol_version"]
-    ):
-        logger.warning("Ignoring invalid webui component in '{}': conflicting protocolVersion", plugin_root)
-        return None
-    raw_version = payload.get(
-        "protocolVersion",
-        payload.get("protocol_version", WEBUI_EXTENSION_PROTOCOL_VERSION),
-    )
+    raw_version = payload.get("protocolVersion")
     if type(raw_version) is not int or raw_version != WEBUI_EXTENSION_PROTOCOL_VERSION:
         logger.warning(
             "Ignoring webui component in '{}': unsupported protocolVersion {!r}",
@@ -524,7 +510,7 @@ def _parse_webui_manifest(raw: object, plugin_root: Path) -> AgentPluginWebUIMan
         seen_ids.add(view_id)
         views.append(AgentPluginWebUIView(id=view_id, title=title, path=view_path))
 
-    return AgentPluginWebUIManifest(protocol_version=raw_version, views=tuple(views))
+    return AgentPluginWebUIManifest(views=tuple(views))
 
 
 def _valid_manifest_cwd(value: object, root: Path) -> bool:
@@ -556,17 +542,7 @@ def _parse_runtime_manifest(raw: object, plugin_root: Path) -> AgentPluginRuntim
     if payload.keys() - _RUNTIME_MANIFEST_FIELDS:
         logger.warning("Ignoring invalid runtime component in '{}': unknown fields", plugin_root)
         return None
-    if (
-        "protocolVersion" in payload
-        and "protocol_version" in payload
-        and payload["protocolVersion"] != payload["protocol_version"]
-    ):
-        logger.warning("Ignoring invalid runtime component in '{}': conflicting protocolVersion", plugin_root)
-        return None
-    raw_version = payload.get(
-        "protocolVersion",
-        payload.get("protocol_version", RUNTIME_EXTENSION_PROTOCOL_VERSION),
-    )
+    raw_version = payload.get("protocolVersion")
     if type(raw_version) is not int or raw_version != RUNTIME_EXTENSION_PROTOCOL_VERSION:
         logger.warning(
             "Ignoring runtime component in '{}': unsupported protocolVersion {!r}",
@@ -618,7 +594,6 @@ def _parse_runtime_manifest(raw: object, plugin_root: Path) -> AgentPluginRuntim
         logger.warning("Ignoring runtime component in '{}': no action capability declared", plugin_root)
         return None
     return AgentPluginRuntimeManifest(
-        protocol_version=raw_version,
         command=raw_command,
         args=tuple(cast(list[str], raw_args)),
         env=tuple(sorted(env_items)),
@@ -786,7 +761,6 @@ def authorized_agent_plugin_runtimes(
                 root=plugin.root,
                 data_dir=data_dir,
                 fingerprint=actual_fp,
-                protocol_version=verified.runtime.protocol_version,
                 command=command,
                 args=tuple(_expand(arg, plugin.root, data_dir) for arg in verified.runtime.args),
                 env=_build_runtime_env(
@@ -877,13 +851,11 @@ def plugin_webui_view_state(
         and approved_fp != current_fp
     )
     granted_ids: set[str] = set(auth.views) if fp_matches and auth is not None else set()
-    declares_runtime_webui = bool(plugin.runtime and "webui.request" in plugin.runtime.capabilities)
     views = [
         {
             "id": view.id,
             "title": view.title,
             "authorized": view.id in granted_ids,
-            "runtime_declared": declares_runtime_webui,
         }
         for view in plugin.webui.views
     ]
