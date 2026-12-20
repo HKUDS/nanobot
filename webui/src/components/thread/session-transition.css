@@ -10,16 +10,18 @@
   animation: session-overview-in 220ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
 }
 
-:root[data-session-transition] [data-active-composer] .thread-composer-surface {
+/* Assigning the chat ID remounts the draft form, which cancels a transition targeting its children. */
+:root[data-session-transition] [data-active-composer][data-opening-chat],
+:root[data-session-transition] [data-active-composer]:not([data-opening-chat]) .thread-composer-surface {
   view-transition-name: session-composer;
 }
-:root[data-session-transition] [data-active-composer] .thread-composer-input {
+:root[data-session-transition] [data-active-composer]:not([data-opening-chat]) .thread-composer-input {
   view-transition-name: session-input;
 }
-:root[data-session-transition] [data-active-composer] .thread-composer-footer {
+:root[data-session-transition] [data-active-composer]:not([data-opening-chat]) .thread-composer-footer {
   view-transition-name: session-toolbar;
 }
-:root[data-session-transition] [data-active-composer] .thread-composer-meta {
+:root[data-session-transition] [data-active-composer]:not([data-opening-chat]) .thread-composer-meta {
   view-transition-name: session-meta;
 }
 :root[data-session-transition] .goal-island {
