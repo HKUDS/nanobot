@@ -34,15 +34,11 @@ from nanobot.channels.wecom.runtime import (
 
 
 class _FakeFrame:
-    """Minimal frame object with a body dict."""
-
     def __init__(self, body: dict | None = None):
         self.body = body or {}
 
 
 class _FakeWeComClient:
-    """Fake WeCom client with mock methods."""
-
     def __init__(self):
         self.download_file = AsyncMock(return_value=(None, None))
         self.upload_media = AsyncMock(
@@ -96,7 +92,6 @@ def test_sanitize_filename_rules() -> None:
 
 @pytest.mark.asyncio
 async def test_download_and_save_media_outcomes(tmp_path: Path) -> None:
-    # 1. Successful download preserves requested filename and bytes.
     success_dir = tmp_path / "success"
     success_dir.mkdir()
     channel, client = _make_channel()
@@ -110,7 +105,6 @@ async def test_download_and_save_media_outcomes(tmp_path: Path) -> None:
     assert Path(path) == success_dir / "photo.png"
     assert Path(path).read_bytes() == fake_data
 
-    # 2. SDK fallback filename is sanitized against path traversal.
     fallback_dir = tmp_path / "fallback"
     fallback_dir.mkdir()
     channel, client = _make_channel()
@@ -123,7 +117,6 @@ async def test_download_and_save_media_outcomes(tmp_path: Path) -> None:
     assert Path(path) == fallback_dir / "outside.txt"
     assert Path(path).read_bytes() == b"payload"
 
-    # 3. Oversized payload (>200 MiB) is rejected.
     oversized_dir = tmp_path / "oversized"
     oversized_dir.mkdir()
     channel, client = _make_channel()
@@ -135,7 +128,6 @@ async def test_download_and_save_media_outcomes(tmp_path: Path) -> None:
         )
     assert result is None
 
-    # 4. SDK download failure returns None.
     failure_dir = tmp_path / "failure"
     failure_dir.mkdir()
     channel, client = _make_channel()
@@ -174,14 +166,12 @@ async def test_compaction_notice_policy() -> None:
 
 @pytest.mark.asyncio
 async def test_send_text_progress_proactive_and_error_propagation() -> None:
-    # 1. Text reply with active frame streams via reply_stream.
     channel, client = _make_channel(with_req_id=True)
     channel._chat_frames["chat1"] = _FakeFrame()
     await channel.send(OutboundMessage(channel="wecom", chat_id="chat1", content="hello"))
     client.reply_stream.assert_called_once()
     assert client.reply_stream.call_args[0][2] == "hello"
 
-    # 2. Progress event with frame streams with finish=False.
     channel, client = _make_channel(with_req_id=True)
     channel._chat_frames["chat1"] = _FakeFrame()
     await channel.send(
@@ -196,14 +186,12 @@ async def test_send_text_progress_proactive_and_error_propagation() -> None:
     assert client.reply_stream.call_args[0][2] == "thinking..."
     assert client.reply_stream.call_args[1]["finish"] is False
 
-    # 3. Proactive send without active frame uses markdown send_message.
     channel, client = _make_channel()
     await channel.send(OutboundMessage(channel="wecom", chat_id="chat1", content="proactive msg"))
     client.send_message.assert_called_once()
     assert client.send_message.call_args[0][0] == "chat1"
     assert client.send_message.call_args[0][1]["msgtype"] == "markdown"
 
-    # 4. Delivery exceptions propagate for ChannelManager retry.
     channel, client = _make_channel(with_req_id=True)
     channel._chat_frames["chat1"] = _FakeFrame()
     client.reply_stream.side_effect = RuntimeError("boom")
@@ -214,7 +202,6 @@ async def test_send_text_progress_proactive_and_error_propagation() -> None:
 
 @pytest.mark.asyncio
 async def test_send_media_delivery_and_fallback_paths(tmp_path: Path) -> None:
-    # 1. Frame reply uploads media, replies with image, then streams text.
     img_path = tmp_path / "reply.png"
     img_path.write_bytes(b"\x89PNG\r\n")
     channel, client = _make_channel(with_req_id=True)
@@ -230,7 +217,6 @@ async def test_send_media_delivery_and_fallback_paths(tmp_path: Path) -> None:
     )
     client.reply_stream.assert_called_once()
 
-    # 2. Proactive send without frame uploads media and sends media then markdown.
     pdf_path = tmp_path / "proactive.pdf"
     pdf_path.write_bytes(b"%PDF-1.4")
     channel, client = _make_channel()
@@ -248,7 +234,6 @@ async def test_send_media_delivery_and_fallback_paths(tmp_path: Path) -> None:
         {"msgtype": "markdown", "markdown": {"content": "see file"}},
     )
 
-    # 3. Upload failure falls back to an error note in streamed text.
     fail_upload_path = tmp_path / "upload_fail.png"
     fail_upload_path.write_bytes(b"")
     channel, client = _make_channel(with_req_id=True)
@@ -262,7 +247,6 @@ async def test_send_media_delivery_and_fallback_paths(tmp_path: Path) -> None:
     assert "[file upload failed:" in client.reply_stream.await_args.args[2]
     assert "see image" in client.reply_stream.await_args.args[2]
 
-    # 4. Media delivery failure propagates for ChannelManager retry.
     fail_deliver_path = tmp_path / "delivery_fail.png"
     fail_deliver_path.write_bytes(b"")
     channel, client = _make_channel()
@@ -275,7 +259,6 @@ async def test_send_media_delivery_and_fallback_paths(tmp_path: Path) -> None:
             )
         )
 
-    # 5. Missing media file skips media send and still streams text.
     channel, client = _make_channel(with_req_id=True)
     channel._chat_frames["chat1"] = _FakeFrame()
     await channel.send(
@@ -292,13 +275,11 @@ async def test_send_media_delivery_and_fallback_paths(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_unauthorized_sender_rejected_before_side_effects() -> None:
-    # 1. Enter-chat ignores unauthorized user before sending welcome message.
     channel, client = _make_channel(allow_from=["allowed"])
     channel.config.welcome_message = "hello"
     await channel._on_enter_chat(_FakeFrame(body={"chatid": "blocked"}))
     client.reply_welcome.assert_not_awaited()
 
-    # 2. Inbound media from unauthorized sender is dropped before downloading.
     channel, client = _make_channel(allow_from=["allowed"])
     channel._handle_message = AsyncMock()
     frame = _FakeFrame(body={
@@ -315,7 +296,6 @@ async def test_unauthorized_sender_rejected_before_side_effects() -> None:
 
 @pytest.mark.asyncio
 async def test_process_inbound_text_voice_dedup_and_empty() -> None:
-    # 1. Text message.
     channel, _ = _make_channel(allow_from=["user1"])
     await channel._process_message(
         _FakeFrame(body={
@@ -333,7 +313,6 @@ async def test_process_inbound_text_voice_dedup_and_empty() -> None:
     assert msg.content == "hello wecom"
     assert msg.metadata["msg_type"] == "text"
 
-    # 2. Voice message with transcript.
     channel, _ = _make_channel(allow_from=["user1"])
     await channel._process_message(
         _FakeFrame(body={
@@ -348,7 +327,6 @@ async def test_process_inbound_text_voice_dedup_and_empty() -> None:
     assert "transcribed text here" in msg.content
     assert "[voice]" in msg.content
 
-    # 3. Duplicate msgid is processed only once.
     channel, _ = _make_channel(allow_from=["user1"])
     dup_frame = _FakeFrame(body={
         "msgid": "msg_dup_1",
@@ -362,7 +340,6 @@ async def test_process_inbound_text_voice_dedup_and_empty() -> None:
     assert msg.content == "once"
     assert channel.bus.inbound.empty()
 
-    # 4. Empty text content is skipped.
     channel, _ = _make_channel(allow_from=["user1"])
     await channel._process_message(
         _FakeFrame(body={
@@ -378,7 +355,6 @@ async def test_process_inbound_text_voice_dedup_and_empty() -> None:
 
 @pytest.mark.asyncio
 async def test_process_inbound_media_and_mixed_messages(tmp_path: Path) -> None:
-    # 1. Image message downloads and attaches saved media path.
     img_dir = tmp_path / "image"
     img_dir.mkdir()
     channel, client = _make_channel(allow_from=["user1"])
@@ -398,7 +374,6 @@ async def test_process_inbound_media_and_mixed_messages(tmp_path: Path) -> None:
     assert msg.media[0].endswith("photo.png")
     assert "[image:" in msg.content
 
-    # 2. File message with explicit name.
     file_dir = tmp_path / "file"
     file_dir.mkdir()
     channel, client = _make_channel(allow_from=["user1"])
@@ -422,7 +397,6 @@ async def test_process_inbound_media_and_mixed_messages(tmp_path: Path) -> None:
     assert msg.media[0].endswith("report.pdf")
     assert "[file: report.pdf]" in msg.content
 
-    # 3. Without `file.name`, fall back to SDK fname instead of saving as 'unknown' (#3737).
     sdk_dir = tmp_path / "sdk_name"
     sdk_dir.mkdir()
     channel, client = _make_channel(allow_from=["user1"])
@@ -441,7 +415,6 @@ async def test_process_inbound_media_and_mixed_messages(tmp_path: Path) -> None:
     assert msg.media == [str(sdk_dir / "real_name.pdf")]
     assert "[file: real_name.pdf]" in msg.content
 
-    # 4. Mixed text + image message preserves both text prefix and image attachment.
     mixed_dir = tmp_path / "mixed"
     mixed_dir.mkdir()
     channel, client = _make_channel(allow_from=["user1"])

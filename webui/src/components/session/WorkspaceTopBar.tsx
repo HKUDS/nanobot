@@ -105,8 +105,6 @@ function BreadcrumbMenu({ label, open, onOpenChange, className, testId, children
   </DropdownMenu>;
 }
 
-// Only the bare layout surface can move the Mac window. Children (including
-// controls added later or rendered through a portal) keep ordinary web input.
 function dragWindowFromBackground(event: MouseEvent<HTMLElement>) {
   if (event.button !== 0 || !event.nativeEvent.isTrusted || event.target !== event.currentTarget) return;
   const drag = window.webkit?.messageHandlers?.nanobotTitlebarDrag;
@@ -585,14 +583,12 @@ export function WorkspaceTopBar({
         hostChromeInset && "host-drag-region pl-[4.75rem]",
       )}
     >
-      {/* Center: Widescreen Goal Island portal slot (avoids taking vertical space in conversation shell) */}
       {inChat && <div
         ref={onGoalHostChange}
         data-testid="topbar-goal-slot"
         className="host-no-drag thread-header-container pointer-events-none absolute inset-x-0 top-0 z-10 hidden h-10 md:block"
       />}
 
-      {/* Left: Cat Mark + Interactive Arrow Breadcrumb floating glass capsule */}
       {(() => {
         const leftCapsuleExpanded = hasChatBreadcrumb || hasSurfaceBreadcrumb;
         const leftCapsuleEndPadding = !leftCapsuleExpanded
@@ -668,11 +664,10 @@ export function WorkspaceTopBar({
           </button>
         </HoverHint>
 
-        {/* Compact mobile session title when in chat (< md) */}
         {mobile && inChat && (activeSession || activeTemporaryTitle) ? (
           <div className="flex min-w-0 flex-1 items-center gap-1 text-[13px] md:hidden">
             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/45" />
-            {mobile && editor ? editor : <button
+            {editor ? editor : <button
               type="button"
               onPointerEnter={onOverviewIntent}
               onFocus={onOverviewIntent}
@@ -811,7 +806,6 @@ export function WorkspaceTopBar({
           </nav>
         ) : null}
 
-        {/* Interactive breadcrumb in Chat (desktop) */}
         {inChat && (activeSession || activeTemporaryTitle) ? (
           <div
             className={cn("hidden min-w-0 flex-1 items-center gap-0.5 text-[13px] leading-normal md:flex", !editing && "overflow-hidden")}
@@ -926,7 +920,6 @@ export function WorkspaceTopBar({
           data-testid="topbar-right-capsule"
           className="liquid-glass-capsule host-no-drag flex h-9 shrink-0 items-center gap-0.5 rounded-full px-1 max-md:min-w-9 max-md:justify-center max-md:px-0.5"
         >
-        {/* Active thread actions (Session automations, prompt search, pane layout, add pane, archive) */}
         <div className="flex h-7 shrink-0 items-center gap-0.5 [&:not(:has(button))]:hidden">
           {overlayTopBar && <div
             ref={setThreadActionsHost}
@@ -953,7 +946,6 @@ export function WorkspaceTopBar({
           <span aria-hidden className="mx-1 hidden h-3.5 w-px shrink-0 bg-border/80 sm:inline-block" />
         </div>
 
-        {/* Quiet utility controls — high-frequency actions + unified global menu */}
         <div
           className={cn(
             "flex h-7 items-center gap-0.5 transition-opacity duration-200",
@@ -1025,7 +1017,6 @@ export function WorkspaceTopBar({
             className="!min-h-0 !min-w-0 hidden h-7 w-7 rounded-full p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] md:inline-flex [&_span[aria-hidden]]:ring-background [&_svg]:h-4 [&_svg]:w-4"
           />
 
-          {/* Unified Global Navigation & Preferences Menu (desktop + mobile) */}
           <DropdownMenu open={globalMenuOpen} onOpenChange={(next) => {
             if (next) {
               setHasPromptNavigator(Boolean(threadActionsHostRef.current?.querySelector("[data-prompt-navigator-available]")));

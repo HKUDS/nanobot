@@ -1,14 +1,3 @@
-"""Microsoft Teams channel MVP using a tiny built-in HTTP webhook server.
-
-Scope:
-- DM-focused MVP
-- text inbound/outbound
-- conversation reference persistence
-- sender allowlist support
-- optional inbound Bot Framework bearer-token validation
-- no attachments/cards/polls yet
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -95,8 +84,6 @@ class MSTeamsConfig(Base):
 
 @dataclass
 class ConversationRef:
-    """Minimal stored conversation reference for replies."""
-
     service_url: str
     conversation_id: str
     bot_id: str | None = None
@@ -107,8 +94,6 @@ class ConversationRef:
 
 
 class MSTeamsChannel(BaseChannel):
-    """Microsoft Teams channel (DM-first MVP)."""
-
     name = "msteams"
     display_name = "Microsoft Teams"
 
@@ -145,7 +130,6 @@ class MSTeamsChannel(BaseChannel):
                 self._save_refs_locked()
 
     async def start(self) -> None:
-        """Start the Teams webhook listener."""
         if not MSTEAMS_AVAILABLE:
             self.logger.error("PyJWT not installed. Run: nanobot plugins enable msteams")
             return
@@ -237,7 +221,6 @@ class MSTeamsChannel(BaseChannel):
             await asyncio.sleep(1)
 
     async def stop(self) -> None:
-        """Stop the channel."""
         self._running = False
         if self._server:
             self._server.shutdown()
@@ -251,7 +234,6 @@ class MSTeamsChannel(BaseChannel):
             self._http = None
 
     async def send(self, msg: OutboundMessage) -> None:
-        """Send a plain text reply into an existing Teams conversation."""
         if isinstance(msg.event, ContextCompactionEvent) and not (
             msg.event.notify or self.show_compaction_notices
         ):
@@ -415,17 +397,11 @@ class MSTeamsChannel(BaseChannel):
         while lines and not lines[0]:
             lines.pop(0)
 
-        # Observed native Teams reply wrapper:
-        #   Replying to Bob Smith
-        #   actual reply text
         if len(lines) >= 2 and lines[0].lower().startswith("replying to "):
             quoted = lines[0][len("replying to ") :].strip(" :")
             reply = "\n".join(lines[1:]).strip()
             return self._format_reply_with_quote(quoted, reply)
 
-        # Observed reply wrapper where the quoted content is surfaced after a
-        # synthetic "Reply wrapper" header, sometimes with a blank line separating quote
-        # and reply, and sometimes as a compact line-based fallback shape.
         if lines and lines[0].strip().startswith("Reply wrapper"):
             body = normalized_newlines.split("\n", 1)[1] if "\n" in normalized_newlines else ""
             body = body.lstrip()
@@ -443,8 +419,6 @@ class MSTeamsChannel(BaseChannel):
                 if quoted and reply:
                     return self._format_reply_with_quote(quoted, reply)
 
-        # Observed compact fallback where the relay flattens quote and reply into
-        # a single line after the synthetic Reply wrapper prefix.
         compact = re.sub(r"\s+", " ", normalized_newlines).strip()
         if compact.startswith("Reply wrapper "):
             compact = compact[len("Reply wrapper ") :].strip()
@@ -622,8 +596,6 @@ class MSTeamsChannel(BaseChannel):
             if meta_ts is not None:
                 ref.updated_at = meta_ts
             elif not meta_exists:
-                # First run after introducing meta sidecar: keep legacy refs alive
-                # by initializing timestamps to "now" instead of purging immediately.
                 ref.updated_at = now
             elif ref.updated_at is None:
                 ref.updated_at = now
@@ -636,7 +608,6 @@ class MSTeamsChannel(BaseChannel):
 
     @contextmanager
     def _refs_file_lock(self) -> Generator[None, None, None]:
-        """Cross-process lock while merging and writing refs state."""
         self._refs_path.parent.mkdir(parents=True, exist_ok=True)
         lock_fp = self._refs_lock_path.open("a+", encoding="utf-8")
         try:
@@ -723,7 +694,6 @@ class MSTeamsChannel(BaseChannel):
         return True
 
     def _merge_refs_from_disk_locked(self) -> None:
-        """Merge disk refs into memory to reduce lost updates across processes."""
         disk_refs = self._load_refs_from_disk()
         for key, disk_ref in disk_refs.items():
             mem_ref = self._conversation_refs.get(key)
@@ -768,7 +738,6 @@ class MSTeamsChannel(BaseChannel):
                     os.unlink(tmp_path)
 
     def _save_refs_locked(self) -> None:
-        """Persist conversation references (caller must hold _refs_guard)."""
         try:
             with self._refs_file_lock():
                 self._merge_refs_from_disk_locked()

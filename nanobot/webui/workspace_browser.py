@@ -31,7 +31,6 @@ class WorkspaceLocations(TypedDict):
 
 
 def workspace_locations() -> WorkspaceLocations:
-    """Report shortcuts from the gateway account, not from the browser or recent projects."""
     home = Path.home()
     desktop = None
     try:
@@ -39,7 +38,7 @@ def workspace_locations() -> WorkspaceLocations:
         if candidate != home and candidate.is_dir():
             desktop = str(candidate)
     except (OSError, RuntimeError):
-        pass  # A missing or disconnected desktop must not prevent browsing other folders.
+        pass
     drives: list[WindowsDrive] = []
     if sys.platform == "win32":
         import ctypes
@@ -50,8 +49,7 @@ def workspace_locations() -> WorkspaceLocations:
             if not mask & (1 << i):
                 continue
             root = f"{chr(65 + i)}:\\"
-            fixed = kernel.GetDriveTypeW(root) == 3  # DRIVE_FIXED
-            # Keep offline shares and empty card readers in the list without opening them.
+            fixed = kernel.GetDriveTypeW(root) == 3
             label = ctypes.create_unicode_buffer(261)
             named = fixed and kernel.GetVolumeInformationW(root, label, len(label), None, None, None, None, 0)
             drives.append({"path": root, "name": label.value if named else "", "fixed": fixed})
@@ -72,12 +70,6 @@ def browse_workspace_directories(
     raw_path: str, *, default_workspace: Path, query: str = "", show_hidden: bool = False,
     allow_partial: bool = False,
 ) -> WorkspaceDirectories:
-    """List directories for project selection, independently of agent tool access.
-
-    The caller must authorize project selection. This capability discloses
-    directory names under a user-selected root; it never reads file contents or
-    changes the selected project or its read/write permissions.
-    """
     if "\0" in raw_path:
         raise WorkspaceScopeError("path contains invalid characters")
     path = Path(raw_path).expanduser() if raw_path else default_workspace

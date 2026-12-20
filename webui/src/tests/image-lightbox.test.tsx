@@ -156,18 +156,15 @@ describe("image zoom", () => {
     Object.defineProperties(viewport, { clientWidth: { value: 800, configurable: true }, clientHeight: { value: 600, configurable: true } });
     Object.defineProperties(image, { offsetWidth: { value: 800, configurable: true }, offsetHeight: { value: 600, configurable: true } });
 
-    // Modifier-key arrow shortcuts belong to browser history navigation.
     fireEvent.keyDown(window, { key: "ArrowLeft", altKey: true });
     fireEvent.keyDown(window, { key: "ArrowRight", metaKey: true });
     expect(onIndexChange).not.toHaveBeenCalled();
 
-    // Unzoomed gallery navigates with plain Left/Right arrows.
     fireEvent.keyDown(window, { key: "ArrowLeft" });
     fireEvent.keyDown(window, { key: "ArrowRight" });
     expect(onIndexChange.mock.calls).toEqual([[0], [2]]);
     onIndexChange.mockClear();
 
-    // After clicking a toolbar button, dialog-wide +/-/0 and zoomed arrow panning still work.
     const zoomIn = screen.getByRole("button", { name: "Zoom in" });
     zoomIn.focus();
     fireEvent.click(zoomIn);
@@ -208,7 +205,6 @@ describe("image zoom", () => {
     expect(within(dialog).getByRole("button", { name: "Zoom out" })).toBeDisabled();
     expect(within(dialog).getByRole("button", { name: "Fit image" })).toBeDisabled();
 
-    // Retry clears error and mounts a fresh image element.
     fireEvent.click(within(dialog).getByRole("button", { name: "Retry" }));
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
     expect(within(dialog).getByRole("status")).toBeInTheDocument();
@@ -217,17 +213,14 @@ describe("image zoom", () => {
     fireEvent.load(retriedImg);
     expect(within(dialog).queryByRole("status")).not.toBeInTheDocument();
 
-    // Clicking the image does not close the lightbox; clicking the backdrop at 1x does.
     fireEvent.click(retriedImg);
     expect(onOpenChange).not.toHaveBeenCalled();
 
-    // Zoomed backdrop clicks do not close the lightbox.
     const viewport = screen.getByTestId("image-zoom-viewport");
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
     fireEvent.click(viewport);
     expect(onOpenChange).not.toHaveBeenCalled();
 
-    // Dragging across the unzoomed backdrop does not close; a plain click does.
     fireEvent.click(screen.getByRole("button", { name: "Fit image" }));
     fireEvent.pointerDown(viewport, { pointerId: 1, button: 0, clientX: 10, clientY: 10 });
     fireEvent.pointerMove(viewport, { pointerId: 1, clientX: 40, clientY: 10 });

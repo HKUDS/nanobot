@@ -91,7 +91,6 @@ def _empty_tools() -> MagicMock:
 
 
 async def test_runner_event_emission_and_governance_error_propagation():
-    # 1. Provider can emit events through provider_context.events without a runner-specific callback.
     event = AgentEvent()
     received = []
 
@@ -112,7 +111,6 @@ async def test_runner_event_emission_and_governance_error_propagation():
     ))
     assert received.count(event) == 1
 
-    # 2. Context governance failures propagate and prevent calling the provider.
     failing_provider = MagicMock()
     failing_provider.chat_stream_with_retry = AsyncMock()
     runner = AgentRunner()
@@ -135,7 +133,6 @@ async def test_runner_event_emission_and_governance_error_propagation():
 
 
 async def test_runner_history_summarization_and_governance_boundaries(monkeypatch):
-    # 1. Summarizes prior history, clears resumed conversation_state, and preserves current input.
     with monkeypatch.context() as mp:
         provider = MagicMock(spec=LLMProvider)
         provider.can_resume_conversation_state.return_value = True
@@ -213,7 +210,6 @@ async def test_runner_history_summarization_and_governance_boundaries(monkeypatc
         assert result.summary_checkpoint.transcript_boundary == 3
         assert any(message.get("content") == old_answer for message in result.messages)
 
-    # 2. Governs (backfills missing tool results in) history before summarizing it.
     with monkeypatch.context() as mp:
         provider = MagicMock(spec=LLMProvider)
         provider.can_resume_conversation_state.return_value = False
@@ -263,7 +259,6 @@ async def test_runner_history_summarization_and_governance_boundaries(monkeypatc
         assert summarized[-1]["tool_call_id"] == "call-missing"
         assert summarized[-1]["content"] == BACKFILL_CONTENT
 
-    # 3. Keeps the active tool exchange outside the summarized prefix and preserves full tool result.
     with monkeypatch.context() as mp:
         provider = MagicMock(spec=LLMProvider)
         provider.can_resume_conversation_state.return_value = False
@@ -327,7 +322,6 @@ async def test_runner_history_summarization_and_governance_boundaries(monkeypatc
         assert result.summary_checkpoint.transcript_boundary == 2
         assert any(message.get("content") == full_result for message in result.messages)
 
-    # 4. Repeated context pressure advances summary boundary and emits distinct compaction IDs.
     with monkeypatch.context() as mp:
         provider = MagicMock(spec=LLMProvider)
         provider.can_resume_conversation_state.return_value = False
@@ -399,7 +393,6 @@ async def test_runner_history_summarization_and_governance_boundaries(monkeypatc
 
 
 async def test_runner_rejects_unfit_context_windows_and_hook_mutations(monkeypatch):
-    # 1. Oversized delta without summarizable history raises ContextWindowExceededError.
     with monkeypatch.context() as mp:
         provider = MagicMock(spec=LLMProvider)
         provider.chat_stream_with_retry = AsyncMock()
@@ -433,7 +426,6 @@ async def test_runner_rejects_unfit_context_windows_and_hook_mutations(monkeypat
         )
         provider.chat_stream_with_retry.assert_not_awaited()
 
-    # 2. Refuses checkpoint that still cannot fit alongside intact current delta.
     with monkeypatch.context() as mp:
         provider = MagicMock(spec=LLMProvider)
         provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="unexpected"))
@@ -474,7 +466,6 @@ async def test_runner_rejects_unfit_context_windows_and_hook_mutations(monkeypat
         assert all(message.get("content") != current_input for message in summarized)
         provider.chat_stream_with_retry.assert_not_awaited()
 
-    # 3. Governs oversized messages injected by a before_iteration hook.
     with monkeypatch.context() as mp:
         provider = MagicMock(spec=LLMProvider)
         provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="unexpected"))
@@ -506,7 +497,6 @@ async def test_runner_rejects_unfit_context_windows_and_hook_mutations(monkeypat
             ))
         provider.chat_stream_with_retry.assert_not_awaited()
 
-    # 4. Refuses oversized resumed provider state when no compactor is configured.
     with monkeypatch.context() as mp:
         provider = MagicMock(spec=LLMProvider)
         provider.can_resume_conversation_state.return_value = True
@@ -558,7 +548,6 @@ async def test_runner_rejects_unfit_context_windows_and_hook_mutations(monkeypat
         assert exc_info.value.source == "resumed provider state plus pending messages"
         assert captured_contexts == []
 
-    # 5. Refuses oversized requests without compactor and reports exact input_budget (including 0 clamp).
     for context_window_tokens, expected_budget in ((1_624, 500), (1_000, 0)):
         with monkeypatch.context() as mp:
             provider = MagicMock(spec=LLMProvider)
@@ -589,7 +578,6 @@ async def test_runner_rejects_unfit_context_windows_and_hook_mutations(monkeypat
 
 
 async def test_native_provider_compaction_boundaries_and_failure_semantics(monkeypatch):
-    # 1. Native compaction honors provider_compaction_scope boundary and event deduplication.
     for scope, expected_contents, expected_boundary in (
         ("prior_context", ["system", "accepted question", "accepted answer"], 3),
         (
@@ -678,7 +666,6 @@ async def test_native_provider_compaction_boundaries_and_failure_semantics(monke
             )
             assert all(event.reason == "provider_native" for event in compaction_events)
 
-    # 2. Failure or cancellation during native checkpoint consolidation never relabels completed compaction.
     for error in (RuntimeError("checkpoint failed"), asyncio.CancelledError()):
         with monkeypatch.context() as mp:
             provider = MagicMock(spec=LLMProvider)
@@ -717,7 +704,6 @@ async def test_native_provider_compaction_boundaries_and_failure_semantics(monke
             assert [notice.phase for notice in notices] == ["succeeded"]
             assert all(notice.reason == "provider_native" for notice in notices)
 
-    # 3. Provider compaction invalidates cached request usage while non-compacted responses retain it.
     provider = MagicMock(spec=LLMProvider)
     tools = _empty_tools()
     for applied, expected_usage in ((True, None), (False, 900)):
@@ -915,7 +901,7 @@ async def test_portable_compaction_survives_restart(tmp_path, monkeypatch, stop)
     )
     monkeypatch.setattr(loop.consolidator, "summarize_transcript", consolidate)
     monkeypatch.setattr(loop.tools.get("read_file"), "execute", AsyncMock(side_effect=[f"result {c}" for c in calls]))
-    if stop == "later_response":  # Crash after the final-response checkpoint but before finish_turn.
+    if stop == "later_response":
         monkeypatch.setattr(loop, "_persist_turn", AsyncMock(side_effect=RuntimeError("simulated crash")))
     key = "test:compact-restart"
     try:
@@ -963,7 +949,6 @@ async def test_portable_compaction_survives_restart(tmp_path, monkeypatch, stop)
 
 @pytest.mark.parametrize("interrupt_after_fit", [False, True])
 async def test_archive_retry_preserves_pending_file_read_boundary(tmp_path, monkeypatch, interrupt_after_fit):
-    # With the suite's offline byte tokenizer each read fits on its own, but not the batch.
     payloads = {
         "accepted": "already seen", "large": "large record; " * 5_000, "small": "small record; " * 3_000,
     }
@@ -1009,7 +994,6 @@ async def test_archive_retry_preserves_pending_file_read_boundary(tmp_path, monk
 
     loop, execute = open_loop()
     try:
-        # An idle scan or /new archive between the failed turn and the retry cannot archive unread bodies.
         assert await loop.consolidator.compact_idle_session(key, runtime=loop.llm_runtime()) == ""
         snapshot = await loop.sessions.state.read_replay(key)
         assert snapshot is not None
@@ -1176,7 +1160,6 @@ async def test_reported_usage_authority_floor_and_fallback_estimation(monkeypatc
         )
         return provider, tools, spec, state
 
-    # 1. Matching reported provider usage is authoritative and skips local estimation.
     for input_tokens, expected_pressure in ((500, True), (100, False)):
         with monkeypatch.context() as mp:
             initial = [{"role": "user", "content": "hello"}]
@@ -1203,7 +1186,6 @@ async def test_reported_usage_authority_floor_and_fallback_estimation(monkeypatc
                 )
                 assert messages == spec.initial_messages
 
-    # 2. Changed messages fall back to local estimation after reported usage.
     with monkeypatch.context() as mp:
         _provider, tools, spec, state = _make_state(
             [{"role": "user", "content": "new tool output"}],
@@ -1218,7 +1200,6 @@ async def test_reported_usage_authority_floor_and_fallback_estimation(monkeypatc
             )
         estimate.assert_called_once()
 
-    # 3. Reported usage floor triggers pressure on appended messages despite a low local estimate.
     with monkeypatch.context() as mp:
         initial = [{"role": "user", "content": "previous request"}]
         _provider, tools, spec, state = _make_state(
@@ -1238,7 +1219,6 @@ async def test_reported_usage_authority_floor_and_fallback_estimation(monkeypatc
         assert exc_info.value.estimated_tokens == 900
         assert exc_info.value.source == "prior provider usage plus pending messages"
 
-    # 4. Reported usage floor stays idle when below budget.
     with monkeypatch.context() as mp:
         initial = [{"role": "user", "content": "previous request"}]
         _provider, tools, spec, state = _make_state(
@@ -1259,8 +1239,6 @@ async def test_reported_usage_authority_floor_and_fallback_estimation(monkeypatc
             {"role": "assistant", "content": "appended response"},
         ]
 
-    # A lower count reported for the previous request cannot establish that the
-    # next request fits. The appended reply pushes the local count over budget.
     initial = [{"role": "user", "content": "x" * 4_800}]
     _, _, _, state = _make_state(
         initial, usage=LLMUsage.reported(input_tokens=3_200, output_tokens=100),
@@ -1272,7 +1250,6 @@ async def test_reported_usage_authority_floor_and_fallback_estimation(monkeypatc
             state, [*initial, {"role": "assistant", "content": "a" * 100}], tool_definitions=[],
         )
 
-    # 5. Estimated (non-reported) usage does not enforce a reported floor.
     with monkeypatch.context() as mp:
         initial = [{"role": "user", "content": "previous request"}]
         consolidate = AsyncMock(return_value="checkpoint")
@@ -1296,7 +1273,6 @@ async def test_reported_usage_authority_floor_and_fallback_estimation(monkeypatc
             {"role": "assistant", "content": "appended response"},
         ]
 
-    # 6. Rewritten request does not inherit the prior reported usage floor.
     with monkeypatch.context() as mp:
         _provider, tools, spec, state = _make_state(
             [{"role": "user", "content": "rewritten request"}],
@@ -1313,7 +1289,6 @@ async def test_reported_usage_authority_floor_and_fallback_estimation(monkeypatc
 
 
 def test_request_pressure_prefix_and_resumed_context_estimation(monkeypatch):
-    # 1. _request_extends_measured handles exact, truncated, extended, and rewritten histories.
     prefix_cases = (
         (
             [{"role": "user", "content": "question"}],
@@ -1351,7 +1326,6 @@ def test_request_pressure_prefix_and_resumed_context_estimation(monkeypatch):
     for measured, current, expected in prefix_cases:
         assert _request_extends_measured(measured, current) is expected
 
-    # 2. Missing usage falls back to pure local token estimation.
     for estimated_tokens, expected_pressure in ((100, None), (900, (900, "test-counter"))):
         with monkeypatch.context() as mp:
             provider = MagicMock(spec=LLMProvider)
@@ -1369,7 +1343,7 @@ def test_request_pressure_prefix_and_resumed_context_estimation(monkeypatch):
             estimate = MagicMock(return_value=(estimated_tokens, "test-counter"))
             mp.setattr("nanobot.agent.context_governance.estimate_prompt_tokens_chain", estimate)
 
-            pressure = ContextGovernor().request_pressure(
+            measured, pressure = ContextGovernor().request_pressure(
                 _governance_config(provider, tools, spec),
                 spec.initial_messages,
                 None,
@@ -1377,10 +1351,10 @@ def test_request_pressure_prefix_and_resumed_context_estimation(monkeypatch):
                 usage_prefixes_messages=True,
                 tool_definitions=tools.get_definitions(),
             )
+            assert measured == estimated_tokens
             assert pressure == expected_pressure
             estimate.assert_called_once()
 
-    # 3. Resumed provider context tokens are authoritative and skip full-transcript estimation.
     with monkeypatch.context() as mp:
         provider = MagicMock(spec=LLMProvider)
         tools = _empty_tools()
@@ -1400,7 +1374,7 @@ def test_request_pressure_prefix_and_resumed_context_estimation(monkeypatch):
                 AssertionError("resumed provider context must be authoritative")
             ),
         )
-        pressure = ContextGovernor().request_pressure(
+        measured, pressure = ContextGovernor().request_pressure(
             _governance_config(provider, tools, spec),
             spec.initial_messages,
             LLMUsage.reported(input_tokens=900, output_tokens=10),
@@ -1409,10 +1383,12 @@ def test_request_pressure_prefix_and_resumed_context_estimation(monkeypatch):
             tool_definitions=tools.get_definitions(),
             request_context_tokens=100,
         )
+        assert measured == 100
         assert pressure is None
 
 
-async def test_runner_does_not_compact_primary_request_from_fallback_usage(monkeypatch):
+@pytest.mark.parametrize(("limit", "expected"), [(100, 100), ("auto", 7068)])
+async def test_runner_does_not_compact_primary_request_from_fallback_usage(monkeypatch, limit, expected):
     primary = MagicMock(spec=LLMProvider)
     primary._image_input_error.return_value = None
     primary.provider_name = "primary"
@@ -1432,7 +1408,7 @@ async def test_runner_does_not_compact_primary_request_from_fallback_usage(monke
     ))
     provider = FallbackProvider(
         primary=primary,
-        fallback_presets=[ModelPresetConfig(model="backup", max_tokens=100)],
+        fallback_presets=[ModelPresetConfig(model="backup", max_tokens=limit, context_window_tokens=8192)],
         provider_factory=lambda _preset: fallback,
     )
     tools = MagicMock()
@@ -1465,13 +1441,13 @@ async def test_runner_does_not_compact_primary_request_from_fallback_usage(monke
     assert result.final_content == "done"
     assert result.tools_used == ["inspect"]
     consolidate.assert_not_awaited()
+    assert fallback.chat_stream_with_retry.await_args.kwargs["max_tokens"] == expected
     assert [usage.input_tokens for usage in result.round_usages] == [600, 100]
     assert result.usage is not None
     assert result.usage.input_tokens == 700
 
 
 async def test_tool_result_backfill_and_orphan_cleanup(tmp_path):
-    # 1. backfill_missing_tool_results inserts BACKFILL_CONTENT for unmatched calls and no-ops when complete.
     incomplete = [
         {"role": "user", "content": "hi"},
         {
@@ -1506,7 +1482,6 @@ async def test_tool_result_backfill_and_orphan_cleanup(tmp_path):
     ]
     assert ContextGovernor.backfill_missing_tool_results(complete) is complete
 
-    # 2. drop_orphan_tool_results removes unmatched tool messages directly and before model requests.
     with_orphan = [
         {"role": "system", "content": "system"},
         {"role": "user", "content": "old user"},
@@ -1565,7 +1540,6 @@ async def test_tool_result_backfill_and_orphan_cleanup(tmp_path):
     assert orphan_result.messages[2]["tool_call_id"] == "call_orphan"
     assert orphan_result.final_content == "done"
 
-    # 3. Runner backfill only mutates model context and not returned messages.
     captured_messages.clear()
     backfill_result = await AgentRunner().run(make_run_spec(
         provider,
@@ -1624,7 +1598,6 @@ async def test_tool_result_backfill_and_orphan_cleanup(tmp_path):
         {"role": "assistant", "content": "done"},
     ]
 
-    # 4. Backfill repairs model context without shifting the AgentLoop save_turn boundary.
     loop_dir = tmp_path / "save_boundary"
     loop_dir.mkdir()
     loop_provider = MagicMock()
@@ -1700,12 +1673,7 @@ async def test_tool_result_backfill_and_orphan_cleanup(tmp_path):
     ]
 
 
-# Malformed tool_call name guard (missing/non-string name wedges the session
-# upstream: messages.content.N.tool_use.name: Input should be a valid string)
-
-
 def test_malformed_tool_call_response_and_history_sanitization():
-    # 1. _drop_malformed_tool_calls trims bad calls, clears provider_state, and keeps valid ones.
     candidate_state = ProviderConversationState(
         kind="openai_responses",
         provider="openai:test",
@@ -1731,7 +1699,6 @@ def test_malformed_tool_call_response_and_history_sanitization():
     assert partial_response.should_execute_tools is True
     assert (dropped, all_dropped, orig) == (3, False, "tool_calls")
 
-    # 2. All-malformed tool calls disable tool execution and rewrite finish_reason to stop.
     all_bad_response = LLMResponse(
         content="some text",
         tool_calls=[ToolCallRequest(id="1", name=None, arguments={})],
@@ -1743,11 +1710,9 @@ def test_malformed_tool_call_response_and_history_sanitization():
     assert all_bad_response.should_execute_tools is False
     assert (dropped, all_dropped, orig) == (1, True, "tool_calls")
 
-    # 3. Clean response with no tool calls returns (0, False, finish_reason).
     no_calls_response = LLMResponse(content="hi", finish_reason="stop")
     assert AgentRunner._drop_malformed_tool_calls(no_calls_response) == (0, False, "stop")
 
-    # 4. strip_malformed_tool_calls copies and retains valid calls without mutating input.
     mixed_history = [
         {"role": "user", "content": "hi"},
         {
@@ -1765,7 +1730,6 @@ def test_malformed_tool_call_response_and_history_sanitization():
     assert len(mixed_history[1]["tool_calls"]) == 2
     assert [tc["function"]["name"] for tc in stripped_mixed[1]["tool_calls"]] == ["exec"]
 
-    # 5. Assistant turn with only malformed calls is removed so orphan cleanup heals the session.
     only_bad_history = [
         {"role": "user", "content": "hi"},
         {
@@ -1782,7 +1746,6 @@ def test_malformed_tool_call_response_and_history_sanitization():
     healed = ContextGovernor.drop_orphan_tool_results(stripped_bad)
     assert [m["role"] for m in healed] == ["user"]
 
-    # 6. Clean history returns the original list object unchanged.
     clean_history = [
         {"role": "user", "content": "hi"},
         {
@@ -1798,7 +1761,6 @@ def test_malformed_tool_call_response_and_history_sanitization():
 
 
 def test_strip_placeholder_assistant_messages():
-    # 1. Removes placeholder-only omitted assistant messages while preserving real responses.
     with_placeholders = [
         {"role": "user", "content": "hi"},
         {"role": "assistant", "content": "real response"},
@@ -1812,14 +1774,12 @@ def test_strip_placeholder_assistant_messages():
     assert [m["role"] for m in cleaned] == ["user", "assistant", "user", "user", "user"]
     assert cleaned[1]["content"] == "real response"
 
-    # 2. No-op when history has no placeholder messages.
     clean = [
         {"role": "user", "content": "hi"},
         {"role": "assistant", "content": "hello back"},
     ]
     assert ContextGovernor.strip_placeholder_assistant_messages(clean) is clean
 
-    # 3. Preserves assistant messages carrying tool_calls even if content is the placeholder text.
     with_tools = [
         {"role": "user", "content": "hi"},
         {

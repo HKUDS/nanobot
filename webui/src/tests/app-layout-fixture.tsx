@@ -74,7 +74,6 @@ export const readyHandlers = new Set<() => void>();
 
 export async function clickDeleteAction(action: HTMLElement) {
   fireEvent.click(action);
-  // Flush menu dismissal and Happy DOM's aria-hidden observer before timing Undo.
   await act(async () => { await vi.advanceTimersByTimeAsync(0); });
 }
 

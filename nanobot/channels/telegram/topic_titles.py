@@ -1,5 +1,3 @@
-"""Best-effort Telegram topic titles using the gateway's active model."""
-
 from __future__ import annotations
 
 import asyncio
@@ -18,7 +16,6 @@ def _clean_title(raw: str, max_chars: int) -> str | None:
     if len(title) <= max_chars:
         return title or None
     prefix = title[:max_chars].rstrip()
-    # Keep unspaced CJK text instead of dropping it after the last Latin word.
     if " " in title[max_chars - 1:max_chars + 1] or unicodedata.east_asian_width(prefix[-1]) in {"W", "F"}:
         return prefix
     return prefix.rpartition(" ")[0] or prefix
@@ -27,7 +24,6 @@ def _clean_title(raw: str, max_chars: int) -> str | None:
 async def generate_topic_title(
     text: str, max_chars: int, *, provider: LLMProvider, model: str,
 ) -> str | None:
-    """Suggest a title for the first admitted message, or leave the topic unchanged."""
     text = text.strip()
     if not text or not 1 <= max_chars <= 128:
         return None

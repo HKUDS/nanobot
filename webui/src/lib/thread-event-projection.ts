@@ -26,7 +26,6 @@ export interface ThreadProjectionState {
   modelRequests: ReadonlyMap<string, UIModelRequestSnapshot>;
   activeAssistantId: string | null;
   closedAssistantIds: Set<string>;
-  /** Completed wire identities also fence late deltas for textless ends. */
   closedAnswerStreamIds: Set<string>;
   mergeReasoning: boolean;
   activitySegmentId: string | null;
@@ -37,9 +36,7 @@ export interface ThreadProjectionState {
 }
 
 export interface ThreadProjectionEffects {
-  /** Content targets, including cleaned trace rows removed by this event. */
   bodyWrites: Set<string>;
-  /** Absorbed/replaced rows; an absorbed ID can also remain a body target. */
   consumed: Set<string>;
 }
 
@@ -48,11 +45,9 @@ export interface ThreadProjectionOptions {
   now: number;
   persisted?: boolean;
   sideChannel?: boolean;
-  /** First sequence of a coalesced batch; event.turn_seq is its last contribution. */
   startSeq?: number;
   effects?: ThreadProjectionEffects;
   index?: ThreadProjectionIndex;
-  /** Scratch replay owns these collections and does not expose intermediate states. */
   mutableCollections?: boolean;
 }
 
@@ -95,8 +90,6 @@ function replaceMessageAt(
   return next;
 }
 
-/** Close the active reasoning stream segment. ``now`` is supplied by the caller
- * so the projection remains deterministic for replay and fixture tests. */
 function closeReasoningStream(prev: UIMessage[], now?: number, turn: UIMessageTurnFields = {}, streamId?: string): UIMessage[] {
   const identifiedIndex = streamId ? prev.findIndex((message) => (
     message.reasoningStreamId === streamId && matchesTurn(message, turn)
@@ -511,8 +504,6 @@ function answerStreamIndex(
       if (message.role === "assistant" && message.streamId === streamId && matchesTurn(message, turn)) return index;
     }
   }
-  // Earlier reasoning rows can stay marked streaming until turn_end. Without a cursor,
-  // only the tail can be a placeholder or a partial answer restored from history.
   const index = activeAssistantIndex(state, turn, lookup) ?? state.messages.length - 1;
   const row = state.messages[index];
   if (!row?.isStreaming || row.role !== "assistant" || row.kind === "trace" || !matchesTurn(row, turn)) return null;
@@ -903,8 +894,6 @@ function reduceThreadEvent(
         return state;
       }
     }
-    // Live input admission does not end the answer currently being generated.
-    // Historical records retain their existing implicit segment boundaries.
     if (options.persisted) {
       if (state.activeAssistantId) {
         state.messages = state.messages.map((message) => (
@@ -962,8 +951,6 @@ function reduceThreadEvent(
     }
     let targetIndex = answerStreamIndex(state, turn, event.stream_id, options.index);
     let text = event.text;
-    // Older completed records can span a hosted tool. Their snapshots already
-    // use rewritten text; live streams now end before the tool starts.
     if (options.persisted && event.stream_id && typeof text === "string") {
       let offset = 0;
       const positions = options.index?.answer(event.stream_id);
@@ -1184,7 +1171,6 @@ function reduceThreadEvent(
       id: stoppedId, role: "system", kind: "turn_stopped", content: "", ...turn,
       createdAt: projectionCreatedAt(event, options), ...(!options.persisted && { announceStop: true }),
     };
-    // A newer prompt can already be visible when the stopped turn settles.
     let after = state.messages.length;
     while (after > 0 && state.messages[after - 1].turnId !== turn.turnId) after--;
     state.messages = after === 0 || after === state.messages.length ? [...state.messages, notice]

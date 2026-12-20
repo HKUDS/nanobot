@@ -466,7 +466,6 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
       const next = index < 0
         ? (delta === 1 ? 0 : choices.length - 1)
         : (index + delta + choices.length) % choices.length
-      // Keep aliases and implicit defaults when returning to a saved endpoint.
       const saved = provider.apiBase ?? (provider.configured ? defaultBase : "")
       draft.apiBase = indexFor(saved) === next ? (provider.apiBase ?? "") : choices[next]!.apiBase
       ctx.clearProviderTest()
@@ -1170,13 +1169,17 @@ export function buildSetupPresetRows(ctx: ConfigPageController): ConfigRow[] {
     onLeftRight: togglePrimary,
   })
 
+  const effectiveProvider = draft.provider === "auto" && existingPreset?.model === draft.model
+    ? ctx.findProvider(existingPreset.resolvedProvider) : provider
+  const supportsOutputLimit = effectiveProvider?.supportsOutputLimit !== false
+  const outputSummary = supportsOutputLimit ? `   Max ${draft.maxTokens}` : ""
   rows.push({
     kind: "action",
     id: "preset-advanced-toggle",
     label: draft.showAdvanced ? "▾ Advanced options" : "▸ Advanced options",
-    value: `Context ${formatContextWindow(draft.contextWindowTokens)}   Max ${draft.maxTokens}   Temp ${draft.temperature}`,
+    value: `Context ${formatContextWindow(draft.contextWindowTokens)}${outputSummary}   Temp ${draft.temperature}`,
     tone: "muted",
-    description: "Context window, output token limit, temperature, API protocol, and request overrides.",
+    description: "Context window, temperature, API protocol, and request overrides.",
     run: () => { draft.showAdvanced = !draft.showAdvanced; ctx.rebuildAndRender() },
   })
 
@@ -1214,6 +1217,8 @@ export function buildSetupPresetRows(ctx: ConfigPageController): ConfigRow[] {
           },
         }),
       },
+    )
+    if (supportsOutputLimit) rows.push(
       {
         kind: "action",
         id: "preset-max-tokens",
@@ -1222,18 +1227,20 @@ export function buildSetupPresetRows(ctx: ConfigPageController): ConfigRow[] {
         description: "Maximum tokens generated per model response.",
         run: () => ctx.openTextInput({
           label: "Max output tokens",
-          hint: "Positive integer or shorthand like 8k, 16k   Enter apply   Esc cancel",
+          hint: "auto or a token limit like 32k   Enter apply   Esc cancel",
           secret: false,
           initialValue: String(draft.maxTokens),
           onSubmit: (val) => {
-            const parsed = parseContextWindow(val)
-            if (parsed === null) return "Enter a positive integer."
+            const parsed = val.trim().toLowerCase() === "auto" ? "auto" : parseContextWindow(val)
+            if (parsed === null) return "Enter auto or a positive integer."
             draft.maxTokens = parsed
             draft.maxTokensTouched = true
             return null
           },
         }),
       },
+    )
+    rows.push(
       {
         kind: "action",
         id: "preset-temp",

@@ -13,7 +13,6 @@ interface HistorySpringOptions {
   prefersReducedMotion?: () => boolean;
 }
 
-/** Presentation only: Motion owns spring integration; the thread camera remains the sole scroll-position owner. */
 export class ThreadHistorySpring {
   private readonly options: HistorySpringOptions;
   private readonly reducedMotion: () => boolean;
@@ -50,7 +49,6 @@ export class ThreadHistorySpring {
     const pressure = 1 - Math.exp(-Math.abs(travel) / RESISTANCE_LENGTH_PX);
     const current = this.boundedValue();
     const pressured = current + ((travel > 0 ? HISTORY_PULL_LIMIT_PX : 0) - current) * pressure;
-    // Each packet retargets the same MotionValue; interruption keeps the live spring velocity.
     this.animateTo(Math.max(0, Math.min(HISTORY_PULL_LIMIT_PX, pressured)));
     return first;
   }
@@ -79,7 +77,6 @@ export class ThreadHistorySpring {
     return triggered;
   }
 
-  /** Native scrolling releases this input round, not the committed reveal. */
   leaveBoundary(): void {
     this.dragging = false;
     this.wheelLatched = false;

@@ -9,21 +9,13 @@
 export type StreamRevealUnit = "letter" | "word" | "phrase";
 
 export const STREAM_REVEAL_DEFAULTS = {
-  /** Default reveal speed in characters per second. */
   speedCps: 110,
-  /** Backlog target window in seconds (text stays ~0.4 s behind arrival). */
   backlogWindowSec: 0.4,
-  /** Floor rate factor relative to speedCps when backlog is small. */
   minSpeedFactor: 0.4,
-  /** Exponential smoothing speed for rate adjustments (1/s). */
   rateSmoothing: 5,
-  /** Catch-up window after stream ends so remaining text finishes within ~0.3 s. */
   finishWindowSec: 0.3,
-  /** Total Blur-in fade duration in milliseconds (matches CSS keyframes). */
   blurInDurationMs: 400,
-  /** Reduced-motion fade duration in milliseconds (no blur or movement). */
   reducedMotionDurationMs: 150,
-  /** Initial mount text length below which a brand-new first chunk still blurs in. */
   initialBlurMaxChars: 80,
 } as const;
 
@@ -31,7 +23,6 @@ interface RevealUnit {
   start: number;
   end: number;
   text: string;
-  /** False for a trailing word/phrase fragment whose boundary has not arrived. */
   complete: boolean;
 }
 
@@ -79,14 +70,6 @@ function isCjkSegment(segment: string): boolean {
   return CJK_CHAR_RE.test(segment);
 }
 
-/**
- * Split text into display units:
- * - `letter`: one grapheme cluster at a time.
- * - `word`: Latin/numeric words up to trailing space; CJK reveals per character
- *   with closing punctuation kept attached.
- * - `phrase`: groups units up to a real phrase-ending punctuation mark (skipping
- *   numbers, identifiers, and URLs) or newline.
- */
 export function splitRevealUnits(text: string, unit: StreamRevealUnit): RevealUnit[] {
   if (!text) return [];
   const graphemes = splitGraphemes(text);
@@ -230,9 +213,6 @@ export function createPaceState(initialRevealed: number, speedCps: number = STRE
   };
 }
 
-/**
- * Advance the pacing state by one animation frame (`dtSec`).
- */
 export function stepPaceState(
   state: PaceState,
   source: string,
@@ -261,7 +241,6 @@ export function stepPaceState(
     : Math.max(state.rate, remaining / STREAM_REVEAL_DEFAULTS.finishWindowSec);
   const estimatedStep = Math.ceil(estimatedRate * dtSec + state.carry) + 16;
 
-  // Bound the slice fed into Intl.Segmenter so large bursts stay O(step) instead of O(backlog).
   let sliceLen = remaining;
   let revealableEnd = totalLength;
   if (unit === "letter") {
@@ -269,7 +248,6 @@ export function stepPaceState(
   } else if (unit === "word") {
     sliceLen = Math.min(remaining, Math.max(128, estimatedStep * 2 + 48));
     if (streaming && sliceLen < remaining) {
-      // Only a trailing incomplete word at the end of `source` (<= 24 chars) is held back.
       const tailEnd = source.slice(Math.max(state.revealed, totalLength - 32));
       const endWords = splitRevealUnits(tailEnd, "word");
       const lastWord = endWords[endWords.length - 1];
@@ -342,12 +320,6 @@ const FENCE_OPEN_RE = /^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)$/;
 const TABLE_ROW_RE = /^[ \t]*\|.*\|[ \t]*$/;
 const TABLE_SEP_RE = /^[ \t]*\|?([ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*:?-{3,}:?[ \t]*\|?[ \t]*$/;
 
-/**
- * Stabilize in-progress Markdown before passing to `remend` / `Streamdown`:
- * 1. Hide an unclosed code fence until its opening line and first code characters arrive.
- * 2. Hide an incomplete GFM table header until the separator row is complete.
- * 3. Hide dangling half-written inline markers at the very end (`*`, `**`, `` ` ``, `~~`, `$$`, `\[`).
- */
 export function stabilizeStreamingMarkdown(source: string, streaming: boolean): string {
   if (!streaming || !source) return source;
 

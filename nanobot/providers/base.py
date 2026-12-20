@@ -58,8 +58,6 @@ RetryStatusCallback = Callable[[RetryStatusEvent], Awaitable[None]]
 
 @dataclass
 class RetryBudget:
-    """Additional requests available across retries, failover and follow-ups."""
-
     remaining: int
 
     def take(self) -> bool:
@@ -75,7 +73,6 @@ def resolve_stream_idle_timeout_s(
     default: float = DEFAULT_STREAM_IDLE_TIMEOUT_S,
     maximum: float = MAX_STREAM_IDLE_TIMEOUT_S,
 ) -> float:
-    """Return a safe streaming idle timeout from env/config text."""
     raw = os.environ.get(STREAM_IDLE_TIMEOUT_ENV) if env_value is None else env_value
     if raw is None or not raw.strip():
         return default
@@ -95,7 +92,6 @@ def resolve_stream_idle_timeout_s(
 
 @dataclass
 class ToolCallRequest:
-    """A tool call request from the LLM."""
     id: str
     name: str
     arguments: Any
@@ -104,20 +100,11 @@ class ToolCallRequest:
     function_provider_specific_fields: dict[str, Any] | None = None
 
     def has_valid_name(self) -> bool:
-        """Whether this call carries a usable (non-empty string) tool name.
-
-        ToolCallRequest.name is typed ``str`` but not enforced at runtime: a
-        model/gateway can emit a degenerate call with ``name=None`` or ``""``.
-        Such a call cannot be executed and, if persisted and replayed, makes
-        upstream APIs reject the whole request (e.g. Anthropic-style
-        ``messages.content.N.tool_use.name: Input should be a valid string``),
-        which permanently wedges the session.
-        """
+        # Gateways can emit null names. Persisting one makes Anthropic reject every replay.
         runtime_name = cast(object, self.name)
         return isinstance(runtime_name, str) and bool(runtime_name)
 
     def to_openai_tool_call(self) -> dict[str, Any]:
-        """Serialize to an OpenAI-style tool_call payload."""
         arguments = (
             self.arguments
             if isinstance(self.arguments, str)
@@ -141,12 +128,6 @@ class ToolCallRequest:
 
 
 def parse_tool_arguments(arguments: Any) -> Any:
-    """Parse provider tool arguments without guessing executable parameters.
-
-    Valid JSON object strings become dicts. Empty strings become no-arg calls.
-    Malformed JSON and JSON array/scalar values are preserved so ToolRegistry
-    can reject them before execution.
-    """
     if arguments is None:
         return {}
     if not isinstance(arguments, str):
@@ -164,12 +145,6 @@ def parse_tool_arguments(arguments: Any) -> Any:
 
 
 def tool_arguments_object_for_replay(arguments: Any) -> dict[str, Any]:
-    """Return object-shaped arguments for provider history replay only.
-
-    This compatibility path may repair malformed JSON because it only shapes
-    existing conversation history for provider protocols. Do not use it for
-    newly generated tool calls that are about to execute.
-    """
     if arguments is None:
         return {}
     if isinstance(arguments, dict):
@@ -192,21 +167,11 @@ def tool_arguments_object_for_replay(arguments: Any) -> dict[str, Any]:
 
 
 def tool_arguments_json_for_replay(arguments: Any) -> str:
-    """Return JSON object string arguments for provider history replay only."""
     return json.dumps(tool_arguments_object_for_replay(arguments), ensure_ascii=False)
 
 
 @dataclass
 class ProviderConversationState:
-    """Opaque provider-owned continuation state.
-
-    ``payload`` may contain encrypted reasoning or other provider-private
-    protocol items. Keep it out of normal logs and public chat history.
-    ``pending_messages`` are Chat-style messages produced after the most
-    recent provider response and are materialized by the owning provider on
-    the next request.
-    """
-
     kind: str
     provider: str
     model: str
@@ -218,7 +183,6 @@ class ProviderConversationState:
         self,
         messages: list[dict[str, Any]],
     ) -> ProviderConversationState:
-        """Return a state copy with an isolated pending-message list."""
         return ProviderConversationState(
             kind=self.kind,
             provider=self.provider,
@@ -229,7 +193,6 @@ class ProviderConversationState:
         )
 
     def to_private_record(self) -> dict[str, Any]:
-        """Serialize for the private session sidecar, never for public history."""
         return {
             "kind": self.kind,
             "provider": self.provider,
@@ -244,7 +207,6 @@ class ProviderConversationState:
         cls,
         value: object,
     ) -> ProviderConversationState | None:
-        """Validate and deserialize a private session-sidecar value."""
         if not isinstance(value, dict):
             return None
         data = cast(dict[str, Any], value)
@@ -283,43 +245,30 @@ class ProviderConversationState:
 
 @dataclass(frozen=True)
 class CompactedRequest:
-    """A replacement prompt and any checkpoint to accept with it."""
-
     messages: list[dict[str, Any]]
     commit: Callable[[], Awaitable[None]] | None = None
+    input_tokens: int | None = None
 
 
 @dataclass(frozen=True)
 class ProviderCallContext:
-    """Optional provider-owned continuation data for one model request.
-
-    The regular ``chat`` contract stays provider-agnostic. Responses-capable
-    providers consume this context through the opt-in ``chat_with_context``
-    hooks, while every other provider inherits the context-free delegation.
-    ``session_id`` gives providers a stable conversation-scoped routing key
-    without exposing that identity in the public message transcript.
-    """
-
     conversation_state: ProviderConversationState | None = field(default=None, repr=False)
     context_window_tokens: int | None = None
     session_id: str | None = field(default=None, repr=False)
     events: EventSink = field(default=NO_EVENTS, repr=False, compare=False)
-    # None opts out (auxiliary calls); an empty name denotes an unnamed preset.
     response_preset: str | None = None
     response_is_fallback: bool = False
     model_options: ModelOptions = ModelOptions()
     prepare_fallback: Callable[[LLMRuntime, list[dict[str, Any]]], Awaitable[CompactedRequest | None]] | None = field(
         default=None, repr=False, compare=False,
     )
-    # A pre-request compactor must fit this budget before sending the pending input.
+    output_reserve: int | None = None
     compaction_input_budget: int | None = None
-    # Owned by one retry chain, shared only by its provider attempts.
     compaction: ProviderCompactionEvents | None = field(default=None, repr=False, compare=False)
     on_native_compaction: Callable[[ProviderConversationState], Awaitable[None]] | None = field(
         default=None, repr=False, compare=False,
     )
 
-    # Optional compaction can defer generation only while the caller can retry it.
     retry_available: bool = field(default=False, repr=False, compare=False)
     turn_clock: TurnClock | None = field(default=None, repr=False, compare=False)
 
@@ -344,65 +293,45 @@ class ProviderCallContext:
 
 @dataclass
 class LLMResponse:
-    """Response from an LLM provider."""
     content: str | None
     tool_calls: list[ToolCallRequest] = field(default_factory=list)
     finish_reason: str = "stop"
     usage: LLMUsage | None = None
-    # Locally measured streaming telemetry. ``generation_ms`` excludes time to
-    # first token and provider retry gaps; ``ttft_ms`` measures the first
-    # streamed reasoning/content delta from request start. They stay separate
-    # from provider usage because providers do not report these consistently.
     generation_ms: int | None = None
     ttft_ms: int | None = None
-    retry_after: float | None = None  # Provider supplied retry wait in seconds.
+    retry_after: float | None = None
     reasoning_content: str | None = None
     thinking_blocks: list[dict[str, Any]] | None = None
     provider_state: ProviderConversationState | None = field(default=None, repr=False)
-    # True only when this response installed a new provider-native compaction
-    # boundary. Replaying an older compaction item does not set this flag.
     provider_compaction_applied: bool = field(default=False, repr=False)
-    # Identity of the native lifecycle already reported by its operation owner.
     provider_compaction_event_id: str | None = field(default=None, repr=False)
-    # State immediately after native compaction, before the normal response
-    # continues. An archive prompt can resume this state without replaying H.
     provider_compaction_state: ProviderConversationState | None = field(
         default=None,
         repr=False,
     )
-    # Which model input the native compaction state replaces. Providers that
-    # compact before attaching the current request delta report
-    # ``prior_context``; in-request compaction reports ``current_request``.
     provider_compaction_scope: ProviderCompactionScope | None = field(
         default=None,
         repr=False,
     )
-    # Routing wrappers may preserve or discard an incoming provider-owned
-    # continuation independently of the final fallback error's retry policy.
     preserve_provider_state_on_error: bool | None = field(default=None, repr=False)
-    # Structured error metadata used by retry policy when finish_reason == "error".
     error_status_code: int | None = None
-    error_kind: str | None = None  # e.g. "timeout", "connection"
-    error_type: str | None = None  # Provider/type semantic, e.g. insufficient_quota.
-    error_code: str | None = None  # Provider/code semantic, e.g. rate_limit_exceeded.
+    error_kind: str | None = None
+    error_type: str | None = None
+    error_code: str | None = None
     error_retry_after_s: float | None = None
     error_should_retry: bool | None = None
-    # A failed fallback must not replace the selected model's public diagnosis.
-    # Keep this separate from the last response's retry policy.
     primary_error_kind: str | None = field(default=None, repr=False)
     is_fallback: bool = field(default=False, repr=False)
 
     @property
     def has_tool_calls(self) -> bool:
-        """Check if response contains tool calls."""
         return len(self.tool_calls) > 0
 
     @property
     def should_execute_tools(self) -> bool:
-        """Tools execute only when has_tool_calls AND finish_reason is a tool-capable stop.
-        Blocks gateway-injected calls under ``refusal`` / ``content_filter`` / ``error`` (#3220)."""
         if not self.has_tool_calls:
             return False
+        # Gateways can attach tool calls even to refusal, content_filter or error responses (#3220).
         return self.finish_reason in ("tool_calls", "function_call", "stop")
 
 
@@ -410,8 +339,6 @@ SYNTHETIC_USER_CONTENT = "(conversation continued)"
 
 
 class LLMProvider(ABC):
-    """Base class for LLM providers."""
-
     _chat_accepts_provider_context = False
     _CHAT_RETRY_DELAYS = (1, 2, 4)
     _PERSISTENT_MAX_DELAY = 60
@@ -487,7 +414,6 @@ class LLMProvider(ABC):
         self._usage_estimation_slots = asyncio.Semaphore(2)
 
     def set_llm_call_observer(self, observer: LLMCallObserver | None) -> None:
-        """Attach a fail-open observer for each physical retry-managed call."""
         self._llm_call_observer = observer
 
     def _usage_for_call(
@@ -587,7 +513,6 @@ class LLMProvider(ABC):
                 finished_at_ns=finished_at_ns, stream=stream,
             )
 
-        # Once the request completes, settle its usage and observer before cancellation.
         return await shield_and_drain(observe())
 
     def _record_llm_call(
@@ -631,28 +556,16 @@ class LLMProvider(ABC):
         state: ProviderConversationState,
         model: str | None = None,
     ) -> bool:
-        """Whether this provider can safely consume an opaque saved state."""
         return False
 
     def supports_native_compaction(self, model: str | None = None) -> bool:
-        """Whether requests may include provider-native context compaction."""
         return False
 
     def supports_pre_request_compaction(self, model: str | None = None) -> bool:
-        """Whether the provider enforces compaction_input_budget before generation."""
         return False
 
     @staticmethod
     def _sanitize_empty_content(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Sanitize message content: fix empty blocks, strip internal _meta fields.
-
-        Also strips unpaired UTF-16 surrogate code points from every string leaf
-        as a defense-in-depth pass before the payload leaves the process. Lone
-        surrogates (e.g. leaking from a Windows console, prompt_toolkit history,
-        or a truncated JSON round-trip) otherwise cause ``UnicodeEncodeError:
-        'utf-8' codec can't encode characters ... surrogates not allowed`` when
-        the HTTP client serializes the request body.
-        """
         result: list[dict[str, Any]] = []
         for raw_msg in messages:
             msg = {key: value for key, value in raw_msg.items() if key != "_meta"}
@@ -699,14 +612,11 @@ class LLMProvider(ABC):
                 continue
 
             result.append(msg)
-        # Defense-in-depth: scrub lone UTF-16 surrogates from every string leaf.
-        # This is idempotent and no-op when messages are already clean.
         sanitized = sanitize_surrogates_deep(result)
         return cast(list[dict[str, Any]], sanitized) if isinstance(sanitized, list) else result
 
     @staticmethod
     def _tool_name(tool: dict[str, Any]) -> str:
-        """Extract tool name from either OpenAI or Anthropic-style tool schemas."""
         name = tool.get("name")
         if isinstance(name, str):
             return name
@@ -720,7 +630,6 @@ class LLMProvider(ABC):
 
     @classmethod
     def _tool_cache_marker_indices(cls, tools: list[dict[str, Any]]) -> list[int]:
-        """Return cache marker indices: builtin/MCP boundary and tail index."""
         if not tools:
             return []
 
@@ -742,7 +651,6 @@ class LLMProvider(ABC):
         messages: list[dict[str, Any]],
         allowed_keys: frozenset[str],
     ) -> list[dict[str, Any]]:
-        """Keep only provider-safe message keys and normalize assistant content."""
         sanitized: list[dict[str, Any]] = []
         for msg in messages:
             clean = {k: v for k, v in msg.items() if k in allowed_keys}
@@ -762,25 +670,10 @@ class LLMProvider(ABC):
         reasoning_effort: str | None = None,
         tool_choice: str | dict[str, Any] | None = None,
     ) -> LLMResponse:
-        """
-        Send a chat completion request.
-
-        Args:
-            messages: List of message dicts with 'role' and 'content'.
-            tools: Optional list of tool definitions.
-            model: Model identifier (provider-specific).
-            max_tokens: Maximum tokens in response.
-            temperature: Sampling temperature.
-            tool_choice: Tool selection strategy ("auto", "required", or specific tool dict).
-
-        Returns:
-            LLMResponse with content and/or tool calls.
-        """
         pass
 
     @staticmethod
     def _error_response_from_exception(exc: Exception) -> LLMResponse:
-        """Convert an unexpected exception while retaining retry metadata."""
         error_names = tuple(cls.__name__.lower() for cls in type(exc).__mro__)
         error_kind: str | None = None
         error_should_retry: bool | None = None
@@ -842,7 +735,6 @@ class LLMProvider(ABC):
 
     @classmethod
     def is_transient_response(cls, response: LLMResponse) -> bool:
-        """Prefer structured error metadata, fallback to text markers for legacy providers."""
         if response.error_should_retry is not None:
             return bool(response.error_should_retry)
 
@@ -861,12 +753,6 @@ class LLMProvider(ABC):
 
     @classmethod
     def is_arrearage_response(cls, response: LLMResponse) -> bool:
-        """Detect API-key arrearage / quota / billing errors that won't clear on retry.
-
-        These surface as HTTP 402 or as billing semantic tokens (e.g.
-        ``insufficient_quota``, ``payment_required``); reuses the same token and
-        text markers the 429 retry policy treats as non-retryable.
-        """
         if response.error_status_code is not None and int(response.error_status_code) == 402:
             return True
 
@@ -931,7 +817,6 @@ class LLMProvider(ABC):
     def _sdk_error_response(
         cls, error: Exception, message: str, payload: Any, *, header_delay_only: bool = False,
     ) -> LLMResponse:
-        """Translate HTTP SDK error metadata without changing the adapter's user-facing message."""
         response = getattr(error, "response", None)
         headers = getattr(response, "headers", None)
         status = getattr(error, "status_code", None)
@@ -959,7 +844,6 @@ class LLMProvider(ABC):
     def retryable_http_status(
         cls, status: int, error_type: str | None, error_code: str | None, content: str | None,
     ) -> bool:
-        """Classify an explicit upstream status; unknown 429s retry unless billing blocks them."""
         if status == 429:
             return not cls.is_arrearage_response(LLMResponse(
                 content=content, finish_reason="error", error_status_code=status,
@@ -969,7 +853,6 @@ class LLMProvider(ABC):
 
     @staticmethod
     def _content_as_blocks(content: Any) -> list[dict[str, Any]]:
-        """Convert message content to blocks so mixed user content can be merged."""
         if isinstance(content, list):
             return [
                 dict(cast(dict[str, Any], item))
@@ -983,12 +866,6 @@ class LLMProvider(ABC):
 
     @staticmethod
     def _enforce_role_alternation(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Merge consecutive same-role messages and drop trailing assistant messages.
-
-        Some providers (OpenAI-compat, Azure, vLLM, Ollama, etc.) reject requests
-        where the last message is 'assistant' (prefill not supported) or two
-        consecutive non-system messages share the same role.
-        """
         if not messages:
             return messages
 
@@ -1031,10 +908,6 @@ class LLMProvider(ABC):
         while merged and merged[-1].get("role") == "assistant":
             last_popped = merged.pop()
 
-        # If removing trailing assistant messages left only system messages,
-        # the request would be invalid for most providers (e.g. Zhipu/GLM
-        # error 1214).  Recover by converting the last popped assistant
-        # message to a user message so the LLM can still see the content.
         if (
             merged
             and last_popped is not None
@@ -1044,10 +917,7 @@ class LLMProvider(ABC):
             recovered["role"] = "user"
             merged.append(recovered)
 
-        # Safety net: ensure the first non-system message is not a bare
-        # ``assistant`` message.  Providers like GLM reject system→assistant
-        # with error 1214.  Insert a synthetic user message to keep the
-        # sequence valid when replayed history starts at an assistant turn.
+        # GLM rejects a system prompt followed directly by a bare assistant turn (error 1214).
         for i, msg in enumerate(merged):
             if msg.get("role") != "system":
                 if msg.get("role") == "assistant" and not msg.get("tool_calls"):
@@ -1058,7 +928,6 @@ class LLMProvider(ABC):
 
     @staticmethod
     def _contains_image_content(value: object) -> bool:
-        """Return whether a JSON-like provider payload contains an input image."""
         if isinstance(value, dict):
             mapping = cast(dict[str, object], value)
             if mapping.get("type") in {"image_url", "input_image"}:
@@ -1102,18 +971,6 @@ class LLMProvider(ABC):
         on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
         on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     ) -> LLMResponse:
-        """Stream a chat completion, calling *on_content_delta* for each text chunk.
-
-        *on_thinking_delta* is reserved for providers that expose incremental
-        thinking/reasoning on the wire; the default fallback invokes neither
-        callback for native deltas (only the optional single *on_content_delta*
-        after :meth:`chat`).
-
-        Returns the same ``LLMResponse`` as :meth:`chat`.  The default
-        implementation falls back to a non-streaming call and delivers the
-        full content as a single delta.  Providers that support native
-        streaming should override this method.
-        """
         _ = on_thinking_delta, on_tool_call_delta
         response = await asyncio.wait_for(
             self.chat(
@@ -1137,7 +994,6 @@ class LLMProvider(ABC):
         provider_context: ProviderCallContext,
         **kwargs: Any,
     ) -> LLMResponse:
-        """Opt-in continuation hook; ordinary providers delegate to ``chat``."""
         if self._chat_accepts_provider_context:
             kwargs["provider_context"] = provider_context
         return await self.chat(**kwargs)
@@ -1148,7 +1004,6 @@ class LLMProvider(ABC):
         provider_context: ProviderCallContext,
         **kwargs: Any,
     ) -> LLMResponse:
-        """Streaming continuation hook with a context-free default."""
         if self._chat_accepts_provider_context:
             kwargs["provider_context"] = provider_context
         return await self.chat_stream(**kwargs)
@@ -1238,7 +1093,6 @@ class LLMProvider(ABC):
         on_retry_exhausted: RetryEventCallback | None = None,
         on_retry_status: RetryStatusCallback | None = None,
     ) -> LLMResponse:
-        """Call chat_stream() with retry on transient provider failures."""
         if max_tokens is self._SENTINEL or max_tokens is None:
             max_tokens = self.generation.max_tokens
         if temperature is self._SENTINEL or temperature is None:
@@ -1302,15 +1156,6 @@ class LLMProvider(ABC):
         on_retry_exhausted: RetryEventCallback | None = None,
         on_retry_status: RetryStatusCallback | None = None,
     ) -> LLMResponse:
-        """Call chat() with retry on transient provider failures.
-
-        Parameters default to ``self.generation`` when not explicitly passed,
-        so callers no longer need to thread temperature / max_tokens /
-        reasoning_effort through every layer. Explicit ``None`` is also
-        normalized to the provider's generation defaults so that downstream
-        ``_build_kwargs`` never sees ``None`` for ``max_tokens`` / ``temperature``
-        (which would crash ``max(1, max_tokens)``).
-        """
         if max_tokens is self._SENTINEL or max_tokens is None:
             max_tokens = self.generation.max_tokens
         if temperature is self._SENTINEL or temperature is None:
@@ -1344,11 +1189,6 @@ class LLMProvider(ABC):
         on_exhausted: RetryEventCallback | None,
         on_status: RetryStatusCallback | None,
     ) -> tuple[RetryEventCallback | None, RetryEventCallback | None, RetryStatusCallback | None]:
-        """Adapt once at the retry-chain boundary, before candidate callbacks.
-
-        Explicit callbacks retain precedence. In particular a fallback candidate
-        exhaustion callback captures its result; it must not also notify the UI.
-        """
         if on_wait is None and context is not None and context.events.publish is not None:
             async def publish(content: str) -> None:
                 await context.events.emit(RetryWaitEvent(content))
@@ -1356,8 +1196,6 @@ class LLMProvider(ABC):
             on_wait = publish
         if on_status is None and context is not None and context.events.accepts(RetryStatusEvent):
             on_status = context.events.emit
-            # A turn may continue after an exhausted request; the new chain owns
-            # its own retry state, including when its first attempt is terminal.
             await on_status(RetryStatusEvent("cleared", 1, None, "unknown"))
         return on_wait, on_exhausted or on_wait, on_status
 
@@ -1433,8 +1271,6 @@ class LLMProvider(ABC):
                 should_retry_guard=should_retry_guard,
                 on_stream_recover=on_stream_recover,
             )
-        # A generic 400 rejects the request, but does not establish why the image
-        # request failed or whether the model supports images at all.
         if (
             response.finish_reason == "error"
             and response.error_status_code == 400
@@ -1466,7 +1302,6 @@ class LLMProvider(ABC):
 
     @classmethod
     def _extract_compound_try_again_in(cls, text: str) -> float | None:
-        """Sum Go-style durations such as OpenAI's ``try again in 1m30s``."""
         match = re.search(r"try again in\s+((?:\d+(?:\.\d+)?(?:ms|h|m|s))+)(?![a-z])", text)
         if not match:
             return None
@@ -1567,7 +1402,6 @@ class LLMProvider(ABC):
 
     @classmethod
     def public_error_kind(cls, response: LLMResponse) -> str:
-        """Return a stable public category without exposing provider details."""
         if response.error_kind == "unsupported_image":
             return "unsupported_image"
         if response.primary_error_kind is not None:
@@ -1575,7 +1409,6 @@ class LLMProvider(ABC):
         if cls.is_arrearage_response(response):
             return "billing"
         kind = (response.error_kind or "").strip().lower()
-        # A plain 403 can be a policy or permission rejection, not bad credentials.
         if kind in {"authentication", "oauth_auth_required"} or response.error_status_code == 401:
             return "authentication"
         if kind in {"connection", "timeout", "image_request_rejected"}:
@@ -1592,6 +1425,8 @@ class LLMProvider(ABC):
             detail = (response.content or "").lower()
             if any(marker in detail for marker in (*overflow_codes, "maximum context length", "prompt is too long")):
                 return "context_window_exceeded"
+        if response.error_status_code is None and kind in {"overloaded", "server_error"}:
+            return "server"
         return "unknown"
 
     async def _run_with_retry(
@@ -1734,9 +1569,8 @@ class LLMProvider(ABC):
         return response
 
     async def aclose(self) -> None:
-        """Close provider-owned transports after their active requests have stopped."""
+        pass
 
     @abstractmethod
     def get_default_model(self) -> str:
-        """Get the default model for this provider."""
         pass

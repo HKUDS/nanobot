@@ -1,5 +1,3 @@
-"""Standalone, dependency-free result page for browser authorization flows."""
-
 from html import escape
 
 

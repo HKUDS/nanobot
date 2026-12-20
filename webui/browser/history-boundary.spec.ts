@@ -56,7 +56,6 @@ async function installShortHistory(page: Page) {
   return () => reads;
 }
 
-// Positioning is synthetic; gesture assertions below use browser wheel / CDP touch input.
 async function positionAtTop(body: Locator) {
   return body.evaluate((node) => {
     node.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
@@ -143,7 +142,6 @@ async function themeColor(locator: Locator, token: "--muted-foreground" | "--des
   }, token);
 }
 
-// Use the fixed viewport, never the transformed scroller, as the coordinate frame.
 async function historyGeometry(body: Locator, text: string) {
   return body.getByText(text, { exact: true }).evaluate((node) => {
     const unit = node.closest("[data-thread-display-unit]")!.getBoundingClientRect();
@@ -200,7 +198,6 @@ async function expectHeld(body: Locator, text: string) {
   await expect(body.locator(".thread-history-slot")).toHaveCSS("height", "48px");
   await expect.poll(() => displacement(body)).toBe(0);
   let held = await historyGeometry(body, text);
-  // The runtime accepts <=1px as the top; account for that actual scroll, not extra clipping.
   await expect.poll(async () => {
     held = await historyGeometry(body, text);
     return held.visibleHeight + held.scrollTop;
@@ -234,7 +231,6 @@ test("wheel loading retains a 48px slot across prepend, delayed layout, preparat
       const { body, header } = await openSettledHistory(page);
       const nativeTop = await body.evaluate((node) => node.scrollTop);
       await body.hover();
-      // Lazy Markdown can change scrollTop before the queued wheel reaches the viewport.
       const wheelDelivered = await body.evaluateHandle((node) => ({
         done: new Promise<void>((resolve) => node.addEventListener("wheel", () => resolve(), { once: true })),
       }));
@@ -262,7 +258,6 @@ test("wheel loading retains a 48px slot across prepend, delayed layout, preparat
       await expectCoordinates(body, "Question 40", held);
       await page.screenshot({ path: test.info().outputPath("history-loading-held.png") });
 
-      // A programmatic scroll may clip the header, but must not retract its slot or spring.
       await body.evaluate((node) => { node.scrollTop = 12; });
       await stableLayout(body);
       const programmed = await historyGeometry(body, "Question 40");
@@ -317,7 +312,6 @@ test("wheel loading retains a 48px slot across prepend, delayed layout, preparat
       await page.setViewportSize({ width: 1440, height: 900 });
       const { body } = await openSettledHistory(page);
       const first = body.locator("[data-thread-display-unit]").first();
-      // A plain Markdown fallback can be taller than its final layout above the reading anchor.
       await first.evaluate((node) => { (node as HTMLElement).style.paddingBottom = "160px"; });
       await positionAtTop(body);
       await requestOlderWithWheel(body, history, 1);
@@ -339,7 +333,6 @@ test("wheel loading retains a 48px slot across prepend, delayed layout, preparat
     try {
       const history = await installHistory(page);
       const { body, header } = await openSettledHistory(page);
-      // Home can reach the existing <=1px boundary before its native scroll reaches zero.
       await body.evaluate((node) => {
         node.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
         node.scrollTop = 1;
@@ -365,7 +358,6 @@ test("non-display pages hold the header across latest/navigation and retry the f
     try {
       const history = await installHistory(page, 40, 12, (start, count, more) => {
         const payload = historyPage(start, count, more);
-        // Record-level history can return only bookkeeping, with an advancing cursor.
         return start === (navigate ? 26 : 28) ? { ...payload, events: [] } : payload;
       });
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -414,7 +406,6 @@ test("non-display pages hold the header across latest/navigation and retry the f
       });
       await page.setViewportSize({ width: 1440, height: 900 });
       const { body, header, slot } = await openSettledHistory(page, "&navigate=1");
-      // Keep the jump away from latest's bottom so setup cannot prefetch newer.
       await positionAtTop(body);
       await jumpViaRail(page, 38);
       await expect.poll(() => history.reads.length).toBe(1);
@@ -472,7 +463,7 @@ test("touch pulls handle partial ready, armed hold, multi-touch cancellation, an
         type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }],
       });
       await touch("touchStart");
-      // Leftward tests horizontal intent without Chromium's native swipe-back gesture.
+      // A rightward swipe can trigger Chromium's native back gesture.
       await touch("touchMove", 210, 60);
       await touch("touchEnd");
       expect(await displacement(body)).toBe(0);
@@ -517,7 +508,6 @@ test("touch pulls handle partial ready, armed hold, multi-touch cancellation, an
       await expectCoordinates(body, "Question 40", held);
       expect(history.reads).toHaveLength(1);
 
-      // Native finger-up movement must be free to scroll the retained header away.
       await touch("touchStart", 400);
       await touch("touchMove", 376);
       await touch("touchMove", 360);
@@ -648,7 +638,6 @@ test("history touch continues when the touched message is replaced before move, 
         expect(history.reads).toHaveLength(0);
       }
       if (replacement === "before cancel") {
-        // Cancellation must not leave a stale gesture that prevents the next pull.
         await touch("touchStart");
         await touch("touchMove", y + 200);
         expect(await displacement(body)).toBeGreaterThanOrEqual(56);
@@ -791,7 +780,6 @@ test("fast prepend preserves reading anchor with lazy Markdown and reclaims comp
       history.useFastResponse(true);
       await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
       const { body, header } = await openSettledHistory(page);
-      // The lazy plain-text fallback has a different height; measure the spring only after Markdown loads.
       await expect(body.getByText("Historical answer.", { exact: true }).first()).toBeVisible();
       await stableLayout(body);
       await positionAtTop(body);
@@ -1103,7 +1091,6 @@ test("navigation-window and cross-path rail jumps keep feedback visible and retr
       await expect(slot).toHaveCount(0);
       await body.hover();
       await page.mouse.wheel(0, 128);
-      // Start the replacement away from the old bottom so setup cannot prefetch newer.
       await positionAtTop(body);
       await stableLayout(body);
       await expect(slot).toHaveCount(0);
@@ -1349,7 +1336,6 @@ test("bounded navigation retains three pages and reclaims each completed wheel o
   await expect(body.getByText("Question 40", { exact: true })).toBeAttached();
   await expect(body.getByText("Question 38", { exact: true })).toHaveCount(0);
   await stableLayout(body);
-  // Keep the replacement away from latest's bottom so setup cannot prefetch newer.
   await positionAtTop(body);
   await stableLayout(body);
   expect(history.reads).toHaveLength(0);
@@ -1499,7 +1485,6 @@ test("scrolling inside an overflowing activity shell isolates the thread viewpor
   const startTop = await longShell.evaluate((n) => n.scrollTop);
   const longBox = (await longShell.boundingBox())!;
 
-  // Wheel up mid-scroll and past top, then down past bottom: outer thread must stay at top with no pull.
   await page.mouse.move(longBox.x + longBox.width / 2, longBox.y + longBox.height / 2);
   await page.mouse.wheel(0, -80);
   await expect.poll(() => longShell.evaluate((n) => n.scrollTop)).toBeLessThan(startTop);
@@ -1517,7 +1502,6 @@ test("scrolling inside an overflowing activity shell isolates the thread viewpor
   await stableLayout(body);
   expect(await body.evaluate((n) => n.scrollTop)).toBe(0);
 
-  // Wheeling on the custom rail scrolls the shell, not the thread.
   const railBox = (await longRail.boundingBox())!;
   const beforeRail = await longShell.evaluate((n) => n.scrollTop);
   await page.mouse.move(railBox.x + railBox.width / 2, railBox.y + railBox.height / 2);
@@ -1525,7 +1509,6 @@ test("scrolling inside an overflowing activity shell isolates the thread viewpor
   await expect.poll(() => longShell.evaluate((n) => n.scrollTop)).toBeLessThan(beforeRail);
   expect(await body.evaluate((n) => n.scrollTop)).toBe(0);
 
-  // Short non-overflowing shell still allows wheeling the outer thread.
   await body.evaluate((n) => { n.scrollTop = 650; n.dispatchEvent(new Event("scroll")); });
   await expect(disclosures).toHaveCount(2);
   await disclosures.nth(1).click();

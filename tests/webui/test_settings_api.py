@@ -53,7 +53,6 @@ DYNAMIC_PROVIDER_API_BASE = "https://example.test/v1"
 
 @pytest.fixture(autouse=True)
 def isolate_settings_config(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Settings tests must never fall through to a user's default config."""
     monkeypatch.setattr("nanobot.config.loader._current_config_path", tmp_path / "config.json")
 
 
@@ -102,13 +101,11 @@ def test_settings_payload_docs_capabilities_catalog_kinds_and_errors(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # docs_version handles released vs dev/editable strings
     assert docs_version("0.2.3") == "0.2.3"
     assert docs_version("0.2.3.post1") == "0.2.3.post1"
     assert docs_version("0.2.3.dev0") == "latest"
     assert docs_version("0.2.3+editable") == "latest"
 
-    # model_catalog_kind uses provider spec metadata
     assert model_catalog_kind(find_by_name("skywork")) == "official"
     assert model_catalog_kind(find_by_name("anthropic")) == "official"
     assert model_catalog_kind(find_by_name("openrouter")) == "catalog"
@@ -117,7 +114,6 @@ def test_settings_payload_docs_capabilities_catalog_kinds_and_errors(
     assert model_catalog_kind(find_by_name("xai_grok")) == "hybrid"
     assert model_catalog_kind(find_by_name("github_copilot")) == "hybrid"
 
-    # Versioned docs, langfuse observability, and modelscope image model
     with monkeypatch.context() as mp:
         _use_config(tmp_path, mp, "docs_and_caps")
         mp.setattr("nanobot.webui.settings_api.__version__", "0.2.3")
@@ -137,7 +133,6 @@ def test_settings_payload_docs_capabilities_catalog_kinds_and_errors(
         assert img_providers["modelscope"]["models"] == ["Qwen/Qwen-Image-2512"]
         assert img_providers["modelscope"]["default_model"] == "Qwen/Qwen-Image-2512"
 
-    # Preset resolution failure propagates
     with monkeypatch.context() as mp:
         config = Config()
         mp.setattr("nanobot.webui.settings_api.load_config", lambda: config)
@@ -154,7 +149,6 @@ def test_settings_payload_advanced_flags_and_kimi_reasoning_efforts(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Kimi K3 models only offer supported reasoning effort values
     for i, model in enumerate(["kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"]):
         with monkeypatch.context() as mp:
             config = Config()
@@ -168,7 +162,6 @@ def test_settings_payload_advanced_flags_and_kimi_reasoning_efforts(
             assert preset["model"] == model
             assert preset["reasoning_effort_values"] == ["", "low", "high", "max"]
 
-    # Network safety fields
     with monkeypatch.context() as mp:
         config = Config()
         config.tools.webui_allow_local_service_access = False
@@ -183,7 +176,6 @@ def test_settings_payload_advanced_flags_and_kimi_reasoning_efforts(
         assert payload["advanced"]["private_service_protection_enabled"] is True
         assert payload["advanced"]["ssrf_whitelist_count"] == 1
 
-    # Exec path flags
     with monkeypatch.context() as mp:
         config = Config()
         config.tools.exec.path_prepend = "/venv/bin"
@@ -200,7 +192,6 @@ def test_settings_payload_exposes_builtin_oauth_and_azure_providers(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Eden AI and OrcaRouter provider metadata
     with monkeypatch.context() as mp:
         config = Config()
         config.providers.edenai.api_key = "eden-test-key"
@@ -223,7 +214,6 @@ def test_settings_payload_exposes_builtin_oauth_and_azure_providers(
         assert orcarouter["model_catalog"] == "catalog"
         assert orcarouter["model_selectable"] is True
 
-    # OAuth provider status
     with monkeypatch.context() as mp:
         _use_config(tmp_path, mp, "oauth_status")
 
@@ -248,7 +238,6 @@ def test_settings_payload_exposes_builtin_oauth_and_azure_providers(
         assert providers["openai_codex"]["configured"] is True
         assert providers["openai_codex"]["oauth_account"] == "acct-test"
 
-    # Azure OpenAI: API key + base, AAD mode (base only), missing base
     azure_cases = [
         ("azure_key", "k", "https://r.openai.azure.com", True, "••••"),
         ("azure_aad", None, "https://r.openai.azure.com", True, None),
@@ -372,7 +361,6 @@ def test_settings_payload_exposes_dynamic_custom_and_opencode_providers(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Dynamic custom provider configured as default + auto preset resolution
     with monkeypatch.context() as mp:
         config = _dynamic_provider_config(defaults=True)
         config.model_presets["fast"] = ModelPresetConfig(
@@ -392,7 +380,6 @@ def test_settings_payload_exposes_dynamic_custom_and_opencode_providers(
         assert presets["fast"]["provider"] == "auto"
         assert presets["fast"]["resolved_provider"] == DYNAMIC_PROVIDER_NAME
 
-    # Dynamic custom provider without apiBase is unconfigured
     with monkeypatch.context() as mp:
         config = Config.model_validate(
             {"providers": {DYNAMIC_PROVIDER_NAME: {"apiKey": "sk-test"}}}
@@ -404,7 +391,6 @@ def test_settings_payload_exposes_dynamic_custom_and_opencode_providers(
         assert providers[DYNAMIC_PROVIDER_NAME]["api_key_hint"] == "••••"
         assert providers[DYNAMIC_PROVIDER_NAME]["api_base"] is None
 
-    # OpenCode compatibility alias grouping (default vs configured legacy opencode_zen)
     with monkeypatch.context() as mp:
         _use_config(tmp_path, mp, "opencode_default")
         opencode_rows = [
@@ -509,7 +495,6 @@ def test_create_model_configuration_naming_and_append_semantics(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Atomic append without querying usage
     with monkeypatch.context() as mp:
         config = Config()
         config.providers.openai.api_key = "sk-test"
@@ -538,7 +523,6 @@ def test_create_model_configuration_naming_and_append_semantics(
         assert updated["model_call_order"] == ["primary", "Writer"]
         assert "usage" not in updated
 
-    # Create-and-append does not persist when legacy order needs migration
     with monkeypatch.context() as mp:
         config = Config()
         config.providers.openai.api_key = "sk-test"
@@ -560,7 +544,6 @@ def test_create_model_configuration_naming_and_append_semantics(
         assert str(migration.value) == "convert the existing model configuration to presets first"
         assert config_path.read_bytes() == before
 
-    # Creating a preset when legacy default is configured leaves call order unchanged + duplicate 409
     with monkeypatch.context() as mp:
         config = Config()
         config.agents.defaults.model = "openai/gpt-4o"
@@ -596,7 +579,6 @@ def test_create_model_configuration_naming_and_append_semantics(
         assert duplicate.value.status == 409
         assert str(duplicate.value) == "configuration already exists"
 
-    # First configuration replaces unused schema default
     with monkeypatch.context() as mp:
         config = Config()
         config.providers.openai.api_key = "sk-test"
@@ -616,7 +598,6 @@ def test_create_model_configuration_naming_and_append_semantics(
         assert saved.agents.defaults.fallback_models == []
         assert saved.model_presets["openai"].model == "openai/gpt-4.1"
 
-    # Canonical name preservation + case-insensitive duplicate 409
     with monkeypatch.context() as mp:
         config = Config()
         config.providers.openai.api_key = "sk-test"
@@ -648,7 +629,6 @@ def test_create_model_configuration_provider_validation_and_auth_modes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Dynamic custom provider accepted with apiBase
     with monkeypatch.context() as mp:
         config_path = _use_config(tmp_path, mp, "dynamic_ok", _dynamic_provider_config())
         payload = create_model_configuration(
@@ -664,7 +644,6 @@ def test_create_model_configuration_provider_validation_and_auth_modes(
         assert saved.model_presets["Tenant model"].provider == DYNAMIC_PROVIDER_NAME
         assert saved.model_presets["Tenant model"].model == "gpt-4o-mini"
 
-    # Dynamic custom provider rejected without apiBase
     with monkeypatch.context() as mp:
         config = Config.model_validate(
             {"providers": {DYNAMIC_PROVIDER_NAME: {"apiKey": "sk-test"}}}
@@ -679,7 +658,6 @@ def test_create_model_configuration_provider_validation_and_auth_modes(
                 }
             )
 
-    # Unconfigured builtin / Azure without base rejected
     for case_id, name, provider_name, model in [
         ("unconfigured_provider", "Deep", "openai", "openai/gpt-4.1"),
         ("azure_openai_without_base", "Azure", "azure_openai", "my-deployment"),
@@ -691,7 +669,6 @@ def test_create_model_configuration_provider_validation_and_auth_modes(
                     {"name": [name], "provider": [provider_name], "model": [model]}
                 )
 
-    # Transcription-only provider rejected
     with monkeypatch.context() as mp:
         config = Config()
         config.providers.assemblyai.api_key = "aai-test"
@@ -705,7 +682,6 @@ def test_create_model_configuration_provider_validation_and_auth_modes(
                 }
             )
 
-    # Configured OAuth provider accepted
     with monkeypatch.context() as mp:
         config_path = _use_config(tmp_path, mp, "oauth_ok")
         mp.setattr(
@@ -728,7 +704,6 @@ def test_create_model_configuration_provider_validation_and_auth_modes(
         assert payload["created_model_preset"] == "Codex"
         assert load_config(config_path).model_presets["Codex"].provider == "openai_codex"
 
-    # Azure OpenAI AAD mode (apiBase only) accepted
     with monkeypatch.context() as mp:
         config = Config()
         config.providers.azure_openai.api_base = "https://r.openai.azure.com"
@@ -751,7 +726,6 @@ def test_update_and_delete_model_configuration_lifecycle(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Edit named preset without selecting it + reject editing "default"
     with monkeypatch.context() as mp:
         config = Config()
         config.providers.openai.api_key = "sk-test"
@@ -784,7 +758,6 @@ def test_update_and_delete_model_configuration_lifecycle(
         assert saved.model_presets["codex"].provider == "openai_codex"
         assert saved.model_presets["codex"].model == "openai-codex/gpt-5.5"
 
-        # Custom context window preserved on named preset
         cw_payload = update_model_configuration(
             {"name": ["codex"], "context_window_tokens": ["128000"]}
         )
@@ -792,11 +765,9 @@ def test_update_and_delete_model_configuration_lifecycle(
         assert rows["codex"]["context_window_tokens"] == 128000
         assert load_config(config_path).model_presets["codex"].context_window_tokens == 128000
 
-        # Editing reserved "default" preset rejected
         with pytest.raises(WebUISettingsError, match="model configuration is required"):
             update_model_configuration({"name": ["default"], "model": ["openai/gpt-4.1"]})
 
-    # Rename preset and propagate across config references and sessions
     with monkeypatch.context() as mp:
         config = Config()
         config.model_presets = {
@@ -839,7 +810,6 @@ def test_update_and_delete_model_configuration_lifecycle(
         ).get_or_create("websocket:selected")
         assert SessionModelPreset.from_metadata(persisted.metadata) == SessionModelPreset("Codex")
 
-    # Reject duplicate rename (case-insensitive)
     with monkeypatch.context() as mp:
         config = Config()
         config.model_presets = {
@@ -853,7 +823,6 @@ def test_update_and_delete_model_configuration_lifecycle(
         assert str(duplicate.value) == "configuration already exists"
         assert set(load_config(config_path).model_presets) == {"openai", "Codex"}
 
-    # Roll back session renames when config save fails
     with monkeypatch.context() as mp:
         config = Config(model_presets={"openai": ModelPresetConfig(model="openai/gpt-4.1")})
         config_path = _use_config(tmp_path, mp, "rename_rollback", config)
@@ -872,7 +841,6 @@ def test_update_and_delete_model_configuration_lifecycle(
         assert calls == [("openai", "Codex"), ("Codex", "openai")]
         assert list(load_config(config_path).model_presets) == ["openai"]
 
-    # Delete protects primary and removes fallback references
     with monkeypatch.context() as mp:
         config = Config()
         config.model_presets = {
@@ -897,7 +865,6 @@ def test_model_call_order_and_legacy_migration(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Named call order exposed & reorderable
     with monkeypatch.context() as mp:
         config = Config()
         config.model_presets = {
@@ -918,7 +885,6 @@ def test_model_call_order_and_legacy_migration(
         assert saved.agents.defaults.model_preset == "backup"
         assert saved.agents.defaults.fallback_models == ["primary"]
 
-    # Activating an existing named preset when only schema default was present
     with monkeypatch.context() as mp:
         config = Config()
         config.model_presets["backup"] = ModelPresetConfig(model="openai/gpt-4.1-mini")
@@ -929,7 +895,6 @@ def test_model_call_order_and_legacy_migration(
         assert payload["model_call_order_editable"] is True
         assert load_config(config_path).agents.defaults.model_preset == "backup"
 
-    # Real legacy configuration is preserved (409) when attempting call-order edit
     with monkeypatch.context() as mp:
         config = Config()
         config.providers.openai.api_key = "sk-test"
@@ -948,7 +913,6 @@ def test_model_call_order_and_legacy_migration(
         assert saved.agents.defaults.model_preset is None
         assert saved.agents.defaults.model == "openai/gpt-4o"
 
-    # A custom generation setting is a real choice, even with the built-in model.
     with monkeypatch.context() as mp:
         config = Config()
         config.providers.anthropic.api_key = "sk-test"
@@ -956,7 +920,6 @@ def test_model_call_order_and_legacy_migration(
         _use_config(tmp_path, mp, "custom_temperature", config)
         assert settings_payload()["model_configuration_migratable"] is True
 
-    # Schema default is not exposed or materialized as legacy configuration
     with monkeypatch.context() as mp:
         config_path = _use_config(tmp_path, mp, "schema_default")
         payload = settings_payload()
@@ -969,7 +932,6 @@ def test_model_call_order_and_legacy_migration(
         assert saved.agents.defaults.model_preset is None
         assert saved.model_presets == {}
 
-    # Migrate legacy chain (including supports_images, max_tokens, temperature, idempotence)
     with monkeypatch.context() as mp:
         config = Config()
         config.agents.defaults.model = "openai/gpt-4o"
@@ -1003,7 +965,6 @@ def test_model_call_order_and_legacy_migration(
         assert repeated["model_call_order"] == ["gpt-4o", "claude-sonnet-4"]
         assert set(load_config(config_path).model_presets) == {"gpt-4o", "claude-sonnet-4"}
 
-    # Legacy migration preserves primary and fallback model APIs
     with monkeypatch.context() as mp:
         config = Config.model_validate(
             {"providers": {"tenant": {"apiBase": "https://tenant.test/v1"}}}
@@ -1030,7 +991,6 @@ def test_model_preset_options_fast_mode_and_image_capability(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Advanced options round-trip
     with monkeypatch.context() as mp:
         config = Config()
         config.providers.openai.api_key = "sk-test"
@@ -1066,7 +1026,10 @@ def test_model_preset_options_fast_mode_and_image_capability(
         assert row["temperature"] == 0
         assert row["reasoning_effort"] is None
 
-    # Codex fast_mode overrides and restores connection default
+        updated = update_model_configuration({"name": ["Reasoning"], "maxTokens": ["auto"]})
+        row = next(row for row in updated["model_presets"] if row["name"] == "Reasoning")
+        assert row["max_tokens"] == "auto"
+
     with monkeypatch.context() as mp:
         config = Config.model_validate(
             {
@@ -1094,7 +1057,6 @@ def test_model_preset_options_fast_mode_and_image_capability(
             assert current.model_presets["codex"].codex_fast_mode == saved_val
             assert current.providers.openai_codex.extra_body == {"service_tier": "priority"}
 
-    # Image capability (both snake_case and camelCase fields) + image_fallback_configured
     for field in ("supports_images", "supportsImages"):
         with monkeypatch.context() as mp:
             config = Config()
@@ -1125,7 +1087,6 @@ def test_model_preset_api_round_trip_and_validation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Custom preset API round-trip, reset, and model-change clear
     for protocol in ("responses", "anthropic_messages"):
         with monkeypatch.context() as mp:
             config = Config.model_validate(
@@ -1170,7 +1131,6 @@ def test_model_preset_api_round_trip_and_validation(
             update_model_configuration({"name": ["reasoning"], "model": ["another-model"]})
             assert load_config(config_path).model_presets["reasoning"].api is None
 
-    # Create preset rejects invalid API without saving
     invalid_cases = [
         ("openai", {"supportedApis": ["chat_completions"], "preferredApi": "responses"}, "api must declare"),
         ("anthropic", {"supportedApis": ["responses"]}, "does not support"),
@@ -1194,7 +1154,6 @@ def test_model_preset_api_round_trip_and_validation(
                 )
             assert load_config(config_path).model_presets == {}
 
-    # Fixed responses provider rejects chat without saving, accepts responses
     with monkeypatch.context() as mp:
         config = Config.model_validate(
             {"modelPresets": {"codex": {"provider": "openai_codex", "model": "gpt-6-astra"}}}
@@ -1215,7 +1174,6 @@ def test_provider_settings_custom_advanced_and_secret_redaction(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Update existing dynamic custom provider
     with monkeypatch.context() as mp:
         config_path = _use_config(
             tmp_path, mp, "update_dynamic", _dynamic_provider_config(api_base="https://old.example/v1")
@@ -1234,7 +1192,6 @@ def test_provider_settings_custom_advanced_and_secret_redaction(
         assert dynamic_provider.api_base == "https://new.example/v1"
         assert dynamic_provider.api_key == "sk-test"
 
-    # Create custom provider with advanced options
     with monkeypatch.context() as mp:
         config = Config.model_validate({"network": {"proxy": "http://127.0.0.1:7890"}})
         config_path = _use_config(tmp_path, mp, "create_custom", config)
@@ -1276,7 +1233,6 @@ def test_provider_settings_custom_advanced_and_secret_redaction(
         assert saved.extra_query == {"api-version": "2026-01-01"}
         assert saved.thinking_style == "enable_thinking"
 
-    # Redact and preserve structured secrets across edits
     with monkeypatch.context() as mp:
         config = Config()
         config.providers.openai.api_key = "sk-openai"
@@ -1335,7 +1291,6 @@ def test_provider_settings_builtin_advanced_and_oauth_rules(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # OpenAI & Bedrock provider-specific advanced options
     with monkeypatch.context() as mp:
         config = Config()
         config.providers.openai.api_key = "sk-openai"
@@ -1371,7 +1326,6 @@ def test_provider_settings_builtin_advanced_and_oauth_rules(
         assert saved.providers.bedrock.profile == "production"
         assert saved.providers.bedrock.extra_body == {"guardrailIdentifier": "guardrail-1"}
 
-    # OAuth providers update/clear use_proxy & extraBody
     for provider_name, config_attr in (("openai_codex", "openai_codex"), ("xai_grok", "xai_grok")):
         with monkeypatch.context() as mp:
             config = Config()
@@ -1407,7 +1361,6 @@ def test_provider_settings_builtin_advanced_and_oauth_rules(
             assert getattr(load_config(config_path).providers, config_attr).use_proxy is False
             assert load_config(config_path).network.proxy == "http://127.0.0.1:7890"
 
-    # OAuth credentials remain read-only
     with monkeypatch.context() as mp:
         _use_config(tmp_path, mp, "oauth_readonly")
         with pytest.raises(WebUISettingsError, match="only supports use_proxy and extra_body settings"):
@@ -1418,7 +1371,6 @@ def test_custom_connection_api_policies_and_openai_reset(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Create, edit, enforce preset ceiling, preserve on apiBase edit, and clear with null
     for protocol in ("chat_completions", "responses", "anthropic_messages"):
         with monkeypatch.context() as mp:
             config_path = _use_config(tmp_path, mp, f"conn_api_{protocol}")
@@ -1477,7 +1429,6 @@ def test_custom_connection_api_policies_and_openai_reset(
             update_provider_settings({"provider": [key], "api": ["null"]})
             assert load_config(config_path).providers.model_extra[key].api is None
 
-    # Invalid connection API payloads are not saved
     invalid_apis = [
         {"supportedApis": []},
         {"supportedApis": ["responses"], "preferredApi": "anthropic_messages"},
@@ -1497,7 +1448,6 @@ def test_custom_connection_api_policies_and_openai_reset(
                 )
             assert config_path.read_bytes() == before
 
-    # Cannot remove API currently used by legacy default or inline fallback
     for target in ("default", "inline_fallback"):
         with monkeypatch.context() as mp:
             config = Config.model_validate(
@@ -1520,7 +1470,6 @@ def test_custom_connection_api_policies_and_openai_reset(
                 )
             assert config_path.read_bytes() == before
 
-    # OpenAI settings can return to auto (null)
     with monkeypatch.context() as mp:
         config = Config.model_validate(
             {
@@ -1559,7 +1508,6 @@ def test_web_search_settings_providers_and_credentials(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Keenable accepts missing key and clears previous provider key
     with monkeypatch.context() as mp:
         config = Config()
         config.tools.web.search.provider = "brave"
@@ -1575,7 +1523,6 @@ def test_web_search_settings_providers_and_credentials(
         )
         assert option["credential"] == "optional_api_key"
 
-    # Keenable can explicitly clear its own optional API key
     with monkeypatch.context() as mp:
         config = Config()
         config.tools.web.search.provider = "keenable"
@@ -1587,7 +1534,6 @@ def test_web_search_settings_providers_and_credentials(
         assert saved.tools.web.search.provider == "keenable"
         assert saved.tools.web.search.api_key == ""
 
-    # DeepSeek accepts explicit API key
     with monkeypatch.context() as mp:
         config = Config()
         config.tools.web.search.provider = "duckduckgo"
@@ -1605,7 +1551,6 @@ def test_web_search_settings_providers_and_credentials(
         assert option["label"] == "DeepSeek"
         assert option["credential"] == "api_key"
 
-    # DeepSeek requires explicit API key regardless of ambient env var
     for i, environment_key in enumerate((None, "ambient-deepseek-key")):
         with monkeypatch.context() as mp:
             if environment_key is None:
@@ -1617,7 +1562,6 @@ def test_web_search_settings_providers_and_credentials(
                 update_web_search_settings({"provider": ["deepseek"]})
             assert load_config(config_path).tools.web.search.provider == "duckduckgo"
 
-    # DeepSeek explicit ${ENV} reference survives settings updates without leaking value
     with monkeypatch.context() as mp:
         mp.setenv("DEEPSEEK_SEARCH_KEY", "private-deepseek-environment-key")
         config = Config()
@@ -1641,7 +1585,6 @@ def test_settings_payload_transcription_providers(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Effective legacy channel transcription config
     with monkeypatch.context() as mp:
         config = Config()
         config.channels.transcription_provider = "openai"
@@ -1656,7 +1599,6 @@ def test_settings_payload_transcription_providers(
         assert payload["transcription"]["model"] == "gpt-transcribe"
         assert payload["transcription"]["language"] == "en"
 
-    # OpenRouter, SiliconFlow, Xiaomi MIMO, and AssemblyAI transcription providers
     with monkeypatch.context() as mp:
         config = Config()
         config.providers.openrouter.api_key = "sk-or-test"
@@ -1691,7 +1633,6 @@ def test_update_transcription_settings_providers_and_validation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Writes top-level transcription config without touching legacy channels config
     with monkeypatch.context() as mp:
         config = Config()
         config.channels.transcription_provider = "openai"
@@ -1721,7 +1662,6 @@ def test_update_transcription_settings_providers_and_validation(
         assert payload["transcription"]["provider"] == "groq"
         assert payload["transcription"]["provider_configured"] is True
 
-    # Accepts openrouter, xiaomi_mimo, and assemblyai
     provider_cases = [
         ("openrouter", "sk-or-test", "nvidia/parakeet-tdt-0.6b-v3", None),
         ("xiaomi_mimo", "mimo-test", "mimo-v2.5-asr", "zh"),
@@ -1744,7 +1684,6 @@ def test_update_transcription_settings_providers_and_validation(
             assert payload["transcription"]["provider"] == provider
             assert payload["transcription"]["provider_configured"] is True
 
-    # Rejects invalid language format
     with monkeypatch.context() as mp:
         _use_config(tmp_path, mp, "bad_lang")
         with pytest.raises(WebUISettingsError, match="transcription language"):
@@ -1784,7 +1723,6 @@ def test_settings_usage_payloads_and_lazy_inclusion(
     assert payload["usage"]["active_days_30d"] == 1
     assert payload["usage"]["requests_30d"] == 1
 
-    # Lightweight usage payload + details mode on cumulative store records
     store.record(
         LLMCallRecord(
             started_at_ms=int(time.time() * 1000),
@@ -1815,7 +1753,6 @@ def test_update_network_safety_settings_flags_and_access_modes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Local service flag persists to config.json and triggers restart
     with monkeypatch.context() as mp:
         config_path = _use_config(tmp_path, mp, "local_service")
         mp.setattr("nanobot.webui.workspaces.get_webui_dir", lambda: tmp_path / "webui_local")
@@ -1834,14 +1771,12 @@ def test_update_network_safety_settings_flags_and_access_modes(
         assert payload["advanced"]["webui_default_access_mode"] == "full"
         assert payload["requires_restart"] is True
 
-    # Legacy "restricted" normalizes to "default"
     with monkeypatch.context() as mp:
         _use_config(tmp_path, mp, "legacy_restricted")
         mp.setattr("nanobot.webui.workspaces.get_webui_dir", lambda: tmp_path / "webui_restr")
         payload = update_network_safety_settings({"webui_default_access_mode": ["restricted"]})
         assert payload["advanced"]["webui_default_access_mode"] == "default"
 
-    # Default access mode alone is WebUI-only (does not touch config.json or require restart)
     with monkeypatch.context() as mp:
         config_path = _use_config(tmp_path, mp, "webui_only")
         before = config_path.read_text(encoding="utf-8")
@@ -1854,7 +1789,6 @@ def test_update_network_safety_settings_flags_and_access_modes(
 
 
 def test_oauth_provider_status_checks(monkeypatch: pytest.MonkeyPatch) -> None:
-    # OpenAI Codex: active token, refreshable expired token, and unavailable error
     with monkeypatch.context() as mp:
         token = SimpleNamespace(
             access="access-token",
@@ -1888,7 +1822,6 @@ def test_oauth_provider_status_checks(monkeypatch: pytest.MonkeyPatch) -> None:
         assert status["configured"] is False
         assert status["account"] is None
 
-    # xAI Grok refreshable login status
     with monkeypatch.context() as mp:
         xai_token = SimpleNamespace(
             access="access-token",
@@ -1910,7 +1843,6 @@ def test_openai_codex_oauth_login_proxy_remote_and_missing_kit(
     monkeypatch: pytest.MonkeyPatch,
     oauth_flows: WebUIOAuthFlowRegistry,
 ) -> None:
-    # Configured proxy passed to login flow + pending & completion callback handling
     with monkeypatch.context() as mp:
         proxy = "http://127.0.0.1:23458"
         _use_config(
@@ -1981,7 +1913,6 @@ def test_openai_codex_oauth_login_proxy_remote_and_missing_kit(
         assert completed == {"settings": "ready"}
         assert callbacks == [None, "http://localhost:1455/auth/callback?code=secret&state=test"]
 
-    # Remote browser mode disables local browser opening and cancels on clear
     with monkeypatch.context() as mp:
         _use_config(tmp_path, mp, "codex_remote")
         captured_remote: dict[str, object] = {}
@@ -2018,7 +1949,6 @@ def test_openai_codex_oauth_login_proxy_remote_and_missing_kit(
         assert captured_remote["open_browser"] is False
         assert captured_remote["cancelled"] is True
 
-    # Missing oauth-cli-kit error message for both openai-codex and github-copilot
     for module_name, provider in (
         ("nanobot.providers.openai_codex_oauth", "openai-codex"),
         ("nanobot.providers.github_copilot_oauth", "github-copilot"),
@@ -2045,7 +1975,6 @@ def test_xai_grok_oauth_login_error_and_logout(
     monkeypatch: pytest.MonkeyPatch,
     oauth_flows: WebUIOAuthFlowRegistry,
 ) -> None:
-    # Fresh browser flow with proxy + pending/completed exchange
     with monkeypatch.context() as mp:
         proxy = "http://127.0.0.1:23458"
         _use_config(
@@ -2113,7 +2042,6 @@ def test_xai_grok_oauth_login_error_and_logout(
         assert completed == {"settings": "ready"}
         assert callbacks == [None, "secret"]
 
-    # Upstream failure surfaces as 502 with preserved __cause__
     with monkeypatch.context() as mp:
         _use_config(tmp_path, mp, "xai_error")
         failure = RuntimeError("Could not reach xAI sign-in: ConnectError.")
@@ -2127,7 +2055,6 @@ def test_xai_grok_oauth_login_error_and_logout(
         assert str(exc.value) == "xAI OAuth login failed: Could not reach xAI sign-in: ConnectError."
         assert exc.value.__cause__ is failure
 
-    # Logout removes token file through shared lock
     with monkeypatch.context() as mp:
         _use_config(tmp_path, mp, "xai_logout")
         token_path = tmp_path / "xai_logout" / "auth" / "xai.json"
@@ -2143,7 +2070,6 @@ def test_oauth_login_and_completion_invalidate_catalog_cache(
     monkeypatch: pytest.MonkeyPatch,
     oauth_flows: WebUIOAuthFlowRegistry,
 ) -> None:
-    # GitHub Copilot explicit login does not reuse revoked credentials and invalidates on completion
     with monkeypatch.context() as mp:
         from nanobot.providers.github_copilot_oauth import GitHubCopilotOAuthFlow
 
@@ -2169,7 +2095,6 @@ def test_oauth_login_and_completion_invalidate_catalog_cache(
         ) == {"ready": True}
         invalidate.assert_called_once_with("github_copilot")
 
-    # Completing OAuth clears same-account catalog auth failure for openai_codex and xai_grok
     from nanobot.providers.oauth_catalog_cache import OAuthModelCatalog
 
     for provider in ("openai_codex", "xai_grok"):
@@ -2249,7 +2174,6 @@ def test_provider_models_payload_http_endpoints_and_filtering(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # OpenAI-compatible provider (deepseek)
     with monkeypatch.context() as mp:
         config = Config()
         config.providers.deepseek.api_key = "sk-test"
@@ -2277,7 +2201,6 @@ def test_provider_models_payload_http_endpoints_and_filtering(
         assert payload["models"][0]["id"] == "deepseek-chat"
         assert payload["models"][1]["context_window"] == 65536
 
-    # OpenAI omits models past or on shutdown_date
     with monkeypatch.context() as mp:
         config = Config()
         config.providers.openai.api_key = "sk-test"
@@ -2312,7 +2235,6 @@ def test_provider_models_payload_http_endpoints_and_filtering(
             "chat-latest",
         ]
 
-    # Dynamic custom provider (no Authorization header when no api_key)
     with monkeypatch.context() as mp:
         _use_config(tmp_path, mp, "dynamic_models", _dynamic_provider_config())
 
@@ -2332,7 +2254,6 @@ def test_provider_models_payload_http_endpoints_and_filtering(
         assert payload["catalog_kind"] == "custom"
         assert payload["models"][0]["id"] == "custom-gpt"
 
-    # MiniMax Anthropic endpoint normalization + X-Api-Key header
     for i, (api_base, expected_url) in enumerate(
         (
             ("https://api.minimax.cn/anthropic", "https://api.minimax.cn/anthropic/v1/models"),
@@ -2370,7 +2291,6 @@ def test_provider_models_payload_http_endpoints_and_filtering(
                 }
             ]
 
-    # Unconfigured gateway returns not_configured
     with monkeypatch.context() as mp:
         _use_config(tmp_path, mp, "openrouter_unconfigured")
         payload = provider_models_payload({"provider": ["openrouter"]})
@@ -2378,7 +2298,6 @@ def test_provider_models_payload_http_endpoints_and_filtering(
         assert payload["catalog_kind"] == "catalog"
         assert payload["models"] == []
 
-    # Router catalogs (orcarouter & shengsuanyun)
     for provider, api_base, models in (
         ("orcarouter", "https://api.orcarouter.ai/v1", ["orcarouter/auto", "anthropic/claude-sonnet-4.6"]),
         ("shengsuanyun", "https://router.shengsuanyun.com/api/v1", ["deepseek/deepseek-v4-flash"]),
@@ -2428,6 +2347,8 @@ def test_codex_draft_and_preset_capabilities_share_cache_only_catalog(monkeypatc
     })
     peek.assert_called_once_with("http://proxy.test")
     provider = next(row for row in payload["providers"] if row["name"] == "openai_codex")
+    assert not provider["supports_output_limit"]
+    assert next(row for row in payload["providers"] if row["name"] == "openai")["supports_output_limit"]
     assert model in provider["codex_ultrafast_models"]
     assert "gpt-6.2-sol" not in provider["codex_ultrafast_models"]
     assert "gpt-6.2-astra" in provider["codex_ultrafast_models"]
@@ -2453,7 +2374,6 @@ def test_codex_draft_and_preset_capabilities_share_cache_only_catalog(monkeypatc
 def test_provider_models_payload_oauth_hybrid_catalogs_and_fallbacks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Online OpenAI Codex models
     with monkeypatch.context() as mp:
         mp.setattr(
             "nanobot.webui.settings_models.get_oauth_model_catalog",
@@ -2489,7 +2409,6 @@ def test_provider_models_payload_oauth_hybrid_catalogs_and_fallbacks(
             "supports_backend_search": False,
         }
 
-    # Catalog failure (stale/fallback x auth_required/unavailable) still exposes usable models
     for source in ("stale", "fallback"):
         for error_kind in ("auth_required", "unavailable"):
             with monkeypatch.context() as mp:
@@ -2508,7 +2427,6 @@ def test_provider_models_payload_oauth_hybrid_catalogs_and_fallbacks(
                 assert payload["error_kind"] == error_kind
                 assert payload["models"][0]["id"] == "openai-codex/offline-model"
 
-    # Online GitHub Copilot models
     with monkeypatch.context() as mp:
         mp.setattr(
             "nanobot.webui.settings_models.get_oauth_model_catalog",
@@ -2531,7 +2449,6 @@ def test_provider_models_payload_oauth_hybrid_catalogs_and_fallbacks(
         assert payload["source"] == "remote"
         assert payload["models"][0]["id"] == "github-copilot/claude-sonnet"
 
-    # Online xAI Grok models
     with monkeypatch.context() as mp:
         mp.setattr(
             "nanobot.webui.settings_models.get_oauth_model_catalog",

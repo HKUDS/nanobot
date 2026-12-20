@@ -2,7 +2,6 @@ import { projectWebuiThreadMessages } from "./thread-display-projection";
 import type { LoadedThreadMessages } from "./thread-message-cache";
 import type { UIMessage } from "./types";
 
-// Message objects and arrays are immutable; eviction also releases these weak entries.
 const visibleMessages = new WeakMap<UIMessage[], UIMessage[]>();
 const foldedContent = new WeakMap<UIMessage, string>();
 
@@ -22,7 +21,6 @@ function excerpt(text: string, folded: string, index: number, lead: number, leng
   return `${start ? "…" : ""}${text.slice(start, end).replace(/\s+/g, " ").trim()}${end < text.length ? "…" : ""}`;
 }
 
-/** Find a literal substring in received user/answer text, never load history. */
 export function* loadedMessageMatches(groups: LoadedThreadMessages, query: string, { lead = 48, liveOnly = false } = {}) {
   for (const group of groups) {
     let visible = visibleMessages.get(group);

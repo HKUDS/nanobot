@@ -10,12 +10,6 @@ _SUMMARY_PREVIEW_CHARS = 4_000
 
 
 def session_context_payload(session: Session) -> dict[str, Any]:
-    """Return an explainable view of session replay without building a model prompt.
-
-    The final prompt also contains workspace instructions, memory, skills, and a
-    model-specific token budget.  This projection deliberately reports only the
-    session-owned part: archived summary plus the replayable raw suffix.
-    """
     replay = session.get_text_history(include_runtime_context=False)
     raw_summary = session.metadata.get("_last_summary")
     summary = ""

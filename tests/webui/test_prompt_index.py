@@ -45,7 +45,6 @@ def _build_gateway(session_manager, workspace_path):
 def test_prompt_index_navigation_oversized_turns_and_summary_deltas(history, tmp_path, monkeypatch):
     monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
 
-    # Complete prompt index and bidirectional pages without loading model messages (with & without input_id).
     for identified in (False, True):
         transcript._PROMPT_SNAPSHOTS.clear()
         chat_id = f"navigation-{identified}"
@@ -85,7 +84,6 @@ def test_prompt_index_navigation_oversized_turns_and_summary_deltas(history, tmp
         history.append(key, {"event": "user", "chat_id": chat_id, "text": "new question"})
         assert len(history.prompts(key)) == 121
 
-    # Oversized turn keeps matching navigation identity and bounded answer preview.
     transcript._PROMPT_SNAPSHOTS.clear()
     with monkeypatch.context() as patch:
         patch.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 6)
@@ -101,7 +99,6 @@ def test_prompt_index_navigation_oversized_turns_and_summary_deltas(history, tmp
         assert page["events"][0]["projection_id"] == target["id"]
         assert len(target["answerPreview"]) <= 240
 
-    # Summary deltas rebuild cleanly after append, rewrite, snapshot eviction, and delete.
     transcript._PROMPT_SNAPSHOTS.clear()
     key = "websocket:index-delta"
     for i in range(100):
@@ -132,7 +129,6 @@ def test_prompt_index_navigation_oversized_turns_and_summary_deltas(history, tmp
 def test_prompt_recovery_identity_cross_session_and_backfill(history, tmp_path, monkeypatch):
     monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
 
-    # Recovered prompt identity, timestamps, and cursors survive across pages.
     for idx, input_id in enumerate((None, "injected-guidance")):
         transcript._PROMPT_SNAPSHOTS.clear()
         key = f"websocket:recovered-navigation-{idx}"
@@ -162,7 +158,6 @@ def test_prompt_recovery_identity_cross_session_and_backfill(history, tmp_path, 
             assert user.get("turn_id") == (f"{input_id}-{position}" if input_id else None)
         assert history.prompts(key, session_messages_loader=loader) == index
 
-    # Cross-session inputs are reconciled by identity across turns (recorded vs backfilled, grouped vs separate).
     for second_recorded in (True, False):
         for grouped in (True, False):
             transcript._PROMPT_SNAPSHOTS.clear()
@@ -220,7 +215,6 @@ def test_prompt_recovery_identity_cross_session_and_backfill(history, tmp_path, 
             assert history.build(key, limit=10, session_messages_loader=cross_loader) == page
             assert history.build(key, limit=1, session_messages_loader=cross_loader) == latest
 
-    # Indexed backfill preserves unique-in-suffix matching.
     for with_anchor in (False, True):
         transcript._PROMPT_SNAPSHOTS.clear()
         key = f"websocket:repeated-answers-{with_anchor}"
@@ -241,7 +235,6 @@ def test_prompt_recovery_identity_cross_session_and_backfill(history, tmp_path, 
         if with_anchor:
             assert users[0]["projection_id"] == prompts[-1]["id"]
 
-    # A grouped answer can stand for multiple inputs absent from display history.
     transcript._PROMPT_SNAPSHOTS.clear()
     key = "websocket:missing-grouped-inputs"
     ids = ["session-message:first", "session-message:second"]
@@ -265,7 +258,6 @@ async def test_navigation_http_routes_auth_validators_and_canonical_timestamps(t
     auth = [("Authorization", "Bearer test-token")]
     headers = Headers(auth)
 
-    # Public routes enforce auth, ETag 304 revalidation, cursor validation, and legacy reads.
     case_dir = tmp_path / "public_routes"
     async with _isolated_sessions(case_dir, monkeypatch) as (manager, _mp):
         gateway = _build_gateway(manager, case_dir)
@@ -291,7 +283,6 @@ async def test_navigation_http_routes_auth_validators_and_canonical_timestamps(t
         assert invalid.status_code == 400
         assert "webui.prompt-navigation.v1" in webui_contract()["capabilities"]
 
-    # Recovered public index and page validators include canonical timestamps and react to updates.
     case_dir = tmp_path / "canonical_revision"
     async with _isolated_sessions(case_dir, monkeypatch) as (manager, _mp):
         key = "websocket:canonical-revision"
@@ -345,7 +336,6 @@ async def test_cached_history_routes_and_canonical_change_race_consistency(tmp_p
     auth = [("Authorization", "Bearer test-token")]
     headers = Headers(auth)
 
-    # Cached history routes skip replay and canonical reads (both complete and missing-user sessions).
     for missing_user in (False, True):
         transcript._PROMPT_SNAPSHOTS.clear()
         case_dir = tmp_path / f"cached_{missing_user}"
@@ -405,7 +395,6 @@ async def test_cached_history_routes_and_canonical_change_race_consistency(tmp_p
                 )
                 assert response.status_code == 304 and not response.body
 
-    # Concurrent canonical session modification during recovery keeps consistent snapshots on both endpoints.
     for idx, endpoint in enumerate(("", "/prompts")):
         transcript._PROMPT_SNAPSHOTS.clear()
         case_dir = tmp_path / f"racing_{idx}"

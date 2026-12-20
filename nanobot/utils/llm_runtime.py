@@ -12,13 +12,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class LLMRuntime:
-    """One captured provider/model configuration used for an entire execution.
-
-    The provider itself is stateful, but all mutable selection and generation
-    values are copied into this frozen value.  Consumers must use these fields
-    instead of consulting ``provider.generation`` after admission.
-    """
-
     provider: LLMProvider
     model: str
     generation: GenerationSettings
@@ -45,7 +38,6 @@ class LLMRuntime:
         model_preset: str | None = None,
         snapshot_signature: tuple[object, ...] | None = None,
     ) -> LLMRuntime:
-        """Capture provider defaults without retaining mutable generation state."""
         defaults = GenerationSettings()
         generation = getattr(provider, "generation", defaults)
         return cls(
@@ -54,6 +46,7 @@ class LLMRuntime:
             generation=GenerationSettings(
                 temperature=getattr(generation, "temperature", defaults.temperature),
                 max_tokens=getattr(generation, "max_tokens", defaults.max_tokens),
+                auto_output_limit=generation.auto_output_limit if isinstance(generation, GenerationSettings) else None,
                 reasoning_effort=getattr(
                     generation,
                     "reasoning_effort",
@@ -72,7 +65,6 @@ class LLMRuntime:
         max_tokens: int | None = None,
         reasoning_effort: str | None = None,
     ) -> LLMRuntime:
-        """Return a derived runtime for explicit per-run generation overrides."""
         generation = self.generation
         return replace(
             self,
@@ -81,6 +73,7 @@ class LLMRuntime:
                     generation.temperature if temperature is None else temperature
                 ),
                 max_tokens=generation.max_tokens if max_tokens is None else max_tokens,
+                auto_output_limit=generation.auto_output_limit if max_tokens is None else None,
                 reasoning_effort=(
                     generation.reasoning_effort
                     if reasoning_effort is None
@@ -93,7 +86,6 @@ class LLMRuntime:
 def runtime_from_provider_snapshot(
     snapshot: ProviderSnapshot,
 ) -> LLMRuntime:
-    """Convert a provider factory snapshot into the canonical runtime value."""
     if snapshot.generation is not None:
         return LLMRuntime(
             provider=snapshot.provider,

@@ -6,7 +6,6 @@ export function validateDiagramFrame(layout: DiagramLayout, frame: DiagramFrame)
     || frame.viewWidth <= 0 || frame.viewHeight <= 0 || Buffer.byteLength(layout.svg) > OUTPUT_LIMIT) throw new Error("Diagram pixel limit")
 }
 
-/** Rasterize the final cell footprint; padding never stretches the diagram itself. */
 export function diagramFrame(
   natural: { width: number; height: number },
   viewport: { width: number; height: number; cellWidth: number; cellHeight: number },

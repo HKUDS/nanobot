@@ -1,22 +1,3 @@
-"""Azure OpenAI provider using the OpenAI SDK Responses API.
-
-Uses ``AsyncOpenAI`` pointed at ``https://{endpoint}/openai/v1/`` which
-routes to the Responses API (``/responses``).  Reuses shared conversion
-helpers from :mod:`nanobot.providers.openai_responses`.
-
-Authentication
---------------
-Two modes are supported, selected automatically:
-
-1. **Static API key** — when ``api_key`` is non-empty it is sent as the
-   ``api-key`` / ``Authorization: Bearer`` header (existing behavior).
-2. **Microsoft Entra ID (AAD)** — when ``api_key`` is empty the provider
-   falls back to :class:`azure.identity.aio.DefaultAzureCredential` and
-   acquires a bearer token scoped to
-   ``https://cognitiveservices.azure.com/.default``.  ``azure-identity``
-   is an optional dependency installed via ``nanobot plugins enable azure``.
-"""
-
 from __future__ import annotations
 
 import uuid
@@ -37,18 +18,6 @@ _AZURE_OPENAI_SCOPE = "https://cognitiveservices.azure.com/.default"
 
 
 class _AzureTokenProvider:
-    """Async bearer-token callback for AAD authentication.
-
-    Thin wrapper around :class:`azure.identity.aio.DefaultAzureCredential`
-    that exposes itself as an async callable returning a fresh bearer
-    token.  The Azure SDK's own MSAL-backed token cache already returns
-    valid tokens without network calls, so no extra caching is layered on
-    top here.
-
-    Raises ``RuntimeError`` with a clear install hint if
-    ``azure-identity`` is not installed.
-    """
-
     def __init__(self, scope: str = _AZURE_OPENAI_SCOPE) -> None:
         try:
             from azure.identity.aio import DefaultAzureCredential
@@ -75,18 +44,6 @@ class _AzureTokenProvider:
 
 
 class AzureOpenAIProvider(LLMProvider):
-    """Azure OpenAI provider backed by the Responses API.
-
-    Features:
-    - Uses the OpenAI Python SDK (``AsyncOpenAI``) with
-      ``base_url = {endpoint}/openai/v1/``
-    - Calls ``client.responses.create()`` (Responses API)
-    - Reuses shared message/tool/SSE conversion from
-      ``openai_responses``
-    - Falls back to :class:`DefaultAzureCredential` (AAD) when ``api_key``
-      is empty.  See module docstring for details.
-    """
-
     _chat_accepts_provider_context = True
 
     def __init__(
@@ -108,16 +65,13 @@ class AzureOpenAIProvider(LLMProvider):
             api_base += "/"
         self.api_base = api_base
 
-        # Select auth mode.  A truthy api_key wins; otherwise fall back to
-        # AAD via DefaultAzureCredential.  The OpenAI SDK accepts an async
-        # callable as ``api_key`` and invokes it per request, using the
-        # returned string as the bearer token.
         self._token_provider: _AzureTokenProvider | None = None
         client_api_key: str | Callable[[], Awaitable[str]]
         if api_key:
             client_api_key = api_key
         else:
             self._token_provider = _AzureTokenProvider()
+            # AsyncOpenAI calls this per request. Azure caches valid tokens on the credential.
             client_api_key = self._token_provider
 
         base_url = api_base if api_base.endswith("/openai/v1/") else f"{api_base}openai/v1/"
@@ -144,7 +98,6 @@ class AzureOpenAIProvider(LLMProvider):
         deployment_name: str,
         reasoning_effort: str | None = None,
     ) -> bool:
-        """Return True when temperature is likely supported for this deployment."""
         if reasoning_effort and reasoning_effort.lower() != "none":
             return False
         name = deployment_name.lower()
@@ -165,7 +118,6 @@ class AzureOpenAIProvider(LLMProvider):
         )
 
     def supports_native_compaction(self, model: str | None = None) -> bool:
-        """Azure's native Responses endpoint accepts context management."""
         _ = model
         return self._responses.native_compaction_available
 
@@ -201,7 +153,7 @@ class AzureOpenAIProvider(LLMProvider):
         if self.supports_native_compaction(deployment):
             self._responses.add_compaction(
                 body, provider_context.context_window_tokens if provider_context else None,
-                max_tokens,
+                (provider_context.output_reserve if provider_context else None) or max_tokens,
             )
 
         if self._supports_temperature(deployment, reasoning_effort):

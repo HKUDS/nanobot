@@ -65,7 +65,6 @@ export function FileActions({
   const copy = async (value: string) => {
     const generation = ++copyGeneration.current;
     const success = await copyTextToClipboard(value);
-    // A dismissed/reopened menu or another reference owns its own feedback.
     if (generation !== copyGeneration.current) return;
     if (showToast) {
       showToast({ message: t(success ? "fileActions.copied" : "fileActions.failed"), tone: success ? "success" : "error",
@@ -73,7 +72,7 @@ export function FileActions({
     } else {
       setCopyStatus(success ? "copied" : "failed");
     }
-    // A modal menu hides the rest of the app, including the toast, from assistive technology.
+    // A modal menu hides the toast from assistive technology until the menu closes.
     if (success || showToast) changeOpen(false);
   };
   const openMenu = (target: EventTarget, x: number, y: number) => {
@@ -117,7 +116,6 @@ export function FileActions({
             event.preventDefault();
             if (!interactedOutside.current) opener.current?.focus();
           }}>
-          {/* Track the click point even when collision handling shifts the menu; render no visible arrow. */}
           <Menu.Arrow width={0} height={0} aria-hidden />
           <Menu.Item className={itemClassName} disabled={!resolved} onSelect={(event) => {
             event.preventDefault();

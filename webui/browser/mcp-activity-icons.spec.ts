@@ -7,9 +7,7 @@ const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwM
 test.use({ ignoreHTTPSErrors: true });
 
 test("direct and restored MCP calls share catalog reads and reuse a cacheable HTTPS icon", async ({ page }, info) => {
-  // Only the real HTTP-cache assertion needs OpenSSL. Keep covering the thread
-  // with a standard inline PNG on hosts without it. Never route image requests:
-  // Playwright HTTP routing would disable Chromium's native HTTP cache.
+  // Playwright HTTP routing disables Chromium's native HTTP cache.
   let pem: string | undefined;
   try {
     pem = execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost", "-days", "1", "-keyout", "-", "-out", "-"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
@@ -69,7 +67,7 @@ test("direct and restored MCP calls share catalog reads and reuse a cacheable HT
       await expect.poll(() => mark.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(1);
       await expect(page.getByTestId("activity-mcp-logo-reader--local").locator("img").first()).toHaveAttribute("src", inline);
       expect(await page.evaluate(() => Number(sessionStorage.getItem("catalogReads")))).toBe(reads);
-      if (server) expect(hits).toEqual([undefined]); // no referrer, and no second GET after reload
+      if (server) expect(hits).toEqual([undefined]);
       if (reads === 1) {
         await page.evaluate(() => sessionStorage.setItem("restore", "1"));
         await page.reload();

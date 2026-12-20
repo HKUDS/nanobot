@@ -28,8 +28,6 @@ class TestStripThinkTag:
 
 
 class TestStripThinkFalsePositive:
-    """Ensure mid-content <think>/<thought> tags are NOT stripped (#3004)."""
-
     def test_mid_content_preserved_and_prefix_unclosed_stripped(self):
         preserved = [
             "*Think Stripping:* A new utility to strip `<think>` tags from output.",
@@ -45,9 +43,6 @@ class TestStripThinkFalsePositive:
 
 
 class TestStripThinkMalformedLeaks:
-    """Regression: Gemma 4's Ollama renderer occasionally emits a tag name
-    with no closing '>', running straight into the user-facing content."""
-
     def test_malformed_leaks_orphans_and_channel_markers(self):
         cases = [
             ("<think广场照明灯目前绑定在'照明灯'策略下", "广场照明灯目前绑定在'照明灯'策略下"),
@@ -72,8 +67,6 @@ class TestStripThinkMalformedLeaks:
 
 
 class TestStripThinkConservativePreserve:
-    """Regression: malformed-tag / orphan cleanup must NOT touch legitimate prose/code."""
-
     def test_variants_and_literal_mentions_preserved(self):
         preserved = [
             "<think-foo>bar</think-foo>",

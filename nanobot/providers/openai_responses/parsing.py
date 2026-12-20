@@ -21,8 +21,6 @@ FINISH_REASON_MAP = {
 
 @dataclass(slots=True)
 class ResponsesStreamCapture:
-    """Losslessly capture terminal output items without changing stream results."""
-
     completed: bool = False
     response: dict[str, Any] | None = field(default=None, repr=False)
     _items_by_index: dict[int, dict[str, Any]] = field(default_factory=dict, repr=False)
@@ -154,7 +152,6 @@ def _hosted_web_search_event(
 
 
 def map_finish_reason(status: str | None) -> str:
-    """Map a Responses API status string to a Chat-Completions-style finish_reason."""
     return FINISH_REASON_MAP.get(status or "completed", "stop")
 
 
@@ -291,7 +288,6 @@ def _extract_refusal_text_from_output(output: object) -> tuple[bool, str]:
 
 
 async def iter_sse(response: httpx.Response) -> AsyncGenerator[dict[str, Any], None]:
-    """Yield parsed JSON events from a Responses API SSE stream."""
     buffer: list[str] = []
     first_line = True
 
@@ -311,7 +307,7 @@ async def iter_sse(response: httpx.Response) -> AsyncGenerator[dict[str, Any], N
 
     async for line in response.aiter_lines():
         if first_line:
-            # SSE permits one UTF-8 BOM at the beginning of the stream.
+            # SSE permits a single UTF-8 BOM before the first field name.
             line = line.removeprefix("\ufeff")
             first_line = False
         if line == "":
@@ -322,7 +318,7 @@ async def iter_sse(response: httpx.Response) -> AsyncGenerator[dict[str, Any], N
             continue
         buffer.append(line)
 
-    # Flush any remaining buffer at EOF (#10)
+    # EOF without a final blank line would otherwise lose the last event (#10).
     if buffer:
         event = _flush()
         if event is not None:
@@ -337,7 +333,6 @@ async def consume_responses_events(
     on_response_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     capture: ResponsesStreamCapture | None = None,
 ) -> tuple[str, list[ToolCallRequest], str, LLMUsage | None, str | None]:
-    """Consume the Responses event protocol independently of its transport."""
     content = ""
     tool_calls: list[ToolCallRequest] = []
     tool_call_buffers: dict[str, dict[str, Any]] = {}
@@ -575,7 +570,6 @@ def parse_response_output(
     state_model: str | None = None,
     state_input_items: list[dict[str, Any]] | None = None,
 ) -> LLMResponse:
-    """Parse an SDK ``Response`` object into an ``LLMResponse``."""
     response_object = _response_object(response) or {}
 
     output = _response_object_list(response_object.get("output"))
@@ -639,7 +633,6 @@ def parse_response_output(
 
 
 async def iter_sdk_events(stream: AsyncIterable[object]) -> AsyncGenerator[dict[str, Any], None]:
-    """Normalize SDK models at the transport boundary before protocol handling."""
     async for raw in stream:
         event = _response_object(raw)
         if event is None:

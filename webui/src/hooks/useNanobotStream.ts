@@ -53,12 +53,6 @@ type PendingStreamEvent =
 const EMPTY_INITIAL_MESSAGES: UIMessage[] = [];
 const EMPTY_COMPLETED_TURN_IDS: readonly string[] = [];
 
-/** Payload passed to ``send`` when the user attaches one or more files.
- *
- * ``media`` is handed to the wire client verbatim; ``preview`` powers the
- * optimistic user bubble. Keeping the two separate lets the bubble re-use the
- * local data URL even after the server persists the file under a different
- * name. */
 export interface SendAttachment {
   media: OutboundMedia;
   preview: UIMediaAttachment;
@@ -76,7 +70,6 @@ export interface SendOptions {
   createLocalTrigger?: boolean;
   userShell?: boolean;
   finalizeActiveTurn?: boolean;
-  /** Append guidance to the running turn without detaching its active answer segment. */
   continueActiveTurn?: boolean;
 }
 
@@ -181,7 +174,6 @@ function transitionTurnDelivery(
 
 function createTranscript(messages: UIMessage[], saved: ThreadTranscriptSnapshot | undefined, historyKey: string | null, temporary: boolean) {
   const owner = new ThreadTranscript(messages, saved, { recordLiveContributions: !temporary });
-  // The first paint must not enter the welcome layout while history is pending.
   owner.paging = { ...owner.paging, loading: !!historyKey && owner.paging.version === 0,
     hasMoreBefore: historyKey ? owner.paging.hasMoreBefore : false };
   return owner;
@@ -198,19 +190,14 @@ export function useNanobotStream(
   historyActiveTurnId: string | null = null,
 ): {
   messages: UIMessage[];
-  /** Stable across text-only updates; refreshed at exec/history boundaries. */
   execSourceMessages: UIMessage[];
   modelRequests: ReadonlyMap<string, UIModelRequestSnapshot>;
-  /** Conversation owning these messages, including while a selection is handing over. */
   messagesKey: string | null;
-  /** Whether ``messages`` belongs to the current ``chatId`` after a session switch. */
   messagesReady: boolean;
   isStreaming: boolean;
   stopPending: boolean;
-  /** Unix epoch seconds when the current user turn started (WebSocket ``goal_status``). */
   runStartedAt: number | null;
   retryStatus: RetryStatus | null;
-  /** Latest sustained goal for this ``chatId`` (``goal_state`` WS events). */
   goalState: GoalStateWsPayload | undefined;
   recoveryState: RecoveryState | null;
   continueRecovery: () => Promise<void>;
@@ -228,8 +215,6 @@ export function useNanobotStream(
   refreshHistory: () => void;
   loadOlder: () => Promise<void>;
   loadTraceDetails: (refs: string[]) => Promise<Array<{ ref: string; events: ThreadProjectionEvent[] }>>;
-  /** Latest transport-level fault raised since the last ``dismissStreamError``.
-   * ``null`` when there is nothing to show. */
   streamError: StreamError | null;
   dismissStreamError: () => void;
 } {
@@ -279,8 +264,6 @@ export function useNanobotStream(
         .map((m) => m.turnId!),
     ),
   );
-  // Keep received state ahead of React's batched render: navigation can unmount
-  // this hook after a stream flush but before the queued render commits.
   const setMessages = useCallback<React.Dispatch<React.SetStateAction<UIMessage[]>>>((update) => {
     const next = typeof update === "function" ? update(messagesRef.current) : update;
     const prev = messagesRef.current;
@@ -361,7 +344,6 @@ export function useNanobotStream(
               source: event.source,
               response_sources: event.responseSources,
               response_input_ids: event.responseInputIds,
-              stream_id: event.streamId,
             }
           : {
               event: "reasoning_delta",
@@ -400,9 +382,6 @@ export function useNanobotStream(
   const { enqueue: enqueueStreamEvent, drain: drainStreamEvents, discard: discardStreamEvents } = useStreamBatch(publishStreamBatch);
 
   const applyStreamError = useCallback((err: StreamError) => {
-    // One multiplexed client serves every thread. A correlated send fault
-    // belongs only to its target chat. An uncorrelated transport close can
-    // still be shown in the mounted thread, but cannot roll back any turn.
     if (!chatId || (err.chatId && err.chatId !== chatId)) return;
     setStreamError(err);
     if (err.kind === "model_request_failed") return;
@@ -531,9 +510,6 @@ export function useNanobotStream(
     });
   }, [chatId, client, flushPendingStreamEvents, setMessages]);
 
-  // Reset local state when switching chats. Do not reset on every
-  // ``initialMessages`` update: a brand-new chat can receive an empty/404
-  // history response after the optimistic first message has already rendered.
   useEffect(() => {
     transcriptRef.current = createTranscript(initialMessages, messageCacheKey ? messageCache?.get(messageCacheKey) : undefined, historyKey, temporary);
     sendingTurnIdsRef.current = new Set(
@@ -606,8 +582,6 @@ export function useNanobotStream(
     const owner = new ThreadTranscript();
     transcriptRef.current = owner;
     sendingTurnIdsRef.current.clear();
-    // A live tail can arrive before React starts the replacement HTTP read.
-    // Its baseline is the empty transcript at the ordered WS boundary.
     invalidatedRead.current = { owner, read: owner.begin("initial") };
     setMessages(owner.messages);
     setExecSourceMessages(owner.messages);
@@ -654,7 +628,6 @@ export function useNanobotStream(
         invalidatedRead.current = null;
         owner.finishReconnect();
       }
-      // Commit the received owner before cache listeners/ledger callbacks can reenter.
       setMessages(owner.messages);
       setExecSourceMessages(owner.messages);
       if (accepted) messageCache?.set(historyKey, owner.save());
@@ -668,16 +641,12 @@ export function useNanobotStream(
         if (body?.page?.record_range) {
           if (accepted) settleFragment(owner);
         } else if (!owner.hasPendingFragmentGap) {
-          // A published reconnect page supersedes this owner's shared read.
-          // The owner must reconcile its completion facts after that handoff too.
           reconcileCanonical(generation, canonical, accepted);
         }
       }
     };
     const cached = client.threadCache.get(historyKey);
     if (cached && transcriptRef.current.paging.version === 0) install(cached, false, true);
-    // A restored projection or cached seed already has history. Revalidate it
-    // as latest so a safe disjoint window can replace its durable baseline.
     const readOwner = transcriptRef.current;
     const read = readOwner.begin(readOwner.paging.version > 0 ? "latest" : "initial");
     publishHistory();
@@ -714,7 +683,6 @@ export function useNanobotStream(
         });
         if (olderReadRef.current !== operation || transcriptRef.current !== owner) return;
         if (body?.page?.history_generation && owner.paging.historyGeneration && body.page.history_generation !== owner.paging.historyGeneration) {
-          // A non-latest page cannot replace the current owner's baseline.
           owner.finishRead(operation.read);
           publishHistory();
           refreshHistory();
@@ -726,8 +694,6 @@ export function useNanobotStream(
         const needsContent = accepted && owner.paging.hasMoreBefore
           && (owner.hasPendingFragmentGap
             || sameHistoryContent(previousContent, historyContentSnapshot(owner.messages, owner.paging.forkBoundaryMessageCount)));
-        // Keep one pull pending across bookkeeping pages and staged fragments.
-        // Begin the continuation before publishing accept()'s intermediate state.
         if (needsContent) operation.read = owner.begin("older");
         setMessages(owner.messages);
         setExecSourceMessages(owner.messages);
@@ -787,7 +753,6 @@ export function useNanobotStream(
   useEffect(() => {
     if (!chatId) return;
 
-    // A request may start before its acceptance frame reaches this tab.
     const startedInputs = new Set<string>();
     const notifyFailure = (failure: { failure_kind?: string; failure_error_kind?: string }) => {
       const message = failure.failure_kind === "model"
@@ -891,7 +856,6 @@ export function useNanobotStream(
         || ev.event === "stream_end"
       ) setRetryStatus(null);
       if ((ev.event === "delta" || ev.event === "reasoning_delta") && ev.text_from_seq !== undefined) {
-        // A cumulative attach frame replaces the prefix, never batch it with incremental text.
         flushPendingStreamEvents();
         applyProjectionEvent(ev);
         return;
@@ -931,9 +895,6 @@ export function useNanobotStream(
         if (ev.resuming) {
           return;
         }
-        // ``stream_end`` closes the current answer segment, not the turn.
-        // Tools and follow-up model segments may still arrive before the
-        // definitive ``turn_end`` event.
         return;
       }
 
@@ -1005,7 +966,6 @@ export function useNanobotStream(
               ...(failureAttempts !== undefined ? { attempts: failureAttempts } : {}),
             }
           : null;
-        // Recovery decides whether an image failure needs an action card or just a toast.
         if (modelFailure && !isImageRequestFailure(modelFailure.errorKind)) setStreamError(modelFailure);
         applyProjectionEvent(ev, { sideChannel: sideChannelEvent });
         playTurnCompleteSound();
@@ -1132,8 +1092,6 @@ export function useNanobotStream(
       unsubStatus();
       unsub();
       setLiveInputs(null);
-      // Navigation may happen before the throttled paint. Snapshot the pending
-      // deltas synchronously while they still belong to this subscription.
       const pending = drainStreamEvents();
       const snapshot = pending.length > 0
         ? applyPendingStreamEvents(messagesRef.current, pending)
@@ -1168,8 +1126,6 @@ export function useNanobotStream(
     (content: string, images?: SendAttachment[], options?: SendOptions, prepared?: ReturnType<typeof createSendingMessage>) => {
       if (!chatId) return null;
       const hasAttachments = !!images && images.length > 0;
-      // Text is optional when files are attached — the agent will still see
-      // them via ``media`` paths.
       if (!hasAttachments && !content.trim()) return null;
 
       setStreamError(null);
@@ -1189,9 +1145,6 @@ export function useNanobotStream(
         if ((!sideChannel && !continueActiveTurn) || finalizeActiveTurn) {
           projection = resetThreadProjectionCursor(projection, prev);
         } else if (continueActiveTurn) {
-          // Guidance belongs to the active backend turn. Preserve the answer
-          // cursor so its resuming stream_end can finalize the text already
-          // shown before the new user row, while starting fresh activity after it.
           projection = clearThreadProjectionActivity(projection);
         }
         const base = finalizeActiveTurn ? finalizeStreamedTurn(prev) : prev;
@@ -1217,8 +1170,6 @@ export function useNanobotStream(
           ? client.sendAttachments(chatId, outboundContent, wireMedia, clientOptions)
           : undefined;
       if (!delivery && client.sendMessage(chatId, outboundContent, undefined, clientOptions) === false) return null;
-      // Every caller may keep this promise to retain its draft until accepted.
-      // Also observe it here for queued/landing sends without an active composer.
       void delivery?.catch(() => {});
       return { turnId, sideChannel, delivery };
     },

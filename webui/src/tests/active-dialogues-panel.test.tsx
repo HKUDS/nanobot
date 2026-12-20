@@ -143,13 +143,11 @@ it("groups by project or status via cascading submenus, preserves identical titl
   const dialog = screen.getByRole("dialog", { name: label("title") });
   const view = within(dialog);
 
-  // Default is ungrouped flat list matching main order.
   expect(groupTrigger()).toHaveAttribute("aria-label", label("groupBy"));
   expect(groupTrigger()).not.toHaveAttribute("data-active");
   expect(view.queryByRole("textbox")).not.toBeInTheDocument();
   expect(within(view.getByRole("list")).getAllByRole("button")).toHaveLength(3);
 
-  // Switch Group by -> Project.
   await user.click(groupTrigger());
   const groupMenu = screen.getByTestId("active-dialogues-group-menu");
   expect(within(groupMenu).getByRole("menuitemradio", { name: label("groupNone") })).toHaveAttribute("aria-checked", "true");
@@ -161,7 +159,6 @@ it("groups by project or status via cascading submenus, preserves identical titl
   expect(view.getByRole("button", { name: /Desktop 1/ })).toBeVisible();
   expect(view.getByRole("button", { name: `${topicsLabel()} 1` })).toBeVisible();
 
-  // Open Desktop cascading submenu via keyboard, return focus with ArrowLeft, then click to select.
   const desktopRow = view.getByRole("button", { name: /Desktop 1/ });
   desktopRow.focus();
   await user.keyboard("{ArrowRight}");
@@ -175,7 +172,6 @@ it("groups by project or status via cascading submenus, preserves identical titl
   await user.click(within(screen.getByTestId("active-dialogue-dimension-menu-project:/desktop")).getByRole("button", { name: /Release checks/ }));
   expect(select).toHaveBeenCalledWith("desk");
 
-  // Remount restores Group by preference; switching to Status shows status buckets.
   mounted.unmount();
   render(picker);
   await user.click(trigger());
@@ -205,7 +201,6 @@ it.each([false, true])("keeps the Topics group even without any named projects (
   const topics = list.getByRole("button", { name: `${topicsLabel()} 2` });
   await user.click(topics);
 
-  // Removing the last named project doesn't interrupt navigation inside Topics.
   view.rerender(<ActiveDialoguesPanel {...p} mobile={mobile} />);
   const topicList = mobile ? dialog.getByRole("list", { name: topicsLabel() }) : screen.getByTestId("active-dialogue-dimension-menu-project:");
   await user.click(within(topicList).getByRole("button", { name: /Review/ }));
@@ -251,7 +246,6 @@ it.each([false, true])("distinguishes project activity from Topics attention (mo
     expect(folderOf(row)).toHaveAttribute("fill", "none");
   }
 
-  // Opening a project is not a visit to a conversation.
   await user.click(nanobotRow);
   expect(select).not.toHaveBeenCalled();
   const detail = mobile ? screen.getByRole("list", { name: "nanobot" })
@@ -298,7 +292,6 @@ it("filters independently with same-dimension union, cross-dimension intersectio
   setViewport(1440);
   render(<ActiveDialoguesPanel items={items} activeKey="a-rec" onSelectSession={vi.fn()} mobile={false} />);
 
-  // Flat list + same-dimension union (Status: recovery OR updated = 3 items).
   await user.click(filterTrigger());
   await toggleFilter(user, label("status"), new RegExp(label("recovery")));
   await toggleFilter(user, label("status"), new RegExp(label("updated")));
@@ -313,14 +306,12 @@ it("filters independently with same-dimension union, cross-dimension intersectio
     expect.stringContaining("Release checks"),
   ]);
 
-  // Cross-dimension intersection (AND Beacon -> 1) + project union (OR Topics -> still 1).
   await toggleFilter(user, label("project"), /Beacon/);
   expect(within(list).getAllByRole("button")).toHaveLength(1);
   expect(within(list).getByRole("button", { name: /Release checks/ })).toHaveTextContent("Beacon");
   await toggleFilter(user, label("project"), new RegExp(topicsLabel()));
   expect(within(list).getAllByRole("button")).toHaveLength(1);
 
-  // Clear filters, then narrow project grouping to just Topics or just a named project.
   await user.click(within(screen.getByTestId("active-dialogues-filter-menu")).getByRole("button", { name: label("clearFilters") }));
   await user.keyboard("{Escape}");
   await chooseGroupBy(user, label("groupByProject"));
@@ -331,7 +322,6 @@ it("filters independently with same-dimension union, cross-dimension intersectio
   await toggleFilter(user, label("project"), new RegExp(topicsLabel()));
   expect(within(list).getAllByRole("button")).toEqual([within(list).getByRole("button", { name: /Beacon 2/ })]);
 
-  // Direction 1: Group by Project + Filter by Status (updated).
   await user.click(within(screen.getByTestId("active-dialogues-filter-menu")).getByRole("button", { name: label("clearFilters") }));
   expect(filterTrigger()).not.toHaveAttribute("data-active");
   await toggleFilter(user, label("status"), new RegExp(label("updated")));
@@ -340,7 +330,6 @@ it("filters independently with same-dimension union, cross-dimension intersectio
   expect(within(panel()).getByRole("button", { name: /Beacon 1/ })).toBeVisible();
   expect(within(list).queryByRole("button", { name: new RegExp(topicsLabel()) })).toBeNull();
 
-  // Reverse direction: Group by Status + Filter by Project (Atlas OR Topics).
   await chooseGroupBy(user, label("groupByStatus"));
   await user.click(filterTrigger());
   await user.click(within(screen.getByTestId("active-dialogues-filter-menu")).getByRole("button", { name: label("clearFilters") }));
@@ -352,7 +341,6 @@ it("filters independently with same-dimension union, cross-dimension intersectio
   expect(within(panel()).getByRole("button", { name: new RegExp(`${label("viewed")} 2`) })).toBeVisible();
   expect(within(panel()).queryByRole("button", { name: new RegExp(label("recent")) })).toBeNull();
 
-  // Empty intersection shows filtered-empty state with inline Clear filters button.
   await user.click(filterTrigger());
   await toggleFilter(user, label("status"), new RegExp(label("recent")));
   await user.keyboard("{Escape}");
@@ -501,10 +489,8 @@ it("yields automatic pinning on constrained contexts, while honoring an explicit
   const p = props();
   setViewport(1440);
   const view = render(<><ActiveDialoguesPanel {...p} /><SidebarPanel open={false} width={420} aria-label="Context" /></>);
-  // Wide desktop single-pane chat auto-pins by default.
   expect(panel()).toBeVisible();
 
-  // Untouched default yields on non-chat/split views, narrow desktop (<1360px), and open right drawers.
   view.rerender(<><ActiveDialoguesPanel {...p} allowAutoPin={false} /><SidebarPanel open={false} width={420} aria-label="Context" /></>);
   expect(queryPanel()).toBeNull();
   expect(trigger()).toBeVisible();
@@ -525,7 +511,6 @@ it("yields automatic pinning on constrained contexts, while honoring an explicit
   expect(queryPanel()).toBeNull();
   expect(trigger()).toBeVisible();
 
-  // Clicking Pin explicitly keeps the panel pinned everywhere, even when constrained.
   await pin(user);
   expect(panel()).toBeVisible();
   view.rerender(<><ActiveDialoguesPanel {...p} allowAutoPin={false} /><SidebarPanel open width={420} aria-label="Context" /></>);
@@ -533,7 +518,6 @@ it("yields automatic pinning on constrained contexts, while honoring an explicit
   fireEvent(window, new Event("resize"));
   expect(panel()).toBeVisible();
 
-  // Mobile still uses a transient bottom sheet without erasing the desktop pin.
   view.rerender(<><ActiveDialoguesPanel {...p} mobile /><SidebarPanel open={false} width={420} aria-label="Context" /></>);
   await user.click(trigger());
   const dialog = screen.getByRole("dialog");
@@ -588,7 +572,6 @@ it("pins durable topics in flat, status-grouped, and split-pane views while omit
   await chooseGroupBy(user, label("groupByStatus"));
   expect(within(panel()).getByRole("button", { name: new RegExp(`${label("pinned")} 1`) })).toBeVisible();
 
-  // Mobile split-pane disclosure exposes per-pane pin controls without closing the sheet.
   view.unmount();
   localStorage.removeItem("nanobot-webui.active-dialogues-panel");
   render(

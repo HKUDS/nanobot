@@ -76,7 +76,6 @@ const DialogOverlay = React.forwardRef<
 ));
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
-// Track the settings column only while an anchored dialog is actually present.
 function useDialogPosition(layoutAnchor: HTMLElement | null, centerInLayoutAnchor: boolean) {
   const [layout, setLayout] = React.useState<React.CSSProperties>();
   React.useLayoutEffect(() => {
@@ -116,12 +115,6 @@ function useDialogPosition(layoutAnchor: HTMLElement | null, centerInLayoutAncho
   return layout;
 }
 
-// The portal's presence ref must reach the animated content, not the plain
-// positioning wrapper; otherwise the wrapper unmounts before the exit finishes.
-// Auto margins center/bottom-align surfaces when they fit, but collapse to zero
-// when they overflow so the beginning of a tall dialog remains scrollable.
-// The overlay stays mounted for the content's presence lifetime, so its own
-// fade cannot remove the content before its exit cleanup/handoff completes.
 const DialogPositionedContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
@@ -134,6 +127,7 @@ const DialogPositionedContent = React.forwardRef<
 >(({ contained, layoutAnchor, centerInLayoutAnchor, placement, overlayClassName, ...props }, ref) => {
   const inheritedAnchor = React.useContext(DialogLayoutContext);
   const positionerStyle = useDialogPosition(contained || placement === "bottom" ? null : layoutAnchor ?? inheritedAnchor, centerInLayoutAnchor);
+  // Radix checks the portal ref for exit animations. A ref on the plain wrapper would unmount the content early.
   const surfaceRef = useOverlaySurfaceRef("dialog", ref);
   const Overlay = contained ? "div" : DialogOverlay;
   return <Overlay data-dialog-backdrop {...(contained ? {} : { forceMount: true })} className={cn(contained && "absolute inset-0 z-50", overlayClassName)}>
@@ -264,7 +258,6 @@ const DialogContent = React.forwardRef<
           className={cn(
             modalSurfaceClassName,
             "[&.overflow-y-auto]:[scrollbar-gutter:stable]",
-            // Keep portaled menus relative to the dialog even after its entrance transform clears.
             "relative grid w-full max-w-lg contain-layout duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 motion-reduce:data-[state=open]:animate-none motion-reduce:data-[state=closed]:animate-none",
             padding === "default" && "gap-4 px-6 pb-6 pt-5",
             placement === "bottom"

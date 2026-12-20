@@ -163,7 +163,6 @@ class TestTurnTranscriptSummary:
         ]
         tools = [{"type": "function", "function": {"name": "inspect"}}]
 
-        # 1. Exact accepted prefix and tools forwarded for both normal and "(nothing)" checkpoints
         for index, summary in enumerate(("replacement checkpoint", "(nothing)")):
             case_dir = tmp_path / f"prefix_{index}"
             case_dir.mkdir()
@@ -184,7 +183,6 @@ class TestTurnTranscriptSummary:
             assert call["messages"] == [*accepted, {"role": "user", "content": _ARCHIVE_PROMPT}]
             assert call["tools"] == tools
 
-        # 2. Nonpersistent summary retries after failure without journaling
         retry_dir = tmp_path / "nonpersistent"
         retry_dir.mkdir()
         consolidator, store = _make_consolidator(retry_dir)
@@ -216,7 +214,6 @@ class TestTurnTranscriptSummary:
         ]
         mock_provider.can_resume_conversation_state.return_value = True
 
-        # 1. Native compaction appends only the archive prompt without replaying raw history
         state = _provider_state()
         mock_provider.chat_stream_with_retry.return_value = LLMResponse(
             content="replacement checkpoint",
@@ -239,7 +236,6 @@ class TestTurnTranscriptSummary:
         assert provider_context.conversation_state.payload == state.payload
         assert provider_context.conversation_state.pending_messages == [call["messages"][-1]]
 
-        # 2. Native compaction recovers unexpected tool calls from response state
         mock_provider.chat_stream_with_retry.reset_mock()
         incoming_state = _provider_state()
         response_state = ProviderConversationState(
@@ -283,7 +279,6 @@ class TestConsolidatorSummarize:
     async def test_archive_prompt_contract_generation_session_key_and_persistence(
         self, tmp_path, mock_provider, runtime,
     ):
-        # 1. Archive prompt contract requires a cumulative replacement checkpoint
         prompt = _ARCHIVE_PROMPT
         for section in ("## Merge rules", "## What to retain", "## Output"):
             assert section in prompt
@@ -299,13 +294,11 @@ class TestConsolidatorSummarize:
         assert "(nothing)" in prompt
         assert "history.jsonl" not in prompt
 
-        # 2. Empty messages skip archiving
         empty_dir = tmp_path / "empty"
         empty_dir.mkdir()
         consolidator, _ = _make_consolidator(empty_dir)
         assert await _archive(consolidator, [], runtime) is None
 
-        # 3. Captured generation settings override provider defaults
         gen_dir = tmp_path / "generation"
         gen_dir.mkdir()
         consolidator, _ = _make_consolidator(gen_dir)
@@ -332,7 +325,6 @@ class TestConsolidatorSummarize:
         assert call["max_tokens"] == 321
         assert call["reasoning_effort"] == "medium"
 
-        # 4. Session key is appended to history
         key_dir = tmp_path / "session_key"
         key_dir.mkdir()
         consolidator, store = _make_consolidator(key_dir)
@@ -347,7 +339,6 @@ class TestConsolidatorSummarize:
         )
         assert store.read_unprocessed_history(since_cursor=0)[0]["session_key"] == "telegram:chat-1"
 
-        # 5. Archive sanitizes private reasoning tags before persisting
         sanitize_dir = tmp_path / "sanitize"
         sanitize_dir.mkdir()
         consolidator, store = _make_consolidator(sanitize_dir)
@@ -361,7 +352,6 @@ class TestConsolidatorSummarize:
         assert sanitized is not None
         assert sanitized == persisted == "safe summary"
 
-        # 6. The journal emergency cap must not turn a clipped summary into success.
         cap_dir = tmp_path / "cap"
         cap_dir.mkdir()
         consolidator, store = _make_consolidator(cap_dir)
@@ -374,7 +364,6 @@ class TestConsolidatorSummarize:
         assert store.read_unprocessed_history(0) == []
 
     async def test_estimate_prompt_tokens_tail_and_archived_exclusion(self, consolidator, runtime):
-        # 1. Uses full unarchived tail
         full_session = Session(key="test:full-tail")
         for i in range(160):
             full_session.add_message("user", f"msg-{i}")
@@ -389,7 +378,6 @@ class TestConsolidatorSummarize:
         assert len(captured["history"]) == 160
         assert captured["history"][0]["content"].endswith("msg-0")
 
-        # 2. Excludes already archived replay
         archived_session = Session(key="test:archived-replay")
         for i in range(10):
             archived_session.add_message("user", f"msg-{i}")
@@ -402,7 +390,6 @@ class TestConsolidatorArchiveErrorHandling:
     async def test_invalid_overviews_and_failures_do_not_journal(
         self, tmp_path, mock_provider, runtime, monkeypatch,
     ):
-        # 1. Invalid overviews raise ArchiveError without journaling
         invalid_cases = [
             ("error", "quota exceeded", None),
             ("error", "input too large", "context_window_exceeded"),
@@ -426,7 +413,6 @@ class TestConsolidatorArchiveErrorHandling:
             mock_provider.chat_stream_with_retry.assert_awaited_once()
             assert store.read_unprocessed_history(since_cursor=0) == [], (finish_reason, content)
 
-        # 2. Valid overview preserves summary on success
         ok_dir = tmp_path / "success"
         ok_dir.mkdir()
         consolidator, store = _make_consolidator(ok_dir)
@@ -447,7 +433,6 @@ class TestConsolidatorArchiveErrorHandling:
         assert len(entries) == 1
         assert entries[0]["content"] == result
 
-        # 3. History write failure propagates without leaving partial history
         disk_dir = tmp_path / "disk_full"
         disk_dir.mkdir()
         consolidator, _ = _make_consolidator(disk_dir)
@@ -460,7 +445,6 @@ class TestConsolidatorArchiveErrorHandling:
             await _archive(consolidator, [{"role": "user", "content": "important"}], runtime)
         assert consolidator.store.read_unprocessed_history(0) == []
 
-        # 4. Template failure propagates without invoking provider or journaling
         tpl_dir = tmp_path / "template_fail"
         tpl_dir.mkdir()
         consolidator, _ = _make_consolidator(tpl_dir)
@@ -499,7 +483,6 @@ class TestConsolidatorArchiveErrorHandling:
             ),
         )
 
-        # 1. Partial visible checkpoint continues once with identical prefix and reasoning_effort (KV cache hit)
         cont_dir = tmp_path / "length_continue"
         cont_dir.mkdir()
         consolidator, store = _make_consolidator(cont_dir)
@@ -538,7 +521,6 @@ class TestConsolidatorArchiveErrorHandling:
         assert second_call.kwargs["messages"][-1]["role"] == "user"
         assert store.read_unprocessed_history(since_cursor=0)[0]["content"] == result
 
-        # 2. Repeated length truncation salvages complete lines and drops the cut-off tail line
         salvage_dir = tmp_path / "length_salvage"
         salvage_dir.mkdir()
         consolidator, store = _make_consolidator(salvage_dir)
@@ -560,7 +542,6 @@ class TestConsolidatorArchiveErrorHandling:
         )
         assert store.read_unprocessed_history(since_cursor=0)[0]["content"] == salvaged
 
-        # 2b. Continuation that restarts with a fresh bullet replaces an orphan/incomplete tail line
         restart_dir = tmp_path / "length_restart_bullet"
         restart_dir.mkdir()
         consolidator, _ = _make_consolidator(restart_dir)
@@ -581,7 +562,6 @@ class TestConsolidatorArchiveErrorHandling:
             "- [permanent] Avoid speculative wording."
         )
 
-        # 3. A rejected continuation cannot stand in for the complete archive.
         err_salvage_dir = tmp_path / "length_err_salvage"
         err_salvage_dir.mkdir()
         consolidator, store = _make_consolidator(err_salvage_dir)
@@ -601,7 +581,6 @@ class TestConsolidatorArchiveErrorHandling:
             await _archive(consolidator, sample_messages, high_effort_runtime)
         assert store.read_unprocessed_history(0) == []
 
-        # 4. Zero retry budget still salvages complete lines without a second call
         zero_budget_dir = tmp_path / "length_zero_budget"
         zero_budget_dir.mkdir()
         consolidator, _ = _make_consolidator(zero_budget_dir)
@@ -623,7 +602,6 @@ class TestConsolidatorArchiveErrorHandling:
         assert budget_salvaged == "- [ephemeral] Active objective: keep work"
         mock_provider.chat_stream_with_retry.assert_awaited_once()
 
-        # 5. Unsalvageable single cut-off fragment still raises ArchiveError without journaling
         unsalvageable_dir = tmp_path / "length_unsalvageable"
         unsalvageable_dir.mkdir()
         consolidator, store = _make_consolidator(unsalvageable_dir)
@@ -638,7 +616,6 @@ class TestConsolidatorArchiveErrorHandling:
         assert mock_provider.chat_stream_with_retry.await_count == 2
         assert store.read_unprocessed_history(since_cursor=0) == []
 
-        # 6. Pure reasoning exhaustion (empty visible content) steps down reasoning_effort to "low"
         for label, raw_content in (
             ("empty_content", ""),
             ("unclosed_think", "<think>exhausted entire budget thinking..."),
@@ -663,12 +640,10 @@ class TestConsolidatorArchiveErrorHandling:
             first_call, second_call = mock_provider.chat_stream_with_retry.await_args_list
             assert first_call.kwargs["reasoning_effort"] == "max"
             assert second_call.kwargs["reasoning_effort"] == "low"
-            # History prefix is preserved and no invalid empty assistant turn is appended
             assert second_call.kwargs["messages"][:-1] == first_call.kwargs["messages"][:-1]
             assert second_call.kwargs["messages"][-1]["role"] == "user"
             assert store.read_unprocessed_history(since_cursor=0)[0]["content"] == recovered
 
-        # 7. Native provider_state supports both length continuation and empty-reasoning retry
         mock_provider.can_resume_conversation_state.return_value = True
         native_dir = tmp_path / "length_native_state"
         native_dir.mkdir()
@@ -726,7 +701,6 @@ class TestConsolidatorArchiveErrorHandling:
         loop = asyncio.get_running_loop()
 
         def load():
-            # A cold archive must wait for the loader without blocking its event loop.
             release = Event()
             loop.call_soon_threadsafe(release.set)
             assert release.wait(5), "archive token counting blocked the event loop"
@@ -793,7 +767,6 @@ class TestCompactIdleSession:
 
     @pytest.fixture
     def runtime(self, mock_provider):
-        """Exercise the structured idle-consolidation path by default."""
         return LLMRuntime.capture(
             mock_provider,
             "test-model",
@@ -819,7 +792,6 @@ class TestCompactIdleSession:
     async def test_idle_compaction_lifecycle_and_noop_guards(
         self, tmp_path, mock_provider, runtime,
     ):
-        # 1. Archives full tail, preserves messages, replays checkpoint, and writes session_key
         rc, store = _make_real_consolidator(tmp_path / "full_tail")
         mock_provider.chat_stream_with_retry.return_value = MagicMock(
             content="Summary of old conversation.", finish_reason="stop"
@@ -849,7 +821,6 @@ class TestCompactIdleSession:
         assert reloaded.updated_at == old_ts
         assert store.read_unprocessed_history(since_cursor=0)[0]["session_key"] == "cli:test"
 
-        # 2. Short idle session archives once and second call is noop
         rc, store = _make_real_consolidator(tmp_path / "short")
         mock_provider.chat_stream_with_retry.reset_mock()
         mock_provider.chat_stream_with_retry.return_value = MagicMock(
@@ -870,7 +841,6 @@ class TestCompactIdleSession:
         assert reloaded.last_archived == 2
         assert reloaded.get_history() == []
 
-        # 3. Already-archived session with no new messages is noop and preserves provider_state
         rc, store = _make_real_consolidator(tmp_path / "archived_noop")
         mock_provider.chat_stream_with_retry.reset_mock()
         session = rc.sessions.get_or_create("cli:archived-idle")
@@ -890,7 +860,6 @@ class TestCompactIdleSession:
         assert reloaded.provider_state == _provider_state()
         assert store.read_unprocessed_history(since_cursor=0) == []
 
-        # 4. Empty session does not refresh timestamp
         rc, _ = _make_real_consolidator(tmp_path / "empty_ts")
         session = rc.sessions.get_or_create("cli:empty")
         empty_ts = datetime.now() - timedelta(hours=2)
@@ -901,7 +870,6 @@ class TestCompactIdleSession:
         assert reloaded.updated_at == empty_ts
         assert reloaded.metadata == {}
 
-        # 5. "(nothing)" commits checkpoint once without journaling
         rc, store = _make_real_consolidator(tmp_path / "nothing")
         mock_provider.chat_stream_with_retry.reset_mock()
         mock_provider.chat_stream_with_retry.return_value = MagicMock(
@@ -959,8 +927,6 @@ class TestCompactIdleSession:
         session = rc.sessions.get_or_create("cli:idle")
         session.add_message("user", " hello" * 6000)
         session.add_message("assistant", "answered")
-        # A turn finishing near the normal turn budget (4096 - 100 - 1024 = 2972) still fits
-        # the archive window (4096 - 100 = 3996) once its reply and prompt delta are added.
         call = LLMUsage.reported(input_tokens=2950, output_tokens=10)
         from nanobot.agent.context_governance import MeasuredArchivePrefix
 
@@ -995,7 +961,6 @@ class TestCompactIdleSession:
         runtime = replace(runtime, context_window_tokens=4096)
         mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Checkpoint.")
 
-        # 1. Forking an early turn of a near-limit session must not inherit the tail's context count.
         rc, _ = _make_real_consolidator(tmp_path / "fork")
         try:
             source = await rc.sessions.state.get("cli:source")
@@ -1011,7 +976,6 @@ class TestCompactIdleSession:
         finally:
             await rc.sessions.state.aclose()
 
-        # 2. External deliveries and imports revoke saved provider_state and _last_usage.
         for mode in ("delivery", "import"):
             rc, _ = _make_real_consolidator(tmp_path / mode)
             try:
@@ -1042,7 +1006,6 @@ class TestCompactIdleSession:
             finally:
                 await rc.sessions.state.aclose()
 
-        # 3. A resumed native state with compacted context_tokens is not blocked by pre-compaction usage.
         rc, _ = _make_real_consolidator(tmp_path / "compacted_state")
         try:
             mock_provider.can_resume_conversation_state.return_value = True
@@ -1062,7 +1025,6 @@ class TestCompactIdleSession:
         finally:
             await rc.sessions.state.aclose()
 
-        # 4. In-request native compaction that commits a checkpoint clears stale context_tokens on _last_usage.
         compacted_state = ProviderConversationState(
             kind="openai_responses", provider="mock", model="test-model", version=1,
             payload={"items": [{"type": "compaction", "encrypted_content": "opaque"}]},
@@ -1096,7 +1058,6 @@ class TestCompactIdleSession:
     async def test_idle_compaction_events_and_failure_preservation(
         self, tmp_path, mock_provider, runtime,
     ):
-        # 1. Manual compaction lifecycle events emitted with notify=True
         rc, _ = _make_real_consolidator(tmp_path / "events")
         mock_provider.chat_stream_with_retry.return_value = MagicMock(
             content="Summary.", finish_reason="stop"
@@ -1119,7 +1080,6 @@ class TestCompactIdleSession:
         assert events[0].compaction_id == events[1].compaction_id
         assert all(event.notify for event in events)
 
-        # 2. Event callback failure does not abort compaction
         rc, _ = _make_real_consolidator(tmp_path / "event_fail")
         session = rc.sessions.get_or_create("cli:event-callback-failure")
         session.add_message("user", "question")
@@ -1133,7 +1093,6 @@ class TestCompactIdleSession:
         ) == "Summary."
         assert rc.sessions.get_or_create("cli:event-callback-failure").last_archived == 1
 
-        # 3. Archive failure preserves provider_state and replay progress
         rc, _ = _make_real_consolidator(tmp_path / "archive_fail")
         session = rc.sessions.get_or_create("cli:failed-archive")
         session.add_message("user", "Keep this context")
@@ -1148,7 +1107,6 @@ class TestCompactIdleSession:
         assert reloaded.last_archived == 0
         assert "_last_summary" not in reloaded.metadata
 
-        # 4. Missing summary (None or "") emits failed phase and preserves replay
         for index, missing_summary in enumerate((None, "")):
             rc, _ = _make_real_consolidator(tmp_path / f"missing_summary_{index}")
             session = rc.sessions.get_or_create("cli:missing-summary")
@@ -1178,7 +1136,6 @@ class TestCompactIdleSession:
     ):
         from nanobot.session.image_attachments import persist_user_image_blocks
 
-        # 1. Archive and token probe use [image] markers without reading attachments
         rc, _ = _make_real_consolidator(tmp_path / "images")
         img_session = Session(key="cli:archive-images")
         img_session.add_message("user", persist_user_image_blocks([
@@ -1201,7 +1158,6 @@ class TestCompactIdleSession:
             {"type": "text", "text": "[image]"},
         ]
 
-        # 2. Incremental new messages advance existing archive progress
         rc, _ = _make_real_consolidator(tmp_path / "incremental")
         mock_provider.chat_stream_with_retry.reset_mock()
         mock_provider.chat_stream_with_retry.side_effect = [
@@ -1232,7 +1188,6 @@ class TestCompactIdleSession:
         assert reloaded.last_archived == 5
         assert reloaded.metadata["_last_summary"]["text"] == second
 
-        # 3. "(nothing)" replaces a previous checkpoint on incremental compaction
         rc, _ = _make_real_consolidator(tmp_path / "nothing_replaces")
         mock_provider.chat_stream_with_retry.reset_mock()
         mock_provider.chat_stream_with_retry.side_effect = [
@@ -1255,7 +1210,6 @@ class TestCompactIdleSession:
         assert reloaded.last_archived == 5
         assert reloaded.metadata["_last_summary"]["text"] == "(nothing)"
 
-        # 4. Summarizes latest user correction in full history (#4264)
         rc, _ = _make_real_consolidator(tmp_path / "correction")
         mock_provider.chat_stream_with_retry.reset_mock()
         mock_provider.chat_stream_with_retry.side_effect = None
@@ -1273,7 +1227,6 @@ class TestCompactIdleSession:
         sent_messages = mock_provider.chat_stream_with_retry.call_args.kwargs["messages"]
         assert any(m.get("content") == "CORRECTED_FINAL_RESULT_alpha" for m in sent_messages)
 
-        # 5. Respects existing last_archived offset
         rc, _ = _make_real_consolidator(tmp_path / "offset")
         mock_provider.chat_stream_with_retry.reset_mock()
         mock_provider.chat_stream_with_retry.return_value = MagicMock(
@@ -1295,7 +1248,6 @@ class TestCompactIdleSession:
         assert "u26" in sent_content
         assert sent_messages[-1]["content"] == _ARCHIVE_PROMPT
 
-        # 6. Full archive replaces noncontiguous turns and excludes _command messages
         rc, _ = _make_real_consolidator(tmp_path / "noncontiguous")
         mock_provider.chat_stream_with_retry.reset_mock()
         mock_provider.chat_stream_with_retry.return_value = MagicMock(
@@ -1341,7 +1293,6 @@ class TestCompactIdleSession:
     async def test_idle_compaction_tool_history_recovery_and_budget(
         self, tmp_path, mock_provider, runtime,
     ):
-        # 1. Preserves tool history in archive request and persists only the overview
         rc, store = _make_real_consolidator(tmp_path / "tool_history")
         tools = [{"type": "function", "function": {"name": "lookup"}}]
         rc._get_tool_definitions.return_value = tools
@@ -1375,7 +1326,6 @@ class TestCompactIdleSession:
             "Overview from the temporary turn."
         ]
 
-        # 2. Unexpected tool call response retries once with disabled tool results
         rc, store = _make_real_consolidator(tmp_path / "unexpected_tool")
         two_tools = [
             {"type": "function", "function": {"name": "lookup"}},
@@ -1419,7 +1369,6 @@ class TestCompactIdleSession:
         ]
         assert rc.sessions.get_or_create("cli:unexpected-tool").last_archived == 2
 
-        # 3. Repeated tool call response raises ArchiveError and preserves replay
         rc, store = _make_real_consolidator(tmp_path / "repeated_tool")
         mock_provider.chat_stream_with_retry.reset_mock()
         tool_response = LLMResponse(
@@ -1442,7 +1391,6 @@ class TestCompactIdleSession:
         assert reloaded.last_archived == 0
         assert reloaded.messages == session.messages
 
-        # 4. Oversized prefix is archived only with a fitting context window budget
         rc, store = _make_real_consolidator(tmp_path / "oversized_budget")
         mock_provider.chat_stream_with_retry.reset_mock()
         mock_provider.chat_stream_with_retry.side_effect = None
@@ -1493,7 +1441,6 @@ class TestCompactIdleSession:
     async def test_idle_compaction_concurrency_and_locking(
         self, tmp_path, mock_provider, runtime,
     ):
-        # 1. Concurrent turn appended during archive remains unarchived
         rc, _ = _make_real_consolidator(tmp_path / "concurrent")
         session = rc.sessions.get_or_create("cli:concurrent")
         session.provider_state = _provider_state()
@@ -1519,7 +1466,6 @@ class TestCompactIdleSession:
         assert reloaded.get_history()[-1]["content"] == "late assistant"
         assert [m["content"] for m in reloaded.get_history()] == ["late user", "late assistant"]
 
-        # 2. Compaction acquires and releases per-session consolidation lock
         lock_rc, _ = _make_real_consolidator(tmp_path / "lock")
         started = asyncio.Event()
         release_chat = asyncio.Event()
@@ -1549,7 +1495,6 @@ class TestCompactIdleSession:
     async def test_idle_compaction_agent_loop_resume_and_workspace_prefix(
         self, loop_factory, mock_provider, tmp_path,
     ):
-        # 1. Next turn rebuilds context from checkpoint after idle compaction
         mock_provider.can_resume_conversation_state.return_value = True
         mock_provider.estimate_prompt_tokens.return_value = (100, "test")
         mock_provider.chat_stream_with_retry.return_value = LLMResponse(
@@ -1585,7 +1530,6 @@ class TestCompactIdleSession:
         finally:
             await loop.aclose()
 
-        # 2. Reuses real prefix for WebUI session workspace scope
         project = tmp_path / "project"
         project.mkdir()
         (tmp_path / "AGENTS.md").write_text("GLOBAL_WORKSPACE_MARKER", encoding="utf-8")

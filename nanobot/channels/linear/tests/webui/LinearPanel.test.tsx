@@ -628,7 +628,6 @@ describe("Linear channel UI", () => {
     expect(await screen.findByRole("article", { name: "nanobot" })).toBeVisible();
     expect(screen.queryByText("WebUI connection is not open")).not.toBeInTheDocument();
     expect(requestMutationMock).toHaveBeenCalledTimes(2);
-    // A second reconnect must revalidate even while the display cache is fresh.
     act(() => { onStatus?.("reconnecting"); onStatus?.("open"); });
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(3));
     fireEvent.click(screen.getByRole("button", { name: "Close" }));

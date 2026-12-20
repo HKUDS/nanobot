@@ -6,6 +6,7 @@ import { preloadMarkdownText } from "@/components/MarkdownText";
 import { ThreadMessages } from "@/components/thread/ThreadMessages";
 import { ToastProvider } from "@/components/ui/toast";
 import { setAppLanguage } from "@/i18n";
+import { focusWithTab } from "./focus-with-tab";
 import { parseWebuiThreadPayload } from "@/lib/api";
 import * as clipboard from "@/lib/clipboard";
 import { formatMessageEndTime } from "@/lib/format-time";
@@ -287,7 +288,7 @@ describe("MessageBubble", () => {
         const indicator = screen.getByRole("img", { name: entry.name });
         expect(indicator.querySelector(`svg[data-icon="${entry.icon}"]`)).toBeInTheDocument();
         expect(indicator).toHaveTextContent("");
-        fireEvent.focus(indicator);
+        focusWithTab(indicator);
         expect(await screen.findByRole("tooltip")).toHaveTextContent(entry.name);
       } else {
         fireEvent.click(screen.getByRole("button", { name: entry.name }));
@@ -303,7 +304,7 @@ describe("MessageBubble", () => {
       responseSources: [{ provider: "xai", model: "grok", preset: "grok", fallback: true }],
     }} />);
     const trigger = screen.getByRole("button", { name: description });
-    fireEvent.focus(trigger);
+    focusWithTab(trigger);
     expect(await screen.findByRole("tooltip")).toHaveTextContent(description);
     fireEvent.blur(trigger);
     fireEvent.click(trigger);
@@ -506,7 +507,7 @@ describe("MessageBubble", () => {
     expect(screen.getByText("hello")).not.toHaveClass("ring-destructive/30");
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 
-    fireEvent.focus(failedStatus);
+    focusWithTab(failedStatus);
     const tooltip = await screen.findByRole("tooltip");
     expect(tooltip).toHaveTextContent("Message too large");
     expect(tooltip).toHaveTextContent("The server rejected your last message because it exceeded the size limit.");

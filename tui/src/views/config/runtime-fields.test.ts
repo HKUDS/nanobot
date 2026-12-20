@@ -154,7 +154,6 @@ describe("runtime-fields", () => {
       text: "Sandbox check timed out. Check launcher installation and try again.",
     })
 
-    // Phantom legacy payload without a real SandboxCheck state is rejected.
     expect(decodeSandboxCheck({ sandbox: { ok: true, status: "ready", message: "bwrap sandbox ready" } })).toBeNull()
     expect(sandboxCheckNotice(null)).toEqual({
       tone: "error",

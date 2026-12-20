@@ -179,16 +179,17 @@ class _ControlledChatStream(_EventStream):
 async def chat_sdk():
     clients = []
 
-    def make(streams):
+    def make(responses):
         requests = []
 
         def handler(request):
             requests.append(request)
+            response = responses[len(requests) - 1]
+            if isinstance(response, dict):
+                assert not json.loads(request.content).get("stream")
+                return httpx.Response(200, json=response)
             assert json.loads(request.content)["stream"] is True
-            return httpx.Response(
-                200, headers={"content-type": "text/event-stream"},
-                stream=streams[len(requests) - 1],
-            )
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=response)
 
         client = AsyncOpenAI(
             api_key="synthetic", base_url="https://synthetic.invalid/v1", max_retries=0,
@@ -219,8 +220,6 @@ def cleanup_warnings():
 
 
 def _require_minimum_sdk_for_iterator_close_failure():
-    # SDK 2.24 closes inside its iterator and masks these errors before the
-    # provider's cleanup runs. That pre-existing SDK behavior is outside this fix.
     if openai.__version__ != "2.8.0":
         pytest.skip("this regression targets the 2.8.0 SDK's caller-owned close")
 
@@ -229,7 +228,6 @@ async def test_silent_stream_idle_timeout_and_eof_handling(make_provider, monkey
     apis = ("chat", "responses", "azure")
     kinds = ("content", "reasoning", "tool", "metadata")
 
-    # Renews idle timeout on every event across all APIs and event kinds
     for api in apis:
         for kind in kinds:
             with monkeypatch.context() as mp:
@@ -250,7 +248,6 @@ async def test_silent_stream_idle_timeout_and_eof_handling(make_provider, monkey
                 assert response.content is not None and response.content.strip().endswith("done"), (api, kind)
                 assert stream.closed, (api, kind)
 
-    # Times out when stalled before first event or after reasoning events
     for api in apis:
         for stall_at in (0, 2):
             provider, stream = await make_provider(api, "reasoning", stall_at=stall_at, idle_timeout=0.3)
@@ -262,7 +259,6 @@ async def test_silent_stream_idle_timeout_and_eof_handling(make_provider, monkey
             assert response.error_kind == "timeout", (api, stall_at)
             assert stream.closed, (api, stall_at)
 
-    # Rejects EOF without completion marker across all APIs and event kinds
     for api in apis:
         for kind in kinds:
             provider, stream = await make_provider(api, kind)
@@ -276,7 +272,6 @@ async def test_silent_stream_idle_timeout_and_eof_handling(make_provider, monkey
 
 
 async def test_archive_stream_failure_and_retry_budget(make_provider, chat_sdk, tmp_path):
-    # Truncated archive stream reports failure without journaling across all APIs
     for api in ("chat", "responses", "azure"):
         case_dir = tmp_path / f"truncated_{api}"
         case_dir.mkdir()
@@ -303,7 +298,6 @@ async def test_archive_stream_failure_and_retry_budget(make_provider, chat_sdk, 
         assert store.read_unprocessed_history(since_cursor=0) == [], api
         assert stream.closed, api
 
-    # Active archive shares retry budget with transport retries and skips fallback once exhausted
     active_dir = tmp_path / "active_failover"
     active_dir.mkdir()
     primary, requests = chat_sdk([
@@ -331,7 +325,6 @@ async def test_archive_stream_failure_and_retry_budget(make_provider, chat_sdk, 
 
 
 async def test_runner_streaming_and_chat_only_timeouts(make_provider, monkeypatch):
-    # Runner streams past old wall-clock limit with optional UI delta delivery
     for show_deltas in (False, True):
         with monkeypatch.context() as mp:
             mp.setenv("NANOBOT_LLM_TIMEOUT_S", "0.01")
@@ -356,7 +349,6 @@ async def test_runner_streaming_and_chat_only_timeouts(make_provider, monkeypatc
             assert result.final_content == "done", show_deltas
             assert content_deltas == (["done"] if show_deltas else []), show_deltas
 
-    # Chat-only provider enforces idle timeout on both model request and finalization
     for finalize in (False, True):
         with monkeypatch.context() as mp:
             mp.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", "0.05")
@@ -396,7 +388,6 @@ async def test_runner_streaming_and_chat_only_timeouts(make_provider, monkeypatc
 
 
 async def test_chat_sdk_stream_parsing_deltas_and_chunk_gc(chat_sdk, monkeypatch):
-    # Normal deltas, usage, cached tokens, duplicate tool call IDs, and vendor metadata
     stream = _ControlledChatStream([
         _chat_event({
             "content": "hello ", "reasoning_content": "think ",
@@ -462,7 +453,6 @@ async def test_chat_sdk_stream_parsing_deltas_and_chunk_gc(chat_sdk, monkeypatch
     assert duplicate.id and duplicate.id not in {first.id, second.id}
     assert (duplicate.name, duplicate.arguments) == ("read_file", {"path": "b.txt"})
 
-    # Mistral structured thinking blocks and legacy function_call deltas
     stream = _ControlledChatStream([
         _chat_event({
             "content": [
@@ -492,7 +482,6 @@ async def test_chat_sdk_stream_parsing_deltas_and_chunk_gc(chat_sdk, monkeypatch
     assert result.usage is not None and result.usage.total_tokens == 6
     assert stream.closed
 
-    # Chunks are released incrementally during streaming (both normal and bad-chunk paths)
     for bad in (False, True):
         with monkeypatch.context() as mp:
             stream = _ControlledChatStream([
@@ -513,8 +502,6 @@ async def test_chat_sdk_stream_parsing_deltas_and_chunk_gc(chat_sdk, monkeypatch
                 pass
 
             def track_add(accumulator, chunk, *args, _refs=references, _orig=original_add):
-                # A plain JSON dict cannot be weak-referenced. Only the chunk
-                # owns the sentinel, so retaining the chunk also retains it.
                 if isinstance(chunk, dict):
                     chunk["_lifetime"] = Lifetime()
                     _refs.append(weakref.ref(chunk["_lifetime"]))
@@ -541,8 +528,80 @@ async def test_chat_sdk_stream_parsing_deltas_and_chunk_gc(chat_sdk, monkeypatch
             assert stream.closed, bad
 
 
+@pytest.mark.parametrize("reason", ["insufficient_system_resource", "aborted"])
+async def test_deepseek_interruption_is_not_a_completed_chat(chat_sdk, reason):
+    partial = {"content": "partial reply", "tool_calls": [{
+        "index": 0, "id": "call_1", "type": "function",
+        "function": {"name": "write_file", "arguments": '{"path":"unfinished'},
+    }]}
+    usage = {"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7}
+    stream = _EventStream([_chat_event(partial), _chat_event({}, finish=reason), _chat_event(usage=usage)])
+    provider, requests = chat_sdk([stream])
+    response = {"choices": [{"message": partial, "finish_reason": reason}], "usage": usage}
+    assert provider._parse(response).finish_reason == reason  # Not a DeepSeek provider.
+    provider._spec = find_by_name("deepseek")
+    streamed = await provider.chat_stream_with_retry(messages=[{"role": "user", "content": "work"}])
+    assert len(requests) == 1
+    parsed = provider._parse(response)
+    assert parsed.error_should_retry is (reason == "insufficient_system_resource")
+    assert streamed.error_should_retry is False
+    for result in (parsed, streamed):
+        assert result.finish_reason == "error" and result.error_code == reason
+        assert "partial reply" not in result.content
+        assert not result.tool_calls
+        assert result.usage.total_tokens == 7
+        assert result.preserve_provider_state_on_error
+        assert LLMProvider.public_error_kind(result) == "server"
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("reason", ["insufficient_system_resource", "aborted"])
+async def test_deepseek_interruption_retry_and_failover(chat_sdk, streaming, reason):
+    def reply(finish, text):
+        if streaming:
+            return _EventStream([_chat_event({"content": text}, finish=finish)])
+        return {"choices": [{"message": {"role": "assistant", "content": text}, "finish_reason": finish}]}
+
+    primary, attempts = chat_sdk([reply(reason, "" if streaming else "partial") for _ in range(2)])
+    primary._spec = find_by_name("deepseek")
+    backup, failovers = chat_sdk([reply("stop", "recovered")])
+    chain = FallbackProvider(primary, [ModelPresetConfig(model="backup")], Mock(return_value=backup))
+    call = chain.chat_stream_with_retry if streaming else chain.chat_with_retry
+    result = await call([{"role": "user", "content": "work"}])
+    if reason == "aborted":
+        assert len(attempts) == 1 and not failovers
+        assert result.finish_reason == "error" and result.error_code == reason
+    else:
+        assert len(attempts) == 2 and len(failovers) == 1
+        assert result.is_fallback and result.content == "recovered"
+
+
+@pytest.mark.parametrize("delta", [
+    {"content": "partial"}, {"reasoning_content": "thinking"},
+    {"tool_calls": [{"index": 0, "function": {"name": "read_file", "arguments": "{"}}]},
+])
+async def test_deepseek_overload_after_stream_output_never_replays(chat_sdk, delta):
+    stream = _EventStream([_chat_event(delta), _chat_event({}, finish="insufficient_system_resource")])
+    primary, attempts = chat_sdk([stream])
+    primary._spec = find_by_name("deepseek")
+    fallback = Mock()
+    chain = FallbackProvider(primary, [ModelPresetConfig(model="backup")], fallback)
+    seen = []
+
+    async def collect(value):
+        seen.append(value)
+
+    result = await chain.chat_stream_with_retry(
+        [{"role": "user", "content": "work"}],
+        on_content_delta=collect, on_thinking_delta=collect, on_tool_call_delta=collect,
+    )
+    assert len(seen) == len(attempts) == 1
+    fallback.assert_not_called()
+    assert result.error_kind == "overloaded" and result.error_should_retry is False
+    assert not result.tool_calls
+
+
 async def test_chat_parse_failure_interruption_and_retry_precedence(chat_sdk):
-    # Parse failure waits for all live deltas before surfacing the first error
     for first_bad in ("usage", "index"):
         other_bad = "index" if first_bad == "usage" else "usage"
         stream = _ControlledChatStream([
@@ -589,7 +648,6 @@ async def test_chat_parse_failure_interruption_and_retry_precedence(chat_sdk):
         assert ("invalid literal" if first_bad == "usage" else "unhashable type") in result.content, first_bad
         assert stream.closed, first_bad
 
-    # Stream interruption precedes parse failure and triggers retry
     for bad in ("usage", "index"):
         for interruption in ("disconnect", "eof", "disconnect-after-finish"):
             events = [_bad_chat_event(bad), _chat_event({"reasoning_content": "before retry"})]
@@ -622,7 +680,6 @@ async def test_chat_parse_failure_interruption_and_retry_precedence(chat_sdk):
             assert result.usage is not None and result.usage.total_tokens == 15, case
             assert first.closed and second.closed, case
 
-    # Emitted content after parse failure still guards against retry
     first = _ControlledChatStream([
         _bad_chat_event("usage"), _chat_event({"content": "already shown"}),
     ], disconnect=True)
@@ -641,7 +698,6 @@ async def test_chat_parse_failure_interruption_and_retry_precedence(chat_sdk):
 
 
 async def test_chat_stream_failure_and_cancellation_close_stream(chat_sdk, monkeypatch):
-    # Callback errors close the stream immediately (with or without prior parse failure)
     for parse_first in (False, True):
         prefix = [_bad_chat_event("usage")] if parse_first else []
         stream = _ControlledChatStream(prefix + [
@@ -658,7 +714,6 @@ async def test_chat_stream_failure_and_cancellation_close_stream(chat_sdk, monke
         assert result.finish_reason == "error" and "callback failed" in result.content, parse_first
         assert stream.sent == len(prefix) + 1 and stream.closed, parse_first
 
-    # Caller cancellation closes the stream when blocked on read or callback
     for parse_first in (False, True):
         for blocked in ("read", "callback"):
             prefix = [_bad_chat_event("usage")] if parse_first else []
@@ -687,7 +742,6 @@ async def test_chat_stream_failure_and_cancellation_close_stream(chat_sdk, monke
                     task.cancel()
                     await asyncio.gather(task, return_exceptions=True)
 
-    # Idle timeout after parse failure wins and closes stream
     with monkeypatch.context() as mp:
         mp.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", "0.05")
         stream = _ControlledChatStream([
@@ -698,7 +752,6 @@ async def test_chat_stream_failure_and_cancellation_close_stream(chat_sdk, monke
         assert result.error_kind == "timeout"
         assert stream.closed
 
-    # SDK error chunk after parse failure wins and closes stream
     stream = _ControlledChatStream([
         _bad_chat_event("usage"), {"error": {"message": "provider stream error", "code": "bad_stream"}},
         _chat_event({}, finish="stop"),
@@ -711,7 +764,6 @@ async def test_chat_stream_failure_and_cancellation_close_stream(chat_sdk, monke
 
 
 async def test_chat_callback_and_cancel_errors_win_over_close_error(chat_sdk, cleanup_warnings):
-    # Cancellation during callback wins over close error without retry
     cleanup_warnings.clear()
     stream = _ControlledChatStream([
         _chat_event({"content": "waiting"}), _chat_event({}, finish="stop"),
@@ -741,7 +793,6 @@ async def test_chat_callback_and_cancel_errors_win_over_close_error(chat_sdk, cl
     assert len(requests) == 1 and stream.closed and stream.close_calls == 1
     assert any("connection reset" in message for message in cleanup_warnings)
 
-    # Callback error wins over close error and logs cleanup warning
     cleanup_warnings.clear()
     stream = _ControlledChatStream([
         _bad_chat_event("usage"), _chat_event({"content": "fail"}),
@@ -758,7 +809,6 @@ async def test_chat_callback_and_cancel_errors_win_over_close_error(chat_sdk, cl
     assert len(requests) == 1 and stream.closed and stream.close_calls == 1
     assert any("connection reset" in message for message in cleanup_warnings)
 
-    # Callback error preserves multimodal input without retry regardless of error type or close failure
     for close_fails in (False, True):
         for error_type in (RuntimeError, ConnectionError):
             stream = _ControlledChatStream(
@@ -788,7 +838,6 @@ async def test_chat_callback_and_cancel_errors_win_over_close_error(chat_sdk, cl
 async def test_chat_iterator_close_error_precedence_on_sdk_2_8(chat_sdk, cleanup_warnings, monkeypatch):
     _require_minimum_sdk_for_iterator_close_failure()
 
-    # Cancel while blocked on read wins over close error without retry
     cleanup_warnings.clear()
     stream = _ControlledChatStream([
         _chat_event({"content": "waiting"}), _chat_event({}, finish="stop"),
@@ -815,7 +864,6 @@ async def test_chat_iterator_close_error_precedence_on_sdk_2_8(chat_sdk, cleanup
     assert len(requests) == 1 and stream.closed and stream.close_calls == 1
     assert any("connection reset" in message for message in cleanup_warnings)
 
-    # Provider error wins over close error without retry (with or without prior parse failure)
     for parse_first in (False, True):
         cleanup_warnings.clear()
         prefix = [_bad_chat_event("usage")] if parse_first else []
@@ -832,7 +880,6 @@ async def test_chat_iterator_close_error_precedence_on_sdk_2_8(chat_sdk, cleanup
         assert len(requests) == 1 and stream.closed and stream.close_calls == 1, parse_first
         assert any("connection reset" in message for message in cleanup_warnings), parse_first
 
-    # Disconnect wins over close error and still retries
     cleanup_warnings.clear()
     first = _ControlledChatStream([
         _bad_chat_event("usage"), _chat_event({"reasoning_content": "thinking"}),
@@ -845,7 +892,6 @@ async def test_chat_iterator_close_error_precedence_on_sdk_2_8(chat_sdk, cleanup
     assert len(requests) == 2 and first.closed and second.closed
     assert any("after ConnectionError: connection reset" in message for message in cleanup_warnings)
 
-    # Timeout wins over close error
     cleanup_warnings.clear()
     with monkeypatch.context() as mp:
         mp.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", "0.05")
@@ -863,7 +909,6 @@ def test_langfuse_async_openai_chat_stream():
     if importlib.util.find_spec("langfuse") is None:
         pytest.skip("optional Langfuse dependency is not installed")
 
-    # Langfuse instruments OpenAI globally; isolate those hooks in a child.
     script = textwrap.dedent("""
         import asyncio
         import runpy

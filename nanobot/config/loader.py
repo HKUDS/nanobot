@@ -33,26 +33,22 @@ def _as_config_object(value: object) -> dict[str, Any] | None:
 
 
 def set_config_path(path: Path | None) -> Path | None:
-    """Set the current config path and return the previous override, if any."""
     global _current_config_path
     previous, _current_config_path = _current_config_path, path
     return previous
 
 
 def get_config_path() -> Path:
-    """Get the configuration file path."""
     if _current_config_path:
         return _current_config_path
     return get_home_path() / "config.json"
 
 
 def load_config(config_path: Path | None = None) -> Config:
-    """Read runtime settings, including environment-only installations."""
     return _load_config(config_path or get_config_path(), Config)[0]
 
 
 def load_config_for_setup(config_path: Path | None = None) -> tuple[Config, bool]:
-    """Return the profile and whether setup is creating it rather than loading it."""
     return _load_config(config_path or get_config_path(), Config.for_new_profile)
 
 
@@ -162,7 +158,6 @@ def _apply_ssrf_whitelist(config: Config) -> None:
 
 
 def read_legacy_heartbeat_enabled(path: Path) -> object:
-    """Read just the file override needed for the one-time Heartbeat import."""
     if not path.is_file():
         return None
     data = _as_config_object(json.loads(path.read_text(encoding="utf-8"))) or {}
@@ -172,19 +167,10 @@ def read_legacy_heartbeat_enabled(path: Path) -> object:
 
 
 def save_config(config: Config, config_path: Path | None = None) -> None:
-    """
-    Save configuration to file.
-
-    Args:
-        config: Configuration to save.
-        config_path: Optional path to save to. Uses default if not provided.
-    """
     path = config_path or get_config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
 
     data = config.model_dump(mode="json", by_alias=True)
-    # Setup may rewrite the profile before import, even with a fresh Config.
-    # Keep only the explicit override, not retired scheduling settings or env defaults.
     try:
         enabled = read_legacy_heartbeat_enabled(path)
     except ValueError:
@@ -192,8 +178,6 @@ def save_config(config: Config, config_path: Path | None = None) -> None:
     if enabled is not None:
         data["gateway"]["heartbeat"] = {"enabled": enabled}
 
-    # OAuth credentials live in dedicated token stores. Persist only the
-    # non-credential request settings consumed by these provider backends.
     for alias, provider in (
         ("openaiCodex", config.providers.openai_codex),
         ("xaiGrok", config.providers.xai_grok),
@@ -208,12 +192,10 @@ def save_config(config: Config, config_path: Path | None = None) -> None:
         if settings:
             data.setdefault("providers", {})[alias] = settings
 
-    # Temp + replace so a crash mid-write cannot leave a truncated config.json.
     write_text_atomic(path, json.dumps(data, indent=2, ensure_ascii=False))
 
 
 def merge_missing_defaults(existing: object, defaults: object) -> object:
-    """Recursively add missing defaults without replacing configured values."""
     if not isinstance(existing, dict) or not isinstance(defaults, dict):
         return cast(object, existing)
 
@@ -237,12 +219,6 @@ def resolve_config_env_vars(
     *,
     config_path: Path | None = None,
 ) -> _ConfigValue:
-    """Return a config or config subtree with ``${VAR}`` references resolved.
-
-    Walks in place so fields declared with ``exclude=True`` survive;
-    returns the same instance when no references are present.
-    Raises ``ConfigLoadError`` if a referenced variable is not set.
-    """
     missing = tuple(_missing_env_issues(config))
     if missing:
         raise ConfigLoadError(
@@ -263,15 +239,6 @@ def resolve_env_refs(value: object) -> object: ...
 
 
 def resolve_env_refs(value: object) -> object:
-    """Resolve ``${VAR}`` references in a single string, leniently.
-
-    Unlike :func:`resolve_config_env_vars` (which walks a whole ``Config`` and
-    raises on a missing variable), this resolves one value and returns an empty
-    string if any reference is unset. It is meant for individual, lazily consumed
-    fields — e.g. a transcription provider's ``api_key`` or ``api_base`` — so a
-    missing variable degrades to "not configured" instead of producing a partial
-    value. Non-string input is returned unchanged.
-    """
     if not isinstance(value, str):
         return value
     names = _ENV_REF_PATTERN.findall(value)

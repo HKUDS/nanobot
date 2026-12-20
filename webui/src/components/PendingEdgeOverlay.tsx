@@ -8,13 +8,6 @@ export type PendingEdgeState = "solid" | "pending" | "sealing";
 
 const SEAL_FALLBACK_MS = 560;
 
-/**
- * Tracks the visual edge lifecycle for queued user messages:
- * - "pending" while waiting in queue (dashed with subtle breathing)
- * - "cancelled" when stopped before consumption (static dashed)
- * - "sealing" for a single transition when a live message moves pending -> consumed
- * - "solid" at rest (including historical messages loaded as consumed)
- */
 export function usePendingEdgeState(
   messageId: string,
   processingStatus: InputProcessingStatus | undefined,

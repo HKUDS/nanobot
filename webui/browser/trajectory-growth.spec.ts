@@ -16,7 +16,6 @@ test("progressively grows trunk, parallel forks, and branch merges without re-an
   await expect(svg).toBeVisible();
   await expect.poll(() => settled('[data-trajectory-stroke="trunk"]')).toBe(true);
 
-  // Stage 0 -> 1: live trunk append animates only the new span (0 < offset < total).
   const trunkGrowth = await page.evaluate(async () => {
     const btn = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Next") as HTMLButtonElement;
     const beforeLen = (document.querySelector('[data-trajectory-stroke="trunk"]') as SVGPathElement).getTotalLength();
@@ -36,7 +35,6 @@ test("progressively grows trunk, parallel forks, and branch merges without re-an
   expect(trunkGrowth.offset).toBeLessThan(trunkGrowth.afterLen);
   await expect.poll(() => settled('[data-trajectory-stroke="trunk"]')).toBe(true);
 
-  // Stage 2 -> 3: parallel fork strands animate progressively; stage 3 -> 4 merges outer strand from fork prefix.
   await next.click();
   await expect.poll(() => settled('[data-trajectory-stroke="trunk"]')).toBe(true);
   await next.click();
@@ -61,7 +59,6 @@ test("progressively grows trunk, parallel forks, and branch merges without re-an
   expect(outerMerge.offset).toBeGreaterThan(0);
   expect(outerMerge.offset).toBeLessThan(outerMerge.mergedLen - outerMerge.forkLen * 0.5);
 
-  // Layout-only resize (expanding terminal drawer) keeps settled strokes idle.
   await page.getByRole("button", { name: "Final", exact: true }).click();
   await expect.poll(() => settled("[data-trajectory-stroke]")).toBe(true);
   const heightBefore = Number(await svg.getAttribute("height"));

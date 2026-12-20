@@ -121,13 +121,11 @@ describe("Scrollbar", () => {
       });
     }
 
-    // All three mounted scrollbars share one scheduled animation frame.
     expect(frames.pendingCount()).toBe(1);
     frames.flush();
 
     const firstWriteIndex = log.findIndex((entry) => entry.startsWith("write:"));
     expect(firstWriteIndex).toBeGreaterThan(0);
-    // Zero reads occur after the first write.
     expect(log.slice(firstWriteIndex).some((entry) => entry.startsWith("read:"))).toBe(false);
 
     for (let index = 0; index < 3; index += 1) {
@@ -167,16 +165,13 @@ describe("Scrollbar", () => {
     expect(getComputedStyleSpy).not.toHaveBeenCalled();
     expect(thumb.style.transform).toBe("translateX(100px)");
 
-    // Switch document to RTL with negative scrollLeft (standard RTL scroll coordinate).
     scroller.scrollLeft = -200;
     document.documentElement.dir = "rtl";
-    // Allow MutationObserver to fire and enqueue a batched measure.
     await waitFor(() => expect(frames.pendingCount()).toBe(1));
     frames.flush();
     expect(getComputedStyleSpy).not.toHaveBeenCalled();
     expect(thumb.style.transform).toBe("translateX(-100px)");
 
-    // Subsequent ResizeObserver ticks also avoid getComputedStyle.
     ro.trigger(scroller);
     frames.flush();
     expect(getComputedStyleSpy).not.toHaveBeenCalled();
@@ -201,7 +196,6 @@ describe("Scrollbar", () => {
     Object.defineProperty(list, "clientHeight", { configurable: true, get: () => clientHeight });
     Object.defineProperty(list, "scrollHeight", {
       configurable: true,
-      // Simulate the rail's inline height keeping scrollHeight inflated until shrunk.
       get: () => Math.max(scrollHeight, (Number.parseFloat(rail.style.height) || 0) + 12),
     });
     Object.defineProperty(list, "scrollTop", { configurable: true, writable: true, value: 0 });
@@ -210,16 +204,13 @@ describe("Scrollbar", () => {
     expect(rail.hidden).toBe(false);
     expect(rail.style.height).toBe("184px");
 
-    // Filter down to a single short item: clientHeight shrinks to 48px, content is 48px.
     clientHeight = 48;
     scrollHeight = 48;
     ro.trigger(list);
-    // Frame 1 shrinks rail height to 32px and queues one follow-up re-check without sync reflow.
     frames.flush();
     expect(rail.style.height).toBe("32px");
     expect(frames.pendingCount()).toBe(1);
 
-    // Frame 2 reads post-shrink scrollHeight (48px === clientHeight) and hides the rail.
     frames.flush();
     expect(rail.hidden).toBe(true);
   });
@@ -252,7 +243,6 @@ describe("Scrollbar", () => {
     scroller.dispatchEvent(new Event("scroll"));
     scroller.scrollLeft = 300;
     scroller.dispatchEvent(new Event("scroll"));
-    // No synchronous style mutation during scroll event dispatch.
     expect(thumb.style.transform).toBe("translateX(0px)");
     expect(rail.hasAttribute("data-scrolling")).toBe(false);
 

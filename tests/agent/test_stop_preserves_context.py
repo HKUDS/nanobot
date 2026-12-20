@@ -1,12 +1,3 @@
-"""Tests for /stop preserving partial context from interrupted turns.
-
-When /stop cancels an active task, the runtime checkpoint (tool results,
-assistant messages accumulated so far) should be materialized into session
-history rather than silently discarded.
-
-See: https://github.com/HKUDS/nanobot/issues/2966
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -23,7 +14,6 @@ from nanobot.session.recovery import RUNTIME_CHECKPOINT_KEY
 
 
 def _make_provider():
-    """Create an LLM provider mock with required attributes."""
     from types import SimpleNamespace
     provider = MagicMock()
     provider.get_default_model.return_value = "test-model"
@@ -33,7 +23,6 @@ def _make_provider():
 
 
 def _make_loop(tmp_path: Path) -> AgentLoop:
-    """Create a real AgentLoop with mocked provider — avoids patching __init__."""
     bus = MessageBus()
     provider = _make_provider()
     return make_agent_loop(
@@ -44,11 +33,6 @@ def _make_loop(tmp_path: Path) -> AgentLoop:
 
 @pytest.mark.asyncio
 async def test_dispatch_cancellation_restores_checkpoint():
-    """Regression for #2966: /stop interrupting a session worker must materialize the
-    in-flight runtime checkpoint into session.messages before the cancellation
-    unwinds, so the next turn can see the partial work.
-
-    """
     from nanobot.bus.events import InboundMessage
     from nanobot.bus.queue import MessageBus
 

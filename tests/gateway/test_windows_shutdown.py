@@ -88,7 +88,6 @@ def test_windowless_gateway_stop_runs_application_cleanup(tmp_path: Path) -> Non
 
 
 def _event_security(handle: int) -> str:
-    """Verify the native owner identity and return the event's rendered security."""
     security = ctypes.WinDLL("advapi32", use_last_error=True)
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.GetCurrentProcess.restype = wintypes.HANDLE
@@ -133,7 +132,6 @@ def _event_security(handle: int) -> str:
         user = ctypes.create_string_buffer(size.value)
         assert security.GetTokenInformation(token, 1, user, len(user), ctypes.byref(size))
         current_user = ctypes.cast(user, ctypes.POINTER(wintypes.LPVOID))[0]
-        # SDDL may abbreviate account SIDs (for example LA); compare their identities.
         assert security.EqualSid(owner, current_user)
         assert security.ConvertSecurityDescriptorToStringSecurityDescriptorW(
             descriptor, 1, 5, ctypes.byref(text), None,

@@ -1,5 +1,3 @@
-"""Typed per-session model choices; None inherits configured defaults."""
-
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, TypedDict, cast
@@ -9,7 +7,6 @@ if TYPE_CHECKING:
 
 CodexFastMode = bool | Literal["ultrafast"]
 
-# Codex's published model support. Account/workspace eligibility is enforced upstream.
 CODEX_ULTRAFAST_MODELS = ("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol")
 
 

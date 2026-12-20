@@ -60,17 +60,7 @@
     text-wrap: balance;
   }
 
-  /*
-   * Mobile responsive safety net — keep the chat viewport + composer inside a
-   * narrow viewport (see #4693). These are containment rules: long markdown
-   * (URLs, branch names, file paths, code, tables) wraps or scrolls inside its
-   * own box instead of forcing the whole column — and thus the page — wider
-   * than 100vw. Desktop layout is unchanged; the rules only engage when content
-   * would otherwise overflow. Fenced code blocks keep their own internal
-   * horizontal scroll (CodeBlock and the markdown <pre> wrappers already set
-   * overflow-x: auto), so clipping the thread column horizontally is safe.
-   */
-
+  /* A single unbroken URL can widen the whole thread and push the composer offscreen (#4693). */
   .markdown-content {
     min-width: 0;
     max-width: 100%;

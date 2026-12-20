@@ -18,8 +18,6 @@ DEFAULT_BACKUP_COUNT = 5
 
 
 class RotatingTextOutput(io.TextIOBase):
-    """A UTF-8 text stream that keeps each retained file within its size cap."""
-
     def __init__(self, path: Path, *, max_bytes: int, backup_count: int) -> None:
         super().__init__()
         self._path = path
@@ -86,9 +84,6 @@ class RotatingTextOutput(io.TextIOBase):
                 if chunk_size == 0 and self._size:
                     self._rotate()
                     continue
-                # A configured cap smaller than one UTF-8 code point cannot
-                # satisfy both constraints. Keep the byte cap in that degenerate
-                # case; normal caps split only at code-point boundaries.
                 chunk_size = chunk_size or min(capacity, len(data) - offset)
                 chunk = data[offset : offset + chunk_size]
                 self._append(chunk)
@@ -104,7 +99,6 @@ class RotatingTextOutput(io.TextIOBase):
 
     @staticmethod
     def _utf8_chunk_size(data: bytes, offset: int, capacity: int) -> int:
-        """Return the largest prefix within capacity that ends on a UTF-8 boundary."""
         end = min(len(data), offset + capacity)
         if end == len(data):
             return end - offset
@@ -166,13 +160,11 @@ class RotatingTextOutput(io.TextIOBase):
                 try:
                     self._path.replace(self._backup_path(1))
                 except PermissionError:
-                    # A Windows ``gateway logs --follow`` reader can prevent rename.
-                    # Copy and truncate preserves both retention and the live stream.
+                    # A Windows `gateway logs --follow` reader can prevent renaming the live file.
                     shutil.copyfile(self._path, self._backup_path(1))
                     self._path.open("wb").close()
             self._size = 0
         except OSError:
-            # Logging must remain available even when rotation is temporarily blocked.
             self._size = self._path.stat().st_size if self._path.exists() else 0
 
     def _backup_path(self, index: int) -> Path:
@@ -187,7 +179,6 @@ def _positive_int(value: str | None, default: int, *, minimum: int) -> int:
 
 
 def configure_background_output_from_env() -> RotatingTextOutput | None:
-    """Replace inherited output handles when launched by ``ManagedProcessRuntime``."""
     raw_path = os.environ.pop(BACKGROUND_LOG_PATH_ENV, "")
     if not raw_path:
         return None

@@ -129,7 +129,6 @@ export function useModelSettingsActions({
 
   const latestSettings = useRef(settings);
   latestSettings.current = settings;
-  // Renaming changes the server key, not the owner of already queued edits.
   const editTargetSequence = useRef(0);
   const editTargetRef = useRef({ name: modelPresetEditingName, identity: 0 });
   if (editTargetRef.current.name !== modelPresetEditingName) {
@@ -171,8 +170,6 @@ export function useModelSettingsActions({
     setError(message);
   };
 
-  // A display-only snapshot of the submitted fields, not a settings payload:
-  // provider credentials, request overrides and runtime facts stay with their owners.
   const previewPreset = (previousName: string | null) => state.setPresetPreview({ previousName, preset: {
     name: form.modelPreset.trim(), provider: form.provider, model: form.model,
     context_window_tokens: form.contextWindowTokens, max_tokens: form.maxTokens,
@@ -185,8 +182,7 @@ export function useModelSettingsActions({
       !settings ||
       modelCallOrderSaving ||
       modelConfigurationSaving ||
-      !Number.isSafeInteger(form.maxTokens) ||
-      form.maxTokens <= 0 ||
+      (form.maxTokens !== "auto" && (!Number.isSafeInteger(form.maxTokens) || form.maxTokens <= 0)) ||
       !Number.isSafeInteger(form.contextWindowTokens) ||
       form.contextWindowTokens <= 0 ||
       !Number.isFinite(form.temperature) || form.temperature < 0 || form.temperature > 2

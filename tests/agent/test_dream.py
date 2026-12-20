@@ -28,14 +28,13 @@ def _make_store(workspace):
 
 
 def _make_loop(workspace, *, hooks=None):
-    """Build a minimal AgentLoop with mocked deps."""
     workspace.mkdir(parents=True, exist_ok=True)
     store = MemoryStore(workspace)
     store.soul_file.write_text("# Soul", encoding="utf-8")
     store.write_memory("# Memory")
 
     bus = MessageBus()
-    provider = MagicMock()
+    provider = MagicMock(provider_name="custom")
     provider.get_default_model.return_value = "test-model"
     provider.generation = MagicMock(max_tokens=4096)
     provider.estimate_prompt_tokens.return_value = (100, "test")
@@ -64,7 +63,6 @@ def store(tmp_path):
 
 class TestBuildDreamPrompt:
     def test_prompt_defaults_overrides_and_tags(self, tmp_path):
-        # Empty history returns None; with history, default prompt includes skill-creator.
         s = _make_store(tmp_path / "default")
         assert s.build_dream_prompt() is None
         s.append_history("test")
@@ -73,7 +71,6 @@ class TestBuildDreamPrompt:
         prompt, _ = result
         assert "skill-creator" in prompt
 
-        # Workspace dream prompt overrides default.
         s_override = _make_store(tmp_path / "override")
         s_override.dream_prompt_file.parent.mkdir(parents=True)
         s_override.dream_prompt_file.write_text("Custom Dream prompt.", encoding="utf-8")
@@ -86,7 +83,6 @@ class TestBuildDreamPrompt:
         assert f"History file: {s_override.history_file.resolve()}" in prompt
         assert "Read lines 1-1" in prompt
 
-        # Oversized workspace dream prompt override is capped.
         s_capped = _make_store(tmp_path / "capped")
         s_capped.dream_prompt_file.parent.mkdir(parents=True)
         s_capped.dream_prompt_file.write_text("x" * 40_000, encoding="utf-8")
@@ -99,7 +95,6 @@ class TestBuildDreamPrompt:
         assert "## Conversation History" in prompt
         assert "Read lines 1-1" in prompt
 
-        # Whitespace-only workspace dream prompt falls back to default.
         s_blank = _make_store(tmp_path / "blank")
         s_blank.dream_prompt_file.parent.mkdir(parents=True)
         s_blank.dream_prompt_file.write_text("  \n", encoding="utf-8")
@@ -109,7 +104,6 @@ class TestBuildDreamPrompt:
         prompt, _ = result
         assert prompt.startswith(s_blank.default_dream_prompt() + "\n\n## Conversation History\n")
 
-        # Rendered dream template consumes consolidator attribute tags.
         rendered = render_template(
             "agent/dream.md",
             strip=True,
@@ -121,7 +115,6 @@ class TestBuildDreamPrompt:
         assert "Always strip these bracketed tags from saved memory content" in rendered
 
     def test_history_range_retention_and_malformed_entries(self, tmp_path):
-        # Range covers all pending records after history retention compaction.
         s_ret = _make_store(tmp_path / "retention")
         for i in range(35):
             s_ret.append_history(f"entry-{i + 1:02d}")
@@ -139,7 +132,6 @@ class TestBuildDreamPrompt:
         s_ret.set_last_dream_cursor(cursor)
         assert s_ret.build_dream_prompt() is None
 
-        # Malformed history entries are skipped without corrupting line offsets.
         s_bad = _make_store(tmp_path / "malformed")
         s_bad.history_file.write_text(
             '{"cursor": 1, "timestamp": "2026-04-01 10:00"}\n'
@@ -192,7 +184,6 @@ class TestDreamTools:
         tools = store.build_dream_tools()
         assert set(tools.tool_names) == {"apply_patch", "read_file", "write_file"}
 
-        # Canonical memory files
         patch_result = await tools.execute(
             "apply_patch",
             {
@@ -220,7 +211,6 @@ class TestDreamTools:
         assert "Precise" in store.soul_file.read_text(encoding="utf-8")
         assert "**Name**: Ada" in store.user_file.read_text(encoding="utf-8")
 
-        # Wiki pages
         wiki_path = "memory/wiki/projects/example.md"
         assert "Successfully wrote" in await tools.execute(
             "write_file", {"path": wiki_path, "content": "# Example\nRegion east\n"},
@@ -231,7 +221,6 @@ class TestDreamTools:
         }]})
         assert "Region west" in (store.workspace / wiki_path).read_text(encoding="utf-8")
 
-        # Workspace skills
         skill_target = store.workspace / "skills" / "demo" / "SKILL.md"
         skill_result = await tools.execute(
             "write_file",
@@ -247,7 +236,6 @@ class TestDreamTools:
     async def test_dream_tools_enforce_write_boundaries(self, store):
         tools = store.build_dream_tools()
 
-        # Keeps internal write scope even under unrestricted workspace scope.
         scope = default_workspace_scope(store.workspace, restrict_to_workspace=False)
         outside = store.workspace.parent / f"{store.workspace.name}-outside"
         outside.mkdir()
@@ -278,7 +266,6 @@ class TestDreamTools:
         assert "Patch applied" in skill_result
         assert skill_target.read_text(encoding="utf-8").startswith("---\nname: scoped")
 
-        # Cannot modify memory internal files.
         store.history_file.write_text("before\n", encoding="utf-8")
         store._dream_cursor_file.write_text("1", encoding="utf-8")
         history_result = await tools.execute(
@@ -308,7 +295,6 @@ class TestDreamTools:
         assert store.history_file.read_text(encoding="utf-8") == "before\n"
         assert store._dream_cursor_file.read_text(encoding="utf-8") == "1"
 
-        # Cannot create children under canonical files.
         memory_child = store.memory_file / "evil.txt"
         user_child = store.user_file / "evil.txt"
         memory_result = await tools.execute(
@@ -336,7 +322,6 @@ class TestDreamTools:
 class TestEphemeralDirect:
 
     async def test_dream_runtime_preset_and_budget_guard(self, tmp_path):
-        # Dream runtime uses model preset without changing default loop model/preset.
         loop, _ = _make_loop(tmp_path / "preset")
         loop.runtime_resolver._model_presets = {
             "dream": ModelPresetConfig(model="dream-model"),
@@ -353,7 +338,6 @@ class TestEphemeralDirect:
         assert loop.runtime_resolver.runtime.model == "test-model"
         assert loop.runtime_resolver.model_preset is None
 
-        # Dream stays pending when initial request exceeds context budget.
         loop_budget, _ = _make_loop(tmp_path / "budget")
         store = loop_budget.context.memory
         checkpoint = "[durable] Project knowledge.\n" * 500 + "TAIL: current decision"
@@ -369,7 +353,6 @@ class TestEphemeralDirect:
         loop_budget.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_not_awaited()
 
     async def test_ephemeral_vs_normal_turn_flags_journal_and_snapshots(self, tmp_path):
-        # Ephemeral turn sets ctx.ephemeral=True and leaves dream journal unchanged.
         loop_eph, _ = _make_loop(tmp_path / "ephemeral")
         store = loop_eph.context.memory
         before = store.read_unprocessed_history(0)
@@ -385,7 +368,6 @@ class TestEphemeralDirect:
         assert captured_eph.get("ephemeral") is True
         assert store.read_unprocessed_history(0) == before
 
-        # Non-ephemeral turn defaults ctx.ephemeral=False and runs normally.
         loop_norm, _ = _make_loop(tmp_path / "normal")
         captured_norm = {}
         original_save_norm = loop_norm._persist_turn
@@ -401,7 +383,6 @@ class TestEphemeralDirect:
         assert response.content == "done"
         loop_norm.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_awaited()
 
-        # Progress-only dream turn skips run transcript snapshots.
         snap_ws = tmp_path / "snapshots"
         snap_ws.mkdir()
         snap_store = MemoryStore(snap_ws)
@@ -440,7 +421,6 @@ class TestEphemeralDirect:
         assert len(transcript_copies) == 0
 
     async def test_ephemeral_stop_reasons_and_recovered_tool_error(self, tmp_path):
-        # Provider error reports stop_reason='error' and marks dream incomplete.
         loop_err, _ = _make_loop(tmp_path / "provider_error")
         loop_err.runtime_resolver.runtime.provider.chat_stream_with_retry.return_value = LLMResponse(
             content="provider error",
@@ -453,7 +433,6 @@ class TestEphemeralDirect:
         assert resp.metadata["_stop_reason"] == "error"
         assert MemoryStore.dream_run_completed(resp) is False
 
-        # Completed response after a recoverable tool error is still a success.
         loop_ok, store_ok = _make_loop(tmp_path / "tool_error_recovered")
         loop_ok.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=[
             LLMResponse(
@@ -513,13 +492,6 @@ class TestEphemeralHooks:
 
 class TestDreamCommitMessage:
     def test_commit_message_formatting_and_diff_fidelity(self, tmp_path):
-        """The Dream commit message must mirror the real git diff and ignore the
-        LLM's narrative, so ``/dream-log`` can never lie.
-
-        Regression for the hallucinated-commit bug: commit ``a72ca2a`` claimed a
-        "Medical Research" section that never reached the diff.
-        """
-        # Pure formatting: ignores None/empty/whitespace body.
         assert MemoryStore.build_dream_commit_message("dream: x", "") == "dream: x"
         assert MemoryStore.build_dream_commit_message("dream: x", None) == "dream: x"
         assert MemoryStore.build_dream_commit_message("dream: x", "  ") == "dream: x"
@@ -528,7 +500,6 @@ class TestDreamCommitMessage:
             == "dream: x\n\nSOUL.md: +1 -0"
         )
 
-        # Bare prefix when no tracked changes exist.
         s = MemoryStore(tmp_path)
         s.soul_file.write_text("# Soul", encoding="utf-8")
         s.write_memory("# Memory")
@@ -540,7 +511,6 @@ class TestDreamCommitMessage:
             "dream: manual run", s.dream_content_diff(),
         ) == "dream: manual run"
 
-        # Real edit reflected in diff and git commit log, never hallucinated narrative.
         s.write_memory("# Memory\n- DMSO research notes")
         lying = "Added a Medical Research section (Mastic Gum, DMSO) to MEMORY.md"
         diff_body = s.dream_content_diff()
@@ -568,11 +538,9 @@ class TestDreamCommitMessage:
 class TestDreamContentDiff:
 
     def test_content_diff_git_state_edits_and_line_endings(self, tmp_path, monkeypatch):
-        # Empty when git is not initialized.
         s_uninit = _make_store(tmp_path / "uninit")
         assert s_uninit.dream_content_diff() == ""
 
-        # Empty when clean or after cursor-only changes; reflects real content edits.
         s_edits = _make_store(tmp_path / "edits")
         s_edits.git.init()
         s_edits.git.auto_commit("initial")
@@ -587,7 +555,6 @@ class TestDreamContentDiff:
         assert "memory/MEMORY.md" in diff
         assert "DMSO research notes" in diff
 
-        # Ignores platform line-ending normalization even when system gitconfig disables autocrlf.
         s_norm = _make_store(tmp_path / "norm")
         system_config = s_norm.workspace / "system.gitconfig"
         global_config = s_norm.workspace / "global.gitconfig"
@@ -613,7 +580,6 @@ class TestDreamContentDiff:
             assert status == ""
             assert s_norm.dream_content_diff() == ""
 
-        # Only ignores CRLF <-> LF changes, not missing newline or bare CR changes.
         for idx, (before, after, changed) in enumerate([
             (b"# Memory\r\n", b"# Memory\n", False),
             (b"# Memory\n", b"# Memory", True),

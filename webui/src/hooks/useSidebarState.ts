@@ -175,8 +175,6 @@ export function useSidebarState(
   tokenRef.current = token;
   const publish = useCallback((next: SidebarStatePayload) => {
     stateRef.current = next;
-    // Overlay unacknowledged intent for display only. Preference writes still
-    // start from the base snapshot and never persist a queued rename early.
     let visible = next;
     if (activeRename.current) visible = withTitleOverride(visible, activeRename.current.key, activeRename.current.title);
     for (const rename of renames.current) visible = withTitleOverride(visible, rename.key, rename.title);
@@ -199,15 +197,12 @@ export function useSidebarState(
       } catch (error) {
         if (unmountedRef.current || loadedRef.current || generation !== loadGeneration.current) return;
         setLoadError(error instanceof Error ? error.message : String(error));
-        // A failed read is not an empty store. Keep writes blocked until a
-        // retry can load the saved state, including after gateway restarts.
         if (attempt < SIDEBAR_LOAD_MAX_AUTO_RETRIES) {
           loadRetryTimer.current = setTimeout(() => {
             loadRetryTimer.current = undefined;
             load(attempt + 1);
           }, SIDEBAR_LOAD_RETRY_DELAY_MS);
         } else {
-          // Stop infinite polling and exit skeleton while keeping writes blocked.
           setLoading(false);
         }
       }
@@ -252,7 +247,6 @@ export function useSidebarState(
     while (connectionOpenRef.current && (dirty.current || renames.current.length)) {
       const rename = dirty.current ? undefined : renames.current.shift();
       activeRename.current = rename;
-      // Later edits wait for the next snapshot, not the write already in flight.
       const batch = [...confirmations.current];
       dirty.current = false;
       try {
@@ -292,7 +286,7 @@ export function useSidebarState(
               setSaveError(error instanceof Error ? error.message : String(error));
             }
           }
-          break; // Retry preferences with bounded backoff or on reconnect; never silently retry a rename.
+          break;
         }
       }
     }

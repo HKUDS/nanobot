@@ -63,7 +63,6 @@ describe("FilePreviewPanel", () => {
       data_url: dataUrl,
     };
 
-    // Renders raster instead of source and reports failed image decoding.
     vi.mocked(fetchFilePreview).mockResolvedValue(imagePayload);
     render(<FilePreviewPanel sessionKey="websocket:a" path="chart.png" token="test" />);
     const img = await screen.findByRole("img", { name: "chart.png" });
@@ -74,7 +73,6 @@ describe("FilePreviewPanel", () => {
 
     await resetScenario();
 
-    // Opens sidebar image in shared zoomable viewer and returns focus on Escape.
     vi.mocked(fetchFilePreview).mockResolvedValue(imagePayload);
     render(<FilePreviewPanel sessionKey="websocket:a" path="chart.png" token="test" />);
     const trigger = await screen.findByRole("button", { name: "View image: chart.png" });
@@ -92,7 +90,6 @@ describe("FilePreviewPanel", () => {
 
     await resetScenario();
 
-    // Preserves open image and zoom on token renewal, using the renewed token for the next file.
     vi.mocked(fetchFilePreview).mockResolvedValue(imagePayload);
     const view = (token: string, path = "chart.png") =>
       <FilePreviewPanel sessionKey="websocket:a" path={path} token={token} />;
@@ -109,7 +106,6 @@ describe("FilePreviewPanel", () => {
   });
 
   it("renders code without duplicate chrome, ignores stale session responses, and handles cached preview revalidation", async () => {
-    // Renders file content without a second filename or breadcrumb below the tabs.
     vi.mocked(fetchFilePreview).mockResolvedValue({
       path: "/Users/hr/workspace/quicksort.py",
       display_path: "quicksort.py",
@@ -128,7 +124,6 @@ describe("FilePreviewPanel", () => {
 
     await resetScenario();
 
-    // Ignores a late response after changing session.
     const resolvePath = vi.fn();
     let resolveFirst!: (payload: import("@/lib/types").FilePreviewPayload) => void;
     vi.mocked(fetchFilePreview).mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
@@ -155,7 +150,6 @@ describe("FilePreviewPanel", () => {
       size: 6, language: "text", content: "Cached", truncated: false,
     };
 
-    // Paints cached content immediately, revalidates it, and does not restart when cache ages.
     let resolveCached!: (payload: typeof cached) => void;
     const loadRevalidate = vi.fn(() => new Promise<typeof cached>((r) => { resolveCached = r; }));
     const cacheView = (initialPreview?: typeof cached) => (
@@ -172,7 +166,6 @@ describe("FilePreviewPanel", () => {
 
     await resetScenario();
 
-    // Reports failed revalidation rather than leaving stale cached content looking current.
     render(
       <FilePreviewPanel
         sessionKey="a"
@@ -187,7 +180,6 @@ describe("FilePreviewPanel", () => {
 
     await resetScenario();
 
-    // Does not repaint a cache hit twice after its initial synchronous paint.
     const loadSame = vi.fn().mockResolvedValue(cached);
     render(<FilePreviewPanel sessionKey="a" path="notes.txt" token="test" initialPreview={cached} loadPreview={loadSame} />);
     await act(async () => { await Promise.resolve(); });
@@ -196,7 +188,6 @@ describe("FilePreviewPanel", () => {
   });
 
   it("handles Markdown preview/source toggling, locale chrome updates, truncation notices, and display resets", async () => {
-    // Updates translated chrome without refetching the open file.
     vi.mocked(fetchFilePreview).mockResolvedValue({
       path: "/workspace/notes.md",
       display_path: "notes.md",
@@ -216,7 +207,6 @@ describe("FilePreviewPanel", () => {
 
     await resetScenario();
 
-    // Defaults Markdown payloads to preview, toggles exact source without refetching, preserves focus and truncation notice.
     const content = "# Report\n\n**Done**\n\n| Item | Status |\n| --- | --- |\n| Copy | OK |\n";
     vi.mocked(fetchFilePreview).mockResolvedValue({
       path: "/workspace/REPORT.md", display_path: "REPORT.md",
@@ -244,7 +234,6 @@ describe("FilePreviewPanel", () => {
 
     await resetScenario();
 
-    // Resets display for another file or session, but keeps source view on credential renewal.
     const notesPayload = {
       path: "/workspace/notes.md", display_path: "notes.md", language: "markdown",
       project_path: "/workspace", size: 7, content: "# Notes", truncated: false,
@@ -268,7 +257,6 @@ describe("FilePreviewPanel", () => {
   });
 
   it("navigates relative Markdown links across deduplicated tabs and keeps unsafe document resources inert", async () => {
-    // Follows relative links and returns to one report tab with working source controls.
     const report = "# Report\n\n[Details](./details.md)\n";
     vi.mocked(fetchFilePreview).mockImplementation(async (_token, _session, path) => {
       const details = path.endsWith("details.md");
@@ -328,7 +316,6 @@ describe("FilePreviewPanel", () => {
 
     await resetScenario();
 
-    // Keeps document resources inert and opens relative links through the session preview callback.
     const open = vi.fn();
     const content = [
       "# Report", "[Local](../notes%20one.md)", "![Chart](https://example.com/chart.png)",

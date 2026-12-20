@@ -32,7 +32,6 @@ def target(**overrides):
 def test_resolver_validation_revalidation_and_standalone_silence(monkeypatch, tmp_path):
     request = json.dumps({"instanceId": DESKTOP_ID, "gatewayId": GATEWAY_ID}).encode()
 
-    # Reject unusable or unsafe desktop connection payloads.
     invalid_overrides = [
         {"protocolVersion": True}, {"protocolVersion": 2}, {"gatewayId": "not-a-uuid"},
         {"wsUrl": "ws://evil.example/ws"}, {"apiUrl": "https://127.0.0.1:8765"},
@@ -47,7 +46,6 @@ def test_resolver_validation_revalidation_and_standalone_silence(monkeypatch, tm
             with pytest.raises(DesktopTargetError):
                 desktop_tui.resolve_request(request)
 
-    # Revalidate both desktop and gateway identities on every refresh.
     with monkeypatch.context() as mp:
         chosen = target()
         mp.setattr(desktop_tui, "discover_desktop_target", lambda: chosen)
@@ -62,7 +60,6 @@ def test_resolver_validation_revalidation_and_standalone_silence(monkeypatch, tm
         with pytest.raises(DesktopTargetError, match="identity changed"):
             desktop_tui.resolve_request(request)
 
-    # Standalone resolver must remain completely silent on invalid input or non-pipe stdout.
     script = str(Path(desktop_tui.__file__).resolve())
     result = subprocess.run([sys.executable, "-I", "-S", script, "--resolve"],
                             input=b'{"apiToken":"synthetic"}\n', capture_output=True, timeout=5)
@@ -77,7 +74,6 @@ def test_resolver_validation_revalidation_and_standalone_silence(monkeypatch, tm
 
 
 def test_launcher_isolation_protocol_probe_and_cache_root(monkeypatch, tmp_path):
-    # Launcher owns no gateway and leaks no credentials or unrelated TUI env vars.
     with monkeypatch.context() as mp:
         chosen = target()
         mp.setattr(tui_launcher, "resolve_tui_command", lambda: ["terminal-client"])
@@ -120,8 +116,6 @@ def test_launcher_isolation_protocol_probe_and_cache_root(monkeypatch, tmp_path)
         assert resolver[-1] == "--resolve"
         process.terminate.assert_not_called()
 
-    # Older clients ignore --desktop-protocol and consume normal connection env.
-    # Probe them without credentials or terminal input in a real child before allowing launch.
     with monkeypatch.context() as mp:
         command = [sys.executable, "-I", "-S", "-c", """
 import os, sys
@@ -143,7 +137,6 @@ else:
         mp.setenv("NANOBOT_TUI_DESKTOP_RESOLVER", "unrelated-resolver")
         assert desktop_tui.launch_desktop_tui(target()) == 0
 
-    # Desktop client cache overrides the default Python data root.
     cache_dir = tmp_path / "cache"
     cache_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -161,7 +154,6 @@ else:
 
 
 def test_launcher_rejection_bare_dispatch_and_desktop_only_entry(monkeypatch):
-    # Unsupported desktop does not install or launch a client.
     with monkeypatch.context() as mp:
         chosen = target()
         chosen.request.return_value = DesktopReply("ready", frozenset({"webui"}))
@@ -169,7 +161,6 @@ def test_launcher_rejection_bare_dispatch_and_desktop_only_entry(monkeypatch):
         with pytest.raises(DesktopTargetError):
             desktop_tui.launch_desktop_tui(chosen)
 
-    # Incompatible TUI binary fails without fallback.
     with monkeypatch.context() as mp:
         mp.setattr(tui_launcher, "resolve_tui_command", lambda: ["old-client"])
         mp.setattr(desktop_tui.subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess(a, 1, b"", b""))
@@ -177,7 +168,6 @@ def test_launcher_rejection_bare_dispatch_and_desktop_only_entry(monkeypatch):
         with pytest.raises(DesktopTargetError, match="does not support"):
             desktop_tui.launch_desktop_tui(target())
 
-    # Bare command attaches to desktop target and preserves return code.
     with monkeypatch.context() as mp:
         chosen = target()
         mp.setattr(desktop_target, "_interactive_shell", lambda: True)
@@ -186,7 +176,6 @@ def test_launcher_rejection_bare_dispatch_and_desktop_only_entry(monkeypatch):
         mp.setattr(desktop_tui, "launch_desktop_tui", lambda selected: 17 if selected is chosen else 99)
         assert desktop_target.dispatch_bare_desktop_target([]) == 17
 
-    # Desktop-only entry never forwards unknown commands.
     for args in (["--config", "elsewhere"], ["gateway", "stop"], ["--help"], ["webui"]):
         with monkeypatch.context() as mp:
             mp.setattr(sys, "argv", ["nanobot-desktop-tui", *args])

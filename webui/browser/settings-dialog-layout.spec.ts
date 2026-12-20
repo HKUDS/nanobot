@@ -6,7 +6,6 @@ test("preset dialogs keep fields steady and follow the settings column across re
     models: [{ id: "gpt-5.4", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] }],
   } }));
   await page.goto("/browser/fixture.html?case=settings-interactions");
-  // Make the content column visibly off-centre, as it is beside a desktop sidebar.
   await page.locator('[data-settings-section="models"]').evaluate(node => {
     node.closest("main")!.style.marginInlineStart = "14vw";
   });
@@ -25,7 +24,6 @@ test("preset dialogs keep fields steady and follow the settings column across re
   await effort.press("Escape");
   await expect(lastOption).toBeHidden();
 
-  // A short viewport needs a real scrollbar, but the controls should not move sideways.
   await page.setViewportSize({ width: page.viewportSize()!.width, height: 450 });
   await expect.poll(() => editor.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
   expect(await fieldX()).toBe(initialX);

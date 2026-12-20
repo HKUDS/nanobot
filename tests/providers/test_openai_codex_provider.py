@@ -199,7 +199,6 @@ async def test_codex_defaults_tls_reuse_and_certificate_verification(monkeypatch
     assert spec.builtin_models
     assert OpenAICodexProvider().get_default_model() == spec.builtin_models[0].id
 
-    # Reuses TLS context for concurrent requests with and without proxy
     for proxy in (None, "http://127.0.0.1:23458"):
         with monkeypatch.context() as mp:
             _mock_codex_token(mp)
@@ -236,7 +235,6 @@ async def test_codex_defaults_tls_reuse_and_certificate_verification(monkeypatch
             assert context_calls == [(True, True)]
             assert request_contexts == [context, context, context]
 
-    # Certificate failure does not retry without verification
     for session_id in (None, "tls-failure"):
         with monkeypatch.context() as mp:
             _mock_codex_token(mp)
@@ -275,13 +273,11 @@ async def test_codex_defaults_tls_reuse_and_certificate_verification(monkeypatch
 
 @pytest.mark.asyncio
 async def test_codex_error_sanitization_classification_and_http_metadata(monkeypatch) -> None:
-    # Friendly error omits raw body
     raw = "raw upstream body with PRIVATE PROMPT MUST NOT APPEAR"
     message = str(_build_codex_http_error(500, httpx.Headers(), raw))
     assert message == "HTTP 500: Codex API request failed"
     assert "PRIVATE PROMPT MUST NOT APPEAR" not in message
 
-    # Error details do not retain arbitrary messages
     for raw_err in (
         "PRIVATE PROMPT MUST NOT APPEAR",
         "[]",
@@ -294,7 +290,6 @@ async def test_codex_error_sanitization_classification_and_http_metadata(monkeyp
         assert err_msg is None, raw_err
         assert param in {None, "input[0].content", "reasoning.effort"}
 
-    # 429 friendly fallback and raw error classification
     fallback_resp = _codex_error_response(
         _CodexHTTPError(
             "ChatGPT usage quota exceeded or rate limit triggered. Please try again later.",
@@ -310,12 +305,10 @@ async def test_codex_error_sanitization_classification_and_http_metadata(monkeyp
     ):
         assert _build_codex_http_error(429, httpx.Headers(), raw_429).should_retry is expected_retry
 
-    # Reasoning options helper
     assert _build_reasoning_options(None) == {"summary": "auto"}
     assert _build_reasoning_options("high") == {"summary": "auto", "effort": "high"}
     assert _build_reasoning_options("none") == {"effort": "none"}
 
-    # Non-200 populates HTTP metadata
     original_client = httpx.AsyncClient
     with monkeypatch.context() as mp:
         def handler_429(request: httpx.Request) -> httpx.Response:
@@ -343,7 +336,6 @@ async def test_codex_error_sanitization_classification_and_http_metadata(monkeyp
         assert err.error_code == "rate_limit_exceeded"
         assert err.should_retry is True
 
-    # Rejected compaction marked without retaining raw body
     secret = "PRIVATE PROMPT MUST NOT BE RETAINED"
     for unsupported in (False, True):
         with monkeypatch.context() as mp:
@@ -384,7 +376,6 @@ async def test_codex_diagnostic_logging_and_prompt_redaction(monkeypatch, codex_
 
     original_client = httpx.AsyncClient
 
-    # Request purpose & safe upstream details
     with monkeypatch.context() as mp:
         _mock_codex_token(mp)
         safe_msg = (
@@ -437,7 +428,6 @@ async def test_codex_diagnostic_logging_and_prompt_redaction(monkeypatch, codex_
             assert field in log
         assert "PRIVATE" not in log
 
-    # Diagnostics distinguish compaction from following request
     for failed_stage in ("codex_compaction", "codex_request"):
         codex_warning_log.seek(0)
         codex_warning_log.truncate(0)
@@ -493,7 +483,6 @@ async def test_codex_diagnostic_logging_and_prompt_redaction(monkeypatch, codex_
             assert "PRIVATE STATE" not in log
             assert "Traceback" not in log
 
-    # Timeout diagnostic log omits prompt content (with and without diagnose=True)
     codex_warning_log.seek(0)
     codex_warning_log.truncate(0)
     with monkeypatch.context() as mp:
@@ -525,7 +514,6 @@ async def test_codex_diagnostic_logging_and_prompt_redaction(monkeypatch, codex_
         assert prompt not in log
         assert "Traceback" not in log
 
-    # Global sink with diagnose=True omits prompt content
     sink_diag = io.StringIO()
     handler_diag = logger.add(sink_diag, format="{message}", backtrace=True, diagnose=True)
     try:
@@ -546,7 +534,6 @@ async def test_codex_diagnostic_logging_and_prompt_redaction(monkeypatch, codex_
     assert "ReadTimeout" in sink_diag.getvalue()
     assert "PRIVATE PROMPT MUST NOT APPEAR" not in sink_diag.getvalue()
 
-    # HTTP 500 diagnostic log omits raw upstream body and prompt
     codex_warning_log.seek(0)
     codex_warning_log.truncate(0)
     with monkeypatch.context() as mp:
@@ -614,7 +601,6 @@ async def test_codex_transport_env_proxy_cache_keys_and_extra_body(monkeypatch) 
     original_client = httpx.AsyncClient
     ok_sse = 'data: {"type":"response.completed","response":{"status":"completed"}}\n\n'
 
-    # Stream idle timeout env & configured proxy on _request_codex
     with monkeypatch.context() as mp:
         mp.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", "5")
         seen_timeout: dict[str, int] = {}
@@ -648,7 +634,6 @@ async def test_codex_transport_env_proxy_cache_keys_and_extra_body(monkeypatch) 
         await _request_codex("https://codex.example/responses", {}, {"input": []}, verify=True, proxy=proxy)
         assert seen_proxy == {"proxy": proxy, "trust_env": False}
 
-    # Provider passes proxy to OAuth and request
     with monkeypatch.context() as mp:
         seen_both: dict[str, object] = {}
 
@@ -666,7 +651,6 @@ async def test_codex_transport_env_proxy_cache_keys_and_extra_body(monkeypatch) 
         assert resp.content == "ok"
         assert seen_both == {"token_proxy": proxy, "request_proxy": proxy}
 
-    # Prompt cache key omitted without session_id, stable with session_id, overridable via extra_body
     with monkeypatch.context() as mp:
         _mock_codex_token(mp)
         bodies: list[dict[str, Any]] = []
@@ -715,18 +699,27 @@ async def test_codex_transport_env_proxy_cache_keys_and_extra_body(monkeypatch) 
         bodies.clear()
         headers_seen.clear()
         config = Config.model_validate({
-            "agents": {"defaults": {"model": "openai-codex/gpt-5.6-sol", "provider": "openai_codex"}},
+            "agents": {"defaults": {"model": "openai-codex/gpt-5.6-sol", "maxTokens": 1}},
             "providers": {
                 "openaiCodex": {
                     "extraBody": {
                         "service_tier": "priority",
                         "prompt_cache_key": "explicit-cache-key",
+                        "max_output_tokens": 1,
+                        "max_completion_tokens": 2,
+                        "max_tokens": 3,
                     },
                 },
             },
         })
-        cfg_resp = await make_provider(config).chat([{"role": "user", "content": "hello"}])
+        configured = make_provider(config)
+        cfg_resp = await configured.chat([{"role": "user", "content": "hello"}], max_tokens=1)
         assert cfg_resp.content == "ok"
+        assert not {"max_tokens", "max_completion_tokens", "max_output_tokens"}.intersection(bodies[0])
+        # An ignored limit must not change when nanobot compacts history either.
+        auto = ModelPresetConfig(provider="openai_codex", model=configured.get_default_model())
+        assert configured.generation == auto.to_generation_settings()
+        assert configured.generation.auto_output_limit is None
         assert bodies[0]["service_tier"] == "priority"
         assert bodies[0]["prompt_cache_key"] == "explicit-cache-key"
         assert headers_seen[0]["session-id"] == "explicit-cache-key"
@@ -734,7 +727,6 @@ async def test_codex_transport_env_proxy_cache_keys_and_extra_body(monkeypatch) 
 
 @pytest.mark.asyncio
 async def test_codex_error_handling_retries_and_429_semantics(monkeypatch) -> None:
-    # Timeout error typed and retryable
     with monkeypatch.context() as mp:
         _mock_codex_token(mp)
 
@@ -748,7 +740,6 @@ async def test_codex_error_handling_retries_and_429_semantics(monkeypatch) -> No
         assert resp.error_kind == "timeout"
         assert resp.error_should_retry is True
 
-    # Mid-stream server_error treated as transient
     with monkeypatch.context() as mp:
         _mock_codex_token(mp)
 
@@ -763,7 +754,6 @@ async def test_codex_error_handling_retries_and_429_semantics(monkeypatch) -> No
         assert resp.finish_reason == "error"
         assert provider_base.LLMProvider.is_transient_response(resp) is True
 
-    # Retry uses structured transient error metadata
     for err in (httpx.ReadTimeout(""), ConnectionError("stream ended early")):
         with monkeypatch.context() as mp:
             _mock_codex_token(mp)
@@ -788,7 +778,6 @@ async def test_codex_error_handling_retries_and_429_semantics(monkeypatch) -> No
             assert len(delays) == 1
             assert 0.5 <= delays[0] <= 1.0
 
-    # HTTP 503 preserves status and retry_after
     with monkeypatch.context() as mp:
         _mock_codex_token(mp)
 
@@ -812,7 +801,6 @@ async def test_codex_error_handling_retries_and_429_semantics(monkeypatch) -> No
         assert resp.retry_after == 2.5
         assert resp.error_should_retry is True
 
-    # 429 preserves retry semantics
     for error_type, error_code, expected_retry in (
         ("rate_limit_exceeded", "rate_limit_exceeded", True),
         ("insufficient_quota", "insufficient_quota", False),
@@ -841,7 +829,6 @@ async def test_codex_error_handling_retries_and_429_semantics(monkeypatch) -> No
 async def test_codex_replay_streaming_tools_and_session_fast_mode(monkeypatch) -> None:
     from nanobot.providers.model_options import ModelOptions
 
-    # Replayed tool turn omits server item ids
     with monkeypatch.context() as mp:
         _mock_codex_token(mp)
         provider = OpenAICodexProvider(default_model="openai-codex/gpt-5.6-sol")
@@ -894,7 +881,6 @@ async def test_codex_replay_streaming_tools_and_session_fast_mode(monkeypatch) -
         assert input_items[2]["call_id"] == "call_read"
         assert input_items[3]["call_id"] == "call_read"
 
-    # Stream surfaces reasoning summary
     with monkeypatch.context() as mp:
         _mock_codex_token(mp)
 
@@ -930,7 +916,6 @@ async def test_codex_replay_streaming_tools_and_session_fast_mode(monkeypatch) -
         assert stream_resp.usage == provider_base.LLMUsage.reported(input_tokens=10, output_tokens=5)
         assert stream_resp.reasoning_content == "summary"
 
-    # Optional tool fields preserved
     with monkeypatch.context() as mp:
         _mock_codex_token(mp)
         captured: dict[str, Any] = {}
@@ -1002,7 +987,6 @@ async def test_codex_replay_streaming_tools_and_session_fast_mode(monkeypatch) -
         assert result.finish_reason == "error" and result.error_should_retry is False and len(bodies) == 4
         await provider.aclose()
 
-    # Session fast_mode overrides inherited body without mutating provider
     for configured in (None, "priority"):
         with monkeypatch.context() as mp:
             _mock_codex_token(mp)
@@ -1034,7 +1018,6 @@ async def test_codex_replay_streaming_tools_and_session_fast_mode(monkeypatch) -
             }
             await provider.aclose()
 
-    # Session overrides preset wire fields without changing other options
     with monkeypatch.context() as mp:
         _mock_codex_token(mp)
         preset_bodies: list[dict[str, Any]] = []
@@ -1082,7 +1065,6 @@ async def test_codex_replay_streaming_tools_and_session_fast_mode(monkeypatch) -
 
 @pytest.mark.asyncio
 async def test_codex_compacts_at_ninety_percent_and_disables_unsupported(monkeypatch) -> None:
-    # Compacts state at 90% before next request (with and without inline compaction)
     for inline_compaction in (False, True):
         with monkeypatch.context() as mp:
             _mock_codex_token(mp)
@@ -1197,7 +1179,6 @@ async def test_codex_compacts_at_ninety_percent_and_disables_unsupported(monkeyp
                 for item in bodies[1]["input"]
             )
 
-    # Disables unsupported native compaction and continues (with and without retry)
     for retry in (False, True):
         with monkeypatch.context() as mp:
             _mock_codex_token(mp)

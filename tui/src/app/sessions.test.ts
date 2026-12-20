@@ -21,7 +21,6 @@ describe("NanobotTui session navigation", () => {
   }
 
   test("switches/creates chats, preserves queued follow-ups, refreshes expired credentials, and handles session picker loading/dismissal", async () => {
-    // Switches and creates gateway chats without replacing core slash commands
     {
       const s = await createRenderer({ width: 80, height: 24, screenMode: "alternate-screen" })
       const original = globalThis.fetch
@@ -84,7 +83,6 @@ describe("NanobotTui session navigation", () => {
       }
     }
 
-    // Switches away from running session without losing its queued follow-ups
     {
       const s = await createRenderer({ width: 80, height: 24, screenMode: "alternate-screen" })
       const original = globalThis.fetch
@@ -184,7 +182,6 @@ describe("NanobotTui session navigation", () => {
       }
     }
 
-    // Refreshes expired API credentials before opening sessions
     {
       const s = await createRenderer({ width: 80, height: 24, screenMode: "alternate-screen" })
       const original = globalThis.fetch
@@ -247,7 +244,6 @@ describe("NanobotTui session navigation", () => {
       }
     }
 
-    // Switches sessions by clicking a row in /sessions picker and restores focus
     {
       const original = globalThis.fetch
       globalThis.fetch = ((input: string | URL | Request) => {
@@ -301,7 +297,6 @@ describe("NanobotTui session navigation", () => {
       }
     }
 
-    // Blocks sends and ignores late session results after closing picker
     {
       const s = await createRenderer({ width: 80, height: 24, screenMode: "alternate-screen" })
       const original = globalThis.fetch
@@ -349,7 +344,6 @@ describe("NanobotTui session navigation", () => {
       }
     }
 
-    // Applies a query typed while sessions are still loading
     {
       const s = await createRenderer({ width: 80, height: 24, screenMode: "alternate-screen" })
       const original = globalThis.fetch
@@ -398,7 +392,6 @@ describe("NanobotTui session navigation", () => {
   })
 
   test("tracks canonical model presets, respects overrides, refreshes after /model, and preserves slash lifecycles", async () => {
-    // Tracks canonical presets without overwriting a session override
     {
       const s = await createRenderer({ width: 96, height: 20, screenMode: "alternate-screen" })
       const app = mount(s)
@@ -425,7 +418,6 @@ describe("NanobotTui session navigation", () => {
       expect(ui.runtimeControls.modelText.plainText).not.toContain("DeepSeek")
     }
 
-    // Returns a default-following chat to canonical default preset
     {
       const s = await createRenderer({ width: 96, height: 20, screenMode: "alternate-screen" })
       const app = NanobotTui.mount(
@@ -448,7 +440,6 @@ describe("NanobotTui session navigation", () => {
       expect(ui.runtimeControls.modelText.plainText).not.toContain("deepseek/deepseek-chat")
     }
 
-    // Refreshes canonical preset after /model command completes
     {
       const s = await createRenderer({ width: 96, height: 20, screenMode: "alternate-screen" })
       const original = globalThis.fetch
@@ -500,7 +491,6 @@ describe("NanobotTui session navigation", () => {
       }
     }
 
-    // Preserves gateway slash lifecycle while local navigation stays in the same menu
     {
       const s = await createRenderer({ width: 80, height: 24, screenMode: "alternate-screen" })
       const sent: string[] = []
@@ -555,7 +545,6 @@ describe("NanobotTui session navigation", () => {
   })
 
   test("opens composer runtime controls by mouse/keyboard and selects presets beyond visible limit", async () => {
-    // Opens composer runtime controls by mouse and applies canonical choices
     {
       const original = globalThis.fetch
       const sent: string[] = []
@@ -681,7 +670,6 @@ describe("NanobotTui session navigation", () => {
       }
     }
 
-    // Selects model presets beyond the runtime menu's visible limit
     {
       const original = globalThis.fetch
       const sent: string[] = []
@@ -869,7 +857,6 @@ describe("NanobotTui session navigation", () => {
   })
 
   test("shows compact session context and opens latest turn diffs as a full-screen navigable view", async () => {
-    // Shows compact session context and preserves composer on resize
     {
       const s = await createRenderer({ width: 96, height: 26, screenMode: "alternate-screen" })
       const original = globalThis.fetch
@@ -924,7 +911,6 @@ describe("NanobotTui session navigation", () => {
       }
     }
 
-    // Opens latest turn diff as a full-screen, navigable view
     {
       const s = await createRenderer({ width: 96, height: 28, screenMode: "alternate-screen", consoleMode: "disabled" })
       const app = mount(s)
@@ -1103,12 +1089,10 @@ describe("NanobotTui session navigation", () => {
       expect(s.captureCharFrame()).toContain("Release checklist")
       expect(ui.status.plainText).toBe("2 sessions")
 
-      // Zero 1 Hz idle HTTP polling while /sessions stays open past >1,000 ms
       await Bun.sleep(1_250)
       expect(sessionRequests).toBe(1)
       expect(sidebarRequests).toBe(1)
 
-      // Instant in-memory update on sidebar_state_updated with zero HTTP requests
       app.accept({
         event: "sidebar_state_updated",
         state: {
@@ -1125,7 +1109,6 @@ describe("NanobotTui session navigation", () => {
       expect(ui.sessionTitle).toBe("Renamed active chat")
       expect(s.captureCharFrame()).toContain("◆ Pinned release v2")
 
-      // Clearing title overrides restores the server base title with zero HTTP requests
       app.accept({
         event: "sidebar_state_updated",
         state: {
@@ -1140,8 +1123,6 @@ describe("NanobotTui session navigation", () => {
       expect(s.captureCharFrame()).toContain("Release checklist")
       expect(s.captureCharFrame()).not.toContain("◆ Pinned release v2")
 
-      // Synchronous burst of cross-session session_updated + sessions_changed coalesces
-      // into 1 /api/sessions fetch and reuses live sidebar state (0 sidebar-state fetches)
       serverSessions = [
         ...serverSessions,
         { key: "websocket:third", title: "Background deploy", preview: "Deploying", run_started_at: 1_700_000_100 },
@@ -1154,7 +1135,6 @@ describe("NanobotTui session navigation", () => {
       expect(sidebarRequests).toBe(1)
       expect(s.captureCharFrame()).toContain("Background deploy")
 
-      // Mid-flight event during an active refresh queues exactly one trailing fetch
       holdNextSessionsFetch = true
       serverSessions = [
         { key: "websocket:chat", title: "Current chat", preview: "Current work" },
@@ -1180,7 +1160,6 @@ describe("NanobotTui session navigation", () => {
       expect(sidebarRequests).toBe(1)
       expect(s.captureCharFrame()).toContain("Post-deploy audit")
 
-      // Reconnecting invalidates cached sidebar state and refreshes both endpoints once
       ui.handleStatus("reconnecting", "connection closed", {
         endpoint: "127.0.0.1:8769",
         attempt: 1,
@@ -1204,7 +1183,6 @@ describe("NanobotTui session navigation", () => {
       expect(reconnectedFrame).toContain("◆ Pinned after reconnect")
       expect(reconnectedFrame).toContain("Created while offline")
 
-      // Events arriving while /sessions is still loading are not lost or overwritten
       s.mockInput.pressEscape()
       await waitUntil(() => !ui.sessionMenu.visible)
       ui.handleStatus("reconnecting", "connection closed", {
@@ -1221,7 +1199,6 @@ describe("NanobotTui session navigation", () => {
       ui.composer.submit()
       await waitUntil(() => releaseHeldSessionsFetch !== undefined)
 
-      // Push newer sidebar state and a catalog mutation before initial /api/sessions resolves
       app.accept({
         event: "sidebar_state_updated",
         state: {
@@ -1244,7 +1221,6 @@ describe("NanobotTui session navigation", () => {
       expect(postLoadFrame).toContain("◆ Live WS override wins")
       expect(postLoadFrame).toContain("Added during initial load")
 
-      // Switching sessions while a refreshSessionMenu fetch is in flight does not clobber the new session's metadata
       holdNextSessionsFetch = true
       app.accept({ event: "sessions_changed" })
       await waitUntil(() => releaseHeldSessionsFetch !== undefined)
@@ -1267,7 +1243,6 @@ describe("NanobotTui session navigation", () => {
       expect((app as unknown as { sessionTitle: string }).sessionTitle).toBe("Release checklist")
       expect((app as unknown as { modelPreset: string | null }).modelPreset).toBe("pro")
 
-      // Renaming a newly attached session not in the stale loadedSessions list still updates sessionTitle
       ;(app as unknown as { client: { activeChatId: string } }).client.activeChatId = "brand-new-chat"
       app.accept({ event: "attached", chat_id: "brand-new-chat" })
       app.accept({

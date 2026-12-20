@@ -4,8 +4,6 @@ CONSTANTS Last, Legacy
 VARIABLES epoch, owner, phase, timers, auth, sockets, request, queued, replayed, stopped
 vars == <<epoch, owner, phase, timers, auth, sockets, request, queued, replayed, stopped>>
 
-\* Start with the first dial. epoch counts attempts; owner is the identity
-\* captured by the last callback allowed to change connection state.
 Init == /\ epoch = 1 /\ owner = 1 /\ phase = "dial" /\ sockets = {1}
         /\ timers = {} /\ auth = {} /\ request = 0 /\ queued = FALSE
         /\ replayed = FALSE /\ stopped = FALSE
@@ -26,7 +24,6 @@ Drop == /\ phase \in {"dial", "open", "closing"}
 Close == /\ ~stopped /\ stopped' = TRUE /\ phase' = "closed" /\ request' = 0 /\ owner' = 0
          /\ UNCHANGED <<epoch, timers, auth, sockets, queued, replayed>>
 
-\* Canceled timers and credential requests may still finish, in any order.
 Timer(i) ==
     /\ i \in timers /\ timers' = timers \ {i}
     /\ IF i = owner THEN /\ phase' = "refresh" /\ owner' = i
@@ -40,7 +37,6 @@ Authenticated(i) ==
                     ELSE UNCHANGED <<phase, owner, sockets>>
     /\ UNCHANGED <<epoch, timers, request, queued, replayed, stopped>>
 
-\* Even a retired socket can still deliver callbacks. Open flushes the queue.
 Opened(i) ==
     /\ i \in sockets /\ (phase = "dial" \/ i # owner)
     /\ IF i = owner THEN /\ phase' = "open" /\ owner' = i
@@ -51,7 +47,6 @@ Closing == /\ phase = "open" /\ epoch < Last /\ phase' = "closing"
            /\ UNCHANGED <<epoch, owner, timers, auth, sockets, request, queued, replayed, stopped>>
 Submit == /\ phase = "open" /\ request = 0 /\ request' = epoch
           /\ UNCHANGED <<epoch, owner, phase, timers, auth, sockets, queued, replayed, stopped>>
-\* /stop while already closing, or a synchronous write failure while open.
 FailedStop == /\ phase \in {"closing", "open"} /\ ~queued
               /\ queued' = Legacy
               /\ UNCHANGED <<epoch, owner, phase, timers, auth, sockets, request, replayed, stopped>>

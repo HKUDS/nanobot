@@ -44,7 +44,6 @@ def _write_descriptor(directory: Path, *, instance_id: str, transport: str, addr
 def test_discovery_descriptor_reply_and_webui_url_validation(monkeypatch, tmp_path: Path) -> None:
     instance_id = "0b47107a-cd31-4711-b1ca-3b53dcedf90a"
 
-    # macOS discovery with absolute and relative desktop root
     case_abs = tmp_path / "abs"
     case_abs.mkdir()
     terminal_abs = case_abs / "terminal"
@@ -66,7 +65,6 @@ def test_discovery_descriptor_reply_and_webui_url_validation(monkeypatch, tmp_pa
         mp.setenv("NANOBOT_DESKTOP_ROOT", ".")
         assert discover_desktop_target() == DesktopTarget(instance_id, "unix", address_rel)
 
-    # Descriptor transport bound to platform
     raw_win = json.dumps({
         "schemaVersion": 1,
         "instanceId": instance_id,
@@ -79,7 +77,6 @@ def test_discovery_descriptor_reply_and_webui_url_validation(monkeypatch, tmp_pa
             instance_id, "namedPipe", f"nanobot-desktop-v1-{instance_id}",
         )
 
-    # Reply must match selected instance
     raw_reply = json.dumps({
         "schemaVersion": 1,
         "instanceId": "7ebaf7ba-194e-4df5-a9a0-b9a760086a89",
@@ -89,7 +86,6 @@ def test_discovery_descriptor_reply_and_webui_url_validation(monkeypatch, tmp_pa
     with pytest.raises(DesktopTargetError, match="incompatible"):
         _parse_reply(raw_reply, expected_instance_id=instance_id)
 
-    # WebUI URL requires ready capability, loopback, and valid protocol URL
     assert (
         _desktop_webui_url(DesktopReply(
             "ready", frozenset({"webui"}), "http://127.0.0.1:8765/#/?bootstrapSecret=private",
@@ -113,7 +109,6 @@ def test_discovery_descriptor_reply_and_webui_url_validation(monkeypatch, tmp_pa
 
 
 def test_dispatch_bypass_absent_unready_and_completion(monkeypatch, capsys) -> None:
-    # Non-bare or non-interactive invocations do not discover
     with monkeypatch.context() as mp:
         mp.setattr(
             desktop_target,
@@ -127,7 +122,6 @@ def test_dispatch_bypass_absent_unready_and_completion(monkeypatch, capsys) -> N
         assert dispatch_bare_desktop_target([]) is None
         assert dispatch_bare_desktop_target(["webui"]) is None
 
-    # Completion never discovers Desktop
     for args in ([], ["webui"]):
         with monkeypatch.context() as mp:
             mp.setenv("_NANOBOT_COMPLETE", "complete_bash")
@@ -139,7 +133,6 @@ def test_dispatch_bypass_absent_unready_and_completion(monkeypatch, capsys) -> N
             )
             assert dispatch_bare_desktop_target(args) is None
 
-    # Absent Desktop selects current Python
     capsys.readouterr()
     with monkeypatch.context() as mp:
         mp.setattr(desktop_target, "_interactive_shell", lambda: True)
@@ -147,7 +140,6 @@ def test_dispatch_bypass_absent_unready_and_completion(monkeypatch, capsys) -> N
         assert dispatch_bare_desktop_target([]) is None
         assert "Using current Python environment:" in capsys.readouterr().out
 
-    # Unready Desktop states preserve Python before selection
     for args in ([], ["webui"]):
         for state in ("busy", "unavailable", "offline", "untrusted"):
             capsys.readouterr()
@@ -232,7 +224,6 @@ def test_target_picker_navigation_and_cancellation(monkeypatch, capsys) -> None:
 
 
 def test_target_selection_outcomes_and_error_isolation(monkeypatch, capsys) -> None:
-    # Choosing python does not request desktop operation
     capsys.readouterr()
     with monkeypatch.context() as mp:
         calls: list[str] = []
@@ -249,7 +240,6 @@ def test_target_selection_outcomes_and_error_isolation(monkeypatch, capsys) -> N
         assert calls == ["status"]
         assert "Using current Python environment:" in capsys.readouterr().out
 
-    # Choosing desktop webui revalidates and opens browser without leaking secret
     capsys.readouterr()
     with monkeypatch.context() as mp:
         calls_w: list[str] = []
@@ -275,7 +265,6 @@ def test_target_selection_outcomes_and_error_isolation(monkeypatch, capsys) -> N
         assert "Closing the browser leaves Desktop running" in output
         assert "bootstrapSecret" not in output
 
-    # Choosing desktop TUI without tui capability fails without fallback
     capsys.readouterr()
     with monkeypatch.context() as mp:
         calls_t: list[str] = []
@@ -294,7 +283,6 @@ def test_target_selection_outcomes_and_error_isolation(monkeypatch, capsys) -> N
         assert "unavailable or incompatible" in err
         assert "No backend was started" in err
 
-    # Disconnect after desktop selection never falls back
     capsys.readouterr()
     with monkeypatch.context() as mp:
         call_count = 0
@@ -314,7 +302,6 @@ def test_target_selection_outcomes_and_error_isolation(monkeypatch, capsys) -> N
         assert call_count == 2
         assert "No backend was started" in capsys.readouterr().err
 
-    # Browser launch failure does not leak bootstrap secret or fall back
     capsys.readouterr()
     with monkeypatch.context() as mp:
         url = "http://localhost:8765/#/?bootstrapSecret=private"
@@ -340,7 +327,6 @@ def test_target_selection_outcomes_and_error_isolation(monkeypatch, capsys) -> N
 def test_posix_discovery_permissions_special_files_and_venv_label(monkeypatch, tmp_path: Path) -> None:
     instance_id = "0b47107a-cd31-4711-b1ca-3b53dcedf90a"
 
-    # Rejects non-private directory
     perm_dir = tmp_path / "perm"
     perm_dir.mkdir()
     terminal = perm_dir / "terminal"
@@ -354,7 +340,6 @@ def test_posix_discovery_permissions_special_files_and_venv_label(monkeypatch, t
         with pytest.raises(DesktopTargetError, match="private"):
             discover_desktop_target()
 
-    # Rejects special files (fifo and symlink) without blocking
     for kind in ("fifo", "symlink"):
         case_dir = tmp_path / f"special_{kind}"
         case_dir.mkdir()
@@ -373,7 +358,6 @@ def test_posix_discovery_permissions_special_files_and_venv_label(monkeypatch, t
             with pytest.raises(DesktopTargetError):
                 discover_desktop_target()
 
-    # Python label preserves venv symlink path
     interpreter = tmp_path / "python"
     interpreter.symlink_to(desktop_target.sys.executable)
     with monkeypatch.context() as mp:
@@ -385,7 +369,6 @@ def test_posix_discovery_permissions_special_files_and_venv_label(monkeypatch, t
 def test_unix_socket_protocol_timeout_and_framing_limits(monkeypatch) -> None:
     instance_id = "0b47107a-cd31-4711-b1ca-3b53dcedf90a"
 
-    # Unix request revalidates instance identity
     with tempfile.TemporaryDirectory(prefix="nb-desktop-", dir="/tmp") as temporary:
         address = Path(temporary) / "connect-v1.sock"
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -422,12 +405,10 @@ def test_unix_socket_protocol_timeout_and_framing_limits(monkeypatch) -> None:
     assert reply == DesktopReply("ready", frozenset({"webui"}))
     assert received == [{"schemaVersion": 1, "instanceId": instance_id, "operation": "status"}]
 
-    # Response timeout bounded
     client, server = socket.socketpair()
     with client, server, pytest.raises(TimeoutError):
         desktop_target._read_socket_line(client, deadline=time.monotonic() + 0.02)
 
-    # Truncated or oversized reply rejected
     for raw_reply in (b"{}", b"x" * 17):
         with monkeypatch.context() as mp:
             mp.setattr(desktop_target, "_MAX_MESSAGE_BYTES", 16)

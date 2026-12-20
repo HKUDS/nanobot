@@ -45,23 +45,16 @@ from nanobot.webui.inbound_commands import WebUICommandRouter
 from nanobot.webui.outbound_delivery import ChatAudience, WebUIAudience, WebUIOutboundDelivery
 from nanobot.webui.websocket_logging import websockets_server_logger
 
-# Plain HTTP WebUI routes also run through websockets.process_request.
 _WEBUI_HTTP_OPEN_TIMEOUT_S = 360.0
 _LISTENER_CHECK_INTERVAL_S = 0.5
 _LISTENER_STABLE_AFTER_S = 30.0
 _LISTENER_RESTART_BACKOFF_S = (1.0, 2.0, 4.0, 8.0, 16.0, 30.0)
 
-# Outbound delivery is isolated per connection.  A bounded queue keeps a slow
-# or suspended terminal from retaining an unbounded stream in server memory.
 _OUTBOUND_QUEUE_MAX_FRAMES = 256
-# An idle writer can admit one full-size display-history fact.
 _OUTBOUND_QUEUE_MAX_BYTES = MAX_HISTORY_FACT_BYTES
 _OUTBOUND_SEND_TIMEOUT_S = 10.0
 _OUTBOUND_CLOSE_TIMEOUT_S = 1.0
 
-# A bind conflict or invalid address needs operator action and must not be
-# retried forever. These errors can be caused by a transient local network
-# interruption and are safe to retry at the channel boundary.
 _RECOVERABLE_LISTENER_ERRNOS = {
     getattr(socket, name)
     for name in (
@@ -77,14 +70,14 @@ _RECOVERABLE_LISTENER_ERRNOS = {
     if hasattr(socket, name)
 }
 _RECOVERABLE_LISTENER_WINERRORS = {
-    64,  # ERROR_NETNAME_DELETED / "The specified network name is no longer available."
-    995,  # ERROR_OPERATION_ABORTED
-    10050,  # WSAENETDOWN
-    10052,  # WSAENETRESET
-    10053,  # WSAECONNABORTED
-    10054,  # WSAECONNRESET
-    10060,  # WSAETIMEDOUT
-    10065,  # WSAEHOSTUNREACH
+    64,
+    995,
+    10050,
+    10052,
+    10053,
+    10054,
+    10060,
+    10065,
 }
 
 
@@ -205,8 +198,6 @@ class WebSocketConfig(Base):
     websocket_requires_token: bool = True
     allow_from: list[str] = Field(default_factory=lambda: ["*"])
     streaming: bool = True
-    # Keep the existing configurable guard (also used for non-attachment
-    # frames and older clients). HTTP attachments are outside this limit.
     max_message_bytes: int = Field(default=37_748_736, ge=1024, le=41_943_040)
     ping_interval_s: float = Field(default=20.0, ge=5.0, le=300.0)
     ping_timeout_s: float = Field(default=20.0, ge=5.0, le=300.0)
@@ -348,7 +339,7 @@ def _parse_envelope(raw: str) -> dict[str, Any] | None:
 
 
 class _ListenerUnavailableError(OSError):
-    """Raised when a previously bound listener loses its serving socket."""
+    pass
 
 
 @dataclass(slots=True)
@@ -368,8 +359,6 @@ class _ConnectionOutbound:
 
 
 class WebSocketChannel(BaseChannel):
-    """Run a local WebSocket server; forward text/JSON messages to the message bus."""
-
     name = "websocket"
     display_name = "WebSocket"
 
@@ -387,11 +376,8 @@ class WebSocketChannel(BaseChannel):
         self.config: WebSocketConfig = config
         self._listener_socket = listener_socket
         self._subs: dict[str, set[ServerConnection]] = {}
-        # connection -> chat_ids it is subscribed to (O(1) cleanup on disconnect).
         self._conn_chats: dict[ServerConnection, set[str]] = {}
-        # connection -> default chat_id for legacy frames that omit routing.
         self._conn_default: dict[ServerConnection, str] = {}
-        # Connections authenticated with a one-time token from /webui/bootstrap.
         self._webui_connections = gateway.endpoint.webui_connections
         self._stop_event: asyncio.Event | None = None
         self._server_task: asyncio.Task[None] | None = None
@@ -418,11 +404,9 @@ class WebSocketChannel(BaseChannel):
 
 
     def webui_subscribers(self, chat_id: str) -> tuple[ServerConnection, ...]:
-        """Return a stable snapshot of one chat's transport subscribers."""
         return tuple(self._subs.get(chat_id, ()))
 
     def webui_recipients(self, audience: WebUIAudience) -> tuple[ServerConnection, ...]:
-        """Snapshot the selected audience without interpreting its public frames."""
         if isinstance(audience, ChatAudience):
             return self.webui_subscribers(audience.chat_id)
         if audience == "authenticated_webui":
@@ -560,7 +544,6 @@ class WebSocketChannel(BaseChannel):
 
 
     async def _dispatch_http(self, connection: ServerConnection, request: WsRequest) -> Any:
-        """Compatibility proxy for the externally composed gateway endpoint."""
         return await self.gateway.endpoint.process_request(
             connection,
             request,
@@ -570,27 +553,18 @@ class WebSocketChannel(BaseChannel):
 
     @staticmethod
     def _socket_is_accepting(sock: socket.socket) -> bool:
-        """Return whether a bound socket still advertises a listen capability.
-
-        ``SO_ACCEPTCONN`` is not portable: macOS/BSD raise ``OSError`` with
-        ``ENOPROTOOPT`` ("Protocol not available") for this option even on a
-        perfectly healthy listening socket. Treating that as "not serving"
-        makes the listener look permanently degraded, so the caller retries
-        forever and the channel never reaches a ready state. When the option
-        is unavailable we fall back to the file-descriptor liveness check.
-        """
         if sock.fileno() < 0:
             return False
         try:
             return bool(sock.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN))
         except OSError as exc:
+            # macOS/BSD can reject SO_ACCEPTCONN with ENOPROTOOPT even on a healthy listener.
             if exc.errno in (errno.ENOPROTOOPT, errno.EOPNOTSUPP):
                 return True
             raise
 
     @classmethod
     def _listener_is_serving(cls, server: Server) -> bool:
-        """Return whether every bound socket still has a live listen capability."""
         try:
             sockets = server.sockets
             return bool(sockets) and server.is_serving() and all(
@@ -685,14 +659,12 @@ class WebSocketChannel(BaseChannel):
         def process_response(
             connection: ServerConnection, _request: WsRequest, response: WsResponse,
         ) -> WsResponse:
-            # Stay synchronous: websockets sends immediately after this hook returns.
             if connection.state is not CONNECTING:
                 exc = connection.protocol.handshake_exc
                 if exc is not None:
                     connection.logger.error(
                         "opening handshake failed", exc_info=(type(exc), exc, exc.__traceback__),
                     )
-                # The request callback finished; cancel only this connection's handshake.
                 raise asyncio.CancelledError("Peer disconnected before handshake response")
             return response
 
@@ -748,10 +720,9 @@ class WebSocketChannel(BaseChannel):
                         with suppress(OSError):
                             path_obj.chmod(0o600)
                     else:
-                        # asyncio owns the handed-off socket. Keep the reservation
-                        # alive across supervised retries, not just the first serve.
                         bind: dict[str, Any] = {"host": self.config.host, "port": self.config.port}
                         if self._listener_socket is not None:
+                            # asyncio takes ownership and closes this socket on shutdown.
                             listener = self._listener_socket.dup()
                             bind = {"sock": listener}
                         server = await serve(
@@ -863,7 +834,6 @@ class WebSocketChannel(BaseChannel):
                     ensure_ascii=False,
                 )
             )
-            # Register only after ready is successfully sent to avoid out-of-order sends
             self._conn_default[connection] = default_chat_id
             self._attach(connection, default_chat_id)
             await self._outbound.hydrate(default_chat_id)
@@ -884,9 +854,6 @@ class WebSocketChannel(BaseChannel):
                 content = _parse_inbound_payload(raw)
                 if content is None:
                     continue
-                # WebSocket already authenticates at handshake time (token),
-                # so pairing is not applicable. Treat as non-DM to avoid
-                # sending pairing codes to an already-authenticated client.
                 await self._commands.dispatch_legacy_message(
                     connection, client_id, default_chat_id, content,
                 )
@@ -978,8 +945,6 @@ class WebSocketChannel(BaseChannel):
 
     @property
     def has_pending_delivery(self) -> bool:
-        # send() only enqueues a frame. buffered_bytes includes the frame that
-        # a writer has removed from its queue but has not finished transmitting.
         return bool(self._outbound_retire_tasks) or any(
             state.buffered_bytes or not state.queue.empty()
             or (state.writer is not None and not state.writer.done())
@@ -1137,7 +1102,6 @@ class WebSocketChannel(BaseChannel):
             return
         state.buffered_bytes += utf8_bytes
         self._start_connection_writer(connection, state)
-        # Give an idle writer a chance to start without waiting for physical I/O.
         await asyncio.sleep(0)
 
     async def send_command_result(self, msg: OutboundMessage) -> Literal["queued"]:
@@ -1156,7 +1120,6 @@ class WebSocketChannel(BaseChannel):
     async def prepare_reply(
         self, msg: OutboundMessage, *, workspace: Path, media_dir: Path,
     ) -> tuple[OutboundMessage, ...]:
-        # WebUI signs image destinations in place for live replies and transcript replay.
         return (msg,)
 
     def prepare_tool_events(self, msg: OutboundMessage) -> OutboundMessage:

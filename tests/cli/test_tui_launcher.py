@@ -74,7 +74,6 @@ def test_tui_session_and_workspace_resolution(monkeypatch: pytest.MonkeyPatch, t
 def test_launch_tui_env_failure_recovery_and_detach(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from nanobot.cli import webui_support
 
-    # 1. Passes canonical model preset and expected env vars, releases lease without waiting
     with monkeypatch.context() as mp:
         config = Config(channels={"websocket": {"tokenIssueSecret": "bootstrap-secret"}})
         config.model_presets["Deep Research"] = ModelPresetConfig(model="openai/gpt-5.6")
@@ -123,7 +122,6 @@ def test_launch_tui_env_failure_recovery_and_detach(monkeypatch: pytest.MonkeyPa
         assert events == ["spawned", "waited"]
         assert released == [True]
 
-    # 2. Terminates TUI process when gateway startup fails
     with monkeypatch.context() as mp:
         terminated: list[bool] = []
 
@@ -152,7 +150,6 @@ def test_launch_tui_env_failure_recovery_and_detach(monkeypatch: pytest.MonkeyPa
             )
         assert terminated == [True]
 
-    # 3. Keeps TUI alive while existing gateway is recovering without readiness probing
     with monkeypatch.context() as mp:
         cfg3 = Config()
         events3: list[str] = []
@@ -196,7 +193,6 @@ def test_launch_tui_env_failure_recovery_and_detach(monkeypatch: pytest.MonkeyPa
         assert status_calls == 1
         assert events3 == ["waited"]
 
-    # 4. Promotes gateway to persistent on detach exit code and handles stop/resume/OSC7577_TOKEN
     with monkeypatch.context() as mp:
         events4: list[str] = []
         captured4: dict[str, str] = {}
@@ -249,13 +245,11 @@ def test_launch_tui_env_failure_recovery_and_detach(monkeypatch: pytest.MonkeyPa
 
 
 def test_resolve_tui_command_and_source_checkout(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    # 1. Explicit NANOBOT_TUI_BIN must exist
     with monkeypatch.context() as mp:
         mp.setenv("NANOBOT_TUI_BIN", str(tmp_path / "missing"))
         with pytest.raises(TuiUnavailableError, match="does not exist"):
             resolve_tui_command()
 
-    # 2. Windows ARM64 fails explicitly
     with monkeypatch.context() as mp:
         mp.delenv("NANOBOT_TUI_BIN", raising=False)
         mp.setattr("nanobot.cli.tui_launcher.platform.system", lambda: "Windows")
@@ -263,7 +257,6 @@ def test_resolve_tui_command_and_source_checkout(monkeypatch: pytest.MonkeyPatch
         with pytest.raises(TuiUnavailableError, match="Windows ARM64"):
             resolve_tui_command()
 
-    # 3. Source checkout does not fall back to release TUI when bun is unavailable
     with monkeypatch.context() as mp:
         src1 = tmp_path / "tui_no_bun"
         src1.mkdir()
@@ -282,7 +275,6 @@ def test_resolve_tui_command_and_source_checkout(monkeypatch: pytest.MonkeyPatch
         with pytest.raises(TuiUnavailableError, match="Bun download failed"):
             resolve_tui_command()
 
-    # 4. Source checkout detection requires both tui/package.json and pyproject.toml
     with monkeypatch.context() as mp:
         project_root = tmp_path / "project"
         module_path = project_root / "nanobot" / "cli" / "tui_launcher.py"
@@ -296,7 +288,6 @@ def test_resolve_tui_command_and_source_checkout(monkeypatch: pytest.MonkeyPatch
         (project_root / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
         assert tui_launcher._source_checkout_tui_dir() == src2
 
-    # 5. Source checkout refreshes locked dependencies with bun install --frozen-lockfile
     with monkeypatch.context() as mp:
         src3 = tmp_path / "tui_install_ok"
         (src3 / "node_modules" / "@opentui" / "core").mkdir(parents=True)
@@ -312,7 +303,6 @@ def test_resolve_tui_command_and_source_checkout(monkeypatch: pytest.MonkeyPatch
         mp.setattr("nanobot.cli.tui_launcher.named_executable", lambda executable, **_kwargs: f"{executable}-named")
         assert _resolve_source_tui_command(src3, bun) == [f"{bun}-named", str(src3 / "src" / "index.ts")]
 
-    # 6. Source checkout fails when lockfile refresh returns nonzero
     with monkeypatch.context() as mp:
         src4 = tmp_path / "tui_install_fail"
         src4.mkdir()
@@ -327,7 +317,6 @@ def test_resolve_tui_command_and_source_checkout(monkeypatch: pytest.MonkeyPatch
 
 
 def test_cli_agent_tui_dispatch_and_validation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    # 1. Interactive agent launches native TUI with forwarded options
     with monkeypatch.context() as mp:
         config = Config()
         config_path = tmp_path / "config.json"
@@ -355,7 +344,6 @@ def test_cli_agent_tui_dispatch_and_validation(monkeypatch: pytest.MonkeyPatch, 
             "session_id": "websocket:terminal-chat", "theme": "light",
         }
 
-    # 2. Interactive agent reports TuiUnavailableError without silent fallback
     with monkeypatch.context() as mp:
         output: list[str] = []
 
@@ -380,7 +368,6 @@ def test_cli_agent_tui_dispatch_and_validation(monkeypatch: pytest.MonkeyPatch, 
             "[dim]Use `nanobot agent --classic` only if you want the old prompt.[/dim]",
         ]
 
-    # 3. Rejects classic session selector, non-TTY, and classic-only options without --classic
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.cli.agent._load_runtime_config", lambda *_args: Config())
         mp.setattr("nanobot.config.loader.get_config_path", lambda: tmp_path / "config.json")
@@ -412,7 +399,6 @@ def test_release_tui_download_verification_and_corruption_recovery(monkeypatch: 
     asset = "nanobot-tui-linux-x64"
     binary = b"native-tui"
 
-    # 1. Verified, cached, and redownloaded on binary or notice corruption
     for mode in ("cached", "corrupt_binary", "corrupt_notices"):
         case_dir = tmp_path / f"release_{mode}"
         case_dir.mkdir()
@@ -450,7 +436,6 @@ def test_release_tui_download_verification_and_corruption_recovery(monkeypatch: 
                 assert notices.read_bytes() == b"contents of THIRD_PARTY_NOTICES.txt\n"
                 assert len(downloads) == 4
 
-    # 2. Rejects bad checksum, missing notices, and empty required file
     archive_ok, _ = _release_archive(asset)
     archive_omit, checksum_omit = _release_archive(asset, omit="THIRD_PARTY_NOTICES.txt")
     source = io.BytesIO(archive_ok)
@@ -482,7 +467,6 @@ def test_release_tui_download_verification_and_corruption_recovery(monkeypatch: 
 
 
 def test_ensure_gateway_reuse_degraded_and_ephemeral_lease(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    # 1. Rejects foreign running gateway on the port
     c1 = tmp_path / "foreign"
     workspace1 = c1 / "workspace"
     workspace1.mkdir(parents=True)
@@ -502,7 +486,6 @@ def test_ensure_gateway_reuse_degraded_and_ephemeral_lease(monkeypatch: pytest.M
         with pytest.raises(TuiUnavailableError, match="different nanobot instance"):
             _ensure_gateway(cfg, config_path=c1 / "config.json", workspace_override=str(workspace1))
 
-    # 2. Reuses matching managed instance without stopping it
     c2 = tmp_path / "matching"
     workspace2 = c2 / "workspace"
     workspace2.mkdir(parents=True)
@@ -524,7 +507,6 @@ def test_ensure_gateway_reuse_degraded_and_ephemeral_lease(monkeypatch: pytest.M
         gw = _ensure_gateway(cfg, config_path=c2 / "config.json", workspace_override=str(workspace2))
         assert gw.base_url == "http://127.0.0.1:8765"
 
-    # 3. Reuses degraded live gateway without blocking on readiness probe
     c3 = tmp_path / "degraded"
     c3.mkdir()
     with monkeypatch.context() as mp:
@@ -553,7 +535,6 @@ def test_ensure_gateway_reuse_degraded_and_ephemeral_lease(monkeypatch: pytest.M
         assert status_calls == 1
         gw.lease.release(wait_for_stop=False)
 
-    # 4. On-demand gateway started for TUI stops when its last lease exits
     c4 = tmp_path / "ondemand"
     c4.mkdir()
     with monkeypatch.context() as mp:
@@ -643,7 +624,6 @@ def test_launch_tui_and_agent_open_config_view(monkeypatch: pytest.MonkeyPatch, 
         ) == 0
         assert "NANOBOT_TUI_OPEN" not in captured_env
 
-    # Agent command forwards --open config and rejects invalid or non-TUI combinations.
     calls: list[dict[str, object]] = []
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.cli.agent._load_runtime_config", lambda *_a, **_kw: Config())
@@ -696,14 +676,12 @@ def test_cli_agent_bootstraps_fresh_home_and_opens_config(
     runner = CliRunner()
     fresh_home = tmp_path / "fresh-home"
 
-    # 1. Non-TTY fails cleanly BEFORE creating config or workspace files.
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.cli.agent._interactive_terminal", lambda: False)
         res_non_tty = runner.invoke(app, ["--home", str(fresh_home), "agent"])
     assert res_non_tty.exit_code != 0
     assert not fresh_home.exists()
 
-    # 2. Nested workspace inside home is rejected BEFORE writing config.json.
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.cli.agent._interactive_terminal", lambda: True)
         res_nested = runner.invoke(
@@ -713,9 +691,6 @@ def test_cli_agent_bootstraps_fresh_home_and_opens_config(
     assert "chat history must be outside" in "".join(res_nested.output.splitlines())
     assert not (fresh_home / "config.json").exists()
 
-    # 3. First interactive `nanobot --home <fresh> agent` creates config.json,
-    #    enables local WebSocket with tokenIssueSecret, syncs workspace templates,
-    #    and opens the TUI directly into Quick Start (`initial_view="config"`).
     launched: list[tuple[Config, dict[str, object]]] = []
 
     def fake_launch(cfg: Config, **kwargs: object) -> int:
@@ -738,7 +713,6 @@ def test_cli_agent_bootstraps_fresh_home_and_opens_config(
     assert launched[0][1]["config_path"] == (fresh_home / "config.json").resolve(strict=False)
     assert launched[0][1]["initial_view"] == "config"
 
-    # 4. Second launch against the initialized home goes straight to chat (no forced config view).
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.cli.agent._interactive_terminal", lambda: True)
         mp.setattr("nanobot.cli.tui_launcher.launch_tui", fake_launch)
@@ -748,7 +722,6 @@ def test_cli_agent_bootstraps_fresh_home_and_opens_config(
     assert len(launched) == 2
     assert "initial_view" not in launched[1][1]
 
-    # 5. Explicit `--config <missing>` still fails cleanly without creating files.
     missing_cfg = tmp_path / "does-not-exist" / "config.json"
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.cli.agent._interactive_terminal", lambda: True)

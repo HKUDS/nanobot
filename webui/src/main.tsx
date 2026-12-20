@@ -10,10 +10,7 @@ import { prefetchInitialBootstrap } from "./lib/bootstrap-prefetch";
 import { installFocusModality } from "./lib/focus-modality";
 import { initializePairReturn } from "./lib/remote-pair-return";
 
-// `crypto.randomUUID` is only defined in secure contexts (HTTPS or localhost).
-// LAN access over plain HTTP leaves it undefined, which crashes components that
-// generate client-side message IDs. Shim a v4-ish fallback so call sites stay
-// uniform across secure and non-secure contexts.
+// Browsers expose crypto but not randomUUID on plain HTTP LAN origins, unlike localhost.
 if (typeof globalThis.crypto !== "undefined" && !("randomUUID" in globalThis.crypto)) {
   Object.defineProperty(globalThis.crypto, "randomUUID", {
     value: () =>
@@ -35,7 +32,6 @@ window.addEventListener("hashchange", initializePairReturn);
 
 async function renderWebui(container: HTMLElement) {
   prefetchInitialBootstrap();
-  // The critical skeleton paints immediately; React must wait for the full stylesheet.
   const styles = [...document.querySelectorAll<HTMLLinkElement>("link[data-app-stylesheet]")]
     .map((link) => new Promise<void>((resolve, reject) => {
       const ready = () => { link.media = "all"; resolve(); };
@@ -46,7 +42,6 @@ async function renderWebui(container: HTMLElement) {
       if (link.sheet) ready();
     }));
   await Promise.all([initializeI18n(), ...styles]);
-  /* StrictMode disabled: dev double-invokes state updaters; delta accumulation must stay pure — see useNanobotStream. */
   ReactDOM.createRoot(container).render(
     <LazyMotion features={loadMotionFeatures}>
       <MotionConfig reducedMotion="user">

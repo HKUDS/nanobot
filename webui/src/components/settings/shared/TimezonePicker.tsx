@@ -15,7 +15,6 @@ let windowedRows: typeof import("./WindowedTimezoneRows").WindowedTimezoneRows |
 function timezoneCatalog(request: TimezoneRequest) {
   let rows: ReturnType<typeof describeTimezones> | undefined;
   return {
-    // An immediate open, an offline worker chunk, or a restricted host still gets the full list.
     read: () => rows ??= describeTimezones(request),
     prepare() {
       if (rows || typeof Worker === "undefined") return;
@@ -46,7 +45,6 @@ export function TimezonePicker({ value, onChange, ...triggerProps }: {
   }), [i18n.language, supported, value]);
   useEffect(catalog.prepare, [catalog]);
   useEffect(() => {
-    // A blocked or cold optional chunk never delays a click: ordinary listbox rows still work.
     if (typeof ResizeObserver !== "undefined" && !windowedRows)
       void import("./WindowedTimezoneRows").then(module => { windowedRows = module.WindowedTimezoneRows; }, () => {});
   }, []);
@@ -79,14 +77,12 @@ function TimezoneChoices({ read, value, label, open, onSelect, onClose }: {
   const [query, setQuery] = useState("");
   const search = useSettledSearch(query);
   const input = useRef<HTMLInputElement>(null);
-  // Keep the visible choices stable through the popover's close animation.
   const [options] = useState(read);
   const needle = search.query.trim().toLocaleLowerCase(i18n.language);
   const filtered = useMemo(() => needle ? options.filter((row) => row.searchable.includes(needle)) : options, [needle, options]);
   const values = useMemo(() => filtered.map(({ zone }) => zone), [filtered]);
   const navigation = useComboboxNavigation({ open, values, selectedValue: value, onSelect, onClose });
   const list = useRef<HTMLDivElement>(null);
-  // Don't replace a list under the user's pointer if the enhancement arrives while it is open.
   const [Windowed] = useState(() => windowedRows);
   const mark = (text: string) => search.query ? <SearchMark text={text} query={search.query} /> : text;
   const renderRow: WindowedTimezoneRowsProps["children"] = (index, position) => {

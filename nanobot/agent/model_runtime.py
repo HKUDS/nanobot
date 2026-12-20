@@ -68,13 +68,6 @@ class _RecentOverride:
 
 
 class ModelRuntimeResolver:
-    """Own model selection and resolve it to immutable execution values.
-
-    The resolver is deliberately independent of ``AgentLoop``.  Command, SDK,
-    and tool admission layers can depend on this public service without reading
-    or mutating private loop state.
-    """
-
     def __init__(
         self,
         initial_runtime: LLMRuntime,
@@ -150,7 +143,6 @@ class ModelRuntimeResolver:
 
     @property
     def runtime(self) -> LLMRuntime:
-        """Return the current immutable default without refreshing configuration."""
         return self._runtime
 
     @property
@@ -166,21 +158,18 @@ class ModelRuntimeResolver:
         return self._runtime.model_preset
 
     def current(self, *, refresh: bool = False) -> LLMRuntime:
-        """Return the selected runtime, optionally refreshing the default source."""
         if refresh:
             self.refresh()
             self._refresh_provider_generation()
         return self._runtime
 
     def admit(self) -> LLMRuntime:
-        """Resolve the immutable runtime for the next turn admission."""
         if self._refresh_required:
             self.refresh()
         self._refresh_provider_generation()
         return self._runtime
 
     def invalidate(self) -> None:
-        """Refresh configured runtime state on the next admission."""
         self._refresh_required = True
         self._preset_catalog_refresh_required = True
         self._resolved_presets.clear()
@@ -197,12 +186,10 @@ class ModelRuntimeResolver:
         self,
         snapshot: ProviderSnapshot,
     ) -> LLMRuntime:
-        """Resolve a factory snapshot without changing the selected default."""
         self._providers.add(snapshot.provider)
         return runtime_from_provider_snapshot(snapshot)
 
     async def aclose(self) -> None:
-        """Close all admitted providers, including runtimes replaced by configuration reloads."""
         self._recent_override = None
         providers, self._providers = self._providers, set()
         results = await asyncio.gather(*(provider.aclose() for provider in providers), return_exceptions=True)
@@ -211,7 +198,6 @@ class ModelRuntimeResolver:
             raise BaseExceptionGroup("failed to close model providers", errors)
 
     def resolve_preset(self, name: str | None) -> LLMRuntime:
-        """Resolve a named preset without changing the selected default."""
         self._refresh_preset_catalog()
         normalized = preset_helpers.normalize_preset_name(name, self._model_presets)
         cached = self._resolved_presets.get(normalized)
@@ -228,15 +214,14 @@ class ModelRuntimeResolver:
         return runtime
 
     def select_preset(self, name: str | None) -> LLMRuntime:
-        """Select a named preset as the default for future turns."""
         runtime = self.resolve_preset(name)
         self._runtime = runtime
         self._tracks_provider_generation = False
         return runtime
 
-    def _refresh_provider_generation(self) -> LLMRuntime | None:
+    def _refresh_provider_generation(self) -> None:
         if not self._tracks_provider_generation:
-            return None
+            return
         runtime = self._runtime
         captured = LLMRuntime.capture(
             runtime.provider,
@@ -245,13 +230,10 @@ class ModelRuntimeResolver:
             model_preset=runtime.model_preset,
             snapshot_signature=runtime.snapshot_signature,
         )
-        if captured.generation == runtime.generation:
-            return None
-        self._runtime = replace(runtime, generation=captured.generation)
-        return self._runtime
+        if captured.generation != runtime.generation:
+            self._runtime = replace(runtime, generation=captured.generation)
 
     def refresh(self) -> LLMRuntime | None:
-        """Refresh configured defaults and return the replacement when changed."""
         self._recent_override = None
         if self._provider_snapshot_loader is None:
             self._refresh_required = False
@@ -295,7 +277,6 @@ class ModelRuntimeResolver:
         model_preset: str | None,
         config: Config | None = None,
     ) -> LLMRuntime | None:
-        """Resolve an SDK-style per-run override without mutating the default."""
         if model is not None and model_preset is not None:
             raise ValueError("model and model_preset are mutually exclusive")
         if model_preset is not None:
@@ -322,7 +303,6 @@ class ModelRuntimeResolver:
         if key is None:
             return self.resolve_snapshot(build_provider_snapshot(config, preset=preset))
         if self._recent_override is not None and self._recent_override.key == key:
-            # Equivalent wire settings can still contain an unsupported preset override.
             validate_provider_setup(config, preset=preset)
             return self._recent_override.borrow()
 
@@ -331,6 +311,5 @@ class ModelRuntimeResolver:
         key = _override_key((snapshot.signature, declarations))
         if key is None:
             return runtime
-        # Replacing lookup eligibility must not close providers still used by active turns.
         self._recent_override = _RecentOverride(key, runtime)
         return self._recent_override.borrow()

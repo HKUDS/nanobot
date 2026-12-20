@@ -42,7 +42,6 @@ HistoryScope = bool | Literal["replay"]
 
 
 def _copy_checkpoint_value(value: object) -> object:
-    """Copy the recovery tree without dispatching deepcopy for every message key and string."""
     if type(value) is str or value is None:
         return value
     if type(value) is dict:
@@ -59,7 +58,6 @@ def _copy_checkpoint(payload: Mapping[str, object]) -> dict[str, object]:
 @dataclass(slots=True)
 class _CachedSession:
     session: Session
-    # Oldest revision whose archived prefix is known to have survived every write since.
     prefix_since: int
 
     def matches(self, header: Session, *, revision_delta: int = 0) -> bool:
@@ -73,21 +71,10 @@ class EditError(ValueError):
 
 
 class SessionOperationQueueFullError(RuntimeError):
-    """The bounded session owner cannot admit another operation."""
+    pass
 
 
 class SessionState:
-    """Own session mutations and their storage boundary.
-
-    Operations load and change private state under the store transaction lock.
-    Only detached reads leave this boundary. Model calls, tool execution, and
-    event publication must happen outside these short operations.
-    One writer queues logical mutations; readers use separate worker connections.
-    Ordered operations retain key and barrier ordering; display snapshots can
-    read already committed metadata. Physical archive maintenance is opportunistic
-    and commits only if the store still finds the same eligible data.
-    """
-
     def __init__(
         self, store: SqliteSessionStore, *, capacity: int = _DEFAULT_CAPACITY,
         workers: int = _DEFAULT_WORKERS,
@@ -109,8 +96,6 @@ class SessionState:
         self._snapshots: OrderedDict[str, _CachedSession] = OrderedDict()
         self._transients: dict[str, Session] = {}
         self._policies: dict[str, SessionPolicy] = {}
-        # Process-local deletion tombstones reject late key-only mutations. An
-        # explicit create/get/reset/import starts a new generation and clears it.
         self._retired: set[str] = set()
         self._cache_lock = threading.RLock()
         self._capacity = capacity
@@ -128,14 +113,12 @@ class SessionState:
             thread_name_prefix="session-write",
         )
         self._closed = False
-        # Import completion is permanent; archive contents are never cached.
         self._archives_imported = False
         self._close_task: asyncio.Task[None] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
 
     @property
     def is_bound(self) -> bool:
-        """Whether runtime operations have claimed this state owner."""
         return self._loop is not None
 
     @property
@@ -213,7 +196,6 @@ class SessionState:
         if key is None and not barrier:
             predecessors = ()
         else:
-            # Committed-snapshot readers belong to the shutdown drain, not the ordering chain.
             if key is None:
                 ordered = list(self._key_tails.values())
             else:
@@ -251,7 +233,6 @@ class SessionState:
             self._pending.discard(task)
 
     async def aclose(self) -> None:
-        """Reject new operations and drain accepted work without swallowing caller cancellation."""
         self._bind_loop()
         self._closed = True
 
@@ -262,8 +243,6 @@ class SessionState:
             def shutdown() -> None:
                 self._worker.shutdown(wait=True)
                 self._writer.shutdown(wait=True)
-                # All SQL users have exited. Each owner closes only connections
-                # created by its own executor threads, never another owner's.
                 for connection in self._connections:
                     connection.close()
                 self._connections.clear()
@@ -272,9 +251,6 @@ class SessionState:
 
         if self._close_task is None:
             self._close_task = asyncio.create_task(close())
-        # A timeout may stop waiting for shutdown, but it must not cancel the
-        # drain itself. Unlike an admitted mutation, close has no commit result
-        # that must delay cancellation of its caller.
         await asyncio.shield(self._close_task)
 
     def _change(
@@ -286,8 +262,6 @@ class SessionState:
         baseline: Session | None = None,
         create_if_missing: bool = False,
     ) -> _T:
-        # Hold the cross-process lock across read/modify/write, not just the write.
-        # No live cache can expose uncommitted changes if validation or I/O fails.
         def commit() -> tuple[Session, _T, bool, int]:
             session = self._load(key, history=history, baseline=baseline)
             if session is None:
@@ -312,13 +286,11 @@ class SessionState:
         session, result, publish_history, message_start = self._store.run_write(commit)
         self._publish(session, history=publish_history, message_start=message_start)
         if isinstance(result, Session):
-            # Only import returns a session; it must not expose the committed records.
             return cast(_T, self._draft(result))
         return result
 
     @staticmethod
     def _working(session: Session) -> Session:
-        """Copy mutable headers and the list, sharing only owner-private message records."""
         return replace(session, _baseline=None, messages=list(session.messages),
                        metadata=deepcopy(session.metadata), provider_state=deepcopy(session.provider_state))
 
@@ -337,7 +309,6 @@ class SessionState:
                 entry = self._snapshots.get(key)
                 if entry is not None and not entry.matches(header):
                     entry = None
-                # Prefer the validated boundary, not a possibly corrupt header offset.
                 archived = entry.session.last_archived if entry else header.last_archived
                 offset = max(0, archived) if history == "replay" else 0
                 if baseline is not None:
@@ -375,7 +346,6 @@ class SessionState:
     def _copy_changed_messages(
         source: list[dict[str, Any]], owned: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        """Reuse this owner's unchanged records and detach replacements from the source."""
         return [owned[i] if i < len(owned) and message == owned[i] else deepcopy(message)
                 for i, message in enumerate(source)]
 
@@ -393,7 +363,6 @@ class SessionState:
         self, session: Session, *, history: bool = True, message_start: int | None = None,
         owned_header: bool = False,
     ) -> None:
-        """Publish owner-private records only after the enclosing transaction committed."""
         with self._cache_lock:
             cached = self._snapshots.get(session.key)
             if not history:
@@ -414,7 +383,6 @@ class SessionState:
             prefix_since = session.revision
             if cached is not None and cached.matches(session):
                 if cached.session.message_offset <= session.message_offset:
-                    # Runtime policy can change without a storage revision.
                     if cached.session.policy != session.policy:
                         cached.session = replace(cached.session, policy=session.policy)
                     self._snapshots.move_to_end(session.key)
@@ -434,18 +402,17 @@ class SessionState:
 
     @staticmethod
     def _draft(
-        session: Session, *, present: bool = True, previous: Session | None = None,
+        session: Session, *, previous: Session | None = None,
     ) -> Session:
         raw = replace(session, _baseline=None)
         if previous is None or previous.message_offset != raw.message_offset:
             draft = deepcopy(raw)
         else:
-            # Retain records already owned by this caller; copy only merged changes.
             messages = SessionState._copy_changed_messages(raw.messages, previous.messages)
             draft = replace(raw, messages=messages, metadata=deepcopy(raw.metadata),
                             provider_state=deepcopy(raw.provider_state))
         draft._baseline = raw  # pyright: ignore[reportPrivateUsage]
-        draft.persisted = present
+        draft.persisted = True
         return draft
 
     def _cached_view(self, key: str) -> Session | None:
@@ -460,17 +427,14 @@ class SessionState:
             return None
 
     def peek_metadata(self, key: str) -> dict[str, Any] | None:
-        """Return detached committed metadata without copying conversation history."""
         session = self._cached_view(key)
         return deepcopy(session.metadata) if session is not None else None
 
     def peek_identity(self, key: str) -> SessionIdentity | None:
-        """Read immutable identity and policy without copying history or checkpoints."""
         session = self._cached_view(key)
         return SessionIdentity(session.generation, session.policy) if session is not None else None
 
     def peek_header(self, key: str) -> Session | None:
-        """Read cached policy and metadata without detaching message history."""
         session = self._cached_view(key)
         return self._header(session) if session is not None else None
 
@@ -486,7 +450,6 @@ class SessionState:
     async def register_transient(
         self, key: str, *, disabled_tools: frozenset[str] = frozenset(),
     ) -> Session:
-        """Create an owner-held non-persistent session for a temporary conversation."""
         def register() -> Session:
             session = Session(key=key, policy=SessionPolicy(
                 persist=False, log_content=False, disabled_tools=disabled_tools,
@@ -501,15 +464,12 @@ class SessionState:
         return await self._execute(key, register, operation_name="register_transient")
 
     async def read(self, key: str) -> Session | None:
-        """Return a detached view of committed state; edits do not write through."""
         return await self._execute(key, lambda: self._read_view(key, True), operation_name="read", write=False)
 
     async def read_replay(self, key: str) -> Session | None:
-        """Return a detached turn draft covering only the replayable unarchived suffix."""
         return await self._execute(key, lambda: self._read_view(key, "replay"), operation_name="read_replay", write=False)
 
     async def read_header(self, key: str) -> Session | None:
-        """Read committed identity and metadata without creating a session."""
         return await self._execute(key, lambda: self._read_view(key, False), operation_name="read_header", write=False)
 
     def _view(self, session: Session, history: HistoryScope) -> Session:
@@ -523,15 +483,12 @@ class SessionState:
         return self._view(session, history) if session is not None else None
 
     async def get(self, key: str) -> Session:
-        """Read an existing conversation; create missing state on the writer."""
         return await self._get(key, history=True)
 
     async def get_replay(self, key: str) -> Session:
-        """Read the replayable unarchived suffix, or create missing state on the writer."""
         return await self._get(key, history="replay")
 
     async def get_header(self, key: str) -> Session:
-        """Read or create a header for controls, without issuing a turn draft."""
         return await self._get(key, history=False)
 
     async def _get(self, key: str, *, history: HistoryScope) -> Session:
@@ -567,7 +524,6 @@ class SessionState:
         content: str | None = None, policy: SessionPolicy,
         expected_parent_generation: str | None = None,
     ) -> Session:
-        """Establish a child and its parent before execution leaves the owner."""
         values = deepcopy(dict(metadata))
 
         def create() -> Session:
@@ -605,7 +561,6 @@ class SessionState:
         return await self._execute((parent_key, key), create, operation_name="create_child")
 
     async def is_private(self, key: str) -> bool:
-        """Return whether *key* currently refers to a non-public (background) session."""
         header = self.peek_header(key) or await self.read_header(key)
         return header is not None and not self._types.public_history(header.metadata)
 
@@ -623,7 +578,6 @@ class SessionState:
                 and current.messages[start:] == baseline.messages)
 
     def _merge_turn_history(self, current: Session, baseline: Session, draft: Session) -> bool:
-        """Merge transcript edits; return whether the draft can publish its model context."""
         if self._matches_turn_history(current, baseline):
             if draft.messages != baseline.messages:
                 current.messages = self._copy_changed_messages(draft.messages, current.messages)
@@ -633,7 +587,6 @@ class SessionState:
             if draft.messages[:boundary] != baseline.messages or current.messages[:boundary] != baseline.messages:
                 raise SessionConflictError("session history changed")
             current.messages = current.messages + deepcopy(draft.messages[boundary:])
-            # Neither model saw the joined transcript.
             current.invalidate_model_context()
         return False
 
@@ -688,7 +641,6 @@ class SessionState:
 
     async def _submit_draft(self, draft: Session) -> None:
         def commit() -> Session:
-            # The caller owns this draft and awaits settlement before using it again.
             def write() -> tuple[Session, int]:
                 current, message_start = self._apply_turn(draft)
                 self._commit(current, message_start=message_start)
@@ -708,7 +660,6 @@ class SessionState:
         expected_generation: str | None = None,
         create_if_missing: bool = False,
     ) -> tuple[_T, dict[str, Any]]:
-        """Run a synchronous metadata command inside one short transaction."""
         def commit() -> tuple[_T, dict[str, Any]]:
             def write() -> tuple[Session, _T, bool]:
                 session = self._load(key, history=False)
@@ -744,7 +695,6 @@ class SessionState:
         on_create: Mapping[str, Any] | None = None,
         remove: tuple[str, ...] = (),
     ) -> tuple[str, bool]:
-        """Open one generation and atomically validate and attach admission metadata."""
         values = deepcopy(dict(updates))
         initial = deepcopy(dict(on_create or {}))
         if _RESERVED_KEYS.intersection((*values, *initial, *remove)):
@@ -785,25 +735,20 @@ class SessionState:
         return await self._execute(key, open_session, operation_name="open_with_metadata")
 
     async def prepare_input(self, session: Session) -> None:
-        """Commit the prepared input and recovery baseline before external execution."""
         await self._submit_draft(session)
 
     async def finish_turn(self, session: Session) -> None:
-        """Commit the assembled transcript and clear its recovery checkpoint."""
         session.metadata.pop(_PENDING_KEY, None)
         session.metadata.pop(_CHECKPOINT_KEY, None)
         await self._submit_draft(session)
 
     async def restore_interruption(self, session: Session) -> None:
-        """Commit a recovery decision against the version it classified."""
         await self._submit_draft(session)
 
     def _checkpoint_matches_history(self, current: Session, baseline: Session) -> bool:
         if current.policy.persist:
             if current.revision == baseline.revision:
                 return True
-            # A revision can change for a title edit alone. Compare the same window
-            # as the draft, using the committed snapshot before going back to SQLite.
             cached = self._cached_view(current.key)
             if (cached is not None and cached.generation == current.generation
                     and cached.revision == current.revision and cached.message_offset <= baseline.message_offset):
@@ -813,15 +758,12 @@ class SessionState:
         return self._matches_turn_history(current, baseline)
 
     async def checkpoint_view(self, draft: Session, payload: Mapping[str, Any]) -> None:
-        """Store a turn's recovery boundary without publishing unrelated draft edits."""
         baseline = draft._baseline  # pyright: ignore[reportPrivateUsage]
         generation = baseline.generation if baseline is not None else None
         def commit() -> Session:
             request = _copy_checkpoint(payload)
 
             def write() -> Session:
-                # A checkpoint replaces the previous recovery record. Avoid reading and
-                # decoding it again when the owner's snapshot still matches SQLite.
                 cached = self._cached_view(draft.key)
                 if (
                     cached is not None and cached.policy.persist
@@ -834,7 +776,6 @@ class SessionState:
                     raise SessionConflictError("checkpoint requires accepted input")
                 if current.generation != generation:
                     raise SessionConflictError("checkpoint belongs to a replaced session")
-                # Only compaction advances the summary; tool and response phases retain it.
                 previous = current.metadata.get(_CHECKPOINT_KEY)
                 if isinstance(previous, dict) and "summary_checkpoint" in previous:
                     request.setdefault("summary_checkpoint", cast(dict[str, Any], previous)["summary_checkpoint"])
@@ -854,7 +795,6 @@ class SessionState:
             self._publish(current, history=not current.policy.persist, owned_header=True)
             return current
         committed = await self._execute(draft.key, commit)
-        # Only the checkpoint fields have committed; preserve other local changes.
         draft.metadata[_CHECKPOINT_KEY] = _copy_checkpoint(committed.metadata[_CHECKPOINT_KEY])
         if baseline is not None:
             metadata = {**baseline.metadata, _CHECKPOINT_KEY: committed.metadata[_CHECKPOINT_KEY]}
@@ -882,7 +822,6 @@ class SessionState:
         self, key: str, facts: Sequence[HistoryFact], *, expected_generation: str | None,
         skip_invalid: bool = False,
     ) -> list[str]:
-        """Serialize owned facts in the worker; None selects the current generation."""
         records = list(facts)
         return await self._execute(
             key,
@@ -899,7 +838,6 @@ class SessionState:
         *,
         expected_generation: str,
     ) -> None:
-        """Append a delivery only to the existing generation it belongs to."""
         if not expected_generation:
             raise ValueError("delivery requires a session generation")
         values = deepcopy(dict(extra))
@@ -933,9 +871,6 @@ class SessionState:
                         retired = key in self._retired
                     if retired or payload.require_existing_session or payload.session_generation is not None:
                         raise SessionConflictError("follow-up requires an existing session")
-                    # The inbox can accept a second input before the first turn
-                    # has loaded its session. Journal that input, but never revive
-                    # a deleted generation or a discarded Temporary Chat.
                     session = Session(key=key)
                 if payload.session_generation is not None and session.generation != payload.session_generation:
                     raise SessionConflictError("follow-up belongs to a replaced session")
@@ -979,7 +914,6 @@ class SessionState:
                 summary, insert_at=archive_end, last_active=source.updated_at,
             )
             if archive_end < source.total_message_count:
-                # Count the inserted marker but not messages that arrived during compaction.
                 session.metadata["_last_summary"]["captured_end"] = source.total_message_count + 1
             session.invalidate_model_context()
 
@@ -998,7 +932,6 @@ class SessionState:
         return await self._execute(key, read, write=False)
 
     async def has_unarchived_messages(self, key: str) -> bool:
-        """Check committed archive eligibility without returning a turn draft."""
         return await self._execute(
             key,
             lambda: self._store.has_unarchived_messages(key),
@@ -1010,9 +943,6 @@ class SessionState:
         self._bind_loop()
         if self._closed or self._pending:
             return skipped
-        # Compression can take longer than an ordinary session operation. Use
-        # short-lived store connections off the foreground executors; count it
-        # for shutdown, but never consume admission capacity or a key barrier.
         task = asyncio.create_task(asyncio.to_thread(operation))
         self._pending.add(task)
         try:
@@ -1021,11 +951,9 @@ class SessionState:
             self._pending.discard(task)
 
     async def archive_candidates(self, cutoff: str) -> list[str]:
-        """Discover cold work, or return an empty batch when the owner is busy."""
         return await self._try_archive_operation(lambda: self._store.archive_candidates(cutoff), skipped=[])
 
     async def compress_archived(self, key: str, cutoff: str) -> bool:
-        """Try one physical storage unit without queuing behind foreground work."""
         return await self._try_archive_operation(lambda: self._store.compress_archived(key, cutoff), skipped=False)
 
     async def archives_imported(self) -> bool:
@@ -1046,7 +974,6 @@ class SessionState:
         self, source: SqliteSessionStore, keys: Mapping[str, str], *,
         history_projection: Callable[[Session], list[HistoryFact]],
     ) -> int:
-        """Copy a staged snapshot into fresh generations, never replacing a live session."""
         def copy() -> int:
             archived = set(source.archived_keys())
             added = 0
@@ -1059,7 +986,6 @@ class SessionState:
                 current = self._store.read_version(old)
                 if current and current[0] == session.generation:
                     continue
-                # Do not inherit permissions, provider state, handles, or in-flight work.
                 title = session.metadata.get("title")
                 metadata: dict[str, Any] = {"title": title} if isinstance(title, str) else {}
                 if summary := session_summary_from_metadata(session.metadata, fallback_last_active=session.updated_at):
@@ -1101,14 +1027,12 @@ class SessionState:
         )
 
     async def recovery_candidates(self, key_prefix: str) -> list[tuple[str, bool]]:
-        """Take one ordered read snapshot before startup admits new work."""
         return await self._execute(
             None, lambda: self._store.recovery_candidates(key_prefix),
             operation_name="recovery_candidates", write=False,
         )
 
     async def list_session_activity(self) -> list[tuple[str, str]]:
-        """Discover idle candidates from committed activity; compaction rechecks the session."""
         return await self._execute(
             None, self._store.list_session_activity, operation_name="list_session_activity",
             write=False, barrier=False,
@@ -1133,12 +1057,6 @@ class SessionState:
         keys: Sequence[str] | None = None,
         key_patterns: Sequence[str] | None = None,
     ) -> _T:
-        """Read one committed display snapshot without waiting for active turns.
-
-        Admission and shutdown still belong to this owner. Unlike an ordered
-        mutation or session read, a sidebar snapshot may precede pending writes.
-        Project detached rows on the reader after its SQL transaction closes.
-        """
         context = copy_context()
 
         def read() -> _T:
@@ -1162,7 +1080,6 @@ class SessionState:
         listed: Callable[[dict[str, Any]], bool],
         cancelled: threading.Event,
     ) -> _T:
-        """Authorize and project selected catalog entries from the same committed snapshot."""
         def read() -> _T:
             rows = self._store.list_webui_metadata(keys=keys, key_patterns=key_patterns)
             allowed = {row['key'] for row in rows if listed(row['metadata'])}
@@ -1186,7 +1103,6 @@ class SessionState:
         key_patterns: Sequence[str],
         archived: bool | None = None,
     ) -> _T:
-        """Validate global handles and display rows from the same committed snapshot."""
         context = copy_context()
 
         def read() -> _T:
@@ -1198,7 +1114,6 @@ class SessionState:
         return await self._execute(None, read, operation_name="query_webui_catalog", write=False, barrier=False)
 
     async def rename_model_preset(self, old_name: str, new_name: str) -> int:
-        """Rename persisted preset references in one owner-serialized transaction."""
         if old_name == new_name:
             return 0
 
@@ -1212,7 +1127,6 @@ class SessionState:
         return await self._execute(None, rename, operation_name="rename_model_preset")
 
     async def ensure_session_handles(self) -> dict[str, str]:
-        """Allocate stable public handles through the runtime mutation owner."""
         from nanobot.session.session_handles import (
             SESSION_HANDLE_METADATA_KEY,
             allocate_session_handles,
@@ -1245,15 +1159,12 @@ class SessionState:
         async def ensure() -> dict[str, str]:
             names, updates = await self._run_operation(read, write=False)
             if updates:
-                # Another process may allocate or delete after our read snapshot.
-                # Recompute the full allocation under the cross-process write lock.
                 names = await self._run_operation(allocate, write=True)
             return names
 
         return await self._submit(None, ensure, operation_name="ensure_session_handles")
 
     async def prune_dream_sessions(self, *, keep: int = 10) -> int:
-        """Delete older Dream conversations in one transaction on the owner worker."""
         def prune() -> list[str]:
             def write() -> list[str]:
                 rows = [row for row in self._store.list_sessions() if is_dream_session(row["key"])]
@@ -1278,7 +1189,6 @@ class SessionState:
         return len(removed)
 
     def forget_transient(self, key: str) -> None:
-        """Drop process-local cache state; runtime disposal should use discard()."""
         with self._cache_lock:
             self._transients.pop(key, None)
             self._snapshots.pop(key, None)
@@ -1334,7 +1244,6 @@ class SessionState:
     async def replace_input(
         self, key: str, source_id: str, message: InboundMessage, locate: InputLocator | None,
     ) -> Session | None:
-        """Replace an anchored input, or return None for an exact retry. A busy lane may only retry."""
         from nanobot.session.recovery import PENDING_FOLLOWUP_ID_KEY, record_pending_followup
 
         receipt = {"turn_id": message.metadata[INBOUND_META_TURN_ID], "source_id": source_id, "text": message.content}
@@ -1444,7 +1353,6 @@ class SessionState:
         expected_generation: str | None = None,
         create_if_missing: bool = False,
     ) -> None:
-        """Commit metadata changes without granting access to the live transcript."""
         values = deepcopy(dict(updates))
         removed = tuple(remove)
         if _RESERVED_KEYS.intersection(values) or _RESERVED_KEYS.intersection(removed):
@@ -1470,7 +1378,6 @@ class SessionState:
         metadata: Mapping[str, Any] | None = None,
         require_empty: bool = False,
     ) -> Session:
-        """Validate and commit an import as one operation, or leave state unchanged."""
         records = deepcopy([dict(message) for message in messages])
         values = deepcopy(dict(metadata or {}))
         if _RESERVED_KEYS.intersection(values):
@@ -1500,7 +1407,6 @@ class SessionState:
         )
 
     async def reset(self, key: str) -> None:
-        """Clear the transcript and revoke any old turn in one commit."""
         def reset() -> None:
             def write() -> Session:
                 old = self._load(key, history=False)

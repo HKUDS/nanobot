@@ -205,7 +205,7 @@ function Shell({
   onNativeEngineRestart: () => Promise<string>;
 }) {
   const { t, i18n } = useTranslation();
-  const showToast = useToast()!; // App always renders Shell inside ToastProvider.
+  const showToast = useToast()!;
   const remoteConnections = useRemoteConnections();
   const versionCheck = useVersionCheck();
   const updateFlow = useUpdateFlow();
@@ -260,7 +260,7 @@ function Shell({
   const [topBarThreadActionsHost, setTopBarThreadActionsHost] = useState<HTMLDivElement | null>(null);
   const [topBarGoalHost, setTopBarGoalHost] = useState<HTMLDivElement | null>(null);
   const [overviewScope, setOverviewScope] = useState<OverviewScope>("all");
-  const [overviewScrollTopSignal, setOverviewScrollTopSignal] = useState(0);
+  const [overviewRequest, setOverviewRequest] = useState({ id: 0, expand: false });
   const sessionProjectsRef = useRef<readonly ProjectWorkspaceGroup[]>([]);
   const mobileWorkbench = useMediaQuery("(max-width: 767px)");
   const lastActivePaneByTabRef = useRef(new Map<string, string>());
@@ -283,7 +283,6 @@ function Shell({
   const { skills, loading: skillsLoading, error: skillsError } = useSkills(getToken);
   const [workspaceOverrides, setWorkspaceOverrides] =
     useState<Record<string, WorkspaceScopePayload>>({});
-  // Pending selections are presentation only, never used to build a send or file request.
   const [scopeEdits, setScopeEdits] = useState<Record<string, { pending?: WorkspaceScopePayload; error?: string }>>({});
   const requestWorkspaceScope = useCallback((chatId: string, next: WorkspaceScopePayload) => {
     if (client.status !== "open") {
@@ -391,7 +390,6 @@ function Shell({
   const [openingHistoryKey, setOpeningHistoryKey] = useState(() =>
     chatVisible && !remoteConnections?.embeddedManagement && !initialRouteRef.current?.temporary
       && !activeSession && activeKey?.startsWith("websocket:") ? activeKey : null);
-  // A cold deep link can turn out to be a secondary pane. Keep its React identity even after tab discovery.
   const openingPaneKey = useRef(openingHistoryKey).current;
   if (openingHistoryKey && (activeKey !== openingHistoryKey || !chatVisible)) setOpeningHistoryKey(null);
   const sessionsByKey = useMemo(() => new Map(topicSessions.map(session => [session.key, session])), [topicSessions]);
@@ -459,7 +457,6 @@ function Shell({
 
   useEffect(() => {
     if (!sessionsLoaded || sidebarStateLoading) return;
-    // Keep fetching the archived row until the server also sees the open chat as restored.
     const archived = new Set(serverArchivedKeys);
     const validKeys = new Set(sessions.map((session) => session.key));
     const active = (key: string) => validKeys.has(key) && !archived.has(key);
@@ -472,7 +469,6 @@ function Shell({
   useEffect(() => {
     if (!catalogLoaded || sidebarStateLoading) return;
     if (Object.values(workbenchState.tabs).every(tab => tab.paneKeys.every(key => nativeSessionKeys.has(key)))) return;
-    // Other windows' unsent panes are not in the session list. Confirm before pruning shared layout.
     let cancelled = false;
     void fetchWorkbenchKeys(getToken()).then(keys => {
       if (cancelled) return;
@@ -501,8 +497,7 @@ function Shell({
       return;
     }
     if (topicSessions.some((session) => session.key === activeKey)) return;
-    // WebKit can commit the route before useSessions' optimistic insert.
-    // Keep that just-created destination valid until the session list catches up.
+    // WebKit can commit the new chat route before useSessions' optimistic insert.
     if (pendingCreatedKey === activeKey || !catalogLoaded) return;
     navigate(
       currentRoute.view === "chat"
@@ -656,7 +651,7 @@ function Shell({
     }) : null);
     setWorkspaceError(null);
     setSessionSearchOpen(false);
-    setOverviewScrollTopSignal((count) => count + 1);
+    setOverviewRequest(({ id }) => ({ id: id + 1, expand: false }));
     navigate(defaultShellRoute(), { focusComposer: true });
   }, [navigate, workspaces?.default_scope.access_mode]);
 
@@ -673,13 +668,11 @@ function Shell({
     const key = "new:chat";
     const draft = draftStore.get(key, true);
     draftStore.discard(key);
-    // Overview shares the unified Hero composer; reset its mounted instance after discarding the draft.
     setBlankRestoreRevision((revision) => revision + 1);
     setDraftWorkspaceScope(null);
     navigate(overviewShellRoute(null), { animate: false });
     const undo = () => {
       if (draftStore.get(key, true)) {
-        // Leave the newer start page alone; the dismissed draft gets its own topic.
         void createChat(activeWorkspaceScope).then((chatId) => {
           if (draft) draftStore.set(`websocket:${chatId}`, draft, true);
           showToast({ tone: "success", message: t("toast.unarchivedSingle") });
@@ -690,7 +683,6 @@ function Shell({
         return;
       }
       if (draft) draftStore.set(key, draft, true);
-      // The start page may already be mounted with an empty composer.
       setBlankRestoreRevision((revision) => revision + 1);
       setTemporaryChatEnabled(false);
       setDraftWorkspaceScope(activeWorkspaceScope);
@@ -785,15 +777,14 @@ function Shell({
     setSessionSearchOpen(false);
     setTemporaryChatEnabled(false);
     if (scope !== undefined) handleOverviewScopeChange(scope);
-    if (view === "overview" || (view === "chat" && activeKey === null)) {
-      setOverviewScrollTopSignal((count) => count + 1);
-    }
+    const expand = Boolean(draftStore.get("new:chat", true)?.text.trim());
+    setOverviewRequest(({ id }) => ({ id: id + 1, expand }));
     if ((scope === undefined || scope === "all") && !sidebarStateLoading && sessionsError === null && topicSessions.length === 0 && temporarySessionList.length === 0) {
       navigate({ view: "chat", activeKey: null, settingsSection: "overview" });
       return;
     }
     navigate(overviewShellRoute(null));
-  }, [activeKey, handleOverviewScopeChange, navigate, sessionsError, sidebarStateLoading, temporarySessionList.length, topicSessions.length, view]);
+  }, [draftStore, handleOverviewScopeChange, navigate, sessionsError, sidebarStateLoading, temporarySessionList.length, topicSessions.length]);
 
   const onOpenSessionSearch = useCallback(() => {
     setSessionSearchOpen(true);
@@ -823,7 +814,6 @@ function Shell({
       const target = workbenchTabForPane(origin.workbenchState, activeKey);
       if (!origin.sessionsByKey.has(activeKey) || origin.archivedPaneKeys.has(activeKey)
         || target.tabKey !== tabKey || target.tab.paneKeys.length >= MAX_WORKBENCH_PANES) return;
-      // A late success still belongs to the original group, not the current view.
       updateWorkbenchState((current) => addWorkbenchPane(current, activeKey, paneKey));
       if (visit !== creationNavigation.current) return;
       pendingCreatedSessionKeyRef.current = paneKey;
@@ -946,7 +936,6 @@ function Shell({
   }, [client, onModelNameChange]);
 
   useEffect(() => {
-    // A run can start and finish between paints. Track unread edges, not renders.
     const clearUpdate = (chatId: string) => setUpdatedChatIds((current) => {
       if (!current.has(chatId)) return current;
       const next = new Set(current);
@@ -1131,8 +1120,6 @@ function Shell({
       : t("app.documentTitle.base");
   }, [localActive, activeSession, headerTitle, i18n.resolvedLanguage, t, view]);
 
-  // List and preference events can arrive separately in another window.
-  // A stale pin must never promote an archived pane, including in mixed tabs.
   const visiblePins = useMemo(() => archivePins.filter((key) => !archivedPaneKeys.has(key)),
     [archivedPaneKeys, archivePins]);
 
@@ -1429,15 +1416,16 @@ function Shell({
                               onOpenSubagentChat={temporaryChatActive ? undefined : onOpenSubagentChat}
                               onSelectSession={onSelectChat}
                               skills={skills}
-                              heroScrollToTopSignal={overviewScrollTopSignal}
+                              heroScrollToTopSignal={overviewRequest.id}
                               heroBelowComposer={workspaceSurfaceVisible && !chatActiveKey && showHeroOverview ? (
                                 <div
-                                  className={sessionsEmptyOnError ? "hidden" : "w-full"}
+                                  className={sessionsEmptyOnError ? "hidden" : "h-full w-full"}
                                   aria-hidden={sessionsEmptyOnError || undefined}
                                   {...(sessionsEmptyOnError ? { inert: "" } : {})}
                                 >
                                   <Suspense fallback={<StartupShell embedded surface="overview" />}>
                                     <MissionControlView
+                                      request={overviewRequest}
                                       refreshAutomationCounts={refreshAutomationCounts}
                                       intelligence={sessionIntelligence}
                                       temporarySessions={sidebarStateLoading ? [] : temporarySessionList}

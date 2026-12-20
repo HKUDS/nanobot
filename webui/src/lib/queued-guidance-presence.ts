@@ -1,7 +1,6 @@
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { composerStoragePrefix } from "./composer-draft";
 
-/** One authenticated shell owns both waiting messages and their sidebar badges. */
 export class QueuedGuidance {
   private readonly prefix: string;
   private readonly subscribers = new Set<() => void>();
@@ -21,7 +20,6 @@ export class QueuedGuidance {
   private storedAndTemporaryIds(): Set<string> {
     const ids = new Set(this.temporary);
     try {
-      // A queue owns a key only while nonempty. Never load attachment payloads into the shell.
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
         if (key?.startsWith(this.prefix)) ids.add(key.slice(this.prefix.length));

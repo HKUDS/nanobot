@@ -157,7 +157,8 @@ test("triggered replies keep the ordinary reply column with and without side act
   expect(copy.right).toBeLessThanOrEqual(source.left);
   expect(source.right).toBeLessThanOrEqual(fork.left);
   expect(fork.top).toBeCloseTo(copy.top, 0);
-  await buttons.nth(1).focus();
+  await buttons.nth(0).press("Tab");
+  await expect(buttons.nth(1)).toBeFocused();
   await expect(page.getByRole("tooltip")).toHaveText("This reply switched to a fallback model, answered by Release fallback model.");
   const rail = (await side.boundingBox())!;
   expect(rail.x).toBeGreaterThanOrEqual((await pane.boundingBox())!.x);
@@ -173,7 +174,8 @@ test("triggered replies keep the ordinary reply column with and without side act
   const indicatorBox = (await indicator.boundingBox())!;
   expect(Math.abs((indicatorBox.y + indicatorBox.height / 2) - (timeBox.y + timeBox.height / 2))).toBeLessThan(1.5);
   expect(indicatorBox.x + indicatorBox.width).toBeLessThanOrEqual(rail.x + rail.width + 0.5);
-  await indicator.focus();
+  await side.getByRole("time").press("Tab");
+  await expect(indicator).toBeFocused();
   await expect(page.getByRole("tooltip")).toHaveText("Release monitor");
 
   await page.goto("/browser/fixture.html?case=session-messages&automationKind=cron");
@@ -183,7 +185,8 @@ test("triggered replies keep the ordinary reply column with and without side act
   await expect(indicator).toHaveAccessibleName("Release monitor");
   await expect(indicator).toHaveText("");
   await expect(indicator.locator('svg[data-icon="scheduled-automation"]')).toBeVisible();
-  await indicator.focus();
+  await side.getByRole("time").press("Tab");
+  await expect(indicator).toBeFocused();
   await expect(page.getByRole("tooltip")).toHaveText("Release monitor");
 });
 

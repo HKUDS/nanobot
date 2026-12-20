@@ -66,8 +66,6 @@ IMPORT_RULES = (
         "update-restart-adapter",
         ("nanobot.update_restart",),
         (*_ADAPTERS, "nanobot.agent", "nanobot.session"),
-        # This protected-startup entry composes the existing CLI, not a second
-        # agent runtime. Keep its frozen worker entry and launch semantics stable.
         allowed_targets=("nanobot.gateway.runtime", "nanobot.cli.gateway_runtime._run_gateway",
                          "nanobot.cli.entry.configure_windows_console",
                          "nanobot.cli.process_identity.set_cli_process_identity",
@@ -236,8 +234,6 @@ def _literal_string(node: ast.expr | None) -> str | None:
 
 
 class ImportCollector(ast.NodeVisitor):
-    """Resolve static imports and literal dynamic imports without loading modules."""
-
     def __init__(self, tree: ast.Module, module: str, *, is_package: bool = False) -> None:
         self.package = module if is_package else module.rpartition(".")[0]
         self.edges: list[ImportEdge] = []

@@ -9,7 +9,7 @@ from nanobot.triggers.local_session_turns import local_trigger
 
 
 class AutomationTurnError(RuntimeError):
-    """Raised when an automation turn reaches the agent and finishes with an error."""
+    pass
 
 
 @dataclass
@@ -26,8 +26,6 @@ def _delivery_id(msg: InboundMessage) -> str | None:
 
 
 class AutomationTurnCoordinator:
-    """Track local triggers waiting for a reply in their bound session."""
-
     def __init__(self, *, enqueue: Callable[[InboundMessage], Awaitable[None]]) -> None:
         self._enqueue = enqueue
         self._pending: dict[str, _PendingTurn] = {}
@@ -83,12 +81,10 @@ class AutomationTurnCoordinator:
     def pending_automations_for_session(
         self, session_key: str, deferred: Iterable[InboundMessage],
     ) -> set[tuple[str, str]]:
-        # The listing may run off the event-loop thread while submissions change.
         definitions = {
             ("local_trigger", pending.trigger_id) for pending in self._pending.copy().values()
             if pending.session_key == session_key and pending.trigger_id
         }
-        # The session inbox also accepts trigger messages published directly to the bus.
         for msg in deferred:
             trigger = local_trigger(msg.metadata)
             trigger_id = trigger.get("trigger_id") if trigger else None

@@ -7,7 +7,6 @@ test("IME confirmation Enter commits to the draft; the next Enter sends", async 
   await draft.dispatchEvent("compositionstart");
   await page.keyboard.insertText("asdasd");
   await draft.dispatchEvent("compositionend", { data: "asdasd" });
-  // WebKit can deliver the IME's Enter after compositionend, with only keyCode 229 left.
   const allowed = await draft.evaluate(el => el.dispatchEvent(new KeyboardEvent("keydown", {
     key: "Enter", code: "Enter", keyCode: 229, isComposing: false, bubbles: true, cancelable: true,
   })));
@@ -58,7 +57,6 @@ test("missing model setup keeps draft, animates setup feedback across motion mod
       const form = page.locator("form");
       const bounds = await form.evaluate(el => el.getBoundingClientRect().toJSON());
       const baselineBorder = await pill.evaluate(el => getComputedStyle(el).borderTopColor);
-      // Sample the rendered keyframes without racing the browser's animation clock.
       await page.addStyleTag({ content: "[data-needs-setup] { animation-play-state: paused !important; }" });
       await draft.press("Enter");
       const frames = await pill.evaluate(el => {
@@ -95,7 +93,6 @@ test("missing model setup keeps draft, animates setup feedback across motion mod
       await expect(voice).toBeVisible();
       await page.evaluate(async () => { await document.fonts.ready; });
       await voice.hover();
-      // Compact controls can be visible before the footer's padding finishes transitioning.
       await expect(composer).toHaveAttribute("data-compact-controls", "true");
       const footer = composer.locator(".thread-composer-footer");
       await expect.poll(() => footer.evaluate((element) => element.getAnimations().some((animation) =>
@@ -132,7 +129,6 @@ test("composer edge presses and action crossfades preserve alignment across widt
             const bounds = (await action.boundingBox())!;
             await page.mouse.move(bounds.x + bounds.width - 0.5, bounds.y + bounds.height / 2);
             await page.mouse.down();
-            // Let the press animation settle before releasing at the same edge point.
             await page.waitForTimeout(200);
             await page.mouse.up();
             await expect(page.getByLabel("Execution status")).toHaveText(status);
@@ -165,7 +161,6 @@ test("composer edge presses and action crossfades preserve alignment across widt
           const send = action.locator('[data-action-icon="send"]');
           await expect(send).toHaveCSS("opacity", "0");
           const capture = await send.evaluateHandle((icon) => {
-            // Sample the real transition at activation, before a test round trip can outlast it.
             const sample = { opacity: 0 };
             const observer = new MutationObserver(() => {
               if (!icon.hasAttribute("data-active")) return;

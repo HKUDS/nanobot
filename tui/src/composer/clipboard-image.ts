@@ -30,7 +30,6 @@ function readFailure(status: string): Error {
   return new Error("Clipboard image paste is unavailable")
 }
 
-/** Lazily owns OpenTUI's native host clipboard so ordinary TUI startup does no clipboard work. */
 export function createClipboardImageReader(
   createClipboard: ClipboardFactory = () => createHostClipboard({ maxReadBytes: MAX_IMAGE_BYTES }),
 ): ClipboardImageReader {

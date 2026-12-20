@@ -398,8 +398,6 @@ describe("ThreadViewport", () => {
       expect(screen.getByRole("button", { name: /Collapse activity/ })).toBeInTheDocument();
     }
 
-    // Expanding an activity disclosure must keep the disclosure anchored instead of
-    // letting a stale history anchor below it yank scrollTop once height crosses clientHeight.
     resetViewportScenario();
     {
       const resizeObserver = stubResizeObserver();
@@ -433,9 +431,6 @@ describe("ThreadViewport", () => {
         if (this === answerUnit) return DOMRect.fromRect({ y: 150 + expandedHeight - scroller.scrollTop, width: 800, height: 500 });
         return originalRect.call(this);
       });
-      // Even when hit-testing previously anchored on the answer below the disclosure,
-      // toggling the disclosure re-anchors to the disclosure's own unit so expanding it
-      // downward never yanks scrollTop.
       const hitTest = stubElementsFromPoint(() => [answerUnit]);
       try {
         act(() => dispatchUserScroll(scroller));
@@ -764,7 +759,6 @@ describe("ThreadViewport", () => {
         clock.frame(0);
         expect(scroller.scrollTop).toBe(1_372);
 
-        // Reflow above the prompt changes its document position, not its reading position.
         mockScrollGeometry(scroller, 3_220, 400, scroller.scrollTop);
         mockPromptPosition(scroller, prompt, 2_092);
         notifyResize();
@@ -846,7 +840,6 @@ describe("ThreadViewport", () => {
         scroller.scrollTop = 1_100;
         fireEvent.scroll(scroller);
       });
-      // A partial return must not let later layout clamping resume follow.
       act(() => {
         Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 1_500 });
         scroller.scrollTop = 900;
@@ -947,7 +940,6 @@ describe("ThreadViewport", () => {
         fireEvent.wheel(scroller, { deltaY: -20 });
         expect(screen.getByRole("button", { name: "Scroll to bottom" })).toBeInTheDocument();
 
-        // Scrolling back to contentEndTop resumes auto-follow even when promptSpace extends scrollHeight.
         const observeScroll = vi.spyOn(ThreadMotionCoordinator.prototype, "observeScroll");
         const bottomMarker = scroller.querySelector<HTMLElement>(".thread-message-end-gap")!.nextElementSibling as HTMLElement;
         Object.defineProperties(scroller, {
@@ -1260,7 +1252,6 @@ describe("ThreadViewport", () => {
         });
         expect(hitTest.mock).toHaveBeenCalled();
 
-        // Deferred content grows above the existing row wrapper.
         anchorDocumentTop += 180;
         scrollHeight += 180;
         const content = screen.getByTestId("thread-message-region").firstElementChild;
@@ -1275,7 +1266,6 @@ describe("ThreadViewport", () => {
         expect(scroller.scrollTop).toBe(260);
         expect(anchor.getBoundingClientRect().top).toBe(120);
 
-        // ResizeObserver may arrive before the next native scroll event.
         scroller.scrollTop = 240;
         anchorDocumentTop += 60;
         scrollHeight += 60;
@@ -1336,7 +1326,6 @@ describe("ThreadViewport", () => {
           activity("history-4", replayedSequence ? 14 : 4),
           answer("history-5", "tail two", replayedSequence ? 15 : 5),
         ]} />);
-        // Without a matching source, do not jump to the earlier answer which reused its old id.
         expect(scroller.scrollTop).toBe(identity === "missing" ? 80 : 260);
         expect(screen.getByText("tail one").closest<HTMLElement>("[data-thread-display-unit]")!
           .getBoundingClientRect().top).toBe(identity === "missing" ? 300 : 120);
@@ -1750,7 +1739,6 @@ describe("ThreadViewport", () => {
       fireEvent.wheel(scroller, { deltaY: 120 });
       expect(cancel).not.toHaveBeenCalled();
 
-      // Aligns prompt jumps with scrollPaddingTop independently of message layout
       const marker = screen.getByRole("button", { name: "Jump to message: message 1" });
       scroller.style.scrollPaddingTop = "16px";
       fireEvent.click(marker);
@@ -1977,7 +1965,6 @@ describe("ThreadViewport", () => {
           fireEvent.touchEnd(scroller);
         }
       };
-      // A large input can cross the entire prefetch range in one native scroll.
       forward();
       expect(newer).not.toHaveBeenCalled();
       act(() => {
@@ -1986,14 +1973,12 @@ describe("ThreadViewport", () => {
       });
       expect(newer).toHaveBeenCalledOnce();
 
-      // Appending a page must preserve the reader's position, not follow its tail.
       mockScrollGeometry(scroller, 2800, 500, 1500);
       view.rerender(<ThreadViewport messages={messages} isStreaming={false} composer={<div />}
         navigation={{ ...navigation, window: { ...navigation.window!, messages: makePromptExchangeMessages(10) } }} />);
       await flushAnimationFrame();
       expect(scroller.scrollTop).toBe(1500);
 
-      // At the existing page boundary, forward input cannot produce a scroll event.
       mockScrollGeometry(scroller, 2800, 500, 2300);
       forward();
       expect(newer).toHaveBeenCalledTimes(2);
@@ -2155,7 +2140,6 @@ describe("ThreadViewport", () => {
         expect(scroller.scrollTop).toBe(1_500);
 
         const notifyResize = () => resizeObserver.notify(scroller);
-        // Output arrives before the grid has a usable scrollport height.
         mockScrollGeometry(scroller, 2_600, 900, scroller.scrollTop);
         rerender(viewport([...running.slice(0, -1), { ...answer, content: "more output" }], "running"));
         notifyResize();
@@ -2546,11 +2530,9 @@ describe("ThreadViewport", () => {
 
     fireEvent.keyDown(ticks[0], { key: "End" });
     expect(rail.scrollTop).toBeGreaterThan(0);
-    // Programmatic scroll caused by keyboard navigation keeps the preview open.
     fireEvent.scroll(rail);
     expect(screen.getByTestId("prompt-rail-preview")).toBeInTheDocument();
 
-    // A subsequent manual scroll clears the preview.
     rail.scrollTop = 0;
     fireEvent.scroll(rail);
     await waitFor(() => expect(screen.queryByTestId("prompt-rail-preview")).not.toBeInTheDocument());
@@ -2603,7 +2585,6 @@ describe("ThreadViewport", () => {
         });
       };
 
-      // Seed initial layout + PromptRail anchor positions.
       notifyContentResize(800, 2400);
       await flushAnimationFrame();
 
@@ -2616,7 +2597,6 @@ describe("ThreadViewport", () => {
       querySpy.mockClear();
       lastRowRectSpy.mockClear();
 
-      // Emit 12 streaming tail chunks + pure vertical content growth below the last prompt.
       for (let step = 1; step <= 12; step += 1) {
         lastRowRectSpy.mockClear();
         rerender(
@@ -2630,7 +2610,6 @@ describe("ThreadViewport", () => {
             composer={<div />}
           />,
         );
-        // Zero synchronous getBoundingClientRect calls on streaming delta commit.
         expect(lastRowRectSpy).not.toHaveBeenCalled();
 
         notifyContentResize(800, 2400 + step * 40);
@@ -2640,13 +2619,11 @@ describe("ThreadViewport", () => {
       const promptRailQueries = querySpy.mock.calls.filter(([selector]) => selector === "[data-user-prompt-id]");
       expect(promptRailQueries).toHaveLength(0);
 
-      // Upstream height change (e.g. expanding an older folded message) shifts the last prompt -> re-measures!
       promptTops[promptTops.length - 1] += 180;
       notifyContentResize(800, 3100);
       await flushAnimationFrame();
       expect(querySpy.mock.calls.filter(([selector]) => selector === "[data-user-prompt-id]").length).toBeGreaterThanOrEqual(1);
 
-      // Width resize also refreshes all PromptRail anchors.
       querySpy.mockClear();
       notifyContentResize(640, 3400);
       await flushAnimationFrame();
@@ -2700,13 +2677,11 @@ describe("ThreadViewport", () => {
         });
       };
 
-      // Seed initial settled tail via follow-latest (camera owns the jump to 800).
       notifyContentResize();
       await flushAnimationFrame();
       expect(scroller.scrollTop).toBe(800);
       expect(screen.queryByRole("button", { name: "Scroll to bottom" })).not.toBeInTheDocument();
 
-      // Observed content growth while in follow-latest mode jumps to 1200 BEFORE visibility check.
       readScrollTops.length = 0;
       scrollHeight = 1800;
       notifyContentResize();
@@ -2715,8 +2690,6 @@ describe("ThreadViewport", () => {
       expect(readScrollTops).toContain(1200);
       expect(screen.queryByRole("button", { name: "Scroll to bottom" })).not.toBeInTheDocument();
 
-      // rAF-scheduled follow-latest jump (via invalidateGeometry on composer change, without RO)
-      // also checks visibility strictly post-jump without flashing Scroll to bottom.
       readScrollTops.length = 0;
       scrollHeight = 2200;
       rerender(

@@ -4,8 +4,7 @@ import { attachLiquidGlass } from "@/lib/liquid-glass";
 type OverlayKind = "dialog" | "overlay" | "popup";
 const surfaces = new Map<HTMLElement, OverlayKind>();
 
-// Track the content node's presence, not the owner's open prop: Radix can keep
-// closed content mounted through its exit animation.
+// Radix can keep closed content mounted through its exit animation.
 export function useOverlaySurfaceRef<T extends HTMLElement>(
   kind: OverlayKind,
   forwardedRef?: ForwardedRef<T>,

@@ -19,8 +19,6 @@ from nanobot.utils.progress_events import (
 
 
 class AgentProgressHook(AgentHook):
-    """Translate runner lifecycle events into user-visible progress signals."""
-
     def __init__(
         self,
         events: EventSink = NO_EVENTS,
@@ -61,10 +59,7 @@ class AgentProgressHook(AgentHook):
             context.streamed_reasoning = True
 
         if incremental:
-            # Answer text has started; close the reasoning segment so the UI can
-            # lock the bubble before the answer renders below it.
             await self.emit_reasoning_end()
-            # Hold only a possible echo; release the full prefix as soon as it differs.
             if not self._published_chars and any(text.startswith(new_clean) for text in context.sent_texts):
                 return
             self._published_chars = len(new_clean)
@@ -147,13 +142,11 @@ class AgentProgressHook(AgentHook):
             logger.info("Tool call: {}({})", tc.name, args_str)
 
     async def emit_reasoning(self, reasoning_content: str | None) -> None:
-        """Publish a reasoning chunk; channel plugins decide whether to render."""
         if self._publish and reasoning_content:
             self._reasoning_open = True
             await self._publish(ProgressEvent(content=reasoning_content, reasoning_delta=True))
 
     async def emit_reasoning_end(self) -> None:
-        """Close the current reasoning stream segment, if any was open."""
         if self._reasoning_open and self._publish:
             self._reasoning_open = False
             await self._publish(ProgressEvent(reasoning_end=True))

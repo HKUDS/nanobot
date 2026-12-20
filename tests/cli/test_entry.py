@@ -11,7 +11,6 @@ from nanobot.installation_lock import InstallationBusyError, installation_access
 
 
 def test_cli_routing_and_tui_candidate_classification() -> None:
-    # Root command routes to agent without copying agent options.
     assert _agent_invocation_args([]) == []
     assert _agent_invocation_args(["agent", "--theme", "dark"]) == ["--theme", "dark"]
     assert _agent_invocation_args(["--workspace", "./project"]) == [
@@ -20,7 +19,6 @@ def test_cli_routing_and_tui_candidate_classification() -> None:
     ]
     assert _agent_invocation_args(["-mhello"]) == ["-mhello"]
 
-    # Root metadata flags and subcommands stay on the root CLI.
     for args in (
         ["--help"],
         ["--version"],
@@ -32,7 +30,6 @@ def test_cli_routing_and_tui_candidate_classification() -> None:
     ):
         assert _agent_invocation_args(args) is None, args
 
-    # Native TUI candidates use the lightweight entrypoint; classic / one-shot / non-agent do not.
     for args in (
         ["agent"],
         ["agent", "--session", "websocket:chat"],
@@ -52,7 +49,6 @@ def test_cli_routing_and_tui_candidate_classification() -> None:
 def test_entry_main_dispatches_root_alias_and_desktop_target(monkeypatch) -> None:
     from nanobot.cli import desktop_target
 
-    # Root alias dispatches the shared agent command with normalized process identity.
     calls: dict[str, object] = {}
     with monkeypatch.context() as mp:
         mp.setattr(entry.sys, "argv", ["nanobot", "-m", "hello"])
@@ -75,7 +71,6 @@ def test_entry_main_dispatches_root_alias_and_desktop_target(monkeypatch) -> Non
         "prog_name": "nanobot",
     }
 
-    # Desktop-handled bare invocation exits without starting the Python agent.
     with monkeypatch.context() as mp:
         mp.setattr(entry.sys, "argv", ["nanobot"])
         mp.setattr(entry, "set_cli_process_identity", lambda _args: None)
@@ -90,7 +85,6 @@ def test_entry_main_dispatches_root_alias_and_desktop_target(monkeypatch) -> Non
 
 
 def test_cli_subprocess_completion_and_lazy_gateway_imports(tmp_path: Path) -> None:
-    # 1) Root shell completion exposes root subcommands.
     env = os.environ.copy()
     env.update(
         {
@@ -117,7 +111,6 @@ def test_cli_subprocess_completion_and_lazy_gateway_imports(tmp_path: Path) -> N
     assert {"agent", "gateway", "webui"} <= set(completion.stdout.splitlines())
     assert "not supported" not in completion.stderr
 
-    # 2) Foreground gateway checks config without importing interactive prompt_toolkit.
     config = tmp_path / "config.json"
     config.write_text("{", encoding="utf-8")
     gateway_script = """\
@@ -138,7 +131,6 @@ assert 'prompt_toolkit' not in sys.modules
     )
     assert gateway_result.returncode == 0, gateway_result.stderr
 
-    # 3) Version and gateway status answer without loading the agent runtime or HTTP clients.
     inspect_script = """\
 import sys
 from typer.testing import CliRunner
@@ -163,7 +155,6 @@ assert not heavy & set(sys.modules), sorted(heavy & set(sys.modules))
 
 
 def test_installation_update_lock_and_recovery_gating(tmp_path, monkeypatch, capsys) -> None:
-    # 1) Regular commands refuse dispatch during an active update.
     refuse_dir = tmp_path / "refuse"
     refuse_dir.mkdir()
     capsys.readouterr()
@@ -178,7 +169,6 @@ def test_installation_update_lock_and_recovery_gating(tmp_path, monkeypatch, cap
     assert result.value.code == 1
     assert "being updated" in capsys.readouterr().err
 
-    # 2) `update` command variants bypass runtime lock to reach their own lease/recovery.
     for idx, args in enumerate((["update"], ["--home", "/test", "update"], ["--home=/test", "update"])):
         case_dir = tmp_path / f"update_{idx}"
         case_dir.mkdir()
@@ -192,7 +182,6 @@ def test_installation_update_lock_and_recovery_gating(tmp_path, monkeypatch, cap
                 entry.main()
         assert called == [True], args
 
-    # 3) Saved update recovery (`update --job ...`) owns the runtime lease before app imports.
     for idx, args in enumerate(
         (["update", "--job", "saved-id"], ["--home=/test", "update", "--job=saved-id", "--retry-handoff"])
     ):
@@ -218,7 +207,6 @@ def test_installation_update_lock_and_recovery_gating(tmp_path, monkeypatch, cap
                     entry.main()
             assert entered == [True], args
 
-    # 4) Interrupted installation allows stop/status/logs while blocking restart.
     for action, allowed in (("stop", True), ("status", True), ("logs", True), ("restart", False)):
         case_dir = tmp_path / f"interrupted_{action}"
         case_dir.mkdir()

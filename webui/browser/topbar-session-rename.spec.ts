@@ -46,7 +46,6 @@ test("switches split panes with a click and renames directly from the current ti
   startReview();
   await expect(page.getByText("Check the release", { exact: true }).first()).toBeVisible();
 
-  // Split panes bleed to the top viewport edge with a visible divider between them.
   const pane = (await page.getByTestId(`workbench-pane-${key}`).boundingBox())!;
   const x = Math.round(pane.x + pane.width);
   const y = Math.round(pane.y);
@@ -71,6 +70,37 @@ test("switches split panes with a click and renames directly from the current ti
   await expect(review).toBeVisible();
 });
 
+test("opening Settings with the mouse returns focus to More without showing its hint", async ({ page }) => {
+  await openReview(page);
+  const more = page.getByTestId("topbar-global-menu");
+  await more.click();
+  await page.getByRole("menuitem", { name: /Settings/ }).click();
+  await expect(page).toHaveURL(/#\/settings/);
+  await expect(more).toBeFocused();
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+});
+
+test("navigation clears pending and visible hints on the persistent top bar", async ({ page }) => {
+  await page.clock.install();
+  await openReview(page, true);
+  const notes = page.getByRole("navigation").getByRole("button", { name: /^(?:Rename: )?Release notes$/ });
+  await notes.click();
+  await expect(notes).toHaveAttribute("aria-current", "page");
+  const more = page.getByTestId("topbar-global-menu");
+  const hint = page.getByRole("tooltip");
+  await more.hover();
+  await page.goBack();
+  await expect(page).toHaveURL(/websocket%3Areview$/);
+  await page.clock.fastForward(1000);
+  await expect(hint).toHaveCount(0);
+
+  await more.hover({ position: { x: 10, y: 10 } });
+  await expect(hint).toHaveText("More");
+  await page.keyboard.press("Control+,");
+  await expect(page).toHaveURL(/#\/settings/);
+  await expect(hint).toHaveCount(0);
+});
+
 test("renames a lone session from its breadcrumb title and reopens the editor from mobile More", async ({ page }) => {
   await openReview(page);
   await page.getByRole("textbox", { name: `Message ${title}` }).waitFor();
@@ -84,12 +114,10 @@ test("renames a lone session from its breadcrumb title and reopens the editor fr
   const lowerEdgeY = newTopicBox.y + newTopicBox.height - 3;
   await page.mouse.move(newTopicBox.x + newTopicBox.width / 2, lowerEdgeY);
   await expect(page.getByRole("tooltip")).toHaveText(/New topic\s*(Ctrl\+Shift\+O|⌘⇧O)/);
-  // Slide horizontally along the lower edge directly into Search without leaving the previous hint's grace area.
   await page.mouse.move(searchBox.x + searchBox.width / 2, lowerEdgeY, { steps: 12 });
   await expect(newTopic).toHaveAttribute("data-state", "closed");
   await expect(search).toHaveAttribute("data-state", "instant-open");
   await expect(page.getByRole("tooltip")).toHaveText(/Search\s*(Ctrl\+K|⌘K)/);
-  // Moving downward onto the open hint bubble keeps it visible.
   const searchTipBox = await page.locator("[data-radix-popper-content-wrapper]").boundingBox();
   if (!searchTipBox) throw new Error("Search tooltip bubble is not visible");
   await page.mouse.move(searchTipBox.x + searchTipBox.width / 2, searchTipBox.y + searchTipBox.height / 2, { steps: 6 });
@@ -113,14 +141,12 @@ test("renames a lone session from its breadcrumb title and reopens the editor fr
   const input = page.getByRole("textbox", { name: "Topic name" });
   await label.dblclick();
   await expect(input).toBeFocused();
-  // Type over the selection rather than filling the field: the old title must be replaced.
   await page.keyboard.insertText("Reviewed release checklist");
   await input.press("Enter");
   const savedTitle = breadcrumb.getByRole("button", { name: "Reviewed release checklist" });
   await expect(savedTitle).toBeVisible();
   await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
   await expect(savedTitle).not.toBeFocused();
-  // On a cold reload the top bar can be interactive before the chat composer mounts.
   let loadThread!: () => void;
   const threadGate = new Promise<void>(resolve => { loadThread = resolve; });
   await page.route("**/components/thread/ThreadShell.tsx*", async route => {
@@ -146,6 +172,16 @@ test("renames a lone session from its breadcrumb title and reopens the editor fr
 
 test.describe("mobile overflow menu", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("Enter in the touch rename editor restores focus without requesting a hint", async ({ page }) => {
+    await openReview(page);
+    const more = page.getByTestId("topbar-global-menu");
+    await more.tap();
+    await page.getByRole("menuitem", { name: "Rename" }).tap();
+    await page.getByRole("textbox", { name: "Topic name" }).press("Enter");
+    await expect(more).toBeFocused();
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+  });
 
   test("More restores focus after opening Settings and keeps language choices on screen", async ({ page }) => {
     await openReview(page);
@@ -218,7 +254,6 @@ test.describe("mobile overflow menu", () => {
 
     const dismissDialog = async (name: string) => {
       const dialog = page.getByRole("dialog", { name, exact: true });
-      // A dialog can be visible before its entrance finishes and it accepts input.
       await dialog.click({ trial: true });
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();

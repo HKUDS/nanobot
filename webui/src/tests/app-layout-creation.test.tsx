@@ -88,8 +88,6 @@ describe("App layout", () => {
         name: "second private message",
       })).not.toBeInTheDocument();
 
-      // Native capture delays the update callback, so React can run the route
-      // cleanup effect before it. Do not replace transitionSession with a sync mock.
       const descriptor = Object.getOwnPropertyDescriptor(document, "startViewTransition");
       const captures: (() => void)[] = [];
       const capture = vi.fn((update: () => void) => {
@@ -252,12 +250,10 @@ describe("App layout", () => {
       await waitFor(() => expect(connectSpy).toHaveBeenCalled());
       fireEvent.click(screen.getByRole("button", { name: "Temporary chat" }));
 
-      // Empty temporary chat does not block reload.
       const emptyUnload = new Event("beforeunload", { cancelable: true });
       act(() => window.dispatchEvent(emptyUnload));
       expect(emptyUnload.defaultPrevented).toBe(false);
 
-      // Typing an unsent draft in temporary mode enables beforeunload protection.
       fireEvent.change(screen.getByLabelText("Message input"), {
         target: { value: "do not lose this" },
       });
@@ -265,7 +261,6 @@ describe("App layout", () => {
       act(() => window.dispatchEvent(draftUnload));
       expect(draftUnload.defaultPrevented).toBe(true);
 
-      // Sending creates an active temporary chat which also blocks accidental reload.
       fireEvent.click(screen.getByRole("button", { name: "Send message" }));
       await waitFor(() => expect(window.location.hash).toMatch(/^#\/temporary\/[0-9a-f-]+$/));
 
@@ -294,7 +289,6 @@ describe("App layout", () => {
         statusHandlers.forEach((handler) => handler("reconnecting"));
       });
 
-      // Does not silently redirect to #/new or wipe the user's messages.
       expect(window.location.hash).toBe(tempHash);
       expect(within(screen.getByTestId("thread-message-region")).getByText("connection-sensitive message")).toBeVisible();
       expect(screen.getByLabelText("Message input")).toBeDisabled();
@@ -618,11 +612,9 @@ describe("App layout", () => {
     fireEvent.click(within(overview).getByRole("tab", { name: "repo-beta" }));
     await waitFor(() => expect(workspaceButton()).toHaveTextContent("repo-beta"));
 
-    // Returning to All preserves the selected workspace scope.
     fireEvent.click(within(overview).getByRole("tab", { name: "All" }));
     expect(workspaceButton()).toHaveTextContent("repo-beta");
 
-    // Selecting a channel tab leaves the composer workspace scope untouched.
     const telegramTab = within(overview).queryByRole("tab", { name: /Telegram/i });
     if (telegramTab) {
       fireEvent.click(telegramTab);

@@ -89,8 +89,6 @@ class ExecSessionInfo:
 
 
 class _BoundedOutputBuffer:
-    """Keep the first and most recent characters within a fixed budget."""
-
     def __init__(self, max_chars: int) -> None:
         self.max_chars = max_chars
         self._content = ""
@@ -218,7 +216,7 @@ class _ExecSession:
 
     async def _complete(self) -> None:
         await self.process.wait()
-        # Root exit is not completion while a worker still holds captured pipes.
+        # Descendants can still hold the pipes open after the root process exits.
         readers = asyncio.gather(self._stdout_task, self._stderr_task)
         stopped = asyncio.create_task(self._stop_complete.wait())
         try:
@@ -250,7 +248,6 @@ class _ExecSession:
 
     @property
     def has_pending_work(self) -> bool:
-        """Include pipe draining and failed/in-flight process-tree cleanup."""
         cleanup = self._kill_task
         return (
             self.finished_at is None
@@ -404,8 +401,6 @@ class _ExecSession:
             logger.opt(exception=error if tool_log_content_allowed() else False).error(
                 "Failed to terminate exec session {}", self.session_id,
             )
-        # Retain failed cleanup as unsettled work, even if the parent exited.
-        # kill() replaces it on an explicit retry.
 
     async def _kill(self) -> None:
         await self._process_tree.terminate()
@@ -413,8 +408,6 @@ class _ExecSession:
 
 
 class ExecSessionManager:
-    """One event loop owns admission, promotion and process-tree cleanup for all owners."""
-
     def __init__(
         self, *, max_foreground: int = 8, max_sessions: int = 32, result_retention: int = 1800,
     ) -> None:
@@ -433,7 +426,6 @@ class ExecSessionManager:
 
     @property
     def has_pending_work(self) -> bool:
-        """Include queued work and cleanup that has not released its slot."""
         return bool(
             self._starting or self._cancelling or self._foreground or self._retiring
             or any(s.has_pending_work for s in self._sessions.values())
@@ -510,8 +502,6 @@ class ExecSessionManager:
                 if retirement is not None:
                     await asyncio.shield(retirement)
                 else:
-                    # Join a timeout/explicit stop (or retry failed cleanup) before
-                    # preempting a live tree. kill() preserves the first stop reason.
                     victim = min(active, key=lambda s: (s.running, s.started_at))
                     await victim.kill("preempted_capacity")
             return False
@@ -554,7 +544,6 @@ class ExecSessionManager:
         assert task is not None
         self._starting.pop(task, None)
         if task in self._cancelling:
-            # Spawn may return a process even if cancellation raced its handoff.
             _, reason = self._cancelling.pop(task)
             await asyncio.shield(self._retire(session, reason))
             raise asyncio.CancelledError
@@ -626,12 +615,10 @@ class ExecSessionManager:
         ]
 
     async def close_all(self) -> int:
-        """Terminate and remove all active sessions during shutdown."""
         self._closed = True
         return await self._stop_owned(None, "shutdown")
 
     async def terminate_by_owner(self, owner_session_key: str) -> int:
-        """Terminate matching work, including requests awaiting foreground admission."""
         return await self._stop_owned(owner_session_key, "owner_closed")
 
     def _retire(self, session: _ExecSession, reason: FinishReason) -> asyncio.Task[None]:
@@ -678,8 +665,6 @@ class ExecSessionManager:
             raise ExceptionGroup("failed to cancel exec startup", errors)
 
     def _prune_results(self) -> None:
-        # Completed results have their own count and age bounds. Never discard a
-        # process tree whose cleanup is unconfirmed, even when its root exited.
         cutoff = time.monotonic() - self.result_retention
         finished = sorted(
             (s.finished_at, sid) for sid, s in self._sessions.items()
@@ -774,8 +759,6 @@ def format_session_poll(session_id: str, poll: _SessionPoll) -> str:
     )
 )
 class ExecSessionTool(Tool):
-    """Interact with or wait for a running exec session."""
-
     _scopes = {"core"}
     config_key = "exec"
 
@@ -933,8 +916,6 @@ class ExecSessionTool(Tool):
 
 @tool_parameters(tool_parameters_schema())
 class ListExecSessionsTool(Tool):
-    """List active exec sessions."""
-
     _scopes = {"core"}
     config_key = "exec"
 

@@ -32,7 +32,6 @@ export function diagramCellSize(renderer: CliRenderer): { width: number; height:
     : { width: 10, height: 20 }
 }
 
-/** Source remains authoritative; the native image exists only while this block is on screen. */
 export class MermaidBlock extends BoxRenderable {
   private readonly label: TextRenderable
   private readonly sourceCode: CodeRenderable
@@ -197,7 +196,6 @@ export class MermaidBlock extends BoxRenderable {
     this.failure = message
     this.releaseImage()
     this.sourceCode.visible = true
-    // Only controlled renderer errors, not untrusted Mermaid source, enter the status line.
     this.label.content = `Mermaid · ${message.replace(/[\r\n\x00-\x1f]/g, " ").slice(0, 120)} · Ctrl+G source`
   }
 
@@ -222,7 +220,6 @@ export class MermaidBlock extends BoxRenderable {
     this.frame = null
     if (this.pixels) this.owner.release(this.pixels)
     this.pixels = 0
-    // Keep the known preview footprint while culled; scrolling back does not jump.
     if (this.previewHeight && !this.sourceCode.visible) {
       this.minHeight = this.previewHeight
     }

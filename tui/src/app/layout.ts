@@ -72,9 +72,7 @@ export function createAppLayout(
   components: LayoutComponents,
   handlers: LayoutHandlers,
 ): AppLayout {
-  // The terminal owns its canvas. Keeping the default-background intent is
-  // essential in embedded terminals, where painting our own near-black RGB
-  // only colors occupied cells and turns long output into dark strips.
+  // Some embedded terminals paint an RGB background only under occupied cells, leaving stripes.
   renderer.setBackgroundColor(RGBA.defaultBackground())
   const shell = new BoxRenderable(renderer, {
     id: "nanobot-tui-footer",
@@ -87,9 +85,7 @@ export function createAppLayout(
     onMouseDown: (event) => {
       if (event.button !== 0) return
       if (handlers.onPrimaryMouseDown()) event.preventDefault()
-      // Selection belongs to transcript/input content, never to empty chrome.
-      // Clearing it here prevents default-background cells from lingering as
-      // opaque blocks in terminals with differential repainting.
+      // Differential repaints can leave selected blank cells opaque on a default background.
       if (event.target && !event.target.selectable) renderer.clearSelection()
     },
   })
@@ -154,8 +150,6 @@ export function createAppLayout(
     onMouseUp: () => queueMicrotask(handlers.onComposerPointer),
     onMouseDrag: () => queueMicrotask(handlers.onComposerPointer),
     onMouseDragEnd: () => queueMicrotask(handlers.onComposerPointer),
-    // IMEs may commit their final composed glyph after Enter. Matching the
-    // OpenCode/OpenTUI integration, defer twice before reading plainText.
     onSubmit: handlers.onSubmit,
     onPaste: handlers.onPaste,
   })

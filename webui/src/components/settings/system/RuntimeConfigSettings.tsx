@@ -95,7 +95,7 @@ export function useRuntimeConfigSettings(
     setInvalidFieldState(null);
   };
   const change = (field: RuntimeConfigField, next: Draft) => {
-    delay.current = ["boolean", "toggle", "select", "preset"].includes(field.kind) ? 0 : 600;
+    delay.current = ["boolean", "toggle", "select"].includes(field.kind) ? 0 : 600;
     live.current.drafts = { ...live.current.drafts, [field.path]: next };
     setDrafts((prev) => ({ ...prev, [field.path]: next }));
     setSaved((prev) => ({ ...prev, [field.group]: false }));
@@ -153,7 +153,7 @@ export function useRuntimeConfigSettings(
         values[field.path] = parsed;
       } else if (field.kind === "list") {
         values[field.path] = String(raw).split("\n").map((line) => line.trim()).filter(Boolean);
-      } else if (field.kind === "nullable" || field.kind === "preset") {
+      } else if (field.kind === "nullable") {
         values[field.path] = String(raw).trim() || null;
       } else {
         values[field.path] = raw;
@@ -216,7 +216,6 @@ export function useRuntimeConfigSettings(
     options?: { focusOnError?: boolean },
   ): Promise<string | null> => {
     if (queue.current.inFlight.length > 0 && !(await queue.current.tail)) return "";
-    // A field can change again while its previous value is being saved.
     while (live.current.settings?.runtime_config) {
       const [group] = groups();
       if (!group) break;
@@ -377,11 +376,6 @@ export function RuntimeConfigSettings({
                       id, disabled: locked || saving, "aria-label": text, "aria-describedby": `${id}-help${state.invalidField === field.path ? ` ${errorId}` : ""}`,
                       "aria-invalid": state.invalidField === field.path || undefined,
                     };
-                    const options = field.kind === "preset"
-                      ? ["", ...new Set(["default", ...settings.model_presets.map((preset) => preset.name)])]
-                      : [...field.options ?? []];
-                    // Keep a configured preset visible if it is no longer available.
-                    if (field.kind === "preset" && current && !options.includes(String(current))) options.push(String(current));
                     if (field.path === "network.proxy") return (
                       <div key={field.path} data-settings-highlight-host="" className="px-4 py-4 sm:px-5">
                         <span id={`${id}-help`} className="sr-only">{help}</span>
@@ -411,12 +405,11 @@ export function RuntimeConfigSettings({
                                 error={state.invalidField === field.path && state.errors[group.id]
                                   ? { id: errorId, message: state.errors[group.id] } : undefined}
                                 onReject={(message) => state.reject(field, message)} />
-                            ) : field.kind === "select" || field.kind === "preset" ? (
+                            ) : field.kind === "select" ? (
                               <ProviderPicker triggerProps={common}
                                 value={String(current) || "__none__"} emptyLabel={tr("none")}
-                                providers={options.map((option) => ({ name: option || "__none__", label:
-                                  !option ? tr(field.kind === "preset" ? "activeModel" : "none")
-                                    : ["auto", "manual", "standard", "persistent"].includes(option) ? tr(option) : option,
+                                providers={(field.options ?? []).map((option) => ({ name: option || "__none__", label:
+                                  !option ? tr("none") : option === "auto" ? tr("auto") : option,
                                 }))}
                                 onChange={(next) => state.change(field, next === "__none__" ? "" : next)} />
                             ) : (

@@ -1,12 +1,3 @@
-"""Streaming renderer for CLI output.
-
-Uses Rich Live with ``transient=True`` for in-place markdown updates during
-streaming.  After the live display stops, a final clean render is printed
-so the content persists on screen.  ``transient=True`` ensures the live
-area is erased before ``stop()`` returns, avoiding the duplication bug
-that plagued earlier approaches.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -34,22 +25,11 @@ def _clear_current_line(console: Console) -> None:
 
 
 def _make_console() -> Console:
-    """Create a Console that emits plain text when stdout is not a TTY.
-
-    Rich's spinner, Live render, and cursor-visibility escape codes all
-    key off ``Console.is_terminal``. Forcing ``force_terminal=True`` overrode
-    the ``isatty()`` check and caused control sequences (``\\x1b[?25l``,
-    braille spinner frames) to pollute programmatic consumers such as
-    ``docker exec -i`` or pipes, even with ``NO_COLOR`` or ``TERM=dumb``.
-    Deferring to ``isatty()`` keeps Rich output in interactive terminals
-    and plain text everywhere else (#3265).
-    """
+    # Forcing Rich terminal mode leaks spinner frames and cursor escapes into piped output.
     return Console(file=sys.stdout, force_terminal=sys.stdout.isatty())
 
 
 class ThinkingSpinner:
-    """Spinner that shows '<bot_name> is thinking...' with pause support."""
-
     def __init__(self, console: Console | None = None, bot_name: str = "nanobot"):
         c = console or _make_console()
         self._console = c
@@ -69,7 +49,6 @@ class ThinkingSpinner:
 
     @contextmanager
     def pause(self) -> Generator[None, None, None]:
-        """Temporarily stop the spinner for clean output."""
         if self._spinner and self._active:
             self._spinner.stop()
             _clear_current_line(self._console)
@@ -81,16 +60,6 @@ class ThinkingSpinner:
 
 
 class StreamRenderer:
-    """Streaming renderer with Rich Live for in-place updates.
-
-    During streaming: updates content in-place via Rich Live.
-    On end: stops Live (transient=True erases it), then prints final render.
-
-    Flow per round:
-      spinner -> first delta -> header + Live updates ->
-      on_end -> stop Live + final render
-    """
-
     def __init__(
         self,
         render_markdown: bool = True,
@@ -134,19 +103,13 @@ class StreamRenderer:
 
     @property
     def console(self) -> Console:
-        """Expose the Live's console so external print functions can use it."""
         return self._console
 
     @property
     def header_printed(self) -> bool:
-        """Whether this turn has already opened the assistant output block."""
         return self._header_printed
 
     def ensure_header(self) -> None:
-        """Stop transient status and print the assistant header once."""
-        # A turn can print trace rows before the final answer, then restart the
-        # spinner while tools run. The next answer delta still needs to stop
-        # that spinner even though the header was already printed.
         self._stop_spinner()
         if self._header_printed:
             return
@@ -157,7 +120,6 @@ class StreamRenderer:
 
     @contextmanager
     def pause_spinner(self) -> Generator[None, None, None]:
-        """Stop transient output before printing trace lines; keep the buffered answer."""
         self._stop_live()
         with self.pause():
             yield
@@ -193,7 +155,6 @@ class StreamRenderer:
             return
         self._live.update(self._renderable())
         self._live.refresh()
-        # Leave a quiet interval even when rendering itself exceeds the frame budget.
         self._next_refresh_at = time.monotonic() + _STREAM_REFRESH_INTERVAL
 
     def _stop_live(self, *, final_frame: bool = False) -> None:
@@ -202,7 +163,6 @@ class StreamRenderer:
             self._refresh_handle = None
         if self._live:
             if final_frame:
-                # Double-refresh to sync _shape before stop() calls refresh().
                 self._live.refresh()
                 self._live.update(self._renderable())
                 self._live.refresh()
@@ -221,16 +181,13 @@ class StreamRenderer:
             self._start_spinner()
 
     def stop_for_input(self) -> None:
-        """Stop spinner before user input to avoid prompt_toolkit conflicts."""
         self._stop_spinner()
 
     def pause(self):
-        """Context manager: pause spinner for external output. No-op once streaming has started."""
         if self._spinner:
             return self._spinner.pause()
         return nullcontext()
 
     async def close(self) -> None:
-        """Stop spinner/live without rendering a final streamed round."""
         self._stop_live()
         self._stop_spinner()

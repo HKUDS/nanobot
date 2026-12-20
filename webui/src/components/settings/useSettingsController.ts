@@ -56,7 +56,6 @@ function sameList(left: string[], right: string[]) {
   return left.length === right.length && left.every((value, i) => value === right[i]);
 }
 
-// Compare only fields supplied by the host (e.g. image request overrides are optional).
 function useCapabilityDirty<T extends object>(settings: SettingsPayload | null, draft: T, fromPayload: (payload: SettingsPayload) => T) {
   const saved = useMemo(() => settings && fromPayload(settings), [settings, fromPayload]);
   return useMemo(() => {
@@ -163,7 +162,6 @@ export function useSettingsController({
     [onSettingsChange],
   );
 
-  // Catalog reads can omit restart metadata. Only a complete snapshot can replace it.
   const applyRestartState = useCallback((payload: Partial<RestartState>) => {
     const { requires_restart, restart_required_sections, restart_required_reasons } = payload;
     if (requires_restart === undefined || !restart_required_sections || !restart_required_reasons) return;

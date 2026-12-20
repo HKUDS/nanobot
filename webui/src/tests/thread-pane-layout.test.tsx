@@ -64,7 +64,6 @@ describe("usePromptNavigatorTrigger", () => {
 
     render(<Harness element={element} />);
 
-    // No synchronous mount layout read or getComputedStyle before ResizeObserver delivers.
     expect(rectSpy).not.toHaveBeenCalled();
     expect(getComputedStyleSpy).not.toHaveBeenCalled();
     expect(screen.getByTestId("trigger-state")).toHaveTextContent("false");
@@ -80,7 +79,6 @@ describe("usePromptNavigatorTrigger", () => {
     expect(screen.getByTestId("trigger-state")).toHaveTextContent("false");
     expect(getComputedStyleSpy).toHaveBeenCalledTimes(1);
 
-    // Repeated resize ticks reuse the cached remPx without calling getComputedStyle again.
     for (const width of [1040, 980, 944, 900, 1020, 800]) {
       emitWidth(width);
     }
@@ -88,7 +86,6 @@ describe("usePromptNavigatorTrigger", () => {
     expect(getComputedStyleSpy).toHaveBeenCalledTimes(1);
     expect(rectSpy).not.toHaveBeenCalled();
 
-    // Changing root font size invalidates the cache and re-evaluates threshold.
     emitWidth(1000);
     expect(screen.getByTestId("trigger-state")).toHaveTextContent("false");
     act(() => {

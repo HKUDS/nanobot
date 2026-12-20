@@ -77,17 +77,4 @@ Use these pages when you need exact config keys, defaults, or API details:
 > [!TIP]
 > JSON examples in these docs are usually snippets to merge into `~/.nanobot/config.json`, not complete files. Never share real API keys, bot tokens, or passwords in issues or logs.
 
-## Extend or Contribute
-
-You do not need these pages to install or use nanobot.
-
-| Goal | Read |
-|---|---|
-| Understand source ownership and runtime flow | [Architecture](./architecture.md) |
-| Set up a development environment | [Development](./development.md) and [CONTRIBUTING.md](../CONTRIBUTING.md) |
-| Add a channel package | [Channel Package Guide](./channel-package-guide.md) |
-| Build the WebUI source | [WebUI Development](../webui/README.md) |
-| Change update APIs or execution | [Update protocol](./update-protocol.md) |
-| Prepare and publish a release | [Release checklist](./releasing.md) |
-
 If a command or screen no longer matches these docs, please [open an issue](https://github.com/HKUDS/nanobot/issues) with your nanobot version, operating system, and the page that needs updating.

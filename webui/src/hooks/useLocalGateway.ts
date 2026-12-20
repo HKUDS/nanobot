@@ -60,7 +60,6 @@ function isBootstrapAuthRequired(error: unknown): boolean {
   return msg.includes("HTTP 401") || msg.includes("HTTP 403");
 }
 
-/** Owns the local socket and credentials; remote panes have separate clients. */
 export function useLocalGateway(prefetchChat: () => void) {
   const [state, setState] = useState<GatewayState>({ status: "loading" });
   const owner = useRef<(Pick<ReadyGateway, "client" | "draftStore" | "queue"> & { reload: ReloadCache }) | null>(null);
@@ -102,7 +101,6 @@ export function useLocalGateway(prefetchChat: () => void) {
           if (owner.current?.client !== client) throw new DOMException("Gateway client changed", "AbortError");
           const nextUrl = deriveWsUrl(next.ws_path, next.token, next.ws_url);
           if (gatewayScope(nextUrl, next.terminal?.gatewayId) !== reload.scope) {
-            // An endpoint change needs a new owner, not a reconnect with old sessions.
             closeClient();
             bootstrap(secret, undefined, Promise.resolve(next));
             return { token: next.api_token ?? "", url: null };

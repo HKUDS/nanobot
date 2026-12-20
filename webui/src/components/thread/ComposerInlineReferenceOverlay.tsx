@@ -32,7 +32,7 @@ export function ComposerInlineReferenceOverlay({
       className={cn(
         className,
         "composer-inline-overlay pointer-events-none absolute inset-0 z-0 overflow-x-hidden overflow-y-auto whitespace-pre-wrap break-words text-foreground",
-        // Native IME selection backgrounds can be opaque; keep the mirrored glyphs visible.
+        // Native IME selection backgrounds can be opaque and cover the mirrored glyphs.
         isComposing && "z-20",
       )}
     >

@@ -9,6 +9,7 @@ from nanobot.agent.goal_permission import goal_mutation_allowed, goal_mutation_p
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import CommandResultEvent, GoalStatusEvent, TurnEndEvent
 from nanobot.bus.queue import MessageBus
+from nanobot.bus.runtime_events import GoalStateChanged
 from nanobot.command.router import CommandContext, CommandExpansion
 from nanobot.goal.assembly import install_goal
 from nanobot.providers.base import (
@@ -40,7 +41,6 @@ def _mock_provider(*, can_resume: bool = False) -> MagicMock:
 
 
 async def test_mid_turn_goal_input_permission_and_security_guards(tmp_path):
-    # 1. Mid-turn /goal variants enter the running turn with scoped mutation permission.
     for index, command in enumerate((
         "/goal execute the agreed plan",
         "/GOAL@nanobot execute the agreed plan",
@@ -121,7 +121,6 @@ async def test_mid_turn_goal_input_permission_and_security_guards(tmp_path):
             release.set()
             await stop_loop(loop, run, timeout=5)
 
-    # 2. Local triggers cannot authorize /goal commands.
     sched_dir = tmp_path / "scheduled"
     sched_dir.mkdir()
     msg = InboundMessage(
@@ -141,7 +140,6 @@ async def test_mid_turn_goal_input_permission_and_security_guards(tmp_path):
     finally:
         await loop.aclose()
 
-    # 3. Internal continuations cannot inherit ambient goal mutation permission.
     cont_dir = tmp_path / "internal_continuation"
     cont_dir.mkdir()
     provider = _mock_provider()
@@ -167,7 +165,6 @@ async def test_mid_turn_goal_input_permission_and_security_guards(tmp_path):
     finally:
         await loop.aclose()
 
-    # 4. Queued /goal commands refuse to write to an obsolete session generation after reset or delete.
     for operation in ("reset", "delete"):
         gen_dir = tmp_path / f"obsolete_{operation}"
         gen_dir.mkdir()
@@ -200,7 +197,6 @@ async def test_mid_turn_goal_input_permission_and_security_guards(tmp_path):
 
 
 async def test_goal_iteration_limit_queuing_and_followup_recovery(tmp_path):
-    # 1. /goal arriving at max_tool_iterations stays queued for a tool-capable turn across all boundary types.
     for boundary in ("text", "tool", "error", "empty"):
         case_dir = tmp_path / f"boundary_{boundary}"
         case_dir.mkdir()
@@ -264,7 +260,6 @@ async def test_goal_iteration_limit_queuing_and_followup_recovery(tmp_path):
         finally:
             await loop.aclose()
 
-    # 2. Generated /goal expansion survives pending_followups recovery across restart.
     recovery_dir = tmp_path / "recovery"
     recovery_dir.mkdir()
     provider = _mock_provider()
@@ -327,7 +322,6 @@ async def test_goal_iteration_limit_queuing_and_followup_recovery(tmp_path):
 
 
 async def test_active_goal_continuation_history_and_replacement(tmp_path):
-    # 1. Active goal retains candidate history and provider state until closure, emitting one TurnEndEvent.
     active_dir = tmp_path / "active_history"
     active_dir.mkdir()
     bus = MessageBus()
@@ -423,7 +417,6 @@ async def test_active_goal_continuation_history_and_replacement(tmp_path):
         await asyncio.gather(run, return_exceptions=True)
         await loop.aclose()
 
-    # 2. Replacing a goal mid-run updates the continuation prompt to use the new objective.
     replace_dir = tmp_path / "replacement"
     replace_dir.mkdir()
     provider = _mock_provider()
@@ -480,8 +473,70 @@ async def test_active_goal_continuation_history_and_replacement(tmp_path):
         await loop.aclose()
 
 
+@pytest.mark.parametrize(("finish", "content", "attempts"), [
+    ("length", "Partial", 4), ("length", "", 4), ("stop", "", 3),
+    ("error", "Private error", 1), ("refusal", "Refused", 1), ("content_filter", "", 1),
+])
+async def test_terminal_failure_blocks_only_after_goal_recovery(tmp_path, finish, content, attempts):
+    provider = _mock_provider()
+    loop = _assembled_loop(bus=MessageBus(), provider=provider, workspace=tmp_path, model="test-model")
+    key = (await loop.sessions.state.get("cli:goal-failure")).key
+    changes = []
+    loop.bus.subscribe(changes.append, GoalStateChanged)
+    await loop.sessions.state.update_metadata(key, {
+        GOAL_STATE_KEY: {"status": "active", "objective": "Verify the task."},
+    })
+
+    async def respond(**kwargs):
+        assert not changes
+        return LLMResponse(content=content, finish_reason=finish)
+
+    provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
+    try:
+        await loop.process_direct("Continue", session_key=key)
+        saved = await loop.sessions.state.read_header(key)
+        goal = saved.metadata[GOAL_STATE_KEY]
+        assert goal["status"] == "blocked"
+        assert goal["objective"] == "Verify the task."
+        assert goal["blocked_reason"] == ("empty_final_response" if finish == "stop" else finish)
+        assert goal["ended_at"] and "Private error" not in goal["recap"]
+        assert provider.chat_stream_with_retry.await_count == attempts
+        change, = changes
+        assert change.context.session_generation == saved.generation
+        assert change.session_metadata[GOAL_STATE_KEY] == goal
+    finally:
+        await loop.aclose()
+
+
+async def test_stop_during_stream_cleanup_keeps_goal_active(tmp_path):
+    provider = _mock_provider()
+    loop = _assembled_loop(bus=MessageBus(), provider=provider, workspace=tmp_path, model="test-model")
+    key = (await loop.sessions.state.get("cli:goal-stop")).key
+    await loop.sessions.state.update_metadata(key, {
+        GOAL_STATE_KEY: {"status": "active", "objective": "Verify the task."},
+    })
+    started = asyncio.Event()
+
+    async def respond(**kwargs):
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            raise OSError("stream closed during cancellation")
+
+    provider.chat_stream_with_retry = respond
+    try:
+        turn = asyncio.create_task(loop.process_direct("Continue", session_key=key))
+        await asyncio.wait_for(started.wait(), 5)
+        turn.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await turn
+        assert (await loop.sessions.state.read_header(key)).metadata[GOAL_STATE_KEY]["status"] == "active"
+    finally:
+        await loop.aclose()
+
+
 async def test_goal_persistence_failure_handling(tmp_path, monkeypatch):
-    # 1. Checkpoint failure finishes the visible run as failed without restarting.
     ckpt_dir = tmp_path / "checkpoint_fail"
     ckpt_dir.mkdir()
     bus = MessageBus()
@@ -527,11 +582,11 @@ async def test_goal_persistence_failure_handling(tmp_path, monkeypatch):
             loop.runner.run.assert_awaited_once()
             assert session.key not in loop._pending_queues
             saved = await loop.sessions.state.read(session.key)
-            assert saved.metadata[GOAL_STATE_KEY]["status"] == "active"
+            assert saved.metadata[GOAL_STATE_KEY]["status"] == "blocked"
+            assert saved.metadata[GOAL_STATE_KEY]["blocked_reason"] == "exception"
         finally:
             await loop.aclose()
 
-    # 2. Failed goal completion commit keeps running until a subsequent update_goal(block) succeeds.
     commit_dir = tmp_path / "commit_fail"
     commit_dir.mkdir()
     provider = _mock_provider()

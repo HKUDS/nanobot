@@ -42,7 +42,6 @@ def _response(
     status: int = 200,
     json: dict | None = None,
 ) -> httpx.Response:
-    """Build a mock httpx.Response with a dummy request attached."""
     r = httpx.Response(status, json=json)
     r._request = httpx.Request("GET", "https://mock")
     return r
@@ -94,7 +93,6 @@ async def test_brave_search_and_empty_provider_routing(monkeypatch):
             assert "NanoBot" in result, f"count={count}"
             assert "https://example.com" in result, f"count={count}"
 
-    # Empty provider with an API key routes to Brave
     with monkeypatch.context() as mp:
         async def mock_empty_get(self, url, **kw):
             assert "brave" in url
@@ -108,7 +106,6 @@ async def test_brave_search_and_empty_provider_routing(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_brave_search_rate_limit_retry_and_exhaustion(monkeypatch):
-    # Retries rate limit once and recovers with clamped 1.0s backoff
     with monkeypatch.context() as mp:
         calls = {"n": 0}
         sleeps: list[float] = []
@@ -134,7 +131,6 @@ async def test_brave_search_rate_limit_retry_and_exhaustion(monkeypatch):
         assert "Recovered" in result
         assert sleeps == [1.0]
 
-    # Exhausting retry budget returns clear rate-limit guidance
     with monkeypatch.context() as mp:
         calls = {"n": 0}
 
@@ -173,7 +169,6 @@ async def test_tavily_search(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_keenable_search_auth_and_errors(monkeypatch):
-    # Explicit API key prefers snippet over description
     with monkeypatch.context() as mp:
         async def mock_post(self, url, **kw):
             assert "keenable" in url
@@ -193,7 +188,6 @@ async def test_keenable_search_auth_and_errors(monkeypatch):
         assert "https://keenable.ai" in result
         assert "longer excerpt" in result
 
-    # Missing API key uses public endpoint
     with monkeypatch.context() as mp:
         async def mock_public_post(self, url, **kw):
             assert url == "https://api.keenable.ai/v1/search/public"
@@ -209,7 +203,6 @@ async def test_keenable_search_auth_and_errors(monkeypatch):
         assert "Public" in result
         assert "https://keenable.ai/pub" in result
 
-    # Environment variable API key
     with monkeypatch.context() as mp:
         async def mock_env_post(self, url, **kw):
             assert kw["headers"]["X-API-Key"] == "env-keen-key"
@@ -222,7 +215,6 @@ async def test_keenable_search_auth_and_errors(monkeypatch):
         result = await _tool(provider="keenable", api_key="").execute(query="keenable", count=1)
         assert "Env" in result
 
-    # HTTP error
     with monkeypatch.context() as mp:
         async def mock_err_post(self, url, **kw):
             return _response(status=401, json={"error": "invalid key"})
@@ -234,7 +226,6 @@ async def test_keenable_search_auth_and_errors(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_serper_search_auth_fallback_and_errors(monkeypatch):
-    # Explicit API key
     with monkeypatch.context() as mp:
         async def mock_post(self, url, **kw):
             assert url == "https://google.serper.dev/search"
@@ -254,7 +245,6 @@ async def test_serper_search_auth_fallback_and_errors(monkeypatch):
         assert "https://serper.dev" in result
         assert "Google Search API" in result
 
-    # Environment variable API key
     with monkeypatch.context() as mp:
         async def mock_env_post(self, url, **kw):
             assert kw["headers"]["X-API-KEY"] == "env-serper-key"
@@ -267,7 +257,6 @@ async def test_serper_search_auth_fallback_and_errors(monkeypatch):
         result = await _tool(provider="serper", api_key="").execute(query="serper", count=1)
         assert "Env" in result
 
-    # Missing key falls back to DuckDuckGo
     with monkeypatch.context() as mp:
         class MockDDGS:
             def __init__(self, **kw):
@@ -281,7 +270,6 @@ async def test_serper_search_auth_fallback_and_errors(monkeypatch):
         result = await _tool(provider="serper", api_key="").execute(query="serper", count=1)
         assert "DuckDuckGo fallback" in result
 
-    # HTTP 403 and 429 error paths
     for status, expected_text, key in [
         (403, "Error: Serper search failed (403)", "bad-serper-key"),
         (429, "Serper search rate limited", "serper-key"),
@@ -298,7 +286,6 @@ async def test_serper_search_auth_fallback_and_errors(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_anysearch_auth_and_errors(monkeypatch):
-    # Explicit API key
     with monkeypatch.context() as mp:
         async def mock_post(self, url, **kw):
             assert url == "https://api.anysearch.com/v1/search"
@@ -323,7 +310,6 @@ async def test_anysearch_auth_and_errors(monkeypatch):
         assert "https://anysearch.com" in result
         assert "Search API" in result
 
-    # Missing key uses anonymous quota
     with monkeypatch.context() as mp:
         async def mock_anon_post(self, url, **kw):
             assert url == "https://api.anysearch.com/v1/search"
@@ -343,7 +329,6 @@ async def test_anysearch_auth_and_errors(monkeypatch):
         assert "Anon" in result
         assert "anonymous tier" in result
 
-    # Environment variable API key
     with monkeypatch.context() as mp:
         async def mock_env_post(self, url, **kw):
             assert kw["headers"]["Authorization"] == "Bearer env-anysearch-key"
@@ -359,7 +344,6 @@ async def test_anysearch_auth_and_errors(monkeypatch):
         result = await _tool(provider="anysearch", api_key="").execute(query="anysearch", count=1)
         assert "Env" in result
 
-    # HTTP 403 and 429 error paths
     for status, expected_text, key in [
         (403, "Error: AnySearch search failed (403)", "bad-anysearch-key"),
         (429, "AnySearch search rate limited", ""),
@@ -376,12 +360,10 @@ async def test_anysearch_auth_and_errors(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_deepseek_registration_and_credentials(monkeypatch):
-    # Registered provider metadata
     option = next(item for item in SEARCH_PROVIDER_OPTIONS if item["name"] == "deepseek")
     assert option["label"] == "DeepSeek"
     assert option["credential"] == "api_key"
 
-    # Explicit ${ENV} reference resolves via config loader
     with monkeypatch.context() as mp:
         async def mock_post(self, url, **kw):
             assert kw["headers"]["Authorization"] == "Bearer env-deepseek-key"
@@ -398,7 +380,6 @@ async def test_deepseek_registration_and_credentials(monkeypatch):
         result = await tool.execute(query="env")
         assert "Env" in result
 
-    # Missing config key errors without falling back to ambient env or DDG
     for environment_key in (None, "ambient-deepseek-key"):
         with monkeypatch.context() as mp:
             async def unexpected_search(*args, **kwargs):
@@ -418,7 +399,6 @@ async def test_deepseek_registration_and_credentials(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_deepseek_search_request_and_formatting(monkeypatch):
-    # Full request contract and response formatting
     with monkeypatch.context() as mp:
         async def mock_post(self, url, **kw):
             assert url == "https://api.deepseek.com/v1/tools/search"
@@ -447,7 +427,6 @@ async def test_deepseek_search_request_and_formatting(monkeypatch):
         assert "A longer summary written for the model." in result
         assert "2026-06-01T00:00:00+00:00" in result
 
-    # Prefers summary over snippet
     with monkeypatch.context() as mp:
         async def mock_summary(self, url, **kw):
             return _response(json={
@@ -466,7 +445,6 @@ async def test_deepseek_search_request_and_formatting(monkeypatch):
         assert "summary-only text" in result
         assert "snippet-only text" not in result
 
-    # Empty summary + null date falls back to snippet without printing "None"
     with monkeypatch.context() as mp:
         async def mock_null_date(self, url, **kw):
             return _response(json={
@@ -486,7 +464,6 @@ async def test_deepseek_search_request_and_formatting(monkeypatch):
         assert "snippet fallback text" in result
         assert "None" not in result
 
-    # Whitespace-only summary falls back to snippet and trims title/URL
     with monkeypatch.context() as mp:
         async def mock_ws_summary(self, url, **kw):
             return _response(json={
@@ -506,7 +483,6 @@ async def test_deepseek_search_request_and_formatting(monkeypatch):
         assert "Padded title" in result
         assert "https://example.com/padded\n" in result
 
-    # Caps oversized summary at 500 chars without truncating subsequent results
     with monkeypatch.context() as mp:
         async def mock_cap(self, url, **kw):
             return _response(json={
@@ -522,7 +498,6 @@ async def test_deepseek_search_request_and_formatting(monkeypatch):
         assert "x" * 501 not in result
         assert "brief" in result
 
-    # Empty results are not treated as an error
     with monkeypatch.context() as mp:
         async def mock_empty(self, url, **kw):
             return _response(json={"results": []})
@@ -532,7 +507,6 @@ async def test_deepseek_search_request_and_formatting(monkeypatch):
         assert result == "No results for: no matches"
         assert not is_tool_error_result(result)
 
-    # Tolerates malformed entries alongside valid ones
     with monkeypatch.context() as mp:
         async def mock_malformed(self, url, **kw):
             return _response(json={
@@ -553,31 +527,21 @@ async def test_deepseek_search_request_and_formatting(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_deepseek_query_validation_and_count_clamping(monkeypatch):
-    # Overlong queries (>128 Unicode code points) rejected without network
-    long_queries = [
-        "搜" * 129,
-        "🙂" * 129,
-        "DeepSeek Flash API vision reasoning tool calling context window input output "
-        "limits documentation and release notes October 2026 -site:example.com",
-    ]
     with monkeypatch.context() as mp:
         async def unexpected_post(*args, **kwargs):
             pytest.fail("An invalid query must be rejected without network")
 
         mp.setattr(httpx.AsyncClient, "post", unexpected_post)
         tool = _tool(provider="deepseek", api_key="deepseek-key")
-        for query in long_queries:
-            result = await tool.execute(query=query)
-            assert is_tool_error_result(result), f"len={len(query)}"
-            assert "128 Unicode characters" in result
-            assert "Shorten" in result
+        result = await tool.execute(query="搜" * 10_001)
+        assert is_tool_error_result(result)
+        assert "10000 Unicode characters" in result
+        assert "Shorten" in result
 
-        # Blank query rejected without network
         blank_result = await tool.execute(query="   \n\t ", count=1)
         assert "non-blank query" in blank_result
         assert is_tool_error_result(blank_result)
 
-    # Queries at exact 128 Unicode limit and padded queries are trimmed & preserved
     with monkeypatch.context() as mp:
         captured: dict[str, object] = {}
 
@@ -588,23 +552,21 @@ async def test_deepseek_query_validation_and_count_clamping(monkeypatch):
 
         mp.setattr(httpx.AsyncClient, "post", mock_post)
         tool = _tool(provider="deepseek", api_key="deepseek-key")
-        for expected_query in ("搜" * 128, "🙂" * 128, "padded query"):
-            await tool.execute(query=f"  {expected_query}  ", count=1)
+        for expected_query in ("a", "搜" * 129, "🙂" * 10_000, "padded query"):
+            result = await tool.execute(query=f"  {expected_query}  ", count=1)
+            assert not is_tool_error_result(result), result
             assert captured["query"] == expected_query
 
-        # Provider helper clamps count to API range [1, 50]
         for requested, expected in [(0, 1), (100, 50), (50, 50), (1, 1)]:
             await tool._search_deepseek("clamp", requested)
             assert captured["count"] == expected, f"requested={requested}"
 
-        # Public tool.execute keeps count within tool limit (10)
         await tool.execute(query="clamp", count=100)
         assert captured["count"] == 10
 
 
 @pytest.mark.asyncio
 async def test_deepseek_error_handling_and_sanitization(monkeypatch):
-    # Client errors (401/402/403) are not retried
     for status, expected_text in [
         (401, "rejected the API key"),
         (402, "insufficient balance"),
@@ -626,7 +588,6 @@ async def test_deepseek_error_handling_and_sanitization(monkeypatch):
             assert expected_text in result, f"status={status}"
             assert is_tool_error_result(result), f"status={status}"
 
-    # Unretried 400 surfaces API message
     with monkeypatch.context() as mp:
         async def mock_400(self, url, **kw):
             return _response(
@@ -647,7 +608,6 @@ async def test_deepseek_error_handling_and_sanitization(monkeypatch):
         assert "'count' must be between 1 and 50" in result
         assert is_tool_error_result(result)
 
-    # Non-JSON 200 body returns error
     with monkeypatch.context() as mp:
         async def mock_html(self, url, **kw):
             r = httpx.Response(200, text="<html>not json</html>")
@@ -659,7 +619,6 @@ async def test_deepseek_error_handling_and_sanitization(monkeypatch):
         assert "not valid JSON" in result
         assert is_tool_error_result(result)
 
-    # Errors never echo the API key
     with monkeypatch.context() as mp:
         secret = "sk-deepseek-super-secret-value"
 
@@ -674,7 +633,6 @@ async def test_deepseek_error_handling_and_sanitization(monkeypatch):
         assert secret not in result
         assert "invalid request" in result
 
-    # Markup is stripped from error message
     with monkeypatch.context() as mp:
         async def mock_markup_err(self, url, **kw):
             return _response(
@@ -688,7 +646,6 @@ async def test_deepseek_error_handling_and_sanitization(monkeypatch):
         assert "bad" in result
         assert "IGNORE PREVIOUS INSTRUCTIONS" in result
 
-    # Unexpected network exception hides internal IP detail
     with monkeypatch.context() as mp:
         async def mock_connect_err(self, url, **kw):
             raise httpx.ConnectError("dial tcp 10.0.0.7:443: connect: refused")
@@ -699,7 +656,6 @@ async def test_deepseek_error_handling_and_sanitization(monkeypatch):
         assert "10.0.0.7" not in result
         assert is_tool_error_result(result)
 
-    # Timeout returns actionable error
     with monkeypatch.context() as mp:
         async def mock_timeout(self, url, **kw):
             raise httpx.ReadTimeout("timed out")
@@ -712,7 +668,6 @@ async def test_deepseek_error_handling_and_sanitization(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_deepseek_transient_error_retries_and_budget(monkeypatch):
-    # Retries transient errors once and succeeds
     for status in (408, 429, 500, 503):
         with monkeypatch.context() as mp:
             calls = {"n": 0}
@@ -738,7 +693,6 @@ async def test_deepseek_transient_error_retries_and_budget(monkeypatch):
             assert sleeps == [1.0], f"status={status}"
             assert "Recovered" in result, f"status={status}"
 
-    # Gives up after retry budget is exhausted
     for status, expected_text in [
         (408, "DeepSeek search failed (408)"),
         (429, "DeepSeek search rate limited"),
@@ -871,7 +825,6 @@ async def test_searxng_search_fallback_and_validation(monkeypatch):
         tool = _tool(provider="searxng", base_url="https://searx.example", user_agent="nanobot-search-test")
         assert "Result" in await tool.execute(query="test")
 
-    # Missing base_url falls back to DuckDuckGo
     with monkeypatch.context() as mp:
         class MockDDGS:
             def __init__(self, **kw):
@@ -884,7 +837,6 @@ async def test_searxng_search_fallback_and_validation(monkeypatch):
         mp.delenv("SEARXNG_BASE_URL", raising=False)
         assert "Fallback" in await _tool(provider="searxng", base_url="").execute(query="test")
 
-    # Invalid base URL returns error
     assert "Error" in await _tool(provider="searxng", base_url="not-a-url").execute(query="test")
 
 
@@ -913,7 +865,6 @@ async def test_search_no_proxy_overrides_shared_and_environment(monkeypatch, pro
 
 @pytest.mark.asyncio
 async def test_duckduckgo_search_proxy_and_timeout(monkeypatch):
-    # Basic DuckDuckGo search
     with monkeypatch.context() as mp:
         import nanobot.agent.tools.web as web_mod
 
@@ -929,7 +880,6 @@ async def test_duckduckgo_search_proxy_and_timeout(monkeypatch):
         mp.setattr("ddgs.DDGS", MockDDGS)
         assert "DDG Result" in await _tool(provider="duckduckgo").execute(query="hello")
 
-    # Proxy and timeout forwarded to DDGS
     with monkeypatch.context() as mp:
         captured: dict = {}
         proxy_url = "http://proxy.example:8080"
@@ -954,7 +904,6 @@ async def test_duckduckgo_search_proxy_and_timeout(monkeypatch):
         assert captured["proxy"] is None
         assert captured["backend"] == "duckduckgo"
 
-    # Hanging DDGS hits tool timeout cleanly
     with monkeypatch.context() as mp:
         gate = threading.Event()
 
@@ -1008,7 +957,6 @@ async def test_providers_fallback_to_duckduckgo_and_unknown_provider(monkeypatch
 
 @pytest.mark.asyncio
 async def test_jina_search_encoding_and_422_fallback(monkeypatch):
-    # Standard search headers and result
     with monkeypatch.context() as mp:
         async def mock_get(self, url, **kw):
             assert "s.jina.ai" in str(url)
@@ -1024,7 +972,6 @@ async def test_jina_search_encoding_and_422_fallback(monkeypatch):
         assert "Jina Result" in result
         assert "https://jina.ai" in result
 
-    # Path-encoded query without query params
     with monkeypatch.context() as mp:
         calls = {}
 
@@ -1040,7 +987,6 @@ async def test_jina_search_encoding_and_422_fallback(monkeypatch):
         assert calls["url"].rstrip("/") == "https://s.jina.ai/hello%20world"
         assert calls["params"] in (None, {})
 
-    # HTTP 422 falls back to DuckDuckGo
     with monkeypatch.context() as mp:
         class MockDDGS:
             def __init__(self, **kw):
@@ -1091,7 +1037,6 @@ async def test_kagi_search(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_exa_search_auth_and_errors(monkeypatch):
-    # Explicit API key with highlights
     with monkeypatch.context() as mp:
         async def mock_post(self, url, **kw):
             assert url == "https://api.exa.ai/search"
@@ -1119,7 +1064,6 @@ async def test_exa_search_auth_and_errors(monkeypatch):
         assert "https://exa.ai" in result
         assert "Relevant Exa highlight" in result
 
-    # Environment variable API key with summary fallback
     with monkeypatch.context() as mp:
         async def mock_env_post(self, url, **kw):
             assert kw["headers"]["x-api-key"] == "env-exa-key"
@@ -1139,7 +1083,6 @@ async def test_exa_search_auth_and_errors(monkeypatch):
         assert "Env Exa Result" in result
         assert "Summary fallback" in result
 
-    # HTTP 401 error
     with monkeypatch.context() as mp:
         async def mock_err_post(self, url, **kw):
             return _response(status=401, json={"error": "invalid key"})
@@ -1151,7 +1094,6 @@ async def test_exa_search_auth_and_errors(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_olostep_search_fallback_and_missing_package(monkeypatch):
-    # Answer and source formatting
     with monkeypatch.context() as mp:
         calls: dict[str, str] = {}
 
@@ -1185,7 +1127,6 @@ async def test_olostep_search_fallback_and_missing_package(monkeypatch):
         assert "Example Source" in result
         assert "https://example.com" in result
 
-    # Missing key falls back to DuckDuckGo
     with monkeypatch.context() as mp:
         class MockDDGS:
             def __init__(self, **kw):
@@ -1203,7 +1144,6 @@ async def test_olostep_search_fallback_and_missing_package(monkeypatch):
             result = await _tool(provider="olostep", api_key="").execute(query="test query")
         assert "Fallback" in result
 
-    # Missing package returns install hint
     with monkeypatch.context() as mp:
         mp.delitem(sys.modules, "olostep", raising=False)
         mp.setitem(sys.modules, "olostep", None)

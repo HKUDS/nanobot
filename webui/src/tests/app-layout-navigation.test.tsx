@@ -382,7 +382,6 @@ describe("App layout", () => {
       }
     }
 
-    // Duplicate popstate + hashchange for one navigation runs transitionSession once without cancelling it.
     await resetAppScenario();
     {
       await import("@/components/session/MissionControlView");
@@ -423,7 +422,6 @@ describe("App layout", () => {
         while (captures.length) await act(async () => { captures.shift()!(); });
         expect(await screen.findByTestId("mission-control-view")).toBeInTheDocument();
 
-        // Switching between Overview and blank New Chat stays on the unified Hero with no transition flash.
         startTransition.mockClear();
         act(() => {
           window.history.replaceState(null, "", "#/new");
@@ -452,7 +450,6 @@ describe("App layout", () => {
       }
     }
 
-    // Cancelling a guarded Back navigation from Settings restores the URL via pushState rather than clobbering prior history.
     await resetAppScenario();
     {
       scenario.mockSessions = [{

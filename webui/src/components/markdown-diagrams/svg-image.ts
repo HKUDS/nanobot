@@ -1,7 +1,5 @@
-// Worker-only policy for Pele 1.9 image documents. This is NOT an inline-SVG sanitizer.
 import { SaxesParser } from "saxes";
 import type * as CssTree from "css-tree";
-// css-tree publishes these split entry points, but @types/css-tree declares only the barrel.
 // @ts-expect-error No declaration for the public parser entry point.
 import parse from "css-tree/parser";
 // @ts-expect-error No declaration for the public walker entry point.
@@ -32,8 +30,6 @@ function fail(reason: DiagramFailure = "policy"): never {
   throw new DiagramImageError(reason);
 }
 
-// Reviewed against the published 1.9.0 string renderer, including nested icon geometry.
-// Local marker/clip structures are accepted, but never <use>, links, images or paint servers.
 const ELEMENTS = new Set([
   "svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
   "text", "tspan", "title", "desc", "defs", "marker", "clipPath",
@@ -128,8 +124,7 @@ function typography(
         if (text !== expected) fail("unsupported");
         return family(fonts.sans);
       }
-      // Pele measures its built-in monospace sections with Style.Mono. Author style
-      // font-family is NOT measured, even when it happens to name our mono font.
+      // Pele measures its built-in mono runs but ignores author font-family declarations during layout.
       if (!attribute || text !== "var(--_fm)") fail("unsupported");
       break;
     case "font-size":
@@ -193,7 +188,6 @@ function style(
       accepted = family(fonts.mono);
     } else if (Object.hasOwn(ROOT_ALIASES, property)) {
       if (!root || generateCss(value) !== ROOT_ALIASES[property]) fail();
-      // Font weights and radius are layout constants, never theme-controlled values.
       accepted = property === "--_r" ? "4px"
         : ["--_tw", "--_hw", "--_w"].includes(property) ? "bold" : generateCss(value);
     } else if (TYPOGRAPHY_PROPERTIES.has(property)) {
@@ -278,7 +272,6 @@ export function diagramImageTemplate(svg: string, fonts: DiagramInput["fonts"]):
     const root = stack.length === 0;
     if (root && (elements !== 1 || tag.local !== "svg")) fail();
     if (stack.at(-1) === "title" || stack.at(-1) === "desc") fail();
-    // Only Pele's flat, measured sub/sup runs may use relative sizing, never author CSS.
     const shift = tag.attributes["baseline-shift"]?.value;
     const shifted = tag.local === "tspan" && stack.at(-1) === "text"
       && (shift === "sub" || shift === "super") && tag.attributes["font-size"]?.value === "smaller";

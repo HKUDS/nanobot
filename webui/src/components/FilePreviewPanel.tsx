@@ -27,11 +27,8 @@ export function FilePreviewPanel({
   const [imageOpen, setImageOpen] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
   const lastRetryTokenRef = useRef(0);
-  // Cache aging must not restart an already open preview on unrelated rerenders.
   const initialPreviewRef = useRef(initialPreview);
   initialPreviewRef.current = initialPreview;
-  // Credential renewal is not a new file selection. Read the current token only
-  // when a session/path/loader change actually starts another request.
   const tokenRef = useRef(token);
   tokenRef.current = token;
   const onResolvePathRef = useRef(onResolvePath);

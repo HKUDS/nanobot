@@ -92,7 +92,7 @@ export interface PresetDraft {
   nameTouched: boolean
   provider: string
   model: string
-  maxTokens: number
+  maxTokens: number | "auto"
   maxTokensTouched: boolean
   contextWindowTokens: number
   contextTouched: boolean

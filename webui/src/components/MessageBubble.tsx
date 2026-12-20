@@ -63,7 +63,6 @@ import type {
   UIMediaAttachment,
   UIMessage,
   MessageDeliveryErrorKind,
-  MessageDeliveryStatus,
 } from "@/lib/types";
 
 interface MessageBubbleProps {
@@ -268,19 +267,16 @@ function deliveryErrorCopy(
   }
 }
 
-function UserDeliveryStatus({
-  status,
+function UserDeliveryFailure({
   errorKind,
   errorDetail,
 }: {
-  status: MessageDeliveryStatus | undefined;
   errorKind: MessageDeliveryErrorKind | undefined;
   errorDetail?: string;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const escapeFocus = useOverlayEscapeFocus();
-  if (status !== "failed") return null;
 
   if (errorDetail === "temporary_chat_command_rejected") {
     return <span role="alert" className="text-[12px] text-destructive">{t("errors.turnRejected.temporaryCommand")}</span>;
@@ -493,8 +489,7 @@ export function MessageBubble({
         ) : null}
         {isFailed ? (
           <ShakeBox trigger={isFailed} className="flex min-h-6 items-center justify-end gap-1.5 text-muted-foreground">
-            <UserDeliveryStatus
-              status={message.deliveryStatus}
+            <UserDeliveryFailure
               errorKind={message.deliveryErrorKind}
               errorDetail={message.deliveryErrorDetail}
             />
@@ -584,7 +579,6 @@ function AssistantMessageBody({
                 streamingPaced={!!message.isStreaming}
               />
             ) : (
-              /* A mode switch rebuilds Streamdown's subtree and moves the scroll anchor. */
               <MarkdownText
                 streaming={!!message.isStreaming}
                 preserveStreamingLayout
@@ -693,7 +687,6 @@ function UserTextBubble({
       if (fullTextHeight <= 0) return;
 
       const naturalBubbleHeight = fullTextHeight + normalPaddingY;
-      // Only bubbles taller than the minimum collapse threshold can ever change state on viewport height changes.
       syncViewportWatch(naturalBubbleHeight > MIN_USER_MESSAGE_COLLAPSE_THRESHOLD_PX);
       const collapseThreshold = Math.max(
         MIN_USER_MESSAGE_COLLAPSE_THRESHOLD_PX,

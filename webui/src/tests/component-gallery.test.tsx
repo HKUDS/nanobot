@@ -52,75 +52,65 @@ it("indexes shared components, foundations, and registered channels in the galle
   }
 });
 
-it("handles gallery search, failed inventory retry, source-only inspection, and bookmarks", async () => {
-  // 1. Search shared component and render working variants
-  {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => inventory }));
-    render(<Gallery />);
-    await screen.findByRole("heading", { name: "Buttons" });
-    await userEvent.type(screen.getByRole("searchbox", { name: "Search components" }), "toggle-button");
-    expect(screen.getByRole("link", { name: /toggle-button/ })).toHaveAttribute("href", expect.stringContaining("toggle-button"));
-    await userEvent.click(screen.getByRole("button", { name: "destructive" }));
-    expect(screen.getByText("Button clicks: 1")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Unavailable" })).toBeDisabled();
-    cleanup();
-  }
+function renderGallery(fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => inventory })) {
+  vi.stubGlobal("fetch", fetch);
+  render(<Gallery />);
+}
 
-  // 2. Retry failed inventory request
-  {
-    window.history.replaceState({}, "", "/gallery.html");
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: false })
-      .mockResolvedValueOnce({ ok: true, json: async () => inventory }));
-    render(<Gallery />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the inventory");
-    await userEvent.click(screen.getByRole("button", { name: "Refresh inventory" }));
-    expect(await screen.findByRole("heading", { name: "Buttons" })).toBeVisible();
-    cleanup();
-  }
+it("filters gallery links while keeping the current preview interactive", async () => {
+  renderGallery();
+  await screen.findByRole("heading", { name: "Buttons" });
+  await userEvent.type(screen.getByRole("searchbox", { name: "Search components" }), "toggle-button");
+  expect(screen.getByRole("link", { name: /toggle-button/ })).toHaveAttribute("href", expect.stringContaining("toggle-button"));
+  await userEvent.click(screen.getByRole("button", { name: "destructive" }));
+  expect(screen.getByText("Button clicks: 1")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Unavailable" })).toBeDisabled();
+});
 
-  // 3. Switch between working previews and source-only modules
-  {
-    window.history.replaceState({}, "", "/gallery.html");
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => inventory }));
-    render(<Gallery />);
-    await screen.findByRole("heading", { name: "Buttons" });
-    expect(screen.queryByRole("link", { name: /SettingsPage/ })).not.toBeInTheDocument();
+it("retries a failed gallery inventory request", async () => {
+  renderGallery(vi.fn().mockResolvedValueOnce({ ok: false })
+    .mockResolvedValueOnce({ ok: true, json: async () => inventory }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the inventory");
+  await userEvent.click(screen.getByRole("button", { name: "Refresh inventory" }));
+  expect(await screen.findByRole("heading", { name: "Buttons" })).toBeVisible();
+});
 
-    await userEvent.click(screen.getByRole("button", { name: "All source" }));
-    const sourceLink = screen.getByRole("link", { name: /SettingsPage Source only/ });
-    // happy-dom does not follow anchor navigation or emit the browser's hashchange.
-    act(() => {
-      window.location.hash = sourceLink.getAttribute("href")!;
-      window.dispatchEvent(new HashChangeEvent("hashchange"));
-    });
-    expect(await screen.findByRole("heading", { name: "Source only" })).toBeVisible();
-    expect(screen.getByRole("link", { name: /Settings composition/ })).toBeVisible();
+it("shows related previews for source-only components and returns to previews", async () => {
+  renderGallery();
+  await screen.findByRole("heading", { name: "Buttons" });
+  expect(screen.queryByRole("link", { name: /SettingsPage/ })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Previews" }));
-    expect(await screen.findByRole("region", { name: "Component preview" })).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Source only" })).not.toBeInTheDocument();
-    cleanup();
-  }
+  await userEvent.click(screen.getByRole("button", { name: "All source" }));
+  const sourceLink = screen.getByRole("link", { name: /SettingsPage Source only/ });
+  act(() => {
+    window.location.hash = sourceLink.getAttribute("href")!;
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+  expect(await screen.findByRole("heading", { name: "Source only" })).toBeVisible();
+  expect(screen.getByRole("link", { name: /Settings composition/ })).toBeVisible();
 
-  // 4. Open bookmarked source entry and offer all source on empty preview search
-  {
-    const source = "webui/src/components/settings/SettingsView.tsx";
-    window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => inventory }));
-    render(<Gallery />);
-    expect(await screen.findByRole("heading", { name: "SettingsView" })).toBeVisible();
-    expect(screen.getByRole("link", { name: /^SettingsView Source only/ })).toHaveAttribute("aria-current", "page");
+  await userEvent.click(screen.getByRole("button", { name: "Previews" }));
+  expect(await screen.findByRole("region", { name: "Component preview" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Source only" })).not.toBeInTheDocument();
+});
 
-    await userEvent.click(screen.getByRole("button", { name: "Previews" }));
-    await userEvent.type(screen.getByRole("searchbox", { name: "Search components" }), source);
-    expect(screen.getByText("No matching previews.")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Search all source" }));
-    expect(screen.getByRole("link", { name: /^SettingsView Source only/ })).toBeVisible();
-  }
+it("opens a source-only bookmark and finds it by path outside previews", async () => {
+  const user = userEvent.setup();
+  const source = "webui/src/components/settings/SettingsView.tsx";
+  window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
+  renderGallery();
+  expect(await screen.findByRole("heading", { name: "SettingsView" })).toBeVisible();
+  expect(screen.getByRole("link", { name: /^SettingsView Source only/ })).toHaveAttribute("aria-current", "page");
+
+  await user.click(screen.getByRole("button", { name: "Previews" }));
+  await user.click(screen.getByRole("searchbox", { name: "Search components" }));
+  await user.paste(source);
+  expect(screen.getByText("No matching previews.")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Search all source" }));
+  expect(screen.getByRole("link", { name: /^SettingsView Source only/ })).toBeVisible();
 });
 
 it("previews composer, pairing route, and provider manager entirely in local state", async () => {
-  // 1. ThreadComposer
   {
     const source = "webui/src/components/thread/ThreadComposer.tsx";
     window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
@@ -136,7 +126,6 @@ it("previews composer, pairing route, and provider manager entirely in local sta
     cleanup();
   }
 
-  // 2. PairRouteSettingsView
   {
     const source = "webui/src/components/remote/PairRouteSettingsView.tsx";
     window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
@@ -156,7 +145,6 @@ it("previews composer, pairing route, and provider manager entirely in local sta
     cleanup();
   }
 
-  // 3. ProviderSettings
   {
     const source = "webui/src/components/settings/models/ProviderSettings.tsx";
     window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
@@ -192,7 +180,6 @@ it("previews composer, pairing route, and provider manager entirely in local sta
 });
 
 it("previews registered Telegram and QQ channel setups without a gateway", async () => {
-  // 1. Telegram secret fields, validation, enable toggle, and advanced options
   {
     const source = "nanobot/channels/telegram/webui/index.ts";
     window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
@@ -217,7 +204,6 @@ it("previews registered Telegram and QQ channel setups without a gateway", async
     cleanup();
   }
 
-  // 2. QQ QR states, retries, and rebind confirmation
   {
     const source = "nanobot/channels/qq/webui/index.tsx";
     window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);

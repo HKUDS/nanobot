@@ -13,17 +13,14 @@ export function shapeDiagramText(fonts: DiagramFonts, text: string, size: number
     if (!face.hasGlyphForCodePoint(char.codePointAt(0)!)) throw new Error("Diagram font missing glyph")
   }
   const run = face.layout(text)
-  // Pele measures sub/sup at the CSS "smaller" ratio but passes the original size.
+  // Pele passes the original size for sub/sup (mask 24), but its SVG already uses the reduced size.
   const scale = (style & 24 ? size / SMALLER_RATIO : size) / face.unitsPerEm
   return { run, face, scale, width: run.positions.reduce((width, position) => width + position.xAdvance, 0) * scale }
 }
 
-/** Use the measured glyphs for every label, including synthetic CJK italics.
- * Rasterizers then receive paths only and never reinterpret the font files. */
 export function outlineDiagramText(svg: string, fonts: DiagramFonts): string {
   const document = new DOMParser().parseFromString(svg, "image/svg+xml")
   const declaration = (owner: Element, name: string): string | undefined => {
-    // The image policy has already parsed and serialized these declarations.
     const inline = (owner.getAttribute("style") || "").split(";").find(value => value.startsWith(`${name}:`))
     if (inline) return inline.slice(name.length + 1)
     return owner.hasAttribute(name) ? owner.getAttribute(name)! : undefined
@@ -86,7 +83,6 @@ export function outlineDiagramText(svg: string, fonts: DiagramFonts): string {
         if (child.nodeType === 1) collect(child as Element)
         else if (child.nodeType === 3 || child.nodeType === 4) {
           const flags = style(owner)
-          // SVG has already expressed the reduced size; do not apply the script flags twice.
           const shaped = shapeDiagramText(fonts, child.textContent || "", fontSize(owner), flags)
           const shift = property(owner, "baseline-shift")
           const metrics = shaped.face["OS/2"]

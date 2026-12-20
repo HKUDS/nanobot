@@ -28,7 +28,6 @@ describe("Automation run time picker", () => {
   it("supports themed calendar selection, month boundary clamping, and week/Escape keyboard navigation", async () => {
     const user = userEvent.setup();
 
-    // Text fields + themed calendar selection without native controls.
     render(<Harness />);
     expect(screen.getByRole("textbox", { name: "Run date" })).toHaveValue("2032-09-12");
     expect(screen.getByRole("textbox", { name: "Run time" })).toHaveValue("09:37");
@@ -45,7 +44,6 @@ describe("Automation run time picker", () => {
 
     cleanup();
 
-    // Month boundaries and PageDown clamping to a leap month's last day.
     render(<Harness initial="2032-01-31T09:37" />);
     await user.click(screen.getByRole("button", { name: "Choose date" }));
     await user.keyboard("{PageDown}");
@@ -58,7 +56,6 @@ describe("Automation run time picker", () => {
 
     cleanup();
 
-    // Week navigation and Escape without selecting a different date.
     render(<Harness initial="2032-03-03T09:37" />);
     const weekTrigger = screen.getByRole("button", { name: "Choose date" });
     await user.click(weekTrigger);
@@ -124,7 +121,6 @@ describe("Automation run time picker", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(screen.getByRole("alert")).toHaveTextContent("Choose a run time.");
 
-    // NAN-884: Pasting a full ISO datetime into Run date splits cleanly into date + time without double-T trap.
     fireEvent.change(screen.getByRole("textbox", { name: "Run date" }), { target: { value: "2099-05-01T10:15" } });
     expect(screen.getByRole("textbox", { name: "Run date" })).toHaveValue("2099-05-01");
     expect(screen.getByRole("textbox", { name: "Run time" })).toHaveValue("10:15");

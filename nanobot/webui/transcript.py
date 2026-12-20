@@ -110,7 +110,6 @@ def _response_sources(value: object) -> list[dict[str, str | bool]]:
         if any(not isinstance(fields.get(key), str) or not fields[key] for key in keys):
             return []
         source: dict[str, str | bool] = {key: cast(str, fields[key]) for key in keys}
-        # Old records without an explicit fallback flag must not guess from model names.
         source["fallback"] = fields.get("fallback") is True
         if source not in result:
             result.append(source)
@@ -132,7 +131,6 @@ def _sanitize_turn_usage(value: object) -> dict[str, int] | None:
 
 
 def markdown_image_labels(text: str) -> str:
-    """Keep image labels, not destinations that may be local paths or signed media URLs."""
     return project_markdown_images(text)
 
 
@@ -143,7 +141,6 @@ def rewrite_local_markdown_images(
     sign_path: Callable[[Path], Mapping[str, Any] | None],
     media_dir: Path | None = None,
 ) -> str:
-    """Rewrite allowed Markdown destinations to signed WebUI media URLs."""
     def resolve_url(raw_url: str) -> str | None:
         resolved = local_media_path(raw_url, workspace_path, media_dir, video=True)
         if resolved is None:
@@ -189,7 +186,6 @@ def _coerce_page_limit(limit: int | None) -> int:
 def find_history_input(history: HistoryReader, input_id: str) -> tuple[int, int, HistoryFact] | None:
     if entry := next(history.inputs_by_id(input_id), None):
         return entry
-    # Before durable input IDs, replay identified a user by turn or its position in the transcript.
     match = None
     for ordinal, position, fact in history.inputs_by_id(None):
         legacy_id = f"user:{fact.turn_id}" if fact.turn_id else projection_event_id({
@@ -246,8 +242,6 @@ def webui_message_source(metadata: dict[str, Any] | None) -> dict[str, str] | No
 
 
 class WebUITranscriptRecorder:
-    """Capture channel facts through the session owner before transport fan-out."""
-
     def __init__(self, sessions: SessionManager | None, log: Any = logger) -> None:
         self.sessions = sessions
         self._log = log
@@ -329,7 +323,7 @@ class WebUITranscriptRecorder:
         raise_storage_errors: bool = False,
     ) -> bool:
         if self.sessions is None:
-            return True  # A transport-only channel has no durable session service.
+            return True
         generation = (metadata or {}).get(HISTORY_GENERATION_METADATA_KEY)
         if not isinstance(generation, str) or not generation:
             self._log.warning("history event has no admitted generation for {}", chat_id)
@@ -378,7 +372,6 @@ class WebUITranscriptRecorder:
 
 
 def normalize_session_mentions_metadata(raw: object) -> list[dict[str, str]]:
-    """Validate session-reference metadata crossing a persistence seam."""
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes, bytearray)):
         return []
     normalized: list[dict[str, str]] = []
@@ -408,7 +401,6 @@ def normalize_session_mentions_metadata(raw: object) -> list[dict[str, str]]:
 
 
 def normalize_session_message_ui_metadata(raw: object) -> dict[str, Any] | None:
-    """Validate session-message provenance at the transcript-to-WebUI boundary."""
     if not isinstance(raw, Mapping):
         return None
     raw_data = cast(Mapping[str, object], raw)
@@ -575,7 +567,6 @@ def _session_assistant_event(
 
 
 def session_display_facts(session: Session) -> list[HistoryFact]:
-    """Basic projection for a fork whose source has model records but no display facts."""
     facts: list[HistoryFact] = []
     for message in session.messages:
         if row := _session_user_event(session.key, message):
@@ -783,7 +774,6 @@ def _recover_incomplete_turns(
 def _needs_user_event_backfill(
     lines: list[dict[str, Any]], history: HistoryReader, *, legacy: bool = True,
 ) -> bool:
-    # A request start identifies response targets, but is not persisted answer evidence.
     display_lines = [record for record in lines if record.get("event") != "model_request"]
     present_inputs = {
         input_id
@@ -882,10 +872,6 @@ def has_pending_tool_calls(
     active_turn_id: str | None = None,
     active_turn_transcript_persistence_failed: bool = False,
 ) -> bool:
-    """Return True when the selected transcript tail looks like an unfinished turn."""
-    # An older canonical turn can remain unsafe even after a later turn
-    # completes. Recovery removes this marker only after matching durable
-    # session history, so no later turn_end may hide it.
     if any(
         rec.get(WEBUI_TRANSCRIPT_INCOMPLETE_KEY) is True
         for rec in lines
@@ -925,7 +911,6 @@ def has_pending_tool_calls(
 
 
 def completed_turn_ids(lines: list[dict[str, Any]]) -> list[str]:
-    """Return stable identities for turns with an explicitly persisted completion."""
     completed: list[str] = []
     seen: set[str] = set()
     for rec in lines:
@@ -946,7 +931,6 @@ def build_webui_trace_detail_response(
     detail_ref: str,
     *, history: HistoryReader,
 ) -> dict[str, Any] | None:
-    """Resolve one deferred activity group as canonical projection events."""
     identity = parse_trace_detail_ref(detail_ref)
     if identity is None:
         return None
@@ -1020,7 +1004,6 @@ def _augment_projected_message(
     if augment_media is not None and isinstance(raw_media := record.get("media"), list):
         paths = [path for path in cast(list[object], raw_media) if isinstance(path, str) and path]
         if paths:
-            # When re-signing local paths, do not fall back to stale signed URLs.
             saved = _media_from_signed_urls(record.get("media_urls"))
             media = augment_media(paths, [item["url"] for item in saved])
             if media:
@@ -1267,7 +1250,6 @@ def build_webui_thread_response(
     stats: TranscriptReplayStats | None = None,
     include_model_requests: bool = False,
 ) -> dict[str, Any] | None:
-    """Return canonical events, hiding additive request events from old clients."""
     replay_stats = stats or TranscriptReplayStats()
     lines, page = select_transcript_page(
         history=history,
@@ -1398,7 +1380,6 @@ def build_webui_thread_response(
         defer_traces=not fragment,
     )
     if not include_model_requests:
-        # Select pages and stable identities before filtering request telemetry.
         if fork_boundary_event_index is not None:
             fork_boundary_event_index = sum(
                 event["event"] != "model_request" for event in events[:fork_boundary_event_index]
@@ -1452,7 +1433,6 @@ def _assistant_signature_identity(signature: tuple[str, ...]) -> str:
 
 
 def prompt_index_revision(session_key: str, session_version: tuple[str, int] | None = None, *, history: HistoryReader) -> str | None:
-    """Validate display inputs without reading canonical history or constructing a view."""
     return webui_transcript_revision(history=history, variant={"session_version": session_version})
 
 
@@ -1556,11 +1536,8 @@ def _build_prompt_view(
         if isinstance(user.get("input_id"), str)
     }
     represented = set(chunk.input_ids)
-    # Identity references take precedence over legacy answer matching, even when
-    # the matching legacy answer occurs earlier in the display history.
     reserved = {input_id for candidate in candidates for input_id in candidate.input_ids or ()
                 if input_id in canonical_inputs}
-    used_positions: set[int] = set()
     for candidate in candidates:
         if not session_turns:
             break
@@ -1576,8 +1553,6 @@ def _build_prompt_view(
         positions = signature_positions.get(candidate.signature)
         if not candidate.signature or not positions:
             continue
-        # Preserve unique-in-suffix matching without rescanning canonical history
-        # for each transcript turn. Ambiguous answers still cannot backfill a user.
         offset = bisect_left(positions, session_cursor)
         if offset != len(positions) - 1:
             continue
@@ -1586,9 +1561,8 @@ def _build_prompt_view(
         if candidate.has_user:
             continue
         user = dict(session_turns[match].user_event)
-        if match in used_positions or user.get("input_id") in represented or user.get("input_id") in reserved:
+        if user.get("input_id") in represented or user.get("input_id") in reserved:
             continue
-        used_positions.add(match)
         if isinstance(input_id := user.get("input_id"), str) and input_id:
             represented.add(input_id)
         summary = _prompt_summary(user, candidate.ordinal, candidate.answer_preview)
@@ -1628,8 +1602,6 @@ def _build_prompt_view(
     return _PromptView(tuple(prompt for _, prompt, _ in entries), plan, needs_canonical)
 
 
-# Bounded navigation snapshots retain summaries and recovered users, never full
-# canonical answers, transcripts, or a second durable conversation representation.
 _PROMPT_SNAPSHOTS: OrderedDict[tuple[Path, str, str], _PromptView] = OrderedDict()
 _PROMPT_SNAPSHOT_LOCK = threading.Lock()
 
@@ -1656,8 +1628,6 @@ def _prompt_view_snapshot(
                 _PROMPT_SNAPSHOTS.move_to_end(cache_key)
                 return cached, revision
     view = _build_prompt_view(history=history, session_turns_loader=session_turns_loader)
-    # A caller supplying only messages cannot validate canonical changes, so a
-    # recovered view needs a version loader before it can be reused.
     if (view.needs_canonical and session_version_loader is None) or revision != read_revision():
         return view, None
     if cache_key:
@@ -1670,7 +1640,6 @@ def _prompt_view_snapshot(
 
 
 def transcript_page_budget() -> tuple[int, int]:
-    """Return the active (max_records, max_bytes) budget for transcript page caching."""
     return (_MAX_TRANSCRIPT_PAGE_RECORDS, _MAX_TRANSCRIPT_PAGE_BYTES)
 
 

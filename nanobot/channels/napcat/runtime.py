@@ -31,9 +31,6 @@ _DOWNLOAD_TIMEOUT = aiohttp.ClientTimeout(total=60)
 _ACTION_TIMEOUT = 20.0
 
 
-# `"mention"` (only @mentions / replies) | `"open"` (every message) | float p
-# in [0, 1]: mentions/replies always reply; other messages reply with probability
-# p. 0.0 ≡ "mention", 1.0 ≡ "open".
 GroupPolicy = Literal["mention", "open"] | Annotated[float, Field(ge=0.0, le=1.0)]
 
 
@@ -45,16 +42,12 @@ class NapcatConfig(Base):
     access_token: str = ""
     allow_from: list[str] = Field(default_factory=list)
     group_policy: GroupPolicy = "mention"
-    # Per-group overrides keyed by stringified group_id, e.g. {"123456": "open"}.
-    # Falls back to `group_policy` when a group_id isn't listed.
     group_policy_overrides: dict[str, GroupPolicy] = Field(default_factory=dict)
     welcome_new_members: bool = True
     max_image_bytes: int = Field(default=20 * 1024 * 1024, ge=1)
 
 
 class NapcatChannel(BaseChannel):
-    """Napcat / OneBot v11 channel."""
-
     name = "napcat"
     display_name = "Napcat (QQ)"
 
@@ -108,9 +101,6 @@ class NapcatChannel(BaseChannel):
             self._ws = ws
             logger.info("napcat: connected")
             try:
-                # Validate the connection before entering the dispatch loop.
-                # Napcat may interleave meta_event frames before our echo
-                # response, so dispatch any non-matching frames as we go.
                 echo = uuid.uuid4().hex
                 await ws.send(
                     json.dumps(
@@ -132,6 +122,7 @@ class NapcatChannel(BaseChannel):
                         login_payload = cast(dict[str, Any], payload)
                     else:
                         login_payload = None
+                    # NapCat can send meta_event frames before the login echo.
                     if login_payload is not None and login_payload.get("echo") == echo:
                         data = login_payload.get("data")
                         login_data = cast(dict[str, Any], data) if isinstance(data, dict) else {}
@@ -290,9 +281,6 @@ class NapcatChannel(BaseChannel):
 
     @staticmethod
     def _normalize_segments(message: Any) -> list[dict[str, Any]]:
-        # Napcat defaults to array format. Treat raw strings as a single text
-        # segment rather than parsing CQ codes — that path is fragile and
-        # users can configure napcat to emit arrays.
         if isinstance(message, list):
             return [cast(dict[str, Any], seg) for seg in cast(list[Any], message) if isinstance(seg, dict)]
         if isinstance(message, str) and message:
@@ -316,9 +304,6 @@ class NapcatChannel(BaseChannel):
                 if txt := data.get("text"):
                     parts.append(str(txt))
             elif stype == "image":
-                # OneBot exposes the downloadable image at `url`. Napcat
-                # additionally provides `file` (e.g. <md5>.png) and
-                # `file_size` (bytes, sometimes a string).
                 url = data.get("url")
                 if isinstance(url, str) and url.startswith(("http://", "https://")):
                     images.append(
@@ -389,9 +374,6 @@ class NapcatChannel(BaseChannel):
 
         nickname = await self._lookup_member_name(group_id_int, user_id_int)
 
-        # Note: this routes through is_allowed(). For group bots set
-        # `allow_from: ["*"]` (or include the joining user's id) for welcomes
-        # to fire — same trust model as a regular inbound message.
         await self._handle_message(
             sender_id=str(user_id),
             chat_id=f"group:{group_id}",
@@ -460,8 +442,6 @@ class NapcatChannel(BaseChannel):
                 logger.warning("napcat: rejected remote image '{}': {}", ref, err)
                 return None
             return {"type": "image", "data": {"file": ref}}
-        # Local path → base64 so it works even when napcat runs on a
-        # different host/container than nanobot.
         path = Path(os.path.expanduser(ref)).resolve()
         if not path.is_file():
             logger.warning("napcat: local image not found: {}", path)
@@ -530,11 +510,9 @@ class NapcatChannel(BaseChannel):
                 if resp.status >= 400:
                     logger.warning("napcat: image download status={} url={}", resp.status, url)
                     return None
-                # Stream until EOF, capping memory at max_bytes. Don't use
-                # content.read(max_bytes+1) — it returns only what's currently
-                # buffered, which truncates chunked responses mid-image.
                 buf = bytearray()
                 truncated = False
+                # aiohttp read(n) can return before EOF, silently truncating a chunked image.
                 async for chunk in resp.content.iter_chunked(64 * 1024):
                     buf.extend(chunk)
                     if len(buf) > max_bytes:

@@ -39,7 +39,6 @@ const STREAM_HELP_KEYS: Record<StreamingTextMode, string> = {
 
 const PREVIEW_CODE = 'const reply = formatStreamPreview({ greeting: "Hello, nanobot.", mode: "blur-in", paceCps: 110, wrapLongLines: true });';
 
-/** Uneven burst schedule (fraction of text + delay ms) to mirror real LLM streaming. */
 const PREVIEW_BURST_SCHEDULE: ReadonlyArray<{ fraction: number; delayMs: number }> = [
   { fraction: 0.14, delayMs: 20 },
   { fraction: 0.28, delayMs: 180 },
@@ -98,7 +97,6 @@ export function ReadingSettings({ preferences, onChange }: {
 
   useEffect(() => clearReplayTimers, [clearReplayTimers]);
 
-  // If language changes mid-replay, settle cleanly to the new localized text.
   useEffect(() => {
     if (replayState && replayState.sourceText !== fullPreviewText) {
       clearReplayTimers();
@@ -135,7 +133,6 @@ export function ReadingSettings({ preferences, onChange }: {
       ));
     }, endDelay));
 
-    // Release height lock after pacing drain (~300ms) + Blur-in settle (400ms).
     replayTimersRef.current.push(window.setTimeout(() => {
       setLockedHeight(null);
     }, endDelay + 800));
@@ -193,7 +190,6 @@ export function ReadingSettings({ preferences, onChange }: {
   useEffect(() => {
     setDraft(String(preferences.customReadingTextSize));
     setShowError(false);
-    // A preset selected in another tab ends an unfinished custom edit.
     if (!custom) {
       setHintOpen(false);
       if (document.activeElement === inputRef.current) inputRef.current?.blur();
@@ -283,7 +279,6 @@ export function ReadingSettings({ preferences, onChange }: {
                         onKeyDown={(event) => {
                           if (event.key === "Enter") {
                             event.preventDefault();
-                            // Keep an invalid edit focused so hover/blur dismissal cannot hide its feedback.
                             if (commitDraft()) event.currentTarget.blur();
                           }
                           if (event.key === "Escape") {

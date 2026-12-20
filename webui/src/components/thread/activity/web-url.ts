@@ -1,4 +1,3 @@
-/** Public URL normalized for timeline display, with credentials and request-specific noise removed. */
 export function parseSafeActivityHttpUrl(value: string): URL | null {
   try {
     const url = new URL(value);

@@ -24,12 +24,11 @@ test("Other ways opens with every pairing option reachable before the pointer mo
   await page.getByRole("button", { name: "Connect to remote nanobot" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("button", { name: "View command" })).toBeVisible();
-  // Open from the settled dialog, once its entrance transform no longer positions the menu.
   await dialog.evaluate(async el => { await Promise.all(el.getAnimations().map(animation => animation.finished)); });
   await dialog.getByRole("button", { name: "Other ways" }).click();
   const options = page.getByRole("menuitem");
   await expect(options).toHaveCount(3);
-  // A clipped item still has a box; hit-test before Playwright can scroll it into view.
+  // Clipped items still have boxes, and a Playwright click can scroll them into view.
   await expect.poll(() => options.evaluateAll(items => items.map(item => {
     const rect = item.getBoundingClientRect();
     return item.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));

@@ -54,7 +54,7 @@ _WINDOWS_GUI_ENV_KEYS = (
 
 
 class NativeFilePickerError(RuntimeError):
-    """Raised when a native file picker cannot complete."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -158,7 +158,6 @@ async def _stop_process(process: asyncio.subprocess.Process) -> None:
 
 
 async def pick_native_file() -> str | None:
-    """Choose an existing local file without opening, uploading or copying it."""
     command = _picker_command()
     if command is None:
         raise NativeFilePickerError("native file picker is unavailable on this host")

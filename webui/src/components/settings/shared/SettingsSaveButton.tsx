@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import { BLUR_MORPH_TRANSITION } from "@/components/ui/motion-presets";
 import { ShakeBox, useMotionAllowed } from "@/components/ui/motion-primitives";
 
-/** For settings actions outside a form: keep validation reachable by keyboard and pointer. */
 export function SettingsSaveButton({ reason, onSave, ...props }: Omit<ComponentProps<typeof Button>, "onClick" | "asChild"> & {
   reason?: string | false | null;
   onSave: () => void;

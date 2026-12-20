@@ -74,13 +74,11 @@ export function WeixinPanel({
   const touchedFieldsRef = useRef(touchedFields);
   const editableFieldsRef = useRef(editableFields);
   const saveContextRef = useRef({
-    token,
     enabled: feature.enabled,
     onFeaturesUpdate,
   });
   editableFieldsRef.current = editableFields;
   saveContextRef.current = {
-    token,
     enabled: feature.enabled,
     onFeaturesUpdate,
   };

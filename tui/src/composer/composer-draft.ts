@@ -31,7 +31,6 @@ interface DraftImage {
 }
 type DraftMedia = OutboundMedia & { kind: LocalAttachment["kind"]; uses: number }
 
-/** Keeps large pasted text and image payloads out of the editable composer surface. */
 export class ComposerDraft {
   private readonly pastes = new Map<string, string>()
   private images = new Map<string, DraftMedia>()
@@ -151,13 +150,11 @@ export class ComposerDraft {
     const removedImages = this.prune(edit.value)
     if ((removedImages.length || [...this.images.keys()].some(label => !previous.includes(label)))
       && [...this.images.values()].some(item => item.path)) {
-      // The editor, not Send, updates slot numbers when an attachment is removed.
       const slots = attachmentReferences([...this.images.values()])
       const changes = new Map<string, string>()
       const entries = [...this.images].map(([label, item], i): [string, DraftMedia] => {
         const slot = slots[i]!
         const bare = `[Image #${slot.number}]`
-        // A clipboard label may have skipped a number that the user typed literally.
         const next = item.path || (!this.images.has(bare) && this.imageLabelInUse(bare, edit.value)) ? slot.label : bare
         if (next !== label) changes.set(label, next)
         return [next, item]
@@ -178,7 +175,6 @@ export class ComposerDraft {
     const slots = this.labelSlots(displayContent)
     const labelConflict = [...this.images.values()].some(item => slots.get(item)?.count !== item.uses)
     const mentioned = [...slots.keys()]
-    // Local-file numbers follow attachment order; clipboard-only messages follow text order.
     const ordered = mentioned.some(item => item.path) ? [...this.images.values()].filter(item => slots.has(item)) : mentioned
     const media = ordered.map(({ kind: _kind, uses: _uses, ...item }) => item)
     let content = displayContent

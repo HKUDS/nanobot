@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
-# The constructor validates every numeric field, including data read from disk.
 _COUNTERS = (
     "input_tokens", "output_tokens", "total_tokens", "reported_tokens", "estimated_tokens",
     "generation_ms", "measured_output_tokens", "ttft_ms", "timed_requests", "request_count",
@@ -151,8 +150,6 @@ class LLMUsage:
         )
 
     def __add__(self, other: LLMUsage) -> LLMUsage:
-        """Aggregate calls without turning partially reported cache data into a count."""
-
         def _sum_cache(left: int | None, right: int | None) -> int | None:
             return left + right if left is not None and right is not None else None
 
@@ -228,8 +225,6 @@ class LLMUsage:
         data = cast(dict[object, object], value)
         if data.keys() != _SERIALIZED_FIELDS:
             return None
-        # The exact-key check protects the constructor signature; __post_init__
-        # checks the incoming values and the relationships among token counts.
         fields = dict(cast(dict[str, Any], data))
         source = fields.pop("source")
         try:

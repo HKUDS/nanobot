@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ThreadHistoryStatus } from "@/components/thread/ThreadHistoryStatus";
 import { setAppLanguage } from "@/i18n";
+import { focusWithTab } from "./focus-with-tab";
 
 describe("ThreadHistoryStatus", () => {
   it("exposes real loading immediately and switches to a distinct exhausted state on completion", () => {
@@ -53,7 +54,7 @@ describe("ThreadHistoryStatus", () => {
     const retry = screen.getByRole("button", { name: "Loading failed. Retry" });
     expect(retry.querySelectorAll(".thread-history-blocks > span")).toHaveLength(9);
     expect(screen.getByText("Loading failed. Retry")).toHaveClass("sr-only");
-    fireEvent.focus(retry);
+    focusWithTab(retry);
     expect(screen.getByRole("tooltip")).toHaveTextContent("offline");
     fireEvent.click(retry);
     expect(onRetry).toHaveBeenCalledTimes(1);

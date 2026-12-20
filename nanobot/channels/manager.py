@@ -98,15 +98,6 @@ def _default_channel_config(name: str) -> dict[str, Any] | None:
 
 
 class ChannelManager:
-    """
-    Manages chat channels and coordinates message routing.
-
-    Responsibilities:
-    - Initialize enabled channels (Telegram, WhatsApp, etc.)
-    - Start/stop channels
-    - Route outbound messages
-    """
-
     def __init__(
         self,
         config: Config,
@@ -290,7 +281,6 @@ class ChannelManager:
         channel.show_reasoning = self._resolve_bool_override(
             section, "show_reasoning", self.config.channels.show_reasoning,
         )
-        # Retain adapter-validated legacy values (QQ already owned this option).
         notice_default = self._resolve_bool_override(
             channel.config, "show_compaction_notices", self.config.channels.show_compaction_notices,
         )
@@ -490,12 +480,6 @@ class ChannelManager:
         name: str,
         instance_id: str | None = None,
     ) -> dict[str, Any]:
-        """Apply a WebUI channel enable/disable action without restarting the gateway.
-
-        Returns a small transport-neutral result. ``handled=False`` means the
-        optional feature is not a channel and should keep the default feature
-        response semantics.
-        """
         name = name.strip()
         instance_id = (instance_id or "").strip() or None
         if not name:
@@ -653,7 +637,6 @@ class ChannelManager:
         }
 
     async def start_all(self) -> None:
-        """Start all channels and the outbound dispatcher."""
         if self._remove_delivery_check is None:
             self._remove_delivery_check = self.bus.admission.register_pending_work(
                 lambda: self.has_pending_delivery,
@@ -718,7 +701,6 @@ class ChannelManager:
         )
 
     async def stop_all(self) -> None:
-        """Stop all channels and the dispatcher."""
         logger.info("Stopping all channels...")
         self._started = False
 
@@ -789,11 +771,6 @@ class ChannelManager:
 
     @property
     def has_pending_delivery(self) -> bool:
-        """A synchronous idle check, including channel-owned transport queues.
-
-        Read on the gateway event loop immediately before closing admission.
-        This is delivery liveness, not proof that every channel writer stopped.
-        """
         return bool(
             self.bus.outbound_size or self._outbound_pending or self._outbound_dispatching
             or self._outbound_tasks
@@ -809,12 +786,6 @@ class ChannelManager:
         await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _queue_outbound(self, channel: BaseChannel, msg: OutboundMessage) -> None:
-        """Bound queued envelopes; preserve FIFO per destination, not across chats.
-
-        Retry waits retain their destination tail and admission, not a send permit.
-        Only an unscheduled tail still waiting to start can accept a bounded batch.
-        Saturation pauses dispatch rather than creating unbounded tasks or dropping messages.
-        """
         if msg.delivery_id in self._scheduled_deliveries:
             return
         if isinstance(msg.event, ProgressEvent) and msg.event.tool_events:
@@ -851,17 +822,14 @@ class ChannelManager:
             batch = tuple(messages)
             if len(batch) > 1:
                 async with self._outbound_sends:
-                    # Partial delivery must never cause a blind replay of the batch.
                     await channel.send_batch(batch)
                 return
-            # Render once, in destination order, not on every transport retry.
             if is_reply(msg):
                 batch = await channel.prepare_reply(
                     msg, workspace=self.config.workspace_path, media_dir=self._data_dir / "media",
                 )
             for part in batch:
                 if part.delivery_id is not None:
-                    # Acquire before claiming: queued cancellation must remain pending.
                     async with self._outbound_sends:
                         await self._send_scheduled(channel, part)
                 else:
@@ -894,8 +862,6 @@ class ChannelManager:
                 self._outbox.finish(msg, "failed", "session_replaced")
                 return
             if msg.media:
-                # An accepted local path can become a symlink during an outage.
-                # Recheck the current source policy before the adapter opens it.
                 scope = WorkspaceScopeResolver(
                     self.config.workspace_path, self.config.tools.restrict_to_workspace,
                 ).for_turn(channel=request.session_key.split(":", 1)[0],
@@ -916,7 +882,6 @@ class ChannelManager:
         try:
             await self._send_once(channel, msg)
         except ChannelNotReadyError:
-            # The adapter guarantees that no part of the message was submitted.
             self._outbox.finish(msg, "pending", "channel_not_ready")
         except DeliveryRejectedError:
             self._outbox.finish(msg, "failed", "delivery_rejected")
@@ -924,8 +889,6 @@ class ChannelManager:
             self._outbox.finish(msg, "unknown", "interrupted_send")
             raise
         except Exception as error:
-            # A timeout can follow an accepted send, including a partial multi-part send.
-            # Retrying the whole result here could deliver it twice.
             self._outbox.finish(msg, "unknown", type(error).__name__)
         else:
             self._outbox.finish(msg, "sent")
@@ -949,8 +912,6 @@ class ChannelManager:
     async def _dispatch_outbound_loop(self) -> None:
         logger.info("Outbound dispatcher started")
 
-        # Buffer for messages that couldn't be processed during delta coalescing
-        # (since asyncio.Queue doesn't support push_front)
         pending = self._outbound_pending
         next_recovery = 0.0
 
@@ -966,14 +927,11 @@ class ChannelManager:
                 if pending:
                     msg = pending.pop(0)
                 else:
-                    # wait_for creates a child task: it can remove the last
-                    # queued message before this dispatcher records ownership.
-                    # Keep dequeue and the busy claim in the same task.
+                    # In Python 3.11 wait_for can dequeue in a child task, leaving a gap
+                    # where the last message is neither queued nor counted as busy.
                     async with asyncio.timeout(1.0):
                         msg = await self.bus.consume_outbound()
                 self._outbound_dispatching = True
-                # Intake can close while an empty queue is awaited. Retain the
-                # message, but do not start another transport write while paused.
                 await self.bus.admission.wait_until_open()
 
                 event = msg.event
@@ -983,11 +941,6 @@ class ChannelManager:
                     or progress_event.reasoning_end
                     or progress_event.reasoning
                 ):
-                    # Reasoning rides its own plugin channel: only delivered
-                    # when the destination channel opts in via ``show_reasoning``
-                    # and overrides the streaming primitives. Channels without
-                    # a low-emphasis UI affordance keep the base no-op and the
-                    # content silently drops here.
                     channel = self.channels.get(msg.channel)
                     if channel is not None and channel.show_reasoning:
                         await self._queue_outbound(channel, msg)
@@ -1020,8 +973,6 @@ class ChannelManager:
 
                 channel = self.channels.get(msg.channel)
                 if channel:
-                    # Duplicate suppression is scoped to a known source message
-                    # so repeated content from separate turns is still delivered.
                     if (
                         not isinstance(
                             event,
@@ -1077,18 +1028,14 @@ class ChannelManager:
 
     @staticmethod
     async def _send_once(channel: BaseChannel, msg: OutboundMessage) -> None:
-        """Send one outbound message without retry policy."""
         event = msg.event
         if msg.channel == "websocket":
-            # WebUI admits the whole envelope before projecting any frame or touching a buffer.
             await channel.send(msg)
         elif isinstance(event, ProgressEvent) and event.reasoning_end:
             await channel.send_reasoning_end(msg.chat_id, msg.metadata, stream_id=event.stream_id)
         elif isinstance(event, ProgressEvent) and event.reasoning_delta:
             await channel.send_reasoning_delta(msg.chat_id, msg.content, msg.metadata, stream_id=event.stream_id)
         elif isinstance(event, ProgressEvent) and event.reasoning:
-            # BaseChannel translates one-shot reasoning to a single delta +
-            # end pair so plugins only implement the streaming primitives.
             await channel.send_reasoning(msg)
         elif isinstance(event, ProgressEvent) and event.file_edit_events:
             await channel.send_file_edit_events(
@@ -1107,19 +1054,12 @@ class ChannelManager:
     def _coalesce_stream_deltas(
         self, first_msg: OutboundMessage
     ) -> tuple[OutboundMessage, list[OutboundMessage]]:
-        first_event = first_msg.event
-        first_stream_id = first_event.stream_id if isinstance(first_event, StreamDeltaEvent) else None
-        target_key = (first_msg.channel, first_msg.chat_id, first_stream_id)
+        first_event = cast(StreamDeltaEvent, first_msg.event)
+        target_key = (first_msg.channel, first_msg.chat_id, first_event.stream_id)
         combined_content = first_msg.content
-        final_event: StreamDeltaEvent | StreamEndEvent = (
-            first_event
-            if isinstance(first_event, StreamDeltaEvent)
-            else StreamDeltaEvent(stream_id=first_stream_id)
-        )
+        final_event: StreamDeltaEvent | StreamEndEvent = first_event
         non_matching: list[OutboundMessage] = []
 
-        # A matching end event can carry the last text chunk. Leave the first
-        # nonmatching message for the dispatcher to preserve delivery order.
         while True:
             try:
                 next_msg = self.bus.outbound.get_nowait()
@@ -1180,13 +1120,12 @@ class ChannelManager:
                         logger.warning("Send to {} deadline expired before submission", msg.channel)
                         return
                     attempt += 1
-                    # The deadline bounds admission, not an already-submitted send.
                     await self._send_once(channel, msg)
                 finally:
                     self._outbound_sends.release()
                 return
             except asyncio.CancelledError:
-                raise  # Propagate cancellation for graceful shutdown
+                raise
             except Exception as e:
                 if isinstance(e, DeliveryRejectedError) or not channel.should_retry_send_error(e):
                     logger.error(
@@ -1222,11 +1161,9 @@ class ChannelManager:
                 await asyncio.sleep(delay)
 
     def get_channel(self, name: str) -> BaseChannel | None:
-        """Get a channel by name."""
         return self.channels.get(name)
 
     def get_status(self) -> dict[str, Any]:
-        """Return actual runtime state, including enabled runtimes that failed."""
         owners = getattr(self, "_channel_owners", {})
         runtime_specs = dict(getattr(self, "_channel_runtime_specs", {}))
         for runtime_name in self.channels:
@@ -1263,5 +1200,4 @@ class ChannelManager:
 
     @property
     def enabled_channels(self) -> list[str]:
-        """Get list of enabled channel names."""
         return list(self.channels.keys())

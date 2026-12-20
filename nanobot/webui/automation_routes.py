@@ -42,8 +42,6 @@ if TYPE_CHECKING:
 
 
 class WebUIAutomationRoutes:
-    """Own automation reads, WebSocket writes, and session-deletion integration."""
-
     def __init__(
         self,
         *,
@@ -316,7 +314,7 @@ def _text_updates(values: dict[str, Any], *fields: str) -> dict[str, Any] | str:
 def _parse_automation_update(
     values: dict[str, Any],
     *,
-    current_job: CronJob | None = None,
+    current_job: CronJob,
 ) -> dict[str, Any] | str:
     update = _text_updates(values, "name", "message")
     if isinstance(update, str):
@@ -328,7 +326,7 @@ def _parse_automation_update(
         parsed_schedule = _parse_automation_schedule(cast(dict[str, Any], raw_schedule))
         if isinstance(parsed_schedule, str):
             return parsed_schedule
-        if current_job is not None and _schedule_matches_job(parsed_schedule, current_job):
+        if _schedule_matches_job(parsed_schedule, current_job):
             return update
         schedule_error = _validate_automation_schedule(parsed_schedule)
         if schedule_error:
@@ -385,11 +383,7 @@ def _schedule_matches_job(schedule: CronSchedule, job: CronJob) -> bool:
         return schedule.at_ms == current.at_ms
     if schedule.kind == "every":
         return schedule.every_ms == current.every_ms
-    if schedule.kind == "cron":
-        return (schedule.expr or "") == (current.expr or "") and (
-            schedule.tz or None
-        ) == (current.tz or None)
-    return False
+    return schedule.expr == current.expr and schedule.tz == (current.tz or None)
 
 
 def _validate_automation_schedule(schedule: CronSchedule) -> str | None:

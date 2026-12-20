@@ -62,7 +62,6 @@ def make_agent_loop(
     context_builder: ContextBuilder | None = None, session_manager: SessionManager | None = None,
     **services: Unpack[_LoopServices],
 ) -> AgentLoop:
-    """Compose a test loop with an isolated workspace and no background idle scan."""
     settings = AgentDefaults(
         workspace=str(workspace), timezone=timezone, session_ttl_minutes=session_ttl_minutes,
         idle_compact_check_interval_seconds=0,
@@ -96,7 +95,6 @@ def make_agent_loop(
 
 
 def visible_message(message: dict) -> dict:
-    """Project raw runner or persisted messages without model-only context."""
     marker = message.get("_meta", {}).get(RUNTIME_CONTEXT_MESSAGE_META)
     if marker is not None:
         message = {**message, RUNTIME_CONTEXT_HISTORY_META: marker}
@@ -104,13 +102,11 @@ def visible_message(message: dict) -> dict:
 
 
 async def run_session(loop: AgentLoop, msg: InboundMessage) -> None:
-    """Submit input and wait for its session worker to finish."""
     await loop._enqueue_session_message(msg)
     await asyncio.gather(*loop._active_tasks[msg.session_key])
 
 
 async def stop_loop(loop: AgentLoop, worker: asyncio.Task[None], *, timeout: float) -> None:
-    """Stop an integration loop, retaining native shutdown stacks on timeout."""
     loop.stop()
     try:
         await asyncio.wait_for(worker, timeout=timeout)
@@ -123,7 +119,6 @@ async def stop_loop(loop: AgentLoop, worker: asyncio.Task[None], *, timeout: flo
 
 
 def mock_session_manager(*_args, **_kwargs):
-    """Model the asynchronous state boundary in scheduler-only unit tests."""
     from unittest.mock import AsyncMock, MagicMock
 
     from nanobot.session.manager import Session, SessionManager
@@ -144,7 +139,6 @@ def mock_session_manager(*_args, **_kwargs):
 
 
 def append_session_history(sessions: SessionManager, key: str, facts: list[HistoryFact]) -> None:
-    """Append offline fixture/test facts with the current admitted generation."""
     sessions._require_offline_mutation()
 
     def append() -> None:
@@ -160,7 +154,6 @@ def append_session_history(sessions: SessionManager, key: str, facts: list[Histo
 def append_transcript_object(
     session_key: str, obj: dict[str, Any], *, sessions: SessionManager,
 ) -> None:
-    """Offline test fixture helper; runtime writes through the async recorder."""
     from nanobot.webui.history import fact_from_record
     from nanobot.webui.transcript import _record_for_append
 
@@ -168,7 +161,6 @@ def append_transcript_object(
 
 
 async def run_cron_job(service: CronService, job_id: str, force: bool = False) -> bool:
-    """Manually run a cron job in tests without disturbing the service's running state."""
     with service.admission.activity():
         if service.is_running(job_id):
             return False
@@ -197,7 +189,6 @@ async def run_cron_job(service: CronService, job_id: str, force: bool = False) -
 
 
 async def set_session_policy(state: SessionState, key: str, policy: SessionPolicy) -> None:
-    """Configure runtime policy on a durable session in tests."""
     def configure() -> None:
         session = state._load(key)
         assert session is not None and session.policy.persist
@@ -210,7 +201,6 @@ async def set_session_policy(state: SessionState, key: str, policy: SessionPolic
 
 
 def peek_session(state: SessionState, key: str) -> Session | None:
-    """Inspect a detached full cached session view in tests without storage I/O."""
     session = state._cached_view(key)
     if session is None or session.message_offset > 0:
         return None

@@ -1,5 +1,3 @@
-"""Exercise credential authority from real loopback handshakes through file tools."""
-
 import asyncio
 from contextlib import asynccontextmanager
 
@@ -56,7 +54,6 @@ async def _running_gateway(tmp_path, *, restricted=True, surface="browser"):
 
 
 async def _result(client, event):
-    """Ignore hydration/broadcast events, but never ignore a command rejection."""
     async with asyncio.timeout(5):
         while True:
             result = await client.recv_raw()
@@ -124,7 +121,6 @@ async def test_workspace_selection_requires_owner_on_wire(tmp_path, entrypoint, 
                 assert result["event"] == "error", result
                 assert result["detail"] == "workspace_scope_rejected"
                 assert result["reason"] == "project selection is unavailable for this connection"
-                # Rejection precedes staging as well as persistence/agent dispatch.
                 assert not gateway.workspaces._draft_scopes
                 assert gateway.session_manager.list_sessions() == []
                 chat_id = "ordinary-topic"
@@ -133,11 +129,9 @@ async def test_workspace_selection_requires_owner_on_wire(tmp_path, entrypoint, 
                 assert result["event"] != "error"
                 chat_id = result["chat_id"]
             if audience == "client" or entrypoint != "message":
-                # No explicit scope: exercise the selected owner's draft or the
-                # ordinary client's operator-configured default, respectively.
                 await client.send_json({"type": "message", "chat_id": chat_id, "content": "read canary"})
             msg = await asyncio.wait_for(bus.consume_inbound(), timeout=5)
-            assert msg.chat_id == chat_id  # No rejected message preceded the safe one.
+            assert msg.chat_id == chat_id
             await _check_file_authority(msg, workspace, project, allowed=audience == "webui")
 
 
@@ -185,7 +179,6 @@ async def test_legacy_frames_cannot_inherit_owner_scope(tmp_path):
             await client.send_text("ordinary legacy message")
             msg = await asyncio.wait_for(bus.consume_inbound(), timeout=5)
             assert msg.metadata["workspace_scope"]["project_path"] == str(workspace.resolve())
-            # An owner may update a still-connected client's default chat.
             owner_token = gateway.tokens.issue_token(60, audience="webui")
             async with WsTestClient(uri, token=owner_token) as owner:
                 await owner.recv_ready()
@@ -204,7 +197,6 @@ async def test_legacy_frames_cannot_inherit_owner_scope(tmp_path):
 
 @pytest.mark.parametrize("restricted", [True, False])
 async def test_client_uses_operator_config_not_owner_full_default(tmp_path, restricted):
-    # A native host permits owner Full Access; that capability is not client authority.
     async with _running_gateway(tmp_path, restricted=restricted, surface="native") as (
         channel, uri, workspace, project, bus,
     ):

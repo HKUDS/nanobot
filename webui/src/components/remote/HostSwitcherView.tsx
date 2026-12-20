@@ -39,7 +39,6 @@ function HostMenuContent({ picker, side = "top" }: { picker: HostPicker; side?: 
   </DropdownMenuContent>;
 }
 
-/** Mounted with the menu so every opening starts with a fresh, stable list. */
 function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
   picker: HostPicker;
   variant?: "menu" | "sheet";
@@ -65,7 +64,6 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
     profiles.sort((a, b) => rank(a.id) - rank(b.id));
   }
   useEffect(() => {
-    // Don't summon the software keyboard when opening the picker on a touch device.
     if (!searchable || window.matchMedia("(pointer: coarse)").matches) return;
     const frame = requestAnimationFrame(() => search.current?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(frame);
@@ -101,11 +99,11 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
     onPointerOutCapture={(event) => { if (!isSheet && document.activeElement === search.current) event.preventDefault(); }}
     onKeyDown={(event) => {
     if (!searchable || isSheet) return;
+    // Radix menu typeahead can consume spaces and IME keystrokes from the search field.
     if (event.nativeEvent.isComposing) { event.stopPropagation(); return; }
     const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'));
     const noMatches = !showLocal && !profiles.length && Boolean(query);
     if (event.target === search.current) {
-      // Keep spaces and IME input out of Radix's menu typeahead.
       if (event.key !== "Escape") event.stopPropagation();
       if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Tab") {
         event.preventDefault();
@@ -196,7 +194,6 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
   </div>;
 }
 
-/** Shared sidebar control. Remote frames can only open the trusted shell's menu. */
 export function HostSwitcherView({ picker, status, collapsed = false, className, menuSide = "top" }: {
   picker: HostPicker | EmbeddedPicker | null;
   status: ConnectionStatus;
@@ -279,11 +276,8 @@ export function HostSwitcherView({ picker, status, collapsed = false, className,
   const currentStatus = shell?.currentId
     ? (shell.pending?.id === shell.currentId || shell.profiles.find((profile) => profile.id === shell.currentId)?.state === "connecting" ? "connecting" : shell.offline ? "closed" : "open")
     : status;
-  // A failed switch describes the destination, not the still-active connection.
   const failed = !!shell?.offline || currentStatus === "error" || currentStatus === "closed";
   const waiting = !!pendingName || currentStatus === "connecting" || currentStatus === "reconnecting";
-  // The old host stays interactive until the new one is ready. Keep its identity
-  // visible; progress belongs to the target's row and the accessible status.
   const label = picker.name;
   const currentLabel = failed ? shell?.offlineLabel || t("remote.offline") : t(`connection.${currentStatus}`);
   const identity = picker.name === picker.hostname ? picker.name : `${picker.name}, ${picker.hostname}`;
@@ -370,7 +364,6 @@ export function HostSwitcherView({ picker, status, collapsed = false, className,
   </Tooltip></TooltipProvider>;
 }
 
-/** Parent-owned menu anchored to the active remote sidebar, never inside its DOM. */
 export function RemoteHostMenu({ picker, anchor, onClose }: { picker: HostPicker; anchor: HostAnchor | null; onClose: () => void }) {
   return <DropdownMenu open={!!anchor} onOpenChange={(open) => { if (!open) onClose(); }}>
     <DropdownMenuTrigger asChild><button tabIndex={-1} aria-hidden className="pointer-events-none fixed opacity-0" style={anchor ? {

@@ -144,7 +144,6 @@ describe("ThreadMotionCoordinator", () => {
       expect(camera.navigateTo).toHaveBeenCalledOnce();
     }
 
-    // Corrects reflow after a submitted prompt settles without animation.
     {
       const { camera, coordinator, advanceFrame, setGeometry, setNextNavigationResult } = motionHarness({ promptTop: 400 });
       setNextNavigationResult("settled");
@@ -177,7 +176,6 @@ describe("ThreadMotionCoordinator", () => {
       expect(coordinator.snapshot().mode, `takeover ${timing}`).toBe("browsing-history");
     }
 
-    // Reaching the tail during a turn returns to idle without resuming streaming follow.
     {
       const { camera, coordinator, onAutoFollow, advanceFrame, setGeometry, settleCamera } = motionHarness();
       coordinator.updateTurn("turn-1");
@@ -200,7 +198,6 @@ describe("ThreadMotionCoordinator", () => {
   });
 
   it("manages restored turns, opening layout settlement, and explicit idle tail pinning", () => {
-    // Stops idle tail following when a running turn is restored.
     {
       const { camera, coordinator, advanceFrame, setGeometry } = motionHarness();
       coordinator.resumeAutoFollow();
@@ -214,7 +211,6 @@ describe("ThreadMotionCoordinator", () => {
       expect(coordinator.snapshot().mode).toBe("idle");
     }
 
-    // Settles restored transcript layout at the tail until new output arrives.
     {
       const { camera, coordinator, advanceFrame, setGeometry } = motionHarness();
       coordinator.updateTurn("restored-turn");
@@ -231,7 +227,6 @@ describe("ThreadMotionCoordinator", () => {
       expect(coordinator.snapshot().mode).toBe("idle");
     }
 
-    // Lets user input take control while restored transcript layout is settling.
     {
       const { camera, coordinator, advanceFrame, setGeometry } = motionHarness();
       coordinator.updateTurn("restored-turn");
@@ -244,7 +239,6 @@ describe("ThreadMotionCoordinator", () => {
       expect(coordinator.snapshot().mode).toBe("browsing-history");
     }
 
-    // Keeps an explicitly resumed idle thread pinned as its layout grows until user takes control.
     {
       const { camera, coordinator, scheduler, frames, advanceFrame, setGeometry } = motionHarness();
       coordinator.resumeAutoFollow();
@@ -268,7 +262,6 @@ describe("ThreadMotionCoordinator", () => {
   });
 
   it("handles explicit latest navigation retargeting, scroll-less settlement, and override while already following", () => {
-    // Retargets explicit latest navigation while moving, then stops following during an active turn.
     {
       const { camera, coordinator, advanceFrame, setCameraFollowing, setGeometry } = motionHarness();
       coordinator.updateTurn("turn-1");
@@ -291,7 +284,6 @@ describe("ThreadMotionCoordinator", () => {
       expect(camera.jumpTo).not.toHaveBeenCalled();
     }
 
-    // Settles camera navigation without relying on a scroll event.
     {
       const { coordinator } = motionHarness({ promptTop: 200 });
       coordinator.takeUserControl();
@@ -304,7 +296,6 @@ describe("ThreadMotionCoordinator", () => {
       expect(coordinator.snapshot().mode).toBe("navigating-history");
     }
 
-    // Keeps explicit latest navigation in control when already following the tail.
     {
       const { camera, coordinator, advanceFrame, setCameraFollowing } = motionHarness();
       coordinator.resumeAutoFollow();
@@ -323,7 +314,6 @@ describe("ThreadMotionCoordinator", () => {
   });
 
   it("manages history prompt navigation ownership, retargeting, user takeover, and immediate settlement", () => {
-    // Keeps history navigation in control through turn completion.
     {
       const { camera, coordinator, advanceFrame, setGeometry } = motionHarness();
       coordinator.updateTurn("turn-1");
@@ -337,7 +327,6 @@ describe("ThreadMotionCoordinator", () => {
       expect(coordinator.snapshot().mode).toBe("navigating-history");
     }
 
-    // Moves from rail navigation to history browsing on user intent.
     {
       const { camera, coordinator, setCameraFollowing, setGeometry } = motionHarness();
 
@@ -375,7 +364,6 @@ describe("ThreadMotionCoordinator", () => {
       expect(coordinator.snapshot().mode).toBe("browsing-history");
     }
 
-    // Retargets a prompt navigation from authoritative geometry without restarting the camera.
     {
       const { camera, coordinator, measure, setGeometry } = motionHarness();
       coordinator.navigateHistoryToPrompt("prompt-46");
@@ -393,7 +381,6 @@ describe("ThreadMotionCoordinator", () => {
       expect(coordinator.snapshot().mode).toBe("navigating-history");
     }
 
-    // Releases prompt retarget ownership on composer input and user takeover.
     {
       const { camera, coordinator, setGeometry } = motionHarness();
       coordinator.navigateHistoryToPrompt("prompt-46");
@@ -417,14 +404,12 @@ describe("ThreadMotionCoordinator", () => {
       expect(camera.navigateTo).toHaveBeenCalledTimes(callsAfterTouch);
     }
 
-    // Drops prompt identity when an aligned navigation settles immediately.
     {
       const { camera, coordinator, measure, setGeometry, setNextNavigationResult } = motionHarness();
       setNextNavigationResult("settled");
       expect(coordinator.navigateHistoryToPrompt("prompt-46")).toBe("settled");
       expect(measure).toHaveBeenCalledWith("prompt-46");
       expect(coordinator.snapshot().mode).toBe("browsing-history");
-      // The browser's queued scroll event from the settling camera write still belongs to navigation.
       expect(coordinator.observeScroll(false)).toBe("navigation");
       expect(coordinator.observeScroll(false)).toBe("user");
       const callsAfterSettle = camera.navigateTo.mock.calls.length;
@@ -434,7 +419,6 @@ describe("ThreadMotionCoordinator", () => {
       expect(coordinator.snapshot().mode).toBe("browsing-history");
     }
 
-    // Keeps the queued DOM scroll event owned by navigation when geometry flushes after camera settlement.
     {
       const { coordinator, advanceFrame, settleCamera, setNextNavigationResult } = motionHarness({
         scrollTop: 1_400,

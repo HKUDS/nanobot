@@ -37,13 +37,11 @@ interface ThreadSessionOptions {
   onForkChat?: (sourceChatId: string, beforeUserIndex: number) => Promise<string | null>;
 }
 
-/** Keep the stream, its history windows and the viewport on the same conversation. */
 export function useThreadSession({
   chatId, historyKey, openingHistoryKey, waitingForSession, temporary, temporaryChatIds,
   messageCache, searchTarget, onTurnEnd, onForkChat, setSubmittedViewportTurn,
 }: ThreadSessionOptions) {
   const { client } = useClient();
-  // Only native deep links can infer their stream ID before catalog hydration.
   const streamChatId = chatId ?? (openingHistoryKey?.startsWith("websocket:") ? openingHistoryKey.slice("websocket:".length) : null);
   const activeViewportTurnByChatIdRef = useRef<Map<string, string>>(new Map());
   const knownTemporaryChatIdsRef = useRef(new Set<string>());
@@ -74,7 +72,6 @@ export function useThreadSession({
     for (const chatId of retained) knownTemporaryChatIdsRef.current.add(chatId);
     for (const cachedChatId of knownTemporaryChatIdsRef.current) {
       if (!retained.has(cachedChatId)) {
-        // Shared caches are retained/pruned by the app, not by individual panes.
         if (!messageCache) messageCacheRef.current.delete(cachedChatId);
         activeViewportTurnByChatIdRef.current.delete(cachedChatId);
         knownTemporaryChatIdsRef.current.delete(cachedChatId);
@@ -117,8 +114,6 @@ export function useThreadSession({
 
   return {
     stream, history, turnActive, currentRunStartedAt, viewportTurnId, handleForkFromMessage,
-    // A delivery can settle after navigation. Keep the pane's live cache and turn map,
-    // not the values from the render that started the request.
     delivery: {
       chatId, temporary, sendToThread: stream.send, recallTurn: stream.recallTurn,
       draftKeyFor: (id: string) => sessionKeyByChatIdRef.current.get(id) ?? `websocket:${id}`,
@@ -141,7 +136,6 @@ export function useThreadQueueCompletions(chatId: string | null, { completedTurn
     ? lastRunTurnId : null;
   return useMemo(() => {
     const canonical = hasPendingToolCalls ? [] : completedTurnIds;
-    // Live terminal facts can release the queue before the history refresh finishes.
     return completedRunTurnId && !canonical.includes(completedRunTurnId)
       ? [...canonical, completedRunTurnId] : canonical;
   }, [completedTurnIds, completedRunTurnId, hasPendingToolCalls]);

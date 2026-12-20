@@ -33,7 +33,6 @@ def responses_state_matches(
     provider: str,
     model: str,
 ) -> bool:
-    """Return whether *state* belongs to this exact Responses endpoint/model."""
     return (
         state.kind == RESPONSES_STATE_KIND
         and state.version == RESPONSES_STATE_VERSION
@@ -51,12 +50,6 @@ def prepare_responses_input(
     model: str,
     preserve_reasoning: bool = False,
 ) -> tuple[str, list[dict[str, Any]], bool]:
-    """Build a request from exact prior items plus only newly appended messages.
-
-    The full Chat transcript remains the source for the current instructions.
-    When no compatible state exists, it is converted normally as a safe
-    fallback.
-    """
     prior_items = (
         _state_items(state)
         if state is not None and responses_state_matches(state, provider=provider, model=model)
@@ -94,7 +87,6 @@ def build_responses_state(
     output_items: list[dict[str, Any]],
     usage: LLMUsage | None = None,
 ) -> ProviderConversationState:
-    """Create the canonical next state from request input and every output item."""
     unpruned_items = [*input_items, *output_items]
     items = _prune_before_latest_output_compaction(input_items, output_items)
     if len(items) < len(unpruned_items):
@@ -124,7 +116,6 @@ def attach_responses_state(
     input_items: list[dict[str, Any]],
     output_items: list[dict[str, Any]],
 ) -> None:
-    """Advance replay and compaction state only after a completed usable response."""
     if result.finish_reason not in REPLAYABLE_FINISH_REASONS:
         return
     result.provider_state = build_responses_state(
@@ -145,7 +136,6 @@ def build_responses_compaction_state(
     model: str,
     output_items: list[dict[str, Any]],
 ) -> ProviderConversationState | None:
-    """Return the state at the latest native compaction output boundary."""
     latest = None
     for index, item in enumerate(output_items):
         if item.get("type") in _COMPACTION_ITEM_TYPES:
@@ -164,7 +154,6 @@ def build_responses_compaction_state(
 def responses_state_items(
     state: ProviderConversationState,
 ) -> list[dict[str, Any]] | None:
-    """Return an isolated copy of canonical input items for tests/consumers."""
     items = _state_items(state)
     return deepcopy(items) if items is not None else None
 
@@ -174,11 +163,6 @@ def responses_state_before_input(
     messages: list[dict[str, Any]],
     boundary: int,
 ) -> ProviderConversationState | None:
-    """Recover native items strictly before the original user record at *boundary*.
-
-    Walk from both origins, including the target as a witness but not in the
-    result. Never search forward to resynchronize: repeated turns are legal.
-    """
     if (
         state is None or state.kind != RESPONSES_STATE_KIND
         or state.version != RESPONSES_STATE_VERSION or state.pending_messages
@@ -202,7 +186,6 @@ def responses_state_before_input(
                 break
             if is_time_reminder(item):
                 continue
-            # Only an assistant record can anchor otherwise opaque reasoning.
             if not assistant or item.get("type") != "reasoning":
                 return item
         return {}
@@ -281,8 +264,6 @@ def _matched_call_id(raw: object, item: dict[str, Any]) -> str | None:
 
 
 def _same_call_arguments(chat: str, native: Any) -> bool:
-    # Accept exact JSON or the two common JSON serializations. Requiring both
-    # sides to round-trip avoids equating duplicate keys or repaired arguments.
     if not isinstance(native, str):
         return False
     try:
@@ -299,7 +280,6 @@ def _same_call_arguments(chat: str, native: Any) -> bool:
 
 
 def responses_state_context_tokens(state: ProviderConversationState) -> int:
-    """Return the reported active size or a locally estimated compacted prefix size."""
     value = state.payload.get(_CONTEXT_TOKENS_KEY)
     if isinstance(value, bool) or not isinstance(value, int):
         return 0
@@ -307,7 +287,6 @@ def responses_state_context_tokens(state: ProviderConversationState) -> int:
 
 
 def responses_compaction_items(result: LLMResponse) -> list[dict[str, Any]]:
-    """Return replay items ending at a valid trigger-compaction boundary."""
     items = responses_state_items(result.provider_state) if result.provider_state is not None else None
     if not items or items[-1].get("type") not in _COMPACTION_ITEM_TYPES:
         raise RuntimeError("Responses compaction returned no compaction item")
@@ -318,7 +297,6 @@ def resolve_compact_threshold(
     context_window_tokens: int | None,
     max_output_tokens: int,
 ) -> int | None:
-    """Derive Codex-compatible 90% compaction headroom for a model window."""
     if context_window_tokens is None or context_window_tokens <= 0:
         return None
     ninety_percent = max(1, context_window_tokens * 9 // 10)
@@ -327,7 +305,6 @@ def resolve_compact_threshold(
 
 
 def is_compaction_compatibility_error(exc: Exception) -> bool:
-    """Recognize endpoints that reject native Responses compaction fields."""
     if getattr(exc, "compaction_unsupported", False) is True:
         return True
     status, body = response_error_details(exc)
@@ -338,15 +315,11 @@ def _prune_before_latest_output_compaction(
     input_items: list[dict[str, Any]],
     output_items: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Drop old input only when this response emits a new compaction item.
-
-    A canonical compacted input may intentionally retain messages before its
-    compaction item. Those messages must survive ordinary subsequent responses.
-    """
     latest = None
     for index, item in enumerate(output_items):
         if item.get("type") in _COMPACTION_ITEM_TYPES:
             latest = index
+    # Compacted input can retain messages before its marker. Pruning there again loses them.
     if latest is None:
         return [*input_items, *output_items]
     return output_items[latest:]
@@ -373,7 +346,6 @@ def _state_items(
 def _prepare_replayed_items(
     items: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Copy provider state and remove output-only fields rejected on replay."""
     replayed_items = deepcopy(items)
     for item in replayed_items:
         if item.get("type") == "reasoning":
@@ -384,7 +356,6 @@ def _prepare_replayed_items(
 def without_response_item_ids(
     request_body: dict[str, Any],
 ) -> dict[str, Any]:
-    """Strip output item IDs for endpoints that replay stateless input without IDs."""
     if request_body.get("store") is True:
         return request_body
     raw_input = request_body.get("input")

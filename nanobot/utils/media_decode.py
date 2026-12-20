@@ -1,8 +1,3 @@
-"""Data-URL persistence for audio transcription.
-
-Binary WebUI uploads share the media filename layout through ``media_destination``.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -14,10 +9,8 @@ from nanobot.utils.helpers import safe_filename
 
 DEFAULT_MAX_BYTES = 10 * 1024 * 1024
 
+# On macOS mimetypes can suggest .weba or .oga, which some transcription APIs reject.
 _MIME_EXTENSION_OVERRIDES = {
-    # Python's ``mimetypes`` maps browser-recorded audio/webm to ``.weba`` and
-    # audio/ogg to ``.oga`` on macOS. Some transcription APIs validate by the
-    # file extension and accept the canonical container extensions instead.
     "application/ogg": ".ogg",
     "audio/ogg": ".ogg",
     "audio/mpga": ".mpga",
@@ -47,7 +40,7 @@ _MIME_EXTENSION_OVERRIDES = {
 
 
 class FileSizeExceededError(Exception):
-    """Raised when a decoded payload exceeds the caller's size limit."""
+    pass
 
 
 def save_base64_data_url(
@@ -57,13 +50,6 @@ def save_base64_data_url(
     max_bytes: int | None = None,
     filename: str | None = None,
 ) -> str | None:
-    """Decode a ``data:<mime>;base64,<payload>`` URL and persist it.
-
-    Returns the absolute path on success, ``None`` when the URL shape or the
-    base64 payload itself is malformed. Raises :class:`FileSizeExceededError`
-    when the decoded payload is larger than ``max_bytes`` (default 10 MB).
-    """
-    # Parse delimiters directly so malformed MIME parameters cannot trigger regex backtracking.
     header, separator, b64_payload = data_url.partition(",")
     if not separator or header[:5].lower() != "data:" or header[-7:].lower() != ";base64":
         return None
@@ -86,11 +72,9 @@ def save_base64_data_url(
 
 
 def media_destination(media_dir: Path, mime_type: str, *, filename: str | None = None) -> Path:
-    """Choose the shared media layout for binary and data-URL ingress."""
     ext = _MIME_EXTENSION_OVERRIDES.get(mime_type) or mimetypes.guess_extension(mime_type) or ".bin"
     base = safe_filename(filename or "")
     stem = Path(base).stem[:80] if base else ""
-    # Leave room for the 12-character ID, separator, and extension.
     max_stem_bytes = 255 - 13 - len(ext.encode("utf-8"))
     stem = stem.encode("utf-8")[:max_stem_bytes].decode("utf-8", errors="ignore")
     saved_name = f"{uuid.uuid4().hex[:12]}_{stem}{ext}" if stem else f"{uuid.uuid4().hex[:12]}{ext}"

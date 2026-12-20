@@ -595,10 +595,6 @@
           "label": "Web access",
           "help": "Allow web search and page reading.\n\nAllow web search and web fetch tools."
         },
-        "tools_cli_apps_enable": {
-          "label": "CLI apps",
-          "help": "Allow installing, managing, and running CLI apps.\n\nAllow the agent to manage and run CLI apps."
-        },
         "tools_exec_timeout": {
           "label": "Command runtime",
           "help": "Default hard runtime limit for shell commands.\n\nOutput and waiting do not extend it. Choose No time limit to remove this limit."
@@ -690,78 +686,51 @@
       },
       "groups": {
         "chat": {
-          "title": "WebUI permissions",
-          "help": "Set local service access and default chat permissions.\n\nLocal service access and default permissions for WebUI chats."
+          "title": "WebUI permissions"
         },
         "identity": {
-          "title": "Timezone",
-          "help": "Choose the timezone for scheduled tasks."
+          "title": "Timezone"
         },
         "memory": {
-          "title": "Memory",
-          "help": "Turn automatic memory organization on or off."
+          "title": "Memory"
         },
         "execution": {
-          "title": "Run limits",
-          "help": "Set tool limits and request retries."
+          "title": "Run limits"
         },
         "sessions": {
-          "title": "Sessions",
-          "help": "Set up shared chats across platforms."
+          "title": "Sessions"
         },
         "tools": {
-          "title": "Built-in tools",
-          "help": "Choose which tools the agent can use."
+          "title": "Built-in tools"
         },
         "shell": {
-          "title": "Shell and sandbox",
-          "help": "Set command timeouts, environment, and access rules."
+          "title": "Shell and sandbox"
         },
         "proxy": {
-          "title": "Shared proxy",
-          "help": "Set one address for features that use a proxy."
+          "title": "Shared proxy"
         },
         "network": {
-          "title": "Web connections",
-          "help": "Set the proxy preference and User-Agent for web requests."
+          "title": "Web connections"
         },
         "safety": {
-          "title": "Global permissions",
-          "help": "Set workspace limits, network exceptions, and remote installs.\n\nWorkspace restrictions, private networks, and remote installs."
+          "title": "Global permissions"
         },
         "cli": {
-          "title": "CLI limits",
-          "help": "Set install and run timeouts, and list cache duration.\n\nSet installation and command timeouts, and how long to cache the app catalog."
+          "title": "CLI limits"
         },
         "gateway": {
-          "title": "Gateway",
-          "help": "Set deployment and restart options."
+          "title": "Gateway"
         },
         "storage": {
-          "title": "Image storage",
-          "help": "Choose where generated images are saved."
-        },
-        "maintenance": {
-          "title": "Memory organization",
-          "help": ""
+          "title": "Image storage"
         },
         "web": {
-          "title": "Web access",
-          "help": ""
-        },
-        "applications": {
-          "title": "CLI apps",
-          "help": ""
+          "title": "Web access"
         }
       },
       "save": "Save changes",
-      "saving": "Saving",
       "discard": "Discard changes",
       "saved": "Saved.",
-      "restart": "Restart nanobot",
-      "search": "Find an advanced setting",
-      "noResults": "No matching settings",
-      "pending": "Unsaved changes",
       "idleCompaction": {
         "label": "Auto-compact idle sessions",
         "help": "Automatically compact context after the idle timeout to reduce token usage on subsequent requests.",
@@ -770,12 +739,8 @@
         "numberError": "Enter a non-negative whole number of minutes."
       },
       "numberError": "Enter a valid number within the allowed range.",
-      "activeModel": "Use active model",
       "none": "None",
       "auto": "Automatic",
-      "manual": "Manual",
-      "standard": "Standard",
-      "persistent": "Persistent",
       "unavailable": "Update the gateway to edit these settings.",
       "advancedOptions": "Advanced options",
       "numberMinError": "Enter a whole number of at least {{min}}.",

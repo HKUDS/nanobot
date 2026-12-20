@@ -40,7 +40,6 @@ def _finish_write(tmp_path: Path, turn: TurnFileEditBaselines, name: str, conten
 def test_turn_diff_baseline_recovery_and_budget_limits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Turn diff recovers after unavailable preview and reports complete revert.
     recovery_dir = tmp_path / "recovery"
     recovery_dir.mkdir()
     turn = TurnFileEditBaselines()
@@ -50,12 +49,11 @@ def test_turn_diff_baseline_recovery_and_budget_limits(
     binary = _finish_write(recovery_dir, turn, path, "\0")
     assert binary["binary"] and binary["turn_diff"] is None
     restored = _finish_write(recovery_dir, turn, path, initial)
-    assert restored["binary"]  # No per-call text diff across the binary snapshot.
+    assert restored["binary"]
     assert restored["turn_diff"] == {"added": 0, "deleted": 0}
     changed = _finish_write(recovery_dir, turn, path, "final\n")
     assert changed["turn_diff"] == {"added": 1, "deleted": 1, "diff": changed["diff"]}
 
-    # Exhausted turn budget (bytes or file count) does not rebaseline or lose per-call edits.
     for limit in ("_MAX_TURN_BASELINE_BYTES", "_MAX_TURN_BASELINE_FILES"):
         case_dir = tmp_path / f"budget_{limit}"
         case_dir.mkdir()
@@ -76,7 +74,6 @@ def test_turn_diff_baseline_recovery_and_budget_limits(
 
 
 def test_file_diff_counting_crlf_and_repeated_line_edits() -> None:
-    # Replacements, insertions, deletions, and CRLF normalization.
     diff = FileDiff.from_text("a\nb\nc\n", "a\nB\nc\nd\n")
     assert (diff.added, diff.deleted) == (2, 1)
 
@@ -86,7 +83,6 @@ def test_file_diff_counting_crlf_and_repeated_line_edits() -> None:
     new_crlf_diff = FileDiff.from_text("", "a\r\nb\r\n")
     assert (new_crlf_diff.added, new_crlf_diff.deleted) == (2, 0)
 
-    # Small edits at start, middle, and end of repeated lines.
     edit_cases = [
         ("old\n", "new\n", (1, 1)),
         ("", "new\n", (1, 0)),
@@ -99,7 +95,6 @@ def test_file_diff_counting_crlf_and_repeated_line_edits() -> None:
             repeated_diff = FileDiff.from_text(prefix + before_text + suffix, prefix + after_text + suffix)
             assert (repeated_diff.added, repeated_diff.deleted) == expected, (position, before_text, after_text)
 
-    # Sparse edits separated by many repeated lines produce a compact unified diff.
     middle = "same,0\n" * 6000
     before = "obsolete,1\n" + middle + "obsolete,2\n"
     after = "current,1\n" + middle + "current,2\n"
@@ -115,7 +110,6 @@ def test_file_diff_counting_crlf_and_repeated_line_edits() -> None:
 
 
 def test_unified_diff_payload_ranges_grouping_and_truncation() -> None:
-    # Empty range headers for additions/deletions.
     empty_range_cases = [
         ("", "new\n", "@@ -0,0 +1 @@\n+new"),
         ("old\n", "", "@@ -1 +0,0 @@\n-old"),
@@ -127,14 +121,12 @@ def test_unified_diff_payload_ranges_grouping_and_truncation() -> None:
         assert payload is not None, (before, after)
         assert payload["text"] == "--- before\n+++ after\n" + expected, (before, after)
 
-    # Grouping changes by context gap.
     for gap in (0, 5, 6, 7):
         middle = "".join(f"keep {i}\n" for i in range(gap))
         payload = build_unified_diff_payload("old\n" + middle + "old\n", "new\n" + middle + "new\n")
         assert payload is not None, gap
         assert payload["text"].count("@@ -") == (2 if gap > 6 else 1), gap
 
-    # Truncating large diffs by max_lines.
     large_before = "\n".join(f"old {i}" for i in range(12))
     large_after = "\n".join(f"new {i}" for i in range(12))
     truncated_diff = build_unified_diff_payload(large_before, large_after, context_lines=0, max_lines=5)
@@ -147,7 +139,6 @@ def test_unified_diff_payload_ranges_grouping_and_truncation() -> None:
     ]
     assert len(body_lines) == 5
 
-    # Clipping long lines without altering hunk header counts.
     clipped = build_unified_diff_payload(
         "old line\nkeep this\n", "new line\nkeep this\n", max_line_chars=3,
     )
@@ -158,7 +149,6 @@ def test_unified_diff_payload_ranges_grouping_and_truncation() -> None:
         "text": "--- before\n+++ after\n@@ -1,2 +1,2 @@\n+new\n-old\n kee",
     }
 
-    # Line limits across multiple hunks.
     hunk_limit_cases = [
         (2, "", True),
         (3, "\n@@ -3,0 +3 @@\n+new last", True),
@@ -180,13 +170,11 @@ def test_unified_diff_payload_ranges_grouping_and_truncation() -> None:
 
 
 def test_file_edit_result_and_write_file_lifecycle_events(tmp_path: Path) -> None:
-    # FileEditResult copies and serializes only the observation string.
     result = FileEditResult("Patch applied", {tmp_path: FileDiff.from_text("old", "new")})
     assert type(deepcopy(result)) is str
     assert json.loads(json.dumps({"content": result})) == {"content": "Patch applied"}
     assert result.file_diffs
 
-    # write_file start tracks snapshot and end emits exact unified diff.
     case_dir = tmp_path / "write_lifecycle"
     case_dir.mkdir()
     target = case_dir / "notes.txt"
@@ -232,7 +220,6 @@ def test_file_edit_result_and_write_file_lifecycle_events(tmp_path: Path) -> Non
 
 @pytest.mark.asyncio
 async def test_apply_patch_creation_and_snapshot_recomputation(tmp_path: Path) -> None:
-    # Activity recomputes diff when file changes externally before or after execution.
     for changed_state in ("before", "after"):
         case_dir = tmp_path / f"changed_{changed_state}"
         case_dir.mkdir()
@@ -253,7 +240,6 @@ async def test_apply_patch_creation_and_snapshot_recomputation(tmp_path: Path) -
         assert (event["added"], event["deleted"]) == (2, 1), changed_state
         assert "+external" in event["diff"]["text"], changed_state
 
-    # File creation is distinct from editing an existing empty file.
     creation_cases = [
         (None, "", "create"),
         (None, "hello\n", "create"),
@@ -285,7 +271,6 @@ async def test_apply_patch_creation_and_snapshot_recomputation(tmp_path: Path) -
 def test_binary_and_oversized_snapshots_are_reported_without_counts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Binary file edit is reported as binary without line counts or diff.
     bin_dir = tmp_path / "binary_edit"
     bin_dir.mkdir()
     bin_target = bin_dir / "data.bin"
@@ -303,7 +288,6 @@ def test_binary_and_oversized_snapshots_are_reported_without_counts(
     assert (bin_event["added"], bin_event["deleted"]) == (0, 0)
     assert "diff" not in bin_event
 
-    # Unavailable before-snapshot (binary or oversized) is reported without counts and keeps turn_diff None.
     for label, before in (("binary", b"\x00\x01before"), ("oversized", b"text\n" * 20)):
         case_dir = tmp_path / f"unavailable_{label}"
         case_dir.mkdir()
@@ -328,7 +312,6 @@ def test_binary_and_oversized_snapshots_are_reported_without_counts(
             assert repeated["turn_diff"] is None, label
             assert "+new" in repeated["diff"]["text"], label
 
-    # Oversized after-snapshot (>2 MiB) is reported as binary without line counts or diff.
     large_dir = tmp_path / "oversized_after"
     large_dir.mkdir()
     large_target = large_dir / "large.txt"
@@ -348,7 +331,6 @@ def test_binary_and_oversized_snapshots_are_reported_without_counts(
 
 
 def test_tracker_preparation_for_patch_paths_dry_run_untracked_and_denied_targets(tmp_path: Path) -> None:
-    # Multi-file apply_patch prepares trackers for each touched file.
     multi_dir = tmp_path / "multi"
     (multi_dir / "src").mkdir(parents=True)
     existing = multi_dir / "src" / "existing.py"
@@ -374,7 +356,6 @@ def test_tracker_preparation_for_patch_paths_dry_run_untracked_and_denied_target
     assert by_path["src/new.py"]["diff"]["format"] == "unified"
     assert by_path["src/existing.py"]["diff"]["format"] == "unified"
 
-    # Patch trackers normalize valid paths and skip invalid NUL paths.
     norm_dir = tmp_path / "norm"
     norm_dir.mkdir()
     (norm_dir / "file.txt").write_text("old\n", encoding="utf-8")
@@ -393,7 +374,6 @@ def test_tracker_preparation_for_patch_paths_dry_run_untracked_and_denied_target
     assert [tracker.display_path for tracker in norm_trackers] == ["file.txt"]
     assert norm_trackers[0].path == (norm_dir / "file.txt").resolve()
 
-    # apply_patch dry_run does not prepare trackers.
     dry_dir = tmp_path / "dry"
     dry_dir.mkdir()
     (dry_dir / "file.txt").write_text("old\n", encoding="utf-8")
@@ -410,7 +390,6 @@ def test_tracker_preparation_for_patch_paths_dry_run_untracked_and_denied_target
         },
     ) == []
 
-    # Untracked tools do not prepare trackers.
     untracked_dir = tmp_path / "untracked"
     untracked_dir.mkdir()
     assert prepare_file_edit_trackers(
@@ -421,7 +400,6 @@ def test_tracker_preparation_for_patch_paths_dry_run_untracked_and_denied_target
         params={"path": "created-by-shell.txt"},
     ) == []
 
-    # Denied targets outside allowed_dir are not snapshotted.
     denied_root = tmp_path / "denied"
     workspace = denied_root / "workspace"
     workspace.mkdir(parents=True)

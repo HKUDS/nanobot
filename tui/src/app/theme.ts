@@ -56,7 +56,6 @@ export const DARK: Palette = {
   warning: "#F5C451",
   error: "#F87171",
   user: "#EF8E30",
-  // Codex-style turn anchor: 12% white over the reference dark background.
   userBackground: "#2B2C2E",
   warm: "#E9965A",
   cool: "#36B8C7",
@@ -75,15 +74,12 @@ export const LIGHT: Palette = {
   warning: "#A16207",
   error: "#B91C1C",
   user: "#B94D0B",
-  // Codex-style turn anchor: 4% black over the reference light background.
   userBackground: "#F0F0F0",
   warm: "#C2410C",
   cool: "#0F766E",
   selection: { background: RGBA.fromHex("#D4D4D8"), foreground: RGBA.fromHex("#18181B") },
 }
 
-// Until the terminal answers OSC 10/11, its default foreground is the only
-// text color known to match its default background.
 export const TERMINAL: Palette = {
   ...DARK,
   text: RGBA.defaultForeground(),
@@ -249,7 +245,7 @@ export class StatusShimmer {
     const band = palette === TERMINAL ? TERMINAL_SHIMMER_BAND : SHIMMER_BAND - 1
     if (position < chars.length + band) return shimmerFrame(chars, suffix, position, palette)
 
-    // OpenTUI skips a redraw when it receives the same StyledText during the pause.
+    // OpenTUI skips redraws when the StyledText instance is unchanged.
     const last = this.paused
     if (last && last.label === label && last.suffix === suffix && last.palette === palette) return last.text
     const text = shimmerFrame(chars, suffix, position, palette)
@@ -265,8 +261,6 @@ function shimmerFrame(
   palette: Palette,
 ): StyledText {
   if (palette === TERMINAL) {
-    // Terminal-default colors cannot be interpolated without guessing the
-    // terminal theme, so move a bold band while preserving native color intent.
     const foreground = parseColor(palette.text)
     const chunks: TextChunk[] = chars.map((text, index) => ({
       __isChunk: true,

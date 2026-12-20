@@ -48,7 +48,6 @@ import {
 import type { TrajectoryGraph, TrajectoryRow } from "./trajectory-graph-model";
 import { presentWebSearchAction } from "./web-search-model";
 
-// Live rails must update before paint to keep the animated tip attached to its row.
 const liveReads = new Set<BatchedReadTask>();
 function scheduleTimelineMeasure(read: BatchedReadTask, urgent = false) {
   if (!urgent) return scheduleLayout(read);
@@ -87,7 +86,6 @@ interface MeasuredTrajectoryRailProps {
   applyGeometryRef: React.MutableRefObject<((next: MeasuredTrajectoryGeometry) => void) | null>;
 }
 
-/** Isolates measured geometry state so updating rail alignment never re-renders row items. */
 const MeasuredTrajectoryRail = memo(function MeasuredTrajectoryRail({
   graph,
   active,
@@ -279,10 +277,6 @@ export const TrajectoryTimeline = memo(function TrajectoryTimeline({
   );
 });
 
-/**
- * Pinned file-edit commits rendered on the same single trunk rail below a collapsed trajectory
- * when fileEditDisplayMode is "diff" or "collapsed_diff".
- */
 export const PinnedFileCommitsRail = memo(function PinnedFileCommitsRail({
   edits,
   active,
@@ -652,7 +646,6 @@ function TrajectoryRowItem({
     );
   }
 
-  // Standard trace line: shell exec renders in frameless mini-terminal style!
   const trace = describeTraceLine(payload.line, payload.status, t, payload.result);
   const rowActive = payload.status === "running" && active;
   if (trace.icon === "terminal" && trace.detail) {
@@ -739,14 +732,6 @@ function splitThoughtLead(trimmed: string): { lead?: string; body: string } {
 const MAX_INLINE_THOUGHT_HEIGHT_PX = 240;
 const COLLAPSED_THOUGHT_HEIGHT_PX = 20;
 
-/**
- * Frameless in-place thought view attached directly to a ○ reasoning node:
- * - When a thought opens with a concise lead line + body, keeps the lead on row 1
- *   and smoothly unfolds the body via DisclosureContent.
- * - When a thought has no separate lead line (single paragraph / long opening line),
- *   unfolds directly in place on row 1 with no placeholder "Thinking" heading and
- *   uses the shared `.expandable-text` ease-out height transition in both directions.
- */
 function TrajectoryReasoningRow({
   anchorIndex,
   text,
@@ -861,8 +846,6 @@ function TrajectoryReasoningRow({
         el.style.overflowY = "";
         requestAnimationFrame(onLayoutChange);
       } else {
-        // Keep height clamped at collapsedHeight until React unmounts the closing container
-        // so there is never a 1-frame flash back to full height before switching to the preview.
         release();
       }
     });
@@ -1022,11 +1005,6 @@ function TrajectoryReasoningRow({
   );
 }
 
-/**
- * Multi-file read row: renders individual filenames inline without blindly collapsing into "2 files".
- * Only when filenames exceed the available row width does it condense overflow into a "+N" chip
- * whose hover card lists every file read (and supports direct click-to-preview).
- */
 function TrajectoryFileReadRow({
   anchorIndex,
   items,
@@ -1049,14 +1027,14 @@ function TrajectoryFileReadRow({
   const presentation = describeGenericToolRun(items, t);
   const files = useMemo(() => {
     const seen = new Set<string>();
-    const out: Array<{ fullPath: string; displayPath: string; directory: string; name: string }> = [];
+    const out: Array<{ fullPath: string; directory: string; name: string }> = [];
     for (const item of items) {
       const raw = item.trace.fields.find((f) => f.key === "path" || f.key === "file_path")?.value;
       if (!raw || seen.has(raw)) continue;
       seen.add(raw);
       const compact = compactActivityPath(raw);
       const { directory, name } = splitFilePath(compact);
-      out.push({ fullPath: raw, displayPath: compact, directory, name: name || compact });
+      out.push({ fullPath: raw, directory, name: name || compact });
     }
     return out;
   }, [items]);
@@ -1088,7 +1066,6 @@ function TrajectoryFileReadRow({
   const isRunning = active && presentation.status === "running";
   const isError = presentation.status === "error";
 
-  // Single file: render directory/filename crisply inline
   if (files.length <= 1) {
     const only = files[0];
     return (
@@ -1143,7 +1120,6 @@ function TrajectoryFileReadRow({
     );
   }
 
-  // Multi-file: fit as many compact filenames as fit cleanly on one line; condense overflow into "+N" popover
   const budgetPx = Math.max(0, rowWidth - 116);
   let usedPx = 0;
   let visibleCount = 0;
@@ -1304,12 +1280,6 @@ function TrajectoryFileReadRow({
   );
 }
 
-/**
- * Frameless mini-terminal command row:
- * - Zero redundant "已运行命令 / 正在等待命令" prefixes or parentheses!
- * - Shows a crisp `$` prompt + the command itself (open branch visually signals "running").
- * - Clicking unfolds an inline mini-terminal showing the full command, copy action, and stdout/stderr.
- */
 function TrajectoryMiniTerminalRow({
   anchorIndex,
   command,
@@ -1551,8 +1521,6 @@ function TrajectoryExecSessionRow({
   const model = describeExecSession(event, turnActive, resolvedCommand, t);
   const isError = model.tone === "error";
 
-  // Interactive actions (input / close_stdin / stop) keep a compact action verb; passive exec/wait
-  // drops verbose prefixes and renders directly as a frameless `$ <command>` mini-terminal row!
   const commandDisplay = model.detail || model.label;
   const prefixVerb = model.interactionKind ? model.label : undefined;
 
@@ -1633,10 +1601,6 @@ export function matchTrajectorySubagentTask<T extends { task_id: string; title: 
     ?? tasks.find((task) => task.title.includes(rawLabel) || rawLabel.includes(task.title));
 }
 
-/**
- * Fused Subagent branch node: integrates live/completed SubagentTaskSnapshot right onto the git branch,
- * supporting inline stop, live elapsed time, and direct one-click opening of the Subagent Thread Sheet (↗).
- */
 function TrajectorySubagentRow({
   anchorIndex,
   row,

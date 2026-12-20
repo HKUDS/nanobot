@@ -106,7 +106,6 @@ function CodeTextBlock({
   streamLines?: boolean;
   compact?: boolean;
 }) {
-  // Keep the first animated row mounted when the second line adds the gutter.
   const lines = showLineNumbers || streamLines ? code.split("\n") : null;
   const renderedLines = lines && !compact && renderLines ? renderLines(code) : null;
   return <>
@@ -178,8 +177,6 @@ export const CodeBlock = memo(function CodeBlock({
   const hasActions = hasChrome && (showCopyButton || Boolean(copyAdjacentAction));
   const syntaxLanguage = normalizeCodeLanguage(language);
   const useViewportHighlight = viewportHighlight && showLineNumbers && !wrapLongLines;
-  // Minified/very large previews must not monopolize the main thread during highlighting.
-  // Plain text still contains the entire preview, with normal selection and find.
   const withinHighlightBudget = useMemo(() => {
     if (!useViewportHighlight) return true;
     if (code.length > 100_000) return false;
@@ -190,8 +187,6 @@ export const CodeBlock = memo(function CodeBlock({
     && withinHighlightBudget && code.length > 8_000;
   useEffect(() => {
     if (!deferHighlight) return;
-    // Paint the tab and full plain source first. Color is a progressive enhancement,
-    // not a reason to hold up switching tabs (including an already cached file).
     let readyToEnhance = false;
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
@@ -200,8 +195,6 @@ export const CodeBlock = memo(function CodeBlock({
       });
     });
     function enhance() {
-      // A tab click may clear a selection before the first frame. Only resume
-      // selection-blocked work here after the initial paint opportunity.
       if (!readyToEnhance) return;
       const selection = document.getSelection();
       if (rootRef.current && selection && !selection.isCollapsed && selection.rangeCount

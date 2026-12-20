@@ -41,12 +41,6 @@ def _python_command(code: str) -> str:
 
 
 def _waiting_shell_command(initial: str, *, delayed: str | None = None) -> str:
-    """Print deterministic output, optionally gated by stdin, then keep waiting.
-
-    Long-lived Python children keep inherited pipes open after their parent
-    shell is terminated on Windows. These tests exercise exec-session control,
-    not process-tree semantics, so keep the waiter in the managed shell.
-    """
     if sys.platform == "win32":
         def quote(value: str) -> str:
             return "'" + value.replace("'", "''") + "'"
@@ -161,7 +155,6 @@ async def test_exec_default_observation_returns_live_session(tmp_path):
 
 
 async def test_exec_short_command_completion_aliases_and_yield_timing(tmp_path):
-    # Short command returns output and exit code.
     manager = ExecSessionManager()
     try:
         tool = ExecTool(working_dir=str(tmp_path), timeout=5, session_manager=manager)
@@ -172,7 +165,6 @@ async def test_exec_short_command_completion_aliases_and_yield_timing(tmp_path):
     finally:
         await manager.close_all()
 
-    # Trusted user shell waits past initial yield for complete result.
     manager = ExecSessionManager()
     try:
         tool = ExecTool(working_dir=str(tmp_path), timeout=10, session_manager=manager)
@@ -186,7 +178,6 @@ async def test_exec_short_command_completion_aliases_and_yield_timing(tmp_path):
     finally:
         await manager.close_all()
 
-    # Command aliases (`cmd`, `workdir`).
     alias_dir = tmp_path / "aliases"
     alias_dir.mkdir()
     alias_tool = ExecTool(working_dir="/")
@@ -198,7 +189,6 @@ async def test_exec_short_command_completion_aliases_and_yield_timing(tmp_path):
     assert str(alias_dir) in alias_result
     assert "Exit code: 0" in alias_result
 
-    # Completed session output when yield_time_ms is specified.
     manager = ExecSessionManager()
     try:
         tool = ExecTool(working_dir=str(tmp_path), timeout=5, session_manager=manager)
@@ -211,7 +201,6 @@ async def test_exec_short_command_completion_aliases_and_yield_timing(tmp_path):
     finally:
         await manager.close_all()
 
-    # Long yield_time_ms returns early once process exits.
     early_dir = tmp_path / "early_exit"
     early_dir.mkdir()
     manager = ExecSessionManager()
@@ -243,14 +232,12 @@ async def test_exec_short_command_completion_aliases_and_yield_timing(tmp_path):
 
 
 async def test_exec_output_buffering_utf8_decoding_and_unpolled_bounds(tmp_path):
-    # _BoundedOutputBuffer keeps head/tail and exact drop count.
     buffer = _BoundedOutputBuffer(10)
     buffer.append("012345")
     buffer.append("6789ABCDEF")
     assert buffer.drain() == ("01234BCDEF", 6)
     assert buffer.drain() == ("", 0)
 
-    # _ExecSession preserves UTF-8 across stdout/stderr chunk boundaries.
     stdout = asyncio.StreamReader()
     stderr = asyncio.StreamReader()
     stdout_bytes = b"a" * 4095 + "你好🙂".encode() + b"\xe2\x82"
@@ -279,7 +266,6 @@ async def test_exec_output_buffering_utf8_decoding_and_unpolled_bounds(tmp_path)
     finally:
         await _cancel_session_tasks(session)
 
-    # Live session bounds unpolled stdout and stderr.
     manager = ExecSessionManager()
     try:
         tool = ExecTool(working_dir=str(tmp_path), timeout=5, session_manager=manager)
@@ -310,7 +296,6 @@ async def test_exec_output_buffering_utf8_decoding_and_unpolled_bounds(tmp_path)
 
 
 async def test_exec_session_wait_for_truncation_and_max_output_tokens(tmp_path):
-    # wait_for keeps aggregate output within budget.
     budget_manager = SimpleNamespace(
         write=AsyncMock(side_effect=[
             _SessionPoll(output="HEAD" + "a" * 5996, done=False, exit_code=None),
@@ -331,7 +316,6 @@ async def test_exec_session_wait_for_truncation_and_max_output_tokens(tmp_path):
     assert "(8,000 chars truncated from output)" in budget_result
     assert len(budget_result.partition("\n")[0]) == 10_000
 
-    # wait_for searches full output before response truncation.
     output = "A" * 15000 + "TARGET" + "B" * 15000
     observed_limits: list[int] = []
 
@@ -364,7 +348,6 @@ async def test_exec_session_wait_for_truncation_and_max_output_tokens(tmp_path):
     assert "(20,006 chars truncated from output)" in search_result
     assert len(search_result.partition("\n")[0]) == 10_000
 
-    # One-shot exec accepts max_output_tokens alias as int and float.
     for i, limit in enumerate((1000, 1000.0)):
         case_dir = tmp_path / f"tokens_{i}"
         case_dir.mkdir()
@@ -379,7 +362,6 @@ async def test_exec_session_wait_for_truncation_and_max_output_tokens(tmp_path):
 
 
 async def test_exec_shell_parameter_and_safety_guard(tmp_path):
-    # Session mode reuses exec safety guard.
     manager = ExecSessionManager()
     guarded = ExecTool(
         working_dir=str(tmp_path),
@@ -390,7 +372,6 @@ async def test_exec_shell_parameter_and_safety_guard(tmp_path):
     blocked = await guarded.execute(command="echo blocked", yield_time_ms=0)
     assert "blocked by deny pattern" in blocked
 
-    # Supported and unsupported shell parameters (POSIX only).
     if sys.platform != "win32":
         tool = ExecTool(working_dir=str(tmp_path), timeout=5)
         ok_result = await tool.execute(command="echo shell-ok", shell="sh", login=False)
@@ -402,7 +383,6 @@ async def test_exec_shell_parameter_and_safety_guard(tmp_path):
 
 
 async def test_exec_session_stdin_close_terminate_and_completed_output(tmp_path):
-    # Continue interactive session with stdin.
     manager = ExecSessionManager()
     try:
         exec_tool = ExecTool(working_dir=str(tmp_path), timeout=30, session_manager=manager)
@@ -426,7 +406,6 @@ async def test_exec_session_stdin_close_terminate_and_completed_output(tmp_path)
     finally:
         await manager.close_all()
 
-    # Close stdin cleanly and observe EOF-driven exit.
     manager = ExecSessionManager()
     try:
         exec_tool = ExecTool(working_dir=str(tmp_path), timeout=30, session_manager=manager)
@@ -440,7 +419,6 @@ async def test_exec_session_stdin_close_terminate_and_completed_output(tmp_path)
         if "ready" not in initial:
             initial += await stdin_tool.execute(session_id=sid, wait_for="ready", timeout_ms=10000)
         assert "ready" in initial, initial
-        # Check the acknowledgement separately from the child's EOF-driven exit.
         result = await stdin_tool.execute(session_id=sid, input="payload", close_stdin=True, timeout_ms=0)
         observed, final = await _poll_if_running(result, stdin_tool, timeout_ms=10000)
         assert "Stdin closed." in result
@@ -449,7 +427,6 @@ async def test_exec_session_stdin_close_terminate_and_completed_output(tmp_path)
     finally:
         await manager.close_all()
 
-    # Terminate a running session.
     manager = ExecSessionManager()
     try:
         exec_tool = ExecTool(working_dir=str(tmp_path), timeout=30, session_manager=manager)
@@ -465,7 +442,6 @@ async def test_exec_session_stdin_close_terminate_and_completed_output(tmp_path)
     finally:
         await manager.close_all()
 
-    # Preserve completed session output until polled.
     manager = ExecSessionManager()
     try:
         exec_tool = ExecTool(working_dir=str(tmp_path), timeout=5, session_manager=manager)
@@ -489,7 +465,6 @@ async def test_exec_session_stdin_close_terminate_and_completed_output(tmp_path)
 
 
 async def test_exec_session_until_exit_lifecycle(tmp_path):
-    # Silent process completes cleanly under until_exit.
     manager = ExecSessionManager()
     try:
         exec_tool = ExecTool(working_dir=str(tmp_path), timeout=5, session_manager=manager)
@@ -506,7 +481,6 @@ async def test_exec_session_until_exit_lifecycle(tmp_path):
     finally:
         await manager.close_all()
 
-    # Multi-chunk output aggregation and non-zero exit code.
     manager = ExecSessionManager()
     try:
         exec_tool = ExecTool(working_dir=str(tmp_path), timeout=5, session_manager=manager)
@@ -524,7 +498,6 @@ async def test_exec_session_until_exit_lifecycle(tmp_path):
     finally:
         await manager.close_all()
 
-    # Short timeout keeps session active for a subsequent wait.
     manager = ExecSessionManager()
     try:
         exec_tool = ExecTool(working_dir=str(tmp_path), timeout=5, session_manager=manager)
@@ -544,7 +517,6 @@ async def test_exec_session_until_exit_lifecycle(tmp_path):
     finally:
         await manager.close_all()
 
-    # Cancelling an until_exit wait preserves the running session.
     manager = ExecSessionManager()
     try:
         exec_tool = ExecTool(working_dir=str(tmp_path), timeout=5, session_manager=manager)
@@ -571,7 +543,6 @@ async def test_exec_session_until_exit_lifecycle(tmp_path):
 
 
 async def test_exec_session_wait_for_and_validation_errors(tmp_path):
-    # Parameter validation and missing session errors.
     conflict = await ExecSessionTool().execute(session_id="unused", wait_for="ready", until_exit=True)
     assert conflict == "Error: wait_for and until_exit are mutually exclusive."
     assert is_tool_error_result(conflict)
@@ -586,7 +557,6 @@ async def test_exec_session_wait_for_and_validation_errors(tmp_path):
     assert missing == "Error: exec session not found: 'missing\\nExit code: 0'"
     assert is_tool_error_result(missing)
 
-    # wait_for observes delayed output, then reports timeout without killing session.
     manager = ExecSessionManager()
     try:
         exec_tool = ExecTool(working_dir=str(tmp_path), timeout=5, session_manager=manager)
@@ -610,10 +580,8 @@ async def test_exec_session_wait_for_and_validation_errors(tmp_path):
 
 
 async def test_list_exec_sessions_and_request_scoping(tmp_path):
-    # Empty state.
     assert await ListExecSessionsTool(manager=ExecSessionManager()).execute() == "No active exec sessions."
 
-    # Unbound running session listing.
     manager = ExecSessionManager()
     try:
         exec_tool = ExecTool(working_dir=str(tmp_path), timeout=5, session_manager=manager)
@@ -632,7 +600,6 @@ async def test_list_exec_sessions_and_request_scoping(tmp_path):
     finally:
         await manager.close_all()
 
-    # Request session_key scoping isolates listing and writes.
     manager = ExecSessionManager()
     try:
         exec_tool = ExecTool(working_dir=str(tmp_path), timeout=5, session_manager=manager)
@@ -673,7 +640,6 @@ async def test_list_exec_sessions_and_request_scoping(tmp_path):
 
 
 async def test_exec_session_manager_shutdown_and_error_handling(tmp_path):
-    # close_all terminates active sessions and rejects subsequent spawns.
     manager = ExecSessionManager()
     tool = ExecTool(working_dir=str(tmp_path), timeout=30, session_manager=manager)
     initial = await tool.execute(command=_waiting_shell_command("ready"), yield_time_ms=100)
@@ -690,7 +656,6 @@ async def test_exec_session_manager_shutdown_and_error_handling(tmp_path):
     after_shutdown = await tool.execute(command="echo should-not-run", yield_time_ms=0)
     assert after_shutdown == "Error executing command: exec session manager is closed"
 
-    # Retains and aggregates multiple cleanup failures, then succeeds on retry.
     multi_manager = ExecSessionManager()
     first = SimpleNamespace(session_id="first", kill=AsyncMock(side_effect=OSError("first failed")))
     second = SimpleNamespace(session_id="second", kill=AsyncMock(side_effect=RuntimeError("second failed")))
@@ -708,7 +673,6 @@ async def test_exec_session_manager_shutdown_and_error_handling(tmp_path):
     assert await multi_manager.close_all() == 2
     assert multi_manager._sessions == {}
 
-    # Preserves a single cleanup error directly without wrapping.
     single_manager = ExecSessionManager()
     session = SimpleNamespace(session_id="failed", kill=AsyncMock(side_effect=OSError("cleanup failed")))
     single_manager._sessions = {session.session_id: session}
@@ -751,7 +715,6 @@ async def test_exec_session_manager_shutdown_terminates_child_processes(tmp_path
 
 
 async def test_agent_loop_shutdown_cleanup_and_error_propagation(tmp_path, monkeypatch):
-    # Happy path closes exec sessions and is safe to call twice.
     ws_ok = tmp_path / "ok"
     ws_ok.mkdir()
     loop_ok = _make_shutdown_loop(ws_ok)
@@ -771,7 +734,6 @@ async def test_agent_loop_shutdown_cleanup_and_error_propagation(tmp_path, monke
         assert manager._sessions == {}
         assert close_runtime.await_count == 2
 
-    # Attempts all cleanup and aggregates multiple errors into BaseExceptionGroup.
     ws_multi = tmp_path / "multi"
     ws_multi.mkdir()
     loop_multi = _make_shutdown_loop(ws_multi)
@@ -788,7 +750,6 @@ async def test_agent_loop_shutdown_cleanup_and_error_propagation(tmp_path, monke
         close_runtime.assert_awaited_once()
         close_exec_sessions.assert_awaited_once()
 
-    # Single cleanup error is preserved directly while remaining cleanups still run.
     ws_single = tmp_path / "single"
     ws_single.mkdir()
     loop_single = _make_shutdown_loop(ws_single)
@@ -805,12 +766,10 @@ async def test_agent_loop_shutdown_cleanup_and_error_propagation(tmp_path, monke
 
 
 async def test_terminate_by_owner_scoping_and_failures(tmp_path):
-    # No matching sessions returns zero.
     empty_manager = ExecSessionManager()
     assert await empty_manager.terminate_by_owner("nonexistent") == 0
     assert empty_manager._sessions == {}
 
-    # Kills only sessions matching owner key, leaving other owners and unbound sessions intact.
     manager = ExecSessionManager()
     try:
         tool = ExecTool(working_dir=str(tmp_path), timeout=30, session_manager=manager)
@@ -853,7 +812,6 @@ async def test_terminate_by_owner_scoping_and_failures(tmp_path):
     finally:
         await manager.close_all()
 
-    # Failed termination retains session and can be retried.
     fail_manager = ExecSessionManager()
     session = SimpleNamespace(
         session_id="failed",
@@ -916,7 +874,6 @@ async def test_result_retention_only_cleans_completed_sessions(tmp_path, monkeyp
 
 
 async def test_exec_session_kill_concurrency_retry_and_deadline_race(monkeypatch):
-    # Shared kill survives a cancelled first caller and completes for a second caller.
     with monkeypatch.context() as mp:
         process, exited = _session_process()
         session = _ExecSession(
@@ -964,7 +921,6 @@ async def test_exec_session_kill_concurrency_retry_and_deadline_race(monkeypatch
             await asyncio.gather(first, *([second] if second is not None else []), return_exceptions=True)
             await _cancel_session_tasks(session)
 
-    # Failed kill can be retried; log_content controls exception logging without leaking error text.
     for log_content in (True, False):
         with monkeypatch.context() as mp:
             process, exited = _session_process()
@@ -1010,7 +966,6 @@ async def test_exec_session_kill_concurrency_retry_and_deadline_race(monkeypatch
                 logger.remove(sink)
                 await _cancel_session_tasks(session)
 
-    # Deadline expiring during an explicit kill is recorded as cancelled, not timed out.
     with monkeypatch.context() as mp:
         process, exited = _session_process()
         session = _ExecSession(

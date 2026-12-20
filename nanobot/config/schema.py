@@ -51,11 +51,11 @@ class ChannelsConfig(Base):
 
     send_progress: bool = True
     send_tool_hints: bool = True
-    show_reasoning: bool = True  # surface model reasoning when channel implements it
-    show_compaction_notices: bool = False  # automatic compaction chat notices, not UI lifecycle events
-    send_max_retries: int = Field(default=3, ge=0, le=10)  # Max delivery attempts (initial send included)
-    transcription_provider: str = "groq"  # Deprecated: use top-level transcription.provider
-    transcription_language: str | None = Field(default=None, pattern=r"^[a-z]{2,3}$")  # Deprecated: use top-level transcription.language
+    show_reasoning: bool = True
+    show_compaction_notices: bool = False
+    send_max_retries: int = Field(default=3, ge=0, le=10)
+    transcription_provider: str = "groq"
+    transcription_language: str | None = Field(default=None, pattern=r"^[a-z]{2,3}$")
 
 
 class TranscriptionConfig(Base):
@@ -79,20 +79,18 @@ class DreamConfig(Base):
     cron: str | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
-    )  # Legacy cron expression override
+    )
     model_override: str | None = Field(
         default=None,
         validation_alias=AliasChoices("modelOverride", "model", "model_override"),
     )
 
     def build_schedule(self, timezone: str) -> CronSchedule:
-        """Build the runtime schedule, preferring the legacy cron override if present."""
         if self.cron:
             return CronSchedule(kind="cron", expr=self.cron, tz=timezone)
         return CronSchedule(kind="every", every_ms=self.interval_h * self._HOUR_MS)
 
     def describe_schedule(self) -> str:
-        """Return a human-readable summary for logs and startup output."""
         if self.cron:
             return f"cron {self.cron} (legacy)"
         hours = self.interval_h
@@ -139,19 +137,16 @@ class RequestOverrides(Base):
 
 
 class InlineFallbackConfig(RequestOverrides):
-    """One inline fallback model configuration."""
-
     model: str
     provider: str
     supports_images: bool = True
-    max_tokens: int | None = None
+    max_tokens: int | Literal["auto"] | None = None
     context_window_tokens: int | None = None
     temperature: float | None = None
     reasoning_effort: str | None = None
     api: ModelAPIConfig | None = None
 
     def to_preset(self, primary: ModelPresetConfig) -> ModelPresetConfig:
-        """Inherit only the omitted generation limits and temperature from the primary."""
         return ModelPresetConfig(
             model=self.model,
             provider=self.provider,
@@ -173,23 +168,35 @@ FallbackCandidate = str | InlineFallbackConfig
 
 
 class ModelPresetConfig(RequestOverrides):
-    """A named set of model + generation parameters for quick switching."""
-
     model: str
     provider: str = "auto"
     supports_images: bool = True
-    max_tokens: int = 8192
+    max_tokens: int | Literal["auto"] = "auto"
     context_window_tokens: int = 200_000
     temperature: float = 0.1
     reasoning_effort: str | None = None
     codex_fast_mode: StrictBool | Literal["ultrafast"] | None = None
     api: ModelAPIConfig | None = None
 
-    def to_generation_settings(self) -> GenerationSettings:
+    def to_generation_settings(self, provider_name: str | None = None) -> GenerationSettings:
+        from nanobot.providers.registry import find_by_name
+
+        spec = find_by_name(provider_name or self.provider)
+        limit = None
+        # Leave room for a response even when the provider manages its own output.
+        reserve = min(8192, max(1, self.context_window_tokens // 4))
+        if not spec or spec.supports_output_limit:
+            if self.max_tokens == "auto":
+                metadata = spec.model_metadata(self.model) if spec else None
+                limit = (metadata.max_output_tokens if metadata else None) or 32_768
+                reserve = min(limit, reserve)
+            else:
+                reserve = self.max_tokens
         return GenerationSettings(
             temperature=self.temperature,
-            max_tokens=self.max_tokens,
+            max_tokens=reserve,
             reasoning_effort=self.reasoning_effort,
+            auto_output_limit=limit,
         )
 
 
@@ -197,20 +204,20 @@ class AgentDefaults(Base):
     """Default agent configuration."""
 
     workspace: str = Field(default_factory=get_default_workspace)
-    model_preset: str | None = None  # Active preset name — takes precedence over fields below
+    model_preset: str | None = None
     model: str = "anthropic/claude-opus-4-5"
     provider: str = (
-        "auto"  # Provider name (e.g. "anthropic", "openrouter") or "auto" for auto-detection
+        "auto"
     )
     supports_images: bool = True
-    max_tokens: int = 8192
+    max_tokens: int | Literal["auto"] = "auto"
     context_window_tokens: int = 200_000
     temperature: float = 0.1
     fallback_models: list[FallbackCandidate] = Field(default_factory=list)
     max_tool_iterations: int = 200
     max_concurrent_subagents: int = Field(default=4, ge=1)
     max_tool_result_chars: int = 16_000
-    langfuse_enabled: bool = True  # Allow tracing with the service's environment credentials.
+    langfuse_enabled: bool = True
     provider_retry_mode: Literal["standard", "persistent"] = "standard"
     tool_hint_max_length: int = Field(
         default=40,
@@ -219,19 +226,19 @@ class AgentDefaults(Base):
         validation_alias=AliasChoices("toolHintMaxLength"),
         serialization_alias="toolHintMaxLength",
     )
-    reasoning_effort: str | None = None  # low / medium / high / xhigh / max / adaptive / none — LLM thinking effort; None preserves the provider default
+    reasoning_effort: str | None = None
     api: ModelAPIConfig | None = None
-    timezone: str = "UTC"  # Effective IANA timezone, e.g. "Asia/Shanghai"
+    timezone: str = "UTC"
     timezone_mode: Literal["auto", "manual"] = "auto"
     bot_name: str = "nanobot"
-    bot_icon: str = "🐈"  # Short icon (emoji or text) shown next to the bot name in CLI; "" to omit
-    disabled_skills: list[str] = Field(default_factory=list)  # Skill names to exclude from loading (e.g. ["summarize", "skill-creator"])
+    bot_icon: str = "🐈"
+    disabled_skills: list[str] = Field(default_factory=list)
     session_ttl_minutes: int = Field(
         default=15,
         ge=0,
         validation_alias=AliasChoices("idleCompactAfterMinutes", "sessionTtlMinutes"),
         serialization_alias="idleCompactAfterMinutes",
-    )  # Auto-compact idle threshold in minutes (0 = disabled)
+    )
     idle_compact_check_interval_seconds: int = Field(
         default=60,
         ge=0,
@@ -241,7 +248,6 @@ class AgentDefaults(Base):
     @model_validator(mode="before")
     @classmethod
     def resolve_timezone(cls, value: object) -> object:
-        """Detect new defaults server-side while preserving configured timezones."""
         if not isinstance(value, dict):
             return value
 
@@ -282,15 +288,12 @@ class ProviderConfig(Base):
     api_key: str | None = Field(default=None, repr=False)
     api_base: str | None = None
     api: ProviderAPIConfig | None = Field(default=None, exclude_if=lambda value: value is None)
-    extra_headers: dict[str, str] | None = None  # Custom headers (e.g. APP-Code for AiHubMix)
-    extra_body: dict[str, Any] | None = None  # Extra provider request fields; shape depends on provider/API surface
-    extra_query: dict[str, str] | None = None  # Extra query params (e.g. api-version for Azure-style gateways)
+    extra_headers: dict[str, str] | None = None
+    extra_body: dict[str, Any] | None = None
+    extra_query: dict[str, str] | None = None
     use_proxy: bool = False
     thinking_style: str | None = None
 
-    # Valid values mirror the keys of _THINKING_STYLE_MAP in
-    # nanobot/providers/openai_compat_provider.py. Kept duplicated here to
-    # avoid an import cycle (schema.py must not import from providers/).
     _VALID_THINKING_STYLES: ClassVar[tuple[str, ...]] = (
         "thinking_type",
         "enable_thinking",
@@ -303,8 +306,6 @@ class ProviderConfig(Base):
         if not isinstance(value, dict):
             return value
         provider = cast(dict[object, object], value)
-        # Older releases wrote the default Auto to every provider. Auto is
-        # already the default, and a current declaration always takes priority.
         if "api" not in provider and any(
             key in provider and provider[key] != "auto"
             for key in ("apiType", "api_type", "apitype")
@@ -319,7 +320,7 @@ class ProviderConfig(Base):
     @field_validator("thinking_style")
     @classmethod
     def _validate_thinking_style(cls, v: str | None) -> str | None:
-        if not v:  # None or "" -> no injection, valid (backwards compatible)
+        if not v:
             return v
         if v not in cls._VALID_THINKING_STYLES:
             raise ValueError(
@@ -333,8 +334,8 @@ class ProviderConfig(Base):
 class BedrockProviderConfig(ProviderConfig):
     """AWS Bedrock Runtime provider configuration."""
 
-    region: str | None = None  # AWS region, falls back to AWS_REGION/AWS_DEFAULT_REGION/profile
-    profile: str | None = None  # Optional AWS shared config profile
+    region: str | None = None
+    profile: str | None = None
 
 
 class ProvidersConfig(Base):
@@ -346,8 +347,8 @@ class ProvidersConfig(Base):
 
     model_config = ConfigDict(extra="allow")
 
-    custom: ProviderConfig = Field(default_factory=ProviderConfig)  # Any OpenAI-compatible endpoint
-    azure_openai: ProviderConfig = Field(default_factory=ProviderConfig)  # Azure OpenAI (model = deployment name)
+    custom: ProviderConfig = Field(default_factory=ProviderConfig)
+    azure_openai: ProviderConfig = Field(default_factory=ProviderConfig)
     bedrock: BedrockProviderConfig = Field(default_factory=BedrockProviderConfig)
     anthropic: ProviderConfig = Field(default_factory=ProviderConfig)
     openai: ProviderConfig = Field(default_factory=ProviderConfig)
@@ -369,11 +370,11 @@ class ProvidersConfig(Base):
     ovms: ProviderConfig = Field(default_factory=ProviderConfig)
     gemini: ProviderConfig = Field(default_factory=ProviderConfig)
     moonshot: ProviderConfig = Field(default_factory=ProviderConfig)
-    kimi_coding: ProviderConfig = Field(default_factory=ProviderConfig)  # Kimi Coding Plan (Anthropic Messages API)
+    kimi_coding: ProviderConfig = Field(default_factory=ProviderConfig)
     minimax: ProviderConfig = Field(default_factory=ProviderConfig)
-    minimax_anthropic: ProviderConfig = Field(default_factory=ProviderConfig)  # MiniMax Anthropic endpoint (thinking)
+    minimax_anthropic: ProviderConfig = Field(default_factory=ProviderConfig)
     mistral: ProviderConfig = Field(default_factory=ProviderConfig)
-    stepfun: ProviderConfig = Field(default_factory=ProviderConfig)  # Step Fun (阶跃星辰) — LLM + ASR (set apiBase to Plan URL for ASR)
+    stepfun: ProviderConfig = Field(default_factory=ProviderConfig)
     xiaomi_mimo: ProviderConfig = Field(default_factory=ProviderConfig)
     longcat: ProviderConfig = Field(default_factory=ProviderConfig)
     ant_ling: ProviderConfig = Field(default_factory=ProviderConfig)
@@ -386,18 +387,17 @@ class ProvidersConfig(Base):
     volcengine_coding_plan: ProviderConfig = Field(default_factory=ProviderConfig)
     byteplus: ProviderConfig = Field(default_factory=ProviderConfig)
     byteplus_coding_plan: ProviderConfig = Field(default_factory=ProviderConfig)
-    openai_codex: ProviderConfig = Field(default_factory=ProviderConfig, exclude=True)  # OpenAI Codex (OAuth)
-    xai_grok: ProviderConfig = Field(default_factory=ProviderConfig, exclude=True)  # xAI Grok (OAuth)
-    github_copilot: ProviderConfig = Field(default_factory=ProviderConfig, exclude=True)  # Github Copilot (OAuth)
+    openai_codex: ProviderConfig = Field(default_factory=ProviderConfig, exclude=True)
+    xai_grok: ProviderConfig = Field(default_factory=ProviderConfig, exclude=True)
+    github_copilot: ProviderConfig = Field(default_factory=ProviderConfig, exclude=True)
     qianfan: ProviderConfig = Field(default_factory=ProviderConfig)
-    nvidia: ProviderConfig = Field(default_factory=ProviderConfig)  # NVIDIA NIM (nvapi- keys)
-    opencode: ProviderConfig = Field(default_factory=ProviderConfig)  # OpenCode Zen (canonical provider id)
+    nvidia: ProviderConfig = Field(default_factory=ProviderConfig)
+    opencode: ProviderConfig = Field(default_factory=ProviderConfig)
     opencode_zen: ProviderConfig = Field(default_factory=ProviderConfig)
     opencode_go: ProviderConfig = Field(default_factory=ProviderConfig)
 
     @model_validator(mode="after")
     def convert_extra_providers(self):
-        """Convert extra fields (custom providers) to ProviderConfig objects."""
         if self.model_extra:
             from nanobot.providers.registry import find_by_name
 
@@ -415,7 +415,7 @@ class ProvidersConfig(Base):
 class GatewayConfig(Base):
     """Gateway/server configuration."""
 
-    host: str = "127.0.0.1"  # Safer default: local-only bind.
+    host: str = "127.0.0.1"
     port: int = 18790
     restart_mode: Literal["auto", "exec", "spawn", "exit"] = "auto"
 
@@ -423,18 +423,18 @@ class GatewayConfig(Base):
 class MCPServerConfig(Base):
     """MCP server connection configuration (stdio or HTTP)."""
 
-    type: Literal["stdio", "sse", "streamableHttp"] | None = None  # auto-detected if omitted
-    auth: Literal["oauth"] | None = None  # Remote MCP OAuth; tokens are stored outside config
+    type: Literal["stdio", "sse", "streamableHttp"] | None = None
+    auth: Literal["oauth"] | None = None
     oauth_client_metadata_url: str | None = Field(default=None, exclude_if=lambda v: v is None)
-    command: str = ""  # Stdio: command to run (e.g. "npx")
-    args: list[str] = Field(default_factory=list)  # Stdio: command arguments
-    env: dict[str, str] = Field(default_factory=dict)  # Stdio: extra env vars
-    cwd: str = ""  # Stdio: working directory for MCP server runtime artifacts
-    url: str = ""  # HTTP/SSE: endpoint URL
-    headers: dict[str, str] = Field(default_factory=dict)  # HTTP/SSE: custom headers
+    command: str = ""
+    args: list[str] = Field(default_factory=list)
+    env: dict[str, str] = Field(default_factory=dict)
+    cwd: str = ""
+    url: str = ""
+    headers: dict[str, str] = Field(default_factory=dict)
     use_proxy: bool = False
-    tool_timeout: int = 30  # seconds before a tool call is cancelled
-    enabled_tools: list[str] = Field(default_factory=lambda: ["*"])  # Only register these tools; accepts raw MCP names or wrapped mcp_<server>_<tool> names; ["*"] = all capabilities (tools, resources, prompts); any restriction = only listed tools, no resources/prompts
+    tool_timeout: int = 30
+    enabled_tools: list[str] = Field(default_factory=lambda: ["*"])
 
     @field_validator("oauth_client_metadata_url")
     @classmethod
@@ -452,7 +452,7 @@ class MCPServerConfig(Base):
             or any(char.isspace() for char in value)
         ):
             raise ValueError("Use an HTTPS URL with a path and no credentials or fragment")
-        return value  # OAuth compares the client ID verbatim.
+        return value
 
 
 class ToolsConfig(Base):
@@ -466,7 +466,7 @@ class ToolsConfig(Base):
         default_factory=ImageGenerationToolConfig,
     )
     max_session_messages_per_minute: int = Field(default=6, ge=1)
-    restrict_to_workspace: bool = False  # policy intent: keep tool access inside workspace when possible
+    restrict_to_workspace: bool = False
     webui_allow_local_service_access: bool = Field(
         default=True,
         validation_alias=AliasChoices(
@@ -475,21 +475,19 @@ class ToolsConfig(Base):
             "allowLocalPreviewAccess",
             "allow_local_preview_access",
         ),
-    )  # allow WebUI Full Access shell checks against localhost services; legacy allowLocalPreviewAccess still reads
+    )
     webui_allow_remote_package_install: bool = Field(
         default=False,
         validation_alias=AliasChoices(
             "webuiAllowRemotePackageInstall",
             "webui_allow_remote_package_install",
         ),
-    )  # allow non-local WebUI clients to install optional packages and agent skills
+    )
     mcp_servers: dict[str, MCPServerConfig] = Field(default_factory=dict)
-    ssrf_whitelist: list[str] = Field(default_factory=list)  # CIDR ranges to exempt from SSRF blocking (e.g. ["100.64.0.0/10"] for Tailscale)
+    ssrf_whitelist: list[str] = Field(default_factory=list)
 
 
 class _ExecRuntimeConfigSource(PydanticBaseSettingsSource):
-    """Merge shell runtime aliases using the normal settings-source precedence."""
-
     def __init__(self, source: PydanticBaseSettingsSource) -> None:
         super().__init__(source.settings_cls)
         self._source = source
@@ -508,7 +506,6 @@ class _ExecRuntimeConfigSource(PydanticBaseSettingsSource):
             return data
         execution = cast(dict[str, Any], execution)
         if "timeout" in execution and ("maxRuntime" in execution or "max_runtime" in execution):
-            # Preserve same-source conflicts for the configuration model to reject.
             return data
         aliases = ("maxRuntime", "max_runtime", "timeout")
         previous_tools: object = self.current_state.get("tools")
@@ -550,7 +547,6 @@ class Config(BaseSettings):
             return value
         settings = cast(dict[str, Any], value)
         if "api" in settings:
-            # Old installations saved this block even if they never ran serve.
             return {key: item for key, item in settings.items() if key != "api"}
         return settings
 
@@ -569,28 +565,22 @@ class Config(BaseSettings):
 
     @classmethod
     def for_new_profile(cls, settings: dict[str, Any] | None = None) -> Config:
-        """Start in the workspace unless setup or the environment explicitly chose otherwise."""
         config = cls(**(settings or {}))
         if "restrict_to_workspace" not in config.tools.model_fields_set:
             config.tools.restrict_to_workspace = True
         return config
 
     def bind_source_path(self, path: Path) -> None:
-        """Bind runtime data to this invocation even if the CLI later switches home."""
         from nanobot.config.paths import resolve_data_dir
 
         self._runtime_data_dir = resolve_data_dir(path.expanduser().resolve(strict=False))
 
     @property
     def runtime_data_dir(self) -> Path | None:
-        """Return the selected home or the legacy source config directory."""
         return self._runtime_data_dir
 
     @model_validator(mode="after")
     def _validate_model_preset(self) -> "Config":
-        # Keep persisted names accepted by previous releases loadable. New
-        # names are normalized and checked case-insensitively at mutation
-        # boundaries, where conflicts can be reported without breaking startup.
         if "default" in self.model_presets:
             raise ValueError("model_preset name 'default' is reserved for agents.defaults")
         name = self.agents.defaults.model_preset
@@ -605,7 +595,6 @@ class Config(BaseSettings):
         return self
 
     def resolve_default_preset(self) -> ModelPresetConfig:
-        """Return the implicit `default` preset from agents.defaults fields."""
         d = self.agents.defaults
         return ModelPresetConfig(
             model=d.model, provider=d.provider, supports_images=d.supports_images,
@@ -615,7 +604,6 @@ class Config(BaseSettings):
         )
 
     def resolve_preset(self, name: str | None = None) -> ModelPresetConfig:
-        """Return effective model params from a named preset or the implicit default."""
         name = self.agents.defaults.model_preset if name is None else name
         if not name or name == "default":
             return self.resolve_default_preset()
@@ -625,7 +613,6 @@ class Config(BaseSettings):
 
     @property
     def workspace_path(self) -> Path:
-        """Get expanded workspace path."""
         return Path(self.agents.defaults.workspace).expanduser()
 
     def _match_provider(
@@ -677,24 +664,17 @@ class Config(BaseSettings):
             kw = kw.lower()
             return kw in model_lower or kw.replace("-", "_") in model_normalized
 
-        # Explicit provider prefix wins — prevents `github-copilot/...codex` matching openai_codex.
         if prefixed_provider and prefixed_provider.name == normalized_prefix and not prefixed_provider.is_transcription_only:
             spec = prefixed_provider
             p = getattr(self.providers, spec.name, None)
             if p and (spec.is_oauth or spec.is_local or spec.is_direct or p.api_key or spec.name in legacy_connections):
                 return p, spec.name
 
-        # Return the matching provider even when apiBase is missing, so a
-        # malformed explicit prefix fails instead of falling through to a
-        # different custom provider.
         if model_prefix:
             custom = _custom_provider_by_name(normalized_prefix)
             if custom is not None:
                 return custom
 
-        # A keyword match always beats a fallback, even one found earlier in registry order.
-        # For an unqualified model, prefer a local endpoint with its expected base over
-        # another configured local endpoint, then a keyed non-OAuth connection.
         detected_local = first_local = first_keyed = None
         for spec in PROVIDERS:
             p = getattr(self.providers, spec.name, None)
@@ -709,7 +689,6 @@ class Config(BaseSettings):
                 continue
             if first_keyed is None and not spec.is_oauth and p.api_key:
                 first_keyed = (p, spec.name)
-            # Local model-family keywords must not capture another provider's qualified model.
             if spec.is_local and (not p.api_base or (prefixed_provider and prefixed_provider.name != spec.name)):
                 continue
             if spec.is_oauth or spec.is_local or spec.is_direct or p.api_key:
@@ -735,7 +714,6 @@ class Config(BaseSettings):
         *,
         preset: ModelPresetConfig | None = None,
     ) -> ProviderConfig | None:
-        """Get matched provider config (api_key, api_base, extra_headers). Falls back to first available."""
         p, _ = self._match_provider(model, preset=preset)
         return p
 
@@ -745,7 +723,6 @@ class Config(BaseSettings):
         *,
         preset: ModelPresetConfig | None = None,
     ) -> str | None:
-        """Get the registry name of the matched provider (e.g. "deepseek", "openrouter")."""
         _, name = self._match_provider(model, preset=preset)
         return name
 
@@ -755,7 +732,6 @@ class Config(BaseSettings):
         *,
         preset: ModelPresetConfig | None = None,
     ) -> str | None:
-        """Get API key for the given model. Falls back to first available key."""
         p = self.get_provider(model, preset=preset)
         return p.api_key if p else None
 
@@ -765,7 +741,6 @@ class Config(BaseSettings):
         *,
         preset: ModelPresetConfig | None = None,
     ) -> str | None:
-        """Get API base URL for the given model, falling back to the provider default when present."""
         from nanobot.providers.registry import find_by_name
 
         p, name = self._match_provider(model, preset=preset)

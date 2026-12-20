@@ -3,7 +3,6 @@ import { useEffect, useRef, useState, type ComponentPropsWithoutRef } from "reac
 const awaiting = new WeakMap<Element, () => void>();
 let observer: IntersectionObserver | undefined;
 
-/** Only the decoration waits for the scrollport; every app remains searchable and keyboard accessible. */
 export function CatalogLogoImage({ defer, ...props }: ComponentPropsWithoutRef<"img"> & { defer?: boolean }) {
   const image = useRef<HTMLImageElement>(null);
   const [near, setNear] = useState(() => !defer || typeof IntersectionObserver === "undefined");

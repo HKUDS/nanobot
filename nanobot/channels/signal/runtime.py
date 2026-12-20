@@ -31,7 +31,7 @@ from nanobot.utils.helpers import safe_filename, split_message
 class _Run:
     text: str
     styles: frozenset[str] = field(default_factory=frozenset)
-    opaque: bool = False  # code / table content — skip further pattern processing
+    opaque: bool = False
 
 
 _SIG_CODE_BLOCK_RE = re.compile(r"```(?:\w+)?\n?([\s\S]*?)```")
@@ -48,11 +48,6 @@ _SIG_ITALIC_RE = re.compile(
 _SIG_STRIKE_RE = re.compile(r"~~(.+?)~~|(?<![~\w])~([^~\n]+)~(?![~\w])", re.DOTALL)
 _SIG_TOKEN_RE = re.compile(r"\x00C(\d+)\x00")
 
-# Patterns used to strip inline markdown when rendering table cells as plain
-# text. Defined separately from the styling regexes above because the cell
-# stripper needs a fixed, narrow subset (no single-asterisk italic, no
-# single-tilde strikethrough) and benefits from each pattern's group 1 being
-# the content directly.
 _SIG_CELL_STRIP_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\*\*(.+?)\*\*"), r"\1"),
     (re.compile(r"__(.+?)__"), r"\1"),
@@ -75,13 +70,11 @@ def _as_json_object_list(value: object) -> list[dict[str, Any]]:
 
 class _BufferedMessage(TypedDict):
     sender_name: str
-    sender_number: str
     content: str
-    timestamp: int | None
 
 
 def _utf16_len(s: str) -> int:
-    """UTF-16 code-unit length, matching Signal BodyRange semantics."""
+    # Signal BodyRange counts UTF-16 units. len() shifts styles left by one per non-BMP character.
     return len(s.encode("utf-16-le")) // 2
 
 
@@ -126,8 +119,6 @@ def _markdown_to_signal(text: str) -> tuple[str, list[str]]:
     if not text:
         return text, []
 
-    # Phase 1 (text-level): extract code blocks and tables with placeholder tokens
-    # so they're protected from inline-style processing.
     protected: list[str] = []
 
     def save_code(m: re.Match[str]) -> str:
@@ -204,17 +195,12 @@ def _markdown_to_signal(text: str) -> tuple[str, list[str]]:
 
     transform(_SIG_LINK_RE, _link_runs)
 
-    # Bold (before italic so ** doesn't interfere).
     transform(_SIG_BOLD_RE, lambda m, s: [_Run(m.group(1) or m.group(2), s | {"BOLD"})])
 
     transform(_SIG_ITALIC_RE, lambda m, s: [_Run(m.group(1) or m.group(2), s | {"ITALIC"})])
 
     transform(_SIG_STRIKE_RE, lambda m, s: [_Run(m.group(1) or m.group(2), s | {"STRIKETHROUGH"})])
 
-    # Phase 3: assemble output. Offsets and lengths are emitted in UTF-16 code
-    # units because Signal's BodyRange (via signal-cli's textStyle) interprets
-    # them as such; Python's len() counts code points, which would shift ranges
-    # left by 1 unit per non-BMP character preceding them.
     plain_text = ""
     text_styles: list[str] = []
     utf16_offset = 0
@@ -234,25 +220,13 @@ def _markdown_to_signal(text: str) -> tuple[str, list[str]]:
 def _partition_styles(
     plain_text: str, chunks: list[str], text_styles: list[str]
 ) -> list[list[str]]:
-    """Partition Signal textStyle ranges across message chunks.
-
-    ``split_message`` slices ``plain_text`` into pieces (optionally trimming
-    whitespace at the boundaries), but the style ranges produced by
-    ``_markdown_to_signal`` are expressed in UTF-16 offsets relative to the
-    full ``plain_text``. This redistributes them per chunk with offsets
-    rebased to each chunk's start. Ranges that span a boundary are split
-    across the chunks they touch; ranges that fall entirely in trimmed
-    whitespace are dropped.
-    """
     if not chunks:
         return []
     if not text_styles:
         return [[] for _ in chunks]
 
-    # Locate each chunk in the original text. This accounts for delimiters
-    # removed at split points while retaining indentation inside a chunk.
     chunk_ranges: list[tuple[int, int]] = []
-    cursor = 0  # Python codepoint cursor in plain_text
+    cursor = 0
     for chunk in chunks:
         chunk_start = plain_text.find(chunk, cursor)
         if chunk_start < 0:
@@ -282,31 +256,27 @@ class SignalDMConfig(Base):
     """Signal DM policy configuration."""
 
     enabled: bool = True
-    policy: str = "allowlist"  # "open" or "allowlist"
-    allow_from: list[str] = Field(default_factory=list)  # Allowed phone numbers/UUIDs
+    policy: str = "allowlist"
+    allow_from: list[str] = Field(default_factory=list)
 
 
 class SignalGroupConfig(Base):
     """Signal group policy configuration."""
 
     enabled: bool = False
-    policy: str = "allowlist"  # "open" or "allowlist" - which groups to operate in
-    allow_from: list[str] = Field(default_factory=list)  # Allowed group IDs if allowlist policy
-    require_mention: bool = True  # Whether bot must be mentioned to respond
+    policy: str = "allowlist"
+    allow_from: list[str] = Field(default_factory=list)
+    require_mention: bool = True
 
 
 class SignalConfig(Base):
     """Signal channel configuration using signal-cli daemon (HTTP mode with -a flag only)."""
 
     enabled: bool = False
-    phone_number: str = ""  # Your Signal phone number (e.g., "+1234567890")
+    phone_number: str = ""
     daemon_host: str = "localhost"
     daemon_port: int = 8080
-    group_message_buffer_size: int = 20  # Number of recent group messages to keep for context
-    # Override the directory signal-cli writes inbound attachments to. When
-    # None, defaults to ~/.local/share/signal-cli/attachments (the daemon's
-    # platform default on Linux). Set this if the daemon is running with a
-    # custom XDG_DATA_HOME or on macOS/Windows where the default path differs.
+    group_message_buffer_size: int = 20
     attachments_dir: str | None = None
     dm: SignalDMConfig = Field(default_factory=SignalDMConfig)
     group: SignalGroupConfig = Field(default_factory=SignalGroupConfig)
@@ -331,19 +301,10 @@ class SignalConfig(Base):
 
 
 class SignalChannel(BaseChannel):
-    """
-    Signal channel using signal-cli daemon via HTTP JSON-RPC interface.
-
-    Requires signal-cli daemon in HTTP mode:
-    - signal-cli -a +1234567890 daemon --http localhost:8080
-
-    See https://github.com/AsamK/signal-cli for setup instructions.
-    """
-
     name = "signal"
     display_name = "Signal"
     _TYPING_REFRESH_SECONDS = 10.0
-    _MAX_MESSAGE_LEN = 64_000  # signal-cli practical limit (protocol max ~64 KB)
+    _MAX_MESSAGE_LEN = 64_000
     _HTTP_TIMEOUT_SECONDS = 60.0
 
     @classmethod
@@ -366,14 +327,6 @@ class SignalChannel(BaseChannel):
         self._group_buffers: dict[str, deque[_BufferedMessage]] = {}
 
     def is_allowed(self, sender_id: str) -> bool:
-        """Override base check to normalize and split pipe-joined identifiers.
-
-        ``sender_id`` from Signal is the pipe-joined composite produced by
-        ``_collect_sender_id_parts``; allow_from entries may be single
-        identifiers or composites and may use the ``+`` prefix variant or
-        not. Delegates to ``_sender_matches_allowlist`` so the base gate
-        matches the per-policy DM gate.
-        """
         allow_list = self.config.allow_from
         if "*" in allow_list:
             return True
@@ -386,12 +339,6 @@ class SignalChannel(BaseChannel):
         return False
 
     def _sender_approved_via_pairing(self, sender_id: str) -> bool:
-        """Return True if any normalized variant of sender_id is in the pairing store.
-
-        Pairing approval may be recorded under the composite sender_id or any of
-        the identifier forms signal exposes (phone with/without ``+``, UUID,
-        ACI), so check the raw value and each part against ``is_approved``.
-        """
         raw = str(sender_id)
         if is_approved(self.name, raw):
             return True
@@ -409,15 +356,6 @@ class SignalChannel(BaseChannel):
         media: list[str] | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> None:
-        """Publish only an inbound message whose Signal policy has already been checked.
-
-        This is not the base ``_handle_message`` authorization contract; never
-        call it for a message that has not passed ``_check_inbound_policy``.
-        ``_check_inbound_policy`` is the authoritative gate for DM/group
-        access, so we skip the base-class ``is_allowed()`` check and publish
-        directly to the bus.  The denied-DM pairing path calls
-        ``_send_pairing_reply`` directly to issue a pairing code.
-        """
         meta = metadata or {}
         if self.supports_streaming:
             meta = {**meta, "_wants_stream": True}
@@ -433,7 +371,6 @@ class SignalChannel(BaseChannel):
         )
 
     async def start(self) -> None:
-        """Start the Signal channel and connect to signal-cli daemon."""
         if not self.config.phone_number:
             self.logger.error("Signal account not configured")
             return
@@ -510,7 +447,6 @@ class SignalChannel(BaseChannel):
                 reconnect_delay_s = min(reconnect_delay_s * 2, max_reconnect_delay_s)
 
     async def stop(self) -> None:
-        """Stop the Signal channel."""
         self._running = False
 
         if self._sse_task:
@@ -528,7 +464,6 @@ class SignalChannel(BaseChannel):
             self._http = None
 
     async def send(self, msg: OutboundMessage) -> None:
-        """Send a message through Signal."""
         if isinstance(msg.event, ContextCompactionEvent) and not (
             msg.event.notify or self.show_compaction_notices
         ):
@@ -567,8 +502,7 @@ class SignalChannel(BaseChannel):
             raise
         finally:
             if not is_progress_message:
-                # Avoid immediate START->STOP for fast responses, which can be invisible
-                # in some Signal clients. Let indicator expire naturally (~15s).
+                # Some clients never show typing if STOP follows START immediately.
                 await self._stop_typing(msg.chat_id, send_stop=False)
 
     async def _sse_receive_loop(self) -> None:
@@ -593,7 +527,6 @@ class SignalChannel(BaseChannel):
                         break
 
                     if isinstance(line, str):  # pyright: ignore[reportUnnecessaryIsInstance]
-                        # Empty line signals end of event
                         if not line or line == ":":
                             if event_buffer:
                                 data_str = ""
@@ -614,7 +547,6 @@ class SignalChannel(BaseChannel):
                                     event_buffer = []
 
                         elif line.startswith("data:"):
-                            # SSE spec: strip one optional leading space after "data:".
                             event_buffer.append(line[6:] if line[5:6] == " " else line[5:])
 
                 if self._running:
@@ -629,12 +561,6 @@ class SignalChannel(BaseChannel):
 
     @asynccontextmanager
     async def _safe_handle(self, action: str, payload: Any = None) -> AsyncGenerator[None, None]:
-        """Swallow and log any exception from a top-level handler block.
-
-        Logs `self.logger.error` with the action name, the exception, and a
-        bounded ``repr`` of the offending payload so the offending input is
-        recoverable from logs without having to correlate by timestamp.
-        """
         try:
             yield
         except Exception as e:
@@ -663,7 +589,6 @@ class SignalChannel(BaseChannel):
             sender_number = self._primary_sender_id(sender_parts)
             sender_id = "|".join(sender_parts)
 
-            # Keep aliases of the bot account for robust mention matching.
             if any(self._id_matches_account(part) for part in sender_parts):
                 for part in sender_parts:
                     self._remember_account_id_alias(part)
@@ -729,11 +654,8 @@ class SignalChannel(BaseChannel):
             message_text=message_text,
             mentions=mentions,
             sender_name=sender_name,
-            timestamp=timestamp,
         )
         if not allowed:
-            # Mirror Slack: reply with a pairing code for denied DMs when DMs
-            # are enabled. Group denials stay dropped.
             if not is_group_message and self.config.dm.enabled:
                 await self._send_pairing_reply(sender_id, chat_id)
             return
@@ -779,7 +701,6 @@ class SignalChannel(BaseChannel):
         message_text: str,
         mentions: list[dict[str, Any]],
         sender_name: str | None,
-        timestamp: int | None,
     ) -> tuple[bool, str]:
         if is_group_message:
             chat_id = group_id or sender_number
@@ -801,9 +722,7 @@ class SignalChannel(BaseChannel):
             self._add_to_group_buffer(
                 group_id=chat_id,
                 sender_name=sender_name or sender_number,
-                sender_number=sender_number,
                 message_text=message_text,
-                timestamp=timestamp,
             )
 
             is_command = bool(message_text and message_text.strip().startswith("/"))
@@ -889,9 +808,7 @@ class SignalChannel(BaseChannel):
         self,
         group_id: str,
         sender_name: str,
-        sender_number: str,
         message_text: str,
-        timestamp: int | None,
     ) -> None:
         if group_id not in self._group_buffers:
             self._group_buffers[group_id] = deque[_BufferedMessage](
@@ -899,12 +816,7 @@ class SignalChannel(BaseChannel):
             )
 
         self._group_buffers[group_id].append(
-            {
-                "sender_name": sender_name,
-                "sender_number": sender_number,
-                "content": message_text,
-                "timestamp": timestamp,
-            }
+            {"sender_name": sender_name, "content": message_text}
         )
 
         self.logger.debug(
@@ -922,7 +834,6 @@ class SignalChannel(BaseChannel):
         if len(buffer) <= 1:
             return ""
 
-        # The last buffered message is the mention itself, not its context.
         context_messages = list(buffer)[:-1]
 
         lines: list[str] = []
@@ -937,11 +848,11 @@ class SignalChannel(BaseChannel):
         configured = self.config.attachments_dir
         if configured:
             return Path(configured).expanduser()
+        # This is signal-cli's Linux default; a custom XDG_DATA_HOME moves the daemon's files.
         return Path.home() / ".local/share/signal-cli/attachments"
 
     @staticmethod
     def _normalize_signal_id(value: str) -> list[str]:
-        """Normalize Signal identifiers (phone/uuid/service-id) for matching."""
         raw = value.strip()
         if not raw:
             return []
@@ -955,18 +866,6 @@ class SignalChannel(BaseChannel):
 
     @classmethod
     def _sender_matches_allowlist(cls, sender_id: str, allow_list: list[str]) -> bool:
-        """Return True if any normalized variant of sender_id is on allow_list.
-
-        A ``"*"`` entry allows every sender, matching the channel-wide
-        allowlist contract.
-
-        Both ``sender_id`` and each allow_list entry can be a single
-        identifier or a pipe-joined composite of several (e.g.
-        ``"+1234567890|uuid-abc"``); both sides are split on ``|`` and each
-        part is run through ``_normalize_signal_id`` so an allowlist entry
-        like ``1234567890`` matches a sender ``+1234567890`` (and vice
-        versa), and case-only differences in UUIDs/ACIs match too.
-        """
         if not allow_list:
             return False
         if "*" in allow_list:
@@ -997,7 +896,6 @@ class SignalChannel(BaseChannel):
 
     @staticmethod
     def _collect_sender_id_parts(envelope: dict[str, Any]) -> list[str]:
-        """Collect all known sender identifier variants from an envelope."""
         parts: list[str] = []
         for key in (
             "sourceNumber",
@@ -1017,7 +915,6 @@ class SignalChannel(BaseChannel):
 
     @staticmethod
     def _primary_sender_id(sender_parts: list[str]) -> str:
-        """Pick the best sender identifier for routing (prefer phone-like IDs)."""
         for part in sender_parts:
             if part.startswith("+") or part.isdigit():
                 return part
@@ -1025,7 +922,6 @@ class SignalChannel(BaseChannel):
 
     @staticmethod
     def _extract_group_id(group_info: object, group_v2: object) -> str | None:
-        """Extract group ID from groupInfo/groupV2 payloads across signal-cli variants."""
         for group_obj in (group_info, group_v2):
             if not isinstance(group_obj, dict):
                 continue
@@ -1038,7 +934,6 @@ class SignalChannel(BaseChannel):
 
     @staticmethod
     def _mention_id_candidates(mention: dict[str, Any]) -> list[str]:
-        """Extract possible identifier fields from a mention payload."""
         ids: list[str] = []
 
         def _walk(value: object, depth: int = 0) -> None:
@@ -1060,7 +955,6 @@ class SignalChannel(BaseChannel):
 
     @staticmethod
     def _mention_span(mention: dict[str, Any]) -> tuple[int, int] | None:
-        """Extract a safe (start, length) span from a mention."""
         try:
             start = int(mention.get("start", 0))
             length = int(mention.get("length", 0))
@@ -1073,12 +967,6 @@ class SignalChannel(BaseChannel):
 
     @staticmethod
     def _leading_placeholder_span(text: str | None) -> tuple[int, int] | None:
-        """
-        Detect a leading Signal mention placeholder when mention metadata is missing.
-
-        Some clients/integrations deliver mentions as a leading placeholder character
-        (typically U+FFFC) but omit `mentions` metadata in the payload.
-        """
         if not text:
             return None
 
@@ -1089,6 +977,7 @@ class SignalChannel(BaseChannel):
         if start >= len(text):
             return None
 
+        # Some Signal clients leave only a leading U+FFFC placeholder, without mention metadata.
         marker = text[start]
         if marker not in ("\ufffc", "\ufffd", "\x1b"):
             return None
@@ -1108,9 +997,6 @@ class SignalChannel(BaseChannel):
                 if self._id_matches_account(mention_id):
                     return True
 
-        # Some Signal clients emit mention spans without recipient identifiers
-        # (for handle-style mentions). Accept a leading identifier-less mention
-        # as a mention of the bot to avoid false negatives.
         for mention in mentions:
             if self._mention_id_candidates(mention):
                 continue
@@ -1122,8 +1008,6 @@ class SignalChannel(BaseChannel):
                 self.logger.debug("Accepting identifier-less leading mention as bot mention")
                 return True
 
-        # Some payloads omit `mentions` but still include the leading mention
-        # placeholder character in the message body.
         if not mentions and self._leading_placeholder_span(message_text):
             self.logger.debug("Accepting leading placeholder mention without mention metadata")
             return True
@@ -1160,7 +1044,6 @@ class SignalChannel(BaseChannel):
             if placeholder_span:
                 bot_mentions.append(placeholder_span)
 
-        # Removing later mentions first preserves the offsets of earlier ones.
         bot_mentions.sort(reverse=True)
 
         for start, length in bot_mentions:
@@ -1173,7 +1056,6 @@ class SignalChannel(BaseChannel):
 
     @staticmethod
     def _is_group_chat_id(chat_id: str) -> bool:
-        """Return True when chat_id appears to be a Signal group ID (base64)."""
         return "=" in chat_id or (len(chat_id) > 40 and "-" not in chat_id)
 
     def _recipient_params(self, chat_id: str) -> dict[str, Any]:

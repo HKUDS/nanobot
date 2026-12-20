@@ -63,7 +63,6 @@ def test_notes_follow_release_line_and_skip_preview_version_commits(history):
     assert "Changes since v0.4.1.dev1" in preview
     assert "Fix startup" in preview and "Fix delivery" not in preview
     assert "Prepare preview" not in preview
-    # A newer tag from another development line must not select unrelated history.
     git(root, "checkout", "--detach", "-q", "v0.4.0")
     git(root, "commit", "--allow-empty", "-qm", "Other line")
     git(root, "tag", "v0.4.2")

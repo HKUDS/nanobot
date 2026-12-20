@@ -1,9 +1,3 @@
-"""Strict Desktop client entrypoint and pipe-only, current-user credential resolver.
-
-Unlike the normal TUI launcher, this module never loads a Config or acquires a
-gateway lease. The resolver is also executable with ``python -I -S <this file>``.
-"""
-
 from __future__ import annotations
 
 import json
@@ -18,7 +12,6 @@ from typing import cast
 from urllib.parse import urlsplit
 
 if __name__ == "__main__":
-    # Only the package beside this trusted script, not cwd/user-site/PYTHONPATH.
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from nanobot.cli.desktop_target import (
@@ -55,7 +48,6 @@ def _connection(target: DesktopTarget, gateway_id: str | None = None) -> dict[st
             ord(char) < 33 or ord(char) > 126 for char in token
         ):
             raise DesktopTargetError("Invalid terminal credentials")
-    # Do not forward unknown fields or untrusted executable/config paths.
     return {key: value[key] for key in (
         "protocolVersion", "gatewayId", "apiUrl", "wsUrl", "wsToken", "apiToken",
     )}
@@ -83,7 +75,6 @@ def _endpoint(value: object, *, use_ws: bool):
 
 
 def resolve_request(raw: bytes) -> dict[str, object]:
-    """Re-discover the selected Desktop; never substitute a newly started instance."""
     if len(raw) > _MAX_BYTES:
         raise DesktopTargetError("Invalid resolver request")
     value: object = json.loads(raw)
@@ -105,13 +96,10 @@ def launch_desktop_tui(target: DesktopTarget) -> int:
     process: subprocess.Popen[bytes] | None = None
     try:
         current = _connection(target)
-        # Resolve/install only the matching terminal client, never a backend.
         cache = os.environ.get("NANOBOT_DESKTOP_CLIENT_CACHE")
         if cache is not None and not Path(cache).is_absolute():
             raise DesktopTargetError("Desktop client cache must be absolute")
         command = resolve_tui_command(data_dir=Path(cache)) if cache else resolve_tui_command()
-        # An old client may ignore the probe flag. It must not consume terminal
-        # input or connect using credentials inherited from another TUI session.
         env = {key: value for key, value in os.environ.items() if not key.startswith("NANOBOT_TUI_")}
         probe = subprocess.run(
             [*command, "--desktop-protocol"], capture_output=True, timeout=15, check=False,
@@ -144,7 +132,6 @@ def main() -> None:
     args = sys.argv[1:]
     if args == ["--resolve"]:
         try:
-            # Secret output is permitted only through a pipe captured by our TUI.
             if not _anonymous_output(sys.stdout.fileno()):
                 raise DesktopTargetError("Resolver requires a pipe")
             raw = sys.stdin.buffer.readline(_MAX_BYTES + 1)
@@ -156,7 +143,7 @@ def main() -> None:
             sys.stdout.buffer.write(payload + b"\n")
             return
         except Exception:
-            raise SystemExit(3) from None  # Never print credential-bearing exceptions.
+            raise SystemExit(3) from None
     if args == ["--protocol"]:
         print(PROTOCOL_VERSION)
         return
@@ -176,7 +163,6 @@ def main() -> None:
 
 
 def _anonymous_output(fd: int) -> bool:
-    """Bun uses an unnamed Unix socket pair for its captured subprocess stdout."""
     mode = os.fstat(fd).st_mode
     if stat.S_ISFIFO(mode):
         return True

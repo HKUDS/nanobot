@@ -37,7 +37,6 @@ def test_windows_pipe_authenticates_before_io(monkeypatch, kernel):
     kernel.WriteFile.assert_not_called()
     kernel.ReadFile.assert_not_called()
     kernel.CloseHandle.assert_called_once_with(11)
-    # No impersonation/delegation; only allow identifying the connecting user.
     assert kernel.CreateFileW.call_args.args[5] == 0x40110000
     assert kernel.CreateFileW.call_args.args[0] == r"\\.\pipe\local-test"
 
@@ -99,7 +98,7 @@ def test_windows_owner_sid_is_checked_and_handles_released(monkeypatch, same_use
         return True
 
     def token_info(_token, kind, buffer, _length, required):
-        assert kind == 4  # TOKEN_OWNER matches .NET CurrentUserOnly, including elevation.
+        assert kind == 4
         _set_pointer(required, 64, wintypes.DWORD)
         if buffer is None:
             return False
@@ -123,7 +122,6 @@ def test_windows_owner_sid_is_checked_and_handles_released(monkeypatch, same_use
 
 @pytest.mark.skipif(os.name != "nt", reason="Requires native Windows named pipes")
 def test_native_windows_pipe_roundtrip():
-    # _winapi is bundled with CPython on Windows; no test/runtime dependency.
     winapi = pytest.importorskip("_winapi")
     address = f"nanobot-desktop-v1-{uuid.uuid4()}"
     handle = winapi.CreateNamedPipe(

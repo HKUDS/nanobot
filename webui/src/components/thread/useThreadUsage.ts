@@ -72,7 +72,6 @@ function recentComposerRoundUsage(messages: ComposerUsageSnapshot[]): ComposerRo
   return recent.reverse();
 }
 
-/** Keep usage and context graph identities stable across text-only stream flushes. */
 export function useThreadUsage({ messages, modelRequests, messagesReady }: Pick<
   ReturnType<typeof useNanobotStream>, "messages" | "modelRequests" | "messagesReady"
 >) {
@@ -94,7 +93,6 @@ export function useThreadUsage({ messages, modelRequests, messagesReady }: Pick<
       };
       return empty;
     }
-    // Streaming text deltas never change usage or context-graph snapshots.
     let signature = "";
     for (let i = 0; i < messages.length; i += 1) {
       const m = messages[i];

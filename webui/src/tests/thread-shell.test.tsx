@@ -144,7 +144,6 @@ describe("ThreadShell", () => {
   });
 
   it("preserves completed content across newer runs, inactive outages, and in-flight run starts", async () => {
-    // Keeps completed content while a newer run blocks lifecycle reconciliation.
     {
       const client = makeClient();
       const chatId = "layout-recheck";
@@ -223,7 +222,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Adopts a completed equal-length history when returning after an inactive outage.
     {
       const client = makeClient();
       const oldTurnId = "turn-old";
@@ -283,7 +281,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Does not let an older completed snapshot clear a run that starts in flight.
     const client = makeClient();
     const oldTurnId = "turn-before-refresh";
     let historyCalls = 0;
@@ -330,7 +327,6 @@ describe("ThreadShell", () => {
   });
 
   it("remembers explicit completions, fences post-completion frames, avoids reviving completed runs, and reconciles empty answers", async () => {
-    // Remembers explicit completed turns on initial history load.
     {
       const client = makeClient();
       const turnId = "turn-completed-before-load";
@@ -357,7 +353,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Fences websocket frames that arrive after canonical completion.
     {
       const client = makeClient();
       const turnId = "turn-http-won";
@@ -411,7 +406,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Does not revive a canonically completed run after switching chats.
     {
       const client = makeClient();
       const turnId = "turn-visibility-complete";
@@ -456,7 +450,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Uses explicit completion ids when a completed turn has no assistant row.
     const client = makeClient();
     const turnId = "turn-empty-answer";
     let historyCalls = 0;

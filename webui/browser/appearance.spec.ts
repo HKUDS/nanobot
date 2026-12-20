@@ -34,7 +34,6 @@ test("theme follows the system and syncs explicit choices across reloads and tab
   await expect(page.getByRole("radio", { name: "System", exact: true })).toBeChecked();
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(page.locator("html")).toHaveClass(/dark/);
-  // Native theme snapshots commit the selected preference after capture.
   await page.getByRole("radio", { name: "Light", exact: true }).click();
   await expect(page.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
@@ -54,7 +53,6 @@ test("theme follows the system and syncs explicit choices across reloads and tab
 });
 
 test("appearance tooltips explain the selected activity and edit display settings", async ({ page }) => {
-  // Keep the explanation controls on screen: scrolling dismisses an open tooltip.
   await page.setViewportSize({ width: 1280, height: 1640 });
   await page.route("**/api/**", (route) => route.abort());
   await page.goto("/browser/fixture.html?case=appearance");
@@ -247,7 +245,6 @@ test("custom reading size previews, persists, validates, and reflows composer ac
         expect(await input.evaluate((element: HTMLInputElement) => element.validity.badInput)).toBe(true);
         await input.press("Enter");
         await expect(input).toHaveAttribute("aria-invalid", "true");
-        // The pointer can leave the editor while the user reads the validation hint.
         await page.mouse.move(0, 0);
         await expect(page.getByRole("tooltip", { name: /Your text remains at 18 px\./ })).toBeVisible();
         await expect(input).toBeFocused();

@@ -1,5 +1,3 @@
-"""Shared copy must work for every shipped client language and command."""
-
 import json
 import re
 from pathlib import Path

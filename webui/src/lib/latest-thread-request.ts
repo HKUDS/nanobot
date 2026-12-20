@@ -18,7 +18,6 @@ function abortedRequest(): DOMException {
   return new DOMException("The request was aborted", "AbortError");
 }
 
-/** Share only the canonical latest 40-event page within one authenticated host. */
 export function fetchLatestWebuiThread(
   client: NanobotClient,
   token: string,
@@ -51,7 +50,6 @@ export function fetchLatestWebuiThread(
     requests.set(requestKey, request);
     const current = request;
     const unsubscribeStatus = client.onStatus((status) => {
-      // Recovery must not join a read started before or during an outage.
       if (status !== "open") current.shareable = false;
     });
     const ownsChat = (id: string) => chatId === null ? client.sessionKeyForChat(id) === key : id === chatId;
@@ -90,8 +88,6 @@ export function fetchLatestWebuiThread(
     const abort = () => {
       release();
       if (current.controller.signal.reason === INVALIDATED_THREAD_READ) {
-        // Replace the stale page after the current notification finishes so
-        // all surviving consumers can join one read of its updated thread.
         resolve(Promise.resolve().then(() => fetchLatestWebuiThread(client, token, key, chatId, signal)));
         return;
       }

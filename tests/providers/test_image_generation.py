@@ -84,12 +84,6 @@ class FakeClient:
 
 
 class ModelScopeFakeClient:
-    """Fake httpx client for ModelScope async task pattern.
-
-    Returns submit_response for POST, and serves poll_responses in sequence
-    for GET /tasks/{id} calls. Image download GETs return PNG content.
-    """
-
     def __init__(
         self,
         submit_response: FakeResponse,
@@ -129,7 +123,6 @@ def _gemini_flash_image_response() -> FakeResponse:
 
 @pytest.fixture(autouse=True)
 def generated_image_downloads(monkeypatch) -> list[tuple[str, str | None]]:
-    """Keep provider response parsing tests independent from outbound HTTP."""
     downloads: list[tuple[str, str | None]] = []
 
     async def download(url: str, *, proxy: str | None = None) -> str:
@@ -145,7 +138,6 @@ def generated_image_downloads(monkeypatch) -> list[tuple[str, str | None]]:
 
 @pytest.fixture(autouse=True)
 def _modelscope_fast_poll(monkeypatch) -> None:
-    """Skip the real asyncio.sleep between ModelScope poll attempts."""
     monkeypatch.setattr(
         "nanobot.providers.image_generation._MODELSCOPE_POLL_INTERVAL_S", 0.0
     )
@@ -222,7 +214,6 @@ async def test_openrouter_image_generation_contract(tmp_path: Path) -> None:
     assert body["input_references"][0]["type"] == "image_url"
     assert body["input_references"][0]["image_url"]["url"].startswith("data:image/png;base64,")
 
-    # Missing images in response
     no_img_client = OpenRouterImageGenerationClient(
         api_key="sk-or-test",
         client=FakeClient(  # type: ignore[arg-type]
@@ -233,7 +224,6 @@ async def test_openrouter_image_generation_contract(tmp_path: Path) -> None:
     with pytest.raises(ImageGenerationError, match="returned no images"):
         await no_img_client.generate(prompt="draw", model="model")
 
-    # Missing API key
     with pytest.raises(ImageGenerationError, match="API key"):
         await OpenRouterImageGenerationClient(api_key=None).generate(prompt="draw", model="model")
 
@@ -505,7 +495,6 @@ async def test_ollama_image_generation_contract() -> None:
     assert body["stream"] is False
     assert body["seed"] == 123
 
-    # Reference images are rejected
     with pytest.raises(ImageGenerationError, match="reference images"):
         await OllamaImageGenerationClient(api_key=None).generate(
             prompt="edit this",
@@ -516,7 +505,6 @@ async def test_ollama_image_generation_contract() -> None:
 
 @pytest.mark.asyncio
 async def test_aihubmix_generation_edit_and_proxy_kwargs(tmp_path: Path) -> None:
-    # Generation payload
     fake = FakeClient(FakeResponse({"output": {"b64_json": [{"bytesBase64": RAW_B64}]}}))
     client = AIHubMixImageGenerationClient(
         api_key="sk-ahm-test",
@@ -545,7 +533,6 @@ async def test_aihubmix_generation_edit_and_proxy_kwargs(tmp_path: Path) -> None
         }
     }
 
-    # Edit payload with reference image
     edit_fake = FakeClient(FakeResponse({"output": [{"b64_json": RAW_B64}]}))
     ref = tmp_path / "ref.png"
     ref.write_bytes(PNG_BYTES)
@@ -564,7 +551,6 @@ async def test_aihubmix_generation_edit_and_proxy_kwargs(tmp_path: Path) -> None
     assert edit_call["json"]["input"]["size"] == "1024x1024"
     assert edit_call["json"]["input"]["image"].startswith("data:image/png;base64,")
 
-    # Explicit proxy kwargs on base provider HTTP client helper
     proxy = "http://127.0.0.1:23458"
     proxy_client = AIHubMixImageGenerationClient(api_key="sk-ahm-test", proxy=proxy)
     assert proxy_client._http_client_kwargs() == {
@@ -578,7 +564,6 @@ async def test_aihubmix_generation_edit_and_proxy_kwargs(tmp_path: Path) -> None
 async def test_aihubmix_response_url_download_and_detected_mime(
     generated_image_downloads: list[tuple[str, str | None]],
 ) -> None:
-    # URL download uses configured proxy
     url_fake = FakeClient(FakeResponse({"data": [{"url": "https://cdn.example/image.png"}]}))
     url_fake.get_response = FakeResponse({}, content=PNG_BYTES)
     proxy = "http://127.0.0.1:23458"
@@ -591,7 +576,6 @@ async def test_aihubmix_response_url_download_and_detected_mime(
     assert url_response.images[0].startswith("data:image/png;base64,")
     assert generated_image_downloads == [("https://cdn.example/image.png", proxy)]
 
-    # Base64 JPEG detects image/jpeg mime type
     jpeg_b64 = base64.b64encode(JPEG_BYTES).decode("ascii")
     mime_fake = FakeClient(FakeResponse({"output": {"b64_json": jpeg_b64}}))
     mime_client = AIHubMixImageGenerationClient(api_key="sk-ahm-test", client=mime_fake)  # type: ignore[arg-type]
@@ -627,7 +611,6 @@ async def test_gemini_imagen_payload_and_aspect_ratio_filtering() -> None:
     assert body["parameters"]["sampleCount"] == 1
     assert body["parameters"]["aspectRatio"] == "16:9"
 
-    # Unsupported aspect ratio is omitted
     await client.generate(prompt="a sunset", model="imagen-4.0-generate-001", aspect_ratio="2:3")
     assert "aspectRatio" not in fake.calls[1]["json"]["parameters"]
 
@@ -670,7 +653,6 @@ async def test_gemini_flash_payload_and_reference_images(tmp_path: Path) -> None
     assert body["generationConfig"]["responseModalities"] == ["TEXT", "IMAGE"]
     assert body["contents"][0]["parts"][-1] == {"text": "draw a cat"}
 
-    # Reference images are attached as inlineData before the prompt text
     ref = tmp_path / "ref.png"
     ref.write_bytes(PNG_BYTES)
     ref_fake = FakeClient(_gemini_flash_image_response())
@@ -689,7 +671,6 @@ async def test_gemini_flash_payload_and_reference_images(tmp_path: Path) -> None
 
 @pytest.mark.asyncio
 async def test_gemini_flash_image_config_scoping() -> None:
-    # Forwards both aspect_ratio and image_size on supported model
     fake = FakeClient(_gemini_flash_image_response())
     client = GeminiImageGenerationClient(api_key="AIza-test", client=fake)  # type: ignore[arg-type]
     await client.generate(
@@ -703,7 +684,6 @@ async def test_gemini_flash_image_config_scoping() -> None:
         "imageSize": "2K",
     }
 
-    # Omits unsupported image_size while preserving aspect_ratio
     for aspect_ratio, model in [
         ("4:3", "gemini-2.5-flash-image"),
         ("16:9", "gemini-2.0-flash-preview-image-generation"),
@@ -718,7 +698,6 @@ async def test_gemini_flash_image_config_scoping() -> None:
             "aspectRatio": aspect_ratio
         }, f"unexpected imageConfig for {model} ({aspect_ratio})"
 
-    # Scopes extreme aspect ratios by model
     for model, aspect_ratio, expected in [
         ("gemini-3.1-flash-image", "1:8", {"aspectRatio": "1:8"}),
         ("gemini-3.1-flash-lite-image", "4:1", {"aspectRatio": "4:1"}),
@@ -729,7 +708,6 @@ async def test_gemini_flash_image_config_scoping() -> None:
         actual = fake.calls[-1]["json"]["generationConfig"].get("imageConfig")
         assert actual == expected, f"model={model}, aspect_ratio={aspect_ratio}"
 
-    # Scopes image_size by model
     for model, image_size, expected in [
         ("gemini-3-pro-image", "512", None),
         ("gemini-3-pro", "2K", None),
@@ -741,7 +719,6 @@ async def test_gemini_flash_image_config_scoping() -> None:
         actual = fake.calls[-1]["json"]["generationConfig"].get("imageConfig")
         assert actual == expected, f"model={model}, image_size={image_size}"
 
-    # Drops unsupported hints completely (1:8 invalid on Pro; 1024x1024 invalid Gemini size token)
     await client.generate(
         prompt="draw a cat",
         model="gemini-3-pro-image",
@@ -803,7 +780,6 @@ async def test_minimax_legacy_generation_reference_and_mime(tmp_path: Path) -> N
     assert body["subject_reference"][0]["type"] == "character"
     assert body["subject_reference"][0]["image_file"].startswith("data:image/png;base64,")
 
-    # Detected JPEG mime type for raw base64 response
     jpeg_b64 = base64.b64encode(JPEG_BYTES).decode("ascii")
     mime_fake = FakeClient(FakeResponse({"data": {"image_base64": [jpeg_b64]}}))
     mime_client = MiniMaxImageGenerationClient(api_key="sk-mm-test", client=mime_fake)  # type: ignore[arg-type]
@@ -851,7 +827,6 @@ async def test_minimax_h3_generation_edit_and_url_download(
         {"image_url": "data:image/png;base64," + base64.b64encode(PNG_BYTES).decode("ascii")}
     ]
 
-    # Partial response with an error item + downloadable URL
     partial_fake = FakeClient(
         FakeResponse(
             {"data": [{"error": {"message": "failed"}}, {"url": "https://example.com/image.png"}]}
@@ -869,7 +844,6 @@ async def test_minimax_h3_generation_edit_and_url_download(
 
 @pytest.mark.asyncio
 async def test_minimax_h3_validation_and_timeout_guards(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Invalid sizes fail before any HTTP request
     for size, ratio in [("100x100", "1:1"), ("2K", "4:1"), ("3K", "1:1")]:
         fake = FakeClient(FakeResponse({}))
         client = MiniMaxImageGenerationClient(api_key="test", client=fake)  # type: ignore[arg-type]
@@ -882,7 +856,6 @@ async def test_minimax_h3_validation_and_timeout_guards(monkeypatch: pytest.Monk
             )
         assert not fake.calls, f"request should not be sent for size={size}, ratio={ratio}"
 
-    # Timeout warns about billing
     class TimeoutClient:
         async def post(self, url: str, **kwargs: Any) -> None:
             raise httpx.ReadTimeout("timeout")
@@ -891,7 +864,6 @@ async def test_minimax_h3_validation_and_timeout_guards(monkeypatch: pytest.Monk
     with pytest.raises(ImageGenerationError, match="may still complete and be billed"):
         await timeout_client.generate(prompt="draw", model="MiniMax-H3-Image")
 
-    # Managed AsyncClient uses 660s timeout and does not retry
     calls: list[httpx.Request] = []
     timeouts: list[float] = []
     original_client = httpx.AsyncClient
@@ -940,15 +912,12 @@ async def test_stepfun_generation_sizes_and_style_reference(tmp_path: Path) -> N
     assert body["n"] == 1
     assert body["size"] == "1280x800"
 
-    # Default size when no aspect_ratio
     await client.generate(prompt="a dog", model="step-image-edit-2")
     assert fake.calls[-1]["json"]["size"] == "1024x1024"
 
-    # Explicit image_size
     await client.generate(prompt="a bird", model="step-image-edit-2", image_size="1024x1024")
     assert fake.calls[-1]["json"]["size"] == "1024x1024"
 
-    # Style reference attached on 1x model
     ref = tmp_path / "ref.png"
     ref.write_bytes(PNG_BYTES)
     await client.generate(prompt="in this style", model="step-1x-medium", reference_images=[str(ref)])
@@ -956,7 +925,6 @@ async def test_stepfun_generation_sizes_and_style_reference(tmp_path: Path) -> N
     assert "style_reference" in style_body
     assert style_body["style_reference"]["source_url"].startswith("data:image/png;base64,")
 
-    # Style reference omitted on non-1x model
     await client.generate(prompt="a flower", model="step-image-edit-2", reference_images=["/tmp/ref.png"])
     assert "style_reference" not in fake.calls[-1]["json"]
 
@@ -979,7 +947,6 @@ async def test_stepfun_errors() -> None:
 async def test_openai_generation_payload_extra_body_and_responses(
     generated_image_downloads: list[tuple[str, str | None]],
 ) -> None:
-    # Standard DALL-E 3 payload & response
     fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
     client = OpenAIImageGenerationClient(
         api_key="sk-openai-test",
@@ -1004,7 +971,6 @@ async def test_openai_generation_payload_extra_body_and_responses(
     assert body["n"] == 1
     assert body["size"] == "1792x1024"
 
-    # extra_body null drops default params only; preserves falsy 0 / False values
     eb_fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
     eb_client = OpenAIImageGenerationClient(
         api_key="sk-openai-test",
@@ -1018,7 +984,6 @@ async def test_openai_generation_payload_extra_body_and_responses(
     assert eb_body["seed"] == 0
     assert eb_body["safety_checker"] is False
 
-    # b64_json JPEG response uses detected mime type
     jpeg_b64 = base64.b64encode(JPEG_BYTES).decode("ascii")
     mime_fake = FakeClient(FakeResponse({"data": [{"b64_json": jpeg_b64}]}))
     mime_resp = await OpenAIImageGenerationClient(
@@ -1027,7 +992,6 @@ async def test_openai_generation_payload_extra_body_and_responses(
     ).generate(prompt="draw", model="dall-e-3")
     assert mime_resp.images == [f"data:image/jpeg;base64,{jpeg_b64}"]
 
-    # URL download fallback passes proxy
     url_fake = FakeClient(FakeResponse({"data": [{"url": "https://cdn.example/image.png"}]}))
     url_fake.get_response = FakeResponse({}, content=PNG_BYTES)
     proxy = "http://127.0.0.1:23458"
@@ -1039,7 +1003,6 @@ async def test_openai_generation_payload_extra_body_and_responses(
     assert url_resp.images[0].startswith("data:image/png;base64,")
     assert generated_image_downloads == [("https://cdn.example/image.png", proxy)]
 
-    # Multiple images returned
     multi_fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}, {"b64_json": RAW_B64}]}))
     multi_resp = await OpenAIImageGenerationClient(
         api_key="sk-openai-test",
@@ -1048,7 +1011,6 @@ async def test_openai_generation_payload_extra_body_and_responses(
     assert len(multi_resp.images) == 2
     assert multi_resp.images == [PNG_DATA_URL, PNG_DATA_URL]
 
-    # gpt-image-1 without reference images uses JSON /images/generations
     gpt_fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
     await OpenAIImageGenerationClient(
         api_key="sk-openai-test",
@@ -1069,11 +1031,9 @@ async def test_openai_size_and_aspect_ratio_mapping() -> None:
     fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
     client = OpenAIImageGenerationClient(api_key="sk-openai-test", client=fake)  # type: ignore[arg-type]
 
-    # Default size when no aspect_ratio
     await client.generate(prompt="draw", model="dall-e-3")
     assert fake.calls[-1]["json"]["size"] == "1024x1024"
 
-    # Model-specific aspect ratio mapping
     for model, aspect_ratio, expected_size in [
         ("dall-e-3", "1:1", "1024x1024"),
         ("dall-e-2", "16:9", "1024x1024"),
@@ -1088,10 +1048,9 @@ async def test_openai_size_and_aspect_ratio_mapping() -> None:
             f"model={model}, aspect_ratio={aspect_ratio}"
         )
 
-    # Explicit size validation for model family
     for image_size, expected_size in [
-        ("1536x1024", "1792x1024"),  # unsupported by dall-e-3 -> falls back to aspect_ratio
-        ("1024x1024", "1024x1024"),  # supported explicit size
+        ("1536x1024", "1792x1024"),
+        ("1024x1024", "1024x1024"),
     ]:
         await client.generate(
             prompt="draw",
@@ -1107,7 +1066,6 @@ async def test_openai_reference_images_multipart_and_home_expansion(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Single reference image uses multipart /images/edits
     ref = tmp_path / "ref.png"
     ref.write_bytes(PNG_BYTES)
     fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
@@ -1139,7 +1097,6 @@ async def test_openai_reference_images_multipart_and_home_expansion(
     assert call["files"][0][1][2] == "image/png"
     assert call["files"][0][1][1].closed is True
 
-    # Home-relative reference image path expansion
     with monkeypatch.context() as mp:
         mp.setenv("HOME", str(tmp_path))
         mp.setenv("USERPROFILE", str(tmp_path))
@@ -1159,7 +1116,6 @@ async def test_openai_reference_images_multipart_and_home_expansion(
     assert home_call["files"][0][1][2] == "image/png"
     assert home_call["files"][0][1][1].closed is True
 
-    # Multiple multipart files + extra_body serialization & filtering
     first = tmp_path / "first.png"
     second = tmp_path / "second.png"
     first.write_bytes(PNG_BYTES)
@@ -1247,7 +1203,6 @@ async def test_custom_image_generation_payload_sizes_and_overrides(
     assert body["n"] == 1
     assert body["size"] == "1536x1024"
 
-    # Size hint mapping
     for image_size, expected_size in [("2K", "2K"), ("1K", "1024x1024")]:
         await client.generate(
             prompt="a cat on the moon",
@@ -1256,7 +1211,6 @@ async def test_custom_image_generation_payload_sizes_and_overrides(
         )
         assert fake.calls[-1]["json"]["size"] == expected_size, f"image_size={image_size}"
 
-    # extra_body overrides defaults and downloads URL through proxy
     url_fake = FakeClient(FakeResponse({"data": [{"url": "https://images.example/cat.png"}]}))
     url_fake.get_response = FakeResponse({}, content=PNG_BYTES)
     proxy = "http://127.0.0.1:23458"
@@ -1276,7 +1230,6 @@ async def test_custom_image_generation_payload_sizes_and_overrides(
     assert url_fake.calls[0]["json"]["response_format"] == "url"
     assert url_fake.calls[0]["json"]["size"] == "2K"
 
-    # Without api_key omits Authorization header
     no_key_fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
     no_key_resp = await CustomImageGenerationClient(
         api_key=None,
@@ -1311,7 +1264,6 @@ async def test_codex_generation_edits_proxy_and_sizes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Base URL normalization + request payload/headers
     payload = {"created": 1778832973, "data": [{"b64_json": RAW_B64}]}
     for base in [
         "https://chatgpt.com/backend-api",
@@ -1348,7 +1300,6 @@ async def test_codex_generation_edits_proxy_and_sizes(
             "size": "auto",
         }
 
-    # Proxy applies to both OAuth token fetch and httpx.AsyncClient
     codex_oauth.clear()
     proxy = "http://127.0.0.1:23458"
     captured: dict[str, Any] = {}
@@ -1378,7 +1329,6 @@ async def test_codex_generation_edits_proxy_and_sizes(
     assert captured["client_kwargs"]["proxy"] == proxy
     assert captured["client_kwargs"]["trust_env"] is False
 
-    # Edit reference images & model prefix stripping
     reference = tmp_path / "reference.png"
     reference.write_bytes(PNG_BYTES)
     for prefix in ["openai-codex", "openai_codex"]:
@@ -1406,7 +1356,6 @@ async def test_codex_generation_edits_proxy_and_sizes(
             ],
         }
 
-    # Explicit size passthrough
     size_fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
     await CodexImageGenerationClient(api_key=None, client=size_fake).generate(  # type: ignore[arg-type]
         prompt="draw",
@@ -1477,11 +1426,9 @@ async def test_zhipu_image_generation_payload_sizes_and_download(
     assert body["size"] == "1728x960"
     assert body["watermark_enabled"] is False
 
-    # Explicit size
     await client.generate(prompt="a cat", model="cogview-4", image_size="1024x1024")
     assert fake.calls[-1]["json"]["size"] == "1024x1024"
 
-    # URL download uses explicit proxy
     generated_image_downloads.clear()
     proxy = "http://127.0.0.1:23458"
     proxy_fake = FakeClient(FakeResponse({"data": [{"url": "https://cdn.example/image.png"}]}))
@@ -1520,7 +1467,6 @@ async def test_modelscope_submit_poll_sizes_reference_and_extra_body(
     tmp_path: Path,
     generated_image_downloads: list[tuple[str, str | None]],
 ) -> None:
-    # Submit + PENDING -> SUCCEED poll + proxy download
     submit = FakeResponse({"task_id": "abc123"})
     poll_responses = [
         FakeResponse({"task_status": "PENDING"}),
@@ -1548,14 +1494,12 @@ async def test_modelscope_submit_poll_sizes_reference_and_extra_body(
     assert "/tasks/abc123" in fake.get_calls[0]["url"]
     assert fake.get_calls[0]["headers"]["X-ModelScope-Task-Type"] == "image_generation"
 
-    # Explicit size
     succeed_poll = [FakeResponse({"task_status": "SUCCEED", "output_images": ["https://cdn/img.png"]})]
     size_fake = ModelScopeFakeClient(FakeResponse({"task_id": "t1"}), succeed_poll)
     size_client = ModelScopeImageGenerationClient(api_key="ms-token", client=size_fake)  # type: ignore[arg-type]
     await size_client.generate(prompt="test", model="Qwen/Qwen-Image-2512", image_size="768x1024")
     assert size_fake.calls[0]["json"]["size"] == "768x1024"
 
-    # Aspect ratio mapping
     for aspect_ratio, expected_size in [
         ("1:1", "1328x1328"),
         ("16:9", "1664x928"),
@@ -1571,7 +1515,6 @@ async def test_modelscope_submit_poll_sizes_reference_and_extra_body(
         )
         assert ar_fake.calls[0]["json"]["size"] == expected_size, f"aspect_ratio={aspect_ratio}"
 
-    # Reference image
     ref = tmp_path / "ref.png"
     ref.write_bytes(PNG_BYTES)
     ref_fake = ModelScopeFakeClient(FakeResponse({"task_id": "t1"}), succeed_poll)
@@ -1582,7 +1525,6 @@ async def test_modelscope_submit_poll_sizes_reference_and_extra_body(
     )
     assert ref_fake.calls[0]["json"]["image_url"].startswith("data:image/png;base64,")
 
-    # extra_body passthrough
     eb_fake = ModelScopeFakeClient(FakeResponse({"task_id": "t1"}), succeed_poll)
     await ModelScopeImageGenerationClient(
         api_key="ms-token",
@@ -1595,7 +1537,6 @@ async def test_modelscope_submit_poll_sizes_reference_and_extra_body(
 
 @pytest.mark.asyncio
 async def test_modelscope_errors_and_poll_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Task failed
     failed_fake = ModelScopeFakeClient(
         FakeResponse({"task_id": "bad-task"}),
         [FakeResponse({"task_status": "FAILED", "errors": "oom"})],
@@ -1606,11 +1547,9 @@ async def test_modelscope_errors_and_poll_timeout(monkeypatch: pytest.MonkeyPatc
             model="m",
         )
 
-    # Missing API key
     with pytest.raises(ImageGenerationError, match="API key"):
         await ModelScopeImageGenerationClient(api_key=None).generate(prompt="draw", model="m")
 
-    # Missing task_id
     missing_id_fake = ModelScopeFakeClient(FakeResponse({"unexpected": "response"}), [])
     with pytest.raises(ImageGenerationError, match="task_id"):
         await ModelScopeImageGenerationClient(api_key="ms-token", client=missing_id_fake).generate(  # type: ignore[arg-type]
@@ -1618,7 +1557,6 @@ async def test_modelscope_errors_and_poll_timeout(monkeypatch: pytest.MonkeyPatc
             model="m",
         )
 
-    # Poll timeout
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.providers.image_generation._MODELSCOPE_POLL_MAX_ATTEMPTS", 3)
         timeout_fake = ModelScopeFakeClient(

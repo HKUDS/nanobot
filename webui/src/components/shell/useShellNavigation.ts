@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useTooltipGroup } from "@/components/ui/tooltip-primitives";
 import type { useRemoteConnections } from "@/components/remote/remote-context";
 import type { SettingsSectionKey } from "@/components/settings/SettingsView";
 import { type SettingsExitGuard, type SettingsFocusTarget } from "@/components/settings/contracts";
@@ -54,17 +55,19 @@ export function useShellLocation({
     if (renderWorkspace) setChatVisited(true);
   }, [renderWorkspace]);
   useEffect(() => {
-    // Normalize legacy links while retaining their return destination in history.
     if (new URLSearchParams(window.location.hash.split("?")[1]).has("chat")) {
       writeShellRoute(initialRoute, true);
     }
   }, []);
   const [settingsInitialSection, setSettingsInitialSection] =
     useState<SettingsSectionKey>(initialRoute.settingsSection);
+  const hints = useTooltipGroup()?.hints;
+  useLayoutEffect(() => {
+    hints?.reset();
+  }, [hints, view, activeKey, settingsInitialSection, managingConnections, localActive]);
   const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | undefined>(initialRoute.settingsFocus);
   const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
   const [sessionSearchPresent, setSessionSearchPresent] = useState(false);
-  // Creation replies may populate the catalog, but only the initiating visit may navigate.
   const creationNavigation = useRef(0);
   useEffect(() => () => { creationNavigation.current++; }, [localActive, managingConnections]);
   const settingsExitGuardRef = useRef<SettingsExitGuard | null>(null);
@@ -128,8 +131,6 @@ export function useShellNavigation({
     setComposerFocusTarget(options?.focusComposer ? route.activeKey : undefined);
     creationNavigation.current++;
     if (options?.viewed) recordRouteView(route);
-    // The visible sidebar always belongs to its existing host. Navigation
-    // dismisses global management without switching to a different host.
     if (remoteConnectionsRef.current?.managing) remoteConnectionsRef.current.closeManagement();
     setActiveKey(route.activeKey);
     setView(route.view);
@@ -279,7 +280,6 @@ export function useShellNavigation({
   const onSettingsSectionChange = useCallback(
     (section: SettingsSectionKey) => {
       const route = { view: shellViewForSettingsSection(section), activeKey, settingsSection: section };
-      // The page has completed or retained its outgoing drafts for in-page transitions.
       if (currentShellRouteRef.current.view === route.view) commitNavigation(route);
       else navigate(route);
     },

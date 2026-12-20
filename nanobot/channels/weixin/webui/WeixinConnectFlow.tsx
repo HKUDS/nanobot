@@ -32,7 +32,7 @@ export function WeixinConnectFlow({
       startParams={authExpired || forceReconnect ? { force: true } : {}}
       idleLabel={authExpired || forceReconnect ? scanAgainLabel : idleLabel}
       connectRequestId={connectRequestId}
-      autoStart={!feature.configured || authExpired || forceReconnect}
+      autoStart
       forceOnRepeat
       onFeaturesUpdate={onFeaturesUpdate}
       pausePolling={isVerificationChallenge}

@@ -1,10 +1,3 @@
-"""Model and provider settings domain logic.
-
-This module owns model/provider DTO construction, validation, configuration
-updates, model discovery, and OAuth workflows. It deliberately has no
-dependency on the WebSocket transport.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -16,7 +9,7 @@ import time
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Callable, Literal, NotRequired, TypedDict, cast
 
 import httpx
 
@@ -288,7 +281,6 @@ def _provider_advanced_field_names(spec: ProviderSpec) -> list[str]:
     return fields
 
 
-# A shared picker entry can address several independently stored connections.
 _PLAN_FAMILIES = {
     "opencode": ("OpenCode", "Zen"),
     "opencode_go": ("OpenCode", "Go"),
@@ -336,6 +328,7 @@ def _provider_settings_row(
         "adapter_request_apis": list(spec.request_apis),
         "api": provider_config.api.model_dump(mode="json") if provider_config.api else None,
         "provider_api_configurable": spec.provider_api_configurable,
+        "supports_output_limit": spec.supports_output_limit,
         "codex_fast_mode_supported": spec.backend == "openai_codex",
         "advanced_fields": _provider_advanced_field_names(spec),
         "extra_headers": request_settings.redact_request_secrets(provider_config.extra_headers),
@@ -355,7 +348,6 @@ def _provider_settings_row(
         for endpoint in endpoints:
             aliases = list(endpoint.aliases)
             if spec.backend == "anthropic":
-                # The SDK strips /v1 before adding /v1/messages. Recognize both saved forms.
                 aliases.extend(f"{base}/v1" for base in (endpoint.api_base, *endpoint.aliases))
             choices.append({
                 "region": endpoint.region,
@@ -398,7 +390,6 @@ def _cached_codex_models(config: Config, configured: bool) -> dict[str, Provider
             proxy = config.network.resolve_proxy(config.providers.openai_codex.use_proxy)
             snapshot = peek_openai_codex_model_catalog(proxy)
         except (OSError, ValueError):
-            # Settings must remain editable if the proxy or credential store is unreadable.
             return models
         models.update((_codex_model_key(m.id), m) for m in snapshot.models)
     return models
@@ -562,7 +553,6 @@ def _model_metadata_payload(
             and "none" in metadata.reasoning_efforts
             and "none" not in reasoning_efforts
         ):
-            # Catalogs may list only enabled thinking levels, not the explicit off control.
             reasoning_efforts = ["none", *reasoning_efforts]
         if default_effort not in (reasoning_efforts or []):
             default_effort = metadata.default_reasoning_effort
@@ -703,7 +693,6 @@ def provider_models_payload(
     *,
     http_get: HttpGet,
 ) -> dict[str, Any]:
-    """Fetch an advisory model list without mutating configuration."""
     provider_name = (query_first(query, "provider") or "").strip()
     if not provider_name:
         raise WebUISettingsError("provider is required")
@@ -833,7 +822,6 @@ def _reuses_endpoint_credentials(
     *,
     testing: bool = False,
 ) -> bool:
-    """A different destination must not inherit credentials from the old one."""
     if "api_base" not in submitted:
         return False
     current_base = provider_connection.catalog_base(spec, saved.api_base)
@@ -845,7 +833,6 @@ def _reuses_endpoint_credentials(
         or (draft.api_key == saved.api_key and _ENV_REF_RE.search(draft.api_key))
     ):
         return True
-    # A read-only probe sends headers and query parameters but no request body.
     fields = ("extra_headers", "extra_query") if testing else _PROVIDER_STRUCTURED_FIELDS
     for field in fields:
         value = getattr(draft, field)
@@ -864,7 +851,6 @@ def provider_connection_test_payload(
     *,
     http_get: HttpGet,
 ) -> dict[str, Any]:
-    """Probe a provider's models endpoint using draft or saved settings without mutating config."""
     provider_name = (query_first(query, "provider") or "").strip()
     if not provider_name:
         raise WebUISettingsError("provider is required")
@@ -1080,7 +1066,6 @@ def _legacy_model_configuration_migratable(
     config: Config,
     oauth_status: OAuthStatusReader,
 ) -> bool:
-    """Preserve fallback chains and configured, non-default model settings."""
     _, editable = _model_call_order_state(config)
     if editable:
         return False
@@ -1088,7 +1073,6 @@ def _legacy_model_configuration_migratable(
     defaults = config.agents.defaults
     if defaults.fallback_models:
         return True
-    # Adding a provider key alone does not make the built-in model a user choice.
     if not defaults.model_dump(include=set(ModelPresetConfig.model_fields), exclude_defaults=True):
         return False
 
@@ -1138,7 +1122,6 @@ _DEFAULT_REASONING_EFFORT_VALUES: tuple[str, ...] = ("", "low", "medium", "high"
 def reasoning_effort_values_for(
     provider_name: str, model: str, metadata: ProviderModelSpec | None = None,
 ) -> list[str]:
-    """Return user-facing reasoning_effort options for this provider+model."""
     if metadata and metadata.reasoning_efforts:
         return ["", *metadata.reasoning_efforts]
     spec = find_by_name(provider_name) if provider_name else None
@@ -1213,7 +1196,6 @@ def model_options_capabilities(
 
 
 def model_api_resolution_payload(config: Config, query: QueryParams) -> dict[str, Any]:
-    """Resolve a draft's automatic API using provider-owned routing rules."""
     model = (query_first(query, "model") or "").strip()
     if not model:
         raise WebUISettingsError("model is required")
@@ -1358,7 +1340,6 @@ def _preset_with_request_updates(
         )
         if query_has_alias(query, snake, camel)
     }
-    # The provider validator already owns structured JSON validation and safe errors.
     validated = request_settings.validate_request_config(None, updates)
     candidate = preset.model_copy(update={key: getattr(validated, key) for key in updates})
     if query_has_alias(query, "codex_fast_mode", "codexFastMode"):
@@ -1445,6 +1426,12 @@ def _parse_preset_api(
     return api
 
 
+def _max_tokens_param(query: QueryParams) -> int | Literal["auto"] | None:
+    if parameter_value_alias(query, "max_tokens", "maxTokens") == "auto":
+        return "auto"
+    return positive_int_param_alias(query, "max_tokens", "maxTokens")
+
+
 def create_model_configuration(
     config: Config,
     query: QueryParams,
@@ -1470,7 +1457,7 @@ def create_model_configuration(
     )
 
     base = config.resolve_preset()
-    max_tokens = positive_int_param_alias(query, "max_tokens", "maxTokens")
+    max_tokens = _max_tokens_param(query)
     context_window_tokens = positive_int_param_alias(
         query,
         "context_window_tokens",
@@ -1541,7 +1528,7 @@ def update_model_configuration(
 
     _update_model_selection(config, preset, query, oauth_status)
 
-    max_tokens = positive_int_param_alias(query, "max_tokens", "maxTokens")
+    max_tokens = _max_tokens_param(query)
     if max_tokens is not None:
         preset.max_tokens = max_tokens
 
@@ -1577,7 +1564,6 @@ class _ModelCallOrderRequest:
             raise WebUISettingsError("model call order is required")
         raw = parameter_value(query, key)
         if raw is None or raw == "":
-            # Explicit null and empty text were both blank on the scalar wire.
             raise WebUISettingsError("model call order must be a JSON array")
         try:
             order: object = parameter_json(query, key)
@@ -1642,7 +1628,6 @@ def migrate_model_configurations(
     *,
     oauth_status: OAuthStatusReader,
 ) -> bool:
-    """Materialize legacy primary/inline model settings as named presets."""
     _, editable = _model_call_order_state(config)
     if editable:
         return False
@@ -1746,8 +1731,6 @@ def update_provider_settings(
     if resolved_provider is None:
         raise WebUISettingsError("unknown provider")
     spec, provider_key, provider_config = resolved_provider
-    # Keep the current declaration authoritative and preserve saves from old
-    # clients that also sent this irrelevant field for other providers.
     updates = _provider_config_updates(
         query, ignore_retired_api_type="api" in query or (not spec.is_oauth and spec.name != "openai"),
     )
@@ -1907,8 +1890,6 @@ def logout_oauth_provider(
 
 
 class ModelSettingsHandler:
-    """Handle model/provider commands after transport authentication and decoding."""
-
     def __init__(
         self, settings: WebUISettingsServices, logger: Any, admission: RuntimeAdmission,
     ) -> None:
@@ -1919,7 +1900,6 @@ class ModelSettingsHandler:
         self._close_task: asyncio.Task[None] | None = None
 
     async def close(self) -> None:
-        """Keep the registry owned even if its shutdown awaiter is cancelled."""
         if self._close_task is None or self._close_task.done():
             self._close_task = asyncio.create_task(asyncio.to_thread(self.settings.oauth_flows.close))
             self._close_task.add_done_callback(

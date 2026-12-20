@@ -13,7 +13,6 @@ async function readMetrics(elements: Locator) {
 
 async function metrics(element: Locator): Promise<Awaited<ReturnType<typeof readMetrics>>[number]> {
   let value: Awaited<ReturnType<typeof readMetrics>>[number] | undefined;
-  // Streamdown may replace a paragraph while settling its first render.
   await expect.poll(async () => {
     [value] = await readMetrics(element);
     return value !== undefined && Number.isFinite(value.size) && Number.isFinite(value.line);
@@ -66,7 +65,6 @@ for (const narrow of [false, true]) {
       for (const selector of ["table", "th", "td"]) {
         expect((await metrics(page.locator(`.markdown-content ${selector}`).first())).size).toBeCloseTo(bodySize * 0.875);
       }
-      // Wide tables scroll within their wrapper instead of squeezing words into single letters.
       const textTable = tables.first();
       await expect(textTable).toHaveCSS("overflow-x", "auto");
       await textTable.evaluate(node => { node.scrollLeft = node.scrollWidth; });
@@ -103,7 +101,6 @@ for (const narrow of [false, true]) {
         const { width, height } = node.getBoundingClientRect();
         return { width, height };
       }));
-      // Fine-pointer presets are circular; the separate touch test protects 44px hit targets.
       for (const target of targets) {
         expect(target.width).toBeGreaterThanOrEqual(36);
         expect(target.width).toBe(target.height);
@@ -153,7 +150,9 @@ test("keyboard, tooltip, persistence and unchanged preferences", async ({ page }
   });
   await page.goto("/browser/fixture.html?case=typography");
   const standard = page.getByRole("radio", { name: "Standard reading text", exact: true });
-  await standard.focus();
+  await standard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(standard).toBeFocused();
   await expect(page.getByRole("tooltip")).toHaveText("Standard reading text");
   expect(await standard.evaluate(node => node.matches(":focus-visible"))).toBe(true);
   await page.keyboard.press("ArrowRight");
@@ -203,7 +202,6 @@ test("touch composer keeps literal mention metrics and a safe editable minimum",
       await expect(input).toHaveCSS("font-size", `${fontSize}px`);
       await input.focus();
       await expect(overlay).toContainText("@typography");
-      // Sample both layers together; preference updates must not split the comparison.
       const [decoration, text] = await readMetrics(layers);
       expect(text.size).toBe(fontSize);
       expect(decoration).toEqual(text);

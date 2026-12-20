@@ -1,9 +1,3 @@
-"""SSH-only access to an existing nanobot. Never installs or starts a remote process.
-
-The system SSH client owns key/agent authentication and host verification. Probe
-output is private: only the WebUI credential is read, never provider credentials.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -47,22 +41,18 @@ class RemoteProfile(BaseModel):
 
 
 class PairedSSHProfile(RemoteProfile):
-    """Internal transport marker. Not accepted by the editable profile API."""
+    pass
 
 
 def transport_arguments(profile: RemoteProfile, remote_port: int, known_hosts: Path | None) -> list[str]:
     args = ssh_arguments(profile, known_hosts)
     if isinstance(profile, PairedSSHProfile):
-        # The server key's forced command owns the fixed destination. Do not
-        # request forwarding or execute the ordinary credential probe.
         return [*args, profile.host, "nanobot-remote-bridge-v2"]
     return [*args, "-W", f"127.0.0.1:{remote_port}", profile.host]
 
 
-# Frame the result so login banners don't get mistaken for invalid config JSON.
 _PROBE_PREFIX = b"\x1eNANOBOT_REMOTE:"
 
-# Fixed program sent over SSH stdin, not interpreted by the remote shell.
 _PROBE = r'''
 import json, pathlib, socket, sys
 def emit(value):
@@ -107,17 +97,12 @@ def ssh_arguments(profile: RemoteProfile, known_hosts: Path | None = None) -> li
             if not path.is_file():
                 raise RemoteError("local_file_not_found")
             args.extend([flag, str(path)])
-    # CLI options override config. Never forward the agent or reuse an unrelated
-    # multiplexed session (whose identity/forwarding policy could be different).
     args.extend([
         "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
         "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "PermitLocalCommand=no",
         "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ConnectTimeout=10",
         "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2",
         "-o", "ExitOnForwardFailure=yes", "-o", "RequestTTY=no",
-        # Interactive aliases may start tmux or another shell automatically.
-        # This connection runs only our fixed probe and forwarding transport.
-        # Older clients lack these settings and the corresponding behavior.
         "-o", "IgnoreUnknown=StdinNull,ForkAfterAuthentication,RemoteCommand",
         "-o", "RemoteCommand=none",
         "-o", "ClearAllForwardings=yes", "-o", "StdinNull=no",
@@ -126,10 +111,8 @@ def ssh_arguments(profile: RemoteProfile, known_hosts: Path | None = None) -> li
     if profile.port is not None:
         args.extend(["-p", str(profile.port)])
     if isinstance(profile, PairedSSHProfile):
-        # Never fall back to a user's unrelated identity or agent for this grant.
         args.extend(["-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none"])
     if known_hosts and known_hosts.is_file():
-        # OpenSSH parses this -o value as a list of paths, even in a single argv entry.
         host_file = str(known_hosts).replace("\\", "\\\\").replace('"', '\\"')
         args.extend(["-o", f'UserKnownHostsFile="{host_file}"', "-o", "GlobalKnownHostsFile=none",
                      "-o", "HostKeyAlias=nanobot-remote", "-o", "HostKeyAlgorithms=ssh-ed25519",
@@ -140,11 +123,8 @@ def ssh_arguments(profile: RemoteProfile, known_hosts: Path | None = None) -> li
 async def run_check(
     profile: RemoteProfile, program: str, known_hosts: Path | None = None,
 ) -> dict[str, Any]:
-    """Run a fixed read-only program with SSH's existing identity and trust policy."""
     args = ssh_arguments(profile, known_hosts)
     sudo = f"sudo -n -H -u {profile.runtime_user} -- " if profile.runtime_user else ""
-    # A Python string literal keeps spaces, Unicode and shell metacharacters
-    # in the path out of the command line on both cmd.exe and Unix shells.
     script = f"import sys; sys.argv.append({profile.config_path!a})\n{program}".encode("utf-8")
     try:
         async with asyncio.timeout(20):
@@ -160,8 +140,7 @@ async def run_check(
                     await stop_process(process)
                 if process.returncode == 0:
                     break
-                # Windows sshd can return 1. Match the executable in cmd.exe's
-                # trailing one- or two-line diagnostic, after any login banner.
+                # Windows sshd can report a missing command as exit 1 after an arbitrary login banner.
                 diagnostic = b"\n".join(stderr.splitlines()[-2:])
                 if not sudo and (process.returncode in {49, 127, 9009} or (
                     process.returncode == 1 and (
@@ -202,7 +181,6 @@ async def probe(profile: RemoteProfile, known_hosts: Path | None = None) -> dict
 
 
 async def pairing_route(source: RemoteProfile, target_host: str) -> str:
-    """Explicitly reuse a saved route, never its identities or target settings."""
     process = await asyncio.create_subprocess_exec(
         *ssh_arguments(source), "-G", source.host,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
@@ -230,12 +208,6 @@ async def pairing_route(source: RemoteProfile, target_host: str) -> str:
 
 
 class Tunnel:
-    """Own a private loopback transport; upstream bytes only use SSH pipes.
-
-    Pausing closes streams, not the listener: other browser tabs may still retry
-    that origin. Only final owner shutdown relinquishes the listening socket.
-    """
-
     def __init__(self, args: list[str], port: int) -> None:
         self.args = args
         self.port = port
@@ -248,7 +220,6 @@ class Tunnel:
         self._paired = False
         self._reuse_verified = False
         self._probe_started = False
-        # Leave room below OpenSSH's usual MaxSessions=10, including a live WS.
         self._slots = asyncio.Semaphore(8)
 
     @property
@@ -258,7 +229,6 @@ class Tunnel:
     def resume(self, profile: RemoteProfile, remote_port: int, known_hosts: Path | None) -> None:
         self.args = transport_arguments(profile, remote_port, known_hosts)
         self._paired = isinstance(profile, PairedSSHProfile)
-        # Existing SSH settings can verify the host through the user's known_hosts.
         self._master_args = None
         if os.name != "nt" and (not self._paired or (known_hosts and known_hosts.is_file())):
             self._master_args = (ssh_arguments(profile, known_hosts), profile.host)
@@ -277,7 +247,6 @@ class Tunnel:
 
         def finished(task: asyncio.Task[None]) -> None:
             self._streams.discard(task)
-            # Cancellation can happen before _relay enters its try/finally.
             writer.close()
 
         task.add_done_callback(finished)
@@ -305,13 +274,9 @@ class Tunnel:
 
         try:
             if self._master and (self._reuse_verified or not self._probe_started):
-                # The first channel follows fresh SSH authentication. Only a
-                # guarded bridge can authorize MORE channels on that transport.
                 master = self._master
                 self._probe_started = True
             args = await master.arguments(self.args) if master else self.args
-            # Shield process creation so cancellation cannot lose a spawned child
-            # before we have its handle and can reap it.
             spawn = asyncio.create_task(asyncio.create_subprocess_exec(
                 *args, stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
@@ -328,9 +293,6 @@ class Tunnel:
                 if self._paired:
                     first = await process.stdout.readline()
                     if first == _BRIDGE_READY:
-                        # Only the guarded bridge advertises this capability.
-                        # Old bridges forward HTTP unchanged: keep authenticating
-                        # every stream until the server bridge is upgraded.
                         self._reuse_verified = True
                         if self._master_args and self._master is None:
                             self._master = SSHMaster(*self._master_args)
@@ -346,8 +308,6 @@ class Tunnel:
             done, _ = await asyncio.wait(pumps[:2], return_when=asyncio.FIRST_COMPLETED)
             for task in done:
                 await task
-            # Preserve a client's half-close while draining the final response.
-            # Conversely, EOF from SSH must wake an idle keepalive client.
             await pumps[1]
             pumps[0].cancel()
             process.stdin.close()
@@ -391,13 +351,12 @@ class Tunnel:
 
 
 def _listen(local_port: int, excluded_ports: set[int]) -> socket.socket:
-    # Never release the chosen socket between validation and use. Windows reuse
-    # has different semantics; exclusive binding rejects existing listeners.
     rejected: list[socket.socket] = []
     try:
         for _ in range(128):
             listener = socket.socket()
             try:
+                # On Windows SO_REUSEADDR can bind over another process's active listener.
                 if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
                     listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
                 else:
@@ -439,11 +398,6 @@ async def open_tunnel(
 
 
 async def scan_host_key(profile: RemoteProfile) -> tuple[str, str]:
-    """Return an UNVERIFIED key and fingerprint, never silently trust it.
-
-    Resolve SSH aliases with the user's own config. Scanning is deliberately
-    direct; jump-host-only setups should verify via their existing SSH config.
-    """
     keyscan = shutil.which("ssh-keyscan")
     if not keyscan:
         raise RemoteError("ssh_unavailable")

@@ -2,8 +2,6 @@
 
 This page explains how nanobot's main pieces fit together in plain language, so you can configure models, workspaces, memory, and automations with confidence.
 
-For source-code structure and contributor details, see [Architecture](./architecture.md).
-
 ## Main Building Blocks
 
 ```mermaid

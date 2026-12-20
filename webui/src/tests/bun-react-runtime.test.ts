@@ -6,8 +6,6 @@ const bunError = spawnSync("bun", ["--version"], { timeout: 10_000 }).error;
 const bunAvailable = !(bunError && "code" in bunError && bunError.code === "ENOENT");
 
 it.skipIf(!bunAvailable)("Bun loads React runtime code for the packaged Vite SSR build", () => {
-  // Type-only aliases previously made Bun execute @types/react/index.d.ts.
-  // npm-only development can skip this; native-package CI installs pinned Bun.
   const html = execFileSync("bun", ["--eval", `
     import { createElement } from "react";
     import { renderToStaticMarkup } from "react-dom/server";

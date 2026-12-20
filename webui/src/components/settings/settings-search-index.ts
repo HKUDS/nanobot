@@ -47,7 +47,6 @@ interface StaticSettingEntry {
 }
 
 const STATIC_SETTING_ENTRIES: readonly StaticSettingEntry[] = [
-  // Appearance
   {
     id: "appearance:theme",
     section: "appearance",
@@ -118,7 +117,6 @@ const STATIC_SETTING_ENTRIES: readonly StaticSettingEntry[] = [
     ],
   },
 
-  // Notifications
   {
     id: "notifications:browser",
     section: "notifications",
@@ -139,7 +137,6 @@ const STATIC_SETTING_ENTRIES: readonly StaticSettingEntry[] = [
     helpKeys: ["settings.help.notificationSound"],
   },
 
-  // Usage
   {
     id: "section:usage",
     section: "usage",
@@ -148,7 +145,6 @@ const STATIC_SETTING_ENTRIES: readonly StaticSettingEntry[] = [
     targetId: "",
   },
 
-  // Models & Providers
   {
     id: "models:presets",
     section: "models",
@@ -180,7 +176,6 @@ const STATIC_SETTING_ENTRIES: readonly StaticSettingEntry[] = [
     requiresSettings: true,
   },
 
-  // Capabilities
   {
     id: "capabilities:image",
     section: "capabilities",
@@ -292,7 +287,6 @@ const STATIC_SETTING_ENTRIES: readonly StaticSettingEntry[] = [
     requiresSettings: true,
   },
 
-  // Advanced safety, System & About
   {
     id: "advanced:local-service-access",
     section: "advanced",

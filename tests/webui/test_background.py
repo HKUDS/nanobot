@@ -25,7 +25,6 @@ def image_bytes(fmt="PNG"):
 
 
 def test_background_image_validation_and_formats(tmp_path):
-    # 1. Rejects unsafe/mismatched images without replacing existing background
     reject_dir = tmp_path / "reject"
     reject_dir.mkdir()
     source = reject_dir / "source"
@@ -41,7 +40,6 @@ def test_background_image_validation_and_formats(tmp_path):
         save_background(directory, source, "image/png")
     assert (directory / "background.png").read_bytes() == existing
 
-    # 2. Accepts typical large phone photo dimensions
     phone_dir = tmp_path / "phone"
     phone_dir.mkdir()
     data = io.BytesIO()
@@ -50,7 +48,6 @@ def test_background_image_validation_and_formats(tmp_path):
     with Image.open(phone_dir / "background.png") as saved:
         assert saved.size == (6000, 4000)
 
-    # 3. Preserves EXIF photo orientation and palette transparency
     orient_dir = tmp_path / "orient"
     orient_dir.mkdir()
     photo = Image.new("RGB", (3, 2), "red")
@@ -73,7 +70,6 @@ def test_background_image_validation_and_formats(tmp_path):
 async def test_background_http_upload_and_style_persistence(tmp_path, monkeypatch):
     from nanobot.webui.background import load_background_style, save_background_style
 
-    # 1. Background auth, owner enforcement, staged upload, and delete
     upload_dir = tmp_path / "upload"
     upload_dir.mkdir()
     store = AttachmentStore(upload_dir / "staging")
@@ -110,7 +106,6 @@ async def test_background_http_upload_and_style_persistence(tmp_path, monkeypatc
     assert (await router.execute_webui_request("alice", "background.delete", {})).result == {"ok": True}
     assert (await handler._dispatch_resolved(None, request, path)).status_code == 404
 
-    # 2. Background style persistence, legacy migration, validation, and corruption fallback
     style_dir = tmp_path / "style"
     style_dir.mkdir()
     handler = GatewayHTTPHandler.__new__(GatewayHTTPHandler)
@@ -177,7 +172,6 @@ async def test_background_http_upload_and_style_persistence(tmp_path, monkeypatc
         style_file.write_text(json.dumps({"blur": 13, "veil": invalid}))
         assert await get_style() == {"blur": 13, "veil": 88}
 
-    # 3. Failed atomic replace preserves previous style and cleans temp files
     replace_dir = tmp_path / "replace"
     replace_dir.mkdir()
     save_background_style(replace_dir, 3, 30)
@@ -208,7 +202,6 @@ async def test_background_worker_concurrency_cancellation_and_retry(tmp_path, mo
         router.request_locks = {}
         return router
 
-    # 1. Worker cancellation survives client disconnect and completes staged read/cleanup
     dir1 = tmp_path / "disconnect"
     dir1.mkdir()
     store = AttachmentStore(dir1 / "staging")
@@ -235,7 +228,6 @@ async def test_background_worker_concurrency_cancellation_and_retry(tmp_path, mo
         mp.setattr(type(staged_path), "open", slow_read)
         task = asyncio.create_task(router.execute_webui_request("alice", "background.update", {"reference": ref}))
         assert await asyncio.to_thread(started.wait, 3)
-        # Disconnect cannot remove the staged source even before the worker opens it.
         store.discard_owner("alice")
         assert staged_path.exists()
         task.cancel()
@@ -247,7 +239,6 @@ async def test_background_worker_concurrency_cancellation_and_retry(tmp_path, mo
     assert (dir1 / "webui" / "background.png").exists()
     assert not staged_path.exists()
 
-    # 2. Worker failure releases upload slot for retry
     dir2 = tmp_path / "worker_fail"
     dir2.mkdir()
     store = AttachmentStore(dir2 / "staging", max_pending=1)
@@ -270,7 +261,6 @@ async def test_background_worker_concurrency_cancellation_and_retry(tmp_path, mo
     assert (await router.execute_webui_request("alice", "background.update", {"reference": retry})).result == {"ok": True}
     assert (dir2 / "webui" / "background.png").exists()
 
-    # 3. Invalid image payload releases upload slot for retry
     dir3 = tmp_path / "invalid_retry"
     dir3.mkdir()
     store = AttachmentStore(dir3 / "staging", max_pending=1)
@@ -287,7 +277,6 @@ async def test_background_worker_concurrency_cancellation_and_retry(tmp_path, mo
     assert (await router.execute_webui_request("alice", "background.update", {"reference": retry})).result == {"ok": True}
     assert (dir3 / "webui" / "background.png").exists()
 
-    # 4. Queued waiter cancelled while lock held does not overwrite or delete
     dir4 = tmp_path / "waiter_cancel"
     dir4.mkdir()
     store = AttachmentStore(dir4 / "staging")

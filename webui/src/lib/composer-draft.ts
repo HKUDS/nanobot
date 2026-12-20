@@ -14,7 +14,6 @@ export interface DraftQuote {
   source?: QuoteSource;
 }
 
-// Existing drafts and queued prompts can contain plain text without a source.
 export type DraftQuotes = DraftQuote[] | string | null;
 
 export function quoteItems(value: DraftQuotes): DraftQuote[] {
@@ -35,7 +34,6 @@ export function quoteText(value: DraftQuotes): string | null {
   return items.map(({ text }, index) => `[${index + 1}] ${text}`).join("\n\n");
 }
 
-/** Ordered attachments retain browser Files in memory and persist local references. */
 export interface ComposerDraft {
   text: string;
   attachments: Array<File | LocalAttachment>;
@@ -45,8 +43,6 @@ export interface ComposerDraft {
 }
 
 export function composerStoragePrefix(kind: "draft" | "queue", scope?: string) {
-  // The origin's own root socket keeps the existing keys. Proxies, native
-  // endpoints and non-default sockets must not import those drafts.
   const local = !scope || (typeof location !== "undefined" &&
     scope === `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/`);
   if (local) return kind === "draft" ? "nanobot.composer-draft.v1." : "nanobot.webui.composerQueuedGuidance.v1:";
@@ -145,7 +141,6 @@ export function clearStoredComposerDrafts(scope?: string): void {
 }
 
 export class ComposerDraftStore extends Map<string, ComposerDraft> {
-  // Last persisted value read or written by this tab; other tabs share localStorage, not this map.
   private readonly saved = new Map<string, string>();
   private readonly pending = new Map<string, PendingDraftWrite>();
 
@@ -219,7 +214,6 @@ export class ComposerDraftStore extends Map<string, ComposerDraft> {
         this.saved.set(key, raw);
       } else this.removeOwnSavedDraft(key);
     } catch {
-      // Keep the in-memory edit without restoring this tab's stale version after refresh.
       this.removeOwnSavedDraft(key);
     }
   }
@@ -300,7 +294,6 @@ export class ComposerDraftStore extends Map<string, ComposerDraft> {
       && previous.attachments.every((attachment, index) => attachment === draft.attachments[index])
       && previous.sessionMentions.length === draft.sessionMentions.length
       && previous.sessionMentions.every((mention, index) => mention === draft.sessionMentions[index]);
-    // Restoring a composer is not an edit. Pending sends retain this identity across mounts.
     const next = unchanged ? previous : draft;
     super.set(key, next);
     if (!persist) {

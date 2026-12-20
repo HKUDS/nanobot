@@ -23,8 +23,6 @@ def _final_message_stub(text: str = "Hi") -> SimpleNamespace:
 
 
 class _FakeAsyncStream:
-    """Minimal async iterator + context manager mimicking AsyncMessageStream."""
-
     def __init__(self, chunks: list[SimpleNamespace]) -> None:
         self._chunks = chunks
         self._idx = 0
@@ -48,10 +46,6 @@ class _FakeAsyncStream:
 
 
 class _ConsumingFakeAsyncStream:
-    """Mimics the real AsyncMessageStream: ``__anext__`` yields chunks after a
-    per-chunk network delay, and ``get_final_message()`` consumes the remaining
-    chunks (like the SDK's ``until_done()``) before returning."""
-
     def __init__(
         self,
         chunks: list[SimpleNamespace],
@@ -86,14 +80,6 @@ class _ConsumingFakeAsyncStream:
 
 @pytest.mark.asyncio
 async def test_chat_stream_without_callback_survives_long_active_stream(monkeypatch) -> None:
-    """Regression: the idle timeout must not double as a total timeout.
-
-    A stream that keeps producing chunks (5 x 0.06s = 0.30s) well past the
-    idle timeout (0.15s) must complete. Currently the no-callback path wraps
-    ``stream.get_final_message()`` in ``wait_for(timeout=idle_timeout_s)``,
-    which measures total wall-clock time and kills the stream even though it
-    is continuously active.
-    """
     monkeypatch.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", "0.15")
     provider = AnthropicProvider(api_key="sk-test")
     provider._client = MagicMock()

@@ -2,9 +2,6 @@
   view-transition-name: none;
 }
 
-/* Keep thread viewports in normal DOM stacking order rather than lifting them into the
- * ::view-transition top layer, so floating liquid-glass panels and topbar capsules continue
- * to blur and refract the incoming thread live throughout session switches. */
 :root[data-session-transition][data-transition-phase="enter"] :is(.thread-message-viewport, .thread-empty-region) {
   animation: session-thread-in 120ms ease-out 60ms both;
 }
@@ -40,7 +37,6 @@
   animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }
 
-/* The frame may change size; keep text at its original raster size and bottom anchor. */
 :root[data-session-transition]::view-transition-old(*),
 :root[data-session-transition]::view-transition-new(*) {
   object-fit: none;
@@ -76,23 +72,18 @@
   }
 }
 
-/* Zen shell-level transitions: animate the workspace stage in normal DOM stacking order so
- * the floating topbar capsules and pinned glass panels remain above it with live refraction. */
 :root[data-shell-transition] {
   view-transition-name: none;
 }
 
-/* Entering Settings: calm dissolve + subtle upward settle (no scale snap on handoff). */
 :root[data-shell-transition="enter-settings"][data-transition-phase="enter"] [data-workspace-stage] {
   animation: zen-settings-bloom 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Leaving Settings: gentle reverse settle back to Workspace or Chat. */
 :root[data-shell-transition="exit-settings"][data-transition-phase="enter"] [data-workspace-stage] {
   animation: zen-stage-surface 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Sibling top-level surfaces (Overview / Chat / Apps / Automations): serene dissolve in. */
 :root[data-shell-transition="switch-view"][data-transition-phase="enter"] [data-workspace-stage] {
   animation: zen-view-in 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -128,10 +119,6 @@
   }
 }
 
-/* Subagent Sheet -> full conversation handoff triggered on first message send.
- * Before flushSync (OLD snapshot): only the Sheet claims the handoff names.
- * After flushSync (NEW snapshot, data-transition-phase="enter"): the Sheet has unmounted
- * and the active conversation thread + composer claim those exact names for a fluid morph. */
 :root[data-shell-transition="promote-subagent"]:not([data-transition-phase="enter"]) [data-subagent-sheet] {
   view-transition-name: subagent-handoff-surface;
 }

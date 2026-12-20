@@ -595,10 +595,6 @@
           "label": "Acceso web",
           "help": "Permite buscar y leer páginas web.\n\nPermite buscar en la web y obtener páginas."
         },
-        "tools_cli_apps_enable": {
-          "label": "Apps CLI",
-          "help": "Permite instalar, gestionar y ejecutar apps CLI.\n\nPermite al agente gestionar y ejecutar aplicaciones de línea de comandos."
-        },
         "tools_exec_timeout": {
           "label": "Duración de los comandos",
           "help": "Límite de duración predeterminado para los comandos de shell.\n\nLa salida y la espera no amplían este límite. Elige Sin límite de tiempo para eliminar el límite de duración."
@@ -690,78 +686,51 @@
       },
       "groups": {
         "chat": {
-          "title": "Permisos WebUI",
-          "help": "Configura el acceso a servicios locales y los permisos predeterminados del chat.\n\nAcceso a servicios locales y permisos predeterminados de chat."
+          "title": "Permisos WebUI"
         },
         "identity": {
-          "title": "Zona horaria",
-          "help": "Elige la zona horaria de las tareas programadas."
+          "title": "Zona horaria"
         },
         "memory": {
-          "title": "Memoria",
-          "help": "Activa o desactiva la organización automática de memoria."
+          "title": "Memoria"
         },
         "execution": {
-          "title": "Límites de ejecución",
-          "help": "Configura los límites de herramientas y los reintentos."
+          "title": "Límites de ejecución"
         },
         "sessions": {
-          "title": "Conversaciones",
-          "help": "Configura chats compartidos entre plataformas."
+          "title": "Conversaciones"
         },
         "tools": {
-          "title": "Herramientas integradas",
-          "help": "Elige las herramientas que puede usar el agente."
+          "title": "Herramientas integradas"
         },
         "shell": {
-          "title": "Shell y entorno aislado",
-          "help": "Configura los tiempos límite, el entorno y las reglas de acceso."
+          "title": "Shell y entorno aislado"
         },
         "proxy": {
-          "title": "Proxy compartido",
-          "help": "Define una dirección para las funciones que usan proxy."
+          "title": "Proxy compartido"
         },
         "network": {
-          "title": "Conexiones web",
-          "help": "Configura el uso de proxy y el User-Agent de las solicitudes web."
+          "title": "Conexiones web"
         },
         "safety": {
-          "title": "Permisos globales",
-          "help": "Configura límites del espacio, excepciones de red e instalaciones remotas.\n\nRestricciones del espacio de trabajo, redes privadas e instalaciones remotas."
+          "title": "Permisos globales"
         },
         "cli": {
-          "title": "Límites CLI",
-          "help": "Configura tiempos límite de instalación y ejecución y la duración de caché.\n\nTiempos de instalación, ejecución y caché del catálogo."
+          "title": "Límites CLI"
         },
         "gateway": {
-          "title": "Puerta de enlace",
-          "help": "Configura el despliegue y el reinicio."
+          "title": "Puerta de enlace"
         },
         "storage": {
-          "title": "Almacenamiento de imágenes",
-          "help": "Elige dónde guardar las imágenes generadas."
-        },
-        "maintenance": {
-          "title": "Organización de memoria",
-          "help": ""
+          "title": "Almacenamiento de imágenes"
         },
         "web": {
-          "title": "Acceso web",
-          "help": ""
-        },
-        "applications": {
-          "title": "Apps CLI",
-          "help": ""
+          "title": "Acceso web"
         }
       },
       "save": "Guardar cambios",
-      "saving": "Guardando",
       "discard": "Descartar cambios",
       "saved": "Guardado.",
-      "restart": "Reiniciar nanobot",
-      "search": "Buscar un ajuste avanzado",
-      "noResults": "No hay ajustes que coincidan",
-      "pending": "Cambios sin guardar",
       "idleCompaction": {
         "label": "Compactación automática por inactividad",
         "help": "Compacta el contexto automáticamente al alcanzar el límite de inactividad para reducir el uso de tokens en solicitudes posteriores.",
@@ -770,12 +739,8 @@
         "numberError": "Introduce un número entero de minutos mayor o igual que cero."
       },
       "numberError": "Introduce un número válido dentro del rango permitido.",
-      "activeModel": "Usar el modelo activo",
       "none": "Ninguno",
       "auto": "Automático",
-      "manual": "Manual",
-      "standard": "Estándar",
-      "persistent": "Continuo",
       "unavailable": "Actualiza la pasarela para editar estos ajustes.",
       "advancedOptions": "Opciones avanzadas",
       "numberMinError": "Introduce un número entero mayor o igual que {{min}}.",

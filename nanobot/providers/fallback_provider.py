@@ -89,7 +89,7 @@ _FALLBACK_ERROR_TOKENS = (
     "timeout",
     "timed out",
     "connection",
-    "empty",  # API returned empty choices (e.g. DeepSeek peak hours), transient
+    "empty",
     "insufficient_quota",
     "insufficient quota",
     "quota_exceeded",
@@ -105,8 +105,6 @@ _FALLBACK_ERROR_TOKENS = (
 
 @dataclass(frozen=True)
 class FallbackModelSelection:
-    """Display-safe fallback result; no upstream error text or credentials."""
-
     model: str
     reauth_provider: str | None = None
 
@@ -117,7 +115,6 @@ _ProviderCall = Callable[[LLMProvider, dict[str, Any]], Awaitable[LLMResponse]]
 
 @asynccontextmanager
 async def _chain_context(kwargs: dict[str, Any]) -> AsyncGenerator[None, None]:
-    """Share one compaction scope across all retries and fallback attempts."""
     context = kwargs.get("provider_context")
     if not isinstance(context, ProviderCallContext) or context.compaction is not None:
         yield
@@ -140,25 +137,6 @@ class _StreamOutput:
 
 
 class FallbackProvider(LLMProvider):
-    """Wrap a primary provider and transparently failover to fallback models.
-
-    When the primary model returns a fallbackable error before content has been
-    streamed, the wrapper tries each fallback model in order. Streamed timeout
-    errors are the recovery exception: the caller may close the current stream
-    segment, then the wrapper continues failover with later deltas in a new
-    segment. Each fallback model may reside on a different provider — a factory
-    callable creates the underlying provider on-the-fly.
-
-    Key design:
-    - Failover is request-scoped (the wrapper itself is stateless between turns).
-    - Retrying entry points exhaust one provider's retry policy before failover.
-    - Skipped when content was already streamed to avoid duplicate output,
-      except timeout recovery can resume in a new stream segment.
-    - Recursive failover is prevented by the factory returning plain providers.
-    - Primary provider is circuit-broken after repeated failures to avoid
-      wasting requests on a known-bad endpoint.
-    """
-
     supports_stream_recover_callback = True
 
     def __init__(
@@ -200,11 +178,9 @@ class FallbackProvider(LLMProvider):
         await self._primary.aclose()
 
     def set_fallback_model_observer(self, observer: FallbackModelObserver | None) -> None:
-        """Attach a process-level observer without changing request call signatures."""
         self._fallback_model_observer = observer
 
     def set_llm_call_observer(self, observer: LLMCallObserver | None) -> None:
-        """Attach usage recording to the primary and future fallback leaves."""
         super().set_llm_call_observer(observer)
         self._primary.set_llm_call_observer(observer)
 
@@ -295,7 +271,6 @@ class FallbackProvider(LLMProvider):
                 if on_stream_recover:
                     await on_stream_recover()
 
-            # Unlike direct streams, retrying leaves must see an absent callback as absent.
             if output.on_delta is not None:
                 call_kwargs["on_content_delta"] = output.track
             if on_stream_recover is not None:
@@ -411,8 +386,6 @@ class FallbackProvider(LLMProvider):
         primary_was_attempted = False
         primary_response: LLMResponse | None = None
         primary_error = "unknown error"
-        # A primary error eligible for failover did not return a replacement
-        # continuation, so the incoming primary state remains reusable.
         preserve_primary_state = True
 
         messages = kwargs["messages"]
@@ -531,11 +504,12 @@ class FallbackProvider(LLMProvider):
                 except Exception as exc:
                     logger.warning("Failed to configure fallback '{}': {}", fallback_model, exc)
                     continue
+                generation = fallback.to_generation_settings(getattr(leaf, "provider_name", None))
                 leaf_kwargs = {
                     **kwargs,
                     "messages": messages if fallback.supports_images else text_messages,
                     "model": fallback_model,
-                    "max_tokens": fallback.max_tokens,
+                    "max_tokens": generation.max_tokens,
                     "temperature": fallback.temperature,
                 }
                 if fallback.reasoning_effort is None:
@@ -555,17 +529,22 @@ class FallbackProvider(LLMProvider):
                         if state is None or not leaf.supports_pre_request_compaction(fallback_model):
                             logger.warning("Skipping '{}': required pre-request compaction cannot resume", fallback_model)
                             continue
-                        budget = window - fallback.max_tokens - CONTEXT_SAFETY_BUFFER
+                        budget = window - generation.max_tokens - CONTEXT_SAFETY_BUFFER
                     elif provider_context.prepare_fallback is not None:
-                        runtime = LLMRuntime(leaf, fallback_model, fallback.to_generation_settings(), window, preset)
+                        runtime = LLMRuntime(leaf, fallback_model, generation, window, preset)
                         try:
                             compacted = await provider_context.prepare_fallback(runtime, leaf_kwargs["messages"])
                         except Exception as exc:
                             logger.warning("Skipping '{}': prompt preparation failed ({})", fallback_model, type(exc).__name__)
                             continue
                         if compacted is not None:
-                            state = None
-                            leaf_kwargs["messages"] = compacted.messages
+                            if compacted.messages is not leaf_kwargs["messages"]:
+                                state = None
+                                leaf_kwargs["messages"] = compacted.messages
+                            if state is None:
+                                leaf_kwargs["max_tokens"] = generation.request_limit(
+                                    window - generation.max_tokens - CONTEXT_SAFETY_BUFFER, compacted.input_tokens,
+                                )
                     attributed = provider_context.response_preset is not None
                     leaf_kwargs["provider_context"] = replace(
                         provider_context,
@@ -573,6 +552,7 @@ class FallbackProvider(LLMProvider):
                         on_native_compaction=provider_context.on_native_compaction if state is not None else None,
                         context_window_tokens=window if leaf.supports_native_compaction(fallback_model) else None,
                         compaction_input_budget=budget,
+                        output_reserve=generation.max_tokens if generation.auto_output_limit else None,
                         prepare_fallback=None,
                         response_preset=(preset or "") if attributed else None,
                         response_is_fallback=attributed,
@@ -589,10 +569,6 @@ class FallbackProvider(LLMProvider):
             if fallback_response.finish_reason != "error":
                 if compacted is not None and compacted.commit is not None:
                     await compacted.commit()
-                # Do not publish a model switch merely because a fallback was
-                # attempted.  A fallback can fail just like the primary, and
-                # the WebUI would otherwise show a misleading success signal.
-                # Publish only after this response is known to be usable.
                 await self._notify_fallback_model(fallback_model, primary_response)
                 logger.info(
                     "Fallback '{}' succeeded after primary '{}' failed",
@@ -620,8 +596,6 @@ class FallbackProvider(LLMProvider):
                     if primary_response is not None and image_error is None else None
                 ),
             )
-        # Primary was skipped and no fallback returned a response. Keep the result
-        # transient until the primary circuit is eligible for another probe.
         retry_after_s = (
             max(
                 0.1,
@@ -644,7 +618,6 @@ class FallbackProvider(LLMProvider):
         provider: LLMProvider,
         kwargs: dict[str, Any],
     ) -> tuple[LLMResponse, Exception | None]:
-        """Turn provider exceptions into error responses without swallowing cancellation."""
         try:
             return await call(provider, kwargs), None
         except (asyncio.CancelledError, ProviderStateCommitError):
@@ -664,9 +637,6 @@ class FallbackProvider(LLMProvider):
         reauth_provider = None
         spec = find_by_name(self._primary.provider_name)
         if spec is not None and spec.is_oauth and primary_response is not None:
-            # Plain 403, rate limits, transport errors, and message substrings are
-            # not evidence of revoked credentials. A skipped circuit has no new
-            # auth result either; never retain credential state on this wrapper.
             if primary_response.error_kind == "oauth_auth_required" or oauth_catalog_auth_rejected(
                 primary_response.error_status_code or 0,
                 {"error": {"code": primary_response.error_code}},

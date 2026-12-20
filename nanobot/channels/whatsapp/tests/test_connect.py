@@ -105,7 +105,6 @@ async def test_whatsapp_connect_login_commit_and_qr_lifecycle(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    # Commits new session after scan
     scan_dir = tmp_path / "scan_commit"
     scan_dir.mkdir()
     target = scan_dir / "neonize.db"
@@ -123,7 +122,6 @@ async def test_whatsapp_connect_login_commit_and_qr_lifecycle(
     assert channel.client.stopped is True
     assert store.has_pending_work is False
 
-    # Clears QR while finishing login
     qr_dir = tmp_path / "clear_qr"
     qr_dir.mkdir()
     target = qr_dir / "neonize.db"
@@ -142,7 +140,6 @@ async def test_whatsapp_connect_login_commit_and_qr_lifecycle(
     assert completed["status"] == "succeeded"
     assert target.read_bytes() == b"new-session"
 
-    # Waits for native client release before committing
     native_dir = tmp_path / "wait_native"
     native_dir.mkdir()
     target = native_dir / "neonize.db"
@@ -156,7 +153,6 @@ async def test_whatsapp_connect_login_commit_and_qr_lifecycle(
     assert channel.client.native_released is True
     assert target.read_bytes() == b"new-session"
 
-    # Retries transient Windows database lock on commit
     lock_dir = tmp_path / "retry_lock"
     lock_dir.mkdir()
     pending = lock_dir / ".neonize.db.connect"
@@ -184,7 +180,6 @@ async def test_whatsapp_connect_cancel_close_and_finalize_race(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    # Cancel preserves existing session and deletes pending db
     cancel_dir = tmp_path / "cancel_preserves"
     cancel_dir.mkdir()
     target = cancel_dir / "neonize.db"
@@ -204,7 +199,6 @@ async def test_whatsapp_connect_cancel_close_and_finalize_race(
     assert channel.client.stopped is True
     assert store.has_pending_work is False
 
-    # Close cleans up pending login
     close_dir = tmp_path / "close_pending"
     close_dir.mkdir()
     target = close_dir / "neonize.db"
@@ -221,7 +215,6 @@ async def test_whatsapp_connect_cancel_close_and_finalize_race(
     assert channel.client.stopped is True
     assert store.has_pending_work is False
 
-    # Cancelling cleanup waiter keeps owned shutdown until released
     waiter_dir = tmp_path / "cancel_waiter"
     waiter_dir.mkdir()
     target = waiter_dir / "neonize.db"
@@ -246,7 +239,6 @@ async def test_whatsapp_connect_cancel_close_and_finalize_race(
     assert channel.client.native_released is True
     assert not pending.exists()
 
-    # Cancel racing finalize does not promote login database
     race_dir = tmp_path / "cancel_during_finalize"
     race_dir.mkdir()
     target = race_dir / "neonize.db"
@@ -277,7 +269,6 @@ async def test_whatsapp_connect_native_timeout_and_abandoned_expiry(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    # Native thread timeout during cancel and finalize keeps database and allows cleanup retry
     for action in ("cancel", "finalize"):
         case_dir = tmp_path / f"timeout_{action}"
         case_dir.mkdir()
@@ -340,7 +331,6 @@ async def test_whatsapp_connect_native_timeout_and_abandoned_expiry(
         assert not pending.exists(), f"action={action}"
         assert target.read_bytes() == b"working-session", f"action={action}"
 
-    # Abandoned login expires without another browser poll
     abandoned_dir = tmp_path / "abandoned"
     abandoned_dir.mkdir()
     target = abandoned_dir / "neonize.db"

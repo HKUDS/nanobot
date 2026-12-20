@@ -1,5 +1,3 @@
-"""Server directory and display metadata from an MCP initialize handshake."""
-
 from __future__ import annotations
 
 import base64
@@ -33,7 +31,6 @@ class MCPIcon(TypedDict):
 
 
 def mcp_connection_target(server: MCPServerConfig, selected_proxy: str | None) -> str:
-    """Internal equality key for resolved handshake inputs; never sent to clients."""
     material = json.dumps([server.model_dump(mode="json"), selected_proxy], sort_keys=True)
     return hashlib.sha256(material.encode()).hexdigest()
 
@@ -49,7 +46,6 @@ class MCPProxyEvidence:
     def for_target(self, desired: str | None) -> ProxyApplyStatus | None:
         if desired == self.target:
             return self.status
-        # A live but differently configured connection is positive evidence of a mismatch.
         return "failed" if self.status == "applied" else None
 
 
@@ -69,7 +65,6 @@ _SIZE = re.compile(r"any|[1-9][0-9]{0,4}x[1-9][0-9]{0,4}")
 
 
 def _https_origin(url: str) -> tuple[str, int] | None:
-    # Avoid browser/urllib parser differences (especially backslashes and stripped controls).
     if not url.isascii() or "\\" in url or any(ord(c) <= 32 or ord(c) == 127 for c in url):
         return None
     try:
@@ -88,7 +83,6 @@ def _image_type(mime: str) -> str:
 
 
 def _safe_data_icon(src: str, mime: str | None) -> str | None:
-    # Never interpret SVG/XML, read local files, or decompress untrusted image data here.
     if len(src) > _MAX_DATA_CHARS + 32:
         return None
     header, sep, encoded = src.partition(",")
@@ -113,7 +107,6 @@ def _safe_data_icon(src: str, mime: str | None) -> str | None:
 
 
 def server_icons(icons: list[Icon] | None, *, remote_url: str | None) -> list[MCPIcon]:
-    """Allow inline raster data, or HTTPS images on the configured HTTP transport origin."""
     origin = _https_origin(remote_url) if remote_url else None
     result: list[MCPIcon] = []
     for icon in (icons or [])[:_MAX_ICONS]:

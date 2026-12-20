@@ -73,7 +73,7 @@ async function readPackageNotice(path: string): Promise<PackageNotice> {
     .map((entry) => entry.name)
     .sort()
   if (!licenseNames.length) {
-    // These exact npm releases put their MIT declaration in the README only.
+    // These npm releases declare their MIT license only in the README.
     const readme = new Map([
       ["fontkit@2.0.4", "README.md"], ["dfa@1.2.0", "README.md"], ["brotli@1.3.3", "readme.md"],
     ]).get(`${manifest.name}@${manifest.version}`)

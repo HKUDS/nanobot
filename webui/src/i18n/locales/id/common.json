@@ -595,10 +595,6 @@
           "label": "Akses web",
           "help": "Izinkan pencarian dan pembacaan halaman web.\n\nMengizinkan pencarian web dan pengambilan halaman."
         },
-        "tools_cli_apps_enable": {
-          "label": "Aplikasi CLI",
-          "help": "Izinkan pemasangan, pengelolaan, dan menjalankan aplikasi CLI.\n\nMengizinkan agen mengelola dan menjalankan aplikasi baris perintah."
-        },
         "tools_exec_timeout": {
           "label": "Durasi perintah",
           "help": "Batas durasi bawaan untuk perintah shell.\n\nKeluaran dan waktu tunggu tidak memperpanjang batas ini. Pilih Tanpa batas waktu untuk menghapus batas durasi."
@@ -690,78 +686,51 @@
       },
       "groups": {
         "chat": {
-          "title": "Izin WebUI",
-          "help": "Atur akses layanan lokal dan izin chat default.\n\nAkses layanan lokal dan izin chat default."
+          "title": "Izin WebUI"
         },
         "identity": {
-          "title": "Zona waktu",
-          "help": "Pilih zona waktu untuk tugas terjadwal."
+          "title": "Zona waktu"
         },
         "memory": {
-          "title": "Memori",
-          "help": "Aktifkan atau nonaktifkan pengaturan memori otomatis."
+          "title": "Memori"
         },
         "execution": {
-          "title": "Batas eksekusi",
-          "help": "Atur batas alat dan percobaan ulang permintaan."
+          "title": "Batas eksekusi"
         },
         "sessions": {
-          "title": "Percakapan",
-          "help": "Atur chat bersama di berbagai platform."
+          "title": "Percakapan"
         },
         "tools": {
-          "title": "Alat bawaan",
-          "help": "Pilih alat yang boleh digunakan agen."
+          "title": "Alat bawaan"
         },
         "shell": {
-          "title": "Shell dan sandbox",
-          "help": "Atur batas waktu perintah, lingkungan, dan aturan akses."
+          "title": "Shell dan sandbox"
         },
         "proxy": {
-          "title": "Proxy bersama",
-          "help": "Tetapkan satu alamat untuk fitur yang menggunakan proxy."
+          "title": "Proxy bersama"
         },
         "network": {
-          "title": "Koneksi web",
-          "help": "Atur penggunaan proxy dan User-Agent untuk permintaan web."
+          "title": "Koneksi web"
         },
         "safety": {
-          "title": "Izin global",
-          "help": "Atur batas ruang kerja, pengecualian jaringan, dan pemasangan jarak jauh.\n\nPembatasan ruang kerja, jaringan privat, dan instalasi jarak jauh."
+          "title": "Izin global"
         },
         "cli": {
-          "title": "Batas CLI",
-          "help": "Atur batas waktu pemasangan dan eksekusi, serta durasi cache daftar.\n\nBatas waktu instalasi, eksekusi, dan cache katalog."
+          "title": "Batas CLI"
         },
         "gateway": {
-          "title": "Gateway",
-          "help": "Atur opsi penerapan dan mulai ulang."
+          "title": "Gateway"
         },
         "storage": {
-          "title": "Penyimpanan gambar",
-          "help": "Pilih lokasi penyimpanan gambar yang dibuat."
-        },
-        "maintenance": {
-          "title": "Pengaturan memori",
-          "help": ""
+          "title": "Penyimpanan gambar"
         },
         "web": {
-          "title": "Akses web",
-          "help": ""
-        },
-        "applications": {
-          "title": "Aplikasi CLI",
-          "help": ""
+          "title": "Akses web"
         }
       },
       "save": "Simpan perubahan",
-      "saving": "Menyimpan",
       "discard": "Buang perubahan",
       "saved": "Tersimpan.",
-      "restart": "Mulai ulang nanobot",
-      "search": "Cari pengaturan lanjutan",
-      "noResults": "Tidak ada pengaturan yang cocok",
-      "pending": "Perubahan belum disimpan",
       "idleCompaction": {
         "label": "Padatkan sesi tidak aktif secara otomatis",
         "help": "Padatkan konteks secara otomatis saat batas waktu tidak aktif tercapai untuk mengurangi penggunaan token pada permintaan berikutnya.",
@@ -770,12 +739,8 @@
         "numberError": "Masukkan jumlah menit berupa bilangan bulat nol atau lebih."
       },
       "numberError": "Masukkan angka yang valid dalam rentang yang diizinkan.",
-      "activeModel": "Gunakan model aktif",
       "none": "Tidak ada",
       "auto": "Otomatis",
-      "manual": "Manual",
-      "standard": "Standar",
-      "persistent": "Terus-menerus",
       "unavailable": "Perbarui gateway untuk mengedit pengaturan ini.",
       "advancedOptions": "Opsi lanjutan",
       "numberMinError": "Masukkan bilangan bulat minimal {{min}}.",

@@ -229,7 +229,6 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
     ));
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "Audit config" })).not.toBeInTheDocument());
 
-    // After promotion, sending again navigates directly without calling subagent.promote a second time.
     await user.click(await screen.findByRole("button", { name: /^Audit config/ }));
     const promotedPanel = await screen.findByRole("complementary", { name: "Audit config" });
     const replyBox2 = within(promotedPanel).getByRole("textbox");
@@ -298,7 +297,6 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
     ));
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "Audit config" })).not.toBeInTheDocument());
 
-    // Clicking Open in chat again after promotion opens directly without promoting a second time.
     await user.click(await screen.findByRole("button", { name: /^Audit config/ }));
     const promotedPanel = await screen.findByRole("complementary", { name: "Audit config" });
     await user.click(within(promotedPanel).getByRole("button", { name: "Open in chat" }));
@@ -419,12 +417,10 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
     await waitFor(() => expect(screen.getAllByTestId("trajectory-subagent-row")).toHaveLength(2));
 
     const [failedRow, succeededRow] = screen.getAllByTestId("trajectory-subagent-row");
-    // The failed create call must not adopt the retried task's title, 38s duration, or click button.
     expect(failedRow).not.toHaveTextContent("Beijing Forecast");
     expect(failedRow).not.toHaveTextContent("38s");
     expect(within(failedRow).queryByRole("button")).not.toBeInTheDocument();
 
-    // The retried call matches cleanly and stays interactive.
     expect(succeededRow).toHaveTextContent("Beijing Forecast");
     expect(succeededRow).toHaveTextContent("38s");
     expect(within(succeededRow).getByRole("button")).toBeInTheDocument();
@@ -570,19 +566,16 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
         expect(within(panel).getByTestId("subagent-diff-viewport-probe")).toHaveAttribute("data-bound-to-panel", "true");
       });
 
-      // Open file button is forwarded inside SubagentThreadView.
       const openFileBtn = within(panel).getByRole("button", { name: /Open file src\/diff\/engine\.ts/ });
       await user.click(openFileBtn);
       expect(onOpenFilePreview).toHaveBeenCalledWith("/repo/src/diff/engine.ts");
 
-      // Expanding deferred trace inside the subagent sheet fetches child trace details via parent-scoped route.
       const subClusterBtn = within(panel).getByRole("button", { name: /^Worked/ });
       await user.click(subClusterBtn);
       await waitFor(() => {
         expect(within(panel).getByText(/DiffViewportContext/)).toBeInTheDocument();
       });
 
-      // Pressing Escape restores focus to the trajectory subagent trigger instead of dropping to document.body.
       fireEvent.keyDown(window, { key: "Escape" });
       await waitFor(() => {
         expect(screen.queryByRole("complementary", { name: "Refactor diff engine" })).not.toBeInTheDocument();
@@ -683,10 +676,8 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
       </TooltipProvider>,
     );
 
-    // Collapsed dock displays visible live indicator while running.
     expect(await screen.findByTestId("subagent-dock-live")).toHaveTextContent("Running: 2");
 
-    // Transition running -> error/done: shows attention indicator, fires error Toast, and does NOT auto-hide after 4s.
     vi.useFakeTimers();
     try {
       currentTasks = [failedTask, doneWithLongResult, orphanDoneTask];
@@ -705,7 +696,6 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
       vi.useRealTimers();
     }
 
-    // Short viewport clearance: mock topbar bottom=52px and dock anchor bottom=360px -> listMaxHeight <= 360 - 52 - 12 - 44 - 2 = 250px.
     const topbar = screen.getByTestId("mock-topbar");
     const dock = screen.getByTestId("subagent-task-dock");
     vi.spyOn(topbar, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1024, 52));
@@ -715,17 +705,18 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
     const tree = screen.getByTestId("subagent-task-tree");
     expect(parseFloat(tree.style.maxHeight)).toBe(250);
 
-    // Inline error and result use logical ms-[38px] pe-3 margins and cap result preview height.
     const errorEl = within(tree).getByText("Shard 2 mismatch");
     expect(errorEl).toHaveClass("ms-[38px]", "pe-3");
     expect(errorEl).not.toHaveClass("ml-[38px]", "pr-3");
 
     const resultPreview = screen.getByTestId("subagent-task-result-preview");
-    expect(resultPreview).toHaveClass("max-h-24", "overflow-y-auto");
-    expect(resultPreview.parentElement).toHaveClass("ms-[38px]", "pe-3");
+    expect(resultPreview).toHaveClass("max-h-24", "overflow-y-auto", "pe-3.5");
+    expect(resultPreview.parentElement).toHaveClass("ms-[38px]", "pe-2");
+    const scrollbar = resultPreview.querySelector('[data-scrollbar="y"]');
+    expect(scrollbar).toBeInTheDocument();
+    fireEvent.click(scrollbar!);
+    expect(screen.queryByRole("complementary", { name: "Audit indexes" })).not.toBeInTheDocument();
 
-    // Legacy standalone SubagentTaskResults card is never rendered, even with deferred traces or
-    // orphan completed tasks; deferred-trace turns surface subagent status in the Reasoning Shell.
     expect(container.querySelector("[data-subagent-results]")).toBeNull();
     expect(container.querySelector("[data-subagent-results-summary]")).toBeNull();
     expect(container.querySelector(".activity-shell")).toHaveAttribute("data-state", "error");

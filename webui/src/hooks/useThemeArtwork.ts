@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 export type ThemeArtwork = { light: Blob | null; dark: Blob | null };
 const STORE = "nanobot-webui.theme-artwork";
 
-// Keep both variants in one transaction and out of the synchronous preferences store.
 function artworkRecord(next?: ThemeArtwork): Promise<ThemeArtwork | null> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(STORE, 1);

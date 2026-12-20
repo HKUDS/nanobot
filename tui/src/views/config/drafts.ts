@@ -41,7 +41,6 @@ export function providerDraftFromRow(provider: SettingsProvider): ProviderDraft 
     displayName: provider.label,
     apiKey: "",
     apiKeyEdited: false,
-    // Pre-fill local provider default API base so accepting defaults persists it cleanly.
     apiBase: provider.apiBase ?? (provider.isLocal ? provider.defaultApiBase ?? "" : ""),
     thinkingStyle: provider.thinkingStyle ?? "",
     region: provider.region ?? "",
@@ -259,7 +258,7 @@ export function applySelectedModelToPresetDraft(
   if (draft.creating && !draft.contextTouched && info?.contextWindow && info.contextWindow > 0) {
     next.contextWindowTokens = info.contextWindow
   }
-  if (draft.creating && !draft.maxTokensTouched && info?.maxOutputTokens && info.maxOutputTokens > 0) {
+  if (draft.creating && !draft.maxTokensTouched && draft.maxTokens !== "auto" && info?.maxOutputTokens && info.maxOutputTokens > 0) {
     next.maxTokens = Math.min(draft.maxTokens, info.maxOutputTokens)
   }
   if (draft.creating && info?.inputModalities) {
@@ -290,7 +289,7 @@ function validatePresetDraft(
   if (conflict) return `A preset named "${name}" already exists.`
   if (!draft.provider.trim()) return "Choose a provider first."
   if (!draft.model.trim()) return "Choose or enter a model ID first."
-  if (!Number.isSafeInteger(draft.maxTokens) || draft.maxTokens <= 0) {
+  if (draft.maxTokens !== "auto" && (!Number.isSafeInteger(draft.maxTokens) || draft.maxTokens <= 0)) {
     return "Max output tokens must be a positive integer."
   }
   if (!Number.isSafeInteger(draft.contextWindowTokens) || draft.contextWindowTokens <= 0) {

@@ -46,7 +46,6 @@ function fileEdit(overrides: Partial<UIFileEdit> = {}): UIFileEdit {
 
 describe("thread projection content effects", () => {
   it("reports reasoning/answer body writes, identified reasoning snapshots, and late answer snapshot targets without textless closures", () => {
-    // Reasoning and answer contributions to their shared body row.
     {
       const project = createProjector();
       const reasoning = project({
@@ -76,7 +75,6 @@ describe("thread projection content effects", () => {
       expect(closure.effects.consumed.size).toBe(0);
     }
 
-    // Identified reasoning snapshots without claiming another open reasoning row.
     {
       const project = createProjector();
       project({ ...turn, event: "reasoning_delta", stream_id: "first", text: "Thought", projection_id: "thought" });
@@ -96,7 +94,6 @@ describe("thread projection content effects", () => {
       expect(ignored.effects.consumed.size).toBe(0);
     }
 
-    // Late answer snapshot targets, ignoring textless metadata/closure patches.
     {
       const project = createProjector();
       project({ ...turn, event: "delta", stream_id: "first", text: "Draft", projection_id: "first" });
@@ -123,7 +120,6 @@ describe("thread projection content effects", () => {
   });
 
   it("reports legacy cumulative HTTP snapshot slices and merge_next checkpoint continuations with closed wire fences", () => {
-    // Legacy cumulative HTTP answer snapshots.
     {
       const project = createProjector();
       project({
@@ -148,7 +144,6 @@ describe("thread projection content effects", () => {
       expect(revised.state.messages[2]).toMatchObject({ content: "revised", projectionStartSeq: 5, turnSeq: 6 });
     }
 
-    // Continuation effects after copying a merge_next checkpoint with closed wire fences.
     {
       const project = createProjector();
       project({ ...turn, event: "delta", stream_id: "first", text: "First", turn_seq: 2, projection_id: "first" }, { startSeq: 1 });
@@ -181,7 +176,6 @@ describe("thread projection content effects", () => {
   });
 
   it("reports tool trace merges, stripped file_edit hints, assistant replacement transfer, and reasoning absorption", () => {
-    // Tool activity closing an answer, including trace merges.
     {
       const project = createProjector();
       project({ ...turn, event: "delta", text: "Working", projection_id: "answer" });
@@ -209,7 +203,6 @@ describe("thread projection content effects", () => {
         .toEqual([{ call_id: "exec-1", name: "exec", phase: "end", result: "done" }]);
     }
 
-    // Stripped hints and edit targets, consuming only the removed trace row.
     {
       const project = createProjector();
       const write = { call_id: "write-1", name: "write_file", arguments: { path: "notes.md" } };
@@ -244,7 +237,6 @@ describe("thread projection content effects", () => {
       expect(completed.effects.consumed.size).toBe(0);
     }
 
-    // Consumed active row transferred to plain assistant replacement.
     {
       const project = createProjector();
       project({ ...turn, event: "delta", text: "Draft", projection_id: "draft" });
@@ -257,7 +249,6 @@ describe("thread projection content effects", () => {
         .toBe("Final reply");
     }
 
-    // Reasoning-placeholder absorption for both normal and sideChannel modes.
     for (const sideChannel of [false, true]) {
       const project = createProjector();
       project({
@@ -275,7 +266,6 @@ describe("thread projection content effects", () => {
   });
 
   it("reports input/stream-end/compaction bodies without lifecycle flags and matches unreported projection state", () => {
-    // Input, stream-end insertion, and compaction bodies without owning lifecycle flags.
     {
       const project = createProjector();
       const input = project({
@@ -304,7 +294,6 @@ describe("thread projection content effects", () => {
       }
     }
 
-    // Projection state is identical when effects reporting is omitted.
     {
       const events: ThreadProjectionEvent[] = [
         { ...turn, event: "user_message", text: "Prompt", starts_turn: true },

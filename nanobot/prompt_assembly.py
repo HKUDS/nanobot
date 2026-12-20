@@ -1,5 +1,3 @@
-"""Compose model context at the SDK, gateway and classic CLI entry points."""
-
 from nanobot.agent.context import ContextBuilder
 from nanobot.channels.registry import make_reply_format_resolver
 from nanobot.config.schema import Config

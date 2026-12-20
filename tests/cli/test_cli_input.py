@@ -15,7 +15,6 @@ from nanobot.cli import terminal
 
 @pytest.fixture(autouse=True)
 def isolate_prompt_session(tmp_path, monkeypatch):
-    """Keep real parser tests out of user history and other prompt sessions."""
     monkeypatch.setattr("nanobot.config.paths.get_cli_history_path", lambda: tmp_path / "history")
     monkeypatch.setattr(terminal, "_prompt_session", None)
     monkeypatch.setattr(terminal, "_saved_term_attrs", None)
@@ -25,7 +24,6 @@ def isolate_prompt_session(tmp_path, monkeypatch):
 async def test_interactive_input_and_prompt_session_setup():
     from prompt_toolkit.keys import Keys
 
-    # Async interactive input returns text and translates EOFError to KeyboardInterrupt
     mock_session = MagicMock()
     mock_session.prompt_async = AsyncMock(return_value="hello world")
     with patch("nanobot.cli.terminal._prompt_session", mock_session), \
@@ -40,7 +38,6 @@ async def test_interactive_input_and_prompt_session_setup():
         with pytest.raises(KeyboardInterrupt):
             await terminal._read_interactive_input_async()
 
-    # _init_prompt_session creates multiline session with key bindings
     terminal._prompt_session = None
     with patch("nanobot.cli.terminal.PromptSession") as mock_session_cls, \
          patch("nanobot.cli.terminal.FileHistory"), \
@@ -54,7 +51,6 @@ async def test_interactive_input_and_prompt_session_setup():
         assert kwargs["enable_open_in_editor"] is False
         assert kwargs.get("key_bindings") is not None
 
-    # Key bindings: Enter submits, Alt+Enter inserts newline
     kb = terminal._build_cli_key_bindings()
     bound = {tuple(getattr(k, "value", k) for k in b.keys): b for b in kb.bindings}
 
@@ -70,7 +66,6 @@ async def test_interactive_input_and_prompt_session_setup():
 
 @pytest.mark.asyncio
 async def test_prompt_session_terminal_newline_sequences():
-    """Verify raw LF (WSL Enter), Alt+LF, and CSI-u Shift+Enter on a real PromptSession."""
     from prompt_toolkit.input import create_pipe_input
     from prompt_toolkit.output import DummyOutput
 
@@ -94,7 +89,6 @@ async def test_prompt_session_terminal_newline_sequences():
 
 @pytest.mark.asyncio
 async def test_thinking_spinner_and_progress_line_ordering():
-    # ThinkingSpinner pause stops, clears TTY status line, and restarts
     spinner = MagicMock()
     mock_console = MagicMock()
     mock_console.status.return_value = spinner
@@ -115,7 +109,6 @@ async def test_thinking_spinner_and_progress_line_ordering():
             pass
     assert "\r\x1b[2K" in stream.getvalue()
 
-    # _print_cli_progress_line pauses spinner before printing
     order: list[str] = []
     sp2 = MagicMock()
     sp2.start.side_effect = lambda: order.append("start")
@@ -128,7 +121,6 @@ async def test_thinking_spinner_and_progress_line_ordering():
             terminal._print_cli_progress_line("tool running", t2)
     assert order == ["start", "stop", "print", "start", "stop"]
 
-    # _print_cli_progress_line opens renderer header before trace
     hdr_order: list[str] = []
     renderer = MagicMock()
     renderer.console.print.side_effect = lambda *_args, **_kwargs: hdr_order.append("print")
@@ -137,7 +129,6 @@ async def test_thinking_spinner_and_progress_line_ordering():
     terminal._print_cli_progress_line("tool running", None, renderer)
     assert hdr_order == ["header", "print"]
 
-    # _print_cli_progress_line stops active Live display before trace
     mock_live = MagicMock()
     real_renderer = stream_mod.StreamRenderer(show_spinner=False)
     real_renderer._live = mock_live
@@ -145,7 +136,6 @@ async def test_thinking_spinner_and_progress_line_ordering():
     mock_live.stop.assert_called_once()
     assert real_renderer._live is None
 
-    # Async _print_interactive_progress_line pauses spinner before printing
     i_order: list[str] = []
     sp3 = MagicMock()
     sp3.start.side_effect = lambda: i_order.append("start")
@@ -184,7 +174,6 @@ async def test_interactive_progress_preserves_literal_text(streaming, capsys):
 
 @pytest.mark.asyncio
 async def test_stream_renderer_header_input_and_on_end():
-    # ensure_header stops spinner and clears TTY line even after header printed
     stream = StringIO()
     stream.isatty = lambda: True  # type: ignore[method-assign]
     mock_console = MagicMock()
@@ -198,7 +187,6 @@ async def test_stream_renderer_header_input_and_on_end():
     spinner.stop.assert_called_once()
     assert "\r\x1b[2K" in stream.getvalue()
 
-    # stop_for_input stops started spinner
     spinner2 = MagicMock()
     c2 = MagicMock()
     c2.status.return_value = spinner2
@@ -208,7 +196,6 @@ async def test_stream_renderer_header_input_and_on_end():
         r2.stop_for_input()
         spinner2.stop.assert_called_once()
 
-    # on_end stops live display and writes final content to stdout
     mock_live = MagicMock()
     c3 = MagicMock()
     c3.capture.return_value.__enter__ = MagicMock(return_value=MagicMock(get=lambda: "final output\n"))
@@ -226,7 +213,6 @@ async def test_stream_renderer_header_input_and_on_end():
     assert r3._live is None
     assert written == ["final output\n"]
 
-    # on_end(resuming=True) clears buffer and restarts spinner
     spinner4 = MagicMock()
     c4 = MagicMock()
     c4.status.return_value = spinner4
@@ -241,7 +227,6 @@ async def test_stream_renderer_header_input_and_on_end():
 
 
 def test_response_renderable_and_tty_force_terminal():
-    # _response_renderable respects render_as="text" vs default Markdown
     status = "🐈 nanobot v0.1.4.post5\n🧠 Model: MiniMax-M2.7\n📊 Tokens: 20639 in / 29 out"
     plain = terminal._response_renderable(status, render_markdown=True, metadata={"render_as": "text"})
     assert plain.__class__.__name__ == "Text"
@@ -250,7 +235,6 @@ def test_response_renderable_and_tty_force_terminal():
     md = terminal._response_renderable(help_text, render_markdown=True)
     assert md.__class__.__name__ == "Markdown"
 
-    # _make_console and _render_interactive_ansi track sys.stdout.isatty() (#3265, #3370)
     captured: dict = {}
 
     def render_fn(c):

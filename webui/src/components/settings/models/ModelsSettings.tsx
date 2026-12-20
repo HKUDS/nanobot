@@ -64,7 +64,7 @@ export interface AgentSettingsDraft {
   model: string;
   provider: string;
   modelPreset: string;
-  maxTokens: number;
+  maxTokens: number | "auto";
   contextWindowTokens: number;
   temperature: number;
   reasoningEffort: string;
@@ -89,7 +89,7 @@ export const DEFAULT_AGENT_SETTINGS_DRAFT: AgentSettingsDraft = {
   model: "",
   provider: "",
   modelPreset: "",
-  maxTokens: 8192,
+  maxTokens: "auto",
   contextWindowTokens: 200_000,
   temperature: 0.1,
   reasoningEffort: "",
@@ -341,6 +341,10 @@ export function ModelsSettings({
 
   const configuredProviders = settings.providers.filter((provider) => provider.configured);
   const selectedProvider = settings.providers.find((provider) => provider.name === form.provider);
+  const effectiveProvider = selectedProvider ?? settings.providers.find(
+    (provider) => provider.name === (resolvedAutomaticAPI?.provider ?? selectedPreset?.resolved_provider),
+  );
+  const outputLimit = effectiveProvider?.supports_output_limit === false ? undefined : form.maxTokens;
   const savedSpeed = form.provider === selectedPreset?.provider && form.model === selectedPreset.model
     ? selectedPreset.model_options?.codex_fast_mode : undefined;
   const speedProvider = selectedProvider ?? (savedSpeed
@@ -408,7 +412,7 @@ export function ModelsSettings({
       ? t("settings.models.modelRequired", { defaultValue: "Select or enter a model." })
       : null;
   const temperatureValid = Number.isFinite(form.temperature) && form.temperature >= 0 && form.temperature <= 2;
-  const maxTokensValid = Number.isSafeInteger(form.maxTokens) && form.maxTokens > 0;
+  const maxTokensValid = form.maxTokens === "auto" || (Number.isSafeInteger(form.maxTokens) && form.maxTokens > 0);
   const contextWindowValid = Number.isSafeInteger(form.contextWindowTokens) && form.contextWindowTokens > 0;
   const advancedInvalid = !temperatureValid || !maxTokensValid || !contextWindowValid;
   const advancedDirty = Boolean(
@@ -695,7 +699,7 @@ export function ModelsSettings({
                 ...prev,
                 model,
                 contextWindowTokens: initializeContext ? contextWindow : prev.contextWindowTokens,
-                maxTokens: creating && !presetMaxTokensEditedRef.current
+                maxTokens: creating && !presetMaxTokensEditedRef.current && prev.maxTokens !== "auto"
                   && typeof maxOutputTokens === "number" && Number.isSafeInteger(maxOutputTokens) && maxOutputTokens > 0
                   ? Math.min(prev.maxTokens, maxOutputTokens) : prev.maxTokens,
                 api: model === prev.model ? prev.api : null,
@@ -776,9 +780,9 @@ export function ModelsSettings({
                 <span>{tx("settings.models.contextSummary", "Context {{context}}", {
                   context: Number.isFinite(form.contextWindowTokens) ? formatModelContextWindow(form.contextWindowTokens) : "-",
                 })}</span>{" "}
-                <span>{tx("settings.models.outputSummary", "Max {{max}} tokens", {
-                  max: Number.isFinite(form.maxTokens) ? formatContextWindow(form.maxTokens) : "-",
-                })}</span>
+                {outputLimit !== undefined && <span>{tx("settings.models.outputSummary", "Max {{max}} tokens", {
+                  max: outputLimit === "auto" ? "auto" : Number.isFinite(outputLimit) ? formatContextWindow(outputLimit) : "-",
+                })}</span>}
               </span>
             </span>
             <span className="settings-control">
@@ -799,15 +803,13 @@ export function ModelsSettings({
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div className="settings-grid !px-0 pb-4 [&_.settings-row>div:first-child]:pl-3">
               <ModelAPIControl
-                provider={selectedProvider ?? settings.providers.find(
-                  (provider) => provider.name === (resolvedAutomaticAPI?.provider ?? selectedPreset?.resolved_provider),
-                )}
+                provider={effectiveProvider}
                 automaticAPI={resolvedAutomaticAPI?.api}
                 value={form.api}
                 onChange={(api) => setForm((prev) => ({ ...prev, api }))}
               />
               <ModelAdvancedFields
-                maxTokens={form.maxTokens}
+                maxTokens={outputLimit}
                 contextWindowTokens={form.contextWindowTokens}
                 temperature={form.temperature}
                 onChange={(value) => {
@@ -826,9 +828,7 @@ export function ModelsSettings({
                     ? tx("settings.models.savePresetBeforeParameters", "Save pending preset changes before editing request parameters.")
                     : undefined}
                   onSave={creating ? undefined : onSaveRequestSettings}
-                  fields={(selectedProvider ?? settings.providers.find(
-                    (provider) => provider.name === (resolvedAutomaticAPI?.provider ?? selectedPreset?.resolved_provider),
-                  ))?.advanced_fields ?? []}
+                  fields={effectiveProvider?.advanced_fields ?? []}
                   form={form}
                   onChange={(value) => setForm((prev) => ({ ...prev, ...value }))}
                 />
@@ -998,7 +998,6 @@ export function ModelsSettings({
           </div>
           <div ref={presetDrag.listRef} {...presetDrag.listProps} className="flex flex-col"
             role="list" aria-label={t("settings.models.callOrder")}>
-            {/* Keep card nodes stable while previewing their order. */}
             {presetRows.map(({ key, name, preset }, rowIndex) => {
               const orderIndex = presetDrag.previewKeys.indexOf(key);
               const ordered = orderIndex >= 0;
@@ -1304,7 +1303,7 @@ function ModelAdvancedFields({
   temperature,
   onChange,
 }: {
-  maxTokens: number;
+  maxTokens?: number | "auto";
   contextWindowTokens: number;
   temperature: number;
   onChange: (
@@ -1326,11 +1325,14 @@ function ModelAdvancedFields({
     : t("settings.models.temperatureError", { min: 0, max: 2, defaultValue: "Enter a temperature between {{min}} and {{max}}." });
   return (
     <>
-      <ModelTokenBudgetRow
-        label={tx("settings.models.maxTokens", "Max output tokens")}
-        value={maxTokens}
-        onChange={(value) => onChange({ maxTokens: value })}
-      />
+      {maxTokens !== undefined && (
+        <ModelTokenBudgetRow
+          label={tx("settings.models.maxTokens", "Max output tokens")}
+          value={maxTokens}
+          onAuto={() => onChange({ maxTokens: "auto" })}
+          onChange={(value) => onChange({ maxTokens: value })}
+        />
+      )}
       <SettingsRow title={tx("settings.models.temperature", "Temperature")}>
         <div className="w-full">
           <Input
@@ -1374,16 +1376,17 @@ function ModelAdvancedFields({
   );
 }
 
-function ModelTokenBudgetRow({ label, value, onChange }: {
+function ModelTokenBudgetRow({ label, value, onAuto, onChange }: {
   label: string;
-  value: number;
+  value: number | "auto";
+  onAuto?: () => void;
   onChange: (value: number) => void;
 }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<{ text: string; tokens: number } | null>(null);
   const hintId = useId();
-  const valid = Number.isSafeInteger(value) && value > 0;
-  const hint = valid
+  const valid = value === "auto" || (Number.isSafeInteger(value) && value > 0);
+  const hint = value === "auto" ? undefined : valid
     ? t("settings.models.contextWindowHint", { tokens: value.toLocaleString() })
     : t("settings.models.contextWindowError");
   return (
@@ -1395,9 +1398,15 @@ function ModelTokenBudgetRow({ label, value, onChange }: {
           autoCapitalize="none"
           spellCheck={false}
           required
-          value={draft && Object.is(draft.tokens, value) ? draft.text : formatContextWindowInput(value)}
+          placeholder={onAuto ? "auto" : undefined}
+          value={value === "auto" ? value : draft && Object.is(draft.tokens, value) ? draft.text : formatContextWindowInput(value)}
           onChange={(event) => {
             const text = event.target.value;
+            if (onAuto && text.trim().toLowerCase() === "auto") {
+              setDraft(null);
+              onAuto();
+              return;
+            }
             const tokens = parseContextWindowTokens(text);
             setDraft({ text, tokens });
             onChange(tokens);

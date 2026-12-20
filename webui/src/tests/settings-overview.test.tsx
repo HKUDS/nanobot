@@ -420,7 +420,6 @@ describe("Settings overview and appearance", () => {
     renderSettingsView({ initialSection: "overview", initialSettings: tzPayload });
     expect(screen.getByLabelText(/2026-06-03: 1,500 tokens, 2 requests/)).toBeInTheDocument();
 
-    // Clicking View details from Settings Overview opens the dedicated Usage studio section.
     resetOverviewView();
     const studioMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);

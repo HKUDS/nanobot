@@ -126,7 +126,6 @@ async def test_preparation_allows_status_heartbeat_and_cancellation(
     tasks = [task, pulse]
     try:
         await asyncio.wait_for(entered.wait(), timeout=5)
-        # Measure preparation responsiveness, not command-history disk writes.
         status = await asyncio.wait_for(loop.process_direct(
             "/status", session_key="cli:status", _session_policy=SessionPolicy(persist=False),
         ), 5)
@@ -467,8 +466,6 @@ async def test_local_token_estimation_leaves_loop_available(
     task = asyncio.create_task(loop.process_direct("Hello", session_key="cli:token-work"))
     entry = asyncio.create_task(entered.wait())
     try:
-        # Admission and prompt I/O precede estimation. Its worker gate, not turn
-        # startup, owns the five-second responsiveness deadline.
         done, _ = await asyncio.wait((task, entry), return_when=asyncio.FIRST_COMPLETED)
         if task in done:
             task.result()

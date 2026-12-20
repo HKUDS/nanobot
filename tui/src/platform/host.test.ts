@@ -13,7 +13,6 @@ async function settle(): Promise<void> {
 
 describe("TUI host integration", () => {
   test("configures OpenTUI environment and emits OSC 7501/7577 terminal status and signed resume records", () => {
-    // OpenTUI explicit-width probe defaults and overrides
     const winEnv: Record<string, string | undefined> = {}
     configureOpenTuiEnvironment(winEnv, "win32")
     expect(winEnv.OPENTUI_FORCE_EXPLICIT_WIDTH).toBe("false")
@@ -25,7 +24,6 @@ describe("TUI host integration", () => {
     expect(overridden.OPENTUI_FORCE_EXPLICIT_WIDTH).toBe("true")
     expect(nonWindows.OPENTUI_FORCE_EXPLICIT_WIDTH).toBeUndefined()
 
-    // OSC 7501 status reporting and release
     const statusFrames: string[] = []
     const statusHost = createTuiHost({}, undefined, { isTTY: true, write: (frame) => statusFrames.push(frame) })
     statusHost.reportStatus("working")
@@ -39,7 +37,6 @@ describe("TUI host integration", () => {
       "\x1b]7501;state=clear\x1b\\",
     ])
 
-    // OSC 7577 signed local resume argv and clearing oversized/obsolete records
     const resumeFrames: string[] = []
     const token = "test-pane-token"
     const args = ["agent", "--workspace", "/work/项目 A"]
@@ -61,7 +58,6 @@ describe("TUI host integration", () => {
       expect(raw).toBe(`\x1b]7577;${body}:mac=${mac}\x1b\\`)
     })
 
-    // No session reports without a TTY, pane token, or local launcher selectors
     const fullEnv = { OSC7577_TOKEN: "pane", NANOBOT_TUI_RESUME_ARGS: '["agent"]' }
     for (const [environment, isTTY] of [[fullEnv, false], [{ OSC7577_TOKEN: "pane" }, true],
       [{ NANOBOT_TUI_RESUME_ARGS: '["agent"]' }, true]] as const) {

@@ -93,7 +93,6 @@ describe("Mermaid message fences", () => {
       await waitFor(() => expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument());
       expect(writeText).toHaveBeenCalledWith(code);
 
-      // Load failure renders touch-reachable inline message and Retry button instead of a hover-only tooltip.
       act(() => jobs[0].publish({ kind: "failed", reason: "load" }));
       expect(screen.getByRole("status")).toHaveTextContent("Couldn't load the diagram renderer. Try again.");
       expect(screen.getByRole("button", { name: "Source" })).toHaveAttribute("aria-pressed", "true");
@@ -109,7 +108,6 @@ describe("Mermaid message fences", () => {
     await waitFor(() => expect(jobs).toHaveLength(1));
     act(() => jobs[0].publish({ kind: "ready", image: { url: "blob:diagram", width: 320, height: 180, label: "Flowchart" } }));
 
-    // Re-entering waiting after a previous render keeps reserved height with an accessible loading status.
     act(() => jobs[0].publish({ kind: "waiting" }));
     expect(screen.getByRole("status")).toHaveTextContent("Loading preview");
 
@@ -120,7 +118,6 @@ describe("Mermaid message fences", () => {
     const viewport = within(dialog).getByTestId("image-viewport");
     await waitFor(() => expect(viewport).toHaveFocus());
 
-    // Zoom shortcuts work immediately on the focused viewport and also when focus moves to dialog controls.
     fireEvent.keyDown(viewport, { key: "+" });
     expect(within(dialog).getByRole("button", { name: "Fit image" })).toHaveTextContent("150%");
 

@@ -102,13 +102,11 @@ export function isNativeRuntime(surface?: string | null): boolean {
   return getHostApi() !== null || toRuntimeSurface(surface) === "native";
 }
 
-/** A presentation hint for the local window, not the gateway's authentication policy. */
 export function isManagedDesktopWindow(): boolean {
   if (typeof window === "undefined" || window.top !== window) return false;
   return getHostApi() !== null || window.navigator.userAgent.split(" ").some(token => token.startsWith("nanobot-window/"));
 }
 
-/** WebKit replies to the request. WebView2 owns the result, including failure UI. */
 export function localDocumentOpener() {
   if (typeof window === "undefined" || window.top !== window) return;
   const handler = window.webkit?.messageHandlers?.nanobotDocument;
@@ -157,13 +155,12 @@ function getHostSocketBridge(): HostSocketBridge | null {
   };
 }
 
-// While the ID is outstanding this listener also sees unrelated sockets.
 const MAX_EARLY_EVENTS = 128;
 
 function openNativeSocket(api: HostSocketBridge, url: string, events: GatewayEvents): GatewaySocket {
   let id: string | undefined;
   let closed = false;
-  // The bridge can publish open and ready before openSocket resolves its ID.
+  // The native bridge can emit open and ready before openSocket resolves the socket ID.
   const early: HostSocketEvent[] = [];
   const release = (owned: string) => { void api.closeSocket(owned).catch(() => {}); };
   function receive(event: HostSocketEvent) {
@@ -171,7 +168,6 @@ function openNativeSocket(api: HostSocketBridge, url: string, events: GatewayEve
     if (id === undefined) {
       if (early.length < MAX_EARLY_EVENTS) early.push(event);
       else if (early.length === MAX_EARLY_EVENTS) {
-        // A partial prefix is unsafe to replay. Defer until the listener is installed.
         early.push(event);
         queueMicrotask(fail);
       }

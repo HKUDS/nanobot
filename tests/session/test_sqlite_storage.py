@@ -12,7 +12,6 @@ from nanobot.session.sqlite_store import SessionConflictError
 
 
 def test_sync_store_conflicts_rollback_and_version_tokens(tmp_path, monkeypatch):
-    # Stale administrative save is rejected without overwriting newer state.
     manager = SessionManager(tmp_path / "stale_save")
     session = Session(key="chat:a")
     manager.save(session)
@@ -24,7 +23,6 @@ def test_sync_store_conflicts_rollback_and_version_tokens(tmp_path, monkeypatch)
         manager.save(old)
     assert manager.get_or_create(session.key).messages[-1]["content"] == "new"
 
-    # Failed write transaction rolls back rows across every storage table.
     manager = SessionManager(tmp_path / "tx_rollback")
 
     def write_then_fail() -> None:
@@ -43,7 +41,6 @@ def test_sync_store_conflicts_rollback_and_version_tokens(tmp_path, monkeypatch)
         for table in ("sessions", "messages", "checkpoints", "pending_inputs"):
             assert db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
 
-    # Committed version tracks edits and session replacement without decoding payload blobs.
     manager = SessionManager(tmp_path / "version_token")
     key = "websocket:version"
     assert manager.read_session_version(key) is None
@@ -52,7 +49,6 @@ def test_sync_store_conflicts_rollback_and_version_tokens(tmp_path, monkeypatch)
     manager.save(session)
     first = manager.read_session_version(key)
     assert first == (session.generation, session.revision)
-    # Administrative edits may preserve updated_at, so it is not a version token.
     session.messages[0]["content"] = "edited"
     manager.save(session)
     second = manager.read_session_version(key)
@@ -97,7 +93,6 @@ asyncio.run(main())
 
 
 async def test_turn_lifecycle_metadata_detached_reads_and_checkpoint_isolation(tmp_path):
-    # Metadata updates preserve a running turn and clear pending_user_turn on finish.
     state = SessionManager(tmp_path / "metadata_turn").state
     try:
         draft = await state.get("chat:a")
@@ -114,7 +109,6 @@ async def test_turn_lifecycle_metadata_detached_reads_and_checkpoint_isolation(t
     finally:
         await state.aclose()
 
-    # Reset rejects late turn finish and checkpoint writes.
     state = SessionManager(tmp_path / "reset_late").state
     try:
         draft = await state.get("chat:a")
@@ -130,7 +124,6 @@ async def test_turn_lifecycle_metadata_detached_reads_and_checkpoint_isolation(t
     finally:
         await state.aclose()
 
-    # Detached reads do not publish local mutations back to stored state.
     state = SessionManager(tmp_path / "detached").state
     try:
         await state.import_messages("chat:a", [{"role": "user", "content": "hello"}])
@@ -143,7 +136,6 @@ async def test_turn_lifecycle_metadata_detached_reads_and_checkpoint_isolation(t
     finally:
         await state.aclose()
 
-    # Checkpointing does not rewrite existing message rows.
     manager = SessionManager(tmp_path / "checkpoint_no_rewrite")
     state = manager.state
     try:
@@ -172,7 +164,6 @@ async def test_concurrency_locks_owner_isolation_and_worker_offload(tmp_path, mo
     import nanobot.session.state as owner
     from nanobot.session.state import SessionState
 
-    # Database write lock does not block the asyncio event loop.
     manager = SessionManager(tmp_path / "lock_nonblocking")
     state = manager.state
     await state.get("chat:a")
@@ -200,7 +191,6 @@ async def test_concurrency_locks_owner_isolation_and_worker_offload(tmp_path, mo
         thread.join()
         await state.aclose()
 
-    # Existing session reads do not wait for another session's write lock.
     manager = SessionManager(tmp_path / "read_no_wait")
     state = manager.state
     await state.get("chat:write")
@@ -231,7 +221,6 @@ async def test_concurrency_locks_owner_isolation_and_worker_offload(tmp_path, mo
         thread.join()
         await state.aclose()
 
-    # Closing one owner preserves another owner's connections.
     manager = SessionManager(tmp_path / "multi_owner")
     first = SessionState(manager._store)
     second = SessionState(manager._store)
@@ -245,7 +234,6 @@ async def test_concurrency_locks_owner_isolation_and_worker_offload(tmp_path, mo
         await first.aclose()
         await second.aclose()
 
-    # Synchronous mutations are rejected once the async owner binds.
     manager = SessionManager(tmp_path / "sync_rejected")
     state = manager.state
     try:
@@ -257,7 +245,6 @@ async def test_concurrency_locks_owner_isolation_and_worker_offload(tmp_path, mo
     finally:
         await state.aclose()
 
-    # Large draft copy and publication execute on the owner worker thread, not the event loop.
     state = SessionManager(tmp_path / "worker_copy").state
     try:
         draft = await state.get("chat:copy")
@@ -284,7 +271,6 @@ async def test_concurrency_locks_owner_isolation_and_worker_offload(tmp_path, mo
 
 
 async def test_cancellation_settles_accepted_write_and_read_delete_serialization(tmp_path, monkeypatch):
-    # Cancelling an accepted write settles it cleanly and aclose rejects subsequent operations.
     manager = SessionManager(tmp_path / "cancel_settle")
     state = manager.state
     ready, release = threading.Event(), threading.Event()
@@ -310,7 +296,6 @@ async def test_cancellation_settles_accepted_write_and_read_delete_serialization
     with pytest.raises(RuntimeError, match="closed"):
         await state.get("chat:a")
 
-    # Concurrent read and delete serialize without leaving a cache ghost.
     manager = SessionManager(tmp_path / "read_delete_serial")
     state = manager.state
     try:
@@ -345,7 +330,6 @@ async def test_cancellation_settles_accepted_write_and_read_delete_serialization
 
 
 async def test_generation_guards_deletion_and_transient_discard(tmp_path):
-    # Late metadata mutation and summary commit cannot resurrect a deleted session.
     state = SessionManager(tmp_path / "late_meta_summary").state
     try:
         draft = await state.get("chat:deleted")
@@ -361,7 +345,6 @@ async def test_generation_guards_deletion_and_transient_discard(tmp_path):
     finally:
         await state.aclose()
 
-    # Update commands on missing keys fail without creating sessions.
     manager = SessionManager(tmp_path / "missing_cmds")
     state = manager.state
     try:
@@ -375,7 +358,6 @@ async def test_generation_guards_deletion_and_transient_discard(tmp_path):
     finally:
         await state.aclose()
 
-    # Delete rejects late delivery and metadata updates targeting the deleted generation.
     manager = SessionManager(tmp_path / "delete_late")
     state = manager.state
     try:
@@ -393,7 +375,6 @@ async def test_generation_guards_deletion_and_transient_discard(tmp_path):
     finally:
         await state.aclose()
 
-    # Old generation cannot deliver into a recreated session under the same key.
     manager = SessionManager(tmp_path / "recreated_key")
     state = manager.state
     try:
@@ -410,7 +391,6 @@ async def test_generation_guards_deletion_and_transient_discard(tmp_path):
     finally:
         await state.aclose()
 
-    # Discarded transient session rejects late delivery and never becomes durable.
     manager = SessionManager(tmp_path / "discarded_transient")
     state = manager.state
     try:
@@ -424,7 +404,6 @@ async def test_generation_guards_deletion_and_transient_discard(tmp_path):
     finally:
         await state.aclose()
 
-    # Delivery requires an explicit non-empty generation token.
     state = SessionManager(tmp_path / "nonempty_gen").state
     try:
         session = await state.get("chat:a")
@@ -441,7 +420,6 @@ async def test_generation_guards_deletion_and_transient_discard(tmp_path):
 
 
 async def test_archive_lifecycle_and_atomic_batch_rollback(tmp_path):
-    # Archive state survives reopen for persisted sessions only and resists re-import resurrection.
     reopen_dir = tmp_path / "archive_reopen"
     manager = SessionManager(reopen_dir)
     state = manager.state
@@ -469,14 +447,12 @@ async def test_archive_lifecycle_and_atomic_batch_rollback(tmp_path):
         assert await reopened.archived_keys() == ["websocket:active", "websocket:empty"]
         assert (await reopened.read("websocket:active")).messages == []
         await reopened.set_archived(["websocket:active"], False)
-        # A repeated legacy import must not revive a restored session.
         assert await reopened.import_archives(["websocket:active"]) == ["websocket:empty"]
         assert await reopened.delete("websocket:empty") is True
         assert await reopened.archived_keys() == []
     finally:
         await reopened.aclose()
 
-    # Archive batch rolls back completely on database failure.
     manager = SessionManager(tmp_path / "archive_rollback")
     state = manager.state
     try:

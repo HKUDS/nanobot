@@ -16,6 +16,7 @@ test("standalone toggle morphs, handles reduced motion, and preserves settings s
         localStorage.setItem("nanobot.locale", "en");
         if (!localStorage.getItem("nanobot-webui.theme")) localStorage.setItem("nanobot-webui.theme", "light");
       });
+      await page.clock.install();
       await page.goto("/browser/fixture.html?case=theme-toggle&standalone");
       const toggle = page.getByRole("button", { name: themeActionName });
       const icon = toggle.locator("svg");
@@ -23,6 +24,8 @@ test("standalone toggle morphs, handles reduced motion, and preserves settings s
       expect(await icon.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
       const initialBox = await toggle.boundingBox();
 
+      // Keep the second click inside the guard even if the runner stalls between actions.
+      await page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000));
       const intermediate = await icon.evaluate(async node => {
         const changed = new Promise<void>(resolve => {
           const observer = new MutationObserver(() => {
@@ -34,7 +37,6 @@ test("standalone toggle morphs, handles reduced motion, and preserves settings s
         });
         node.closest<HTMLButtonElement>("button")!.click();
         await changed;
-        // Sample in the commit microtask, before a protocol round-trip can outlive the morph.
         const transitions = node.getAnimations({ subtree: true });
         for (const transition of transitions) {
           transition.pause();
@@ -60,12 +62,14 @@ test("standalone toggle morphs, handles reduced motion, and preserves settings s
       expect(intermediate.sunTransform).not.toBe("none");
       expect(await toggle.boundingBox()).toEqual(initialBox);
 
+      await page.clock.runFor(100);
       const toggleBox = (await toggle.boundingBox())!;
       await page.mouse.click(toggleBox.x + toggleBox.width / 2, toggleBox.y + toggleBox.height / 2);
       await expect(icon).toHaveAttribute("data-theme", "dark");
       const input = page.getByRole("textbox");
       await input.fill("Typing stays available during the theme change");
       await expect(input).toHaveValue("Typing stays available during the theme change");
+      await page.clock.resume();
       await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
       await expect(icon).toHaveAttribute("data-theme", "dark");
       await toggle.focus();
@@ -103,7 +107,6 @@ test("standalone toggle morphs, handles reduced motion, and preserves settings s
         const observer = new MutationObserver(() => {
           if (document.documentElement.classList.contains("dark")) return;
           observer.disconnect();
-          // Capture at the class commit, before a protocol round-trip can outlive the fade.
           const transitions = node.getAnimations().filter(animation => animation instanceof CSSTransition
             && animation.transitionProperty === "background-color");
           sample.transitions = transitions.length;
@@ -161,7 +164,6 @@ test("standalone toggle morphs, handles reduced motion, and preserves settings s
       await page.emulateMedia({ reducedMotion: "reduce" });
       await expect(highlight).toHaveCSS("transition-property", "none");
       const lightPaint = await highlight.evaluate(node => getComputedStyle(node).backgroundColor);
-      // Sample the transition at the class change, not after the click's protocol round trip.
       const sample = await highlight.evaluateHandle(node => {
         const paint = { property: "", duration: "" };
         const observer = new MutationObserver(() => {
@@ -213,7 +215,6 @@ test("reduced motion fades shared-composer chat surfaces together across widths 
         await page.goto("/browser/fixture.html?case=theme-toggle&split");
         const input = page.getByRole("textbox");
         await input.fill("Keep this draft while changing theme");
-        // On narrow screens the draft can wrap when Open Sans replaces the fallback font.
         await page.evaluate(() => document.fonts.ready);
         const inputBox = await input.boundingBox();
         await expect(page.locator("[data-user-text-bubble]").first()).toBeInViewport();
@@ -234,7 +235,6 @@ test("reduced motion fades shared-composer chat surfaces together across widths 
           } = { paint: [], footer: "", topBar: "", gradient: undefined };
           const observer = new MutationObserver(() => {
             observer.disconnect();
-            // Capture at the class commit, before a protocol round-trip can outlive the fade.
             const transitions = document.getAnimations().filter(animation => animation instanceof CSSTransition);
             for (const transition of transitions) {
               transition.pause();
@@ -297,7 +297,6 @@ test("crossfades the whole palette without a blank stage across widths and initi
             const transition = start(...args);
             document.startViewTransition = start;
             sample.ready = transition.ready.then(() => {
-              // Capture in the renderer before a protocol round-trip can outlive the fade.
               const fades = document.getAnimations().filter(animation => animation instanceof CSSAnimation
                 && animation.animationName.startsWith("theme-crossfade-"));
               for (const fade of fades) {
@@ -315,7 +314,6 @@ test("crossfades the whole palette without a blank stage across widths and initi
         await page.keyboard.press("Space");
         expect(await capture.evaluate(sample => sample.ready)).toBeNull();
         await capture.dispose();
-        // Keep the observer later than the 200ms lifetime to guard the original race.
         await page.waitForTimeout(350);
         await expect.poll(() => page.evaluate(() => document.getAnimations().filter(animation => animation instanceof CSSAnimation
           && animation.animationName.startsWith("theme-crossfade-")).length)).toBe(2);
@@ -348,8 +346,6 @@ test("crossfades the whole palette without a blank stage across widths and initi
         expect(middle.mask).toBe("none");
         expect(middle.clip).toBe("none");
         expect(middle.artworkDuration).toBe("0s");
-        // The new snapshot owns the palette; the button must not start a second
-        // color fade underneath it or lose its normal hover feedback afterwards.
         await expect(attach).toHaveCSS("transition-duration", "0s");
         await expect(page.getByTestId("topbar-global-menu")).toBeFocused();
         expect(await input.boundingBox()).toEqual(box);
@@ -358,8 +354,7 @@ test("crossfades the whole palette without a blank stage across widths and initi
           await page.keyboard.press("Tab");
         }
         await expect(input).toBeFocused();
-        // WebKit can restore the caret at the start on keyboard focus. This
-        // interaction appends to the draft, rather than relying on a focus default.
+        // WebKit can restore the caret at the start on keyboard focus.
         await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End");
         await page.keyboard.type(" — typed during the crossfade");
         await expect(input).toHaveValue("Crossfade keeps the draft and layout — typed during the crossfade");
@@ -398,7 +393,6 @@ test("fallback fade without View Transitions and skipped transitions still apply
         const observer = new MutationObserver(() => {
           if (!document.documentElement.classList.contains("dark")) return;
           observer.disconnect();
-          // Capture at the class commit, before a protocol round-trip can outlive the fade.
           const paint = node.getAnimations().filter(animation => animation instanceof CSSTransition
             && animation.transitionProperty === "background-color");
           sample.transitions = paint.length;

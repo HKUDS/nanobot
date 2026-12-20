@@ -95,7 +95,6 @@ export class UsagePanel {
   }
 
   resize(terminalWidth: number, terminalHeight: number): void {
-    // The shell has one column of padding on each side; the panel adds four.
     this.width = Math.max(1, Math.min(72, terminalWidth - 2) - 4)
     this.height = terminalHeight
     this.render()
@@ -156,7 +155,6 @@ export class UsagePanel {
         const bars = rounds.map((round, index) => {
           const input = inputs[index] ?? 0
           const units = Math.max(1, Math.round(input / max * chartHeight * 8))
-          // Quantize both boundaries from token counts, not the rounded bar height.
           const cachedUnits = known(round.cached_tokens)
             ? Math.min(units, Math.round(Math.min(input, round.cached_tokens) / max * chartHeight * 8))
             : null
@@ -172,8 +170,7 @@ export class UsagePanel {
               cell.bg = parseColor(theme.accent)
               chunks.push(cell)
             } else {
-              // A partial top can contain three regions, but a cell has only two
-              // colors. Preserve the empty space and use the larger filled segment.
+              // A partial cell can contain cached, uncached and empty regions but has only two colors.
               const color = cachedFill === null ? theme.muted
                 : cachedFill > 0 && cachedFill * 2 >= fill ? theme.cached : theme.accent
               chunks.push(chunk((blocks[fill] ?? " ").repeat(barWidth), color))
@@ -205,7 +202,6 @@ export class UsagePanel {
         }
       }
     }
-    // Keep the final newline from reserving an empty row in the retained layout.
     const last = chunks.at(-1)
     if (last) last.text = last.text.replace(/\n$/u, "")
     this.body.content = new StyledText(chunks)

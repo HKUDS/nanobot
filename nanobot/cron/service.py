@@ -35,7 +35,7 @@ from nanobot.utils.run_records import (
 
 
 class CronJobSkippedError(Exception):
-    """Raised by cron callbacks when a job was intentionally skipped."""
+    pass
 
 
 class _UnreadableStoreError(RuntimeError):
@@ -60,7 +60,6 @@ def _compute_next_run(schedule: CronSchedule, now_ms: int) -> int | None:
             from zoneinfo import ZoneInfo
 
             from croniter import croniter
-            # Use caller-provided reference time for deterministic scheduling
             base_time = now_ms / 1000
             tz = ZoneInfo(schedule.tz) if schedule.tz else datetime.now().astimezone().tzinfo
             base_dt = datetime.fromtimestamp(base_time, tz=tz)
@@ -74,14 +73,6 @@ def _compute_next_run(schedule: CronSchedule, now_ms: int) -> int | None:
 
 
 def _resume_next_run(schedule: CronSchedule, persisted_ms: int | None, now_ms: int) -> int | None:
-    """Return the next run for a reloaded job, keeping a pending interval run.
-
-    ``every`` schedules are relative to the previous run, so recomputing them
-    from ``now`` on every startup postpones the job by a full interval each
-    time the gateway restarts. A persisted next run is kept while it is still
-    in the future and no more than one interval away; anything else falls back
-    to :func:`_compute_next_run`.
-    """
     if (
         schedule.kind == "every"
         and schedule.every_ms
@@ -155,13 +146,6 @@ def _persistable_origin_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
 
 
 def _normalize_agent_turn_job(job: CronJob) -> bool:
-    """Make routing metadata persistable and migrate legacy user cron payloads.
-
-    Pre-bound user cron jobs stored their delivery target in ``channel``/``to``.
-    Normal user-created legacy jobs always have those fields; if they are
-    missing, keep the record for inspection but disable it instead of preserving
-    a runtime legacy execution path.
-    """
     payload = job.payload
     origin_metadata = _persistable_origin_metadata(payload.origin_metadata)
     changed = origin_metadata != payload.origin_metadata
@@ -190,8 +174,6 @@ def _normalize_agent_turn_job(job: CronJob) -> bool:
 
 
 class CronService:
-    """Service for managing and executing scheduled jobs."""
-
     _MAX_RUN_HISTORY = 20
     _DEFAULT_MAX_CONCURRENT_CHECKS = 8
     _SAVE_COALESCE_SECONDS = 0.5
@@ -275,7 +257,6 @@ class CronService:
         return changed
 
     def _load_jobs(self) -> CronStore:
-        """A missing store starts empty; an unreadable store needs manual recovery."""
         store = CronStore()
         if self.store_path.exists():
             try:
@@ -293,7 +274,6 @@ class CronService:
                     _normalize_agent_turn_job(job)
                     store.jobs.append(job)
             except OSError as read_error:
-                # A sharing violation during replacement is not evidence of corrupt data.
                 raise _UnreadableStoreError(
                     f"Could not read cron store at {self.store_path}: {read_error}"
                 ) from read_error
@@ -354,16 +334,11 @@ class CronService:
                         continue
             store.jobs = list(jobs_map.values())
             if self._should_persist_store() and changed:
-                # Keep accepted actions recoverable until the merged snapshot is durable.
                 self._save_store()
                 self._action_path.write_text("", encoding="utf-8")
         return
 
     def _load_store(self, *, reload_during_execution: bool = False) -> CronStore:
-        """Reload external edits between executions without replacing a live or unsaved snapshot."""
-        # Never replace state that a previous save failed to persist.  Reloading
-        # the older on-disk snapshot here could make an already executed job due
-        # again and repeat its side effect.
         if self._store_dirty and self._store:
             return self._store
         if self._active_executions > 0 and self._store and not reload_during_execution:
@@ -388,8 +363,6 @@ class CronService:
         if not self._store:
             return
 
-        # Set this before serialization/write so every exceptional exit keeps
-        # the in-memory snapshot authoritative until a later save succeeds.
         self._revision += 1
         self._write_serialized(self._serialize_store(self._store), generation=self._revision)
         self._flush_now_event.set()
@@ -411,14 +384,12 @@ class CronService:
                 except asyncio.TimeoutError:
                     pass
             if self._store_dirty:
-                # Freeze the latest snapshot on the loop. Later edits belong to the next batch.
                 await shield_and_drain(asyncio.to_thread(
                     self._write_serialized, self._serialize_store(self._store), generation=self._revision,
                 ))
 
     def _write_serialized(self, content: str, *, generation: int | None = None) -> bool:
         with self._io_lock:
-            # A synchronous edit may have overtaken a queued background write.
             if generation is not None and generation <= self._written:
                 return False
             self.store_path.parent.mkdir(parents=True, exist_ok=True)
@@ -442,15 +413,12 @@ class CronService:
 
     @staticmethod
     def _atomic_write(path: Path, content: str) -> None:
-        """Durably replace the job store without exposing a partial write."""
         atomic_write_text(path, content)
 
     def write_run_record(self, run_id: str, record: dict[str, Any]) -> None:
-        """Write an internal audit record for one cron execution."""
         write_automation_run_record(self._run_records_dir, run_id, record)
 
     async def start(self) -> None:
-        """Start the cron service."""
         self._running = True
         try:
             self._load_store()
@@ -463,7 +431,6 @@ class CronService:
         logger.info("Cron service started with {} jobs", len(self._store.jobs if self._store else []))
 
     def stop(self) -> None:
-        """Stop the cron service and persist completed checks."""
         self._stop_tasks()
         if self._store_dirty:
             self._save_store()
@@ -478,7 +445,6 @@ class CronService:
             task.cancel()
 
     async def aclose(self) -> None:
-        """Stop scheduler-owned tasks before the agent closes its session store."""
         tasks = list(self._checks.values())
         if self._timer_task is not None:
             tasks.append(self._timer_task)
@@ -491,11 +457,9 @@ class CronService:
             await self._save_store_async(coalesce=False)
 
     def suspend_system_job(self, job_id: str) -> None:
-        """Keep a retired system job on disk but inert for this gateway instance."""
         self._suspended_system_jobs.add(job_id)
 
     def is_running(self, job_id: str) -> bool:
-        """Include reserved timer runs and manual runs, without persisting transient state."""
         return job_id in self._checks or job_id in self._inline_jobs
 
     def _can_run(self, job: CronJob) -> bool:
@@ -526,8 +490,6 @@ class CronService:
         return min(times) if times else None
 
     def _arm_timer(self) -> None:
-        # Only system callbacks still belong to the tick. A store edit must
-        # not cancel one while it is executing.
         if self._serial_executions:
             return
         if self._timer_task and self._timer_task is not asyncio.current_task():
@@ -551,14 +513,11 @@ class CronService:
         self._timer_task = asyncio.create_task(tick())
 
     async def _on_timer(self) -> None:
-        # Do not spin on an overdue timestamp or consume jobs while paused.
-        # stop() cancels this waiter; an aborted maintenance wakes it normally.
         await self.admission.wait_until_open()
         with self.admission.activity():
             await self._run_timer()
 
     def run_now(self, job_id: str) -> bool:
-        """Reserve a scheduler-owned run before acknowledging a run-now request."""
         self.admission.check()
         job = self.get_job(job_id)
         if job is None or not is_bound_cron_job(job) or not self._can_run(job):
@@ -572,7 +531,6 @@ class CronService:
         async def run() -> None:
             try:
                 async with self._check_slots:
-                    # An edit can land between admission and acquiring a run slot.
                     if self.get_job(job.id) is not job or not job.enabled:
                         return
                     if not immediate and (not job.state.next_run_at_ms or job.state.next_run_at_ms > _now_ms()):
@@ -604,10 +562,7 @@ class CronService:
         reload_store = self._active_executions == 0
         self._serial_executions += 1
         try:
-            # A prior tick may have completed external side effects but failed
-            # to persist their advanced schedule.  Persist that exact snapshot
-            # before reloading or executing anything else; otherwise the older
-            # disk state can replay the same job.
+            # A tick can deliver messages before the schedule save fails. Reloading would replay it.
             if self._store_dirty:
                 await self._save_store_async(coalesce=False)
                 return
@@ -625,7 +580,6 @@ class CronService:
                     due_jobs.append(job)
 
             for candidate in due_jobs:
-                # Earlier callbacks may delete, disable, or reschedule later jobs.
                 job = self.get_job(candidate.id)
                 if (
                     job is None
@@ -650,8 +604,6 @@ class CronService:
             )
         finally:
             self._serial_executions -= 1
-            # Always re-arm the timer, even on unexpected failures, so a
-            # single bad tick cannot silently stop all future jobs.
             self._arm_timer()
 
     async def _execute_job(self, job: CronJob) -> None:
@@ -702,7 +654,6 @@ class CronService:
         ))
         job.state.run_history = job.state.run_history[-self._MAX_RUN_HISTORY:]
 
-        # Completion belongs to the schedule that started this run.
         if job.schedule is not schedule:
             return
 
@@ -730,12 +681,6 @@ class CronService:
     def change_binding(
         self, job_id: str, *, revision: str, binding: CronBinding, message: str,
     ) -> CronJob:
-        """Commit a reviewed move before it becomes visible to the scheduler.
-
-        This is a live-owner operation. Reject while the scheduler owns any
-        execution snapshot, including a turn waiting in a session inbox.
-        No await separates validation, persistence, and publication.
-        """
         if not self._running or self._active_executions or self._store_dirty:
             raise CronBindingError("busy", "automation scheduler is busy; try again when tasks finish")
         with self._lock:
@@ -762,8 +707,7 @@ class CronService:
             try:
                 self._write_store(candidate)
             except OSError as write_error:
-                # Directory fsync can fail after replace. Reconcile that exact
-                # commit instead of claiming that the old binding survived.
+                # Directory fsync may fail after the new binding has already replaced the old one.
                 try:
                     saved = self._load_jobs()
                 except _UnreadableStoreError as load_error:
@@ -776,19 +720,15 @@ class CronService:
             return moved
 
     def has_completed_import(self, key: str) -> bool:
-        """The store receipt outlives edits and deletion of the imported job."""
         with self._lock:
             return key in self._load_store().completed_imports
 
     def import_job_once(
         self, key: str, job: CronJob | None, *, replace_system_job_id: str,
     ) -> bool:
-        """Retire a system job and commit its optional replacement and receipt together."""
         if self._running or self._active_executions or self._store_dirty:
             raise RuntimeError("cron imports must finish before the scheduler starts")
         with self._lock:
-            # Reload under the action lock: offline CLI edits can arrive while
-            # the importer is preparing its destination session.
             store = self._load_store()
             if key in store.completed_imports:
                 return False
@@ -821,7 +761,6 @@ class CronService:
             return True
 
     def list_jobs(self, include_disabled: bool = False) -> list[CronJob]:
-        """List all jobs."""
         store = self._load_store()
         jobs = store.jobs if include_disabled else [j for j in store.jobs if j.enabled]
         return sorted(jobs, key=lambda j: j.state.next_run_at_ms or float('inf'))
@@ -832,7 +771,6 @@ class CronService:
         *,
         include_disabled: bool = True,
     ) -> list[CronJob]:
-        """Return user-created bound cron jobs owned by *session_key*."""
         return [
             job
             for job in self.list_jobs(include_disabled=include_disabled)
@@ -855,7 +793,6 @@ class CronService:
         origin_chat_id: str | None = None,
         origin_metadata: dict[str, Any] | None = None,
     ) -> CronJob:
-        """Add a new job."""
         _validate_schedule_for_add(schedule)
         now = _now_ms()
 
@@ -895,7 +832,6 @@ class CronService:
         return job
 
     def register_system_job(self, job: CronJob) -> CronJob:
-        """Register an internal system job (idempotent on restart)."""
         store = self._load_store()
         now = _now_ms()
         existing = next((j for j in store.jobs if j.id == job.id), None)
@@ -915,7 +851,6 @@ class CronService:
         return job
 
     def remove_system_job(self, job_id: str) -> bool:
-        """Remove a protected system job during startup reconciliation."""
         store = self._load_store()
         before = len(store.jobs)
         store.jobs = [j for j in store.jobs if j.id != job_id]
@@ -927,7 +862,6 @@ class CronService:
         return removed
 
     def remove_job(self, job_id: str) -> Literal["removed", "protected", "not_found"]:
-        """Remove a job by ID, unless it is a protected system job."""
         store = self._load_store()
         job = next((j for j in store.jobs if j.id == job_id), None)
         if job is None:
@@ -952,7 +886,6 @@ class CronService:
         return "not_found"
 
     def enable_job(self, job_id: str, enabled: bool = True) -> CronJob | None:
-        """Enable or disable a job."""
         store = self._load_store()
         for job in store.jobs:
             if job.id == job_id:
@@ -983,12 +916,6 @@ class CronService:
         to: str | None | EllipsisType = ...,
         delete_after_run: bool | None = None,
     ) -> CronJob | Literal["not_found", "protected"]:
-        """Update mutable fields of an existing job. System jobs cannot be updated.
-
-        For ``channel`` and ``to``, pass an explicit value (including ``None``)
-        to update; omit (sentinel ``...``) to leave unchanged.
-        Preserve the next occurrence unless the schedule actually changes.
-        """
         store = self._load_store()
         job = next((j for j in store.jobs if j.id == job_id), None)
         if job is None:
@@ -1032,12 +959,10 @@ class CronService:
         return job
 
     def get_job(self, job_id: str) -> CronJob | None:
-        """Get a job by ID."""
         store = self._load_store()
         return next((j for j in store.jobs if j.id == job_id), None)
 
     def status(self) -> dict[str, object]:
-        """Get service status."""
         store = self._load_store()
         return {
             "enabled": self._running,

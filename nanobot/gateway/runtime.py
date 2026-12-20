@@ -39,8 +39,6 @@ from nanobot.utils.network_address import local_connect_host
 
 @dataclass(frozen=True)
 class GatewayStartOptions(ProcessStartOptions):
-    """Gateway launch options, including the explicit instance root."""
-
     home: str | None = None
     auto_gateway_port: bool = False
     webui_port: int | None = None
@@ -51,8 +49,6 @@ GatewayLifetime = Literal["explicit", "on_demand"]
 
 @dataclass(frozen=True)
 class GatewayHealthIdentity:
-    """Opaque local instance/run identity; never configuration paths or credentials."""
-
     instance_id: str
     run_id: str
     version: str
@@ -100,8 +96,6 @@ def _default_config_path() -> Path:
 
 @dataclass(frozen=True)
 class GatewayStatus(ProcessStatus):
-    """Observable lifecycle state for one shared local gateway."""
-
     launch_mode: GatewayLaunchMode = "unknown"
     lifetime: GatewayLifetime = "explicit"
     clients: int = 0
@@ -125,30 +119,23 @@ class GatewayWebUI:
 
 @dataclass(frozen=True)
 class GatewayLeaseSnapshot:
-    """Live local clients and the gateway lifetime they imply."""
-
     auto_stop: bool
     clients: int
 
 
 @dataclass(frozen=True)
 class RuntimeResult(ProcessResult):
-    """Result of a gateway lifecycle operation."""
-
     status: GatewayStatus
     promoted: bool = False
 
 
 class GatewayAlreadyRunningError(RuntimeError):
-    """Raised when a foreground gateway tries to replace a live instance."""
-
     def __init__(self, status: GatewayStatus) -> None:
         super().__init__("gateway_already_running")
         self.status = status
 
 
 def build_gateway_command(python_executable: str, options: GatewayStartOptions) -> list[str]:
-    """Build a foreground gateway command for process supervisors."""
     command = [
         python_executable,
         "-m",
@@ -172,8 +159,6 @@ def build_gateway_command(python_executable: str, options: GatewayStartOptions) 
 
 @dataclass(frozen=True)
 class GatewayRuntimePaths(ProcessRuntimePaths):
-    """Filesystem layout for one gateway runtime instance."""
-
     @classmethod
     def for_instance(
         cls,
@@ -198,8 +183,6 @@ class GatewayRuntimePaths(ProcessRuntimePaths):
 
 @dataclass(frozen=True)
 class GatewayInstance:
-    """One stable local gateway identity and its child-process selectors."""
-
     config_path: Path
     workspace: str | None
     paths: GatewayRuntimePaths
@@ -216,8 +199,6 @@ class GatewayInstance:
         resolved_workspace = (
             str(Path(workspace).expanduser().resolve(strict=False)) if workspace else None
         )
-        # The released default instance used gateway.json. Keep that identity stable
-        # across upgrades while still namespacing explicit configs and workspaces.
         config_selector = (
             None if resolved_config == _default_config_path() else str(resolved_config)
         )
@@ -249,8 +230,6 @@ class GatewayInstance:
 
 
 class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
-    """Manage a background ``nanobot gateway`` process."""
-
     service_name = "gateway"
 
     def __init__(
@@ -292,7 +271,6 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
         return None
 
     def start_background(self, options: GatewayStartOptions) -> RuntimeResult:
-        """Start the gateway detached from the current terminal."""
         lease = GatewayClientLease(self, kind="gateway-background")
         while True:
             lease.wait_for_shutdown()
@@ -306,7 +284,6 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
                 return RuntimeResult(result.ok, result.message, result.status, promoted)
 
     def start_on_demand(self, options: GatewayStartOptions) -> RuntimeResult:
-        """Atomically reuse a gateway or start one owned by local client leases."""
         lease = GatewayClientLease(self, kind="gateway-start")
         while True:
             lease.wait_for_shutdown()
@@ -331,7 +308,6 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
         return RuntimeResult(True, result.message, self.status())
 
     def stop(self, *, timeout_s: int = 20) -> RuntimeResult:
-        """Stop the gateway recorded by this runtime."""
         with self._transition_lock():
             result = self._stop(timeout_s=timeout_s)
             with self._lifecycle_lock():
@@ -343,7 +319,6 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
             return self._result(result)
 
     def status(self, *, reason: str | None = None) -> GatewayStatus:
-        """Return process, launch, and client lifetime state in one snapshot."""
         process = super().status(reason=reason)
         state = self._read_state() if process.running else None
         raw_mode = state.get("launch_mode") if state else None
@@ -394,7 +369,6 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
         webui: tuple[str, int, GatewayHealthIdentity] | None = None,
         webui_endpoint: tuple[str, int] | None = None,
     ) -> None:
-        """Publish the health address and its associated browser endpoint in one owner claim."""
         with self._lifecycle_lock():
             state = self._read_state()
             if not state or not self._record_matches_process(state, os.getpid()):
@@ -425,11 +399,6 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
             self._sleep(0.1)
 
     def verify_ready(self, expected: GatewayHealthIdentity, *, maintenance: bool | None = None) -> bool:
-        """Bind health to one live local process, not merely a responding port.
-
-        This is local lifecycle evidence, not remote authentication. Missing
-        identity metadata on an older host cannot confirm an update restart.
-        """
         state = self._read_state()
         return state is not None and self._verify_snapshot(state, expected, maintenance=maintenance)
 
@@ -442,13 +411,11 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
             return False
         if not _gateway_health_ready(host, port, expected=expected, maintenance=maintenance):
             return False
-        # The process may have exited or been replaced while the HTTP probe ran.
         return (self._read_state() == state and self._is_pid_running(pid)
                 and self._record_matches_process(state, pid))
 
     @contextmanager
     def foreground_instance(self, options: GatewayStartOptions) -> Generator[None]:
-        """Publish this process and own its stop signal across asyncio.run()."""
         shutdown_signal = None
         if self.platform_name == "Windows" and os.name == "nt":
             identity = self.process_identity(os.getpid())
@@ -468,7 +435,6 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
                 shutdown_signal.close()
 
     async def wait_for_shutdown_request(self, shutdown_event: asyncio.Event) -> None:
-        """Bridge the local Windows signal to the application's existing shutdown."""
         signal = self._shutdown_signal
         if signal is None:
             return
@@ -478,8 +444,7 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
             logger.info("Gateway shutdown requested by local CLI")
             shutdown_event.set()
         finally:
-            # Cancelling to_thread alone leaves its native wait alive. Wake it
-            # before asyncio.run drains the executor and the owner closes the handle.
+            # Cancelling to_thread leaves the native wait alive and blocks executor shutdown.
             signal.signal()
             await waiter
 
@@ -572,7 +537,6 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
             )._finish_shutdown_locked()
 
     def restart(self, options: GatewayStartOptions, *, timeout_s: int = 20) -> RuntimeResult:
-        """Restart an existing gateway without creating a new persistent instance."""
         with self._transition_lock():
             with self._lifecycle_lock():
                 status = self.status()
@@ -599,8 +563,6 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
 
 
 class GatewayClientLease:
-    """Reference-count an on-demand gateway shared by local interactive clients."""
-
     def __init__(
         self,
         runtime: GatewayRuntime,
@@ -623,7 +585,6 @@ class GatewayClientLease:
         self._acquired = False
 
     def acquire(self) -> None:
-        """Register this client before it starts or attaches to the gateway."""
         while True:
             self.wait_for_shutdown()
             with self.transition_lock, self.lifecycle_lock, self.lock:
@@ -634,7 +595,6 @@ class GatewayClientLease:
                 return
 
     def ensure_on_demand_gateway(self, options: GatewayStartOptions) -> RuntimeResult:
-        """Atomically reuse a gateway or start one owned by local client leases."""
         if not self._acquired:
             raise RuntimeError("gateway client lease must be acquired before startup")
         return self.runtime.start_on_demand(options)
@@ -646,7 +606,6 @@ class GatewayClientLease:
             self._write_state(state)
 
     def mark_persistent(self) -> bool:
-        """Keep an explicitly backgrounded gateway alive; return whether it was promoted."""
         while True:
             self.wait_for_shutdown()
             with self.transition_lock, self.lifecycle_lock:
@@ -665,7 +624,6 @@ class GatewayClientLease:
             return promoted
 
     def clear(self) -> None:
-        """Forget leases after an explicit gateway stop."""
         with self.transition_lock, self.lifecycle_lock:
             self._clear_locked()
 
@@ -674,7 +632,6 @@ class GatewayClientLease:
             self.state_path.unlink(missing_ok=True)
 
     def snapshot(self) -> GatewayLeaseSnapshot:
-        """Return current lifetime state without persisting client cleanup."""
         with self.lock:
             state = self._live_state()
             return GatewayLeaseSnapshot(
@@ -683,9 +640,7 @@ class GatewayClientLease:
             )
 
     def begin_orphan_shutdown(self) -> bool:
-        """Commit shutdown only while an on-demand gateway still has no clients."""
-        # Explicit stop holds this lock while waiting for us to exit. Never
-        # block the gateway loop (or an executor being drained) behind it.
+        # Explicit stop holds the transition lock while it waits for this gateway to exit.
         try:
             transition = self.transition_lock.acquire(timeout=0)
         except Timeout:
@@ -702,7 +657,6 @@ class GatewayClientLease:
             return True
 
     def release(self, *, timeout_s: int = 20, wait_for_stop: bool = True) -> bool:
-        """Release this client, optionally leaving last-client shutdown to the monitor."""
         if not self._acquired:
             return False
         while True:
@@ -732,7 +686,6 @@ class GatewayClientLease:
                 return stopped
 
     def wait_for_shutdown(self, *, timeout_s: float = 20) -> None:
-        """Wait until a committed orphan shutdown can no longer accept clients."""
         deadline = time.monotonic() + timeout_s
         while True:
             with self.lifecycle_lock:
@@ -874,7 +827,6 @@ async def monitor_gateway_clients(
     *,
     poll_interval_s: float = 1.0,
 ) -> bool:
-    """Stop waiting when an on-demand gateway loses every live client."""
     while not shutdown_event.is_set():
         try:
             await asyncio.wait_for(shutdown_event.wait(), timeout=poll_interval_s)

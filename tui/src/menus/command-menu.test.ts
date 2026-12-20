@@ -53,7 +53,6 @@ describe("CommandMenu", () => {
   }
 
   test("discovers, prioritizes, localizes, navigates, and completes gateway and local commands", async () => {
-    // Backend command discovery, navigation, and completion
     await withMenu(80, 18, async (setup, menu) => {
       menu.setCommands(commands)
       menu.update("/h")
@@ -69,7 +68,6 @@ describe("CommandMenu", () => {
       expect(menu.visible).toBe(false)
     })
 
-    // Localized gateway and local title search without changing slash tokens
     const lang = process.env.LC_ALL
     process.env.LC_ALL = "fr_FR.UTF-8"
     try {
@@ -99,7 +97,6 @@ describe("CommandMenu", () => {
       else process.env.LC_ALL = lang
     }
 
-    // Prefix ranking alongside title discovery and navigation
     await withMenu(80, 18, async (setup, menu) => {
       menu.setCommands(commands, LOCAL_COMMANDS)
       menu.update("/se")

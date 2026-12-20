@@ -24,7 +24,6 @@ USAGE_CASES = (
     "requests-two-no-invalidations", "requests-one", "authority",
     "lifecycle-fullpage-dynamic", "handoff-fullpage-active", "handoff-fullpage-idle",
 )
-# Larger products are reproducible explicitly, not claimed exhausted by defaults.
 OPTIONAL_CASES = ("requests-two", "lifecycle-fullpage-two-chats")
 DEFAULT_CASES = REVISED_CASES + USAGE_CASES + (ATTACH_CASE,)
 CASES = DEFAULT_CASES + OPTIONAL_CASES
@@ -101,8 +100,6 @@ def main() -> int:
     for case in selected:
         case_dir = output / case
         case_dir.mkdir()
-        # TLC can create trace modules on failure. Run an immutable input copy
-        # outside the checkout so even unexpected outputs stay task-owned.
         for path in inputs:
             shutil.copyfile(path, case_dir / path.name)
         module = MODULES[case]

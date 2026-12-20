@@ -22,7 +22,6 @@ function Title({ heading = false, hint = false }: { heading?: boolean; hint?: bo
 
 function LangfuseRow() {
   const { t } = useTranslation();
-  // Size both labels from their text so the action wraps at the same width as the live row.
   return <div data-settings-skeleton-row className="settings-row">
     <div><span className="touch-target-48 inline-flex items-center text-control-label">
       <span className={cn(block, "h-3.5 text-transparent")}>Langfuse</span>

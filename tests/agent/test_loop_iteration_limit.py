@@ -1,5 +1,3 @@
-"""Regression tests for turns that stop at the tool-iteration limit (#5924)."""
-
 from __future__ import annotations
 
 import json

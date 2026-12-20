@@ -28,7 +28,6 @@ class TestCustomProviderThinkingStyle:
         })
         assert pc.custom.thinking_style == "enable_thinking"
 
-        # Invalid thinking_style must raise a ValidationError listing the valid options.
         with pytest.raises(ValidationError) as exc_info:
             ProviderConfig.model_validate({"thinkingStyle": "thinking_typ"})
         message = str(exc_info.value)

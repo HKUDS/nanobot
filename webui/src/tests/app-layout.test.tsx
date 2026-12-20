@@ -20,7 +20,6 @@ describe("App layout", () => {
       expect(screen.getByRole("status")).toHaveTextContent("Loading nanobot");
     }
 
-    // Bare `/` keeps an embedded overview skeleton while initial sessions load instead of flashing blank.
     await resetAppScenario();
     {
       vi.mocked(useSessions).mockReturnValue({
@@ -42,7 +41,6 @@ describe("App layout", () => {
       expect(main.querySelector('[data-startup-surface="overview"][aria-busy="true"]')).not.toBeNull();
     }
 
-    // Bootstrap HTTP 500 exposes Retry, Reload page, and Sign in recovery actions.
     await resetAppScenario();
     {
       vi.mocked(loadSavedSecret).mockReturnValue("saved-secret");
@@ -174,7 +172,6 @@ describe("App layout", () => {
       expect(password).toHaveValue("draft-password");
       expect(fetchBootstrap).toHaveBeenCalledTimes(1);
 
-      // Inline card entry opens the same help dialog and restores focus back to itself.
       await user.click(inlineHelp);
       const inlineDialog = await screen.findByRole("dialog", { name: helpTitle });
       expect(inlineDialog).toHaveTextContent("nanobot webui --no-open");

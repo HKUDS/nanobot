@@ -21,7 +21,6 @@ from nanobot.execution import processes
 
 
 def test_loader_search_backend_selection_and_fallbacks(tmp_path, monkeypatch):
-    # Matrix of installed / exec_enabled / file_enabled / scope / class order selects one backend.
     class_orders = ([RgTool, GrepTool, FindFilesTool], [GrepTool, FindFilesTool, RgTool])
     for installed, exec_enabled, file_enabled, scope, classes in itertools.product(
         (True, False), (True, False), (True, False), ("core",), class_orders,
@@ -39,7 +38,6 @@ def test_loader_search_backend_selection_and_fallbacks(tmp_path, monkeypatch):
             assert set(registry.tool_names) == (expected if file_enabled else set()), case
             assert set(registered) == set(registry.tool_names), case
 
-    # Builtin search fallback when RgTool.create fails.
     with monkeypatch.context() as mp:
         mp.setattr(RgTool, "enabled", classmethod(lambda cls, ctx: True))
 
@@ -54,7 +52,6 @@ def test_loader_search_backend_selection_and_fallbacks(tmp_path, monkeypatch):
         assert set(registered) == {"grep", "find_files"}
         assert set(registry.tool_names) == {"grep", "find_files"}
 
-    # Builtin search tools can be loaded independently even when RgTool is enabled.
     with monkeypatch.context() as mp:
         mp.setattr(RgTool, "enabled", classmethod(lambda cls, ctx: True))
         registry = ToolRegistry()
@@ -64,7 +61,6 @@ def test_loader_search_backend_selection_and_fallbacks(tmp_path, monkeypatch):
         assert set(registered) == {"grep", "find_files"}
         assert set(registry.tool_names) == {"grep", "find_files"}
 
-    # External plugin search tools are preserved alongside rg.
     with monkeypatch.context() as mp:
         mp.setattr(RgTool, "enabled", classmethod(lambda cls, ctx: True))
         loader = ToolLoader(test_classes=[RgTool, GrepTool, FindFilesTool])
@@ -74,7 +70,6 @@ def test_loader_search_backend_selection_and_fallbacks(tmp_path, monkeypatch):
         assert registered == ["rg", "grep"]
         assert set(registry.tool_names) == {"rg", "grep"}
 
-    # Detection honors exec path_prepend / path_append configuration.
     with monkeypatch.context() as mp:
         config = ToolsConfig()
         config.exec.path_prepend = str(tmp_path / "before")
@@ -93,7 +88,6 @@ def test_loader_search_backend_selection_and_fallbacks(tmp_path, monkeypatch):
 
 
 async def test_rg_schema_argument_forwarding_and_workspace_policy(tmp_path, monkeypatch):
-    # Schema exposes array args and exec controls alongside ExecTool command schema.
     schema = RgTool().parameters
     assert schema["properties"]["args"]["type"] == "array"
     assert schema["properties"]["args"]["items"] == {"type": "string"}
@@ -101,7 +95,6 @@ async def test_rg_schema_argument_forwarding_and_workspace_policy(tmp_path, monk
     assert {"working_dir", "timeout", "yield_time_ms"} <= schema["properties"].keys()
     assert "command" in ExecTool().parameters["properties"]
 
-    # RgTool forwards native arguments and exec options to ExecTool.execute.
     with monkeypatch.context() as mp:
         execute = AsyncMock(return_value="native output")
         mp.setattr(ExecTool, "execute", execute)
@@ -117,7 +110,6 @@ async def test_rg_schema_argument_forwarding_and_workspace_policy(tmp_path, monk
         )
         assert RgTool().read_only is False
 
-    # Workspace restriction policy rejects directories outside the configured workspace.
     ws_dir = tmp_path / "workspace"
     ws_dir.mkdir()
     denied = await RgTool(working_dir=str(ws_dir), restrict_to_workspace=True).execute(
@@ -128,7 +120,6 @@ async def test_rg_schema_argument_forwarding_and_workspace_policy(tmp_path, monk
 
 @pytest.mark.skipif(shutil.which("rg") is None, reason="ripgrep not installed")
 async def test_native_rg_search_sessions_and_configured_path(tmp_path, monkeypatch):
-    # Native search, file discovery, and exit code 1 on no matches.
     search_dir = tmp_path / "search"
     search_dir.mkdir()
     (search_dir / "source.py").write_text("before\nneedle\nafter\n", encoding="utf-8")
@@ -143,7 +134,6 @@ async def test_native_rg_search_sessions_and_configured_path(tmp_path, monkeypat
     absent = await search_tool.execute(args=["absent", "."])
     assert "Exit code: 1" in absent
 
-    # Native arguments preserve spaces and shell metacharacters without shell interpretation.
     chars_dir = tmp_path / "chars"
     chars_dir.mkdir()
     text = 'hello world | $HOME > output; "quoted" & $(echo hi)'
@@ -154,7 +144,6 @@ async def test_native_rg_search_sessions_and_configured_path(tmp_path, monkeypat
     assert f"1:{text}" in chars_result
     assert "Exit code: 0" in chars_result
 
-    # Native search works with interactive exec session polling.
     session_dir = tmp_path / "session"
     session_dir.mkdir()
     (session_dir / "source.txt").write_text("needle\n", encoding="utf-8")
@@ -174,12 +163,10 @@ async def test_native_rg_search_sessions_and_configured_path(tmp_path, monkeypat
     finally:
         await manager.close_all()
 
-    # Direct search finds rg via configured path_prepend even when PATH is empty.
     path_dir = tmp_path / "configured_path"
     path_dir.mkdir()
     installed = shutil.which("rg")
     assert installed
-    # Keep installed launchers with their adjacent files (e.g. Scoop's .shim).
     bin_dir = os.path.dirname(installed)
     with monkeypatch.context() as mp:
         mp.setenv("PATH", "")
@@ -191,7 +178,6 @@ async def test_native_rg_search_sessions_and_configured_path(tmp_path, monkeypat
 
 
 async def test_direct_process_limits_timeout_and_cancellation(tmp_path, monkeypatch):
-    # Output truncation limit is enforced.
     limit_dir = tmp_path / "limit"
     limit_dir.mkdir()
     limit_result = await ExecTool(working_dir=str(limit_dir)).execute(
@@ -200,7 +186,6 @@ async def test_direct_process_limits_timeout_and_cancellation(tmp_path, monkeypa
     assert "chars truncated" in limit_result
     assert "Exit code: 0" in limit_result
 
-    # Timeout terminates long-running process with max_runtime reason.
     timeout_dir = tmp_path / "timeout"
     timeout_dir.mkdir()
     timeout_result = await ExecTool(working_dir=str(timeout_dir)).execute(
@@ -210,7 +195,6 @@ async def test_direct_process_limits_timeout_and_cancellation(tmp_path, monkeypa
     assert "Reason: max_runtime" in timeout_result
     assert "Exit code:" in timeout_result
 
-    # Task cancellation reaps the spawned child process.
     cancel_dir = tmp_path / "cancel"
     cancel_dir.mkdir()
     spawned = asyncio.Event()

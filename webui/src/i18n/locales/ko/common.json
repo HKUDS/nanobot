@@ -595,10 +595,6 @@
           "label": "웹 접근",
           "help": "웹 검색과 페이지 읽기를 허용합니다.\n\n웹 검색과 페이지 가져오기를 허용합니다."
         },
-        "tools_cli_apps_enable": {
-          "label": "CLI 앱",
-          "help": "CLI 앱 설치, 관리 및 실행을 허용합니다.\n\n에이전트의 CLI 앱 관리와 실행을 허용합니다."
-        },
         "tools_exec_timeout": {
           "label": "명령 실행 시간",
           "help": "셸 명령에 기본으로 적용되는 최대 실행 시간입니다.\n\n출력이나 대기로 이 제한이 늘어나지 않습니다. ‘시간 제한 없음’을 선택하면 실행 시간 제한이 해제됩니다."
@@ -690,78 +686,51 @@
       },
       "groups": {
         "chat": {
-          "title": "WebUI 권한",
-          "help": "로컬 서비스 접근과 기본 채팅 권한을 설정하세요.\n\n로컬 서비스 접근 및 기본 채팅 권한입니다."
+          "title": "WebUI 권한"
         },
         "identity": {
-          "title": "시간대",
-          "help": "예약 작업의 시간대를 선택하세요."
+          "title": "시간대"
         },
         "memory": {
-          "title": "기억",
-          "help": "메모리 자동 정리를 켜거나 끄세요."
+          "title": "기억"
         },
         "execution": {
-          "title": "실행 제한",
-          "help": "도구 제한과 요청 재시도를 설정하세요."
+          "title": "실행 제한"
         },
         "sessions": {
-          "title": "대화",
-          "help": "플랫폼 간 채팅 공유를 설정하세요."
+          "title": "대화"
         },
         "tools": {
-          "title": "기본 도구",
-          "help": "에이전트가 사용할 도구를 선택하세요."
+          "title": "기본 도구"
         },
         "shell": {
-          "title": "셸 및 샌드박스",
-          "help": "명령 제한 시간, 환경 및 접근 규칙을 설정하세요."
+          "title": "셸 및 샌드박스"
         },
         "proxy": {
-          "title": "공유 프록시",
-          "help": "프록시를 사용하는 기능의 공통 주소를 설정합니다."
+          "title": "공유 프록시"
         },
         "network": {
-          "title": "웹 연결",
-          "help": "웹 요청의 프록시 사용 여부와 User-Agent를 설정합니다."
+          "title": "웹 연결"
         },
         "safety": {
-          "title": "전체 권한",
-          "help": "작업 공간 제한, 네트워크 예외 및 원격 설치를 설정하세요.\n\n작업 공간 제한, 사설 네트워크 및 원격 설치입니다."
+          "title": "전체 권한"
         },
         "cli": {
-          "title": "CLI 제한",
-          "help": "설치와 실행 제한 시간, 목록 캐시 시간을 설정하세요.\n\n설치, 실행 및 카탈로그 캐시의 시간 제한입니다."
+          "title": "CLI 제한"
         },
         "gateway": {
-          "title": "게이트웨이",
-          "help": "배포와 재시작 옵션을 설정하세요."
+          "title": "게이트웨이"
         },
         "storage": {
-          "title": "이미지 저장",
-          "help": "생성한 이미지의 저장 위치를 선택하세요."
-        },
-        "maintenance": {
-          "title": "메모리 정리",
-          "help": ""
+          "title": "이미지 저장"
         },
         "web": {
-          "title": "웹 접근",
-          "help": ""
-        },
-        "applications": {
-          "title": "CLI 앱",
-          "help": ""
+          "title": "웹 접근"
         }
       },
       "save": "변경 사항 저장",
-      "saving": "저장 중",
       "discard": "변경 사항 취소",
       "saved": "저장했습니다.",
-      "restart": "nanobot 다시 시작",
-      "search": "고급 설정 검색",
-      "noResults": "일치하는 설정이 없습니다",
-      "pending": "저장하지 않은 변경 사항",
       "idleCompaction": {
         "label": "유휴 시 자동 압축",
         "help": "유휴 시간 제한에 도달하면 컨텍스트를 자동으로 압축해 이후 요청의 토큰 사용량을 줄입니다.",
@@ -770,12 +739,8 @@
         "numberError": "분 단위로 0 이상의 정수를 입력하세요."
       },
       "numberError": "허용 범위 내의 유효한 숫자를 입력하세요.",
-      "activeModel": "현재 모델 사용",
       "none": "없음",
       "auto": "자동",
-      "manual": "수동",
-      "standard": "표준",
-      "persistent": "계속",
       "unavailable": "이 설정을 편집하려면 게이트웨이를 업데이트하세요.",
       "advancedOptions": "고급 옵션",
       "numberMinError": "{{min}} 이상의 정수를 입력하세요.",

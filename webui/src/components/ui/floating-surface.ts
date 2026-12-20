@@ -6,8 +6,6 @@ export const floatingSurfaceElevationClassName =
 const floatingSurfaceVisualClassName =
   `rounded-floating p-1.5 ${floatingSurfaceElevationClassName}`;
 
-// A content-owned exit can keep the overlay mounted after its fade finishes.
-// Retain the transparent final frame until the modal's presence unmounts it.
 export const modalOverlayClassName =
   "fixed inset-0 z-50 bg-black/25 backdrop-blur-[8px] motion-safe:data-[state=open]:animate-in motion-safe:data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:fill-mode-forwards data-[state=open]:fade-in-0";
 

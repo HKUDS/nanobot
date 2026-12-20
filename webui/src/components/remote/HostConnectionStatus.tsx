@@ -6,7 +6,6 @@ import { cn } from "@/lib/utils";
 
 import type { HostConnectionState } from "./remote-context";
 
-/** Connectivity is independent of which host the user is currently viewing. */
 export function HostConnectionStatus({ state, compact = false }: {
   state: HostConnectionState;
   compact?: boolean;

@@ -114,8 +114,6 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
     const bitmap = canvas.current;
     const context = bitmap?.getContext("2d");
     if (bitmap && context && palette.current) {
-      // Keep motion within a pixel budget; the final stationary paint restores
-      // native resolution for crisp labels without paying that cost every frame.
       const ratio = running || change.moving
         ? Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(1_000_000 / (size.width * size.height)))
         : window.devicePixelRatio || 1;
@@ -128,7 +126,6 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
     }
     state.geometry = false;
     if (change.moving || (running && !reducedMotion)) schedule();
-    // The next animation starts a new clock; idle time must not consume its labels.
     else state.previous = 0;
   };
   useEffect(() => {
@@ -149,8 +146,7 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("resize", schedule);
     const intersection = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((entries) => {
-      // Drawer entry can batch offscreen and onscreen records together. The
-      // newest record owns visibility; the first can leave painting suspended.
+      // Drawer entry can batch offscreen and onscreen records in one observer callback.
       const entry = entries[entries.length - 1];
       clock.current.visible = entry.isIntersecting;
       if (entry.isIntersecting) { clock.current.previous = 0; schedule(); }
@@ -291,7 +287,7 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
           return;
         }
       } else if (e.button !== 0 || !e.isPrimary) return;
-      // Suppress compatibility mouse focus so touch does not dismiss the popover.
+      // A compatibility mouse event after touch can move focus and dismiss the popover.
       e.preventDefault();
       interacted.current = true;
       const path = nodeAt(e.clientX, e.clientY, e.pointerType === "mouse" ? 12 : 22);

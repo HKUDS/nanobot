@@ -20,7 +20,6 @@ import type { DiagramInput } from "./types";
 
 import "./mermaid-theme.css";
 
-// Image documents cannot inherit the palette from their surrounding canvas.
 const paletteKeys = ["bg", "fg", "muted", "line", "surface", "surface-alt", "border", "accent", "critical",
   ...Array.from({ length: 8 }, (_, i) => `series-${i + 1}`)].map((role) => `--pele-${role}`);
 
@@ -65,7 +64,6 @@ export default function MermaidBlock({ source }: { source: string }) {
       const nextPalette = readPalette(style);
       return () => {
         if (!active) return;
-        // The open viewer fits its existing image; defer layout changes until it closes.
         if (!demand.current.open) {
           setInput(prev => prev?.width === width && prev.fonts.sans === fonts.sans
             && prev.fonts.mono === fonts.mono ? prev : { width, fonts });

@@ -59,10 +59,6 @@ export function consumeUrlBootstrapSecret(): string {
   return secret;
 }
 
-/**
- * Fetch a short-lived token + the WebSocket path from the gateway's
- * ``/webui/bootstrap`` endpoint.
- */
 export async function fetchBootstrap(
   baseUrl: string = "",
   secret: string = "",
@@ -90,13 +86,6 @@ export async function fetchBootstrap(
   return body;
 }
 
-/** Derive a WebSocket URL from the current window location and the server-provided path.
- *
- * Keeps the path segment exactly as the server registered it: the root ``/``
- * stays ``/`` and non-root paths are not given an extra trailing slash. This
- * matters because some WS servers dispatch handshakes based on the literal
- * path, not a normalised form.
- */
 export function deriveWsUrl(
   wsPath: string,
   token: string | null | undefined,

@@ -1,9 +1,3 @@
-"""Official API bases for connections with regional or subscription-specific keys.
-
-The first entry is the default for configurations without an explicit apiBase.
-Aliases only identify saved endpoints in the editor. Never rewrite a saved URL.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass

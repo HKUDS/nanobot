@@ -1,21 +1,3 @@
-"""Tests for Xiaomi MiMo thinking-mode toggle via reasoning_effort.
-
-The hosted Xiaomi MiMo API (api.xiaomimimo.com) accepts
-``{"thinking": {"type": "enabled"|"disabled"}}`` in the request body
-to toggle reasoning. Source: https://platform.xiaomimimo.com/docs/en-US/api/chat/openai-api
-
-The thinking_type style already exists in _THINKING_STYLE_MAP and
-produces exactly this shape, so MiMo just needs to opt in via its
-ProviderSpec.thinking_style.
-
-Default thinking behavior per Xiaomi docs:
-  - mimo-v2-flash: disabled
-  - mimo-v2.5-pro, mimo-v2.5, mimo-v2-pro, mimo-v2-omni: enabled
-
-Without an explicit reasoning_effort, nanobot must not send the
-thinking field so the provider default is preserved (issue #3585).
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -28,13 +10,11 @@ from nanobot.providers.registry import PROVIDERS
 
 
 def _mimo_spec():
-    """Return the registered xiaomi_mimo ProviderSpec."""
     specs = {s.name: s for s in PROVIDERS}
     return specs["xiaomi_mimo"]
 
 
 def _openrouter_spec():
-    """Return the registered OpenRouter ProviderSpec."""
     specs = {s.name: s for s in PROVIDERS}
     return specs["openrouter"]
 
@@ -48,7 +28,6 @@ def _mimo_provider() -> OpenAICompatProvider:
 
 
 def _openrouter_provider(default_model: str) -> OpenAICompatProvider:
-    """Provider configured as OpenRouter (gateway, no thinking_style on spec)."""
     return OpenAICompatProvider(
         api_key="sk-or-test",
         default_model=default_model,
@@ -75,14 +54,12 @@ def test_xiaomi_mimo_and_openrouter_specs_and_config():
 
 
 def test_mimo_direct_reasoning_effort_controls_thinking_body():
-    """Verify explicit reasoning_effort toggles thinking and unset preserves provider default."""
     provider = _mimo_provider()
 
     for effort, expected_effort, expected_extra_body in (
         ("none", None, {"thinking": {"type": "disabled"}}),
         ("medium", "medium", {"thinking": {"type": "enabled"}}),
         ("low", "low", {"thinking": {"type": "enabled"}}),
-        # When reasoning_effort is None, omit thinking so the provider default is preserved.
         (None, None, None),
     ):
         kwargs = provider._build_kwargs(
@@ -102,11 +79,6 @@ def test_mimo_direct_reasoning_effort_controls_thinking_body():
 
 @pytest.mark.parametrize("model", ["mimo-v2.5-pro", "mimo-v2.6-pro", "mimo-v2.6-flash", "mimo-v2.6-pro-ultraspeed"])
 def test_openrouter_mimo_thinking_and_allowlist_routing(model):
-    """OpenRouter routes MiMo as "xiaomi/mimo-v2.5-pro" and does NOT forward
-    extra_body.thinking to upstream, so both the upstream-MiMo payload (#3845)
-    and the OR-native `reasoning.effort` payload (#3851 follow-up) must be sent
-    for allowlisted thinking models while non-thinking models omit extra_body.
-    """
     provider = _openrouter_provider(f"xiaomi/{model}")
 
     kwargs_none = provider._build_kwargs(

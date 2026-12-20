@@ -49,8 +49,6 @@ _TEXT_EXTENSIONS = frozenset({
 
 
 class _FsTool(Tool):
-    """Wire file tools to workspace execution and call-local read receipts."""
-
     config_key = "file"
 
     @classmethod
@@ -77,7 +75,6 @@ class _FsTool(Tool):
         self._files = WorkspaceFiles(
             workspace=workspace,
             allowed_dir=allowed_dir,
-            # The legacy extra_allowed_dirs option grants reads only.
             extra_read_allowed_dirs=(*(extra_allowed_dirs or ()), *(extra_read_allowed_dirs or ())),
             extra_write_allowed_dirs=extra_write_allowed_dirs,
             extra_write_allowed_files=extra_write_allowed_files,
@@ -87,7 +84,6 @@ class _FsTool(Tool):
             builtin_skills=BUILTIN_SKILLS_DIR,
             skill_read_roots=_plugin_skill_roots,
         )
-        # Dream and isolated runners can supply their own receipt store.
         self._explicit_file_states = file_states
         self._fallback_file_states = FileStates()
 
@@ -117,8 +113,6 @@ class _FsTool(Tool):
 
 
 class _WritableFsTool(_FsTool):
-    """Expose the same write target to execution and edit activity tracking."""
-
     def _file_edit_paths(self, params: Mapping[str, object]) -> Iterator[str]:
         path = params.get("path")
         if isinstance(path, str) and path.strip():
@@ -129,7 +123,7 @@ class _WritableFsTool(_FsTool):
             try:
                 yield self._files.edit_target(path)
             except (OSError, RuntimeError, ValueError):
-                continue  # Execution reports the error; activity must not read this target.
+                continue
 
     @property
     def file_edit_workspace(self) -> Path | None:
@@ -140,8 +134,6 @@ _LINE_BREAKS = frozenset("\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029")
 
 
 class _TextRange:
-    """Count splitlines and retain only the requested, displayable text."""
-
     def __init__(self, offset: int, limit: int, max_chars: int):
         self.offset = offset
         self.limit = limit
@@ -160,8 +152,6 @@ class _TextRange:
     def feed(self, text: str) -> None:
         if not text:
             return
-        # The existing CRLF replacement runs before splitlines: for example,
-        # CR-CR-LF becomes CR-LF and therefore counts as one separator.
         if self._normalize_cr:
             text = "\r" + text
         self._normalize_cr = text.endswith("\r")
@@ -232,7 +222,6 @@ class _TextRange:
 
 
 def _decode_error_message(error: UnicodeDecodeError, offset: int) -> str:
-    """Render the whole-input decode error position for an incremental BOM decoder."""
     start, end = offset + error.start, offset + error.end
     if end - start == 1:
         where = f"byte 0x{error.object[error.start]:02x} in position {start}"
@@ -261,7 +250,6 @@ def _decode_error_message(error: UnicodeDecodeError, offset: int) -> str:
     )
 )
 class ReadFileTool(_FsTool):
-    """Read file contents with optional line-based pagination."""
     _scopes = {"core", "memory"}
 
     _MAX_CHARS = 128_000
@@ -296,7 +284,7 @@ class ReadFileTool(_FsTool):
         **kwargs: Any,
     ) -> Any:
         try:
-            # JSON Schema integers include 2.0; Python indices require int objects.
+            # JSON Schema accepts 2.0 as an integer; Python sequence indices do not.
             offset = int(offset)
             limit = int(limit) if limit is not None else None
             if not path:
@@ -329,12 +317,10 @@ class ReadFileTool(_FsTool):
                         return self._file_too_large(len(first))
 
                     mime = detect_image_mime(first) or mimetypes.guess_type(path)[0]
-                    # Read SVG as XML source; providers can reject it as image input.
+                    # Some providers reject the entire request if SVG is sent as an image.
                     if mime and mime.startswith("image/") and mime != "image/svg+xml":
                         chunks = [first]
                         bytes_read = len(first)
-                        # Bound each read without preallocating from a size that
-                        # may have become stale during the receipt check.
                         remaining = source.open_size(stream) - bytes_read
                         chunk_size = min(self._IMAGE_READ_CHUNK_SIZE, max(self._READ_CHUNK_SIZE, remaining))
                         while chunk := stream.read(min(
@@ -365,8 +351,6 @@ class ReadFileTool(_FsTool):
                         digest.update(chunk)
                     if digest.hexdigest() == previous_hash:
                         return f"[File unchanged since last read: {path}]"
-                    # Re-detect the file after rewinding: it may have changed
-                    # type while the previous receipt was being checked.
                     stream.seek(0)
                     check_previous = False
         except NotRegularFileError:
@@ -404,8 +388,6 @@ class ReadFileTool(_FsTool):
         selected_offset = max(1, offset)
         selected_limit = limit or self._DEFAULT_LIMIT
         text = _TextRange(selected_offset, selected_limit, self._MAX_CHARS)
-        # ASCII is identical in UTF-8 and Latin-1. Fork the accumulated range
-        # only when a non-ASCII byte makes the two interpretations differ.
         allow_latin = not bom_length and fp.suffix.lower() in _TEXT_EXTENSIONS
         latin: _TextRange | None = None
         decoder = codecs.getincrementaldecoder(encoding)(errors="strict")
@@ -430,8 +412,7 @@ class ReadFileTool(_FsTool):
                 try:
                     text.feed(decoder.decode(payload, final=False))
                 except UnicodeDecodeError as e:
-                    # utf-8-sig reports positions after the BOM; utf-16/32
-                    # report them in the complete original byte sequence.
+                    # utf-8-sig reports errors relative to the payload; UTF-16/32 count the BOM.
                     base = bom_length if encoding != "utf-8" else 0
                     decode_error = _decode_error_message(e, base + decoded_bytes - buffered)
                 decoded_bytes += len(payload)
@@ -600,7 +581,6 @@ class ReadFileTool(_FsTool):
     )
 )
 class WriteFileTool(_WritableFsTool):
-    """Write content to a file."""
     _scopes = {"core", "memory"}
 
     @property
@@ -643,7 +623,6 @@ class WriteFileTool(_WritableFsTool):
     )
 )
 class ListDirTool(_FsTool):
-    """List directory contents with optional recursion."""
     _scopes = {"core"}
 
     _DEFAULT_MAX = 200

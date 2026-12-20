@@ -1368,8 +1368,6 @@ vllm serve meta-llama/Llama-3.1-8B-Instruct --port 8000
 
 </details>
 
-Contributor notes for adding new providers live in [`development.md`](./development.md#adding-an-llm-provider).
-
 ## Model Presets
 
 Open **Settings → Models → New preset**, give the preset a unique name, select its provider and model, and save. Use **Advanced options** for generation settings and request API selection. Select the saved preset in the chat composer.
@@ -1428,7 +1426,7 @@ Older configs may still contain a `label` inside a preset. It is accepted when l
 |-------|-------------|
 | `model` | Model name to use for this preset. |
 | `provider` | Provider name, or `"auto"` to use provider auto-detection. |
-| `maxTokens` | Maximum completion/output tokens. |
+| `maxTokens` | `"auto"` (default) fits each agent response to the remaining context, up to the model's built-in output limit or 32,768 tokens if unknown. Set a positive integer for a fixed limit. Codex OAuth manages its own output length and ignores this setting. |
 | `contextWindowTokens` | Context window size used by prompt building and consolidation decisions. |
 | `temperature` | Sampling temperature. |
 | `reasoningEffort` | Optional reasoning/thinking setting. Provider support varies. |
@@ -1677,8 +1675,6 @@ Transcription credentials are intentionally not stored in `transcription`. Put t
 </details>
 
 Selecting a transcription provider does not configure credentials by itself. For example, the effective provider may default to Groq for compatibility, but transcription is only usable when `providers.groq.apiKey` or the matching environment-backed config is available. The Settings UI writes only the top-level `transcription` fields.
-
-If you are adding a new transcription provider, see [`development.md`](./development.md#adding-a-transcription-provider).
 
 ## Channel Settings
 
@@ -2126,7 +2122,7 @@ AnySearch works out of the box with no key, via its anonymous quota (lower rate 
 
 Create a key at [platform.deepseek.com](https://platform.deepseek.com). Set `tools.web.search.apiKey` directly or with a `${VAR_NAME}` reference. Missing credentials cause a configuration error, with no provider fallback.
 
-Queries are limited to 128 Unicode characters after trimming whitespace; longer queries are rejected. See the [DeepSeek Search API documentation](https://api-docs.deepseek.com/zh-cn/guides/search/) for search syntax, pricing, and account-wide rate limits.
+Queries must contain 1–10,000 Unicode characters after trimming leading and trailing whitespace. See the [DeepSeek Search API documentation](https://api-docs.deepseek.com/zh-cn/guides/search/) for search syntax, pricing, and account-wide rate limits.
 
 #### `tools.web.search`
 

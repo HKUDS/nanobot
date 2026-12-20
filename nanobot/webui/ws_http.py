@@ -1,12 +1,3 @@
-"""HTTP API handler extracted from WebSocketChannel.
-
-Handles all non-WebSocket HTTP routes: bootstrap, sessions, settings,
-media, commands, sidebar state, static file serving, and token management.
-
-Also houses shared HTTP utility functions used by both this module and
-``websocket.py`` to avoid circular imports.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -186,16 +177,7 @@ class _WebUIDirectMutation:
     http_path: str | None
     dispatch: Callable[[GatewayHTTPHandler, Any, Any, dict[str, Any], MutationParams], Awaitable[MutationResult]]
 
-# Fix for #5190: On Windows, mimetypes.guess_type() reads the registry key
-# HKEY_CLASSES_ROOT\.js\Content Type, which is commonly set to 'text/plain'
-# because .js is associated with Windows Script Host rather than web JavaScript.
-# That registry value overrides Python's built-in mapping and causes browsers to
-# reject ES module scripts with:
-#   Failed to load module script: Expected a JavaScript-or-Wasm module script
-#   but the server responded with a MIME type of "text/plain".
-# We explicitly register correct MIME types for common web static assets here
-# (module-import time) so all callers of mimetypes.guess_type() in this process
-# benefit, regardless of host registry configuration.
+# The Windows registry can override .js to text/plain. Browsers then reject module scripts (#5190).
 _MIME_FIXES: dict[str, str] = {
     ".js":    "application/javascript",
     ".mjs":   "application/javascript",
@@ -244,8 +226,6 @@ def _decode_api_key(raw_key: str) -> str | None:
 def _decode_session_history_key(raw_key: str) -> str | None:
     if (compact := _decode_api_key(raw_key)) is not None:
         return compact
-    # Decode one path segment exactly once. Channel addresses can include
-    # characters such as `!`, `@`, `#`, and `/` that are not native WebUI IDs.
     try:
         key = unquote(raw_key, errors="strict")
     except UnicodeDecodeError:
@@ -379,12 +359,6 @@ def _encode_thread_response(data: dict[str, Any], *, graph_references: bool, **k
 
 
 class GatewayHTTPHandler:
-    """Handles all HTTP routes served alongside the WebSocket endpoint.
-
-    Routes HTTP requests and delegates stateful work to explicit gateway
-    services owned by the composition layer.
-    """
-
     def __init__(
         self,
         *,
@@ -488,7 +462,6 @@ class GatewayHTTPHandler:
 
 
     async def dispatch(self, connection: Any, request: WsRequest) -> Any | None:
-        """Route an HTTP request. Returns Response or None."""
         got, _ = _parse_request_path(request.path)
         started = time.perf_counter()
         response: Any | None = None
@@ -518,11 +491,9 @@ class GatewayHTTPHandler:
         action: str,
         payload: dict[str, Any],
     ) -> MutationResult:
-        """Run an allowlisted action from the authenticated WebUI command router."""
         headers = getattr(getattr(connection, "request", None), "headers", None) or Headers()
         params = MutationParams(payload)
         try:
-            # The operation outlives its socket; hold admission until the write ends.
             with self.bus.admission.activity():
                 if action.startswith("settings."):
                     return await self.settings_routes.dispatch_mutation(connection, headers, action, params)
@@ -569,7 +540,6 @@ class GatewayHTTPHandler:
                 self.settings.refresh_runtime_config()
             return MutationResult.success(result)
         except Exception:
-            # Files and config validation errors can contain private paths and credentials.
             return MutationResult.failure(409, "profile_import_failed")
 
     def _is_webui_mutation_path(self, path: str) -> bool:
@@ -616,7 +586,7 @@ class GatewayHTTPHandler:
             secret = self.config.token_issue_secret.strip() or self.config.token.strip()
             try:
                 authorized = bool(secret) and _issue_route_secret_matches(request.headers, secret)
-            except (MultipleValuesError, TypeError):  # Duplicate or non-ASCII credentials.
+            except (MultipleValuesError, TypeError):
                 authorized = False
             if not authorized:
                 return _http_error(401, "Unauthorized")
@@ -655,7 +625,6 @@ class GatewayHTTPHandler:
         if response is not None:
             return response
 
-        # API 404 (never serve SPA for /api/ routes)
         if got.startswith("/api/"):
             return _http_error(404, "API route not found")
 
@@ -672,7 +641,6 @@ class GatewayHTTPHandler:
         return connection.respond(404, "Not Found")
 
     def _allow_local_access(self, connection: Any, headers: Any) -> bool:
-        # A public/reverse-proxied WebUI must not gain local desktop or SSH access.
         if not (_is_loopback_host(self.config.host)
                 and _is_local_browser_request(connection, headers)):
             return False
@@ -787,7 +755,6 @@ class GatewayHTTPHandler:
                 return _http_error(403, "bootstrap is localhost-only")
 
         if terminal_probe:
-            # Capability probing does not allocate credentials or acquire client leases.
             return _http_json_response(self.gateway_identity(), extra_headers=_NO_STORE_HEADERS)
 
         terminal = self.gateway_identity(can_import_profile=self.allow_profile_import(connection, request.headers))
@@ -980,7 +947,6 @@ class GatewayHTTPHandler:
             return _http_error(503, "session manager unavailable")
         query_params = parse_qs(urlsplit(request.path).query, keep_blank_values=True)
         if query_params.get("view") == ["workbench-keys"]:
-            # Capture drafts first: accepting their first message moves them into the store.
             keys = self.workspaces.staged_chat_keys()
             keys.update(await self.session_manager.state.webui_history_keys(WEBUI_SESSION_STORAGE_PREFIX))
             return _http_json_response({"keys": sorted(keys)}, extra_headers=_NO_STORE_HEADERS)
@@ -992,7 +958,6 @@ class GatewayHTTPHandler:
         accept_encoding = _combined_list_header(request.headers, "Accept-Encoding")
 
         resolver = SessionHandleResolver(self.session_manager)
-        # Snapshot on the gateway loop, before the catalog is rendered on a storage worker.
         runtimes = self._channel_runtime_status() if self._channel_runtime_status else {}
         enabled_platforms = {row["owner"] for row in runtimes.values() if row.get("enabled")}
 
@@ -1299,10 +1264,9 @@ class GatewayHTTPHandler:
         decoded_key: str,
         *,
         history: HistoryReader,
-        diagnostics: _WebUIThreadDiagnostics | None = None,
+        diagnostics: _WebUIThreadDiagnostics,
     ) -> Response | _PreparedThreadResponse:
-        if diagnostics is not None:
-            diagnostics.session_hash = hashlib.sha256(decoded_key.encode("utf-8")).hexdigest()[:12]
+        diagnostics.session_hash = hashlib.sha256(decoded_key.encode("utf-8")).hexdigest()[:12]
         scope = self.workspaces.scope_for_session_key(decoded_key)
 
         query = _parse_query(request.path)
@@ -1382,7 +1346,6 @@ class GatewayHTTPHandler:
                         extra_headers=cached_headers,
                     )
         build_started = time.perf_counter()
-        replay_stats = diagnostics.transcript if diagnostics is not None else TranscriptReplayStats()
         data = build_webui_thread_response(
             decoded_key, history=history, include_model_requests=include_model_requests,
             augment_user_media=lambda paths, local: self.media.augment_transcript_user_media(paths, local, session_key=decoded_key),
@@ -1398,10 +1361,9 @@ class GatewayHTTPHandler:
             limit=limit,
             before=before,
             after=after,
-            stats=replay_stats,
+            stats=diagnostics.transcript,
         )
-        if diagnostics is not None:
-            diagnostics.build_ms = (time.perf_counter() - build_started) * 1000
+        diagnostics.build_ms = (time.perf_counter() - build_started) * 1000
         if data is None:
             return _http_error(404, "webui thread not found")
         data["workspace_scope"] = scope_payload
@@ -1621,7 +1583,6 @@ class GatewayHTTPHandler:
         if not _is_string_list(confirmed_ids):
             return MutationResult.failure(400, "invalid confirmed automation IDs")
         automation_jobs = self.automation_routes.session_jobs(decoded_key)
-        # A new binding during the undo window needs its own confirmation.
         if not {job.id for job in automation_jobs}.issubset(confirmed_ids):
             return MutationResult.success(
                 {
@@ -1698,7 +1659,7 @@ class GatewayHTTPHandler:
     def _handle_workspaces(self, request: WsRequest) -> Response:
         if not self.check_api_token(request):
             return _http_error(401, "Unauthorized")
-        payload = self.workspaces.payload(can_change_project=True)  # Owner API authentication above.
+        payload = self.workspaces.payload(can_change_project=True)
         if _query_first(_parse_query(request.path), "locations") == "1":
             payload["locations"] = workspace_locations()
         return _http_json_response(

@@ -101,7 +101,6 @@ describe("ThreadShell", () => {
   });
 
   it("keeps rendered media mounted across metadata updates and token rotation and avoids redundant canonical refresh scrolls", async () => {
-    // Keeps rendered media mounted for metadata-only session updates.
     {
       const client = makeClient();
       let historyCalls = 0;
@@ -128,7 +127,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Keeps rendered media mounted when the auth token rotates.
     {
       const client = makeClient();
       let historyCalls = 0;
@@ -156,7 +154,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Does not scroll again when canonical history refreshes after a session update.
     const client = makeClient();
     const jumpTo = vi.spyOn(ThreadCameraController.prototype, "jumpTo");
     let historyCalls = 0;

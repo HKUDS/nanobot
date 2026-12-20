@@ -33,9 +33,6 @@
         height: 100%;
       }
 
-      /* App-like feel on touch devices: no double-tap zoom on interactive
-         elements (system-level accessibility zoom still works), and no text
-         size inflation on orientation change. */
       html {
         -webkit-text-size-adjust: 100%;
         touch-action: manipulation;
@@ -57,23 +54,22 @@
         color: #fafafa;
       }
 
-      /* Physical window edges, including during startup. GTK measures both sides. */
       html.window-controls-left :is(.startup-topbar, [data-workspace-topbar]) {
         padding-left: 76px;
       }
+      /* GTK can place caption buttons on both physical edges, independent of text direction. */
       html.window-controls-overlay :is(.startup-topbar, [data-workspace-topbar]) {
         padding-left: var(--window-controls-left, 16px);
         padding-right: var(--window-controls-right, 16px);
         min-height: calc(3rem + var(--window-controls-top, 0px));
       }
-      /* Keep the caption strip draggable and move the whole row, including the absolute goal slot. */
       html.window-controls-overlay :is(.startup-topbar, [data-workspace-topbar]) > * {
         margin-top: var(--window-controls-top, 0px);
       }
 
-      /* Work around iOS standalone's scroll-edge blur with a fixed color surface.
-         Keep this outside React's root for cold starts and route changes.
-         See docs/guides/ios-pwa-status-bar.md for the WebKit sampling contract. */
+      /* iOS standalone scroll-edge blur (#5772). WebKit's edge sampler skips transparent
+         backgrounds and strips ≤10px tall. Empty text clips the paint without hiding the color.
+         https://github.com/WebKit/WebKit/blob/d620932d8ce37cf83f60d5c50dace2d50fed4f80/Source/WebCore/page/LocalFrameView.cpp#L2088 */
       .pwa-status-bar-surface { display: none; }
       @supports (-webkit-touch-callout: none) and (background-clip: text) {
         @media (display-mode: standalone) {
@@ -81,12 +77,12 @@
             display: block;
             position: fixed;
             inset: 0 0 auto;
-            height: 11px; /* Must exceed WebKit's 10px thin-border threshold. */
+            height: 11px;
             z-index: 100;
             pointer-events: none;
             background-color: inherit;
             -webkit-background-clip: text;
-            background-clip: text; /* Empty text paints nothing over the controls. */
+            background-clip: text;
           }
         }
       }

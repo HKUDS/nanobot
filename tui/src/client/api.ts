@@ -242,7 +242,6 @@ export async function fetchHistory(
           messages.push({ role: "assistant", content: event.text, forkIndex: userIndex,
             ...(event.render_as === "text" ? { renderAs: event.render_as } : {}) })
         } else {
-          // A final message can repeat the answer already saved by stream_end.
           if (stream && stream.turnId === event.turn_id) {
             stream.row.content = event.text
             lastAnswer = stream
@@ -513,7 +512,6 @@ export async function fetchSessions(
   return catalog.sessions
 }
 
-/** Installed capabilities and saved chats share one mention namespace. */
 export async function fetchMentionCandidates(
   apiUrl: string,
   apiToken: string,
@@ -681,6 +679,7 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
           adapterRequestApis: asStringArray(raw.adapter_request_apis),
           api: decodeModelApiConfig(raw.api),
           providerApiConfigurable: raw.provider_api_configurable === true,
+          supportsOutputLimit: raw.supports_output_limit !== false,
           codexFastModeSupported: raw.codex_fast_mode_supported === true,
           codexUltrafastModels: asStringArray(raw.codex_ultrafast_models),
           advancedFields: asStringArray(raw.advanced_fields),
@@ -712,7 +711,7 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
           resolvedProvider: asString(raw.resolved_provider, asString(raw.provider, "auto")),
           active: raw.active === true,
           isDefault: raw.is_default === true,
-          maxTokens: asNumber(raw.max_tokens, 8192),
+          maxTokens: typeof raw.max_tokens === "number" ? raw.max_tokens : "auto",
           contextWindowTokens: asNumber(raw.context_window_tokens, 200_000),
           temperature: asNumber(raw.temperature, 0.1),
           supportsImages: raw.supports_images !== false,
@@ -741,7 +740,7 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
       provider: asString(agent.provider, "auto"),
       resolvedProvider: asString(agent.resolved_provider, asString(agent.provider, "auto")),
       modelPreset: asString(agent.model_preset, "default"),
-      maxTokens: asNumber(agent.max_tokens, 8192),
+      maxTokens: typeof agent.max_tokens === "number" ? agent.max_tokens : "auto",
       contextWindowTokens: asNumber(agent.context_window_tokens, 200_000),
       temperature: asNumber(agent.temperature, 0.1),
     },

@@ -195,6 +195,7 @@ class AgentRunResult:
     summary_checkpoint: SessionSummaryCheckpoint | None = field(default=None, repr=False)
     provider_compaction_applied: bool = field(default=False, repr=False)
     archive_input_digest: str | None = field(default=None, repr=False)
+    terminal_failure: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -323,9 +324,7 @@ class _ModelStreamSession:
             if text:
                 self.context.streamed_content_parts.append(text)
 
-    def record_generation_delta(self, delta: str) -> None:
-        if not delta:
-            return
+    def record_generation_delta(self) -> None:
         now = time.perf_counter()
         if self.first_output_at is None:
             self.first_output_at = now
@@ -385,7 +384,7 @@ class _ModelStreamSession:
             if self.stream_buf is None:
                 self.stream_buf = io.StringIO()
             self.stream_buf.write(delta)
-            self.record_generation_delta(delta)
+            self.record_generation_delta()
             self.context.streamed_content = True
             await self.close_native_reasoning()
         await self.hook.on_stream(self.context, delta)
@@ -393,7 +392,7 @@ class _ModelStreamSession:
     async def on_thinking_delta(self, delta: str) -> None:
         if not delta:
             return
-        self.record_generation_delta(delta)
+        self.record_generation_delta()
         prev_clean = self.prev_thinking_clean
         self.thinking_buf += delta
         new_clean = strip_reasoning_tags(self.thinking_buf)
@@ -501,13 +500,16 @@ class _AgentRunSession:
             )
             await self.hook.on_stream_end(segment.context, resuming=True)
 
-    async def build_result(self) -> AgentRunResult:
+    async def build_result(self, finish_reason: str | None = None) -> AgentRunResult:
         digest = None
         if self.stop_reason == "completed" and self.spec.checkpoint_callback is not None:
             if (prefix := self.request_state.measured_prefix()) is not None:
                 digest = await asyncio.to_thread(prefix.digest, self.spec.runtime)
+        # A truncated or refused response can still have text to deliver.
+        failure = self.stop_reason if self.error else None
         return AgentRunResult(
             archive_input_digest=digest,
+            terminal_failure=finish_reason if finish_reason in _NON_NORMAL_FINISH_REASONS else failure,
             final_content=self.final_content,
             messages=self.messages,
             tools_used=self.tools_used,
@@ -800,7 +802,7 @@ class AgentRunner:
                     clear_final_content=True,
                 ):
                     continue
-                return await session.build_result()
+                return await session.build_result(response.finish_reason)
 
             if is_blank_text(clean):
                 session.final_content = recovered_text or None
@@ -812,7 +814,7 @@ class AgentRunner:
             context.final_content = session.final_content
             context.stop_reason = session.stop_reason
             await hook.after_iteration(context)
-            return await session.build_result()
+            return await session.build_result(response.finish_reason)
 
         await self._finalize_budget_exhausted(session)
         return await session.build_result()
@@ -1105,7 +1107,7 @@ class AgentRunner:
         request_state: ModelRequestState,
         transcript: list[dict[str, Any]] | None,
         reasoning_effort_override: str | None = None,
-        new_round: bool = True,
+        new_round: bool,
     ) -> tuple[list[dict[str, Any]], LLMResponse, LLMUsage]:
         _raise_if_cancelling()
         prepared_messages, kwargs = await self._prepare_model_request(
@@ -1175,11 +1177,14 @@ class AgentRunner:
             "model": spec.runtime.model,
             "retry_mode": spec.provider_retry_mode,
             "temperature": generation.temperature,
-            "max_tokens": generation.max_tokens,
+            "max_tokens": generation.request_limit(
+                self.context_governor.input_budget(request_state.config), request_state.request_input_tokens,
+            ),
             "reasoning_effort": effective_effort,
             "provider_context": replace(
                 provider_context or ProviderCallContext(),
                 response_preset=spec.runtime.model_preset or "",
+                output_reserve=generation.max_tokens if generation.auto_output_limit else None,
                 model_options=effective_options,
                 turn_clock=spec.turn_clock,
             ),
@@ -1189,10 +1194,10 @@ class AgentRunner:
         self, spec: AgentRunSpec, state: ModelRequestState, kwargs: dict[str, Any],
         *,
         record_timing: Callable[[LLMResponse], None] | None = None,
-        new_round: bool = True,
+        new_round: bool,
     ) -> LLMResponse:
         _raise_if_cancelling()
-        if new_round or not state.recent_round_usages:
+        if new_round:
             state.recent_round_usages.append(None)
         request_id = uuid4().hex
         request_usage: LLMUsage | None = None
@@ -1251,7 +1256,7 @@ class AgentRunner:
         request_state: ModelRequestState,
         transcript: list[dict[str, Any]] | None = None,
         reasoning_effort_override: str | None = None,
-        new_round: bool = True,
+        new_round: bool,
     ) -> LLMResponse:
         _raise_if_cancelling()
         _, kwargs = await self._prepare_model_request(

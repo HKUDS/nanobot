@@ -55,7 +55,6 @@ def session_automation_jobs(
     *,
     local_trigger_store: _LocalTriggerStoreLike | None = None,
 ) -> list[AutomationJob]:
-    """Return user automations attached to the WebUI session."""
     jobs: list[AutomationJob] = []
     if cron_service is not None:
         jobs.extend(
@@ -82,7 +81,6 @@ def session_automations_payload(
     session_manager: _SessionManagerLike | None = None,
     pending_automations_for_session: PendingAutomationLookup | None = None,
 ) -> dict[str, Any]:
-    """Return user-created automation jobs attached to a WebUI session."""
     return {
         "jobs": serialize_automation_jobs(
             session_automation_jobs(
@@ -103,7 +101,6 @@ def session_automation_counts(
     cron_service: _CronServiceLike | None,
     local_trigger_store: _LocalTriggerStoreLike | None,
 ) -> dict[str, int]:
-    """Count the same bindings as session_automation_jobs, without reading transcripts."""
     counts: dict[str, int] = {}
     if cron_service is not None:
         for job in cron_service.list_jobs(include_disabled=True):
@@ -124,7 +121,6 @@ def all_automations_payload(
     session_manager: _SessionManagerLike | None = None,
     pending_automations_for_session: PendingAutomationLookup | None = None,
 ) -> dict[str, Any]:
-    """Return all cron jobs visible to the WebUI automation manager."""
     jobs: list[AutomationJob] = []
     if cron_service is not None:
         jobs.extend(cron_service.list_jobs(include_disabled=True))
@@ -151,7 +147,6 @@ def serialize_automation_jobs(
     include_details: bool = False,
     session_manager: _SessionManagerLike | None = None,
 ) -> list[dict[str, Any]]:
-    # Share each session snapshot only within this response.
     pending_for = cache(pending_automations_for_session) if pending_automations_for_session else None
     rows: list[dict[str, Any]] = []
     for job in jobs:

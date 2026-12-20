@@ -18,7 +18,6 @@ describe("ThreadShell", () => {
   beforeEach(setupThreadShell);
 
   it("restores in-memory regular and temporary messages across navigation, highlights skill refs, and clears removed sessions", async () => {
-    // Restores in-memory messages when switching away and back.
     {
       const client = makeClient();
       const { rerender } = render(wrap(client, <ThreadShell session={session("chat-a")} title="Chat chat-a" onToggleSidebar={() => {}} />));
@@ -32,7 +31,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Keeps temporary messages across navigation and drops them after clear.
     {
       const client = makeClient();
       const view = (chatId: string, temporary: boolean, temporaryChatIds: readonly string[]) => wrap(client, (
@@ -53,7 +51,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Highlights sent skill references without skill metadata.
     {
       const client = makeClient();
       render(wrap(client, <ThreadShell session={session("skill-reference")} title="Skill reference" onToggleSidebar={() => {}} />));
@@ -64,7 +61,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Clears the old thread when the active session is removed.
     const client = makeClient();
     const { rerender } = render(wrap(client, <ThreadShell session={session("chat-a")} title="Chat chat-a" onToggleSidebar={() => {}} />));
     fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "delete me cleanly" } });
@@ -79,7 +75,6 @@ describe("ThreadShell", () => {
   });
 
   it("forks using global user index, prevents cross-chat optimistic caching, and preserves live replies/stop controls across navigation", async () => {
-    // Forks assistant replies using global user message index rather than visible window index.
     {
       const client = makeClient();
       const onForkChat = vi.fn().mockResolvedValue("chat-fork");
@@ -102,7 +97,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Does not cache optimistic messages under the next chat during a session switch.
     {
       const client = makeClient();
       const { rerender } = render(wrap(client, <ThreadShell session={session("chat-a")} title="Chat chat-a" onToggleSidebar={() => {}} />));
@@ -119,7 +113,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Keeps live assistant replies after visiting the blank new-chat page.
     {
       const client = makeClient();
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
@@ -142,7 +135,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Restores the stop control when returning to a running chat.
     const client = makeClient();
     const view = (chatId: string) => wrap(client, <ThreadShell session={session(chatId)} title={`Chat ${chatId}`} onToggleSidebar={() => {}} />);
     const { rerender } = render(view("chat-a"));
@@ -159,7 +151,6 @@ describe("ThreadShell", () => {
   });
 
   it("keeps live fork replies when canonical refresh omits an earlier answer and recovers truncated streams on reconnect", async () => {
-    // Keeps live fork replies when canonical refresh is missing an earlier assistant answer.
     {
       const client = makeClient();
       let historyCalls = 0;
@@ -200,7 +191,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Recovers a truncated streamed answer after reconnecting.
     const client = makeClient();
     const turnId = "resume-turn";
     const streamId = "resume-answer";
@@ -307,7 +297,6 @@ describe("ThreadShell", () => {
   });
 
   it("protects durable post-request tails, commits empty resets for rejected turns, and reconciles once in StrictMode", async () => {
-    // Does not reset away a durable UI tail that arrives after the request.
     {
       const client = makeClient();
       let historyCalls = 0;
@@ -350,7 +339,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Safely commits an empty canonical reset for a rejected local turn.
     {
       const client = makeClient();
       let historyCalls = 0;
@@ -390,7 +378,6 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Runs canonical reconciliation once when React StrictMode replays state calculations.
     const client = makeClient();
     const turnId = "turn-strict-canonical";
     let canonicalComplete = false;

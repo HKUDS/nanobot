@@ -27,7 +27,6 @@ async def _by_key(manager: SessionManager) -> dict[str, str]:
 
 
 async def test_handle_allocation_normalization_stability_and_reuse(tmp_path: Path) -> None:
-    # Allocator produces distinct 4-char pronounceable names without doubled syllables.
     used: set[str] = set()
     for _ in range(100):
         name = allocate_session_handle_name(used)
@@ -37,15 +36,12 @@ async def test_handle_allocation_normalization_stability_and_reuse(tmp_path: Pat
         assert name[:2] != name[2:]
         used.add(name)
 
-    # Normalization accepts optional '@' prefix and rejects invalid handles.
     assert normalize_session_handle("LUMA") == "luma"
     assert normalize_session_handle("@LUMA") == "luma"
     for invalid in ("aa", "not-a-handle"):
         with pytest.raises(ValueError, match="invalid"):
             normalize_session_handle(invalid)
 
-    # Handle is pronounceable, stable, stored in session metadata (not a sidecar json),
-    # stable when new sessions are added, resolvable by @name, and reused after deletion.
     stability_dir = tmp_path / "stability"
     stability_dir.mkdir()
     manager = SessionManager(stability_dir)
@@ -87,7 +83,6 @@ async def test_handle_allocation_normalization_stability_and_reuse(tmp_path: Pat
     finally:
         await manager.state.aclose()
 
-    # Allocating a handle does not populate the SessionManager in-memory cache.
     cache_dir = tmp_path / "cache"
     workspace = cache_dir / "workspace"
     sessions_root = cache_dir / "sessions"
@@ -107,7 +102,6 @@ async def test_handle_allocation_normalization_stability_and_reuse(tmp_path: Pat
 
 
 async def test_session_type_registration_and_private_handle_isolation(tmp_path: Path) -> None:
-    # Owner registration controls handle allocation without disturbing existing handles.
     reg_dir = tmp_path / "registration"
     reg_dir.mkdir()
     manager = SessionManager(reg_dir)
@@ -129,7 +123,6 @@ async def test_session_type_registration_and_private_handle_isolation(tmp_path: 
     finally:
         await manager.state.aclose()
 
-    # Private session types cannot be resolved through a previously allocated handle.
     private_dir = tmp_path / "private"
     private_dir.mkdir()
     private_manager = SessionManager(private_dir)
@@ -158,7 +151,6 @@ async def test_concurrent_handle_resolution_and_shared_snapshot_lock(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Concurrent resolvers produce identical snapshots with no duplicate handles.
     concurrent_dir = tmp_path / "concurrent"
     concurrent_dir.mkdir()
     manager = SessionManager(concurrent_dir)
@@ -179,7 +171,6 @@ async def test_concurrent_handle_resolution_and_shared_snapshot_lock(
     )
     assert len({handle.name for handle in snapshots[0]}) == 8
 
-    # Session snapshot listing and handle sync serialize cleanly with deletion.
     lock_dir = tmp_path / "shared_lock"
     lock_dir.mkdir()
     lock_manager = SessionManager(lock_dir)

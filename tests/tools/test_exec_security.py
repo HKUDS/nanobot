@@ -52,7 +52,6 @@ async def test_exec_blocks_internal_urls_and_allows_public():
 
 def test_exec_workspace_scope_network_access(tmp_path):
     cases = [
-        # (mode, source_channel, allow_local, resolver, cmd, expect_blocked)
         ("full", "websocket", True, _fake_resolve_localhost, "curl http://localhost:8765/", False),
         ("full", None, True, _fake_resolve_localhost, "curl http://localhost:8765/", True),
         ("full", "websocket", False, _fake_resolve_localhost, "curl http://localhost:8765/", True),
@@ -87,7 +86,6 @@ def test_exec_workspace_scope_network_access(tmp_path):
 
 @pytest.mark.asyncio
 async def test_exec_full_access_and_normal_commands(tmp_path):
-    # Full access (restrict_to_workspace=False) skips command guard
     unrestricted = ExecTool(
         working_dir=str(tmp_path),
         restrict_to_workspace=False,
@@ -98,7 +96,6 @@ async def test_exec_full_access_and_normal_commands(tmp_path):
         assert "Exit code: 0" in result, f"command={command}"
         assert "Command blocked" not in result, f"command={command}"
 
-    # Full workspace scope skips command guard even with restrict_to_workspace=True
     scoped_tool = ExecTool(working_dir=str(tmp_path), restrict_to_workspace=True)
     scope = build_workspace_scope(tmp_path, "full", source_channel="websocket")
     token = bind_workspace_scope(scope)
@@ -111,17 +108,12 @@ async def test_exec_full_access_and_normal_commands(tmp_path):
     assert "Exit code: 0" in scoped_result
     assert "Command blocked" not in scoped_result
 
-    # Normal commands succeed cleanly
     normal_result = await ExecTool(timeout=5).execute(command="echo hello", yield_time_ms=10000)
     assert "hello" in normal_result
     assert "Error" not in normal_result.split("\n")[0]
 
 
-# --- #2989: block writes to nanobot internal state files -----------------
-
-
 def test_exec_internal_state_file_write_and_read_guard():
-    """Direct writes to history.jsonl / .dream_cursor must be blocked (#2989); reads allowed."""
     tool = ExecTool()
     blocked_commands = [
         "cat foo >> history.jsonl",
@@ -181,9 +173,6 @@ def test_exec_format_command_deny_pattern():
         assert tool._guard_command(command, "/tmp") is None, f"expected allowed: {command}"
 
 
-# --- #2826: working_dir must not escape the configured workspace ---------
-
-
 @pytest.mark.asyncio
 async def test_exec_working_dir_workspace_containment(tmp_path):
     workspace = tmp_path / "workspace"
@@ -196,20 +185,16 @@ async def test_exec_working_dir_workspace_containment(tmp_path):
 
     restricted = ExecTool(working_dir=str(workspace), restrict_to_workspace=True, timeout=5)
 
-    # Absolute working_dir outside workspace
     assert "outside the configured workspace" in await restricted.execute(
         command="rm calendar.ics", working_dir="/etc"
     )
-    # Relative working_dir escaping workspace
     assert "outside the configured workspace" in await restricted.execute(
         command="echo ok", working_dir="../outside"
     )
-    # Regression for #2826: `rm /abs/path` via working_dir hijack
     hijack_result = await restricted.execute(command=f"rm {victim}", working_dir=str(outside))
     assert "outside the configured workspace" in hijack_result
     assert victim.exists(), "victim file must not have been deleted"
 
-    # Subdir inside workspace and exact workspace root are allowed
     for allowed_dir in (str(subdir), str(workspace)):
         result = await restricted.execute(
             command="echo ok", working_dir=allowed_dir, yield_time_ms=10000
@@ -217,7 +202,6 @@ async def test_exec_working_dir_workspace_containment(tmp_path):
         assert "ok" in result, f"allowed_dir={allowed_dir}"
         assert "outside the configured workspace" not in result, f"allowed_dir={allowed_dir}"
 
-    # Unrestricted mode ignores workspace containment check
     unrestricted = ExecTool(working_dir=str(workspace), restrict_to_workspace=False, timeout=5)
     other_result = await unrestricted.execute(
         command="echo ok", working_dir=str(outside), yield_time_ms=10000
@@ -226,17 +210,12 @@ async def test_exec_working_dir_workspace_containment(tmp_path):
     assert "outside the configured workspace" not in other_result
 
 
-# --- #3599: stdio redirects to /dev/null must not trip the workspace guard ----
-
-
 def test_exec_device_and_redirect_workspace_guard(tmp_path):
-    """Kernel device files are whitelisted; arbitrary outside redirects remain blocked."""
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True)
 
     benign_commands = [
-        # The exact command from the #3599 reporter.
         'rm test_print.txt 2>/dev/null; echo "done"',
         "find . -type f >/dev/null",
         "noisy_cmd 2>/dev/null",
@@ -257,7 +236,6 @@ def test_exec_device_and_redirect_workspace_guard(tmp_path):
 @pytest.mark.asyncio
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX rm and /dev/null syntax")
 async def test_exec_3599_regression_rm_with_dev_null_redirect(tmp_path):
-    """#3599: ``rm <ws-path> 2>/dev/null`` must succeed against the workspace guard."""
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     target = workspace / "test_print.txt"
@@ -273,7 +251,6 @@ async def test_exec_3599_regression_rm_with_dev_null_redirect(tmp_path):
 
 
 def test_exec_sandbox_bind_roots_guard_boundaries(tmp_path, monkeypatch):
-    # Active sandbox allows paths inside configured RO and RW bind roots
     for backend in ("bwrap", "seatbelt"):
         with monkeypatch.context() as mp:
             mp.setattr("nanobot.agent.tools.shell._IS_WINDOWS", False)
@@ -321,7 +298,6 @@ def test_exec_sandbox_bind_roots_guard_boundaries(tmp_path, monkeypatch):
                 is None
             ), f"rw bind backend={backend}"
 
-            # Binding a parent of workspace must not widen the workspace guard
             parent_tool = ExecTool(
                 working_dir=str(workspace),
                 restrict_to_workspace=True,
@@ -337,7 +313,6 @@ def test_exec_sandbox_bind_roots_guard_boundaries(tmp_path, monkeypatch):
             assert blocked_parent is not None, f"parent bind backend={backend}"
             assert "path outside working dir" in blocked_parent
 
-    # Bind roots do not widen the guard when sandbox is disabled
     no_sb_dir = tmp_path / "no_sandbox"
     workspace = no_sb_dir / "workspace"
     workspace.mkdir(parents=True)
@@ -375,20 +350,16 @@ def test_exec_workspace_path_guard_from_subdir_and_delimiters(tmp_path):
 
     tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True)
 
-    # Sibling inside workspace root is allowed from a subdirectory cwd
     assert tool._guard_command(f"git clone {sibling}", str(subdir), workspace_root=str(workspace)) is None
 
-    # Quoted path with parenthesis inside workspace remains allowed
     assert tool._guard_command(f'cat "{inside_paren}"', str(workspace), workspace_root=str(workspace)) is None
 
-    # Outside path from subdir cwd is blocked
     blocked_sub = tool._guard_command(
         f"cat {outside / 'key.pem'}", str(subdir), workspace_root=str(workspace)
     )
     assert blocked_sub is not None
     assert "path outside working dir" in blocked_sub
 
-    # Outside path wrapped in redirection and shell delimiters is blocked
     for cmd in (
         f"cat<{outside / 'key.pem'}",
         f"cat <{outside / 'key.pem'}",
@@ -401,7 +372,6 @@ def test_exec_workspace_path_guard_from_subdir_and_delimiters(tmp_path):
 
 
 def test_exec_path_extraction_and_file_uri_guard(tmp_path):
-    # Nonlocal slash strings are not misclassified as POSIX paths
     for command, not_a_posix_path in [
         ("curl https://example.com/outside/file", "/outside/file"),
         ("curl 'https://example.com/?next=/etc/passwd'", "/etc/passwd"),
@@ -411,18 +381,14 @@ def test_exec_path_extraction_and_file_uri_guard(tmp_path):
     ]:
         assert not_a_posix_path not in ExecTool._extract_absolute_paths(command), f"command={command}"
 
-    # Quoted path with shell punctuation is preserved verbatim
     punct_path = "/tmp/a file)/with, punctuation"
     assert ExecTool._extract_absolute_paths(f'cat "{punct_path}"') == [punct_path]
 
-    # Malformed quote still extracts path
     assert "/etc/passwd" in ExecTool._extract_absolute_paths('cat "/etc/passwd')
 
-    # Local file:// URIs are extracted
     for uri in ("file:///etc/passwd", "file://localhost/%65tc/passwd"):
         assert "/etc/passwd" in ExecTool._extract_absolute_paths(f"curl {uri}"), f"uri={uri}"
 
-    # file:// URI pointing outside workspace is blocked
     workspace = tmp_path / "workspace"
     outside = tmp_path / "outside file.txt"
     workspace.mkdir()
@@ -437,7 +403,6 @@ def test_exec_path_extraction_and_file_uri_guard(tmp_path):
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX symlink and shell quoting semantics")
 def test_exec_posix_symlink_and_shell_nesting_guard(tmp_path):
-    # Symlink with parenthesis in name is not truncated (quoted and backslash-escaped)
     for i, quoted in enumerate((True, False)):
         case_dir = tmp_path / f"paren_{i}"
         workspace = case_dir / "workspace"
@@ -455,7 +420,6 @@ def test_exec_posix_symlink_and_shell_nesting_guard(tmp_path):
         result = tool._guard_command(command, str(workspace), workspace_root=str(workspace))
         assert result is not None and "path outside working dir" in result, f"quoted={quoted}"
 
-    # Leaf symlink inside command substitution, file:// command substitution, and sh -c string
     nesting_dir = tmp_path / "nesting"
     workspace = nesting_dir / "workspace"
     outside = nesting_dir / "outside"
@@ -474,7 +438,6 @@ def test_exec_posix_symlink_and_shell_nesting_guard(tmp_path):
         result = tool._guard_command(command, str(workspace), workspace_root=str(workspace))
         assert result is not None and "path outside working dir" in result, f"command={command}"
 
-    # Quoted assignment punctuation inside workspace remains allowed even with sibling symlink
     assign_dir = tmp_path / "assign"
     ws_assign = assign_dir / "workspace"
     out_assign = assign_dir / "outside"

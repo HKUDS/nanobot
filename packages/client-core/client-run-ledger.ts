@@ -6,7 +6,6 @@ type Delivery =
 
 interface TurnRecord {
   delivery: Delivery | null;
-  // Only openOrder marks unsettled ownership; a timestamp alone does not.
   openOrder: number | null;
   startedAt: number | null;
   needsLiveCheck: boolean;
@@ -19,18 +18,13 @@ interface ChatRecord {
   effectiveStartedAt: number | null;
   anonymousActive: boolean;
   turns: Map<string, TurnRecord>;
-  /** Lifecycle tombstones permit late content without reopening ownership. */
   closed: Set<string>;
-  /** Canonical fences discard every frame with a matching top-level turn id. */
   fenced: Set<string>;
 }
 
 export interface CanonicalRunSnapshot {
-  /** User turn ids present in the canonical transcript page. */
   observedTurnIds: readonly string[];
-  /** Whether the server still considers the transcript tail active. */
   hasPendingToolCalls: boolean;
-  /** Active turn id reported by the gateway, or null when idle. */
   activeTurnId?: string | null;
 }
 
@@ -176,7 +170,6 @@ export class ClientRunLedger {
     this.commit(chatId, this.getSnapshot(chatId), [], null);
   }
 
-  /** Commit both views before notifying either. Goal-only changes must not close a stream. */
   private commit(
     chatId: string, before: RunState, effects: readonly RunEffect[], goal?: GoalState | null,
   ): readonly RunEffect[] {
@@ -263,8 +256,6 @@ export class ClientRunLedger {
           if (turn.needsLiveCheck && !live.has(turnId)) retired.push(turnId);
           turn.needsLiveCheck = false;
         }
-        // Absence only retires previously observed owners, not new/uncertain sends.
-        // It does not report an outcome or claim that the transcript is complete.
         if (retired.length > 0) this.completeTurns(command.chatId, retired, "lifecycle", effects);
         break;
       }
@@ -298,8 +289,6 @@ export class ClientRunLedger {
         || (observation.kind === "status" && observation.activity === "running")) {
         return { forward: "drop", effects };
       }
-      // Content delivery is independent of lifecycle ownership. In particular,
-      // delta/stream_end may arrive after an explicit canonical completion.
       if (observation.kind === "activity" || observation.kind === "progress") return { forward: "normal", effects };
     }
 
@@ -363,7 +352,6 @@ export class ClientRunLedger {
       if (turnId) this.ensureTurn(chat, turnId).startedAt = observation.startedAt;
       chat.effectiveStartedAt = observation.startedAt;
     } else if (observation.kind === "status" || observation.kind === "completed") {
-      // A running status without a numeric start time also settles the turn.
       chat = this.ensureChat(chatId);
       if (turnId) this.rememberClosed(chat, turnId);
       if (turnId) this.settle(chatId, turnId, effects);
@@ -376,7 +364,6 @@ export class ClientRunLedger {
     return { forward: superseded ? "drop" : forward, effects };
   }
 
-  /** Check snapshot eligibility without recording fences or producing effects. */
   canApplyCanonical(request: CanonicalRequest): boolean {
     const chat = this.chats.get(request.chatId);
     const completed = new Set(chat?.fenced);
@@ -412,13 +399,13 @@ export class ClientRunLedger {
 
     const chat = this.chats.get(chatId);
     if (!chat) return { accepted: true, effects };
-    const completed = chat.fenced;
-    const observed = new Set(snapshot?.observedTurnIds.filter((turnId) => turnId.length > 0) ?? []);
+    // canApplyCanonical checked every open turn, but not every supplement.
     for (const turnId of this.openTurnIds(chat)) {
-      if (!this.canonicalTurnWillSettle(chat, turnId, completed, observed, snapshot)) continue;
       this.rememberClosed(chat, turnId);
       this.settle(chatId, turnId, effects);
     }
+    const completed = chat.fenced;
+    const observed = new Set(snapshot?.observedTurnIds.filter((turnId) => turnId.length > 0) ?? []);
     for (const [turnId, turn] of chat.turns) {
       if (turn.delivery?.role !== "supplement") continue;
       if (!this.canonicalTurnWillSettle(chat, turnId, completed, observed, snapshot)) continue;
@@ -488,7 +475,6 @@ export class ClientRunLedger {
     const chat = this.chats.get(chatId);
     const turn = chat?.turns.get(turnId);
     if (!chat || !turn?.delivery) return;
-    // Positive gateway evidence supersedes a locally failed write.
     if (turn.delivery.phase === "queued") effects.push({ kind: "discard-send", chatId, turnId });
     if (turn.delivery.role === "supplement") {
       turn.delivery = null;
@@ -538,7 +524,6 @@ export class ClientRunLedger {
       chat ??= this.ensureChat(chatId);
       this.rememberClosed(chat, turnId);
       this.settle(chatId, turnId, effects);
-      // Named completion never clears a different owner or anonymous recovery.
       if (chat.latestTurnId === turnId) chat.effectiveStartedAt = null;
       if (coverage === "content") chat.fenced.add(turnId);
     }

@@ -1,10 +1,3 @@
-"""Bounded staging for binary uploads, independent of WebSocket frame limits.
-
-The HTTP adapter must authenticate before calling ``upload``. ``owner`` must be
-server-authenticated identity, never a client-selected ID. References are only
-transport state; callers persist the paths returned by ``resolve`` as before.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -32,7 +25,7 @@ from nanobot.utils.media_decode import media_destination
 
 
 class AttachmentUploadError(ValueError):
-    """An upload or reference failed validation without consuming the draft."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -45,14 +38,6 @@ class StagedAttachment:
 
 
 class AttachmentStore:
-    """Single-event-loop staging store with disk, count, and lifetime bounds.
-
-    A whole file's declared size is reserved before awaiting its first chunk,
-    so concurrent slow uploads cannot bypass the global disk quota. ``prune``
-    should also be called periodically by the owning gateway. Committed files
-    leave this store and are managed by the existing session media lifecycle.
-    """
-
     def __init__(
         self,
         media_dir: Path,
@@ -87,12 +72,6 @@ class AttachmentStore:
         size: int,
         filename: str | None = None,
     ) -> str:
-        """Stream a declared-length binary body and return an opaque reference.
-
-        No body bytes are requested until metadata and capacity are validated.
-        The adapter must disable automatic request decompression and reject
-        ambiguous framing, and must not buffer the complete body beforehand.
-        """
         self.prune()
         if not owner:
             raise AttachmentUploadError("Missing authenticated owner")
@@ -122,7 +101,6 @@ class AttachmentStore:
             (self._journal / path.name).touch(exist_ok=False)
             marker_created = True
             received = 0
-            # Exclusive creation prevents accidental overwrite or symlink following.
             with path.open("xb") as output:
                 created = True
                 async with asyncio.timeout(self.upload_timeout):
@@ -158,7 +136,6 @@ class AttachmentStore:
                         (self._journal / path.name).unlink(missing_ok=True)
 
     def inspect(self, references: list[str], *, owner: str) -> list[StagedAttachment]:
-        """Validate a complete batch without consuming it, allowing send retries."""
         self.prune()
         if len(references) > self.limits.max_count + MAX_VIDEOS_PER_MESSAGE:
             raise AttachmentUploadError("Too many attachments")
@@ -180,11 +157,6 @@ class AttachmentStore:
         return [str(entry.path) for entry in self.inspect(references, owner=owner)]
 
     def commit(self, references: list[str], *, owner: str) -> list[str]:
-        """Transfer validated files to session ownership after message acceptance.
-
-        The caller must not await between resolve, synchronous acceptance, and
-        commit. A rejected message must leave references staged for retry.
-        """
         paths = self.resolve(references, owner=owner)
         for reference in references:
             entry = self._entries[reference]
@@ -193,7 +165,6 @@ class AttachmentStore:
         return paths
 
     def check_committed_paths(self, paths: list[str]) -> None:
-        """Reopen only session-owned upload paths, never client-supplied references."""
         for raw in paths:
             path = Path(raw)
             try:
@@ -224,9 +195,7 @@ class AttachmentStore:
                 del self._entries[reference]
 
     def prune(self) -> None:
-        """Remove abandoned uploads; never delete committed session media."""
         now = time.monotonic()
-        # Crash remnants retain a marker; committed historical files never do.
         cutoff = time.time() - self.ttl_seconds - self.upload_timeout
         for marker in self._journal.glob("*"):
             if marker.is_file() and marker.stat().st_mtime < cutoff:
@@ -240,7 +209,6 @@ class AttachmentStore:
                 del self._entries[reference]
 
     def clear(self) -> None:
-        """Clean staging after the gateway has stopped accepting uploads."""
         if self._active:
             raise RuntimeError("Stop active uploads before clearing attachment storage")
         for reference, entry in list(self._entries.items()):

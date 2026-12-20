@@ -1,9 +1,3 @@
-"""Real uv/frozen-worker transactions; synthetic packages and a private HTTP index.
-
-These prove manager ownership and prepared-input behavior, not gateway migration,
-UI acceptance, public distribution or native Windows support.
-"""
-
 import asyncio
 import hashlib
 import os

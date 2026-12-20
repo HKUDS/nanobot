@@ -83,7 +83,6 @@ export function channelUiPresentation(
 export function channelPlatformLabel(t: TFunction, platform: string): string {
   const owner = channelUiOwner(platform);
   const fallback = channelUiPresentation(platform)?.displayName ?? platform;
-  // Aliases with their own branding (e.g. Lark) must not take their owner's name.
   if (owner !== platform && fallback !== channelUiPresentation(owner)?.displayName) return fallback;
   return channelTranslator(t, owner)("displayName", fallback);
 }

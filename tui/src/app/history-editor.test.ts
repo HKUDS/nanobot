@@ -26,7 +26,6 @@ async function openChat(replace = async (_source: string, _text: string, _turn: 
 }
 
 test("edits inputs by identity, ignores drafts/busy/menu Esc, and renders regenerated replies once", async () => {
-  // Edits selected input by identity without resending as a new message
   {
     const edits: Array<[string, string, string]> = []
     let reject = true
@@ -75,7 +74,6 @@ test("edits inputs by identity, ignores drafts/busy/menu Esc, and renders regene
     expect(sent).toEqual(["same prompt"])
   }
 
-  // Does not consume drafts, busy-turn keys, or Esc used to dismiss a menu
   {
     const { app, keys, ui } = await openChat()
     app.accept({ event: "user_message", chat_id: "chat", starts_turn: true,
@@ -102,7 +100,6 @@ test("edits inputs by identity, ignores drafts/busy/menu Esc, and renders regene
     expect(ui.composer.placeholder).not.toBe("Select a message to edit")
   }
 
-  // Fast regenerated reply renders once when its stream overlaps refreshed history
   {
     const { app, ui, setup: currentSetup } = await openChat()
     app.accept({ event: "user_message", chat_id: "chat", text: "discard this suffix", starts_turn: false })

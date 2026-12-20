@@ -150,7 +150,7 @@ def _make_provider_core(
             provider_name=provider_name,
         )
 
-    provider.generation = preset.to_generation_settings()
+    provider.generation = preset.to_generation_settings(provider_name)
     provider.supports_images = preset.supports_images
     return provider
 
@@ -169,11 +169,6 @@ def make_provider(
     preset: ModelPresetConfig | None = None,
     model: str | None = None,
 ) -> LLMProvider:
-    """Create the LLM provider implied by config.
-
-    When *model* is given, it overrides the resolved/preset model — used by
-    the failover path to create providers for fallback models.
-    """
     resolved = _resolve_model_preset(config, preset_name=preset_name, preset=preset)
     provider = _make_provider_core(config, preset=resolved, model=model)
     fallback_presets = _resolve_fallback_presets(config, resolved)
@@ -193,7 +188,6 @@ def make_provider(
 
 
 def build_unconfigured_provider_snapshot(config: Config, setup_error: str) -> ProviderSnapshot:
-    """Build a non-networking runtime while provider/model setup is incomplete."""
     from nanobot.providers.unconfigured_provider import UnconfiguredProvider
 
     preset = config.resolve_preset()
@@ -245,7 +239,6 @@ def provider_signature(
     preset_name: str | None = None,
     preset: ModelPresetConfig | None = None,
 ) -> tuple[object, ...]:
-    """Return the config fields that affect the active provider chain."""
     resolved = _resolve_model_preset(config, preset_name=preset_name, preset=preset)
     fallback_presets = _resolve_fallback_presets(config, resolved)
     return (
@@ -270,12 +263,13 @@ def build_provider_snapshot(
         if preset_name is None and preset is None
         else preset_name
     )
+    provider = make_provider(config, preset=resolved)
     return ProviderSnapshot(
-        provider=make_provider(config, preset=resolved),
+        provider=provider,
         model=resolved.model,
         context_window_tokens=resolved.context_window_tokens,
         signature=provider_signature(config, preset=resolved),
-        generation=resolved.to_generation_settings(),
+        generation=provider.generation,
         model_preset=selected_preset,
     )
 
@@ -283,7 +277,6 @@ def build_provider_snapshot(
 def provider_override_declarations(
     config: Config, *, preset: ModelPresetConfig,
 ) -> tuple[tuple[bool, ...], ...]:
-    """Distinguish input restrictions hidden by merged wire settings, including lazy fallbacks."""
     return tuple(
         tuple(bool(getattr(item, field)) for field in RequestOverrides.model_fields)
         for item in [preset, *_resolve_fallback_presets(config, preset)]
@@ -293,14 +286,12 @@ def provider_override_declarations(
 def build_isolated_provider_snapshot(
     config: Config, *, preset: ModelPresetConfig,
 ) -> ProviderSnapshot:
-    """Capture SDK override inputs, including credentials used by lazy fallback clients."""
     owned = config.model_copy(deep=True)
     resolved = preset.model_copy(deep=True)
     chain = [resolved, *_resolve_fallback_presets(owned, resolved)]
     if any((provider := owned.get_provider(preset=item)) and provider.use_proxy for item in chain):
         owned.network.proxy = owned.network.resolve_proxy(True)
     snapshot = build_provider_snapshot(owned, preset=resolved)
-    # Runtime metadata must not alias the inputs captured by the fallback factory.
     return replace(snapshot, signature=deepcopy(snapshot.signature))
 
 

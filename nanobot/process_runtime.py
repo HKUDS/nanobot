@@ -33,8 +33,6 @@ from nanobot.utils.rotating_output import (
 
 @dataclass(frozen=True)
 class ProcessStartOptions:
-    """Options shared by managed nanobot processes."""
-
     port: int
     verbose: bool = False
     workspace: str | None = None
@@ -43,8 +41,6 @@ class ProcessStartOptions:
 
 @dataclass(frozen=True)
 class ProcessStatus:
-    """Current state of one managed process."""
-
     running: bool
     pid: int | None
     state_path: Path
@@ -57,8 +53,6 @@ class ProcessStatus:
 
 @dataclass(frozen=True)
 class ProcessResult:
-    """Result of a managed process control operation."""
-
     ok: bool
     message: str
     status: ProcessStatus
@@ -66,8 +60,6 @@ class ProcessResult:
 
 @dataclass(frozen=True)
 class ProcessRuntimePaths:
-    """Filesystem state used to track one managed process."""
-
     run_dir: Path
     logs_dir: Path
     state_path: Path
@@ -78,8 +70,6 @@ _StartOptionsT = TypeVar("_StartOptionsT", bound=ProcessStartOptions)
 
 
 class ManagedProcessRuntime(Generic[_StartOptionsT]):
-    """Manage a detached child process without service-specific policy."""
-
     service_name = "process"
 
     def __init__(
@@ -98,9 +88,6 @@ class ManagedProcessRuntime(Generic[_StartOptionsT]):
         self._popen = popen
         self._subprocess_run = subprocess_run
         self._sleep = sleep
-        # Keep the handle for children spawned by this runtime. On POSIX an
-        # exited child remains visible to kill(pid, 0) until its parent reaps
-        # it; poll() both reaps it and reports the real lifecycle state.
         self._owned_process: Any | None = None
 
     def _start_background(self, options: _StartOptionsT) -> ProcessResult:
@@ -180,7 +167,6 @@ class ManagedProcessRuntime(Generic[_StartOptionsT]):
         return ProcessResult(True, self._message("stopped"), self.status(reason="stopped"))
 
     def status(self, *, reason: str | None = None) -> ProcessStatus:
-        """Return live status, clearing stale state when needed."""
         state = self._read_state()
         pid = _as_int(state.get("pid")) if state else None
         if pid is None:
@@ -219,7 +205,6 @@ class ManagedProcessRuntime(Generic[_StartOptionsT]):
         )
 
     def read_log_tail(self, *, tail: int = 200) -> list[str]:
-        """Return the last ``tail`` log lines."""
         if tail <= 0 or not self.paths.log_path.exists():
             return []
         lines: list[str] = []
@@ -241,7 +226,6 @@ class ManagedProcessRuntime(Generic[_StartOptionsT]):
         return lines[-tail:]
 
     def follow_logs(self, *, tail: int = 200) -> int:
-        """Print existing log lines and follow new output."""
         for line in self.read_log_tail(tail=tail):
             print(line)
         self.paths.logs_dir.mkdir(parents=True, exist_ok=True)
@@ -276,7 +260,6 @@ class ManagedProcessRuntime(Generic[_StartOptionsT]):
             return False
 
     def process_identity(self, pid: int) -> str | int | None:
-        """Return an identity that changes when an operating-system PID is reused."""
         return self._process_identity(pid)
 
     def process_identity_record(
@@ -285,7 +268,6 @@ class ManagedProcessRuntime(Generic[_StartOptionsT]):
         *,
         lease: bool = False,
     ) -> dict[str, str | int | None]:
-        """Serialize an identity without breaking pre-upgrade macOS readers."""
         return process_identity_record(self._process_identity(pid), lease=lease)
 
     def process_identity_match(
@@ -293,7 +275,6 @@ class ManagedProcessRuntime(Generic[_StartOptionsT]):
         recorded: object,
         pid: int,
     ) -> Literal["match", "mismatch", "unknown"]:
-        """Compare a recorded identity with the current process safely."""
         if recorded is None:
             return "match"
         current = self._process_identity(pid)
@@ -301,7 +282,6 @@ class ManagedProcessRuntime(Generic[_StartOptionsT]):
             return "unknown"
         if recorded == current:
             return "match"
-        # Older POSIX state files stored only the process group id.
         if (
             isinstance(recorded, int)
             and isinstance(current, str)
@@ -316,7 +296,6 @@ class ManagedProcessRuntime(Generic[_StartOptionsT]):
         return "mismatch"
 
     def process_is_running(self, pid: int) -> bool:
-        """Return whether the recorded operating-system process is still live."""
         return self._is_pid_running(pid)
 
     def _message(self, event: str) -> str:
@@ -343,8 +322,6 @@ class ManagedProcessRuntime(Generic[_StartOptionsT]):
         return self._terminate_posix(pid, timeout_s=timeout_s)
 
     def _terminate_posix(self, pid: int, *, timeout_s: int) -> bool:
-        # Background children start a new session and lead their own group. A
-        # foreground gateway can share its group with a shell, pipeline or runner.
         send_signal = os.kill
         with suppress(OSError):
             if os.getsid(pid) == pid:
@@ -360,13 +337,7 @@ class ManagedProcessRuntime(Generic[_StartOptionsT]):
         return self._wait_for_exit(pid, 2)
 
     def _terminate_windows(self, pid: int, *, timeout_s: int) -> bool:
-        # ``os.kill(pid, CTRL_BREAK_EVENT)`` delegates to
-        # GenerateConsoleCtrlEvent.  That API targets a console process group,
-        # not an individual process, and can interrupt the caller when a
-        # detached/no-window child has no addressable console group.  Keep
-        # termination scoped to the recorded PID tree instead.
-        # Cooperative shutdown belongs to the application owner. Non-forced
-        # taskkill cannot close these windowless trees and only wastes its grace period.
+        # CTRL_BREAK_EVENT targets a console group, not a PID, and can interrupt the caller.
         try:
             self._subprocess_run(
                 ["taskkill", "/PID", str(pid), "/T", "/F"],
@@ -401,9 +372,6 @@ class ManagedProcessRuntime(Generic[_StartOptionsT]):
         return process_is_running(pid, platform_name=self.platform_name)
 
     def _process_identity(self, pid: int) -> str | int | None:
-        # Process inspection must follow the host API even when tests inject a
-        # target platform.  On Windows, falling through to POSIX calls is not
-        # merely unsupported: ``os.kill(pid, 0)`` broadcasts CTRL_C_EVENT.
         host_platform = _platform_name()
         if host_platform == "Windows" or self.platform_name == "Windows":
             return _windows_process_identity(pid)
@@ -431,7 +399,6 @@ class ManagedProcessRuntime(Generic[_StartOptionsT]):
                 return None
             closing_paren = stat.rfind(")")
             fields = stat[closing_paren + 2 :].split() if closing_paren >= 0 else []
-            # /proc/<pid>/stat fields after comm begin at field 3; starttime is field 22.
             return fields[19] if len(fields) > 19 else None
         return None
 
@@ -488,13 +455,11 @@ def _platform_name() -> str:
 
 
 def process_is_running(pid: int, *, platform_name: str | None = None) -> bool:
-    """Probe a PID without delivering a control event on Windows."""
     if pid <= 0:
         return False
     host_platform = _platform_name()
+    # On Windows signal 0 is CTRL_C_EVENT, not the harmless POSIX existence probe.
     if host_platform == "Windows" or platform_name == "Windows":
-        # On Windows ``os.kill(pid, 0)`` sends CTRL_C_EVENT (whose value is 0)
-        # instead of performing the harmless POSIX existence probe.
         return _windows_process_identity(pid) is not None
     try:
         os.kill(pid, 0)
@@ -508,7 +473,6 @@ def process_is_running(pid: int, *, platform_name: str | None = None) -> bool:
 
 
 def _posix_process_state(pid: int, *, platform_name: str) -> str | None:
-    """Return the host process state when available; zombies are not live clients."""
     if platform_name == "Linux":
         try:
             stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
@@ -569,9 +533,6 @@ def _darwin_identity_match(
         return "mismatch"
     legacy_epoch = _legacy_darwin_started_at(recorded_started_at)
     if legacy_epoch is None:
-        # The PID is alive and its process group still matches, but an older
-        # locale produced a date we cannot safely parse. Keep the record until
-        # the owning client exits instead of killing a live gateway.
         return "unknown"
     return "match" if legacy_epoch == current_seconds else "mismatch"
 
@@ -590,14 +551,10 @@ def process_identity_record(
     *,
     lease: bool = False,
 ) -> dict[str, str | int | None]:
-    """Serialize an identity without breaking pre-upgrade macOS readers."""
     darwin = _parse_darwin_identity(identity)
     if darwin is None:
         return {"identity": identity}
     process_group, _, _ = darwin
-    # Old process-state readers understand a PGID-only integer. Old lease
-    # readers raw-compare identities, so ``None`` asks them to rely on the
-    # still-live PID while upgraded readers use the stable native value.
     return {
         "identity": None if lease else process_group,
         "stable_identity": identity,
@@ -670,9 +627,7 @@ def _darwin_process_birth(pid: int) -> tuple[int, int, int] | None:
     proc_pidinfo = _darwin_proc_pidinfo()
     if proc_pidinfo is None:
         return None
-    # ``proc_bsdinfo`` is 136 bytes on supported macOS versions. These stable
-    # field offsets come from ``sys/proc_info.h``: pid=12, pgid=100,
-    # start_tvsec=120, and start_tvusec=128.
+    # The size and offsets below come from macOS struct proc_bsdinfo in sys/proc_info.h.
     buffer = ctypes.create_string_buffer(136)
     try:
         written = proc_pidinfo(pid, 3, 0, buffer, len(buffer))
@@ -688,7 +643,7 @@ def _darwin_process_birth(pid: int) -> tuple[int, int, int] | None:
     return process_group, started_at_seconds, started_at_microseconds
 
 
-# Python before 3.14 retains each distinct pointer type in a global ctypes cache.
+# Before Python 3.14 ctypes cached each pointer type globally. Defining this per poll leaks types.
 class _FileTime(ctypes.Structure):
     _fields_ = [("low", ctypes.c_uint32), ("high", ctypes.c_uint32)]
 
@@ -702,7 +657,6 @@ _FILE_TIME_PTR = ctypes.POINTER(_FileTime)
 
 @lru_cache(maxsize=1)
 def _windows_kernel32() -> Any:
-    """Reuse the native bindings while querying process identity on every call."""
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
     kernel32.OpenProcess.restype = wintypes.HANDLE

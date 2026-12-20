@@ -183,8 +183,6 @@ def wheel(directory, name, version, *, requires=(), platform="any", broken=False
 
 
 def _build_installation(base_dir, monkeypatch, create_integration_env, mode=False, *, managed=False):
-    # Synthetic local packages are not signed public releases. Approval refusal
-    # is covered through the real feed in test_release_trust.py.
     monkeypatch.setattr(ReleaseFeed, "_authorize", AsyncMock())
     state_home = base_dir / "private home"
     state_home.mkdir()
@@ -239,8 +237,6 @@ def _build_installation(base_dir, monkeypatch, create_integration_env, mode=Fals
         set_home_path(profile)
         instance = GatewayInstance.resolve(config_path=profile / "config.json", workspace=str(workspace))
         runtime = GatewayRuntime(paths=instance.paths)
-        # Synthetic package fixture, real runtime receipt lifetime. Full gateway
-        # registration is independently tested in test_update_profiles.py.
         with monkeypatch.context() as patch:
             patch.setattr(sys, "prefix", str(environment))
             with runtime.foreground_instance(instance.start_options(port=18790)):
@@ -251,8 +247,6 @@ def _build_installation(base_dir, monkeypatch, create_integration_env, mode=Fals
     profiles = inspect_profiles(str(environment))
     restart_profiles = []
     if mode in ("restart", "handoff"):
-        # Synthetic process metadata selects the installed routing stub above;
-        # test_update_restart.py separately runs the actual background gateway.
         receipt = profiles[0].receipt.model_copy(update={"launch_mode": "background"})
         write_record(installation_state_dir(str(environment)) / "profiles" / f"{receipt.id}.json",
                      receipt.model_dump(mode="json"))
@@ -328,7 +322,6 @@ async def wait_for(predicate):
 
 
 def _publish_pid_script(path: Path, indent: str = "") -> str:
-    # The parent treats path existence as readiness and immediately parses the PID.
     pending = str(path.with_suffix(".tmp"))
     return (
         f"{indent}Path({pending!r}).write_text(str(os.getpid()))\n"
@@ -374,7 +367,6 @@ def test_update_helpers_probe_recovery_command_records_and_program_copy(tmp_path
     import nanobot.update_jobs as jobs
     from nanobot.update_fallback import _copy_program_file
 
-    # Subcase 1: planning probe bootstraps before target site
     probe_dir = tmp_path / "probe"
     probe_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -386,7 +378,6 @@ def test_update_helpers_probe_recovery_command_records_and_program_copy(tmp_path
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip() == "protected inspection"
 
-    # Subcase 2: recovery command quoting on POSIX and Windows PowerShell
     posix_dir = tmp_path / "posix_cmd"
     posix_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -411,7 +402,6 @@ def test_update_helpers_probe_recovery_command_records_and_program_copy(tmp_path
             rf"'C:\Users\user''s private home\.nanobot\updates\recover.py' {job_id} --repair"
         )
 
-    # Subcase 3: update record size is bounded before replacement
     rec_dir = tmp_path / "record"
     rec_dir.mkdir()
     path = rec_dir / "record.json"
@@ -426,7 +416,6 @@ def test_update_helpers_probe_recovery_command_records_and_program_copy(tmp_path
     with pytest.raises(ValueError, match="size limit"):
         read_record(path, max_bytes=len(original) - 1)
 
-    # Subcase 4: program copy flushes writable handle and preserves read-only mode
     copy_dir = tmp_path / "copy"
     copy_dir.mkdir()
     source, destination = copy_dir / "license.txt", copy_dir / "copied-license.txt"
@@ -436,8 +425,6 @@ def test_update_helpers_probe_recovery_command_records_and_program_copy(tmp_path
     flushed = []
 
     def sync_writable(descriptor):
-        # POSIX accepts fsync on read-only handles, but Windows rejects it.
-        # A zero-byte write verifies the cross-platform handle requirement.
         os.write(descriptor, b"")
         fsync(descriptor)
         flushed.append(descriptor)
@@ -454,7 +441,6 @@ def test_update_helpers_probe_recovery_command_records_and_program_copy(tmp_path
 async def test_service_preparation_channel_switch_and_legacy_plan(tmp_path, monkeypatch, create_integration_env):
     from nanobot import update_service
 
-    # Subcase 1: confirmed service prepares exact offline pip job without installing (cancel_feed_close=False/True)
     for cancel_feed_close in (False, True):
         case_dir = tmp_path / f"svc_{int(cancel_feed_close)}"
         case_dir.mkdir()
@@ -489,7 +475,6 @@ async def test_service_preparation_channel_switch_and_legacy_plan(tmp_path, monk
             assert not (root / "jobs" / plan.id / "approval.json").exists()
             assert not (root / "stop.json").exists()
 
-    # Subcase 2: channel switch retires real staged job and preserves its evidence
     switch_dir = tmp_path / "ch_sw"
     switch_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -513,7 +498,6 @@ async def test_service_preparation_channel_switch_and_legacy_plan(tmp_path, monk
         assert not (directory / "approval.json").exists()
         assert not pending_update_path().exists()
 
-    # Subcase 3: old plan without channel_revision remains readable and byte-identical
     legacy_dir = tmp_path / "leg_pl"
     legacy_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -532,7 +516,6 @@ async def test_service_preparation_channel_switch_and_legacy_plan(tmp_path, monk
 
 
 async def test_real_job_staging_channel_upgrades_and_expanded_request(tmp_path, monkeypatch, create_integration_env):
-    # Subcase 1: real job stages then installs exact app and dependency
     stage_dir = tmp_path / "stage"
     stage_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -542,9 +525,6 @@ async def test_real_job_staging_channel_upgrades_and_expanded_request(tmp_path, 
             assert inspect_environment(plan.installation.python).app_version == "0.3.4"
             assert not (directory / "approval.json").exists()
             spec = WorkerSpec.read(directory)
-            # The detached archive may load the target runtime only after acquiring
-            # its installation lease. Its frozen helpers must remain separate from
-            # the real installed nanobot package, not supply an empty __init__.
             probe_command = [
                 plan.installation.python, "-I", "-c", """
 import json, sys
@@ -595,7 +575,6 @@ with installation_access():
         assert not pending_update_path(plan.installation.environment).exists()
         assert requests and all("/0.3.5/" in url or "/packages/" in url for url in requests)
 
-    # Subcase 2: real channel upgrades (stable->preview, preview->preview, preview->stable)
     for idx, versions in enumerate((
         ("0.3.6", "0.3.7.dev42"),
         ("0.3.7.dev42", "0.3.7.dev43"),
@@ -619,7 +598,6 @@ with installation_access():
             assert all(path.read_bytes() == value for path, value in original.items())
             assert not pending_update_path(plan.installation.environment).exists()
 
-    # Subcase 3: expanded profile request (>1MB) is readable by standalone worker and rejects legacy schema
     exp_dir = tmp_path / "exp"
     exp_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -647,7 +625,6 @@ with installation_access():
 
 
 async def test_preparation_failures_refusals_and_stale_plan_rejection(tmp_path, monkeypatch, create_integration_env):
-    # Subcase 1: stale plan rejected before staging with no network requests
     stale_dir = tmp_path / "stale"
     stale_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -659,7 +636,6 @@ async def test_preparation_failures_refusals_and_stale_plan_rejection(tmp_path, 
                 await prepare_job(plan, feed)
         assert not requests
 
-    # Subcase 2: failed download retains private exact job for retry without leaking secrets
     dl_dir = tmp_path / "dl_fail"
     dl_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -687,7 +663,6 @@ async def test_preparation_failures_refusals_and_stale_plan_rejection(tmp_path, 
         assert JobStatus.read(directory).phase == Phase.READY
         assert inspect_environment(plan.installation.python).app_version == "0.3.4"
 
-    # Subcase 3: release approval refusal preserves original installation
     ref_dir = tmp_path / "refuse"
     ref_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -702,7 +677,6 @@ async def test_preparation_failures_refusals_and_stale_plan_rejection(tmp_path, 
         assert not (directory / "wheels").exists()
         assert inspect_environment(plan.installation.python) == before
 
-    # Subcase 4: abrupt preparer exit does not authorize staging reuse until settled
     abrupt_dir = tmp_path / "abrupt"
     abrupt_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -730,7 +704,6 @@ async def test_preparation_failures_refusals_and_stale_plan_rejection(tmp_path, 
 async def test_cancelled_and_orphan_preparation_leases(tmp_path, monkeypatch, create_integration_env):
     from nanobot import update_jobs
 
-    # Subcase 1: cancelled preparation keeps lease until native work exits (baseline, dependencies, final-probe)
     for stage in ("baseline", "dependencies", "final-probe"):
         case_dir = tmp_path / f"canc_{stage}"
         case_dir.mkdir()
@@ -779,7 +752,6 @@ async def test_cancelled_and_orphan_preparation_leases(tmp_path, monkeypatch, cr
             assert JobStatus.read(directory).phase == Phase.READY
             assert inspect_environment(plan.installation.python).app_version == "0.3.4"
 
-    # Subcase 2: orphan preparation owns lease until real native exit (probe, pip)
     for stage in ("probe", "pip"):
         case_dir = tmp_path / f"orph_{stage}"
         case_dir.mkdir()
@@ -815,7 +787,6 @@ async def test_cancelled_and_orphan_preparation_leases(tmp_path, monkeypatch, cr
                 prior = PreparationProcess.load(directory.resolve())
                 parent.kill()
                 await asyncio.to_thread(parent.wait, 10)
-                # The runtime's Windows implementation uses a process handle, not signal 0.
                 assert GatewayRuntime().process_is_running(int(ready.read_text()))
                 with pytest.raises(InstallationBusyError):
                     with installation_access(updating=True, environment=plan.installation.environment):
@@ -860,7 +831,6 @@ async def test_cancelled_and_orphan_preparation_leases(tmp_path, monkeypatch, cr
 
 
 async def test_standalone_repair_and_recovery_guardrails(tmp_path, monkeypatch, create_integration_env):
-    # Subcase 1: standalone repair survives missing dependency and expired approval across channels
     for idx, mode in enumerate((
         False,
         {"versions": ("0.3.6", "0.3.7.dev42")},
@@ -912,7 +882,6 @@ async def test_standalone_repair_and_recovery_guardrails(tmp_path, monkeypatch, 
             assert not pending_update_path(plan.installation.environment).exists()
             assert list(terminal_home.iterdir()) == []
 
-    # Subcase 2: standalone repair cannot turn preparation into installation
     prep_dir = tmp_path / "no_prep_rep"
     prep_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -931,7 +900,6 @@ async def test_standalone_repair_and_recovery_guardrails(tmp_path, monkeypatch, 
 async def test_restart_contract_validation_during_preparation_and_handoff(tmp_path, monkeypatch, create_integration_env):
     from nanobot import update_jobs
 
-    # Subcase 1: target restart contract checked before preparation commits
     for label, contract in (
         ("undeclared", None),
         ("incompatible", b'{"schema_version":1,"handoff_protocols":[2]}'),
@@ -956,7 +924,6 @@ async def test_restart_contract_validation_during_preparation_and_handoff(tmp_pa
             assert not (root / "stop.json").exists()
             assert inspect_environment(plan.installation.python).app_version == "0.3.4"
 
-    # Subcase 2: previously staged target cannot bypass restart contract at handoff
     bypass_dir = tmp_path / "ct_bypass"
     bypass_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -982,7 +949,6 @@ async def test_confirmed_handoff_single_use_retry_and_settlement(tmp_path, monke
     from nanobot import update_jobs
     from nanobot.update_stop import settle_uncommitted_handoff
 
-    # Subcase 1: confirmed handoff consumed once even after failure across current & future-compatible contracts
     for c_label, mode in (
         ("curr", "handoff"),
         ("fut", {"restart_contract": b'{"schema_version":1,"handoff_protocols":[2,1]}'}),
@@ -1019,7 +985,6 @@ async def test_confirmed_handoff_single_use_retry_and_settlement(tmp_path, monke
                         retry_handoff(directory, confirmation.id)
                     assert ExecutionConfirmation.read(directory) == confirmation
 
-    # Subcase 2: retry consumes one failed confirmation and rechecks ownership and expiry
     retry_dir = tmp_path / "ho_retry"
     retry_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1065,7 +1030,6 @@ async def test_confirmed_handoff_single_use_retry_and_settlement(tmp_path, monke
         assert retry_handoff(directory, previous.id) is None
         assert JobStatus.read(directory) == completed
 
-    # Subcase 3: settled failed handoff rejects delayed worker and keeps original files
     settle_dir = tmp_path / "ho_settle"
     settle_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1097,7 +1061,6 @@ async def test_confirmed_handoff_single_use_retry_and_settlement(tmp_path, monke
 async def test_confirmed_handoff_launch_failures_and_replaced_approval(tmp_path, monkeypatch, create_integration_env):
     from nanobot import update_jobs
 
-    # Subcase 1: confirmed launch failure is not retry authority
     fail_dir = tmp_path / "lf_fail"
     fail_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1122,7 +1085,6 @@ async def test_confirmed_handoff_launch_failures_and_replaced_approval(tmp_path,
         assert not (directory / "approval.json").exists()
         assert inspect_environment(plan.installation.python).app_version == "0.3.4"
 
-    # Subcase 2: late launch failure cannot overwrite new retry confirmation
     late_dir = tmp_path / "lf_late"
     late_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1147,7 +1109,6 @@ async def test_confirmed_handoff_launch_failures_and_replaced_approval(tmp_path,
         assert retry_handoff(directory, launched[0]) is None
         assert len(launched) == 2
 
-    # Subcase 3: late confirmed children cannot use replaced approval
     rep_dir = tmp_path / "lf_rep"
     rep_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1176,7 +1137,6 @@ async def test_confirmed_handoff_launch_failures_and_replaced_approval(tmp_path,
 
 
 async def test_handoff_preflight_detachment_refusal_and_consent(tmp_path, monkeypatch, create_integration_env):
-    # Subcase 1: detached handoff outlives requester and installs after preflight exits
     det_dir = tmp_path / "ho_det"
     det_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1216,7 +1176,6 @@ async def test_handoff_preflight_detachment_refusal_and_consent(tmp_path, monkey
         assert read_record(directory / "handoff-probe.json")["package"] == str((site / "nanobot/__init__.py").resolve())
         assert not (site / "nanobot/update_handoff.py").exists(), "Old preflight source was not replaced"
 
-    # Subcase 2: refused handoff never approves install and can retry exact plan
     ref_dir = tmp_path / "ho_ref"
     ref_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1237,7 +1196,6 @@ async def test_handoff_preflight_detachment_refusal_and_consent(tmp_path, monkey
         await wait_worker(start_handoff(directory))
         assert JobStatus.read(directory).phase == Phase.SUCCEEDED
 
-    # Subcase 3: handoff reports writer that remains after preflight and blocks replay after success
     wr_dir = tmp_path / "ho_wr"
     wr_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1260,7 +1218,6 @@ async def test_handoff_preflight_detachment_refusal_and_consent(tmp_path, monkey
         assert replay.returncode != 0
         assert JobStatus.read(directory).phase == Phase.SUCCEEDED
 
-    # Subcase 4: saved handoff requires fresh consent before importing old runtime
     con_dir = tmp_path / "ho_con"
     con_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1283,7 +1240,6 @@ async def test_handoff_preflight_detachment_refusal_and_consent(tmp_path, monkey
             assert JobStatus.read(directory).phase == Phase.READY
         assert inspect_environment(plan.installation.python).app_version == "0.3.4"
 
-    # Subcase 5: orphan preflight keeps lease and cannot approve installation
     orp_dir = tmp_path / "ho_orp"
     orp_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1329,7 +1285,6 @@ async def test_handoff_preflight_detachment_refusal_and_consent(tmp_path, monkey
 async def test_old_runtime_preflight_and_installed_runtime_handoff_repair(tmp_path, monkeypatch, create_integration_env):
     from nanobot import update_handoff
 
-    # Subcase 1: old runtime preflight revalidates before shutdown (allow, refuse, unfinished)
     for refuse in (False, True, "unfinished"):
         case_dir = tmp_path / f"pf_{refuse}"
         case_dir.mkdir()
@@ -1366,8 +1321,6 @@ async def test_old_runtime_preflight_and_installed_runtime_handoff_repair(tmp_pa
 
             mp.setattr(update_handoff, "ReleaseFeed", ObservedFeed)
             mp.setattr(update_handoff, "stop_reviewed_gateways", stop)
-            # This test exercises release/stop ordering in the test interpreter. Real
-            # frozen-child startup and lease ownership have separate native coverage.
             baseline = WorkerSpec.read(directory).baseline
             mp.setattr(update_handoff, "current_environment", lambda _b=baseline, **kwargs: _b)
             JobStatus(plan.id, Phase.CHECKING, 0, False, "Testing preflight", int(time.time())).save(directory)
@@ -1387,7 +1340,6 @@ async def test_old_runtime_preflight_and_installed_runtime_handoff_repair(tmp_pa
             assert not (directory / "approval.json").exists()
             assert inspect_environment(plan.installation.python).app_version == "0.3.4"
 
-    # Subcase 2: installed runtime failure repairs handoff without reinstalling (service and standalone)
     for standalone in (False, True):
         case_dir = tmp_path / f"rt_{int(standalone)}"
         case_dir.mkdir()
@@ -1448,7 +1400,6 @@ async def test_old_runtime_preflight_and_installed_runtime_handoff_repair(tmp_pa
 async def test_worker_execution_authority_tampering_and_writer_containment(tmp_path, monkeypatch, create_integration_env):
     from nanobot import update_jobs
 
-    # Subcase 1: changed artifact or owner receipt never installs
     tamp_dir = tmp_path / "tamp"
     tamp_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1468,7 +1419,6 @@ async def test_worker_execution_authority_tampering_and_writer_containment(tmp_p
                 await start_job(directory, feed)
         assert inspect_environment(plan.installation.python).app_version == "0.3.4"
 
-    # Subcase 2: other installation writer refuses job before approval or backup
     wr_dir = tmp_path / "writer"
     wr_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1485,7 +1435,6 @@ async def test_worker_execution_authority_tampering_and_writer_containment(tmp_p
             await wait_worker(await start_job(directory, feed))
             assert JobStatus.read(directory).phase == Phase.INSTALLED
 
-    # Subcase 3: cancelling interrupted handoff releases data without installing
     canc_dir = tmp_path / "canc_ho"
     canc_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1543,7 +1492,6 @@ update_worker.run_job(Path(sys.argv[2]))
             with pytest.raises(ValueError, match="already finished"):
                 await start_job(directory, feed)
 
-    # Subcase 4: prepared worker has no execution authority without valid non-expired approval
     auth_dir = tmp_path / "no_auth"
     auth_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1577,7 +1525,6 @@ update_worker.run_job(Path(sys.argv[2]))
 
 
 async def test_worker_coordinator_loss_and_broken_release_recovery(tmp_path, monkeypatch, create_integration_env):
-    # Subcase 1: worker survives coordinator loss without unlocking live pip and enforces backup integrity on repair
     loss_dir = tmp_path / "coord"
     loss_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1652,7 +1599,6 @@ async def test_worker_coordinator_loss_and_broken_release_recovery(tmp_path, mon
         with data_access([Path(plan.profiles[0].receipt.data_dir) / "sessions"]):
             pass
 
-    # Subcase 2: broken release keeps recovery record and never overwrites an external upgrade
     brk_dir = tmp_path / "broken"
     brk_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1684,7 +1630,6 @@ async def test_supervisor_recovery_capability_budget_and_confirmation_isolation(
     from nanobot import update_fallback, update_jobs
     from nanobot.update_jobs import read_update_job
 
-    # Subcase 1: job recovery capability comes from its saved worker
     cap_dir = tmp_path / "sup_cap"
     cap_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1695,8 +1640,6 @@ async def test_supervisor_recovery_capability_budget_and_confirmation_isolation(
             directory = await prepare_job(plan, feed)
         mp.setattr(sys, "prefix", plan.installation.environment)
         assert read_update_job(plan.id).automatic_recovery is True
-        # Schema 4 jobs prepared by older releases did not opt into supervision.
-        # An eligible installation does not change those frozen jobs' capabilities.
         request = read_record(directory / "request.json")
         request.pop("automatic_recovery")
         write_record(directory / "request.json", request)
@@ -1704,7 +1647,6 @@ async def test_supervisor_recovery_capability_budget_and_confirmation_isolation(
         (directory / "worker.pyz").unlink()
         assert read_update_job(plan.id).automatic_recovery is False, "Status must remain readable after damage"
 
-    # Subcase 2: stale first supervisor cannot take new confirmation; current retry completes
     stale_dir = tmp_path / "sup_stale"
     stale_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1737,14 +1679,9 @@ async def test_supervisor_recovery_capability_budget_and_confirmation_isolation(
         assert not (directory / "preflight-entered.json").exists()
         assert not (directory / "approval.json").exists()
         assert not (installation_state_dir(spec.baseline.environment) / "stop.json").exists()
-        # B retains its first supervision budget and completes the explicit retry.
-        # This path performs a real backup, pip install, restart and snapshot cleanup.
-        # Parallel Windows runners can exceed the stale-launcher's 40s rejection budget.
         try:
             completed = await asyncio.to_thread(subprocess.run, [*command, current.id], capture_output=True, timeout=120)
         except subprocess.TimeoutExpired:
-            # Identify the blocked phase without exposing the confirmation nonce or
-            # making a slow snapshot indistinguishable from a handoff deadlock.
             status = JobStatus.read(directory)
             progress = {"phase": status.phase.value, "attempt": status.attempt,
                         "mutation_started": status.mutation_started, "message": status.message,
@@ -1760,7 +1697,6 @@ async def test_supervisor_recovery_capability_budget_and_confirmation_isolation(
         with file_access(installation_state_dir(spec.baseline.environment) / "supervisor.lock", exclusive=True):
             pass
 
-    # Subcase 3: supervisor has one repair budget and replays transient restore
     for idx, (outcome, confirmed) in enumerate((
         ("repaired", False),
         ("restored", False),
@@ -1824,7 +1760,6 @@ async def test_supervisor_recovery_capability_budget_and_confirmation_isolation(
             update_fallback.supervise(directory, arguments)
             assert len(calls) == 2, "A duplicate launch cannot acquire another recovery budget"
 
-    # Subcase 4: supervisor finishes refused stop without waiting for live gateway
     ref_dir = tmp_path / "sup_ref"
     ref_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1865,7 +1800,6 @@ async def test_service_and_program_restore_after_failure(tmp_path, monkeypatch, 
     )
     from nanobot.update_worker import check_environment
 
-    # Subcase 1: service restore keeps confirmation identity after expiry (restarting=False/True)
     for restarting in (False, True):
         case_dir = tmp_path / f"sr_id_{int(restarting)}"
         case_dir.mkdir()
@@ -1903,7 +1837,6 @@ async def test_service_and_program_restore_after_failure(tmp_path, monkeypatch, 
             assert JobStatus.read(directory).phase == (Phase.RESTART_FAILED if restarting else Phase.HANDOFF_FAILED)
             assert inspect_environment(plan.installation.python).app_version == plan.installation.installed_version
 
-    # Subcase 2: program restore after real broken install preserves user data across interruption points
     for interrupted in (None, "rename", "journal", "metadata"):
         case_dir = tmp_path / f"pr_{interrupted}"
         case_dir.mkdir()
@@ -1912,17 +1845,12 @@ async def test_service_and_program_restore_after_failure(tmp_path, monkeypatch, 
             async with ReleaseFeed(case_dir / "feed", transport=transport) as feed:
                 directory = await prepare_job(plan, feed)
                 spec = replace(WorkerSpec.read(directory), automatic_recovery=True)
-                # No service participants in this fixture: exercise actual package and
-                # dependency restoration separately from the packaged gateway E2E.
                 with installation_access(updating=True, environment=spec.baseline.environment):
                     preserve_program(directory, spec)
                 process = await start_job(directory, feed)
                 assert await asyncio.to_thread(process.wait, 40) != 0
                 assert JobStatus.read(directory).mutation_started
                 if interrupted == "metadata":
-                    # A killed installer can leave dist-info after removing METADATA.
-                    # Same-target import probes fail, but restoring the saved program
-                    # must not depend on importing or parsing the damaged package.
                     next(Path(spec.baseline.environment).rglob(f"nanobot_ai-{spec.version}.dist-info/METADATA")).unlink()
                     check_environment(spec, repairing=True, current=_inspect_metadata(spec))
                 config = Path(plan.profiles[0].receipt.config)
@@ -1965,7 +1893,6 @@ async def test_service_and_program_restore_after_failure(tmp_path, monkeypatch, 
                     require_unchanged_user_data(directory, spec)
                 assert chat.read_bytes().endswith(b'{"content":"new message"}\n')
 
-    # Subcase 3: service restore refuses an activated candidate
     act_dir = tmp_path / "sr_act"
     act_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -1980,7 +1907,6 @@ async def test_service_and_program_restore_after_failure(tmp_path, monkeypatch, 
         assert inspect_environment(plan.installation.python) == before
         assert not (directory / "restoration.json").exists()
 
-    # Subcase 4: service restore completes reservation after interrupted journal
     jrn_dir = tmp_path / "sr_jrn"
     jrn_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -2009,7 +1935,6 @@ async def test_service_and_program_restore_after_failure(tmp_path, monkeypatch, 
 
 
 async def test_planning_and_admission_probes_keep_leases_after_caller_loss(tmp_path, monkeypatch, create_integration_env):
-    # Subcase 1: planning probe retains lease after caller loss (site, atexit)
     for stage in ("site", "atexit"):
         case_dir = tmp_path / f"pl_{stage}"
         case_dir.mkdir()
@@ -2048,8 +1973,6 @@ async def test_planning_and_admission_probes_keep_leases_after_caller_loss(tmp_p
                     await asyncio.sleep(0.025)
                 assert ready.exists(), stage
                 child_pid = int(ready.read_text())
-                # Kill the actual caller, not a Windows venv redirector. The planning
-                # child must survive; killing the whole process tree would not prove it.
                 os.kill(int(caller_pid.read_text()), signal.SIGTERM)
                 process.wait(timeout=5)
                 assert process_is_running(child_pid)
@@ -2076,7 +1999,6 @@ async def test_planning_and_admission_probes_keep_leases_after_caller_loss(tmp_p
             assert not pending_update_path(plan.installation.environment).exists()
             assert not (installation_state_dir(plan.installation.environment) / "jobs").exists()
 
-    # Subcase 2: admission probe keeps its leases after caller loss (site, atexit)
     for stage in ("site", "atexit"):
         case_dir = tmp_path / f"ad_{stage}"
         case_dir.mkdir()
@@ -2113,8 +2035,6 @@ async def test_planning_and_admission_probes_keep_leases_after_caller_loss(tmp_p
 
                 def kill_caller(_proc=process, _cpid=caller_pid):
                     if _proc.poll() is None:
-                        # Windows venv python.exe is a redirector. Kill the actual
-                        # caller, not its launcher or the separately leased probe.
                         if _cpid.exists():
                             os.kill(int(_cpid.read_text()), signal.SIGTERM if os.name == "nt" else signal.SIGKILL)
                         else:
@@ -2157,7 +2077,6 @@ async def test_planning_and_admission_probes_keep_leases_after_caller_loss(tmp_p
 
 
 async def test_verification_leases_checkpoint_and_cleanup_recovery(tmp_path, monkeypatch, create_integration_env):
-    # Subcase 1: verification keeps its leases after coordinator loss (site, dependencies, atexit)
     for stage in ("site", "dependencies", "atexit"):
         case_dir = tmp_path / f"ver_{stage}"
         case_dir.mkdir()
@@ -2226,7 +2145,6 @@ async def test_verification_leases_checkpoint_and_cleanup_recovery(tmp_path, mon
                 assert (directory / "backup/data.zip").read_bytes() == backup
                 assert not pending_update_path(plan.installation.environment).exists()
 
-    # Subcase 2: verification requires its own completion checkpoint
     chk_dir = tmp_path / "ver_chk"
     chk_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -2246,7 +2164,6 @@ async def test_verification_leases_checkpoint_and_cleanup_recovery(tmp_path, mon
             finally:
                 hook.unlink()
 
-    # Subcase 3: installed cleanup recovery reverifies without reinstalling
     cln_dir = tmp_path / "ver_cln"
     cln_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -2335,7 +2252,6 @@ async def test_real_worker_refuses_installation_when_scoped_backup_fails(tmp_pat
 
 @pytest.mark.skipif(os.name != "posix", reason="Checks actual POSIX flock ownership during site startup and exit cleanup")
 async def test_posix_preparation_and_execution_leases_cover_site_and_atexit(tmp_path, monkeypatch, create_integration_env):
-    # Subcase 1: preparation lease covers site startup and exit cleanup
     prep_dir = tmp_path / "px_prep"
     prep_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -2370,7 +2286,6 @@ async def test_posix_preparation_and_execution_leases_cover_site_and_atexit(tmp_
         finally:
             hook.unlink()
 
-    # Subcase 2: execution leases cover site and atexit (refuse=False/True)
     for refuse in (False, True):
         case_dir = tmp_path / f"px_exec_{int(refuse)}"
         case_dir.mkdir()

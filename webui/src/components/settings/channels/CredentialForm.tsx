@@ -182,7 +182,7 @@ export function CredentialForm({
           );
         }
         if (field.options?.length && (field.control === "select" || field.options.length >= 4)) {
-          // Radix reserves "" for clearing. Prefix every value so an empty option is selectable.
+          // Radix Select reserves the empty string for clearing, but it can be a valid channel option.
           return (
             <div key={field.key} className="grid grid-cols-1 gap-y-1.5 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] sm:items-center sm:gap-x-4 sm:gap-y-0">
               <label htmlFor={inputId} className="min-w-0">{header}</label>

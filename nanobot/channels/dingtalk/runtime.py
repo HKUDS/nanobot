@@ -64,17 +64,11 @@ _CallbackHandlerBase = CallbackHandler
 
 
 class NanobotDingTalkHandler(_CallbackHandlerBase):
-    """
-    Standard DingTalk Stream SDK Callback Handler.
-    Parses incoming messages and forwards them to the Nanobot channel.
-    """
-
     def __init__(self, channel: "DingTalkChannel"):
         super().__init__()  # pyright: ignore[reportUnknownMemberType]
         self.channel = channel
 
     async def process(self, message: Any) -> tuple[Any, str]:
-        """Process incoming stream message."""
         try:
             chatbot_msg: Any = ChatbotMessage.from_dict(message.data)
             message_data = cast(dict[str, Any], message.data)
@@ -106,8 +100,6 @@ class NanobotDingTalkHandler(_CallbackHandlerBase):
                 return AckMessage.STATUS_OK, "OK"
 
             if not is_group and self.channel.config.disable_private_chat:
-                # Forward to _on_message without downloading attachments so the
-                # disabled-DM notice still runs without fetching untrusted files.
                 task = asyncio.create_task(
                     self.channel._on_message(
                         "",
@@ -175,8 +167,7 @@ class NanobotDingTalkHandler(_CallbackHandlerBase):
                     if not isinstance(item_value, dict):
                         continue
                     item = cast(dict[str, Any], item_value)
-                    # A rich-text item may carry text and/or a downloadCode; the
-                    # DingTalk SDK treats them independently, so handle both.
+                    # One richText item can carry both text and a downloadCode (#4497).
                     t = cast(str, item.get("text", "")).strip()
                     if t:
                         fmt = item.get("type", "")
@@ -220,7 +211,6 @@ class NanobotDingTalkHandler(_CallbackHandlerBase):
                 "Received DingTalk message from {} ({})", sender_name, sender_id
             )
 
-            # Store reference to prevent GC before task completes.
             task = asyncio.create_task(
                 self.channel._on_message(
                     content,
@@ -237,7 +227,7 @@ class NanobotDingTalkHandler(_CallbackHandlerBase):
 
         except Exception:
             self.channel.logger.exception("Error processing message")
-            # Return OK to avoid retry loop from DingTalk server
+            # DingTalk redelivers the callback on a non-OK acknowledgement.
             return AckMessage.STATUS_OK, "Error"
 
 
@@ -250,21 +240,11 @@ class DingTalkConfig(Base):
     allow_from: list[str] = Field(default_factory=list)
     allow_remote_media_redirects: bool = False
     remote_media_redirect_allowed_hosts: list[str] = Field(default_factory=list)
-    group_user_isolation: bool = False  # If True, each user in group chat gets their own session
-    disable_private_chat: bool = False  # If True, reject 1:1 DMs with a notice; group chats only
+    group_user_isolation: bool = False
+    disable_private_chat: bool = False
 
 
 class DingTalkChannel(BaseChannel):
-    """
-    DingTalk channel using Stream Mode.
-
-    Uses WebSocket to receive events via `dingtalk-stream` SDK.
-    Uses direct HTTP API to send messages (SDK is mainly for receiving).
-
-    Supports both private (1:1) and group chats.
-    Group chat_id is stored with a "group:" prefix to route replies back.
-    """
-
     name = "dingtalk"
     display_name = "DingTalk"
     _IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"}
@@ -288,7 +268,6 @@ class DingTalkChannel(BaseChannel):
         self._access_token: str | None = None
         self._token_expiry: float = 0
 
-        # Hold references to background tasks to prevent GC
         self._background_tasks: set[asyncio.Task[None]] = set()
         self._accepting_inbound_tasks = True
 
@@ -303,7 +282,6 @@ class DingTalkChannel(BaseChannel):
             )
 
     async def start(self) -> None:
-        """Start the DingTalk bot with Stream Mode."""
         current_task = asyncio.current_task()
         self._start_task = current_task
         try:
@@ -352,7 +330,6 @@ class DingTalkChannel(BaseChannel):
                 self._start_task = None
 
     async def stop(self) -> None:
-        """Stop the DingTalk bot."""
         self._accepting_inbound_tasks = False
         self._running = False
         await self._close_stream_client()
@@ -360,6 +337,7 @@ class DingTalkChannel(BaseChannel):
         if start_task and start_task is not asyncio.current_task() and not start_task.done():
             start_task.cancel()
             await asyncio.sleep(0)
+            # The DingTalk stream SDK can swallow the first cancellation.
             if not start_task.done():
                 start_task.cancel()
             with suppress(asyncio.CancelledError):
@@ -412,7 +390,6 @@ class DingTalkChannel(BaseChannel):
             resp.raise_for_status()
             res_data = resp.json()
             self._access_token = res_data.get("accessToken")
-            # Expire 60s early to be safe
             self._token_expiry = time.time() + int(res_data.get("expireIn", 7200)) - 60
             return self._access_token
         except Exception:
@@ -722,11 +699,11 @@ class DingTalkChannel(BaseChannel):
             return False
 
         if upload_type == "image":
-            # Verified in production: sampleImageMsg accepts media_id in photoURL.
             ok = await self._send_batch_message(
                 token,
                 chat_id,
                 "sampleImageMsg",
+                # Despite the field name, sampleImageMsg accepts an uploaded media_id here.
                 {"photoURL": media_id},
             )
             if ok:
@@ -741,7 +718,6 @@ class DingTalkChannel(BaseChannel):
         )
 
     async def send(self, msg: OutboundMessage) -> None:
-        """Send a message through DingTalk."""
         if isinstance(msg.event, ContextCompactionEvent) and not (
             msg.event.notify or self.show_compaction_notices
         ):
@@ -752,9 +728,6 @@ class DingTalkChannel(BaseChannel):
 
         content = msg.content.strip() if msg.content else ""
         if content:
-            # In group chats, prefix the reply with a markdown header naming the
-            # sender so the addressed user can spot the reply. Visual only —
-            # DingTalk's markdown robot messages do not push real @ notifications.
             sender_name = msg.metadata.get("sender_name") if msg.metadata else None
             safe_sender_name = (
                 _escape_markdown_sender_name(sender_name)
@@ -762,6 +735,7 @@ class DingTalkChannel(BaseChannel):
                 else ""
             )
             if msg.chat_id.startswith("group:") and safe_sender_name:
+                # DingTalk markdown displays the @name but does not notify the user.
                 content = f"# @{safe_sender_name}\n\n{content}"
             if not await self._send_markdown_text(token, msg.chat_id, content):
                 raise RuntimeError("DingTalk text message was not delivered")
@@ -798,10 +772,6 @@ class DingTalkChannel(BaseChannel):
                 session_key = f"{self.name}:group:{conversation_id}:{sender_id}"
 
             if not is_group and self.config.disable_private_chat:
-                # Group-only kill switch: drop DMs with a notice *before* any
-                # allow_from / pairing check, so even allowlisted senders are
-                # redirected — intentional, this is a hard private-chat guard
-                # rather than an authorization decision. No session is created.
                 self.logger.info("private chat disabled; rejecting DM from {}", sender_name)
                 await self.send(
                     OutboundMessage(

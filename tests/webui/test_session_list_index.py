@@ -101,9 +101,6 @@ def test_webui_session_list_cache_projection_and_exact_metadata_keys(tmp_path: P
         item.metadata.update(public_fields, extension_state="x" * 65_536)
         projected_manager.save(item)
 
-    # A complete metadata blob cannot cross SQLite's result boundary. This
-    # catches selecting it then trimming in Python, without timing queries or
-    # coupling the test to a specific query plan or index name.
     store = projected_manager._store
     patterns = session_catalog_key_patterns()
     with store.transaction(write=False) as db:
@@ -459,7 +456,6 @@ async def test_api_archive_filtering_and_invisible_handle_repair(tmp_path: Path,
         active, archived = "websocket:active", "websocket:archived"
         for key in (active, archived):
             await manager.state.import_messages(key, [{"role": "user", "content": key}])
-            # A legacy import can reuse a name across the two partitions.
             await manager.state.update_metadata(key, {"session_handle": "luma" if key == active else "@LUMA"})
         legacy = webui_sidebar_state_path()
         legacy.parent.mkdir(parents=True, exist_ok=True)
@@ -489,7 +485,6 @@ async def test_api_archive_filtering_and_invisible_handle_repair(tmp_path: Path,
             private, other = "websocket:private", "cli:other"
             active, archived = "websocket:active", "websocket:archived"
             manager.types.register(SessionType("private", needs_handle=True, public_history=False))
-            # The first two (older) sessions own these names, but neither is visible.
             for key, metadata in (
                 (private, {SESSION_TYPE_KEY: "private", "session_handle": "luma"}),
                 (other, {"session_handle": "sora"}),
@@ -520,7 +515,7 @@ async def test_catalog_refreshes_membership_and_workbench_reads_only_keys(tmp_pa
             (chat, {"title": "Original"}),
             (draft, {WEBUI_PRESET_DRAFT_KEY: True}),
             (private, {SESSION_TYPE_KEY: "extension", "title": "Now visible"}),
-            ("websocket:null-type", {SESSION_TYPE_KEY: None}),  # Unlike a missing type, this is private.
+            ("websocket:null-type", {SESSION_TYPE_KEY: None}),
             ("websocket:unknown-type", {SESSION_TYPE_KEY: "conversation\0private"}),
             ("WebSocket:case-sensitive", {}),
         ):
@@ -542,7 +537,6 @@ async def test_catalog_refreshes_membership_and_workbench_reads_only_keys(tmp_pa
             assert response.status_code == 200
             return json.loads(response.body)["keys"]
 
-        # A preset-only draft is valid for an open pane, but not sidebar history.
         assert await workbench_keys() == [chat, draft]
         assert await list_titles("?archived=false") == {chat: "Original"}
         await state.set_archived([chat], True)
@@ -572,8 +566,6 @@ def test_catalog_and_handle_queries_exclude_subagents_in_sql_and_keep_promoted(t
     manager.types.register(SUBAGENT)
     store = manager._store
 
-    # Seed public chats, private subagents (including oversized metadata), a promoted subagent,
-    # and a NUL-escaped session_type key that must not be mistaken for a subagent.
     parent = manager.get_or_create("websocket:parent")
     parent.metadata["title"] = "Parent"
     manager.save(parent)
@@ -621,7 +613,6 @@ def test_catalog_and_handle_queries_exclude_subagents_in_sql_and_keep_promoted(t
         key_types = store.list_webui_key_types(WEBUI_SESSION_STORAGE_PREFIX)
         assert {key for key, _ in key_types} == expected_public
 
-        # Verify SQLite uses the partial indexes for catalog, handles, active subagents, and recovery.
         handle_plan = "\n".join(
             row[3] for row in db.execute(
                 f"EXPLAIN QUERY PLAN SELECT key, created_at, "
@@ -649,6 +640,5 @@ def test_catalog_and_handle_queries_exclude_subagents_in_sql_and_keep_promoted(t
         )
         assert "sessions_recovery_journaled" in recovery_plan
 
-    # General list_metadata still includes private subagents for maintenance/renaming APIs.
     assert len(store.list_metadata()) == 53
     assert [key for key, _ in store.active_subagent_headers()] == ["websocket:sub-0"]

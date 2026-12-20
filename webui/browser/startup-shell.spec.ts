@@ -38,7 +38,6 @@ test.describe("document startup skeleton", () => {
   test("all startup routes paint before the application and stylesheet download across widths", async ({ context }) => {
     await context.addInitScript(() => {
       localStorage.setItem("nanobot.locale", "en");
-      // An upgrading browser can still have a wide sidebar preference.
       localStorage.setItem("nanobot-webui.sidebar.width", "480");
     });
     await context.route(/\/(?:src\/main\.tsx|assets\/index-[^/]+\.(?:js|css))$/, r => r.abort());
@@ -82,8 +81,6 @@ test.describe("document startup skeleton", () => {
         await page.setViewportSize({ width, height: 922 });
         let resume!: () => void;
         const gate = new Promise<void>(resolve => { resume = resolve; });
-        // Bootstrap is prefetched before createRoot. Hold the entry script itself so
-        // React cannot replace the document skeleton while its boxes are measured.
         await page.route("**/src/main.tsx", async r => {
           await gate;
           await r.continue();
@@ -111,7 +108,11 @@ test.describe("document startup skeleton", () => {
         const panel = (await page.getByTestId("mission-control-glass-panel").boundingBox())!;
         expect(Math.abs(panel.x - composer.x)).toBeLessThanOrEqual(1);
         expect(Math.abs(panel.width - composer.width)).toBeLessThanOrEqual(1);
-        expect(panel.y).toBeGreaterThanOrEqual(composer.y + composer.height);
+        if (width < 640) {
+          expect(panel.y + panel.height).toBeLessThanOrEqual(composer.y);
+        } else {
+          expect(panel.y).toBeGreaterThanOrEqual(composer.y + composer.height);
+        }
       } finally {
         await page.close();
       }

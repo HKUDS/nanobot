@@ -2,7 +2,6 @@ import { expect, test, type Locator, type Page, type WebSocketRoute } from "@pla
 import { sessionHandleColor } from "../src/lib/session-handle";
 import type { ActiveDialogueRow } from "../src/lib/types";
 
-// This test serves its session history through Playwright routes, not the service worker.
 test.use({ serviceWorkers: "block" });
 
 const titles = ["Review release notes", "Check browser layout", "Update the guide"];
@@ -17,7 +16,6 @@ type SeedSession = {
   reply?: string;
 };
 
-// Use the application shell, not a panel fixture: a visible running topic must count too.
 async function openActiveTopics(page: Page, width = 1440, sessionTitles: readonly (string | SeedSession)[] = titles, split = false) {
   await page.setViewportSize({ width, height: 800 });
   await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
@@ -302,7 +300,6 @@ test("yields automatic pinning on constrained views, narrow desktop, and open Co
   const trigger = page.getByTestId("live-pulse-trigger");
   await expect(floatingPanel).toBeVisible();
 
-  // Opening Context Inspector yields the automatic panel so close/expand buttons stay unobstructed.
   await page.getByTestId("composer-context-usage").click();
   const contextSidebar = page.getByTestId("context-sidebar");
   await expect(contextSidebar).toBeVisible();
@@ -312,7 +309,6 @@ test("yields automatic pinning on constrained views, narrow desktop, and open Co
   await expect(contextSidebar).toHaveCount(0);
   await expect(floatingPanel).toBeVisible();
 
-  // Overview and Settings yield the automatic panel.
   await page.getByTestId("topbar-overview-button").click();
   await expect(page.getByTestId("mission-control-view")).toBeVisible();
   await expect(floatingPanel).toHaveCount(0);
@@ -324,7 +320,6 @@ test("yields automatic pinning on constrained views, narrow desktop, and open Co
   await expect(floatingPanel).toHaveCount(0);
   await expect(trigger).toBeVisible();
 
-  // Narrow half-screen desktop yields the automatic panel even in Chat.
   await trigger.click();
   await page.getByRole("dialog", { name: "Active topics" }).getByRole("button", { name: /^Review release notes/ }).click();
   await expect(floatingPanel).toBeVisible();
@@ -332,7 +327,6 @@ test("yields automatic pinning on constrained views, narrow desktop, and open Co
   await expect(floatingPanel).toHaveCount(0);
   await expect(trigger).toBeVisible();
 
-  // Explicitly pinning overrides yielding and stays pinned across views.
   await trigger.click();
   await page.getByRole("button", { name: "Pin panel" }).click();
   await expect(floatingPanel).toBeVisible();
@@ -365,7 +359,6 @@ test("fades the bottom edge only while more topics are below it", async ({ page 
   await expect(list).toHaveCSS("mask-image", "none");
   expect((await footer.boundingBox())!.y).toBeCloseTo(footerTop, 0);
 
-  // Grouping collapses the list to 2 project rows, removing the scroll fade.
   await panel.getByTestId("active-dialogues-group-trigger").click();
   await page.getByTestId("active-dialogues-group-menu").getByRole("menuitemradio", { name: "Project" }).click();
   await expect(list).toHaveCSS("mask-image", "none");
@@ -408,7 +401,6 @@ test("combines Group by and Filter across dimensions with desktop cascading subm
     await page.getByTestId("active-dialogues-group-menu").getByRole("menuitemradio", { name }).click();
   };
 
-  // Compact toolbar row keeps Group by and Filter between title and Unpin.
   const [titleBox, groupBox, filterBox, unpinBox] = (await Promise.all([
     panel.getByText("Active topics", { exact: true }).boundingBox(),
     groupBtn.boundingBox(),
@@ -420,7 +412,6 @@ test("combines Group by and Filter across dimensions with desktop cascading subm
   expect(unpinBox.x).toBeGreaterThan(filterBox.x);
   expect(Math.abs(groupBox.y - unpinBox.y)).toBeLessThanOrEqual(4);
 
-  // Direction 1: Group by Project + Filter by Status ("New reply").
   await selectGroup(panel, "Project");
   for (const name of [/Atlas 2/, /Beacon 1/, /Cedar 1/, /Topics 1/]) {
     await expect(panel.getByRole("button", { name })).toBeVisible();
@@ -429,7 +420,6 @@ test("combines Group by and Filter across dimensions with desktop cascading subm
   await filterMenu.getByRole("group", { name: "Status" }).getByRole("checkbox", { name: /New reply/ }).click();
   await expect(filterBtn).toHaveAttribute("data-active", "true");
   await expect(filterBtn).toHaveAttribute("aria-label", "Filter (1)");
-  // A single outside click after toggling a filter must dismiss the filter popover immediately.
   await page.mouse.click(400, 400);
   await expect(filterMenu).toHaveCount(0);
 
@@ -438,7 +428,6 @@ test("combines Group by and Filter across dimensions with desktop cascading subm
   await expect(panel.getByRole("button", { name: /Cedar/ })).toHaveCount(0);
   await expect(panel.getByRole("button", { name: /Topics/ })).toHaveCount(0);
 
-  // Hover Beacon on right-docked panel: submenu flips left within viewport and opens topic-1 (not Atlas's topic-0).
   await panel.getByRole("button", { name: /Beacon 1/ }).hover();
   const beaconMenu = page.getByTestId("active-dialogue-dimension-menu-project:/demo/beacon");
   await expect(beaconMenu).toHaveAttribute("data-side", "left");
@@ -448,7 +437,6 @@ test("combines Group by and Filter across dimensions with desktop cascading subm
   await beaconMenu.getByRole("button", { name: /Release checks/ }).click();
   await expect(page).toHaveURL(/topic-1$/);
 
-  // Direction 2 (reverse): Group by Status + Filter by Project (Atlas OR Topics).
   await selectGroup(panel, "Status");
   await filterBtn.click();
   await filterMenu.getByRole("button", { name: "Clear filters" }).click();
@@ -465,7 +453,6 @@ test("combines Group by and Filter across dimensions with desktop cascading subm
   await page.getByTestId("active-dialogue-dimension-menu-status:viewed").getByRole("button", { name: /Loose note/ }).click();
   await expect(page).toHaveURL(/topic-4$/);
 
-  // Empty intersection shows empty state + Clear filters.
   await filterBtn.click();
   await filterMenu.getByRole("group", { name: "Status" }).getByRole("checkbox", { name: /Recently active/ }).click();
   await page.keyboard.press("Escape");
@@ -473,7 +460,6 @@ test("combines Group by and Filter across dimensions with desktop cascading subm
   await panel.getByRole("button", { name: "Clear filters" }).click();
   await expect(filterBtn).not.toHaveAttribute("data-active");
 
-  // Mobile touch layered drill-down and return.
   await page.setViewportSize({ width: 390, height: 800 });
   await page.getByTestId("live-pulse-trigger").click();
   const sheet = page.getByRole("dialog", { name: "Active topics" });
@@ -516,7 +502,6 @@ test("keeps a cascading group submenu open along diagonal pointer paths across s
     const bottomItem = beaconMenu.getByRole("button", { name: /Beacon bottom item/ });
     const bottomBox = (await bottomItem.boundingBox())!;
     const to = { x: bottomBox.x + bottomBox.width / 2, y: bottomBox.y + bottomBox.height / 2 };
-    // A continuous sweep crosses sibling rows; runner latency must not turn it into a dwell.
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000));
     for (let step = 1; step <= 14; step++) {
       const t = step / 14;
@@ -531,7 +516,6 @@ test("keeps a cascading group submenu open along diagonal pointer paths across s
     await expect(page).toHaveURL(/topic-5$/);
   };
 
-  // Opening Group by closes an active cascading submenu and blocks underlying hover until dismissed.
   const beaconRowBox = (await panel.getByRole("button", { name: /Beacon 5/ }).boundingBox())!;
   await page.mouse.move(beaconRowBox.x + beaconRowBox.width * 0.7, beaconRowBox.y + beaconRowBox.height / 2);
   await expect(beaconMenu).toBeVisible();
@@ -545,7 +529,6 @@ test("keeps a cascading group submenu open along diagonal pointer paths across s
   await page.mouse.click(looseBox.x + looseBox.width - 12, looseBox.y + looseBox.height / 2);
   await expect(groupMenu).toHaveCount(0);
 
-  // 1. Right-docked (submenu opens left), then 2. Drag to left edge (submenu opens right).
   await sweepToBottom("left", 0.7);
   const gripBox = (await panel.getByRole("button", { name: "Move panel" }).boundingBox())!;
   await page.mouse.move(gripBox.x + gripBox.width / 2, gripBox.y + gripBox.height / 2);
@@ -589,7 +572,6 @@ test("only an explicitly opened Active topics list takes keyboard focus", async 
   await expect(list).toBeHidden();
   await expect(trigger).toBeFocused();
 
-  // Hold only the exit animation so Enter reopens a still-mounted preview.
   await page.addStyleTag({ content: '[role="dialog"][data-state="closed"] { animation-play-state: paused; }' });
   await page.mouse.move(20, 400);
   await trigger.hover();
@@ -624,7 +606,6 @@ async function minPatchLuma(page: Page, clip: { x: number; y: number; width: num
 test("keeps pinned liquid glass above underlying pane text throughout session and view transitions", async ({ page }) => {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: "no-preference" }] });
-  // Use hard breaks so the moving text cannot leave a paragraph gap under the glass sample.
   const denseBlock = Array.from({ length: 14 }, () => "**████████████████████████████████████████████████**").join("  \n");
   await openActiveTopics(page, 1440, [
     { title: "Review release notes", handle: "notes", reply: "Short starter note." },
@@ -637,7 +618,6 @@ test("keeps pinned liquid glass above underlying pane text throughout session an
   const topic0Btn = panel.getByRole("button", { name: /^Review release notes/ });
   const topic1Btn = panel.getByRole("button", { name: /^Check browser layout/ });
 
-  // Switch to topic-1 once so we can place the pinned glass panel squarely over its dense dark text.
   await topic1Btn.click();
   await expect(page).toHaveURL(/topic-1$/);
   await expect(page.locator(".thread-message-viewport")).toContainText("████");
@@ -653,7 +633,6 @@ test("keeps pinned liquid glass above underlying pane text throughout session an
   await page.mouse.move(gripBox.x + gripBox.width / 2 + dx, gripBox.y + gripBox.height / 2 + dy, { steps: 6 });
   await page.mouse.up();
 
-  // Sample the right half of the "View all" footer row: pure translucent glass with no panel text, directly over topic-1's dark text.
   const settledFooter = (await viewAll.boundingBox())!;
   const glassClip = {
     x: Math.round(settledFooter.x + settledFooter.width - 70),
@@ -662,11 +641,9 @@ test("keeps pinned liquid glass above underlying pane text throughout session an
     height: Math.max(12, Math.round(settledFooter.height - 8)),
   };
 
-  // Settled state: light liquid glass (56% white veil + blur) softens dark ink behind it to >= 140 luma.
   const settledLuma = await minPatchLuma(page, glassClip);
   expect(settledLuma).toBeGreaterThanOrEqual(140);
 
-  // Switch back to topic-0, then capture mid-transition while switching into topic-1.
   await topic0Btn.click();
   await expect(page).toHaveURL(/topic-0$/);
   await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-session-transition"))).toBe(false);
@@ -712,8 +689,6 @@ test("keeps pinned liquid glass above underlying pane text throughout session an
   });
   await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-session-transition"))).toBe(false);
 
-  // Mid-transition thread text is actively fading in behind the panel (not lifted into ::view-transition top layer)
-  // and continues to pass through the panel's liquid glass (never crisp dark ink painted above the glass).
   expect(midSession.animationName).toBe("session-thread-in");
   expect(midSession.viewTransitionName).toBe("none");
   expect(midSession.opacity).toBeGreaterThan(0.5);
@@ -721,63 +696,39 @@ test("keeps pinned liquid glass above underlying pane text throughout session an
   expect(midSessionLuma).toBeGreaterThanOrEqual(140);
   expect(midSessionLuma).toBeLessThan(245);
 
-  // Explicitly pin so the panel stays mounted across Chat -> Overview (data-session-transition)
-  // and Remote -> Chat (data-shell-transition) as well.
   await panel.getByRole("button", { name: "Unpin panel" }).click();
   await page.getByTestId("live-pulse-trigger").click();
   await page.getByRole("button", { name: "Pin panel" }).click();
   await expect(panel).toBeVisible();
 
-  // Warm the lazy MissionControlView chunk on hover intent (just like real pointer approach)
-  // before capturing the Chat -> Overview shared-element transition.
   const overviewChunk = page.waitForResponse(
     (response) => /\/MissionControlView(?:\.tsx|-[^/]+\.js)(?:\?|$)/.test(response.url()),
   );
   await page.getByTestId("topbar-overview-button").hover();
-  // Response headers arrive before the lazy module and its dependencies have evaluated.
   await page.evaluate(async (url) => { await import(url); }, (await overviewChunk).url());
 
+  // The lazy panel can mount after the document's view transition is ready.
   await page.evaluate(() => {
-    const start = document.startViewTransition.bind(document);
-    (window as unknown as Record<string, unknown>).__overviewReady = new Promise<{
-      animationName: string;
-      viewTransitionName: string;
-    }>((resolve) => {
-      document.startViewTransition = (cb) => {
-        const vt = start(cb);
-        document.startViewTransition = start;
-        void vt.ready.then(() => {
-          const el = document.querySelector<HTMLElement>('[data-testid="mission-control-glass-panel"]')!;
-          for (const anim of el.getAnimations()) {
-            anim.pause();
-            anim.currentTime = 150;
-          }
-          requestAnimationFrame(() => {
-            const style = getComputedStyle(el);
-            resolve({
-              animationName: style.animationName,
-              viewTransitionName: style.viewTransitionName,
-            });
-          });
-        });
-        return vt;
-      };
+    document.addEventListener("animationstart", function pauseOverview(event) {
+      const el = event.target;
+      if (!(el instanceof HTMLElement) || !el.matches('[data-testid="mission-control-glass-panel"]')) return;
+      for (const anim of el.getAnimations()) {
+        anim.pause();
+        anim.currentTime = 150;
+      }
+      document.removeEventListener("animationstart", pauseOverview);
     });
   });
 
   await page.getByTestId("topbar-overview-button").click();
-  const midOverview = await page.evaluate(() => (window as unknown as {
-    __overviewReady: Promise<{ animationName: string; viewTransitionName: string }>;
-  }).__overviewReady);
-  await page.evaluate(() => {
-    for (const anim of document.getAnimations()) anim.play();
-  });
+  const overviewPanel = page.getByTestId("mission-control-glass-panel");
+  await expect.poll(() => overviewPanel.evaluate(el => el.getAnimations().some(anim => anim.playState === "paused"))).toBe(true);
+  await expect(overviewPanel).toHaveCSS("animation-name", "session-overview-in");
+  await expect(overviewPanel).toHaveCSS("view-transition-name", "none");
+  await overviewPanel.evaluate(el => { for (const anim of el.getAnimations()) anim.play(); });
   await expect(page.getByTestId("mission-control-view")).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-session-transition"))).toBe(false);
-  expect(midOverview.animationName).toBe("session-overview-in");
-  expect(midOverview.viewTransitionName).toBe("none");
 
-  // Also check shell-level switch-view transition (Remote -> Chat) keeps live glass refraction above the stage.
   await page.goto("/#/remote");
   await expect(page.locator('[data-settings-section="remote"]')).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-shell-transition"))).toBe(false);
@@ -845,7 +796,6 @@ test("pins an overnight topic to the top across the 8-hour TTL and filters/group
   await expect(topicRows.nth(0)).toContainText("Quick scratch");
   await expect(topicRows.nth(1)).toContainText("Overnight bug fix");
 
-  // Hover row -> click Pin topic -> moves to top with separator and filled pin.
   await topicRows.nth(1).hover();
   const pinBug = panel.getByTestId("active-dialogue-pin-websocket:topic-1");
   await pinBug.hover();
@@ -858,7 +808,6 @@ test("pins an overnight topic to the top across the 8-hour TTL and filters/group
   await expect(pinBug).toHaveAttribute("aria-pressed", "true");
   await expect(pinBug).toHaveAttribute("aria-label", "Unpin topic");
 
-  // Filter menu lists Pinned status and narrows to the pinned topic.
   await panel.getByTestId("active-dialogues-filter-trigger").click();
   const filterMenu = page.getByTestId("active-dialogues-filter-menu");
   const pinnedCheckbox = filterMenu.getByRole("group", { name: "Status" }).getByRole("checkbox", { name: /Pinned/ });
@@ -871,13 +820,11 @@ test("pins an overnight topic to the top across the 8-hour TTL and filters/group
   await filterMenu.getByRole("button", { name: "Clear filters" }).click();
   await page.keyboard.press("Escape");
 
-  // Fast-forward 9 hours (past 8h TTL): Quick scratch expires, Overnight bug fix remains.
   await page.clock.fastForward("09:00:00");
   await expect(topicRows).toHaveCount(1);
   await expect(topicRows.first()).toContainText("Overnight bug fix");
   await expect(panel.locator('li[role="separator"]')).toHaveCount(0);
 
-  // Unpinning the expired overnight topic removes it cleanly.
   await pinBug.click();
   await expect.poll(() => commands).toContainEqual({ type: "update_active_dialogue", key: "websocket:topic-1", pinned: false });
   await expect(panel).toHaveCount(0);

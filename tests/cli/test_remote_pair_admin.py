@@ -49,7 +49,6 @@ def _setup_protected(mp: pytest.MonkeyPatch, case_dir: Path) -> SimpleNamespace:
 
 
 def test_admin_escalation_consent_options_and_service_discovery(tmp_path, monkeypatch):
-    # Explicit admin consent keeps environment, config, and login.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "consent")
         python = str(protected.config.parent / ".venv" / "bin" / "python")
@@ -65,7 +64,6 @@ def test_admin_escalation_consent_options_and_service_discovery(tmp_path, monkey
         ], check=False)
         protected.authorize.assert_not_called()
 
-    # Explicit options survive sudo escalation.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "explicit_opts")
         result = CliRunner().invoke(
@@ -79,7 +77,6 @@ def test_admin_escalation_consent_options_and_service_discovery(tmp_path, monkey
         assert argv[argv.index("--ssh-user") + 1] == "deploy"
         assert argv[argv.index("--port") + 1] == "2222"
 
-    # Discovered service config is carried into admin retry.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "service_discovery")
         protected.run.side_effect = [
@@ -101,7 +98,6 @@ def test_admin_escalation_consent_options_and_service_discovery(tmp_path, monkey
         assert argv[argv.index("--ssh-user") + 1] == "ubuntu"
         assert protected.run.call_count == 2
 
-    # Protected parent directory offers the same recovery path.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "protected_parent")
         original = Path.resolve
@@ -120,7 +116,6 @@ def test_admin_escalation_consent_options_and_service_discovery(tmp_path, monkey
 
 
 def test_admin_escalation_decline_and_sudo_failures(tmp_path, monkeypatch):
-    # Decline or closed stdin never escalates.
     for idx, answer in enumerate(("n\n", "\n", "")):
         with monkeypatch.context() as mp:
             protected = _setup_protected(mp, tmp_path / f"decline_{idx}")
@@ -130,7 +125,6 @@ def test_admin_escalation_decline_and_sudo_failures(tmp_path, monkeypatch):
             protected.run.assert_not_called()
             protected.authorize.assert_not_called()
 
-    # Missing sudo or already-root denied access offers manual recovery without recursion.
     for root in (False, True):
         with monkeypatch.context() as mp:
             protected = _setup_protected(mp, tmp_path / f"manual_recovery_{root}")
@@ -144,7 +138,6 @@ def test_admin_escalation_decline_and_sudo_failures(tmp_path, monkeypatch):
             assert "Continue as server administrator?" not in result.output, root
             protected.run.assert_not_called()
 
-    # Sudo non-zero exit keeps error and gives retry guidance.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "sudo_nonzero")
         protected.run.return_value.returncode = 1
@@ -154,7 +147,6 @@ def test_admin_escalation_decline_and_sudo_failures(tmp_path, monkeypatch):
         assert "get a new command if it has expired" in result.output
         protected.authorize.assert_not_called()
 
-    # Unavailable sudo subprocess fails without authorizing.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "sudo_error")
         protected.run.side_effect = subprocess.SubprocessError()
@@ -166,7 +158,6 @@ def test_admin_escalation_decline_and_sudo_failures(tmp_path, monkeypatch):
 def test_errors_and_invalid_requests_never_offer_sudo(tmp_path, monkeypatch):
     from nanobot.webui import remote_pairing
 
-    # Other config errors do not offer sudo.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "other_error")
         protected.metadata.side_effect = RemoteError("pair_webui_auth_required")
@@ -175,7 +166,6 @@ def test_errors_and_invalid_requests_never_offer_sudo(tmp_path, monkeypatch):
         assert "Continue as server administrator?" not in result.output
         protected.run.assert_not_called()
 
-    # Invalid request never reads metadata or offers sudo.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "invalid_request")
         result = CliRunner().invoke(remote.app, ["pair", "not-a-request", "--config", str(protected.config)])
@@ -183,7 +173,6 @@ def test_errors_and_invalid_requests_never_offer_sudo(tmp_path, monkeypatch):
         protected.metadata.assert_not_called()
         protected.run.assert_not_called()
 
-    # Expired request never offers sudo.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "expired_request")
         now = remote_pairing.time.time()
@@ -193,7 +182,6 @@ def test_errors_and_invalid_requests_never_offer_sudo(tmp_path, monkeypatch):
         assert "pair_expired" in result.output
         protected.run.assert_not_called()
 
-    # Readable config still requires explicit device authorization without offering sudo.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "readable_config")
         protected.metadata.side_effect = None
@@ -208,7 +196,6 @@ def test_errors_and_invalid_requests_never_offer_sudo(tmp_path, monkeypatch):
 
 
 def test_host_detection_manual_fallback_and_explicit_host(tmp_path, monkeypatch):
-    # Detected address skips IP prompt and identifies this server.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "detected_host")
         protected.metadata.side_effect = None
@@ -220,7 +207,6 @@ def test_host_detection_manual_fallback_and_explicit_host(tmp_path, monkeypatch)
         assert "Could not detect" not in result.output
         protected.authorize.assert_not_called()
 
-    # Manual fallback names this server rather than the local computer.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "manual_host")
         protected.metadata.side_effect = None
@@ -233,7 +219,6 @@ def test_host_detection_manual_fallback_and_explicit_host(tmp_path, monkeypatch)
         assert "on this server (ubuntu@43.156.243.141)" in result.output
         protected.authorize.assert_not_called()
 
-    # Explicit --host skips address detection.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "explicit_host")
         protected.metadata.side_effect = None
@@ -247,7 +232,6 @@ def test_host_detection_manual_fallback_and_explicit_host(tmp_path, monkeypatch)
 
 
 def test_ssh_account_and_nanobot_selection_flows(tmp_path, monkeypatch):
-    # Ambiguous accounts are numbered, explained, and reprompt on invalid inputs.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "ambiguous_accounts")
         protected.metadata.side_effect = None
@@ -265,7 +249,6 @@ def test_ssh_account_and_nanobot_selection_flows(tmp_path, monkeypatch):
         assert result.output.count("Please choose a number from 1 to 2") == 2
         protected.authorize.assert_not_called()
 
-    # Account picker can be cancelled via EOF without authorizing.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "cancel_picker")
         protected.metadata.side_effect = None
@@ -277,7 +260,6 @@ def test_ssh_account_and_nanobot_selection_flows(tmp_path, monkeypatch):
         assert "Authorize this computer?" not in result.output
         protected.authorize.assert_not_called()
 
-    # Missing login accounts explains recovery without prompting for a name.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "no_accounts")
         protected.metadata.side_effect = None
@@ -292,7 +274,6 @@ def test_ssh_account_and_nanobot_selection_flows(tmp_path, monkeypatch):
         assert "Authorize this computer?" not in result.output
         protected.authorize.assert_not_called()
 
-    # Explicit --ssh-user skips account discovery and selection.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "explicit_account")
         protected.metadata.side_effect = None
@@ -305,7 +286,6 @@ def test_ssh_account_and_nanobot_selection_flows(tmp_path, monkeypatch):
         choose.assert_not_called()
         protected.authorize.assert_not_called()
 
-    # Multiple nanobots keep invalid choices in the selection step.
     with monkeypatch.context() as mp:
         protected = _setup_protected(mp, tmp_path / "multi_nanobots")
         protected.metadata.side_effect = None

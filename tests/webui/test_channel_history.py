@@ -125,7 +125,7 @@ async def test_channel_catalog_titles_use_public_topic_text_before_channel_name(
     sessions, _, get = gateway
     key = "telegram:-1001234:topic:19"
     session = sessions.get_or_create(key)
-    session.metadata["title"] = key  # A transport address is not a conversation title.
+    session.metadata["title"] = key
     session.add_message("user", "internal notice", **{HIDDEN_HISTORY_META: True})
     session.add_message("user", "<think>private</think>Plan the garden")
     sessions.save(session)
@@ -209,7 +209,6 @@ async def test_projection_filters_internal_history_and_preserves_trusted_attribu
     session.add_message("user", "hello from WebUI", entry_channel="webui", input_id="user:web-1", webui_turn_id="web-1")
     session.add_message("assistant", "web answer", response_input_ids=["user:web-1"])
     sessions.save(session)
-    # Old display facts must never mix into the canonical timeline.
     append_session_history(sessions, key, [HistoryFact(HistoryKind.INPUT, content={"text": "display-only"})])
 
     response = await get(_session_path(key, include_model_requests=1))
@@ -405,7 +404,6 @@ async def test_external_media_rechecks_borrowed_link_scope(gateway, tmp_path, cr
 
     def link_to_private(link):
         if os.name == "nt":
-            # NTFS directory junctions exercise resolution without symlink privileges.
             subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(private)], capture_output=True, check=True)
         else:
             create_symlink(link, private, target_is_directory=True)

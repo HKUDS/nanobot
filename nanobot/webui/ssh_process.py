@@ -4,7 +4,7 @@ import asyncio
 
 
 class RemoteError(Exception):
-    """A stable, non-secret error code for the connection UI."""
+    pass
 
 
 def ssh_error(stderr: bytes) -> str:

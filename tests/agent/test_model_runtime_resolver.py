@@ -16,7 +16,7 @@ def _provider(
     max_tokens: int = 1024,
     reasoning_effort: str | None = None,
 ) -> MagicMock:
-    provider = MagicMock()
+    provider = MagicMock(provider_name="custom")
     provider.generation = GenerationSettings(
         temperature=temperature,
         max_tokens=max_tokens,
@@ -35,7 +35,6 @@ def _runtime(provider: MagicMock | None = None) -> LLMRuntime:
 
 
 def test_runtime_snapshot_and_default_selection_immutability() -> None:
-    # Captures generation settings immutably
     provider = _provider(temperature=0.2, max_tokens=2048, reasoning_effort="low")
     runtime = _runtime(provider)
     provider.generation = GenerationSettings(temperature=0.9, max_tokens=99)
@@ -44,7 +43,6 @@ def test_runtime_snapshot_and_default_selection_immutability() -> None:
     with pytest.raises(FrozenInstanceError):
         runtime.model = "changed"  # type: ignore[misc]
 
-    # Canonical provider snapshot -> runtime conversion
     snap_provider = _provider(temperature=0.3, max_tokens=4096)
     snapshot = ProviderSnapshot(
         provider=snap_provider,
@@ -61,7 +59,6 @@ def test_runtime_snapshot_and_default_selection_immutability() -> None:
     assert converted.model_preset == "fast"
     assert converted.snapshot_signature == snapshot.signature
 
-    # Model override derives without mutating default runtime
     initial = _runtime()
     resolver = ModelRuntimeResolver(initial)
     override = resolver.resolve_override(model="override-model", model_preset=None)
@@ -73,7 +70,6 @@ def test_runtime_snapshot_and_default_selection_immutability() -> None:
 
 
 def test_resolver_preset_resolution_caching_catalog_and_readonly() -> None:
-    # Resolves preset without mutating selected runtime
     initial = _runtime()
     preset_provider = _provider(temperature=0.5, max_tokens=512)
     preset = ModelPresetConfig(
@@ -100,7 +96,6 @@ def test_resolver_preset_resolution_caching_catalog_and_readonly() -> None:
     assert initial.provider.generation == GenerationSettings(0.1, 1024, None)
     assert resolved.generation == GenerationSettings(0.5, 512, None)
 
-    # Reuses cached preset until invalidated
     load_count = 0
     preset_signature = ("fast-model", "auto", "initial")
 
@@ -130,7 +125,6 @@ def test_resolver_preset_resolution_caching_catalog_and_readonly() -> None:
     assert refreshed is not first
     assert load_count == 2
 
-    # Refreshes preset catalog after invalidation
     catalog_provider = _provider()
     catalog = {"old": ModelPresetConfig(model="old-model", provider="openai")}
     default_name = "old"
@@ -164,7 +158,6 @@ def test_resolver_preset_resolution_caching_catalog_and_readonly() -> None:
     assert catalog_resolver.admit().model_preset == "new"
     assert set(catalog_resolver.model_presets) == {"new"}
 
-    # Exposed model_presets mapping and entries are isolated from mutation
     ro_resolver = ModelRuntimeResolver(
         _runtime(),
         model_presets={"fast": ModelPresetConfig(model="fast-model")},
@@ -177,7 +170,6 @@ def test_resolver_preset_resolution_caching_catalog_and_readonly() -> None:
     assert ro_resolver.model_presets["fast"].model == "fast-model"
     assert ro_resolver.resolve_preset("fast").model == "fast-model"
 
-    # Case-insensitive selection preserves canonical preset name
     ci_resolver = ModelRuntimeResolver(
         _runtime(),
         model_presets={"Deep Research": ModelPresetConfig(model="deep-model")},
@@ -188,7 +180,6 @@ def test_resolver_preset_resolution_caching_catalog_and_readonly() -> None:
 
 
 def test_resolver_refresh_and_active_preset_transitions() -> None:
-    # Refresh preserves unchanged active preset
     preset_provider = _provider()
     resolver = ModelRuntimeResolver(
         _runtime(),
@@ -211,7 +202,6 @@ def test_resolver_refresh_and_active_preset_transitions() -> None:
     assert resolver.runtime.provider is preset_provider
     assert resolver.model_preset == "fast"
 
-    # Refresh clears active preset when new default matches snapshot signature
     same_provider = _provider()
     preset_snapshot = ProviderSnapshot(
         provider=same_provider,
@@ -238,7 +228,6 @@ def test_resolver_refresh_and_active_preset_transitions() -> None:
     assert same_sig_resolver.model_preset is None
     assert same_sig_resolver.runtime.model_preset is None
 
-    # Selected preset generation does not fall back to mutated provider defaults
     gen_provider = _provider(temperature=0.1, max_tokens=1024)
     gen_resolver = ModelRuntimeResolver(
         _runtime(gen_provider),
@@ -258,7 +247,6 @@ def test_resolver_refresh_and_active_preset_transitions() -> None:
 
 
 def test_resolver_admission_generation_refresh_and_invalidation() -> None:
-    # Default turn admission picks up updated provider generation settings
     provider = _provider(temperature=0.2, max_tokens=2048)
     gen_resolver = ModelRuntimeResolver(_runtime(provider))
     admitted = gen_resolver.current()
@@ -267,7 +255,6 @@ def test_resolver_admission_generation_refresh_and_invalidation() -> None:
     assert admitted.generation == GenerationSettings(0.2, 2048, None)
     assert refreshed.generation == GenerationSettings(0.8, 512, None)
 
-    # Admission reloads provider snapshot only after invalidation
     initial = _runtime()
     refreshed_provider = _provider()
     load_count = 0
@@ -292,7 +279,6 @@ def test_resolver_admission_generation_refresh_and_invalidation() -> None:
     assert inv_resolver.admit() is reloaded
     assert load_count == 1
 
-    # current(refresh=True) forces config reload immediately
     forced_loader = MagicMock(
         return_value=ProviderSnapshot(
             provider=_provider(),
