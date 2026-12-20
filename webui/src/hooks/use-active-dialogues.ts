@@ -22,7 +22,7 @@ export interface ActiveDialogue {
 export const RECENT_CONVERSATION_MS = 30 * 60_000;
 export const RECENT_VIEW_MS = 8 * 60 * 60_000;
 
-type DialogueClient = Pick<NanobotClient, "onTaskNotice" | "onStatus" | "onActiveDialogues" | "requestActiveDialogues" | "updateActiveDialogue" | "sessionKeyForChat">;
+type DialogueClient = Pick<NanobotClient, "onChat" | "onStatus" | "onActiveDialogues" | "requestActiveDialogues" | "updateActiveDialogue" | "sessionKeyForChat">;
 
 function renew(previous: ReadonlyMap<string, number>, key: string, duration: number) {
   const now = Date.now();
@@ -69,7 +69,7 @@ export function useDialogueFeed(client: DialogueClient) {
   return { sharedRows, online, views, recordView, clearVisible, togglePin };
 }
 
-export type TemporaryDialogue = Pick<EnrichedSession, "session" | "title" | "attention">;
+export type TemporaryDialogue = Pick<EnrichedSession, "session" | "title" | "attention"> & { disconnected?: boolean };
 type Catalogue = ReadonlyMap<
   string,
   Pick<EnrichedSession, "session" | "title" | "project">
@@ -94,7 +94,7 @@ function reasonFor(row: ActiveDialogueRow, now: number): ActiveDialogue["reason"
 export function useActiveDialogues(client: DialogueClient, {
   catalog, temporary, feed, deleting, archived, updatedChatIds, visible, fallbackTitle = "New topic",
 }: Inputs) {
-  const { sharedRows, online, views, clearVisible } = feed;
+  const { sharedRows, online, views, clearVisible, recordView } = feed;
   useEffect(() => { if (online) clearVisible(visible); }, [clearVisible, online, sharedRows, visible]);
 
   const previousUpdates = useRef(updatedChatIds);
@@ -135,9 +135,14 @@ export function useActiveDialogues(client: DialogueClient, {
   }, [archived, catalog, client, online, queued]);
 
   const [completions, setCompletions] = useState(() => new Map<string, number>());
-  useEffect(() => client.onTaskNotice(({ temporary: privateChat, event }) => {
-    if (privateChat && event.event === "turn_end") setCompletions(previous => renew(previous, event.chat_id, RECENT_CONVERSATION_MS));
-  }), [client]);
+  useEffect(() => {
+    const subscriptions = temporary.filter(item => !item.disconnected).map(({ session }) =>
+      client.onChat(session.chatId, event => {
+        if (event.event === "message_accepted") recordView(session.key, true);
+        if (event.event === "turn_end") setCompletions(previous => renew(previous, session.chatId, RECENT_CONVERSATION_MS));
+      }));
+    return () => subscriptions.forEach(unsubscribe => unsubscribe());
+  }, [client, recordView, temporary]);
 
   const previousAnchors = useRef<ReadonlyMap<string, number>>(new Map());
   const [tick, expire] = useReducer(n => n + 1, 0);

@@ -135,7 +135,7 @@ export function useTemporaryChatActions(state: TemporaryState, {
         activeKey: nextSession.key,
         settingsSection: "overview",
         temporary: true,
-      }, { animate: false, preserveTransition: Boolean(onAssigned) });
+      }, { viewed: true, animate: false, preserveTransition: Boolean(onAssigned) });
       return nextSession.chatId;
     },
     [client, navigate],

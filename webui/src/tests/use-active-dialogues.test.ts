@@ -217,6 +217,34 @@ it("counts a private live turn completion and expires it without any shared stat
   expect(stored()).toEqual(before);
 });
 
+it("does not reattach a read-only temporary topic after disconnect", () => {
+  const a = host();
+  mount(a.client, { ...initial, temporary: [{ ...candidate("private"), disconnected: true }] });
+  expect(a.socket.sent).not.toContainEqual(expect.objectContaining({ chat_id: "private" }));
+});
+
+it("renews a temporary topic on accepted sends but not on replies, without sharing it", async () => {
+  vi.useFakeTimers();
+  const a = host();
+  const created = a.client.newTemporaryChat();
+  const request = a.socket.sent.find(f => f.type === "new_temporary_chat")!;
+  a.socket.receive({ event: "attached", chat_id: "private", temporary: true, request_id: request.request_id });
+  await created;
+  const shell = mount(a.client, { ...initial, temporary: [candidate("private")] });
+  const before = stored();
+  act(() => shell.result.current.recordView(key("private"), true));
+  act(() => vi.advanceTimersByTime(60_000));
+  act(() => a.socket.receive({ event: "message_accepted", chat_id: "private", turn_id: "t", starts_turn: true }));
+  act(() => vi.advanceTimersByTime(60_000));
+  act(() => a.socket.receive({ event: "turn_end", chat_id: "private", turn_id: "t" }));
+  act(() => vi.advanceTimersByTime(RECENT_VIEW_MS - 120_000));
+  expect(shell.result.current.rows.map(r => r.reason)).toEqual(["viewed"]);
+  act(() => vi.advanceTimersByTime(60_000));
+  expect(shell.result.current.rows).toEqual([]);
+  expect(a.socket.intents).toEqual([]);
+  expect(stored()).toEqual(before);
+});
+
 it("keeps pinned durable topics alive past expiry above temporary chats and emits pin intents", async () => {
   vi.useFakeTimers();
   const a = host();
