@@ -109,9 +109,15 @@ for (const touch of [false, true]) {
       await input.fill("");
       await expect(panel).toBeVisible();
       expect(await rows.evaluate(el => el.scrollTop)).toBeGreaterThan(170);
-      await panel.getByRole("button", { name: "Expand Topics" }).click();
+      const expand = panel.getByRole("button", { name: "Expand Topics" });
+      if (touch) await expand.tap();
+      else await expand.click();
       await expect(input).toBeHidden();
       await expect(panel).toBeInViewport({ ratio: 1 });
+      if (!touch) await page.mouse.move(0, 0);
+      const collapse = panel.getByRole("button", { name: "Collapse Topics" });
+      await expect(collapse).toHaveAttribute("aria-expanded", "true");
+      await expect(collapse).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       await page.keyboard.press("Escape");
       await expect(input).toBeVisible();
       await input.fill("Keep this draft");
@@ -120,6 +126,44 @@ for (const touch of [false, true]) {
       await panel.getByRole("button", { name: "Collapse Topics" }).click();
       await expect(input).toHaveValue("Keep this draft");
       await expect(input).toBeVisible();
+    });
+
+    test("Topics grows and shrinks without stretching its rows", async ({ page }) => {
+      await installArchiveCatalog(page);
+      await page.goto("/#/overview");
+      const panel = page.getByTestId("mission-control-glass-panel");
+      await expect(panel.getByRole("button", { name: "Expand Topics" })).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const toggle = () => panel.evaluate(async node => {
+        const button = node.querySelector<HTMLButtonElement>("header button[aria-expanded]:not([aria-haspopup])")!;
+        const measure = () => ({
+          top: node.getBoundingClientRect().top,
+          height: node.getBoundingClientRect().height,
+          button: button.getBoundingClientRect().height,
+        });
+        const before = measure();
+        button.click();
+        await new Promise(requestAnimationFrame);
+        const animations = node.getAnimations();
+        for (const animation of animations) {
+          animation.pause();
+          animation.currentTime = Number(animation.effect!.getComputedTiming().endTime) / 2;
+        }
+        const middle = measure();
+        for (const animation of animations) animation.finish();
+        return { before, middle, after: measure() };
+      });
+      for (const direction of [1, -1]) {
+        const { before, middle, after } = await toggle();
+        expect(direction * (middle.height - before.height)).toBeGreaterThan(1);
+        expect(direction * (after.height - middle.height)).toBeGreaterThan(1);
+        expect(direction * (before.top - middle.top)).toBeGreaterThan(1);
+        expect(direction * (middle.top - after.top)).toBeGreaterThan(1);
+        expect(middle.button).toBeCloseTo(before.button);
+      }
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const { middle, after } = await toggle();
+      expect(middle).toEqual(after);
     });
 
     test("the title opens or selects the topic across the full row height", async ({ page }) => {

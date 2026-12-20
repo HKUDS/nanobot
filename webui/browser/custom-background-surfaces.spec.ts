@@ -62,6 +62,18 @@ async function installWallpaper(page: Page, colorScheme: "light" | "dark") {
   });
 }
 
+async function expectTransparentHistoryHint(page: Page) {
+  await page.locator(".thread-message-viewport").hover();
+  // The hint can unmount between checking the label and reading its style.
+  const hint = page.locator('.thread-history-status[data-state="exhausted"]').filter({
+    has: page.getByText("No earlier messages", { exact: true }).filter({ visible: true }),
+  });
+  await Promise.all([
+    expect(hint).toHaveCSS("background-image", "none"),
+    page.mouse.wheel(0, -240),
+  ]);
+}
+
 test("custom background clears the top bar, reveals overview, and renders translucent embedded overview glass", async ({ page }) => {
   await installWallpaper(page, "light");
   await page.goto("/#/overview");
@@ -86,11 +98,7 @@ test("custom background clears the top bar, reveals overview, and renders transl
   await expect(threadViewport).toBeVisible();
   await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
   await expect(topBar).toHaveCSS("background-image", "none");
-  const viewportBox = (await threadViewport.boundingBox())!;
-  await page.mouse.move(viewportBox.x + viewportBox.width / 2, viewportBox.y + viewportBox.height / 2);
-  await page.mouse.wheel(0, -240);
-  await expect(page.locator('.thread-history-status[data-state="exhausted"]')).toBeVisible();
-  await expect(page.locator('.thread-history-status[data-state="exhausted"]')).toHaveCSS("background-image", "none");
+  await expectTransparentHistoryHint(page);
   expect(await threadViewport.evaluate((element) => getComputedStyle(element).getPropertyValue("--thread-top-fade-height").trim())).toBe("18px");
 
   const activePanel = page.locator(".floating-panel-surface");
@@ -158,7 +166,7 @@ test("built-in styles follow the theme and preserve the wallpaper across reloads
   await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
   await expect.poll(artwork).toMatchObject({
     mask: expect.stringContaining("linear-gradient(to top"),
-    filter: expect.stringContaining("blur("),
+    filter: "none",
   });
   await page.goto("/#/settings?section=appearance");
   await expect(root).toHaveClass(/dark/);
@@ -177,15 +185,17 @@ test("Paper keeps a faint texture when there are no margins beside the conversat
   await page.getByRole("radio", { name: "Paper" }).check();
   await page.goto("/#/chat/websocket%3Atopic-1");
   await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
-  await expect.poll(artwork).toMatchObject({ mask: expect.stringContaining("linear-gradient(to right") });
+  await expect.poll(artwork).toMatchObject({ mask: "none", image: expect.stringContaining("radial-gradient") });
+  await expect(page.locator('[data-scene="reading"] .theme-paper-leaves')).toBeVisible();
+  await expectTransparentHistoryHint(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(artwork).toMatchObject({ content: '""', image: expect.stringContaining("radial-gradient"), mask: "none" });
   await page.emulateMedia({ contrast: "more" });
   await expect.poll(artwork).toMatchObject({ content: "none" });
 });
 
-test("Sunset spans settings, management, overview and active chats without a center cutout", async ({ page }) => {
-  const { root, threadViewport, artwork } = await openAppearance(page, "dark");
+test("Sunset spans settings, management and overview without a center cutout", async ({ page }) => {
+  const { root, artwork } = await openAppearance(page, "dark");
   const shell = page.locator("[data-workspace-shell]");
   const stage = page.locator("[data-workspace-stage]");
   const topBar = page.getByTestId("workspace-top-bar");
@@ -249,21 +259,6 @@ test("Sunset spans settings, management, overview and active chats without a cen
   await expect(overview).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(topBar).toHaveCSS("background-image", "none");
 
-  await page.goto("/#/chat/websocket%3Atopic-1");
-  await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
-  await expect.poll(shellArtwork).toMatchObject({ content: "none" });
-  await expect(stage).toHaveCSS("background-color", /^rgb\(/);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect.poll(artwork).toMatchObject({
-    content: '""',
-    image: expect.stringContaining("sunset-dark"),
-    mask: expect.stringContaining("linear-gradient(to top"),
-  });
-  await page.emulateMedia({ contrast: "more" });
-  await expect.poll(artwork).toMatchObject({ content: "none" });
-  await page.emulateMedia({ contrast: "no-preference" });
-  await page.setViewportSize({ width: 1280, height: 720 });
-
   await page.goto("/#/settings?section=appearance");
   await expect(settingsScrollport).toBeVisible();
   await expect.poll(shellArtwork).toMatchObject({ content: '""', image: expect.stringContaining("sunset-dark"), mask: "none" });
@@ -288,15 +283,16 @@ test("Sunset spans settings, management, overview and active chats without a cen
   await expect(readingCard).toHaveCSS("background-color", /^rgb\(/);
 });
 
-test("hero theme motion animates Paper and layered Sunset only in hero and respects reduced motion", async ({ page }) => {
+test("Paper and Sunset load their own home scenes and follow theme changes", async ({ page }) => {
   const sunsetLayerRequests: string[] = [];
   page.on("request", (request) => {
     const url = request.url();
-    if (/sunset-.*(?:ridge|clouds)/.test(url)) sunsetLayerRequests.push(url);
+    if (request.resourceType() === "image" && /sunset-.*(?:ridge|wind|layers|clouds)/.test(url)) sunsetLayerRequests.push(url);
   });
 
-  const { root, threadViewport } = await openAppearance(page, "light");
-  const scene = page.locator("[data-theme-hero-scene]");
+  const { root } = await openAppearance(page, "light");
+  const scene = page.locator("[data-scene]");
+  const sunset = scene.locator("canvas[data-ready]");
   const animationNames = () => scene.evaluate((node) =>
     node.getAnimations({ subtree: true })
       .map((anim) => (anim as CSSAnimation).animationName)
@@ -309,14 +305,12 @@ test("hero theme motion animates Paper and layered Sunset only in hero and respe
   await expect(scene).toBeVisible();
   await expect(scene.locator(".theme-paper-beam")).toBeVisible();
   await expect(scene.locator(".theme-paper-glow")).toBeVisible();
-  await expect(scene.locator(".theme-sunset-clouds-high")).toBeHidden();
-  await expect(scene.locator(".theme-sunset-ridge-near")).toBeHidden();
-  await expect.poll(animationNames).toEqual(["theme-paper-beam-drift", "theme-paper-glow-drift"]);
+  await expect(sunset).toHaveCount(0);
+  await expect.poll(animationNames).toEqual(["theme-canopy", "theme-canopy", "theme-paper-beam-drift", "theme-paper-glow-drift"]);
   expect(sunsetLayerRequests).toEqual([]);
 
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await expect(scene).toBeHidden();
-  await expect.poll(animationNames).toEqual([]);
+  await expect(scene).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await expect(scene).toBeVisible();
 
@@ -326,51 +320,185 @@ test("hero theme motion animates Paper and layered Sunset only in hero and respe
   await page.goto("/#/new");
   await expect(scene).toBeVisible();
   await expect(scene.locator(".theme-paper-beam")).toBeHidden();
-  await expect(scene.locator(".theme-sunset-glow")).toBeVisible();
-  await expect(scene.locator(".theme-sunset-clouds-high")).toBeVisible();
-  await expect(scene.locator(".theme-sunset-ridge-far")).toBeVisible();
-  await expect(scene.locator(".theme-sunset-clouds-valley")).toBeVisible();
-  await expect(scene.locator(".theme-sunset-ridge-near")).toBeVisible();
-  await expect.poll(animationNames).toEqual([
-    "theme-sunset-clouds-drift",
-    "theme-sunset-clouds-drift",
-    "theme-sunset-glow-breathe",
-  ]);
-  await expect(scene.locator(".theme-sunset-ridge-far")).toHaveCSS("background-image", /sunset-light-ridge-far/);
-  await expect(scene.locator(".theme-sunset-ridge-near")).toHaveCSS("background-image", /sunset-light-ridge-near/);
+  await expect(sunset).toHaveAttribute("data-sunset", "light");
+  expect(sunsetLayerRequests.some(url => url.includes("sunset-light-ridges"))).toBe(true);
+  expect(sunsetLayerRequests.some(url => url.includes("sunset-wind"))).toBe(true);
+  expect(sunsetLayerRequests.some(url => url.includes("sunset-mountain-layers"))).toBe(true);
 
   await page.emulateMedia({ colorScheme: "dark" });
+  await expect(sunset).toHaveAttribute("data-sunset", "dark");
+  // With motion running the artwork must still be visible, not replaced by an opaque canvas.
+  const backdrop = await page.locator(".thread-viewport").evaluate(node => {
+    const style = getComputedStyle(node, "::before");
+    return [style.backgroundImage, style.backgroundPosition, style.backgroundSize, style.opacity];
+  });
+  expect(backdrop).toEqual([expect.stringContaining("sunset-dark.webp"), "78% 70%", "cover", "1"]);
+  expect(await sunset.evaluate((node: HTMLCanvasElement) => node.getContext("webgl2")?.getContextAttributes()?.alpha)).toBe(true);
   await expect(scene.locator(".theme-sunset-ridge-far")).toHaveCSS("background-image", /sunset-dark-ridge-far/);
   await expect(scene.locator(".theme-sunset-ridge-near")).toHaveCSS("background-image", /sunset-dark-ridge-near/);
+  expect(sunsetLayerRequests.filter(url => url.includes("sunset-clouds"))).toEqual([]);
+  await expect.poll(animationNames).toEqual(["theme-sunset-clouds-drift", "theme-sunset-clouds-drift", "theme-sunset-glow-breathe"]);
+});
 
+test("Sunset falls back to CSS clouds if a texture fails to load", async ({ page }) => {
+  await openAppearance(page, "dark");
+  await page.route("**/sunset-mountain-layers.webp*", route =>
+    route.request().resourceType() === "image" ? route.abort() : route.continue(),
+  );
+  await page.getByRole("radio", { name: "Sunset" }).check();
+  await page.goto("/#/new");
+  const scene = page.locator("[data-scene]");
+  await expect(scene.locator("canvas[data-fallback]")).toHaveCSS("opacity", "0");
+  await expect(scene.locator(".theme-sunset-clouds-high")).toHaveCSS("background-image", /sunset-clouds-high-dark/);
+  await expect(scene.locator(".theme-sunset-clouds-valley")).toHaveCSS("background-image", /sunset-clouds-valley-dark/);
+  for (const cloud of await scene.locator(".theme-sunset-clouds").all()) {
+    await expect(cloud).toBeVisible();
+    await expect(cloud).toHaveCSS("animation-name", "theme-sunset-clouds-drift");
+    await expect(cloud).toHaveCSS("animation-play-state", "running");
+  }
+});
+
+test("dark Sunset moves clouds and valley mist without moving the foreground", async ({ page }) => {
+  await openAppearance(page, "dark");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole("radio", { name: "Sunset" }).check();
+  await page.goto("/#/new");
+  const scene = page.locator('[data-scene="hero"]');
+  const overlay = scene.locator('canvas[data-sunset="dark"][data-ready]');
+  await expect(overlay).toHaveCSS("opacity", "1");
+  for (const cloud of await scene.locator(".theme-sunset-clouds").all()) {
+    await expect(cloud).toHaveCSS("opacity", "0");
+    await expect(cloud).toHaveCSS("animation-play-state", "paused");
+  }
+  const motion = await overlay.evaluate((canvas: HTMLCanvasElement) => {
+    // Render two instants synchronously, before the browser discards the drawing buffer.
+    const gl = canvas.getContext("webgl2")!;
+    const program = gl.getParameter(gl.CURRENT_PROGRAM);
+    const time = gl.getUniformLocation(program, "time")!;
+    const original = gl.getUniform(program, time);
+    const { width, height } = canvas;
+    const draw = (t: number) => {
+      gl.uniform1f(time, t);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+    const sample = (t: number) => {
+      draw(t);
+      const pixels = new Uint8Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      return pixels;
+    };
+    const a = sample(3);
+    const b = sample(21);
+    draw(original);
+    const changed = (top: number, bottom: number) => {
+      let count = 0;
+      let total = 0;
+      for (let y = Math.floor(height * top); y < height * bottom; y += 3) {
+        for (let x = 0; x < width; x += 3) {
+          const i = ((height - y - 1) * width + x) * 4;
+          if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 3] - b[i + 3]) > 3) count++;
+          total++;
+        }
+      }
+      return count / total;
+    };
+    return { error: gl.getError(), clouds: changed(.22, .55), fog: changed(.74, .8), foreground: changed(.94, 1) };
+  });
+  expect(motion.error).toBe(0);
+  expect(motion.clouds).toBeGreaterThan(.1);
+  expect(motion.fog).toBeGreaterThan(.05);
+  expect(motion.foreground).toBe(0);
+});
+
+test("portrait Sunset fills the viewport after reload and with reduced motion", async ({ page }) => {
+  await openAppearance(page, "light");
+  await page.getByRole("radio", { name: "Sunset" }).check();
+  await page.goto("/#/new");
+  const scene = page.locator('[data-scene="hero"]');
+  const sunset = scene.locator("canvas[data-ready]");
   await page.setViewportSize({ width: 390, height: 844 });
   const panel = page.getByTestId("mission-control-glass-panel");
   await expect(panel).toBeVisible();
-  const backdrop = () => page.locator(".thread-viewport").evaluate(node => {
-    const style = getComputedStyle(node, "::before");
-    return { height: parseFloat(style.height), mask: style.maskImage };
-  });
-  const { height, mask } = await backdrop();
-  expect(mask).toContain("linear-gradient");
-  await expect(scene).toHaveCSS("mask-image", mask);
-  expect((await scene.boundingBox())!.height).toBeCloseTo(height, 0);
-  // The sun and the first ridge occupy the band around 70% of the source artwork.
-  expect(height * 0.75).toBeLessThan((await panel.boundingBox())!.y);
+  const viewport = page.locator(".thread-viewport");
+  const bounds = (await viewport.boundingBox())!;
+  await expect.poll(() => sunset.boundingBox()).toEqual(bounds);
+  await expect(scene).toHaveCSS("mask-image", "none");
+  expect((await panel.boundingBox())!.y).toBeGreaterThan(bounds.height * .42);
+  await page.reload();
+  await expect(sunset).toBeVisible();
+  await expect.poll(() => sunset.boundingBox()).toEqual(bounds);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(scene).toBeHidden();
-  expect(await backdrop()).toEqual({ height, mask });
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.setViewportSize({ width: 1280, height: 720 });
+  const backdrop = await viewport.evaluate(node => {
+    const style = getComputedStyle(node, "::before");
+    return { height: parseFloat(style.height), mask: style.maskImage, image: style.backgroundImage };
+  });
+  expect(backdrop).toEqual({ height: bounds.height, mask: "none", image: expect.stringContaining("sunset-light-portrait") });
+});
 
+test("portrait night keeps the original sky above Topics and forest behind the composer", async ({ page }) => {
+  await openAppearance(page, "dark");
+  await page.getByRole("radio", { name: "Sunset" }).check();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/new");
+  const viewport = page.locator(".thread-viewport");
+  const panel = page.getByTestId("mission-control-glass-panel");
+  const overlay = viewport.locator('canvas[data-sunset="dark"][data-ready]');
+  const art = () => viewport.evaluate(node => {
+    const sky = getComputedStyle(node, "::before");
+    return { sky: sky.backgroundImage, height: parseFloat(sky.height), forest: getComputedStyle(node).backgroundImage };
+  });
+  await expect(panel).toBeVisible();
+  await expect(overlay).toBeVisible();
+  const initial = await art();
+  expect(initial.sky).toContain("sunset-dark.webp");
+  expect(initial.forest).toContain("sunset-dark-ridge-near");
+  expect(initial.height * .70).toBeCloseTo(844 * .40, 0);
+  expect((await panel.boundingBox())!.y).toBeGreaterThan(844 * .42);
+  await page.reload();
+  await expect(overlay).toBeVisible();
+  expect((await overlay.boundingBox())!.height).toBeCloseTo(initial.height, 0);
+  expect(await art()).toEqual(initial);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(overlay).toBeHidden();
+  expect(await art()).toEqual(initial);
+});
+
+test("Sunset keeps the conversation readable and restores the home scene on return", async ({ page }) => {
+  const { threadViewport, artwork } = await openAppearance(page, "dark");
+  await page.getByRole("radio", { name: "Sunset" }).check();
   await page.goto("/#/chat/websocket%3Atopic-1");
   await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
+  const scene = page.locator("[data-scene]");
+  const sunset = scene.locator("canvas[data-ready]");
+  await expect(scene).toHaveAttribute("data-scene", "reading");
+  await expect(sunset).toBeVisible();
+  await expect.poll(() => sunset.evaluate((node: HTMLCanvasElement) => node.width * node.height)).toBeLessThan(525_000);
+  await expect.poll(() => page.locator("[data-workspace-shell]").evaluate(node => getComputedStyle(node, "::before").content)).toBe("none");
+  await expect(page.locator("[data-workspace-stage]")).toHaveCSS("background-color", /^rgb\(/);
+  await expect.poll(artwork).toMatchObject({ filter: "none" });
+  await expectTransparentHistoryHint(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(artwork).toMatchObject({
+    content: '""',
+    image: expect.stringContaining("sunset-dark"),
+    mask: expect.stringContaining("linear-gradient(to top"),
+  });
+  await page.emulateMedia({ contrast: "more" });
+  await expect.poll(artwork).toMatchObject({ content: "none" });
+  await page.emulateMedia({ contrast: "no-preference" });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(sunset).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(scene).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
 
   await page.goto("/#/overview");
   await expect(page.getByTestId("mission-control-view")).toBeVisible();
   await expect(page.getByTestId("thread-composer-dock")).toBeVisible();
   await expect(scene).toBeVisible();
-  await expect.poll(animationNames).toEqual(["theme-sunset-clouds-drift", "theme-sunset-clouds-drift", "theme-sunset-glow-breathe"]);
+  await expect(scene).toHaveAttribute("data-scene", "hero");
+  await expect(sunset).toBeVisible();
 });
 
 test("custom textures persist, switch with the theme and can be removed without losing the wallpaper", async ({ page }) => {

@@ -47,7 +47,7 @@ import {
 import { HoverHint } from "@/components/ui/hover-hint";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
-import { RollingNumber, SegmentedHighlight, useMotionAllowed } from "@/components/ui/motion-primitives";
+import { BlurMorph, RollingNumber, SegmentedHighlight, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { useToast } from "@/components/ui/toast";
 import { MAX_WORKBENCH_PANES } from "@/components/workbench/workbench-model";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
@@ -135,7 +135,7 @@ export function MissionControlView({
   const { t, i18n } = useTranslation();
   const showToast = useToast();
   const [tab, setTab] = useState<MissionControlTab>("open");
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(request?.expand ?? false);
   const expandLabel = t(expanded ? "chat.activePanel.collapseGroup" : "chat.activePanel.expandGroup", { title: t("chat.groups.all") });
   const projectFilter = typeof scope === "object" ? scope.projectId : null;
   const [selection, setSelection] = useState<Selection>(() => new Map());
@@ -304,9 +304,38 @@ export function MissionControlView({
     if (innerScrollRef.current) innerScrollRef.current.scrollTop = 0;
   }, [request, scope, tab]);
 
+  const expansionFrom = useRef<DOMRect | null>(null);
+  const changeExpansion = useCallback((next: boolean) => {
+    if (containerRef.current?.hasAttribute("data-expanded-topics") === next) return;
+    const panel = panelRef.current;
+    // Capture the current frame before React cancels an interrupted transition.
+    if (panel && getComputedStyle(panel).visibility === "visible") {
+      expansionFrom.current = panel.getBoundingClientRect();
+    }
+    setExpanded(next);
+  }, []);
+
   useLayoutEffect(() => {
-    setExpanded(request?.expand ?? false);
-  }, [request]);
+    changeExpansion(request?.expand ?? false);
+  }, [request, changeExpansion]);
+
+  useLayoutEffect(() => {
+    const from = expansionFrom.current;
+    expansionFrom.current = null;
+    const panel = panelRef.current;
+    const container = containerRef.current;
+    if (!from || !container || !panel || !motionAllowed || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    // The grid switches rows immediately. Animate the glass edges without scaling the text.
+    const origin = container.getBoundingClientRect().top;
+    const frames = [from, panel.getBoundingClientRect()].map(rect => ({
+      position: "absolute", top: `${rect.top - origin}px`, height: `${rect.height}px`, maxHeight: "none",
+    }));
+    const animation = panel.animate(frames, {
+      duration: expanded ? 320 : 260, easing: "cubic-bezier(0.28, 0.1, 0.16, 1)",
+    });
+    return () => animation.cancel();
+  }, [expanded, motionAllowed]);
 
   useLayoutEffect(() => {
     if (renamingKey !== null || !pendingRenameFocusRef.current) return;
@@ -334,7 +363,7 @@ export function MissionControlView({
       );
       if (isEditable) return;
       if (event.key === "Escape" && expanded && !hasSelection) {
-        setExpanded(false);
+        changeExpansion(false);
         event.preventDefault();
         return;
       }
@@ -386,7 +415,7 @@ export function MissionControlView({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [archiveSession, expanded, hasSelection, renamingKey, tab]);
+  }, [archiveSession, changeExpansion, expanded, hasSelection, renamingKey, tab]);
 
   const beginInlineRename = (item: EnrichedSession) => {
     setRenamingKey(item.session.key);
@@ -655,7 +684,7 @@ export function MissionControlView({
       ref={containerRef}
       data-testid="mission-control-view"
       data-expanded-topics={expanded || undefined}
-      className={cn("mx-auto w-full max-w-[58rem]", request ? "flex h-full flex-col justify-end sm:justify-start" : "mt-2")}
+      className={cn("mx-auto w-full max-w-[58rem]", request ? "relative flex h-full flex-col justify-end sm:justify-start" : "mt-2")}
     >
       <div
         ref={panelRef}
@@ -728,10 +757,12 @@ export function MissionControlView({
                   type="button"
                   aria-label={expandLabel}
                   aria-expanded={expanded}
-                  onClick={() => setExpanded(!expanded)}
-                  className="icon-action inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-foreground/[0.05] hover:text-foreground"
+                  onClick={() => changeExpansion(!expanded)}
+                  className="icon-action relative inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-muted-foreground/65 [@media(hover:hover)]:hover:bg-foreground/[0.05] [@media(hover:hover)]:hover:text-foreground active:bg-[var(--control-active-fill)]"
                 >
-                  {expanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                  <BlurMorph contentKey={Number(expanded)} variant="icon">
+                    {expanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                  </BlurMorph>
                 </button>
               </HoverHint>
             )}

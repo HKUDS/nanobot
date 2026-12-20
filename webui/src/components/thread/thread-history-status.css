@@ -90,7 +90,7 @@
   }
 }
 
-html[data-custom-background] .thread-history-status {
+html:is([data-custom-background], [data-theme-style]) .thread-history-status {
   background: none;
   color: transparent;
 }
