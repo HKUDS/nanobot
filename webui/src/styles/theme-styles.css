@@ -139,14 +139,12 @@
     .theme-scene canvas[data-ready] { opacity: 1; }
     html[data-theme-style="sunset"] .thread-viewport:has(> .theme-scene canvas[data-sunset="light"][data-ready])::before,
     html.dark[data-theme-style="sunset"] .thread-viewport:has(> .theme-scene[data-scene="reading"])::before { opacity: 0; }
-    /* Hand off the original moving layers only after the first warped frame is ready. */
-    .theme-scene canvas[data-sunset="dark"][data-ready],
-    .theme-scene:has(> canvas[data-sunset="dark"][data-ready]) .theme-sunset-clouds {
-      transition: opacity 1.2s ease-in-out;
-    }
-    .theme-scene:has(> canvas[data-sunset="dark"][data-ready]) .theme-sunset-clouds {
+    /* Keep the ridge compositing order on fractional-pixel screens without loading fallback art. */
+    .theme-scene:not(:has(> canvas[data-fallback])) .theme-sunset-clouds {
+      background-image: none;
       opacity: 0;
       animation-play-state: paused;
+      will-change: auto;
     }
     .theme-scene span { position: absolute; }
 

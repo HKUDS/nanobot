@@ -9,9 +9,13 @@ function Sunset({ reading }: { reading: boolean }) {
   useEffect(() => {
     const canvas = ref.current!;
     const controller = new AbortController();
+    const { signal } = controller;
+    delete canvas.dataset.fallback;
     import("./sunset").then(({ paintSunset }) => {
-      if (!controller.signal.aborted) return paintSunset(canvas, theme === "dark", reading, controller.signal);
-    }).catch(() => { /* The static landscape underneath remains visible. */ });
+      if (!signal.aborted) return paintSunset(canvas, theme === "dark", reading, signal);
+    }).catch(() => {
+      if (!signal.aborted) canvas.dataset.fallback = "";
+    });
     return () => controller.abort();
   }, [theme, reading]);
   return <>

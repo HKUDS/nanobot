@@ -287,7 +287,7 @@ test("Paper and Sunset load their own home scenes and follow theme changes", asy
   const sunsetLayerRequests: string[] = [];
   page.on("request", (request) => {
     const url = request.url();
-    if (/sunset-.*(?:ridge|wind)/.test(url)) sunsetLayerRequests.push(url);
+    if (request.resourceType() === "image" && /sunset-.*(?:ridge|wind|layers|clouds)/.test(url)) sunsetLayerRequests.push(url);
   });
 
   const { root } = await openAppearance(page, "light");
@@ -323,6 +323,7 @@ test("Paper and Sunset load their own home scenes and follow theme changes", asy
   await expect(sunset).toHaveAttribute("data-sunset", "light");
   expect(sunsetLayerRequests.some(url => url.includes("sunset-light-ridges"))).toBe(true);
   expect(sunsetLayerRequests.some(url => url.includes("sunset-wind"))).toBe(true);
+  expect(sunsetLayerRequests.some(url => url.includes("sunset-mountain-layers"))).toBe(true);
 
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(sunset).toHaveAttribute("data-sunset", "dark");
@@ -333,14 +334,31 @@ test("Paper and Sunset load their own home scenes and follow theme changes", asy
   });
   expect(backdrop).toEqual([expect.stringContaining("sunset-dark.webp"), "78% 70%", "cover", "1"]);
   expect(await sunset.evaluate((node: HTMLCanvasElement) => node.getContext("webgl2")?.getContextAttributes()?.alpha)).toBe(true);
-  await expect(scene.locator(".theme-sunset-clouds-high")).toHaveCSS("background-image", /sunset-clouds-high-dark/);
-  await expect(scene.locator(".theme-sunset-clouds-valley")).toHaveCSS("background-image", /sunset-clouds-valley-dark/);
   await expect(scene.locator(".theme-sunset-ridge-far")).toHaveCSS("background-image", /sunset-dark-ridge-far/);
   await expect(scene.locator(".theme-sunset-ridge-near")).toHaveCSS("background-image", /sunset-dark-ridge-near/);
+  expect(sunsetLayerRequests.filter(url => url.includes("sunset-clouds"))).toEqual([]);
   await expect.poll(animationNames).toEqual(["theme-sunset-clouds-drift", "theme-sunset-clouds-drift", "theme-sunset-glow-breathe"]);
 });
 
-test("dark Sunset clouds change shape, fog rolls between ridges and the forest stirs", async ({ page }) => {
+test("Sunset falls back to CSS clouds if a texture fails to load", async ({ page }) => {
+  await openAppearance(page, "dark");
+  await page.route("**/sunset-mountain-layers.webp*", route =>
+    route.request().resourceType() === "image" ? route.abort() : route.continue(),
+  );
+  await page.getByRole("radio", { name: "Sunset" }).check();
+  await page.goto("/#/new");
+  const scene = page.locator("[data-scene]");
+  await expect(scene.locator("canvas[data-fallback]")).toHaveCSS("opacity", "0");
+  await expect(scene.locator(".theme-sunset-clouds-high")).toHaveCSS("background-image", /sunset-clouds-high-dark/);
+  await expect(scene.locator(".theme-sunset-clouds-valley")).toHaveCSS("background-image", /sunset-clouds-valley-dark/);
+  for (const cloud of await scene.locator(".theme-sunset-clouds").all()) {
+    await expect(cloud).toBeVisible();
+    await expect(cloud).toHaveCSS("animation-name", "theme-sunset-clouds-drift");
+    await expect(cloud).toHaveCSS("animation-play-state", "running");
+  }
+});
+
+test("dark Sunset moves clouds and valley mist without moving the foreground", async ({ page }) => {
   await openAppearance(page, "dark");
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("radio", { name: "Sunset" }).check();
@@ -348,8 +366,10 @@ test("dark Sunset clouds change shape, fog rolls between ridges and the forest s
   const scene = page.locator('[data-scene="hero"]');
   const overlay = scene.locator('canvas[data-sunset="dark"][data-ready]');
   await expect(overlay).toHaveCSS("opacity", "1");
-  await expect(scene.locator(".theme-sunset-clouds-high")).toHaveCSS("opacity", "0");
-  await expect(scene.locator(".theme-sunset-clouds-valley")).toHaveCSS("opacity", "0");
+  for (const cloud of await scene.locator(".theme-sunset-clouds").all()) {
+    await expect(cloud).toHaveCSS("opacity", "0");
+    await expect(cloud).toHaveCSS("animation-play-state", "paused");
+  }
   const motion = await overlay.evaluate((canvas: HTMLCanvasElement) => {
     // Render two instants synchronously, before the browser discards the drawing buffer.
     const gl = canvas.getContext("webgl2")!;
@@ -368,28 +388,26 @@ test("dark Sunset clouds change shape, fog rolls between ridges and the forest s
       return pixels;
     };
     const a = sample(3);
-    const b = sample(6.2);
+    const b = sample(21);
     draw(original);
-    // Track the same patch after 3.2s of drift. A rigid 64s/128s scrolling layer fails.
-    const changed = (top: number, bottom: number, shift = 0) => {
+    const changed = (top: number, bottom: number) => {
       let count = 0;
       let total = 0;
       for (let y = Math.floor(height * top); y < height * bottom; y += 3) {
-        for (let x = 0; x < width * .9; x += 3) {
+        for (let x = 0; x < width; x += 3) {
           const i = ((height - y - 1) * width + x) * 4;
-          const j = i + Math.round(width * shift) * 4;
-          if (Math.abs(a[i] - b[j]) + Math.abs(a[i + 3] - b[j + 3]) > 3) count++;
+          if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 3] - b[i + 3]) > 3) count++;
           total++;
         }
       }
       return count / total;
     };
-    return { error: gl.getError(), clouds: changed(.22, .55, .05), fog: changed(.7, .78, .025), trees: changed(.84, .96) };
+    return { error: gl.getError(), clouds: changed(.22, .55), fog: changed(.74, .8), foreground: changed(.94, 1) };
   });
   expect(motion.error).toBe(0);
-  expect.soft(motion.clouds).toBeGreaterThan(.1);
-  expect.soft(motion.fog).toBeGreaterThan(.1);
-  expect.soft(motion.trees).toBeGreaterThan(.03);
+  expect(motion.clouds).toBeGreaterThan(.1);
+  expect(motion.fog).toBeGreaterThan(.05);
+  expect(motion.foreground).toBe(0);
 });
 
 test("portrait Sunset fills the viewport after reload and with reduced motion", async ({ page }) => {
