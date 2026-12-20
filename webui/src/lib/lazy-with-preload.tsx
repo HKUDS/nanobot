@@ -2,6 +2,7 @@ import {
   createElement,
   forwardRef,
   lazy,
+  useLayoutEffect,
   useState,
   type ComponentPropsWithoutRef,
   type ComponentType,
@@ -14,17 +15,29 @@ export type Preloadable<T> = T & {
   preload: () => Promise<void>;
 };
 
+// React can replay a suspended mount across timer ticks. Pin the failed attempt to
+// this mount before releasing it for retries, then throw before the browser paints.
+function failedChunk(error: unknown, release: () => void) {
+  return forwardRef(function FailedChunk() {
+    const [committed, setCommitted] = useState(false);
+    useLayoutEffect(() => {
+      release();
+      setCommitted(true);
+    }, []);
+    if (committed) throw error;
+    return null;
+  });
+}
+
 function createPreloadableLazy<T extends AnyComponent>(
   loader: () => Promise<{ default: T }>,
 ) {
   let resolved: T | null = null;
   let pending: Promise<{ default: T }> | null = null;
-  let failed = false;
-  let resetScheduled = false;
+  let Lazy: AnyComponent | null = null;
 
   const load = (): Promise<{ default: T }> => {
     if (!pending) {
-      failed = false;
       pending = loader().then(
         (mod) => {
           resolved = mod.default;
@@ -32,7 +45,6 @@ function createPreloadableLazy<T extends AnyComponent>(
         },
         (error: unknown) => {
           pending = null;
-          failed = true;
           throw error;
         },
       );
@@ -40,30 +52,20 @@ function createPreloadableLazy<T extends AnyComponent>(
     return pending;
   };
 
-  let Lazy = lazy(load);
-
-  const resetIfFailed = () => {
-    resetScheduled = false;
-    if (failed) {
-      failed = false;
-      Lazy = lazy(load);
-    }
-  };
-
   const selectComponent = (): AnyComponent => {
     if (resolved) return resolved;
-    if (failed && !resetScheduled) {
-      resetScheduled = true;
-      // Replacing Lazy before React's error-recovery pass can retry the import before the boundary commits.
-      queueMicrotask(() => {
-        setTimeout(resetIfFailed, 0);
-      });
-    }
-    return Lazy as unknown as AnyComponent;
+    if (Lazy) return Lazy;
+    const attempt = lazy<AnyComponent>(() => load().catch((error: unknown) => ({
+      default: failedChunk(error, () => {
+        if (Lazy === attempt) Lazy = null;
+      }),
+    })));
+    Lazy = attempt;
+    return attempt;
   };
 
   const preload = async (): Promise<void> => {
-    resetIfFailed();
+    if (!pending) Lazy = null;
     await load();
   };
 
