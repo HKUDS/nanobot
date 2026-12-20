@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -77,6 +78,10 @@ class _Runtime:
         await self.frame("message", chat_id, content=text, webui=True, **fields)
         return await asyncio.wait_for(self.bus.consume_inbound(), timeout=3)
 
+    async def active_dialogues(self) -> list[dict[str, Any]]:
+        await self.frame("get_active_dialogues", "")
+        return self.connection.sent[-1]["rows"]
+
     async def deliver_outbound(self) -> None:
         while self.bus.outbound_size:
             await self.channel.send(await self.bus.consume_outbound())
@@ -106,7 +111,7 @@ async def _open_runtime(root: Path) -> AsyncIterator[_Runtime]:
     )
     manager = ChannelManager(
         config, bus, session_manager=sessions, webui_static_dist=False,
-        config_path=root / "config.json",
+        config_path=root / "config.json", enqueue_if_idle=loop.enqueue_if_idle,
     )
     channel = manager.channels["websocket"]
     assert isinstance(channel, WebSocketChannel)
@@ -411,6 +416,79 @@ async def test_active_dialogues_access_ordering(
         finally:
             await channel._cleanup_connection(second)
             await channel._cleanup_connection(generic)
+
+
+async def test_active_dialogues_follow_user_sends_not_replies(
+    channel_runtime: _Runtime, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from nanobot.webui import active_dialogue_feed as panel
+
+    runtime = channel_runtime
+    now = panel.time.time_ns() // 1_000_000
+    monkeypatch.setattr(panel, "time", SimpleNamespace(time_ns=lambda: now * 1_000_000))
+
+    await runtime.frame("new_chat", "")
+    chat_id = next(frame["chat_id"] for frame in runtime.connection.sent if frame["event"] == "attached")
+    assert await runtime.active_dialogues() == []
+    first = await runtime.message(chat_id, turn_id="first")
+    deadline = now + 8 * 60 * 60_000
+    now += 60_000
+    await runtime.execute(first)
+    await runtime.deliver_outbound()
+    now += panel.INTERACTION_MS
+    [row] = await runtime.active_dialogues()
+    assert row["key"] == first.session_key and row["viewed_until_ms"] == deadline
+    assert not row["running"] and row["active_until_ms"] <= now
+
+    follow_up = await runtime.message(chat_id, "follow up", turn_id="second")
+    renewed = now + 8 * 60 * 60_000
+    await runtime.execute(follow_up)
+    await runtime.deliver_outbound()
+    now = deadline
+    await runtime.frame("attach", chat_id)
+    await runtime.frame("message", chat_id, content="follow up", webui=True, turn_id="second")
+    await runtime.frame("message", chat_id, content="", webui=True, turn_id="rejected")
+    assert runtime.connection.sent[-1]["event"] == "error"
+    [later] = await runtime.active_dialogues()
+    assert later["viewed_until_ms"] == renewed and later["sequence"] == row["sequence"]
+    now = renewed
+    assert await runtime.active_dialogues() == []
+
+    await runtime.frame("fork_chat", "", source_chat_id=chat_id, before_user_index=1)
+    [fork] = await runtime.active_dialogues()
+    assert fork["key"] != first.session_key and fork["viewed_until_ms"] == now + panel.VIEW_MS
+
+
+async def test_active_dialogues_count_edit_and_resend_once(channel_runtime: _Runtime) -> None:
+    runtime = channel_runtime
+    await runtime.execute(await runtime.message("edit", "original", turn_id="original"))
+    await runtime.deliver_outbound()
+    [before] = await runtime.active_dialogues()
+    payload = {"chat_id": "edit", "text": "replacement", "turn_id": "edited", "source_id": "user:original"}
+    result = await runtime.channel._commands.execute_webui_request(runtime.connection, "chat.edit", payload)
+    assert result.result == {"accepted": True, "turn_id": "edited"}
+    await asyncio.gather(*runtime.loop._active_tasks.get("websocket:edit", ()))
+    await runtime.deliver_outbound()
+    [edited] = await runtime.active_dialogues()
+    assert edited["viewed_until_ms"] > before["viewed_until_ms"]
+    replay = await runtime.channel._commands.execute_webui_request(runtime.connection, "chat.edit", payload)
+    assert replay.result == result.result
+    assert await runtime.active_dialogues() == [edited]
+
+
+async def test_active_dialogues_renew_only_for_webui_user_input(channel_runtime: _Runtime) -> None:
+    runtime = channel_runtime
+    topic = await runtime.sessions.state.get(_TOPIC)
+    topic.add_message("user", "From the channel")
+    await runtime.sessions.state.finish_turn(topic)
+    alias = channel_session_chat_id(_TOPIC)
+    assert alias is not None
+    [recent] = await runtime.active_dialogues()
+    assert recent["active_until_ms"] > 0 and recent["viewed_until_ms"] == 0
+
+    await runtime.message(alias, "From the browser", turn_id="web-turn")
+    [viewed] = await runtime.active_dialogues()
+    assert viewed["key"] == _TOPIC and viewed["viewed_until_ms"] > recent["active_until_ms"]
 
 
 async def test_active_dialogues_restart_and_expiry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

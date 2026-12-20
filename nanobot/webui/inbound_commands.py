@@ -246,12 +246,15 @@ class WebUICommandRouter:
             workspace_scope=scope.payload(),
         )
         await self._outbound.hydrate(fork_id)
+        if connection in self._webui_connections:
+            await self._dialogues.mark_viewed(fork_key)
 
     async def invalidate_history(self, chat_id: str) -> None:
         self._outbound.discard(chat_id)
         for connection in self._transport.webui_subscribers(chat_id):
             await self._transport.webui_send_event(connection, "history_invalidated", chat_id=chat_id)
         await self._outbound.session_updated(chat_id, scope="thread")
+        await self._dialogues.mark_viewed(webui_session_key(chat_id))
 
     async def discard_owned_chat(
         self,
@@ -1078,6 +1081,9 @@ class WebUICommandRouter:
                     else {}
                 ),
             )
+
+        if trusted_webui and show_user_message and not system_command and temporary_policy is None:
+            await self._dialogues.mark_viewed(session_key)
 
     async def start_webui_request(
         self,
