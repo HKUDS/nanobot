@@ -1163,8 +1163,7 @@ function Shell({
   const temporaryDialogues = useMemo(() => temporarySessionList.map((session): TemporaryDialogue => ({
     session, title: deriveTemporaryChatTitle(session.preview, t("temporaryChat.title")),
     attention: runningChatIds.has(session.chatId) ? "running" : "idle",
-    disconnected: disconnectedTemporaryKeys.has(session.key),
-  })), [temporarySessionList, t, runningChatIds, disconnectedTemporaryKeys]);
+  })), [temporarySessionList, t, runningChatIds]);
   const activeDialogues = useActiveDialogues(client, {
     catalog: sessionIntelligence.byKey, temporary: temporaryDialogues, feed: dialogueFeed,
     deleting: deletingKeys, archived: archivedPaneKeys, updatedChatIds, visible: visibleSessionKeys,
