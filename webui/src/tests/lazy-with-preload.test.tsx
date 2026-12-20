@@ -85,7 +85,8 @@ describe("lazyWithPreload", () => {
     expect(mountCount).toBe(1);
   });
 
-  it("recreates the lazy wrapper on chunk load failure so ErrorBoundary retries succeed", async () => {
+  it("allows a retry as soon as the error boundary commits, before any timers run", async () => {
+    vi.useFakeTimers();
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const Recovered = () => <div>Recovered view</div>;
@@ -96,28 +97,25 @@ describe("lazyWithPreload", () => {
       });
       const Preloadable = lazyWithPreload(loader);
 
-      render(
-        <TestErrorBoundary
-          fallback={(retry) => (
-            <button type="button" onClick={retry}>
-              Retry load
-            </button>
-          )}
-        >
-          <Suspense fallback={<div>Loading</div>}>
-            <Preloadable />
-          </Suspense>
-        </TestErrorBoundary>,
-      );
+      await act(async () => {
+        render(
+          <TestErrorBoundary fallback={(retry) => <button type="button" onClick={retry}>Retry load</button>}>
+            <Suspense fallback={<div>Loading</div>}>
+              <Preloadable />
+            </Suspense>
+          </TestErrorBoundary>,
+        );
+      });
 
-      const retryButton = await screen.findByRole("button", { name: "Retry load" });
+      const retryButton = screen.getByRole("button", { name: "Retry load" });
       expect(loader).toHaveBeenCalledTimes(1);
 
       shouldFail = false;
-      fireEvent.click(retryButton);
-      expect(await screen.findByText("Recovered view")).toBeInTheDocument();
+      await act(async () => { fireEvent.click(retryButton); });
+      expect(screen.getByText("Recovered view")).toBeInTheDocument();
       expect(loader).toHaveBeenCalledTimes(2);
     } finally {
+      vi.useRealTimers();
       errorSpy.mockRestore();
     }
   });

@@ -16,6 +16,7 @@ test("standalone toggle morphs, handles reduced motion, and preserves settings s
         localStorage.setItem("nanobot.locale", "en");
         if (!localStorage.getItem("nanobot-webui.theme")) localStorage.setItem("nanobot-webui.theme", "light");
       });
+      await page.clock.install();
       await page.goto("/browser/fixture.html?case=theme-toggle&standalone");
       const toggle = page.getByRole("button", { name: themeActionName });
       const icon = toggle.locator("svg");
@@ -23,6 +24,8 @@ test("standalone toggle morphs, handles reduced motion, and preserves settings s
       expect(await icon.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
       const initialBox = await toggle.boundingBox();
 
+      // Keep the second click inside the guard even if the runner stalls between actions.
+      await page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000));
       const intermediate = await icon.evaluate(async node => {
         const changed = new Promise<void>(resolve => {
           const observer = new MutationObserver(() => {
@@ -59,12 +62,14 @@ test("standalone toggle morphs, handles reduced motion, and preserves settings s
       expect(intermediate.sunTransform).not.toBe("none");
       expect(await toggle.boundingBox()).toEqual(initialBox);
 
+      await page.clock.runFor(100);
       const toggleBox = (await toggle.boundingBox())!;
       await page.mouse.click(toggleBox.x + toggleBox.width / 2, toggleBox.y + toggleBox.height / 2);
       await expect(icon).toHaveAttribute("data-theme", "dark");
       const input = page.getByRole("textbox");
       await input.fill("Typing stays available during the theme change");
       await expect(input).toHaveValue("Typing stays available during the theme change");
+      await page.clock.resume();
       await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
       await expect(icon).toHaveAttribute("data-theme", "dark");
       await toggle.focus();
