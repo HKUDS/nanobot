@@ -53,6 +53,7 @@ export interface ThreadViewportHandle {
 
 interface ThreadViewportProps {
   messages: UIMessage[];
+  multiplePanes?: boolean;
   navigation?: PromptHistoryNavigation;
   temporary?: boolean;
   isStreaming: boolean;
@@ -296,6 +297,7 @@ function setHistoryPresentation(
 
 export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportProps>(function ThreadViewport({
   messages: latestMessages,
+  multiplePanes,
   navigation,
   temporary = false,
   isStreaming: liveStreaming,
@@ -1490,9 +1492,11 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     />
   ) : null;
 
+  const reading = hasThreadLayout || !hasComposer;
   return (
-    <div className="thread-viewport relative flex min-h-0 flex-1 overflow-hidden">
-      <ThreadThemeScene reading={hasThreadLayout || !hasComposer} />
+    <div className="thread-viewport relative flex min-h-0 flex-1 overflow-hidden"
+      data-thread-art={multiplePanes ? undefined : reading ? "reading" : "hero"}>
+      {!multiplePanes && <ThreadThemeScene reading={reading} />}
       {toastViewport}
       <div
         ref={viewportFrameRef}

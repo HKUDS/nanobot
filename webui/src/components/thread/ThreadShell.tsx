@@ -703,6 +703,7 @@ function ThreadShellContent({
 
   const welcomeViewport = (
     <WelcomeThreadViewport
+      multiplePanes={multiplePanes}
       toastViewport={toastViewport}
       emptyState={viewportMessages.length ? <ThreadLoadingSkeleton /> : emptyState}
       composer={inlineComposerHost}
@@ -760,6 +761,7 @@ function ThreadShellContent({
             <Suspense fallback={welcomeViewport}>
               <LazyThreadConversationViewport
                 ref={viewportRef}
+                multiplePanes={multiplePanes}
                 editingChatId={chatId}
                 editingBusy={turnActive}
                 editingHistoryVersion={historyVersion}

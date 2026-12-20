@@ -73,7 +73,7 @@ function ThemeChatFixture({ theme, toggle }: { theme: "light" | "dark"; toggle: 
       <PaneWorkbench panes={panes} activePaneKey={panes[0].key} layout="columns"
         showLayoutControl={false} onActivatePane={noop} onAddPane={noop} onLayoutChange={noop} onPaneOrderChange={noop}
         renderPane={(pane, context) => <div className="relative flex min-h-0 flex-1 flex-col">
-          <ThreadViewport messages={messages} isStreaming={false} conversationKey={pane.key}
+          <ThreadViewport messages={messages} isStreaming={false} conversationKey={pane.key} multiplePanes={context.multiplePanes}
             navigationFrame={context.navigationFrame} composer={context.composerPortalTarget === undefined ? composer : null} />
           <ThreadHistoryStatus loading={false} error={null} exhausted onRetry={noop} />
           {context.active && context.composerPortalTarget && createPortal(<div data-active-composer>{composer}</div>, context.composerPortalTarget)}

@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { ThreadThemeScene } from "@/components/thread/ThreadThemeScene";
 
 interface WelcomeThreadViewportProps {
+  multiplePanes?: boolean;
   toastViewport?: ReactNode;
   emptyState?: ReactNode;
   composer?: ReactNode;
@@ -13,6 +14,7 @@ interface WelcomeThreadViewportProps {
 }
 
 export function WelcomeThreadViewport({
+  multiplePanes,
   toastViewport,
   emptyState,
   composer,
@@ -49,8 +51,9 @@ export function WelcomeThreadViewport({
   }, [hasOverview, hasComposer, hasThreadLayout]);
 
   return (
-    <div className="thread-viewport relative flex min-h-0 flex-1 overflow-hidden">
-      {isHeroLayout ? <ThreadThemeScene /> : null}
+    <div className="thread-viewport relative flex min-h-0 flex-1 overflow-hidden"
+      data-thread-art={multiplePanes ? undefined : isHeroLayout ? "hero" : "reading"}>
+      {!multiplePanes && isHeroLayout && <ThreadThemeScene />}
       {toastViewport}
       <div
         ref={viewportFrameRef}

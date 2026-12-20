@@ -1,9 +1,4 @@
 :root {
-  --style-paper-base:
-    radial-gradient(circle at 50% 50%, #50320a14 0.65px, transparent 0.9px) 0 0 / 12px 12px,
-    radial-gradient(ellipse at 96% 5%, #ffcc86a8, transparent 62%),
-    radial-gradient(ellipse at 5% 75%, #b9c8cb40, transparent 55%),
-    linear-gradient(#f6f4ef, #fbfaf6, #f0eee9);
   --style-paper-beam:
     linear-gradient(122deg, transparent 44%, #8d796814 52%, #fff6dfba 61%, #89766611 68%, #fff4d8cc 77%, transparent 86%);
   --style-paper-glow:
@@ -22,11 +17,6 @@
 }
 
 .dark {
-  --style-paper-base:
-    radial-gradient(circle at 50% 50%, #ffffff13 0.65px, transparent 0.9px) 0 0 / 12px 12px,
-    radial-gradient(ellipse at 96% 5%, #e098496e, transparent 58%),
-    radial-gradient(ellipse at 5% 75%, #83a0c118, transparent 55%),
-    linear-gradient(#24252a, #1e2024, #1c1d1e);
   --style-paper-beam:
     linear-gradient(122deg, transparent 44%, #0f111618 52%, #ffbe7217 61%, #0f111614 68%, #ffbe7220 77%, transparent 86%);
   --style-paper-glow:
@@ -68,8 +58,13 @@
     --style-accent: #ef9847;
   }
 
-  html[data-theme-style] :is(
-    .thread-viewport,
+  html[data-theme-style] .workbench-split-clear > [data-theme-surface],
+  html[data-theme-style] .workbench-split-clear .workbench-pane {
+    background-color: transparent;
+  }
+
+  html[data-theme-style] :where(
+    [data-thread-art],
     [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])),
     [data-testid="remote-management-surface"]
   )::before {
@@ -81,28 +76,23 @@
     opacity: 0.45;
   }
 
-  html[data-theme-style="paper"] .thread-viewport::before {
-    opacity: 0.78;
-  }
-
-  html[data-theme-style="custom"] .thread-viewport::before {
-    opacity: 0.3;
+  html[data-theme-style="custom"] [data-thread-art="reading"]::before {
     --art-margin: max(0px, (100% - var(--content-column-width)) / 2);
     -webkit-mask-image: linear-gradient(to right, black, transparent var(--art-margin), transparent calc(100% - var(--art-margin)), black);
     mask-image: linear-gradient(to right, black, transparent var(--art-margin), transparent calc(100% - var(--art-margin)), black);
   }
 
-  html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout:not([data-layout="hero"]))::before,
+  html[data-theme-style="sunset"] [data-thread-art="reading"]::before,
   html.dark[data-theme-style="sunset"] .theme-scene[data-scene="reading"] {
     opacity: var(--sunset-thread-opacity);
     mask-image: linear-gradient(to top, #0008, black 28%, #000b 75%);
   }
 
-  html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout:not([data-layout="hero"])) {
+  html[data-theme-style="sunset"] [data-thread-art="reading"] {
     background: linear-gradient(#eef3f8, #fff1df);
   }
 
-  html.dark[data-theme-style="sunset"] .thread-viewport:has(.thread-layout:not([data-layout="hero"])) {
+  html:where(.dark)[data-theme-style="sunset"] [data-thread-art="reading"] {
     background: linear-gradient(#1d1e21, #252120);
   }
 
@@ -113,7 +103,7 @@
     opacity: 0.9;
   }
 
-  html[data-theme-style] .thread-viewport:has(.thread-layout[data-layout="hero"])::before {
+  html[data-theme-style] [data-thread-art="hero"]::before {
     -webkit-mask-image: none;
     mask-image: none;
     opacity: 1;
@@ -137,8 +127,8 @@
     }
 
     .theme-scene canvas[data-ready] { opacity: 1; }
-    html[data-theme-style="sunset"] .thread-viewport:has(> .theme-scene canvas[data-sunset="light"][data-ready])::before,
-    html.dark[data-theme-style="sunset"] .thread-viewport:has(> .theme-scene[data-scene="reading"])::before { opacity: 0; }
+    html[data-theme-style="sunset"] [data-thread-art]:has(> .theme-scene canvas[data-sunset="light"][data-ready])::before,
+    html.dark[data-theme-style="sunset"] [data-thread-art]:has(> .theme-scene[data-scene="reading"])::before { opacity: 0; }
     /* Keep the ridge compositing order on fractional-pixel screens without loading fallback art. */
     .theme-scene:not(:has(> canvas[data-fallback])) .theme-sunset-clouds {
       background-image: none;
@@ -198,10 +188,6 @@
     .theme-scene[data-scene="reading"] .theme-sunset-clouds-high { animation-duration: 128s; }
     .theme-scene[data-scene="reading"] .theme-sunset-clouds-valley { animation-duration: 256s; }
 
-    html[data-theme-style="paper"] .thread-viewport:has(> .theme-scene)::before {
-      background: var(--style-paper-base);
-    }
-
     .theme-paper-beam {
       inset: -18%;
       background: var(--style-paper-beam);
@@ -249,7 +235,7 @@
   }
 
   @media (max-width: 639px) {
-    html[data-theme-style="paper"] .thread-viewport:has(.thread-layout:not([data-layout="hero"]))::before {
+    html[data-theme-style="paper"] [data-thread-art="reading"]::before {
       -webkit-mask-image: none;
       mask-image: none;
       opacity: 0.6;
@@ -261,16 +247,16 @@
     }
 
     @media (max-aspect-ratio: 9/10) {
-      html:not(.dark)[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"])::before {
+      html:not(.dark)[data-theme-style="sunset"] [data-thread-art="hero"]::before {
         background: url("../assets/sunset-light-portrait.webp") 78% 40% / cover no-repeat;
       }
 
       /* Place the original 70% horizon at 40% without stretching the sun. Extend the forest below it. */
-      html.dark[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"]) {
+      html.dark[data-theme-style="sunset"] [data-thread-art="hero"] {
         background: url("../assets/sunset-dark-ridge-near.webp") left bottom / auto 320% no-repeat;
       }
 
-      html.dark[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"])::before,
+      html.dark[data-theme-style="sunset"] [data-thread-art="hero"]::before,
       html.dark[data-theme-style="sunset"] .theme-scene[data-scene="hero"] {
         height: calc(100% * 4 / 7);
         mask-image: linear-gradient(black 90%, transparent);
@@ -285,7 +271,7 @@
       }
     }
 
-    html[data-theme-style="custom"] .thread-viewport:has(.thread-layout[data-layout="hero"])::before {
+    html[data-theme-style="custom"] [data-thread-art="hero"]::before {
       -webkit-mask-image: linear-gradient(to top, transparent 2.5rem, black 9rem);
       mask-image: linear-gradient(to top, transparent 2.5rem, black 9rem);
     }
@@ -340,11 +326,11 @@
   }
 
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-    html:is([data-theme-style="paper"], [data-theme-style="sunset"]) .thread-viewport:has(.thread-layout:not([data-layout="hero"])) {
+    html:is([data-theme-style="paper"], [data-theme-style="sunset"]) [data-thread-art="reading"] {
       background: hsl(var(--background));
     }
 
-    html:is([data-theme-style="paper"], [data-theme-style="sunset"]) .thread-viewport:has(.thread-layout:not([data-layout="hero"]))::before {
+    html:is([data-theme-style="paper"], [data-theme-style="sunset"]) [data-thread-art="reading"]::before {
       content: none;
     }
 
