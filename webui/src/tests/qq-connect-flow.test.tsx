@@ -127,3 +127,14 @@ it("keeps cancellation errors distinct from poll recovery and clears them after 
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Bind QQ bot" })).toBeEnabled();
 });
+
+it("refreshes a pending rebind QR directly without reopening the rebind confirmation dialog", async () => {
+  await i18n.changeLanguage("en");
+  vi.spyOn(QRCode, "toDataURL").mockImplementation(async () => "data:image/png;base64,preview");
+  const props = actions();
+  render(<QQConnectFlowView {...props} configured appId="1024" connect={pending} />);
+  await screen.findByRole("img", { name: "QQ binding QR code" });
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  expect(props.onStart).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+});

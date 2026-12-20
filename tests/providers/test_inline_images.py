@@ -276,3 +276,44 @@ async def test_model_metadata_does_not_override_preset_image_policy(image_peer, 
         assert "Read these images." in json.dumps(requests[0][1])
     finally:
         await provider.aclose()
+
+
+async def test_tool_followup_reuses_encodes_and_new_image_rechecks_budget(image_blocks, monkeypatch):
+    from nanobot.providers import images
+
+    monkeypatch.setattr(images, "_encode_cache", images._EncodeCache())
+    saves = []
+    save = Image.Image.save
+
+    def count_save(image, fp, format=None, **params):
+        saves.append((format, params.get("optimize")))
+        return save(image, fp, format=format, **params)
+
+    monkeypatch.setattr(Image.Image, "save", count_save)
+    # A single uncompressed transparent screenshot exceeds the transport budget.
+    original = _messages([image_blocks[3]])
+    first = await images.prepare_message_images(original)
+    assert ("PNG", True) in saves
+    saves.clear()
+    tool = {"role": "tool", "tool_call_id": "1", "content": "done"}
+    followup = await images.prepare_message_images([*original, tool])
+    assert followup == [*first, tool] and not saves
+    expanded = [*original, tool, *_messages(image_blocks[:3])]
+    hot = await images.prepare_message_images(expanded)
+    assert ("JPEG", True) in saves
+    monkeypatch.setattr(images, "_encode_cache", images._EncodeCache())
+    assert await images.prepare_message_images(expanded) == hot
+
+
+def test_encode_cache_bounds_and_lru():
+    from nanobot.providers.images import _EncodeCache
+
+    cache = _EncodeCache(limit=1028)
+    a, b, c = [(x, "JPEG", (32, 32), 85) for x in (b"a", b"b", b"c")]
+    cache.put(a, (3, ""))  # Not smaller than the original; still charge metadata.
+    cache.put(b, (2, "xx"))
+    assert cache.get(a) == (3, "")
+    cache.put(c, (4, "xxxx"))
+    assert cache.get(b) is None and cache.get(c) == (4, "xxxx")
+    cache.put(b, (800, "x" * 1024))
+    assert cache.get(b) is None and cache.size == cache.limit

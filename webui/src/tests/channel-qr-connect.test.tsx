@@ -167,10 +167,30 @@ describe("channel QR connect parameters", () => {
     );
   });
 
+  it("exposes Refresh while QR scan is pending and forces a fresh QR session", async () => {
+    vi.spyOn(QRCode, "toDataURL").mockImplementation(async () => "data:image/png;base64,preview");
+    requestMutation
+      .mockResolvedValueOnce({ session_id: "qr-1", status: "pending", qr_url: "https://example.com/qr-1" })
+      .mockResolvedValueOnce({ session_id: "qr-2", status: "pending", qr_url: "https://example.com/qr-2" });
+    render(<ChannelQrConnectFlow channelName="weixin" autoStart forceOnRepeat
+      labels={labels} onFeaturesUpdate={vi.fn()} />);
+    expect(await screen.findByText("Scan to connect")).toBeVisible();
+    expect(screen.getByText("Scan with your app")).toBeVisible();
+    expect(await screen.findByText("Waiting")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(requestMutation).toHaveBeenCalledTimes(2));
+    expect(requestMutation).toHaveBeenLastCalledWith(
+      "settings.channel.connect.start",
+      { channel: "weixin", force: true },
+      150_000,
+    );
+  });
+
   it("preserves the Feishu-owned registration domain and instance creation mode", async () => {
     render(
       <FeishuConnectFlow
         token="tok"
+        domain="lark"
         instanceId="support"
         mode="create"
         connectRequestId={1}
@@ -179,8 +199,66 @@ describe("channel QR connect parameters", () => {
     );
     await waitFor(() => expect(requestMutation).toHaveBeenCalledWith(
       "settings.channel.connect.start",
-      { channel: "feishu", domain: "feishu", instance_id: "support", mode: "create" },
+      { channel: "feishu", domain: "lark", instance_id: "support", mode: "create" },
       150_000,
+    ));
+  });
+
+  it("keeps in-flight polling alive across unmemoized callback rerenders and cancels pending sessions on unmount", async () => {
+    let resolvePoll!: (payload: Record<string, unknown>) => void;
+    const features = { features: [], enabled_count: 1 };
+    const firstCallback = vi.fn();
+    const latestCallback = vi.fn();
+    requestMutation
+      .mockResolvedValueOnce({ session_id: "poll-1", status: "pending", qr_url: "https://example.com/auth" })
+      .mockImplementationOnce(() => new Promise((resolve) => { resolvePoll = resolve; }));
+
+    const view = render(
+      <ChannelQrConnectFlow
+        channelName="plugin-chat"
+        showQrCode={false}
+        labels={labels}
+        onFeaturesUpdate={firstCallback}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(requestMutation).toHaveBeenCalledWith(
+      "settings.channel.connect.poll",
+      { channel: "plugin-chat", session_id: "poll-1" },
+      150_000,
+    ), { timeout: 2000 });
+
+    view.rerender(
+      <ChannelQrConnectFlow
+        channelName="plugin-chat"
+        showQrCode={false}
+        labels={labels}
+        onFeaturesUpdate={latestCallback}
+      />,
+    );
+    resolvePoll({ session_id: "poll-1", status: "succeeded", nanobot_features: features });
+    expect(await screen.findByText("Connected")).toBeVisible();
+    expect(latestCallback).toHaveBeenCalledWith(features);
+    expect(firstCallback).not.toHaveBeenCalled();
+
+    requestMutation.mockReset()
+      .mockResolvedValueOnce({ session_id: "leak-1", status: "pending", qr_url: "https://example.com/leak" })
+      .mockResolvedValueOnce({ session_id: "leak-1", status: "cancelled" });
+    const pendingView = render(
+      <ChannelQrConnectFlow
+        channelName="plugin-chat"
+        showQrCode={false}
+        labels={labels}
+        onFeaturesUpdate={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: "Connect" }).at(-1)!);
+    await screen.findByText("Waiting");
+    pendingView.unmount();
+    await waitFor(() => expect(requestMutation).toHaveBeenCalledWith(
+      "settings.channel.connect.cancel",
+      { channel: "plugin-chat", session_id: "leak-1" },
+      20_000,
     ));
   });
 });

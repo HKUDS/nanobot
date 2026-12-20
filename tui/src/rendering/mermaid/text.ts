@@ -4,7 +4,7 @@ import { DIAGRAM_FONT_SIZE, OUTPUT_LIMIT } from "./types"
 
 const SMALLER_RATIO = 1.2
 
-export interface DiagramFonts { regular: Font; bold: Font; mono: Font }
+interface DiagramFonts { regular: Font; bold: Font; mono: Font }
 
 export function shapeDiagramText(fonts: DiagramFonts, text: string, size: number, style: number) {
   if (!Number.isFinite(size) || size <= 0 || size > 200 || (style & ~63)) throw new Error("Unsupported diagram font style")

@@ -12,6 +12,7 @@ from nanobot.utils.artifacts import (
     decode_image_data_url,
     store_generated_image_artifact,
 )
+from nanobot.utils.image_dimensions import read_image_dimensions
 
 PNG_DATA_URL = (
     "data:image/png;base64,"
@@ -44,6 +45,7 @@ def test_store_generated_image_artifact_writes_image_and_sidecar(tmp_path: Path)
 
     image_path = Path(artifact["path"])
     assert image_path.is_file()
+    assert read_image_dimensions(image_path) == (1, 1)
     assert image_path.parent == tmp_path / "media" / "generated" / "2026-05-08"
     assert artifact["id"].startswith("img_")
     assert artifact["mime"] == "image/png"

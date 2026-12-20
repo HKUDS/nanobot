@@ -17,6 +17,7 @@ import {
 } from "@/components/settings/shared/SettingsControls";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { Button } from "@/components/ui/button";
+import { AnimatedPresencePanel, BlurMorph } from "@/components/ui/motion-primitives";
 import type { ImageGenerationSettingsUpdate, SettingsPayload } from "@/lib/types";
 
 const IMAGE_ASPECT_RATIO_OPTIONS = ["1:1", "3:4", "9:16", "4:3", "16:9", "3:2", "2:3", "21:9"];
@@ -46,8 +47,13 @@ export function imageGenerationFormFromPayload(payload: SettingsPayload): ImageG
   };
 }
 
+export function imageGenerationNumbersValid(form: ImageGenerationSettingsUpdate): boolean {
+  return Number.isFinite(form.maxImagesPerTurn) && form.maxImagesPerTurn >= 1 && form.maxImagesPerTurn <= 8;
+}
+
 export function ImageGenerationSettings({
   embedded = false,
+  advancedOpenSignal,
   editCompletion,
   error,
   children,
@@ -66,6 +72,7 @@ export function ImageGenerationSettings({
   requiresRestartPending,
 }: {
   embedded?: boolean;
+  advancedOpenSignal?: number;
   editCompletion?: EditCompletion;
   error?: string;
   children?: ReactNode;
@@ -89,7 +96,8 @@ export function ImageGenerationSettings({
     settings.image_generation.providers.find((provider) => provider.name === form.provider);
   const providerConfigured = !!selectedProvider?.configured;
   const missingCredential = form.enabled && !providerConfigured;
-  const localEdits = useEditCompletion(form, dirty, onSave, !editCompletion && !missingCredential);
+  const numbersValid = imageGenerationNumbersValid(form);
+  const localEdits = useEditCompletion(form, dirty, onSave, !editCompletion && !missingCredential && numbersValid);
   const edits = editCompletion ?? localEdits;
   const aspectOptions = optionRowsWithCurrent(
     IMAGE_ASPECT_RATIO_OPTIONS.map((value) => ({ name: value, label: value })),
@@ -126,8 +134,8 @@ export function ImageGenerationSettings({
             />
           </SettingsRow>
           ) : null}
-          {embedded || form.enabled ? <>
-          <SettingsRow title={tx("settings.rows.imageProvider", "Image provider")}
+          <AnimatedPresencePanel open={embedded || form.enabled}>
+          <SettingsRow targetId="image:provider" title={tx("settings.rows.imageProvider", "Image provider")}
             description={selectedProvider?.uses_images_api ? t("settings.image.imagesApiHint") : undefined}>
             <ProviderPicker
               providers={settings.image_generation.providers}
@@ -155,11 +163,13 @@ export function ImageGenerationSettings({
             </div>
           </SettingsRow>
           <SettingsRow title={tx("settings.rows.imageProviderBase", "Provider URL")}>
-            <span className="max-w-[320px] truncate text-right text-[13px] text-muted-foreground">
-              {selectedProvider?.api_base || selectedProvider?.default_api_base || selectedProvider?.name || tx("settings.values.notAvailable", "Not available")}
-            </span>
+            <BlurMorph contentKey={selectedProvider?.name ?? "none"} inline className="max-w-[320px]">
+              <span className="max-w-[320px] truncate text-right text-[13px] text-muted-foreground">
+                {selectedProvider?.api_base || selectedProvider?.default_api_base || selectedProvider?.name || tx("settings.values.notAvailable", "Not available")}
+              </span>
+            </BlurMorph>
           </SettingsRow>
-          <SettingsRow title={tx("settings.rows.imageModel", "Image model")}>
+          <SettingsRow targetId="image:model" title={tx("settings.rows.imageModel", "Image model")}>
             <ModelIdPicker
               token={token}
               settings={settings}
@@ -179,7 +189,7 @@ export function ImageGenerationSettings({
               onChange={(model) => { edits.complete(); onChangeForm((prev) => ({ ...prev, model })); }}
             />
           </SettingsRow>
-          <SettingsRow title={tx("settings.rows.defaultAspectRatio", "Default aspect ratio")}>
+          <SettingsRow targetId="image:aspect-ratio" title={tx("settings.rows.defaultAspectRatio", "Default aspect ratio")}>
             <ProviderPicker
               providers={aspectOptions}
               value={form.defaultAspectRatio}
@@ -190,7 +200,7 @@ export function ImageGenerationSettings({
               }}
             />
           </SettingsRow>
-          <SettingsRow title={tx("settings.rows.defaultImageSize", "Default size")}>
+          <SettingsRow targetId="image:size" title={tx("settings.rows.defaultImageSize", "Default size")}>
             <ProviderPicker
               providers={sizeOptions}
               value={form.defaultImageSize}
@@ -201,7 +211,7 @@ export function ImageGenerationSettings({
               }}
             />
           </SettingsRow>
-          <SettingsAdvancedOptions>
+          <SettingsAdvancedOptions openSignal={advancedOpenSignal}>
           {settings.image_generation.request_overrides_supported && (
             <div className="settings-list-inset space-y-3 py-3">
               <p className="text-[13px] text-muted-foreground">{t("settings.image.requestOverridesHint")}</p>
@@ -213,7 +223,7 @@ export function ImageGenerationSettings({
               />
             </div>
           )}
-          <SettingsRow title={tx("settings.rows.maxImagesPerTurn", "Max images per request")}>
+          <SettingsRow targetId="image:max-images" title={tx("settings.rows.maxImagesPerTurn", "Max images per request")}>
             <NumberInput
               value={form.maxImagesPerTurn}
               min={1}
@@ -228,21 +238,19 @@ export function ImageGenerationSettings({
           ) : null}
           {children}
           </SettingsAdvancedOptions>
-          </> : null}
+          </AnimatedPresencePanel>
           <RestartSettingsFooter
             error={missingCredential || Boolean(error)}
             autoSave
             dirty={dirty}
             saving={saving}
             pendingRestart={!embedded && requiresRestartPending}
-            disabled={missingCredential}
+            disabled={missingCredential || !numbersValid}
             message={
               missingCredential
                 ? tx("settings.image.missingCredential", "Configure this provider before enabling image generation.")
                 : error
             }
-            dirtyMessage={tx("settings.status.restartAfterSaving", "Save changes, then restart nanobot to apply them.")}
-            pendingMessage={tx("settings.status.savedRestartApply", "Saved. Restart to apply changes.")}
             onSave={onSave}
             onRestart={onRestart}
             isRestarting={isRestarting}

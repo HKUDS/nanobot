@@ -1,8 +1,25 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 
-const FILE_PREVIEW_MIN_WIDTH = 360;
-const FILE_PREVIEW_MAX_WIDTH = 860;
+export const FILE_PREVIEW_MIN_WIDTH = 360;
+export const FILE_PREVIEW_MAX_WIDTH = 860;
 const FILE_PREVIEW_MIN_MAIN_WIDTH = 420;
+
+interface FilePreviewResizeController {
+  minWidth: number;
+  getMaxWidth: () => number;
+  setWidth: (width: number) => void;
+}
+
+const resizeControllers = new WeakMap<
+  (event: ReactPointerEvent<HTMLButtonElement>) => void,
+  FilePreviewResizeController
+>();
+
+export function getFilePreviewResizeController(
+  onResizeStart: (event: ReactPointerEvent<HTMLButtonElement>) => void,
+): FilePreviewResizeController | undefined {
+  return resizeControllers.get(onResizeStart);
+}
 
 function clampFilePreviewWidth(width: number, maxWidth: number): number {
   return Math.min(Math.max(width, FILE_PREVIEW_MIN_WIDTH), maxWidth);
@@ -24,6 +41,8 @@ export function useFilePreviewResize(
 ) {
   const panelRef = useRef<HTMLElement>(null);
   const [filePreviewMaxWidth, setFilePreviewMaxWidth] = useState(FILE_PREVIEW_MAX_WIDTH);
+  const filePreviewMaxWidthRef = useRef(filePreviewMaxWidth);
+  filePreviewMaxWidthRef.current = filePreviewMaxWidth;
   const filePreviewWidth = clampFilePreviewWidth(storedWidth, filePreviewMaxWidth);
   const filePreviewWidthRef = useRef(filePreviewWidth);
   const filePreviewResizeCleanupRef = useRef<(() => void) | null>(null);
@@ -34,14 +53,30 @@ export function useFilePreviewResize(
     filePreviewWidthRef.current = filePreviewWidth;
   }, [filePreviewWidth]);
 
+  const setClampedFilePreviewWidth = useCallback((width: number) => {
+    const shellRect = shellRef.current?.getBoundingClientRect();
+    const containerWidth = shellRect && shellRect.width > 0 ? shellRect.width : window.innerWidth;
+    const maxWidth = maxFilePreviewWidth(containerWidth);
+    const nextWidth = clampFilePreviewWidth(width, maxWidth);
+    filePreviewMaxWidthRef.current = maxWidth;
+    setFilePreviewMaxWidth(maxWidth);
+    filePreviewWidthRef.current = nextWidth;
+    panelRef.current?.style.setProperty("--file-preview-width", `${nextWidth}px`);
+    panelRef.current?.style.setProperty("--file-preview-slot-width", `${nextWidth}px`);
+    setFilePreviewWidth(nextWidth);
+  }, [setFilePreviewWidth, shellRef]);
+
   const handleFilePreviewResizeStart = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0) return;
     filePreviewResizeCleanupRef.current?.();
     event.preventDefault();
     event.stopPropagation();
+    const activePointerId = event.pointerId;
     const panel = panelRef.current;
     const shellRect = shellRef.current?.getBoundingClientRect();
-    const rightEdge = shellRect?.right ?? window.innerWidth;
-    const maxWidth = maxFilePreviewWidth(shellRect?.width ?? window.innerWidth);
+    const hasShellGeometry = Boolean(shellRect && shellRect.width > 0);
+    const rightEdge = hasShellGeometry ? shellRect!.right : window.innerWidth;
+    const maxWidth = maxFilePreviewWidth(hasShellGeometry ? shellRect!.width : window.innerWidth);
     const originalBodyCursor = document.body.style.cursor;
     const originalBodyUserSelect = document.body.style.userSelect;
     const originalPanelTransition = panel?.style.transition ?? "";
@@ -66,6 +101,7 @@ export function useFilePreviewResize(
       });
     };
     const handlePointerMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== activePointerId) return;
       moveEvent.preventDefault();
       applyWidth(moveEvent.clientX);
     };
@@ -84,21 +120,34 @@ export function useFilePreviewResize(
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
       window.removeEventListener("pointercancel", handlePointerUp);
+      window.removeEventListener("blur", handleWindowBlur);
       filePreviewResizeCleanupRef.current = null;
     };
-    const handlePointerUp = () => stopResize(true);
+    const handlePointerUp = (upEvent: PointerEvent) => {
+      if (upEvent.pointerId !== activePointerId) return;
+      stopResize(true);
+    };
+    const handleWindowBlur = () => stopResize(false);
     filePreviewResizeCleanupRef.current = () => stopResize(false);
 
     applyWidth(event.clientX);
     window.addEventListener("pointermove", handlePointerMove);
     window.addEventListener("pointerup", handlePointerUp);
     window.addEventListener("pointercancel", handlePointerUp);
+    window.addEventListener("blur", handleWindowBlur);
   }, [setFilePreviewWidth, shellRef]);
+
+  resizeControllers.set(handleFilePreviewResizeStart, {
+    minWidth: FILE_PREVIEW_MIN_WIDTH,
+    getMaxWidth: () => filePreviewMaxWidthRef.current,
+    setWidth: setClampedFilePreviewWidth,
+  });
 
   useEffect(() => {
     if (!previewOpen) return;
     const clampToShell = () => {
-      const shellWidth = shellRef.current?.getBoundingClientRect().width ?? window.innerWidth;
+      const shellRect = shellRef.current?.getBoundingClientRect();
+      const shellWidth = shellRect && shellRect.width > 0 ? shellRect.width : window.innerWidth;
       const maxWidth = maxFilePreviewWidth(shellWidth);
       setFilePreviewMaxWidth(maxWidth);
     };
@@ -112,5 +161,13 @@ export function useFilePreviewResize(
     };
   }, [previewOpen, shellRef]);
 
-  return { width: filePreviewWidth, panelRef, startResize: handleFilePreviewResizeStart, cancelResize };
+  return {
+    width: filePreviewWidth,
+    minWidth: FILE_PREVIEW_MIN_WIDTH,
+    maxWidth: filePreviewMaxWidth,
+    panelRef,
+    startResize: handleFilePreviewResizeStart,
+    cancelResize,
+    setWidth: setClampedFilePreviewWidth,
+  };
 }

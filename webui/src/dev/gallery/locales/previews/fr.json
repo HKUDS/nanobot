@@ -307,24 +307,6 @@
     "cancelled": "Changement d’hôte d’exemple annulé.",
     "selected": "Hôte de l’aperçu : {{name}}"
   },
-  "chats": {
-    "title": "ChatList · Liste des discussions",
-    "description": "Sélectionnez des discussions, puis essayez l’épinglage, l’archivage et la suppression.",
-    "options": "L’appelant fournit sessions, activeKey et les clés épinglées ou archivées. Les rappels modifient la liste d’exemple.",
-    "state": "État de la liste des discussions",
-    "renamed": "Nouveau nom : {{name}}",
-    "selected": "Discussion sélectionnée : {{name}}",
-    "none": "Aucune"
-  },
-  "sidebarResize": {
-    "title": "SidebarResizeHandle · Taille de la barre latérale",
-    "description": "Redimensionnez, repliez et dépliez la barre latérale à la souris ou au clavier.",
-    "options": "width et open sont contrôlés. onResize actualise taille et ouverture ; onDraggingChange signale le glissement.",
-    "content": "Contenu de la barre latérale",
-    "hint": "Faites glisser la séparation, ou placez-y le focus puis utilisez les flèches, Début, Fin et Entrée.",
-    "collapsed": "Repliée",
-    "dragging": "Glissement en cours"
-  },
   "language": {
     "title": "LanguageSwitcher · Langue de l’interface",
     "description": "Changez la langue de la galerie et des composants de production.",

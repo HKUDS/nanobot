@@ -4,19 +4,34 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from nanobot.utils.dict_keys import get_camel_snake as _get
+from nanobot.channels.notification_routes import notification_metadata
+from nanobot.utils.dict_keys import store_fields, store_int, store_value
 
 TriggerStatus = Literal["ok", "error"]
 
 
-def _int_or_zero(value: Any) -> int:
-    return 0 if value is None or value == "" else int(value)
+def _route_ids(fields: dict[str, Any]) -> dict[str, str | int]:
+    return {k: v for k, v in fields.items() if isinstance(v, (str, int)) and not isinstance(v, bool)}
 
 
-def _optional_int(value: Any) -> int | None:
-    if value is None or value == "":
-        return None
-    return int(value)
+def _trigger_route(channel: str, source: dict[str, Any]) -> dict[str, Any]:
+    """Retain the durable delivery address, never the command turn's context or controls."""
+    kind = channel.split(".", 1)[0]
+    if kind == "websocket":
+        return {"webui": True} if source.get("webui") is True else {}
+    if kind == "linear":
+        # chat_id is the agent session ID; sending after restart also needs its organization.
+        linear = source.get(kind)
+        if isinstance(linear, dict):
+            org = cast(dict[str, Any], linear).get("organization_id")
+            if isinstance(org, str) and org:
+                return {kind: {"organization_id": org}}
+        return {}
+    route = notification_metadata(channel, source)
+    if kind in {"slack", "mattermost"}:
+        nested = _route_ids(route.get(kind, {}))
+        return {kind: nested} if nested else {}
+    return _route_ids(route)
 
 
 @dataclass
@@ -30,17 +45,13 @@ class TriggerRunRecord:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "TriggerRunRecord":
         return cls(
-            run_at_ms=_int_or_zero(_get(data, "runAtMs", "run_at_ms", 0)),
+            run_at_ms=store_int(data, "run_at_ms"),
             status=str(data.get("status") or "error"),  # type: ignore[arg-type]
             error=data.get("error"),
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "runAtMs": self.run_at_ms,
-            "status": self.status,
-            "error": self.error,
-        }
+        return store_fields(self, "run_at_ms", "status", "error")
 
 
 @dataclass
@@ -63,12 +74,12 @@ class LocalTrigger:
     last_error: str | None = None
     run_history: list[TriggerRunRecord] = field(default_factory=list)
 
+    def __post_init__(self) -> None:
+        self.origin_metadata = _trigger_route(self.channel, self.origin_metadata)
+
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "LocalTrigger":
-        raw_history = cast(
-            list[Any],
-            data.get("runHistory", data.get("run_history", [])) or [],
-        )
+        raw_history = cast(list[object], store_value(data, "run_history") or [])
         history: list[TriggerRunRecord] = [
             record
             if isinstance(record, TriggerRunRecord)
@@ -81,35 +92,25 @@ class LocalTrigger:
             name=str(data.get("name") or data["id"]),
             enabled=bool(data.get("enabled", True)),
             channel=str(data.get("channel") or ""),
-            chat_id=str(_get(data, "chatId", "chat_id", "")),
-            session_key=str(_get(data, "sessionKey", "session_key", "")),
-            sender_id=str(_get(data, "senderId", "sender_id", "trigger") or "trigger"),
-            origin_metadata=dict(_get(data, "originMetadata", "origin_metadata", {}) or {}),
-            created_at_ms=_int_or_zero(_get(data, "createdAtMs", "created_at_ms", 0)),
-            updated_at_ms=_int_or_zero(_get(data, "updatedAtMs", "updated_at_ms", 0)),
-            last_message=str(_get(data, "lastMessage", "last_message", "") or ""),
-            last_run_at_ms=_optional_int(_get(data, "lastRunAtMs", "last_run_at_ms")),
-            last_status=_get(data, "lastStatus", "last_status"),  # type: ignore[arg-type]
-            last_error=_get(data, "lastError", "last_error"),
+            chat_id=str(store_value(data, "chat_id", "")),
+            session_key=str(store_value(data, "session_key", "")),
+            sender_id=str(store_value(data, "sender_id") or "trigger"),
+            origin_metadata=dict(store_value(data, "origin_metadata") or {}),
+            created_at_ms=store_int(data, "created_at_ms"),
+            updated_at_ms=store_int(data, "updated_at_ms"),
+            last_message=str(store_value(data, "last_message") or ""),
+            last_run_at_ms=store_int(data, "last_run_at_ms", None),
+            last_status=store_value(data, "last_status"),
+            last_error=store_value(data, "last_error"),
             run_history=history,
         )
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "id": self.id,
-            "name": self.name,
-            "enabled": self.enabled,
-            "channel": self.channel,
-            "chatId": self.chat_id,
-            "sessionKey": self.session_key,
-            "senderId": self.sender_id,
-            "originMetadata": self.origin_metadata,
-            "createdAtMs": self.created_at_ms,
-            "updatedAtMs": self.updated_at_ms,
-            "lastMessage": self.last_message,
-            "lastRunAtMs": self.last_run_at_ms,
-            "lastStatus": self.last_status,
-            "lastError": self.last_error,
+            **store_fields(
+                self, "id", "name", "enabled", "channel", "chat_id", "session_key", "sender_id", "origin_metadata",
+                "created_at_ms", "updated_at_ms", "last_message", "last_run_at_ms", "last_status", "last_error",
+            ),
             "runHistory": [record.to_dict() for record in self.run_history],
         }
 
@@ -135,20 +136,13 @@ class TriggerDelivery:
     ) -> "TriggerDelivery":
         return cls(
             id=str(data["id"]),
-            trigger_id=str(_get(data, "triggerId", "trigger_id", "")),
+            trigger_id=str(store_value(data, "trigger_id", "")),
             content=str(data.get("content") or ""),
-            created_at_ms=_int_or_zero(_get(data, "createdAtMs", "created_at_ms", 0)),
-            attempts=_int_or_zero(data.get("attempts", 0)),
+            created_at_ms=store_int(data, "created_at_ms"),
+            attempts=store_int(data, "attempts"),
             last_error=data.get("lastError") or data.get("last_error"),
             path=path,
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "id": self.id,
-            "triggerId": self.trigger_id,
-            "content": self.content,
-            "createdAtMs": self.created_at_ms,
-            "attempts": self.attempts,
-            "lastError": self.last_error,
-        }
+        return store_fields(self, "id", "trigger_id", "content", "created_at_ms", "attempts", "last_error")

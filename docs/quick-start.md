@@ -48,7 +48,7 @@ If the browser did not open automatically, run:
 nanobot webui
 ```
 
-On a headless server or over SSH, use the terminal wizard instead:
+On a headless server, over SSH, or anytime you prefer staying in the terminal, run the Agent TUI setup wizard instead (and reopen full settings anytime inside chat with `/config`):
 
 ```bash
 nanobot onboard --wizard
@@ -160,7 +160,7 @@ If pip reports `externally-managed-environment`, use the official installer, `uv
 
 **From source (latest `main`)**
 
-Requires Git. nanobot downloads the matching Bun runtime automatically for the TUI; Node.js is not required.
+Requires Git. The TUI uses Bun 1.3.x or 1.4.x from your PATH (stable releases only). If neither is available, nanobot uses its cached runtime or downloads it. Node.js is not required.
 
 ```bash
 git clone https://github.com/HKUDS/nanobot.git

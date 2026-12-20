@@ -6,8 +6,8 @@ from contextvars import ContextVar
 from typing import Self
 
 from nanobot.bus.events import InboundMessage
-from nanobot.session.automation_turns import automation_history_overrides
 from nanobot.session.turn_continuation import internal_continuation_inbound
+from nanobot.triggers.local_session_turns import local_trigger
 
 _GOAL_MUTATION_ALLOWED: ContextVar[bool] = ContextVar(
     "nanobot_goal_mutation_allowed",
@@ -51,10 +51,8 @@ class GoalInputScope(ExitStack):
         if (
             not message.is_user_input
             or message.channel == "system"
-            or message.sender_id == "subagent"
             or internal_continuation_inbound(message.metadata)
             or message.metadata.get("goal_requested") is not True
         ):
             return False
-        _, automation_metadata = automation_history_overrides(message.metadata)
-        return not automation_metadata
+        return not local_trigger(message.metadata)

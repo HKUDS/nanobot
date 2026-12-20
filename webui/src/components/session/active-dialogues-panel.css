@@ -1,0 +1,10 @@
+@keyframes project-folder-breathe {
+  0%, 100% { fill-opacity: 1; }
+  50% { fill-opacity: 0.25; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-icon="folder"][data-activity="running"] {
+    animation: project-folder-breathe 4s ease-in-out infinite;
+  }
+}

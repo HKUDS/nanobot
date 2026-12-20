@@ -11,14 +11,11 @@ def test_signature_for_filesystem_tools_uses_path_argument():
         "read_file", {"path": "/Users/x/Downloads/01.md"}
     )
     sig_b = workspace_violation_signature(
-        "write_file", {"path": "/Users/x/Downloads/01.md"}
-    )
-    sig_c = workspace_violation_signature(
-        "edit_file", {"file_path": "/Users/x/Downloads/01.md"}
+        "write_file", {"path": "/Users/x/Downloads/01.md", "content": "updated"}
     )
 
     assert sig_a is not None
-    assert sig_a == sig_b == sig_c, (
+    assert sig_a == sig_b, (
         "the throttle must collapse equivalent paths across different tools "
         "so the LLM cannot bypass it by switching tool"
     )

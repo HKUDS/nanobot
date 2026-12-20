@@ -62,7 +62,7 @@ export function SkeletonFixture({ surface, loading }: { surface: string; loading
       <CatalogSearch type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("settings.channels.search")} />
       <ChannelsSettings query={query}
         token="fixture" nanobotFeatures={loading ? null : { features: names.map((name, index) => ({ ...feature, name: `channel-${index}`, display_name: name })), enabled_count: 6, requires_restart: false }}
-        loading={loading} actionKey={null} showBrandLogos={false} error={null} requiresRestartPending={false}
+        loading={loading} actionKey={null} showBrandLogos={false} error={null} restartReasons={[]}
         onAction={noop} onFeaturesUpdate={noop} onDismissStatus={noop}
       />
     </div> : surface === "skills" ? <SkillsCatalogSettings loading={loading} skills={loading ? [] : names.map((name) => ({

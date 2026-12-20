@@ -1,6 +1,6 @@
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { X } from "lucide-react";
+import { X } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -16,6 +16,49 @@ const DialogTrigger = DialogPrimitive.Trigger;
 const DialogClose = DialogPrimitive.Close;
 const DialogPortal = DialogPrimitive.Portal;
 export const DialogLayoutContext = React.createContext<HTMLElement | null>(null);
+const DialogCloseContext = React.createContext(false);
+
+const dialogHeaderIconButtonClassName =
+  "icon-action relative grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-[color,scale] duration-150 motion-reduce:transition-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none";
+
+interface DialogCloseButtonProps
+  extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
+  label?: string;
+}
+
+const DialogCloseButton = React.forwardRef<HTMLButtonElement, DialogCloseButtonProps>(
+  ({ className, label, onClick, type = "button", ...props }, ref) => {
+    const { t } = useTranslation();
+    const ariaLabel = label ?? t("common.close");
+    const buttonClassName = cn(dialogHeaderIconButtonClassName, className);
+    if (onClick) {
+      return (
+        <button
+          ref={ref}
+          type={type}
+          aria-label={ariaLabel}
+          onClick={onClick}
+          className={buttonClassName}
+          {...props}
+        >
+          <X className="h-4 w-4" aria-hidden />
+        </button>
+      );
+    }
+    return (
+      <DialogPrimitive.Close
+        ref={ref}
+        type={type}
+        aria-label={ariaLabel}
+        className={buttonClassName}
+        {...props}
+      >
+        <X className="h-4 w-4" aria-hidden />
+      </DialogPrimitive.Close>
+    );
+  },
+);
+DialogCloseButton.displayName = "DialogCloseButton";
 
 const DialogOverlay = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Overlay>,
@@ -33,6 +76,46 @@ const DialogOverlay = React.forwardRef<
 ));
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
+// Track the settings column only while an anchored dialog is actually present.
+function useDialogPosition(layoutAnchor: HTMLElement | null, centerInLayoutAnchor: boolean) {
+  const [layout, setLayout] = React.useState<React.CSSProperties>();
+  React.useLayoutEffect(() => {
+    if (!layoutAnchor) {
+      setLayout(undefined);
+      return;
+    }
+    const update = () => {
+      const rect = layoutAnchor.getBoundingClientRect();
+      const style = getComputedStyle(layoutAnchor);
+      const start = parseFloat(style.paddingLeft) || 0;
+      const end = parseFloat(style.paddingRight) || 0;
+      if (rect.width > 0) {
+        const viewport = window.visualViewport;
+        const top = Math.max(rect.top, viewport?.offsetTop ?? 0);
+        const bottom = Math.min(rect.bottom, (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight));
+        setLayout({
+          left: rect.left + start, right: "auto", width: rect.width - start - end,
+          paddingInline: centerInLayoutAnchor ? 16 : 0,
+          ...(centerInLayoutAnchor ? { top, height: Math.max(0, bottom - top) } : {}),
+        });
+      }
+    };
+    update();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    observer?.observe(layoutAnchor);
+    window.addEventListener("resize", update);
+    window.visualViewport?.addEventListener("resize", update);
+    window.visualViewport?.addEventListener("scroll", update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", update);
+      window.visualViewport?.removeEventListener("resize", update);
+      window.visualViewport?.removeEventListener("scroll", update);
+    };
+  }, [layoutAnchor, centerInLayoutAnchor]);
+  return layout;
+}
+
 // The portal's presence ref must reach the animated content, not the plain
 // positioning wrapper; otherwise the wrapper unmounts before the exit finishes.
 // Auto margins center/bottom-align surfaces when they fit, but collapse to zero
@@ -43,11 +126,14 @@ const DialogPositionedContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
     contained?: boolean;
-    positionerStyle?: React.CSSProperties;
-    placement?: "center" | "bottom";
+    layoutAnchor?: HTMLElement | null;
+    centerInLayoutAnchor: boolean;
+    placement?: "center" | "top" | "bottom";
     overlayClassName?: string;
   }
->(({ contained, positionerStyle, placement, overlayClassName, ...props }, ref) => {
+>(({ contained, layoutAnchor, centerInLayoutAnchor, placement, overlayClassName, ...props }, ref) => {
+  const inheritedAnchor = React.useContext(DialogLayoutContext);
+  const positionerStyle = useDialogPosition(contained || placement === "bottom" ? null : layoutAnchor ?? inheritedAnchor, centerInLayoutAnchor);
   const surfaceRef = useOverlaySurfaceRef("dialog", ref);
   const Overlay = contained ? "div" : DialogOverlay;
   return <Overlay data-dialog-backdrop {...(contained ? {} : { forceMount: true })} className={cn(contained && "absolute inset-0 z-50", overlayClassName)}>
@@ -67,16 +153,17 @@ interface DialogContentProps
   extends React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> {
   portalContainer?: HTMLElement | null;
   showCloseButton?: boolean;
+  padding?: "default" | "none";
   overlayClassName?: string;
   layoutAnchor?: HTMLElement | null;
   centerInLayoutAnchor?: boolean;
-  placement?: "center" | "bottom";
+  placement?: "center" | "top" | "bottom";
 }
 
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   DialogContentProps
->(({ className, children, portalContainer, showCloseButton = true, overlayClassName, placement = "center", layoutAnchor: explicitLayoutAnchor, centerInLayoutAnchor = false, onOpenAutoFocus, ...props }, ref) => {
+>(({ className, children, portalContainer, showCloseButton = true, padding = "default", overlayClassName, placement = "center", layoutAnchor: explicitLayoutAnchor, centerInLayoutAnchor = false, onOpenAutoFocus, ...props }, ref) => {
   const { t } = useTranslation();
   const [container, setContainer] = React.useState<HTMLDivElement | null>(null);
   const contentNode = React.useRef<HTMLDivElement | null>(null);
@@ -143,43 +230,6 @@ const DialogContent = React.forwardRef<
     };
   };
 
-  const inheritedLayoutAnchor = React.useContext(DialogLayoutContext);
-  const layoutAnchor = explicitLayoutAnchor ?? inheritedLayoutAnchor;
-  const [layout, setLayout] = React.useState<React.CSSProperties>();
-  React.useLayoutEffect(() => {
-    if (!layoutAnchor || placement === "bottom") {
-      setLayout(undefined);
-      return;
-    }
-    const update = () => {
-      const rect = layoutAnchor.getBoundingClientRect();
-      const style = getComputedStyle(layoutAnchor);
-      const start = parseFloat(style.paddingLeft) || 0;
-      const end = parseFloat(style.paddingRight) || 0;
-      if (rect.width > 0) {
-        const viewport = window.visualViewport;
-        const top = Math.max(rect.top, viewport?.offsetTop ?? 0);
-        const bottom = Math.min(rect.bottom, (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight));
-        setLayout({
-          left: rect.left + start, right: "auto", width: rect.width - start - end,
-          paddingInline: centerInLayoutAnchor ? 16 : 0,
-          ...(centerInLayoutAnchor ? { top, height: Math.max(0, bottom - top) } : {}),
-        });
-      }
-    };
-    update();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
-    observer?.observe(layoutAnchor);
-    window.addEventListener("resize", update);
-    window.visualViewport?.addEventListener("resize", update);
-    window.visualViewport?.addEventListener("scroll", update);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", update);
-      window.visualViewport?.removeEventListener("resize", update);
-      window.visualViewport?.removeEventListener("scroll", update);
-    };
-  }, [layoutAnchor, placement, centerInLayoutAnchor]);
   const contentRef = React.useCallback((node: HTMLDivElement | null) => {
     contentNode.current = node;
     if (!node) {
@@ -194,11 +244,13 @@ const DialogContent = React.forwardRef<
     if (typeof ref === "function") ref(node);
     else if (ref) ref.current = node;
   }, [ref]);
+  const hasOverlayCloseButton = showCloseButton && placement !== "bottom";
   return (
     <DialogPortal container={portalContainer}>
         <DialogPositionedContent
           contained={!!portalContainer}
-          positionerStyle={layout}
+          layoutAnchor={explicitLayoutAnchor}
+          centerInLayoutAnchor={centerInLayoutAnchor}
           placement={placement}
           overlayClassName={overlayClassName}
           ref={contentRef}
@@ -211,20 +263,28 @@ const DialogContent = React.forwardRef<
           }}
           className={cn(
             modalSurfaceClassName,
-            "relative grid w-full max-w-lg gap-4 p-6 duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 motion-reduce:data-[state=open]:animate-none motion-reduce:data-[state=closed]:animate-none",
+            "[&.overflow-y-auto]:[scrollbar-gutter:stable]",
+            // Keep portaled menus relative to the dialog even after its entrance transform clears.
+            "relative grid w-full max-w-lg contain-layout duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 motion-reduce:data-[state=open]:animate-none motion-reduce:data-[state=closed]:animate-none",
+            padding === "default" && "gap-4 px-6 pb-6 pt-5",
             placement === "bottom"
-              ? "mt-auto max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-modal pb-[max(1rem,env(safe-area-inset-bottom))] data-[state=open]:slide-in-from-bottom-full data-[state=closed]:slide-out-to-bottom-full [animation-timing-function:cubic-bezier(0.2,0,0,1)] duration-300"
-              : "my-auto origin-center rounded-modal data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
+              ? "mt-auto max-h-[min(85dvh,100%,var(--app-viewport-height,100dvh))] overflow-y-auto overscroll-contain rounded-t-modal pb-[max(1rem,env(safe-area-inset-bottom))] data-[state=open]:slide-in-from-bottom-full data-[state=closed]:slide-out-to-bottom-full [animation-timing-function:cubic-bezier(0.2,0,0,1)] duration-300"
+              : placement === "top"
+                ? "mb-auto mt-[min(11vh,5.5rem)] origin-center rounded-modal data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
+                : "my-auto origin-center rounded-modal data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
             className,
             placement === "bottom" && "pt-9 transition-none",
           )}
           {...props}
         >
-          <FloatingPortalContext.Provider value={container}>
-            {children}
-          </FloatingPortalContext.Provider>
+          <DialogCloseContext.Provider value={hasOverlayCloseButton}>
+            <FloatingPortalContext.Provider value={container}>
+              {children}
+            </FloatingPortalContext.Provider>
+          </DialogCloseContext.Provider>
           {showCloseButton ? (
             <DialogPrimitive.Close
+              aria-label={t("common.close")}
               onPointerDown={(event) => {
                 if (placement !== "bottom" || !event.isPrimary || event.button !== 0) return;
                 const node = contentNode.current;
@@ -261,9 +321,20 @@ const DialogContent = React.forwardRef<
               onPointerCancel={(event) => finishDrag(event.currentTarget, event.pointerId, true)}
               onLostPointerCapture={(event) => finishDrag(event.currentTarget, event.pointerId, true)}
               onClick={(event) => { if (suppressClick.current) { event.preventDefault(); suppressClick.current = false; } }}
-              className={cn("absolute grid place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none", placement === "bottom" ? "left-1/2 top-0 h-8 w-16 -translate-x-1/2 touch-none cursor-grab active:cursor-grabbing" : "right-2.5 top-2.5 h-7 w-7")}>
-              {placement === "bottom" ? <span aria-hidden="true" className="h-1 w-9 rounded-full bg-current opacity-40" /> : <X className="h-4 w-4" />}
-              <span className="sr-only">{t("common.close")}</span>
+              className={cn(
+                "absolute grid place-items-center rounded-full text-muted-foreground outline-none transition-[color,scale] duration-150 motion-reduce:transition-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none",
+                placement === "bottom"
+                  ? "group/handle left-1/2 top-0 h-8 w-16 -translate-x-1/2 touch-none cursor-grab active:cursor-grabbing"
+                  : "icon-action end-4 top-4 h-8 w-8",
+              )}>
+              {placement === "bottom" ? (
+                <span
+                  aria-hidden="true"
+                  className="h-1 w-9 rounded-full bg-current opacity-40 transition-[width,opacity] duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none group-hover/handle:w-11 group-hover/handle:opacity-65 group-active/handle:w-11 group-active/handle:opacity-75"
+                />
+              ) : (
+                <X className="h-4 w-4" aria-hidden />
+              )}
             </DialogPrimitive.Close>
           ) : null}
         </DialogPositionedContent>
@@ -272,27 +343,77 @@ const DialogContent = React.forwardRef<
 });
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
+interface DialogHeaderProps extends React.HTMLAttributes<HTMLDivElement> {
+  chrome?: boolean;
+  actions?: React.ReactNode;
+  showCloseButton?: boolean;
+  onClose?: () => void;
+  closeLabel?: string;
+}
+
 const DialogHeader = ({
   className,
+  chrome = false,
+  actions,
+  showCloseButton = false,
+  onClose,
+  closeLabel,
+  children,
   ...props
-}: React.HTMLAttributes<HTMLDivElement>) => (
-  <div
-    className={cn(
-      "flex flex-col space-y-1.5 text-center sm:text-left",
-      className,
-    )}
-    {...props}
-  />
-);
+}: DialogHeaderProps) => {
+  const hasOverlayCloseButton = React.useContext(DialogCloseContext);
+  if (actions || showCloseButton) {
+    return (
+      <div
+        className={cn(
+          "flex shrink-0 items-start justify-between gap-3 text-start",
+          chrome && "px-6 pb-3 pt-5",
+          className,
+        )}
+        {...props}
+      >
+        <div className="flex min-w-0 flex-1 flex-col space-y-1.5">
+          {children}
+        </div>
+        <div className="-me-2 -mt-1 flex shrink-0 items-center gap-1">
+          {actions}
+          {showCloseButton ? (
+            <DialogCloseButton onClick={onClose} label={closeLabel} />
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div
+      className={cn(
+        "flex flex-col space-y-1.5 text-start",
+        chrome && "shrink-0 px-6 pb-3 pt-5",
+        hasOverlayCloseButton && "pe-9",
+        className,
+      )}
+      {...props}
+    >
+      {children}
+    </div>
+  );
+};
 DialogHeader.displayName = "DialogHeader";
+
+interface DialogFooterProps extends React.HTMLAttributes<HTMLDivElement> {
+  chrome?: boolean;
+}
 
 const DialogFooter = ({
   className,
+  chrome = false,
   ...props
-}: React.HTMLAttributes<HTMLDivElement>) => (
+}: DialogFooterProps) => (
   <div
     className={cn(
-      "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
+      chrome
+        ? "flex shrink-0 items-center gap-2 rounded-b-modal border-t border-foreground/[0.07] bg-foreground/[0.025] px-6 py-3 dark:border-white/[0.08] dark:bg-white/[0.025]"
+        : "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
       className,
     )}
     {...props}
@@ -307,7 +428,7 @@ const DialogTitle = React.forwardRef<
   <DialogPrimitive.Title
     ref={ref}
     className={cn(
-      "text-balance text-lg font-semibold leading-none tracking-tight",
+      "select-none text-balance text-lg font-semibold leading-snug tracking-tight",
       className,
     )}
     {...props}
@@ -331,9 +452,11 @@ export {
   Dialog,
   DialogTrigger,
   DialogClose,
+  DialogCloseButton,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  dialogHeaderIconButtonClassName,
 };

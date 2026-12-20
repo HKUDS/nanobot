@@ -14,10 +14,69 @@ const unbrandedPlugin: McpPresetInfo = {
 export function AppsFixture() {
   const noop = () => {};
   const managing = parameters.has("manage");
+  const pluginDialog = parameters.has("plugin-dialog");
   const connectionLayout = parameters.has("connection-layout");
   const [connecting, setConnecting] = useState(false);
   const [actions, setActions] = useState<unknown[]>([]);
-  const presets: McpPresetInfo[] = connectionLayout ? [
+  const presets: McpPresetInfo[] = pluginDialog ? [
+    {
+      ...unbrandedPlugin,
+      version: "1.4.0",
+      description: "Engineering workflows for maintaining software projects, delivered as a nanobot Agent Plugin with on-demand project adapters.",
+      docs_url: "https://github.com/nanobot-ai/nanobot-workflows",
+      requires: "Project files and task-scoped history, User-authorized shell and browser verification, Private subagents when permitted",
+      permissions: [
+        "Project files and task-scoped history",
+        "User-authorized shell and browser verification",
+        "Private subagents when permitted",
+      ],
+      plugin_skills: [
+        { name: "review-pr", description: "Inspect pull requests against architecture, security, and test rules." },
+        { name: "fix-issue", description: "Reproduce, isolate, and verify a bug fix end to end." },
+        { name: "release-prep", description: "Check changelog, version pins, and release gates before tagging." },
+        { name: "sync-docs", description: "Align reference documentation with current gateway and UI contracts." },
+        { name: "perf-profile", description: "Capture trace hotspots and summarize startup or render regressions." },
+        { name: "migrate-config", description: "Upgrade project adapters and verify schema invariants safely." },
+      ],
+      plugin_servers: [],
+    },
+    {
+      ...unbrandedPlugin,
+      name: "plugin-desktop-control",
+      display_name: "Desktop Control",
+      category: "Plugin",
+      description: "Control the local desktop with a live preview.",
+      docs_url: "",
+      requires: "Screen recording, Accessibility access",
+      permissions: ["Screen recording", "Accessibility access"],
+      plugin_skills: [],
+      plugin_servers: ["desktop", "clipboard"],
+      connection_summary: "desktop, clipboard",
+      enabled: false,
+      available: false,
+      status: "disabled",
+    },
+    {
+      name: "linear", display_name: "Linear", category: "productivity",
+      description: "Find and manage issues, projects, and comments.",
+      docs_url: "https://linear.app/docs/mcp", transport: "streamableHttp", auth: "oauth",
+      requires: "Linear account", note: "", install_supported: true,
+      installed: true, configured: true, available: true, status: "configured",
+      required_fields: [], connection_summary: "https://mcp.linear.app/mcp",
+      source: "preset", brand_color: "#5E6AD2", runtime_status: "connected",
+      tool_count: 6,
+      tool_names: ["list_issues", "get_issue", "save_issue", "list_projects", "list_comments", "save_comment"],
+      tool_descriptions: {
+        list_issues: "List issues in the user's Linear workspace.",
+        get_issue: "Retrieve detailed information about a specific Linear issue.",
+        save_issue: "Create a new issue or update an existing one.",
+        list_projects: "List projects in the user's Linear workspace.",
+        list_comments: "List comments for a specific Linear issue.",
+        save_comment: "Create or update a comment on a Linear issue.",
+      },
+      enabled_tools: ["*"],
+    },
+  ] : connectionLayout ? [
     {
       name: "linear", display_name: "Linear", category: "productivity", description: "Manage issues and projects",
       docs_url: "", transport: "streamableHttp", auth: "oauth", requires: "Linear account", note: "",
@@ -44,8 +103,8 @@ export function AppsFixture() {
   ];
   return <main className="mx-auto max-w-4xl p-6" style={connectionLayout ? { maxWidth: 800 } : undefined}><AppsCatalogSettings
     cliApps={{ apps: [], installed_count: 0 }}
-    mcpPresets={{ presets, installed_count: connectionLayout ? Number(parameters.has("runtime")) : managing ? 0 : 3 }}
-    cliAppsLoading={false} mcpPresetsLoading={false} query="" filter={{ kind: managing || connectionLayout ? "mcp" : "all", status: managing || connectionLayout ? "all" : "ready" }}
+    mcpPresets={{ presets, installed_count: pluginDialog ? 2 : connectionLayout ? Number(parameters.has("runtime")) : managing ? 0 : 3 }}
+    cliAppsLoading={false} mcpPresetsLoading={false} query="" filter={{ kind: pluginDialog ? "all" : managing || connectionLayout ? "mcp" : "all", status: pluginDialog || managing || connectionLayout ? "all" : "ready" }}
     cliActionKey={null} mcpActionKey={null}
     mcpOAuthFlow={connecting ? { flow_id: "fixture", name: "linear", status: "authorization_required", expires_in: 300 } : null}
     mcpOAuthPopupBlocked={false}

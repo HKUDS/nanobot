@@ -30,6 +30,58 @@ for (const placement of ["center", "bottom"]) {
   });
 }
 
+test("a link preview uses the room below the link and shrinks its banner before scrolling", async ({ page }) => {
+  await page.setViewportSize({ width: 540, height: 720 });
+  await page.goto("/browser/fixture.html?case=link-preview");
+  const image = await page.evaluate(() => document.createElement("canvas").toDataURL());
+  await page.route("**/api/link-preview", route => route.fulfill({ json: {
+    domain: "example.org", image,
+    title: "Release notes for the latest desktop and mobile updates",
+    description: "Read about the new workspace features, keyboard shortcuts and fixes for viewing messages on small screens.",
+  } }));
+  await page.getByRole("link", { name: "Release notes" }).hover();
+  const surface = page.locator("[data-radix-popper-content-wrapper] > [data-state]");
+  const banner = surface.locator("img");
+  const overflow = () => surface.evaluate(el => el.scrollHeight - el.clientHeight);
+  const bannerHeight = () => banner.evaluate(el => el.clientHeight);
+  await expect(banner).toBeVisible();
+  await expect(surface).toHaveAttribute("data-side", "bottom");
+  await expect(surface).toBeInViewport({ ratio: 1 });
+  await expect.poll(overflow).toBe(0);
+  const fullHeight = await banner.evaluate(el => el.clientWidth / 2); // Default canvas is 300 × 150.
+  await expect.poll(bannerHeight).toBe(fullHeight);
+
+  await page.setViewportSize({ width: 540, height: 450 });
+  await expect.poll(bannerHeight).toBeLessThan(fullHeight);
+  await expect(banner).toBeVisible();
+  await expect(surface).toBeInViewport({ ratio: 1 });
+  await expect.poll(overflow).toBe(0);
+});
+
+test("a reasoning preview near the bottom fits the window and scrolls to its last line", async ({ page }) => {
+  await page.setViewportSize({ width: 540, height: 320 });
+  const sentence = "Compare the two reports and note the differences. ";
+  for (const repetitions of [3, 80]) {
+    const reasoning = sentence.repeat(repetitions) + "End of report.";
+    await page.goto(`/browser/fixture.html?${new URLSearchParams({ case: "history", reasoning })}`);
+    await page.getByTestId("activity-line").hover();
+    const surface = page.locator("[data-radix-popper-content-wrapper] > [data-state]");
+    await expect(surface).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("tooltip")).toHaveText(reasoning);
+    const overflow = await surface.evaluate(el => el.scrollHeight - el.clientHeight);
+    if (repetitions === 3) {
+      expect(overflow).toBe(0);
+    } else {
+      expect(overflow).toBeGreaterThan(0);
+      await surface.hover();
+      await page.mouse.wheel(0, overflow + 50);
+      await expect.poll(() => surface.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+    }
+    await page.keyboard.press("Escape");
+    await expect(surface).toHaveCount(0);
+  }
+});
+
 test("reopened completed history is readable without subtree entrance motion", async ({ page }) => {
   await page.goto("/browser/fixture.html?case=history");
   const history = page.getByRole("region", { name: "Persisted history" });

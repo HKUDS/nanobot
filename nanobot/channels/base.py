@@ -1,16 +1,22 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
+from uuid import uuid4
 
 from loguru import logger
 
-from nanobot.bus.events import InboundMessage, OutboundMessage
-from nanobot.bus.outbound_events import ProgressEvent
+from nanobot.bus.events import INBOUND_META_INPUT_ID, InboundMessage, OutboundMessage
+from nanobot.bus.outbound_events import ProgressEvent, TurnFailureNotice
 from nanobot.bus.queue import MessageBus
+from nanobot.channels.reply_images import ReplyImageStream, prepare_reply_images
+from nanobot.channels.turn_notices import turn_failure_notice_text
+from nanobot.command.results import as_text_message
+from nanobot.config.live_settings import SettingsStore
 from nanobot.config.network import NetworkConfig
 from nanobot.pairing import (
     PAIRING_CODE_META_KEY,
@@ -37,7 +43,6 @@ class BaseChannel(ABC):
     uses_shared_proxy: bool = False
     send_progress: bool = True
     send_tool_hints: bool = True
-    tool_hint_max_length: int = 40
     show_reasoning: bool = True
     show_compaction_notices: bool = False
 
@@ -56,10 +61,12 @@ class BaseChannel(ABC):
         self.network = network if network is not None else NetworkConfig()
         self.logger = logger.bind(channel=self.name)
         self.bus = bus
+        self._settings_store: SettingsStore | None = None
+        self._reply_images: defaultdict[tuple[str, str | None], ReplyImageStream] = defaultdict(ReplyImageStream)
         self._running = False
 
     async def transcribe_audio(self, file_path: str | Path) -> str:
-        """Transcribe an audio file via Whisper (OpenAI or Groq). Returns empty string on failure."""
+        """Transcribe an audio file with the configured provider. Returns empty string on failure."""
         try:
             from nanobot.audio.transcription import (
                 resolve_transcription_config,
@@ -71,6 +78,10 @@ class BaseChannel(ABC):
         except Exception:
             self.logger.exception("Audio transcription failed")
             return ""
+
+    async def send_command_result(self, msg: OutboundMessage) -> Literal["queued"] | None:
+        """Present a command receipt. Buffered adapters return 'queued' and confirm after writing."""
+        await self.send(as_text_message(msg))
 
     async def login(self, force: bool = False) -> bool:
         """
@@ -133,6 +144,27 @@ class BaseChannel(ABC):
         Like ``send``, returning confirms completion of the adapter's work.
         """
         raise NotImplementedError("Channels opting into batching must implement send_batch")
+
+    def format_turn_failure_notice(self, notice: TurnFailureNotice, msg: OutboundMessage) -> str:
+        """Return sendable notice text, using the destination's routing/locale if needed.
+
+        Scheduled delivery persists this projection so retries do not render it again.
+        """
+        return turn_failure_notice_text(notice)
+
+    def bind_settings(self, store: SettingsStore) -> None:
+        self._settings_store = store
+
+    @property
+    def tool_hint_max_length(self) -> int:
+        """Read the current hint limit when projecting structured tool activity."""
+        return self._settings_store.current.tool_hint_max_length if self._settings_store is not None else 40
+
+    async def prepare_reply(
+        self, msg: OutboundMessage, *, workspace: Path, media_dir: Path,
+    ) -> tuple[OutboundMessage, ...]:
+        """Render local images as attachments unless the channel handles Markdown natively."""
+        return await prepare_reply_images(msg, self._reply_images, workspace, media_dir)
 
     def prepare_tool_events(self, msg: OutboundMessage) -> OutboundMessage:
         """Project tool activity once before delivery; override for native UI.
@@ -311,6 +343,36 @@ class BaseChannel(ABC):
     def _pairing_changed(self) -> None:
         self.bus.publish_nowait(PairingChanged())
 
+    async def _send_pairing_reply(self, sender_id: str, chat_id: str) -> None:
+        """Issue and deliver a DM pairing code for an unauthorized sender."""
+        try:
+            code = generate_code(self.name, str(sender_id), on_change=self._pairing_changed)
+        except OSError:
+            # Transient pairing-store I/O failure: skip the pairing
+            # reply for this message rather than crash the handler.
+            self.logger.warning(
+                "Pairing store unavailable; dropping DM from {}", sender_id
+            )
+            return
+        record_delivery(code, "sending", on_change=self._pairing_changed)
+        try:
+            await self.send(
+                OutboundMessage(
+                    channel=self.name,
+                    chat_id=str(chat_id),
+                    content=format_pairing_reply(code),
+                    metadata={PAIRING_CODE_META_KEY: code},
+                )
+            )
+        except Exception:
+            record_delivery(code, "failed", on_change=self._pairing_changed)
+            raise
+        record_delivery(code, "sent", on_change=self._pairing_changed)
+        self.logger.info(
+            "Sent pairing code {} to sender {} in chat {}",
+            code, sender_id, chat_id,
+        )
+
     async def _handle_message(
         self,
         sender_id: str,
@@ -323,6 +385,8 @@ class BaseChannel(ABC):
         authorization_id: str | None = None,
         require_existing_session: bool = False,
         session_generation: str | None = None,
+        *,
+        assign_input_id: bool = True,
     ) -> bool:
         """Handle a message after checking its authorization subject.
 
@@ -338,33 +402,7 @@ class BaseChannel(ABC):
         permission_id = authorization_id if authorization_id is not None else sender_id
         if not self.is_allowed(permission_id):
             if is_dm:
-                try:
-                    code = generate_code(self.name, str(sender_id), on_change=self._pairing_changed)
-                except OSError:
-                    # Transient pairing-store I/O failure: skip the pairing
-                    # reply for this message rather than crash the handler.
-                    self.logger.warning(
-                        "Pairing store unavailable; dropping DM from {}", sender_id
-                    )
-                    return False
-                record_delivery(code, "sending", on_change=self._pairing_changed)
-                try:
-                    await self.send(
-                        OutboundMessage(
-                            channel=self.name,
-                            chat_id=str(chat_id),
-                            content=format_pairing_reply(code),
-                            metadata={PAIRING_CODE_META_KEY: code},
-                        )
-                    )
-                except Exception:
-                    record_delivery(code, "failed", on_change=self._pairing_changed)
-                    raise
-                record_delivery(code, "sent", on_change=self._pairing_changed)
-                self.logger.info(
-                    "Sent pairing code {} to sender {} in chat {}",
-                    code, sender_id, chat_id,
-                )
+                await self._send_pairing_reply(sender_id, chat_id)
             else:
                 self.logger.warning(
                     "Access denied for sender {}. "
@@ -374,6 +412,8 @@ class BaseChannel(ABC):
             return False
 
         meta = metadata or {}
+        if assign_input_id:
+            meta = {**meta, INBOUND_META_INPUT_ID: f"input:{uuid4().hex}"}
         if self.supports_streaming:
             meta = {**meta, "_wants_stream": True}
 

@@ -1,15 +1,24 @@
-import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
-import { LayoutGroup, motion, useReducedMotion } from "motion/react";
+import { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
+import { AnimatePresence, LayoutGroup, m, useReducedMotion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { RollingNumber, useMotionAllowed } from "@/components/ui/motion-primitives";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { hasTouchFocusIntent } from "@/lib/focus-modality";
 import { cn } from "@/lib/utils";
 import { formatTurnLatency } from "@/lib/format-time";
 import type { ContextGraph, ContextSnapshot } from "@/lib/types";
 import type { ComposerContextUsage, ComposerRoundUsage } from "./ComposerUsagePopover";
 
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { ContextReplayButton } from "./ContextReplayButton";
 
-const ContextGraphScene = lazy(() => import("./ContextGraphScene").then(module => ({ default: module.ContextGraphScene })));
+const ContextGraphScene = lazyWithPreload(() => import("./ContextGraphScene").then(module => ({ default: module.ContextGraphScene })));
+
+export function preloadContextGraphScene(): Promise<void> {
+  return ContextGraphScene.preload();
+}
 
 const EMPTY_GRAPH: ContextGraph = { nodes: [], edges: [] };
 const surface = "context-inspector-surface select-none rounded-[20px] bg-card";
@@ -28,11 +37,15 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
   const { t, i18n } = useTranslation();
   const panelId = useId();
   const reducedMotion = useReducedMotion();
+  const motionAllowed = useMotionAllowed();
   const layoutId = reducedMotion ? undefined : panelId;
   const [expanded, setExpanded] = useState(false);
   const [replay, setReplay] = useState<{ frames: readonly ContextSnapshot[]; index: number; startedAt: number; interval: number } | null>(null);
   const [readyGraph, setReadyGraph] = useState<ContextGraph | null>(null);
   const [meterHover, setMeterHover] = useState(false);
+  const [meterFocus, setMeterFocus] = useState(false);
+  const [meterOpen, setMeterOpen] = useState(false);
+  const meterButtonRef = useRef<HTMLButtonElement>(null);
   const epoch = snapshots[0]?.id;
   useEffect(() => { setReplay(null); }, [epoch]);
   useEffect(() => {
@@ -62,41 +75,119 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
   const openFileCallback = useRef(onOpenFile);
   openFileCallback.current = onOpenFile;
   const openFile = useCallback((path: string) => { setExpanded(false); openFileCallback.current?.(path); }, []);
-  const content = (large: boolean) => <motion.div layoutId={layoutId} transition={{ duration: reducedMotion ? 0 : 0.25, ease: [0.2, 0, 0, 1] }} className={cn("flex flex-col gap-3", sidebar && !large && "h-full min-h-0")}>
+  const hasBreakdown = hasTokenUsage || cached !== undefined || duration !== undefined || replay !== null;
+  const breakdownVisible = hasBreakdown && (meterOpen || meterHover || meterFocus);
+  const breakdownDl = (
+    <dl className="grid grid-cols-[auto_auto] items-baseline gap-x-6 gap-y-1">
+      {hasTokenUsage && <><dt className="whitespace-nowrap text-muted-foreground">{t("thread.composer.context.panelTitle")}</dt><dd className="whitespace-nowrap text-right tabular-nums text-popover-foreground">{t("thread.composer.context.tokenUsage", {
+        used: tokens === undefined ? "-" : `${estimated ? "≈" : ""}${tokenNumbers.format(tokens / 1000)}k`,
+        limit: windowTokens ? `${tokenNumbers.format(windowTokens / 1000)}k` : "-",
+      })}</dd></>}
+      {cached !== undefined && !!input && <><dt className="text-muted-foreground">{t("thread.composer.context.cacheHitRate")}</dt><dd className="whitespace-nowrap text-right tabular-nums text-popover-foreground">{Math.round(cached / input * 100)}%</dd></>}
+      {duration !== undefined && <><dt className="text-muted-foreground">{t("thread.composer.context.duration")}</dt><dd className="whitespace-nowrap text-right tabular-nums text-popover-foreground">{formatTurnLatency(duration)}</dd></>}
+      {replay && <><dt className="text-muted-foreground">{t("thread.composer.context.history")}</dt>
+        <dd className="text-right tabular-nums text-muted-foreground">{replay.index + 1}/{replay.frames.length}</dd></>}
+    </dl>
+  );
+  const content = (large: boolean) => <m.div layoutId={layoutId} transition={{ duration: reducedMotion ? 0 : 0.25, ease: [0.2, 0, 0, 1] }} className={cn("flex flex-col gap-3", sidebar && !large && "h-full min-h-0")}>
     <Suspense fallback={<div aria-busy="true" className={cn(surface, "min-h-[300px]", sidebar && !large && "min-h-0 flex-1")} />}>
       <ContextGraphScene graph={snapshot?.graph ?? EMPTY_GRAPH} epoch={epoch} onReady={setReadyGraph} expanded={large} sidebar={sidebar && !large} onExpand={expandable ? toggleExpanded : undefined} onClose={large ? undefined : onClose} onOpenFile={onOpenFile ? openFile : undefined} />
     </Suspense>
     <div className="flex shrink-0 items-center gap-3">
-    <div onPointerEnter={() => setMeterHover(true)} onPointerLeave={() => setMeterHover(false)} className={cn(surface, "relative flex h-14 min-w-0 flex-1 items-center gap-4 px-4 transition-transform duration-150 ease-out motion-reduce:transition-none", meterHover && "scale-[1.015]")}>
-      <div className="flex h-11 flex-1 items-center">
-        <div role="progressbar" aria-label={t("thread.composer.context.contextTitle")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={used === null ? undefined : Math.round(used)} className="relative h-1.5 w-full overflow-hidden rounded-full bg-muted">
-          <span className="absolute inset-y-0 left-0 rounded-full bg-muted-foreground/45 transition-[width] duration-150 ease-out motion-reduce:transition-none" style={{ width: `${used ?? 0}%` }} />
-          <span className="absolute inset-y-0 left-0 rounded-full bg-orange-500 transition-[width] duration-150 ease-out motion-reduce:transition-none" style={{ width: `${cachedWidth}%` }} />
+    <Popover open={hasBreakdown && meterOpen} onOpenChange={(next) => {
+      setMeterOpen(next);
+      if (!next) {
+        setMeterHover(false);
+        setMeterFocus(false);
+      }
+    }}>
+      <PopoverAnchor asChild>
+        <div
+          onPointerEnter={(event) => { if (event.pointerType !== "touch") setMeterHover(true); }}
+          onPointerLeave={() => setMeterHover(false)}
+          className={cn(surface, "relative flex h-14 min-w-0 flex-1 items-center gap-4 px-4")}
+        >
+          <button
+            ref={meterButtonRef}
+            type="button"
+            disabled={!hasBreakdown}
+            aria-label={t("thread.composer.context.detailsLabel")}
+            aria-expanded={hasBreakdown ? breakdownVisible : undefined}
+            aria-haspopup={hasBreakdown ? "dialog" : undefined}
+            onClick={() => { if (hasBreakdown) setMeterOpen((open) => !open); }}
+            onFocus={(event) => { if (!hasTouchFocusIntent(event.currentTarget.ownerDocument)) setMeterFocus(true); }}
+            onBlur={() => setMeterFocus(false)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && breakdownVisible) {
+                event.preventDefault();
+                event.stopPropagation();
+                setMeterOpen(false);
+                setMeterHover(false);
+                setMeterFocus(false);
+              }
+            }}
+            className={cn(
+              "absolute inset-0 rounded-[inherit]",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              hasBreakdown ? "cursor-pointer" : "cursor-default",
+            )}
+          />
+          <div className="pointer-events-none flex h-11 flex-1 items-center">
+            <div role="progressbar" aria-label={t("thread.composer.context.contextTitle")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={used === null ? undefined : Math.round(used)} className="relative h-1.5 w-full overflow-hidden rounded-full bg-muted">
+              <span className="absolute inset-0 origin-left rounded-full bg-muted-foreground/45 transition-transform [transition-duration:250ms] [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none" style={{ transform: `scaleX(${(used ?? 0) / 100})` }} />
+              <span className="absolute inset-0 origin-left rounded-full bg-orange-500 transition-transform [transition-duration:250ms] [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none" style={{ transform: `scaleX(${cachedWidth / 100})` }} />
+            </div>
+          </div>
+          <span className="pointer-events-none text-sm tabular-nums">
+            {used === null ? "-" : (
+              <RollingNumber
+                value={`${estimated ? "≈" : ""}${Math.round(used)}%`}
+                numericValue={Math.round(used)}
+              />
+            )}
+          </span>
+          <AnimatePresence>
+            {!meterOpen && breakdownVisible ? (
+              <m.div
+                key="context-meter-breakdown"
+                initial={motionAllowed ? { opacity: 0, y: 6, scale: 0.96 } : false}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={motionAllowed ? { opacity: 0, y: 4, scale: 0.96 } : undefined}
+                transition={MOTION_SPRINGS.snappy}
+                className="pointer-events-none absolute bottom-full right-0 z-20 mb-2 min-w-48 origin-bottom-right rounded-xl bg-popover px-3 py-2.5 font-sans text-xs font-normal leading-5 shadow-lg"
+              >
+                {breakdownDl}
+              </m.div>
+            ) : null}
+          </AnimatePresence>
         </div>
-      </div>
-      <span className="text-sm tabular-nums">{used === null ? "—" : `${estimated ? "≈" : ""}${Math.round(used)}%`}</span>
-      {meterHover && (hasTokenUsage || cached !== undefined || duration !== undefined || replay !== null) && <div className="pointer-events-none absolute bottom-full right-0 z-20 mb-2 min-w-48 rounded-xl bg-popover px-3 py-2.5 font-sans text-xs font-normal leading-5 shadow-lg">
-        <dl className="grid grid-cols-[auto_auto] items-baseline gap-x-6 gap-y-1">
-          {hasTokenUsage && <><dt className="whitespace-nowrap text-muted-foreground">{t("thread.composer.context.panelTitle")}</dt><dd className="whitespace-nowrap text-right tabular-nums text-popover-foreground">{t("thread.composer.context.tokenUsage", {
-            used: tokens === undefined ? "—" : `${estimated ? "≈" : ""}${tokenNumbers.format(tokens / 1000)}k`,
-            limit: windowTokens ? `${tokenNumbers.format(windowTokens / 1000)}k` : "—",
-          })}</dd></>}
-          {cached !== undefined && !!input && <><dt className="text-muted-foreground">{t("thread.composer.context.cacheHitRate")}</dt><dd className="whitespace-nowrap text-right tabular-nums text-popover-foreground">{Math.round(cached / input * 100)}%</dd></>}
-          {duration !== undefined && <><dt className="text-muted-foreground">{t("thread.composer.context.duration")}</dt><dd className="whitespace-nowrap text-right tabular-nums text-popover-foreground">{formatTurnLatency(duration)}</dd></>}
-          {replay && <><dt className="text-muted-foreground">{t("thread.composer.context.history")}</dt>
-            <dd className="text-right tabular-nums text-muted-foreground">{replay.index + 1}/{replay.frames.length}</dd></>}
-        </dl>
-      </div>}
-    </div>
+      </PopoverAnchor>
+      <PopoverContent
+        side="top"
+        align="end"
+        sideOffset={8}
+        aria-label={t("thread.composer.context.panelTitle")}
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => event.preventDefault()}
+        onInteractOutside={(event) => {
+          if (event.target instanceof Node && meterButtonRef.current?.contains(event.target)) event.preventDefault();
+        }}
+        className="w-auto min-w-48 rounded-xl px-3 py-2.5 font-sans text-xs font-normal leading-5"
+      >
+        {breakdownDl}
+      </PopoverContent>
+    </Popover>
     <ContextReplayButton disabled={replay !== null || snapshots.length < 2}
       onPlay={() => {
         setMeterHover(false);
+        setMeterFocus(false);
+        setMeterOpen(false);
         // Scale by request count: our replay unit is a snapshot, not a graph edge.
         const stepsPerSecond = Math.min(20, Math.max(5, 0.5 * Math.sqrt(snapshots.length)));
         setReplay({ frames: [...snapshots], index: 0, startedAt: performance.now(), interval: 1000 / stepsPerSecond });
       }} />
     </div>
-  </motion.div>;
+  </m.div>;
   return <LayoutGroup>
     {!expanded && content(false)}
     <Dialog open={expanded} onOpenChange={setExpanded}>

@@ -13,11 +13,17 @@ export interface ProviderOperation {
   action: "save" | "create" | "login" | "logout";
 }
 
+export interface PresetListPreview {
+  previousName: string | null;
+  preset: SettingsPayload["model_presets"][number] | null;
+}
+
 export function useModelSettingsState(initialSettings: SettingsPayload | null) {
   const initialForm = initialSettings
     ? agentDraftFromPayload(initialSettings)
     : DEFAULT_AGENT_SETTINGS_DRAFT;
   const [saving, setSaving] = useState(false);
+  const [presetPreview, setPresetPreview] = useState<PresetListPreview | null>(null);
   const [modelPresetCreating, setModelPresetCreating] = useState(false);
   const [modelPresetNameError, setModelPresetNameError] = useState<string | null>(null);
   const [modelConfigurationSaving, setModelConfigurationSaving] = useState(false);
@@ -47,6 +53,8 @@ export function useModelSettingsState(initialSettings: SettingsPayload | null) {
   );
 
   return {
+    presetPreview,
+    setPresetPreview,
     editingProviderKeys,
     form,
     modelCallOrder,

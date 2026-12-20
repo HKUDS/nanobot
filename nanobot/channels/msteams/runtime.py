@@ -681,13 +681,12 @@ class MSTeamsChannel(BaseChannel):
                 return True
         return False
 
-    def _prune_conversation_refs(self, *, now: float | None = None) -> bool:
+    def _prune_conversation_refs(self) -> bool:
         if not self._conversation_refs:
             return False
 
-        now_ts = time.time() if now is None else now
         ttl_days = int(self.config.ref_ttl_days)
-        stale_before = now_ts - (ttl_days * 24 * 60 * 60)
+        stale_before = time.time() - (ttl_days * 24 * 60 * 60)
         keys_to_drop: list[str] = []
 
         for key, ref in self._conversation_refs.items():

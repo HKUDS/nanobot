@@ -59,6 +59,7 @@
   "custom": {
     "qrAlt": "Mã QR đăng nhập WeChat",
     "scanTitle": "Quét bằng WeChat",
+    "scanDescription": "Quét bằng WeChat để kết nối.",
     "waiting": "Đang chờ bạn quét mã bằng WeChat…",
     "connected": "WeChat đã kết nối.",
     "stopped": "Đăng nhập WeChat đã dừng.",
@@ -69,6 +70,7 @@
     "expired": "Đăng nhập WeChat đã hết hạn. Hãy quét lại để kết nối lại.",
     "failed": "Không thể kết nối WeChat. Hãy thử lại.",
     "verifyPlaceholder": "Mã",
-    "verifySubmit": "Xác minh"
+    "verifySubmit": "Xác minh",
+    "switchAccount": "Đổi tài khoản / Kết nối lại"
   }
 }

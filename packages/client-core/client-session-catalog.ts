@@ -1,0 +1,217 @@
+import { isChannelChatAlias, type ChatSummary, type WorkspaceScopePayload } from "./sessions";
+
+type DeleteOptions = { confirmedAutomationIds?: string[] };
+type DeleteResult = { deleted: boolean; blocked_by_automations?: boolean };
+type Unsubscribe = () => void;
+
+interface CatalogHost<Result extends DeleteResult> {
+  read(token: string, includeArchived: boolean): Promise<ChatSummary[]>;
+  watch(invalidate: () => void): Unsubscribe;
+  schedule(refresh: () => void): Unsubscribe;
+  save(rows: readonly ChatSummary[]): void;
+  now(): string;
+  create(scope?: WorkspaceScopePayload | null): Promise<string>;
+  fork(source: string, beforeUserIndex: number, title?: string): Promise<string>;
+  switchPreset(chatId: string, preset: string): Promise<string>;
+  connected(): boolean;
+  delete(key: string, options?: DeleteOptions): Promise<Result>;
+  evict(key: string): void;
+}
+
+type Snapshot = Readonly<{
+  sessions: readonly ChatSummary[];
+  archivedKeys: readonly string[];
+  archivesLoaded: boolean;
+  loading: boolean;
+  initialLoading: boolean;
+  error: string | null;
+}>;
+
+type View = { token: string; includeArchived: boolean; notify: () => void };
+type Read = { removed: Set<string>; pending: boolean; done: Promise<void> };
+
+function immutableRow(row: ChatSummary) {
+  const copy = { ...row };
+  if (row.handle) copy.handle = Object.freeze({ ...row.handle });
+  if (row.modelOptions) copy.modelOptions = Object.freeze({ ...row.modelOptions });
+  if (row.recoveryState) copy.recoveryState = Object.freeze({ ...row.recoveryState });
+  if (row.workspaceScope) {
+    const scope = { ...row.workspaceScope };
+    if (scope.sandbox_status) scope.sandbox_status = Object.freeze({ ...scope.sandbox_status });
+    copy.workspaceScope = Object.freeze(scope);
+  }
+  return Object.freeze(copy);
+}
+
+/** One catalog per authenticated client, independent of transcript subscriptions. */
+export class ClientSessionCatalog<Result extends DeleteResult> {
+  private readonly views = new Set<View>();
+  private readonly aliases = new Map<string, string>();
+  private readonly optimistic = new Set<string>();
+  private failedDraft?: { scope?: WorkspaceScopePayload | null; chatId: string };
+  private unwatch?: Unsubscribe;
+  private unschedule?: Unsubscribe;
+  private request?: Read;
+  private full = false;
+  private loaded: boolean;
+  private snapshot: Snapshot;
+
+  constructor(private readonly host: CatalogHost<Result>, seed: ChatSummary[] = []) {
+    this.loaded = seed.length > 0;
+    this.snapshot = Object.freeze({
+      ...this.index(seed.map(immutableRow)), archivesLoaded: false,
+      loading: true, initialLoading: !this.loaded, error: null,
+    });
+  }
+
+  getSnapshot = () => this.snapshot;
+
+  sessionKeyForChat(chatId: string): string | null {
+    return isChannelChatAlias(chatId) ? this.aliases.get(chatId) ?? null : `websocket:${chatId}`;
+  }
+
+  private index(rows: ChatSummary[]) {
+    this.aliases.clear();
+    const archivedKeys: string[] = [];
+    for (const row of rows) {
+      if (row.kind === "channel") this.aliases.set(row.chatId, row.key);
+      if (row.archived) archivedKeys.push(row.key);
+    }
+    return { sessions: Object.freeze(rows), archivedKeys: Object.freeze(archivedKeys) };
+  }
+
+  private publish(changes: Partial<Snapshot>, rows?: ChatSummary[]) {
+    const previous = this.snapshot;
+    const changed = rows && (rows.length !== previous.sessions.length || rows.some((row, i) => row !== previous.sessions[i]));
+    const next = { ...previous, ...changes, ...(changed ? this.index(rows) : {}) };
+    if (!changed && next.loading === previous.loading && next.initialLoading === previous.initialLoading
+      && next.archivesLoaded === previous.archivesLoaded && next.error === previous.error) return;
+    this.snapshot = Object.freeze(next);
+    if (changed && this.views.size) this.host.save(next.sessions);
+    for (const view of this.views) view.notify();
+  }
+
+  subscribe(token: string, includeArchived: boolean, notify: () => void): Unsubscribe {
+    const view = { token, includeArchived, notify };
+    this.views.add(view);
+    if (this.views.size === 1) this.unwatch = this.host.watch(this.invalidate);
+    this.updateDemand(this.views.size === 1);
+    return () => {
+      if (!this.views.delete(view)) return;
+      if (this.views.size) return this.updateDemand(false);
+      this.unwatch?.();
+      this.unschedule?.();
+      this.unschedule = undefined;
+      this.request = undefined;
+    };
+  }
+
+  private updateDemand(first: boolean) {
+    const full = [...this.views].some(view => view.includeArchived);
+    if (!first && full === this.full) return;
+    // Never combine two filtered reads: an archive move between them looks like a deletion.
+    this.full = full;
+    this.request = undefined;
+    void this.refresh();
+  }
+
+  private invalidate = () => {
+    this.unschedule ??= this.host.schedule(() => {
+      this.unschedule = undefined;
+      void this.refresh();
+    });
+  };
+
+  refresh = (): Promise<void> => {
+    if (!this.views.size) return Promise.resolve();
+    if (this.request) {
+      this.request.pending = true;
+      return this.request.done;
+    }
+    const request: Read = { removed: new Set(), pending: false, done: Promise.resolve() };
+    this.request = request;
+    request.done = this.load(request);
+    return request.done;
+  };
+
+  private async load(request: Read) {
+    this.publish({ loading: true, initialLoading: !this.loaded });
+    do {
+      request.pending = false;
+      request.removed.clear();
+      const view = [...this.views].at(-1)!;
+      try {
+        const rows = await this.host.read(view.token, this.full);
+        if (this.request !== request) return;
+        const previous = new Map(this.snapshot.sessions.map(row => [row.key, row]));
+        const next: ChatSummary[] = [];
+        for (const row of rows) {
+          if (request.removed.has(row.key)) continue;
+          this.optimistic.delete(row.key);
+          const old = previous.get(row.key);
+          next.push(old && JSON.stringify(old) === JSON.stringify(row) ? old : immutableRow(row));
+        }
+        for (const row of this.snapshot.sessions) if (this.optimistic.has(row.key)) next.push(row);
+        this.loaded = true;
+        this.publish({ archivesLoaded: this.full, error: null, loading: request.pending, initialLoading: false }, next);
+      } catch (error) {
+        if (this.request !== request) return;
+        this.publish({ error: (error as Error).message, loading: request.pending, initialLoading: request.pending && !this.loaded });
+      }
+    } while (this.request === request && request.pending);
+    if (this.request === request) this.request = undefined;
+  }
+
+  private insert(chatId: string, fields: Pick<ChatSummary, "title" | "preview" | "workspaceScope" | "modelPreset" | "projectLocked">) {
+    const key = `websocket:${chatId}`;
+    const now = this.host.now();
+    this.optimistic.add(key);
+    const row = immutableRow({ key, chatId, channel: "websocket", createdAt: now, updatedAt: now, ...fields });
+    this.publish({}, [row, ...this.snapshot.sessions.filter(session => session.key !== key)]);
+    return chatId;
+  }
+
+  createChat = async (scope?: WorkspaceScopePayload | null, preset?: string | null, initialMessage = "") => {
+    // Claim a failed draft once, before yielding to a concurrent creation.
+    const draft = this.failedDraft;
+    this.failedDraft = undefined;
+    const chatId = preset && draft && draft.scope?.project_path === scope?.project_path
+      && draft.scope?.access_mode === scope?.access_mode ? draft.chatId : await this.host.create(scope);
+    const modelPreset = preset ? await this.host.switchPreset(chatId, preset).catch((error: unknown) => {
+      if (this.host.connected()) this.failedDraft = { scope, chatId };
+      throw error;
+    }) : null;
+    return this.insert(chatId, {
+      title: "", preview: initialMessage.replace(/\s+/g, " ").trim().slice(0, 120),
+      modelPreset, workspaceScope: scope ?? null, projectLocked: false,
+    });
+  };
+
+  forkChat = async (source: string, beforeUserIndex: number, title?: string) => {
+    const chatId = await this.host.fork(source, beforeUserIndex, title);
+    return this.insert(chatId, { title: title ?? "", preview: "", workspaceScope: null });
+  };
+
+  private remove(keys: Set<string>) {
+    // Only reads started before the removal can resurrect a confirmed deletion.
+    for (const key of keys) this.request?.removed.add(key);
+    this.publish({}, this.snapshot.sessions.filter(row => !keys.has(row.key)));
+  }
+
+  deleteChat = async (key: string, options?: DeleteOptions): Promise<Result> => {
+    const optimistic = this.optimistic.has(key);
+    const result = await this.host.delete(key, options);
+    if (result.blocked_by_automations || (!result.deleted && !optimistic)) return result;
+    this.optimistic.delete(key);
+    this.host.evict(key);
+    this.remove(new Set([key]));
+    // A restarted gateway may no longer have the unpersisted draft.
+    return result.deleted ? result : { ...result, deleted: true };
+  };
+
+  forgetOptimisticChats = (keys: string[]) => {
+    const removed = new Set(keys.filter(key => this.optimistic.delete(key)));
+    if (removed.size) this.remove(removed);
+    return removed;
+  };
+}

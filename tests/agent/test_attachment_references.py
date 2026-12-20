@@ -8,53 +8,49 @@ import httpx
 import pytest
 from openai import AsyncOpenAI
 
+from agent.session_helpers import make_agent_loop
 from nanobot.agent.context import TranscriptInput
 from nanobot.agent.loop import AgentLoop, TurnContext, TurnKind
 from nanobot.agent.tools.context import RequestContext
 from nanobot.agent.tools.filesystem import ReadFileTool
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
-from nanobot.config.schema import ChannelsConfig
-from nanobot.providers.base import LLMResponse
+from nanobot.providers.base import LLMProvider, LLMResponse
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
 from nanobot.providers.registry import ModelAPICapabilities
 from nanobot.runtime_context import public_history_message
 from nanobot.utils.document import reference_non_image_attachments
 
 
-def _make_loop(
-    workspace: Path,
-    channels_config: ChannelsConfig | None = None,
-) -> AgentLoop:
+def _make_loop(workspace: Path) -> AgentLoop:
     provider = MagicMock()
     provider.get_default_model.return_value = "test-model"
     provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="ok"))
-    return AgentLoop(
+    return make_agent_loop(
         bus=MessageBus(),
         provider=provider,
         workspace=workspace,
         model="test-model",
-        channels_config=channels_config,
     )
 
 
 def _turn_context(loop: AgentLoop, msg: InboundMessage) -> TurnContext:
+    session_key = f"{msg.channel}:{msg.chat_id}"
     return TurnContext(
         msg=msg,
-        session_key=f"{msg.channel}:{msg.chat_id}",
+        session=loop.sessions.get_or_create(session_key),
+        session_key=session_key,
         turn_id="turn-1",
         runtime=loop.llm_runtime(),
         kind=TurnKind.USER,
-        delivery=loop.turn_delivery_factory.create(msg, f"{msg.channel}:{msg.chat_id}"),
+        delivery=loop.turn_delivery_factory.create(msg, session_key),
     )
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("extract_document_text", [True, False])
 async def test_document_attachment_is_referenced_and_read_on_demand(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    extract_document_text: bool,
 ) -> None:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -64,10 +60,7 @@ async def test_document_attachment_is_referenced_and_read_on_demand(
     csv_path.write_text("name,value\nnanobot,1", encoding="utf-8")
     monkeypatch.setattr("nanobot.config.loader._current_config_path", tmp_path / "config.json")
 
-    loop = _make_loop(
-        workspace,
-        ChannelsConfig(extract_document_text=extract_document_text),
-    )
+    loop = _make_loop(workspace)
     msg = InboundMessage(
         channel="websocket",
         sender_id="u",
@@ -88,6 +81,22 @@ async def test_document_attachment_is_referenced_and_read_on_demand(
 
     assert "1| name,value" in result
     assert "2| nanobot,1" in result
+
+
+def test_svg_attachment_is_referenced_as_text_not_image(tmp_path: Path) -> None:
+    svg_path = tmp_path / "diagram.svg"
+    svg_path.write_text('<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>', encoding="utf-8")
+
+    content, images = reference_non_image_attachments("check this icon", [str(svg_path)])
+
+    assert content == f"check this icon\n\n[Attachment: {svg_path}]"
+    assert images == []
+
+    from nanobot.agent.context import ContextBuilder
+
+    builder = ContextBuilder(tmp_path)
+    built = builder.build_user_content("check this icon", [str(svg_path)])
+    assert built == "check this icon"
 
 
 @pytest.mark.asyncio
@@ -111,7 +120,7 @@ async def test_document_reference_survives_session_reload(tmp_path: Path) -> Non
         await loop._process_message(msg)
 
     session_key = "websocket:persisted-attachment"
-    loop.sessions.invalidate(session_key)
+    loop.sessions.state.forget_transient(session_key)
     persisted = loop.sessions.get_or_create(session_key)
 
     assert [message["role"] for message in persisted.messages] == ["user"]
@@ -139,7 +148,7 @@ async def test_pending_document_attachment_keeps_body_out_of_prompt(
         return LLMResponse(content=f"answer-{call_count}", tool_calls=[], usage=None)
 
     loop = _make_loop(workspace)
-    loop.provider.chat_stream_with_retry = chat_stream_with_retry
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat_stream_with_retry
     loop.tools.get_definitions = MagicMock(return_value=[])
 
     pending_queue: asyncio.Queue[InboundMessage] = asyncio.Queue()
@@ -220,10 +229,22 @@ def test_attachment_references_canonicalize_existing_relative_paths(
     assert f"[Attachment: {doc_path.resolve()}]" in content
 
 
+def test_same_named_documents_match_their_verified_paths_not_caption_order(tmp_path: Path) -> None:
+    paths = [tmp_path / location / "report.csv" for location in ("old", "new")]
+    for path in paths:
+        path.parent.mkdir()
+        path.write_text("id,value", encoding="utf-8")
+    caption = "Edit [File #2: report.csv]; leave [File #1: report.csv] alone."
+    text, images = reference_non_image_attachments(caption, list(map(str, paths)))
+    assert images == []
+    assert text.splitlines() == [caption, ""] + [
+        f"[Attachment: {path}] = [File #{i}: report.csv]" for i, path in enumerate(paths, 1)
+    ]
+    assert reference_non_image_attachments(caption, []) == (caption, [])
+
+
 @pytest.mark.asyncio
 async def test_borrowed_image_origin_survives_canonical_reload(tmp_path: Path) -> None:
-    from nanobot.webui.transcript import build_session_thread_response
-
     source = tmp_path / "borrowed.png"
     source.write_bytes(base64.b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF9kAAAAASUVORK5CYII="
@@ -236,18 +257,13 @@ async def test_borrowed_image_origin_survives_canonical_reload(tmp_path: Path) -
     )
     with pytest.raises(RuntimeError, match="interrupt"):
         await loop._process_message(message)
-    loop.sessions.invalidate(message.session_key)
+    loop.sessions.state.forget_transient(message.session_key)
     persisted = loop.sessions.get_or_create(message.session_key)
     assert persisted.messages[0]["local_media_paths"] == [str(source)]
-    augment = MagicMock(return_value=[{"kind": "image", "url": "/borrowed"}])
-    response = build_session_thread_response(persisted, augment_user_media=augment)
-    augment.assert_called_once_with([str(source)], [str(source)])
-    assert response["events"][0]["text"] == "look"
-    assert response["events"][0]["media_urls"][0]["url"] == "/borrowed"
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("prompt", ["Compare these images", ""])
+@pytest.mark.parametrize("prompt", ["Compare these images", "", "Keep [Image #2: second.gif]; edit [Image #1: first.png]."])
 async def test_user_images_replay_in_order_after_cold_reload(tmp_path: Path, prompt: str) -> None:
     png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF9kAAAAASUVORK5CYII="
     gif = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
@@ -255,7 +271,9 @@ async def test_user_images_replay_in_order_after_cold_reload(tmp_path: Path, pro
     first.write_bytes(base64.b64decode(png))
     second.write_bytes(base64.b64decode(gif))
     expected = [
+        {"type": "text", "text": f"[image: {first}]"},
         {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{png}"}},
+        {"type": "text", "text": f"[image: {second}]"},
         {"type": "image_url", "image_url": {"url": f"data:image/gif;base64,{gif}"}},
     ]
     if prompt:
@@ -283,7 +301,7 @@ async def test_user_images_replay_in_order_after_cold_reload(tmp_path: Path, pro
         provider._client = AsyncOpenAI(
             api_key="fixture", http_client=httpx.AsyncClient(transport=httpx.MockTransport(handle)),
         )
-        return AgentLoop(bus=MessageBus(), provider=provider, workspace=tmp_path, model="gpt-4o")
+        return make_agent_loop(bus=MessageBus(), provider=provider, workspace=tmp_path, model="gpt-4o")
 
     loop = new_loop()
     try:
@@ -291,7 +309,9 @@ async def test_user_images_replay_in_order_after_cold_reload(tmp_path: Path, pro
     finally:
         await loop.aclose()
 
+    # Changes on disk must not rewrite a previously sent model prefix.
     first.unlink()
+    second.write_bytes(b"GIF89a" + bytes(second.stat().st_size - 6))
     cold = new_loop()
     try:
         await cold.process_direct("What was in the first image?", session_key=key)
@@ -302,6 +322,10 @@ async def test_user_images_replay_in_order_after_cold_reload(tmp_path: Path, pro
         assert previous["content"] == first_request
         stored = cold.sessions.get_or_create(key).messages[0]
         assert stored["media"] == [str(first), str(second)]
+        assert str(second) not in repr(stored["content"])
         assert "base64," not in repr(stored)
+        fork = await cold.sessions.state.fork(key, "websocket:fork", 1)
+        assert fork is not None
+        assert LLMProvider._sanitize_empty_content(fork.get_history())[0]["content"] == expected
     finally:
         await cold.aclose()

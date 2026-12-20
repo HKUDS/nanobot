@@ -17,6 +17,16 @@ async function recordBottomButtonFrames(page: Page) {
   });
 }
 
+test("restores the overflow fade when a mobile goal releases the model label", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/browser/fixture.html?case=mobile-chat-layout&goal&project");
+  await page.getByRole("button", { name: "Finish goal" }).click();
+  const label = page.locator(".thread-composer-model-label");
+  await expect(label).toHaveText("Local multilingual reasoning model");
+  expect(await label.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  await expect(label).toHaveCSS("mask-image", /linear-gradient/);
+});
+
 for (const { width, dark } of [{ width: 360, dark: false }, { width: 314, dark: true }, { width: 600, dark: false }]) {
   test.describe(`mobile transcript at ${width}px`, () => {
     test.use({ viewport: { width, height: 740 }, hasTouch: true, reducedMotion: "reduce" });
@@ -26,19 +36,30 @@ for (const { width, dark } of [{ width: 360, dark: false }, { width: 314, dark: 
       await page.goto(`/browser/fixture.html?case=mobile-chat-layout&project&long-project${dark ? "&dark" : ""}`);
       const workspace = page.getByRole("button", { name: "Switch directory" });
       const usage = page.getByRole("button", { name: "Context 22%. Open context usage" });
-      const access = page.getByRole("button", { name: "Workspace access mode: Full Access" });
+      const access = page.getByRole("button", { name: "Workspace access mode: Full access" });
       await expect(usage).toHaveText("22%");
       const boxes = await Promise.all([workspace, usage, access].map(control => control.boundingBox()));
       const [directoryBox, usageBox, accessBox] = boxes.map(box => box!);
       for (const box of boxes) {
-        expect(box!.height).toBeGreaterThanOrEqual(44);
+        expect(box!.height).toBe(28);
         expect(box!.width).toBeGreaterThanOrEqual(44);
         expect(box!.y).toBeCloseTo(accessBox.y, 1);
+      }
+      // Keep an extended >=44px vertical touch hit area around the compact 28px meta row.
+      for (const control of [workspace, usage, access]) {
+        const hitRect = await control.evaluate((node) => {
+          const r = node.getBoundingClientRect();
+          const before = getComputedStyle(node, "::before");
+          const topInset = Number.parseFloat(before.top) || 0;
+          const bottomInset = Number.parseFloat(before.bottom) || 0;
+          return { height: r.height - topInset - bottomInset };
+        });
+        expect(hitRect.height).toBeGreaterThanOrEqual(44);
       }
       expect(directoryBox.x + directoryBox.width).toBeLessThanOrEqual(usageBox.x);
       expect(usageBox.x + usageBox.width).toBeLessThanOrEqual(accessBox.x);
       expect(accessBox.x + accessBox.width).toBeLessThanOrEqual(width);
-      expect(740 - accessBox.y - accessBox.height).toBeCloseTo(8, 1);
+      expect(740 - accessBox.y - accessBox.height).toBeCloseTo(4, 1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
 
       await usage.click();
@@ -50,10 +71,11 @@ for (const { width, dark } of [{ width: 360, dark: false }, { width: 314, dark: 
       const scroller = page.locator(".thread-message-viewport");
       await expect(scroller).toHaveCSS("--thread-top-clearance", "6px");
       await expect(scroller).toHaveCSS("--thread-top-fade-height", "22px");
+      await expect(scroller).toHaveCSS("--thread-composer-fade-height", "0px");
       const mask = await scroller.evaluate(node => getComputedStyle(node).maskImage);
       expect(mask).toContain("6px");
       expect(mask).toContain("22px");
-      expect(mask).toContain("calc(100% - 36px)");
+      expect(mask).toContain("100%");
       await page.evaluate(() => document.fonts.ready);
       await expect.poll(() => scroller.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(100);
       await expect.poll(() => scroller.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
@@ -74,7 +96,7 @@ test.describe("desktop transcript spacing", () => {
     await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
     await page.route("**/api/**", route => route.fulfill({ json: {} }));
     await page.goto("/browser/fixture.html?case=mobile-chat-layout&project");
-    const access = page.getByRole("button", { name: "Workspace access mode: Full Access" });
+    const access = page.getByRole("button", { name: "Workspace access mode: Full access" });
     await expect(access).toBeVisible();
     expect(await access.evaluate(node => !!node.closest(".thread-composer-footer-primary"))).toBe(true);
     const meta = (await page.locator(".thread-composer-meta").boundingBox())!;
@@ -82,7 +104,8 @@ test.describe("desktop transcript spacing", () => {
     const scroller = page.locator(".thread-message-viewport");
     await expect(scroller).toHaveCSS("--thread-top-clearance", "0px");
     await expect(scroller).toHaveCSS("--thread-top-fade-height", "0px");
-    expect(await scroller.evaluate(node => getComputedStyle(node).maskImage)).toContain("calc(100% - 36px)");
+    await expect(scroller).toHaveCSS("--thread-composer-fade-height", "0px");
+    expect(await scroller.evaluate(node => getComputedStyle(node).maskImage)).toContain("100%");
   });
 });
 

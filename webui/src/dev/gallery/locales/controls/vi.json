@@ -501,9 +501,7 @@
     "error": "Không thể lấy thông tin phiên bản. Hãy thử lại.",
     "state": "Trạng thái phiên bản",
     "selectedLink": "Đã chọn liên kết GitHub",
-    "preferenceSaved": "Đã lưu tùy chọn mẫu; sẽ không cài đặt hay khởi động lại.",
-    "updateRequested": "Đã chọn xem xét bản cập nhật; bản xem trước này không cài đặt hay khởi động lại.",
-    "dismissed": "Đã ẩn thông báo cập nhật"
+    "updateRequested": "Đã chọn xem xét bản cập nhật; bản xem trước này không cài đặt hay khởi động lại."
   },
   "appearance": {
     "title": "Tùy chọn giao diện",

@@ -4,6 +4,12 @@ Use this page when the first reply fails because of provider/model mismatch, or 
 
 For normal local setup, open **Settings → Models → New preset**, select your provider (or click **Add provider**), and pick a model. Expand **Manual configuration** below if you manage `config.json` directly or deploy headlessly.
 
+When adding a provider, select the region, protocol or plan that issued your key. OpenCode groups Zen and Go in one entry. BytePlus and VolcEngine each group the standard API, Coding Plan and Agent Plan. Existing connections keep their own credentials and model presets.
+
+If you change the API address of a saved connection, enter the key for the new address. Replace or remove any masked credentials in the advanced settings before saving. Switch back to the original address to keep its saved credentials.
+
+Use **Test connection** before saving to check the selected endpoint. The gateway requests a model list, key information or subscription status without sending a prompt. A public catalog can confirm reachability only. Successful authentication does not guarantee access to a specific model or available credit.
+
 > [!NOTE]
 > For OAuth providers (OpenAI Codex, xAI Grok, and GitHub Copilot), the model picker fetches available models from your signed-in account. If your session expires, click **Sign in again**; if a fallback model handles a reply, a banner above the composer lets you know.
 
@@ -14,6 +20,10 @@ For every setup, make sure three things match:
 3. What authentication it uses (API key, OAuth sign-in, cloud credentials, or a local server URL).
 
 Prefer creating a named preset in **Settings → Models** and pinning its `provider` explicitly—it makes `/model` switching and fallbacks much easier to manage.
+
+## Match the endpoint to the key
+
+In **Settings → Models → Manage providers → Add provider**, select the region and plan shown in the console that issued your key. The same options are available in Quick Start. A regional or subscription key can fail on another endpoint even when the model ID is correct. You can paste a custom URL for a proxy or workspace. Changing an endpoint affects every preset using that connection. See the [provider setup notes](./configuration.md#providers) for details.
 
 ## Choose a Provider Without Guessing
 
@@ -77,7 +87,7 @@ These fields answer different questions:
 
 You usually omit `apiBase` for hosted built-in providers such as OpenRouter, Anthropic direct, OpenAI direct, Groq, or Bedrock because nanobot knows their default endpoints. Set `apiBase` for `custom`, local OpenAI-compatible servers, provider proxies, regional endpoints, or subscription endpoints. Include the API version path when the endpoint requires it, for example `https://api.example.com/v1` or `http://localhost:11434/v1`.
 
-Use `proxy` when one provider must send HTTP traffic through a proxy without changing process-wide `HTTP_PROXY` / `HTTPS_PROXY`. Supported providers include `openai`, `custom`, named custom providers, OpenRouter-style gateways, local OpenAI-compatible servers, Anthropic Messages, `openai_codex`, and `xai_grok`. For OAuth providers, this also covers exchanging and refreshing tokens. `bedrock`, `azure_openai`, and `github_copilot` reject `proxy`; use their endpoint-specific configuration instead.
+Configure `network.proxy` and enable `providers.<provider>.useProxy` when one provider must send HTTP traffic through a proxy without changing process-wide `HTTP_PROXY` / `HTTPS_PROXY`. Supported providers include `openai`, `custom`, named custom providers, OpenRouter-style gateways, local OpenAI-compatible servers, Anthropic Messages, `openai_codex`, and `xai_grok`. For OAuth providers, this also covers exchanging and refreshing tokens. `bedrock`, `azure_openai`, and `github_copilot` reject `useProxy`; use their endpoint-specific configuration instead.
 
 Tool calling requires a model and endpoint that return structured tool calls (if replies show raw `<tool_call>` or `<function=...>` text, enable your server's tool-call parser or switch to a tool-capable model).
 
@@ -141,7 +151,7 @@ To opt into OpenRouter server-managed search and fetch, add:
 
 </details>
 
-Chat Completions-compatible OpenRouter [server tools](https://openrouter.ai/docs/guides/features/server-tools), such as those above, are appended to nanobot's generated functions. This keeps unrelated local tools such as `write_file` available in the same request. Responses-only server tools require an API surface that the OpenRouter provider does not currently enable.
+Chat Completions-compatible OpenRouter [server tools](https://openrouter.ai/docs/guides/features/server-tools), such as those above, are appended to nanobot's generated functions. This keeps unrelated local tools such as `write_file` available in the same request. Under Auto, OpenRouter defaults to Chat Completions, so Responses-only server tools require explicitly selecting `responses` in the preset's `api` configuration (see [preset API settings](./configuration.md#preset-request-api)).
 
 ### OrcaRouter Gateway
 
@@ -210,6 +220,10 @@ Eden AI exposes an OpenAI-compatible chat-completions endpoint at `https://api.e
 
 Nanobot sends the model ID unchanged, including its provider prefix. Use Eden AI's [model listing](https://www.edenai.co/docs/v3/llms/listing-models) to choose a currently available model. The WebUI can also load that catalog after the Eden AI API key is saved under **Settings → Models**.
 
+### AI/ML API Gateway
+
+Select **aimlapi.com** in **Settings → Models**, add your API key, and choose a chat model from its catalog. For manual configuration, use `providers.aimlapiGateway.apiKey`, set the preset's `provider` to `aimlapi_gateway`, and use the full catalog model ID, such as `openai/gpt-5` or `aimlapi/dynamic-router`. The default endpoint is `https://api.aimlapi.com/v1`; you may override `apiBase` with a compatible endpoint. An existing custom provider named `aimlapi` remains separate.
+
 ### OpenCode Zen and Go
 
 OpenCode Zen and OpenCode Go are OpenCode-managed gateways for coding-agent models. They share `OPENCODE_API_KEY`, but use separate provider config keys and default base URLs in nanobot.
@@ -267,7 +281,7 @@ For OpenCode Go, switch the provider block and preset:
 
 </details>
 
-OpenCode documents model IDs with `opencode/<model-id>` for Zen and `opencode-go/<model-id>` for Go. nanobot accepts those prefixes and strips them before sending the request to OpenCode. Choose a model served through Chat Completions or Responses by the matching Zen or Go service; models that require Anthropic Messages or another provider-specific API are not supported by these connections.
+OpenCode documents model IDs with `opencode/<model-id>` for Zen and `opencode-go/<model-id>` for Go. nanobot accepts those prefixes and strips them before sending the request to OpenCode. The built-in connections use [OpenCode’s OpenAI-compatible endpoints](https://opencode.ai/docs/console/harnesses) for Chat Completions and Responses. Choose a paid or Go model available to the key.
 
 Leave API selection on **Auto** for OpenCode Go's `muse-spark-1.2-contributor` and `muse-spark-1.3-contributor`; these models use Responses automatically. Other models use Chat Completions by default. If another model requires Responses, select it in the preset's **Advanced options** only when the service supports it. See [preset API settings](./configuration.md#preset-request-api).
 
@@ -360,6 +374,8 @@ For a named custom provider serving Anthropic Messages, set `providers.<name>.ap
 </details>
 
 Replace the model with a model ID available to your account. Leave API selection on Auto unless you need to choose Chat Completions or Responses in the preset's **Advanced options**. See [preset API settings](./configuration.md#preset-request-api) for WebUI and JSON configuration. `providers.openai.api` sets the connection default; explicit presets override it.
+
+To enable [persistent reasoning](https://developers.openai.com/api/docs/guides/persistent-reasoning) on a supported OpenAI model, leave **Reasoning effort** unset and add `{"reasoning":{"experimental":{"persistent":{"deadline":"24h"}}}}` to the preset’s **Extra Body**. Keep nanobot running while it works.
 
 ### DeepSeek
 
@@ -814,7 +830,7 @@ Use inline fallback objects only when a model is not worth naming as a preset:
 
 </details>
 
-`fallbackModels` belongs under `agents.defaults`, not inside each preset. If fallback candidates use smaller context windows, nanobot builds context using the smallest window in the active chain so every candidate can receive the same prompt. See [`configuration.md#model-fallbacks`](./configuration.md#model-fallbacks) for failure conditions.
+`fallbackModels` belongs under `agents.defaults`, not inside each preset. See [`configuration.md#model-fallbacks`](./configuration.md#model-fallbacks) for failure conditions.
 
 ## Quick Checks
 

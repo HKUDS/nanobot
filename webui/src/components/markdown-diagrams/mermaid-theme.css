@@ -1,0 +1,50 @@
+/* Match the solid dialog surface. Pele uses the border for lifelines and frames. */
+.mermaid-theme {
+  --pele-bg: hsl(var(--background));
+  --pele-fg: #242524;
+  --pele-muted: #50534d;
+  --pele-line: #151916;
+  --pele-surface: #f0eee6;
+  --pele-surface-alt: #e6e4da;
+  --pele-border: #1a1e1b;
+  --pele-accent: #275c83;
+  --pele-critical: #973e40;
+  --pele-series-1: #305f8a;
+  --pele-series-2: #944f20;
+  --pele-series-3: #356946;
+  --pele-series-4: #863e64;
+  --pele-series-5: #27666a;
+  --pele-series-6: #794f85;
+  --pele-series-7: #765d1c;
+  --pele-series-8: #535c74;
+}
+
+.dark .mermaid-theme {
+  --pele-bg: hsl(var(--popover));
+  --pele-fg: #f5f4ee;
+  --pele-muted: #cbcdc5;
+  --pele-line: #eeeee7;
+  --pele-surface: #2e3230;
+  --pele-surface-alt: #373c38;
+  --pele-border: #d9ded5;
+  --pele-accent: #9bcdf3;
+  --pele-critical: #f1a7a3;
+  --pele-series-1: #9bc9ee;
+  --pele-series-2: #eda975;
+  --pele-series-3: #a2d2a5;
+  --pele-series-4: #eda9c9;
+  --pele-series-5: #93cfcf;
+  --pele-series-6: #cbb3e8;
+  --pele-series-7: #ddc582;
+  --pele-series-8: #b7c1db;
+}
+
+.mermaid-canvas,
+.liquid-glass-modal.mermaid-viewer {
+  background-color: var(--pele-bg);
+}
+
+.liquid-glass-modal.mermaid-viewer {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}

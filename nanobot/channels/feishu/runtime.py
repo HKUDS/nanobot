@@ -24,9 +24,9 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.text import Text
 
-from nanobot.bus.delivery import ChannelNotReadyError
+from nanobot.bus.delivery import ChannelNotReadyError, DeliveryRejectedError
 from nanobot.bus.events import OutboundMessage
-from nanobot.bus.outbound_events import ProgressEvent
+from nanobot.bus.outbound_events import CommandResultEvent, ProgressEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.base import BaseChannel
 from nanobot.channels.contracts import ChannelInstanceSpec
@@ -2423,14 +2423,14 @@ class FeishuChannel(BaseChannel):
                 return
 
             if (
-                msg.content.strip() == "New session started."
+                isinstance(msg.event, CommandResultEvent)
+                and msg.event.outcome == "session_reset"
                 and msg.metadata.get("chat_type") == "p2p"
                 and not msg.media
                 and not msg.buttons
             ):
                 return
 
-            # Determine whether the first message should quote the user's message.
             # Only the very first send (media or text) in this call uses reply; subsequent
             # chunks/media fall back to plain create to avoid redundant quote bubbles.
             # Always target message_id — the Feishu Reply API keeps replies in the
@@ -2478,6 +2478,7 @@ class FeishuChannel(BaseChannel):
                 if not message_id:
                     raise RuntimeError(f"Feishu {m_type} message was not delivered")
 
+            media_sent = False
             for file_path in msg.media:
                 if not os.path.isfile(file_path):
                     self.logger.warning("Media file not found: {}", file_path)
@@ -2492,11 +2493,11 @@ class FeishuChannel(BaseChannel):
                             "image",
                             json.dumps({"image_key": key}, ensure_ascii=False),
                         )
+                        media_sent = True
                 else:
                     key = await loop.run_in_executor(None, self._upload_file_sync, file_path)
                     if key:
                         # Feishu's OpenAPI names video messages "media".
-                        # Use "audio" for audio, "media" for video, "file" for documents.
                         # Feishu requires these specific msg_types for inline playback.
                         if ext in self._AUDIO_EXTS:
                             media_type = "audio"
@@ -2510,6 +2511,7 @@ class FeishuChannel(BaseChannel):
                             media_type,
                             json.dumps({"file_key": key}, ensure_ascii=False),
                         )
+                        media_sent = True
 
             if msg.content and msg.content.strip():
                 # Bootstrap authorization must not depend on rich-text/card permissions.
@@ -2533,6 +2535,8 @@ class FeishuChannel(BaseChannel):
                             "interactive",
                             json.dumps(card, ensure_ascii=False),
                         )
+            elif msg.media and not media_sent:
+                raise DeliveryRejectedError("Feishu attachment upload failed; nothing was sent")
 
         except Exception:
             self.logger.exception("Error sending message")
@@ -2718,16 +2722,13 @@ class FeishuChannel(BaseChannel):
                     _NEW_SESSION_DIVIDER_CONTENT,
                 )
 
-            # Build session key for conversation isolation.
-            # If topic_isolation is True: each topic gets its own session via root_id/message_id.
-            # If topic_isolation is False: all messages in group share the same session.
-            # Private chat: no override — same behavior as Telegram/Slack.
             if chat_type == "group":
                 if self.config.topic_isolation:
                     session_key = f"{self.name}:{chat_id}:{root_id or message_id}"
                 else:
                     session_key = f"{self.name}:{chat_id}"
             else:
+                # Private chats use the default session key.
                 session_key = None
 
             reply_to = chat_id if chat_type == "group" else sender_id
@@ -2762,7 +2763,6 @@ class FeishuChannel(BaseChannel):
 
     def _on_bot_p2p_chat_entered(self, data: Any) -> None:
         self.logger.debug("Bot entered p2p chat (user opened chat window)")
-        pass
 
     @staticmethod
     def _format_tool_hint_lines(tool_hint: str) -> str:

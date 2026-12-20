@@ -66,7 +66,7 @@ export function ChannelFieldGroups({
             {requirement.alternatives.map((alternative, alternativeIndex) => (
               <span key={alternative.join("|")} className="contents">
                 {alternativeIndex ? <span aria-hidden>{tx("settings.channels.or", "or")}</span> : null}
-                <span className="rounded-full bg-muted px-2 py-0.5 text-foreground/85">
+                <span className="rounded-full bg-muted px-2.5 py-0.5 text-foreground/85">
                   {alternative.map((key) => labels.get(key) ?? key.split(".").at(-1)).join(" + ")}
                 </span>
               </span>

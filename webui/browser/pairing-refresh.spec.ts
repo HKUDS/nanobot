@@ -47,6 +47,13 @@ for (const width of [1440, 390]) {
     sockets[0].send(JSON.stringify({ event: "pairing_changed" }));
     const popup = page.getByRole("dialog", { name: "Pair account" });
     await expect(popup).toBeVisible();
+    await expect(popup.getByText("Feishu: fixture-user")).toBeVisible();
+    await expect(popup.getByRole("button", { name: "Deny" })).toBeVisible();
+    const popupBox = await popup.boundingBox();
+    const topBarBox = await page.locator("header").first().boundingBox();
+    expect(popupBox).not.toBeNull();
+    expect(topBarBox).not.toBeNull();
+    expect(popupBox!.y).toBeGreaterThanOrEqual(topBarBox!.y + topBarBox!.height);
     await expect(popup.getByRole("textbox", { name: "Pairing code" })).toBeEnabled();
     await expect.poll(() => reads).toBe(3);
     requests = [];

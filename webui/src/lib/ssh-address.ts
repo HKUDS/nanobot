@@ -1,5 +1,5 @@
 /** Import connection fields, never execute a pasted command or shell syntax. */
-export interface SSHAddress {
+interface SSHAddress {
   host: string;
   port?: number;
   identity_file?: string;

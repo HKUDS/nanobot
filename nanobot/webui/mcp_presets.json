@@ -329,6 +329,24 @@
     "note": "Connects securely in your browser with Linear OAuth."
   },
   {
+    "name": "cloudflare",
+    "display_name": "Cloudflare",
+    "category": "api",
+    "description": "Manage DNS, Workers, R2 and other Cloudflare resources.",
+    "docs_url": "https://github.com/cloudflare/mcp",
+    "transport": "streamableHttp",
+    "install_supported": true,
+    "brand_domain": "cloudflare.com",
+    "brand_color": "#F38020",
+    "server": {
+      "type": "streamableHttp",
+      "auth": "oauth",
+      "url": "https://mcp.cloudflare.com/mcp",
+      "tool_timeout": 60
+    },
+    "requires": "Cloudflare account"
+  },
+  {
     "name": "github",
     "display_name": "GitHub",
     "category": "code",

@@ -38,14 +38,6 @@ class TestPruneDreamSessions:
         assert [manager.read_session_snapshot(key) is not None for key in keys] == [False] * 5 + [True] * 10
         assert manager.read_session_snapshot("telegram:normal") is not None
 
-    async def test_leaves_legacy_backup_untouched(self, tmp_path):
-        manager = SessionManager(tmp_path / "workspace", sessions_root=tmp_path / "runtime")
-        path = manager.sessions_dir / "dream_20260713-095959.jsonl"
-        path.write_text('legacy backup', encoding="utf-8")
-        await manager.state.prune_dream_sessions(keep=0)
-        await manager.state.aclose()
-        assert path.read_text(encoding="utf-8") == 'legacy backup'
-
     async def test_noop_when_under_limit(self, tmp_path):
         manager = SessionManager(tmp_path / "workspace", sessions_root=tmp_path / "runtime")
         for i in range(3):

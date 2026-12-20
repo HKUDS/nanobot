@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import json
 import re
 import time
 import uuid
+import weakref
 from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
@@ -15,19 +18,23 @@ from websockets.asyncio.server import ServerConnection
 
 from nanobot.bus.events import (
     INBOUND_META_LOCAL_MEDIA,
+    INBOUND_META_MODEL_CONTROL,
     INBOUND_META_MODEL_OPTIONS,
+    INBOUND_META_TRIGGER_CONTROL,
     INBOUND_META_USER_SHELL,
 )
 from nanobot.channels.websocket.attachment_policy import validate_attachment_batch
 from nanobot.channels.websocket.attachment_store import AttachmentUploadError
 from nanobot.command.application import builtin_command_starts_agent_turn
-from nanobot.command.builtin import USER_SHELL_COMMAND
+from nanobot.command.builtin import CHAT_UI_COMMAND_REPLACEMENTS, USER_SHELL_COMMAND
+from nanobot.command.router import normalize_command_text
 from nanobot.providers.model_options import ModelOptions, ModelOptionsPayload
 from nanobot.runtime_admission import RuntimeMaintenanceError
 from nanobot.runtime_context import (
     RUNTIME_CONTEXT_INPUT_META,
     WEBUI_QUOTE_METADATA,
     RuntimeContextBlock,
+    normalize_webui_quote,
     webui_quote_runtime_context,
 )
 from nanobot.security.workspace_access import (
@@ -35,6 +42,7 @@ from nanobot.security.workspace_access import (
     WorkspaceScopeError,
 )
 from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
+from nanobot.session.state import EditError
 from nanobot.session.webui_turns import (
     clear_websocket_turn_if_current,
     clear_websocket_turns,
@@ -45,6 +53,7 @@ from nanobot.session.webui_turns import (
 from nanobot.utils.cancellation import shield_and_drain
 from nanobot.utils.helpers import safe_filename
 from nanobot.utils.prompt_templates import render_template
+from nanobot.webui.active_dialogue_feed import ActiveDialogueFeed
 from nanobot.webui.attachments import inspect_local_attachment
 from nanobot.webui.cli_apps_api import normalize_cli_app_mentions
 from nanobot.webui.file_preview import (
@@ -56,9 +65,11 @@ from nanobot.webui.file_preview import (
 from nanobot.webui.forking import handle_webui_fork_chat
 from nanobot.webui.gateway_services import GatewayServices
 from nanobot.webui.mcp_presets_api import normalize_mcp_preset_mentions
+from nanobot.webui.message_edit import edit_webui_message
 from nanobot.webui.metadata import (
     WEBSOCKET_TURN_OWNER_METADATA_KEY,
     WEBUI_RESTART_CONTROL_METADATA_KEY,
+    WEBUI_SESSION_TOOLS_METADATA_KEY,
     WEBUI_SYSTEM_COMMAND_TURN_PREFIX,
 )
 from nanobot.webui.session_access import (
@@ -66,7 +77,12 @@ from nanobot.webui.session_access import (
     WebuiSessionAccess,
     session_mentions_runtime_context,
 )
-from nanobot.webui.session_identity import is_valid_webui_chat_id, webui_session_key
+from nanobot.webui.session_identity import (
+    channel_session_key,
+    is_channel_chat_reference,
+    is_valid_webui_chat_id,
+    webui_session_key,
+)
 from nanobot.webui.temporary_chats import TemporaryChatError
 from nanobot.webui.transcription_ws import webui_transcription_event
 
@@ -83,6 +99,7 @@ class WebUIRequestResult:
     result: Any = None
     status: int | None = None
     message: str | None = None
+    on_sent: Callable[[], None] | None = None
 
 
 @dataclass
@@ -121,6 +138,7 @@ class WebUICommandTransport(Protocol):
         raw: str,
         *,
         label: str = "",
+        on_sent: Callable[[], None] | None = None,
     ) -> None: ...
 
     async def webui_dispatch_message(
@@ -134,6 +152,7 @@ class WebUICommandTransport(Protocol):
         is_dm: bool,
         require_existing_session: bool,
         session_generation: str | None,
+        session_key: str | None = None,
     ) -> None: ...
 
 
@@ -142,6 +161,7 @@ class WebUICommandRouter:
 
     def __init__(
         self, transport: WebUICommandTransport, gateway: GatewayServices, *, outbound: WebUIOutboundDelivery,
+        dialogues: ActiveDialogueFeed,
     ) -> None:
         self._transport = transport
         self._outbound = outbound
@@ -155,6 +175,7 @@ class WebUICommandRouter:
         self._temporary_chats = gateway.temporary_chats
         self._session_projection = gateway.session_projection
         self._webui_connections = gateway.endpoint.webui_connections
+        self._dialogues = dialogues
         self._session_access = (
             WebuiSessionAccess(gateway.session_manager)
             if gateway.session_manager is not None
@@ -168,7 +189,26 @@ class WebUICommandRouter:
         self.request_locks: dict[ServerConnection, asyncio.Lock] = {}
         self._background_lock = asyncio.Lock()
         self._accepted_messages: dict[tuple[str, str], float] = {}
-        self._message_locks: dict[tuple[str, str], tuple[asyncio.Lock, int]] = {}
+        self._message_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
+
+    async def _channel_generation(self, key: str) -> str | None:
+        sessions = self.gateway.session_manager
+        if sessions is None:
+            return None
+        header = await sessions.state.read_header(key)
+        if header is None or not header.policy.persist or not sessions.types.public_history(header.metadata):
+            return None
+        return header.generation
+
+    async def _is_private_webui_session(self, key: str) -> bool:
+        sessions = self.gateway.session_manager
+        if sessions is None:
+            return False
+        state = getattr(sessions, "state", None)
+        checker = getattr(state, "is_private", None)
+        if inspect.iscoroutinefunction(checker):
+            return (await checker(key)) is True
+        return sessions.is_private(key) is True
 
     def workspace_project_selection_available(self, connection: ServerConnection) -> bool:
         return connection in self._webui_connections
@@ -211,6 +251,12 @@ class WebUICommandRouter:
         )
         await self._outbound.hydrate(fork_id)
 
+    async def invalidate_history(self, chat_id: str) -> None:
+        self._outbound.discard(chat_id)
+        for connection in self._transport.webui_subscribers(chat_id):
+            await self._transport.webui_send_event(connection, "history_invalidated", chat_id=chat_id)
+        await self._outbound.session_updated(chat_id, scope="thread")
+
     async def discard_owned_chat(
         self,
         connection: ServerConnection,
@@ -223,6 +269,7 @@ class WebUICommandRouter:
 
     async def cleanup_connection(self, connection: ServerConnection) -> None:
         """Release command-owned state associated with one transport connection."""
+        self._dialogues.discard(connection)
         chat_ids = self._transport.webui_connection_chats(connection)
         for chat_id in chat_ids:
             if self._temporary_chats.owns(connection, chat_id):
@@ -236,7 +283,15 @@ class WebUICommandRouter:
         self.discard_request_lock_if_idle(connection)
 
     async def broadcast_webui_event(self, event: str, **fields: Any) -> None:
-        for connection in tuple(self._webui_connections):
+        connections = tuple(self._webui_connections)
+        if not connections:
+            return
+        if len(connections) > 1:
+            raw = json.dumps({"event": event, **fields}, ensure_ascii=False, separators=(",", ":"))
+            for connection in connections:
+                await self._transport.webui_send_raw(connection, raw)
+            return
+        for connection in connections:
             await self._transport.webui_send_event(connection, event, **fields)
 
     async def broadcast_user_message(
@@ -341,6 +396,9 @@ class WebUICommandRouter:
     ) -> None:
         """Execute one typed WebUI command."""
         command_type = envelope.get("type")
+        if command_type in ("get_active_dialogues", "update_active_dialogue"):
+            await self._dialogues.command(connection, envelope)
+            return
         if command_type == "webui_request":
             await self.start_webui_request(connection, envelope)
             return
@@ -353,6 +411,12 @@ class WebUICommandRouter:
             request_id = raw_request_id
         request_fields = {"request_id": request_id} if request_id is not None else {}
         if command_type == "new_chat":
+            chat_id = envelope.get("chat_id")
+            if is_channel_chat_reference(chat_id):
+                await self._transport.webui_send_event(
+                    connection, "error", detail="command_unavailable", chat_id=chat_id, **request_fields,
+                )
+                return
             new_id = str(uuid.uuid4())
             scope = await self.workspace_scope_or_error(
                 connection,
@@ -426,25 +490,37 @@ class WebUICommandRouter:
             return
         if command_type == "attach":
             chat_id = envelope.get("chat_id")
-            if not is_valid_webui_chat_id(chat_id):
-                await self._transport.webui_send_event(
-                    connection,
-                    "error",
-                    detail="invalid chat_id",
-                )
-                return
-            try:
-                self._temporary_chats.validate_attach(chat_id)
-            except TemporaryChatError as exc:
-                await self._transport.webui_send_event(
-                    connection,
-                    "error",
-                    detail=exc.detail,
-                    chat_id=chat_id,
-                )
-                return
+            channel_key = channel_session_key(chat_id)
+            if channel_key is not None and isinstance(chat_id, str):
+                if (connection not in self._webui_connections
+                        or not self._transport.is_allowed(client_id)
+                        or await self._channel_generation(channel_key) is None):
+                    await self._transport.webui_send_event(
+                        connection, "error", detail="session_unavailable", chat_id=chat_id,
+                    )
+                    return
+                key = channel_key
+            else:
+                if not is_valid_webui_chat_id(chat_id):
+                    await self._transport.webui_send_event(connection, "error", detail="invalid chat_id")
+                    return
+                try:
+                    self._temporary_chats.validate_attach(chat_id)
+                except TemporaryChatError as exc:
+                    await self._transport.webui_send_event(connection, "error", detail=exc.detail, chat_id=chat_id)
+                    return
+                key = webui_session_key(chat_id)
+                if await self._is_private_webui_session(key):
+                    await self._transport.webui_send_event(
+                        connection, "error", detail="session_unavailable", chat_id=chat_id,
+                    )
+                    return
             self._transport.webui_attach(connection, chat_id)
-            fields = await self._session_projection.attach_fields(webui_session_key(chat_id))
+            if connection in self._webui_connections and envelope.get("include_streams") is True:
+                await self._outbound.resume_streams(connection, chat_id)
+            fields = await self._session_projection.attach_fields(key)
+            if channel_key is not None:
+                fields.pop("recovery_state", None)
             if connection in self._webui_connections:
                 # Sample after the metadata read and enqueue without another yield.
                 fields["live_turn_ids"] = [
@@ -483,6 +559,14 @@ class WebUICommandRouter:
                     connection,
                     "error",
                     detail="invalid chat_id",
+                )
+                return
+            if await self._is_private_webui_session(webui_session_key(chat_id)):
+                await self._transport.webui_send_event(
+                    connection,
+                    "error",
+                    detail="session_unavailable",
+                    chat_id=chat_id,
                 )
                 return
             try:
@@ -542,22 +626,20 @@ class WebUICommandRouter:
         client_id: str,
         envelope: dict[str, Any],
     ) -> None:
-        chat_id, turn_id = envelope.get("chat_id"), envelope.get("turn_id")
-        if not isinstance(chat_id, str) or not isinstance(turn_id, str) or not turn_id:
+        chat_id = envelope.get("chat_id")
+        if not isinstance(chat_id, str) or (
+            not is_valid_webui_chat_id(chat_id) and channel_session_key(chat_id) is None
+        ):
             await self._dispatch_message_once(connection, client_id, envelope)
             return
-        key = (chat_id, turn_id)
-        lock, users = self._message_locks.get(key, (asyncio.Lock(), 0))
-        self._message_locks[key] = (lock, users + 1)
-        try:
-            async with lock:
-                await self._dispatch_message_once(connection, client_id, envelope)
-        finally:
-            _, users = self._message_locks[key]
-            if users == 1:
-                del self._message_locks[key]
-            else:
-                self._message_locks[key] = (lock, users - 1)
+        async with self._message_lock(chat_id):
+            await self._dispatch_message_once(connection, client_id, envelope)
+
+    def _message_lock(self, chat_id: str) -> asyncio.Lock:
+        lock = self._message_locks.get(chat_id)
+        if lock is None:
+            lock = self._message_locks[chat_id] = asyncio.Lock()
+        return lock
 
     def _parse_inbound_attachments(
         self,
@@ -632,9 +714,11 @@ class WebUICommandRouter:
     ) -> None:
         chat_id = envelope.get("chat_id")
         content = envelope.get("content")
-        if not is_valid_webui_chat_id(chat_id):
+        channel_key = channel_session_key(chat_id)
+        if not isinstance(chat_id, str) or (channel_key is None and not is_valid_webui_chat_id(chat_id)):
             await self._transport.webui_send_event(connection, "error", detail="invalid chat_id")
             return
+        session_key = channel_key or webui_session_key(chat_id)
         raw_turn_id = envelope.get("turn_id")
         turn_id = raw_turn_id if isinstance(raw_turn_id, str) and raw_turn_id else None
         rejection_fields = {
@@ -657,6 +741,22 @@ class WebUICommandRouter:
                 **rejection_fields,
             )
             return
+        session_generation: str | None = None
+        if channel_key is not None:
+            if (connection not in self._webui_connections or envelope.get("webui") is not True
+                    or (session_generation := await self._channel_generation(channel_key)) is None):
+                await self._transport.webui_send_event(
+                    connection, "error", detail="session_unavailable", **rejection_fields,
+                )
+                return
+            parts = normalize_command_text(content).lower().split(maxsplit=1)
+            if (parts and parts[0] in {"/new", "/restart", "/trigger"}) or (
+                envelope.get("user_shell") is True and content.startswith("!")
+            ):
+                await self._transport.webui_send_event(
+                    connection, "error", detail="command_unavailable", **rejection_fields,
+                )
+                return
         message_rejection = self._ingress.validate_text(content)
         if message_rejection is not None:
             await self._transport.webui_send_event(
@@ -667,6 +767,18 @@ class WebUICommandRouter:
                 **rejection_fields,
             )
             return
+
+        command = None
+        command_args = ""
+        if envelope.get("webui") is True and content.lstrip().startswith("/"):
+            head, _, command_args = normalize_command_text(content).partition(" ")
+            command = head.lower()
+            if replacement := CHAT_UI_COMMAND_REPLACEMENTS.get(command):
+                await self._transport.webui_send_event(
+                    connection, "error", detail="message_rejected", reason=f"{command} → {replacement}",
+                    **rejection_fields,
+                )
+                return
 
         # A client may retry the same turn after an ACK was lost. Check before
         # resolving already-committed refs; never dispatch that turn twice.
@@ -681,12 +793,17 @@ class WebUICommandRouter:
             )
             return
 
+        if channel_key is None and await self._is_private_webui_session(session_key):
+            await self._transport.webui_send_event(
+                connection, "error", detail="session_unavailable", **rejection_fields,
+            )
+            return
         try:
             temporary_policy = self._temporary_chats.message_policy(
                 connection,
                 chat_id,
                 content,
-            )
+            ) if channel_key is None else None
         except TemporaryChatError as exc:
             await self._transport.webui_send_event(
                 connection,
@@ -697,7 +814,6 @@ class WebUICommandRouter:
             return
 
         raw_media = envelope.get("media", [])
-        media_paths: list[str] = []
         upload_owner = self._uploads.owner(connection) if raw_media else ""
         try:
             references, local_paths, media_names, attachment_order = (
@@ -722,8 +838,14 @@ class WebUICommandRouter:
         if temporary_policy is None:
             await self._outbound.hydrate(chat_id)
 
-        scope = temporary_policy.workspace_scope if temporary_policy is not None else (
-            await self.workspace_scope_or_error(
+        if channel_key is not None:
+            # External turns use the gateway default scope. Do not let a WebUI
+            # request change the shared session's workspace or tool authority.
+            scope = self._workspaces.gateway_default_scope()
+        elif temporary_policy is not None:
+            scope = temporary_policy.workspace_scope
+        else:
+            scope = await self.workspace_scope_or_error(
                 connection,
                 lambda: self._workspaces.scope_for_message(
                     envelope,
@@ -734,7 +856,6 @@ class WebUICommandRouter:
                 chat_id=chat_id,
                 turn_id=turn_id,
             )
-        )
         if scope is None:
             return
 
@@ -753,17 +874,21 @@ class WebUICommandRouter:
         }
         if envelope.get("webui") is True:
             metadata["webui"] = True
+            locale = envelope.get("locale")
+            if content.lstrip().startswith("/") and isinstance(locale, str) and 0 < len(locale) <= 64:
+                metadata["locale"] = locale
             metadata.update(self._transcripts.client_turn_metadata(envelope.get("turn_id")))
         trusted_webui = metadata.get("webui") is True and connection in self._webui_connections
         # The settings Restart button uses the existing silent command protocol.
         # Its routing chat ID is not a new conversation or a workspace update.
-        restart_control = (
-            trusted_webui
-            and turn_id is not None
-            and turn_id.startswith(WEBUI_SYSTEM_COMMAND_TURN_PREFIX)
-            and content.strip().lower() == "/restart"
-            and not attachment_order
+        system_command = (
+            trusted_webui and turn_id is not None
+            and turn_id.startswith(WEBUI_SYSTEM_COMMAND_TURN_PREFIX) and not attachment_order
         )
+        restart_control = system_command and content.strip().lower() == "/restart"
+        model_control = system_command and command == "/model"
+        if model_control:
+            metadata[INBOUND_META_MODEL_CONTROL] = True
         if restart_control:
             metadata[WEBUI_RESTART_CONTROL_METADATA_KEY] = True
         is_user_shell = (
@@ -806,7 +931,7 @@ class WebUICommandRouter:
         if trusted_webui and self._session_access is not None:
             session_mentions = await self._session_access.normalize_mentions(
                 envelope.get("session_mentions"),
-                exclude_session_key=webui_session_key(chat_id),
+                exclude_session_key=session_key,
             )
             if session_mentions:
                 metadata["session_mentions"] = session_mentions
@@ -826,7 +951,7 @@ class WebUICommandRouter:
                 [item["mime"] for item in local] + [item.mime for item in uploaded],
                 limits=self._uploads.store.limits,
             )
-            media_paths = [
+            media_paths: list[str] = [
                 local[index]["path"] if is_local else str(uploaded[index].path)
                 for is_local, index in attachment_order
             ]
@@ -845,6 +970,13 @@ class WebUICommandRouter:
         if temporary_policy is not None:
             self._temporary_chats.register_media(connection, chat_id, [str(item.path) for item in uploaded])
         is_webui = metadata.get("webui") is True
+        stop_control = content.lstrip().startswith("/") and normalize_command_text(content).lower() == "/stop"
+        create_trigger = system_command and command == "/trigger" and bool(command_args) and not (
+            cli_apps or mcp_presets or session_mentions or normalize_webui_quote(envelope.get("quoted_context"))
+        )
+        if create_trigger:
+            metadata[INBOUND_META_TRIGGER_CONTROL] = True
+        show_user_message = is_webui and not (model_control or restart_control or stop_control or create_trigger)
         queued_owner = None
         if is_webui and not is_user_shell and builtin_command_starts_agent_turn(content):
             queued_owner = register_queued_websocket_turn_if_idle(chat_id, turn_id)
@@ -858,15 +990,15 @@ class WebUICommandRouter:
             and queued_owner is None and latest_live_websocket_turn(chat_id) is not None
         )
         accepted = False
-        session_generation: str | None = None
         session_created = False
         try:
-            if not restart_control:
+            if not restart_control and channel_key is None:
                 admission = await self.workspace_scope_or_error(
                     connection,
                     lambda: self._workspaces.persist_scope(
                         chat_id,
                         scope,
+                        model_control=model_control,
                         expected_generation=(
                             temporary_policy.session_generation
                             if temporary_policy is not None
@@ -881,7 +1013,7 @@ class WebUICommandRouter:
                 session_generation, session_created = admission
             if session_generation is not None:
                 metadata[HISTORY_GENERATION_METADATA_KEY] = session_generation
-            if is_webui and not restart_control and temporary_policy is None:
+            if show_user_message and temporary_policy is None and channel_key is None:
                 await self._transcripts.append_user_message(
                     chat_id,
                     content,
@@ -892,6 +1024,8 @@ class WebUICommandRouter:
                     session_mentions=session_mentions or None,
                 )
             if trusted_webui:
+                if temporary_policy is None and not system_command and not is_user_shell:
+                    metadata[WEBUI_SESSION_TOOLS_METADATA_KEY] = [chat_id, session_key]
                 context_blocks = self._message_context_blocks(
                     envelope, session_mentions, is_user_shell=is_user_shell,
                 )
@@ -904,8 +1038,9 @@ class WebUICommandRouter:
                 media=media_paths or None,
                 metadata=metadata,
                 is_dm=False,
-                require_existing_session=temporary_policy is not None,
+                require_existing_session=temporary_policy is not None or channel_key is not None,
                 session_generation=session_generation,
+                session_key=channel_key,
             )
             accepted = True
             if turn_id:
@@ -913,11 +1048,7 @@ class WebUICommandRouter:
                 if len(self._accepted_messages) > 1024:
                     del self._accepted_messages[next(iter(self._accepted_messages))]
         except BaseException:
-            await self._workspaces.rollback_scope_admission(
-                chat_id,
-                session_generation,
-                created=session_created,
-            )
+            await self._workspaces.rollback_scope_admission(chat_id, session_generation, created=session_created)
             raise
         finally:
             if not accepted and queued_owner is not None:
@@ -925,14 +1056,14 @@ class WebUICommandRouter:
 
         media = self._media.augment_transcript_user_media(
             media_paths, local_paths=[item["path"] for item in local],
-            session_key=webui_session_key(chat_id),
+            session_key=session_key,
         ) if is_webui else []
         for attachment, name in zip(media, media_names, strict=False):
             if name:
                 attachment["name"] = name
-        if is_webui and not restart_control:
-            if session_created:
-                await self._outbound.session_updated(chat_id, scope="metadata")
+        if is_webui and not restart_control and session_created:
+            await self._outbound.session_updated(chat_id, scope="metadata")
+        if show_user_message:
             await self.broadcast_user_message(
                 connection,
                 chat_id,
@@ -1012,17 +1143,33 @@ class WebUICommandRouter:
             return
 
         payload = cast(dict[str, Any], payload)
+        # Recheck locality before consulting the reconnect/replay cache.
+        if action.startswith("profile_import.") and not self._http_router.allow_profile_import(connection):
+            await self.send_webui_response(connection, request_id, status=403, message="access_denied")
+            return
         if action == "attachment.inspect":
             # Read-only and connection-scoped: never retain filesystem results in
             # the mutation replay cache. Send admission always checks again.
             chat_id, path = payload.get("chat_id"), payload.get("path")
-            if (chat_id is not None and not is_valid_webui_chat_id(chat_id)) or not isinstance(path, str):
+            channel_key = channel_session_key(chat_id)
+            if not isinstance(path, str) or (
+                chat_id is not None and not (isinstance(chat_id, str) and (
+                    channel_key is not None or is_valid_webui_chat_id(chat_id)
+                ))
+            ):
                 await self.send_webui_response(
                     connection, request_id, status=400, message="invalid attachment request",
                 )
                 return
             try:
-                if chat_id is None:
+                if channel_key is not None:
+                    if await self._channel_generation(channel_key) is None:
+                        await self.send_webui_response(
+                            connection, request_id, status=404, message="Session unavailable",
+                        )
+                        return
+                    scope = self._workspaces.gateway_default_scope()
+                elif chat_id is None:
                     scope = await self._workspaces.scope_for_new_chat(
                         payload, can_change_project=self.workspace_project_selection_available(connection),
                     )
@@ -1046,7 +1193,7 @@ class WebUICommandRouter:
                 await self.send_webui_response(
                     connection, request_id,
                     result={**result, "url": self._media.local_attachment_url(
-                        result["path"], session_key=webui_session_key(chat_id),
+                        result["path"], session_key=channel_key or webui_session_key(chat_id),
                     ) if chat_id is not None else ""},
                 )
             return
@@ -1192,26 +1339,17 @@ class WebUICommandRouter:
         sequence: bool = False,
     ) -> None:
         try:
-            if sequence:
-                lock = self.request_locks.setdefault(connection, asyncio.Lock())
-                async with lock:
-                    result = await asyncio.shield(operation_task)
-                    await self.send_webui_response(
-                        connection,
-                        request_id,
-                        result=result.result,
-                        status=result.status,
-                        message=result.message,
-                    )
-                return
-            result = await asyncio.shield(operation_task)
-            await self.send_webui_response(
-                connection,
-                request_id,
-                result=result.result,
-                status=result.status,
-                message=result.message,
-            )
+            lock = self.request_locks.setdefault(connection, asyncio.Lock()) if sequence else nullcontext()
+            async with lock:
+                result = await asyncio.shield(operation_task)
+                await self.send_webui_response(
+                    connection,
+                    request_id,
+                    result=result.result,
+                    status=result.status,
+                    message=result.message,
+                    on_sent=result.on_sent,
+                )
         finally:
             self.request_tasks.pop((connection, request_id), None)
             self.discard_request_lock_if_idle(connection)
@@ -1225,6 +1363,36 @@ class WebUICommandRouter:
         try:
             lock = self.request_locks.setdefault(connection, asyncio.Lock())
             async with lock:
+                if action == "gateway.stop":
+                    if payload:
+                        return WebUIRequestResult(status=400, message="gateway.stop takes no arguments")
+                    stop = self._http_router.request_gateway_stop
+                    if stop is None:
+                        return WebUIRequestResult(status=503, message="Gateway stop unavailable")
+                    try:
+                        self._http_router.bus.admission.check()
+                    except RuntimeMaintenanceError:
+                        return WebUIRequestResult(status=503, message="Gateway update is being verified. Retry shortly.")
+                    # Queueing the acknowledgment isn't delivery: only the socket writer
+                    # may trigger this process's idempotent shutdown event after send().
+                    return WebUIRequestResult(result={"status": "stopping"}, on_sent=stop)
+                if action == "chat.edit":
+                    try:
+                        chat_id = payload.get("chat_id")
+                        if not is_valid_webui_chat_id(chat_id):
+                            raise EditError("edit_invalid_request")
+                        if await self._is_private_webui_session(webui_session_key(chat_id)):
+                            return WebUIRequestResult(status=404, message="session_unavailable")
+                        with self._http_router.bus.admission.activity():
+                            async with self._message_lock(chat_id), self._outbound.history_lock(chat_id):
+                                result = await edit_webui_message(self, payload)
+                    except EditError as exc:
+                        return WebUIRequestResult(status=409, message=exc.code)
+                    except RuntimeMaintenanceError:
+                        return WebUIRequestResult(
+                            status=503, message="Gateway update is being verified. Retry shortly.",
+                        )
+                    return WebUIRequestResult(result=result)
                 if action in {"background.update", "background.delete", "background.style"}:
                     from nanobot.webui.background import (
                         MAX_BYTES,
@@ -1283,6 +1451,24 @@ class WebUICommandRouter:
                 if 200 <= response.status_code < 300:
                     if action == "sidebar.update":
                         await self.broadcast_webui_event("sidebar_state_updated", state=response.result)
+                    elif action == "sessions.archive":
+                        await self._dialogues.changed(payload["keys"], confirmed_removal=payload["archived"])
+                        await self.broadcast_webui_event("sessions_changed")
+                    elif (action in {"settings.feature.enable", "settings.feature.disable", "profile_import.apply"}
+                          or (action == "settings.channel.configure" and payload.get("enable"))
+                          or (action.startswith("settings.channel.connect.") and response.result
+                              and response.result.get("status") == "succeeded")):
+                        await self.broadcast_webui_event("sessions_changed")
+                    elif action == "session.delete" and response.result and response.result.get("deleted"):
+                        await self._dialogues.changed([payload["key"]], confirmed_removal=True)
+                        await self.broadcast_webui_event("sessions_changed")
+                    elif (
+                        action == "subagent.promote"
+                        and response.result
+                        and isinstance(response.result.get("session_key"), str)
+                    ):
+                        await self._dialogues.mark_viewed(response.result["session_key"])
+                        await self.broadcast_webui_event("sessions_changed")
                     return WebUIRequestResult(result=response.result)
                 return WebUIRequestResult(status=response.status_code, message=response.message)
         except asyncio.CancelledError:
@@ -1302,25 +1488,16 @@ class WebUICommandRouter:
         result: Any = None,
         status: int | None = None,
         message: str | None = None,
+        on_sent: Callable[[], None] | None = None,
     ) -> None:
+        payload: dict[str, Any] = {"event": "webui_response", "request_id": request_id, "ok": status is None}
         if status is None:
-            await self._transport.webui_send_event(
-                connection,
-                "webui_response",
-                request_id=request_id,
-                ok=True,
-                result=result,
-            )
-            return
-        await self._transport.webui_send_event(
-            connection,
-            "webui_response",
-            request_id=request_id,
-            ok=False,
-            error={
-                "status": status,
-                "message": message or "WebUI mutation failed",
-            },
+            payload["result"] = result
+        else:
+            payload["error"] = {"status": status, "message": message or "WebUI mutation failed"}
+        await self._transport.webui_send_raw(
+            connection, json.dumps(payload, ensure_ascii=False), label=" webui_response ",
+            on_sent=on_sent if status is None else None,
         )
 
     async def close(self) -> None:

@@ -66,6 +66,7 @@ test("a pending delete waits while hovered and commits after leaving the card", 
   const card = page.locator('[data-toast-tone="pending"]');
   await undo.hover();
   await expect.poll(() => shadowStyle(card, "animation-play-state")).toBe("paused");
+  expect(await card.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
   await page.clock.runFor(8_001);
   await expect(undo).toBeVisible();
   await expect(committed).toHaveCount(0);
@@ -77,7 +78,7 @@ test("a pending delete waits while hovered and commits after leaving the card", 
   await expect(undo).toHaveCount(0);
 });
 
-test("a modal sheet pauses an unreachable Undo and preserves the remaining time", async ({ page }) => {
+test("a modal sheet keeps Undo visible on the top layer while pausing its focus-trapped timer", async ({ page }) => {
   await page.clock.install();
   await page.goto(`${fixture}delete&modal`);
   await page.getByRole("button", { name: "Play timing" }).click();
@@ -88,17 +89,53 @@ test("a modal sheet pauses an unreachable Undo and preserves the remaining time"
   await page.clock.runFor(3_000);
   await page.getByRole("button", { name: "Open sheet" }).click();
   await expect(page.getByRole("dialog", { name: "Navigation sheet" })).toBeVisible();
-  await expect(undo).toHaveCount(0);
+  await expect(undo).toBeVisible();
   await expect.poll(() => shadowStyle(card, "animation-play-state")).toBe("paused");
   await page.clock.runFor(8_001);
-  await expect(card).toBeAttached();
+  await expect(card).toBeVisible();
   await expect(committed).toHaveCount(0);
 
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Navigation sheet" })).toHaveCount(0);
   await expect(undo).toBeVisible();
   await page.clock.runFor(4_000);
   await expect(undo).toBeVisible();
   await page.clock.runFor(1_100);
   await expect(committed).toBeVisible();
   await expect(undo).toHaveCount(0);
+});
+
+test("keeps local horizontal alignment per pane/dialog while elevating toasts to the global top layer", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`${fixture}layering`);
+  const centerX = async (loc: Locator) => { const b = (await loc.boundingBox())!; return b.x + b.width / 2; };
+  const hitTop = (loc: Locator) => loc.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const h = el as HTMLElement, prev = h.style.pointerEvents;
+    h.style.pointerEvents = "auto";
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    h.style.pointerEvents = prev;
+    return Boolean(hit && (el === hit || el.contains(hit)));
+  });
+  const leftToast = page.locator(".toast-card", { hasText: "Notice left" });
+  const rightToast = page.locator(".toast-card", { hasText: "Notice right" });
+  expect(Math.abs(await centerX(leftToast) - await centerX(page.getByTestId("pane-left")))).toBeLessThanOrEqual(2);
+  expect(Math.abs(await centerX(rightToast) - await centerX(page.getByTestId("pane-right")))).toBeLessThanOrEqual(2);
+  expect(await hitTop(leftToast)).toBe(true);
+
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await expect(leftToast).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Open dialog" }).click();
+  const dialog = page.getByRole("dialog", { name: "MCP" });
+  const dialogToast = page.locator(".toast-card", { hasText: "Dialog catalog toast" });
+  expect(Math.abs(await centerX(dialogToast) - await centerX(dialog))).toBeLessThanOrEqual(2);
+  expect((await dialogToast.boundingBox())!.y).toBeLessThan((await dialog.boundingBox())!.y);
+  await dialog.getByRole("button", { name: "Notify global" }).click();
+  const globalToast = page.locator(".toast-card", { hasText: "Global error" });
+  expect(await hitTop(globalToast)).toBe(true);
+  await globalToast.getByRole("button", { name: "Retry" }).click();
+  await expect(dialog).toBeVisible();
 });

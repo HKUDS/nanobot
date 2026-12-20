@@ -94,8 +94,9 @@ def _friendly_validation_message(message: str, code: str) -> str:
     if code == "missing":
         return "This setting is required."
     if code in {"assertion_error", "value_error"}:
-        # Custom validators control these messages and may interpolate the
-        # rejected value. Keep the field location, but never render that text.
+        # Custom ValueError/AssertionError validators may interpolate the
+        # rejected value. Static user-safe rules should raise
+        # PydanticCustomError with a dedicated code instead.
         return "Value does not satisfy this setting's requirements."
     if message.startswith("Value error, "):
         message = message.removeprefix("Value error, ")
@@ -104,7 +105,9 @@ def _friendly_validation_message(message: str, code: str) -> str:
     elif message.startswith("Input should have "):
         message = "Must have " + message.removeprefix("Input should have ")
     if message:
-        message = message[:1].upper() + message[1:]
+        first_token = message.split(" ", 1)[0]
+        if not any(char.isupper() for char in first_token[1:]):
+            message = message[:1].upper() + message[1:]
     if message and message[-1] not in ".!?":
         message += "."
     return message or "Invalid value."

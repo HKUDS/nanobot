@@ -8,7 +8,7 @@ from nanobot.agent.hooks import FileEditActivityHook
 from nanobot.agent.progress_hook import AgentProgressHook
 from nanobot.agent.runner import AgentRunner
 from nanobot.agent.tools.apply_patch import ApplyPatchTool
-from nanobot.agent.tools.filesystem import EditFileTool, WriteFileTool
+from nanobot.agent.tools.filesystem import WriteFileTool
 from nanobot.bus.outbound_events import ProgressEvent, StreamDeltaEvent, StreamEndEvent
 from nanobot.config.schema import AgentDefaults
 from nanobot.events import EventSink
@@ -285,8 +285,7 @@ async def test_runner_emits_write_file_diff_from_tool_execution_snapshots(tmp_pa
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("tool_name", ["edit_file", "apply_patch"])
-async def test_runner_reuses_edit_diff_for_summary_and_progress(tmp_path, monkeypatch, tool_name):
+async def test_runner_reuses_edit_diff_for_summary_and_progress(tmp_path, monkeypatch):
     provider = MagicMock()
     call_count = 0
     progress_events: list[dict] = []
@@ -297,24 +296,17 @@ async def test_runner_reuses_edit_diff_for_summary_and_progress(tmp_path, monkey
         if file_edit_events:
             progress_events.extend(file_edit_events)
 
-    tool = EditFileTool(workspace=tmp_path)
-    arguments = {
-        "path": str(target),
-        "old_text": "old\nkeep\n",
-        "new_text": "new\nkeep\nextra\n",
-    }
-    if tool_name == "apply_patch":
-        tool = ApplyPatchTool(workspace=tmp_path)
-        arguments = {"edits": [
-            {"path": str(target), "action": "replace", "old_text": "old", "new_text": "new"},
-            {"path": str(target), "action": "add", "new_text": "extra"},
-        ]}
+    tool = ApplyPatchTool(workspace=tmp_path)
+    arguments = {"edits": [
+        {"path": str(target), "action": "replace", "old_text": "old", "new_text": "new"},
+        {"path": str(target), "action": "add", "new_text": "extra"},
+    ]}
     align = MagicMock(wraps=Indel.opcodes)
     monkeypatch.setattr(Indel, "opcodes", align)
 
     class Tools:
         def get_definitions(self):
-            return [{"type": "function", "function": {"name": tool_name}}]
+            return [tool.to_schema()]
 
         def prepare_call(self, name, params):
             return tool, params, None
@@ -328,7 +320,7 @@ async def test_runner_reuses_edit_diff_for_summary_and_progress(tmp_path, monkey
                 tool_calls=[
                     ToolCallRequest(
                         id="call-edit",
-                        name=tool_name,
+                        name="apply_patch",
                         arguments=arguments,
                     )
                 ],
@@ -356,7 +348,7 @@ async def test_runner_reuses_edit_diff_for_summary_and_progress(tmp_path, monkey
     observation = next(m["content"] for m in result.messages if m["role"] == "tool")
     assert observation == "Patch applied:\n- update notes.txt (+2/-1)"
     assert any(
-        event["tool"] == tool_name
+        event["tool"] == "apply_patch"
         and not event["approximate"]
         and event["phase"] == "end"
         and event["added"] == 2

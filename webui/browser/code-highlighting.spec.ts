@@ -14,6 +14,8 @@ for (const dark of [false, true]) {
       }, dark ? "dark" : "light");
       await page.goto("/browser/fixture.html?case=code-highlighting");
       const code = page.getByRole("region", { name: "TypeScript", exact: true });
+      // Start the highlighting check after the lazy-loaded fixture mounts.
+      await code.waitFor();
       await expect(code.getByTestId("highlighted-code")).toBeVisible();
       const expected = 'export const result = <span className="badge">中文 😀</span>;\n';
       expect(await sourceText(code)).toBe(expected);

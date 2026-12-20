@@ -49,6 +49,34 @@ it("shares lazy settings recommendations and uses backend capability description
   expect(view.result.current.sendValue()).toBeUndefined();
 });
 
+it("loads Codex capabilities only when the controls open", async () => {
+  const initial = props();
+  const provider = initial.settings.providers[0];
+  provider.name = "openai_codex";
+  const preset = initial.settings.model_presets[0];
+  preset.resolved_provider = provider.name;
+  preset.model = "catalog-only-model";
+  const view = renderHook(useSessionModelOptions, { wrapper: wrapper(), initialProps: { ...initial, open: false } });
+  expect(api.fetchProviderModels).not.toHaveBeenCalled();
+  vi.mocked(api.fetchProviderModels).mockResolvedValue({ ...payload, provider: provider.name, models: [
+    { id: `openai-codex/${preset.model}`, reasoning_efforts: ["deep"], supports_ultrafast: true },
+  ] });
+  view.rerender({ ...initial, open: true });
+  await waitFor(() => expect(view.result.current.data?.efforts).toEqual(["deep"]));
+  expect(view.result.current.data?.capability.codex_fast_mode?.ultrafast_supported).toBe(true);
+});
+
+it("keeps reasoning efforts disabled when the preset explicitly forbids effort overrides", () => {
+  const initial = props();
+  initial.settings.model_presets[0].model_options = {
+    reasoning_effort: { default: null, values: [] },
+  };
+  const view = renderHook(useSessionModelOptions, { wrapper: wrapper(), initialProps: { ...initial, open: true } });
+  expect(api.fetchProviderModels).not.toHaveBeenCalled();
+  expect(view.result.current.data?.efforts).toEqual([]);
+  expect(view.result.current.data?.effortsPending).toBe(false);
+});
+
 it("coalesces browser writes, immediately transmits false/null, and flushes pagehide without gateway mutations", () => {
   const view = renderHook(useSessionModelOptions, { wrapper: wrapper(), initialProps: props() });
   const mutation = vi.spyOn(NanobotClient.prototype, "requestMutation");
@@ -177,4 +205,22 @@ it.each(["temporary", "unsupported"])("hides and omits options for %s chats", (m
   expect(view.result.current.sendValue()).toBeUndefined();
   expect(localStorage.length).toBe(0);
   expect(api.fetchProviderModels).not.toHaveBeenCalled();
+});
+
+it("exposes effortsFailed and onRetryEfforts when the catalog request fails and recovers on retry", async () => {
+  const initial = props();
+  vi.mocked(api.fetchProviderModels)
+    .mockRejectedValueOnce(new Error("catalog down"))
+    .mockResolvedValueOnce(payload);
+  const view = renderHook(useSessionModelOptions, {
+    wrapper: wrapper(),
+    initialProps: { ...initial, open: true },
+  });
+  await waitFor(() => expect(view.result.current.data?.effortsFailed).toBe(true));
+  expect(view.result.current.data?.effortsPending).toBe(false);
+  expect(view.result.current.data?.efforts).toEqual(["low", "high"]);
+  act(() => { view.result.current.data?.onRetryEfforts?.(); });
+  await waitFor(() => expect(view.result.current.data?.efforts).toEqual(reasoningEffortValues(payload, initial.settings.agent.model)));
+  expect(view.result.current.data?.effortsFailed).toBeUndefined();
+  expect(api.fetchProviderModels).toHaveBeenLastCalledWith("old", "custom", "", { refresh: true });
 });

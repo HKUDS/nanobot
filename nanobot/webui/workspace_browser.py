@@ -10,12 +10,52 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import TypedDict
 
+from platformdirs import user_desktop_path
+
 from nanobot.security.workspace_access import WorkspaceScopeError
 
 
 class ProjectDirectory(TypedDict):
     name: str
     path: str
+
+
+class WindowsDrive(ProjectDirectory):
+    fixed: bool
+
+
+class WorkspaceLocations(TypedDict):
+    home: str
+    desktop: str | None
+    drives: list[WindowsDrive]
+
+
+def workspace_locations() -> WorkspaceLocations:
+    """Report shortcuts from the gateway account, not from the browser or recent projects."""
+    home = Path.home()
+    desktop = None
+    try:
+        candidate = user_desktop_path()
+        if candidate != home and candidate.is_dir():
+            desktop = str(candidate)
+    except (OSError, RuntimeError):
+        pass  # A missing or disconnected desktop must not prevent browsing other folders.
+    drives: list[WindowsDrive] = []
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel = ctypes.windll.kernel32
+        mask = kernel.GetLogicalDrives()
+        for i in range(26):
+            if not mask & (1 << i):
+                continue
+            root = f"{chr(65 + i)}:\\"
+            fixed = kernel.GetDriveTypeW(root) == 3  # DRIVE_FIXED
+            # Keep offline shares and empty card readers in the list without opening them.
+            label = ctypes.create_unicode_buffer(261)
+            named = fixed and kernel.GetVolumeInformationW(root, label, len(label), None, None, None, None, 0)
+            drives.append({"path": root, "name": label.value if named else "", "fixed": fixed})
+    return {"home": str(home), "desktop": desktop, "drives": drives}
 
 
 class WorkspaceDirectories(TypedDict):

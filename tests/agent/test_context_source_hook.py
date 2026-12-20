@@ -91,7 +91,7 @@ async def test_compaction_publishes_rebuilt_sources_and_success_before_cancellat
     tools = MagicMock()
     tools.get_definitions.return_value = []
 
-    def estimate(_provider, _model, messages, _tools):
+    def estimate(_provider, _model, messages, _tools, *, prefix=None):
         return (600 if any("previous work" in str(message.get("content", "")) for message in messages) else 100, "test-counter")
 
     monkeypatch.setattr("nanobot.agent.context_governance.estimate_prompt_tokens_chain", estimate)

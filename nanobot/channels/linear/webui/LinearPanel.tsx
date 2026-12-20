@@ -7,6 +7,7 @@ import { channelValuesForSubmit, defaultChannelFieldValues } from "@/components/
 import { channelSetup } from "@/components/settings/channels/ChannelIdentity";
 import { useEditCompletion } from "@/components/settings/shared/useEditCompletion";
 import { configureChannel, disableNanobotFeature, fetchNanobotFeatures } from "@/lib/api";
+import type { NanobotFeaturesPayload } from "@/lib/types";
 import { useClient } from "@/providers/ClientProvider";
 
 import { manageLinearWorkspace } from "./api";
@@ -20,6 +21,7 @@ import { LinearPanelView } from "./LinearPanelView";
 
 const PUBLIC_BASE_URL_KEY = "channels.linear.publicBaseUrl";
 export function LinearPanel({
+  connectRequestId: externalConnectRequestId = 0,
   token,
   feature,
   actionKey,
@@ -49,22 +51,38 @@ export function LinearPanel({
   const [saving, setSaving] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [connecting, setConnecting] = useState(false);
-  const [connectRequestId, setConnectRequestId] = useState(0);
+  const [connectAttemptId, setConnectAttemptId] = useState(0);
   const [connectionGeneration, setConnectionGeneration] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [dirtySecretKeys, setDirtySecretKeys] = useState<Set<string>>(() => new Set());
+  const [discardSecretPromptOpen, setDiscardSecretPromptOpen] = useState(false);
   const workspaceStore = linearWorkspaceStore(client, token, JSON.stringify([
     feature.config_values?.["channels.linear.clientId"],
     feature.config_values?.[PUBLIC_BASE_URL_KEY],
   ]));
-  const { installations: cachedInstallations, logos, loading: loadingInstallations,
-    error: inspectionError } = useSyncExternalStore(workspaceStore.subscribe, workspaceStore.getSnapshot);
+  const {
+    installations: cachedInstallations,
+    logos,
+    webhookUrl: inspectedWebhookUrl,
+    redirectUri: inspectedRedirectUri,
+    loading: loadingInstallations,
+    error: inspectionError,
+  } = useSyncExternalStore(workspaceStore.subscribe, workspaceStore.getSnapshot);
   const installations = cachedInstallations ?? [];
   const [disconnectingId, setDisconnectingId] = useState<string | null>(null);
   const [workspaceNotice, setWorkspaceNotice] = useState<string | null>(null);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const savePromiseRef = useRef<Promise<boolean> | null>(null);
   const secretSavePromiseRef = useRef<Promise<void> | null>(null);
+  const dirtySecretKeysRef = useRef(dirtySecretKeys);
+  dirtySecretKeysRef.current = dirtySecretKeys;
+  const discardPromptResolverRef = useRef<((discard: boolean) => void) | null>(null);
+  const externalConnectHandledRef = useRef(0);
+  const onFeaturesUpdateRef = useRef(onFeaturesUpdate);
+  onFeaturesUpdateRef.current = onFeaturesUpdate;
+  const workspaceStoreRef = useRef(workspaceStore);
+  workspaceStoreRef.current = workspaceStore;
 
   useEffect(() => {
     setFieldValues(defaultChannelFieldValues(editableFields, feature.config_values));
@@ -96,6 +114,17 @@ export function LinearPanel({
   const credentialsSaved = fields.filter((field) => !field.optional).every((field) =>
     configuredFields.has(field.key) || Boolean(feature.config_values?.[field.key]?.trim()),
   );
+  useEffect(() => {
+    if (
+      externalConnectRequestId
+      && externalConnectRequestId !== externalConnectHandledRef.current
+      && credentialsSaved
+      && !dirty
+    ) {
+      externalConnectHandledRef.current = externalConnectRequestId;
+      setConnectAttemptId((id) => id + 1);
+    }
+  }, [externalConnectRequestId, credentialsSaved, dirty]);
   const loadInstallations = useCallback(async (force = false) => {
     if (!credentialsSaved || dirty) return;
     setWorkspaceNotice(null);
@@ -132,7 +161,7 @@ export function LinearPanel({
       workspaceStore.replace(remaining);
       setWorkspaceNotice(payload.message ?? null);
       onRemoved();
-      setConnectRequestId(0);
+      setConnectAttemptId(0);
       setConnectionGeneration(value => value + 1);
       if (remaining.length === 0) {
         onFeaturesUpdate(await disableNanobotFeature(client, "linear"));
@@ -197,19 +226,68 @@ export function LinearPanel({
     { fieldValues, clearedSecrets: [...clearedSecrets] }, dirty, saveSettings, true, feature.name,
   );
 
+  const handleSecretDraftChange = useCallback((key: string, hasDraft: boolean) => {
+    setDirtySecretKeys((current) => {
+      if (hasDraft === current.has(key)) return current;
+      const next = new Set(current);
+      if (hasDraft) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
+
+  const confirmSecretDraftDiscard = useCallback((): Promise<boolean> => {
+    if (!dirtySecretKeysRef.current.size) return Promise.resolve(true);
+    return new Promise<boolean>((resolve) => {
+      discardPromptResolverRef.current = resolve;
+      setDiscardSecretPromptOpen(true);
+    });
+  }, []);
+
+  const resolveDiscardSecretPrompt = useCallback((discard: boolean) => {
+    setDiscardSecretPromptOpen(false);
+    const resolve = discardPromptResolverRef.current;
+    discardPromptResolverRef.current = null;
+    resolve?.(discard);
+  }, []);
+
+  const hasUnsavedSecretDraft = dirtySecretKeys.size > 0;
+
   useEffect(() => {
-    onBeforeCloseChange?.(dirty || saving ? async () => {
+    onBeforeCloseChange?.(dirty || saving || hasUnsavedSecretDraft ? async () => {
       if (secretSavePromiseRef.current) {
         try { await secretSavePromiseRef.current; } catch { return false; }
+      }
+      if (dirtySecretKeysRef.current.size > 0) {
+        const discard = await confirmSecretDraftDiscard();
+        if (!discard) return false;
       }
       return edits.commit();
     } : null);
     return () => onBeforeCloseChange?.(null);
-  }, [dirty, saving, edits.commit, onBeforeCloseChange]);
+  }, [dirty, saving, hasUnsavedSecretDraft, confirmSecretDraftDiscard, edits.commit, onBeforeCloseChange]);
+
+  const handleConfigureMcp = onConfigureMcp
+    ? async (name: string) => {
+        if (dirtySecretKeysRef.current.size > 0) {
+          const discard = await confirmSecretDraftDiscard();
+          if (!discard) return;
+        }
+        if (await edits.commit()) onConfigureMcp(name);
+      }
+    : undefined;
+
+  const handleConnectFeaturesUpdate = useCallback((payload: NanobotFeaturesPayload) => {
+    onFeaturesUpdateRef.current(payload);
+    void workspaceStoreRef.current.load(true);
+  }, []);
 
   const saveSecret = async (key: string, value: string) => {
-    if (busy || dirty || connecting || savePromiseRef.current || secretSavePromiseRef.current) {
+    if (resetting || Boolean(actionKey) || connecting || secretSavePromiseRef.current) {
       throw new Error("Settings are busy");
+    }
+    if (savePromiseRef.current) {
+      await savePromiseRef.current;
     }
     const save = (async () => {
       setSaving(true);
@@ -244,27 +322,37 @@ export function LinearPanel({
   return <div onChangeCapture={edits.onChangeCapture} onFocusCapture={edits.onFocusCapture} onBlurCapture={edits.onBlurCapture}><LinearPanelView feature={feature} showBrandLogos={showBrandLogos} fields={fields}
     advancedFields={advancedFields} formProps={formProps}
     state={{ busy, dirty, saving, saved, connecting, credentialsSaved, connectionGeneration, notice }}
-    workspaces={{ installations: cachedInstallations, logos, loading: loadingInstallations, inspectionError,
-      disconnectingId, notice: workspaceNotice, error: workspaceError }}
-    onSave={edits.commit} onSaveSecret={saveSecret} onRefreshWorkspaces={loadInstallations}
+    workspaces={{
+      installations: cachedInstallations,
+      logos,
+      webhookUrl: inspectedWebhookUrl,
+      redirectUri: inspectedRedirectUri,
+      loading: loadingInstallations,
+      inspectionError,
+      disconnectingId,
+      notice: workspaceNotice,
+      error: workspaceError,
+    }}
+    onSave={edits.commit} onSaveSecret={saveSecret} onSecretDraftChange={handleSecretDraftChange}
+    discardSecretPromptOpen={discardSecretPromptOpen}
+    onResolveDiscardSecretPrompt={resolveDiscardSecretPrompt}
+    onRefreshWorkspaces={loadInstallations}
     onDisconnectWorkspace={disconnectWorkspace} onClearWorkspaceError={() => setWorkspaceError(null)}
-    onRequestConnection={() => setConnectRequestId(id => id + 1)} onConfigureMcp={onConfigureMcp}
+    onRequestConnection={() => setConnectAttemptId(id => id + 1)} onConfigureMcp={handleConfigureMcp}
     renderMemberAccess={(organizationId, disabled) => <LinearMemberAccess organizationId={organizationId}
       configScope={memberConfigScope} disabled={disabled} />}
     renderResetConnection={({ disabled, onComplete }) => <LinearResetConnection fields={editableFields}
       disabled={disabled} onBusyChange={setResetting} onWorkspacesChange={workspaceStore.replace}
       onWorkspaceRemoved={forgetWorkspaceMembers} onFeaturesUpdate={onFeaturesUpdate}
       onComplete={() => {
-        setConnectRequestId(0);
+        setConnectAttemptId(0);
         setConnectionGeneration(value => value + 1);
         setWorkspaceNotice(null);
         setWorkspaceError(null);
         onComplete();
       }} />}
     renderConnectFlow={(renderActions) => <LinearConnectFlow key={connectionGeneration} token={token} feature={feature}
-      connectRequestId={connectRequestId} connected={feature.runtime_status === "running" && installations.length > 0}
-      idleLabel={tx("custom.connect", "Connect Linear")} onFeaturesUpdate={(payload) => {
-        onFeaturesUpdate(payload);
-        void workspaceStore.load(true);
-      }} onActiveChange={setConnecting} renderActions={renderActions} />} /></div>;
+      connectRequestId={connectAttemptId} connected={feature.runtime_status === "running" && installations.length > 0}
+      idleLabel={tx("custom.connect", "Connect Linear")} onFeaturesUpdate={handleConnectFeaturesUpdate}
+      onActiveChange={setConnecting} renderActions={renderActions} />} /></div>;
 }

@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from nanobot.agent.loop import AgentLoop
+from agent.session_helpers import make_agent_loop
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import RuntimeModelChanged
 from nanobot.config.schema import ModelPresetConfig
@@ -11,7 +11,7 @@ from nanobot.providers.base import GenerationSettings, LLMProvider, LLMResponse
 from nanobot.providers.factory import ProviderSnapshot
 from nanobot.sdk.types import SessionSnapshot
 from nanobot.session.model_selection import (
-    SESSION_MODEL_PRESET_METADATA_KEY,
+    SESSION_LOCAL_PRESET_KEY,
     SessionModelPreset,
 )
 from nanobot.utils.llm_runtime import LLMRuntime
@@ -60,7 +60,7 @@ async def test_sessions_run_concurrently_with_isolated_model_presets(tmp_path) -
             signature=(name, preset.model),
         )
 
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=MessageBus(),
         provider=base,
         workspace=tmp_path,
@@ -83,11 +83,11 @@ async def test_sessions_run_concurrently_with_isolated_model_presets(tmp_path) -
     assert fast.calls == ["fast-model"]
     assert deep.calls == ["deep-model"]
     assert base.calls == []
-    assert loop.provider is base
-    assert loop.model == "base-model"
+    assert loop.runtime_resolver.runtime.provider is base
+    assert loop.runtime_resolver.runtime.model == "base-model"
     assert load_counts == {"fast": 1, "deep": 1}
 
-    loop.sessions.invalidate("sdk:fast")
+    loop.sessions.state.forget_transient("sdk:fast")
     restored = loop.sessions.get_or_create("sdk:fast")
     assert SessionModelPreset.from_metadata(restored.metadata).base_preset == "fast"
 
@@ -113,7 +113,7 @@ async def test_sessions_run_concurrently_with_isolated_model_presets(tmp_path) -
 @pytest.mark.asyncio
 async def test_removed_session_model_preset_falls_back_and_clears_metadata(tmp_path) -> None:
     base = RecordingProvider("base-model")
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=MessageBus(),
         provider=base,
         workspace=tmp_path,
@@ -123,7 +123,7 @@ async def test_removed_session_model_preset_falls_back_and_clears_metadata(tmp_p
     loop.schedule_background = lambda coro: coro.close()  # type: ignore[method-assign]
     session_key = "sdk:removed-preset"
     session = loop.sessions.get_or_create(session_key)
-    session.metadata[SESSION_MODEL_PRESET_METADATA_KEY] = "removed"
+    session.metadata.update(SessionModelPreset("removed").metadata_update())
     loop.sessions.save(session)
 
     reply = await loop.process_direct("hello", session_key=session_key)
@@ -131,7 +131,7 @@ async def test_removed_session_model_preset_falls_back_and_clears_metadata(tmp_p
     assert reply is not None
     assert reply.content == "reply from base-model"
     assert base.calls == ["base-model"]
-    loop.sessions.invalidate(session_key)
+    loop.sessions.state.forget_transient(session_key)
     restored = loop.sessions.get_or_create(session_key)
     assert SessionModelPreset.from_metadata(restored.metadata).base_preset is None
 
@@ -141,7 +141,7 @@ async def test_async_runtime_resolution_publishes_model_refresh_on_event_loop(
     monkeypatch,
 ) -> None:
     provider = RecordingProvider("base-model")
-    loop = AgentLoop(bus=MessageBus(), provider=provider, workspace=tmp_path, model="base-model")
+    loop = make_agent_loop(bus=MessageBus(), provider=provider, workspace=tmp_path, model="base-model")
     session = loop.sessions.get_or_create("sdk:runtime-refresh")
     refreshed = LLMRuntime.capture(provider, "updated-model", context_window_tokens=16_000)
     monkeypatch.setattr(loop.runtime_resolver, "admit", lambda: refreshed)
@@ -181,7 +181,7 @@ async def test_streamed_sdk_resolves_session_runtime_after_lock_admission(tmp_pa
             signature=(name, preset.model),
         )
 
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=MessageBus(),
         provider=base,
         workspace=tmp_path,
@@ -220,7 +220,7 @@ async def test_sdk_custom_model_preset_metadata_does_not_select_runtime(
     custom_value,
 ) -> None:
     base = RecordingProvider("base-model")
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=MessageBus(),
         provider=base,
         workspace=tmp_path,
@@ -261,7 +261,7 @@ async def test_sdk_invalid_internal_model_preset_metadata_fails_explicitly(
     invalid_value,
 ) -> None:
     base = RecordingProvider("base-model")
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=MessageBus(),
         provider=base,
         workspace=tmp_path,
@@ -274,7 +274,7 @@ async def test_sdk_invalid_internal_model_preset_metadata_fails_explicitly(
     await bot.sessions.ingest(
         "sdk:invalid-internal-metadata",
         [],
-        metadata={SESSION_MODEL_PRESET_METADATA_KEY: invalid_value},
+        metadata={SESSION_LOCAL_PRESET_KEY: {"base_preset": invalid_value}},
     )
 
     with pytest.raises(ValueError, match="session model preset must be a non-empty string"):

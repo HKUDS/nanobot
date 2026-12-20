@@ -114,7 +114,7 @@ def test_manager_constructs_proxy_capable_builtin_from_descriptor(
 
 
 @pytest.mark.asyncio
-async def test_manager_keeps_shared_proxy_instance_scoped(monkeypatch) -> None:
+async def test_manager_keeps_shared_proxy_instance_scoped(monkeypatch, tmp_path) -> None:
     class ProxySettings:
         def __init__(self, *, proxy_address: str) -> None:
             self.proxy_address = proxy_address
@@ -122,9 +122,8 @@ async def test_manager_keeps_shared_proxy_instance_scoped(monkeypatch) -> None:
     monkeypatch.setitem(sys.modules, "neonize._binder", SimpleNamespace(ProxySettings=ProxySettings))
     channels = []
     for address in ("http://127.0.0.1:7890", "http://127.0.0.1:7891"):
-        manager = object.__new__(ChannelManager)
-        manager.config = Config(network=NetworkConfig(proxy=address))
-        manager.bus = MessageBus()
+        config = Config.model_validate({"channels": {"websocket": {"enabled": False}}, "network": {"proxy": address}})
+        manager = ChannelManager(config, MessageBus(), config_path=tmp_path / "config.json")
         channel = manager._build_channel(WhatsAppChannel, {"useProxy": True})
         assert channel.network is manager.config.network
         channels.append(channel)

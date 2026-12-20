@@ -6,7 +6,8 @@
     "fields": {
       "token": {
         "label": "Token de API",
-        "placeholder": "En WhatsApp, abre Ajustes → Agentes, crea el agente y copia la clave desde el chat del agente → Info del chat → Clave de API."
+        "placeholder": "Pega la clave API del agente",
+        "description": "En WhatsApp, abre Ajustes → Agentes, crea el agente y copia la clave desde el chat del agente → Info del chat → Clave de API."
       },
       "allowFrom": {
         "label": "Remitentes permitidos",

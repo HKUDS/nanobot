@@ -16,27 +16,21 @@ const candidates: MentionCandidate[] = [
 ]
 
 describe("mention projection", () => {
-  test("finds and replaces only the mention under the cursor", () => {
+  test("queries, inserts, disambiguates aliases, and projects mentions onto gateway metadata lanes", () => {
     const value = "ask @lu about this"
     const query = mentionQuery(value, 7)
     expect(query).toEqual({ query: "lu", start: 4, end: 7 })
-    const completed = insertMention(value, candidates[2]!, query!).value
-    expect(completed).toBe("ask @luma about this")
-  })
+    expect(insertMention(value, candidates[2]!, query!).value).toBe("ask @luma about this")
 
-  test("keeps namespaced completion aliases separate from gateway capability ids", () => {
-    const options = mentionOptions("use @github-2", [{
+    const aliased = mentionOptions("use @github-2", [{
       kind: "mcp",
       name: "github-2",
       targetName: "github",
       displayName: "GitHub MCP",
       description: "MCP server",
     }])
+    expect(aliased.mcpPresets).toEqual([{ name: "github" }])
 
-    expect(options.mcpPresets).toEqual([{ name: "github" }])
-  })
-
-  test("does not mix a canonical session with colliding tool completion aliases", () => {
     const colliding: MentionCandidate[] = [
       candidates[2]!,
       { kind: "cli", name: "luma-2", targetName: "luma", displayName: "Luma CLI", description: "CLI" },
@@ -52,9 +46,7 @@ describe("mention projection", () => {
       mcpPresets: [{ name: "luma" }],
       sessionMentions: [],
     })
-  })
 
-  test("maps visible mentions onto the gateway metadata lanes", () => {
     expect(mentionOptions("Use @github with @linear and @luma", candidates)).toEqual({
       cliApps: [{ name: "github" }],
       mcpPresets: [{ name: "linear" }],

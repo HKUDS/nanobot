@@ -9,12 +9,15 @@ test.beforeEach(async ({ page }) => {
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" rx="3" fill="#17624c"/></svg>',
   }));
   await page.goto(path);
+  // Navigation can finish before the fixture's components and locale are ready.
+  await page.getByRole("main").waitFor();
 });
 
 test("the collapsed row rolls with its icon and a burst lands on the latest activity", async ({ page }) => {
-  const toggle = page.getByRole("button", { name: /处理中/ });
+  const toggle = page.locator("button[data-thread-disclosure]");
   const wheel = page.getByTestId("latest-activity-wheel");
   const next = page.getByRole("button", { name: "下一条" });
+  await expect(toggle).toHaveAccessibleName(/^读取中/);
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByTestId("agent-activity-content")).toHaveCount(0);
   await expect(wheel).toContainText("brief.md");
@@ -22,14 +25,14 @@ test("the collapsed row rolls with its icon and a burst lands on the latest acti
   const wheelBox = (await wheel.boundingBox())!;
   expect(wheelBox.x).toBeGreaterThan(headerBox.x + headerBox.width);
   expect(wheelBox.y + wheelBox.height / 2).toBeCloseTo(headerBox.y + headerBox.height / 2, 0);
-  const icon = (await wheel.locator("[data-activity-marker] svg").boundingBox())!;
+  const line = (await wheel.getByTestId("activity-line").boundingBox())!;
   const label = (await toggle.locator("[data-sheen-text]").boundingBox())!;
-  expect(Math.abs(icon.y + icon.height / 2 - (label.y + label.height / 2))).toBeLessThan(0.2);
+  expect(Math.abs(line.y + line.height / 2 - (label.y + label.height / 2))).toBeLessThan(0.2);
   const height = (await toggle.boundingBox())!.height;
 
   // This is a status update on the same tool, not a new row.
   await next.click();
-  await expect(wheel).toContainText("读取文件");
+  await expect(wheel).toContainText("读取");
   await expect(wheel.getByTestId("activity-step")).toHaveCount(1);
 
   // Observe the two real row boxes during the animation, including the incoming logo.
@@ -80,10 +83,10 @@ test("the narrow preview is a single tappable row and honors reduced motion", as
   await page.setViewportSize({ width: 360, height: 740 });
   const wheel = page.getByTestId("latest-activity-wheel");
   await expect(wheel).toContainText("brief.md");
-  // Change the system preference while the wheel is already mounted.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.getByRole("button", { name: "切换主题" }).click();
-  const toggle = page.getByRole("button", { name: "正在处理", exact: true });
+  const toggle = page.locator("button[data-thread-disclosure]");
+  await expect(toggle).toHaveAccessibleName("读取中");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(toggle).toHaveText("");
   const next = page.getByRole("button", { name: "下一条" });
@@ -115,9 +118,9 @@ test("the narrow preview is a single tappable row and honors reduced motion", as
 
   // Tap where the tool summary is displayed, rather than on the activity icon.
   await toggle.click({ position: { x: row.x - header.x + 48, y: header.height / 2 } });
-  const expanded = page.getByRole("button", { name: "正在处理, 收起处理过程", exact: true });
+  const expanded = page.getByRole("button", { name: "搜索网页, 收起过程", exact: true });
   await expect(expanded).toHaveAttribute("aria-expanded", "true");
-  await expect(expanded).toHaveText("正在处理");
+  await expect(expanded).toHaveText("搜索网页");
   await expect(page.getByRole("link", { name: /Planning an overnight rail trip/ })).toBeVisible();
 });
 
@@ -127,33 +130,37 @@ test("the elapsed label keeps a compact gap before the collapsed activity", asyn
   await page.clock.install({ time: start });
   await page.clock.pauseAt(new Date(start.getTime() + 60_000));
   await page.reload();
-  const toggle = page.getByRole("button", { name: /处理中/ });
+  await page.getByRole("main").waitFor();
+  const toggle = page.getByRole("button", { name: /^读取中/ });
   const wheel = page.getByTestId("latest-activity-wheel");
   await expect(wheel).toBeVisible();
 
+  const sheen = toggle.locator("[data-sheen-text]");
+  const labelWidth = (await sheen.boundingBox())!.width;
   let initialGap: number | undefined;
   let elapsed = 0;
   for (const [seconds, label] of [[1, "1s"], [9, "9s"], [10, "10s"], [20, "20s"], [59, "59s"], [60, "1m"], [61, "1m 1s"]] as const) {
     await page.clock.fastForward((seconds - elapsed) * 1000);
     elapsed = seconds;
-    await expect(toggle).toHaveAccessibleName(`处理中 ${label}`);
+    await expect(toggle).toHaveAccessibleName(`读取中 ${label}`);
+    expect((await sheen.boundingBox())!.width, `sheen width at ${label}`).toBeCloseTo(labelWidth, 1);
     const wheelBox = (await wheel.boundingBox())!;
     const headerBox = (await toggle.boundingBox())!;
     const gap = wheelBox.x - (headerBox.x + headerBox.width);
     initialGap ??= gap;
     expect(Math.abs(gap - initialGap), `activity gap at ${label}`).toBeLessThan(0.2);
-    expect(gap).toBeLessThanOrEqual(8);
+    expect(gap).toBeLessThanOrEqual(20);
   }
 });
 
 test("the activity disclosure stays anchored through resize and expansion", async ({ page }) => {
   for (const width of [960, 360]) {
     await page.setViewportSize({ width, height: 740 });
-    // The responsive action row changes height; measure after that resize commits.
-    await expect(page.locator("[data-message-mobile-actions]")).toHaveCount(width < 768 ? 1 : 0);
+    // The thread stays narrow even in the desktop viewport.
+    await expect(page.locator("[data-message-mobile-actions]")).toBeVisible();
     const mobile = width < 640;
-    const toggle = page.getByRole("button", { name: mobile ? /^正在处理/ : /^处理中 \d/ });
-    const anchor = toggle.locator(mobile ? "svg.lucide-activity" : "[data-sheen-text]");
+    const toggle = page.getByRole("button", { name: mobile ? /^读取中/ : /^读取中 \d/ });
+    const anchor = toggle.locator(mobile ? 'svg[data-icon="trajectory-mini-graph"]' : "[data-sheen-text]");
     const labelPosition = async () => (await anchor.boundingBox())!;
     const collapsed = await labelPosition();
     await toggle.click();

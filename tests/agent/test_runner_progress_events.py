@@ -1,6 +1,6 @@
 import asyncio
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import ANY, AsyncMock, MagicMock
 
 import pytest
 
@@ -102,6 +102,7 @@ async def test_start_and_finish_events_emitted() -> None:
                 "files": [],
                 "embeds": [],
                 "working_directory": str(Path.cwd()),
+                "started_at_ms": ANY,
             }],
         ),
         (
@@ -118,9 +119,16 @@ async def test_start_and_finish_events_emitted() -> None:
                 "files": [],
                 "embeds": [],
                 "working_directory": str(Path.cwd()),
+                "started_at_ms": ANY,
+                "elapsed_ms": ANY,
             }],
         ),
     ]
+    start_event = progress[1][2][0]
+    end_event = progress[2][2][0]
+    assert isinstance(start_event["started_at_ms"], int)
+    assert end_event["started_at_ms"] == start_event["started_at_ms"]
+    assert isinstance(end_event["elapsed_ms"], int) and end_event["elapsed_ms"] >= 0
 
 
 @pytest.mark.asyncio
@@ -180,6 +188,7 @@ async def test_streamed_content_is_not_repeated_before_tool_execution() -> None:
         "version": 1, "phase": "start", "call_id": "call1", "name": "custom_tool",
         "arguments": {"path": "foo.txt"}, "result": None, "error": None,
         "files": [], "embeds": [], "working_directory": str(Path.cwd()),
+        "started_at_ms": ANY,
     }])
     assert all(item[0] != "I will inspect it." for item in progress)
 
@@ -384,3 +393,87 @@ async def test_tool_cancellation_does_not_wait_for_blocked_progress(cancel_durin
             queue.get_nowait()
         release.set()
         await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_concurrent_tool_batch_emits_shared_batch_id_while_serial_calls_omit_it() -> None:
+    from nanobot.agent.tools.base import Tool
+    from nanobot.agent.tools.registry import ToolRegistry
+
+    class _BatchProbeTool(Tool):
+        def __init__(self, name: str, *, read_only: bool) -> None:
+            self._name = name
+            self._read_only = read_only
+
+        @property
+        def name(self) -> str:
+            return self._name
+
+        @property
+        def description(self) -> str:
+            return self._name
+
+        @property
+        def parameters(self) -> dict:
+            return {"type": "object", "properties": {}}
+
+        @property
+        def read_only(self) -> bool:
+            return self._read_only
+
+        async def execute(self, **kwargs) -> str:
+            return f"ok:{self._name}"
+
+    tools = ToolRegistry()
+    tools.register(_BatchProbeTool("read_one", read_only=True))
+    tools.register(_BatchProbeTool("read_two", read_only=True))
+    tools.register(_BatchProbeTool("write_one", read_only=False))
+
+    provider = MagicMock()
+    responses = iter([
+        LLMResponse(
+            content="",
+            tool_calls=[
+                ToolCallRequest(id="c1", name="read_one", arguments={}),
+                ToolCallRequest(id="c2", name="read_two", arguments={}),
+                ToolCallRequest(id="c3", name="write_one", arguments={}),
+            ],
+        ),
+        LLMResponse(content="Done", tool_calls=[]),
+    ])
+    provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(responses))
+
+    captured: list[dict] = []
+
+    async def on_progress(
+        content: str,
+        *,
+        tool_hint: bool = False,
+        tool_events: list[dict] | None = None,
+    ) -> None:
+        captured.extend(tool_events or [])
+
+    await AgentRunner().run(make_run_spec(
+        provider,
+        initial_messages=[{"role": "user", "content": "Inspect and edit"}],
+        tools=tools,
+        model="test-model",
+        max_iterations=3,
+        max_tool_result_chars=_DEFAULTS.max_tool_result_chars,
+        concurrent_tools=True,
+        hook=AgentProgressHook(output_events(on_progress=on_progress)),
+    ))
+
+    by_call: dict[str, list[dict]] = {}
+    for event in captured:
+        by_call.setdefault(event["call_id"], []).append(event)
+
+    assert len(by_call["c1"]) == 2
+    assert len(by_call["c2"]) == 2
+    assert len(by_call["c3"]) == 2
+    batch_c1 = {e.get("batch_id") for e in by_call["c1"]}
+    batch_c2 = {e.get("batch_id") for e in by_call["c2"]}
+    assert batch_c1 == batch_c2 == {"i0:b0"}
+    assert all("batch_id" not in e for e in by_call["c3"])
+
+

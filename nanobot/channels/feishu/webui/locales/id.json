@@ -83,6 +83,13 @@
     "waiting": "Menunggu otorisasi...",
     "connected": "Feishu sudah terhubung.",
     "stopped": "Koneksi dihentikan.",
-    "connecting": "Menghubungkan..."
+    "connecting": "Menghubungkan...",
+    "reauthorize": "Otorisasi ulang",
+    "removeAssistant": "Hapus",
+    "removeAssistantLabel": "Hapus {{name}}",
+    "removeAssistantTitle": "Hapus {{name}}?",
+    "removeAssistantDescription": "Tindakan ini akan menghentikan dan menghapus asisten ini beserta pengguna yang dipasangkan. Asisten Feishu lainnya tidak akan terpengaruh.",
+    "removeLastAssistantDescription": "Tindakan ini akan menghentikan asisten serta menghapus kredensial Feishu dan pengguna yang dipasangkan. Anda dapat mengotorisasi ulang nanti.",
+    "removeAssistantConfirm": "Hapus asisten"
   }
 }

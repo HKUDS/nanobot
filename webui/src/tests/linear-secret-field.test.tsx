@@ -30,7 +30,8 @@ describe("Linear saved secret", () => {
     expect(input).toHaveAttribute("placeholder", "Enter secret");
     expect(screen.queryByText("Saved")).not.toBeInTheDocument();
     fireEvent.change(input, { target: { value: "   " } });
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(input).toHaveAccessibleDescription("Enter secret");
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onSave).not.toHaveBeenCalled();
   });

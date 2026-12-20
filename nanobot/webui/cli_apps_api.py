@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,12 +8,11 @@ from typing import Any, cast
 
 from nanobot.apps.cli import CliAppError, CliAppManager, CliAppsRuntimeConfig
 from nanobot.config.loader import load_config
+from nanobot.webui.mentions import mention_rows
 from nanobot.webui.settings_contracts import QueryParams
 from nanobot.webui.settings_contracts import query_first as _query_first
 
-_CLI_APP_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$", re.IGNORECASE)
 _CLI_APP_ATTACHMENT_KEYS = (
-    "name",
     "display_name",
     "category",
     "entry_point",
@@ -45,43 +43,11 @@ def _start_catalog_refresh(manager: CliAppManager) -> bool:
     return True
 
 
-def _clip_ws_string(value: Any, limit: int = 240) -> str | None:
-    if not isinstance(value, str):
-        return None
-    text = value.strip()
-    if not text:
-        return None
-    return text[:limit]
-
-
 def normalize_cli_app_mentions(raw: Any) -> list[dict[str, str]]:
     """Sanitize structured CLI app mentions sent by the WebUI."""
     if not isinstance(raw, list):
         return []
-    raw_items = cast(list[Any], raw)
-    out: list[dict[str, str]] = []
-    seen: set[str] = set()
-    for item in raw_items[:8]:
-        if not isinstance(item, dict):
-            continue
-        app_data = cast(dict[str, Any], item)
-        name = _clip_ws_string(app_data.get("name"), 64)
-        if not name or _CLI_APP_NAME_RE.match(name) is None:
-            continue
-        key = name.lower()
-        if key in seen:
-            continue
-        seen.add(key)
-        row: dict[str, str] = {"name": key}
-        for field in _CLI_APP_ATTACHMENT_KEYS[1:]:
-            value = _clip_ws_string(
-                app_data.get(field),
-                512 if field == "logo_url" else 160,
-            )
-            if value:
-                row[field] = value
-        out.append(row)
-    return out
+    return mention_rows(cast(list[object], raw), _CLI_APP_ATTACHMENT_KEYS)
 
 
 def _manager(config_path: Path | None = None) -> CliAppManager:

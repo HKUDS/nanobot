@@ -2,7 +2,6 @@ import asyncio
 import subprocess
 from typing import Literal
 
-import httpx
 import typer
 
 
@@ -34,6 +33,8 @@ def update(
     if plan:
         if dev or check or allow_downgrade:
             raise typer.BadParameter("Use --plan with --channel, without execution flags.")
+        import httpx
+
         from nanobot.update_plan import describe_plan, preview_release_update
 
         try:

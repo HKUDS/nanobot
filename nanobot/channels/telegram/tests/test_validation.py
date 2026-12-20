@@ -10,336 +10,294 @@ from nanobot.config.loader import save_config
 from nanobot.config.schema import Config
 
 
-def test_telegram_setup_exposes_proxy_opt_in_as_an_optional_field() -> None:
+def test_setup_spec_and_get_me_proxy_client_config(monkeypatch: pytest.MonkeyPatch) -> None:
     use_proxy = SETUP_SPEC.fields["useProxy"]
-
     assert use_proxy.kind == "bool"
     assert use_proxy.default is False
     assert "useProxy" not in SETUP_SPEC.simple_required_fields
 
-
-def test_get_me_builds_http_client_with_explicit_proxy(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
     token = "123456:abcdefghijklmnopqrstuvwxyz"
-    proxy = "socks5://proxy-user:proxy-pass@127.0.0.1:1080"
-    captured: dict[str, object] = {}
+    cases = [
+        (
+            "socks5://proxy-user:proxy-pass@127.0.0.1:1080",
+            "socks5://proxy-user:proxy-pass@127.0.0.1:1080",
+        ),
+        (
+            "127.0.0.1:7890",
+            "http://127.0.0.1:7890",
+        ),
+    ]
+    for raw_proxy, expected_proxy in cases:
+        captured: dict[str, object] = {}
 
-    class FakeResponse:
-        def raise_for_status(self) -> None:
-            return None
+        class FakeResponse:
+            def raise_for_status(self) -> None:
+                return None
 
-        def json(self) -> dict:
-            return {"ok": True, "result": {"id": 42}}
+            def json(self) -> dict:
+                return {"ok": True, "result": {"id": 42}}
 
-    class FakeClient:
-        def __init__(self, **kwargs) -> None:
-            captured["kwargs"] = kwargs
+        class FakeClient:
+            def __init__(self, **kwargs) -> None:
+                captured["kwargs"] = kwargs
 
-        def __enter__(self):
-            return self
+            def __enter__(self):
+                return self
 
-        def __exit__(self, *_args) -> None:
-            return None
+            def __exit__(self, *_args) -> None:
+                return None
 
-        def get(self, url: str) -> FakeResponse:
-            captured["url"] = url
-            return FakeResponse()
+            def get(self, url: str) -> FakeResponse:
+                captured["url"] = url
+                return FakeResponse()
 
-    monkeypatch.setattr(telegram_validation.httpx, "Client", FakeClient)
+        with monkeypatch.context() as mp:
+            mp.setattr(telegram_validation.httpx, "Client", FakeClient)
+            result = telegram_validation._get_me(token, raw_proxy)
 
-    result = telegram_validation._get_me(token, proxy)
-
-    assert result["ok"] is True
-    assert captured["kwargs"] == {
-        "timeout": 4.0,
-        "proxy": proxy,
-        "trust_env": False,
-    }
-    assert captured["url"] == f"https://api.telegram.org/bot{token}/getMe"
+        assert result["ok"] is True, raw_proxy
+        assert captured["kwargs"] == {
+            "timeout": 4.0,
+            "proxy": expected_proxy,
+            "trust_env": False,
+        }
+        assert captured["url"] == f"https://api.telegram.org/bot{token}/getMe"
 
 
-def test_get_me_normalizes_proxy_without_a_scheme(
+def test_validate_telegram_token_and_http_error_handling(
+    tmp_path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    captured: dict[str, object] = {}
-
-    class FakeResponse:
-        def raise_for_status(self) -> None:
-            return None
-
-        def json(self) -> dict:
-            return {"ok": True, "result": {"id": 42}}
-
-    class FakeClient:
-        def __init__(self, **kwargs) -> None:
-            captured.update(kwargs)
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args) -> None:
-            return None
-
-        def get(self, _url: str) -> FakeResponse:
-            return FakeResponse()
-
-    monkeypatch.setattr(telegram_validation.httpx, "Client", FakeClient)
-
-    telegram_validation._get_me("123456:abcdefghijklmnopqrstuvwxyz", "127.0.0.1:7890")
-
-    assert captured["proxy"] == "http://127.0.0.1:7890"
-
-
-def test_validate_telegram_bad_token_is_invalid(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
-    config_path = tmp_path / "config.json"
-    save_config(Config(), config_path)
-    monkeypatch.setattr("nanobot.config.loader._current_config_path", config_path)
-
-    result = validate_channel_config("telegram", {"channels.telegram.token": "not-a-token"})
-
+    # Bad token format fails validation immediately.
+    bad_dir = tmp_path / "bad_token"
+    bad_dir.mkdir()
+    bad_config_path = bad_dir / "config.json"
+    save_config(Config(), bad_config_path)
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.config.loader._current_config_path", bad_config_path)
+        result = validate_channel_config("telegram", {"channels.telegram.token": "not-a-token"})
     assert result["status"] == "invalid"
     assert result["can_enable"] is False
     assert result["missing_fields"] == []
 
-
-@pytest.mark.parametrize("status_code", [401, 404])
-def test_validate_telegram_rejects_denied_tokens_without_exposing_them(
-    tmp_path,
-    monkeypatch: pytest.MonkeyPatch,
-    status_code: int,
-) -> None:
+    # HTTP status handling: 401/404 deny token; 503 stays retryable; never expose token.
     token = "123456:abcdefghijklmnopqrstuvwxyz"
-    config_path = tmp_path / "config.json"
-    save_config(
-        Config.model_validate({"channels": {"telegram": {"token": token}}}),
-        config_path,
-    )
-    monkeypatch.setattr("nanobot.config.loader._current_config_path", config_path)
+    http_cases = [
+        (401, "rejected", "invalid", False),
+        (404, "rejected", "invalid", False),
+        (503, "unavailable", "configured", True),
+    ]
+    for status_code, reason, expected_status, expected_can_enable in http_cases:
+        case_dir = tmp_path / f"http_{status_code}"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        save_config(
+            Config.model_validate({"channels": {"telegram": {"token": token}}}),
+            config_path,
+        )
 
-    def raise_http_error(token_value: str, _proxy: str | None) -> dict:
-        request = httpx.Request("GET", f"https://api.telegram.org/bot{token_value}/getMe")
-        response = httpx.Response(status_code, request=request)
-        raise httpx.HTTPStatusError("rejected", request=request, response=response)
+        def raise_http_error(
+            token_value: str,
+            _proxy: str | None,
+            *,
+            _status: int = status_code,
+            _reason: str = reason,
+        ) -> dict:
+            request = httpx.Request("GET", f"https://api.telegram.org/bot{token_value}/getMe")
+            response = httpx.Response(_status, request=request)
+            raise httpx.HTTPStatusError(_reason, request=request, response=response)
 
-    monkeypatch.setattr(telegram_validation, "_get_me", raise_http_error)
+        with monkeypatch.context() as mp:
+            mp.setattr("nanobot.config.loader._current_config_path", config_path)
+            mp.setattr(telegram_validation, "_get_me", raise_http_error)
+            result = validate_channel_config("telegram", {"channels.telegram.token": ""})
 
-    result = validate_channel_config("telegram", {"channels.telegram.token": ""})
-
-    assert result["status"] == "invalid"
-    assert result["can_enable"] is False
-    assert token not in str(result)
-    assert any(
-        f"HTTP {status_code}" in check.get("message", "") for check in result["checks"]
-    )
-
-
-def test_validate_telegram_keeps_transient_http_failures_retryable(
-    tmp_path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    token = "123456:abcdefghijklmnopqrstuvwxyz"
-    config_path = tmp_path / "config.json"
-    save_config(
-        Config.model_validate({"channels": {"telegram": {"token": token}}}),
-        config_path,
-    )
-    monkeypatch.setattr("nanobot.config.loader._current_config_path", config_path)
-
-    def raise_http_error(token_value: str, _proxy: str | None) -> dict:
-        request = httpx.Request("GET", f"https://api.telegram.org/bot{token_value}/getMe")
-        response = httpx.Response(503, request=request)
-        raise httpx.HTTPStatusError("unavailable", request=request, response=response)
-
-    monkeypatch.setattr(telegram_validation, "_get_me", raise_http_error)
-
-    result = validate_channel_config("telegram", {"channels.telegram.token": ""})
-
-    assert result["status"] == "configured"
-    assert result["can_enable"] is True
-    assert token not in str(result)
-    assert any("HTTP 503" in check.get("message", "") for check in result["checks"])
+        assert result["status"] == expected_status, status_code
+        assert result["can_enable"] is expected_can_enable, status_code
+        assert token not in str(result)
+        assert any(
+            f"HTTP {status_code}" in check.get("message", "") for check in result["checks"]
+        )
 
 
-def test_validate_telegram_marks_proxy_transport_failures_without_exposing_proxy(
+def test_validate_telegram_proxy_success_and_env_ref_resolution(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     token = "123456:abcdefghijklmnopqrstuvwxyz"
-    proxy = "http://proxy-user:proxy-pass@127.0.0.1:7890"
-    config_path = tmp_path / "config.json"
+
+    # Saved proxy with credentials is used without exposing credentials.
+    saved_dir = tmp_path / "saved_proxy"
+    saved_dir.mkdir()
+    saved_proxy = "socks5://proxy-user:proxy-pass@127.0.0.1:1080"
+    saved_config = saved_dir / "config.json"
     save_config(
         Config.model_validate(
-            {"network": {"proxy": proxy}, "channels": {"telegram": {"token": token, "useProxy": True}}}
+            {
+                "network": {"proxy": saved_proxy},
+                "channels": {"telegram": {"token": token, "useProxy": True}},
+            }
         ),
-        config_path,
+        saved_config,
     )
-    monkeypatch.setattr("nanobot.config.loader._current_config_path", config_path)
+    captured: dict[str, str | None] = {}
+
+    def fake_get_me(token_value: str, proxy_value: str | None) -> dict:
+        captured.update(token=token_value, proxy=proxy_value)
+        return {"ok": True, "result": {"id": 42, "username": "working_bot"}}
+
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.config.loader._current_config_path", saved_config)
+        mp.setattr(telegram_validation, "_get_me", fake_get_me)
+        result = validate_channel_config("telegram")
+
+    assert result["status"] == "connected"
+    assert captured == {"token": token, "proxy": saved_proxy}
+    assert saved_proxy not in str(result)
+
+    # Saved secret env refs for token and proxy resolve without exposing refs or raw values.
+    env_dir = tmp_path / "env_refs"
+    env_dir.mkdir()
+    token_ref = "${TELEGRAM_TOKEN_TEST}"
+    proxy_ref = "${TELEGRAM_PROXY_TEST}"
+    env_proxy = "http://proxy-user:proxy-pass@127.0.0.1:7890"
+    env_config = env_dir / "config.json"
+    save_config(
+        Config.model_validate(
+            {
+                "network": {"proxy": proxy_ref},
+                "channels": {"telegram": {"token": token_ref, "useProxy": True}},
+            }
+        ),
+        env_config,
+    )
+    captured.clear()
+    with monkeypatch.context() as mp:
+        mp.setenv("TELEGRAM_TOKEN_TEST", token)
+        mp.setenv("TELEGRAM_PROXY_TEST", env_proxy)
+        mp.setattr("nanobot.config.loader._current_config_path", env_config)
+        mp.setattr(telegram_validation, "_get_me", fake_get_me)
+        result = validate_channel_config("telegram")
+
+    assert result["status"] == "connected"
+    assert captured == {"token": token, "proxy": env_proxy}
+    assert token_ref not in str(result)
+    assert token not in str(result)
+    assert proxy_ref not in str(result)
+    assert env_proxy not in str(result)
+
+    # Shared saved proxy is used when opt-in is submitted with a new token.
+    opt_in_dir = tmp_path / "opt_in_new_token"
+    opt_in_dir.mkdir()
+    shared_proxy = "http://127.0.0.1:7890"
+    opt_in_config = opt_in_dir / "config.json"
+    save_config(Config.model_validate({"network": {"proxy": shared_proxy}}), opt_in_config)
+    captured.clear()
+
+    def fake_get_me_new(token_value: str, proxy_value: str | None) -> dict:
+        captured.update(token=token_value, proxy=proxy_value)
+        return {"ok": True, "result": {"id": 42, "username": "new_bot"}}
+
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.config.loader._current_config_path", opt_in_config)
+        mp.setattr(telegram_validation, "_get_me", fake_get_me_new)
+        result = validate_channel_config(
+            "telegram",
+            {
+                "channels.telegram.token": token,
+                "channels.telegram.useProxy": True,
+            },
+        )
+
+    assert result["status"] == "connected"
+    assert captured == {"token": token, "proxy": shared_proxy}
+
+
+def test_validate_telegram_proxy_failures_and_invalid_proxy_rejection(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = "123456:abcdefghijklmnopqrstuvwxyz"
+
+    # Proxy transport failure stays configured/enableable and never leaks proxy credentials.
+    transport_dir = tmp_path / "proxy_transport"
+    transport_dir.mkdir()
+    proxy = "http://proxy-user:proxy-pass@127.0.0.1:7890"
+    transport_config = transport_dir / "config.json"
+    save_config(
+        Config.model_validate(
+            {
+                "network": {"proxy": proxy},
+                "channels": {"telegram": {"token": token, "useProxy": True}},
+            }
+        ),
+        transport_config,
+    )
 
     def raise_proxy_error(_token: str, _proxy: str | None) -> dict:
         raise httpx.ProxyError("proxy credentials rejected")
 
-    monkeypatch.setattr(telegram_validation, "_get_me", raise_proxy_error)
-
-    result = validate_channel_config("telegram")
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.config.loader._current_config_path", transport_config)
+        mp.setattr(telegram_validation, "_get_me", raise_proxy_error)
+        result = validate_channel_config("telegram")
 
     assert result["status"] == "configured"
     assert result["can_enable"] is True
     assert proxy not in str(result)
     assert any(check["id"] == "proxy_connection" for check in result["checks"])
 
-
-def test_validate_telegram_uses_saved_proxy_without_exposing_it(
-    tmp_path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    token = "123456:abcdefghijklmnopqrstuvwxyz"
-    proxy = "socks5://proxy-user:proxy-pass@127.0.0.1:1080"
-    config_path = tmp_path / "config.json"
-    save_config(
-        Config.model_validate(
-            {"network": {"proxy": proxy}, "channels": {"telegram": {"token": token, "useProxy": True}}}
-        ),
-        config_path,
-    )
-    monkeypatch.setattr("nanobot.config.loader._current_config_path", config_path)
-    captured: dict[str, str | None] = {}
-
-    def fake_get_me(token_value: str, proxy_value: str | None) -> dict:
-        captured.update(token=token_value, proxy=proxy_value)
-        return {"ok": True, "result": {"id": 42, "username": "working_bot"}}
-
-    monkeypatch.setattr(telegram_validation, "_get_me", fake_get_me)
-
-    result = validate_channel_config("telegram")
-
-    assert result["status"] == "connected"
-    assert captured == {"token": token, "proxy": proxy}
-    assert proxy not in str(result)
-
-
-def test_validate_telegram_resolves_saved_secret_env_refs_without_exposing_them(
-    tmp_path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    token = "123456:abcdefghijklmnopqrstuvwxyz"
-    token_ref = "${TELEGRAM_TOKEN_TEST}"
-    proxy_ref = "${TELEGRAM_PROXY_TEST}"
-    proxy = "http://proxy-user:proxy-pass@127.0.0.1:7890"
-    monkeypatch.setenv("TELEGRAM_TOKEN_TEST", token)
-    monkeypatch.setenv("TELEGRAM_PROXY_TEST", proxy)
-    config_path = tmp_path / "config.json"
-    save_config(
-        Config.model_validate(
-            {"network": {"proxy": proxy_ref}, "channels": {"telegram": {"token": token_ref, "useProxy": True}}}
-        ),
-        config_path,
-    )
-    monkeypatch.setattr("nanobot.config.loader._current_config_path", config_path)
-    captured: dict[str, str | None] = {}
-
-    def fake_get_me(token_value: str, proxy_value: str | None) -> dict:
-        captured.update(token=token_value, proxy=proxy_value)
-        return {"ok": True, "result": {"id": 42, "username": "working_bot"}}
-
-    monkeypatch.setattr(telegram_validation, "_get_me", fake_get_me)
-
-    result = validate_channel_config("telegram")
-
-    assert result["status"] == "connected"
-    assert captured == {"token": token, "proxy": proxy}
-    assert token_ref not in str(result)
-    assert token not in str(result)
-    assert proxy_ref not in str(result)
-    assert proxy not in str(result)
-
-
-def test_validate_telegram_rejects_unset_proxy_env_ref_without_connecting(
-    tmp_path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    token = "123456:abcdefghijklmnopqrstuvwxyz"
+    # Unset proxy env ref fails without connecting directly.
+    unset_dir = tmp_path / "unset_proxy_ref"
+    unset_dir.mkdir()
     proxy_ref = "${TELEGRAM_MISSING_PROXY_TEST}"
-    monkeypatch.delenv("TELEGRAM_MISSING_PROXY_TEST", raising=False)
-    config_path = tmp_path / "config.json"
+    unset_config = unset_dir / "config.json"
     save_config(
         Config.model_validate(
-            {"network": {"proxy": proxy_ref}, "channels": {"telegram": {"token": token, "useProxy": True}}}
+            {
+                "network": {"proxy": proxy_ref},
+                "channels": {"telegram": {"token": token, "useProxy": True}},
+            }
         ),
-        config_path,
+        unset_config,
     )
-    monkeypatch.setattr("nanobot.config.loader._current_config_path", config_path)
 
     def fail_get_me(*_args) -> dict:
-        pytest.fail("an unresolved proxy reference must not fall back to direct access")
+        pytest.fail("unresolved or invalid proxy must not call getMe")
 
-    monkeypatch.setattr(telegram_validation, "_get_me", fail_get_me)
-
-    result = validate_channel_config("telegram")
+    with monkeypatch.context() as mp:
+        mp.delenv("TELEGRAM_MISSING_PROXY_TEST", raising=False)
+        mp.setattr("nanobot.config.loader._current_config_path", unset_config)
+        mp.setattr(telegram_validation, "_get_me", fail_get_me)
+        result = validate_channel_config("telegram")
 
     assert result["status"] == "invalid"
     assert result["can_enable"] is False
     assert proxy_ref not in str(result)
     assert any(check["id"] == "network_proxy" for check in result["checks"])
 
+    # Invalid proxy values resolved from env fail before trying the token.
+    for idx, bad_proxy in enumerate(["http://[", "http://localhost:not-a-port"]):
+        bad_dir = tmp_path / f"invalid_proxy_{idx}"
+        bad_dir.mkdir()
+        bad_config = bad_dir / "config.json"
+        save_config(
+            Config.model_validate({"network": {"proxy": "${NETWORK_PROXY_TEST}"}}),
+            bad_config,
+        )
+        with monkeypatch.context() as mp:
+            mp.setenv("NETWORK_PROXY_TEST", bad_proxy)
+            mp.setattr("nanobot.config.loader._current_config_path", bad_config)
+            mp.setattr(telegram_validation, "_get_me", fail_get_me)
+            result = validate_channel_config(
+                "telegram",
+                {
+                    "channels.telegram.token": token,
+                    "channels.telegram.useProxy": True,
+                },
+            )
 
-def test_validate_telegram_uses_shared_proxy_when_opt_in_is_submitted_with_new_token(
-    tmp_path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    token = "123456:abcdefghijklmnopqrstuvwxyz"
-    proxy = "http://127.0.0.1:7890"
-    config_path = tmp_path / "config.json"
-    save_config(Config.model_validate({"network": {"proxy": proxy}}), config_path)
-    monkeypatch.setattr("nanobot.config.loader._current_config_path", config_path)
-    captured: dict[str, str | None] = {}
-
-    def fake_get_me(token_value: str, proxy_value: str | None) -> dict:
-        captured.update(token=token_value, proxy=proxy_value)
-        return {"ok": True, "result": {"id": 42, "username": "new_bot"}}
-
-    monkeypatch.setattr(telegram_validation, "_get_me", fake_get_me)
-
-    result = validate_channel_config(
-        "telegram",
-        {
-            "channels.telegram.token": token,
-            "channels.telegram.useProxy": True,
-        },
-    )
-
-    assert result["status"] == "connected"
-    assert captured == {"token": token, "proxy": proxy}
-
-
-@pytest.mark.parametrize("proxy", ["http://[", "http://localhost:not-a-port"])
-def test_validate_telegram_rejects_invalid_proxy_without_trying_token(
-    tmp_path,
-    monkeypatch: pytest.MonkeyPatch,
-    proxy: str,
-) -> None:
-    token = "123456:abcdefghijklmnopqrstuvwxyz"
-    config_path = tmp_path / "config.json"
-    monkeypatch.setenv("NETWORK_PROXY_TEST", proxy)
-    save_config(
-        Config.model_validate({"network": {"proxy": "${NETWORK_PROXY_TEST}"}}), config_path,
-    )
-    monkeypatch.setattr("nanobot.config.loader._current_config_path", config_path)
-
-    def fail_get_me(*_args) -> dict:
-        pytest.fail("invalid proxy must stop before getMe")
-
-    monkeypatch.setattr(telegram_validation, "_get_me", fail_get_me)
-
-    result = validate_channel_config(
-        "telegram",
-        {
-            "channels.telegram.token": token,
-            "channels.telegram.useProxy": True,
-        },
-    )
-
-    assert result["status"] == "invalid"
-    assert result["can_enable"] is False
-    assert proxy not in str(result)
-    assert any(check["id"] == "network_proxy" for check in result["checks"])
+        assert result["status"] == "invalid", bad_proxy
+        assert result["can_enable"] is False, bad_proxy
+        assert bad_proxy not in str(result)
+        assert any(check["id"] == "network_proxy" for check in result["checks"])

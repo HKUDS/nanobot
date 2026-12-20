@@ -41,6 +41,8 @@ from nanobot.utils.helpers import sanitize_surrogates_deep
 
 if TYPE_CHECKING:
     from nanobot.llm_usage.models import LLMCallRecord
+    from nanobot.providers.codex_persistent import TurnClock
+    from nanobot.utils.llm_runtime import LLMRuntime
 
 STREAM_IDLE_TIMEOUT_ENV = "NANOBOT_STREAM_IDLE_TIMEOUT_S"
 DEFAULT_STREAM_IDLE_TIMEOUT_S = 90.0
@@ -52,6 +54,19 @@ RetryEventCallback = Callable[[str], Awaitable[None]]
 LLMCallObserver = Callable[["LLMCallRecord"], None]
 ProviderCompactionScope = Literal["prior_context", "current_request"]
 RetryStatusCallback = Callable[[RetryStatusEvent], Awaitable[None]]
+
+
+@dataclass
+class RetryBudget:
+    """Additional requests available across retries, failover and follow-ups."""
+
+    remaining: int
+
+    def take(self) -> bool:
+        if self.remaining <= 0:
+            return False
+        self.remaining -= 1
+        return True
 
 
 def resolve_stream_idle_timeout_s(
@@ -267,6 +282,14 @@ class ProviderConversationState:
 
 
 @dataclass(frozen=True)
+class CompactedRequest:
+    """A replacement prompt and any checkpoint to accept with it."""
+
+    messages: list[dict[str, Any]]
+    commit: Callable[[], Awaitable[None]] | None = None
+
+
+@dataclass(frozen=True)
 class ProviderCallContext:
     """Optional provider-owned continuation data for one model request.
 
@@ -285,6 +308,9 @@ class ProviderCallContext:
     response_preset: str | None = None
     response_is_fallback: bool = False
     model_options: ModelOptions = ModelOptions()
+    prepare_fallback: Callable[[LLMRuntime, list[dict[str, Any]]], Awaitable[CompactedRequest | None]] | None = field(
+        default=None, repr=False, compare=False,
+    )
     # A pre-request compactor must fit this budget before sending the pending input.
     compaction_input_budget: int | None = None
     # Owned by one retry chain, shared only by its provider attempts.
@@ -292,6 +318,10 @@ class ProviderCallContext:
     on_native_compaction: Callable[[ProviderConversationState], Awaitable[None]] | None = field(
         default=None, repr=False, compare=False,
     )
+
+    # Optional compaction can defer generation only while the caller can retry it.
+    retry_available: bool = field(default=False, repr=False, compare=False)
+    turn_clock: TurnClock | None = field(default=None, repr=False, compare=False)
 
     @property
     def accepted_compaction(self) -> NativeCompaction | None:
@@ -376,12 +406,13 @@ class LLMResponse:
         return self.finish_reason in ("tool_calls", "function_call", "stop")
 
 
-_SYNTHETIC_USER_CONTENT = "(conversation continued)"
+SYNTHETIC_USER_CONTENT = "(conversation continued)"
 
 
 class LLMProvider(ABC):
     """Base class for LLM providers."""
 
+    _chat_accepts_provider_context = False
     _CHAT_RETRY_DELAYS = (1, 2, 4)
     _PERSISTENT_MAX_DELAY = 60
     _PERSISTENT_IDENTICAL_ERROR_LIMIT = 10
@@ -416,14 +447,6 @@ class LLMProvider(ABC):
         "billing_not_active",
         "payment_required",
     })
-    _RETRYABLE_429_ERROR_TOKENS = frozenset({
-        "rate_limit_exceeded",
-        "rate_limit_error",
-        "too_many_requests",
-        "request_limit_exceeded",
-        "requests_limit_exceeded",
-        "overloaded_error",
-    })
     _NON_RETRYABLE_429_TEXT_MARKERS = (
         "insufficient_quota",
         "insufficient quota",
@@ -441,17 +464,6 @@ class LLMProvider(ABC):
         "out of credits",
         "out of quota",
         "exceeded your current quota",
-    )
-    _RETRYABLE_429_TEXT_MARKERS = (
-        "rate limit",
-        "rate_limit",
-        "too many requests",
-        "retry after",
-        "try again in",
-        "temporarily unavailable",
-        "overloaded",
-        "concurrency limit",
-        "速率限制",
     )
 
     _SENTINEL = object()
@@ -837,7 +849,7 @@ class LLMProvider(ABC):
         if response.error_status_code is not None:
             status = int(response.error_status_code)
             if status == 429:
-                return cls._is_retryable_429_response(response)
+                return not cls.is_arrearage_response(response)
             if status in cls._RETRYABLE_STATUS_CODES or status >= 500:
                 return True
 
@@ -904,27 +916,56 @@ class LLMProvider(ABC):
 
         return cls._normalize_error_token(type_value), cls._normalize_error_token(code_value)
 
+    @staticmethod
+    def _sdk_error_payload(error: Exception) -> Any:
+        response = getattr(error, "response", None)
+        payload = getattr(error, "body", None) or getattr(error, "doc", None) or getattr(response, "text", None)
+        if payload is None and callable(read_json := getattr(response, "json", None)):
+            try:
+                return read_json()
+            except Exception:
+                return None
+        return payload
+
     @classmethod
-    def _is_retryable_429_response(cls, response: LLMResponse) -> bool:
-        type_token = cls._normalize_error_token(response.error_type)
-        code_token = cls._normalize_error_token(response.error_code)
-        semantic_tokens = {
-            token for token in (type_token, code_token)
-            if token is not None
-        }
-        if any(token in cls._NON_RETRYABLE_429_ERROR_TOKENS for token in semantic_tokens):
-            return False
+    def _sdk_error_response(
+        cls, error: Exception, message: str, payload: Any, *, header_delay_only: bool = False,
+    ) -> LLMResponse:
+        """Translate HTTP SDK error metadata without changing the adapter's user-facing message."""
+        response = getattr(error, "response", None)
+        headers = getattr(response, "headers", None)
+        status = getattr(error, "status_code", None)
+        if status is None:
+            status = getattr(response, "status_code", None)
+        raw_retry = headers.get("x-should-retry") if headers is not None else None
+        should_retry = {"true": True, "false": False}.get(raw_retry.strip().lower()) if isinstance(raw_retry, str) else None
+        kind = type(error).__name__.lower()
+        error_type, error_code = cls._extract_error_type_code(payload)
+        header_delay = cls._extract_retry_after_from_headers(headers)
+        delay = header_delay if header_delay is not None else cls._extract_retry_after(message)
+        return LLMResponse(
+            content=message,
+            finish_reason="error",
+            retry_after=delay,
+            error_status_code=int(status) if status is not None else None,
+            error_kind=next((token for token in ("timeout", "connection") if token in kind), None),
+            error_type=error_type,
+            error_code=error_code,
+            error_retry_after_s=header_delay if header_delay_only else delay,
+            error_should_retry=should_retry,
+        )
 
-        content = (response.content or "").lower()
-        if any(marker in content for marker in cls._NON_RETRYABLE_429_TEXT_MARKERS):
-            return False
-
-        if any(token in cls._RETRYABLE_429_ERROR_TOKENS for token in semantic_tokens):
-            return True
-        if any(marker in content for marker in cls._RETRYABLE_429_TEXT_MARKERS):
-            return True
-        # Unknown 429 defaults to WAIT+retry.
-        return True
+    @classmethod
+    def retryable_http_status(
+        cls, status: int, error_type: str | None, error_code: str | None, content: str | None,
+    ) -> bool:
+        """Classify an explicit upstream status; unknown 429s retry unless billing blocks them."""
+        if status == 429:
+            return not cls.is_arrearage_response(LLMResponse(
+                content=content, finish_reason="error", error_status_code=status,
+                error_type=error_type, error_code=error_code,
+            ))
+        return status in cls._RETRYABLE_STATUS_CODES or status >= 500
 
     @staticmethod
     def _content_as_blocks(content: Any) -> list[dict[str, Any]]:
@@ -973,7 +1014,7 @@ class LLMProvider(ABC):
                 prev_content = prev.get("content") or ""
                 curr_content = msg.get("content") or ""
                 if isinstance(prev_content, str) and isinstance(curr_content, str):
-                    prev["content"] = (prev_content + "\n\n" + curr_content).strip()
+                    prev["content"] = "\n\n".join(filter(None, (prev_content, curr_content)))
                 elif role == "user":
                     combined = dict(msg)
                     combined["content"] = [
@@ -1010,7 +1051,7 @@ class LLMProvider(ABC):
         for i, msg in enumerate(merged):
             if msg.get("role") != "system":
                 if msg.get("role") == "assistant" and not msg.get("tool_calls"):
-                    merged.insert(i, {"role": "user", "content": _SYNTHETIC_USER_CONTENT})
+                    merged.insert(i, {"role": "user", "content": SYNTHETIC_USER_CONTENT})
                 break
 
         return merged
@@ -1046,43 +1087,6 @@ class LLMProvider(ABC):
             content="This model preset does not support image input. Select an image-capable preset in model settings.",
             finish_reason="error", error_kind="unsupported_image", error_code="unsupported_image",
             error_should_retry=False,
-        )
-
-    async def _safe_chat(self, **kwargs: Any) -> LLMResponse:
-        started_at_ms = time.time_ns() // 1_000_000
-        started_at_ns = time.monotonic_ns()
-        try:
-            provider_context = kwargs.pop("provider_context", None)
-            if isinstance(provider_context, ProviderCallContext):
-                response = await self.chat_with_context(
-                    provider_context=provider_context,
-                    **kwargs,
-                )
-            else:
-                response = await self.chat(**kwargs)
-        except asyncio.CancelledError:
-            self._observe_llm_call(
-                LLMResponse(
-                    content=None,
-                    finish_reason="cancelled",
-                    error_kind="cancelled",
-                ),
-                kwargs,
-                started_at_ms=started_at_ms,
-                started_at_ns=started_at_ns,
-                stream=False,
-            )
-            raise
-        except ProviderStateCommitError:
-            raise
-        except Exception as exc:
-            response = self._error_response_from_exception(exc)
-        return await self._observe_llm_call_async(
-            response,
-            kwargs,
-            started_at_ms=started_at_ms,
-            started_at_ns=started_at_ns,
-            stream=False,
         )
 
     async def chat_stream(
@@ -1134,7 +1138,8 @@ class LLMProvider(ABC):
         **kwargs: Any,
     ) -> LLMResponse:
         """Opt-in continuation hook; ordinary providers delegate to ``chat``."""
-        _ = provider_context
+        if self._chat_accepts_provider_context:
+            kwargs["provider_context"] = provider_context
         return await self.chat(**kwargs)
 
     async def chat_stream_with_context(
@@ -1144,45 +1149,29 @@ class LLMProvider(ABC):
         **kwargs: Any,
     ) -> LLMResponse:
         """Streaming continuation hook with a context-free default."""
-        _ = provider_context
+        if self._chat_accepts_provider_context:
+            kwargs["provider_context"] = provider_context
         return await self.chat_stream(**kwargs)
 
-    async def _safe_chat_stream(self, **kwargs: Any) -> LLMResponse:
+    async def _observed_chat_attempt(self, kwargs: dict[str, Any], *, stream: bool) -> LLMResponse:
         started_at_ms = time.time_ns() // 1_000_000
         started_at_ns = time.monotonic_ns()
         first_output_at_ns: int | None = None
 
-        def _mark_output(delta: str) -> None:
-            nonlocal first_output_at_ns
-            if delta and first_output_at_ns is None:
-                first_output_at_ns = time.monotonic_ns()
+        def timed(callback: Callable[[str], Awaitable[None]]) -> Callable[[str], Awaitable[None]]:
+            async def record(delta: str) -> None:
+                nonlocal first_output_at_ns
+                if delta and first_output_at_ns is None:
+                    first_output_at_ns = time.monotonic_ns()
+                await callback(delta)
 
-        if self._llm_call_observer is not None:
-            content_callback = kwargs.get("on_content_delta")
-            if callable(content_callback):
-                typed_content_callback = cast(
-                    Callable[[str], Awaitable[None]],
-                    content_callback,
-                )
+            return record
 
-                async def _timed_content_delta(delta: str) -> None:
-                    _mark_output(delta)
-                    await typed_content_callback(delta)
-
-                kwargs["on_content_delta"] = _timed_content_delta
-
-            thinking_callback = kwargs.get("on_thinking_delta")
-            if callable(thinking_callback):
-                typed_thinking_callback = cast(
-                    Callable[[str], Awaitable[None]],
-                    thinking_callback,
-                )
-
-                async def _timed_thinking_delta(delta: str) -> None:
-                    _mark_output(delta)
-                    await typed_thinking_callback(delta)
-
-                kwargs["on_thinking_delta"] = _timed_thinking_delta
+        if stream and self._llm_call_observer is not None:
+            for key in ("on_content_delta", "on_thinking_delta"):
+                callback = kwargs.get(key)
+                if callable(callback):
+                    kwargs[key] = timed(cast(Callable[[str], Awaitable[None]], callback))
 
         def _attach_stream_timing(response: LLMResponse) -> LLMResponse:
             if first_output_at_ns is None:
@@ -1200,12 +1189,11 @@ class LLMProvider(ABC):
         try:
             provider_context = kwargs.pop("provider_context", None)
             if isinstance(provider_context, ProviderCallContext):
-                response = await self.chat_stream_with_context(
-                    provider_context=provider_context,
-                    **kwargs,
-                )
+                call_with_context = self.chat_stream_with_context if stream else self.chat_with_context
+                response = await call_with_context(provider_context=provider_context, **kwargs)
             else:
-                response = await self.chat_stream(**kwargs)
+                call = self.chat_stream if stream else self.chat
+                response = await call(**kwargs)
         except asyncio.CancelledError:
             self._observe_llm_call(
                 LLMResponse(
@@ -1216,7 +1204,7 @@ class LLMProvider(ABC):
                 kwargs,
                 started_at_ms=started_at_ms,
                 started_at_ns=started_at_ns,
-                stream=True,
+                stream=stream,
             )
             raise
         except ProviderStateCommitError:
@@ -1228,7 +1216,7 @@ class LLMProvider(ABC):
             kwargs,
             started_at_ms=started_at_ms,
             started_at_ns=started_at_ns,
-            stream=True,
+            stream=stream,
         )
 
     async def chat_stream_with_retry(
@@ -1244,7 +1232,7 @@ class LLMProvider(ABC):
         on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
         on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
         on_stream_recover: Callable[[], Awaitable[None]] | None = None,
-        retry_mode: str = "standard",
+        retry_mode: str | RetryBudget = "standard",
         on_retry_wait: RetryEventCallback | None = None,
         provider_context: ProviderCallContext | None = None,
         on_retry_exhausted: RetryEventCallback | None = None,
@@ -1378,7 +1366,7 @@ class LLMProvider(ABC):
         kw: dict[str, Any],
         *,
         stream: bool,
-        retry_mode: str,
+        retry_mode: str | RetryBudget,
         on_retry_wait: RetryEventCallback | None,
         on_retry_exhausted: RetryEventCallback | None,
         on_retry_status: RetryStatusCallback | None,
@@ -1389,7 +1377,6 @@ class LLMProvider(ABC):
             kw = {**kw, "messages": replace_replayed_images(kw["messages"])}
         if error := self._image_input_error(kw["messages"], kw.get("provider_context")):
             return error
-        call = self._safe_chat_stream if stream else self._safe_chat
 
         async def attributed_call(**kwargs: Any) -> LLMResponse:
             context = kwargs.get("provider_context")
@@ -1398,7 +1385,7 @@ class LLMProvider(ABC):
                 or context.response_preset is None
                 or not context.events.accepts(ResponseSourceEvent)
             ):
-                return await call(**kwargs)
+                return await self._observed_chat_attempt(kwargs, stream=stream)
             source = (
                 ResponseSource(
                     provider=self.provider_name,
@@ -1422,7 +1409,7 @@ class LLMProvider(ABC):
 
             if delta_callback is not None:
                 kwargs["on_content_delta"] = attributed_delta
-            response = await call(**kwargs)
+            response = await self._observed_chat_attempt(kwargs, stream=stream)
             await context.events.emit(ResponseSourceEvent(
                 source if response.finish_reason != "error" and response.content else None,
                 content=response.content if response.finish_reason != "error" else None,
@@ -1597,6 +1584,14 @@ class LLMProvider(ABC):
             return "rate_limit"
         if response.error_status_code is not None and response.error_status_code >= 500:
             return "server"
+        overflow_codes = ("context_window_exceeded", "context_length_exceeded")
+        tokens = (response.error_kind, response.error_code, response.error_type)
+        if any(cls._normalize_error_token(token) in overflow_codes for token in tokens):
+            return "context_window_exceeded"
+        if response.finish_reason == "error" and response.error_status_code in (None, 400, 422):
+            detail = (response.content or "").lower()
+            if any(marker in detail for marker in (*overflow_codes, "maximum context length", "prompt is too long")):
+                return "context_window_exceeded"
         return "unknown"
 
     async def _run_with_retry(
@@ -1604,23 +1599,29 @@ class LLMProvider(ABC):
         call: Callable[..., Awaitable[LLMResponse]],
         kw: dict[str, Any],
         *,
-        retry_mode: str,
+        retry_mode: str | RetryBudget,
         on_retry_wait: RetryEventCallback | None,
         on_retry_exhausted: RetryEventCallback | None,
         on_retry_status: RetryStatusCallback | None,
         should_retry_guard: Callable[[], bool] | None = None,
         on_stream_recover: Callable[[], Awaitable[None]] | None = None,
     ) -> LLMResponse:
-        response = await call(**kw)
-        if response.finish_reason != "error":
-            return response
-
         attempt = 1
         delays = self._CHAT_RETRY_DELAYS
+        if isinstance(retry_mode, RetryBudget):
+            delays = delays[:retry_mode.remaining]
         persistent = retry_mode == "persistent"
         max_attempts = None if persistent else len(delays) + 1
         last_error_key: str | None = None
         identical_error_count = 0
+
+        def _has_retry_budget(repeats: int) -> bool:
+            if max_attempts is None:
+                return repeats < self._PERSISTENT_IDENTICAL_ERROR_LIMIT
+            return attempt < max_attempts and (
+                not isinstance(retry_mode, RetryBudget) or retry_mode.remaining > 0
+            )
+
         async def _finish_retry_status(
             state: Literal["recovered", "cleared", "exhausted"],
             result: LLMResponse,
@@ -1633,7 +1634,18 @@ class LLMProvider(ABC):
                     error_kind=self.public_error_kind(result),
                 ))
 
+        context = kw.get("provider_context")
         while True:
+            if isinstance(context, ProviderCallContext) and context.conversation_state is not None:
+                kw["provider_context"] = replace(
+                    context, retry_available=_has_retry_budget(identical_error_count + 1),
+                )
+            response = await call(**kw)
+            if response.finish_reason != "error":
+                if attempt > 1:
+                    await _finish_retry_status("recovered", response)
+                return response
+
             if should_retry_guard is not None and not should_retry_guard():
                 is_timeout = (response.error_kind or "").lower() == "timeout"
                 if is_timeout:
@@ -1669,11 +1681,10 @@ class LLMProvider(ABC):
                 await _finish_retry_status("cleared", response)
                 return response
 
-            if (
-                persistent and identical_error_count >= self._PERSISTENT_IDENTICAL_ERROR_LIMIT
-                or not persistent and attempt > len(delays)
-            ):
+            if not _has_retry_budget(identical_error_count):
                 break
+            if isinstance(retry_mode, RetryBudget):
+                retry_mode.take()
 
             retry_after = self._extract_retry_after_from_response(response)
             base_delay = delays[min(attempt - 1, len(delays) - 1)]
@@ -1700,10 +1711,6 @@ class LLMProvider(ABC):
                 on_retry_status=on_retry_status,
             )
             attempt += 1
-            response = await call(**kw)
-            if response.finish_reason != "error":
-                await _finish_retry_status("recovered", response)
-                return response
 
         if persistent:
             logger.warning(

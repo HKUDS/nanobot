@@ -7,11 +7,18 @@ import loadConfig from "tailwindcss/loadConfig";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  CHANNEL_METADATA,
+  channelMetadataOwner,
+  channelPlatformLabel as metadataPlatformLabel,
+} from "@/channel-plugins/metadata";
+import {
+  channelPlatformLabel,
   channelUiContribution,
   channelUiOwner,
   channelUiPresentation,
   registeredChannelUiContributions,
 } from "@/channel-plugins/registry";
+import i18n from "@/i18n";
 
 describe("channel UI contributions", () => {
   it("selects channel-owned UI only through the backend manifest entry", () => {
@@ -35,6 +42,27 @@ describe("channel UI contributions", () => {
     expect(channelUiPresentation("wechat")?.displayName).toBe("WeChat");
     expect(channelUiOwner("lark")).toBe("feishu");
     expect(channelUiOwner("wechat")).toBe("weixin");
+  });
+
+  it("keeps lightweight channel metadata in exact sync with eager plugin contributions", () => {
+    const expectedEntries: Record<string, { owner: string; displayName: string }> = {};
+    for (const { channel, contribution } of registeredChannelUiContributions()) {
+      expectedEntries[channel] = {
+        owner: channel,
+        displayName: contribution.presentation.displayName,
+      };
+      for (const [alias, aliasPresentation] of Object.entries(contribution.aliases ?? {})) {
+        expectedEntries[alias] = {
+          owner: channel,
+          displayName: aliasPresentation.displayName ?? contribution.presentation.displayName,
+        };
+      }
+    }
+    expect(CHANNEL_METADATA).toEqual(expectedEntries);
+    for (const platform of Object.keys(expectedEntries)) {
+      expect(channelMetadataOwner(platform)).toBe(channelUiOwner(platform));
+      expect(metadataPlatformLabel(i18n.t, platform)).toBe(channelPlatformLabel(i18n.t, platform));
+    }
   });
 
   it("includes channel-owned UI in Tailwind's production scan", async () => {

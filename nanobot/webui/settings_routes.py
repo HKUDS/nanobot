@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import asyncio
-import html
+import contextvars
 import re
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from functools import partial
 from typing import Any, cast
@@ -11,12 +11,14 @@ from typing import Any, cast
 from websockets.http11 import Request as WsRequest
 from websockets.http11 import Response
 
-from nanobot.agent.tools.mcp_oauth import MCP_OAUTH_CALLBACK_PATH
+from nanobot.agent.tools.mcp_metadata import MCPRuntimeSnapshot
+from nanobot.agent.tools.mcp_oauth_contract import MCP_OAUTH_CALLBACK_PATH
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.registry import load_channel_plugin
 from nanobot.channels.validation import validate_channel_config
 from nanobot.pairing import approve_code, deny_code, list_pending
 from nanobot.pairing.events import PairingChanged
+from nanobot.utils.oauth_page import oauth_result_page
 from nanobot.webui import settings_capabilities as capability_domain
 from nanobot.webui import settings_contracts as contracts
 from nanobot.webui import settings_models as model_domain
@@ -24,6 +26,7 @@ from nanobot.webui import settings_system as system_domain
 from nanobot.webui.cli_apps_api import cli_apps_action, cli_apps_payload
 from nanobot.webui.http_utils import (
     case_insensitive_header,
+    combined_list_header,
     etag_matches,
     http_json_response,
 )
@@ -50,6 +53,7 @@ from nanobot.webui.settings_api import (
     logout_oauth_provider,
     migrate_model_configurations,
     model_api_resolution_payload,
+    provider_connection_test_payload,
     provider_models_payload,
     settings_payload,
     settings_usage_payload,
@@ -63,13 +67,14 @@ from nanobot.webui.settings_api import (
     update_transcription_settings,
     update_web_search_settings,
 )
+from nanobot.webui.settings_apply import SettingsApplyState, restart_section
 from nanobot.webui.settings_contracts import (
     HttpQuery,
     MutationParams,
     SettingsRequest,
     SettingsRouteResult,
 )
-from nanobot.webui.settings_runtime import runtime_config_payload
+from nanobot.webui.settings_probe import probe_model_reply
 from nanobot.webui.settings_services import WebUISettingsServices
 from nanobot.webui.version_check import check_for_update
 
@@ -111,6 +116,8 @@ _SETTINGS_ROUTES = {
     "/api/settings/model-call-order/update": _SettingsRoute("models", "call-order-update", "settings.model_call_order.update"),
     "/api/settings/provider/update": _SettingsRoute("models", "provider-update", "settings.provider.update"),
     "/api/settings/provider/create": _SettingsRoute("models", "provider-create", "settings.provider.create"),
+    "/api/settings/provider/test": _SettingsRoute("models", "provider-test", "settings.provider.test"),
+    "/api/settings/model/probe": _SettingsRoute("probe", "model-probe", "settings.model.probe"),
     "/api/settings/provider-models": _SettingsRoute("models", "provider-models"),
     "/api/settings/model-api": _SettingsRoute("models", "model-api"),
     "/api/settings/provider/oauth-login": _SettingsRoute("models", "oauth-login", "settings.provider.oauth_login"),
@@ -150,16 +157,24 @@ _SETTINGS_ROUTES = {
     "/api/settings/mcp-presets/remove": _SettingsRoute("system", "mcp-remove", "settings.mcp.remove"),
     "/api/settings/mcp-presets/test": _SettingsRoute("system", "mcp-test", "settings.mcp.test"),
     "/api/settings/mcp-presets/reconnect": _SettingsRoute("system", "mcp-reconnect", "settings.mcp.reconnect"),
+    "/api/settings/mcp-presets/sign-out": _SettingsRoute("system", "mcp-sign_out", "settings.mcp.sign_out"),
     "/api/settings/mcp-presets/proxy": _SettingsRoute("system", "mcp-proxy", "settings.mcp.proxy"),
     "/api/settings/mcp-presets/custom": _SettingsRoute("system", "mcp-custom", "settings.mcp.custom"),
     "/api/settings/mcp-presets/import": _SettingsRoute("system", "mcp-import", "settings.mcp.import"),
-    "/api/settings/mcp-presets/import-cursor": _SettingsRoute("system", "mcp-import-cursor", "settings.mcp.import_cursor"),
     "/api/settings/mcp-presets/tools": _SettingsRoute("system", "mcp-tools", "settings.mcp.tools"),
     "/api/settings/mcp-oauth/start": _SettingsRoute("oauth", "start", "settings.mcp.oauth_start"),
     "/api/settings/mcp-oauth/complete": _SettingsRoute("oauth", "complete", "settings.mcp.oauth_complete"),
     "/api/settings/mcp-oauth/cancel": _SettingsRoute("oauth", "cancel", "settings.mcp.oauth_cancel"),
 }
-_SETTINGS_WS_ROUTES = {route.mutation: route for route in _SETTINGS_ROUTES.values() if route.mutation}
+_SETTINGS_READ_ROUTES = {
+    path: route for path, route in _SETTINGS_ROUTES.items() if route.mutation is None
+}
+_SETTINGS_MUTATION_PATHS = frozenset(
+    path for path, route in _SETTINGS_ROUTES.items() if route.mutation is not None
+)
+_SETTINGS_WS_ROUTES = {
+    route.mutation: route for route in _SETTINGS_ROUTES.values() if route.mutation is not None
+}
 _CHANNEL_CONNECT_WS = {f"settings.channel.connect.{action}": action for action in _CHANNEL_CONNECT_ACTIONS}
 _CHANNEL_NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _LOCAL_BROWSER_ACTIONS = frozenset({
@@ -167,6 +182,12 @@ _LOCAL_BROWSER_ACTIONS = frozenset({
     "update-channel", "version-check", "update-plan-create", "update-plan-read",
     "update-job-prepare", "update-job-settle", "update-job-execute", "update-job-retry",
 })
+
+
+_CURRENT_ACCEPT_ENCODING: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "_CURRENT_ACCEPT_ENCODING",
+    default=None,
+)
 
 
 class WebUISettingsRouter:
@@ -186,8 +207,9 @@ class WebUISettingsRouter:
         runtime_capabilities: dict[str, Any],
         channel_feature_action: Callable[..., Any] | None = None,
         channel_runtime_status: Callable[[], dict[str, Any]] | None = None,
-        mcp_runtime_status: Callable[[], Mapping[str, str]] | None = None,
+        mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None = None,
         mcp_reload: Callable[[], Awaitable[dict[str, Any]]] | None = None,
+        mcp_apply_proxy: Callable[[str, str], None] | None = None,
         image_generation_reload: Callable[[], Awaitable[dict[str, Any]]] | None = None,
         mcp_oauth_redirect_uri: Callable[[Any], str] | None = None,
     ) -> None:
@@ -202,19 +224,15 @@ class WebUISettingsRouter:
         self._runtime_capabilities = runtime_capabilities
         self._channel_feature_action = channel_feature_action
         self._channel_runtime_status = channel_runtime_status
-        self._mcp_runtime_status = mcp_runtime_status
+        self._mcp_runtime_snapshot = mcp_runtime_snapshot
         self._mcp_reload = mcp_reload
+        self._mcp_apply_proxy = mcp_apply_proxy
         self._image_generation_reload = image_generation_reload
         self._mcp_oauth_redirect_uri = mcp_oauth_redirect_uri
         self._mcp_oauth = McpOAuthManager(bus.admission)
-        self._restart_sections: set[str] = set()
-        self._restart_baselines: dict[str, dict[str, Any]] = {}
-        self._restart_changes: dict[str, str] = {}
+        self._apply_state = settings.apply_state or SettingsApplyState()
         self._models = model_domain.ModelSettingsHandler(settings, logger, bus.admission)
-        self._capabilities = capability_domain.CapabilitySettingsHandler(
-            settings,
-            logger,
-        )
+        self._capabilities = capability_domain.CapabilitySettingsHandler(settings)
         self._system = system_domain.SystemSettingsHandler(settings, logger, bus.admission)
         self._model_ops = self._model_operations()
         self._capability_ops = self._capability_operations()
@@ -236,24 +254,29 @@ class WebUISettingsRouter:
             return self._error_response(405, "WebUI mutations require an authenticated WebSocket")
         if path == MCP_OAUTH_CALLBACK_PATH:
             return self._handle_mcp_oauth_callback(request)
-        if path not in {"/api/settings", "/api/settings/usage", "/api/settings/mcp-oauth/status"} and path not in _SETTINGS_ROUTES:
+        if path not in {"/api/settings", "/api/settings/usage", "/api/settings/mcp-oauth/status"} and path not in _SETTINGS_READ_ROUTES:
             return None
         if not self._authorized(request):
             return self._unauthorized()
         if path == "/api/settings/mcp-oauth/status":
             return await self._handle_mcp_oauth_status(request)
+        accept_encoding = combined_list_header(request.headers, "Accept-Encoding")
         if path == "/api/settings":
-            return await asyncio.to_thread(self._handle_settings)
+            token = _CURRENT_ACCEPT_ENCODING.set(accept_encoding)
+            try:
+                return await asyncio.to_thread(self._handle_settings)
+            finally:
+                _CURRENT_ACCEPT_ENCODING.reset(token)
         if path == "/api/settings/usage":
-            return await asyncio.to_thread(self._handle_settings_usage, request)
+            return await asyncio.to_thread(self._handle_settings_usage, request, accept_encoding)
 
-        route = _SETTINGS_ROUTES[path]
+        route = _SETTINGS_READ_ROUTES[path]
         domain_request = SettingsRequest(
             query=self._parse_query(request.path),
             local_browser=self._local_browser_for(route.action, connection, request.headers),
         )
         result = await self._dispatch_domain(route, domain_request)
-        response = self._render_result(result)
+        response = self._render_result(result, accept_encoding=accept_encoding)
         if route.action.startswith("update-") or route.action == "version-check":
             # A saved review is immutable, but its local validity and permission are not.
             response.headers["Cache-Control"] = "no-store"
@@ -307,54 +330,33 @@ class WebUISettingsRouter:
         domain, action = route.domain, route.action
         if action.startswith("update-") and self._runtime_surface == "native":
             return SettingsRouteResult.failure(409, "Update this installation through Nanobot Desktop.")
-        restart_before = (
-            await asyncio.to_thread(self._restart_values, action)
-            if action in {"runtime-config-update", "image-update", "web-search-update"}
-            else None
-        )
+        if action in {"runtime-config-update", "agent-update", "model-update", "model-delete", "image-update", "provider-update", "web-search-update", "network-update"}:
+            return await self._apply_state.save(
+                self.settings.config.load, partial(self._handle_domain, domain, action, domain_request),
+                self._reload_image_generation_runtime, retry_image=action == "image-update",
+            )
+        return await self._handle_domain(domain, action, domain_request, channel_name, connect_action)
+
+    async def _handle_domain(
+        self, domain: str, action: str, domain_request: SettingsRequest,
+        channel_name: str | None = None, connect_action: str | None = None,
+    ) -> SettingsRouteResult:
         if domain == "models":
             result = await self._models.handle(action, domain_request, self._model_ops)
         elif domain == "capabilities":
             result = await self._capabilities.handle(action, domain_request, self._capability_ops)
+        elif domain == "probe":
+            result = await self._handle_probe(action, domain_request)
         else:
             result = await self._system.handle(
                 action, domain_request, self._system_ops,
                 channel_name=channel_name, connect_action=connect_action,
             )
-        if restart_before is not None and result.error is None and result.payload is not None:
-            restart_after = await asyncio.to_thread(self._restart_values, action)
-            if result.clear_restart_section:
-                self._restart_baselines.pop(action, None)
-                self._restart_changes.pop(action, None)
-            elif result.payload.get("requires_restart") or action in self._restart_changes:
-                baseline = self._restart_baselines.setdefault(action, {})
-                for key, value in restart_before.items():
-                    if restart_after.get(key) != value:
-                        baseline.setdefault(key, value)
-                for key in list(baseline):
-                    if restart_after.get(key) == baseline[key]:
-                        del baseline[key]
-                if not baseline:
-                    self._restart_baselines.pop(action, None)
-                    self._restart_changes.pop(action, None)
-                elif result.restart_section:
-                    self._restart_changes[action] = result.restart_section
-                # Reversible changes are tracked separately from installation and reload failures.
-                result.payload["requires_restart"] = False
         return result
-
-    def _restart_values(self, action: str) -> dict[str, Any]:
-        config = self.settings.config.load()
-        if action == "runtime-config-update":
-            return runtime_config_payload(config)
-        if action == "image-update":
-            return config.tools.image_generation.model_dump(mode="json")
-        return {"use_jina_reader": config.tools.web.fetch.use_jina_reader}
 
     @staticmethod
     def is_mutation_path(path: str) -> bool:
-        route = _SETTINGS_ROUTES.get(path)
-        return (route is not None and route.mutation is not None) or _channel_connect_route(path) is not None
+        return path in _SETTINGS_MUTATION_PATHS or _channel_connect_route(path) is not None
 
     def _authorized(self, request: WsRequest) -> bool:
         return self._check_api_token(request)
@@ -365,15 +367,10 @@ class WebUISettingsRouter:
     def _with_restart_state(
         self,
         payload: dict[str, Any],
-        *,
-        section: str | None = None,
     ) -> dict[str, Any]:
-        if section and payload.get("requires_restart"):
-            self._restart_sections.add(section)
-        sections = sorted(self._restart_sections | set(self._restart_changes.values()))
-        updated = dict(payload)
-        if sections:
-            updated["requires_restart"] = True
+        reasons = self._apply_state.reasons()
+        sections = sorted({restart_section(key) for key in reasons})
+        updated = {**payload, "requires_restart": bool(reasons), "restart_required_reasons": reasons}
         return decorate_settings_payload(
             updated,
             surface=self._runtime_surface,
@@ -381,44 +378,60 @@ class WebUISettingsRouter:
             restart_required_sections=sections,
         )
 
-    def _render_result(self, result: SettingsRouteResult) -> Response:
+    def _respond_json(self, payload: dict[str, Any], *, accept_encoding: str | None = None) -> Response:
+        if accept_encoding is not None and self._json_response is http_json_response:
+            return http_json_response(payload, accept_encoding=accept_encoding)
+        return self._json_response(payload)
+
+    def _render_result(
+        self, result: SettingsRouteResult, *, accept_encoding: str | None = None,
+    ) -> Response:
         if result.error is not None:
             return self._error_response(result.status, result.error)
-        return self._json_response(self._result_payload(result))
+        return self._respond_json(self._result_payload(result), accept_encoding=accept_encoding)
 
     def _result_payload(self, result: SettingsRouteResult) -> dict[str, Any]:
         assert result.payload is not None
         payload = result.payload
-        if result.clear_restart_section:
-            self._restart_sections.discard(result.clear_restart_section)
         if result.decorate_restart:
+            if result.restart_reason:
+                outcome = payload.get(result.restart_payload_key) if result.restart_payload_key else payload
+                if isinstance(outcome, dict):
+                    pending = bool(cast(dict[str, Any], outcome).get("requires_restart"))
+                    # Installed packages remain pending until process restart, even on a repeated install.
+                    if pending or not result.restart_reason.startswith("feature:"):
+                        self._apply_state.component(result.restart_reason, pending=pending)
             if result.restart_payload_key:
                 nested = payload.get(result.restart_payload_key)
                 if isinstance(nested, dict):
                     payload = dict(payload)
-                    payload[result.restart_payload_key] = self._with_restart_state(
-                        cast(dict[str, Any], nested),
-                        section=result.restart_section,
-                    )
+                    payload[result.restart_payload_key] = self._with_restart_state(cast(dict[str, Any], nested))
             else:
-                payload = self._with_restart_state(
-                    payload,
-                    section=result.restart_section,
-                )
+                payload = self._with_restart_state(payload)
         return payload
 
     def _handle_settings(self) -> Response:
-        return self._json_response(
+        return self._respond_json(
             self._with_restart_state(
                 self.settings.read(
                     settings_payload,
                     surface=self._runtime_surface,
                     runtime_capability_overrides=self._runtime_capabilities,
                 )
-            )
+            ),
+            accept_encoding=_CURRENT_ACCEPT_ENCODING.get(),
         )
 
-    def _handle_settings_usage(self, request: WsRequest) -> Response:
+    async def _handle_probe(
+        self, action: str, request: SettingsRequest,
+    ) -> SettingsRouteResult:
+        if action != "model-probe":
+            return SettingsRouteResult.failure(404, "unknown settings probe action")
+        config = await asyncio.to_thread(self.settings.config.load)
+        result = await probe_model_reply(config, dict(request.payload or {}))
+        return SettingsRouteResult.success(result)
+
+    def _handle_settings_usage(self, request: WsRequest, accept_encoding: str) -> Response:
         details = contracts.query_first(self._parse_query(request.path), "details")
         if details not in (None, "true", "false"):
             return self._error_response(400, "details must be true or false")
@@ -434,7 +447,7 @@ class WebUISettingsRouter:
                 )
         return http_json_response(
             payload,
-            accept_encoding=request.headers.get("Accept-Encoding", ""),
+            accept_encoding=accept_encoding,
             extra_headers=headers,
         )
 
@@ -448,12 +461,12 @@ class WebUISettingsRouter:
             update_call_order=update_model_call_order,
             update_provider=update_provider_settings,
             create_provider=create_provider_settings,
+            test_provider=provider_connection_test_payload,
             provider_models=provider_models_payload,
             model_api=model_api_resolution_payload,
             oauth_login=login_oauth_provider,
             oauth_complete=complete_oauth_provider,
             oauth_logout=logout_oauth_provider,
-            apply_image_runtime_change=self._apply_image_generation_runtime_change_result,
         )
 
     def _capability_operations(
@@ -464,7 +477,6 @@ class WebUISettingsRouter:
             update_image=update_image_generation_settings,
             update_transcription=update_transcription_settings,
             update_network=update_network_safety_settings,
-            reload_image=self._reload_image_generation_runtime,
         )
 
     def _pairing_changed(self) -> None:
@@ -485,19 +497,11 @@ class WebUISettingsRouter:
             deny_code=partial(deny_code, on_change=self._pairing_changed),
             mcp_presets_action=mcp_presets_settings_action,
             reload_mcp=self._reload_mcp_runtime,
-            mcp_runtime_status=self._mcp_runtime_status,
+            apply_mcp_proxy=self._mcp_apply_proxy,
+            mcp_runtime_snapshot=self._mcp_runtime_snapshot,
             check_for_update=check_for_update,
             channel_feature_action=self._channel_feature_action,
             channel_runtime_status=self._channel_runtime_status,
-        )
-
-    async def _apply_image_generation_runtime_change_result(
-        self,
-        payload: dict[str, Any],
-    ) -> tuple[dict[str, Any], bool]:
-        return await self._capabilities.apply_image_runtime_change(
-            payload,
-            self._reload_image_generation_runtime,
         )
 
     async def _reload_image_generation_runtime(self) -> dict[str, Any]:
@@ -528,6 +532,12 @@ class WebUISettingsRouter:
             }
 
     async def _reload_mcp_runtime(self) -> dict[str, Any]:
+        # OAuth completion and preset mutations reconcile the same registry.
+        result = await self._request_mcp_reload()
+        self._apply_state.component("mcp", pending=bool(result.get("requires_restart")))
+        return result
+
+    async def _request_mcp_reload(self) -> dict[str, Any]:
         if self._mcp_reload is None:
             return {
                 "ok": False,
@@ -554,22 +564,6 @@ class WebUISettingsRouter:
                 "error": str(exc),
             }
 
-    def _save_channel_config_values(
-        self,
-        name: str,
-        raw_values: dict[str, Any],
-        instance_id: str = "default",
-    ) -> list[str]:
-        return self.settings.config.update(
-            lambda config: system_domain.save_channel_config_values(
-                config,
-                name,
-                raw_values,
-                instance_id,
-                load_channel_plugin=load_channel_plugin,
-            )
-        )
-
     async def _handle_mcp_oauth_start(self, headers: Any, query: MutationParams) -> MutationResult:
         if self._mcp_oauth_redirect_uri is None:
             return MutationResult.failure(500, "MCP OAuth callback is not configured")
@@ -580,7 +574,7 @@ class WebUISettingsRouter:
                 query,
             )
             redirect_uri = self._mcp_oauth_redirect_uri(headers)
-            reset = (_query_first(query, "reset") or "").lower() in {"1", "true", "yes"}
+            reset = contracts.flag_param(query, "reset")
             payload = await self._mcp_oauth.start(
                 name,
                 cfg,
@@ -602,7 +596,7 @@ class WebUISettingsRouter:
         except Exception as exc:
             failure = self._mcp_oauth_failure(exc, action="status")
             return self._error_response(failure.status_code, failure.message)
-        return self._json_response(payload)
+        return self._json_response(self._with_restart_state(payload) if payload.get("hot_reload") else payload)
 
     def _handle_mcp_oauth_complete(self, query: MutationParams) -> MutationResult:
         flow_id = (_query_first(query, "flow_id") or "").strip()
@@ -675,19 +669,7 @@ class WebUISettingsRouter:
         status: int = 200,
     ) -> Response:
         title = "Authorization received" if ok else "Connection failed"
-        safe_title = html.escape(title)
-        safe_message = html.escape(message)
-        close_script = "<script>setTimeout(() => window.close(), 700)</script>" if ok else ""
-        body = (
-            "<!doctype html><html><head><meta charset='utf-8'>"
-            "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-            f"<title>{safe_title}</title><style>"
-            "body{font:16px system-ui;margin:0;min-height:100vh;display:grid;place-items:center;"
-            "background:#f7f7f6;color:#171717}.card{max-width:34rem;margin:2rem;padding:2rem;"
-            "border:1px solid #ddd;border-radius:16px;background:white}h1{font-size:1.35rem}"
-            "p{line-height:1.55;color:#555}</style></head><body><main class='card'>"
-            f"<h1>{safe_title}</h1><p>{safe_message}</p></main>{close_script}</body></html>"
-        ).encode("utf-8")
+        body = oauth_result_page(title, message, close_window=ok).encode("utf-8")
         return _http_response(
             body,
             status=status,

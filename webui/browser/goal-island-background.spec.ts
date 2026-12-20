@@ -27,7 +27,8 @@ async function expectBackgroundToCover(page: Page, owner: Locator) {
   expect(background.color).not.toBe("rgba(0, 0, 0, 0)");
   expect(background.radius).not.toBe("0px");
 
-  const image = await page.screenshot({ clip: { x: ownerBox!.x + 12, y: ownerBox!.y + 10, width: 1, height: 1 } });
+  // Sample the empty left padding, clear of the rounded corners and animated status ring.
+  const image = await page.screenshot({ clip: { x: ownerBox!.x + 5, y: ownerBox!.y + ownerBox!.height / 2, width: 1, height: 1 } });
   const pixel = await page.evaluate(async bytes => {
     const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
     const canvas = document.createElement("canvas");

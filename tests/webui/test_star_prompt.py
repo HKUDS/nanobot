@@ -77,7 +77,7 @@ def test_corruption_and_write_failure_never_grant_display(state_path, monkeypatc
 
 
 async def test_only_successful_webui_turns_record_usage(state_path, tmp_path, monkeypatch):
-    from unittest.mock import AsyncMock, Mock
+    from unittest.mock import AsyncMock
 
     from nanobot.bus.queue import MessageBus
     from nanobot.bus.runtime_events import RuntimeEventContext, TurnCompleted
@@ -86,9 +86,8 @@ async def test_only_successful_webui_turns_record_usage(state_path, tmp_path, mo
     from nanobot.webui.metadata import WEBUI_TURN_METADATA_KEY
 
     bus = MessageBus()
-    coordinator = WebuiTurnCoordinator(bus, SessionManager(tmp_path), Mock())
+    coordinator = WebuiTurnCoordinator(bus, SessionManager(tmp_path))
     monkeypatch.setattr(coordinator, "handle_turn_end", AsyncMock())
-    monkeypatch.setattr(coordinator, "_schedule_title_update_from_event", Mock())
     with coordinator.connected():
         for channel, outcome in [("websocket", "completed"), ("websocket", "failed"),
                                  ("websocket", "cancelled"), ("telegram", "completed")]:

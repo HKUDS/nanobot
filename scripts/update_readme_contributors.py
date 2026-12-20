@@ -17,7 +17,7 @@ README = Path(__file__).resolve().parents[1] / "README.md"
 START = "<!-- contributors:start -->"
 END = "<!-- contributors:end -->"
 PER_PAGE = 100
-MAINTAINERS = {"re-bin", "chengyongru"}
+EXCLUDED_LOGINS = {"re-bin", "chengyongru", "claude", "copilot", "cursoragent", "sisyphus-dev-ai"}
 
 
 class Contributor(TypedDict):
@@ -73,7 +73,7 @@ def fetch_contributors(previous_wall: str = "") -> list[Contributor]:
         c["login"].lower(): c for c in entries
         if c.get("login") and c.get("type") != "Bot"
         and not c["login"].lower().endswith("[bot]")
-        and c["login"].lower() not in MAINTAINERS
+        and c["login"].lower() not in EXCLUDED_LOGINS
     }
     anonymous = {c["email"].lower(): c["contributions"] for c in entries
                  if c.get("type") == "Anonymous" and c.get("email")}
@@ -83,7 +83,7 @@ def fetch_contributors(previous_wall: str = "") -> list[Contributor]:
     pattern = r'<a href="([^"]+)"><img src="([^"]+)" [^\n]+alt="([^"]+)"></a>'
     for html_url, avatar_url, login in re.findall(pattern, previous_wall):
         key = login.lower()
-        if key in contributors or key in MAINTAINERS or key.endswith("[bot]"):
+        if key in contributors or key in EXCLUDED_LOGINS or key.endswith("[bot]"):
             continue
         commits = cast(list[Commit], fetch_pages("commits", author=login))
         emails = {c["commit"]["author"]["email"].lower() for c in commits}

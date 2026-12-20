@@ -4,8 +4,6 @@ import { AutomationRunDialogView, type AutomationRunRecord } from "./AutomationR
 import { fetchAutomationRunResult } from "@/lib/api";
 import type { SessionAutomationJob } from "@/lib/types";
 
-export type { AutomationRunRecord } from "./AutomationRunDialogView";
-
 export function AutomationRunDialog({ token = "", job, run, locale, open, onOpenChange, onCloseAutoFocus }: {
   token?: string;
   job: SessionAutomationJob;

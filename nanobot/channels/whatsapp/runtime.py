@@ -465,8 +465,6 @@ class WhatsAppChannel(BaseChannel):
             self.logger.info("Connecting WhatsApp channel with neonize...")
             await self._connect_client(client)
             await client.idle()
-        except asyncio.CancelledError:
-            raise
         finally:
             self._running = False
             self._connected = False

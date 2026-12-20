@@ -1,0 +1,43 @@
+@layer components {
+  .segmented-control { background-color: var(--control-fill); }
+  .segmented-control-indicator { background-color: var(--control-active-fill); }
+
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    .segmented-control { background-color: hsl(var(--muted)); }
+    .segmented-control-indicator { background-color: hsl(var(--background)); }
+  }
+
+  @media (prefers-contrast: more), (forced-colors: active) {
+    .segmented-control, .segmented-control-indicator {
+      outline: 1px solid currentColor;
+      outline-offset: -1px;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .segmented-control > button {
+      overflow-x: clip;
+      overflow-y: visible;
+    }
+
+    .segmented-control > button::before {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, 2.5rem);
+      height: max(100%, 2.75rem);
+      transform: translate(-50%, -50%);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .segmented-control-indicator[data-animate="true"] {
+      transition-property: translate, scale;
+      transition-duration: 220ms, 160ms;
+      transition-timing-function:
+        cubic-bezier(0.2, 0.95, 0.25, 1.08),
+        cubic-bezier(0.2, 0, 0, 1);
+    }
+  }
+}

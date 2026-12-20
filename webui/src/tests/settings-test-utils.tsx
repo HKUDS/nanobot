@@ -36,7 +36,6 @@ export function settingsPayload(): SettingsPayload {
     },
     model_presets: [{
       name: "primary",
-      label: "Primary",
       active: true,
       is_default: false,
       model: "openai/gpt-4o",
@@ -86,10 +85,6 @@ export function settingsPayload(): SettingsPayload {
       workspace_path: "/tmp/workspace",
       gateway_host: "127.0.0.1",
       gateway_port: 18790,
-      heartbeat: {
-        enabled: true,
-        interval_s: 1800,
-      },
       dream: {
         schedule: "every 2h",
       },
@@ -106,7 +101,7 @@ export function settingsPayload(): SettingsPayload {
       exec_path_prepend_set: false,
       exec_path_append_set: false,
     },
-    requires_restart: false,
+    requires_restart: false, restart_required_sections: [], restart_required_reasons: [],
     version: {
       current: "0.2.2",
     },
@@ -121,6 +116,7 @@ export function settingsPayload(): SettingsPayload {
 
 type SettingsViewTestOptions = Partial<Pick<
   React.ComponentProps<typeof SettingsView>,
+  | "registerExitGuard"
   | "initialSection"
   | "focusTarget"
   | "initialSettings"
@@ -133,12 +129,13 @@ type SettingsViewTestOptions = Partial<Pick<
   | "onBackToChat"
   | "onSettingsChange"
   | "onStartAutomationChat"
+  | "onLogout"
   | "onNativeEngineRestart"
   | "onRestart"
 >> & { client?: NanobotClient; webuiCapabilities?: string[] };
 
 export function renderSettingsView(options: SettingsViewTestOptions = {}) {
-  render(
+  return render(
     <ClientProvider client={options.client ?? {
       requestMutation: requestMutationMock,
       status: "open",
@@ -148,6 +145,7 @@ export function renderSettingsView(options: SettingsViewTestOptions = {}) {
       },
     } as never} token="tok" webuiCapabilities={options.webuiCapabilities}>
       <SettingsView
+        registerExitGuard={options.registerExitGuard}
         themePreference={options.themePreference ?? "light"}
         initialSection={options.initialSection ?? "apps"}
         focusTarget={options.focusTarget}
@@ -161,6 +159,7 @@ export function renderSettingsView(options: SettingsViewTestOptions = {}) {
         onModelNameChange={() => {}}
         onSettingsChange={options.onSettingsChange}
         onStartAutomationChat={options.onStartAutomationChat}
+        onLogout={options.onLogout}
         onNativeEngineRestart={options.onNativeEngineRestart}
         onRestart={options.onRestart}
       />

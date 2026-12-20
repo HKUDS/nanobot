@@ -48,10 +48,15 @@ describe("ordered image layout", () => {
     expect(row).toEqual({ start: 0, widths: [48], height: 32 });
   });
 
-  it("gives extreme screenshots a bounded frame instead of a nearly invisible sliver", () => {
-    const [long] = layoutImageRows([{ width: 600, height: 4800 }], 360, 144, 320);
-    const [wide] = layoutImageRows([{ width: 4800, height: 600 }], 360, 144, 320);
-    expect(long).toEqual({ start: 0, widths: [160], height: 320 });
-    expect(wide).toEqual({ start: 0, widths: [360], height: 120 });
+  it("fits a single screenshot without empty space above or beside it", () => {
+    const [tall] = layoutImageRows([{ width: 600, height: 4800 }], 360, 144, 320);
+    const [wide] = layoutImageRows([{ width: 1440, height: 220 }], 360, 144, 320);
+    expect(tall).toEqual({ start: 0, widths: [40], height: 320 });
+    expect(wide).toEqual({ start: 0, widths: [360], height: 55 });
+  });
+
+  it("still bounds extreme frame ratios in a multi-image gallery", () => {
+    const rows = layoutImageRows([{ width: 600, height: 4800 }, { width: 4800, height: 600 }], 360, 144, 224);
+    expect(rows.flatMap(row => row.widths.map(width => width / row.height))).toEqual([0.5, 3]);
   });
 });

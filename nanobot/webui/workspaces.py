@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import os
 import platform
 import socket
+import threading
 import time
 import weakref
 from collections import OrderedDict
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from loguru import logger
 
@@ -25,7 +27,8 @@ from nanobot.security.workspace_access import (
     validate_workspace_scope_payload,
 )
 from nanobot.session.webui_turns import latest_live_websocket_turn
-from nanobot.webui.session_identity import webui_session_key
+from nanobot.webui.metadata import WEBUI_PRESET_DRAFT_KEY
+from nanobot.webui.session_identity import channel_session_title, webui_session_key
 
 if TYPE_CHECKING:
     from nanobot.session.manager import SessionManager
@@ -90,20 +93,34 @@ def remember_webui_project(path: Path) -> None:
             logger.exception("failed to save recent WebUI projects")
 
 
+_WORKSPACE_STATE_CACHE_LOCK = threading.Lock()
+_workspace_state_cache: tuple[tuple[str, int, int, int], dict[str, Any]] | None = None
+
+
 def read_webui_workspace_state() -> dict[str, Any]:
+    global _workspace_state_cache
     path = webui_workspace_state_path()
-    if not path.is_file():
-        return default_webui_workspace_state()
     try:
-        if path.stat().st_size > _MAX_STATE_FILE_BYTES:
-            logger.warning("webui workspace state too large, ignoring: {}", path)
-            return default_webui_workspace_state()
+        stat = path.stat()
+    except OSError:
+        return default_webui_workspace_state()
+    if stat.st_size > _MAX_STATE_FILE_BYTES:
+        logger.warning("webui workspace state too large, ignoring: {}", path)
+        return default_webui_workspace_state()
+    cache_key = (str(path), stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    with _WORKSPACE_STATE_CACHE_LOCK:
+        if _workspace_state_cache is not None and _workspace_state_cache[0] == cache_key:
+            return copy.deepcopy(_workspace_state_cache[1])
+    try:
         with open(path, encoding="utf-8") as f:
             raw = json.load(f)
     except (OSError, json.JSONDecodeError) as e:
         logger.warning("read webui workspace state failed {}: {}", path, e)
         return default_webui_workspace_state()
-    return normalize_webui_workspace_state(raw)
+    normalized = normalize_webui_workspace_state(raw)
+    with _WORKSPACE_STATE_CACHE_LOCK:
+        _workspace_state_cache = (cache_key, copy.deepcopy(normalized))
+    return normalized
 
 
 def write_webui_workspace_state(raw: dict[str, Any]) -> dict[str, Any]:
@@ -199,7 +216,7 @@ def workspaces_payload(
         ],
         "recent_projects": [
             {"name": Path(path).name or path, "path": path}
-            for path in state["recent_projects"]
+            for path in state["recent_projects"] if os.path.isdir(path)
         ],
         "controls": {
             "can_change_project": can_change_project,
@@ -238,6 +255,10 @@ class WebUIWorkspaceController:
             self._default_workspace,
             self._default_restrict_to_workspace,
         )
+
+    def gateway_default_scope(self) -> WorkspaceScope:
+        """Return the gateway scope, ignoring the WebUI's default access setting."""
+        return default_workspace_scope(self._default_workspace, self._default_restrict_to_workspace)
 
     def automation_scope(
         self, session_key: str, channel: str, message_metadata: dict[str, Any],
@@ -302,7 +323,13 @@ class WebUIWorkspaceController:
         if identity is not None and not identity.policy.persist:
             return self.restricted_default_scope()
         data = self._sessions.read_session_metadata(session_key)
-        return self._scope_from_snapshot(data) if data is not None else None
+        if data is None:
+            return None
+        if channel_session_title(session_key) is not None:
+            return (
+                self.gateway_default_scope() if self._sessions.types.public_history(data["metadata"]) else None
+            )
+        return self._scope_from_snapshot(data)
 
     async def async_scope_for_session_key(self, session_key: str) -> WorkspaceScope:
         draft = self._draft_scopes.get(session_key)
@@ -492,14 +519,17 @@ class WebUIWorkspaceController:
         scope: WorkspaceScope,
         *,
         expected_generation: str | None = None,
+        model_control: bool = False,
     ) -> tuple[str | None, bool]:
         async with self._scope_lock(chat_id):
             return await self._persist_scope(
                 webui_session_key(chat_id), scope, expected_generation,
+                admission="model_control" if model_control else "message",
             )
 
     async def _persist_scope(
         self, session_key: str, scope: WorkspaceScope, expected_generation: str | None = None,
+        *, admission: Literal["message", "model_control"] | None = None,
     ) -> tuple[str | None, bool]:
         generation = expected_generation
         created = False
@@ -509,6 +539,8 @@ class WebUIWorkspaceController:
                 {"webui": True, WORKSPACE_SCOPE_METADATA_KEY: scope.metadata()},
                 expected_generation=generation,
                 validate_existing=lambda metadata: self._validate_existing_project(metadata, scope),
+                on_create={WEBUI_PRESET_DRAFT_KEY: True} if admission == "model_control" else None,
+                remove=(WEBUI_PRESET_DRAFT_KEY,) if admission == "message" else (),
             )
         self._draft_scopes.pop(session_key, None)
         remember_webui_project(scope.project_path)
@@ -547,6 +579,9 @@ class WebUIWorkspaceController:
             while len(self._draft_scopes) > _MAX_DRAFT_SCOPES:
                 self._draft_scopes.popitem(last=False)
             return scope
+
+    def staged_chat_keys(self) -> set[str]:
+        return set(self._draft_scopes)
 
     def discard_draft_scope(self, session_key: str) -> bool:
         """Discard the staged scope for a chat that has not persisted yet."""

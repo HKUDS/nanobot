@@ -7,7 +7,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from agent.session_helpers import save_completed_subagent
+from agent.session_helpers import make_agent_loop, run_session
+from nanobot.agent.automation_turns import AutomationTurnCoordinator
 from nanobot.agent.loop import AgentLoop
 from nanobot.agent.session_inbox import SessionInboxes
 from nanobot.agent.turn_delivery import TurnDeliveryFactory
@@ -20,7 +21,6 @@ from nanobot.session.manager import SessionManager
 from nanobot.session.recovery import (
     PENDING_USER_TURN_KEY,
     RECOVERY_METADATA_KEY,
-    REQUEST_ORIGIN_METADATA_KEY,
     RUNTIME_CHECKPOINT_KEY,
 )
 from nanobot.session.turn_continuation import INTERNAL_CONTINUATION_META
@@ -61,12 +61,12 @@ async def test_committed_model_failure_continues_with_tool_results_without_resen
 
     provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
     (tmp_path / "note.txt").write_text("saved evidence", encoding="utf-8")
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=bus, provider=provider, workspace=tmp_path, model="test-model",
         session_manager=sessions, recovery_admission=recovery,
     )
     loop.turn_delivery_factory = TurnDeliveryFactory(bus, WebuiTurnRoutePolicy(sessions))
-    coordinator = WebuiTurnCoordinator(bus, sessions, loop.schedule_background, recovery=recovery)
+    coordinator = WebuiTurnCoordinator(bus, sessions, recovery=recovery)
     read_tool = loop.tools.get("read_file")
     assert read_tool is not None
     execute = AsyncMock(wraps=read_tool.execute)
@@ -131,8 +131,8 @@ async def test_recovery_continuation_runs_without_a_sustained_goal(
     loop._recovery_admission = recovery
     loop._session_locks = {}
     loop._concurrency_gate = None
-    loop._automation_turn_coordinators = []
-    loop._pending_queues = SessionInboxes()
+    loop._automation_turns = AutomationTurnCoordinator(enqueue=bus.publish_inbound)
+    loop._pending_queues = MagicMock(spec=SessionInboxes)
     loop._preserve_inflight_turns_on_shutdown = False
     loop.turn_delivery_factory = TurnDeliveryFactory(bus)
     process_message = AsyncMock(return_value=OutboundMessage(
@@ -152,146 +152,6 @@ async def test_recovery_continuation_runs_without_a_sustained_goal(
     await loop._dispatch_one(continuation, asyncio.Queue())
 
     process_message.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("late_result", [False, True], ids=["user_request", "late_subagent_result"])
-async def test_recovery_preserves_turn_origin_until_the_next_user_turn(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, late_result: bool,
-) -> None:
-    monkeypatch.setattr("nanobot.webui.history.get_webui_dir", lambda: tmp_path / "webui")
-    bus = MessageBus()
-    provider = MagicMock(aclose=AsyncMock())
-    provider.get_default_model.return_value = "test-model"
-    provider.generation = GenerationSettings()
-    provider.can_resume_conversation_state.return_value = False
-    entered = asyncio.Event()
-    model_calls = 0
-    persisted_origin = None
-
-    async def interrupted(**kwargs):
-        nonlocal model_calls, persisted_origin
-        model_calls += 1
-        if model_calls == 1:
-            persisted_origin = SessionManager(tmp_path).get_or_create(request.session_key).metadata[
-                REQUEST_ORIGIN_METADATA_KEY
-            ]
-        if late_result and model_calls == 1:
-            return LLMResponse(content=None, tool_calls=[ToolCallRequest(
-                "read-result", "read_file", {"path": str(tmp_path / "result.txt")},
-            )])
-        entered.set()
-        await asyncio.Event().wait()
-
-    loop = AgentLoop(bus=bus, provider=provider, workspace=tmp_path, model="test-model")
-    loop.turn_delivery_factory = TurnDeliveryFactory(bus, WebuiTurnRoutePolicy(loop.sessions))
-    coordinator = WebuiTurnCoordinator(bus, loop.sessions, loop.schedule_background)
-    request = InboundMessage(
-        channel="websocket", sender_id="user", chat_id="chat", content="Inspect configuration",
-        metadata={"webui": True, "webui_turn_id": "user-request", "message_id": "user-message"},
-    )
-    await loop.sessions.state.get(request.session_key)
-    await loop.sessions.state.update_metadata(request.session_key, {"title": "Configuration"})
-    with coordinator.connected():
-        if late_result:
-            provider.chat_stream_with_retry = AsyncMock(side_effect=[
-                LLMResponse(content="Background check started"), LLMResponse(content="New request answered"),
-            ])
-            await loop._dispatch_one(request, asyncio.Queue())
-            await loop._dispatch_one(InboundMessage(
-                channel="websocket", sender_id="user", chat_id="chat", content="New request B",
-                metadata={"webui": True, "webui_turn_id": "request-b", "message_id": "message-b"},
-            ), asyncio.Queue())
-            await save_completed_subagent(loop, "task-a", request.session_key)
-            request = InboundMessage(
-                channel="system", sender_id="subagent", chat_id=request.session_key,
-                content="Background check for the original request completed",
-                session_key_override=request.session_key,
-                metadata={
-                    "injected_event": "subagent_result", "subagent_task_id": "task-a",
-                    "origin_message_id": "user-message",
-                },
-            )
-            (tmp_path / "result.txt").write_text("Configuration verified", encoding="utf-8")
-        existing_tasks = set(loop.subagents.statuses_for_session(request.session_key))
-        provider.chat_stream_with_retry = AsyncMock(side_effect=interrupted)
-        delivery = loop.turn_delivery_factory.create(request, request.session_key)
-        expected_origin = {
-            "message_id": None if late_result else "user-message",
-            "turn_id": delivery.route.turn_id,
-        }
-        recorder = WebUITranscriptRecorder(loop.sessions)
-
-        async def record_progress(content, **kwargs):
-            await recorder.prepare_and_append(
-                "chat", {"event": "message", "chat_id": "chat", "text": content, "kind": "progress"},
-                metadata=delivery.delivery_message.metadata, phase="activity",
-            )
-
-        task = asyncio.create_task(loop._process_message(
-            request, delivery=delivery, on_progress=record_progress,
-        ))
-        try:
-            await asyncio.wait_for(entered.wait(), 5)
-        finally:
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-            await loop.aclose()
-
-    bus = MessageBus()
-    sessions = SessionManager(tmp_path)
-    recovery = RecoveryCoordinator(sessions, bus)
-    await recovery.scan()
-    state = sessions.get_or_create(request.session_key).metadata[RECOVERY_METADATA_KEY]
-    assert state["status"] == "awaiting_user"
-    await recovery.handle_action("continue", {"chat_id": "chat", "recovery_id": state["recovery_id"]})
-    continuation = bus.inbound.get_nowait()
-
-    provider.chat_stream_with_retry = AsyncMock(side_effect=[
-        LLMResponse(content=None, tool_calls=[ToolCallRequest(
-            "delegate", "subagent", {"action": "create", "task": "Inspect configuration", "wait": True},
-        )]),
-        LLMResponse(content="Configuration verified"),
-        LLMResponse(content="Inspection complete"),
-        LLMResponse(content=None, tool_calls=[ToolCallRequest(
-            "delegate-next", "subagent", {"action": "create", "task": "Inspect logs", "wait": True},
-        )]),
-        LLMResponse(content="Logs verified"),
-        LLMResponse(content="Log inspection complete"),
-    ])
-    loop = AgentLoop(
-        bus=bus, provider=provider, workspace=tmp_path, model="test-model",
-        session_manager=sessions, recovery_admission=recovery,
-    )
-    loop.turn_delivery_factory = TurnDeliveryFactory(bus, WebuiTurnRoutePolicy(sessions))
-    coordinator = WebuiTurnCoordinator(bus, sessions, loop.schedule_background, recovery=recovery)
-    try:
-        with coordinator.connected():
-            await loop._dispatch_one(continuation, asyncio.Queue())
-        statuses = loop.subagents.statuses_for_session(request.session_key)
-        children = [status for task_id, status in statuses.items() if task_id not in existing_tasks]
-        assert len(children) == 1
-        child = children[0]
-        assert child.state == "done"
-        assert child.origin_message_id == expected_origin["message_id"]
-        assert child.origin_turn_id == expected_origin["turn_id"]
-        assert persisted_origin == expected_origin
-        assert continuation.metadata["webui_turn_id"] == f"recovery:{state['recovery_id']}"
-        assert sessions.get_or_create(request.session_key).metadata[RECOVERY_METADATA_KEY]["status"] == "recovered"
-        with coordinator.connected():
-            await loop._dispatch_one(InboundMessage(
-                channel="websocket", sender_id="user", chat_id="chat", content="Inspect logs",
-                metadata={"webui": True, "webui_turn_id": "next-request", "message_id": "next-message"},
-            ), asyncio.Queue())
-        statuses = loop.subagents.statuses_for_session(request.session_key)
-        assert {
-            (status.origin_message_id, status.origin_turn_id)
-            for task_id, status in statuses.items() if task_id not in existing_tasks
-        } == {
-            (expected_origin["message_id"], expected_origin["turn_id"]), ("next-message", "next-request"),
-        }
-    finally:
-        await loop.aclose()
 
 
 @pytest.mark.asyncio
@@ -323,12 +183,12 @@ async def test_recovery_distinguishes_explicit_stop_from_gateway_shutdown(
         await asyncio.Event().wait()
 
     provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=bus, provider=provider, workspace=tmp_path, model="test-model",
         session_manager=sessions, recovery_admission=recovery,
         turn_delivery_factory=TurnDeliveryFactory(bus, WebuiTurnRoutePolicy(sessions)),
     )
-    coordinator = WebuiTurnCoordinator(bus, sessions, loop.schedule_background, recovery=recovery)
+    coordinator = WebuiTurnCoordinator(bus, sessions, recovery=recovery)
     request = InboundMessage(
         channel="websocket", sender_id="user", chat_id="chat", content="Read the note and summarize",
         metadata={"webui": True, "webui_turn_id": "request-1"},
@@ -345,7 +205,7 @@ async def test_recovery_distinguishes_explicit_stop_from_gateway_shutdown(
                     metadata={"webui": True},
                 ))
                 outbound = [bus.outbound.get_nowait() for _ in range(bus.outbound.qsize())]
-                assert any(message.content == "Stopped 1 task(s)." for message in outbound)
+                assert any(getattr(message.event, "command", None) == "/stop" for message in outbound)
     finally:
         await loop.aclose()
 
@@ -375,12 +235,74 @@ def _recovery_loop(tmp_path, provider, sessions=None):
     bus = MessageBus()
     sessions = sessions or SessionManager(tmp_path)
     recovery = RecoveryCoordinator(sessions, bus)
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=bus, provider=provider, workspace=tmp_path, model="test-model",
         session_manager=sessions, recovery_admission=recovery,
         turn_delivery_factory=TurnDeliveryFactory(bus, WebuiTurnRoutePolicy(sessions)),
     )
     return loop, recovery
+
+
+@pytest.mark.parametrize("archived", [False, True], ids=["full", "archived"])
+async def test_cold_webui_turn_loads_one_replay_window(tmp_path, monkeypatch, archived):
+    from nanobot.session import sqlite_store
+
+    message = InboundMessage(
+        channel="websocket", sender_id="user", chat_id="long-chat", content="Continue the chat",
+        metadata={"webui": True, "webui_turn_id": "next-turn"},
+    )
+    seed = SessionManager(tmp_path)
+    session = seed.get_or_create(message.session_key)
+    for i in range(100):
+        session.add_message("user", f"older question {i}")
+        session.add_message("assistant", f"older answer {i}")
+    if archived:
+        session.commit_summary_checkpoint("Earlier conversation summary.")
+    session.add_message("user", "Recent question")
+    session.add_message("assistant", "Recent answer")
+    seed.save(session)
+    expected = session.messages[session.last_archived:]
+
+    provider = MagicMock(aclose=AsyncMock(), generation=GenerationSettings())
+    provider.can_resume_conversation_state.return_value = False
+    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="Chat resumed."))
+    loop, recovery = _recovery_loop(tmp_path, provider)
+    coordinator = WebuiTurnCoordinator(loop.bus, loop.sessions, recovery=recovery)
+    draft_sizes = []
+    draft = loop.sessions.state._draft
+    decoded = []
+    decode = sqlite_store._object
+
+    def track_decode(value):
+        row = decode(value)
+        if "role" in row and "content" in row:
+            decoded.append(row)
+        return row
+
+    def track_draft(session, **kwargs):
+        if session.key == message.session_key and session.messages and kwargs.get("previous") is None:
+            draft_sizes.append(len(session.messages))
+        return draft(session, **kwargs)
+
+    monkeypatch.setattr(loop.sessions.state, "_draft", track_draft)
+    try:
+        with monkeypatch.context() as probe, coordinator.connected():
+            probe.setattr(sqlite_store, "_object", track_decode)
+            await run_session(loop, message)
+        assert decoded == expected
+        assert draft_sizes == [len(expected)]
+        prompt = str(provider.chat_stream_with_retry.await_args.kwargs["messages"])
+        assert "Recent question" in prompt and "Recent answer" in prompt
+        if archived:
+            assert "Earlier conversation summary." in prompt and "older question 0" not in prompt
+        saved = loop.sessions.read_session_snapshot(message.session_key)
+        assert saved is not None and saved.last_archived == session.last_archived
+        assert saved.messages[:-2] == session.messages
+        assert [(row["role"], public_history_message(row)["content"]) for row in saved.messages[-2:]] == [
+            ("user", message.content), ("assistant", "Chat resumed."),
+        ]
+    finally:
+        await loop.aclose()
 
 
 @pytest.mark.parametrize(("boundary", "gateway_shutdown"), [
@@ -524,7 +446,7 @@ async def test_new_input_waits_for_real_recovery_cancellation_before_reading_dra
             cancelled.set()
 
     monkeypatch.setattr(loop.tools.get("read_file"), "execute", read)
-    coordinator = WebuiTurnCoordinator(loop.bus, loop.sessions, loop.schedule_background, recovery=recovery)
+    coordinator = WebuiTurnCoordinator(loop.bus, loop.sessions, recovery=recovery)
     try:
         with coordinator.connected():
             await recovery.handle_action("continue", {"chat_id": "chat", "recovery_id": "recover"})
@@ -580,10 +502,10 @@ async def test_length_recovery_retains_original_prompt_attribution(tmp_path: Pat
         return next(responses)
 
     provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
-    loop = AgentLoop(bus=bus, provider=provider, workspace=tmp_path, model="test-model",
+    loop = make_agent_loop(bus=bus, provider=provider, workspace=tmp_path, model="test-model",
                      session_manager=sessions, recovery_admission=recovery)
     loop.turn_delivery_factory = TurnDeliveryFactory(bus, WebuiTurnRoutePolicy(sessions))
-    coordinator = WebuiTurnCoordinator(bus, sessions, loop.schedule_background, recovery=recovery)
+    coordinator = WebuiTurnCoordinator(bus, sessions, recovery=recovery)
     request = InboundMessage(channel="websocket", sender_id="user", chat_id="chat", content="Original question",
                              metadata={"webui": True, "webui_turn_id": "original", "message_id": "original"})
     recorder = WebUITranscriptRecorder(sessions)

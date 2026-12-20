@@ -1,0 +1,191 @@
+@layer utilities {
+  /**
+   * The composer is one persistent grid item in both landing and thread
+   * layouts. On desktop, the landing's trailing flexible row holds it at the
+   * visual center; collapsing only that row lets the same element dock at the
+   * bottom without a remount or a transform clone.
+   */
+  .thread-layout {
+    --thread-composer-fade-height: 2.25rem;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(min-content, 1fr) auto 0fr;
+    transition: grid-template-rows 220ms ease-out;
+  }
+  .thread-layout[data-inline-composer="true"] {
+    --thread-composer-fade-height: 0px;
+  }
+  .thread-layout[data-layout="thread"] {
+    grid-template-rows: minmax(0, 1fr) auto 0fr;
+  }
+  .thread-layout > [data-scrollbar="y"] {
+    bottom: calc(4px + var(--scrollbar-bottom, 0px));
+  }
+  .thread-layout[data-layout="external"] {
+    --scrollbar-bottom: var(--pane-composer-overlap, 0px);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .thread-layout[data-layout="external"] .thread-message-viewport {
+    scroll-padding-bottom: var(--pane-composer-overlap, 0px);
+  }
+  .thread-layout[data-layout="external"] .thread-message-end-gap {
+    height: max(var(--thread-composer-fade-height), calc(var(--pane-composer-overlap, 0px) + 1rem));
+  }
+  @media (min-width: 640px) {
+    .thread-layout[data-layout="hero"] {
+      grid-template-rows: minmax(0, 1fr) auto 1fr;
+    }
+  }
+
+  /**
+   * Keep the transcript and composer visually continuous. The scrollport owns
+   * the fade because overflow clips its contents before an adjacent overlay
+   * can soften the edge. On phones, the same mask keeps a clear top edge even
+   * after the initial inset scrolls away. The matching bottom in-flow gap keeps
+   * the last line fully visible once the user reaches the bottom.
+   */
+  .thread-message-viewport {
+    --thread-top-clearance: 0px;
+    --thread-top-fade-height: 0px;
+    --thread-prompt-top-inset: 1rem;
+    /* Even a custom background's fade must not mask an unobstructed prompt. */
+    --thread-top-mask: transparent min(var(--thread-top-clearance), var(--thread-prompt-top-inset)),
+      #000 min(var(--thread-top-fade-height), var(--thread-prompt-top-inset));
+    scroll-padding-top: var(--thread-prompt-top-inset);
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      var(--thread-top-mask),
+      #000 calc(100% - var(--thread-composer-fade-height)),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      var(--thread-top-mask),
+      #000 calc(100% - var(--thread-composer-fade-height)),
+      transparent 100%
+    );
+  }
+  :where(:has(> [data-workspace-topbar][data-topbar-overlay])) .thread-message-viewport {
+    --thread-top-clearance: 2px;
+    --thread-top-fade-height: 12px;
+  }
+  @media (max-width: 639px) {
+    .thread-message-viewport {
+      --thread-top-clearance: 6px;
+      --thread-top-fade-height: 22px;
+    }
+    :where(:has(> [data-workspace-topbar][data-topbar-overlay])) .thread-message-viewport {
+      --thread-top-clearance: 3px;
+      --thread-top-fade-height: 14px;
+    }
+  }
+  .thread-prompt-inset {
+    height: var(--thread-prompt-top-inset);
+  }
+  .thread-message-viewport:where([data-topbar-title-overlap]) {
+    --thread-prompt-top-inset: var(--thread-title-inset, 3rem);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    /* A hover-only title should not push the conversation down, even on reveal. */
+    :where(:has(> [data-topbar-overlay] .session-crumb-region)) {
+      --thread-title-inset: 1rem;
+    }
+  }
+  .thread-message-viewport[data-topbar-overlap],
+  :where(:has(> [data-topbar-overlay] .goal-island-position)) .thread-message-viewport,
+  :where(.thread-conversation:has(.thread-header-with-goal)) .thread-message-viewport {
+    --thread-prompt-top-inset: 3rem;
+  }
+  @container thread-viewport (max-width: 48rem) {
+    .thread-message-viewport {
+      --thread-prompt-top-inset: 3rem;
+    }
+  }
+  .thread-message-end-gap {
+    height: var(--thread-composer-fade-height);
+  }
+  .subagent-panel-scroll {
+    scroll-padding-top: 3.25rem;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      transparent 4px,
+      #000 42px,
+      #000 calc(100% - 14px),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      transparent 4px,
+      #000 42px,
+      #000 calc(100% - 14px),
+      transparent 100%
+    );
+  }
+  .subagent-panel-scroll::-webkit-scrollbar {
+    display: none;
+  }
+  @media (forced-colors: active) {
+    .subagent-panel-scroll {
+      -webkit-mask-image: none;
+      mask-image: none;
+      scrollbar-width: auto;
+    }
+    .subagent-panel-scroll::-webkit-scrollbar {
+      display: block;
+    }
+  }
+  .thread-layout[data-inline-composer="true"] .thread-message-end-gap {
+    height: var(--thread-end-gap-height, 6.5rem);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .thread-layout {
+      transition-duration: 0.01ms;
+    }
+  }
+
+  /* Markdown table cells retain whole-word minimum widths. The renderer's
+     overflow-x:auto wrapper contains tables wider than the preview or chat. */
+
+  .thread-viewport-scrollbar {
+    overflow-x: hidden;
+  }
+
+  .thread-viewport {
+    container-name: thread-viewport;
+    container-type: inline-size;
+  }
+
+  .thread-prompt-rail {
+    display: none;
+    left: clamp(0.25rem, calc((100% - var(--content-column-width)) / 2 - 8rem), 1.75rem);
+  }
+
+  .thread-prompt-rail-scroll {
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+    mask-image: linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+  }
+
+  .thread-prompt-rail-scroll::-webkit-scrollbar {
+    display: none;
+  }
+
+  @media (min-width: 768px) {
+    .thread-prompt-rail {
+      display: block;
+    }
+  }
+
+  @container thread-viewport (max-width: 59rem) {
+    .thread-prompt-rail {
+      display: none;
+    }
+  }
+}
+
+/* Mark the selected transcript row without changing its measured scroll geometry. */
+.thread-message-row[data-search-hit-id] {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+  border-radius: var(--radius);
+}

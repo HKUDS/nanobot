@@ -7,6 +7,8 @@ import {
   type ReactNode,
 } from "react";
 
+import { useLocalPreferences } from "@/hooks/useLocalPreferences";
+import { useStreamingBuffer } from "@/hooks/useStreamingBuffer";
 import { cn } from "@/lib/utils";
 
 interface MarkdownTextProps {
@@ -27,6 +29,7 @@ const MemoizedMarkdownRenderer = memo(function MemoizedMarkdownRenderer({
   highlightCode,
   streaming,
   preserveStreamingLayout,
+  streamingBlur,
   onOpenFilePreview,
   documentPath,
 }: {
@@ -35,6 +38,7 @@ const MemoizedMarkdownRenderer = memo(function MemoizedMarkdownRenderer({
   highlightCode: boolean;
   streaming: boolean;
   preserveStreamingLayout: boolean;
+  streamingBlur?: boolean;
   onOpenFilePreview?: (path: string) => void;
   documentPath?: string;
 }) {
@@ -44,6 +48,7 @@ const MemoizedMarkdownRenderer = memo(function MemoizedMarkdownRenderer({
       highlightCode={highlightCode}
       streaming={streaming}
       preserveStreamingLayout={preserveStreamingLayout}
+      streamingBlur={streamingBlur}
       onOpenFilePreview={onOpenFilePreview}
       documentPath={documentPath}
     >
@@ -85,9 +90,17 @@ export function MarkdownText({
   onOpenFilePreview,
   documentPath,
 }: MarkdownTextProps) {
-  const renderedSource = children;
-  const renderPhase = streaming ? "streaming" : "complete";
-  const highlightCode = !streaming;
+  const { streamingTextMode } = useLocalPreferences();
+
+  const buffer = useStreamingBuffer(children, streaming, {
+    unit: streamingTextMode,
+    enabled: true,
+  });
+
+  const renderedSource = buffer.text;
+  const effectiveStreaming = buffer.active;
+  const renderPhase = effectiveStreaming ? "streaming" : "complete";
+  const highlightCode = !effectiveStreaming;
 
   useEffect(() => {
     if (streaming) void preloadMarkdownText();
@@ -98,7 +111,7 @@ export function MarkdownText({
       data-theme-ink
       className={cn(
         "whitespace-pre-wrap break-words text-reading text-foreground/92",
-        streaming && "streaming-text-fallback",
+        effectiveStreaming && "streaming-text-fallback",
         className,
       )}
     >
@@ -106,15 +119,29 @@ export function MarkdownText({
     </div>
   );
 
+  const suspenseFallback = effectiveStreaming ? (
+    <div
+      data-theme-ink
+      className={cn(
+        "whitespace-pre-wrap break-words text-reading text-foreground/92 opacity-0",
+        "streaming-text-fallback",
+        className,
+      )}
+    >
+      {renderedSource}
+    </div>
+  ) : plainFallback;
+
   return (
     <MarkdownRendererBoundary resetKey={renderPhase} fallback={plainFallback}>
-      <Suspense fallback={plainFallback}>
+      <Suspense fallback={suspenseFallback}>
         <MemoizedMarkdownRenderer
           source={renderedSource}
           className={className}
           highlightCode={highlightCode}
-          streaming={streaming}
+          streaming={effectiveStreaming}
           preserveStreamingLayout={preserveStreamingLayout}
+          streamingBlur
           onOpenFilePreview={onOpenFilePreview}
           documentPath={documentPath}
         />

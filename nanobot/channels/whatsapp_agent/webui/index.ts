@@ -1,4 +1,4 @@
-import { Bot } from "lucide-react";
+import { BotLargeIcon } from "@/icons";
 
 import type { ChannelUiContribution } from "@/channel-plugins/types";
 import { chatAppGuideUrl } from "@/channel-plugins/catalog";
@@ -9,7 +9,7 @@ export default {
     displayName: "WhatsApp Agent Platform",
     initials: "WA",
     color: "#25D366",
-    icon: Bot,
+    icon: BotLargeIcon,
     setup: {
       mode: "credentials",
       docsUrl: chatAppGuideUrl("whatsapp-agent-platform"),

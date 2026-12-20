@@ -65,7 +65,9 @@ async def automation_chats(
                     or not chat_id or not key.startswith(f"{channel}:")
                     or channel in {"cli", "system", "websocket"}):
                 continue
-            route_metadata = notification_metadata(channel, route.get("metadata", {}))
+            route_metadata = notification_metadata(channel, route.get("metadata", {}), scheduled=True)
+            if channel.split(".", 1)[0] == "linear" and not route_metadata.get("linear", {}).get("organization_id"):
+                continue
         available = channel == "websocket" or bool(channel_status.get(channel, {}).get("running"))
         if not available and key != job.payload.session_key:
             continue

@@ -5,19 +5,35 @@ import ssl
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from threading import Thread
 from uuid import uuid4
 
 import certifi
 import pytest
+import tiktoken
 from loguru import logger
 
 
+@pytest.fixture(scope="session")
+def byte_encoding() -> tiktoken.Encoding:
+    """Give budget tests a predictable one-token-per-byte encoding."""
+    return tiktoken.Encoding(
+        name="test-bytes",
+        pat_str=r"(?s).",
+        mergeable_ranks={bytes([value]): value for value in range(256)},
+        special_tokens={"<|endoftext|>": 256},
+    )
+
+
+@pytest.fixture(scope="session")
+def cl100k_encoding() -> tiktoken.Encoding:
+    from nanobot.utils.token_encoding import _build_encoding
+
+    return _build_encoding()
+
+
 @pytest.fixture(autouse=True)
-def _isolate_tokenizer_warmup(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep tests deterministic and out of the user's tokenizer cache and network."""
-    monkeypatch.setattr("nanobot.utils.token_encoding._encoding", None)
-    monkeypatch.setattr("nanobot.utils.token_encoding._warmup_thread", Thread())
+def _isolate_tokenizer(monkeypatch: pytest.MonkeyPatch, byte_encoding: tiktoken.Encoding) -> None:
+    monkeypatch.setattr("nanobot.utils.token_encoding._encoding", byte_encoding)
 
 
 @pytest.fixture(autouse=True)
@@ -41,13 +57,13 @@ def _isolate_runtime_stores(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[None]:
     """Isolate writable stores without making a directory for pure tests."""
+    import nanobot.config.paths as config_paths
     import nanobot.llm_usage.service as llm_usage
     import nanobot.pairing.store as pairing_store
     import nanobot.session.location as session_location
-    from nanobot.webui import star_prompt
+    from nanobot.webui import sidebar_state, star_prompt, workspaces
 
-    # A sibling of tmp_path stays outside any test's agent workspace. mkdir is
-    # deferred until a store is used and remains safe for concurrent callers.
+    # Keep lazy per-test stores outside the test workspace.
     data_root = tmp_path_factory.getbasetemp() / "runtime-data" / uuid4().hex
 
     def data_dir() -> Path:
@@ -59,9 +75,20 @@ def _isolate_runtime_stores(
         path.mkdir(parents=True, exist_ok=True)
         return path
 
+    original_get_data_dir = config_paths.get_data_dir
+    default_data_dir = config_paths.resolve_data_dir()
+
+    def webui_dir() -> Path:
+        if config_paths.get_data_dir is original_get_data_dir and config_paths.resolve_data_dir() == default_data_dir:
+            return runtime_subdir("webui")
+        return config_paths.get_webui_dir()
+
+    monkeypatch.setattr("nanobot.config.paths.get_shared_skills_dir", lambda: data_root / ".agents" / "skills")
     monkeypatch.setattr(session_location, "get_runtime_subdir", runtime_subdir)
+    monkeypatch.setattr("nanobot.utils.image_dimensions._index_path", lambda: data_root / "image-dimensions.sqlite3")
     monkeypatch.setattr("nanobot.session.image_attachments.get_data_dir", data_dir)
-    monkeypatch.setattr("nanobot.webui.history.get_webui_dir", lambda: runtime_subdir("webui"))
+    monkeypatch.setattr(sidebar_state, "get_webui_dir", webui_dir)
+    monkeypatch.setattr(workspaces, "get_webui_dir", webui_dir)
     monkeypatch.setattr(star_prompt, "get_webui_dir", lambda: runtime_subdir("webui"))
     monkeypatch.setattr(pairing_store, "_store_path", lambda: data_dir() / "pairing.json")
     monkeypatch.setattr(llm_usage, "get_data_dir", data_dir)
@@ -188,6 +215,15 @@ class DisplayHistoryFixture:
         from nanobot.session.manager import SessionManager
 
         self.sessions = SessionManager(workspace)
+        # Keep one worker connection open for the duration of the fixture so
+        # loops of synchronous appends do not trigger a full WAL checkpoint and
+        # -wal/-shm unlink on every single write (especially slow on Windows NTFS).
+        self._conn = self.sessions._store.worker_connection()
+
+    def close(self) -> None:
+        if getattr(self.sessions._store._local, "worker_connection", None) is self._conn:
+            self.sessions._store._local.worker_connection = None
+        self._conn.close()
 
     async def metadata(self, chat_id, metadata=None):
         from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
@@ -206,31 +242,43 @@ class DisplayHistoryFixture:
         await getattr(channel, method)(chat_id, *args, **kwargs)
 
     def append(self, key, record):
-        from nanobot.webui.transcript import append_transcript_object
+        from agent.session_helpers import append_transcript_object
 
         append_transcript_object(key, record, sessions=self.sessions)
 
     def _project(self, name, key, *args, **kwargs):
         from nanobot.webui import transcript
 
-        return self.sessions.project_history(key, lambda snapshot: getattr(transcript, name)(
+        return self.sessions._store.project_history(key, lambda snapshot: getattr(transcript, name)(
             key, *args, history=snapshot, **kwargs,
         ))
 
     def read(self, key):
-        return self._project("read_transcript_lines", key)
+        from nanobot.webui.history import record_from_fact
+
+        return self.sessions._store.project_history(
+            key, lambda snapshot: [record_from_fact(fact, key) for fact in snapshot.all_facts()],
+        )
 
     def build(self, key, **kwargs):
         return self._project("build_webui_thread_response", key, **kwargs)
 
     def trace(self, key, detail_ref):
-        return self._project("build_webui_trace_detail_response", key, detail_ref)
+        from nanobot.webui.transcript import build_webui_trace_detail_response
+
+        return self.sessions._store.project_history(
+            key, lambda snapshot: build_webui_trace_detail_response(detail_ref, history=snapshot),
+        )
 
     def revision(self, key, **kwargs):
-        return self._project("webui_transcript_revision", key, **kwargs)
+        from nanobot.webui.transcript import webui_transcript_revision
+
+        return self.sessions._store.project_history(
+            key, lambda snapshot: webui_transcript_revision(history=snapshot, **kwargs),
+        )
 
     def prompts(self, key, **kwargs):
-        return self._project("build_prompt_index", key, **kwargs)
+        return list(self.prompt_response(key, None, **kwargs)["prompts"])
 
     def prompt_response(self, key, previous_revision, **kwargs):
         return self._project("prompt_index_response", key, previous_revision, **kwargs)
@@ -239,6 +287,9 @@ class DisplayHistoryFixture:
 @pytest.fixture
 async def history(tmp_path: Path):
     fixture = DisplayHistoryFixture(tmp_path)
-    yield fixture
-    if fixture.sessions._state is not None:
-        await fixture.sessions.state.aclose()
+    try:
+        yield fixture
+    finally:
+        if fixture.sessions._state is not None:
+            await fixture.sessions.state.aclose()
+        fixture.close()

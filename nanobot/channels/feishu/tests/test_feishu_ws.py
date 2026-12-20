@@ -20,7 +20,6 @@ class _SdkLikeClient:
         self.reconnected = asyncio.Event()
         self.receive_errors = 0
         self.reconnects = 0
-        self.disconnects = 0
         self._receiving = False
         self._receive_events: asyncio.Queue[Exception] = asyncio.Queue()
 
@@ -46,7 +45,6 @@ class _SdkLikeClient:
                 self.reconnected.set()
 
     async def _disconnect(self) -> None:
-        self.disconnects += 1
         if self._receiving:
             await self._receive_events.put(_CleanCloseError("1000 OK"))
 

@@ -6,16 +6,14 @@ export class ThreadProjectionIndex {
   private messages: UIMessage[] | null = null;
   private ids = new Map<string, number>();
   private answers = new Map<string, Set<number>>();
-  lastUser = -1;
 
   position(id: string): number | undefined { return this.ids.get(id); }
   answer(stream: string): ReadonlySet<number> { return this.answers.get(stream) ?? new Set(); }
 
   private record(row: UIMessage, index: number, remove = false): void {
     if (!remove) this.ids.set(row.id, index);
-    if (row.role === "user" && !remove) this.lastUser = index;
-    if (row.role !== "assistant") return;
-    const key = row.streamId ?? "";
+    if (row.role !== "assistant" || !row.streamId) return;
+    const key = row.streamId;
     const positions = this.answers.get(key) ?? new Set<number>();
     if (remove) positions.delete(index);
     else positions.add(index);
@@ -29,7 +27,6 @@ export class ThreadProjectionIndex {
     if (!previous || !effects || effects.consumed.size || messages.length < previous.length) {
       this.ids.clear();
       this.answers.clear();
-      this.lastUser = -1;
       messages.forEach((row, index) => this.record(row, index));
     } else {
       for (const id of effects.bodyWrites) {

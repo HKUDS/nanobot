@@ -1,21 +1,22 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { AnimatePresence, m } from "motion/react";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import type { FormEvent, ReactNode } from "react";
 import type { TFunction } from "i18next";
 import {
-  Check,
-  Info,
   CircleAlert,
   Clipboard,
+  Info,
   ListFilter,
-  Loader2,
   MoreHorizontal,
-} from "lucide-react";
+} from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { channelTranslator } from "@/channel-plugins/i18n";
 import { channelUiOwner, channelUiPresentation } from "@/channel-plugins/registry";
 import { AutomationCalendar } from "@/components/settings/system/AutomationCalendar";
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
+import { TimezonePicker } from "@/components/settings/shared/TimezonePicker";
 import { AutomationRunDialog } from "@/components/settings/system/AutomationRunDialog";
 import { AutomationChatBinding, type AutomationChatNames, type ChangeAutomationChat } from "@/components/settings/system/AutomationChatBinding";
 import { AutomationRunAtPicker, parseAutomationRunAt } from "@/components/settings/system/AutomationRunAtPicker";
@@ -25,6 +26,8 @@ import {
 } from "@/components/thread/model-preset";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { Button } from "@/components/ui/button";
+import { BLUR_MORPH_TRANSITION } from "@/components/ui/motion-presets";
+import { AnimatedPresencePanel, BlurMorph, MorphCopyIcon, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -32,17 +35,19 @@ import { ExpandableText } from "@/components/ui/expandable-text";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  dialogHeaderIconButtonClassName,
 } from "@/components/ui/dialog";
 import { formControlFocusClassName } from "@/components/ui/form-control";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Textarea } from "@/components/ui/textarea";
-import { displayTitle } from "@/lib/chat-groups";
-import { copyTextToClipboard } from "@/lib/clipboard";
+import { useAutomationDeletion } from "@/components/AutomationDeletion";
+import { LocalToastViewport, ToastProvider, useToast, type ToastController } from "@/components/ui/toast";
+import { displayTitle } from "@/lib/format";
+import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { fmtDateTime, relativeTime } from "@/lib/format-time";
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import type {
@@ -52,6 +57,7 @@ import type {
   SessionAutomationJob,
   SettingsPayload,
 } from "@/lib/types";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import { cn } from "@/lib/utils";
 
 export type AutomationFilter = "all" | "active" | "paused" | "failed" | "system";
@@ -60,21 +66,11 @@ export type AutomationAction = "enable" | "disable" | "delete" | "run";
 const EMPTY_TITLE_OVERRIDES: Record<string, string> = {};
 const EMPTY_SESSIONS: ChatSummary[] = [];
 
-export function AutomationsSettings({
-  token = "",
-  payload, loading, filter, actionKey, error,
-  titleOverrides = EMPTY_TITLE_OVERRIDES,
-  sessions = EMPTY_SESSIONS,
-  settingsSnapshot = null,
-  onFilterChange, onAction,
-  onRequestEdit, onRequestDelete, onStartChat, onManageModels,
-  returnToDetailJob = null, onReturnToDetailHandled,
-  onChangeChat,
-}: {
+type AutomationsSettingsProps = {
   token?: string;
   payload: AutomationsPayload | null;
   titleOverrides?: Record<string, string>;
-  sessions?: ChatSummary[];
+  sessions?: readonly ChatSummary[];
   settingsSnapshot?: SettingsPayload | null;
   loading: boolean;
   filter: AutomationFilter;
@@ -94,8 +90,35 @@ export function AutomationsSettings({
   returnToDetailJob?: SessionAutomationJob | null;
   onReturnToDetailHandled?: () => void;
   onChangeChat?: ChangeAutomationChat;
-}) {
+};
+
+export function AutomationsSettings(props: AutomationsSettingsProps) {
+  const outerToast = useToast();
+  if (outerToast) {
+    return <AutomationsSettingsInner {...props} />;
+  }
+  return (
+    <ToastProvider scopeKey="automations">
+      <LocalToastViewport surface="catalog" />
+      <AutomationsSettingsInner {...props} />
+    </ToastProvider>
+  );
+}
+
+function AutomationsSettingsInner({
+  token = "",
+  payload, loading, filter, actionKey, error,
+  titleOverrides = EMPTY_TITLE_OVERRIDES,
+  sessions = EMPTY_SESSIONS,
+  settingsSnapshot = null,
+  onFilterChange, onAction,
+  onRequestEdit, onRequestDelete, onStartChat, onManageModels,
+  returnToDetailJob = null, onReturnToDetailHandled,
+  onChangeChat,
+}: AutomationsSettingsProps) {
   const { t, i18n } = useTranslation();
+  const showToast = useToast();
+  const motionAllowed = useMotionAllowed();
   const tx = (key: string, fallback: string, values?: Record<string, unknown>) =>
     t(key, { defaultValue: fallback, ...(values ?? {}) });
   // Join display names by the server-owned handle ID, never by a mutable title.
@@ -126,7 +149,20 @@ export function AutomationsSettings({
   const pageTitle = useRef<HTMLHeadingElement | null>(null);
   const selectedTrigger = useRef<HTMLElement | null>(null);
   const afterDetailClose = useRef<((job: SessionAutomationJob) => void) | null>(null);
-  const visibleJobs = useMemo(() => jobs.filter((job) => !job.protected), [jobs]);
+  const lastActionJobIdRef = useRef<string | null>(null);
+  const hadErrorRef = useRef(false);
+  const pageErrorToastRef = useRef<ToastController | null>(null);
+  if (actionKey) {
+    const colon = actionKey.indexOf(":");
+    if (colon !== -1 && colon + 1 < actionKey.length) {
+      lastActionJobIdRef.current = actionKey.slice(colon + 1);
+    }
+  } else if (!error && hadErrorRef.current) {
+    lastActionJobIdRef.current = null;
+  }
+  hadErrorRef.current = Boolean(error);
+  const { pending } = useAutomationDeletion();
+  const visibleJobs = useMemo(() => jobs.filter((job) => !job.protected && !pending.has(job.id)), [jobs, pending]);
   const filtered = useMemo(() => visibleJobs.filter((job) => automationMatchesFilter(job, filter)), [filter, visibleJobs]);
   // Keep an inspected task open when an action moves it outside the current filter.
   const liveSelectedJob = jobs.find((job) => job.id === inspectedJob?.id);
@@ -161,7 +197,7 @@ export function AutomationsSettings({
     [activeModelPreset, settingsSnapshot],
   );
   const modelBadgeLabel = modelBadge.needsSetup
-    ? tx("thread.composer.chooseAI", "Choose your AI")
+    ? tx("thread.composer.configureModel", "Set up model")
     : modelBadge.label;
 
   useEffect(() => {
@@ -182,6 +218,33 @@ export function AutomationsSettings({
     setInspectedJob(job);
     setDetailOpen(true);
   };
+  const handleAction = (action: AutomationAction, job: SessionAutomationJob) => {
+    lastActionJobIdRef.current = job.id;
+    return onAction(action, job);
+  };
+  const errorOwnerJobId = lastActionJobIdRef.current;
+  const detailScopedError = detailOpen && selectedJob && errorOwnerJobId === selectedJob.id
+    ? error
+    : null;
+  const pageScopedError = !detailOpen && !errorOwnerJobId ? error : null;
+
+  useEffect(() => {
+    if (!pageScopedError) {
+      pageErrorToastRef.current?.dismiss();
+      pageErrorToastRef.current = null;
+      return;
+    }
+    if (!showToast) return;
+    pageErrorToastRef.current = showToast({
+      tone: "error",
+      message: localizedAutomationError(pageScopedError, (key, fallback) => t(key, { defaultValue: fallback })),
+      dedupeKey: "settings:automations:page",
+    });
+    return () => {
+      pageErrorToastRef.current?.dismiss();
+      pageErrorToastRef.current = null;
+    };
+  }, [pageScopedError, showToast, t]);
   const handOff = (callback: (job: SessionAutomationJob) => void) => {
     // Restore the row before opening the next dialog, so it has a mounted
     // element to return focus to when editing or confirmation finishes.
@@ -196,7 +259,7 @@ export function AutomationsSettings({
     content.trim(),
     images,
     { ...options, intent: "create_automation" },
-    activeModelPreset,
+    localModelPreset,
   );
   const filterLabel = filter === "all" ? tx("settings.automations.filter", "Filter") : tx("settings.automations.filteredBy", "Filter: {{status}}", {
     status: summaryOptions.find((option) => option.value === filter)?.label,
@@ -206,7 +269,7 @@ export function AutomationsSettings({
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="sm" aria-label={filterLabel} title={filter === "all" ? filterLabel : undefined}
           className={cn("h-8 text-[12px]", filter === "all" ? "w-8 p-0 text-muted-foreground" : "gap-1.5 bg-background text-foreground")}>
-          <ListFilter className="h-4 w-4" strokeWidth={1.5} aria-hidden />
+          <ListFilter className="h-4 w-4" aria-hidden />
           {filter !== "all" ? filterLabel : null}
         </Button>
       </DropdownMenuTrigger>
@@ -247,9 +310,8 @@ export function AutomationsSettings({
                 "settings.automations.createPrompt",
                 "What would you like nanobot to automate?",
               )}
-              variant="thread"
+              autoFocus={false}
               expandable={false}
-              compactWhenIdle
               modelLabel={modelBadgeLabel}
               modelDetail={modelBadge.model}
               modelPreset={activeModelPreset}
@@ -264,7 +326,6 @@ export function AutomationsSettings({
           </div>
         ) : null}
 
-        {error ? <AutomationError message={error} /> : null}
         <div className="automation-panel overflow-hidden rounded-panel bg-[hsl(var(--settings-surface))]">
           <div className="automation-panel-toolbar bg-foreground/[0.025]">
             <div className="automation-view-switch" role="group" aria-label={tx("settings.automations.views.label", "Automation view")}>
@@ -280,15 +341,60 @@ export function AutomationsSettings({
                 onChange={setView}
               />
             </div>
-            {view === "calendar" ? (
+            {motionAllowed ? (
+              <AnimatePresence mode="popLayout" initial={false}>
+                {view === "calendar" ? (
+                  <m.h2
+                    key="calendar-month-heading"
+                    initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
+                    animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+                    exit={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
+                    transition={BLUR_MORPH_TRANSITION}
+                    className="shrink-0 text-[13px] font-normal text-muted-foreground"
+                  >
+                    <BlurMorph contentKey={`${month.getFullYear()}-${month.getMonth()}`} inline>
+                      {new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(month)}
+                    </BlurMorph>
+                  </m.h2>
+                ) : null}
+              </AnimatePresence>
+            ) : view === "calendar" ? (
               <h2 className="shrink-0 text-[13px] font-normal text-muted-foreground">
                 {new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(month)}
               </h2>
             ) : null}
             {filters || (loading && !payload) ? <div className="automation-panel-filters min-w-0">{filters ?? <div className="h-8 w-8" aria-hidden />}</div> : null}
-            {view === "calendar" ? (
+            {motionAllowed ? (
+              <AnimatePresence mode="popLayout" initial={false}>
+                {view === "calendar" ? (
+                  <m.div
+                    key="calendar-navigation"
+                    initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
+                    animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+                    exit={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
+                    transition={BLUR_MORPH_TRANSITION}
+                    className="automation-calendar-navigation flex shrink-0 items-center gap-1"
+                  >
+                    <Button type="button" variant="ghost" size="sm" className="h-8 rounded-full bg-background/60 px-3.5 text-[12px] text-foreground"
+                      onClick={() => { const today = new Date(); setMonth(new Date(today.getFullYear(), today.getMonth(), 1)); }}>
+                      {tx("settings.automations.calendar.today", "Today")}
+                    </Button>
+                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground"
+                      aria-label={tx("settings.automations.calendar.previousMonth", "Previous month")}
+                      onClick={() => setMonth((value) => new Date(value.getFullYear(), value.getMonth() - 1, 1))}>
+                      <span className="text-lg leading-none" aria-hidden>‹</span>
+                    </Button>
+                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground"
+                      aria-label={tx("settings.automations.calendar.nextMonth", "Next month")}
+                      onClick={() => setMonth((value) => new Date(value.getFullYear(), value.getMonth() + 1, 1))}>
+                      <span className="text-lg leading-none" aria-hidden>›</span>
+                    </Button>
+                  </m.div>
+                ) : null}
+              </AnimatePresence>
+            ) : view === "calendar" ? (
               <div className="automation-calendar-navigation flex shrink-0 items-center gap-1">
-                <Button type="button" variant="ghost" size="sm" className="h-8 rounded-full bg-background/60 px-3 text-[12px] text-foreground"
+                <Button type="button" variant="ghost" size="sm" className="h-8 rounded-full bg-background/60 px-3.5 text-[12px] text-foreground"
                   onClick={() => { const today = new Date(); setMonth(new Date(today.getFullYear(), today.getMonth(), 1)); }}>
                   {tx("settings.automations.calendar.today", "Today")}
                 </Button>
@@ -305,79 +411,81 @@ export function AutomationsSettings({
               </div>
             ) : null}
           </div>
-          {view === "tasks" && loading && !payload ? (
-            <SkeletonStatus label={tx("settings.automations.loading", "Loading automations...")} className="space-y-1 p-1">
-              {[0, 1, 2].map((index) => <div key={index} data-automation-task-skeleton className="px-3 py-3">
-                <div className="flex h-[21px] items-center"><div className="h-3.5 w-2/5 rounded bg-muted-foreground/20" /></div>
-                <div className="mt-1 flex h-5 items-center"><div className="h-3 w-1/4 rounded bg-muted-foreground/15" /></div>
-              </div>)}
-            </SkeletonStatus>
-          ) : view === "tasks" ? (
-            <section className="p-1" aria-label={tx("settings.automations.views.tasks", "Tasks")}>
-              {filtered.length ? (
-                <ul className="space-y-1">
-                  {filtered.map((job) => {
-                    const status = automationStatusKey(job);
-                    const emphasizedStatus = status === "running" || status === "failed" || status === "paused";
-                    return (
-                      <li key={job.id}>
-                        <button
-                          type="button"
-                          aria-haspopup="dialog"
-                          onClick={(event) => inspectJob(job, event.currentTarget)}
-                          className={cn("flex w-full min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-control px-3 py-3 text-start transition-colors hover:bg-foreground/[0.045] motion-reduce:transition-none", formControlFocusClassName)}
-                        >
-                          <span className="min-w-0 flex-1 basis-48">
-                            <span className="block truncate text-[14px] font-medium text-foreground">{job.name || job.id}</span>
-                            <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[12px] leading-5 text-muted-foreground">
-                              <span>{formatAutomationSchedule(job, locale, tx)}</span>
-                              {job.protected ? <span>{tx("settings.automations.filters.system", "System")}</span> : null}
+          <BlurMorph contentKey={view} variant="block">
+            {view === "tasks" && loading && !payload ? (
+              <SkeletonStatus label={tx("settings.automations.loading", "Loading automations...")} className="space-y-1 p-1">
+                {[0, 1, 2].map((index) => <div key={index} data-automation-task-skeleton className="px-3 py-3">
+                  <div className="flex h-[21px] items-center"><div className="h-3.5 w-2/5 rounded bg-muted-foreground/20" /></div>
+                  <div className="mt-1 flex h-5 items-center"><div className="h-3 w-1/4 rounded bg-muted-foreground/15" /></div>
+                </div>)}
+              </SkeletonStatus>
+            ) : view === "tasks" ? (
+              <section className="p-1" aria-label={tx("settings.automations.views.tasks", "Tasks")}>
+                {filtered.length ? (
+                  <ul className="space-y-1">
+                    {filtered.map((job) => {
+                      const status = automationStatusKey(job);
+                      const emphasizedStatus = status === "running" || status === "failed" || status === "paused";
+                      return (
+                        <li key={job.id}>
+                          <button
+                            type="button"
+                            aria-haspopup="dialog"
+                            onClick={(event) => inspectJob(job, event.currentTarget)}
+                            className={cn("flex w-full min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-control px-3 py-3 text-start transition-colors hover:bg-foreground/[0.045] motion-reduce:transition-none", formControlFocusClassName)}
+                          >
+                            <span className="min-w-0 flex-1 basis-48">
+                              <span className="block truncate text-[14px] font-medium text-foreground">{job.name || job.id}</span>
+                              <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[12px] leading-5 text-muted-foreground">
+                                <span>{formatAutomationSchedule(job, locale, tx)}</span>
+                                {job.protected ? <span>{tx("settings.automations.filters.system", "System")}</span> : null}
+                              </span>
                             </span>
-                          </span>
-                          {emphasizedStatus ? (
-                            <span className={cn("inline-flex items-center gap-1.5 text-[12px]", status === "failed" ? "text-destructive" : "text-muted-foreground")}>
-                              {status === "running" ? <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden /> : null}
-                              {status === "failed" ? <CircleAlert className="h-3.5 w-3.5" aria-hidden /> : null}
-                              {tx(`settings.automations.status.${status}`, status === "paused" ? "Disabled" : status === "running" ? "Running" : "Failed")}
-                            </span>
-                          ) : null}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <p className="px-3 py-10 text-center text-[13px] text-muted-foreground">
-                  {visibleJobs.length ? tx("settings.automations.noMatches", "No automations match this view.") : tx("settings.automations.empty", "No automations yet.")}
-                </p>
-              )}
-            </section>
-          ) : (
-            <AutomationCalendar
-              renderRunDialog={(props) => <AutomationRunDialog token={token} {...props} />}
-              jobs={filtered}
-              loadingLabel={loading && !payload ? tx("settings.automations.loading", "Loading automations...") : undefined}
-              month={month}
-              locale={locale}
-              copy={{
-                planned: tx("settings.automations.calendar.planned", "Planned"),
-                recorded: tx("settings.automations.calendar.recorded", "Recorded"),
-                running: tx("settings.automations.status.running", "Running"),
-                failed: tx("settings.automations.status.failed", "Failed"),
-                more: (count) => tx("settings.automations.calendar.more", "+{{count}} more", { count }),
-                close: tx("common.close", "Close"),
-                system: tx("settings.automations.filters.system", "System"),
-                noEntries: filtered.length
-                  ? tx("settings.automations.calendar.noEntries", "No runs in this month.")
-                  : visibleJobs.length
-                    ? tx("settings.automations.noMatches", "No automations match this view.")
-                    : tx("settings.automations.empty", "No automations yet."),
-                completed: tx("settings.automations.status.completed", "Completed"),
-                skipped: tx("settings.automations.skipped", "Skipped"),
-              }}
-              onInspect={inspectJob}
-            />
-          )}
+                            {emphasizedStatus ? (
+                              <span className={cn("inline-flex items-center gap-1.5 text-[12px]", status === "failed" ? "text-destructive" : "text-muted-foreground")}>
+                                {status === "running" ? <LoadingRing className="h-3.5 w-3.5" /> : null}
+                                {status === "failed" ? <CircleAlert className="h-3.5 w-3.5" aria-hidden /> : null}
+                                {tx(`settings.automations.status.${status}`, status === "paused" ? "Disabled" : status === "running" ? "Running" : "Failed")}
+                              </span>
+                            ) : null}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p className="px-3 py-10 text-center text-[13px] text-muted-foreground">
+                    {visibleJobs.length ? tx("settings.automations.noMatches", "No automations match this view.") : tx("settings.automations.empty", "No automations yet.")}
+                  </p>
+                )}
+              </section>
+            ) : (
+              <AutomationCalendar
+                renderRunDialog={(props) => <AutomationRunDialog token={token} {...props} />}
+                jobs={filtered}
+                loadingLabel={loading && !payload ? tx("settings.automations.loading", "Loading automations...") : undefined}
+                month={month}
+                locale={locale}
+                copy={{
+                  planned: tx("settings.automations.calendar.planned", "Planned"),
+                  recorded: tx("settings.automations.calendar.recorded", "Recorded"),
+                  running: tx("settings.automations.status.running", "Running"),
+                  failed: tx("settings.automations.status.failed", "Failed"),
+                  more: (count) => tx("settings.automations.calendar.more", "+{{count}} more", { count }),
+                  close: tx("common.close", "Close"),
+                  system: tx("settings.automations.filters.system", "System"),
+                  noEntries: filtered.length
+                    ? tx("settings.automations.calendar.noEntries", "No runs in this month.")
+                    : visibleJobs.length
+                      ? tx("settings.automations.noMatches", "No automations match this view.")
+                      : tx("settings.automations.empty", "No automations yet."),
+                  completed: tx("settings.automations.status.completed", "Completed"),
+                  skipped: tx("settings.automations.skipped", "Skipped"),
+                }}
+                onInspect={inspectJob}
+              />
+            )}
+          </BlurMorph>
         </div>
 
       </div>
@@ -390,9 +498,9 @@ export function AutomationsSettings({
         open={detailOpen}
         locale={locale}
         actionKey={actionKey}
-        error={error}
+        error={detailScopedError}
         onOpenChange={setDetailOpen}
-        onAction={onAction}
+        onAction={handleAction}
         onRequestEdit={() => handOff(onRequestEdit)}
         onRequestDelete={() => handOff(onRequestDelete)}
         onCloseAutoFocus={(event) => {
@@ -449,17 +557,22 @@ export function AutomationDetailDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       {job ? (
         <DialogContent
+          padding="none"
+          showCloseButton={false}
           aria-describedby={undefined}
           {...(!open ? { inert: "", "aria-hidden": true } : {})}
           className={cn(
-            "flex max-h-[calc(100dvh-2rem)] max-w-[520px] flex-col gap-0 p-0 text-sm font-normal leading-normal text-foreground",
+            "flex max-h-[calc(100dvh-2rem)] max-w-[520px] flex-col text-sm font-normal leading-normal text-foreground",
             job.protected && "max-w-[440px]",
           )}
           onCloseAutoFocus={onCloseAutoFocus}
         >
-          {job.chat_binding_revision && onChangeChat ? (
-            <AutomationChatBinding key={job.id} job={job} token={token} chatNames={chatNames} onSave={onChangeChat}>{panel}</AutomationChatBinding>
-          ) : panel()}
+          <ToastProvider scopeKey={job.id}>
+            <LocalToastViewport surface="catalog" />
+            {job.chat_binding_revision && onChangeChat ? (
+              <AutomationChatBinding key={job.id} job={job} token={token} chatNames={chatNames} onSave={onChangeChat}>{panel}</AutomationChatBinding>
+            ) : panel()}
+          </ToastProvider>
         </DialogContent>
       ) : null}
     </Dialog>
@@ -481,18 +594,37 @@ function AutomationDetailPanel({
   onRequestDelete: (job: SessionAutomationJob) => void;
 }) {
   const { t } = useTranslation();
+  const showToast = useToast();
   const tx = (key: string, fallback: string, values?: Record<string, unknown>) =>
     t(key, { defaultValue: fallback, ...(values ?? {}) });
+  useEffect(() => {
+    if (!error || !showToast) return;
+    const handle = showToast({
+      tone: "error",
+      message: localizedAutomationError(error, (key, fallback) => t(key, { defaultValue: fallback })),
+      dedupeKey: `settings:automations:detail:${job.id}`,
+    });
+    return () => handle.dismiss();
+  }, [error, job.id, showToast, t]);
   const originHref = job.origin?.channel === "websocket" && job.origin.session_key
     ? `#/chat/${encodeURIComponent(job.origin.session_key)}` : null;
   const localTrigger = isLocalTriggerAutomation(job);
   const command = automationTriggerCommand(job);
-  const message = localTrigger ? command : job.payload.message || "";
+  const message = typeof job.payload.message === "string" ? job.payload.message : "";
+  const hasMessage = message.trim().length > 0;
   const timezone = job.schedule.kind === "cron" ? job.schedule.tz?.trim() || null : null;
   const [messageExpanded, setMessageExpanded] = useState(false);
   const messageId = useId();
-  const [commandCopied, setCommandCopied] = useState(false);
-  const messageNeedsExpansion = automationMessageNeedsExpansion(message);
+  const { copied: commandCopied, copy: handleCopyCommand } = useCopyFeedback(command);
+  const messageNeedsExpansion = hasMessage && automationMessageNeedsExpansion(message);
+  const messagePreview = hasMessage && <>
+    <ExpandableText id={messageId} expanded={messageExpanded || !messageNeedsExpansion} lines={6} className="whitespace-pre-wrap break-words text-sm leading-normal text-foreground [overflow-wrap:anywhere]">
+      {message}
+    </ExpandableText>
+    {messageNeedsExpansion && <button type="button" aria-expanded={messageExpanded} aria-controls={messageId} onClick={() => setMessageExpanded(!messageExpanded)} className="mt-2 rounded-sm text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      {messageExpanded ? t("settings.automations.message.showLess") : t("settings.automations.message.showMore")}
+    </button>}
+  </>;
   const busy = Boolean(actionKey);
   const canManage = !job.protected;
   const canToggle = canManage && (job.enabled || Boolean(job.origin));
@@ -505,95 +637,129 @@ function AutomationDetailPanel({
         ? tx("settings.automations.skipped", "Skipped")
         : job.state.last_status;
 
-  return (
-    <>
-      <div className="absolute right-11 top-2.5">
-        <Popover>
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <PopoverTrigger asChild>
-                  <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0 rounded-full text-muted-foreground"
-                    aria-label={tx("settings.automations.taskInfo", "Task information")}>
-                    <Info className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />
-                  </Button>
-                </PopoverTrigger>
-              </TooltipTrigger>
-              <TooltipContent>{tx("settings.automations.taskInfo", "Task information")}</TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-          <PopoverContent side="bottom" align="end" collisionPadding={16}
-            aria-label={tx("settings.automations.taskInfo", "Task information")}
-            className="w-80 max-w-[calc(100vw-2rem)] p-4 text-sm font-normal">
-            <dl>
-              <AutomationDetail label={tx("settings.automations.labels.schedule", "Schedule")}>
-                {formatAutomationSchedule(job, locale, tx)}
-              </AutomationDetail>
-              {!localTrigger ? (
-                <AutomationDetail label={tx("settings.automations.sort.next", "Next run")} title={formatAutomationNextTitle(job, locale, tx)}>
-                  {formatAutomationNext(job, tx)}
-                </AutomationDetail>
-              ) : null}
-              <AutomationDetail label={tx("settings.automations.sort.last", "Last run")} title={job.state.last_run_at_ms ? fmtDateTime(job.state.last_run_at_ms, locale) : undefined}>
-                {job.state.last_run_at_ms
-                  ? <span className="flex flex-wrap gap-x-3 gap-y-1">
-                      {lastStatus ? <span>{lastStatus}</span> : null}
-                      <span>{relativeTime(job.state.last_run_at_ms)}</span>
-                    </span>
-                  : lastStatus || tx("settings.automations.neverRun", "Not run yet")}
-              </AutomationDetail>
-              {timezone ? (
-                <AutomationDetail label={tx("settings.automations.fields.timezone", "Timezone")}>{timezone}</AutomationDetail>
-              ) : null}
-              {job.delete_after_run ? <AutomationDetail label={tx("settings.automations.oneShot", "One-time")}>{tx("settings.automations.oneShotHint", "Removed after running")}</AutomationDetail> : null}
-              {job.created_at_ms ? <AutomationDetail label={tx("settings.automations.labels.created", "Created")}>{fmtDateTime(job.created_at_ms, locale)}</AutomationDetail> : null}
-              {job.updated_at_ms ? <AutomationDetail label={tx("settings.automations.labels.updated", "Updated")}>{fmtDateTime(job.updated_at_ms, locale)}</AutomationDetail> : null}
-              <AutomationDetail label="ID"><span className="break-all font-mono">{job.id}</span></AutomationDetail>
-            </dl>
-          </PopoverContent>
-        </Popover>
-      </div>
-      <DialogHeader className="shrink-0 px-6 pb-3 pr-24 pt-5 text-left">
-        <DialogTitle className="min-w-0 break-words text-lg font-medium leading-snug tracking-normal text-balance">{job.name || job.id}</DialogTitle>
-      </DialogHeader>
-      <div className="min-h-0 overflow-y-auto overscroll-contain px-6 pb-3">
-        {canManage && message.trim() ? <section className="pb-4">
-          {localTrigger && command ? (
-            <div className="mb-2 flex items-center justify-between gap-3 text-sm text-muted-foreground">
-              <span>{tx("settings.automations.fields.command", "Command")}</span>
-              <Button variant="ghost" size="sm" className="font-normal text-muted-foreground" onClick={() => {
-                void copyTextToClipboard(command).then((ok) => { if (ok) setCommandCopied(true); });
-              }}>
-                {commandCopied ? <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden /> : <Clipboard className="mr-1.5 h-3.5 w-3.5" aria-hidden />}
-                {commandCopied ? tx("settings.automations.commandCopied", "Copied") : tx("settings.automations.copyCommand", "Copy")}
-              </Button>
-            </div>
-          ) : null}
-          <div>
-            <ExpandableText id={messageId} expanded={messageExpanded || !messageNeedsExpansion} lines={6} className={cn("whitespace-pre-wrap break-words text-sm leading-normal text-foreground [overflow-wrap:anywhere]", localTrigger && "font-mono")}>
-              {message}
-            </ExpandableText>
-          </div>
-          {messageNeedsExpansion ? (
-            <button type="button" aria-expanded={messageExpanded} aria-controls={messageId} onClick={() => setMessageExpanded((value) => !value)} className="mt-2 rounded-sm text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              {messageExpanded ? tx("settings.automations.message.showLess", "Show less") : tx("settings.automations.message.showMore", "Show full message")}
-            </button>
-          ) : null}
-        </section> : null}
-        {job.state.last_error ? <AutomationError message={job.state.last_error} /> : null}
-        {error ? <AutomationError message={error} /> : null}
-        {chatPicker ?? <dl>
-          {!job.protected && job.origin?.channel && job.origin.channel !== "websocket" ? (
-            <AutomationDetail label={tx("settings.automations.labels.origin", "Linked chat")}>
-              {automationChannelLabel(job.origin.channel, t)}
+  const infoPopover = (
+    <Popover>
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className={dialogHeaderIconButtonClassName}
+                aria-label={tx("settings.automations.taskInfo", "Task information")}
+              >
+                <Info className="h-4 w-4" aria-hidden />
+              </button>
+            </PopoverTrigger>
+          </TooltipTrigger>
+          <TooltipContent>{tx("settings.automations.taskInfo", "Task information")}</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+      <PopoverContent side="bottom" align="end" collisionPadding={16}
+        aria-label={tx("settings.automations.taskInfo", "Task information")}
+        className="w-80 max-w-[calc(100vw-2rem)] p-4 text-sm font-normal">
+        <dl>
+          <AutomationDetail label={tx("settings.automations.labels.schedule", "Schedule")}>
+            {formatAutomationSchedule(job, locale, tx)}
+          </AutomationDetail>
+          {!localTrigger ? (
+            <AutomationDetail label={tx("settings.automations.sort.next", "Next run")} title={formatAutomationNextTitle(job, locale, tx)}>
+              {formatAutomationNext(job, tx)}
             </AutomationDetail>
           ) : null}
-        </dl>}
+          <AutomationDetail label={tx("settings.automations.sort.last", "Last run")} title={job.state.last_run_at_ms ? fmtDateTime(job.state.last_run_at_ms, locale) : undefined}>
+            {job.state.last_run_at_ms
+              ? <span className="flex flex-wrap gap-x-3 gap-y-1">
+                  {lastStatus ? <span>{lastStatus}</span> : null}
+                  <span>{relativeTime(job.state.last_run_at_ms)}</span>
+                </span>
+              : lastStatus || tx("settings.automations.neverRun", "Not run yet")}
+          </AutomationDetail>
+          {timezone ? (
+            <AutomationDetail label={tx("settings.automations.fields.timezone", "Timezone")}>{timezone}</AutomationDetail>
+          ) : null}
+          {job.delete_after_run ? <AutomationDetail label={tx("settings.automations.oneShot", "One-time")}>{tx("settings.automations.oneShotHint", "Removed after running")}</AutomationDetail> : null}
+          {job.created_at_ms ? <AutomationDetail label={tx("settings.automations.labels.created", "Created")}>{fmtDateTime(job.created_at_ms, locale)}</AutomationDetail> : null}
+          {job.updated_at_ms ? <AutomationDetail label={tx("settings.automations.labels.updated", "Updated")}>{fmtDateTime(job.updated_at_ms, locale)}</AutomationDetail> : null}
+          <AutomationDetail label="ID"><span className="break-all font-mono">{job.id}</span></AutomationDetail>
+        </dl>
+      </PopoverContent>
+    </Popover>
+  );
+
+  return (
+    <>
+      <DialogHeader chrome showCloseButton actions={infoPopover}>
+        <DialogTitle className="min-w-0 break-words text-lg font-medium leading-snug tracking-normal text-balance">{job.name || job.id}</DialogTitle>
+        {(actionKey === `enable:${job.id}` || actionKey === `disable:${job.id}`) && <p role="status" className="text-xs text-muted-foreground">{t("settings.actions.saving")}</p>}
+      </DialogHeader>
+      <div className="min-h-0 overflow-y-auto overscroll-contain px-6 pb-5 pt-1">
+        <Scrollbar />
+        <div className="space-y-4">
+          {canManage && localTrigger ? (
+            <>
+              <section data-trigger-latest-message>
+                <div className="mb-2 select-none text-ui-label text-muted-foreground">
+                  {tx("settings.automations.trigger.latestMessage", "Latest message")}
+                </div>
+                {hasMessage ? (
+                  <div
+                    data-trigger-message-preview
+                    className="rounded-control border border-border/60 bg-secondary/45 px-3.5 py-2.5"
+                  >
+                    {messagePreview}
+                  </div>
+                ) : (
+                  <p
+                    data-trigger-message-empty
+                    className="rounded-control border border-dashed border-border/65 bg-muted/25 px-3.5 py-2.5 text-sm leading-normal text-muted-foreground"
+                  >
+                    {tx("settings.automations.trigger.noMessageYet", "No message received yet")}
+                  </p>
+                )}
+              </section>
+              {command.trim() ? (
+                <section data-trigger-command>
+                  <div className="mb-2 flex items-center justify-between gap-3">
+                    <span className="select-none text-ui-label text-muted-foreground">
+                      {tx("settings.automations.fields.command", "Command")}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="-my-1.5 -me-2 h-7 shrink-0 gap-1.5 px-2 text-ui-label font-normal text-muted-foreground hover:text-foreground"
+                      onClick={handleCopyCommand}
+                    >
+                      <MorphCopyIcon icon={Clipboard} copied={commandCopied} className="h-3.5 w-3.5" />
+                      <BlurMorph contentKey={commandCopied ? "copied" : "copy"} inline>
+                        {commandCopied ? tx("settings.automations.commandCopied", "Copied") : tx("settings.automations.copyCommand", "Copy")}
+                      </BlurMorph>
+                    </Button>
+                  </div>
+                  <pre className="m-0 overflow-x-auto rounded-control border border-border/60 bg-muted/35 px-3.5 py-2.5 font-mono text-xs leading-relaxed text-foreground/90">
+                    <code className="select-text whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                      {command}
+                    </code>
+                  </pre>
+                </section>
+              ) : null}
+            </>
+          ) : canManage && hasMessage ? <section>{messagePreview}</section> : null}
+          {job.state.last_error ? <AutomationError message={job.state.last_error} className="mb-0" /> : null}
+          {chatPicker ?? (!job.protected && job.origin?.channel && job.origin.channel !== "websocket" ? (
+            <dl>
+              <AutomationDetail label={tx("settings.automations.labels.origin", "Linked chat")}>
+                {automationChannelLabel(job.origin.channel, t)}
+              </AutomationDetail>
+            </dl>
+          ) : null)}
+        </div>
       </div>
       {canManage ? (
-        <div className="flex shrink-0 items-center gap-2 border-t border-border/45 px-6 py-3">
+        <DialogFooter chrome className="justify-start">
           <DropdownMenu modal={false}>
-            <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" disabled={busy} aria-label={tx("settings.automations.moreActions", "More actions")} className="h-11 w-11 text-muted-foreground sm:h-9 sm:w-9"><MoreHorizontal className="h-4 w-4" aria-hidden /></Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" disabled={busy} aria-label={tx("settings.automations.moreActions", "More actions")} className="-ms-4 h-11 w-11 rounded-full text-muted-foreground sm:-ms-3 sm:h-9 sm:w-9"><MoreHorizontal className="h-4 w-4" aria-hidden /></Button></DropdownMenuTrigger>
             <DropdownMenuContent side="top" align="start">
               <DropdownMenuItem disabled={busy || !canToggle} onSelect={() => void onAction(job.enabled ? "disable" : "enable", job)}>{job.enabled ? tx("settings.automations.pause", "Disable") : tx("settings.automations.resume", "Enable")}</DropdownMenuItem>
               {originHref ? <DropdownMenuItem asChild><a href={originHref}>{tx("settings.automations.emptyAction", "Open a chat")}</a></DropdownMenuItem> : null}
@@ -601,25 +767,25 @@ function AutomationDetailPanel({
               <DropdownMenuItem tone="destructive" disabled={busy} onSelect={() => onRequestDelete(job)}>{tx("settings.automations.delete", "Delete")}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <div className="ml-auto flex gap-2">
-            <Button variant="ghost" size="sm" className="h-11 font-normal sm:h-9" disabled={busy} onClick={() => onRequestEdit(job)}>{tx("settings.automations.edit", "Edit")}</Button>
-            {!localTrigger ? <Button variant="secondary" size="sm" className="h-11 font-normal sm:h-9" disabled={busy || !canRun} onClick={() => void onAction("run", job)}>{tx("settings.automations.runNow", "Run now")}</Button> : null}
+          <div className="ml-auto flex items-center gap-2">
+            <Button variant={localTrigger ? "secondary" : "ghost"} size="sm" className="h-11 font-normal sm:h-9" disabled={busy} onClick={() => onRequestEdit(job)}>{tx("settings.automations.edit", "Edit")}</Button>
+            {!localTrigger ? <Button variant="secondary" size="sm" className="h-11 font-normal sm:h-9" aria-busy={actionKey === `run:${job.id}`} disabled={busy || !canRun} onClick={() => void onAction("run", job)}>{actionKey === `run:${job.id}` && <LoadingRing className="mr-1.5 h-3.5 w-3.5" />}{tx("settings.automations.runNow", "Run now")}</Button> : null}
           </div>
-        </div>
+        </DialogFooter>
       ) : null}
     </>
   );
 }
 
-function AutomationError({ message }: { message: string }) {
+function AutomationError({ message, className }: { message: string; className?: string }) {
   const { t } = useTranslation();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
-  return <div role="alert" className="mb-4 flex items-start gap-2 rounded-lg bg-destructive/5 px-3 py-2.5 text-[13px] leading-5 text-destructive">
+  return <p role="alert" className={cn("mb-4 flex items-start gap-2 text-[13px] leading-5 text-destructive", className)}>
     <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
     <span className="min-w-0 break-words [overflow-wrap:anywhere]">
       {localizedAutomationError(message, tx)}
     </span>
-  </div>;
+  </p>;
 }
 
 const LEGACY_AUTOMATION_DESTINATION_ERROR = "legacy cron payload is missing channel/to";
@@ -704,18 +870,40 @@ export function AutomationEditDialog({
   onSave: (job: SessionAutomationJob, values: AutomationUpdatePayload) => void | Promise<void>;
 }) {
   const dialogFocus = useAutomationDialogFocus();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const tx = (key: string, fallback: string, values?: Record<string, unknown>) =>
     t(key, { defaultValue: fallback, ...(values ?? {}) });
+  const locale = i18n.resolvedLanguage || i18n.language;
+  const localTimezone = useMemo(() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    } catch {
+      return "UTC";
+    }
+  }, []);
   const [draft, setDraft] = useState<AutomationEditDraft>(() => automationDraftFromJob(null));
-  const validationId = useId();
+  const fieldIdBase = useId();
+  const nameErrorId = `${fieldIdBase}-name-error`;
+  const messageErrorId = `${fieldIdBase}-message-error`;
+  const everyErrorId = `${fieldIdBase}-every-error`;
+  const cronErrorId = `${fieldIdBase}-cron-error`;
+  const cronPreviewId = `${fieldIdBase}-cron-preview`;
+  const tzInputId = `${fieldIdBase}-tz`;
+  const atErrorId = `${fieldIdBase}-at-error`;
   const localTrigger = isLocalTriggerAutomation(job);
 
   useEffect(() => {
     setDraft(automationDraftFromJob(job));
   }, [job]);
 
-  const validation = automationEditDraftError(draft, job, tx);
+  const fieldErrors = automationEditFieldErrors(draft, job, tx);
+  const hasValidationError = Boolean(
+    fieldErrors.name || fieldErrors.message || fieldErrors.every || fieldErrors.cron || fieldErrors.at,
+  );
+  const cronPreview = !localTrigger && draft.scheduleKind === "cron" && !fieldErrors.cron
+    ? (formatCronScheduleSummary(draft.cronExpr, locale, tx)
+      ?? tx("settings.automations.schedule.custom", "Custom schedule"))
+    : null;
   const scheduleOptions = [
     { value: "every", label: tx("settings.automations.scheduleTypes.every", "Interval") },
     { value: "cron", label: tx("settings.automations.scheduleTypes.cron", "Cron") },
@@ -765,27 +953,46 @@ export function AutomationEditDialog({
             </DialogHeader>
 
             <div className="space-y-4">
-              <label className="block space-y-1.5">
-                <span className="text-[12px] font-medium text-muted-foreground">
-                  {tx("settings.automations.fields.name", "Name")}
-                </span>
-                <Input
-                  value={draft.name}
-                  onChange={(event) => setDraft((prev) => ({ ...prev, name: event.target.value }))}
-                />
-              </label>
-
-              {!localTrigger ? (
+              <div className="space-y-1.5">
                 <label className="block space-y-1.5">
                   <span className="text-[12px] font-medium text-muted-foreground">
-                    {tx("settings.automations.fields.message", "Message")}
+                    {tx("settings.automations.fields.name", "Name")}
                   </span>
-                  <Textarea
-                    value={draft.message}
-                    onChange={(event) => setDraft((prev) => ({ ...prev, message: event.target.value }))}
-                    className="min-h-[160px] resize-none text-[13px] leading-5"
+                  <Input
+                    value={draft.name}
+                    aria-invalid={Boolean(fieldErrors.name) || undefined}
+                    aria-describedby={fieldErrors.name ? nameErrorId : undefined}
+                    className="aria-[invalid=true]:border-destructive"
+                    onChange={(event) => setDraft((prev) => ({ ...prev, name: event.target.value }))}
                   />
                 </label>
+                {fieldErrors.name ? (
+                  <p id={nameErrorId} role="alert" className="text-[12px] leading-4 text-destructive">
+                    {fieldErrors.name}
+                  </p>
+                ) : null}
+              </div>
+
+              {!localTrigger ? (
+                <div className="space-y-1.5">
+                  <label className="block space-y-1.5">
+                    <span className="text-[12px] font-medium text-muted-foreground">
+                      {tx("settings.automations.fields.message", "Message")}
+                    </span>
+                    <Textarea
+                      value={draft.message}
+                      aria-invalid={Boolean(fieldErrors.message) || undefined}
+                      aria-describedby={fieldErrors.message ? messageErrorId : undefined}
+                      onChange={(event) => setDraft((prev) => ({ ...prev, message: event.target.value }))}
+                      className="min-h-[160px] resize-none text-[13px] leading-5 aria-[invalid=true]:border-destructive"
+                    />
+                  </label>
+                  {fieldErrors.message ? (
+                    <p id={messageErrorId} role="alert" className="text-[12px] leading-4 text-destructive">
+                      {fieldErrors.message}
+                    </p>
+                  ) : null}
+                </div>
               ) : null}
 
               {!localTrigger ? (
@@ -794,6 +1001,8 @@ export function AutomationEditDialog({
                     {tx("settings.automations.fields.scheduleType", "Schedule type")}
                   </span>
                   <SegmentedControl
+                    mode="radio"
+                    ariaLabel={tx("settings.automations.fields.scheduleType", "Schedule type")}
                     value={draft.scheduleKind}
                     options={scheduleOptions}
                     onChange={(value) =>
@@ -806,91 +1015,119 @@ export function AutomationEditDialog({
                 </div>
               ) : null}
 
-              {!localTrigger && draft.scheduleKind === "every" ? (
-                <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_10rem]">
-                  <label className="block space-y-1.5">
-                    <span className="text-[12px] font-medium text-muted-foreground">
-                      {tx("settings.automations.fields.every", "Every")}
-                    </span>
-                    <Input
-                      type="number"
-                      min={1}
-                      step={1}
-                      value={draft.everyValue}
-                      onChange={(event) =>
-                        setDraft((prev) => ({ ...prev, everyValue: event.target.value }))
-                      }
-                    />
-                  </label>
-                  <label className="block space-y-1.5">
-                    <span className="text-[12px] font-medium text-muted-foreground">
-                      {tx("settings.automations.fields.unit", "Unit")}
-                    </span>
-                    <select
-                      value={draft.everyUnit}
-                      onChange={(event) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          everyUnit: event.target.value as AutomationEveryUnit,
-                        }))
-                      }
-                      className={cn(
-                        "h-10 w-full rounded-control border border-input bg-background px-3 text-[13px] text-foreground transition-colors",
-                        formControlFocusClassName,
-                      )}
-                    >
-                      {AUTOMATION_EVERY_UNITS.map((unit) => (
-                        <option key={unit.value} value={unit.value}>
-                          {unitLabels[unit.value]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
+              {!localTrigger ? (
+                <BlurMorph contentKey={draft.scheduleKind} variant="block">
+                  {draft.scheduleKind === "every" ? (
+                    <div className="space-y-1.5">
+                      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_10rem]">
+                        <label className="block space-y-1.5">
+                          <span className="text-[12px] font-medium text-muted-foreground">
+                            {tx("settings.automations.fields.every", "Every")}
+                          </span>
+                          <Input
+                            type="number"
+                            min={1}
+                            step={1}
+                            value={draft.everyValue}
+                            aria-invalid={Boolean(fieldErrors.every) || undefined}
+                            aria-describedby={fieldErrors.every ? everyErrorId : undefined}
+                            className="aria-[invalid=true]:border-destructive"
+                            onChange={(event) =>
+                              setDraft((prev) => ({ ...prev, everyValue: event.target.value }))
+                            }
+                          />
+                        </label>
+                        <label className="block space-y-1.5">
+                          <span className="text-[12px] font-medium text-muted-foreground">
+                            {tx("settings.automations.fields.unit", "Unit")}
+                          </span>
+                          <select
+                            value={draft.everyUnit}
+                            onChange={(event) =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                everyUnit: event.target.value as AutomationEveryUnit,
+                              }))
+                            }
+                            className={cn(
+                              "glass-control h-10 w-full rounded-control border px-3 text-[13px] text-foreground transition-colors",
+                              formControlFocusClassName,
+                            )}
+                          >
+                            {AUTOMATION_EVERY_UNITS.map((unit) => (
+                              <option key={unit.value} value={unit.value}>
+                                {unitLabels[unit.value]}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      {fieldErrors.every ? (
+                        <p id={everyErrorId} role="alert" className="text-[12px] leading-4 text-destructive">
+                          {fieldErrors.every}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : draft.scheduleKind === "cron" ? (
+                    <div className="space-y-1.5">
+                      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem]">
+                        <label className="block space-y-1.5">
+                          <span className="text-[12px] font-medium text-muted-foreground">
+                            {tx("settings.automations.fields.cronExpression", "Cron expression")}
+                          </span>
+                          <Input
+                            value={draft.cronExpr}
+                            aria-invalid={Boolean(fieldErrors.cron) || undefined}
+                            aria-describedby={fieldErrors.cron ? cronErrorId : cronPreview ? cronPreviewId : undefined}
+                            onChange={(event) => setDraft((prev) => ({ ...prev, cronExpr: event.target.value }))}
+                            placeholder="0 9 * * *"
+                            className="font-mono text-[13px] aria-[invalid=true]:border-destructive"
+                          />
+                        </label>
+                        <div className="space-y-1.5">
+                          <label htmlFor={tzInputId} className="block text-[12px] font-medium text-muted-foreground">
+                            {tx("settings.automations.fields.timezone", "Timezone")}
+                          </label>
+                          <TimezonePicker
+                            id={tzInputId}
+                            aria-label={tx("settings.automations.fields.timezone", "Timezone")}
+                            value={draft.tz || localTimezone}
+                            disabled={saving}
+                            onChange={(tz) => setDraft((prev) => ({ ...prev, tz }))}
+                          />
+                        </div>
+                      </div>
+                      {fieldErrors.cron ? (
+                        <p id={cronErrorId} role="alert" className="text-[12px] leading-4 text-destructive">
+                          {fieldErrors.cron}
+                        </p>
+                      ) : cronPreview ? (
+                        <p id={cronPreviewId} className="text-[12px] leading-4 text-muted-foreground">
+                          {cronPreview}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <AutomationRunAtPicker
+                        value={draft.atLocal}
+                        onChange={(atLocal) => setDraft((prev) => ({ ...prev, atLocal }))}
+                        disabled={saving}
+                        errorId={fieldErrors.at ? atErrorId : undefined}
+                      />
+                      {fieldErrors.at ? (
+                        <p id={atErrorId} role="alert" className="text-[12px] leading-4 text-destructive">
+                          {fieldErrors.at}
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
+                </BlurMorph>
               ) : null}
 
-              {!localTrigger && draft.scheduleKind === "cron" ? (
-                <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem]">
-                  <label className="block space-y-1.5">
-                    <span className="text-[12px] font-medium text-muted-foreground">
-                      {tx("settings.automations.fields.cronExpression", "Cron expression")}
-                    </span>
-                    <Input
-                      value={draft.cronExpr}
-                      onChange={(event) => setDraft((prev) => ({ ...prev, cronExpr: event.target.value }))}
-                      placeholder="0 9 * * *"
-                      className="font-mono text-[13px]"
-                    />
-                  </label>
-                  <label className="block space-y-1.5">
-                    <span className="text-[12px] font-medium text-muted-foreground">
-                      {tx("settings.automations.fields.timezone", "Timezone")}
-                    </span>
-                    <Input
-                      value={draft.tz}
-                      onChange={(event) => setDraft((prev) => ({ ...prev, tz: event.target.value }))}
-                      placeholder="Asia/Shanghai"
-                      className="text-[13px]"
-                    />
-                  </label>
-                </div>
-              ) : null}
-
-              {!localTrigger && draft.scheduleKind === "at" ? (
-                <AutomationRunAtPicker
-                  value={draft.atLocal}
-                  onChange={(atLocal) => setDraft((prev) => ({ ...prev, atLocal }))}
-                  disabled={saving}
-                  errorId={validation ? validationId : undefined}
-                />
-              ) : null}
-
-              {error ? <AutomationError message={error} /> : null}
-              {validation ? (
-                <div id={validationId} className="rounded-control bg-destructive/8 px-3 py-2 text-[12px] text-destructive">
-                  {validation}
-                </div>
-              ) : null}
+              <AnimatedPresencePanel open={Boolean(error)}>
+                {error ? <AutomationError message={error} /> : null}
+              </AnimatedPresencePanel>
             </div>
 
             <DialogFooter>
@@ -902,69 +1139,14 @@ export function AutomationEditDialog({
               >
                 {tx("settings.automations.cancel", "Cancel")}
               </Button>
-              <Button type="submit" disabled={Boolean(validation) || saving}>
-                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden /> : null}
+              <Button type="submit" disabled={hasValidationError || saving}>
+                {saving ? <LoadingRing className="mr-2 h-4 w-4" /> : null}
                 {tx("settings.automations.save", "Save")}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       ) : null}
-    </Dialog>
-  );
-}
-
-export function AutomationDeleteDialog({
-  job,
-  deleting,
-  error,
-  onOpenChange,
-  onConfirm,
-}: {
-  job: SessionAutomationJob | null;
-  deleting: boolean;
-  error?: string | null;
-  onOpenChange: (open: boolean) => void;
-  onConfirm: (job: SessionAutomationJob) => void | Promise<void>;
-}) {
-  const dialogFocus = useAutomationDialogFocus();
-  const { t } = useTranslation();
-  const tx = (key: string, fallback: string, values?: Record<string, unknown>) =>
-    t(key, { defaultValue: fallback, ...(values ?? {}) });
-  return (
-    <Dialog open={Boolean(job)} onOpenChange={(open) => { if (open || !deleting) onOpenChange(open); }}>
-      <DialogContent {...dialogFocus} showCloseButton={!deleting} className="w-[min(calc(100vw-2rem),26rem)]">
-        <DialogHeader>
-          <DialogTitle>{tx("settings.automations.deleteTitle", "Delete automation")}</DialogTitle>
-          <DialogDescription>
-            {tx(
-              "settings.automations.deleteDescription",
-              "This removes {{name}} from automations. Past chat messages stay in the session.",
-              { name: job?.name || job?.id || "" },
-            )}
-          </DialogDescription>
-        </DialogHeader>
-        {error ? <AutomationError message={error} /> : null}
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => onOpenChange(false)}
-            disabled={deleting}
-          >
-            {tx("settings.automations.cancel", "Cancel")}
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            onClick={() => job && void onConfirm(job)}
-            disabled={!job || deleting}
-          >
-            {deleting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden /> : null}
-            {tx("settings.automations.delete", "Delete")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
     </Dialog>
   );
 }
@@ -977,7 +1159,7 @@ function isLocalTriggerAutomation(job: SessionAutomationJob | null): boolean {
 }
 
 function automationTriggerCommand(job: SessionAutomationJob): string {
-  return job.trigger?.command || job.payload.command || job.payload.message || "";
+  return job.trigger?.command || job.payload.command || "";
 }
 
 
@@ -987,7 +1169,7 @@ function automationNeedsAttention(job: SessionAutomationJob): boolean {
 
 function automationStatusKey(
   job: SessionAutomationJob,
-): "active" | "running" | "paused" | "failed" | "system" | "completed" | "idle" {
+): "active" | "running" | "paused" | "failed" | "completed" | "idle" {
   if (job.state.pending) return "running";
   if (!job.enabled) return "paused";
   if (job.state.last_status === "error") return "failed";
@@ -1032,35 +1214,91 @@ function formatLocalDateTimeInput(ms: number): string {
   return local.toISOString().slice(0, 16);
 }
 
-function automationEditDraftError(
+const CRON_MONTH_NAMES = new Set(["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]);
+const CRON_DOW_NAMES = new Set(["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]);
+
+function isValidCronAtom(token: string, min: number, max: number, names?: Set<string>): boolean {
+  if (/^\d+$/.test(token)) {
+    const n = Number(token);
+    return n >= min && n <= max;
+  }
+  return Boolean(names?.has(token.toUpperCase()));
+}
+
+function isValidCronField(field: string, min: number, max: number, names?: Set<string>): boolean {
+  if (!field) return false;
+  return field.split(",").every((segment) => {
+    if (!segment) return false;
+    const slashParts = segment.split("/");
+    if (slashParts.length > 2) return false;
+    const [base, step] = slashParts;
+    if (step !== undefined && (!/^\d+$/.test(step) || Number(step) <= 0)) return false;
+    if (base === "*") return true;
+    if (base.includes("-")) {
+      const rangeParts = base.split("-");
+      if (rangeParts.length !== 2) return false;
+      const [start, end] = rangeParts;
+      if (!isValidCronAtom(start, min, max, names) || !isValidCronAtom(end, min, max, names)) return false;
+      if (/^\d+$/.test(start) && /^\d+$/.test(end) && Number(start) > Number(end)) return false;
+      return true;
+    }
+    return isValidCronAtom(base, min, max, names);
+  });
+}
+
+function isValidCronExpression(expr: string): boolean {
+  const parts = expr.trim().split(/\s+/);
+  if (parts.length !== 5) return false;
+  return isValidCronField(parts[0], 0, 59)
+    && isValidCronField(parts[1], 0, 23)
+    && isValidCronField(parts[2], 1, 31)
+    && isValidCronField(parts[3], 1, 12, CRON_MONTH_NAMES)
+    && isValidCronField(parts[4], 0, 7, CRON_DOW_NAMES);
+}
+
+type AutomationEditFieldErrors = {
+  name?: string;
+  message?: string;
+  every?: string;
+  cron?: string;
+  at?: string;
+};
+
+function automationEditFieldErrors(
   draft: AutomationEditDraft,
   job: SessionAutomationJob | null,
   tx: (key: string, fallback: string, values?: Record<string, unknown>) => string,
-): string | null {
-  if (!draft.name.trim()) return tx("settings.automations.validation.nameRequired", "Enter a task name.");
-  if (isLocalTriggerAutomation(job)) return null;
+): AutomationEditFieldErrors {
+  const errors: AutomationEditFieldErrors = {};
+  if (!draft.name.trim()) {
+    errors.name = tx("settings.automations.validation.nameRequired", "Enter a task name.");
+  }
+  if (isLocalTriggerAutomation(job)) return errors;
   if (!draft.message.trim()) {
-    return tx("settings.automations.validation.messageRequired", "Enter a task message.");
+    errors.message = tx("settings.automations.validation.messageRequired", "Enter a task message.");
   }
   if (draft.scheduleKind === "every") {
     const value = Number(draft.everyValue);
     if (!Number.isInteger(value) || value <= 0) {
-      return tx("settings.automations.validation.intervalRequired", "Enter a positive whole number for the interval.");
+      errors.every = tx("settings.automations.validation.intervalRequired", "Enter a positive whole number for the interval.");
     }
   }
-  if (draft.scheduleKind === "cron" && !draft.cronExpr.trim()) {
-    return tx("settings.automations.validation.cronRequired", "Enter a Cron expression.");
+  if (draft.scheduleKind === "cron") {
+    if (!draft.cronExpr.trim()) {
+      errors.cron = tx("settings.automations.validation.cronRequired", "Enter a Cron expression.");
+    } else if (!isValidCronExpression(draft.cronExpr)) {
+      errors.cron = tx("settings.automations.validation.cronInvalid", "Enter a valid 5-field Cron expression (for example, 0 9 * * *).");
+    }
   }
   if (draft.scheduleKind === "at") {
     const atMs = parseAutomationRunAt(draft.atLocal)?.getTime() ?? NaN;
     if (!Number.isFinite(atMs)) {
-      return tx("settings.automations.validation.timeRequired", "Choose a run time.");
-    }
-    if (atMs <= Date.now() && automationScheduleChanged(draft, job)) {
-      return tx("settings.automations.validation.futureRequired", "Choose a time in the future.");
+      errors.at = tx("settings.automations.validation.timeRequired", "Choose a run time.");
+    } else if (atMs <= Date.now() && automationScheduleChanged(draft, job)) {
+      errors.at = tx("settings.automations.validation.futureRequired", "Choose a time in the future.");
     }
   }
-  return null;
+  return errors;
 }
 
 function automationUpdatePayloadFromDraft(
@@ -1091,7 +1329,7 @@ function automationSchedulePayloadFromDraft(draft: AutomationEditDraft): Automat
     return { kind: "every", every_ms: value * unit.ms };
   } else if (draft.scheduleKind === "cron") {
     const expr = draft.cronExpr.trim();
-    if (!expr) return "invalid";
+    if (!expr || !isValidCronExpression(expr)) return "invalid";
     return { kind: "cron", expr, ...(draft.tz.trim() ? { tz: draft.tz.trim() } : {}) };
   } else {
     const atMs = parseAutomationRunAt(draft.atLocal)?.getTime() ?? NaN;

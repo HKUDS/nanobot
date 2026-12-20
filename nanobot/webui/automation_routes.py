@@ -18,6 +18,7 @@ from nanobot.cron.types import CronJob, CronSchedule
 from nanobot.triggers.local_types import LocalTrigger
 from nanobot.webui.automation_chats import AutomationChat, automation_chats
 from nanobot.webui.automation_results import cron_run_response, trigger_run_response
+from nanobot.webui.http_utils import combined_list_header as _combined_list_header
 from nanobot.webui.http_utils import http_error as _http_error
 from nanobot.webui.http_utils import http_json_response as _http_json_response
 from nanobot.webui.http_utils import parse_query as _parse_query
@@ -25,6 +26,7 @@ from nanobot.webui.http_utils import query_first as _query_first
 from nanobot.webui.mutation import MutationResult
 from nanobot.webui.session_automations import (
     all_automations_payload,
+    session_automation_counts,
     session_automation_jobs,
     session_automations_payload,
 )
@@ -33,6 +35,7 @@ from nanobot.webui.settings_contracts import query_first as _mutation_text
 
 if TYPE_CHECKING:
     from nanobot.cron.service import CronService
+    from nanobot.session.automation_spec import PendingAutomationLookup
     from nanobot.session.manager import SessionManager
     from nanobot.triggers.local_store import LocalTriggerStore
     from nanobot.webui.workspaces import WebUIWorkspaceController
@@ -48,8 +51,7 @@ class WebUIAutomationRoutes:
         workspaces: WebUIWorkspaceController,
         cron_service: CronService | None,
         local_trigger_store: LocalTriggerStore | None,
-        cron_pending_job_ids: Callable[[str], set[str]] | None,
-        local_trigger_pending_ids: Callable[[str], set[str]] | None,
+        pending_automations_for_session: PendingAutomationLookup | None,
         channel_runtime_status: Callable[[], dict[str, Any]] | None,
         log: Any = logger,
     ) -> None:
@@ -57,23 +59,32 @@ class WebUIAutomationRoutes:
         self.workspaces = workspaces
         self.cron_service = cron_service
         self.local_trigger_store = local_trigger_store
-        self.cron_pending_job_ids = cron_pending_job_ids
-        self.local_trigger_pending_ids = local_trigger_pending_ids
+        self.pending_automations_for_session = pending_automations_for_session
         self.channel_runtime_status = channel_runtime_status
         self._log = log
 
     async def dispatch_read(
         self, request: WsRequest, path: str, authorize: Callable[[WsRequest], bool],
     ) -> Response | None:
-        if path not in {"/api/webui/automations", "/api/webui/automations/result", "/api/webui/automations/chats"}:
+        if path not in {
+            "/api/webui/automations", "/api/webui/automations/counts",
+            "/api/webui/automations/result", "/api/webui/automations/chats",
+        }:
             return None
         if not authorize(request):
             return _http_error(401, "Unauthorized")
+        if path == "/api/webui/automations/counts":
+            counts = session_automation_counts(self.cron_service, self.local_trigger_store)
+            return _http_json_response({"counts": counts})
         if path == "/api/webui/automations/result":
             return await self._handle_webui_automation_result(request)
         if path == "/api/webui/automations/chats":
             return await self._handle_webui_automation_chats(request)
-        return _http_json_response(self._automations_payload())
+        payload = await asyncio.to_thread(self._automations_payload)
+        return _http_json_response(
+            payload,
+            accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
+        )
 
     def session_payload(self, key: str) -> dict[str, Any]:
         return session_automations_payload(
@@ -81,7 +92,7 @@ class WebUIAutomationRoutes:
             key,
             local_trigger_store=self.local_trigger_store,
             session_manager=self.session_manager,
-            pending_job_ids=self._pending_automation_ids_for_session(key),
+            pending_automations_for_session=self.pending_automations_for_session,
         )
 
     def session_jobs(self, key: str) -> list[CronJob | LocalTrigger]:
@@ -95,46 +106,12 @@ class WebUIAutomationRoutes:
             elif self.cron_service is not None:
                 self.cron_service.remove_job(job.id)
 
-    def _pending_cron_job_ids_for_all(self) -> set[str]:
-        if self.cron_service is None or self.cron_pending_job_ids is None:
-            return set()
-        pending: set[str] = set()
-        for job in self.cron_service.list_jobs(include_disabled=True):
-            session_key = job.payload.session_key
-            if not session_key and job.payload.origin_channel and job.payload.origin_chat_id:
-                session_key = f"{job.payload.origin_channel}:{job.payload.origin_chat_id}"
-            if session_key:
-                pending.update(self.cron_pending_job_ids(session_key))
-        return pending
-
-    def _pending_local_trigger_ids_for_all(self) -> set[str]:
-        if self.local_trigger_store is None or self.local_trigger_pending_ids is None:
-            return set()
-        pending: set[str] = set()
-        for trigger in self.local_trigger_store.list_triggers(include_disabled=True):
-            session_key = trigger.session_key
-            if not session_key and trigger.channel and trigger.chat_id:
-                session_key = f"{trigger.channel}:{trigger.chat_id}"
-            if session_key:
-                pending.update(self.local_trigger_pending_ids(session_key))
-        return pending
-
-    def _pending_automation_ids_for_session(self, session_key: str) -> set[str]:
-        pending: set[str] = set()
-        if self.cron_pending_job_ids is not None:
-            pending.update(self.cron_pending_job_ids(session_key))
-        if self.local_trigger_pending_ids is not None:
-            pending.update(self.local_trigger_pending_ids(session_key))
-        return pending
-
     def _automations_payload(self) -> dict[str, Any]:
-        pending_job_ids = self._pending_cron_job_ids_for_all()
-        pending_job_ids.update(self._pending_local_trigger_ids_for_all())
         return all_automations_payload(
             self.cron_service,
             local_trigger_store=self.local_trigger_store,
             session_manager=self.session_manager,
-            pending_job_ids=pending_job_ids,
+            pending_automations_for_session=self.pending_automations_for_session,
         )
 
     async def _automation_chats(self, job: CronJob) -> list[AutomationChat]:
@@ -224,11 +201,8 @@ class WebUIAutomationRoutes:
         if action in {"enable", "run"} and not is_bound_cron_job(job):
             return MutationResult.failure(409, "automation has no linked chat")
 
-        if action == "enable":
-            if self.cron_service.enable_job(job_id, enabled=True) is None:
-                return MutationResult.failure(404, "automation not found")
-        elif action == "disable":
-            if self.cron_service.enable_job(job_id, enabled=False) is None:
+        if action in {"enable", "disable"}:
+            if self.cron_service.enable_job(job_id, enabled=action == "enable") is None:
                 return MutationResult.failure(404, "automation not found")
         elif action == "delete":
             result = self.cron_service.remove_job(job_id)
@@ -239,15 +213,15 @@ class WebUIAutomationRoutes:
         elif action == "run":
             if not job.enabled:
                 return MutationResult.failure(409, "automation is disabled")
-            task = asyncio.create_task(self.cron_service.run_job(job_id, force=False))
-            task.add_done_callback(self._log_automation_run_result)
+            if not self.cron_service.run_now(job_id):
+                return MutationResult.failure(409, "automation is already running")
         elif action == "change-chat":
             values = _automation_values(params.values)
             if (not isinstance(values, dict)
                     or set(values) != {"target_id", "revision", "message"}
                     or not all(isinstance(v, str) for v in values.values())):
                 return MutationResult.failure(400, "invalid automation chat payload")
-            if job.id in self._pending_cron_job_ids_for_all():
+            if self.cron_service.is_running(job.id):
                 return MutationResult.failure(409, "automation_chat_busy")
             target = next((chat for chat in await self._automation_chats(job)
                            if chat.id == values["target_id"]), None)
@@ -293,11 +267,8 @@ class WebUIAutomationRoutes:
     ) -> MutationResult:
         if self.local_trigger_store is None:
             return MutationResult.failure(503, "trigger service unavailable")
-        if action == "enable":
-            if self.local_trigger_store.enable(trigger.id, enabled=True) is None:
-                return MutationResult.failure(404, "automation not found")
-        elif action == "disable":
-            if self.local_trigger_store.enable(trigger.id, enabled=False) is None:
+        if action in {"enable", "disable"}:
+            if self.local_trigger_store.enable(trigger.id, enabled=action == "enable") is None:
                 return MutationResult.failure(404, "automation not found")
         elif action == "delete":
             if not self.local_trigger_store.delete(trigger.id):
@@ -319,16 +290,6 @@ class WebUIAutomationRoutes:
 
         return MutationResult.success(self._automations_payload())
 
-    @staticmethod
-    def _log_automation_run_result(task: asyncio.Task[bool]) -> None:
-        try:
-            ran = task.result()
-        except Exception:
-            logger.exception("WebUI automation run-now task failed")
-            return
-        if not ran:
-            logger.warning("WebUI automation run-now task did not execute")
-
 
 def _automation_values(payload: dict[str, Any]) -> dict[str, Any] | None:
     if "values" not in payload:
@@ -337,28 +298,29 @@ def _automation_values(payload: dict[str, Any]) -> dict[str, Any] | None:
     return cast(dict[str, Any], values) if isinstance(values, dict) else None
 
 
+def _text_updates(values: dict[str, Any], *fields: str) -> dict[str, Any] | str:
+    update: dict[str, Any] = {}
+    for field in fields:
+        if field not in values:
+            continue
+        raw = values[field]
+        if not isinstance(raw, str):
+            return f"{field} must be a string"
+        text = raw.strip()
+        if not text:
+            return f"{field} cannot be empty"
+        update[field] = text
+    return update
+
+
 def _parse_automation_update(
     values: dict[str, Any],
     *,
     current_job: CronJob | None = None,
 ) -> dict[str, Any] | str:
-    update: dict[str, Any] = {}
-    if "name" in values:
-        raw_name = values.get("name")
-        if not isinstance(raw_name, str):
-            return "name must be a string"
-        name = raw_name.strip()
-        if not name:
-            return "name cannot be empty"
-        update["name"] = name
-    if "message" in values:
-        raw_message = values.get("message")
-        if not isinstance(raw_message, str):
-            return "message must be a string"
-        message = raw_message.strip()
-        if not message:
-            return "message cannot be empty"
-        update["message"] = message
+    update = _text_updates(values, "name", "message")
+    if isinstance(update, str):
+        return update
     if "schedule" in values:
         raw_schedule = values.get("schedule")
         if not isinstance(raw_schedule, dict):
@@ -377,17 +339,10 @@ def _parse_automation_update(
 
 
 def _parse_local_trigger_update(values: dict[str, Any]) -> dict[str, Any] | str:
-    update: dict[str, Any] = {}
-    if "name" in values:
-        raw_name = values.get("name")
-        if not isinstance(raw_name, str):
-            return "name must be a string"
-        name = raw_name.strip()
-        if not name:
-            return "name cannot be empty"
-        update["name"] = name
-    forbidden = [key for key in ("message", "schedule") if key in values]
-    if forbidden:
+    update = _text_updates(values, "name")
+    if isinstance(update, str):
+        return update
+    if "message" in values or "schedule" in values:
         return "local trigger updates only support name"
     return update
 

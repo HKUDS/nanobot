@@ -127,7 +127,7 @@ class SendSessionMessageTool(Tool):
 
     @property
     def description(self) -> str:
-        return "Send a message to a persisted session by @handle."
+        return "Send a message to another persisted session by @handle."
 
     async def execute(
         self,
@@ -182,6 +182,8 @@ class SendSessionMessageTool(Tool):
         source = await self._handles.ahandle_for_session(source_session_key)
         if source is None:
             raise SessionMessageError("source session was not found")
+        if target.session_key == source.session_key:
+            raise SessionMessageError("You cannot send messages to yourself.")
         envelope: SessionMessageEnvelope = {
             "message_id": uuid4().hex,
             "created_at_ms": int(time.time() * 1000),

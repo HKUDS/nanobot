@@ -1,0 +1,355 @@
+/* Share the actual artwork with the Appearance swatches. Only painted backgrounds load images. */
+:root {
+  --style-paper-base:
+    radial-gradient(circle at 50% 50%, #50320a14 0.65px, transparent 0.9px) 0 0 / 12px 12px,
+    radial-gradient(ellipse at 96% 5%, #f7d19d42, transparent 58%),
+    radial-gradient(ellipse at 5% 75%, #b9c8cb40, transparent 55%),
+    linear-gradient(#f6f4ef, #fbfaf6, #f0eee9);
+  --style-paper-beam:
+    linear-gradient(122deg, transparent 44%, #8d796814 52%, #fff6dfba 61%, #89766611 68%, #fff4d8cc 77%, transparent 86%);
+  --style-paper-glow:
+    linear-gradient(116deg, transparent 36%, #f8ddb530 54%, #fff9ea72 64%, transparent 78%),
+    radial-gradient(ellipse 68% 58% at 94% 6%, #f7cf9666, transparent 64%);
+  --style-paper:
+    radial-gradient(circle at 50% 50%, #50320a14 0.65px, transparent 0.9px) 0 0 / 12px 12px,
+    linear-gradient(122deg, transparent 50%, #8d796813 57%, #fff5dc9c 65%, #89766610 70%, #fff4d9ba 78%, transparent 86%),
+    radial-gradient(ellipse at 96% 5%, #f7d19d75, transparent 60%),
+    radial-gradient(ellipse at 5% 75%, #b9c8cb40, transparent 55%),
+    linear-gradient(#f6f4ef, #fbfaf6, #f0eee9);
+  --style-sunset: url("../assets/sunset-light.webp") 78% 70% / cover no-repeat;
+  --style-sunset-glow: radial-gradient(circle 34vmax at 76% 69%, rgb(255 232 168 / 0.36), rgb(255 212 140 / 0.14) 42%, transparent 72%);
+  --style-sunset-clouds-high: url("../assets/sunset-clouds-high-light.webp");
+  --style-sunset-clouds-valley: url("../assets/sunset-clouds-valley-light.webp");
+  --style-sunset-ridge-far: url("../assets/sunset-light-ridge-far.webp") 78% 70% / cover no-repeat;
+  --style-sunset-ridge-near: url("../assets/sunset-light-ridge-near.webp") 78% 70% / cover no-repeat;
+  --sunset-clouds-high-opacity: 0.8;
+  --sunset-clouds-valley-opacity: 0.74;
+  --style-custom: var(--art-light, none) center / cover no-repeat;
+}
+
+.dark {
+  --style-paper-base:
+    radial-gradient(circle at 50% 50%, #ffffff13 0.65px, transparent 0.9px) 0 0 / 12px 12px,
+    radial-gradient(ellipse at 96% 5%, #c4804a14, transparent 58%),
+    radial-gradient(ellipse at 5% 75%, #83a0c118, transparent 55%),
+    linear-gradient(#24252a, #1e2024, #1c1d1e);
+  --style-paper-beam:
+    linear-gradient(122deg, transparent 44%, #0f111618 52%, #ffbe7217 61%, #0f111614 68%, #ffbe7220 77%, transparent 86%);
+  --style-paper-glow:
+    linear-gradient(116deg, transparent 36%, #c9864c12 54%, #ffc88218 64%, transparent 78%),
+    radial-gradient(ellipse 68% 58% at 94% 6%, #c8834b22, transparent 64%);
+  --style-paper:
+    radial-gradient(circle at 50% 50%, #ffffff13 0.65px, transparent 0.9px) 0 0 / 12px 12px,
+    linear-gradient(122deg, transparent 50%, #10121714 57%, #ffbe7212 65%, #10121710 70%, #ffbe7218 78%, transparent 86%),
+    radial-gradient(ellipse at 96% 5%, #c4804a23, transparent 60%),
+    radial-gradient(ellipse at 5% 75%, #83a0c118, transparent 55%),
+    linear-gradient(#24252a, #1e2024, #1c1d1e);
+  --style-sunset: url("../assets/sunset-dark.webp") 78% 70% / cover no-repeat;
+  --style-sunset-glow: radial-gradient(circle 36vmax at 76% 69%, rgb(255 184 94 / 0.3), rgb(235 124 58 / 0.12) 44%, transparent 74%);
+  --style-sunset-clouds-high: url("../assets/sunset-clouds-high-dark.webp");
+  --style-sunset-clouds-valley: url("../assets/sunset-clouds-valley-dark.webp");
+  --style-sunset-ridge-far: url("../assets/sunset-dark-ridge-far.webp") 78% 70% / cover no-repeat;
+  --style-sunset-ridge-near: url("../assets/sunset-dark-ridge-near.webp") 78% 70% / cover no-repeat;
+  --sunset-clouds-high-opacity: 0.74;
+  --sunset-clouds-valley-opacity: 0.64;
+  --style-custom: var(--art-dark, none) center / cover no-repeat;
+}
+
+.theme-hero-scene,
+.theme-hero-layer {
+  display: none;
+}
+
+@media (forced-colors: none) {
+  html[data-theme-style="paper"] { --style-art: var(--style-paper); }
+  html[data-theme-style="sunset"] { --style-art: var(--style-sunset); }
+  html[data-theme-style="custom"] { --style-art: var(--style-custom); }
+
+  html[data-theme-style] {
+    --background: 36 33% 98%;
+    --foreground: 26 9% 15%;
+    --liquid-glass-surface-bg: rgb(255 255 255 / 0.8);
+    --style-message: #f8ede0;
+    --style-accent: #c85214;
+  }
+
+  html[data-theme-style]:not(.dark) { --settings-surface: 35 20% 94%; }
+
+  html.dark[data-theme-style] {
+    --background: 220 6% 12%;
+    --foreground: 33 16% 92%;
+    --card: 220 4% 17%;
+    --liquid-glass-surface-bg: rgb(49 49 51 / 0.83);
+    --style-message: #39332f;
+    --style-accent: #ef9847;
+  }
+
+  /* Each pane has its own reading column; full-stage pages share one backdrop that reaches the top edge. */
+  html[data-theme-style] :is(
+    .thread-viewport,
+    [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])),
+    [data-testid="remote-management-surface"]
+  )::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: var(--style-art);
+    opacity: 0.3;
+    --art-margin: max(0px, (100% - var(--content-column-width)) / 2);
+    -webkit-mask-image: linear-gradient(to right, black, transparent var(--art-margin), transparent calc(100% - var(--art-margin)), black);
+    mask-image: linear-gradient(to right, black, transparent var(--art-margin), transparent calc(100% - var(--art-margin)), black);
+  }
+
+  /* Settings and management pages sit in card/glass panels, so let the backdrop span full width without a center cutout. */
+  html[data-theme-style] :is(
+    [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])),
+    [data-testid="remote-management-surface"]
+  )::before {
+    -webkit-mask-image: none;
+    mask-image: none;
+    opacity: 0.45;
+  }
+
+  html[data-theme-style="paper"] :is(
+    [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])),
+    [data-testid="remote-management-surface"]
+  )::before {
+    opacity: 0.9;
+  }
+
+  html[data-theme-style] .thread-viewport:has(.thread-layout[data-layout="hero"])::before {
+    -webkit-mask-image: none;
+    mask-image: none;
+    opacity: 1;
+  }
+
+  /* Hero-only ambient theme motion: pure compositor transforms & opacity, disabled under reduced motion. */
+  @media (prefers-reduced-motion: no-preference) {
+    html:is([data-theme-style="paper"], [data-theme-style="sunset"]) .thread-viewport:has(.thread-layout[data-layout="hero"]) > .theme-hero-scene {
+      display: block;
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    html:is([data-theme-style="paper"], [data-theme-style="sunset"]) .thread-viewport:has(.thread-layout[data-layout="hero"]) .theme-hero-layer {
+      position: absolute;
+      pointer-events: none;
+    }
+
+    /* Paper hero: keep the 12px dot-grid crisp and static on ::before; drift window light across it. */
+    html[data-theme-style="paper"] .thread-viewport:has(.thread-layout[data-layout="hero"])::before {
+      background: var(--style-paper-base);
+    }
+
+    html[data-theme-style="paper"] .thread-viewport:has(.thread-layout[data-layout="hero"]) .theme-paper-beam {
+      display: block;
+      inset: -18%;
+      background: var(--style-paper-beam);
+      will-change: transform, opacity;
+      animation: theme-paper-beam-drift 24s ease-in-out -8s infinite alternate;
+    }
+
+    html[data-theme-style="paper"] .thread-viewport:has(.thread-layout[data-layout="hero"]) .theme-paper-glow {
+      display: block;
+      inset: -14%;
+      background: var(--style-paper-glow);
+      will-change: transform, opacity;
+      animation: theme-paper-glow-drift 16s ease-in-out -5s infinite alternate;
+    }
+
+    /* Sunset hero: high sky clouds behind Ridge 1, valley mist between Ridge 1 & Ridge 2, foreground ridges on top. */
+    html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"]) .theme-sunset-glow {
+      display: block;
+      inset: -6%;
+      background: var(--style-sunset-glow);
+      transform-origin: 76% 69%;
+      will-change: transform, opacity;
+      animation: theme-sunset-glow-breathe 16s ease-in-out -4s infinite alternate;
+    }
+
+    html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"]) .theme-sunset-clouds {
+      display: block;
+      left: 0;
+      width: max(200%, 2200px);
+      background-repeat: repeat-x;
+      background-size: 50% 100%;
+      will-change: transform;
+    }
+
+    html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"]) .theme-sunset-clouds-high {
+      top: 12%;
+      height: 66%;
+      background-image: var(--style-sunset-clouds-high);
+      opacity: var(--sunset-clouds-high-opacity);
+      animation: theme-sunset-clouds-drift 64s linear infinite;
+    }
+
+    html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"]) .theme-sunset-clouds-valley {
+      top: 65%;
+      height: 21%;
+      background-image: var(--style-sunset-clouds-valley);
+      opacity: var(--sunset-clouds-valley-opacity);
+      animation: theme-sunset-clouds-drift 128s linear -36s infinite;
+    }
+
+    html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"]) .theme-sunset-ridge {
+      display: block;
+      inset: 0;
+    }
+
+    html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"]) .theme-sunset-ridge-far {
+      background: var(--style-sunset-ridge-far);
+    }
+
+    html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"]) .theme-sunset-ridge-near {
+      background: var(--style-sunset-ridge-near);
+    }
+  }
+
+  /* The mobile workspace and permission controls sit below the glass composer. */
+  @media (max-width: 639px) {
+    html:is([data-theme-style="sunset"], [data-theme-style="custom"]) .thread-viewport:has(.thread-layout[data-layout="hero"])::before,
+    html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"]) > .theme-hero-scene {
+      -webkit-mask-image: linear-gradient(to top, transparent 2.5rem, black 9rem);
+      mask-image: linear-gradient(to top, transparent 2.5rem, black 9rem);
+    }
+  }
+
+  html[data-theme-style] [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])) [data-workspace-stage],
+  html[data-theme-style] .bg-settings-canvas {
+    background-color: transparent;
+  }
+
+  html[data-theme-style] [data-workspace-topbar]:not([data-topbar-overlay]) {
+    background-image: none;
+    background-color: transparent;
+  }
+
+  html[data-theme-style] [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])) [data-settings-scrollport] {
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, transparent 2px, #000 16px);
+    mask-image: linear-gradient(to bottom, transparent 0, transparent 2px, #000 16px);
+  }
+
+  /* Keep settings/management cards softly frosted over the full-width theme backdrop. */
+  html[data-theme-style] .settings-group:not(:where(.liquid-glass-modal *)),
+  html[data-theme-style] .bg-settings-surface,
+  html[data-theme-style] .automation-panel,
+  html[data-theme-style] .appearance-reading-card {
+    background-color: hsl(var(--settings-surface) / 0.72);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+  }
+
+  html[data-theme-style] .automation-panel .automation-calendar {
+    background-color: transparent;
+  }
+
+  html[data-theme-style] .appearance-theme-card {
+    background-color: hsl(var(--settings-surface) / 0.62);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+  }
+
+  html[data-theme-style] .appearance-style-grid :is(button[aria-pressed="true"], input:checked + .appearance-theme-card) {
+    background-color: color-mix(in srgb, hsl(var(--settings-surface) / 0.84) 90%, hsl(var(--foreground)));
+  }
+
+  @media (hover: hover) {
+    html[data-theme-style] .appearance-theme-option:hover .appearance-theme-card {
+      background-color: hsl(var(--settings-surface) / 0.78);
+    }
+  }
+
+  html[data-theme-style] .appearance-thread-canvas {
+    background-color: hsl(var(--background) / 0.72);
+  }
+
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    html[data-theme-style] [data-workspace-topbar]:not([data-topbar-overlay]) {
+      background-color: hsl(var(--background));
+    }
+
+    html[data-theme-style] [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])) [data-settings-scrollport] {
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
+
+    html[data-theme-style] .settings-group:not(:where(.liquid-glass-modal *)),
+    html[data-theme-style] .bg-settings-surface,
+    html[data-theme-style] .automation-panel,
+    html[data-theme-style] .appearance-reading-card,
+    html[data-theme-style] .appearance-theme-card,
+    html[data-theme-style] .appearance-style-grid :is(button[aria-pressed="true"], input:checked + .appearance-theme-card) {
+      background-color: hsl(var(--settings-surface));
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+
+    html[data-theme-style] .appearance-thread-canvas {
+      background-color: hsl(var(--background));
+    }
+  }
+
+  html[data-theme-style] .user-message-surface { background-color: var(--style-message); }
+  html[data-theme-style] .thread-composer-surface { caret-color: var(--style-accent); }
+  html[data-theme-style] .composer-primary-action[data-accent]:enabled {
+    background-color: var(--style-accent);
+    color: hsl(var(--background));
+  }
+  html[data-theme-style] .composer-primary-action[data-accent]:enabled:hover {
+    background-color: color-mix(in srgb, var(--style-accent) 90%, black);
+  }
+}
+
+@keyframes theme-paper-beam-drift {
+  0% {
+    transform: translate3d(-4.5%, -2.2%, 0) rotate(-0.9deg) scale(1.01);
+    opacity: 0.74;
+  }
+  50% {
+    transform: translate3d(0.6%, 0.4%, 0) rotate(0.15deg) scale(1.025);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(4.8%, 2.4%, 0) rotate(1deg) scale(1);
+    opacity: 0.8;
+  }
+}
+
+@keyframes theme-paper-glow-drift {
+  0% {
+    transform: translate3d(3.2%, -2%, 0) scale(0.97);
+    opacity: 0.68;
+  }
+  50% {
+    transform: translate3d(-0.8%, 1.2%, 0) scale(1.04);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-3.6%, 2.4%, 0) scale(0.99);
+    opacity: 0.74;
+  }
+}
+
+@keyframes theme-sunset-glow-breathe {
+  0% {
+    transform: scale(0.94);
+    opacity: 0.56;
+  }
+  100% {
+    transform: scale(1.07);
+    opacity: 1;
+  }
+}
+
+@keyframes theme-sunset-clouds-drift {
+  from {
+    transform: translate3d(-50%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}

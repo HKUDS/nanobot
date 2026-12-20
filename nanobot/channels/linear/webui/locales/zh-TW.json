@@ -40,7 +40,11 @@
         "placeholder": "以逗號分隔 Linear 使用者 ID"
       },
       "showReasoning": {
-        "label": "顯示推理"
+        "label": "顯示推理",
+        "choices": {
+          "true": "開啟",
+          "false": "關閉"
+        }
       }
     }
   },
@@ -94,7 +98,17 @@
     "replaceSecret": "更換",
     "replaceSecretLabel": "更換{{name}}",
     "enterSecret": "輸入金鑰",
-    "secretSaveFailed": "暫時無法確認儲存結果，請重試或取消。"
+    "secretSaveFailed": "暫時無法確認儲存結果，請重試或取消。",
+    "requiredScopes": "所需權限",
+    "webhookUrl": "Webhook 回呼網址",
+    "redirectUri": "OAuth 回呼網址",
+    "copyUrl": "複製",
+    "copyWebhookUrl": "複製 Webhook 回呼網址",
+    "copyRedirectUri": "複製 OAuth 回呼網址",
+    "unsavedSecretTitle": "有未儲存的金鑰草稿",
+    "unsavedSecretDescription": "你還有尚未儲存的金鑰輸入。請留在此頁面儲存，或放棄此草稿。",
+    "keepEditing": "繼續編輯",
+    "discardDraft": "放棄草稿"
   },
   "members": {
     "title": "成員存取",
@@ -105,7 +119,7 @@
     "working": "儲存中…",
     "saved": "已儲存",
     "retry": "請重新整理成員清單確認目前狀態後再試。",
-    "empty": "沒有符合條件的活躍成員。",
+    "empty": "沒有符合條件的活躍成員",
     "allow": "允許 {{name}} 使用 nanobot",
     "saveUnconfirmed": "無法確認權限已儲存，請重新整理成員清單後再試。",
     "guide": "在「成員存取」中為同事開通免配對使用。既有授權仍然有效，除非手動關閉。連接 Linear MCP 後可搜尋或修改 issue。",

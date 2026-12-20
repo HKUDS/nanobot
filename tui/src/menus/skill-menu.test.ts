@@ -5,8 +5,8 @@ import { insertSkill, SkillMenu, skillQuery } from "./skill-menu"
 import type { SkillCandidate } from "../client"
 
 const skills: SkillCandidate[] = [
-  { name: "simplify", description: "Simplify code", source: "workspace" },
-  { name: "verify", description: "Verify public behavior", source: "builtin" },
+  { name: "simplify", description: "Simplify code" },
+  { name: "verify", description: "Verify public behavior" },
 ]
 
 describe("skill completion", () => {
@@ -17,18 +17,15 @@ describe("skill completion", () => {
     setup = undefined
   })
 
-  test("finds and replaces only the skill reference under the cursor", () => {
+  test("parses skill token boundaries, inserts completions, and filters/navigates the skill menu", async () => {
     const value = "use $ver before release"
     const query = skillQuery(value, 8)
-
     expect(query).toEqual({ query: "ver", start: 4, end: 8 })
     expect(insertSkill(value, skills[1]!, query!)).toEqual({
       value: "use $verify before release",
       cursor: 11,
     })
-  })
 
-  test("matches backend token boundaries and replaces a whole token", () => {
     expect(skillQuery("$", 1)).toEqual({ query: "", start: 0, end: 1 })
     expect(skillQuery("run ($SIM", 9)).toEqual({ query: "sim", start: 5, end: 9 })
     expect(skillQuery("price$ver", 9)).toBeNull()
@@ -39,9 +36,7 @@ describe("skill completion", () => {
     expect(midToken).toEqual({ query: "ver", start: 4, end: 11 })
     expect(insertSkill("use $verify before release", skills[1]!, midToken!).value)
       .toBe("use $verify before release")
-  })
 
-  test("filters, navigates, and chooses available skills", async () => {
     setup = await createTestRenderer({ width: 72, height: 16, screenMode: "alternate-screen" })
     const menu = new SkillMenu(setup.renderer, {
       text: "#FFFFFF",
@@ -61,7 +56,7 @@ describe("skill completion", () => {
     expect(menu.choose()).toEqual(skills[0]!)
 
     menu.show([
-      { name: "alpha", description: "Verify workflow", source: "workspace" },
+      { name: "alpha", description: "Verify workflow" },
       skills[1]!,
     ], "verify", 6)
     expect(menu.choose()).toEqual(skills[1]!)

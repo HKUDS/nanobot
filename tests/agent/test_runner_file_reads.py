@@ -79,7 +79,7 @@ async def test_dedup_uses_compacted_request_instead_of_raw_transcript(tmp_path, 
     tools = _tools(tmp_path)
     first, contents, _ = await _read(tools, "read-1")
 
-    def estimate(_provider, _model, messages, _tools):
+    def estimate(_provider, _model, messages, _tools, *, prefix=None):
         contains_original = any(message.get("tool_call_id") == "read-1" for message in messages)
         return (600 if contains_original else 100), "test-counter"
 

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 
 import { usePageVisibility } from "@/hooks/usePageVisibility";
-import { fetchSessionAutomations } from "@/lib/api";
+import { AUTOMATION_BINDINGS_CHANGED, fetchSessionAutomations } from "@/lib/api";
 import type { SessionAutomationJob } from "@/lib/types";
 
 const AUTOMATIONS_REFRESH_MS = 3000;
@@ -16,6 +16,16 @@ export function useSessionAutomationJobs(open: boolean, token: string, sessionKe
   const [now, setNow] = useState(() => Date.now());
   const tokenRef = useRef(token);
   tokenRef.current = token;
+  const [revision, invalidate] = useReducer(value => value + 1, 0);
+
+  useEffect(() => {
+    const changed = () => {
+      setSnapshot({ sessionKey, jobs: null, loadFailed: false });
+      invalidate();
+    };
+    window.addEventListener(AUTOMATION_BINDINGS_CHANGED, changed);
+    return () => window.removeEventListener(AUTOMATION_BINDINGS_CHANGED, changed);
+  }, [sessionKey]);
 
   useEffect(() => {
     if (!open || !pageVisible) return;
@@ -48,7 +58,7 @@ export function useSessionAutomationJobs(open: boolean, token: string, sessionKe
       window.clearInterval(refreshId);
       window.removeEventListener("focus", refreshOnFocus);
     };
-  }, [open, pageVisible, sessionKey]);
+  }, [open, pageVisible, sessionKey, revision]);
 
   useEffect(() => {
     if (!open || !pageVisible) return;

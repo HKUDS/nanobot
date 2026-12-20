@@ -7,9 +7,10 @@
 /// <reference lib="webworker" />
 
 
-export type EncodeInput = {
+type EncodeInput = {
   id: string;
   file: File;
+  maxBytes?: number;
 };
 
 type EncodeSuccess = {
@@ -36,7 +37,7 @@ export type EncodeResponse = EncodeSuccess | EncodeFailure;
 
 
 /** Encoded image byte budget before base64; the server's supplied ingress limits still apply. */
-export const TARGET_MAX_BYTES = 6 * 1024 * 1024;
+const TARGET_MAX_BYTES = 6 * 1024 * 1024;
 
 /** Long-edge pixel cap when we resize a large image. 2048 keeps retina UIs
  * crisp while bounding decode cost and matching most LLM vision tiers'
@@ -63,7 +64,7 @@ const SUPPORTED_MIMES = new Set([
  *
  * Covers PNG, JPEG, WebP, GIF — the same whitelist honoured by the server.
  */
-export function sniffImageMime(bytes: Uint8Array): string | null {
+function sniffImageMime(bytes: Uint8Array): string | null {
   if (bytes.length >= 8) {
     if (
       bytes[0] === 0x89 &&
@@ -133,6 +134,7 @@ function computeScaledDims(
 async function normalize(
   file: File,
   sourceMime: string,
+  maxBytes: number,
 ): Promise<{ dataUrl: string; bytes: number } | { error: EncodeFailure["reason"] }> {
   const targetMime = NORMALIZE_LOSSY_MIMES.has(sourceMime)
     ? "image/webp"
@@ -157,11 +159,12 @@ async function normalize(
     const options: ImageEncodeOptions = { type: targetMime };
     if (targetMime === "image/webp") options.quality = WEBP_QUALITY;
     const blob = await canvas.convertToBlob(options);
-    if (blob.size > TARGET_MAX_BYTES) {
+    if (blob.size > maxBytes) {
       return { error: "too_large_after_normalize" };
     }
     const buf = await blob.arrayBuffer();
-    const dataUrl = `data:${targetMime};base64,${bufferToBase64(buf)}`;
+    const outputMime = blob.type || targetMime;
+    const dataUrl = `data:${outputMime};base64,${bufferToBase64(buf)}`;
     return { dataUrl, bytes: blob.size };
   } catch {
     try {
@@ -177,6 +180,9 @@ export async function encodeImageInWorker(
   input: EncodeInput,
 ): Promise<EncodeResponse> {
   const { id, file } = input;
+  const maxBytes = typeof input.maxBytes === "number" && Number.isFinite(input.maxBytes) && input.maxBytes > 0
+    ? Math.floor(input.maxBytes)
+    : TARGET_MAX_BYTES;
   const origBytes = file.size;
 
   let buffer: ArrayBuffer;
@@ -193,7 +199,7 @@ export async function encodeImageInWorker(
     return { id, ok: false, reason: "invalid_mime" };
   }
 
-  if (origBytes <= TARGET_MAX_BYTES) {
+  if (origBytes <= maxBytes) {
     const dataUrl = `data:${sniffed};base64,${bufferToBase64(buffer)}`;
     return {
       id,
@@ -204,7 +210,7 @@ export async function encodeImageInWorker(
     };
   }
 
-  const result = await normalize(file, sniffed);
+  const result = await normalize(file, sniffed, maxBytes);
   if ("error" in result) {
     return { id, ok: false, reason: result.error };
   }
@@ -217,7 +223,6 @@ export async function encodeImageInWorker(
   };
 }
 
-// --- Worker boot -------------------------------------------------------------
 // Only attach the message listener when running *inside* a Worker so the same
 // module can be imported by tests (and by the thin ``imageEncode.ts`` wrapper
 // in the main thread, which also calls ``encodeImageInWorker`` as a

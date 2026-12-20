@@ -1,3 +1,4 @@
+import { truncateChatTitle } from "./format";
 import type { ChatSummary } from "./types";
 
 const WEBSOCKET_SESSION_KEY_PREFIX = "websocket:";
@@ -8,7 +9,7 @@ export function deriveTemporaryChatTitle(
 ): string {
   const oneLine = firstMessage?.replace(/\s+/g, " ").trim() ?? "";
   if (!oneLine) return fallback;
-  return oneLine.length > 60 ? `${oneLine.slice(0, 57)}…` : oneLine;
+  return truncateChatTitle(oneLine);
 }
 
 export function createTemporaryChatSession(chatId: string): ChatSummary {

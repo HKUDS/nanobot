@@ -1,14 +1,15 @@
 import { StyledText, TextAttributes, parseColor, type ColorInput, type TextChunk } from "@opentui/core"
 
-export interface FooterHint {
+import { commandPaletteCopy } from "../menus/command-palette-copy"
+import { terminalLocale } from "../platform/locale"
+
+interface FooterHint {
   key: string
   label: string
-  tone?: "normal" | "danger"
 }
 
 export interface FooterHintTheme {
   accent: ColorInput
-  danger: ColorInput
   muted: ColorInput
 }
 
@@ -53,12 +54,11 @@ export function footerTelemetry(
   return new StyledText([chunk(`${percentage}% context`, theme.accent, true)])
 }
 
-export function footerHints(hints: readonly FooterHint[], theme: FooterHintTheme): StyledText {
+function footerHints(hints: readonly FooterHint[], theme: FooterHintTheme): StyledText {
   const chunks: TextChunk[] = []
   hints.forEach((hint, index) => {
     if (index) chunks.push(chunk("   ", theme.muted))
-    const color = hint.tone === "danger" ? theme.danger : theme.accent
-    chunks.push(chunk(hint.key, color, true))
+    chunks.push(chunk(hint.key, theme.accent, true))
     chunks.push(chunk(` ${hint.label}`, theme.muted))
   })
   return new StyledText(chunks)
@@ -78,9 +78,13 @@ function hintsFor(
   if (mode === "branch") return width >= 64
     ? [hint("type", "filter"), hint("↑↓", "choose"), hint("enter", "branch"), hint("esc", "close")]
     : [hint("enter", "branch"), hint("esc", "close")]
-  if (mode === "command") return width >= 72
-    ? [hint("↑↓", "choose"), hint("tab", "complete"), hint("esc", "close")]
-    : [hint("tab", "complete"), hint("esc", "close")]
+  if (mode === "command") {
+    const copy = commandPaletteCopy(terminalLocale())
+    return [
+      ...(width >= 72 ? [hint("↑↓", copy.choose)] : []),
+      hint("tab", copy.complete), hint("esc", copy.close),
+    ]
+  }
   if (mode === "session") return width >= 64
     ? [hint("type", "filter"), hint("↑↓", "choose"), hint("enter", "open"), hint("esc", "close")]
     : [hint("enter", "open"), hint("esc", "close")]

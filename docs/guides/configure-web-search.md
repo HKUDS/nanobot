@@ -69,7 +69,7 @@ Ask a question that requires current information and inspect the tool activity i
 
 - Keep API keys in environment variables.
 - Set `maxResults` when you need fewer or more search results per query.
-- Set `tools.web.proxy` only to a proxy you trust.
+- Set `network.proxy` only to a proxy you trust before enabling `tools.web.useProxy`.
 - Use `fetch.useJinaReader: false` if you need local page conversion.
 
 ## Security notes

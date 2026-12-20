@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -13,6 +14,11 @@ from nanobot.providers.registry import ProviderModelSpec
 
 CatalogSource = Literal["remote", "cache", "stale", "fallback"]
 CatalogErrorKind = Literal["auth_required", "unavailable"]
+
+
+def catalog_account_key(account_id: object) -> str:
+    value = account_id if isinstance(account_id, str) else ""
+    return hashlib.sha256(value.encode()).hexdigest()[:16] if value else "anonymous"
 
 
 class OAuthCatalogAuthRequiredError(RuntimeError):

@@ -3,12 +3,15 @@ import {
   isValidElement,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ComponentProps,
+  type ElementType,
   type ReactNode,
 } from "react";
+import { MotionGlobalConfig, useReducedMotion } from "motion/react";
 import { useTranslation } from "react-i18next";
-import { Check, Globe2 } from "lucide-react";
+import { Check, Globe2 } from "@/icons";
 import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -16,13 +19,20 @@ import remarkMath from "remark-math";
 import { Streamdown, type Components, type StreamdownProps } from "streamdown";
 import remend from "remend";
 import type { ListItem, Nodes, Root } from "mdast";
+import type { Plugin } from "unified";
 
 import { parseMathAwareMarkdownBlocks } from "@/lib/markdown-streaming-blocks";
+import { isSessionKey } from "@/lib/session-identity";
 
 import { DisplayMath } from "@/components/DisplayMath";
 import { AttachmentTile } from "@/components/AttachmentTile";
 import { MarkdownCodeBlock } from "@/components/markdown-diagrams/MarkdownCodeBlock";
 import { MarkdownCodeContext } from "@/components/markdown-diagrams/context";
+import {
+  AnimatedInlineChildren,
+  StreamingBlurContext,
+  type StreamingBlurContextValue,
+} from "@/components/StreamingBlurText";
 import { WebLink } from "@/components/WebLink";
 import {
   INLINE_REFERENCE_HIGHLIGHT_COLOR,
@@ -43,7 +53,12 @@ import { inferMediaKind } from "@/lib/media";
 import { browserSafeFaviconUrls } from "@/lib/provider-brand";
 import { remarkCjkAutolinks } from "@/lib/remark-cjk-autolinks";
 import { remarkTexMath } from "@/lib/remark-tex-math";
+import {
+  stabilizeStreamingMarkdown,
+  STREAM_REVEAL_DEFAULTS,
+} from "@/lib/streaming-reveal";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 
 import "streamdown/styles.css";
 
@@ -53,6 +68,7 @@ interface MarkdownTextRendererProps {
   highlightCode?: boolean;
   streaming?: boolean;
   preserveStreamingLayout?: boolean;
+  streamingBlur?: boolean;
   onOpenFilePreview?: (path: string) => void;
   /** Read-only documents must not load embedded resources or use chat routing. */
   documentPath?: string;
@@ -166,6 +182,11 @@ function normalizeSafeInlineHtml(children: MarkdownAstNode[]): MarkdownAstNode[]
       node.children = normalizeSafeInlineHtml(node.children);
     }
 
+    if (node.type === "html" && /^<br\s*\/?>$/i.test(node.value ?? "")) {
+      next.push(safeHtmlNode("br", []));
+      continue;
+    }
+
     const tag = htmlTag(node);
     if (!tag || tag.closing || !SAFE_INLINE_HTML_TAGS.has(tag.tag)) {
       next.push(node);
@@ -197,11 +218,57 @@ function normalizeSafeInlineHtml(children: MarkdownAstNode[]): MarkdownAstNode[]
   return next;
 }
 
-function detailsOpen(node: MarkdownAstNode): { summary: string } | null {
+function safeDetailsNode(summary: string, body: MarkdownAstNode[]): MarkdownAstNode {
+  return {
+    type: "nanobotSafeHtmlDetails",
+    data: { hName: "details" },
+    children: [
+      {
+        type: "nanobotSafeHtmlSummary",
+        data: { hName: "summary" },
+        children: [safeText(summary)],
+      },
+      ...body,
+    ],
+  };
+}
+
+function detailsParagraphNodes(rawBody: string): MarkdownAstNode[] {
+  const trimmed = rawBody.trim();
+  if (!trimmed) return [];
+  return trimmed.split(/\r?\n\s*\r?\n/).map((paragraph) => {
+    const lines = paragraph.split(/\r?\n/);
+    const inlineChildren: MarkdownAstNode[] = [];
+    for (let index = 0; index < lines.length; index += 1) {
+      if (index > 0) inlineChildren.push(safeHtmlNode("br", []));
+      inlineChildren.push(safeText(lines[index]));
+    }
+    return { type: "paragraph", children: inlineChildren };
+  });
+}
+
+function parseSingleNodeDetails(node: MarkdownAstNode): { summary: string; body: string } | null {
   if (node.type !== "html" || typeof node.value !== "string") return null;
   const value = node.value.trim();
-  const match = /^<\s*details\s*>\s*<\s*summary\s*>([\s\S]*?)<\s*\/\s*summary\s*>$/i.exec(value);
-  if (match) return { summary: match[1].trim() };
+  const withSummary = /^<\s*details\s*>\s*<\s*summary\s*>([\s\S]*?)<\s*\/\s*summary\s*>([\s\S]*?)<\s*\/\s*details\s*>$/i.exec(value);
+  if (withSummary) {
+    return { summary: withSummary[1].trim() || "Details", body: withSummary[2] };
+  }
+  const withoutSummary = /^<\s*details\s*>([\s\S]*?)<\s*\/\s*details\s*>$/i.exec(value);
+  if (withoutSummary) {
+    return { summary: "Details", body: withoutSummary[1] };
+  }
+  return null;
+}
+
+function detailsOpen(node: MarkdownAstNode): { summary: string; leadingBody?: string } | null {
+  if (node.type !== "html" || typeof node.value !== "string") return null;
+  const value = node.value.trim();
+  const match = /^<\s*details\s*>\s*<\s*summary\s*>([\s\S]*?)<\s*\/\s*summary\s*>([\s\S]*)$/i.exec(value);
+  if (match) {
+    const leadingBody = match[2].trim();
+    return { summary: match[1].trim() || "Details", ...(leadingBody ? { leadingBody } : {}) };
+  }
   if (/^<\s*details\s*>$/i.test(value)) return { summary: "Details" };
   return null;
 }
@@ -216,35 +283,45 @@ function normalizeSafeDetails(children: MarkdownAstNode[]): MarkdownAstNode[] {
   const next: MarkdownAstNode[] = [];
   for (let index = 0; index < children.length; index += 1) {
     const node = children[index];
+    const single = parseSingleNodeDetails(node);
+    if (single) {
+      next.push(safeDetailsNode(single.summary, detailsParagraphNodes(single.body)));
+      continue;
+    }
+
     const open = detailsOpen(node);
     if (!open) {
+      if (node.children) {
+        node.children = normalizeSafeDetails(node.children);
+      }
       next.push(node);
       continue;
     }
 
-    const closeIndex = children.findIndex(
-      (candidate, candidateIndex) => candidateIndex > index && isDetailsClose(candidate),
-    );
+    let depth = 1;
+    let closeIndex = -1;
+    for (let candidateIndex = index + 1; candidateIndex < children.length; candidateIndex += 1) {
+      const candidate = children[candidateIndex];
+      if (!parseSingleNodeDetails(candidate) && detailsOpen(candidate)) {
+        depth += 1;
+      } else if (isDetailsClose(candidate)) {
+        depth -= 1;
+        if (depth === 0) {
+          closeIndex = candidateIndex;
+          break;
+        }
+      }
+    }
     if (closeIndex === -1) {
       next.push(node);
       continue;
     }
 
+    const leading = open.leadingBody ? detailsParagraphNodes(open.leadingBody) : [];
     const body = normalizeSafeInlineHtml(
       normalizeSafeDetails(children.slice(index + 1, closeIndex)),
     );
-    next.push({
-      type: "nanobotSafeHtmlDetails",
-      data: { hName: "details" },
-      children: [
-        {
-          type: "nanobotSafeHtmlSummary",
-          data: { hName: "summary" },
-          children: [safeText(open.summary)],
-        },
-        ...body,
-      ],
-    });
+    next.push(safeDetailsNode(open.summary, [...leading, ...body]));
     index = closeIndex;
   }
   return next;
@@ -258,8 +335,23 @@ function remarkSafeHtmlSubset() {
   };
 }
 
+// CommonMark also emits a code node at EOF without a closing fence. Mark only
+// a real closing delimiter, while its code body is still on the compiler stack.
+const remarkClosedMermaidFences: Plugin<[], Root> = function () {
+  const data = this.data();
+  (data.fromMarkdownExtensions ??= []).push({ enter: {
+    codeFencedFenceSequence() {
+      const code = this.stack.at(-2);
+      if (code?.type === "code" && code.lang?.toLowerCase() === "mermaid") {
+        (code.data ??= {}).hProperties = { "data-fence-closed": "true" };
+      }
+    },
+  } });
+};
+
 const remarkPlugins: NonNullable<StreamdownProps["remarkPlugins"]> = [
   remarkCjkFriendly,
+  remarkClosedMermaidFences,
   remarkBreaks,
   [remarkGfm, { singleTilde: false }],
   remarkCjkAutolinks,
@@ -382,7 +474,7 @@ function sessionReferenceHref(href: string): string | null {
   if (!prefix) return null;
   try {
     const sessionKey = decodeURIComponent(href.slice(prefix.length)).trim();
-    if (!sessionKey.startsWith("websocket:") || sessionKey === "websocket:") return null;
+    if (!isSessionKey(sessionKey)) return null;
     return `#/chat/${encodeURIComponent(sessionKey)}`;
   } catch {
     return null;
@@ -452,9 +544,9 @@ function remarkInlineLinkPreviews() {
 
 function InlineLinkPreviewRow({ link }: { link: InlineLinkPreview }) {
   const { t } = useTranslation();
-  const { favicon, onFaviconError, onFaviconLoad } = useFaviconFallback(link.host);
+  const { favicon, faviconLoaded, onFaviconError, onFaviconLoad } = useFaviconFallback(link.host);
   const label = link.prefix
-    ? `${link.prefix} — ${link.title}`
+    ? `${link.prefix} - ${link.title}`
     : link.title;
 
   return (
@@ -479,7 +571,10 @@ function InlineLinkPreviewRow({ link }: { link: InlineLinkPreview }) {
           <img
             src={favicon}
             alt=""
-            className="h-3 w-3 rounded-mark object-contain"
+            className={cn(
+              "h-3 w-3 rounded-mark object-contain transition-opacity duration-150",
+              faviconLoaded ? "opacity-100" : "opacity-0",
+            )}
             decoding="async"
             loading="lazy"
             referrerPolicy="no-referrer"
@@ -500,24 +595,44 @@ function InlineLinkPreviewRow({ link }: { link: InlineLinkPreview }) {
 
 function useFaviconFallback(host: string) {
   const faviconCandidates = useMemo(() => browserSafeFaviconUrls(host), [host]);
-  const { logoUrl, onLogoError, onLogoLoad } = useLogoFallback(faviconCandidates);
+  const { logoUrl, logoLoaded, onLogoError, onLogoLoad } = useLogoFallback(faviconCandidates);
 
   return {
     favicon: logoUrl ?? null,
+    faviconLoaded: logoLoaded,
     onFaviconError: onLogoError,
     onFaviconLoad: onLogoLoad,
   };
 }
 
-function codeFenceFromPreChild(value: ReactNode): { code: string; language?: string } | null {
+function codeFenceFromPreChild(value: ReactNode): { code: string; language?: string; closed: boolean } | null {
   if (!isValidElement(value)) return null;
-  const props = value.props as { className?: unknown; children?: ReactNode };
+  const props = value.props as { className?: unknown; children?: ReactNode; "data-fence-closed"?: string };
   if (!("children" in props)) return null;
   const className = typeof props.className === "string" ? props.className : "";
   const language = /language-([^\s]+)/.exec(className)?.[1];
   return {
+    closed: props["data-fence-closed"] === "true",
     code: nodeText(props.children).replace(/\n$/, ""),
     language,
+  };
+}
+
+function animatedBlock<Tag extends "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "td" | "th" | "strong" | "em" | "del">(
+  TagName: Tag,
+) {
+  return function AnimatedBlock({
+    children: markdownChildren,
+    node: _node,
+    ...props
+  }: ComponentProps<Tag> & { node?: unknown }) {
+    void _node;
+    const Element = TagName as ElementType;
+    return (
+      <Element {...props}>
+        <AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren>
+      </Element>
+    );
   };
 }
 
@@ -527,10 +642,45 @@ export default function MarkdownTextRenderer({
   highlightCode = true,
   streaming = false,
   preserveStreamingLayout = false,
+  streamingBlur = false,
   onOpenFilePreview,
   documentPath,
 }: MarkdownTextRendererProps) {
   const { t } = useTranslation();
+  const reducedMotion = useReducedMotion() === true;
+  const skipAnimations = Boolean(MotionGlobalConfig.skipAnimations);
+  const blurConfigured = streamingBlur && !skipAnimations;
+  const [blurSettling, setBlurSettling] = useState(false);
+  if (streaming && blurConfigured && !blurSettling) {
+    setBlurSettling(true);
+  }
+  const blurActive = blurConfigured && (streaming || blurSettling);
+  const preSettledPassRef = useRef(
+    !streaming || children.length > STREAM_REVEAL_DEFAULTS.initialBlurMaxChars,
+  );
+
+  useEffect(() => {
+    preSettledPassRef.current = false;
+  });
+
+  useEffect(() => {
+    if (!blurConfigured || streaming || !blurSettling) return;
+    const waitMs = (reducedMotion
+      ? STREAM_REVEAL_DEFAULTS.reducedMotionDurationMs
+      : STREAM_REVEAL_DEFAULTS.blurInDurationMs) + 40;
+    const timer = window.setTimeout(() => setBlurSettling(false), waitMs);
+    return () => window.clearTimeout(timer);
+  }, [blurConfigured, blurSettling, children, reducedMotion, streaming]);
+
+  const blurContextValue = useMemo<StreamingBlurContextValue>(
+    () => ({
+      active: blurActive,
+      reducedMotion,
+      preSettledPassRef,
+    }),
+    [blurActive, reducedMotion],
+  );
+
   const [mathPlugin, setMathPlugin] = useState(() => loadedMathPlugin);
   const needsMath = /\$|\\[([]/.test(children);
   useEffect(() => {
@@ -560,13 +710,12 @@ export default function MarkdownTextRenderer({
           );
         }
         const multiline = raw.includes("\n");
-        if (multiline || raw.length > 120) {
+        if (multiline) {
           return (
             <code
               className={cn(
                 "block min-w-0 max-w-full overflow-x-auto whitespace-pre bg-transparent p-0 font-mono text-code",
                 "text-inherit",
-                !multiline && "markdown-wide-inline-code",
                 cls,
               )}
               {...props}
@@ -579,6 +728,7 @@ export default function MarkdownTextRenderer({
           <code
             className={cn(
               "markdown-inline-code rounded bg-muted px-1 py-0.5 font-mono",
+              raw.length > 120 && "markdown-wide-inline-code inline whitespace-break-spaces [overflow-wrap:anywhere]",
               cls,
             )}
             {...props}
@@ -593,19 +743,22 @@ export default function MarkdownTextRenderer({
         const fence = codeFenceFromPreChild(lone);
         if (fence) {
           return (
-            <MarkdownCodeBlock language={fence.language} code={fence.code} />
+            <MarkdownCodeBlock {...fence} />
           );
         }
         return (
-          <pre
-            className={cn(
-              "my-3 overflow-x-auto rounded-lg border border-border/60 bg-muted/35",
-              "p-3 font-mono text-code text-foreground/90",
-              "whitespace-pre [overflow-wrap:normal]",
-            )}
-          >
-            {markdownChildren}
-          </pre>
+          <div className="my-3">
+            <pre
+              className={cn(
+                "m-0 overflow-x-auto rounded-lg border border-border/60 bg-muted/35",
+                "p-3 font-mono text-code text-foreground/90",
+                "whitespace-pre [overflow-wrap:normal]",
+              )}
+            >
+              {markdownChildren}
+            </pre>
+            <Scrollbar horizontal />
+          </div>
         );
       },
       a({ href, children: markdownChildren, node: _node, ...props }) {
@@ -654,8 +807,6 @@ export default function MarkdownTextRenderer({
         return (
           <WebLink
             href={href}
-            target="_blank"
-            rel="noreferrer noopener"
             className="text-content-link underline underline-offset-2 hover:text-content-link-hover"
             {...props}
           >
@@ -663,6 +814,23 @@ export default function MarkdownTextRenderer({
           </WebLink>
         );
       },
+      p({ children: markdownChildren, node: _node, ...props }) {
+        void _node;
+        const list = Children.toArray(markdownChildren).filter((child) => child !== "");
+        if (list.length === 1 && isValidElement<{ node?: { tagName?: string } }>(list[0]) && list[0].props.node?.tagName === "img") {
+          return <>{markdownChildren}</>;
+        }
+        return <p {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></p>;
+      },
+      h1: animatedBlock("h1"),
+      h2: animatedBlock("h2"),
+      h3: animatedBlock("h3"),
+      h4: animatedBlock("h4"),
+      h5: animatedBlock("h5"),
+      h6: animatedBlock("h6"),
+      blockquote: animatedBlock("blockquote"),
+      td: animatedBlock("td"),
+      th: animatedBlock("th"),
       span({ children: spanChildren, className: spanClassName, node: _node, ...props }) {
         void _node;
         if (spanClassName?.split(" ").includes("katex-display")) {
@@ -672,21 +840,12 @@ export default function MarkdownTextRenderer({
       },
       // Streamdown decorates emphasis with spans by default. Preserve native
       // semantics for accessibility and predictable typography.
-      strong({ children: markdownChildren, node: _node, ...props }) {
-        void _node;
-        return <strong {...props}>{markdownChildren}</strong>;
-      },
-      em({ children: markdownChildren, node: _node, ...props }) {
-        void _node;
-        return <em {...props}>{markdownChildren}</em>;
-      },
-      del({ children: markdownChildren, node: _node, ...props }) {
-        void _node;
-        return <del {...props}>{markdownChildren}</del>;
-      },
+      strong: animatedBlock("strong"),
+      em: animatedBlock("em"),
+      del: animatedBlock("del"),
       table({ children: tableChildren, node: _node, ...props }) {
         void _node;
-        return (
+        const surface = (
           <div
             data-testid="markdown-data-table"
             data-table-kind="data"
@@ -694,7 +853,7 @@ export default function MarkdownTextRenderer({
             tabIndex={0}
             aria-label={t("message.dataTable", { defaultValue: "Data table" })}
             className={cn(
-              "not-prose mb-5 mt-3 w-full max-w-full overflow-x-auto rounded-lg",
+              "overflow-x-auto rounded-lg",
               "border border-border/65 bg-muted/20",
               "overscroll-x-contain outline-none focus-visible:ring-2 focus-visible:ring-ring",
             )}
@@ -703,10 +862,10 @@ export default function MarkdownTextRenderer({
               className={cn(
                 "w-full table-auto border-collapse text-reading-small",
                 "[&_thead]:bg-muted/45 [&_thead]:text-muted-foreground",
-                "[&_th]:border-b [&_th]:border-border/65 [&_th]:px-3 [&_th]:py-2",
+                "[&_th]:border-b [&_th]:border-border/65 [&_th]:px-3 [&_th]:py-2 max-sm:[&_th]:min-w-[6.75rem] max-sm:[&_th]:px-2.5 max-sm:[&_th]:py-1.5",
                 "[&_th]:text-left [&_th]:font-medium [&_th]:whitespace-normal",
                 "[&_th]:[overflow-wrap:normal]",
-                "[&_td]:border-b [&_td]:border-border/55 [&_td]:px-3 [&_td]:py-2",
+                "[&_td]:border-b [&_td]:border-border/55 [&_td]:px-3 [&_td]:py-2 max-sm:[&_td]:min-w-[6.75rem] max-sm:[&_td]:px-2.5 max-sm:[&_td]:py-1.5",
                 "[&_td]:whitespace-normal [&_td]:[overflow-wrap:normal]",
                 "[&_th:not(:last-child)]:border-r [&_th:not(:last-child)]:border-border/45",
                 "[&_td:not(:last-child)]:border-r [&_td:not(:last-child)]:border-border/45",
@@ -716,6 +875,12 @@ export default function MarkdownTextRenderer({
             >
               {tableChildren}
             </table>
+          </div>
+        );
+        return (
+          <div className="not-prose mb-5 mt-3 w-full max-w-full">
+            {surface}
+            <Scrollbar horizontal />
           </div>
         );
       },
@@ -743,15 +908,19 @@ export default function MarkdownTextRenderer({
                 : "[&>p]:inline",
             )}
           >
-            {markdownChildren}
+            <AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren>
           </li>
         );
       },
       input({ type, checked }) {
         if (type !== "checkbox") return null;
+        const label = checked
+          ? t("thread.subagents.states.done", { defaultValue: "Completed" })
+          : t("thread.subagents.states.incomplete", { defaultValue: "Incomplete" });
         return (
           <span
-            aria-hidden
+            role="img"
+            aria-label={label}
             data-testid="markdown-task-checkbox"
             data-task-checked={checked ? "true" : "false"}
             className={cn(
@@ -760,7 +929,7 @@ export default function MarkdownTextRenderer({
               checked && "border-solid border-emerald-500 bg-emerald-500 text-white",
             )}
           >
-            {checked ? <Check className="h-[0.75em] w-[0.75em] stroke-[3]" /> : null}
+            {checked ? <Check className="h-[0.75em] w-[0.75em]" aria-hidden /> : null}
           </span>
         );
       },
@@ -817,8 +986,21 @@ export default function MarkdownTextRenderer({
     [onOpenFilePreview, documentPath, t],
   );
 
+  const codeContextValue = useMemo(
+    () => ({ streaming, highlight: highlightCode, blurStreaming: streaming && blurConfigured }),
+    [streaming, highlightCode, blurConfigured],
+  );
+
+  const preparedSource = streaming
+    ? remend(
+        blurConfigured ? stabilizeStreamingMarkdown(children, true) : children,
+        REMEND_OPTIONS,
+      )
+    : children;
+
   return (
-    <MarkdownCodeContext.Provider value={{ streaming, highlight: highlightCode }}>
+    <StreamingBlurContext.Provider value={blurContextValue}>
+    <MarkdownCodeContext.Provider value={codeContextValue}>
     <Streamdown
       key={needsMath && mathPlugin ? "math" : "text"}
       mode={streaming || preserveStreamingLayout ? "streaming" : "static"}
@@ -833,6 +1015,8 @@ export default function MarkdownTextRenderer({
       components={components}
       className={cn(
         "markdown-content prose max-w-none dark:prose-invert",
+        (streaming || blurActive) && "markdown-streaming",
+        blurActive && "markdown-blur-in",
         "prose-blockquote:my-3 prose-blockquote:border-l-2 prose-blockquote:font-normal",
         "prose-blockquote:not-italic prose-blockquote:text-foreground/80",
         "prose-a:text-content-link prose-a:underline-offset-2 hover:prose-a:text-content-link-hover",
@@ -843,8 +1027,9 @@ export default function MarkdownTextRenderer({
       )}
     >
       {/* Repair follows generation, independently of the preserved layout mode. */}
-      {streaming ? remend(children, REMEND_OPTIONS) : children}
+      {preparedSource}
     </Streamdown>
     </MarkdownCodeContext.Provider>
+    </StreamingBlurContext.Provider>
   );
 }

@@ -216,34 +216,6 @@ class OpenAICodexOAuthLoginFlow:
         self._ready.set()
 
 
-def start_openai_codex_oauth_login(
-    *,
-    proxy: str | None = None,
-    timeout_s: float = 600,
-    open_browser: bool = True,
-) -> OpenAICodexOAuthLoginFlow:
-    """Start a non-blocking wrapper around oauth-cli-kit's Codex login."""
-    flow = OpenAICodexOAuthLoginFlow(
-        proxy=proxy,
-        timeout_s=timeout_s,
-        open_browser=open_browser,
-    )
-    try:
-        return flow.start()
-    except BaseException:
-        flow.cancel()
-        flow.wait_closed()
-        raise
-
-
-def complete_openai_codex_oauth_login(
-    flow: OpenAICodexOAuthLoginFlow,
-    callback_url: str | None = None,
-) -> OAuthToken | None:
-    """Complete a pending Codex login from a full callback URL."""
-    return flow.complete(callback_url)
-
-
 def _validate_callback_url(raw: str) -> tuple[str, bool]:
     value = raw.strip()
     if not value:

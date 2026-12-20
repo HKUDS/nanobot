@@ -1,31 +1,39 @@
-import { useContext, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import { createPortal } from "react-dom";
+import { BlurMorph } from "@/components/ui/motion-primitives";
 import { SidebarPanelActionsContext } from "@/components/ui/sidebar-panel";
 import { useTranslation } from "react-i18next";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle } from "@/icons";
 
 import { CodeBlock } from "@/components/CodeBlock";
 import { MarkdownText } from "@/components/MarkdownText";
 import { ImageLightbox } from "@/components/ImageLightbox";
 import { fileKindForPath, splitFilePath } from "@/components/FileReferenceChip";
 import type { FilePreviewPayload } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 export type FilePreviewPanelState =
   | { status: "loading" }
   | { status: "error"; message?: string; routeMissing?: boolean }
   | { status: "ready"; payload: FilePreviewPayload };
 
-export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange, onImageError, onOpenFilePreview }: {
+export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange, onImageError, onOpenFilePreview, onRetry }: {
   path: string;
   state: FilePreviewPanelState;
   imageOpen: boolean;
   onImageOpenChange: (open: boolean) => void;
   onImageError: () => void;
   onOpenFilePreview?: (path: string) => void;
+  onRetry?: () => void;
 }) {
   const { t } = useTranslation();
   const actionsHost = useContext(SidebarPanelActionsContext);
   const [mode, setMode] = useState<"preview" | "source">("preview");
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [mode]);
   const previewKind = fileKindForPath(path);
   const markdown = state.status === "ready" && state.payload.kind !== "image"
     && state.payload.language === "markdown";
@@ -42,18 +50,22 @@ export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange
 
   const modeLabel = t(mode === "preview" ? "filePreview.source" : "filePreview.preview");
   const modeControl = <button type="button" onClick={() => setMode(value => value === "preview" ? "source" : "preview")}
-    className="touch-target inline-flex h-8 items-center justify-center rounded-control px-3 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-    {modeLabel}
+    className="touch-target inline-flex h-8 items-center justify-center rounded-control px-3 text-xs text-muted-foreground transition-[color,background-color,transform] duration-150 hover:bg-muted/60 hover:text-foreground motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <BlurMorph contentKey={mode}>{modeLabel}</BlurMorph>
   </button>;
+  const contentKey = state.status === "ready" ? `${state.status}:${mode}` : state.status;
+  const fillViewport = state.status !== "ready" || state.payload.kind === "image";
 
   return (
     <section aria-label={t("filePreview.aria")} data-testid="file-preview-panel" className="flex min-h-0 flex-1 flex-col">
           {markdown && (actionsHost ? createPortal(modeControl, actionsHost) : <div className="flex shrink-0 justify-end px-4 py-2">{modeControl}</div>)}
-          <div key={mode} data-file-preview-scroll tabIndex={0}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div ref={scrollRef} data-file-preview-scroll tabIndex={0}
             className="min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60">
+            <BlurMorph contentKey={contentKey} variant="block" className={cn("flex min-h-full flex-col", fillViewport && "h-full")}>
             {state.status === "loading" ? (
               <div role="status" aria-label={t("filePreview.loading", { defaultValue: "Loading preview..." })}
-                className="h-full" aria-busy="true">
+                className="min-h-0 flex-1" aria-busy="true">
                 <span className="sr-only">{t("filePreview.loading", { defaultValue: "Loading preview..." })}</span>
                 <div aria-hidden className="h-full animate-pulse [animation-duration:900ms] motion-reduce:animate-none">
                   {previewKind === "image" ? <div className="flex h-full items-center justify-center p-4">
@@ -79,37 +91,46 @@ export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange
                 </div>
               </div>
             ) : state.status === "error" ? (
-              <div className="flex h-full items-center justify-center px-8 text-center text-sm text-muted-foreground">
-                <div className="max-w-sm">
+              <div className="flex min-h-0 flex-1 items-center justify-center px-8 text-center text-sm text-muted-foreground">
+                <div role="alert" className="flex max-w-sm flex-col items-center gap-3">
                   <AlertCircle
-                    className="mx-auto mb-3 h-5 w-5 text-muted-foreground/70"
+                    className="h-5 w-5 text-muted-foreground/70"
                     aria-hidden
                   />
                   <p>{errorMessage}</p>
+                  {onRetry ? (
+                    <button
+                      type="button"
+                      onClick={onRetry}
+                      className="touch-target inline-flex h-8 items-center justify-center rounded-control border border-border/70 bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {t("common.retry")}
+                    </button>
+                  ) : null}
                 </div>
               </div>
             ) : state.payload.kind === "image" ? (
-              <div className="flex min-h-full items-center justify-center p-4">
+              <div className="flex h-full min-h-0 flex-1 items-center justify-center overflow-hidden p-4">
                 <button type="button" aria-label={`${t("lightbox.open")}: ${fileName}`} onClick={() => onImageOpenChange(true)}
-                  className="flex max-h-full max-w-full cursor-zoom-in items-center justify-center rounded-compact focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  className="flex h-full max-h-full max-w-full cursor-zoom-in items-center justify-center rounded-compact focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <img
-                  src={state.payload.data_url}
-                  alt={fileName}
-                  className="max-h-full max-w-full object-contain"
-                  onError={onImageError}
+                    src={state.payload.data_url}
+                    alt={fileName}
+                    className="max-h-full max-w-full object-contain"
+                    onError={onImageError}
                   />
                 </button>
                 <ImageLightbox images={[{ url: state.payload.data_url, name: fileName }]} index={imageOpen ? 0 : null}
                   onIndexChange={() => {}} onOpenChange={onImageOpenChange} />
               </div>
             ) : (
-              <div className="min-h-full">
+              <div className="min-h-full flex-1">
                 {state.payload.truncated ? (
-                  <div className="mx-4 mt-3 rounded-md border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-200">
+                  <p className="px-5 pt-3 text-xs text-muted-foreground sm:px-6">
                     {t("filePreview.truncated", {
                       defaultValue: "Preview is truncated because this file is large.",
                     })}
-                  </div>
+                  </p>
                 ) : null}
                 {markdown && mode === "preview" ? (
                   <MarkdownText documentPath={state.payload.path} onOpenFilePreview={onOpenFilePreview}
@@ -128,7 +149,11 @@ export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange
                 />}
               </div>
             )}
+            </BlurMorph>
           </div>
+          <Scrollbar viewport={scrollRef} />
+          <Scrollbar viewport={scrollRef} horizontal />
+        </div>
     </section>
   );
 }

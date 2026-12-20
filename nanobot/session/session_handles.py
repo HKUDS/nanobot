@@ -140,24 +140,11 @@ def allocate_session_handle_name(used: set[str]) -> str:
             return name
 
 
-# Backward-compatible alias for callers that used the original private helper.
-_allocate_name = allocate_session_handle_name
-
-
-def allocate_session_handles(
-    rows: list[dict[str, Any]], types: SessionTypes,
-) -> tuple[dict[str, str], dict[str, str]]:
-    """Return valid existing names and metadata updates for missing handles."""
+def _stored_names(rows: list[dict[str, Any]], types: SessionTypes) -> tuple[dict[str, str], list[str]]:
     used: set[str] = set()
     names: dict[str, str] = {}
     pending: list[str] = []
-    for row in sorted(
-        rows,
-        key=lambda item: (
-            str(item.get("created_at", "")),
-            str(item.get("key", "")),
-        ),
-    ):
+    for row in rows:
         raw_key = row.get("key")
         if not isinstance(raw_key, str):
             continue
@@ -175,7 +162,18 @@ def allocate_session_handles(
             continue
         names[raw_key] = name
         used.add(name)
+    return names, pending
 
+
+def allocate_session_handles(
+    rows: list[dict[str, Any]], types: SessionTypes,
+) -> tuple[dict[str, str], dict[str, str]]:
+    """The oldest session keeps a contested name; allocate the rest in stable order."""
+    ordered = sorted(rows, key=lambda row: (str(row.get("created_at", "")), str(row.get("key", ""))))
+    names, pending = _stored_names(ordered, types)
+    if not pending:
+        return names, {}
+    used = set(names.values())
     updates: dict[str, str] = {}
     for key in pending:
         name = allocate_session_handle_name(used)
@@ -191,13 +189,6 @@ class SessionHandleResolver:
     def __init__(self, sessions: SessionManager) -> None:
         self._sessions = sessions
 
-    def _ensure_all(self) -> dict[str, SessionHandle]:
-        names = self._sessions.ensure_session_handles_offline()
-        return {
-            key: session_handle_for_name(key, name)
-            for key, name in names.items()
-        }
-
     async def _ensure_all_async(self) -> dict[str, SessionHandle]:
         names = await self._sessions.state.ensure_session_handles()
         return {
@@ -206,24 +197,13 @@ class SessionHandleResolver:
         }
 
     def handles_from_metadata(
-        self, rows: list[dict[str, Any]],
+        self, rows: list[dict[str, Any]], *, headers: list[dict[str, Any]],
     ) -> dict[str, SessionHandle] | None:
-        """Resolve a detached snapshot, or request allocation through the owner."""
-        names, updates = allocate_session_handles(rows, self._sessions.types)
-        if updates:
+        """Validate global names but only build handles for the requested rows."""
+        names, pending = _stored_names(headers, self._sessions.types)
+        if pending:
             return None
-        return {
-            key: session_handle_for_name(key, name)
-            for key, name in names.items()
-        }
-
-    def handle_for_session(self, session_key: str) -> SessionHandle | None:
-        """Offline compatibility API; runtime callers must use ahandle_for_session()."""
-        try:
-            key = _clean_session_key(session_key)
-        except ValueError:
-            return None
-        return self._ensure_all().get(key)
+        return {key: session_handle_for_name(key, names[key]) for row in rows if (key := row["key"]) in names}
 
     async def ahandle_for_session(self, session_key: str) -> SessionHandle | None:
         try:
@@ -232,37 +212,14 @@ class SessionHandleResolver:
             return None
         return (await self._ensure_all_async()).get(key)
 
-    def list_all(self) -> list[SessionHandle]:
-        """Offline compatibility API; runtime callers must use alist_all()."""
-        return sorted(self._ensure_all().values(), key=lambda handle: handle.name)
-
     async def alist_all(self) -> list[SessionHandle]:
         return sorted(
             (await self._ensure_all_async()).values(),
             key=lambda handle: handle.name,
         )
 
-    def list_all_by_key(self) -> dict[str, SessionHandle]:
-        """Offline compatibility API; runtime callers must use alist_all_by_key()."""
-        return self._ensure_all()
-
     async def alist_all_by_key(self) -> dict[str, SessionHandle]:
         return await self._ensure_all_async()
-
-    def resolve(self, name: str) -> SessionHandle | None:
-        """Offline compatibility API; runtime callers must use aresolve()."""
-        try:
-            normalized = normalize_session_handle(name)
-        except ValueError:
-            return None
-        return next(
-            (
-                handle
-                for handle in self._ensure_all().values()
-                if handle.name == normalized
-            ),
-            None,
-        )
 
     async def aresolve(self, name: str) -> SessionHandle | None:
         try:

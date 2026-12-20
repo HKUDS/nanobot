@@ -15,34 +15,38 @@ def _default_feishu_instance(data: dict) -> dict:
 
 
 @pytest.mark.asyncio
-async def test_feishu_login_writes_credentials_to_active_config(monkeypatch, tmp_path):
-    config_path = tmp_path / "config.json"
+async def test_feishu_login_writes_and_creates_active_config(monkeypatch, tmp_path):
+    # 1. Existing active config is updated with credentials, domain, and fetched identity metadata.
+    existing_dir = tmp_path / "existing"
+    existing_dir.mkdir()
+    config_path = existing_dir / "config.json"
     config = Config()
     config.channels.feishu = {"enabled": False, "domain": "feishu"}
     loader.save_config(config, config_path)
-    monkeypatch.setattr(loader, "_current_config_path", config_path)
-    monkeypatch.setattr(
-        feishu_module,
-        "qr_register",
-        lambda initial_domain="feishu": {
-            "app_id": "cli_app",
-            "app_secret": "secret",
-            "domain": "lark",
-        },
-    )
-    monkeypatch.setattr(
-        feishu_module,
-        "fetch_feishu_app_identity",
-        lambda app_id, app_secret, domain: {
-            "displayName": "Voraflare Bot",
-            "avatarUrl": "https://example.com/avatar.png",
-            "identityFetchedAt": "2026-07-06T00:00:00Z",
-        },
-    )
 
-    channel = FeishuChannel({"enabled": False, "domain": "feishu"}, None)
+    with monkeypatch.context() as mp:
+        mp.setattr(loader, "_current_config_path", config_path)
+        mp.setattr(
+            feishu_module,
+            "qr_register",
+            lambda initial_domain="feishu": {
+                "app_id": "cli_app",
+                "app_secret": "secret",
+                "domain": "lark",
+            },
+        )
+        mp.setattr(
+            feishu_module,
+            "fetch_feishu_app_identity",
+            lambda app_id, app_secret, domain: {
+                "displayName": "Voraflare Bot",
+                "avatarUrl": "https://example.com/avatar.png",
+                "identityFetchedAt": "2026-07-06T00:00:00Z",
+            },
+        )
+        channel = FeishuChannel({"enabled": False, "domain": "feishu"}, None)
+        assert await channel.login() is True
 
-    assert await channel.login() is True
     data = json.loads(config_path.read_text(encoding="utf-8"))
     instance = _default_feishu_instance(data)
     assert instance["id"] == "default"
@@ -55,56 +59,82 @@ async def test_feishu_login_writes_credentials_to_active_config(monkeypatch, tmp
     assert instance["avatarUrl"] == "https://example.com/avatar.png"
     assert instance["identityFetchedAt"] == "2026-07-06T00:00:00Z"
 
+    # 2. Missing active config file is created on login.
+    missing_dir = tmp_path / "missing"
+    missing_dir.mkdir()
+    missing_config = missing_dir / "missing.json"
+    with monkeypatch.context() as mp:
+        mp.setattr(loader, "_current_config_path", missing_config)
+        mp.setattr(
+            feishu_module,
+            "qr_register",
+            lambda initial_domain="feishu": {
+                "app_id": "cli_app",
+                "app_secret": "secret",
+                "domain": "feishu",
+            },
+        )
+        channel = FeishuChannel({}, None)
+        assert await channel.login() is True
 
-def test_begin_registration_requires_login_url(monkeypatch):
-    monkeypatch.setattr(
-        feishu_module,
-        "_post_registration",
-        lambda _base_url, _body: {"device_code": "device"},
-    )
-
-    with pytest.raises(RuntimeError, match="login URL"):
-        feishu_module._begin_registration()
+    assert missing_config.exists()
+    data = json.loads(missing_config.read_text(encoding="utf-8"))
+    instance = _default_feishu_instance(data)
+    assert instance["id"] == "default"
+    assert instance["appId"] == "cli_app"
 
 
-def test_begin_registration_preserves_login_url(monkeypatch):
+def test_registration_endpoints_and_network_errors(monkeypatch):
+    # 1. Missing verification_uri_complete raises RuntimeError mentioning login URL.
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            feishu_module,
+            "_post_registration",
+            lambda _base_url, _body: {"device_code": "device"},
+        )
+        with pytest.raises(RuntimeError, match="login URL"):
+            feishu_module._begin_registration()
+
+    # 2. Returned verification_uri_complete is preserved as qr_url.
     login_url = "https://accounts.feishu.cn/login?device_code=device"
-    monkeypatch.setattr(
-        feishu_module,
-        "_post_registration",
-        lambda _base_url, _body: {
-            "device_code": "device",
-            "verification_uri_complete": login_url,
-        },
-    )
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            feishu_module,
+            "_post_registration",
+            lambda _base_url, _body: {
+                "device_code": "device",
+                "verification_uri_complete": login_url,
+            },
+        )
+        assert feishu_module._begin_registration()["qr_url"] == login_url
 
-    assert feishu_module._begin_registration()["qr_url"] == login_url
-
-
-def test_qr_register_returns_none_on_network_error(monkeypatch):
+    # 3. Network error during qr_register degrades cleanly to None.
     def raise_connect_error(_base_url, _body):
         raise httpx.ConnectError("network down")
 
-    monkeypatch.setattr(feishu_module, "_post_registration", raise_connect_error)
+    with monkeypatch.context() as mp:
+        mp.setattr(feishu_module, "_post_registration", raise_connect_error)
+        assert feishu_module.qr_register() is None
 
-    assert feishu_module.qr_register() is None
 
-
-def test_save_registration_result_keeps_credentials_when_identity_fetch_fails(monkeypatch, tmp_path):
-    config_path = tmp_path / "config.json"
+def test_save_registration_result_identity_fallback_and_instance_reuse(monkeypatch, tmp_path):
+    # 1. Credentials are persisted even when app identity metadata fetch fails.
+    fallback_dir = tmp_path / "identity_fail"
+    fallback_dir.mkdir()
+    config_path = fallback_dir / "config.json"
     loader.save_config(Config(), config_path)
-    monkeypatch.setattr(loader, "_current_config_path", config_path)
 
     def fail_identity(_app_id, _app_secret, _domain):
         raise RuntimeError("metadata unavailable")
 
-    monkeypatch.setattr(feishu_module, "fetch_feishu_app_identity", fail_identity)
-
-    feishu_module.save_registration_result({
-        "app_id": "cli_app",
-        "app_secret": "secret",
-        "domain": "feishu",
-    })
+    with monkeypatch.context() as mp:
+        mp.setattr(loader, "_current_config_path", config_path)
+        mp.setattr(feishu_module, "fetch_feishu_app_identity", fail_identity)
+        feishu_module.save_registration_result({
+            "app_id": "cli_app",
+            "app_secret": "secret",
+            "domain": "feishu",
+        })
 
     data = json.loads(config_path.read_text(encoding="utf-8"))
     instance = _default_feishu_instance(data)
@@ -114,9 +144,10 @@ def test_save_registration_result_keeps_credentials_when_identity_fetch_fails(mo
     assert "displayName" not in instance
     assert "avatarUrl" not in instance
 
-
-def test_save_registration_result_reuses_existing_app_instance(monkeypatch, tmp_path):
-    config_path = tmp_path / "config.json"
+    # 2. Re-registering an existing app identity reuses that instance instead of duplicating it.
+    reuse_dir = tmp_path / "reuse"
+    reuse_dir.mkdir()
+    config_path = reuse_dir / "config.json"
     config = Config()
     config.channels.feishu = {
         "instances": [
@@ -134,18 +165,19 @@ def test_save_registration_result_reuses_existing_app_instance(monkeypatch, tmp_
         ]
     }
     loader.save_config(config, config_path)
-    monkeypatch.setattr(loader, "_current_config_path", config_path)
-    monkeypatch.setattr(feishu_module, "fetch_feishu_app_identity", lambda *_args: {})
 
-    effective_id = feishu_module.save_registration_result(
-        {
-            "app_id": "cli_same",
-            "app_secret": "rotated-secret",
-            "domain": "feishu",
-        },
-        instance_id="assistant-new",
-        name="nanobot assistant-new",
-    )
+    with monkeypatch.context() as mp:
+        mp.setattr(loader, "_current_config_path", config_path)
+        mp.setattr(feishu_module, "fetch_feishu_app_identity", lambda *_args: {})
+        effective_id = feishu_module.save_registration_result(
+            {
+                "app_id": "cli_same",
+                "app_secret": "rotated-secret",
+                "domain": "feishu",
+            },
+            instance_id="assistant-new",
+            name="nanobot assistant-new",
+        )
 
     data = json.loads(config_path.read_text(encoding="utf-8"))
     instances = data["channels"]["feishu"]["instances"]
@@ -157,12 +189,12 @@ def test_save_registration_result_reuses_existing_app_instance(monkeypatch, tmp_
     assert instances[0]["allowFrom"] == ["approved-user"]
 
 
-def test_save_registration_result_resets_access_when_instance_app_changes(
-    monkeypatch,
-    tmp_path,
-):
-    config_path = tmp_path / "config.json"
-    pairing_path = tmp_path / "pairing.json"
+def test_save_registration_result_access_reset_boundaries(monkeypatch, tmp_path):
+    # 1. Changing appId on an instance resets allowlists and pairing approvals/pending codes.
+    app_change_dir = tmp_path / "app_change"
+    app_change_dir.mkdir()
+    config_path = app_change_dir / "config.json"
+    pairing_path = app_change_dir / "pairing.json"
     config = Config()
     config.channels.feishu = {
         "instances": [
@@ -180,41 +212,36 @@ def test_save_registration_result_resets_access_when_instance_app_changes(
         ]
     }
     loader.save_config(config, config_path)
-    monkeypatch.setattr(loader, "_current_config_path", config_path)
-    monkeypatch.setattr(pairing_store, "_store_path", lambda: pairing_path)
-    monkeypatch.setattr(feishu_module, "fetch_feishu_app_identity", lambda *_args: {})
 
-    approved_code = pairing_store.generate_code("feishu.assistant-test", "paired-user")
-    pairing_store.approve_code(approved_code)
-    pending_code = pairing_store.generate_code("feishu.assistant-test", "pending-user")
+    with monkeypatch.context() as mp:
+        mp.setattr(loader, "_current_config_path", config_path)
+        mp.setattr(pairing_store, "_store_path", lambda: pairing_path)
+        mp.setattr(feishu_module, "fetch_feishu_app_identity", lambda *_args: {})
+        approved_code = pairing_store.generate_code("feishu.assistant-test", "paired-user")
+        pairing_store.approve_code(approved_code)
+        pending_code = pairing_store.generate_code("feishu.assistant-test", "pending-user")
 
-    feishu_module.save_registration_result(
-        {
-            "app_id": "cli_new",
-            "app_secret": "new-secret",
-            "domain": "feishu",
-        },
-        instance_id="assistant-test",
-        name="new assistant",
-    )
+        feishu_module.save_registration_result(
+            {"app_id": "cli_new", "app_secret": "new-secret", "domain": "feishu"},
+            instance_id="assistant-test",
+            name="new assistant",
+        )
 
-    data = json.loads(config_path.read_text(encoding="utf-8"))
-    instance = data["channels"]["feishu"]["instances"][0]
-    assert instance["appId"] == "cli_new"
-    assert instance["appSecret"] == "new-secret"
-    assert instance["identityKey"] == "feishu:cli_new"
-    assert instance["allowFrom"] == []
-    assert instance["allow_from"] == []
-    assert pairing_store.is_approved("feishu.assistant-test", "paired-user") is False
-    assert pairing_store.approve_code(pending_code) is None
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+        instance = data["channels"]["feishu"]["instances"][0]
+        assert instance["appId"] == "cli_new"
+        assert instance["appSecret"] == "new-secret"
+        assert instance["identityKey"] == "feishu:cli_new"
+        assert instance["allowFrom"] == []
+        assert instance["allow_from"] == []
+        assert pairing_store.is_approved("feishu.assistant-test", "paired-user") is False
+        assert pairing_store.approve_code(pending_code) is None
 
-
-def test_save_registration_result_keeps_access_when_only_secret_rotates(
-    monkeypatch,
-    tmp_path,
-):
-    config_path = tmp_path / "config.json"
-    pairing_path = tmp_path / "pairing.json"
+    # 2. Rotating only the secret preserves allowlists, approved users, and pending pairing codes.
+    secret_dir = tmp_path / "secret_rotate"
+    secret_dir.mkdir()
+    config_path = secret_dir / "config.json"
+    pairing_path = secret_dir / "pairing.json"
     config = Config()
     config.channels.feishu = {
         "instances": [
@@ -232,42 +259,34 @@ def test_save_registration_result_keeps_access_when_only_secret_rotates(
         ]
     }
     loader.save_config(config, config_path)
-    monkeypatch.setattr(loader, "_current_config_path", config_path)
-    monkeypatch.setattr(pairing_store, "_store_path", lambda: pairing_path)
-    monkeypatch.setattr(feishu_module, "fetch_feishu_app_identity", lambda *_args: {})
 
-    approved_code = pairing_store.generate_code("feishu.assistant-test", "paired-user")
-    pairing_store.approve_code(approved_code)
-    pending_code = pairing_store.generate_code("feishu.assistant-test", "pending-user")
+    with monkeypatch.context() as mp:
+        mp.setattr(loader, "_current_config_path", config_path)
+        mp.setattr(pairing_store, "_store_path", lambda: pairing_path)
+        mp.setattr(feishu_module, "fetch_feishu_app_identity", lambda *_args: {})
+        approved_code = pairing_store.generate_code("feishu.assistant-test", "paired-user")
+        pairing_store.approve_code(approved_code)
+        pending_code = pairing_store.generate_code("feishu.assistant-test", "pending-user")
 
-    feishu_module.save_registration_result(
-        {
-            "app_id": "cli_same",
-            "app_secret": "new-secret",
-            "domain": "feishu",
-        },
-        instance_id="assistant-test",
-        name="same assistant",
-    )
+        feishu_module.save_registration_result(
+            {"app_id": "cli_same", "app_secret": "new-secret", "domain": "feishu"},
+            instance_id="assistant-test",
+            name="same assistant",
+        )
 
-    data = json.loads(config_path.read_text(encoding="utf-8"))
-    instance = data["channels"]["feishu"]["instances"][0]
-    assert instance["appSecret"] == "new-secret"
-    assert instance["identityKey"] == "feishu:cli_same"
-    assert instance["allowFrom"] == ["old-open-id"]
-    assert pairing_store.is_approved("feishu.assistant-test", "paired-user") is True
-    assert pairing_store.approve_code(pending_code) == (
-        "feishu.assistant-test",
-        "pending-user",
-    )
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+        instance = data["channels"]["feishu"]["instances"][0]
+        assert instance["appSecret"] == "new-secret"
+        assert instance["identityKey"] == "feishu:cli_same"
+        assert instance["allowFrom"] == ["old-open-id"]
+        assert pairing_store.is_approved("feishu.assistant-test", "paired-user") is True
+        assert pairing_store.approve_code(pending_code) == ("feishu.assistant-test", "pending-user")
 
-
-def test_save_registration_result_resets_access_when_domain_changes(
-    monkeypatch,
-    tmp_path,
-):
-    config_path = tmp_path / "config.json"
-    pairing_path = tmp_path / "pairing.json"
+    # 3. Changing domain with the same appId resets allowlists and pairing approvals.
+    domain_dir = tmp_path / "domain_change"
+    domain_dir.mkdir()
+    config_path = domain_dir / "config.json"
+    pairing_path = domain_dir / "pairing.json"
     config = Config()
     config.channels.feishu = {
         "instances": [
@@ -285,37 +304,34 @@ def test_save_registration_result_resets_access_when_domain_changes(
         ]
     }
     loader.save_config(config, config_path)
-    monkeypatch.setattr(loader, "_current_config_path", config_path)
-    monkeypatch.setattr(pairing_store, "_store_path", lambda: pairing_path)
-    monkeypatch.setattr(feishu_module, "fetch_feishu_app_identity", lambda *_args: {})
 
-    approved_code = pairing_store.generate_code("feishu.assistant-test", "paired-user")
-    pairing_store.approve_code(approved_code)
+    with monkeypatch.context() as mp:
+        mp.setattr(loader, "_current_config_path", config_path)
+        mp.setattr(pairing_store, "_store_path", lambda: pairing_path)
+        mp.setattr(feishu_module, "fetch_feishu_app_identity", lambda *_args: {})
+        approved_code = pairing_store.generate_code("feishu.assistant-test", "paired-user")
+        pairing_store.approve_code(approved_code)
 
-    feishu_module.save_registration_result(
-        {
-            "app_id": "cli_same",
-            "app_secret": "new-secret",
-            "domain": "feishu",
-        },
-        instance_id="assistant-test",
-        name="feishu assistant",
-    )
+        feishu_module.save_registration_result(
+            {"app_id": "cli_same", "app_secret": "new-secret", "domain": "feishu"},
+            instance_id="assistant-test",
+            name="feishu assistant",
+        )
 
-    data = json.loads(config_path.read_text(encoding="utf-8"))
-    instance = data["channels"]["feishu"]["instances"][0]
-    assert instance["domain"] == "feishu"
-    assert instance["identityKey"] == "feishu:cli_same"
-    assert instance["allowFrom"] == []
-    assert pairing_store.is_approved("feishu.assistant-test", "paired-user") is False
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+        instance = data["channels"]["feishu"]["instances"][0]
+        assert instance["domain"] == "feishu"
+        assert instance["identityKey"] == "feishu:cli_same"
+        assert instance["allowFrom"] == []
+        assert pairing_store.is_approved("feishu.assistant-test", "paired-user") is False
 
 
-def test_sync_saved_identity_boundary_resets_access_after_manual_app_change(
-    monkeypatch,
-    tmp_path,
-):
-    config_path = tmp_path / "config.json"
-    pairing_path = tmp_path / "pairing.json"
+def test_sync_saved_identity_boundary_contracts(monkeypatch, tmp_path):
+    # 1. Manual app change against a recorded identityKey resets allowlists and pairings.
+    manual_dir = tmp_path / "manual_change"
+    manual_dir.mkdir()
+    config_path = manual_dir / "config.json"
+    pairing_path = manual_dir / "pairing.json"
     config = Config()
     config.channels.feishu = {
         "instances": [
@@ -334,34 +350,36 @@ def test_sync_saved_identity_boundary_resets_access_after_manual_app_change(
         ]
     }
     loader.save_config(config, config_path)
-    monkeypatch.setattr(loader, "_current_config_path", config_path)
-    monkeypatch.setattr(pairing_store, "_store_path", lambda: pairing_path)
 
-    approved_code = pairing_store.generate_code("feishu.assistant-test", "paired-user")
-    pairing_store.approve_code(approved_code)
-    pending_code = pairing_store.generate_code("feishu.assistant-test", "pending-user")
+    with monkeypatch.context() as mp:
+        mp.setattr(loader, "_current_config_path", config_path)
+        mp.setattr(pairing_store, "_store_path", lambda: pairing_path)
+        approved_code = pairing_store.generate_code("feishu.assistant-test", "paired-user")
+        pairing_store.approve_code(approved_code)
+        pending_code = pairing_store.generate_code("feishu.assistant-test", "pending-user")
 
-    assert feishu_module.sync_saved_feishu_identity_boundary(
-        instance_id="assistant-test",
-        app_id="cli_new",
-        domain="feishu",
-    ) is True
+        assert (
+            feishu_module.sync_saved_feishu_identity_boundary(
+                instance_id="assistant-test",
+                app_id="cli_new",
+                domain="feishu",
+            )
+            is True
+        )
 
-    data = json.loads(config_path.read_text(encoding="utf-8"))
-    instance = data["channels"]["feishu"]["instances"][0]
-    assert instance["identityKey"] == "feishu:cli_new"
-    assert instance["allowFrom"] == []
-    assert instance["allow_from"] == []
-    assert pairing_store.is_approved("feishu.assistant-test", "paired-user") is False
-    assert pairing_store.approve_code(pending_code) is None
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+        instance = data["channels"]["feishu"]["instances"][0]
+        assert instance["identityKey"] == "feishu:cli_new"
+        assert instance["allowFrom"] == []
+        assert instance["allow_from"] == []
+        assert pairing_store.is_approved("feishu.assistant-test", "paired-user") is False
+        assert pairing_store.approve_code(pending_code) is None
 
-
-def test_sync_saved_identity_boundary_backfills_marker_without_resetting_access(
-    monkeypatch,
-    tmp_path,
-):
-    config_path = tmp_path / "config.json"
-    pairing_path = tmp_path / "pairing.json"
+    # 2. Missing identityKey marker is backfilled without resetting existing access.
+    backfill_dir = tmp_path / "backfill"
+    backfill_dir.mkdir()
+    config_path = backfill_dir / "config.json"
+    pairing_path = backfill_dir / "pairing.json"
     config = Config()
     config.channels.feishu = {
         "instances": [
@@ -378,27 +396,32 @@ def test_sync_saved_identity_boundary_backfills_marker_without_resetting_access(
         ]
     }
     loader.save_config(config, config_path)
-    monkeypatch.setattr(loader, "_current_config_path", config_path)
-    monkeypatch.setattr(pairing_store, "_store_path", lambda: pairing_path)
 
-    approved_code = pairing_store.generate_code("feishu.assistant-test", "paired-user")
-    pairing_store.approve_code(approved_code)
+    with monkeypatch.context() as mp:
+        mp.setattr(loader, "_current_config_path", config_path)
+        mp.setattr(pairing_store, "_store_path", lambda: pairing_path)
+        approved_code = pairing_store.generate_code("feishu.assistant-test", "paired-user")
+        pairing_store.approve_code(approved_code)
 
-    assert feishu_module.sync_saved_feishu_identity_boundary(
-        instance_id="assistant-test",
-        app_id="cli_existing",
-        domain="feishu",
-    ) is False
+        assert (
+            feishu_module.sync_saved_feishu_identity_boundary(
+                instance_id="assistant-test",
+                app_id="cli_existing",
+                domain="feishu",
+            )
+            is False
+        )
 
-    data = json.loads(config_path.read_text(encoding="utf-8"))
-    instance = data["channels"]["feishu"]["instances"][0]
-    assert instance["identityKey"] == "feishu:cli_existing"
-    assert instance["allowFrom"] == ["old-open-id"]
-    assert pairing_store.is_approved("feishu.assistant-test", "paired-user") is True
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+        instance = data["channels"]["feishu"]["instances"][0]
+        assert instance["identityKey"] == "feishu:cli_existing"
+        assert instance["allowFrom"] == ["old-open-id"]
+        assert pairing_store.is_approved("feishu.assistant-test", "paired-user") is True
 
-
-def test_sync_saved_identity_boundary_preserves_legacy_flat_config(monkeypatch, tmp_path):
-    config_path = tmp_path / "config.json"
+    # 3. Legacy flat config layout is preserved without synthesizing `instances`.
+    flat_dir = tmp_path / "legacy_flat"
+    flat_dir.mkdir()
+    config_path = flat_dir / "config.json"
     config = Config()
     config.channels.feishu = {
         "enabled": True,
@@ -408,13 +431,17 @@ def test_sync_saved_identity_boundary_preserves_legacy_flat_config(monkeypatch, 
         "allowFrom": ["old-open-id"],
     }
     loader.save_config(config, config_path)
-    monkeypatch.setattr(loader, "_current_config_path", config_path)
 
-    assert feishu_module.sync_saved_feishu_identity_boundary(
-        instance_id="default",
-        app_id="cli_existing",
-        domain="feishu",
-    ) is False
+    with monkeypatch.context() as mp:
+        mp.setattr(loader, "_current_config_path", config_path)
+        assert (
+            feishu_module.sync_saved_feishu_identity_boundary(
+                instance_id="default",
+                app_id="cli_existing",
+                domain="feishu",
+            )
+            is False
+        )
 
     saved = json.loads(config_path.read_text(encoding="utf-8"))["channels"]["feishu"]
     assert saved["appId"] == "cli_existing"
@@ -422,27 +449,3 @@ def test_sync_saved_identity_boundary_preserves_legacy_flat_config(monkeypatch, 
     assert saved["identityKey"] == "feishu:cli_existing"
     assert saved["allowFrom"] == ["old-open-id"]
     assert "instances" not in saved
-
-
-@pytest.mark.asyncio
-async def test_feishu_login_creates_missing_active_config(monkeypatch, tmp_path):
-    missing_config = tmp_path / "missing.json"
-    monkeypatch.setattr(loader, "_current_config_path", missing_config)
-    monkeypatch.setattr(
-        feishu_module,
-        "qr_register",
-        lambda initial_domain="feishu": {
-            "app_id": "cli_app",
-            "app_secret": "secret",
-            "domain": "feishu",
-        },
-    )
-
-    channel = FeishuChannel({}, None)
-
-    assert await channel.login() is True
-    assert missing_config.exists()
-    data = json.loads(missing_config.read_text(encoding="utf-8"))
-    instance = _default_feishu_instance(data)
-    assert instance["id"] == "default"
-    assert instance["appId"] == "cli_app"

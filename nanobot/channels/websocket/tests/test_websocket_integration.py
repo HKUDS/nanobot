@@ -50,119 +50,55 @@ def bus() -> MagicMock:
 
 
 @pytest.mark.asyncio
-async def test_ready_event_fields(bus: MagicMock) -> None:
+async def test_handshake_inbound_payloads_and_ordering(bus: MagicMock) -> None:
     ch = _ch(bus, 29901)
     t = asyncio.create_task(ch.start())
     try:
-        async with WsTestClient("ws://127.0.0.1:29901/", client_id="c1") as c:
-            r = await c.recv_ready()
-            assert r.event == "ready"
-            assert len(r.chat_id) == 36
-            assert r.client_id == "c1"
-    finally:
-        await ch.stop()
-        await t
+        # Ready event fields & anonymous client id & unique chat ids
+        async with WsTestClient("ws://127.0.0.1:29901/", client_id="c1") as c1:
+            r1 = await c1.recv_ready()
+            assert r1.event == "ready"
+            assert len(r1.chat_id) == 36
+            assert r1.client_id == "c1"
 
+            async with WsTestClient("ws://127.0.0.1:29901/", client_id="") as c_anon:
+                r_anon = await c_anon.recv_ready()
+                assert r_anon.client_id.startswith("anon-")
+                assert r_anon.chat_id != r1.chat_id
 
-@pytest.mark.asyncio
-async def test_anonymous_client_gets_generated_id(bus: MagicMock) -> None:
-    ch = _ch(bus, 29902)
-    t = asyncio.create_task(ch.start())
-    try:
-        async with WsTestClient("ws://127.0.0.1:29902/", client_id="") as c:
-            r = await c.recv_ready()
-            assert r.client_id.startswith("anon-")
-    finally:
-        await ch.stop()
-        await t
-
-
-@pytest.mark.asyncio
-async def test_each_connection_unique_chat_id(bus: MagicMock) -> None:
-    ch = _ch(bus, 29903)
-    t = asyncio.create_task(ch.start())
-    try:
-        async with WsTestClient("ws://127.0.0.1:29903/", client_id="a") as c1:
-            async with WsTestClient("ws://127.0.0.1:29903/", client_id="b") as c2:
-                assert (await c1.recv_ready()).chat_id != (await c2.recv_ready()).chat_id
-    finally:
-        await ch.stop()
-        await t
-
-
-@pytest.mark.asyncio
-async def test_plain_text(bus: MagicMock) -> None:
-    ch = _ch(bus, 29904)
-    t = asyncio.create_task(ch.start())
-    try:
-        async with WsTestClient("ws://127.0.0.1:29904/", client_id="p") as c:
+        # Plain text, JSON content/text/message fields, empty ignored, invalid JSON as plain text, ordering
+        async with WsTestClient("ws://127.0.0.1:29901/", client_id="p") as c:
             await c.recv_ready()
+
             await c.send_text("hello world")
             await asyncio.sleep(0.1)
             inbound = bus.publish_inbound.call_args[0][0]
             assert inbound.content == "hello world"
             assert inbound.sender_id == "p"
-    finally:
-        await ch.stop()
-        await t
 
-
-@pytest.mark.asyncio
-async def test_json_content_field(bus: MagicMock) -> None:
-    ch = _ch(bus, 29905)
-    t = asyncio.create_task(ch.start())
-    try:
-        async with WsTestClient("ws://127.0.0.1:29905/", client_id="j") as c:
-            await c.recv_ready()
             await c.send_json({"content": "structured"})
             await asyncio.sleep(0.1)
             assert bus.publish_inbound.call_args[0][0].content == "structured"
-    finally:
-        await ch.stop()
-        await t
 
-
-@pytest.mark.asyncio
-async def test_json_text_and_message_fields(bus: MagicMock) -> None:
-    ch = _ch(bus, 29906)
-    t = asyncio.create_task(ch.start())
-    try:
-        async with WsTestClient("ws://127.0.0.1:29906/", client_id="x") as c:
-            await c.recv_ready()
             await c.send_json({"text": "via text"})
             await asyncio.sleep(0.1)
             assert bus.publish_inbound.call_args[0][0].content == "via text"
+
             await c.send_json({"message": "via message"})
             await asyncio.sleep(0.1)
             assert bus.publish_inbound.call_args[0][0].content == "via message"
-    finally:
-        await ch.stop()
-        await t
 
+            await c.send_text("{broken json")
+            await asyncio.sleep(0.1)
+            assert bus.publish_inbound.call_args[0][0].content == "{broken json"
 
-@pytest.mark.asyncio
-async def test_empty_payload_ignored(bus: MagicMock) -> None:
-    ch = _ch(bus, 29907)
-    t = asyncio.create_task(ch.start())
-    try:
-        async with WsTestClient("ws://127.0.0.1:29907/", client_id="e") as c:
-            await c.recv_ready()
+            bus.publish_inbound.reset_mock()
             await c.send_text("   ")
             await c.send_json({})
             await asyncio.sleep(0.1)
             bus.publish_inbound.assert_not_awaited()
-    finally:
-        await ch.stop()
-        await t
 
-
-@pytest.mark.asyncio
-async def test_messages_preserve_order(bus: MagicMock) -> None:
-    ch = _ch(bus, 29908)
-    t = asyncio.create_task(ch.start())
-    try:
-        async with WsTestClient("ws://127.0.0.1:29908/", client_id="o") as c:
-            await c.recv_ready()
+            bus.publish_inbound.reset_mock()
             for i in range(5):
                 await c.send_text(f"msg-{i}")
             await asyncio.sleep(0.2)
@@ -174,41 +110,28 @@ async def test_messages_preserve_order(bus: MagicMock) -> None:
 
 
 @pytest.mark.asyncio
-async def test_server_send_message(bus: MagicMock) -> None:
+async def test_outbound_messages_tool_hints_media_sessions_and_cleanup(bus: MagicMock) -> None:
     ch = _ch(bus, 29909)
     t = asyncio.create_task(ch.start())
     try:
-        async with WsTestClient("ws://127.0.0.1:29909/", client_id="r") as c:
+        # Basic message, tool hints, progress events, media/reply
+        async with WsTestClient("ws://127.0.0.1:29909/", client_id="h") as c:
             ready = await c.recv_ready()
-            await ch.send(OutboundMessage(
-                channel="websocket", chat_id=ready.chat_id, content="reply",
-            ))
-            msg = await c.recv_message()
-            assert msg.text == "reply"
-    finally:
-        await ch.stop()
-        await t
 
-
-@pytest.mark.asyncio
-async def test_server_send_tags_tool_hint_with_kind(bus: MagicMock) -> None:
-    ch = _ch(bus, 29919)
-    t = asyncio.create_task(ch.start())
-    try:
-        async with WsTestClient("ws://127.0.0.1:29919/", client_id="h") as c:
-            ready = await c.recv_ready()
-            await ch.send(OutboundMessage(
-                channel="websocket", chat_id=ready.chat_id, content="hi",
-            ))
+            await ch.send(OutboundMessage(channel="websocket", chat_id=ready.chat_id, content="reply"))
             plain = await c.recv_message()
+            assert plain.text == "reply"
             assert plain.raw.get("kind") is None
 
             tool_start = {
-                "phase": "start", "call_id": "call-weather", "name": "weather",
+                "phase": "start",
+                "call_id": "call-weather",
+                "name": "weather",
                 "arguments": {"action": "get"},
             }
             msg = OutboundMessage(
-                channel="websocket", chat_id=ready.chat_id,
+                channel="websocket",
+                chat_id=ready.chat_id,
                 content="",
                 event=ProgressEvent(tool_hint=True, tool_events=[tool_start]),
             )
@@ -219,54 +142,65 @@ async def test_server_send_tags_tool_hint_with_kind(bus: MagicMock) -> None:
             assert hint.raw["tool_events"] == [tool_start]
 
             tool_end = {**tool_start, "phase": "end", "result": "sunny"}
-            msg = OutboundMessage(
-                channel="websocket", chat_id=ready.chat_id,
+            msg_end = OutboundMessage(
+                channel="websocket",
+                chat_id=ready.chat_id,
                 content="",
                 event=ProgressEvent(tool_events=[tool_end]),
             )
-            await ChannelManager._send_once(ch, ch.prepare_tool_events(msg))
+            await ChannelManager._send_once(ch, ch.prepare_tool_events(msg_end))
             result = await c.recv_message()
             assert result.raw.get("kind") == "progress"
             assert result.text == ""
             assert result.raw["tool_events"] == [tool_end]
 
             await ch.send(OutboundMessage(
-                channel="websocket", chat_id=ready.chat_id,
+                channel="websocket",
+                chat_id=ready.chat_id,
                 content="thinking…",
                 event=ProgressEvent(content="thinking…"),
             ))
             prog = await c.recv_message()
             assert prog.raw.get("kind") == "progress"
-    finally:
-        await ch.stop()
-        await t
 
-
-@pytest.mark.asyncio
-async def test_server_send_with_media_and_reply(bus: MagicMock) -> None:
-    ch = _ch(bus, 29910)
-    t = asyncio.create_task(ch.start())
-    try:
-        async with WsTestClient("ws://127.0.0.1:29910/", client_id="m") as c:
-            ready = await c.recv_ready()
             await ch.send(OutboundMessage(
-                channel="websocket", chat_id=ready.chat_id, content="img",
-                media=["/tmp/a.png"], reply_to="m1",
+                channel="websocket",
+                chat_id=ready.chat_id,
+                content="img",
+                media=["/tmp/a.png"],
+                reply_to="m1",
             ))
-            msg = await c.recv_message()
-            assert msg.text == "img"
-            assert msg.media == ["/tmp/a.png"]
-            assert msg.reply_to == "m1"
+            media_msg = await c.recv_message()
+            assert media_msg.text == "img"
+            assert media_msg.media == ["/tmp/a.png"]
+            assert media_msg.reply_to == "m1"
+
+        # Independent sessions receive isolated messages
+        async with WsTestClient("ws://127.0.0.1:29909/", client_id="u1") as c1:
+            async with WsTestClient("ws://127.0.0.1:29909/", client_id="u2") as c2:
+                r1, r2 = await c1.recv_ready(), await c2.recv_ready()
+                await ch.send(OutboundMessage(channel="websocket", chat_id=r1.chat_id, content="for-u1"))
+                assert (await c1.recv_message()).text == "for-u1"
+                await ch.send(OutboundMessage(channel="websocket", chat_id=r2.chat_id, content="for-u2"))
+                assert (await c2.recv_message()).text == "for-u2"
+
+        # Disconnected client cleanup
+        async with WsTestClient("ws://127.0.0.1:29909/", client_id="tmp") as c_tmp:
+            orphan_chat_id = (await c_tmp.recv_ready()).chat_id
+        await asyncio.sleep(0.1)
+        await ch.send(OutboundMessage(channel="websocket", chat_id=orphan_chat_id, content="orphan"))
+        assert orphan_chat_id not in ch._subs
     finally:
         await ch.stop()
         await t
 
 
 @pytest.mark.asyncio
-async def test_streaming_deltas_and_end(bus: MagicMock) -> None:
+async def test_streaming_deltas_interleaved_and_shared_session_projection(bus: MagicMock) -> None:
     ch = _ch(bus, 29911, streaming=True)
     t = asyncio.create_task(ch.start())
     try:
+        # Streaming deltas and end
         async with WsTestClient("ws://127.0.0.1:29911/", client_id="s") as c:
             cid = (await c.recv_ready()).chat_id
             for part in ("Hello", " ", "world", "!"):
@@ -276,20 +210,9 @@ async def test_streaming_deltas_and_end(bus: MagicMock) -> None:
             msgs = await c.collect_stream()
             deltas = [m for m in msgs if m.event == "delta"]
             assert "".join(d.text for d in deltas) == "Hello world!"
-            ends = [m for m in msgs if m.event == "stream_end"]
-            assert len(ends) == 1
-    finally:
-        await ch.stop()
-        await t
+            assert len([m for m in msgs if m.event == "stream_end"]) == 1
 
-
-@pytest.mark.asyncio
-async def test_interleaved_streams(bus: MagicMock) -> None:
-    ch = _ch(bus, 29912, streaming=True)
-    t = asyncio.create_task(ch.start())
-    try:
-        async with WsTestClient("ws://127.0.0.1:29912/", client_id="i") as c:
-            cid = (await c.recv_ready()).chat_id
+            # Interleaved streams
             await ch.send_delta(cid, "A1", stream_id="sa")
             await ch.send_delta(cid, "B1", stream_id="sb")
             await ch.send_delta(cid, "A2", stream_id="sa")
@@ -297,41 +220,18 @@ async def test_interleaved_streams(bus: MagicMock) -> None:
             await ch.send_delta(cid, "B2", stream_id="sb")
             await ch.send_delta(cid, "", stream_id="sb", stream_end=True)
 
-            msgs = await c.recv_n(6)
-            sa = "".join(m.text for m in msgs if m.event == "delta" and m.stream_id == "sa")
-            sb = "".join(m.text for m in msgs if m.event == "delta" and m.stream_id == "sb")
+            interleaved = await c.recv_n(6)
+            sa = "".join(m.text for m in interleaved if m.event == "delta" and m.stream_id == "sa")
+            sb = "".join(m.text for m in interleaved if m.event == "delta" and m.stream_id == "sb")
             assert sa == "A1A2"
             assert sb == "B1B2"
     finally:
         await ch.stop()
         await t
 
-
-@pytest.mark.asyncio
-async def test_independent_sessions(bus: MagicMock) -> None:
-    ch = _ch(bus, 29913)
-    t = asyncio.create_task(ch.start())
-    try:
-        async with WsTestClient("ws://127.0.0.1:29913/", client_id="u1") as c1:
-            async with WsTestClient("ws://127.0.0.1:29913/", client_id="u2") as c2:
-                r1, r2 = await c1.recv_ready(), await c2.recv_ready()
-                await ch.send(OutboundMessage(
-                    channel="websocket", chat_id=r1.chat_id, content="for-u1",
-                ))
-                assert (await c1.recv_message()).text == "for-u1"
-                await ch.send(OutboundMessage(
-                    channel="websocket", chat_id=r2.chat_id, content="for-u2",
-                ))
-                assert (await c2.recv_message()).text == "for-u2"
-    finally:
-        await ch.stop()
-        await t
-
-
-@pytest.mark.asyncio
-async def test_same_session_projects_one_turn_to_both_clients(bus: MagicMock) -> None:
-    ch = _ch(bus, 29925)
-    t = asyncio.create_task(ch.start())
+    # Same session projects one turn to both attached clients
+    ch_shared = _ch(bus, 29925)
+    t_shared = asyncio.create_task(ch_shared.start())
     try:
         async with WsTestClient("ws://127.0.0.1:29925/", client_id="terminal-a") as a:
             async with WsTestClient("ws://127.0.0.1:29925/", client_id="terminal-b") as b:
@@ -342,15 +242,13 @@ async def test_same_session_projects_one_turn_to_both_clients(bus: MagicMock) ->
                 assert attached.event == "attached"
                 assert attached.chat_id == chat_id
 
-                await a.send_json(
-                    {
-                        "type": "message",
-                        "chat_id": chat_id,
-                        "content": "hello from terminal A",
-                        "webui": True,
-                        "turn_id": "turn-a",
-                    }
-                )
+                await a.send_json({
+                    "type": "message",
+                    "chat_id": chat_id,
+                    "content": "hello from terminal A",
+                    "webui": True,
+                    "turn_id": "turn-a",
+                })
 
                 accepted = await a.recv()
                 projected = await b.recv()
@@ -369,65 +267,39 @@ async def test_same_session_projects_one_turn_to_both_clients(bus: MagicMock) ->
                     "started_at": projected.raw["started_at"],
                 }
 
-                await ch.send_delta(chat_id, "shared reply", stream_id="stream-a")
+                await ch_shared.send_delta(chat_id, "shared reply", stream_id="stream-a")
                 assert (await a.recv_delta()).text == "shared reply"
                 assert (await b.recv_delta()).text == "shared reply"
-
                 assert bus.publish_inbound.await_count == 1
     finally:
-        await ch.stop()
-        await t
+        await ch_shared.stop()
+        await t_shared
 
 
 @pytest.mark.asyncio
-async def test_disconnected_client_cleanup(bus: MagicMock) -> None:
-    ch = _ch(bus, 29914)
-    t = asyncio.create_task(ch.start())
-    try:
-        async with WsTestClient("ws://127.0.0.1:29914/", client_id="tmp") as c:
-            chat_id = (await c.recv_ready()).chat_id
-        await asyncio.sleep(0.1)
-        await ch.send(OutboundMessage(
-            channel="websocket", chat_id=chat_id, content="orphan",
-        ))
-        assert chat_id not in ch._subs
-    finally:
-        await ch.stop()
-        await t
-
-
-@pytest.mark.asyncio
-async def test_static_token_accepted(bus: MagicMock) -> None:
-    ch = _ch(bus, 29915, token="secret")
-    t = asyncio.create_task(ch.start())
+async def test_token_authentication_and_issue_flow(bus: MagicMock) -> None:
+    # Static token accepted and rejected
+    ch_static = _ch(bus, 29915, token="secret")
+    t_static = asyncio.create_task(ch_static.start())
     try:
         async with WsTestClient("ws://127.0.0.1:29915/", client_id="a", token="secret") as c:
             assert (await c.recv_ready()).client_id == "a"
-    finally:
-        await ch.stop()
-        await t
 
-
-@pytest.mark.asyncio
-async def test_static_token_rejected(bus: MagicMock) -> None:
-    ch = _ch(bus, 29916, token="correct")
-    t = asyncio.create_task(ch.start())
-    try:
         with pytest.raises(websockets.exceptions.InvalidStatus) as exc:
-            async with WsTestClient("ws://127.0.0.1:29916/", client_id="b", token="wrong"):
+            async with WsTestClient("ws://127.0.0.1:29915/", client_id="b", token="wrong"):
                 pass
         assert exc.value.response.status_code == 401
     finally:
-        await ch.stop()
-        await t
+        await ch_static.stop()
+        await t_static
 
-
-@pytest.mark.asyncio
-async def test_token_issue_full_flow(bus: MagicMock) -> None:
-    ch = _ch(bus, 29917, path="/ws",
-             tokenIssuePath="/auth/token", tokenIssueSecret="s",
-             websocketRequiresToken=True)
-    t = asyncio.create_task(ch.start())
+    # One-time token issue flow
+    ch_issue = _ch(
+        bus, 29917, path="/ws",
+        tokenIssuePath="/auth/token", tokenIssueSecret="s",
+        websocketRequiresToken=True,
+    )
+    t_issue = asyncio.create_task(ch_issue.start())
     try:
         _, status = await issue_token(port=29917, issue_path="/auth/token")
         assert status == 401
@@ -447,91 +319,60 @@ async def test_token_issue_full_flow(bus: MagicMock) -> None:
                 pass
         assert exc.value.response.status_code == 401
     finally:
-        await ch.stop()
-        await t
+        await ch_issue.stop()
+        await t_issue
 
 
 @pytest.mark.asyncio
-async def test_custom_path(bus: MagicMock) -> None:
-    ch = _ch(bus, 29918, path="/my-chat")
-    t = asyncio.create_task(ch.start())
+async def test_path_routing_and_normalization(bus: MagicMock) -> None:
+    ch_custom = _ch(bus, 29918, path="/my-chat")
+    t_custom = asyncio.create_task(ch_custom.start())
     try:
         async with WsTestClient("ws://127.0.0.1:29918/my-chat", client_id="p") as c:
             assert (await c.recv_ready()).event == "ready"
     finally:
-        await ch.stop()
-        await t
+        await ch_custom.stop()
+        await t_custom
 
-
-@pytest.mark.asyncio
-async def test_wrong_path_404(bus: MagicMock) -> None:
-    ch = _ch(bus, 29919, path="/ws")
-    t = asyncio.create_task(ch.start())
+    ch_ws = _ch(bus, 29920, path="/ws")
+    t_ws = asyncio.create_task(ch_ws.start())
     try:
         with pytest.raises(websockets.exceptions.InvalidStatus) as exc:
-            async with WsTestClient("ws://127.0.0.1:29919/wrong", client_id="x"):
+            async with WsTestClient("ws://127.0.0.1:29920/wrong", client_id="x"):
                 pass
         assert exc.value.response.status_code == 404
-    finally:
-        await ch.stop()
-        await t
 
-
-@pytest.mark.asyncio
-async def test_trailing_slash_normalized(bus: MagicMock) -> None:
-    ch = _ch(bus, 29920, path="/ws")
-    t = asyncio.create_task(ch.start())
-    try:
         async with WsTestClient("ws://127.0.0.1:29920/ws/", client_id="s") as c:
             assert (await c.recv_ready()).event == "ready"
     finally:
-        await ch.stop()
-        await t
+        await ch_ws.stop()
+        await t_ws
 
 
 @pytest.mark.asyncio
-async def test_large_message(bus: MagicMock) -> None:
+async def test_large_unicode_and_rapid_fire_throughput(bus: MagicMock) -> None:
     ch = _ch(bus, 29921)
     t = asyncio.create_task(ch.start())
     try:
-        async with WsTestClient("ws://127.0.0.1:29921/", client_id="big") as c:
-            await c.recv_ready()
+        async with WsTestClient("ws://127.0.0.1:29921/", client_id="perf") as c:
+            ready = await c.recv_ready()
+
+            # Large 100KB message
             big = "x" * 100_000
             await c.send_text(big)
             await asyncio.sleep(0.2)
             assert bus.publish_inbound.call_args[0][0].content == big
-    finally:
-        await ch.stop()
-        await t
 
-
-@pytest.mark.asyncio
-async def test_unicode_roundtrip(bus: MagicMock) -> None:
-    ch = _ch(bus, 29922)
-    t = asyncio.create_task(ch.start())
-    try:
-        async with WsTestClient("ws://127.0.0.1:29922/", client_id="u") as c:
-            ready = await c.recv_ready()
+            # Unicode roundtrip
             text = "你好世界 🌍 日本語テスト"
             await c.send_text(text)
             await asyncio.sleep(0.1)
             assert bus.publish_inbound.call_args[0][0].content == text
-            await ch.send(OutboundMessage(
-                channel="websocket", chat_id=ready.chat_id, content=text,
-            ))
+            await ch.send(OutboundMessage(channel="websocket", chat_id=ready.chat_id, content=text))
             assert (await c.recv_message()).text == text
-    finally:
-        await ch.stop()
-        await t
 
-
-@pytest.mark.asyncio
-async def test_rapid_fire(bus: MagicMock) -> None:
-    ch = _ch(bus, 29923)
-    t = asyncio.create_task(ch.start())
-    try:
-        async with WsTestClient("ws://127.0.0.1:29923/", client_id="r") as c:
-            ready = await c.recv_ready()
+            # Rapid-fire 50 inbound + 50 outbound
+            bus.publish_inbound.reset_mock()
             for i in range(50):
                 await c.send_text(f"in-{i}")
             await asyncio.sleep(0.5)
@@ -542,21 +383,6 @@ async def test_rapid_fire(bus: MagicMock) -> None:
                 ))
             received = [(await c.recv_message()).text for _ in range(50)]
             assert received == [f"out-{i}" for i in range(50)]
-    finally:
-        await ch.stop()
-        await t
-
-
-@pytest.mark.asyncio
-async def test_invalid_json_as_plain_text(bus: MagicMock) -> None:
-    ch = _ch(bus, 29924)
-    t = asyncio.create_task(ch.start())
-    try:
-        async with WsTestClient("ws://127.0.0.1:29924/", client_id="j") as c:
-            await c.recv_ready()
-            await c.send_text("{broken json")
-            await asyncio.sleep(0.1)
-            assert bus.publish_inbound.call_args[0][0].content == "{broken json"
     finally:
         await ch.stop()
         await t

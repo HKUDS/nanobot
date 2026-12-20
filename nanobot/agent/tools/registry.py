@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypeGuard, cast
 
 from nanobot.agent.tools.base import Tool, ToolResult
-from nanobot.agent.tools.context import ContextAware, current_request_context
+from nanobot.agent.tools.context import BACKGROUND_CHECK_META, ContextAware, current_request_context
 
 if TYPE_CHECKING:
     from nanobot.runtime_context import RuntimeContextProvider
@@ -22,7 +22,7 @@ def with_tool_error_hint(payload: str) -> str:
     return payload + _ERROR_HINT
 
 
-def is_tool_error_result(result: Any) -> bool:
+def is_tool_error_result(result: Any) -> TypeGuard[ToolResult]:
     return isinstance(result, ToolResult) and result.is_error
 
 
@@ -32,6 +32,8 @@ class ToolRegistry:
 
     Allows dynamic registration and execution of tools.
     """
+
+    disabled_names: frozenset[str] = frozenset()
 
     def __init__(self):
         self._tools: dict[str, Tool] = {}
@@ -47,6 +49,9 @@ class ToolRegistry:
         self._tools.pop(name, None)
         self._cached_definitions = None
 
+    def excluding(self, disabled: frozenset[str]) -> ToolRegistry:
+        return _AllowedTools(self, disabled) if disabled - self.disabled_names else self
+
     def get(self, name: str) -> Tool | None:
         """Get a tool by name."""
         return self._tools.get(name)
@@ -54,8 +59,9 @@ class ToolRegistry:
     def get_runtime_context_providers(self) -> list[RuntimeContextProvider]:
         """Return tool-owned providers in stable tool-name order."""
         providers: list[RuntimeContextProvider] = []
-        for name in sorted(self._tools):
-            provider = self._tools[name].runtime_context_provider()
+        for name in sorted(self.tool_names):
+            tool = self.get(name)
+            provider = tool.runtime_context_provider() if tool is not None else None
             if provider is not None:
                 providers.append(provider)
         return providers
@@ -71,7 +77,7 @@ class ToolRegistry:
             return None
         matches = [
             registered
-            for registered in self._tools
+            for registered in self.tool_names
             if self._lookup_key(registered) == key
         ]
         if len(matches) == 1:
@@ -132,10 +138,17 @@ class ToolRegistry:
                     f"Error: Tool '{name}' not found.{hint} Available: {', '.join(self.tool_names)}"
                 )
             )
+        ctx = current_request_context()
+        # Keep the advertised tools stable across promotion. Only the check's
+        # initial turn must return its findings through the scheduler.
+        if ctx and ctx.metadata.get(BACKGROUND_CHECK_META) and name in {
+            "message", "send_session_message", "cron", "local_trigger", "subagent",
+        }:
+            return tool, params, ToolResult.error(f"Error: {name} is unavailable during a background check")
         # Compatibility for external tools that still implement the legacy
         # setter protocol. Built-ins read the authoritative ContextVar
         # directly and never copy routing state.
-        if isinstance(tool, ContextAware) and (ctx := current_request_context()) is not None:
+        if isinstance(tool, ContextAware) and ctx is not None:
             tool.set_context(ctx)
 
         params = self._coerce_params(tool, params)
@@ -206,7 +219,7 @@ class ToolRegistry:
             if is_tool_error_result(result):
                 return ToolResult.error(
                     with_tool_error_hint(str(result)),
-                    error_code=result.error_code if isinstance(result, ToolResult) else None,
+                    error_code=result.error_code,
                 )
             return result
         except Exception as e:
@@ -222,3 +235,30 @@ class ToolRegistry:
 
     def __contains__(self, name: str) -> bool:
         return self.has(name)
+
+
+class _AllowedTools(ToolRegistry):
+    """Session denials filter the live registry, not a copy of potentially retired MCP wrappers."""
+
+    def __init__(self, source: ToolRegistry, disabled: frozenset[str]) -> None:
+        super().__init__()
+        self._source = source
+        self.disabled_names = source.disabled_names | disabled
+        self._snapshot: list[dict[str, Any]] | None = None
+
+    def get(self, name: str) -> Tool | None:
+        return None if name in self.disabled_names else self._source.get(name)
+
+    @property
+    def tool_names(self) -> list[str]:
+        return [name for name in self._source.tool_names if name not in self.disabled_names]
+
+    def __len__(self) -> int:
+        return len(self.tool_names)
+
+    def get_definitions(self) -> list[dict[str, Any]]:
+        snapshot = self._source.get_definitions()
+        if snapshot is not self._snapshot or self._cached_definitions is None:
+            self._snapshot = snapshot
+            self._cached_definitions = [s for s in snapshot if self._schema_name(s) not in self.disabled_names]
+        return self._cached_definitions

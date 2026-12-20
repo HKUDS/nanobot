@@ -1,66 +1,79 @@
 import {
-  CompletedTaskIcon,
-  WebSearchIcon,
-  McpIcon,
-  ToolRunIcon,
-} from "@/components/icons/product-icons";
-import {
-  Fragment,
   memo,
   useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
+  type ReactElement,
   type ReactNode,
 } from "react";
-import { Clock3, Layers, Terminal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { MarkdownText } from "@/components/MarkdownText";
-import { cliAppInitials, mcpPresetInitials } from "@/components/CliAppMentionText";
 import { ActivityStep } from "@/components/thread/activity/ActivityStep";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { RollingNumber } from "@/components/ui/motion-primitives";
+import { useToast, type ToastController } from "@/components/ui/toast";
+import { useSubagentTasks } from "@/components/thread/subagent-tasks-context";
 import { coalesceActivityMessages } from "@/components/thread/activity/activity-message-model";
 import {
   compactActivityPath,
-  formatActivityTarget,
   redactShellCommand,
   safeActivityDetail,
 } from "@/components/thread/activity/activity-text";
-import { FileEditGroup, type FileEditSummary } from "@/components/thread/activity/FileEditRow";
-import { GenericToolRun } from "@/components/thread/activity/GenericToolRun";
+import { ClockActivityIcon, useClockPresentation } from "@/components/thread/activity/ClockActivityIcon";
+import { CliAppLogoMark } from "@/components/thread/activity/CliAppLogoMark";
+import { DiffPair } from "@/components/thread/activity/DiffPair";
 import { ExecSessionCommandsContext } from "@/components/thread/activity/exec-session-context";
-import { describeExecSession, passiveRunningCheckSessionId, toolEventArguments, toolEventName } from "@/components/thread/activity/exec-session-model";
+import { describeExecSession, toolEventArguments } from "@/components/thread/activity/exec-session-model";
 import {
-  canGroupGenericToolRuns,
-  type GenericToolRunItem,
-  type GenericToolStatus,
-  parseGenericToolTrace,
-} from "@/components/thread/activity/generic-tool-model";
+  FileEditTimelineRow,
+  isCancelledNoNetEdit,
+  type FileEditSummary,
+} from "@/components/thread/activity/FileEditRow";
+import { describeGenericToolRun } from "@/components/thread/activity/generic-tool-model";
+import { GenericToolRun } from "@/components/thread/activity/GenericToolRun";
 import { LatestActivityWheel } from "@/components/thread/activity/LatestActivityWheel";
-import { ReasoningRow } from "@/components/thread/activity/ReasoningRow";
-import { compactReasoningPreview } from "@/components/thread/activity/reasoning-preview";
+import { McpActivityIcon } from "@/components/thread/activity/McpActivityIcon";
 import { describeMcpActivity } from "@/components/thread/activity/mcp-activity-model";
-import { ThinkingReasoningShell } from "@/components/thread/activity/ThinkingReasoningShell";
+import { NanoSubagentIcon } from "@/components/thread/activity/NanoSubagentIcon";
+import { compactReasoningPreview } from "@/components/thread/activity/reasoning-preview";
+import {
+  ThinkingReasoningShell,
+  type ThinkingReasoningHeaderSnapshot,
+  type ThinkingReasoningStatus,
+} from "@/components/thread/activity/ThinkingReasoningShell";
+import {
+  formatBrandName,
+  formatCliArgs,
+  isFileEditTraceLine,
+  splitMcpToolName,
+  traceLines,
+  webFetchRowLabels,
+  type McpServer,
+} from "@/components/thread/activity/tool-event-utils";
+import { describeTraceLine } from "@/components/thread/activity/trace-activity-model";
+import {
+  buildTrajectoryGraph,
+  describeLiveTrajectoryActivity,
+  type TrajectoryGraph,
+  type TrajectoryRow,
+} from "@/components/thread/activity/trajectory-graph-model";
+import type { MeasuredTrajectoryGeometry } from "@/components/thread/activity/TrajectoryGraphRail";
+import type { TrajectoryMinimapMarker } from "@/components/thread/activity/TrajectoryScrollRail";
+import {
+  matchTrajectorySubagentTask,
+  PinnedFileCommitsRail,
+  TrajectoryTimeline,
+} from "@/components/thread/activity/TrajectoryTimeline";
 import { WebActivityRow } from "@/components/thread/activity/WebActivityRow";
-import {
-  describeTraceLine,
-} from "@/components/thread/activity/trace-activity-model";
-import { WebSearchActionRow, WebSearchRun } from "@/components/thread/activity/WebSearchRun";
-import { webSearchRunsByTraceLine } from "@/components/thread/activity/web-search-model";
-import {
-  isReasoningOnlyAssistant,
-} from "@/lib/activity-timeline";
-import { formControlFocusClassName } from "@/components/ui/form-control";
-import { useFileEditDisplayMode } from "@/hooks/useFileEditDisplayMode";
+import { WebSearchActionRow } from "@/components/thread/activity/WebSearchRun";
 import { useLocalPreferences } from "@/hooks/useLocalPreferences";
-import { useLogoFallback } from "@/hooks/useLogoFallback";
+import { McpCatalogContext, useMcpPresetCatalog } from "@/hooks/useMcpPresetCatalog";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { usePageVisibility } from "@/hooks/usePageVisibility";
 import { useThreadVisibility } from "@/hooks/useThreadVisibility";
-import type { FileEditDisplayMode } from "@/lib/local-preferences";
-import { logoFallbackUrls } from "@/lib/provider-brand";
-import { canonicalToolTrace, formatToolCallTrace } from "@/lib/tool-traces";
 import { cn } from "@/lib/utils";
 import type {
   CliAppInfo,
@@ -74,86 +87,13 @@ import type {
 const EMPTY_CLI_APPS: CliAppInfo[] = [];
 const EMPTY_MCP_PRESETS: McpPresetInfo[] = [];
 
-interface ActivityCounts {
-  reasoningSteps: number;
-  toolCalls: number;
-  modelSegments: number;
-  cliCount: number;
-  mcpCount: number;
-  fileCount: number;
-}
-
-interface CliRunSummary {
-  key: string;
-  name: string;
-  args: string[];
-  json: boolean;
-  workingDir?: string;
-  status: CliRunStatus;
-  error?: string;
-}
-
-type CliRunStatus = "running" | "done" | "error";
-type McpRunStatus = "running" | "done" | "error";
-
-interface McpRunSummary {
-  key: string;
-  presetName: string;
-  displayName: string;
-  toolName: string;
-  args: unknown;
-  status: McpRunStatus;
-  error?: string;
-}
-
-function countActivity(
-  messages: UIMessage[],
-  fileEdits: FileEditSummary[],
-  cliRuns: CliRunSummary[],
-  mcpRuns: McpRunSummary[],
-): ActivityCounts {
-  let reasoningSteps = 0;
-  let toolCalls = 0;
-  let modelSegments = 0;
-  const cliCount = cliRuns.length;
-  const mcpCount = mcpRuns.length;
-  for (const m of messages) {
-    if (m.activityKind === "model") {
-      modelSegments += 1;
-      continue;
-    }
-    if (isReasoningOnlyAssistant(m)) {
-      reasoningSteps += 1;
-      continue;
-    }
-    if (m.kind === "trace") {
-      if (m.traceDetail) {
-        toolCalls += m.traceDetail.traceCount;
-        continue;
-      }
-      const lines = traceLines(m);
-      for (const line of lines) {
-        if (!isCliRunTraceLine(line) && !isMcpRunTraceLine(line)) {
-          toolCalls += 1;
-        }
-      }
-    }
-  }
-  return {
-    reasoningSteps,
-    toolCalls,
-    modelSegments,
-    cliCount,
-    mcpCount,
-    fileCount: fileEdits.length,
-  };
-}
-
 interface AgentActivityClusterProps {
   messages: UIMessage[];
-  /** True while the session turn is still running (drives “Working…” copy + header sheen). */
+  /** True while the session turn is still running (drives live verb + header sheen). */
   isTurnStreaming: boolean;
   hasBodyBelow: boolean;
+  /** Terminal outcome when a turn ended before producing an answer after this activity. */
+  outcome?: "stopped";
   /** Persisted end-to-end turn latency from the assistant answer, used for history replay. */
   turnLatencyMs?: number;
   /** User turn start timestamp for live activity before the first trace/reasoning row. */
@@ -164,79 +104,20 @@ interface AgentActivityClusterProps {
   traceDetailScope?: string | null;
   onLoadTraceDetails?: (refs: string[]) => void | Promise<void>;
   onOpenFilePreview?: (path: string) => void;
-  /** Optional controlled expansion state for a completed inline activity block. */
+  /** Optional controlled expansion state (used by dev gallery / tests). */
   expanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
-  /** Render only the controlled details; another control owns the disclosure label. */
-  hideHeader?: boolean;
-  /** Stable id used by an external disclosure control. */
-  detailsId?: string;
 }
 
-export function AgentActivityCluster(props: AgentActivityClusterProps) {
-  const displayMode = useFileEditDisplayMode();
-  const messages = useMemo(() => coalesceActivityMessages(props.messages), [props.messages]);
-  const editsByMessage = useMemo(
-    () => summarizeFileEditsByMessage(messages, props.isTurnStreaming),
-    [messages, props.isTurnStreaming],
-  );
-  if (displayMode === "summary" || !editsByMessage.size) {
-    return <FoldedAgentActivity {...props} />;
-  }
-
-  // Diff rows break the fold so they stay visible in their original timeline position.
-  const items: ReactNode[] = [];
-  let pending: UIMessage[] = [];
-  const flush = (last: boolean) => {
-    // A live turn still needs its status header when the last row is a diff.
-    if (!pending.length && !(last && props.isTurnStreaming)) return;
-    items.push(
-      <FoldedAgentActivity
-        {...props}
-        detailsId={undefined}
-        key={pending[0]?.id ?? "tail-status"}
-        messages={pending}
-        isTurnStreaming={last && props.isTurnStreaming}
-        retryStatus={last ? props.retryStatus : null}
-        hasBodyBelow={false}
-      />,
-    );
-    pending = [];
-  };
-  for (const message of messages) {
-    const edits = editsByMessage.get(message.id);
-    if (message.fileEdits?.length) {
-      const traces = traceLines(message).filter((line) => !isFileEditTraceLine(line));
-      if (traces.some((line) => line.trim())) {
-        pending.push({ ...message, traces, content: traces.at(-1) ?? "", fileEdits: undefined });
-      }
-    } else {
-      pending.push(message);
-    }
-    if (edits?.length) {
-      flush(false);
-      items.push(
-        <FileEditGroup
-          key={`${message.id}:edits`}
-          edits={edits}
-          displayMode={displayMode}
-          onOpenFilePreview={props.onOpenFilePreview}
-        />,
-      );
-    }
-  }
-  flush(true);
-  return (
-    <div id={props.detailsId} className={cn("flex w-full flex-col gap-0.5", props.hasBodyBelow && "mb-2")}>
-      {items}
-    </div>
-  );
-}
+export const AgentActivityCluster = memo(function AgentActivityCluster(props: AgentActivityClusterProps) {
+  return <FoldedAgentActivity {...props} />;
+});
 
 function FoldedAgentActivity({
   messages,
   isTurnStreaming,
   hasBodyBelow,
+  outcome,
   turnLatencyMs,
   startedAtMs,
   retryStatus = null,
@@ -247,11 +128,9 @@ function FoldedAgentActivity({
   onOpenFilePreview,
   expanded,
   onExpandedChange,
-  hideHeader = false,
-  detailsId,
 }: AgentActivityClusterProps) {
   const { t } = useTranslation();
-  const { activityMode, fileEditDisplayMode } = useLocalPreferences();
+  const { activityMode, fileEditDisplayMode, brandLogos } = useLocalPreferences();
   const mobile = useMediaQuery("(max-width: 639px)");
   const pageVisible = usePageVisibility();
   const threadVisible = useThreadVisibility();
@@ -264,28 +143,55 @@ function FoldedAgentActivity({
     () => [...fileEditsByMessage.values()].flat(),
     [fileEditsByMessage],
   );
-  const cliRuns = useMemo(() => collectCliRuns(activityMessages), [activityMessages]);
-  const mcpRuns = useMemo(() => collectMcpRuns(activityMessages), [activityMessages]);
+  const subagents = useSubagentTasks();
+  const knownSubagentTaskIds = useMemo(
+    () => (subagents?.tasks.length ? new Set(subagents.tasks.map((task) => task.task_id)) : undefined),
+    [subagents?.tasks],
+  );
   const cliAppsByName = useMemo(
     () => new Map(cliApps.map((app) => [app.name.toLowerCase(), app])),
     [cliApps],
   );
-  const mcpPresetsByName = useMemo(
-    () => new Map(mcpPresets.map((preset) => [preset.name.toLowerCase(), preset])),
-    [mcpPresets],
+  const trajectoryGraph = useMemo(
+    () => buildTrajectoryGraph(
+      activityMessages,
+      fileEditsByMessage,
+      isTurnStreaming,
+      outcome,
+      cliAppsByName,
+      knownSubagentTaskIds,
+    ),
+    [activityMessages, fileEditsByMessage, isTurnStreaming, outcome, cliAppsByName, knownSubagentTaskIds],
   );
-  const {
-    reasoningSteps,
-    toolCalls,
-    modelSegments,
-    cliCount,
-    mcpCount,
-    fileCount,
-  } = countActivity(activityMessages, fileEdits, cliRuns, mcpRuns);
+  const mcpRunCount = useMemo(
+    () => trajectoryGraph.rows.filter((row) => row.payload.type === "catalog-mcp").length,
+    [trajectoryGraph.rows],
+  );
+  const catalog = useContext(McpCatalogContext);
+  const payload = useMcpPresetCatalog(catalog, brandLogos ? mcpRunCount : 0);
+  const activityPresets = payload?.presets ?? mcpPresets;
+  const pluginIcons = payload?.plugin_server_icons;
+  const mcpPresetsByName = useMemo(() => {
+    const servers = new Map<string, McpServer>();
+    // Use the gateway's tool-name alphabet; a settings card can group multiple servers.
+    const wireName = (name: string) => name.replace(/[^a-zA-Z0-9-]+/g, "_");
+    for (const preset of activityPresets) {
+      if (preset.source !== "agent-plugin") servers.set(wireName(preset.name), {
+        display_name: preset.display_name, icons: brandLogos ? preset.icons : undefined,
+      });
+    }
+    for (const [name, icons] of Object.entries(pluginIcons ?? {})) {
+      servers.set(wireName(name), { icons: brandLogos ? icons : undefined });
+    }
+    return servers;
+  }, [activityPresets, brandLogos, pluginIcons]);
 
+  const showToast = useToast();
   const [outerOpenLocal, setOuterOpenLocal] = useState<boolean>();
-  const [failedTraceDetailKey, setFailedTraceDetailKey] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
+  const [loadingTraceDetailKey, setLoadingTraceDetailKey] = useState<string | null>(null);
+  const [trajectoryGeometry, setTrajectoryGeometry] = useState<MeasuredTrajectoryGeometry>({ height: 0, rowY: [] });
+  const traceToastRef = useRef<ToastController | null>(null);
+  const traceRequestGenRef = useRef(0);
   const outerExpanded = expanded ?? outerOpenLocal ?? (activityMode === "expanded");
   useEffect(() => {
     setOuterOpenLocal(undefined);
@@ -302,82 +208,321 @@ function FoldedAgentActivity({
     () => `${traceDetailScope ?? ""}\u0000${deferredTraceRefs.join("\u0000")}`,
     [deferredTraceRefs, traceDetailScope],
   );
-  const traceDetailLoadFailed = failedTraceDetailKey === traceDetailKey;
+  const loadingTraceDetails = loadingTraceDetailKey === traceDetailKey && deferredTraceRefs.length > 0;
+
+  useEffect(() => () => {
+    traceRequestGenRef.current += 1;
+    traceToastRef.current?.dismiss();
+    traceToastRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (deferredTraceRefs.length === 0) {
+      traceToastRef.current?.dismiss();
+      traceToastRef.current = null;
+      setLoadingTraceDetailKey(null);
+    }
+  }, [deferredTraceRefs.length]);
+
   const requestTraceDetails = useCallback(async (refs: string[]) => {
-    if (!onLoadTraceDetails) return;
-    setFailedTraceDetailKey(null);
+    if (!onLoadTraceDetails || !refs.length) return;
+    const key = `${traceDetailScope ?? ""}\u0000${refs.join("\u0000")}`;
+    const generation = ++traceRequestGenRef.current;
+    traceToastRef.current?.dismiss();
+    traceToastRef.current = null;
+    setLoadingTraceDetailKey(key);
     try {
       await onLoadTraceDetails(refs);
     } catch {
-      setFailedTraceDetailKey(`${traceDetailScope ?? ""}\u0000${refs.join("\u0000")}`);
+      if (generation !== traceRequestGenRef.current) return;
+      traceToastRef.current = showToast?.({
+        tone: "error",
+        dedupeKey: `trace-details:${key}`,
+        message: t("message.traceDetailsLoadFailed", { defaultValue: "Could not load details" }),
+        action: {
+          label: t("message.retryTraceDetails", { defaultValue: "Retry" }),
+          run: () => {
+            void requestTraceDetails(refs);
+          },
+        },
+      }) ?? null;
+    } finally {
+      if (generation === traceRequestGenRef.current) {
+        setLoadingTraceDetailKey((current) => (current === key ? null : current));
+      }
     }
-  }, [onLoadTraceDetails, traceDetailScope]);
+  }, [onLoadTraceDetails, showToast, t, traceDetailScope]);
 
-  const hasVisibleActivity = reasoningSteps > 0 || toolCalls > 0 || modelSegments > 0 || cliCount > 0 || mcpCount > 0 || fileCount > 0;
-  const hasOnlyFileActivity = fileCount > 0 && activityMessages.every(messageHasOnlyFileActivity);
-  const durationMs = activityDurationMs(
-    activityMessages,
-    isTurnStreaming,
-    now,
-    turnLatencyMs,
-    startedAtMs,
+  const hasDeferredTraces = useMemo(
+    () => activityMessages.some((m) => m.kind === "trace" && (m.traceDetail?.traceCount ?? 0) > 0),
+    [activityMessages],
   );
-  const activityDuration = formatActivityDuration(durationMs);
-  const showActivityPreview = isTurnStreaming && hasVisibleActivity && !outerExpanded && !hideHeader && !retryStatus;
+  const hasVisibleActivity = trajectoryGraph.rows.length > 0 || fileEdits.length > 0 || hasDeferredTraces;
+  const hasOnlyFileActivity = fileEdits.length > 0 && activityMessages.every(messageHasOnlyFileActivity);
+  const pinFileCommitsBelow = fileEditDisplayMode !== "summary" && fileEdits.length > 0;
+  const timestampBounds = useMemo(
+    () => summarizeActivityTimestamps(activityMessages),
+    [activityMessages],
+  );
+  const showActivityPreview = isTurnStreaming && hasVisibleActivity && !outerExpanded && !retryStatus;
   const preview = useMemo(() => {
     if (!showActivityPreview) return null;
-    const row = latestActivityRow(activityMessages, fileEditsByMessage, cliAppsByName, mcpPresetsByName);
+    const row = latestTrajectoryPreview(trajectoryGraph.rows, mcpPresetsByName, pinFileCommitsBelow);
     return row ? <LatestActivityWheel row={row} visible={pageVisible && threadVisible} /> : null;
-  }, [showActivityPreview, activityMessages, fileEditsByMessage, cliAppsByName, mcpPresetsByName, pageVisible, threadVisible]);
-  const workingLabel = (duration: string) => t("message.activityWorkingFor", {
-    duration,
-    defaultValue: "Working for {{duration}}",
-  });
-  const isCompletedDisclosure = !isTurnStreaming && expanded !== undefined;
+  }, [showActivityPreview, trajectoryGraph.rows, mcpPresetsByName, pinFileCommitsBelow, pageVisible, threadVisible]);
+  const minimapMarkers = useMemo<TrajectoryMinimapMarker[]>(
+    () => trajectoryGraph.rows.map((row, idx) => {
+      const measuredY = trajectoryGeometry.rowY[idx];
+      const ratio = trajectoryGeometry.height > 0 && Number.isFinite(measuredY)
+        ? Math.min(1, Math.max(0, measuredY / trajectoryGeometry.height))
+        : undefined;
+      if (row.status === "error") return { id: row.id, tone: "error", prominent: true, ratio };
+      if (row.kind === "file-edit") return { id: row.id, tone: "edit", prominent: true, ratio };
+      const color = row.mergeColor ?? row.branchColor;
+      if (color) return { id: row.id, tone: color, prominent: true, ratio };
+      return { id: row.id, tone: "trunk", ratio };
+    }),
+    [trajectoryGeometry, trajectoryGraph.rows],
+  );
+  const subagentStatus = useMemo(() => {
+    const tasks = subagents?.tasks ?? [];
+    const attentionIds = new Set<string>();
+    const cancelledIds = new Set<string>();
+    const turnTaskIds = new Set<string>();
+    let unmatchedErrors = 0;
+    let unmatchedCancelled = 0;
+    let hasSubagentRow = false;
+
+    for (const row of trajectoryGraph.rows) {
+      if (row.payload.type !== "generic-group") continue;
+      const first = row.payload.items[0]?.trace;
+      const isSubagentRow = Boolean(
+        first
+        && (
+          row.kind === "subagent-fork"
+          || row.kind === "subagent-send"
+          || row.kind === "subagent-wait"
+          || row.kind === "subagent-merge"
+          || first.name === "spawn"
+          || first.name === "subagent"
+        ),
+      );
+      if (!isSubagentRow) continue;
+      hasSubagentRow = true;
+      const presentation = describeGenericToolRun(row.payload.items, t);
+      const matched = matchTrajectorySubagentTask(
+        row,
+        row.payload.items,
+        tasks,
+        presentation.status,
+        presentation.detail,
+      );
+      if (matched) {
+        if (matched.state === "error" || matched.state === "incomplete" || matched.state === "interrupted") {
+          attentionIds.add(matched.task_id);
+        } else if (matched.state === "cancelled") {
+          cancelledIds.add(matched.task_id);
+        }
+      } else if (presentation.status === "error" || row.status === "error") {
+        unmatchedErrors += 1;
+      } else if (row.status === "stopped") {
+        unmatchedCancelled += 1;
+      }
+    }
+
+    if ((hasSubagentRow || hasDeferredTraces) && tasks.length > 0) {
+      const turnIds = new Set(
+        activityMessages
+          .map((message) => message.turnId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0),
+      );
+      if (turnIds.size > 0) {
+        for (const task of tasks) {
+          if (!task.origin_turn_id || !turnIds.has(task.origin_turn_id)) continue;
+          turnTaskIds.add(task.task_id);
+          if (task.state === "error" || task.state === "incomplete" || task.state === "interrupted") {
+            attentionIds.add(task.task_id);
+          } else if (task.state === "cancelled") {
+            cancelledIds.add(task.task_id);
+          }
+        }
+      }
+    }
+
+    const attentionCount = attentionIds.size + unmatchedErrors;
+    const cancelledCount = cancelledIds.size + unmatchedCancelled;
+    const subagentCount = Math.max(
+      trajectoryGraph.stats.subagents,
+      hasDeferredTraces ? turnTaskIds.size : 0,
+      hasSubagentRow && (attentionCount > 0 || cancelledCount > 0) ? 1 : 0,
+    );
+
+    return {
+      subagentCount,
+      attentionCount,
+      cancelledCount,
+    };
+  }, [activityMessages, hasDeferredTraces, subagents?.tasks, t, trajectoryGraph.rows, trajectoryGraph.stats.subagents]);
+  const liveActivityVerb = useMemo(
+    () => (isTurnStreaming ? describeLiveTrajectoryActivity(trajectoryGraph, mcpPresetsByName, t) : ""),
+    [isTurnStreaming, trajectoryGraph, mcpPresetsByName, t],
+  );
+  const collapsedSummary = useMemo(
+    () => buildTrajectorySummary(trajectoryGraph, pinFileCommitsBelow, subagentStatus, t),
+    [trajectoryGraph, pinFileCommitsBelow, subagentStatus, t],
+  );
   const retryError = retryStatus?.error_kind === "connection"
     ? t("message.retryConnection", { defaultValue: "Connection failed" })
     : retryStatus?.error_kind === "timeout"
-      ? t("message.retryTimeout", { defaultValue: "Model timed out" })
+      ? t("message.retryTimeout", { defaultValue: "Timed out" })
       : retryStatus?.error_kind === "rate_limit"
         ? t("message.retryRateLimit", { defaultValue: "Rate limited" })
         : retryStatus?.error_kind === "server"
-          ? t("message.retryServer", { defaultValue: "Model unavailable" })
-          : t("message.retryUnknown", { defaultValue: "Model request failed" });
-  const retrySeconds = retryStatus?.next_retry_at === undefined
-    ? 0
-    : Math.max(0, Math.ceil(retryStatus.next_retry_at - now / 1000));
-  const activityLabel = retryStatus?.state === "exhausted"
-    ? t("message.retryExhausted", {
-        error: retryError,
-        defaultValue: "{{error}} Ending turn",
-      })
-    : retryStatus?.state === "waiting"
-      ? retrySeconds > 0
-        ? t("message.retryWaiting", {
-            error: retryError,
-            seconds: retrySeconds,
-            defaultValue: "{{error}} Retrying in {{seconds}}s",
-          })
-        : t("message.retrying", {
-            error: retryError,
-            defaultValue: "{{error}} Retrying",
-          })
-      : isTurnStreaming
-    ? mobile ? t("message.agentActivity.working") : workingLabel(activityDuration)
-    : durationMs <= 0
-      ? t("message.activityWorked", { defaultValue: "Worked" })
-      : t("message.activityWorkedFor", {
-          duration: activityDuration,
-          defaultValue: "Worked for {{duration}}",
-        });
+          ? t("message.retryServer", { defaultValue: "Service unavailable" })
+          : t("message.retryUnknown", { defaultValue: "Request failed" });
+  const shellStatus: ThinkingReasoningStatus = retryStatus?.state === "exhausted"
+    ? "error"
+    : isTurnStreaming
+      ? "active"
+      : outcome === "stopped"
+        ? "stopped"
+        : subagentStatus.attentionCount > 0
+          ? "error"
+          : subagentStatus.cancelledCount > 0
+            ? "stopped"
+            : "done";
+  const resolveHeader = useCallback((nowMs: number): ThinkingReasoningHeaderSnapshot => {
+    if (retryStatus) {
+      const retrySeconds = retryStatus.next_retry_at === undefined
+        ? 0
+        : Math.max(0, Math.ceil(retryStatus.next_retry_at - nowMs / 1000));
+      const retryActionText = retryStatus.state === "exhausted"
+        ? t("message.retryExhausted", { defaultValue: "Ending turn" })
+        : retryStatus.state === "waiting" && retrySeconds > 0
+          ? t("message.retryWaiting", { seconds: retrySeconds, defaultValue: "Retry in {{seconds}}s" })
+          : t("message.retrying", { defaultValue: "Retrying" });
+      const retryAnnouncement = retryStatus.state === "exhausted"
+        ? `${retryError} ${t("message.retryExhausted", { defaultValue: "Ending turn" })}`
+        : retryStatus.state === "waiting"
+          ? retryError
+          : `${retryError} ${t("message.retrying", { defaultValue: "Retrying" })}`;
+      return {
+        label: retryError,
+        accessibleLabel: `${retryError} ${retryActionText}`,
+        announcement: retryAnnouncement,
+        summary: <span>{retryActionText}</span>,
+      };
+    }
 
-  const toggleOuter = () => {
+    const durationMs = activityDurationMs(
+      timestampBounds,
+      isTurnStreaming,
+      nowMs,
+      turnLatencyMs,
+      startedAtMs,
+    );
+    const activityDuration = formatActivityDuration(durationMs);
+    const activityLabel = isTurnStreaming
+      ? liveActivityVerb
+      : outcome === "stopped"
+        ? durationMs <= 0
+          ? t("message.activityStopped", { defaultValue: "Stopped" })
+          : t("message.activityStoppedFor", {
+              duration: activityDuration,
+              defaultValue: "Stopped {{duration}}",
+            })
+        : durationMs <= 0
+          ? t("message.activityWorked", { defaultValue: "Worked" })
+          : t("message.activityWorkedFor", {
+              duration: activityDuration,
+              defaultValue: "Worked {{duration}}",
+            });
+
+    return {
+      label: activityLabel,
+      announcement: activityLabel,
+      elapsed: isTurnStreaming && !mobile && durationMs > 0
+        ? { text: activityDuration, ms: durationMs }
+        : undefined,
+      summary: collapsedSummary,
+    };
+  }, [
+    collapsedSummary,
+    isTurnStreaming,
+    liveActivityVerb,
+    mobile,
+    outcome,
+    retryError,
+    retryStatus,
+    startedAtMs,
+    t,
+    timestampBounds,
+    turnLatencyMs,
+  ]);
+
+  const toggleOuter = useCallback(() => {
     if (expanded !== undefined) {
       onExpandedChange?.(!expanded);
       return;
     }
-    setOuterOpenLocal(!outerExpanded);
-  };
+    setOuterOpenLocal((prev) => !(prev ?? (activityMode === "expanded")));
+  }, [activityMode, expanded, onExpandedChange]);
+
+  const pinnedBelow = useMemo(
+    () => (pinFileCommitsBelow ? (
+      <PinnedFileCommitsRail
+        edits={fileEdits}
+        active={isTurnStreaming}
+        hasBodyBelow={hasBodyBelow}
+        fileEditDisplayMode={fileEditDisplayMode}
+        onOpenFilePreview={onOpenFilePreview}
+      />
+    ) : undefined),
+    [fileEditDisplayMode, fileEdits, hasBodyBelow, isTurnStreaming, onOpenFilePreview, pinFileCommitsBelow],
+  );
+
+  const timelineElement = useMemo(
+    () => (
+      <TrajectoryTimeline
+        graph={trajectoryGraph}
+        active={isTurnStreaming}
+        stopped={outcome === "stopped"}
+        hasBodyBelow={hasBodyBelow}
+        fileEditDisplayMode={fileEditDisplayMode}
+        mcpPresetsByName={mcpPresetsByName}
+        onOpenFilePreview={onOpenFilePreview}
+        onGeometryChange={setTrajectoryGeometry}
+      />
+    ),
+    [
+      fileEditDisplayMode,
+      hasBodyBelow,
+      isTurnStreaming,
+      mcpPresetsByName,
+      onOpenFilePreview,
+      outcome,
+      trajectoryGraph,
+    ],
+  );
+
+  const shellChildren = useMemo(
+    () => (
+      <>
+        {loadingTraceDetails ? (
+          <div
+            role="status"
+            data-testid="trajectory-trace-loading"
+            className="flex items-center gap-2 px-2 py-1.5 text-[12px] text-muted-foreground"
+          >
+            <LoadingRing className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            <span>{t("chat.loading", { defaultValue: "Loading" })}</span>
+          </div>
+        ) : null}
+        {timelineElement}
+      </>
+    ),
+    [loadingTraceDetails, t, timelineElement],
+  );
 
   useEffect(() => {
     if (outerExpanded && deferredTraceRefs.length > 0) {
@@ -385,21 +530,16 @@ function FoldedAgentActivity({
     }
   }, [deferredTraceRefs, outerExpanded, requestTraceDetails]);
 
-  useEffect(() => {
-    if (!isTurnStreaming || !pageVisible || !threadVisible) return undefined;
-    setNow(Date.now());
-    const interval = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(interval);
-  }, [isTurnStreaming, pageVisible, threadVisible]);
-
   if (!hasVisibleActivity && !isTurnStreaming) return null;
 
-  if (hasOnlyFileActivity && expanded === undefined) {
+  if (hasOnlyFileActivity && pinFileCommitsBelow && !isTurnStreaming && expanded === undefined) {
     return (
-      <div className={cn("w-full", hasBodyBelow && "mb-2")}>
-        <FileEditGroup
+      <div className={cn("activity-shell w-full", hasBodyBelow && "mb-1")}>
+        <PinnedFileCommitsRail
           edits={fileEdits}
-          displayMode={fileEditDisplayMode}
+          active={false}
+          hasBodyBelow={hasBodyBelow}
+          fileEditDisplayMode={fileEditDisplayMode}
           onOpenFilePreview={onOpenFilePreview}
         />
       </div>
@@ -407,41 +547,25 @@ function FoldedAgentActivity({
   }
 
   return (
-    <div className={cn("w-full", hasBodyBelow && expanded !== false && "mb-2")}>
+    <div className={cn("flex w-full flex-col", hasBodyBelow && "mb-1")}>
       <ThinkingReasoningShell
         active={isTurnStreaming}
+        status={shellStatus}
+        hasBranches={trajectoryGraph.hasBranches || (hasDeferredTraces && subagentStatus.subagentCount > 0)}
+        hasEdits={fileEdits.length > 0}
         expanded={outerExpanded}
-        contextual={isCompletedDisclosure}
-        showHeader={!hideHeader || outerExpanded}
         collapseLabel={t("message.collapseActivity")}
-        contentId={detailsId}
-        label={activityLabel}
+        resolveHeader={resolveHeader}
+        clockActive={isTurnStreaming && pageVisible && threadVisible}
+        alwaysShowSummary={Boolean(retryStatus)}
         preview={preview}
         compactPreview={mobile && preview !== null}
+        minimapMarkers={minimapMarkers}
+        pinnedBelow={pinnedBelow}
         hasDetails={hasVisibleActivity}
         onToggle={toggleOuter}
       >
-        {traceDetailLoadFailed ? (
-          <div role="alert" className="flex items-center gap-2 py-1 text-[12px] text-destructive">
-            <span>{t("message.traceDetailsLoadFailed", { defaultValue: "Full activity details could not be loaded." })}</span>
-            <button
-              type="button"
-              className="shrink-0 rounded-sm font-medium underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => void requestTraceDetails(deferredTraceRefs)}
-            >
-              {t("message.retryTraceDetails", { defaultValue: "Retry" })}
-            </button>
-          </div>
-        ) : null}
-        <ActivityMessageTimeline
-          messages={activityMessages}
-          active={isTurnStreaming}
-          cliAppsByName={cliAppsByName}
-          mcpPresetsByName={mcpPresetsByName}
-          fileEditsByMessage={fileEditsByMessage}
-          fileEditDisplayMode={fileEditDisplayMode}
-          onOpenFilePreview={onOpenFilePreview}
-        />
+        {shellChildren}
       </ThinkingReasoningShell>
     </div>
   );
@@ -452,8 +576,29 @@ function messageHasOnlyFileActivity(message: UIMessage): boolean {
   return traceLines(message).every((line) => !line.trim() || isFileEditTraceLine(line));
 }
 
+interface ActivityTimestampBounds {
+  count: number;
+  min: number;
+  max: number;
+}
+
+function summarizeActivityTimestamps(messages: UIMessage[]): ActivityTimestampBounds {
+  let count = 0;
+  let min = Infinity;
+  let max = -Infinity;
+  for (const message of messages) {
+    const value = message.createdAt;
+    if (typeof value === "number" && Number.isFinite(value)) {
+      count += 1;
+      if (value < min) min = value;
+      if (value > max) max = value;
+    }
+  }
+  return { count, min, max };
+}
+
 function activityDurationMs(
-  messages: UIMessage[],
+  timestamps: ActivityTimestampBounds,
   active: boolean,
   now: number,
   completedLatencyMs?: number,
@@ -462,10 +607,7 @@ function activityDurationMs(
   if (!active && Number.isFinite(completedLatencyMs) && completedLatencyMs! >= 0) {
     return Math.round(completedLatencyMs!);
   }
-  const timestamps = messages
-    .map((message) => message.createdAt)
-    .filter((value) => Number.isFinite(value));
-  if (!timestamps.length) {
+  if (!timestamps.count) {
     return active
       && typeof activeStartedAtMs === "number"
       && Number.isFinite(activeStartedAtMs)
@@ -474,21 +616,14 @@ function activityDurationMs(
   }
   const first = active && Number.isFinite(activeStartedAtMs)
     ? activeStartedAtMs!
-    : Math.min(...timestamps);
+    : timestamps.min;
   const last = active && first > 1_000_000_000_000
     ? now
-    : Math.max(...timestamps);
+    : timestamps.max;
   return Math.max(0, last - first);
 }
 
-export function completedActivityDurationMs(
-  messages: UIMessage[],
-  completedLatencyMs?: number,
-): number {
-  return activityDurationMs(messages, false, 0, completedLatencyMs);
-}
-
-export function formatActivityDuration(ms: number): string {
+function formatActivityDuration(ms: number): string {
   const seconds = ms > 0 && ms < 1000 ? 1 : Math.max(0, Math.round(ms / 1000));
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);
@@ -496,846 +631,401 @@ export function formatActivityDuration(ms: number): string {
   return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
 }
 
-function traceLines(message: UIMessage): string[] {
-  if (message.traces?.length) return message.traces;
-  return message.content.trim() ? [message.content] : [];
-}
-
-function latestActivityRow(
-  messages: UIMessage[],
-  fileEditsByMessage: Map<string, FileEditSummary[]>,
-  cliAppsByName: Map<string, CliAppInfo>,
-  mcpPresetsByName: Map<string, McpPresetInfo>,
-) {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (isReasoningOnlyAssistant(message)) {
-      return <ReasoningRow key={message.id} text={message.reasoning ?? ""} streaming={!!message.reasoningStreaming} />;
+/** Render the latest step from the unified trajectory graph for the collapsed live preview wheel. */
+function latestTrajectoryPreview(
+  rows: TrajectoryRow[],
+  mcpPresetsByName: Map<string, McpServer>,
+  skipPinnedFileEdits: boolean,
+): ReactElement | null {
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const row = rows[i];
+    const { payload } = row;
+    switch (payload.type) {
+      case "reasoning": {
+        const previewText = compactReasoningPreview(payload.message.reasoning ?? "");
+        const truncated = previewText.length > 512;
+        const label = truncated
+          ? `${previewText.slice(0, 512).replace(/[\uD800-\uDBFF]$/, "")}…`
+          : previewText;
+        if (!label) continue;
+        return (
+          <ActivityStep
+            key={row.id}
+            showMarker={false}
+            active={!!payload.message.reasoningStreaming}
+            animateLabel={!truncated}
+            tone={payload.message.reasoningStreaming ? "active" : "neutral"}
+            className="text-[12px]"
+            label={label}
+            labelClassName="font-normal text-muted-foreground/80"
+            contentClassName="overflow-hidden"
+          />
+        );
+      }
+      case "model": {
+        const text = safeActivityDetail(compactReasoningPreview(payload.message.content));
+        if (!text) continue;
+        return (
+          <ActivityStep
+            key={row.id}
+            showMarker={false}
+            className="text-[12px]"
+            label={text}
+            labelClassName="font-normal text-muted-foreground/80"
+          />
+        );
+      }
+      case "file-edit":
+        if (skipPinnedFileEdits) continue;
+        return <FileEditTimelineRow key={row.id} edit={payload.edit} />;
+      case "web-search": {
+        const source = payload.run.sources.at(-1);
+        if (source) return <WebActivityRow key={`${row.id}:${source.href}`} {...source} />;
+        return <WebSearchActionRow key={row.id} run={payload.run} turnActive />;
+      }
+      case "exec-session":
+        return <ExecSessionPreviewRow key={row.id} event={payload.event} commandOverride={payload.commandOverride} />;
+      case "exec-session-checks": {
+        const latest = payload.events.at(-1);
+        if (!latest) continue;
+        return <ExecSessionPreviewRow key={row.id} event={latest} />;
+      }
+      case "clock":
+        return (
+          <ClockPreviewRow
+            key={row.id}
+            event={payload.event}
+            status={payload.status}
+            error={payload.error}
+          />
+        );
+      case "catalog-cli":
+        return (
+          <CliPreviewRow
+            key={row.id}
+            name={payload.name}
+            args={payload.args}
+            json={payload.json}
+            status={payload.status}
+            app={payload.app}
+          />
+        );
+      case "catalog-mcp":
+        return (
+          <McpPreviewRow
+            key={row.id}
+            toolName={payload.toolName}
+            args={payload.args}
+            status={payload.status}
+            presets={mcpPresetsByName}
+          />
+        );
+      case "generic-group": {
+        const latest = payload.items.at(-1);
+        if (!latest) continue;
+        return <GenericToolRun key={row.id} items={[latest]} />;
+      }
+      case "trace-line":
+        return (
+          <TraceLinePreviewRow
+            key={row.id}
+            line={payload.line}
+            status={payload.status}
+            result={payload.result}
+          />
+        );
     }
-    if (message.activityKind === "model" && message.content.trim()) {
-      return <ActivityStep key={message.id} icon={Layers} label={safeActivityDetail(compactReasoningPreview(message.content))} />;
-    }
-    if (message.kind !== "trace") continue;
-    const edit = fileEditsByMessage.get(message.id)?.at(-1);
-    if (edit) return <FileEditGroup key={edit.key} edits={[edit]} displayMode="summary" />;
-    const entry = activityTraceEntries(message).at(-1);
-    const event = entry?.sessionEvent ?? message.toolEvents?.at(-1);
-    const line = entry?.line ?? formatToolCallTrace(event);
-    if (!line?.trim()) continue;
-    const traceKey = canonicalToolTrace(line);
-    const events = message.toolEvents ?? [];
-    const matchingEvent = entry?.sessionEvent ?? [...events].reverse().find((item) => {
-      const trace = formatToolCallTrace(item);
-      return trace !== null && canonicalToolTrace(trace) === traceKey;
-    });
-    const key = `${message.id}:${matchingEvent?.call_id ?? traceKey}`;
-    const search = webSearchRunsByTraceLine(events).get(traceKey);
-    if (search) {
-      const source = search.sources.at(-1);
-      if (source) return <WebActivityRow key={`${key}:${source.href}`} {...source} />;
-      return <WebSearchActionRow key={key} run={search} turnActive />;
-    }
-    if (matchingEvent && toolEventName(matchingEvent) === "exec_session") {
-      return <ExecSessionRow key={key} event={matchingEvent} turnActive />;
-    }
-    const state = genericToolStateByTraceLine(message).get(traceKey);
-    const cli = cliRunMapByTraceLine(message).get(traceKey) ?? parseCliRunTrace(line, state?.status);
-    if (cli) return <CliRunRow key={key} run={cli} active app={cliAppsByName.get(cli.name.toLowerCase())} />;
-    const mcp = mcpRunMapByTraceLine(message).get(traceKey) ?? parseMcpRunTrace(line, state?.status);
-    if (mcp) return <McpRunRow key={key} run={mcp} active preset={mcpPresetsByName.get(mcp.presetName.toLowerCase())} />;
-    const trace = parseGenericToolTrace(line);
-    if (trace) return <GenericToolRun key={key} items={[{ trace, status: state?.status ?? "running", error: state?.error }]} />;
-    return <ActivityTraceRow key={key} line={line} active state={state} />;
   }
   return null;
 }
 
-const ActivityMessageTimeline = memo(function ActivityMessageTimeline({
-  messages,
-  active,
-  cliAppsByName,
-  mcpPresetsByName,
-  fileEditsByMessage,
-  fileEditDisplayMode,
-  onOpenFilePreview,
-}: {
-  messages: UIMessage[];
-  active: boolean;
-  cliAppsByName: Map<string, CliAppInfo>;
-  mcpPresetsByName: Map<string, McpPresetInfo>;
-  fileEditsByMessage: Map<string, FileEditSummary[]>;
-  fileEditDisplayMode: FileEditDisplayMode;
-  onOpenFilePreview?: (path: string) => void;
-}) {
-  const items: ReactNode[] = [];
-
-  messages.forEach((message, index) => {
-    if (message.activityKind === "model") {
-      items.push(
-        <ActivityModelMessage
-          key={message.id}
-          message={message}
-          active={active}
-          onOpenFilePreview={onOpenFilePreview}
-        />,
-      );
-      return;
-    }
-    if (isReasoningOnlyAssistant(message)) {
-      items.push(
-        <ReasoningRow
-          key={message.id}
-          text={message.reasoning ?? ""}
-          streaming={active && !!message.reasoningStreaming}
-        />,
-      );
-      return;
-    }
-    if (message.kind === "trace") {
-      const fileEdits = fileEditsByMessage.get(message.id) ?? [];
-      items.push(
-        <Fragment key={message.id}>
-          <ActivityTraceTimeline
-            message={message}
-            active={active && index === messages.length - 1}
-            turnActive={active}
-            cliAppsByName={cliAppsByName}
-            mcpPresetsByName={mcpPresetsByName}
-          />
-          <FileEditGroup
-            edits={fileEdits}
-            displayMode={fileEditDisplayMode}
-            onOpenFilePreview={onOpenFilePreview}
-          />
-        </Fragment>,
-      );
-    }
-  });
-  return <>{items}</>;
-});
-
-/**
- * Keep an intermediate assistant segment as normal Markdown. The activity
- * surface owns ordering and lifecycle, not a reduced rendering mode: users
- * should see the same prose, links, and code treatment before and after the
- * surrounding turn is folded.
- */
-function ActivityModelMessage({
-  message,
-  active,
-  onOpenFilePreview,
-}: {
-  message: UIMessage;
-  active: boolean;
-  onOpenFilePreview?: (path: string) => void;
-}) {
-  if (!message.content.trim()) return null;
-  return (
-    <div
-      data-testid="activity-model-message"
-      data-assistant-selectable={active && message.isStreaming ? undefined : "true"}
-      className="w-full min-w-0 py-1 text-reading"
-    >
-      <MarkdownText
-        streaming={active && !!message.isStreaming}
-        preserveStreamingLayout
-        onOpenFilePreview={onOpenFilePreview}
+function buildTrajectorySummary(
+  graph: TrajectoryGraph,
+  hasPinnedEditsBelow: boolean,
+  subagentStatus: { subagentCount: number; attentionCount: number; cancelledCount: number },
+  t: ReturnType<typeof useTranslation>["t"],
+): ReactNode {
+  const { commands, inspects, edits, totalAdded, totalDeleted, other } = graph.stats;
+  const subagents = subagentStatus.subagentCount;
+  const parts: ReactNode[] = [];
+  if (commands > 0) {
+    parts.push(
+      <span key="commands">
+        {t("message.activitySummaryCommands", { count: commands, defaultValue: "{{count}} commands" })}
+      </span>,
+    );
+  }
+  if (inspects > 0) {
+    parts.push(
+      <span key="inspect">
+        {t("message.activitySummaryInspect", { count: inspects, defaultValue: "{{count}} lookups" })}
+      </span>,
+    );
+  }
+  if (subagents > 0) {
+    const issueLabel = subagentStatus.attentionCount > 0
+      ? t("thread.subagents.needsReview", { count: subagentStatus.attentionCount })
+      : subagentStatus.cancelledCount > 0
+        ? t("thread.subagents.states.cancelled")
+        : "";
+    parts.push(
+      <span
+        key="subagents"
+        className="inline-flex items-baseline gap-1 tabular-nums"
       >
-        {message.content}
-      </MarkdownText>
-    </div>
-  );
+        <NanoSubagentIcon
+          className={cn(
+            "h-3.5 w-3.5 self-center",
+            subagentStatus.attentionCount > 0
+              ? "text-destructive/85"
+              : subagentStatus.cancelledCount > 0
+                ? "text-[var(--traj-stopped)]"
+                : "text-muted-foreground/80",
+          )}
+        />
+        <span aria-hidden="true">{subagents}</span>
+        <span className="sr-only">
+          {t("message.activitySummarySubagents", { count: subagents, defaultValue: "{{count}} subtasks" })}
+        </span>
+        {issueLabel ? (
+          <span
+            data-testid="activity-subagent-status"
+            className={cn(
+              "ms-0.5 rounded-full px-1.5 py-px text-[11px] font-medium leading-4",
+              subagentStatus.attentionCount > 0
+                ? "bg-destructive/10 text-destructive"
+                : "bg-foreground/[0.06] text-[var(--traj-stopped)]",
+            )}
+          >
+            {issueLabel}
+          </span>
+        ) : null}
+      </span>,
+    );
+  }
+  if (edits > 0 && !hasPinnedEditsBelow) {
+    parts.push(
+      <span key="edits" className="inline-flex items-baseline gap-1.5">
+        <span>{t("message.activitySummaryEdits", { count: edits, defaultValue: "{{count}} files" })}</span>
+        {totalAdded > 0 || totalDeleted > 0 ? (
+          <DiffPair added={totalAdded} deleted={totalDeleted} />
+        ) : null}
+      </span>,
+    );
+  }
+  if (parts.length === 0 && other > 0) {
+    parts.push(
+      <span key="other">
+        {t("message.agentActivity.actions", { count: other })}
+      </span>,
+    );
+  }
+  if (!parts.length) return null;
+  return <>{parts.slice(0, 4)}</>;
 }
 
-function ActivityTraceList({
-  lines,
-  active,
-  stateByLine,
+function ExecSessionPreviewRow({
+  event,
+  commandOverride,
 }: {
-  lines: string[];
-  active: boolean;
-  stateByLine?: Map<string, GenericToolState>;
+  event: ToolProgressEvent;
+  commandOverride?: string;
 }) {
-  const items: ReactNode[] = [];
-  let genericItems: GenericToolRunItem[] = [];
-
-  const flushGenericItems = (suffix: string) => {
-    if (!genericItems.length) return;
-    items.push(
-      <GenericToolRun
-        key={`generic-tool:${genericItems[0].trace.groupKey}:${suffix}`}
-        items={genericItems}
-      />,
-    );
-    genericItems = [];
-  };
-
-  lines.forEach((line, index) => {
-    const trace = parseGenericToolTrace(line);
-    if (trace) {
-      const key = canonicalToolTrace(line);
-      const explicitState = stateByLine?.get(key);
-      const fallbackStatus: GenericToolStatus = active && index === lines.length - 1 ? "running" : "done";
-      const item: GenericToolRunItem = {
-        trace,
-        status: explicitState?.status === "running" && !active ? "done" : explicitState?.status ?? fallbackStatus,
-        error: explicitState?.error,
-      };
-      const previous = genericItems[genericItems.length - 1];
-      if (previous && !canGroupGenericToolRuns(previous, item)) flushGenericItems(String(index));
-      genericItems.push(item);
-      return;
-    }
-
-    flushGenericItems(String(index));
-    items.push(
-      <ActivityTraceRow
-        key={`${line}-${index}`}
-        line={line}
-        active={active && index === lines.length - 1}
-        state={stateByLine?.get(canonicalToolTrace(line))}
-      />,
-    );
-  });
-  flushGenericItems("tail");
-
-  return (
-    <>
-      {items}
-    </>
-  );
-}
-
-interface ActivityTraceEntry {
-  line: string;
-  sessionEvent?: ToolProgressEvent;
-  sessionChecks?: ToolProgressEvent[];
-}
-
-const SESSION_CHECK_FOLD_THRESHOLD = 5;
-
-/** Keep individual observations available without mounting hundreds of identical rows. */
-function foldSessionChecks(entries: ActivityTraceEntry[]): ActivityTraceEntry[] {
-  const result: ActivityTraceEntry[] = [];
-  let index = 0;
-  while (index < entries.length) {
-    const first = entries[index].sessionEvent;
-    const id = first && passiveRunningCheckSessionId(first);
-    let end = index + 1;
-    if (id) {
-      while (end < entries.length) {
-        const next = entries[end].sessionEvent;
-        if (!next || passiveRunningCheckSessionId(next) !== id) break;
-        end += 1;
-      }
-    }
-    if (id && end - index >= SESSION_CHECK_FOLD_THRESHOLD) {
-      result.push({ line: "", sessionChecks: entries.slice(index, end).map((entry) => entry.sessionEvent!) });
-    } else {
-      result.push(...entries.slice(index, end));
-    }
-    index = end;
-  }
-  return result;
-}
-
-/** Restore exec_session call identities lost by display-text deduplication. */
-function activityTraceEntries(message: UIMessage): ActivityTraceEntry[] {
-  const lines = traceLines(message);
-  const events = message.toolEvents ?? [];
-  if (!events.some((event) => toolEventName(event) === "exec_session")) return lines.map((line) => ({ line }));
-  const lineKeys = new Set(lines.map(canonicalToolTrace));
-  const eventEntries: ActivityTraceEntry[] = [];
-  const rendered = new Set<string>();
-  const sessionIndices = new Map<string, number>();
-  for (const event of events) {
-    const line = formatToolCallTrace(event);
-    if (!line) continue;
-    const key = canonicalToolTrace(line);
-    if (toolEventName(event) === "exec_session") {
-      const callKey = event.call_id ?? key;
-      const existing = sessionIndices.get(callKey);
-      if (existing !== undefined) {
-        const previous = eventEntries[existing].sessionEvent!;
-        if ((GENERIC_TOOL_STATUS_RANK[phaseStatus(event.phase)]) >= GENERIC_TOOL_STATUS_RANK[phaseStatus(previous.phase)]) {
-          eventEntries[existing] = { line, sessionEvent: { ...previous, ...event } };
-        }
-      } else {
-        sessionIndices.set(callKey, eventEntries.length);
-        eventEntries.push({ line, sessionEvent: event });
-      }
-    } else if (lineKeys.has(key) && !rendered.has(key)) {
-      rendered.add(key);
-      eventEntries.push({ line });
-    }
-  }
-
-  // Anchor text-only lines before the next matching structured call, or after
-  // all calls when they are at the end. Repeated calls keep their identities.
-  const positions = new Map<string, number[]>();
-  eventEntries.forEach((entry, index) => {
-    const key = canonicalToolTrace(entry.line);
-    const indices = positions.get(key) ?? [];
-    indices.push(index);
-    positions.set(key, indices);
-  });
-  const occurrences = new Map<string, number>();
-  const before = new Map<number, string[]>();
-  let pending: string[] = [];
-  for (const line of lines) {
-    const key = canonicalToolTrace(line);
-    const indices = positions.get(key);
-    if (!indices?.length) {
-      pending.push(line);
-      continue;
-    }
-    const count = occurrences.get(key) ?? 0;
-    occurrences.set(key, count + 1);
-    if (!pending.length) continue;
-    const index = indices[Math.min(count, indices.length - 1)];
-    const anchored = before.get(index) ?? [];
-    for (const preceding of pending) anchored.push(preceding);
-    before.set(index, anchored);
-    pending = [];
-  }
-  const result: ActivityTraceEntry[] = [];
-  eventEntries.forEach((entry, index) => {
-    for (const line of before.get(index) ?? []) result.push({ line });
-    result.push(entry);
-  });
-  for (const line of pending) result.push({ line });
-  return result;
-}
-
-function phaseStatus(phase: unknown): GenericToolStatus {
-  return phase === "error" ? "error" : phase === "end" ? "done" : "running";
-}
-
-function ActivityTraceTimeline({
-  message,
-  active,
-  turnActive,
-  cliAppsByName,
-  mcpPresetsByName,
-}: {
-  message: UIMessage;
-  active: boolean;
-  turnActive: boolean;
-  cliAppsByName: Map<string, CliAppInfo>;
-  mcpPresetsByName: Map<string, McpPresetInfo>;
-}) {
-  const entries = foldSessionChecks(activityTraceEntries(message));
-  const cliRunsByLine = cliRunMapByTraceLine(message);
-  const mcpRunsByLine = mcpRunMapByTraceLine(message);
-  const webSearchRunsByLine = webSearchRunsByTraceLine(message.toolEvents ?? []);
-  const genericStateByLine = genericToolStateByTraceLine(message);
-  const renderedRunKeys = new Set<string>();
-  const items: ReactNode[] = [];
-  let normalLines: string[] = [];
-
-  const flushNormalLines = (suffix: string) => {
-    if (!normalLines.length) return;
-    items.push(
-      <ActivityTraceList
-        key={`${message.id}:trace:${suffix}`}
-        lines={normalLines}
-        active={active}
-        stateByLine={genericStateByLine}
-      />,
-    );
-    normalLines = [];
-  };
-
-  entries.forEach(({ line, sessionEvent, sessionChecks }, index) => {
-    if (sessionChecks) {
-      flushNormalLines(String(index));
-      items.push(<ExecSessionCheckGroup key={`${message.id}:checks:${sessionChecks[0].call_id ?? index}`} events={sessionChecks} turnActive={turnActive} />);
-      return;
-    }
-    if (sessionEvent || /^exec_session\(/.test(line.trim())) {
-      flushNormalLines(String(index));
-      let event = sessionEvent;
-      if (!event) {
-        const raw = /^exec_session\((.*)\)$/.exec(line.trim())?.[1] ?? "";
-        event = { name: "exec_session", arguments: raw, phase: active && index === entries.length - 1 ? "start" : "unknown" };
-      }
-      items.push(<ExecSessionRow key={`${message.id}:session:${event.call_id ?? index}`} event={event} turnActive={turnActive} />);
-      return;
-    }
-    const traceKey = canonicalToolTrace(line);
-    const webSearchRun = webSearchRunsByLine.get(traceKey);
-    if (webSearchRun) {
-      flushNormalLines(String(index));
-      renderedRunKeys.add(webSearchRun.key);
-      items.push(
-        <WebSearchRun
-          key={`${message.id}:web-search:${webSearchRun.key}:${index}`}
-          run={webSearchRun}
-          turnActive={active}
-        />,
-      );
-      return;
-    }
-
-    const cliRun = cliRunsByLine.get(traceKey) ?? parseCliRunTrace(line);
-    if (cliRun) {
-      flushNormalLines(String(index));
-      renderedRunKeys.add(cliRun.key);
-      items.push(
-        <CliRunGroup
-          key={`${message.id}:cli:${cliRun.key}:${index}`}
-          runs={[cliRun]}
-          active={active}
-          cliAppsByName={cliAppsByName}
-        />,
-      );
-      return;
-    }
-
-    const mcpRun = mcpRunsByLine.get(traceKey) ?? parseMcpRunTrace(line);
-    if (mcpRun) {
-      flushNormalLines(String(index));
-      renderedRunKeys.add(mcpRun.key);
-      items.push(
-        <McpRunGroup
-          key={`${message.id}:mcp:${mcpRun.key}:${index}`}
-          runs={[mcpRun]}
-          active={active}
-          mcpPresetsByName={mcpPresetsByName}
-        />,
-      );
-      return;
-    }
-
-    normalLines.push(line);
-  });
-
-  flushNormalLines("tail");
-
-  for (const run of webSearchRunsByLine.values()) {
-    if (renderedRunKeys.has(run.key)) continue;
-    items.push(
-      <WebSearchRun
-        key={`${message.id}:web-search:${run.key}:event`}
-        run={run}
-        turnActive={active}
-      />,
-    );
-  }
-  for (const run of cliRunsByLine.values()) {
-    if (renderedRunKeys.has(run.key)) continue;
-    items.push(
-      <CliRunGroup
-        key={`${message.id}:cli:${run.key}:event`}
-        runs={[run]}
-        active={active}
-        cliAppsByName={cliAppsByName}
-      />,
-    );
-  }
-  for (const run of mcpRunsByLine.values()) {
-    if (renderedRunKeys.has(run.key)) continue;
-    items.push(
-      <McpRunGroup
-        key={`${message.id}:mcp:${run.key}:event`}
-        runs={[run]}
-        active={active}
-        mcpPresetsByName={mcpPresetsByName}
-      />,
-    );
-  }
-
-  if (!items.length) return null;
-  return (
-    <>
-      {items}
-    </>
-  );
-}
-
-function ExecSessionCheckGroup({ events, turnActive }: { events: ToolProgressEvent[]; turnActive: boolean }) {
-  const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(false);
-  const earlier = events.slice(0, -1);
-  return (
-    <>
-      <button
-        type="button"
-        aria-expanded={expanded}
-        className={cn("ml-[1.625rem] w-fit rounded-sm py-0.5 text-left text-[13px] text-muted-foreground hover:underline", formControlFocusClassName)}
-        onClick={() => setExpanded((value) => !value)}
-      >
-        {t(`message.agentActivity.${expanded ? "hideEarlierCommandChecks" : "showEarlierCommandChecks"}`, { count: earlier.length })}
-      </button>
-      {expanded ? earlier.map((event, index) => (
-        <ExecSessionRow key={event.call_id ?? index} event={event} turnActive={turnActive} />
-      )) : null}
-      <ExecSessionRow event={events[events.length - 1]} turnActive={turnActive} />
-    </>
-  );
-}
-
-function ExecSessionRow({ event, turnActive }: { event: ToolProgressEvent; turnActive: boolean }) {
   const { t } = useTranslation();
   const commands = useContext(ExecSessionCommandsContext);
   const id = toolEventArguments(event).session_id;
-  const model = describeExecSession(event, turnActive, typeof id === "string" ? commands.get(id) : undefined, t);
+  const resolvedCommand = commandOverride ?? (typeof id === "string" ? commands.get(id) : undefined);
+  const model = describeExecSession(event, true, resolvedCommand, t);
+  const label = !model.interactionKind && model.detail ? "$" : model.label;
+  const promptOnly = label === "$";
+  const failed = model.tone === "error";
+  const aside = model.statusChip || [model.observation, model.aside].filter(Boolean).join(" ");
   return (
     <ActivityStep
-      icon={Terminal}
+      showMarker={false}
       active={model.active}
+      animateLabel={!promptOnly}
       tone={model.tone}
-      label={formatActivityTarget(t, model.label, model.detail)}
-      detail={[model.observation, model.aside].filter(Boolean).join(" · ")}
+      className="text-[12px]"
+      label={label}
+      labelClassName={
+        failed
+          ? "font-normal text-destructive/85"
+          : promptOnly
+            ? "font-mono text-[11.5px] font-normal text-muted-foreground/60"
+            : model.detail
+              ? "font-normal text-muted-foreground"
+              : "font-normal text-foreground/85"
+      }
+      target={model.detail || undefined}
+      targetMono
+      targetClassName={failed ? "text-destructive/85" : "text-foreground/85"}
+      aside={aside || undefined}
+      tooltipContent={model.fullCommand || undefined}
     />
   );
 }
 
-function ActivityTraceRow({
+function ClockPreviewRow({
+  event,
+  status,
+  error,
+}: {
+  event?: ToolProgressEvent;
+  status: "running" | "done" | "error";
+  error?: string;
+}) {
+  const clock = useClockPresentation(event, status, error, true);
+  const isLiveWait = clock.icon.mode === "wait" && clock.active;
+  const target = isLiveWait ? undefined : clock.target;
+
+  return (
+    <ActivityStep
+      active={clock.active}
+      animateLabel={!isLiveWait}
+      tone={clock.error ? "error" : clock.active ? "active" : "success"}
+      className="text-[12px]"
+      label={isLiveWait && clock.remaining ? (
+        <RollingNumber value={clock.remaining.label} numericValue={clock.remaining.seconds} />
+      ) : clock.action}
+      labelClassName={
+        clock.error
+          ? "font-normal text-destructive/85"
+          : isLiveWait
+            ? "font-normal tabular-nums text-foreground/85"
+            : target
+              ? "font-normal text-muted-foreground"
+              : "font-normal text-foreground/85"
+      }
+      target={target}
+      targetMono
+      targetClassName={clock.error ? "text-destructive/85" : "tabular-nums text-foreground/85"}
+      tooltipContent={clock.tooltip || undefined}
+      marker={<ClockActivityIcon {...clock.icon} />}
+    />
+  );
+}
+
+function TraceLinePreviewRow({
   line,
-  active,
-  state,
+  status,
+  result,
 }: {
   line: string;
-  active: boolean;
-  state?: GenericToolState;
+  status: "running" | "done" | "error";
+  result?: unknown;
 }) {
   const { t } = useTranslation();
-  const status = state?.status ?? (active ? "running" : "done");
-  const trace = describeTraceLine(line, status, t, state?.result);
-  const rowActive = status === "running" && active;
-  const Icon = trace.icon === "clock" ? Clock3 : (trace.kind === "search"
-    ? WebSearchIcon
-    : trace.kind === "done"
-      ? CompletedTaskIcon
-      : trace.kind === "tool"
-        ? ToolRunIcon
-        : Layers);
+  const trace = describeTraceLine(line, status, t, result);
+  const rowActive = status === "running";
+  const failed = status === "error";
   if (trace.url && trace.host) {
+    const { action, linkText } = webFetchRowLabels(trace, rowActive, failed, t);
     return (
       <WebActivityRow
-        title={trace.label}
+        action={action}
+        title={linkText}
         href={trace.url}
         host={trace.host}
         displayUrl={trace.detail}
         active={rowActive}
-        tone={status === "error" ? "error" : status === "done" ? "success" : "active"}
+        tone={failed ? "error" : status === "done" ? "success" : "active"}
       />
     );
   }
+  const promptOnly = trace.icon === "terminal" && !!trace.detail;
   return (
     <ActivityStep
-      icon={Icon}
+      showMarker={false}
       active={rowActive && trace.kind !== "done"}
-      tone={status === "error" ? "error" : status === "done" ? "success" : "active"}
-      label={trace.kind === "search" ? trace.label : formatActivityTarget(t, trace.label, trace.detail)}
-      detail={trace.kind === "search" ? trace.detail : trace.aside}
-      labelClassName={trace.kind === "search" && trace.detail ? "max-w-[50%]" : undefined}
+      animateLabel={!promptOnly}
+      tone={failed ? "error" : status === "done" ? "success" : "active"}
+      className="text-[12px]"
+      label={promptOnly ? "$" : trace.label}
+      labelClassName={
+        failed
+          ? "font-normal text-destructive/85"
+          : promptOnly
+            ? "font-mono text-[11.5px] font-normal text-muted-foreground/60"
+            : trace.detail
+              ? "font-normal text-muted-foreground"
+              : "font-normal text-foreground/85"
+      }
+      target={trace.detail || undefined}
+      targetMono={trace.monoTarget}
+      targetClassName={failed ? "text-destructive/85" : "text-foreground/85"}
+      aside={trace.aside || undefined}
+      tooltipContent={trace.fullDetail || undefined}
     />
   );
 }
 
-interface GenericToolState {
-  status: GenericToolStatus;
-  error?: string;
-  result?: unknown;
+function CliPreviewRow({
+  name,
+  args,
+  json,
+  status,
+  app,
+}: {
+  name: string;
+  args: string[];
+  json: boolean;
+  status: "running" | "done" | "error";
+  app?: CliAppInfo;
+}) {
+  const { t } = useTranslation();
+  const formattedArgs = compactActivityPath(redactShellCommand(formatCliArgs(args, json)));
+  const failed = status === "error";
+  const rowActive = status === "running";
+  const displayName = app?.display_name || formatBrandName(name);
+  const label = t(
+    `message.${failed ? "cliActivityFailedOne" : rowActive ? "cliActivityRunningOne" : "cliActivityRanOne"}`,
+    { name: displayName },
+  );
+  return (
+    <ActivityStep
+      active={rowActive}
+      tone={failed ? "error" : rowActive ? "active" : "success"}
+      className="text-[12px]"
+      label={label}
+      labelClassName={failed ? "font-normal text-destructive/85" : "font-normal text-foreground/85"}
+      target={formattedArgs || undefined}
+      targetMono
+      targetClassName="text-muted-foreground"
+      marker={<CliAppLogoMark name={name} app={app} active={rowActive} failed={failed} />}
+    />
+  );
 }
 
-const GENERIC_TOOL_STATUS_RANK: Record<GenericToolStatus, number> = { running: 1, done: 2, error: 3 };
-
-function genericToolStateByTraceLine(message: UIMessage): Map<string, GenericToolState> {
-  const map = new Map<string, GenericToolState>();
-  for (const event of message.toolEvents ?? []) {
-    const line = formatToolCallTrace(event);
-    if (!line) continue;
-    const key = canonicalToolTrace(line);
-    const status: GenericToolStatus = event.phase === "error"
-      ? "error"
-      : event.phase === "end"
-        ? "done"
-        : "running";
-    const next = {
-      status,
-      error: status === "error" ? toolProgressError(event.error) : undefined,
-      result: event.result,
-    };
-    const previous = map.get(key);
-    if (!previous || GENERIC_TOOL_STATUS_RANK[next.status] >= GENERIC_TOOL_STATUS_RANK[previous.status]) {
-      map.set(key, next);
-    }
-  }
-  return map;
-}
-
-function toolProgressError(error: unknown): string | undefined {
-  if (typeof error === "string") return error;
-  if (error && typeof error === "object") {
-    try {
-      return JSON.stringify(error);
-    } catch {
-      return "Tool call failed";
-    }
-  }
-  return undefined;
-}
-
-const CLI_RUN_TOOL_NAMES = new Set(["run_cli_app", "cli_anything_run"]);
-const CLI_RUN_STATUS_RANK: Record<CliRunStatus, number> = { running: 1, done: 2, error: 3 };
-const MCP_RUN_STATUS_RANK: Record<McpRunStatus, number> = { running: 1, done: 2, error: 3 };
-const MCP_TOOL_NAME_RE = /^mcp_([a-z0-9_-]+?)_(.+)$/i;
-
-function isCliRunTraceLine(line: string): boolean {
-  return /^(run_cli_app|cli_anything_run)\(/.test(line.trim());
-}
-
-function isMcpRunTraceLine(line: string): boolean {
-  return MCP_TOOL_NAME_RE.test(line.trim().split("(", 1)[0] ?? "");
-}
-
-function isFileEditTraceLine(line: string): boolean {
-  return /^(write_file|edit_file|apply_patch)\(/.test(line.trim());
-}
-
-function parseCliRunTrace(line: string, status: CliRunStatus = "running"): CliRunSummary | null {
-  const match = /^(run_cli_app|cli_anything_run)\((.*)\)$/.exec(line.trim());
-  if (!match) return null;
-  const argsText = match[2].trim();
-  let argsObject: unknown = {};
-  if (argsText) {
-    try {
-      argsObject = JSON.parse(argsText);
-    } catch {
-      return {
-        key: line,
-        name: "cli",
-        args: [argsText],
-        json: false,
-        status,
-      };
-    }
-  }
-  return cliRunFromArguments(argsObject, { key: line, status });
-}
-
-function parseToolEventArguments(event: ToolProgressEvent): unknown {
-  const fnArgs = (event as { function?: { arguments?: unknown } }).function?.arguments;
-  const raw = fnArgs ?? event.arguments;
-  if (typeof raw !== "string") return raw ?? {};
-  if (!raw.trim()) return {};
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return { args: [raw] };
-  }
-}
-
-function cliRunStatusFromPhase(phase: unknown): CliRunStatus {
-  if (phase === "error") return "error";
-  if (phase === "end") return "done";
-  return "running";
-}
-
-function cliRunError(event: ToolProgressEvent): string | undefined {
-  const error = event.error;
-  if (typeof error === "string") return error;
-  if (error && typeof error === "object") return JSON.stringify(error);
-  return undefined;
-}
-
-function cliRunFromArguments(
-  argsObject: unknown,
-  options: { key: string; status: CliRunStatus; error?: string },
-): CliRunSummary {
-  if (!argsObject || typeof argsObject !== "object" || Array.isArray(argsObject)) {
-    return {
-      key: options.key,
-      name: "cli",
-      args: [],
-      json: false,
-      status: options.status,
-      error: options.error,
-    };
-  }
-  const record = argsObject as Record<string, unknown>;
-  const appName = typeof record.name === "string" && record.name.trim()
-    ? record.name.trim()
-    : "cli";
-  const rawArgs = Array.isArray(record.args) ? record.args : [];
-  const cliArgs = rawArgs.filter((item): item is string => typeof item === "string");
-  return {
-    key: options.key,
-    name: appName,
-    args: cliArgs,
-    json: record.json === true || record.json === "true",
-    workingDir: typeof record.working_dir === "string" ? record.working_dir : undefined,
-    status: options.status,
-    error: options.error,
-  };
-}
-
-function cliRunFromEvent(event: ToolProgressEvent): CliRunSummary | null {
-  const name = toolEventName(event);
-  if (!CLI_RUN_TOOL_NAMES.has(name)) return null;
-  const argsObject = parseToolEventArguments(event);
-  const key = event.call_id ? `call:${event.call_id}` : `${name}:${JSON.stringify(argsObject)}`;
-  return cliRunFromArguments(argsObject, {
-    key,
-    status: cliRunStatusFromPhase(event.phase),
-    error: cliRunError(event),
-  });
-}
-
-function cliRunMapByTraceLine(message: UIMessage): Map<string, CliRunSummary> {
-  const runsByLine = new Map<string, CliRunSummary>();
-  for (const event of message.toolEvents ?? []) {
-    const run = cliRunFromEvent(event);
-    if (!run) continue;
-    const line = formatToolCallTrace(event);
-    if (!line) continue;
-    const key = canonicalToolTrace(line);
-    runsByLine.set(key, mergeCliRun(runsByLine.get(key), run));
-  }
-  return runsByLine;
-}
-
-function mergeCliRun(existing: CliRunSummary | undefined, incoming: CliRunSummary): CliRunSummary {
-  if (!existing) return incoming;
-  return CLI_RUN_STATUS_RANK[incoming.status] >= CLI_RUN_STATUS_RANK[existing.status]
-    ? { ...existing, ...incoming }
-    : existing;
-}
-
-function collectCliRuns(messages: UIMessage[]): CliRunSummary[] {
-  const runsByKey = new Map<string, CliRunSummary>();
-  for (const message of messages) {
-    if (message.kind !== "trace") continue;
-    let hasStructuredCliRun = false;
-    for (const event of message.toolEvents ?? []) {
-      const run = cliRunFromEvent(event);
-      if (!run) continue;
-      hasStructuredCliRun = true;
-      runsByKey.set(run.key, mergeCliRun(runsByKey.get(run.key), run));
-    }
-    if (hasStructuredCliRun) continue;
-    for (const line of traceLines(message)) {
-      const run = parseCliRunTrace(line);
-      if (!run || runsByKey.has(run.key)) continue;
-      runsByKey.set(run.key, run);
-    }
-  }
-  return [...runsByKey.values()];
-}
-
-function titleFromPresetName(name: string): string {
-  const productName = PRODUCT_NAME_OVERRIDES[name.toLowerCase()];
-  if (productName) return productName;
-  return name
-    .split(/[-_]/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ") || name;
-}
-
-const PRODUCT_NAME_OVERRIDES: Record<string, string> = {
-  github: "GitHub",
-  gitlab: "GitLab",
-  openai: "OpenAI",
-};
-
-function mcpRunFromToolName(
-  toolName: string,
-  argsObject: unknown,
-  options: { key: string; status: McpRunStatus; error?: string },
-): McpRunSummary | null {
-  const match = MCP_TOOL_NAME_RE.exec(toolName);
-  if (!match) return null;
-  const presetName = match[1].toLowerCase();
-  return {
-    key: options.key,
-    presetName,
-    displayName: titleFromPresetName(presetName),
-    toolName: match[2],
-    args: argsObject,
-    status: options.status,
-    error: options.error,
-  };
-}
-
-function parseMcpRunTrace(line: string, status: McpRunStatus = "running"): McpRunSummary | null {
-  const match = /^([a-z0-9_-]+)\((.*)\)$/i.exec(line.trim());
-  if (!match || !MCP_TOOL_NAME_RE.test(match[1])) return null;
-  const argsText = match[2].trim();
-  let argsObject: unknown = {};
-  if (argsText) {
-    try {
-      argsObject = JSON.parse(argsText);
-    } catch {
-      argsObject = argsText;
-    }
-  }
-  return mcpRunFromToolName(match[1], argsObject, { key: line, status });
-}
-
-function mcpRunFromEvent(event: ToolProgressEvent): McpRunSummary | null {
-  const name = toolEventName(event);
-  if (!MCP_TOOL_NAME_RE.test(name)) return null;
-  const argsObject = parseToolEventArguments(event);
-  const key = event.call_id ? `call:${event.call_id}` : `${name}:${JSON.stringify(argsObject)}`;
-  return mcpRunFromToolName(name, argsObject, {
-    key,
-    status: cliRunStatusFromPhase(event.phase),
-    error: cliRunError(event),
-  });
-}
-
-function mcpRunMapByTraceLine(message: UIMessage): Map<string, McpRunSummary> {
-  const runsByLine = new Map<string, McpRunSummary>();
-  for (const event of message.toolEvents ?? []) {
-    const run = mcpRunFromEvent(event);
-    if (!run) continue;
-    const line = formatToolCallTrace(event);
-    if (!line) continue;
-    const key = canonicalToolTrace(line);
-    runsByLine.set(key, mergeMcpRun(runsByLine.get(key), run));
-  }
-  return runsByLine;
-}
-
-function mergeMcpRun(existing: McpRunSummary | undefined, incoming: McpRunSummary): McpRunSummary {
-  if (!existing) return incoming;
-  return MCP_RUN_STATUS_RANK[incoming.status] >= MCP_RUN_STATUS_RANK[existing.status]
-    ? { ...existing, ...incoming }
-    : existing;
-}
-
-function collectMcpRuns(messages: UIMessage[]): McpRunSummary[] {
-  const runsByKey = new Map<string, McpRunSummary>();
-  for (const message of messages) {
-    if (message.kind !== "trace") continue;
-    let hasStructuredMcpRun = false;
-    for (const event of message.toolEvents ?? []) {
-      const run = mcpRunFromEvent(event);
-      if (!run) continue;
-      hasStructuredMcpRun = true;
-      runsByKey.set(run.key, mergeMcpRun(runsByKey.get(run.key), run));
-    }
-    if (hasStructuredMcpRun) continue;
-    for (const line of traceLines(message)) {
-      const run = parseMcpRunTrace(line);
-      if (!run || runsByKey.has(run.key)) continue;
-      runsByKey.set(run.key, run);
-    }
-  }
-  return [...runsByKey.values()];
-}
-
-function displayCliArg(arg: string): string {
-  return /\s/.test(arg) ? JSON.stringify(arg) : arg;
-}
-
-function formatCliArgs(run: CliRunSummary): string {
-  const args = [...(run.json ? ["--json"] : []), ...run.args].map(displayCliArg);
-  return args.join(" ");
+function McpPreviewRow({
+  toolName,
+  args,
+  status,
+  presets,
+}: {
+  toolName: string;
+  args: unknown;
+  status: "running" | "done" | "error";
+  presets: Map<string, McpServer>;
+}) {
+  const { t } = useTranslation();
+  const failed = status === "error";
+  const rowActive = status === "running";
+  const { serverName, toolShortName, preset, displayName } = splitMcpToolName(toolName, presets);
+  const activity = describeMcpActivity(toolShortName, args, failed ? "error" : rowActive ? "running" : "done", t);
+  return (
+    <ActivityStep
+      active={rowActive}
+      tone={failed ? "error" : rowActive ? "active" : "success"}
+      className="text-[12px]"
+      label={activity.action}
+      labelClassName={failed ? "font-normal text-destructive/85" : "font-normal text-foreground/85"}
+      target={activity.target || undefined}
+      targetClassName="text-muted-foreground"
+      aside={displayName}
+      marker={<McpActivityIcon name={serverName} icons={preset?.icons} />}
+    />
+  );
 }
 
 function fileEditCallKey(edit: UIFileEdit): string {
@@ -1344,223 +1034,52 @@ function fileEditCallKey(edit: UIFileEdit): string {
   return `${edit.tool}|${edit.path}`;
 }
 
-function latestFileEditEvents(edits: UIFileEdit[]): UIFileEdit[] {
-  const order: string[] = [];
-  const byKey = new Map<string, UIFileEdit>();
-  for (const edit of edits) {
-    const key = fileEditCallKey(edit);
-    if (!byKey.has(key)) order.push(key);
-    byKey.set(key, edit);
-  }
-  return order.map((key) => byKey.get(key)).filter(Boolean) as UIFileEdit[];
-}
-
-/** Keep each edit at the point where its call first appeared. Later lifecycle
- * events update that row in place instead of moving completed edits to the end. */
+/** A lifecycle update replaces an attempt, not a file. Anchor each row at its first attempt. */
 function summarizeFileEditsByMessage(
   messages: UIMessage[],
   active: boolean,
 ): Map<string, FileEditSummary[]> {
-  const messageByEdit = new Map<string, string>();
-  const edits: UIFileEdit[] = [];
+  const files = new Map<string, { messageId: string; calls: Map<string, UIFileEdit> }>();
   for (const message of messages) {
     for (const edit of message.fileEdits ?? []) {
-      const key = fileEditCallKey(edit);
-      if (!messageByEdit.has(key)) messageByEdit.set(key, message.id);
-      edits.push(edit);
+      const editing = active && edit.status === "editing";
+      if (!edit.path && !editing && (edit.pending || edit.status !== "error")) continue;
+      const call = fileEditCallKey(edit);
+      const key = edit.absolute_path || edit.path || call;
+      let file = files.get(key);
+      if (!file) {
+        file = { messageId: message.id, calls: new Map() };
+        files.set(key, file);
+      }
+      file.calls.set(call, edit);
     }
   }
 
   const grouped = new Map<string, FileEditSummary[]>();
-  for (const edit of summarizeFileEdits(edits, active)) {
-    const messageId = messageByEdit.get(edit.key);
-    if (!messageId) continue;
+  for (const [key, { messageId, calls }] of files) {
+    const history = [...calls.values()];
+    const last = history[history.length - 1];
+    const successes = history.filter((edit) => edit.status === "done");
+    const success = successes.at(-1);
+    // Older saved turns only have per-call patches. Never add them up or show
+    // the last patch as if it described the entire turn.
+    const net = success?.turn_diff !== undefined ? success.turn_diff
+      : successes.length > 1 ? null : success;
+    const result = net ?? (success ? undefined : last);
+    const summary: FileEditSummary = {
+      key, history, live: active,
+      path: last.path, absolute_path: last.absolute_path,
+      added: result?.added ?? 0, deleted: result?.deleted ?? 0, diff: result?.diff,
+      binary: !success?.turn_diff && !!(success ?? last).binary,
+      approximate: active && !success && !!last.approximate,
+      status: !active && last.status === "editing" ? "done" : last.status,
+      operation: last.operation, error: last.error, pending: !!last.pending && !last.path,
+      netUnavailable: net === null,
+    };
+    if (isCancelledNoNetEdit(summary)) continue;
     const group = grouped.get(messageId) ?? [];
-    group.push(edit);
+    group.push(summary);
     grouped.set(messageId, group);
   }
   return grouped;
-}
-
-function summarizeFileEdits(edits: UIFileEdit[], active: boolean): FileEditSummary[] {
-  return latestFileEditEvents(edits).flatMap((edit) => {
-    const editing = active && edit.status === "editing";
-    const failed = edit.status === "error";
-    if (!edit.path && edit.pending && !editing) return [];
-    if (!edit.path && !editing && !failed) return [];
-
-    const status: UIFileEdit["status"] = editing
-      ? "editing"
-      : failed
-        ? "error"
-        : "done";
-    const binary = !!edit.binary;
-    return [{
-      key: fileEditCallKey(edit),
-      path: edit.path || "",
-      absolute_path: edit.absolute_path,
-      added: binary ? 0 : edit.added,
-      deleted: binary ? 0 : edit.deleted,
-      approximate: active && !!edit.approximate,
-      binary,
-      status,
-      operation: edit.operation,
-      pending: !!edit.pending && !edit.path,
-      error: edit.error,
-      diff: edit.diff,
-    }];
-  });
-}
-
-function CliRunGroup({
-  runs,
-  active,
-  cliAppsByName,
-}: {
-  runs: CliRunSummary[];
-  active: boolean;
-  cliAppsByName: Map<string, CliAppInfo>;
-}) {
-  if (runs.length === 0) return null;
-  return (
-    <>
-      {runs.map((run) => (
-        <CliRunRow
-          key={run.key}
-          run={run}
-          active={active}
-          app={cliAppsByName.get(run.name.toLowerCase())}
-        />
-      ))}
-    </>
-  );
-}
-
-function CliRunRow({ run, active, app }: { run: CliRunSummary; active: boolean; app?: CliAppInfo }) {
-  const { t } = useTranslation();
-  const args = compactActivityPath(redactShellCommand(formatCliArgs(run)));
-  const failed = run.status === "error";
-  const rowActive = active && run.status === "running";
-  const color = failed ? "#DC2626" : app?.brand_color || "#0891B2";
-  const logoUrls = useMemo(() => logoFallbackUrls(app?.logo_url), [app?.logo_url]);
-  const { logoUrl, onLogoError, onLogoLoad } = useLogoFallback(logoUrls);
-  const displayName = app?.display_name || titleFromPresetName(run.name);
-  const label = t(
-    `message.${failed ? "cliActivityFailedOne" : rowActive ? "cliActivityRunningOne" : "cliActivityRanOne"}`,
-    { name: displayName },
-  );
-
-  return (
-    <ActivityStep
-      active={rowActive}
-      tone={failed ? "error" : rowActive ? "active" : run.status === "done" ? "success" : "neutral"}
-      label={label}
-      detail={args}
-      detailClassName="font-mono text-[12px]"
-      marker={(
-        <span
-          data-testid={`activity-cli-logo-${run.name.toLowerCase()}`}
-          className={cn(
-            "grid h-4 w-4 shrink-0 place-items-center overflow-hidden rounded-mark text-[6.5px] font-semibold text-white",
-            rowActive && "animate-pulse",
-          )}
-          style={{ backgroundColor: logoUrl ? "transparent" : color }}
-          aria-hidden
-        >
-          {logoUrl ? (
-            <img
-              src={logoUrl}
-              alt=""
-              decoding="async"
-              loading="lazy"
-              className="h-full w-full object-contain"
-              onLoad={onLogoLoad}
-              onError={onLogoError}
-            />
-          ) : app ? (
-            cliAppInitials(app).slice(0, 2)
-          ) : (
-            <Terminal className="h-3 w-3" aria-hidden />
-          )}
-        </span>
-      )}
-    />
-  );
-}
-
-function McpRunGroup({
-  runs,
-  active,
-  mcpPresetsByName,
-}: {
-  runs: McpRunSummary[];
-  active: boolean;
-  mcpPresetsByName: Map<string, McpPresetInfo>;
-}) {
-  if (runs.length === 0) return null;
-  return (
-    <>
-      {runs.map((run) => (
-        <McpRunRow
-          key={run.key}
-          run={run}
-          active={active}
-          preset={mcpPresetsByName.get(run.presetName.toLowerCase())}
-        />
-      ))}
-    </>
-  );
-}
-
-function McpRunRow({ run, active, preset }: { run: McpRunSummary; active: boolean; preset?: McpPresetInfo }) {
-  const { t } = useTranslation();
-  const failed = run.status === "error";
-  const rowActive = active && run.status === "running";
-  const color = failed ? "#DC2626" : preset?.brand_color || "#6D5DF6";
-  const logoUrls = useMemo(() => logoFallbackUrls(preset?.logo_url), [preset?.logo_url]);
-  const { logoUrl, onLogoError, onLogoLoad } = useLogoFallback(logoUrls);
-  const displayName = preset?.display_name || run.displayName;
-  const activity = describeMcpActivity(
-    run.toolName,
-    run.args,
-    failed ? "error" : rowActive ? "running" : "done",
-    t,
-  );
-  const label = formatActivityTarget(t, activity.action, activity.target ?? "");
-
-  return (
-    <ActivityStep
-      active={rowActive}
-      tone={failed ? "error" : rowActive ? "active" : run.status === "done" ? "success" : "neutral"}
-      label={label}
-      detail={displayName}
-      marker={(
-        <span
-          data-testid={`activity-mcp-logo-${run.presetName.toLowerCase()}`}
-          className={cn(
-            "grid h-4 w-4 shrink-0 place-items-center overflow-hidden rounded-mark text-[6.5px] font-semibold text-white",
-            rowActive && "animate-pulse",
-          )}
-          style={{ backgroundColor: logoUrl ? "transparent" : color }}
-          aria-hidden
-        >
-          {logoUrl ? (
-            <img
-              src={logoUrl}
-              alt=""
-              decoding="async"
-              loading="lazy"
-              className="h-full w-full object-contain"
-              onLoad={onLogoLoad}
-              onError={onLogoError}
-            />
-          ) : preset ? (
-            mcpPresetInitials(preset).slice(0, 2)
-          ) : (
-            <McpIcon className="h-3 w-3" aria-hidden />
-          )}
-        </span>
-      )}
-    />
-  );
 }

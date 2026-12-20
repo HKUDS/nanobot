@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 from openai.types.chat import ChatCompletion, ChatCompletionChunk
+from providers.stream_helpers import parse_chunks
 
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
 from nanobot.utils.helpers import build_assistant_message
@@ -147,7 +148,7 @@ def test_parse_chunks_dict_accumulates_reasoning_content() -> None:
         },
     ]
 
-    result = OpenAICompatProvider._parse_chunks(chunks)
+    result = parse_chunks(chunks)
 
     assert result.content == "answer"
     assert result.reasoning_content == "Step 1. Step 2."
@@ -158,7 +159,7 @@ def test_parse_chunks_dict_reasoning_content_none_when_absent() -> None:
         {"choices": [{"finish_reason": "stop", "delta": {"content": "hi"}}]},
     ]
 
-    result = OpenAICompatProvider._parse_chunks(chunks)
+    result = parse_chunks(chunks)
 
     assert result.content == "hi"
     assert result.reasoning_content is None
@@ -187,7 +188,7 @@ def test_parse_chunks_sdk_accumulates_reasoning_content() -> None:
         _make_reasoning_chunk(None, "result", "stop"),
     ]
 
-    result = OpenAICompatProvider._parse_chunks(chunks)
+    result = parse_chunks(chunks)
 
     assert result.content == "result"
     assert result.reasoning_content == "Think… Done."
@@ -196,6 +197,6 @@ def test_parse_chunks_sdk_accumulates_reasoning_content() -> None:
 def test_parse_chunks_sdk_reasoning_content_none_when_absent() -> None:
     chunks = [_make_reasoning_chunk(None, "hello", "stop")]
 
-    result = OpenAICompatProvider._parse_chunks(chunks)
+    result = parse_chunks(chunks)
 
     assert result.reasoning_content is None

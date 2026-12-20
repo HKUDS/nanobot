@@ -1,4 +1,5 @@
 import type { ComponentPropsWithoutRef } from "react";
+import { LinkPreview } from "@/components/LinkPreview";
 
 function parseWebLink(value: string): URL | null {
   if (value.length > 8192 || value.includes("\\")
@@ -11,11 +12,19 @@ function parseWebLink(value: string): URL | null {
   }
 }
 
-export function WebLink({ href = "", children, ...props }: ComponentPropsWithoutRef<"a">) {
+export function WebLink({ href = "", children, target, rel, ...props }: ComponentPropsWithoutRef<"a">) {
   const url = parseWebLink(href);
   // Keep the renderer's relative media/document and mail links unchanged.
   const relative = !/^[a-z][a-z\d+.-]*:/i.test(href)
     && !href.includes("\\") && !Array.from(href).some((char) => char.charCodeAt(0) < 32);
-  return url || relative || /^(mailto:|tel:|#)/i.test(href)
-    ? <a {...props} href={href} target="_blank" rel="noreferrer noopener">{children}</a> : <>{children}</>;
+  const inPageOrExternalScheme = /^(mailto:|tel:|#)/i.test(href);
+  const openInNewTab = Boolean(url) || (relative && !inPageOrExternalScheme);
+  const anchor = openInNewTab
+    ? <a {...props} href={href} target={target ?? "_blank"} rel={rel ?? "noreferrer noopener"}>{children}</a>
+    : <a {...props} href={href}>{children}</a>;
+  if (url) {
+    url.hash = "";
+    return <LinkPreview key={url.href} href={url.href}>{anchor}</LinkPreview>;
+  }
+  return relative || inPageOrExternalScheme ? anchor : <>{children}</>;
 }

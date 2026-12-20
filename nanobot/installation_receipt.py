@@ -9,9 +9,25 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 RECEIPT_NAME = "nanobot-install.json"
+APPLICATION_RECEIPT_NAME = "nanobot-application"
+
+
+def is_desktop_install() -> bool:
+    return (Path(sys.prefix) / APPLICATION_RECEIPT_NAME).is_file()
+
+
+def application_package_blocked_reason() -> str | None:
+    """Only the desktop installer may change a marked Python environment."""
+    if is_desktop_install():
+        return (
+            "This Python environment belongs to the desktop app. Use its updater or installer "
+            "for bundled packages, or a standalone nanobot installation for other packages."
+        )
+    return None
 
 
 def managed_extras(environment: str, expected_sha256: str) -> list[str]:

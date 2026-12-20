@@ -1,0 +1,74 @@
+{
+  "setup": {
+    "docsLabel": "Открыть настройку Teams",
+    "officialLabel": "Открыть портал разработчика Teams",
+    "fields": {
+      "appId": {
+        "label": "ID приложения",
+        "placeholder": "ID приложения Microsoft"
+      },
+      "appPassword": {
+        "label": "Секрет клиента",
+        "placeholder": "••••••"
+      },
+      "tenantId": {
+        "label": "ID тенанта",
+        "placeholder": "ID тенанта (необязательно)"
+      },
+      "path": {
+        "label": "Путь обратного вызова",
+        "placeholder": "/api/messages"
+      },
+      "allowFrom": {
+        "label": "Разрешённые пользователи",
+        "placeholder": "Идентификаторы пользователей Teams через запятую"
+      },
+      "host": {
+        "label": "Хост прослушивания"
+      },
+      "port": {
+        "label": "Порт прослушивания"
+      },
+      "replyInThread": {
+        "label": "Ответы в ветках",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "mentionOnlyResponse": {
+        "label": "Отвечать только при упоминании"
+      },
+      "validateInboundAuth": {
+        "label": "Проверять запросы",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "refTtlDays": {
+        "label": "Срок хранения ссылок (дни)"
+      },
+      "pruneWebChatRefs": {
+        "label": "Очищать ссылки Web Chat",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "pruneNonPersonalRefs": {
+        "label": "Очищать групповые ссылки",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "refTouchIntervalS": {
+        "label": "Интервал обновления (секунды)"
+      },
+      "trustedServiceUrlHosts": {
+        "label": "Доверенные хосты"
+      }
+    }
+  }
+}

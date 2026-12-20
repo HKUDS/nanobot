@@ -1,5 +1,12 @@
 const DEFAULT_HTTP_TIMEOUT_MS = 20_000;
 
+export class RequestTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(`Request timed out after ${timeoutMs}ms`);
+    this.name = "RequestTimeoutError";
+  }
+}
+
 export async function fetchWithTimeout(
   input: RequestInfo | URL,
   init: RequestInit = {},
@@ -31,7 +38,7 @@ export async function fetchWithTimeout(
     });
     const timeout = new Promise<Response>((_, reject) => {
       timeoutId = setTimeout(() => {
-        reject(new Error(`Request timed out after ${timeoutMs}ms`));
+        reject(new RequestTimeoutError(timeoutMs));
         controller?.abort();
       }, timeoutMs);
     });

@@ -12,6 +12,7 @@ from nanobot.agent.tools.image_generation import register_image_generation_tool
 from nanobot.agent.tools.mcp import MCPProvider
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.config.schema import Config
+from nanobot.prompt_assembly import build_context_builder
 from nanobot.providers.base import LLMUsage
 from nanobot.sdk.clients import MemoryClient, RuntimeClient, SessionClient
 from nanobot.sdk.runtime import (
@@ -87,6 +88,16 @@ class Nanobot:
         self.memory = MemoryClient(loop)
         self.runtime = RuntimeClient(loop)
 
+    @property
+    def tool_registry(self) -> ToolRegistry:
+        """Live tools (including configured MCP) available to the default agent loop."""
+        return self._loop.tools
+
+    @property
+    def configured_mcp_server_names(self) -> set[str]:
+        """Reserved server names, including configured servers not yet connected."""
+        return self._mcp_provider.configured_server_names if self._mcp_provider is not None else set()
+
     @classmethod
     def from_config(
         cls,
@@ -99,8 +110,7 @@ class Nanobot:
         """Create a Nanobot instance from a config file.
 
         Args:
-            config_path: Path to ``config.json``.  Defaults to
-                ``~/.nanobot/config.json``.
+            config_path: Path to ``config.json``. Defaults to the active instance's config.
             workspace: Override the workspace directory from config.
             model: Override the instance default model.
             model_preset: Override the instance default model preset.
@@ -129,6 +139,11 @@ class Nanobot:
         elif model_preset is not None:
             config.agents.defaults.model_preset = model_preset
 
+        return cls.from_runtime_config(config)
+
+    @classmethod
+    def from_runtime_config(cls, config: Config) -> Nanobot:
+        """Build the SDK runtime from an already resolved launch configuration."""
         tools = ToolRegistry()
         register_image_generation_tool(config, tools, workspace=config.workspace_path)
         mcp_provider = MCPProvider.from_config(config, tools)
@@ -138,9 +153,31 @@ class Nanobot:
             config,
             hook_factories=[create_file_edit_activity_hook],
             tool_registry=tools,
+            context_builder=build_context_builder(config),
             builtin_assembly=install_goal,
         )
         return cls(loop, config=config, mcp_provider=mcp_provider)
+
+    def _resolve_override(self, model: str | None, model_preset: str | None) -> LLMRuntime | None:
+        return self._loop.runtime_resolver.resolve_override(
+            model=model, model_preset=model_preset, config=self._config,
+        )
+
+    async def _execute_turn(
+        self,
+        message: str,
+        kwargs: dict[str, Any],
+        runtime: LLMRuntime | None,
+        hooks: list[AgentHook],
+    ) -> RunResult:
+        capture = SDKCaptureHook()
+        per_run_hooks = [capture, *hooks]
+        if runtime is not None:
+            kwargs["runtime"] = runtime
+        if self._mcp_provider is not None:
+            await self._mcp_provider.connect()
+        response = await self._loop.process_direct(message, **kwargs, hooks=per_run_hooks)
+        return result_from_response(response, capture)
 
     async def run(
         self,
@@ -175,13 +212,7 @@ class Nanobot:
             model: Override the model for this run only.
             model_preset: Override the model preset for this run only.
         """
-        capture = SDKCaptureHook()
-        per_run_hooks = [capture, *(hooks or [])]
-        runtime = self._loop.runtime_resolver.resolve_override(
-            model=model,
-            model_preset=model_preset,
-            config=self._config,
-        )
+        runtime = self._resolve_override(model, model_preset)
         kwargs = build_process_direct_kwargs(
             session_key=session_key,
             channel=channel,
@@ -191,17 +222,7 @@ class Nanobot:
             ephemeral=ephemeral,
             attributes=attributes,
         )
-        if runtime is not None:
-            kwargs["runtime"] = runtime
-        if self._mcp_provider is not None:
-            await self._mcp_provider.connect()
-        response = await self._loop.process_direct(
-            message,
-            **kwargs,
-            hooks=per_run_hooks,
-        )
-
-        return result_from_response(response, capture)
+        return await self._execute_turn(message, kwargs, runtime, hooks or [])
 
     async def run_streamed(
         self,
@@ -217,18 +238,13 @@ class Nanobot:
         hooks: list[AgentHook] | None = None,
         model: str | None = None,
         model_preset: str | None = None,
+        tools: ToolRegistry | None = None,
     ) -> RunStream:
-        """Start a streamed run and return a handle for events and final result."""
-        override_runtime = self._loop.runtime_resolver.resolve_override(
-            model=model,
-            model_preset=model_preset,
-            config=self._config,
-        )
+        """Start a streamed run, optionally with a tool registry scoped to this turn."""
+        override_runtime = self._resolve_override(model, model_preset)
         queue: asyncio.Queue[StreamEvent | object] = asyncio.Queue(maxsize=256)
         emitter = SDKStreamEmitter(queue)
-        stream_hook = SDKStreamingHook(emitter)
-        capture = SDKCaptureHook()
-        per_run_hooks = [capture, stream_hook, *(hooks or [])]
+        stream_hooks = [SDKStreamingHook(emitter), *(hooks or [])]
         run_started = False
 
         async def _emit_run_started(runtime: LLMRuntime | None = None) -> None:
@@ -272,20 +288,13 @@ class Nanobot:
                 on_stream=_on_stream,
                 on_stream_end=_on_stream_end,
             )
+            if tools is not None:
+                kwargs["tools"] = tools
             kwargs["on_runtime_admitted"] = _emit_run_started
-            if override_runtime is not None:
-                kwargs["runtime"] = override_runtime
             try:
-                if self._mcp_provider is not None:
-                    await self._mcp_provider.connect()
-                response = await self._loop.process_direct(
-                    message,
-                    **kwargs,
-                    hooks=per_run_hooks,
-                )
+                result = await self._execute_turn(message, kwargs, override_runtime, stream_hooks)
                 await _emit_run_started()
                 await emitter.text_completed(resuming=False, force=False)
-                result = result_from_response(response, capture)
                 await emitter.emit(StreamEvent(
                     type=STREAM_EVENT_RUN_COMPLETED,
                     content=result.content,

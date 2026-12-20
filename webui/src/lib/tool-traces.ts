@@ -23,17 +23,35 @@ export function formatToolCallTrace(call: unknown): string | null {
   return `${name}()`;
 }
 
+const CANONICAL_TRACE_CACHE_LIMIT = 2048;
+const canonicalTraceCache = new Map<string, string>();
+
 export function canonicalToolTrace(line: string): string {
+  const cached = canonicalTraceCache.get(line);
+  if (cached !== undefined) return cached;
   const trimmed = line.trim();
   const match = /^([a-zA-Z0-9_.-]+)\((.*)\)$/.exec(trimmed);
-  if (!match) return trimmed;
-  const args = match[2].trim();
-  if (!args) return `${match[1]}()`;
-  try {
-    return `${match[1]}(${JSON.stringify(JSON.parse(args))})`;
-  } catch {
-    return trimmed;
+  let result: string;
+  if (!match) {
+    result = trimmed;
+  } else {
+    const args = match[2].trim();
+    if (!args) {
+      result = `${match[1]}()`;
+    } else {
+      try {
+        result = `${match[1]}(${JSON.stringify(JSON.parse(args))})`;
+      } catch {
+        result = trimmed;
+      }
+    }
   }
+  if (canonicalTraceCache.size >= CANONICAL_TRACE_CACHE_LIMIT) {
+    const oldest = canonicalTraceCache.keys().next().value;
+    if (oldest !== undefined) canonicalTraceCache.delete(oldest);
+  }
+  canonicalTraceCache.set(line, result);
+  return result;
 }
 
 const VALID_PHASES = new Set(["start", "end", "error"]);

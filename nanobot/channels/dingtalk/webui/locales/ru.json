@@ -1,0 +1,44 @@
+{
+  "setup": {
+    "docsLabel": "Открыть настройки DingTalk",
+    "officialLabel": "Открыть консоль DingTalk",
+    "fields": {
+      "clientId": {
+        "label": "Идентификатор клиента",
+        "placeholder": "Идентификатор клиента DingTalk"
+      },
+      "clientSecret": {
+        "label": "Секрет клиента",
+        "placeholder": "••••••"
+      },
+      "allowFrom": {
+        "label": "Разрешённые пользователи",
+        "placeholder": "Идентификаторы пользователей через запятую"
+      },
+      "allowRemoteMediaRedirects": {
+        "label": "Перенаправление медиафайлов",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "remoteMediaRedirectAllowedHosts": {
+        "label": "Хосты перенаправления"
+      },
+      "groupUserIsolation": {
+        "label": "Сессии для каждого участника",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "disablePrivateChat": {
+        "label": "Отключить личные сообщения",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      }
+    }
+  }
+}

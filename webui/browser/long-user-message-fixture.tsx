@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CalendarClock, ListFilter } from "lucide-react";
+import { CalendarClock, ListFilter } from "@/icons";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { ComposerUsagePopover } from "@/components/thread/ComposerUsagePopover";
 import { ThreadHeader } from "@/components/thread/ThreadHeader";

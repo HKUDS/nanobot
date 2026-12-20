@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Any, Protocol, TypedDict, cast
@@ -13,6 +14,7 @@ from nanobot.bus.events import InboundMessage
 from nanobot.session.manager import Session
 from nanobot.session.message_metadata import persisted_message
 from nanobot.session.session_messages import session_message_envelope, session_message_input
+from nanobot.session.summary import RECOVERED_TOOL_BATCH
 
 RUNTIME_CHECKPOINT_KEY = "runtime_checkpoint"
 PENDING_USER_TURN_KEY = "pending_user_turn"
@@ -248,6 +250,23 @@ def _checkpoint_prefix_is_complete(value: object) -> bool:
     return not pending
 
 
+def _portable_summary(checkpoint: Mapping[str, Any]) -> tuple[str, int] | None:
+    value: object = checkpoint.get("summary_checkpoint")
+    preceding: object = checkpoint.get("preceding_messages")
+    if not isinstance(value, dict) or not isinstance(preceding, list):
+        return None
+    data = cast(dict[str, object], value)
+    rows = cast(list[object], preceding)
+    text, offset = data.get("text"), data.get("preceding_offset")
+    if (
+        not isinstance(text, str) or not text.strip()
+        or type(offset) is not int or not -1 <= offset <= len(rows)
+        or not _checkpoint_prefix_is_complete(rows[:max(0, offset)])
+    ):
+        return None
+    return text, offset
+
+
 def runtime_checkpoint_is_well_formed(checkpoint: Mapping[str, Any]) -> bool:
     """Return whether a checkpoint is safe to offer for continuation.
 
@@ -256,6 +275,8 @@ def runtime_checkpoint_is_well_formed(checkpoint: Mapping[str, Any]) -> bool:
     the model repeat an external side effect.
     """
     if not _checkpoint_prefix_is_complete(checkpoint.get("preceding_messages", [])):
+        return False
+    if "summary_checkpoint" in checkpoint and _portable_summary(checkpoint) is None:
         return False
     if checkpoint.get("phase") == "model_input":
         return (
@@ -348,6 +369,11 @@ def restore_runtime_checkpoint(session: Session) -> bool:
         assistant_row = {}
     if assistant_row.get("role") == "assistant":
         row = dict(assistant_row)
+        if data.get("phase") == "tools_completed" and any(
+            isinstance(result, dict) and cast(dict[str, object], result).get("name") == "read_file"
+            for result in completed
+        ):
+            row[RECOVERED_TOOL_BATCH] = True
         row.setdefault("timestamp", datetime.now().isoformat())
         restored.append(row)
     for value in completed:
@@ -398,7 +424,13 @@ def restore_runtime_checkpoint(session: Session) -> bool:
             ):
                 overlap = size
                 break
+    baseline_length = len(session.messages)
     session.messages.extend(restored[overlap:])
+    if (summary := _portable_summary(data)) is not None:
+        text, offset = summary
+        # A -1 offset keeps the already-persisted triggering input in the tail.
+        # Otherwise the boundary follows this many projected, in-turn rows.
+        session.commit_summary_checkpoint(text, insert_at=session.message_offset + max(0, baseline_length + offset))
     followup_ids = data.get("consumed_followup_ids", [])
     if isinstance(followup_ids, list) and followup_ids:
         session.consumed_followup_ids |= {
@@ -468,24 +500,77 @@ def restore_pending_interruption(session: Session, *, superseded: bool = False) 
     return True
 
 
-def append_recovery_interruption(session: Session, *, superseded: bool = False) -> None:
-    """Close a restored partial turn whose last durable row is not the user message."""
+def append_superseded_interruption(session: Session) -> None:
+    """Close a superseded partial turn whose last durable row is not the user message."""
     if session.messages and session.messages[-1].get("_recovery_interrupted") is True:
         return
     session.messages.append(
         {
             "role": "assistant",
-            "content": (
-                "Task recovery was superseded by a newer message."
-                if superseded
-                else "Error: Task recovery was interrupted before completion."
-            ),
+            "content": "Task recovery was superseded by a newer message.",
             "timestamp": datetime.now().isoformat(),
             "_recovery_interrupted": True,
         }
     )
     session.provider_state = None
     session.updated_at = datetime.now()
+
+
+_RECOVERY_FAILURE_KINDS = frozenset({
+    "authentication", "billing", "connection", "timeout", "rate_limit", "server", "unknown",
+    "context_window_exceeded", "unsupported_image", "image_request_rejected",
+    "empty_final_response", "empty_final_response_length",
+})
+_RECOVERY_DETAIL_MAX_CHARS = 240
+_SENSITIVE_RECOVERY_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]+"), r"\1[redacted]"),
+    (re.compile(r"(?i)\b(authorization\s*[:=]\s*)(?:basic|bearer|token)\s+[^\s,;\"']+"), r"\1[redacted]"),
+    (re.compile(r"(?i)([?&](?:api_?key|key|token|access_token|secret|password|auth)=)[^&\s\"']+"), r"\1[redacted]"),
+    (re.compile(r"(?i)\b(api[_-]?key|secret|token|password)\s*[:=]\s*['\"]?[^\s,'\";]{6,}['\"]?"), r"\1=[redacted]"),
+    (re.compile(r"\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]+)\b"), "[redacted]"),
+    (re.compile(r"(https?://)[^/\s:@]+:[^/\s@]+@"), r"\1[redacted]@"),
+)
+
+
+def public_recovery_failure_kind(value: object) -> str | None:
+    """Failure categories shared by live recovery events and attach snapshots."""
+    if isinstance(value, str) and value in _RECOVERY_FAILURE_KINDS:
+        return value
+    return None
+
+
+def sanitize_recovery_failure_provider(value: object) -> str | None:
+    """Return a bounded, printable provider identifier for recovery diagnostics."""
+    if not isinstance(value, str):
+        return None
+    cleaned = " ".join(value.split()).strip()
+    if not cleaned:
+        return None
+    return cleaned[:80]
+
+
+def sanitize_recovery_failure_model(value: object) -> str | None:
+    """Return a bounded, printable model identifier for recovery diagnostics."""
+    if not isinstance(value, str):
+        return None
+    cleaned = " ".join(value.split()).strip()
+    if not cleaned:
+        return None
+    return cleaned[:160]
+
+
+def sanitize_recovery_failure_detail(value: object) -> str | None:
+    """Return a single-line, secret-redacted error summary safe for WebUI display."""
+    if not isinstance(value, str):
+        return None
+    cleaned = " ".join(value.split()).strip()
+    if not cleaned or cleaned in _RECOVERY_FAILURE_KINDS:
+        return None
+    for pattern, replacement in _SENSITIVE_RECOVERY_PATTERNS:
+        cleaned = pattern.sub(replacement, cleaned)
+    if len(cleaned) > _RECOVERY_DETAIL_MAX_CHARS:
+        cleaned = cleaned[: _RECOVERY_DETAIL_MAX_CHARS - 1].rstrip() + "…"
+    return cleaned or None
 
 
 def recovery_state_from_metadata(metadata: Mapping[str, Any] | None) -> dict[str, Any] | None:
@@ -508,12 +593,14 @@ def recovery_state_from_metadata(metadata: Mapping[str, Any] | None) -> dict[str
     can_continue = state.get("can_continue")
     if isinstance(can_continue, bool):
         payload["can_continue"] = can_continue
-    failure_error_kind = state.get("failure_error_kind")
-    if isinstance(failure_error_kind, str) and failure_error_kind in {
-        "authentication", "billing", "connection", "timeout", "rate_limit", "server", "unknown",
-        "unsupported_image", "image_request_rejected",
-    }:
+    if (failure_error_kind := public_recovery_failure_kind(state.get("failure_error_kind"))) is not None:
         payload["failure_error_kind"] = failure_error_kind
+    if (failure_provider := sanitize_recovery_failure_provider(state.get("failure_provider"))) is not None:
+        payload["failure_provider"] = failure_provider
+    if (failure_model := sanitize_recovery_failure_model(state.get("failure_model"))) is not None:
+        payload["failure_model"] = failure_model
+    if (failure_detail := sanitize_recovery_failure_detail(state.get("failure_detail"))) is not None:
+        payload["failure_detail"] = failure_detail
     if state.get("reply_preserved") is True:
         payload["reply_preserved"] = True
     return payload

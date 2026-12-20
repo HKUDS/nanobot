@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-HEARTBEAT_SESSION_KEY = "heartbeat"
+HEARTBEAT_SESSION_KEY = "heartbeat"  # Historical maintenance transcripts remain internal.
 
 
 def is_dream_session(key: str) -> bool:

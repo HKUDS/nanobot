@@ -25,6 +25,8 @@ export function FilePreviewPanel({
   const [state, setState] = useState<FilePreviewPanelState>(() => initialPreview
     ? { status: "ready", payload: initialPreview } : { status: "loading" });
   const [imageOpen, setImageOpen] = useState(false);
+  const [retryToken, setRetryToken] = useState(0);
+  const lastRetryTokenRef = useRef(0);
   // Cache aging must not restart an already open preview on unrelated rerenders.
   const initialPreviewRef = useRef(initialPreview);
   initialPreviewRef.current = initialPreview;
@@ -38,7 +40,9 @@ export function FilePreviewPanel({
   useEffect(() => {
     let cancelled = false;
     setImageOpen(false);
-    const cached = initialPreviewRef.current;
+    const isRetry = retryToken !== lastRetryTokenRef.current;
+    lastRetryTokenRef.current = retryToken;
+    const cached = isRetry ? undefined : initialPreviewRef.current;
     setState(previous => cached
       ? (previous.status === "ready" && previous.payload === cached ? previous : { status: "ready", payload: cached })
       : (previous.status === "loading" ? previous : { status: "loading" }));
@@ -60,10 +64,11 @@ export function FilePreviewPanel({
     return () => {
       cancelled = true;
     };
-  }, [path, sessionKey, loadPreview]);
+  }, [path, sessionKey, loadPreview, retryToken]);
 
+  const handleRetry = useCallback(() => setRetryToken((count) => count + 1), []);
   const reportImageError = useCallback(() => setState({ status: "error" }), []);
   return <FilePreviewPanelView key={`${sessionKey}:${path}`} path={path} state={state} imageOpen={imageOpen}
     onOpenFilePreview={onOpenFilePreview}
-    onImageOpenChange={setImageOpen} onImageError={reportImageError} />;
+    onImageOpenChange={setImageOpen} onImageError={reportImageError} onRetry={handleRetry} />;
 }

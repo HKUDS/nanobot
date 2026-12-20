@@ -4,6 +4,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
+from sys import getsizeof
 from typing import Any, Protocol, cast, runtime_checkable
 
 from rapidfuzz.distance import Indel, Opcode, Opcodes
@@ -11,6 +12,8 @@ from rapidfuzz.distance import Indel, Opcode, Opcodes
 from nanobot.execution.files import FileSnapshot, WritableFile
 
 _MAX_SNAPSHOT_BYTES = 2 * 1024 * 1024
+_MAX_TURN_BASELINE_BYTES = 8 * 1024 * 1024
+_MAX_TURN_BASELINE_FILES = 128
 _MAX_DIFF_LINES = 500
 _MAX_DIFF_LINE_CHARS = 1200
 _DIFF_CONTEXT_LINES = 3
@@ -241,44 +244,81 @@ def build_file_edit_start_event(tracker: FileEditTracker) -> dict[str, Any]:
     )
 
 
+def _diff_summary(
+    before: str | None, after: str | None, path: str, diff: FileDiff | None = None,
+) -> dict[str, Any] | None:
+    if before is None or after is None:
+        return None
+    if before == after:
+        return {"added": 0, "deleted": 0}
+    if diff is None or not diff.matches(before, after):
+        diff = FileDiff.from_text(before, after)
+    summary: dict[str, Any] = {"added": diff.added, "deleted": diff.deleted}
+    preview = build_unified_diff_payload(before, after, fromfile=path, tofile=path, diff=diff)
+    if preview is not None:
+        summary["diff"] = preview
+    return summary
+
+
+class TurnFileEditBaselines:
+    """Keep first successful edits' before-text, never a path to reopen later."""
+
+    def __init__(self) -> None:
+        self._baselines: dict[Path, str | None] = {}
+        self._bytes = 0
+
+    def annotate(
+        self, payload: dict[str, Any], tracker: FileEditTracker, after: FileSnapshot,
+        per_call: dict[str, Any] | None,
+    ) -> None:
+        path, before = tracker.path, tracker.before.text
+        if path not in self._baselines:
+            if len(self._baselines) >= _MAX_TURN_BASELINE_FILES:
+                # An untracked path may already have been edited after hitting the cap.
+                payload["turn_diff"] = None
+                return
+            size = getsizeof(before) if before is not None else 0
+            if self._bytes + size <= _MAX_TURN_BASELINE_BYTES:
+                self._baselines[path] = before
+                self._bytes += size
+            else:
+                self._baselines[path] = None  # Never promote a later snapshot to baseline.
+            if per_call is None:
+                payload["turn_diff"] = None
+            return  # An exact first edit already carries its turn diff at top level.
+
+        baseline = self._baselines[path]
+        payload["turn_diff"] = (
+            per_call if baseline == before else _diff_summary(baseline, after.text, tracker.display_path)
+        )
+
+
 def build_file_edit_end_event(
     tracker: FileEditTracker,
     *,
     diff: FileDiff | None = None,
+    baselines: TurnFileEditBaselines | None = None,
 ) -> dict[str, Any]:
     after = tracker.target.snapshot(_MAX_SNAPSHOT_BYTES)
-    diff_payload: dict[str, Any] | None = None
-    if tracker.before.text is not None and after.text is not None:
-        if diff is None or not diff.matches(tracker.before.text, after.text):
-            diff = FileDiff.from_text(tracker.before.text, after.text)
-        added, deleted = diff.added, diff.deleted
-        diff_payload = build_unified_diff_payload(
-            tracker.before.text,
-            after.text,
-            fromfile=tracker.display_path,
-            tofile=tracker.display_path,
-            diff=diff,
-        )
-        binary = False
-    else:
-        added, deleted = 0, 0
-        binary = True
+    per_call = _diff_summary(tracker.before.text, after.text, tracker.display_path, diff)
     payload = _event_payload(
         tracker,
         phase="end",
         status="done",
-        added=added,
-        deleted=deleted,
+        added=per_call["added"] if per_call else 0,
+        deleted=per_call["deleted"] if per_call else 0,
         approximate=False,
-        binary=binary,
+        binary=per_call is None,
         operation=(
             "delete" if tracker.before.exists and not after.exists
             else "create" if not tracker.before.exists and after.exists
             else None
         ),
     )
-    if diff_payload is not None:
-        payload["diff"] = diff_payload
+    if per_call and "diff" in per_call:
+        payload["diff"] = per_call["diff"]
+    if baselines is not None:
+        baselines.annotate(payload, tracker, after, per_call)
     return payload
 
 

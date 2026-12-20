@@ -36,7 +36,7 @@ function preset(
   values = ["low", "medium", "high"], speed?: ModelOptionsCapability["codex_fast_mode"],
 ): Preset {
   return {
-    name, label: name, active: false, is_default: false, model, provider, resolved_provider: provider,
+    name, active: false, is_default: false, model, provider, resolved_provider: provider,
     max_tokens: 8192, context_window_tokens: 200_000, temperature: 0.1,
     reasoning_effort: effort, reasoning_effort_values: values,
     model_options: { reasoning_effort: { default: effort, values }, ...(speed && { codex_fast_mode: speed }) },
@@ -72,9 +72,11 @@ const groups = [
 const group = groups.find(({ id }) => id === params.get("group")) ?? groups[0]!;
 const base = loadCodexCatalog
   ? preset("Review", "openai_codex", "openai-codex/gpt-6.2-sol", "xhigh", ["low", "medium", "high"], { default: false, ultrafast_supported: true })
+  : params.has("long-mode") ? preset("Custom API", "custom", "team-assistant", "very-long-custom-provider-mode-v2")
   : group.id === "oauth" ? (params.has("ultrafast") ? ultrafastCodex : standardCodex) : group.presets[0]!;
 const extraPresets = params.has("many-presets")
-  ? Array.from({ length: 12 }, (_, index) => preset(`Example ${index + 1}`, "openai_codex", "gpt-6.2-sol"))
+  ? [preset("Multilingual document analysis with a large context window", "openai_codex", "gpt-6.2-sol"),
+    ...Array.from({ length: 12 }, (_, index) => preset(`Example ${index + 1}`, "openai_codex", "gpt-6.2-sol"))]
   : [];
 const settings: SettingsPayload = {
   ...baseSettings,
@@ -83,7 +85,7 @@ const settings: SettingsPayload = {
   providers: Object.entries(providers).map(([name, provider]) => ({
     name, configured: true, model_catalog: loadCodexCatalog && name === "openai_codex" ? "hybrid" : "unsupported", ...provider,
   })),
-  model_presets: [{ ...base, name: "default", label: "Default", active: true, is_default: true }, ...group.presets, ...extraPresets],
+  model_presets: [{ ...base, name: "default", active: true, is_default: true }, ...group.presets, ...extraPresets],
   model_call_order: [...group.presets, ...extraPresets].map(({ name }) => name),
 };
 
@@ -145,7 +147,10 @@ export function ModelOptionsFixture() {
       if (frame.type !== "message") return;
       if (!frame.content.startsWith("/")) setSent(frame.model_options);
       queueMicrotask(() => {
-        preview.receive({ event: "message", chat_id: frame.chat_id, turn_id: frame.turn_id, text: "Fixture message accepted." });
+        const preset = frame.content.startsWith("/model ") ? frame.content.slice(7) : null;
+        preview.receive({ event: "message", chat_id: frame.chat_id, turn_id: frame.turn_id, text: "Fixture message accepted.",
+          ...(preset && { side_channel: true, command_result: { command: "/model", switched_preset: preset } }),
+        });
         preview.receive({ event: "turn_end", chat_id: frame.chat_id, turn_id: frame.turn_id });
       });
     });

@@ -18,6 +18,7 @@ If a matching config section has `"enabled": true`, the channel is instantiated 
 | Persisted config expansion, instance updates, and runtime naming | `ChannelPlugin.management` backed by a dependency-free module |
 | Interactive setup connections and their short-lived state | `ChannelPlugin.connector` backed by package-local `connect.py` |
 | Reusable local login-state detection | `ChannelPlugin.management.local_state_present` backed by package-local code |
+| Stable model-facing reply conventions, such as math delimiters | Optional `ChannelPlugin.reply_format` in `manifest.py`: plain text, without a heading; omit for generic replies |
 | Discovery metadata and lazy runtime target | `PLUGIN` in `manifest.py` |
 | WebUI structure, components, URLs, field keys, actions, and preset values | `webui/index.ts` or `webui/index.tsx` |
 | Channel-specific user-facing copy | `webui/locales/<locale>.json` |
@@ -425,7 +426,7 @@ from .instances import MANAGEMENT
 PLUGIN = ChannelPlugin(
     name="webhook",
     display_name="Webhook",
-    runtime=f"{__package__}.channel:WebhookChannel",
+    runtime=f"{__package__}.runtime:WebhookChannel",
     setup=ChannelSetupSpec(
         fields={
             "token": ChannelFieldSpec(kind="secret"),
@@ -512,6 +513,8 @@ class OutboundMessage:
 ```
 
 Runtime/UI semantics live on `msg.event`. Use `outbound_message_for_event()` from `nanobot.bus.outbound_events` to build outbound messages with the appropriate typed event. Keep `metadata` for channel routing context, such as message and thread IDs, and optional `OUTBOUND_META_AGENT_UI` payloads.
+
+The runtime delivers turn failures as `TurnFailureNotice`, with no assistant text. Text channels receive the default public notice in `send()`. Override `BaseChannel.format_turn_failure_notice(notice, msg)` to provide localized or platform-specific copy. The manager calls it before recording scheduled deliveries, so a retry sends the same notice without rerunning the turn.
 
 ## Streaming Support
 
@@ -644,7 +647,7 @@ async def send(self, msg: OutboundMessage) -> None:
     await self._send_message(msg.chat_id, msg.content, media=msg.media)
 ```
 
-Override `prepare_tool_events(msg)` to return the original message when the platform consumes structured activity directly, or return your own display projection. Keep this hook free of network sends: it runs once before delivery and its returned envelope is reused across retries. In `send(msg)`, consume `msg.event.tool_events` for native activity, grouping, buffering, or card updates; retain destination/thread metadata and handle start/end/error by call ID. Do not assume a preformatted hint is present or route a rendered copy back into the message bus. The default text formatter uses `self.tool_hint_max_length`, initialized from `agents.defaults.toolHintMaxLength`. Direct-call `on_progress` callbacks that display tools must accept the `tool_events` keyword and render those events themselves; `nanobot.utils.tool_hints.format_tool_event_hints()` is available for text consumers.
+Override `prepare_tool_events(msg)` to return the original message when the platform consumes structured activity directly, or return your own display projection. Keep this hook free of network sends: it runs once before delivery and its returned envelope is reused across retries. In `send(msg)`, consume `msg.event.tool_events` for native activity, grouping, buffering, or card updates; retain destination/thread metadata and handle start/end/error by call ID. Do not assume a preformatted hint is present or route a rendered copy back into the message bus. The default text formatter reads `self.tool_hint_max_length` at rendering time, so changes to `agents.defaults.toolHintMaxLength` apply to the next hint without restarting the channel. Direct-call `on_progress` callbacks that display tools must accept the `tool_events` keyword and render those events themselves; `nanobot.utils.tool_hints.format_tool_event_hints()` is available for text consumers.
 
 Tool starts are controlled by `sendToolHints`; terminal tool events retain the existing `sendProgress` policy. Tool hints are on by default. Users can disable them globally or per channel:
 
@@ -732,7 +735,7 @@ Recommended rendering:
 
 ### Why Pydantic model is required
 
-`BaseChannel.is_allowed()` reads the permission list via `getattr(self.config, "allow_from", [])`. This works for Pydantic models where `allow_from` is a real Python attribute, but **fails silently for plain `dict`** — `dict` has no `allow_from` attribute, so `getattr` always returns the default `[]`, causing all messages to be denied.
+Although `BaseChannel.is_allowed()` supports both Pydantic models and plain `dict` configs, channel runtimes use a Pydantic config model for type validation, field defaults, automatic camelCase/snake_case alias normalization, and typed attribute access across runtime code.
 
 Channel runtimes use Pydantic config models by subclassing `Base` from `nanobot.config.schema`.
 

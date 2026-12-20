@@ -18,7 +18,6 @@ import { hideScrollbars } from "../rendering/scrollbox"
 export interface DiffViewerTheme {
   text: ColorInput
   muted: ColorInput
-  border: ColorInput
   accent: ColorInput
   success: ColorInput
   error: ColorInput
@@ -188,7 +187,6 @@ export class DiffViewer {
     this.selected = Math.max(0, selectedKey
       ? this.items.findIndex((item) => item.key === selectedKey)
       : Math.min(this.selected, this.items.length - 1))
-    if (this.selected < 0) this.selected = 0
     this.render()
   }
 

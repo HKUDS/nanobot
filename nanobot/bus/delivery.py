@@ -4,6 +4,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 DELIVERY_RUN_META = "_delivery_run_id"
+CRON_REPORT_META = "_cron_report"
+
+
+def is_scheduled_result(metadata: Mapping[str, object]) -> bool:
+    return metadata.get("injected_event") == "subagent_result" and bool(metadata.get(DELIVERY_RUN_META))
 
 
 class ChannelNotReadyError(RuntimeError):

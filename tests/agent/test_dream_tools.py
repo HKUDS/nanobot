@@ -12,7 +12,7 @@ def test_tool_loader_scope_memory_only_returns_memory_tools():
 
     names = set(registry.tool_names)
     assert "read_file" in names
-    assert "edit_file" in names
+    assert "apply_patch" in names
     assert "write_file" in names
     assert "list_dir" not in names
     assert "exec" not in names

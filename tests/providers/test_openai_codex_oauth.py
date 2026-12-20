@@ -13,9 +13,23 @@ import nanobot.providers.openai_codex_oauth as codex_oauth
 from nanobot.providers.openai_codex_oauth import (
     OpenAICodexOAuthError,
     OpenAICodexOAuthInputError,
-    complete_openai_codex_oauth_login,
-    start_openai_codex_oauth_login,
+    OpenAICodexOAuthLoginFlow,
 )
+
+
+def _start_flow(
+    *,
+    proxy: str | None = None,
+    timeout_s: float = 600,
+    open_browser: bool = True,
+) -> OpenAICodexOAuthLoginFlow:
+    flow = OpenAICodexOAuthLoginFlow(proxy=proxy, timeout_s=timeout_s, open_browser=open_browser)
+    try:
+        return flow.start()
+    except BaseException:
+        flow.cancel()
+        flow.wait_closed()
+        raise
 
 
 def _authorization_url(state: str = "expected-state") -> str:
@@ -25,7 +39,7 @@ def _authorization_url(state: str = "expected-state") -> str:
 def _wait_for_completion(flow) -> OAuthToken:
     deadline = time.monotonic() + 1
     while time.monotonic() < deadline:
-        token = complete_openai_codex_oauth_login(flow)
+        token = flow.complete()
         if token is not None:
             return token
         time.sleep(0.01)
@@ -68,7 +82,7 @@ def _fake_interactive_login(
 
 
 def test_authorization_url_comes_from_oauth_cli_kit() -> None:
-    flow = start_openai_codex_oauth_login(
+    flow = _start_flow(
         timeout_s=2,
         open_browser=False,
     )
@@ -94,7 +108,7 @@ def test_local_flow_delegates_browser_and_callback_to_public_oauth_cli_kit(
         "login_oauth_interactive",
         _fake_interactive_login(captured),
     )
-    flow = start_openai_codex_oauth_login(timeout_s=5)
+    flow = _start_flow(timeout_s=5)
 
     try:
         token = _wait_for_completion(flow)
@@ -118,7 +132,7 @@ def test_remote_flow_delegates_pasted_callback_to_public_oauth_cli_kit(
         "login_oauth_interactive",
         _fake_interactive_login(captured),
     )
-    flow = start_openai_codex_oauth_login(
+    flow = _start_flow(
         proxy="http://127.0.0.1:7890",
         timeout_s=5,
         open_browser=False,
@@ -128,10 +142,10 @@ def test_remote_flow_delegates_pasted_callback_to_public_oauth_cli_kit(
         + urlencode({"code": "authorization-code", "state": "expected-state"})
     )
     try:
-        assert complete_openai_codex_oauth_login(flow) is None
+        assert flow.complete() is None
         with pytest.raises(OpenAICodexOAuthInputError, match="full callback URL"):
-            complete_openai_codex_oauth_login(flow, "authorization-code")
-        token = complete_openai_codex_oauth_login(flow, callback_url)
+            flow.complete("authorization-code")
+        token = flow.complete(callback_url)
         if token is None:
             token = _wait_for_completion(flow)
     finally:
@@ -156,7 +170,7 @@ def test_remote_flow_rejects_callback_from_another_login(
         "login_oauth_interactive",
         _fake_interactive_login(captured),
     )
-    flow = start_openai_codex_oauth_login(
+    flow = _start_flow(
         timeout_s=5,
         open_browser=False,
     )
@@ -166,7 +180,7 @@ def test_remote_flow_rejects_callback_from_another_login(
     )
     try:
         with pytest.raises(OpenAICodexOAuthInputError, match="does not belong"):
-            complete_openai_codex_oauth_login(flow, callback_url)
+            flow.complete(callback_url)
         assert "callback_url" not in captured
     finally:
         flow.cancel()
@@ -181,7 +195,7 @@ def test_remote_flow_reports_authorization_denial_without_exchanging_code(
         "login_oauth_interactive",
         _fake_interactive_login(captured),
     )
-    flow = start_openai_codex_oauth_login(
+    flow = _start_flow(
         timeout_s=5,
         open_browser=False,
     )
@@ -191,7 +205,7 @@ def test_remote_flow_reports_authorization_denial_without_exchanging_code(
     )
     try:
         with pytest.raises(OpenAICodexOAuthError, match="authorization server"):
-            complete_openai_codex_oauth_login(flow, callback_url)
+            flow.complete(callback_url)
     finally:
         flow.cancel()
 
@@ -210,7 +224,7 @@ def test_dependency_error_is_bounded_and_does_not_expose_callback(
             error=RuntimeError("Token exchange failed: 400 secret-code upstream-body"),
         ),
     )
-    flow = start_openai_codex_oauth_login(
+    flow = _start_flow(
         timeout_s=5,
         open_browser=False,
     )
@@ -220,7 +234,7 @@ def test_dependency_error_is_bounded_and_does_not_expose_callback(
     )
     try:
         with pytest.raises(OpenAICodexOAuthError) as exc:
-            token = complete_openai_codex_oauth_login(flow, callback_url)
+            token = flow.complete(callback_url)
             if token is None:
                 _wait_for_completion(flow)
     finally:
@@ -240,15 +254,15 @@ def test_remote_flow_expires_while_waiting_for_callback(
         "login_oauth_interactive",
         _fake_interactive_login({}),
     )
-    flow = start_openai_codex_oauth_login(
+    flow = _start_flow(
         timeout_s=60,
         open_browser=False,
     )
     try:
-        assert complete_openai_codex_oauth_login(flow) is None
+        assert flow.complete() is None
         now = 61.0
         with pytest.raises(OpenAICodexOAuthError, match="expired"):
-            complete_openai_codex_oauth_login(flow)
+            flow.complete()
     finally:
         flow.cancel()
         flow.wait_closed()
@@ -269,7 +283,7 @@ def test_worker_exit_and_credential_commit_are_distinct(monkeypatch, tmp_path, f
         return token
 
     monkeypatch.setattr(codex_oauth, "login_oauth_interactive", login)
-    flow = start_openai_codex_oauth_login(timeout_s=5, open_browser=False)
+    flow = _start_flow(timeout_s=5, open_browser=False)
     try:
         assert entered.wait(1)
         assert flow.has_pending_work

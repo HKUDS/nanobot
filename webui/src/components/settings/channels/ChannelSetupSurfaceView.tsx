@@ -1,11 +1,22 @@
-import { useRef, type ReactNode } from "react";
-import { Check, ChevronDown, Clipboard, Loader2 } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { Check, ChevronDown, Clipboard } from "@/icons";
 import { useTranslation } from "react-i18next";
 
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { DisclosureContent } from "@/components/ui/disclosure";
+import { BlurMorph, MorphCopyIcon } from "@/components/ui/motion-primitives";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import type { ChannelConfigField, ChannelProviderPreset, ChannelSetupPresentation } from "@/channel-plugins/catalog";
 import { ChannelFieldGroups } from "./ChannelCredentialFields";
-import { CredentialForm } from "./CredentialForm";
 import { ChannelRuntimeError } from "./ChannelIdentity";
 import { ChannelProviderPresets, ChannelSetupActions } from "./ChannelSetupParts";
 import { ChannelValidationProgress } from "./ChannelValidationProgress";
@@ -13,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import type { ChannelValidationPayload, NanobotFeatureInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export interface ChannelSetupSurfaceViewProps {
+interface ChannelSetupSurfaceViewProps {
   header: ReactNode;
   feature: NanobotFeatureInfo;
   setup: ChannelSetupPresentation;
@@ -40,11 +51,12 @@ export interface ChannelSetupSurfaceViewProps {
   onChangeField: (key: string, value: string) => void;
   onToggleSecret: (key: string) => void;
   onClearSecret: (key: string, clear: boolean) => void;
+  onConfirmClearSecrets?: () => void | Promise<void>;
   onApplyPreset: (preset: ChannelProviderPreset) => void;
   onSubmit: () => void;
   onCheckConnection: () => void;
   onToggleEnabled: (enabled: boolean) => void;
-  onCopyCommand: () => void;
+  onCopyCommand: () => void | Promise<boolean>;
   onNotice: (notice: string | null) => void;
 }
 
@@ -54,7 +66,7 @@ export function ChannelSetupSurfaceView({
   enabled, autoSaving, autoSaveState, advancedOpen, advancedPanelId, validation, validating,
   notice, connectFlow, onAdvancedOpenChange,
   onChangeField: setFieldValue, onToggleSecret: toggleSecret,
-  onClearSecret: setSecretCleared, onApplyPreset: applyPreset, onSubmit: saveCredentialSettings,
+  onClearSecret: setSecretCleared, onConfirmClearSecrets, onApplyPreset: applyPreset, onSubmit: saveCredentialSettings,
   onCheckConnection: checkCurrentSettings, onToggleEnabled: toggleEnabled,
   onCopyCommand: copyCommand, onNotice: setNotice,
 }: ChannelSetupSurfaceViewProps) {
@@ -64,9 +76,36 @@ export function ChannelSetupSurfaceView({
   // Keep feedback's footprint so blur-save updates cannot move the close target mid-click.
   const lastNotice = useRef(notice);
   if (notice) lastNotice.current = notice;
-  const hasAdvanced = advancedFields.length > 0 || savedSecretFields.length > 0 || availablePresets.length > 0;
+  const [advancedVisible, setAdvancedVisible] = useState(advancedOpen);
+  const [commandCopied, setCommandCopied] = useState(false);
+  const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
+  const copyTimer = useRef<number | null>(null);
+  useEffect(() => {
+    if (advancedOpen) setAdvancedVisible(true);
+  }, [advancedOpen]);
+  useEffect(() => () => {
+    if (copyTimer.current != null) window.clearTimeout(copyTimer.current);
+  }, []);
+  const handleCopyCommand = () => {
+    void Promise.resolve(copyCommand()).then((ok) => {
+      if (ok === false) return;
+      setCommandCopied(true);
+      if (copyTimer.current != null) window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => setCommandCopied(false), 1600);
+    });
+  };
+  const isFieldVisible = (field: ChannelConfigField) =>
+    Boolean(fieldErrors[field.key]) || !field.visibleWhen || field.visibleWhen(fieldValues);
+  const visiblePrimaryFields = primaryFields.filter(isFieldVisible);
+  const visibleAdvancedFields = advancedFields.filter(isFieldVisible);
+  const hasAdvanced = advancedFields.length > 0 || savedSecretFields.length > 0;
+  const pendingClearedSecrets = savedSecretFields.filter(
+    (field) => clearedSecrets.has(field.key) && !(fieldValues[field.key] ?? "").trim(),
+  );
+  const hasRequiredManualFields = mode === "connect" && advancedFields.some((field) => !field.optional);
+  const showConnectActions = mode === "connect" && (feature.configured || enabled || advancedOpen);
   const advancedFormProps = {
-    fields: advancedFields,
+    fields: visibleAdvancedFields,
     values: fieldValues,
     configuredFields,
     visibleSecrets,
@@ -74,37 +113,60 @@ export function ChannelSetupSurfaceView({
     onToggleSecret: toggleSecret,
     errors: fieldErrors,
     clearedSecrets,
-    onClearSecret: setSecretCleared,
     disabled: actionPending,
   };
-  const inlineActions = mode === "credentials" && primaryFields.length === 1
+  const inlineActions = mode === "credentials" && visiblePrimaryFields.length === 1
     && !advancedOpen && !setup.presets?.length && !setup.actions?.length;
-  const credentialActions = mode === "credentials" ? (
+  const credentialActions = mode === "credentials" || showConnectActions ? (
     <div className="ms-auto flex min-h-10 flex-wrap items-center justify-end gap-x-3 gap-y-2 sm:min-h-9">
-      {feature.setup?.verifies_connection ? (
+      {mode === "credentials" && feature.setup?.verifies_connection ? (
         <Button
           type="button"
           size="sm"
           variant="secondary"
-          className="h-10 rounded-full px-3 text-[12px] font-semibold sm:h-9"
+          className="h-10 rounded-full px-4 text-[12px] font-semibold sm:h-9"
           onClick={() => void checkCurrentSettings()}
           disabled={actionPending}
         >
           {tx("settings.channels.checkConnection", "Check connection")}
         </Button>
       ) : null}
-      <ToggleButton checked={enabled} disabled={actionPending}
-        label={tx("settings.channels.enable", "Enable")}
-        onChange={(next) => void toggleEnabled(next)} />
+      {mode === "connect" && advancedOpen && !enabled && hasRequiredManualFields ? (
+        <Button
+          type="submit"
+          size="sm"
+          variant="secondary"
+          className="h-10 rounded-full px-4 text-[12px] font-semibold sm:h-9"
+          disabled={actionPending}
+        >
+          {tx("settings.channels.saveAndEnable", "Save & Enable")}
+        </Button>
+      ) : null}
+      <label className={cn(
+        "inline-flex select-none items-center gap-2 text-[12.5px] font-medium",
+        actionPending ? "cursor-not-allowed text-muted-foreground" : "cursor-pointer text-foreground",
+      )}>
+        <span>
+          {enabled
+            ? tx("settings.nanobotFeatures.enabled", "Enabled")
+            : tx("settings.channels.enable", "Enable channel")}
+        </span>
+        <ToggleButton checked={enabled} disabled={actionPending}
+          label={tx("settings.channels.enable", "Enable channel")}
+          onChange={(next) => void toggleEnabled(next)} />
+      </label>
     </div>
   ) : null;
 
   return (
     <form
+      noValidate
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
-        if (mode === "credentials") void saveCredentialSettings();
+        if (mode === "credentials" || (mode === "connect" && advancedOpen)) {
+          void saveCredentialSettings();
+        }
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pe-20">
@@ -119,17 +181,22 @@ export function ChannelSetupSurfaceView({
               !autoSaving && autoSaveState !== "saved" && "sr-only",
             )}
           >
-            {autoSaving ? (
-              <>
-                <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
-                {tx("settings.actions.saving", "Saving")}
-              </>
-            ) : autoSaveState === "saved" ? (
-              <>
-                <Check className="h-3 w-3" aria-hidden />
-                {tx("settings.channels.savedSettings", "Settings saved.")}
-              </>
-            ) : null}
+            <BlurMorph
+              contentKey={autoSaving ? "saving" : autoSaveState === "saved" ? "saved" : "idle"}
+              className="gap-1.5"
+            >
+              {autoSaving ? (
+                <>
+                  <LoadingRing className="h-3 w-3" />
+                  {tx("settings.actions.saving", "Saving")}
+                </>
+              ) : autoSaveState === "saved" ? (
+                <>
+                  <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                  {tx("settings.channels.savedSettings", "Settings saved.")}
+                </>
+              ) : null}
+            </BlurMorph>
           </span>
         {hasAdvanced ? (
           <button
@@ -159,7 +226,7 @@ export function ChannelSetupSurfaceView({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex max-w-full flex-wrap justify-end gap-2">
               {mode === "webui" ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[11.5px] font-medium text-emerald-700 dark:text-emerald-200">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 ps-2.5 pe-3 py-1 text-[11.5px] font-medium text-emerald-700 dark:text-emerald-200">
                   <Check className="h-3.5 w-3.5" aria-hidden />
                   {tx("settings.channels.managedByWebui", "Managed by WebUI")}
                 </span>
@@ -177,7 +244,7 @@ export function ChannelSetupSurfaceView({
                   type="button"
                   size="sm"
                   variant="secondary"
-                  className="h-8 rounded-full bg-background/80 px-3 text-[12px] font-semibold settings-hover"
+                  className="h-8 rounded-full bg-background/80 px-3.5 text-[12px] font-semibold settings-hover"
                   onClick={() =>
                     setNotice(
                       tx(
@@ -194,11 +261,11 @@ export function ChannelSetupSurfaceView({
                     type="button"
                     size="sm"
                     variant="secondary"
-                    className="h-8 rounded-full px-3 text-[12px] font-semibold"
-                    onClick={copyCommand}
+                    className="h-8 rounded-full px-3.5 text-[12px] font-semibold"
+                    onClick={handleCopyCommand}
                   >
-                    <Clipboard className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-                    {tx("settings.channels.copyCommand", "Copy command")}
+                    <MorphCopyIcon copied={commandCopied} icon={Clipboard} className="mr-1.5 h-3.5 w-3.5" />
+                    {tx("common.copyCommand", "Copy command")}
                   </Button>
                 ) : null}
               </div>
@@ -210,9 +277,19 @@ export function ChannelSetupSurfaceView({
             </>
           ) : mode === "credentials" ? (
             <>
-              {primaryFields.length ? (
+              {availablePresets.length ? (
+                <div className="mb-3">
+                  <ChannelProviderPresets
+                    presets={availablePresets}
+                    onApply={applyPreset}
+                    label={setup.presetLabel}
+                    disabled={actionPending}
+                  />
+                </div>
+              ) : null}
+              {visiblePrimaryFields.length ? (
                 <ChannelFieldGroups
-                  fields={primaryFields}
+                  fields={visiblePrimaryFields}
                   values={fieldValues}
                   configuredFields={configuredFields}
                   visibleSecrets={visibleSecrets}
@@ -220,7 +297,6 @@ export function ChannelSetupSurfaceView({
                   onToggleSecret={toggleSecret}
                   errors={fieldErrors}
                   clearedSecrets={clearedSecrets}
-                  onClearSecret={setSecretCleared}
                   requirements={setup.requirements ?? []}
                   sectionLabels={setup.sectionLabels}
                   disabled={actionPending}
@@ -231,37 +307,49 @@ export function ChannelSetupSurfaceView({
         </section>
 
         {hasAdvanced ? (
-          <div id={advancedPanelId} hidden={!advancedOpen} className="min-w-0 w-full space-y-3 text-[12px] leading-5 text-muted-foreground">
-            {availablePresets.length ? (
-              <ChannelProviderPresets
-                presets={availablePresets}
-                onApply={applyPreset}
-                label={setup.presetLabel}
-                disabled={actionPending}
-              />
-            ) : null}
-            <div className="space-y-2">
-              {savedSecretFields.filter((field) => !(fieldValues[field.key] ?? "").trim()).map((field) => (
-                <div key={field.key} className="flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                  <span>{field.label}</span>
-                  <button type="button" className="min-h-8 text-[12px] hover:text-foreground"
-                    onClick={() => setSecretCleared(field.key, !clearedSecrets.has(field.key))}>
-                    {clearedSecrets.has(field.key)
-                      ? tx("settings.channels.keepSavedSecret", "Keep saved credential")
-                      : tx("settings.channels.removeSavedSecret", "Remove saved credential")}
-                  </button>
+          <div className={cn("min-w-0 w-full", !advancedOpen && !advancedVisible && "order-last -mt-4")}>
+            <DisclosureContent
+              id={advancedPanelId}
+              open={advancedOpen}
+              onExitComplete={() => setAdvancedVisible(false)}
+              className="text-[12px] leading-5 text-muted-foreground"
+            >
+              <div hidden={!advancedOpen && !advancedVisible} className="space-y-3">
+                <div className="space-y-2">
+                  {savedSecretFields.filter((field) => !(fieldValues[field.key] ?? "").trim()).map((field) => (
+                    <div key={field.key} className="flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                      <span>{field.label}</span>
+                      <button type="button" className="min-h-8 text-[12px] hover:text-foreground"
+                        disabled={actionPending}
+                        onClick={() => setSecretCleared(field.key, !clearedSecrets.has(field.key))}>
+                        {clearedSecrets.has(field.key)
+                          ? tx("settings.channels.keepSavedSecret", "Keep credentials")
+                          : tx("settings.channels.removeSavedSecret", "Remove credentials")}
+                      </button>
+                    </div>
+                  ))}
+                  {pendingClearedSecrets.length > 0 && onConfirmClearSecrets ? (
+                    <div className="flex justify-end pt-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="destructive"
+                        disabled={actionPending}
+                        className="h-8 rounded-full px-3 text-[12px] font-semibold"
+                        onClick={() => setConfirmRemoveOpen(true)}
+                      >
+                        {tx("settings.channels.applySecretRemoval", "Confirm credential removal")}
+                      </Button>
+                    </div>
+                  ) : null}
                 </div>
-              ))}
-            </div>
-            {advancedFields.length ? (
-              <div>
-                {mode === "connect" ? (
-                  <ChannelFieldGroups {...advancedFormProps} requirements={[]} sectionLabels={setup.sectionLabels} />
-                ) : (
-                  <CredentialForm {...advancedFormProps} compact />
-                )}
+                {visibleAdvancedFields.length ? (
+                  <div>
+                    <ChannelFieldGroups {...advancedFormProps} requirements={[]} sectionLabels={setup.sectionLabels} />
+                  </div>
+                ) : null}
               </div>
-            ) : null}
+            </DisclosureContent>
           </div>
         ) : null}
         {credentialActions}
@@ -276,16 +364,47 @@ export function ChannelSetupSurfaceView({
           />
         </div>
       ) : null}
-      <div
+      <p
         role="status"
         aria-live="polite"
         className={cn(
-          "rounded-control bg-muted/55 px-3 py-2.5 text-[12px] leading-5 text-muted-foreground",
+          "text-[12px] leading-5 text-muted-foreground",
           !notice && (lastNotice.current ? "invisible" : "sr-only"),
         )}
       >
         {notice ?? lastNotice.current ?? ""}
-      </div>
+      </p>
+      <AlertDialog open={confirmRemoveOpen} onOpenChange={setConfirmRemoveOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {tx("settings.channels.confirmRemoveSecretTitle", "Remove saved credentials?")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("settings.channels.confirmRemoveSecretDescription", {
+                fields: pendingClearedSecrets.map((field) => field.label).join(", "),
+                defaultValue: "This will permanently delete the saved secret values for: {{fields}}.",
+              })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={actionPending}>
+              {t("settings.actions.cancel", { defaultValue: "Cancel" })}
+            </AlertDialogCancel>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={actionPending}
+              onClick={() => {
+                setConfirmRemoveOpen(false);
+                void onConfirmClearSecrets?.();
+              }}
+            >
+              {tx("settings.channels.confirmRemoveSecretAction", "Remove credentials")}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </form>
   );
 }

@@ -166,3 +166,66 @@ def test_completed_stream_compaction_and_record_pages_keep_shared_backfill_ancho
         users = [event for event in replay if event["event"] == "user_message"]
         assert [event["text"] for event in users] == ["A", "B", "C"]
         assert [event["projection_id"] for event in users] == expected_ids
+
+
+def test_recover_incomplete_turns_indexes_session_signatures_once(monkeypatch):
+    from nanobot.webui import transcript
+
+    session_messages = [
+        {"role": "user", "content": "unique-1"},
+        {"role": "assistant", "content": "answer-1"},
+        {"role": "user", "content": "unique-2"},
+        {"role": "assistant", "content": "answer-2"},
+        {"role": "user", "content": "ambiguous-empty-second"},
+        {"role": "assistant", "content": "should-not-recover"},
+        {"role": "user", "content": "ambiguous-empty-second"},
+        {"role": "user", "content": "no-answer-yet"},
+    ]
+    session_turns = transcript._session_backfill_turns("websocket:rec", session_messages)
+    assert len(session_turns) == 5
+
+    signature_calls = 0
+    original_sig = transcript._user_recovery_signature
+
+    def counted_sig(event):
+        nonlocal signature_calls
+        signature_calls += 1
+        return original_sig(event)
+
+    monkeypatch.setattr(transcript, "_user_recovery_signature", counted_sig)
+
+    # Incomplete turns without a single user event do not hash canonical session turns at all.
+    no_single_user = [
+        {"event": "delta", "text": "orphan"},
+        {"event": "turn_end", "turn_id": "t0", "transcript_incomplete": True},
+    ]
+    assert transcript._recover_incomplete_turns(no_single_user, session_turns) == no_single_user
+    assert signature_calls == 0
+
+    lines = [
+        {"event": "user", "text": "unique-1", "turn_id": "t1"},
+        {"event": "delta", "text": "partial-1", "turn_id": "t1"},
+        {"event": "turn_end", "turn_id": "t1", "transcript_incomplete": True},
+        {"event": "user", "text": "ambiguous-empty-second", "turn_id": "t2"},
+        {"event": "turn_end", "turn_id": "t2", "transcript_incomplete": True},
+        {"event": "user", "text": "no-answer-yet", "turn_id": "t3"},
+        {"event": "turn_end", "turn_id": "t3", "transcript_incomplete": True},
+        {"event": "user", "text": "unique-2", "turn_id": "t4"},
+        {"event": "delta", "text": "partial-2", "turn_id": "t4"},
+        {"event": "turn_end", "turn_id": "t4", "transcript_incomplete": True},
+    ]
+    recovered = transcript._recover_incomplete_turns(lines, session_turns)
+    # 5 canonical session turns indexed once + 4 single-user incomplete turns queried once each.
+    assert signature_calls == len(session_turns) + 4
+    answers = [
+        (row.get("turn_id"), row.get("text"))
+        for row in recovered
+        if row.get("event") == "message" and not row.get("kind")
+    ]
+    assert answers == [("t1", "answer-1"), ("t4", "answer-2")]
+    incomplete_ids = [
+        row.get("turn_id")
+        for row in recovered
+        if row.get("event") == "turn_end" and row.get("transcript_incomplete") is True
+    ]
+    assert incomplete_ids == ["t2", "t3"]

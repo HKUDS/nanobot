@@ -89,12 +89,11 @@ export class MermaidBlock extends BoxRenderable {
     return this.renderedLayout
   }
 
-  private keepLayout(layout: DiagramLayout, width: number): DiagramLayout {
-    if (this.renderedLayout === layout) return layout
+  private keepLayout(layout: DiagramLayout, width: number): void {
+    if (this.renderedLayout === layout) return
     this.layoutLease?.release()
     this.layoutLease = null
     this.layoutLease = this.owner.layouts.store(diagramLayoutKey({ source: this.source, width, colors: this.owner.colors() }), layout)
-    return this.layoutLease.layout
   }
 
   suspend(): void { this.releaseImage() }
