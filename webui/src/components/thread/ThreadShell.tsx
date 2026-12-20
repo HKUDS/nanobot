@@ -840,6 +840,7 @@ function ThreadShellContent({
             aria-hidden={!composerActive}
             data-testid={composerActive ? "active-pane-composer" : undefined}
             data-active-composer={composerActive || undefined}
+            data-opening-chat={opening || undefined}
           >
             {waitingForSession ? null : composer(renderContextUsage)}
           </div>,

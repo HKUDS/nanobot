@@ -1,4 +1,45 @@
 import { expect, test, type Page } from "@playwright/test";
+import { installArchiveCatalog } from "./archive-rows-fixture";
+
+test("moves the hero composer to the conversation when Enter follows typing immediately", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await installArchiveCatalog(page);
+  let assignChat: (() => void) | undefined;
+  const sentTo: string[] = [];
+  await page.routeWebSocket("**/archive-events*", socket => socket.onMessage(raw => {
+    const frame = JSON.parse(String(raw)) as { type: string; request_id: string; chat_id: string };
+    if (frame.type === "new_chat") {
+      assignChat = () => socket.send(JSON.stringify({ event: "attached", chat_id: "new-topic", request_id: frame.request_id }));
+    }
+    if (frame.type === "message") sentTo.push(frame.chat_id);
+  }));
+  await page.goto("/#/overview");
+  await expect(page.getByTestId("mission-control-glass-panel")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const pause = await page.addStyleTag({ content: `
+    :root::view-transition-group(session-composer) { animation-play-state: paused; animation-delay: -50ms; }
+  ` });
+  const composer = page.locator("[data-active-composer] .thread-composer-surface");
+  const start = (await composer.boundingBox())!.y;
+  const position = () => page.evaluate(() => {
+    const style = getComputedStyle(document.documentElement, "::view-transition-group(session-composer)");
+    return style.transform === "none" ? null : new DOMMatrix(style.transform).m42;
+  });
+  await composer.locator("textarea").fill("How does this work?");
+  await page.keyboard.press("Enter");
+  await expect.poll(position).toBeGreaterThan(start);
+  await expect(page.getByTestId("thread-message-region")).toContainText("How does this work?");
+  await expect.poll(() => assignChat).toBeDefined();
+  assignChat!();
+  await expect.poll(() => sentTo).toEqual(["new-topic"]);
+  await expect(page).toHaveURL(/new-topic$/);
+  const mid = await position();
+  expect(mid).toBeGreaterThan(start);
+  expect(mid).toBeLessThan((await composer.boundingBox())!.y);
+  await pause.evaluate(style => { style.textContent = ""; });
+  await expect.poll(position).toBeNull();
+  expect(sentTo).toEqual(["new-topic"]);
+});
 
 async function installPreview(page: Page) {
   await page.addInitScript(() => { localStorage.setItem("nanobot.locale", "en"); });
