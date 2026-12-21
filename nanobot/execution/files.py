@@ -146,6 +146,12 @@ class WritableFile:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         _write_regular_file(self.path, content.encode("utf-8"))
 
+    def unlink(self) -> None:
+        info = self.path.lstat()
+        if not stat.S_ISREG(info.st_mode):
+            raise NotRegularFileError(f"Not a regular file: {self.path}")
+        self.path.unlink()
+
     def snapshot(self, max_bytes: int) -> FileSnapshot:
         try:
             if not self.path.is_file():
@@ -171,20 +177,31 @@ def _write_regular_file(path: Path, data: bytes) -> None:
         stream.write(data)
 
 
-def commit_file_edits(writes: dict[WritableFile, str]) -> None:
-    backups = {target: target.read_bytes() if target.exists() else None for target in writes}
+def commit_file_edits(
+    writes: dict[WritableFile, str],
+    deletes: Iterable[WritableFile] = (),
+) -> None:
+    delete_targets = list(dict.fromkeys(target for target in deletes if target not in writes))
+    backups = {
+        target: target.read_bytes() if target.exists() else None
+        for target in (*delete_targets, *writes)
+    }
     attempted: list[WritableFile] = []
     try:
+        for target in delete_targets:
+            attempted.append(target)
+            target.unlink()
         for target, content in writes.items():
             attempted.append(target)
             target.write(content, create_parents=True)
     except Exception:
-        for target in attempted:
+        for target in reversed(attempted):
             data = backups[target]
             with suppress(OSError):
                 if data is None:
                     target.path.unlink(missing_ok=True)
                 else:
+                    target.path.parent.mkdir(parents=True, exist_ok=True)
                     _write_regular_file(target.path, data)
         raise
 
@@ -515,14 +532,14 @@ class WorkspaceFiles:
         )
         return _require_visible(target, _FILE_EXCLUSIONS.get())
 
-    def edit_target(self, path: str) -> WritableFile:
+    def _writable_target(self, path: str, *, allow_file_grants: bool) -> WritableFile:
         workspace, root = self._roots()
         target = resolve_allowed_path(
             path,
             workspace=workspace,
             allowed_root=root,
             extra_allowed_roots=self._write_dirs if root is not None else (),
-            extra_allowed_files=self._write_files,
+            extra_allowed_files=self._write_files if allow_file_grants else (),
         )
         _require_visible(target, _FILE_EXCLUSIONS.get())
         if _is_excluded(target, _FILE_WRITE_EXCLUSIONS.get()):
@@ -543,6 +560,12 @@ class WorkspaceFiles:
             if not stat.S_ISREG(mode):
                 raise NotRegularFileError(f"Not a regular file: {path}")
         return WritableFile(target)
+
+    def edit_target(self, path: str) -> WritableFile:
+        return self._writable_target(path, allow_file_grants=True)
+
+    def delete_target(self, path: str) -> WritableFile:
+        return self._writable_target(path, allow_file_grants=False)
 
     def read_file(self, path: str) -> ReadableFile:
         _reject_device(path)

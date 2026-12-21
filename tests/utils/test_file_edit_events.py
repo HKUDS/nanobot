@@ -412,3 +412,44 @@ def test_tracker_preparation_for_patch_paths_dry_run_untracked_and_denied_target
         workspace=workspace,
         params={"path": "../outside.txt", "content": "new"},
     ) == []
+
+
+@pytest.mark.asyncio
+async def test_apply_patch_create_delete_and_move_emit_structured_file_edit_events(tmp_path: Path) -> None:
+    src = tmp_path / "old.py"
+    src.write_text("alpha = 1\nbeta = 2\n", encoding="utf-8")
+    obsolete = tmp_path / "obsolete.py"
+    obsolete.write_text("unused = True\n", encoding="utf-8")
+    tool = _patch_tool(tmp_path)
+    params = {
+        "edits": [
+            {"path": "old.py", "action": "move", "to_path": "new.py"},
+            {"path": "obsolete.py", "action": "delete"},
+            {"path": "fresh.py", "action": "create", "new_text": "fresh = 1"},
+        ],
+    }
+    trackers = prepare_file_edit_trackers(
+        call_id="call-lifecycle",
+        tool_name="apply_patch",
+        tool=tool,
+        workspace=tmp_path,
+        params=params,
+    )
+    assert [tracker.display_path for tracker in trackers] == ["old.py", "new.py", "obsolete.py", "fresh.py"]
+    result = await tool.execute(**params)
+    assert isinstance(result, FileEditResult)
+    events = {
+        event["path"]: event
+        for event in (
+            build_file_edit_end_event(tracker, diff=result.file_diffs.get(tracker.path))
+            for tracker in trackers
+        )
+    }
+    assert events["old.py"]["operation"] == "delete"
+    assert (events["old.py"]["added"], events["old.py"]["deleted"]) == (0, 2)
+    assert events["new.py"]["operation"] == "create"
+    assert (events["new.py"]["added"], events["new.py"]["deleted"]) == (2, 0)
+    assert events["obsolete.py"]["operation"] == "delete"
+    assert (events["obsolete.py"]["added"], events["obsolete.py"]["deleted"]) == (0, 1)
+    assert events["fresh.py"]["operation"] == "create"
+    assert (events["fresh.py"]["added"], events["fresh.py"]["deleted"]) == (1, 0)
