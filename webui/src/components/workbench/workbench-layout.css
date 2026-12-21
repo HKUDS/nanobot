@@ -62,11 +62,6 @@
     display: none;
   }
   @container thread-preview-layout (min-width: 780px) {
-    .thread-preview-layout > .file-preview-pane[data-closing] {
-      position: absolute;
-      width: var(--file-preview-width);
-      z-index: 30;
-    }
     .file-preview-pane {
       position: relative;
       z-index: auto;
@@ -75,6 +70,8 @@
       flex-shrink: 0;
     }
     .file-preview-content {
+      left: 0.5rem;
+      right: auto;
       width: calc(var(--file-preview-width) - 1rem);
       bottom: var(--sidebar-bottom-inset, calc(1.125rem + env(safe-area-inset-bottom)));
       padding-bottom: 0;

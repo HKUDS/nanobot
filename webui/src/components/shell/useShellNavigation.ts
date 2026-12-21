@@ -55,6 +55,20 @@ export function useShellLocation({
     if (renderWorkspace) setChatVisited(true);
   }, [renderWorkspace]);
   useEffect(() => {
+    if (!localActive || !chatVisited || settingsViewLoaded) return;
+    const warmSettings = () => {
+      void SettingsView.preload().catch(() => {});
+    };
+    if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(warmSettings, { timeout: 2500 });
+      return () => window.cancelIdleCallback(id);
+    }
+    if (typeof window !== "undefined") {
+      const timer = globalThis.setTimeout(warmSettings, 1500);
+      return () => globalThis.clearTimeout(timer);
+    }
+  }, [chatVisited, localActive]);
+  useEffect(() => {
     if (new URLSearchParams(window.location.hash.split("?")[1]).has("chat")) {
       writeShellRoute(initialRoute, true);
     }
@@ -161,12 +175,11 @@ export function useShellNavigation({
       !== workbenchTabForPane(workbenchState, next.activeKey).tabKey;
   }, [mobileWorkbench, workbenchState]);
   const shellTransitionFor = useCallback((current: ShellRoute, next: ShellRoute): ShellTransitionKind | null => {
-    if (changesVisibleSession(current, next)) return "session";
+    if (changesVisibleSession(current, next)) {
+      return isUnifiedHeroRoute(current) || isUnifiedHeroRoute(next) ? "session-hero" : "session";
+    }
     if (isUnifiedHeroRoute(current) && isUnifiedHeroRoute(next)) return null;
     if (current.view === next.view) return null;
-    if (!settingsViewLoaded && (next.view === "settings" || next.view === "apps" || next.view === "automations")) {
-      return null;
-    }
     if (next.view === "settings") return "enter-settings";
     if (current.view === "settings") return "exit-settings";
     return "switch-view";

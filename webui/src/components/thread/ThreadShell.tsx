@@ -645,10 +645,23 @@ function ThreadShellContent({
   const waitingForHistory = initialHistoryLoading && viewportMessages.length === 0;
   const [coldStart, setColdStart] = useState(waitingForHistory);
   if (coldStart && !waitingForHistory) setColdStart(false);
-  useEffect(() => {
-    if (coldStart) void LazyThreadConversationViewport.preload().catch(() => {});
-  }, [coldStart]);
   const useWelcomeViewport = coldStart || (!session && !openingHistoryKey && showHeroComposer);
+  useEffect(() => {
+    if (!useWelcomeViewport) return;
+    if (coldStart) {
+      void LazyThreadConversationViewport.preload().catch(() => {});
+      return;
+    }
+    const warm = () => {
+      void LazyThreadConversationViewport.preload().catch(() => {});
+    };
+    if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(warm, { timeout: 800 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = globalThis.setTimeout(warm, 120);
+    return () => globalThis.clearTimeout(timer);
+  }, [coldStart, useWelcomeViewport]);
 
   const toastViewport = (
     <ThreadToastViewport>
@@ -843,6 +856,7 @@ function ThreadShellContent({
             data-testid={composerActive ? "active-pane-composer" : undefined}
             data-active-composer={composerActive || undefined}
             data-opening-chat={opening || undefined}
+            className={opening ? "mx-auto w-full max-w-[var(--composer-content-width,49.5rem)]" : undefined}
           >
             {waitingForSession ? null : composer(renderContextUsage)}
           </div>,

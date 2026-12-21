@@ -666,3 +666,78 @@ test("goal notch follows workbench pane, collapses smoothly across widths, and r
     }
   }
 });
+
+test("keeps the hero composer centered and fades the overview panel out during hero-to-conversation transitions", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await installArchiveCatalog(page);
+  await page.route("**/api/sessions/*/webui-thread?*", route => route.fulfill({ json: {
+    schemaVersion: 3,
+    projection: "events",
+    page: { user_message_offset: 0, has_more_before: false, has_more_after: false, history_generation: "g" },
+    events: [
+      { event: "user_message", chat_id: "sample-0", projection_id: "p1", turn_id: "t1", starts_turn: true, text: "Review the outline" },
+      { event: "message", chat_id: "sample-0", projection_id: "a1", turn_id: "t1", text: "Outline looks solid." },
+    ],
+  } }));
+  await page.goto("/#/overview");
+  await expect(page.getByTestId("mission-control-glass-panel")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+
+  const composer = page.locator("[data-active-composer] .thread-composer-surface");
+  const startBox = (await composer.boundingBox())!;
+  const startCenterX = startBox.x + startBox.width / 2;
+
+  const pause = await page.addStyleTag({ content: `
+    :root::view-transition-group(session-composer),
+    :root[data-session-transition][data-session-hero]::view-transition-old(session-overview-panel) {
+      animation-play-state: paused !important;
+      animation-delay: -60ms !important;
+    }
+  ` });
+
+  await page.getByRole("button", { name: "Review the outline", exact: true }).click();
+
+  const snapshot = await expect.poll(() => page.evaluate(() => {
+    const hero = document.documentElement.hasAttribute("data-session-hero");
+    const composerGroup = getComputedStyle(document.documentElement, "::view-transition-group(session-composer)");
+    const overviewOld = getComputedStyle(document.documentElement, "::view-transition-old(session-overview-panel)");
+    if (composerGroup.transform === "none") return null;
+    const matrix = new DOMMatrix(composerGroup.transform);
+    const width = Number.parseFloat(composerGroup.width);
+    return {
+      hero,
+      centerX: matrix.m41 + width / 2,
+      y: matrix.m42,
+      overviewAnimation: overviewOld.animationName,
+      overviewOpacity: Number.parseFloat(overviewOld.opacity),
+    };
+  })).not.toBeNull().then(() => page.evaluate(() => {
+    const hero = document.documentElement.hasAttribute("data-session-hero");
+    const composerGroup = getComputedStyle(document.documentElement, "::view-transition-group(session-composer)");
+    const overviewOld = getComputedStyle(document.documentElement, "::view-transition-old(session-overview-panel)");
+    const matrix = new DOMMatrix(composerGroup.transform);
+    const width = Number.parseFloat(composerGroup.width);
+    return {
+      hero,
+      centerX: matrix.m41 + width / 2,
+      y: matrix.m42,
+      overviewAnimation: overviewOld.animationName,
+      overviewOpacity: Number.parseFloat(overviewOld.opacity),
+    };
+  }));
+
+  expect(snapshot.hero).toBe(true);
+  expect(Math.abs(snapshot.centerX - startCenterX)).toBeLessThan(3);
+  expect(snapshot.y).toBeGreaterThan(startBox.y);
+  expect(snapshot.overviewAnimation).toBe("session-overview-out");
+  expect(snapshot.overviewOpacity).toBeGreaterThan(0);
+  expect(snapshot.overviewOpacity).toBeLessThan(1);
+
+  await pause.evaluate(style => { style.textContent = ""; });
+  await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-session-transition"))).toBe(false);
+
+  // Return to Hero Overview and verify transition runs and cleans up.
+  await page.getByTestId("topbar-overview-button").click();
+  await expect(page.getByTestId("mission-control-glass-panel")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-session-transition"))).toBe(false);
+});

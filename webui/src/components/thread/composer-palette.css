@@ -26,6 +26,10 @@
   animation: composer-palette-enter 130ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+.composer-palette-surface[data-motion-driven="true"] {
+  animation: none;
+}
+
 .composer-palette-surface[data-placement="below"] {
   --palette-enter-y: -4px;
   transform-origin: top center;

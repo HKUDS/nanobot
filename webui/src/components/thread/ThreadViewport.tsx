@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import { ArrowDown } from "@/icons";
-import { m } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 
@@ -899,6 +899,12 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     const surface = hasMessages ? messageRegionRef.current : emptyStateRef.current;
     const reduceMotion = typeof window.matchMedia === "function"
       && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const inViewTransition = typeof document !== "undefined"
+      && document.documentElement.hasAttribute("data-session-transition");
+    if (inViewTransition) {
+      conversationHandoffPendingRef.current = false;
+      return;
+    }
     if (!surface || reduceMotion || typeof surface.animate !== "function") return;
     conversationHandoffAnimationRef.current = surface.animate(
       [{ opacity: 1 }, { opacity: SESSION_HANDOFF_OPACITY }],
@@ -1060,6 +1066,12 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     const surface = hasMessages ? messageRegionRef.current : emptyStateRef.current;
     const reduceMotion = typeof window.matchMedia === "function"
       && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const inViewTransition = typeof document !== "undefined"
+      && document.documentElement.hasAttribute("data-session-transition");
+    if (inViewTransition) {
+      conversationHandoffPendingRef.current = false;
+      return;
+    }
     if (!surface || reduceMotion || typeof surface.animate !== "function") return;
 
     const animation = surface.animate(
@@ -1667,31 +1679,32 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         />
       ) : null}
 
-      {showScrollButton ? (
-        <ScrollToBottomGlassButton
-          bottom={scrollButtonBottom}
-          label={detachedAtTail ? t("thread.returnToLive") : t("thread.scrollToBottom")}
-          showLabel={detachedAtTail}
-          onClick={() => {
-            if (historyWindow) {
-              reattachToLatest();
-            } else {
-              navigation?.latest();
-              scrollToBottom(true, { force: true });
-            }
-          }}
-        />
-      ) : null}
+      <ScrollToBottomGlassButton
+        open={Boolean(showScrollButton)}
+        bottom={scrollButtonBottom}
+        label={detachedAtTail ? t("thread.returnToLive") : t("thread.scrollToBottom")}
+        showLabel={detachedAtTail}
+        onClick={() => {
+          if (historyWindow) {
+            reattachToLatest();
+          } else {
+            navigation?.latest();
+            scrollToBottom(true, { force: true });
+          }
+        }}
+      />
     </div>
   );
 });
 
 function ScrollToBottomGlassButton({
+  open,
   bottom,
   label,
   showLabel = false,
   onClick,
 }: {
+  open: boolean;
   bottom: number;
   label: string;
   showLabel?: boolean;
@@ -1718,21 +1731,35 @@ function ScrollToBottomGlassButton({
       {showLabel ? <span>{label}</span> : null}
     </Button>
   );
+  if (!motionAllowed) {
+    if (!open) return null;
+    return (
+      <div
+        className="absolute left-1/2 z-20 mb-[var(--pane-composer-overlap,0px)] -translate-x-1/2"
+        style={{ bottom }}
+      >
+        {button}
+      </div>
+    );
+  }
   return (
-    <div
-      className="absolute left-1/2 z-20 mb-[var(--pane-composer-overlap,0px)] -translate-x-1/2"
-      style={{ bottom }}
-    >
-      {motionAllowed ? (
-        <m.div
-          initial={{ scale: 0.85, y: 8, opacity: 0 }}
-          animate={{ scale: 1, y: 0, opacity: 1 }}
-          exit={{ scale: 0.85, y: 8, opacity: 0 }}
-          transition={MOTION_SPRINGS.snappy}
+    <AnimatePresence initial={false}>
+      {open ? (
+        <div
+          key="scroll-to-bottom-host"
+          className="absolute left-1/2 z-20 mb-[var(--pane-composer-overlap,0px)] -translate-x-1/2"
+          style={{ bottom }}
         >
-          {button}
-        </m.div>
-      ) : button}
-    </div>
+          <m.div
+            initial={{ scale: 0.85, y: 8, opacity: 0 }}
+            animate={{ scale: 1, y: 0, opacity: 1 }}
+            exit={{ scale: 0.85, y: 8, opacity: 0, pointerEvents: "none" }}
+            transition={MOTION_SPRINGS.snappy}
+          >
+            {button}
+          </m.div>
+        </div>
+      ) : null}
+    </AnimatePresence>
   );
 }

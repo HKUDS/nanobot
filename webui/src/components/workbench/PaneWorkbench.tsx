@@ -163,11 +163,17 @@ function animatePane(element: HTMLElement, before: DOMRect | undefined, after: D
   const y = before.top - after.top;
   const sx = before.width / after.width;
   const sy = before.height / after.height;
-  if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5 && Math.abs(sx - 1) < 0.002 && Math.abs(sy - 1) < 0.002) return;
+  if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5 && Math.abs(sx - 1) < 0.008 && Math.abs(sy - 1) < 0.008) return;
+  if (Math.abs(x) >= 0.5 || Math.abs(y) >= 0.5) {
+    return element.animate([
+      { transform: `translate(${x}px, ${y}px) scale(1, 1)` },
+      { transform: "translate(0, 0) scale(1, 1)" },
+    ], { duration: LAYOUT_MOTION_DURATION_MS, easing: LAYOUT_MOTION_EASING });
+  }
   return element.animate([
-    { transform: `translate(${x}px, ${y}px) scale(${sx}, ${sy})` },
-    { transform: "translate(0, 0) scale(1, 1)" },
-  ], { duration: LAYOUT_MOTION_DURATION_MS, easing: LAYOUT_MOTION_EASING });
+    { opacity: 0.92, transform: "scale(0.992)" },
+    { opacity: 1, transform: "scale(1)" },
+  ], { duration: 180, easing: LAYOUT_MOTION_EASING });
 }
 
 function paneInDirection(
@@ -370,8 +376,10 @@ export function PaneWorkbench({
     const next = measurePanes();
     const reduceMotion = typeof window.matchMedia === "function"
       && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const inSessionTransition = typeof document !== "undefined"
+      && document.documentElement.hasAttribute("data-session-transition");
 
-    if (continuesLayout && !reduceMotion) {
+    if (continuesLayout && !reduceMotion && !inSessionTransition && resizingRatioIndex === null) {
       for (const [key, nextRect] of next.byKey) {
         const element = paneRefs.current.get(key);
         if (!element || typeof element.animate !== "function") continue;
@@ -387,7 +395,7 @@ export function PaneWorkbench({
       }
     }
     previousLayout.current = next;
-  }, [activePaneKey, layout, measurePanes, paneOrder]);
+  }, [activePaneKey, displayedPanes.length, layout, measurePanes, paneOrder, resizingRatioIndex]);
 
   useEffect(() => () => {
     for (const animation of animationsRef.current.values()) animation.cancel();

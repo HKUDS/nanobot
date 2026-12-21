@@ -19,7 +19,7 @@ import {
   Ungroup,
   X,
 } from "@/icons";
-import { m } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useTranslation } from "react-i18next";
 
 import { OverviewRowsSkeleton } from "@/components/StartupConversation";
@@ -46,7 +46,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { MOTION_EASE, MOTION_SPRINGS } from "@/components/ui/motion-presets";
 import { BlurMorph, RollingNumber, SegmentedHighlight, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { useToast } from "@/components/ui/toast";
 import { MAX_WORKBENCH_PANES } from "@/components/workbench/workbench-model";
@@ -1071,16 +1071,27 @@ export function MissionControlView({
         </div>
       </div>
 
-      {tab === "open" && hasSelection ? (
-        <div className="pointer-events-none fixed inset-x-0 bottom-6 z-30 flex justify-center px-4">
-          <m.div
-            data-testid="mission-control-batch-bar"
-            layout={motionAllowed}
-            initial={motionAllowed ? { opacity: 0, y: 14, scale: 0.96, filter: "blur(4px)" } : false}
-            animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
-            transition={MOTION_SPRINGS.smooth}
-            className="pointer-events-auto inline-flex max-w-full items-center gap-1 rounded-full bg-background/95 p-1.5 ps-4 text-caption shadow-[0_12px_36px_-8px_rgba(15,23,42,0.18),0_0_0_1px_rgba(15,23,42,0.06)] backdrop-blur-xl dark:bg-popover/95 dark:shadow-[0_12px_36px_-8px_rgba(0,0,0,0.6),0_0_0_1px_rgba(255,255,255,0.08)]"
-          >
+      {(() => {
+        const batchBar = tab === "open" && hasSelection ? (
+          <div key="mission-control-batch-host" className="pointer-events-none fixed inset-x-0 bottom-6 z-30 flex justify-center px-4">
+            <m.div
+              data-testid="mission-control-batch-bar"
+              layout={motionAllowed}
+              initial={motionAllowed ? { opacity: 0, y: 14, scale: 0.96, filter: "blur(4px)" } : false}
+              animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+              exit={motionAllowed
+                ? {
+                    opacity: 0,
+                    y: 12,
+                    scale: 0.96,
+                    filter: "blur(4px)",
+                    pointerEvents: "none",
+                    transition: { duration: 0.16, ease: MOTION_EASE },
+                  }
+                : undefined}
+              transition={MOTION_SPRINGS.smooth}
+              className="pointer-events-auto inline-flex max-w-full items-center gap-1 rounded-full bg-background/95 p-1.5 ps-4 text-caption shadow-[0_12px_36px_-8px_rgba(15,23,42,0.18),0_0_0_1px_rgba(15,23,42,0.06)] backdrop-blur-xl dark:bg-popover/95 dark:shadow-[0_12px_36px_-8px_rgba(0,0,0,0.6),0_0_0_1px_rgba(255,255,255,0.08)]"
+            >
             <RollingNumber
               value={t("chat.selectedCount", { count: selectedKeys.size })}
               numericValue={selectedKeys.size}
@@ -1198,7 +1209,11 @@ export function MissionControlView({
             </button>
           </m.div>
         </div>
-      ) : null}
+        ) : null;
+        return motionAllowed
+          ? <AnimatePresence initial={false}>{batchBar}</AnimatePresence>
+          : batchBar;
+      })()}
     </div>
   );
 }

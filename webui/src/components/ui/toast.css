@@ -20,6 +20,10 @@
   animation: toast-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
+[data-motion-managed="true"] > .toast-card {
+  animation: none;
+}
+
 [data-toast-viewport="thread"] {
   container: thread-toast / inline-size;
 }

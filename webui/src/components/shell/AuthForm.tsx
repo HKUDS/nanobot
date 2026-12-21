@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { HoverHint } from "@/components/ui/hover-hint";
+import { ShakeBox } from "@/components/ui/motion-primitives";
 
 const LanguageSwitcher = lazy(async () => {
   const module = await import("@/components/LanguageSwitcher");
@@ -24,6 +25,7 @@ export function AuthForm({ onSecret, sessionExpired = false }: {
   const [helpOpen, setHelpOpen] = useState(false);
   const lastHelpTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [validationError, setValidationError] = useState<"required" | "invalid" | null>(null);
+  const [errorShakeCount, setErrorShakeCount] = useState(0);
   const helpTitle = t("app.auth.helpTitle");
   const passwordLabel = t("app.auth.label");
   const requiredMessage = t("app.auth.required");
@@ -38,6 +40,7 @@ export function AuthForm({ onSecret, sessionExpired = false }: {
     if (!secret) {
       setValue("");
       setValidationError("required");
+      setErrorShakeCount((count) => count + 1);
       inputRef.current?.focus();
       return;
     }
@@ -47,6 +50,7 @@ export function AuthForm({ onSecret, sessionExpired = false }: {
       setPasswordVisible(false);
       setSubmitting(false);
       setValidationError("invalid");
+      setErrorShakeCount((count) => count + 1);
       inputRef.current?.focus();
     });
   };
@@ -110,9 +114,10 @@ export function AuthForm({ onSecret, sessionExpired = false }: {
         </Dialog>
       </div>
       <div className="flex flex-1 shrink-0 items-center justify-center px-4 pb-14 pt-6 sm:px-6 sm:pb-20">
+        <ShakeBox trigger={errorShakeCount} className="w-full max-w-[27rem]">
         <section
           aria-labelledby="webui-auth-title"
-          className="w-full max-w-[27rem] rounded-modal border border-border/70 bg-muted/55 px-6 pb-6 pt-12 sm:px-12 sm:pb-8 sm:pt-14"
+          className="w-full rounded-modal border border-border/70 bg-muted/55 px-6 pb-6 pt-12 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-200 sm:px-12 sm:pb-8 sm:pt-14"
         >
           <div className="text-center">
             <div className="mx-auto mb-7 grid h-24 w-24 place-items-center rounded-full bg-gradient-to-b from-card to-card/35 shadow-[0_16px_28px_hsl(var(--foreground)/0.10)] dark:shadow-[0_16px_28px_rgba(0,0,0,0.28)]">
@@ -202,6 +207,7 @@ export function AuthForm({ onSecret, sessionExpired = false }: {
             </Button>
           </div>
         </section>
+        </ShakeBox>
       </div>
     </main>
   );

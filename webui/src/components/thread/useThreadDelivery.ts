@@ -177,7 +177,7 @@ export function useThreadDelivery(
         setOpeningMessage(pending);
         entered = true;
         resolveEntered?.();
-      }, Boolean(pending.prompt), "session");
+      }, Boolean(pending.prompt), "session-hero");
       if (!entered) {
         let timer: number | undefined;
         await Promise.race([

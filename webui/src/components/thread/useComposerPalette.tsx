@@ -1,4 +1,7 @@
 import { useEffect, useLayoutEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
+import { AnimatePresence } from "motion/react";
+
+import { useMotionAllowed } from "@/components/ui/motion-primitives";
 
 import {
   CliAppMentionPalette,
@@ -225,10 +228,12 @@ export function useComposerPalette(
     return false;
   };
 
+  const motionAllowed = useMotionAllowed();
   const paletteBeside = showAnyPalette && slashPaletteLayout.placement === "beside";
 
-  const commandPalette = !showCliAppMenu && showSkillMenu ? (
+  const activeCommandPalette = !showCliAppMenu && showSkillMenu ? (
     <SkillPalette
+      key="skill-palette"
       listboxId={paletteId}
       skills={filteredSkills}
       query={skillQuery?.text ?? ""}
@@ -240,6 +245,7 @@ export function useComposerPalette(
     />
   ) : !showCliAppMenu && showSlashMenu ? (
     <SlashCommandPalette
+      key="slash-palette"
       listboxId={paletteId}
       commands={filteredSlashCommands}
       query={slashQuery ?? ""}
@@ -250,8 +256,9 @@ export function useComposerPalette(
       onChoose={chooseSlashCommand}
     />
   ) : null;
-  const mentionPalette = showCliAppMenu ? (
+  const activeMentionPalette = showCliAppMenu ? (
     <CliAppMentionPalette
+      key="mention-palette"
       listboxId={paletteId}
       candidates={filteredMentionCandidates}
       query={cliAppMention?.query ?? ""}
@@ -262,6 +269,13 @@ export function useComposerPalette(
       onChoose={chooseMentionCandidate}
     />
   ) : null;
+
+  const commandPalette = motionAllowed
+    ? <AnimatePresence initial={false}>{activeCommandPalette}</AnimatePresence>
+    : activeCommandPalette;
+  const mentionPalette = motionAllowed
+    ? <AnimatePresence initial={false}>{activeMentionPalette}</AnimatePresence>
+    : activeMentionPalette;
 
   return {
     commandPalette, mentionPalette, onPaletteKeyDown, paletteBeside, slashPaletteLayout,

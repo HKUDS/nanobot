@@ -46,8 +46,10 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { AnimatePresence, m } from "motion/react";
 import { HoverHint } from "@/components/ui/hover-hint";
-import { RollingNumber, SegmentedHighlight } from "@/components/ui/motion-primitives";
+import { MOTION_EASE } from "@/components/ui/motion-presets";
+import { BlurMorph, RollingNumber, SegmentedHighlight, useMotionAllowed } from "@/components/ui/motion-primitives";
 import {
   type EnrichedSession,
   isChannelWorkspace,
@@ -198,6 +200,7 @@ export function WorkspaceTopBar({
   onGoalHostChange,
 }: WorkspaceTopBarProps) {
   const { t } = useTranslation();
+  const motionAllowed = useMotionAllowed();
   const hostPicker = useContext(HostNavigationContext);
   const apple = isApplePlatform();
   const [rootMenuOpen, setRootMenuOpen] = useState(false);
@@ -675,9 +678,14 @@ export function WorkspaceTopBar({
               className="host-no-drag inline-flex min-w-0 items-baseline gap-1.5 py-1 font-medium text-foreground/85 transition-colors hover:text-foreground"
             >
               <MutedHandleBadge handle={activeSession?.session.handle} />
-              <span className="truncate">
-                {activeSession ? activeSession.title : activeTemporaryTitle}
-              </span>
+              <BlurMorph
+                contentKey={activeSession?.session.key ?? activeTemporaryKey ?? "temp"}
+                className="min-w-0 truncate"
+              >
+                <span className="truncate">
+                  {activeSession ? activeSession.title : activeTemporaryTitle}
+                </span>
+              </BlurMorph>
             </button>}
             {isCompactSplitChat ? (
               <DropdownMenu open={compactPaneMenuOpen} onOpenChange={setCompactPaneMenuOpen} modal={false}>
@@ -800,9 +808,14 @@ export function WorkspaceTopBar({
               </DropdownMenuTrigger>
               {surfacesMenuContent}
             </DropdownMenu>
-            <span className="truncate ps-0.5 font-medium text-foreground/90">
-              {surfaces.find(item => item.id === currentSurfaceKey)?.label}
-            </span>
+            <BlurMorph
+              contentKey={currentSurfaceKey}
+              className="min-w-0 truncate ps-0.5 font-medium text-foreground/90"
+            >
+              <span className="truncate">
+                {surfaces.find(item => item.id === currentSurfaceKey)?.label}
+              </span>
+            </BlurMorph>
           </nav>
         ) : null}
 
@@ -830,7 +843,12 @@ export function WorkspaceTopBar({
                 ) : !showHoverSessionDetail ? (
                   <div className="flex min-w-0 flex-1 items-center gap-2 pl-0.5">
                     <MutedHandleBadge handle={activeSession.session.handle} />
-                    <span className="truncate font-medium text-foreground/90">{activeSession.title}</span>
+                    <BlurMorph
+                      contentKey={activeSession.session.key}
+                      className="min-w-0 truncate font-medium text-foreground/90"
+                    >
+                      <span className="truncate">{activeSession.title}</span>
+                    </BlurMorph>
                   </div>
                 ) : null}
                 {isSplitChat && switcher}
@@ -850,7 +868,28 @@ export function WorkspaceTopBar({
         ) : null}
         </div>
 
-        {showBackToChat && onBackToChat ? (
+        {motionAllowed ? (
+          <AnimatePresence initial={false}>
+            {showBackToChat && onBackToChat ? (
+              <m.button
+                key="topbar-back-to-chat"
+                ref={backCapsuleRef}
+                type="button"
+                data-testid="topbar-back-to-chat"
+                onClick={onBackToChat}
+                aria-label={t("settings.backToChat")}
+                initial={{ opacity: 0, scale: 0.92, x: -4 }}
+                animate={{ opacity: 1, scale: 1, x: 0 }}
+                exit={{ opacity: 0, scale: 0.92, x: -4 }}
+                transition={{ duration: 0.16, ease: MOTION_EASE }}
+                className="group liquid-glass-capsule host-no-drag pointer-events-auto inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-[13px] font-medium leading-[1.25] text-foreground/85 transition-[color,transform] duration-150 hover:text-foreground motion-safe:active:scale-[0.97] motion-reduce:transition-none max-sm:w-9 max-sm:px-0 sm:ps-2.5 sm:pe-3.5"
+              >
+                <ArrowLeft className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-safe:group-hover:-translate-x-0.5 motion-reduce:transition-none rtl:rotate-180 motion-safe:rtl:group-hover:translate-x-0.5" aria-hidden />
+                <span className="hidden sm:inline">{t("settings.backToChat")}</span>
+              </m.button>
+            ) : null}
+          </AnimatePresence>
+        ) : showBackToChat && onBackToChat ? (
           <button
             ref={backCapsuleRef}
             type="button"
@@ -927,7 +966,34 @@ export function WorkspaceTopBar({
             className="host-no-drag flex h-7 shrink-0 items-center gap-0.5 empty:hidden [&_button]:inline-flex [&_button]:h-7 [&_button]:w-7 [&_button]:items-center [&_button]:justify-center [&_button]:rounded-full [&_button]:p-0 [&_button]:text-muted-foreground/80 [&_button:hover]:bg-foreground/[0.06] [&_button:hover]:text-foreground dark:[&_button:hover]:bg-white/[0.09] [&_svg]:h-4 [&_svg]:w-4 max-md:[&_[data-prompt-navigator-trigger]]:hidden max-md:[&_[data-session-info-trigger]]:hidden"
           />}
 
-          {archiveActive ? (
+          {motionAllowed ? (
+            <AnimatePresence initial={false}>
+              {archiveActive ? (
+                <m.span
+                  key="topbar-done-action"
+                  initial={{ opacity: 0, scale: 0.86 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.86 }}
+                  transition={{ duration: 0.14, ease: MOTION_EASE }}
+                  className="hidden md:inline-flex"
+                >
+                  <HoverHint content={archiveLabel} side="bottom">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      data-testid="topbar-done-button"
+                      aria-label={archiveLabel}
+                      onClick={archiveActive}
+                      className="host-no-drag inline-flex h-7 w-7 rounded-full p-0 text-muted-foreground/80 transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09]"
+                    >
+                      <ArchiveActionIcon className="h-4 w-4" aria-hidden />
+                    </Button>
+                  </HoverHint>
+                </m.span>
+              ) : null}
+            </AnimatePresence>
+          ) : archiveActive ? (
             <HoverHint content={archiveLabel} side="bottom">
               <Button
                 type="button"
@@ -952,7 +1018,47 @@ export function WorkspaceTopBar({
             inChat && "media-hover:opacity-75 hover:opacity-100 focus-within:opacity-100 group-hover/topbar:opacity-100",
           )}
         >
-          {showNewChatButton && <HoverHint
+          {motionAllowed ? (
+            <AnimatePresence initial={false}>
+              {showNewChatButton ? (
+                <m.span
+                  key="topbar-new-chat-action"
+                  initial={{ opacity: 0, scale: 0.86 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.86 }}
+                  transition={{ duration: 0.14, ease: MOTION_EASE }}
+                  className={cn("inline-flex", inChat && "hidden md:inline-flex")}
+                >
+                  <HoverHint
+                    side="bottom"
+                    content={
+                      <span className="flex items-center gap-3">
+                        <span>{t("sidebar.newChat")}</span>
+                        <kbd className="font-sans text-muted-foreground">
+                          {sidebarShortcutLabel("newChat", apple)}
+                        </kbd>
+                      </span>
+                    }
+                  >
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      data-testid="topbar-new-chat-button"
+                      aria-label={t("sidebar.newChat")}
+                      aria-keyshortcuts={sidebarShortcutAria("newChat")}
+                      onPointerEnter={onOverviewIntent}
+                      onFocus={onOverviewIntent}
+                      onClick={onNewChat}
+                      className="host-no-drag h-8 w-8 rounded-full p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] md:h-7 md:w-7"
+                    >
+                      <ComposeIcon className="h-4 w-4" />
+                    </Button>
+                  </HoverHint>
+                </m.span>
+              ) : null}
+            </AnimatePresence>
+          ) : showNewChatButton && <HoverHint
             side="bottom"
             content={
               <span className="flex items-center gap-3">

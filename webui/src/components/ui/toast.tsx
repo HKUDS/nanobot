@@ -2,12 +2,12 @@ import { Check, ChevronDown, Info, Trash2, TriangleAlert, type IconComponent } f
 import { Children, createContext, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-import { m } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
-import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
-import { BlurMorph } from "@/components/ui/motion-primitives";
+import { MOTION_EASE, MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { BlurMorph, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useThreadVisibility } from "@/hooks/useThreadVisibility";
 import { markKeyboardFocus } from "@/lib/focus-modality";
@@ -486,6 +486,7 @@ function canCoalesce(notice: ToastNotice) {
 }
 
 export function ToastProvider({ children, scopeKey }: { children: ReactNode; scopeKey?: string | null }) {
+  const motionAllowed = useMotionAllowed();
   const nextId = useRef(0);
   const live = useMemo(() => new Map<number, ToastEntry>(), [scopeKey]);
   const [, publish] = useReducer((version: number) => version + 1, 0);
@@ -534,14 +535,30 @@ export function ToastProvider({ children, scopeKey }: { children: ReactNode; sco
     <m.div
       key={entry.id}
       layout="position"
+      data-motion-managed={motionAllowed ? "true" : undefined}
+      initial={motionAllowed ? { opacity: 0, y: -8, scale: 0.96, filter: "blur(3px)" } : false}
+      animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+      exit={motionAllowed
+        ? {
+            opacity: 0,
+            y: -6,
+            scale: 0.96,
+            filter: "blur(2px)",
+            pointerEvents: "none",
+            transition: { duration: 0.15, ease: MOTION_EASE },
+          }
+        : undefined}
       transition={MOTION_SPRINGS.smooth}
       className="max-w-full"
     >
       <TimedToast entry={entry} finish={finish} update={update} dismiss={dismiss} />
     </m.div>
   ));
+  const renderedCards = motionAllowed
+    ? <AnimatePresence initial={false}>{cards}</AnimatePresence>
+    : cards;
   return <ToastContext.Provider value={show}>
-    {scopeKey === undefined ? <>{children}<ToastViewport>{cards}</ToastViewport></>
-      : <LocalToastEntries.Provider value={cards}>{children}</LocalToastEntries.Provider>}
+    {scopeKey === undefined ? <>{children}<ToastViewport>{renderedCards}</ToastViewport></>
+      : <LocalToastEntries.Provider value={renderedCards}>{children}</LocalToastEntries.Provider>}
   </ToastContext.Provider>;
 }

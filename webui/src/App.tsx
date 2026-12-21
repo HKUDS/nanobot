@@ -670,7 +670,7 @@ function Shell({
     draftStore.discard(key);
     setBlankRestoreRevision((revision) => revision + 1);
     setDraftWorkspaceScope(null);
-    navigate(overviewShellRoute(null), { animate: false });
+    navigate(overviewShellRoute(null));
     const undo = () => {
       if (draftStore.get(key, true)) {
         void createChat(activeWorkspaceScope).then((chatId) => {
@@ -1179,7 +1179,7 @@ function Shell({
     const sameProject = remaining.filter(({ key }) => projectId && sessionIntelligence.byKey.get(key)?.project.id === projectId);
     const next = sibling ?? sameProject.find(({ reason }) => reason === "recovery" || reason === "updated")?.key
       ?? sameProject[0]?.key ?? remaining[0]?.key;
-    navigate(next ? { view: "chat", activeKey: next, settingsSection: "overview" } : overviewShellRoute(null), { animate: false });
+    navigate(next ? { view: "chat", activeKey: next, settingsSection: "overview" } : overviewShellRoute(null));
     const fallback = { hash: window.location.hash };
     archiveFallback.current = fallback;
     return () => {

@@ -8,6 +8,7 @@ import { PersistentToast, ToastViewport, useToast, type ToastController } from "
 import { imageInputPresetFromFocus, type SettingsExitGuard, type SettingsFocusTarget } from "@/components/settings/contracts";
 import { isAppsSection, isCapabilitySection, type AppsSectionKey, type SettingsSectionKey } from "@/components/settings/contracts";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { SlideSwap } from "@/components/ui/motion-primitives";
 import { SettingsFeature } from "@/components/settings/shared/SettingsFeature";
 import type { EditCompletion } from "@/components/settings/shared/useEditCompletion";
 import { SharedProxySetupDialog } from "@/components/settings/shared/SharedProxySetupDialog";
@@ -863,14 +864,32 @@ export function SettingsPage({
   const sectionKey = appsSection ? "apps" : activeSection;
   const initialSectionKeyRef = useRef(sectionKey);
   const animateSectionSwitch = sectionKey !== initialSectionKeyRef.current;
-  const [appsSwitchState, setAppsSwitchState] = useState<{ section: SettingsSectionKey; switched: boolean }>({
+  const [appsSwitchState, setAppsSwitchState] = useState<{
+    section: SettingsSectionKey;
+    switched: boolean;
+    direction: number;
+    usageDrill: number | null;
+  }>({
     section: activeSection,
     switched: false,
+    direction: 1,
+    usageDrill: null,
   });
   if (appsSwitchState.section !== activeSection) {
+    const appsOrder: readonly SettingsSectionKey[] = ["apps", "skills", "channels"];
+    const prevIdx = appsOrder.indexOf(appsSwitchState.section);
+    const nextIdx = appsOrder.indexOf(activeSection);
+    const switchedApps = prevIdx >= 0 && nextIdx >= 0;
+    const usageDrill = appsSwitchState.section === "overview" && activeSection === "usage"
+      ? 1
+      : appsSwitchState.section === "usage" && activeSection === "overview"
+        ? -1
+        : null;
     setAppsSwitchState({
       section: activeSection,
-      switched: isAppsSection(activeSection) && isAppsSection(appsSwitchState.section),
+      switched: switchedApps,
+      direction: switchedApps ? (nextIdx >= prevIdx ? 1 : -1) : 1,
+      usageDrill,
     });
   }
 
@@ -1139,7 +1158,22 @@ export function SettingsPage({
               ) : null}
               {catalogSearch && <CatalogSearch inputRef={catalogSearchRef} {...catalogSearch} />}
               <CatalogSectionTransitionContext.Provider value={appsSwitchState.switched}>
-                {renderSection(isCapabilitySection(activeSection) ? "capabilities" : activeSection)}
+                {appsSection && !showSidebar ? (
+                  <SlideSwap contentKey={activeSection} direction={appsSwitchState.direction}>
+                    {renderSection(isCapabilitySection(activeSection) ? "capabilities" : activeSection)}
+                  </SlideSwap>
+                ) : appsSwitchState.usageDrill !== null ? (
+                  <SlideSwap contentKey={sectionKey} direction={appsSwitchState.usageDrill}>
+                    {renderSection(isCapabilitySection(activeSection) ? "capabilities" : activeSection)}
+                  </SlideSwap>
+                ) : (
+                  <div className={cn(
+                    "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150",
+                    activeSection === "about" && "flex flex-1 flex-col",
+                  )}>
+                    {renderSection(isCapabilitySection(activeSection) ? "capabilities" : activeSection)}
+                  </div>
+                )}
               </CatalogSectionTransitionContext.Provider>
             </div>
           ) : null}

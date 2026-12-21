@@ -1051,6 +1051,9 @@ export const ThreadComposer = memo(function ThreadComposer({
   const usageInMeta = mobileWorkspaceControls || narrowUsageControls;
   const usageControl = !isRecording
     ? renderContextUsage?.({ showLabel: usageInMeta, compactLabel: mobileWorkspaceControls }) : null;
+  const lastQueuedPromptRef = useRef(queuedPrompt);
+  if (queuedPrompt) lastQueuedPromptRef.current = queuedPrompt;
+  const displayedQueuedPrompt = queuedPrompt ?? (motionAllowed ? lastQueuedPromptRef.current : null);
   const inputTextClasses = cn(
     "w-full resize-none bg-transparent text-composer [text-autospace:no-autospace]",
     mobileInlineThread
@@ -1058,7 +1061,7 @@ export const ThreadComposer = memo(function ThreadComposer({
       : compactControls
         ? "min-h-[52px] px-4 pb-2 pt-3"
         : isHero
-          ? cn("min-h-[78px] px-4 sm:px-5", relaxedHeroInput ? "pb-2 pt-[27px]" : "pb-1.5 pt-4")
+          ? cn("min-h-[78px] px-4 sm:px-5 motion-safe:transition-[padding] motion-safe:duration-150 motion-safe:ease-out", relaxedHeroInput ? "pb-2 pt-[27px]" : "pb-1.5 pt-4")
           : "min-h-[50px] px-3.5 pb-1.5 pt-3 sm:px-4",
   );
 
@@ -1118,7 +1121,26 @@ export const ThreadComposer = memo(function ThreadComposer({
           isDragging && "ring-2 ring-primary/40 motion-reduce:ring-0 motion-reduce:border-primary",
         )}
       >
-        {queuedPrompt ? (
+        {motionAllowed ? (
+          <AnimatedPresencePanel open={Boolean(queuedPrompt)}>
+            {displayedQueuedPrompt ? (
+              <QueuedPromptPreview
+                prompt={displayedQueuedPrompt}
+                autoPaused={displayedQueuedPrompt.autoPaused === true}
+                pausedLabel={t("thread.sessionInfo.next.disabled")}
+                disabled={sendDisabled || !queuedPrompt}
+                editDisabled={encodingFiles || hasErrors || !queuedPrompt}
+                label={t("thread.composer.queued.label")}
+                guideLabel={t("thread.composer.queued.guide")}
+                deleteLabel={t("thread.composer.queued.delete")}
+                editLabel={t("thread.composer.queued.edit")}
+                onGuide={() => sendQueuedPrompt(displayedQueuedPrompt)}
+                onDelete={removeQueuedPrompt}
+                onEdit={() => editQueuedPrompt(displayedQueuedPrompt)}
+              />
+            ) : null}
+          </AnimatedPresencePanel>
+        ) : queuedPrompt ? (
           <QueuedPromptPreview
             prompt={queuedPrompt}
             autoPaused={queuedPrompt.autoPaused === true}
@@ -1265,7 +1287,9 @@ export const ThreadComposer = memo(function ThreadComposer({
             {mobileOverview || !mobileWorkspaceControls ? accessControl : null}
             {!mobileWorkspaceControls ? targetPaneControl : null}
             {recording ? (
-              <VoiceRecordingMeter isHero={isHero} recording={recording} />
+              <span className="inline-flex items-center motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150">
+                <VoiceRecordingMeter isHero={isHero} recording={recording} />
+              </span>
             ) : inspectingPath && !mobileWorkspaceControls ? (
               <span
                 data-testid="composer-path-inspecting"
@@ -1291,7 +1315,7 @@ export const ThreadComposer = memo(function ThreadComposer({
                 title={t("common.cancel")}
                 onClick={voiceRecorder.cancelRecording}
                 className={cn(
-                  "thread-composer-action thread-composer-round-action touch-target shrink-0 rounded-full text-muted-foreground hover:text-foreground",
+                  "thread-composer-action thread-composer-round-action touch-target shrink-0 rounded-full text-muted-foreground hover:text-foreground motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-150",
                   isHero ? "h-8 w-8" : "h-9 w-9",
                 )}
               >

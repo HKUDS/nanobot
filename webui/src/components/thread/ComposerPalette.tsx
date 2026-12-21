@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { m } from "motion/react";
 import type { TFunction } from "i18next";
 import {
   ActivityIcon,
@@ -34,6 +35,8 @@ import {
   floatingItemFocusClassName,
   floatingSurfaceElevationClassName,
 } from "@/components/ui/floating-surface";
+import { MOTION_EASE } from "@/components/ui/motion-presets";
+import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
 import { useOverlaySurfaceRef } from "@/lib/dom-overlays";
 import { logoFallbackUrls } from "@/lib/provider-brand";
@@ -271,6 +274,7 @@ function ComposerPaletteSurface({
   preview?: ReactNode;
   children: ReactNode;
 }) {
+  const motionAllowed = useMotionAllowed();
   const showSplitPreview = Boolean(preview) && layout.placement !== "beside";
   const listMaxHeight = Math.max(0, showSplitPreview ? layout.maxHeight : layout.maxHeight - PALETTE_CHROME_PX);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -281,31 +285,24 @@ function ComposerPaletteSurface({
     if (typeof option?.scrollIntoView === "function") option.scrollIntoView({ block: "nearest" });
   }, [selectedIndex]);
 
-  return (
-    <div
-      ref={surfaceRef}
-      id={listboxId}
-      role="listbox"
-      aria-label={ariaLabel}
-      data-placement={layout.placement}
-      style={{ maxHeight: layout.maxHeight }}
-      className={cn(
-        floatingSurfaceElevationClassName,
-        "composer-palette-surface z-30 overflow-hidden rounded-floating",
-        showSplitPreview
-          ? "grid grid-cols-1 p-0 sm:grid-cols-[minmax(0,16.5rem)_minmax(0,1fr)] md:grid-cols-[minmax(0,18.5rem)_minmax(0,1fr)]"
-          : "p-1.5",
-        layout.placement === "beside"
-          ? "relative col-start-2 row-start-1 w-full"
-          : cn(
-              "absolute inset-x-0 mx-auto",
-              layout.placement === "above" ? "bottom-full mb-2" : "top-full mt-2",
-              isHero
-                ? "w-full max-w-[var(--composer-content-width,58rem)]"
-                : "w-[calc(100%-0.5rem)] max-w-[var(--composer-content-width,49.5rem)] sm:w-full",
-            ),
-      )}
-    >
+  const surfaceClassName = cn(
+    floatingSurfaceElevationClassName,
+    "composer-palette-surface z-30 overflow-hidden rounded-floating",
+    showSplitPreview
+      ? "grid grid-cols-1 p-0 sm:grid-cols-[minmax(0,16.5rem)_minmax(0,1fr)] md:grid-cols-[minmax(0,18.5rem)_minmax(0,1fr)]"
+      : "p-1.5",
+    layout.placement === "beside"
+      ? "relative col-start-2 row-start-1 w-full"
+      : cn(
+          "absolute inset-x-0 mx-auto",
+          layout.placement === "above" ? "bottom-full mb-2" : "top-full mt-2",
+          isHero
+            ? "w-full max-w-[var(--composer-content-width,58rem)]"
+            : "w-[calc(100%-0.5rem)] max-w-[var(--composer-content-width,49.5rem)] sm:w-full",
+        ),
+  );
+  const body = (
+    <>
       <div
         ref={listRef}
         className={cn(
@@ -327,6 +324,50 @@ function ComposerPaletteSurface({
           {preview}
         </div>
       ) : null}
+    </>
+  );
+
+  if (motionAllowed) {
+    const enterY = layout.placement === "above" ? 5 : layout.placement === "below" ? -5 : 0;
+    const enterX = layout.placement === "beside" ? -5 : 0;
+    return (
+      <m.div
+        ref={surfaceRef}
+        id={listboxId}
+        role="listbox"
+        aria-label={ariaLabel}
+        data-placement={layout.placement}
+        data-motion-driven="true"
+        style={{ maxHeight: layout.maxHeight }}
+        initial={{ opacity: 0, x: enterX, y: enterY, scale: 0.985 }}
+        animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+        exit={{
+          opacity: 0,
+          x: enterX,
+          y: enterY,
+          scale: 0.985,
+          pointerEvents: "none",
+          transition: { duration: 0.12, ease: MOTION_EASE },
+        }}
+        transition={{ duration: 0.14, ease: MOTION_EASE }}
+        className={surfaceClassName}
+      >
+        {body}
+      </m.div>
+    );
+  }
+
+  return (
+    <div
+      ref={surfaceRef}
+      id={listboxId}
+      role="listbox"
+      aria-label={ariaLabel}
+      data-placement={layout.placement}
+      style={{ maxHeight: layout.maxHeight }}
+      className={surfaceClassName}
+    >
+      {body}
     </div>
   );
 }

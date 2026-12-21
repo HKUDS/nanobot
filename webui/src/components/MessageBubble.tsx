@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { m } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import {
   ChevronDown,
   ChevronRight,
@@ -24,7 +24,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { DisclosureContent } from "@/components/ui/disclosure";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { MOTION_EASE, MOTION_SPRINGS } from "@/components/ui/motion-presets";
 import { BlurMorph, MorphCopyIcon, ShakeBox, useMotionAllowed } from "@/components/ui/motion-primitives";
 
 import { AttachmentTile } from "@/components/AttachmentTile";
@@ -412,7 +412,24 @@ export function MessageBubble({
     const userMedia = message.images?.length
       ? <ImageGallery images={media} align="right" size="compact" edgeState={mediaEdgeState} onSealEnd={mediaSealEnd} />
       : media.length ? <MessageMedia media={media} align="right" pending={isSending} edgeState={mediaEdgeState} onSealEnd={mediaSealEnd} /> : null;
-    const sendingIndicator = isSending ? (
+    const sendingIndicator = motionAllowed ? (
+      <AnimatePresence initial={false}>
+        {isSending ? (
+          <m.span
+            key="sending-indicator"
+            aria-hidden="true"
+            data-sending-indicator
+            initial={{ opacity: 0, scale: 0.85 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.85 }}
+            transition={{ duration: 0.14, ease: MOTION_EASE }}
+            className="user-message-sending-indicator pointer-events-none absolute right-full top-1/2 mr-2 -translate-y-1/2 text-muted-foreground/65"
+          >
+            <LoadingRing className="size-3.5" strokeWidth="2.4" />
+          </m.span>
+        ) : null}
+      </AnimatePresence>
+    ) : isSending ? (
       <span
         aria-hidden="true"
         data-sending-indicator

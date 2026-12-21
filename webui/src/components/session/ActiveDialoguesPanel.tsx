@@ -1003,7 +1003,10 @@ function PanelList({ controls, mobileGroupId, onSelectMobileGroup, alignedToGrip
     }
     : undefined;
 
-  return <>
+  const mobileDrillKey = mobile && controls.groupBy !== "none"
+    ? (activeMobileGroup ? `group:${activeMobileGroup.id}` : `root:${controls.groupBy}`)
+    : null;
+  const listMarkup = (
     <ul aria-label={activeMobileGroup?.label} className={cn(
       fadingPanelListClassName, "max-h-[min(23rem,55dvh)]",
       toolbarMenuOpen && "pointer-events-none",
@@ -1040,6 +1043,14 @@ function PanelList({ controls, mobileGroupId, onSelectMobileGroup, alignedToGrip
       )}
       <li ref={listEnd} aria-hidden="true" className="!mt-0 h-px" />
     </ul>
+  );
+
+  return <>
+    {mobileDrillKey ? (
+      <SlideSwap contentKey={mobileDrillKey} direction={activeMobileGroup ? 1 : -1}>
+        {listMarkup}
+      </SlideSwap>
+    ) : listMarkup}
     {!controls.allItems.length && <p className={floatingPanelEmptyClassName}>{t("chat.activePanel.empty")}</p>}
     {isFilteredEmpty && (
       <div className={cn("flex flex-col items-start gap-1.5 px-2.5 py-3", toolbarMenuOpen && "pointer-events-none")}>
