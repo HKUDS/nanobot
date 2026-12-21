@@ -108,6 +108,7 @@ async function settle(dialog: Locator) {
 
 async function levelPoint(level: Locator) {
   await expect(level).toContainClass("thinking-level");
+  await level.scrollIntoViewIfNeeded();
   const { x, y, width } = (await level.boundingBox())!;
   return { x: x + width / 2, y: y + 16 };
 }
@@ -313,6 +314,7 @@ test("touch cancel restores the current mode, while a drag or tap commits on rel
   await touch("touchCancel");
   await expect(picker.title).toHaveText("Balanced");
   await expect(mode("Balanced")).toHaveAttribute("aria-checked", "true");
+  await picker.expectCurrent("Balanced");
   await drag();
   await touch("touchEnd");
   await picker.expectList("Deep");
