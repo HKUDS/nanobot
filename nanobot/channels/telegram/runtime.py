@@ -1414,30 +1414,30 @@ class TelegramChannel(BaseChannel):
             return
         meta = metadata or {}
         int_chat_id = int(chat_id)
+        thread_id = meta.get("message_thread_id")
+        if thread_id is None and meta.get("message_id"):
+            with suppress(ValueError, TypeError):
+                thread_id = self._message_threads.get((chat_id, int(meta["message_id"])))
         if delta.strip() or (stream_end and not resuming and not merge_next):
-            thread_id = meta.get("message_thread_id")
-            if thread_id is None and meta.get("message_id"):
-                with suppress(ValueError, TypeError):
-                    thread_id = self._message_threads.get((chat_id, int(meta["message_id"])))
             await self._flush_tool_hints((int_chat_id, thread_id))
 
         if stream_end and merge_next:
             if not delta:
                 return
             stream_end = False
+
+        stream_key = f"{chat_id}:topic:{thread_id}" if thread_id is not None else chat_id
+        thread_kwargs = {"message_thread_id": thread_id} if thread_id is not None else {}
+        buf = self._stream_bufs.get(stream_key)
+        if buf is not None and stream_id is not None and buf.stream_id not in (None, stream_id):
+            buf = None
         if stream_end:
-            buf = self._stream_bufs.get(chat_id)
             if not buf or not buf.text or (buf.message_id is None and buf.draft_id is None):
-                return
-            if stream_id is not None and buf.stream_id is not None and buf.stream_id != stream_id:
                 return
             self._stop_typing(chat_id)
             if reply_to_message_id := meta.get("message_id"):
                 with suppress(ValueError):
                     await self._remove_reaction(chat_id, int(reply_to_message_id))
-            thread_kwargs: dict[str, int] = {}
-            if message_thread_id := meta.get("message_thread_id"):
-                thread_kwargs["message_thread_id"] = message_thread_id
             raw_text = buf.text
 
             if buf.draft_id is not None:
@@ -1459,7 +1459,7 @@ class TelegramChannel(BaseChannel):
                         )
                         buf.text = "\n".join(legacy_chunks[legacy_index + 1:])
                     break
-                self._stream_bufs.pop(chat_id, None)
+                self._stream_bufs.pop(stream_key, None)
                 return
 
             html_chunks = _split_telegram_markdown_html(raw_text, TELEGRAM_HTML_MAX_LEN)
@@ -1474,7 +1474,7 @@ class TelegramChannel(BaseChannel):
             except BadRequest as e:
                 if self._is_not_modified_error(e):
                     self.logger.debug("Final stream edit already applied for {}", chat_id)
-                    self._stream_bufs.pop(chat_id, None)
+                    self._stream_bufs.pop(stream_key, None)
                     return
                 self.logger.debug("Final stream edit failed (HTML), trying plain: {}", e)
                 primary_plain = (
@@ -1508,17 +1508,12 @@ class TelegramChannel(BaseChannel):
                         extra_html_chunk,
                         thread_kwargs=thread_kwargs,
                     )
-            self._stream_bufs.pop(chat_id, None)
+            self._stream_bufs.pop(stream_key, None)
             return
 
-        buf = self._stream_bufs.get(chat_id)
-        if buf is None or (
-            stream_id is not None
-            and buf.stream_id is not None
-            and buf.stream_id != stream_id
-        ):
+        if buf is None:
             buf = _StreamBuf(stream_id=stream_id)
-            self._stream_bufs[chat_id] = buf
+            self._stream_bufs[stream_key] = buf
         elif buf.stream_id is None:
             buf.stream_id = stream_id
         buf.text += delta
@@ -1527,9 +1522,6 @@ class TelegramChannel(BaseChannel):
             return
 
         now = time.monotonic()
-        stream_thread_kwargs: dict[str, int] = {}
-        if message_thread_id := meta.get("message_thread_id"):
-            stream_thread_kwargs["message_thread_id"] = message_thread_id
         # Telegram supports sendRichMessageDraft only in private chats.
         rich_draft_allowed = (
             self._rich_streaming_enabled() and meta.get("is_group") is False
@@ -1542,13 +1534,11 @@ class TelegramChannel(BaseChannel):
                         int_chat_id,
                         buf.draft_id,
                         buf.text,
-                        stream_thread_kwargs,
+                        thread_kwargs,
                     ):
                         buf.draft_id = None
                 if buf.draft_id is None:
-                    await self._start_legacy_stream(
-                        int_chat_id, buf, stream_thread_kwargs,
-                    )
+                    await self._start_legacy_stream(int_chat_id, buf, thread_kwargs)
                 buf.last_edit = now
             except Exception as e:
                 self.logger.warning("Stream initial send failed: {}", e)
@@ -1564,9 +1554,7 @@ class TelegramChannel(BaseChannel):
             overflow_limit = TELEGRAM_RICH_MAX_LEN if buf.draft_id is not None else TELEGRAM_MAX_MESSAGE_LEN
             if len(buf.text) > overflow_limit:
                 try:
-                    await self._flush_stream_overflow(
-                        int_chat_id, buf, stream_thread_kwargs,
-                    )
+                    await self._flush_stream_overflow(int_chat_id, buf, thread_kwargs)
                 except (NetworkError, RetryAfter) as exc:
                     self.logger.warning(
                         "Stream overflow flush paused with unsent content: {}", exc
@@ -1580,13 +1568,11 @@ class TelegramChannel(BaseChannel):
                         int_chat_id,
                         buf.draft_id,
                         buf.text,
-                        stream_thread_kwargs,
+                        thread_kwargs,
                     ):
                         buf.last_edit = now
                         return
-                    await self._start_legacy_stream(
-                        int_chat_id, buf, stream_thread_kwargs,
-                    )
+                    await self._start_legacy_stream(int_chat_id, buf, thread_kwargs)
                     buf.last_edit = now
                     return
                 preview = _strip_md_block(buf.text)
