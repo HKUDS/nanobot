@@ -1,0 +1,44 @@
+{
+  "setup": {
+    "docsLabel": "Atvērt DingTalk iestatīšanu",
+    "officialLabel": "Atvērt DingTalk konsoli",
+    "fields": {
+      "clientId": {
+        "label": "Klienta ID",
+        "placeholder": "DingTalk klienta ID"
+      },
+      "clientSecret": {
+        "label": "Klienta noslēpums",
+        "placeholder": "••••••"
+      },
+      "allowFrom": {
+        "label": "Atļautie lietotāji",
+        "placeholder": "Lietotāju ID, atdalīti ar komatu"
+      },
+      "allowRemoteMediaRedirects": {
+        "label": "Multivides pāradresācijas",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "remoteMediaRedirectAllowedHosts": {
+        "label": "Pāradresācijas resursdatori"
+      },
+      "groupUserIsolation": {
+        "label": "Atsevišķas sesijas dalībniekiem",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "disablePrivateChat": {
+        "label": "Atspējot tiešos ziņojumus",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "setup": {
+    "docsLabel": "Atvērt Discord iestatīšanu",
+    "officialLabel": "Atvērt Discord portālu",
+    "fields": {
+      "token": {
+        "label": "Bota marķieris",
+        "placeholder": "Discord bota marķieris"
+      },
+      "allowChannels": {
+        "label": "Atļautie kanāli",
+        "placeholder": "Kanālu ID, atdalīti ar komatu"
+      },
+      "groupPolicy": {
+        "label": "Grupu noteikumi",
+        "choices": {
+          "mention": "Tikai ar pieminēšanu",
+          "open": "Visi ziņojumi",
+          "allowlist": "Atļauto saraksts"
+        }
+      },
+      "allowFrom": {
+        "label": "Atļautie lietotāji",
+        "placeholder": "Lietotāju ID, atdalīti ar komatu"
+      },
+      "useProxy": {
+        "label": "Izmantot starpniekserveri"
+      },
+      "intents": {
+        "label": "Vārtejas nolūki (intents)"
+      },
+      "readReceiptEmoji": {
+        "label": "Izlasīšanas emocijzīme"
+      },
+      "workingEmoji": {
+        "label": "Darbības emocijzīme"
+      },
+      "workingEmojiDelay": {
+        "label": "Emocijzīmes aizkave (sekundes)"
+      },
+      "streaming": {
+        "label": "Straumēšana",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "replyToMessage": {
+        "label": "Atbildēt uz ziņojumu",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      }
+    }
+  }
+}

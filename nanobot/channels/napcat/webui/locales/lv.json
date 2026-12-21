@@ -1,0 +1,41 @@
+{
+  "setup": {
+    "docsLabel": "Atvērt NapCat iestatīšanu",
+    "officialLabel": "Atvērt NapCat dokumentāciju",
+    "fields": {
+      "wsUrl": {
+        "label": "WebSocket URL",
+        "placeholder": "ws://127.0.0.1:3001"
+      },
+      "accessToken": {
+        "label": "Piekļuves marķieris",
+        "placeholder": "Neobligāts marķieris"
+      },
+      "groupPolicy": {
+        "label": "Grupu noteikumi",
+        "choices": {
+          "mention": "Tikai ar pieminēšanu",
+          "open": "Visi ziņojumi",
+          "allowlist": "Atļauto saraksts"
+        }
+      },
+      "allowFrom": {
+        "label": "Atļautie lietotāji",
+        "placeholder": "QQ ID, atdalīti ar komatu"
+      },
+      "groupPolicyOverrides": {
+        "label": "Grupu izņēmumi (JSON)"
+      },
+      "welcomeNewMembers": {
+        "label": "Sveikt jaunos dalībniekus",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "maxImageBytes": {
+        "label": "Attēla izmēra limits (baiti)"
+      }
+    }
+  }
+}

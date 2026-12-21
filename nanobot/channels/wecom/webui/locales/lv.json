@@ -1,0 +1,23 @@
+{
+  "setup": {
+    "docsLabel": "Atvērt WeCom iestatīšanu",
+    "officialLabel": "Atvērt WeCom konsoli",
+    "fields": {
+      "botId": {
+        "label": "Bota ID",
+        "placeholder": "WeCom bota ID"
+      },
+      "secret": {
+        "label": "Noslēpums",
+        "placeholder": "••••••"
+      },
+      "allowFrom": {
+        "label": "Atļautie lietotāji",
+        "placeholder": "Lietotāju ID, atdalīti ar komatu"
+      },
+      "welcomeMessage": {
+        "label": "Sveiciena ziņojums"
+      }
+    }
+  }
+}

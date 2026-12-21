@@ -12,7 +12,8 @@
     "id": "Tidak ada permintaan pemasangan yang tertunda.",
     "he": "אין בקשות שיוך שממתינות לאישור.",
     "ru": "Нет ожидающих запросов на сопряжение.",
-    "sv": "Inga väntande parkopplingsbegäranden."
+    "sv": "Inga väntande parkopplingsbegäranden.",
+    "lv": "Nav gaidošu savienošanas pieprasījumu."
   },
   "pairing.pending": {
     "en": "Pending pairing requests:",
@@ -27,7 +28,8 @@
     "id": "Permintaan pemasangan yang tertunda:",
     "he": "בקשות שיוך שממתינות לאישור:",
     "ru": "Ожидающие запросы на сопряжение:",
-    "sv": "Väntande parkopplingsbegäranden:"
+    "sv": "Väntande parkopplingsbegäranden:",
+    "lv": "Gaidošie savienošanas pieprasījumi:"
   },
   "pairing.entry": {
     "en": "- `{code}` | {channel} | {sender} | {seconds}s",
@@ -42,7 +44,8 @@
     "id": "- `{code}` | {channel} | {sender} | {seconds} detik",
     "he": "- `{code}` | {channel} | {sender} | {seconds} שנ׳",
     "ru": "- `{code}` | {channel} | {sender} | {seconds}s",
-    "sv": "- `{code}` | {channel} | {sender} | {seconds} s"
+    "sv": "- `{code}` | {channel} | {sender} | {seconds} s",
+    "lv": "- `{code}` | {channel} | {sender} | {seconds}s"
   },
   "pairing.expired_entry": {
     "en": "- `{code}` | {channel} | {sender} | expired",
@@ -57,7 +60,8 @@
     "id": "- `{code}` | {channel} | {sender} | kedaluwarsa",
     "he": "- `{code}` | {channel} | {sender} | פג התוקף",
     "ru": "- `{code}` | {channel} | {sender} | срок действия истёк",
-    "sv": "- `{code}` | {channel} | {sender} | utgången"
+    "sv": "- `{code}` | {channel} | {sender} | utgången",
+    "lv": "- `{code}` | {channel} | {sender} | beidzies"
   },
   "pairing.usage": {
     "en": "Usage: `{syntax}`",
@@ -72,7 +76,8 @@
     "id": "Penggunaan: `{syntax}`",
     "he": "שימוש: `{syntax}`",
     "ru": "Использование: `{syntax}`",
-    "sv": "Användning: `{syntax}`"
+    "sv": "Användning: `{syntax}`",
+    "lv": "Lietošana: `{syntax}`"
   },
   "pairing.invalid": {
     "en": "Invalid or expired pairing code: `{code}`",
@@ -87,7 +92,8 @@
     "id": "Kode pemasangan tidak valid atau kedaluwarsa: `{code}`",
     "he": "קוד השיוך אינו תקין או שפג תוקפו: `{code}`",
     "ru": "Недействительный или истёкший код сопряжения: `{code}`",
-    "sv": "Ogiltig eller utgången parkopplingskod: `{code}`"
+    "sv": "Ogiltig eller utgången parkopplingskod: `{code}`",
+    "lv": "Nederīgs vai beidzies savienošanas kods: `{code}`"
   },
   "pairing.approved": {
     "en": "Approved pairing code `{code}` — {sender} can now access {channel}",
@@ -102,7 +108,8 @@
     "id": "Kode pemasangan `{code}` disetujui. Kini {sender} dapat mengakses {channel}.",
     "he": "קוד השיוך `{code}` אושר. כעת יש ל־{sender} גישה לערוץ {channel}.",
     "ru": "Код сопряжения `{code}` одобрен — теперь {sender} имеет доступ к {channel}",
-    "sv": "Godkände parkopplingskod `{code}`. {sender} har nu åtkomst till {channel}."
+    "sv": "Godkände parkopplingskod `{code}`. {sender} har nu åtkomst till {channel}.",
+    "lv": "Apstiprināts savienošanas kods `{code}` - {sender} tagad var piekļūt kanālam {channel}"
   },
   "pairing.denied": {
     "en": "Denied pairing code `{code}`",
@@ -117,7 +124,8 @@
     "id": "Kode pemasangan `{code}` ditolak.",
     "he": "בקשת השיוך עם הקוד `{code}` נדחתה.",
     "ru": "Код сопряжения `{code}` отклонён",
-    "sv": "Avvisade parkopplingskod `{code}`."
+    "sv": "Avvisade parkopplingskod `{code}`.",
+    "lv": "Noraidīts savienošanas kods `{code}`"
   },
   "pairing.not_found": {
     "en": "Pairing code `{code}` not found or already expired",
@@ -132,7 +140,8 @@
     "id": "Kode pemasangan `{code}` tidak ditemukan atau sudah kedaluwarsa.",
     "he": "קוד השיוך `{code}` לא נמצא או שפג תוקפו.",
     "ru": "Код сопряжения `{code}` не найден или уже истёк",
-    "sv": "Parkopplingskoden `{code}` hittades inte eller har redan gått ut."
+    "sv": "Parkopplingskoden `{code}` hittades inte eller har redan gått ut.",
+    "lv": "Savienošanas kods `{code}` nav atrasts vai tā derīgums jau beidzies"
   },
   "pairing.revoked": {
     "en": "Revoked {sender} from {channel}",
@@ -147,7 +156,8 @@
     "id": "Akses {sender} ke {channel} telah dicabut.",
     "he": "הרשאת הגישה של {sender} לערוץ {channel} בוטלה.",
     "ru": "Для {sender} отозван доступ к {channel}",
-    "sv": "Återkallade åtkomsten för {sender} i {channel}."
+    "sv": "Återkallade åtkomsten för {sender} i {channel}.",
+    "lv": "Atsaukta lietotāja {sender} piekļuve kanālam {channel}"
   },
   "pairing.not_approved": {
     "en": "{sender} was not in the approved list for {channel}",
@@ -162,7 +172,8 @@
     "id": "{sender} tidak ada dalam daftar pengguna yang disetujui untuk {channel}.",
     "he": "{sender} לא נמצא ברשימת המורשים של הערוץ {channel}.",
     "ru": "{sender} отсутствует в списке одобренных для {channel}",
-    "sv": "{sender} fanns inte i listan över godkända användare för {channel}."
+    "sv": "{sender} fanns inte i listan över godkända användare för {channel}.",
+    "lv": "{sender} nebija kanāla {channel} apstiprināto sarakstā"
   },
   "pairing.revoke_usage": {
     "en": "Usage: `/pairing revoke <user_id>` or `/pairing revoke <channel> <user_id>`",
@@ -177,7 +188,8 @@
     "id": "Penggunaan: `/pairing revoke <user_id>` atau `/pairing revoke <channel> <user_id>`",
     "he": "שימוש: `/pairing revoke <user_id>` או `/pairing revoke <channel> <user_id>`",
     "ru": "Использование: `/pairing revoke <user_id>` или `/pairing revoke <channel> <user_id>`",
-    "sv": "Användning: `/pairing revoke <user_id>` eller `/pairing revoke <channel> <user_id>`"
+    "sv": "Användning: `/pairing revoke <user_id>` eller `/pairing revoke <channel> <user_id>`",
+    "lv": "Lietošana: `/pairing revoke <user_id>` vai `/pairing revoke <channel> <user_id>`"
   },
   "pairing.unknown": {
     "en": "Unknown pairing command.\nUsage: `{syntax}`",
@@ -192,7 +204,8 @@
     "id": "Perintah pemasangan tidak dikenal.\nPenggunaan: `{syntax}`",
     "he": "פקודת שיוך לא מוכרת.\nשימוש: `{syntax}`",
     "ru": "Неизвестная команда сопряжения.\nИспользование: `{syntax}`",
-    "sv": "Okänt parkopplingskommando.\nAnvändning: `{syntax}`"
+    "sv": "Okänt parkopplingskommando.\nAnvändning: `{syntax}`",
+    "lv": "Nezināma savienošanas komanda.\nLietošana: `{syntax}`"
   },
   "pairing.unavailable": {
     "en": "The pairing store is temporarily unavailable. Please try again.",
@@ -207,6 +220,7 @@
     "id": "Data pemasangan untuk sementara tidak tersedia. Silakan coba lagi.",
     "he": "נתוני השיוך אינם זמינים כרגע. אפשר לנסות שוב.",
     "ru": "Хранилище сопряжений временно недоступно. Попробуйте ещё раз.",
-    "sv": "Parkopplingslagringen är tillfälligt otillgänglig. Försök igen."
+    "sv": "Parkopplingslagringen är tillfälligt otillgänglig. Försök igen.",
+    "lv": "Savienošanas krātuve īslaicīgi nav pieejama. Lūdzu, mēģiniet vēlreiz."
   }
 }
