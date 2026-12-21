@@ -14,6 +14,7 @@ class PendingInputs:
     queue: asyncio.Queue[InboundMessage]
     prepare: Callable[[InboundMessage], Awaitable[dict[str, Any] | None]]
     consume: Callable[[Iterable[InboundMessage]], None] | None = None
+    turn_only: list[dict[str, Any]] | None = None
 
     async def drain(self) -> list[dict[str, Any]]:
         pending = [self.queue.get_nowait() for _ in range(self.queue.qsize())]
@@ -32,6 +33,9 @@ class PendingInputs:
                 except Exception as exc:
                     raise ExecutionControlError("could not accept consumed inputs") from exc
             consumed = len(converted)
+            if self.turn_only:
+                converted.extend(self.turn_only)
+                self.turn_only.clear()
             return converted
         finally:
             unconsumed = pending[consumed:]

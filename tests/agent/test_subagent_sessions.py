@@ -22,6 +22,7 @@ from nanobot.providers.base import LLMProvider, LLMResponse, ToolCallRequest
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META
 from nanobot.session.manager import SessionPolicy
 from nanobot.session.model_selection import SessionModelPreset
+from nanobot.session.session_handles import SessionHandleResolver
 from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY
 
 
@@ -160,6 +161,72 @@ async def test_subagent_background_run_wakeup_and_read_session(tmp_path: Path) -
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("channel", ["websocket", "telegram"])
+async def test_background_task_private_messages(tmp_path: Path, channel: str) -> None:
+    parent = f"{channel}:parent"
+    started, resume, progress, completed = (asyncio.Event() for _ in range(4))
+    child_inputs: list[str] = []
+    child_results: list[str] = []
+
+    async def handle(call: dict[str, Any]) -> LLMResponse:
+        messages = call["messages"]
+        text = str(next(m["content"] for m in reversed(messages) if m["role"] == "user"))
+        if "[Subagent '" in text:
+            if "Final images" in text:
+                completed.set()
+            return LLMResponse(content="Delivered")
+        if "Preview ready" in text:
+            progress.set()
+            return LLMResponse(content="Preview received")
+        child_inputs.append(text)
+        if len(child_inputs) == 1:
+            started.set()
+            await resume.wait()
+            return LLMResponse(content=None, tool_calls=[ToolCallRequest(
+                id="preview", name="send_session_message",
+                arguments={"to": address, "content": "Preview ready", "expect_reply": False},
+            )])
+        child_results.extend(str(m["content"]) for m in messages if m["role"] == "tool")
+        await progress.wait()
+        return LLMResponse(content="Final images")
+
+    loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=_ScriptedProvider(handle))
+    await loop.sessions.state.get_header(parent)
+    await loop.sessions.state.get_header("websocket:other")
+    worker = asyncio.create_task(loop.run())
+    sender = loop.tools.get("send_session_message")
+    assert sender is not None
+
+    async def send(source: str, generation: str | None = None) -> str:
+        with request_context(RequestContext(
+            channel=channel, chat_id="parent", session_key=source, session_generation=generation,
+        )):
+            return await sender.execute(to=address, content="Skip the report", expect_reply=True, reply_timeout_seconds=5)
+
+    try:
+        result = await loop.subagents.create("Compare images", parent_key=parent)
+        await asyncio.wait_for(started.wait(), 5)
+        task, = await loop.subagents.alist_for_parent(parent)
+        address = f"@task-{task['task_id']}"
+        assert await SessionHandleResolver(loop.sessions).ahandle_for_session(task["session_key"]) is None
+        assert (await send("websocket:other")).startswith("Error:")
+        assert (await send(parent, "stale")).startswith("Error:")
+        assert (await send(parent)).startswith("Sent to")
+        assert address in result and address in child_inputs[0]
+        resume.set()
+        await asyncio.wait_for(progress.wait(), 5)
+        await asyncio.wait_for(completed.wait(), 5)
+        assert child_results[0].startswith("Sent to")
+        assert len(child_inputs) == 2 and "Skip the report" in child_inputs[1]
+        assert "Reply with send_session_message" in child_inputs[1]
+        assert (await send(parent)).startswith("Error:")
+    finally:
+        progress.set()
+        resume.set()
+        await stop_loop(loop, worker, timeout=5)
+
+
+@pytest.mark.asyncio
 async def test_non_webui_subagent_uses_subagent_namespace_and_suppresses_channel_outbound(
     tmp_path: Path,
 ) -> None:
@@ -268,6 +335,7 @@ async def test_subagent_wait_true_does_not_deadlock_under_concurrency_gate(
             c for c in provider.calls
             if any("Compute 2+2" in str(m.get("content", "")) for m in c["messages"])
         )
+        assert "@task-" not in str(child_call["messages"])
         assert child_call["model"] == "fast-model"
         assert child_call["temperature"] == pytest.approx(0.15)
         child_tool_names = {t["function"]["name"] for t in (child_call["tools"] or [])}
@@ -333,6 +401,10 @@ async def test_promoted_child_survives_parent_stop_delete_and_skips_wakeup(tmp_p
         promoted_key, record = await loop.subagents.promote(task_id, parent_key)
         assert promoted_key == child_key
         assert record["promoted"] is True
+        with pytest.raises(SubagentControlError, match="unavailable"):
+            await loop.subagents.send_message(task_id, parent_key, "Late follow-up")
+        with pytest.raises(SubagentControlError, match="unavailable"):
+            await loop.subagents.send_message(task_id, child_key, "Late report")
 
         public_child = await loop.sessions.state.read_header(child_key)
         assert public_child is not None
@@ -523,6 +595,8 @@ async def test_subagent_cancel_stops_active_background_child(tmp_path: Path) -> 
         cancelled = await loop.subagents.cancel(task_id, parent_key)
         assert cancelled["state"] == "cancelled"
         assert cancelled["promoted"] is False
+        with pytest.raises(SubagentControlError, match="unavailable"):
+            await loop.subagents.send_message(task_id, parent_key, "Late follow-up")
     finally:
         block.set()
         await stop_loop(loop, worker, timeout=5.0)

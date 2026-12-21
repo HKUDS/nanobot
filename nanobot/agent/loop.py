@@ -2001,6 +2001,7 @@ class AgentLoop:
                     session=session, tools=run_ctx.effective_tools,
                 ),
                 consume=execution_scope.consume_inputs if execution_scope is not None else None,
+                turn_only=self.subagents.task_inbox(request_ctx),
             ) if pending_queue is not None else None
             hook = build_agent_turn_hook(AgentTurnHookSpec(
                 events=events,

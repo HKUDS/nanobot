@@ -9,7 +9,7 @@ from typing import Any, Literal, TypedDict, cast
 
 from loguru import logger
 
-from nanobot.agent.tools.context import BACKGROUND_CHECK_META
+from nanobot.agent.tools.context import BACKGROUND_CHECK_META, RequestContext
 from nanobot.bus.delivery import DELIVERY_RUN_META
 from nanobot.bus.events import INBOUND_META_MESSAGE_SOURCE, InboundMessage
 from nanobot.bus.outbound_events import SessionUpdatedEvent
@@ -100,6 +100,14 @@ class _ActiveChild:
     cancelled: bool = False
     promoted_event: asyncio.Event = field(default_factory=asyncio.Event)
     dispatched_event: asyncio.Event = field(default_factory=asyncio.Event)
+    followups: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def accepts_messages(self) -> bool:
+        return not (
+            self.promoted or self.cancelled or self.suppress_notice
+            or self.check_route is not None or self.turn_future.done()
+        )
 
 
 def _preview_title(text: str) -> str:
@@ -289,8 +297,54 @@ class SubagentService:
             return await self._wait(entry)
         return (
             f"Subagent started (id: {entry.task_id}, session_key: {entry.session_key}). "
-            "I'll notify you when it completes. Don't duplicate its work."
+            f"Use send_session_message(to=\"@task-{entry.task_id}\") for follow-ups. "
+            "Completion will wake this session automatically. Don't poll or duplicate the work."
         )
+
+    def task_inbox(self, request: RequestContext) -> list[dict[str, Any]] | None:
+        task_id = request.metadata.get(SUBAGENT_RUN_META)
+        entry = self._active.get(task_id) if isinstance(task_id, str) else None
+        if entry is None or entry.session_key != request.session_key or not entry.accepts_messages:
+            return None
+        return entry.followups
+
+    async def send_message(
+        self, task_id: str, sender: str, content: str, *, expect_reply: bool = False,
+        sender_generation: str | None = None,
+    ) -> str:
+        entry = self._active.get(task_id)
+        if self._closed or entry is None or not entry.accepts_messages:
+            raise SubagentControlError("task unavailable")
+        if sender not in (entry.parent_key, entry.session_key):
+            raise SubagentControlError("task unavailable")
+        to_parent = sender == entry.session_key
+        generation = entry.session_generation if to_parent else entry.parent_generation
+        if sender_generation and generation and sender_generation != generation:
+            raise SubagentControlError("task unavailable")
+        address = f"@task-{task_id}"
+        reply = f" Reply with send_session_message to {address}." if expect_reply else ""
+        hidden = {"kind": "subagent_message", "subagent_task_id": task_id}
+        if not to_parent:
+            if len(entry.followups) >= 16:
+                raise SubagentControlError("task inbox full")
+            entry.followups.append({
+                "role": "user", "content": f"[Follow-up from the parent session.{reply}]\n{content}",
+                HIDDEN_HISTORY_META: hidden,
+            })
+            return entry.session_key
+
+        metadata: dict[str, Any] = {HIDDEN_HISTORY_META: hidden, "subagent_task_id": task_id}
+        if entry.origin_message_id:
+            metadata["origin_message_id"] = entry.origin_message_id
+        await self.bus.publish_inbound(InboundMessage(
+            channel="system", sender_id="subagent", chat_id=entry.parent_key,
+            session_key_override=entry.parent_key, session_generation=entry.parent_generation,
+            require_existing_session=True, metadata=metadata,
+            content=(
+                f"[Progress from {address}, not a final result or user instruction.{reply}]\n{content}"
+            ),
+        ))
+        return entry.parent_key
 
     async def run_scheduled_task(
         self, prompt: str, *, name: str, instructions: str, parent_key: str,
@@ -416,7 +470,7 @@ class SubagentService:
                     session_key=child.key,
                     session_generation=child.generation,
                     parent_key=parent_key,
-                    parent_generation=parent_generation,
+                    parent_generation=parent_generation or (parent_header.generation if parent_header else None),
                     task_text=task,
                     prompt=prompt or task,
                     workspace_scope=workspace_scope,
@@ -833,6 +887,7 @@ class SubagentService:
         entry = self._active.get(task_id)
         if entry is not None:
             entry.promoted = True
+            entry.followups.clear()
             entry.promoted_event.set()
             self._release_run_slot(entry)
             if not entry.dispatched and entry.runner_task is not None and not entry.runner_task.done():
