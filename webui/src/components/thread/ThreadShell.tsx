@@ -61,7 +61,7 @@ import { useThreadDraft } from "./useThreadDraft";
 import { useThreadSession, useThreadQueueCompletions } from "./useThreadSession";
 import { useThreadWorkspace } from "./useThreadWorkspace";
 import { useThreadGoal, preloadGoalIsland } from "./useThreadGoal";
-import { LazyThreadConversationViewport } from "./lazy-thread-viewport";
+import { LazyThreadConversationViewport, preloadConversationViewport, warmThreadConversationChunks } from "./lazy-thread-viewport";
 
 const SubagentTasksHost = lazyWithPreload(() =>
   import("@/components/thread/SubagentTasks").then(({ SubagentTasksHost: component }) => ({ default: component })),
@@ -477,6 +477,37 @@ function ThreadShellContent({
 
   const subagentsEnabled = !temporary && !!session?.key.startsWith("websocket:") && webuiCapabilities.includes("webui.subagents.v1");
   const hasSubagentDockTasks = subagentsEnabled && Boolean(subagentContext?.available && subagentContext.tasks.length > 0);
+  const welcomeComposerRef = useRef<{
+    id: number;
+    claimedChatId: string | null;
+    baseDraftKey: string;
+    awaitingClaim: boolean;
+  }>({ id: 0, claimedChatId: null, baseDraftKey: draftKey, awaitingClaim: opening });
+  if (!session) {
+    if (
+      welcomeComposerRef.current.claimedChatId !== null
+      || welcomeComposerRef.current.baseDraftKey !== draftKey
+    ) {
+      welcomeComposerRef.current = {
+        id: welcomeComposerRef.current.id + 1,
+        claimedChatId: null,
+        baseDraftKey: draftKey,
+        awaitingClaim: opening,
+      };
+    } else if (opening) {
+      welcomeComposerRef.current.awaitingClaim = true;
+    }
+  } else if (landingChat && welcomeComposerRef.current.awaitingClaim) {
+    welcomeComposerRef.current.claimedChatId = session.chatId;
+    welcomeComposerRef.current.awaitingClaim = false;
+  } else if (session.chatId !== welcomeComposerRef.current.claimedChatId) {
+    welcomeComposerRef.current.claimedChatId = null;
+    welcomeComposerRef.current.awaitingClaim = false;
+  }
+  const composerInstanceKey =
+    !session || session.chatId === welcomeComposerRef.current.claimedChatId
+      ? `welcome:${welcomeComposerRef.current.id}:${restoreRevision}`
+      : `${draftKey}:${restoreRevision}`;
   const composer = (renderContextUsage: ComposerUsageControl | undefined) => (
     <ShakeBox
       trigger={restoreRevision}
@@ -488,7 +519,7 @@ function ThreadShellContent({
         </Suspense>
       ) : null}
       <ThreadComposer
-        key={session ? `${draftKey}:${restoreRevision}` : draftKey}
+        key={composerInstanceKey}
         draftKey={draftKey}
         draftStore={activeDraftStore}
         persistDraft={persistDraft}
@@ -649,17 +680,17 @@ function ThreadShellContent({
   useEffect(() => {
     if (!useWelcomeViewport) return;
     if (coldStart) {
-      void LazyThreadConversationViewport.preload().catch(() => {});
+      void preloadConversationViewport().catch(() => {});
       return;
     }
     const warm = () => {
-      void LazyThreadConversationViewport.preload().catch(() => {});
+      void warmThreadConversationChunks().catch(() => {});
     };
     if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
-      const id = window.requestIdleCallback(warm, { timeout: 800 });
+      const id = window.requestIdleCallback(warm, { timeout: 400 });
       return () => window.cancelIdleCallback(id);
     }
-    const timer = globalThis.setTimeout(warm, 120);
+    const timer = globalThis.setTimeout(warm, 80);
     return () => globalThis.clearTimeout(timer);
   }, [coldStart, useWelcomeViewport]);
 

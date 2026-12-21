@@ -65,6 +65,9 @@ const lensFilterCache = new Map<string, string>();
 const filterRefs = new Map<string, { node: SVGElement; count: number; cached: boolean }>();
 const themeListeners = new Set<() => void>();
 let stopThemeObserver: (() => void) | undefined;
+const transitionIdleListeners = new Set<() => void>();
+let stopTransitionObserver: (() => void) | undefined;
+let transitionIdleFrame = 0;
 
 const BEZEL_SAMPLES = (() => {
   const samples = new Float32Array(128);
@@ -894,11 +897,70 @@ function subscribeThemeChanges(listener: () => void): () => void {
   };
 }
 
+function isViewTransitionActive(): boolean {
+  if (typeof document === "undefined") return false;
+  const root = document.documentElement;
+  return root.hasAttribute("data-session-transition") || root.hasAttribute("data-shell-transition");
+}
+
+function scheduleWhenViewTransitionIdle(listener: () => void): () => void {
+  transitionIdleListeners.add(listener);
+  const stopObserving = () => {
+    stopTransitionObserver?.();
+    stopTransitionObserver = undefined;
+  };
+  const flush = () => {
+    transitionIdleFrame = 0;
+    if (isViewTransitionActive()) return;
+    const next = transitionIdleListeners.values().next();
+    if (next.done) {
+      stopObserving();
+      return;
+    }
+    const listener = next.value;
+    transitionIdleListeners.delete(listener);
+    listener();
+    if (transitionIdleListeners.size > 0) {
+      check();
+    } else {
+      stopObserving();
+    }
+  };
+  const check = () => {
+    if (isViewTransitionActive() || transitionIdleFrame) return;
+    if (typeof requestAnimationFrame === "function") {
+      transitionIdleFrame = requestAnimationFrame(flush);
+    } else {
+      flush();
+    }
+  };
+  if (!stopTransitionObserver && typeof document !== "undefined" && typeof MutationObserver !== "undefined") {
+    const observer = new MutationObserver(check);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-session-transition", "data-shell-transition"],
+    });
+    stopTransitionObserver = () => {
+      observer.disconnect();
+      if (transitionIdleFrame && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(transitionIdleFrame);
+        transitionIdleFrame = 0;
+      }
+    };
+  }
+  if (!isViewTransitionActive()) check();
+  return () => {
+    transitionIdleListeners.delete(listener);
+    if (!transitionIdleListeners.size) stopObserving();
+  };
+}
+
 export function attachLiquidGlass(
   element: HTMLElement,
   { rim = "diagonal", refract = false }: Omit<LiquidGlassOptions, "enabled"> = {},
 ): () => void {
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
+  let cancelTransitionWait: (() => void) | undefined;
   let fittedWidth = 0;
   let fittedHeight = 0;
   let activeFilterId: string | null = null;
@@ -948,6 +1010,7 @@ export function attachLiquidGlass(
   let height = 0;
 
   const fitFull = () => {
+    cancelTransitionWait = undefined;
     if (width < 4 || height < 4) return;
     if (prefersReducedTransparency()) {
       element.style.removeProperty("--lg-rim");
@@ -956,6 +1019,15 @@ export function attachLiquidGlass(
       return;
     }
     applyRefraction(paintRim(element, width, height, rim, false));
+  };
+
+  const runSettledFit = () => {
+    if (isViewTransitionActive()) {
+      cancelTransitionWait?.();
+      cancelTransitionWait = scheduleWhenViewTransitionIdle(fitFull);
+      return;
+    }
+    fitFull();
   };
 
   const observer = typeof ResizeObserver !== "undefined"
@@ -968,13 +1040,20 @@ export function attachLiquidGlass(
         width = nextWidth;
         height = nextHeight;
         clearTimeout(settleTimer);
+        cancelTransitionWait?.();
+        cancelTransitionWait = undefined;
         if (width < 4 || height < 4) return;
-        if (firstFit || prefersReducedTransparency()) return fitFull();
+        if (prefersReducedTransparency()) return fitFull();
+        if (isViewTransitionActive()) {
+          cancelTransitionWait = scheduleWhenViewTransitionIdle(fitFull);
+          return;
+        }
+        if (firstFit) return fitFull();
         const shape = paintRim(element, width, height, rim, true);
         if (fittedWidth && shape && (Math.abs(shape.width - fittedWidth) > 1 || Math.abs(shape.height - fittedHeight) > 1)) {
           clearRefraction();
         }
-        settleTimer = setTimeout(fitFull, SETTLE_MS);
+        settleTimer = setTimeout(runSettledFit, SETTLE_MS);
       })
     : undefined;
 
@@ -983,12 +1062,18 @@ export function attachLiquidGlass(
   } else {
     width = element.offsetWidth;
     height = element.offsetHeight;
-    fitFull();
+    if (isViewTransitionActive()) {
+      cancelTransitionWait = scheduleWhenViewTransitionIdle(fitFull);
+    } else {
+      fitFull();
+    }
   }
   const stopTheme = subscribeThemeChanges(fitFull);
 
   return () => {
     clearTimeout(settleTimer);
+    cancelTransitionWait?.();
+    cancelTransitionWait = undefined;
     observer?.disconnect();
     stopTheme();
     clearRefraction();

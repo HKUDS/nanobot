@@ -3,6 +3,7 @@ import type { TFunction } from "i18next";
 
 import { useLocalPreferences } from "@/hooks/useLocalPreferences";
 import { onFontsReady } from "@/lib/fonts-ready";
+import { isShellViewTransitionActive, onShellViewTransitionSettled } from "@/components/thread/session-transition";
 
 const COMPACT_CONTROLS_WIDTH_PX = 512;
 const NARROW_USAGE_META_WIDTH_PX = 360;
@@ -52,7 +53,9 @@ export function useComposerSizing(
     const input = textareaRef.current;
     if (!form || !input) return;
     let previousWidth = 0;
+    let cancelDeferred: (() => void) | undefined;
     const update = () => {
+      cancelDeferred = undefined;
       const width = form.clientWidth || form.getBoundingClientRect().width;
       if (width <= 0) return;
       if (width !== previousWidth) {
@@ -64,12 +67,21 @@ export function useComposerSizing(
         setDraftOverflows(input.scrollHeight > input.clientHeight);
       }
     };
+    const handleResize = () => {
+      if (isShellViewTransitionActive()) {
+        cancelDeferred?.();
+        cancelDeferred = onShellViewTransitionSettled(update);
+        return;
+      }
+      update();
+    };
     update();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(handleResize);
     observer?.observe(form);
     if (expandable) observer?.observe(input);
     window.addEventListener("resize", update);
     return () => {
+      cancelDeferred?.();
       observer?.disconnect();
       window.removeEventListener("resize", update);
     };
@@ -83,18 +95,29 @@ export function useComposerSizing(
     const input = textareaRef.current;
     const text = placeholderMeasureRef.current;
     if (!input || !text || placeholder !== undefined) return;
+    let cancelDeferred: (() => void) | undefined;
     const measure = () => {
+      cancelDeferred = undefined;
       const style = getComputedStyle(input);
       const available = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       if (available > 0) setCompactPlaceholder(text.getBoundingClientRect().width > available);
     };
+    const handleResize = () => {
+      if (isShellViewTransitionActive()) {
+        cancelDeferred?.();
+        cancelDeferred = onShellViewTransitionSettled(measure);
+        return;
+      }
+      measure();
+    };
     measure();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(handleResize);
     observer?.observe(input);
     observer?.observe(text);
     window.addEventListener("resize", measure);
     const stopFonts = onFontsReady(measure);
     return () => {
+      cancelDeferred?.();
       stopFonts();
       observer?.disconnect();
       window.removeEventListener("resize", measure);

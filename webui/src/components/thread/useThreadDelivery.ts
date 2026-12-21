@@ -194,13 +194,25 @@ export function useThreadDelivery(
         }
         if (attempt !== openingAttemptRef.current) return false;
       }
+      let assigned = false;
+      const assignFirstTarget = (assignedId: string) => {
+        if (assigned || attempt !== openingAttemptRef.current) return;
+        assigned = true;
+        moveModelOptionsToSession(`websocket:${assignedId}`, pending.options?.modelOptions);
+        pendingFirstRef.current = pending;
+        setPendingFirstTargetChatId(assignedId);
+      };
       let newId;
       try {
         newId = await onCreateChat?.(
           workspaceScope,
           pending.prompt ? content : undefined,
           localModelPreset,
-          pending.prompt ? setLandingChatId : undefined,
+          pending.prompt ? (assignedId) => {
+            if (attempt !== openingAttemptRef.current) return;
+            setLandingChatId(assignedId);
+            assignFirstTarget(assignedId);
+          } : undefined,
         );
       } catch (error: unknown) {
         if (attempt !== openingAttemptRef.current || error instanceof ChatCreationCancelledError) {
@@ -211,9 +223,7 @@ export function useThreadDelivery(
         if (!newId && attempt === openingAttemptRef.current) setOpeningMessage(null);
       }
       if (!newId || attempt !== openingAttemptRef.current) return false;
-      moveModelOptionsToSession(`websocket:${newId}`, pending.options?.modelOptions);
-      pendingFirstRef.current = pending;
-      setPendingFirstTargetChatId(newId);
+      assignFirstTarget(newId);
       return delivery;
     },
     [activeDraftStore, booting, draftKey, localModelPreset, moveModelOptionsToSession, onCreateChat, persistDraft, withWorkspaceScope, workspaceScope],

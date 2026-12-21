@@ -6,6 +6,7 @@ import { switchModelPreset } from "@/lib/switch-model-preset";
 import type { ChatSummary, WorkspaceScopePayload } from "@/lib/types";
 import { normalizeWorkspaceScope, scopeWithAccessMode } from "@/lib/workspace";
 import { createTemporaryChatSession, deriveTemporaryChatTitle } from "@/lib/temporary-chat";
+import { transitionSession } from "@/components/thread/session-transition";
 import type { useThreadCaches } from "./useThreadCaches";
 import type { TFunction } from "i18next";
 import type { NanobotClient } from "@/lib/nanobot-client";
@@ -54,7 +55,7 @@ export function useTemporaryChatActions(state: TemporaryState, {
   const {
     temporarySessions, setTemporarySessions, temporarySessionList, pendingTemporaryDiscardsRef,
     setDisconnectedTemporaryKeys, disconnectedTemporaryKeysRef, disconnectedTemporaryToastRef,
-    setTemporaryChatEnabled,
+    temporaryChatEnabled, setTemporaryChatEnabled,
   } = state;
   const { activeKey, view, creationNavigation, setSessionSearchOpen, setWorkspaceError, temporarySessionsRef } = location;
   const { retainedTemporaryChatIdsRef, filePreviewStore, threadMessageCache } = caches;
@@ -143,9 +144,12 @@ export function useTemporaryChatActions(state: TemporaryState, {
 
   const onTemporaryChatEnabledChange = useCallback((enabled: boolean) => {
     if ((view !== "chat" && view !== "overview") || (view === "chat" && activeKey)) return;
-    setTemporaryChatEnabled(enabled);
-    setWorkspaceError(null);
-  }, [activeKey, view]);
+    if (enabled === temporaryChatEnabled) return;
+    transitionSession(() => {
+      setTemporaryChatEnabled(enabled);
+      setWorkspaceError(null);
+    }, true, "session-hero");
+  }, [activeKey, setTemporaryChatEnabled, setWorkspaceError, temporaryChatEnabled, view]);
 
   const onCloseTemporaryChat = useCallback((key: string) => {
     const session = temporarySessionsRef.current[key];
@@ -170,32 +174,39 @@ export function useTemporaryChatActions(state: TemporaryState, {
 
     const remaining = temporarySessionList.filter((item) => item.key !== key);
     const nextSessions = Object.fromEntries(remaining.map((item) => [item.key, item]));
-    temporarySessionsRef.current = nextSessions;
-    setTemporarySessions(nextSessions);
-    setDisconnectedTemporaryKeys((current) => {
-      if (!current.has(key)) return current;
-      const next = new Set(current);
-      next.delete(key);
-      if (next.size === 0) {
-        disconnectedTemporaryToastRef.current?.dismiss();
-        disconnectedTemporaryToastRef.current = null;
-      }
-      return next;
-    });
+    const applyRemoval = () => {
+      temporarySessionsRef.current = nextSessions;
+      setTemporarySessions(nextSessions);
+      setDisconnectedTemporaryKeys((current) => {
+        if (!current.has(key)) return current;
+        const next = new Set(current);
+        next.delete(key);
+        if (next.size === 0) {
+          disconnectedTemporaryToastRef.current?.dismiss();
+          disconnectedTemporaryToastRef.current = null;
+        }
+        return next;
+      });
+    };
 
     if (!needsUndo) {
       client.discardTemporaryChat(session.chatId);
     }
     let fallbackHash: string | null = null;
     if (wasActive) {
-      setWorkspaceError(null);
-      navigate({
-        view: "chat",
-        activeKey: remaining[0]?.key ?? null,
-        settingsSection: "overview",
-        ...(remaining[0] ? { temporary: true } : {}),
-      }, { replace: true, animate: false });
-      fallbackHash = window.location.hash;
+      transitionSession(() => {
+        applyRemoval();
+        setWorkspaceError(null);
+        navigate({
+          view: "chat",
+          activeKey: remaining[0]?.key ?? null,
+          settingsSection: "overview",
+          ...(remaining[0] ? { temporary: true } : {}),
+        }, { replace: true, preserveTransition: true });
+        fallbackHash = window.location.hash;
+      }, true, remaining[0] ? "session" : "session-hero");
+    } else {
+      applyRemoval();
     }
 
     if (needsUndo) {

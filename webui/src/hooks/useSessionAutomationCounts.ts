@@ -28,18 +28,43 @@ export function useSessionAutomationCounts(getToken: () => string, enabled: bool
   }, [active, getToken]);
 
   useEffect(() => {
+    let deferTimer: ReturnType<typeof setTimeout> | undefined;
+    const clearDeferred = () => {
+      if (deferTimer !== undefined) {
+        clearTimeout(deferTimer);
+        deferTimer = undefined;
+      }
+    };
+    if (!active) {
+      request.current?.abort();
+      setCounts((current) => (current === null ? current : null));
+      return;
+    }
     const invalidate = () => {
-      setCounts(null);
+      clearDeferred();
+      setCounts((current) => (current === null ? current : null));
       void refresh();
     };
     const revalidate = () => {
+      clearDeferred();
       void refresh();
     };
-    invalidate();
-    if (!active) return;
+    if (
+      typeof document !== "undefined"
+      && document.documentElement.hasAttribute("data-session-transition")
+    ) {
+      setCounts((current) => (current === null ? current : null));
+      deferTimer = setTimeout(() => {
+        deferTimer = undefined;
+        void refresh();
+      }, 210);
+    } else {
+      invalidate();
+    }
     window.addEventListener(AUTOMATION_BINDINGS_CHANGED, invalidate);
     window.addEventListener("focus", revalidate);
     return () => {
+      clearDeferred();
       request.current?.abort();
       window.removeEventListener(AUTOMATION_BINDINGS_CHANGED, invalidate);
       window.removeEventListener("focus", revalidate);

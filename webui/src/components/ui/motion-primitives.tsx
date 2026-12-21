@@ -43,8 +43,8 @@ export function BlurMorph({
 }: BlurMorphProps) {
   const allowed = useMotionAllowed();
   const isIcon = variant === "icon";
+  const isBlock = variant === "block";
   const initialScale = isIcon ? 0.62 : 0.96;
-  const blurPx = isIcon ? "2px" : "3px";
 
   if (!allowed) {
     return inline ? (
@@ -61,9 +61,9 @@ export function BlurMorph({
     <AnimatePresence mode="popLayout" initial={false}>
       <Tag
         key={contentKey}
-        initial={{ opacity: 0, scale: initialScale, filter: `blur(${blurPx})` }}
-        animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-        exit={{ opacity: 0, scale: initialScale, filter: `blur(${blurPx})` }}
+        initial={isBlock ? { opacity: 0, y: 4 } : { opacity: 0, scale: initialScale }}
+        animate={isBlock ? { opacity: 1, y: 0 } : { opacity: 1, scale: 1 }}
+        exit={isBlock ? { opacity: 0, y: -3 } : { opacity: 0, scale: initialScale }}
         transition={transition}
         className={cn(inline && "inline-flex items-center justify-center", className)}
       >
@@ -299,14 +299,14 @@ export function SlideSwap({
   }
   const shift = direction >= 0 ? 14 : -14;
   return (
-    <div className="relative overflow-x-clip">
-      <AnimatePresence mode="popLayout" initial={false}>
+    <div className="grid overflow-x-clip [&>*]:col-start-1 [&>*]:row-start-1">
+      <AnimatePresence initial={false}>
         <m.div
           key={contentKey}
-          initial={{ opacity: 0, x: shift, filter: "blur(2px)" }}
-          animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
-          exit={{ opacity: 0, x: -shift * 0.65, filter: "blur(2px)" }}
-          transition={{ duration: 0.18, ease: MOTION_EASE }}
+          initial={{ opacity: 0, x: shift }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: -shift * 0.65, pointerEvents: "none" }}
+          transition={{ duration: 0.16, ease: MOTION_EASE }}
           className={className}
         >
           {children}

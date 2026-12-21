@@ -26,7 +26,6 @@ import {
 } from "@/lib/session-intelligence";
 import type { ThreadMessageCache } from "@/lib/thread-message-cache";
 import { Scrollbar } from "@/components/ui/scrollbar";
-import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import { cn } from "@/lib/utils";
 import type { ChatSummary } from "@/lib/types";
 
@@ -321,39 +320,6 @@ export function SessionSearchDialog({
   const windowStart = Math.max(0, Math.min(itemCount - 1, Math.floor(scrollTop / rowHeight) - 4));
   const windowEnd = Math.min(itemCount, windowStart + 24);
 
-  const motionAllowed = useMotionAllowed();
-  const contentSectionRef = useRef<HTMLElement>(null);
-  const [measuredScrollHeight, setMeasuredScrollHeight] = useState<number | null>(null);
-  const [animateScrollHeight, setAnimateScrollHeight] = useState(false);
-
-  useEffect(() => {
-    if (!open || !motionAllowed) {
-      setMeasuredScrollHeight(null);
-      setAnimateScrollHeight(false);
-      return;
-    }
-    const section = contentSectionRef.current;
-    if (!section || typeof ResizeObserver === "undefined") return;
-    let settled = false;
-    let rafId = 0;
-    const measure = () => {
-      const next = Math.min(Math.ceil(section.getBoundingClientRect().height) + 18, 440);
-      if (next <= 0) return;
-      setMeasuredScrollHeight(next);
-      if (!settled) {
-        settled = true;
-        rafId = window.requestAnimationFrame(() => setAnimateScrollHeight(true));
-      }
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(section);
-    return () => {
-      observer.disconnect();
-      if (rafId) window.cancelAnimationFrame(rafId);
-    };
-  }, [open, motionAllowed]);
-
   useEffect(() => {
     if (!open) return;
     setQuery("");
@@ -486,15 +452,13 @@ export function SessionSearchDialog({
           onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
           data-testid="session-search-scroll"
           aria-busy={searchPending || history.pending}
-          style={motionAllowed && measuredScrollHeight !== null ? { height: measuredScrollHeight } : undefined}
           className={cn(
-            "min-h-0 flex-initial overflow-y-auto overscroll-contain px-2 pb-2.5 pt-2",
-            motionAllowed && animateScrollHeight && "transition-[height] duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+            "min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2.5 pt-2",
             itemCount > 6 && "[mask-image:linear-gradient(to_bottom,black_calc(100%-16px),transparent)]",
           )}
         >
           <Scrollbar compact />
-          <section ref={contentSectionRef}>
+          <section>
             {loading && sessions.length === 0 ? (
               <div className="px-2 py-7 text-center text-ui text-muted-foreground">
                 {t("chat.loading")}

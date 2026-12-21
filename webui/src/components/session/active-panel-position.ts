@@ -42,7 +42,10 @@ export function usePanelPosition(preferred: PanelPoint | null, onMove: (point: P
   const panel = useRef<HTMLElement>(null);
   const drag = useRef<{ id: number; offset: PanelPoint } | null>(null);
   const [preview, setPreview] = useState<PanelPoint | null>(null);
-  const [bounds, setBounds] = useState({ x: margin, y: margin });
+  const [bounds, setBounds] = useState(() => ({
+    x: typeof window === "undefined" ? margin : Math.max(margin, window.innerWidth - 272 - margin),
+    y: typeof window === "undefined" ? margin : Math.max(margin, window.innerHeight - 200 - margin),
+  }));
   useLayoutEffect(() => {
     const node = panel.current!;
     function measure() {

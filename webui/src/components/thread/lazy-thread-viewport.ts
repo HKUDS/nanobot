@@ -5,3 +5,13 @@ export const LazyThreadConversationViewport = lazyForwardRefWithPreload(() =>
     default: ThreadConversationViewport,
   })),
 );
+
+export function preloadConversationViewport(): Promise<unknown> {
+  return LazyThreadConversationViewport.preload();
+}
+
+export function warmThreadConversationChunks(): Promise<unknown> {
+  return LazyThreadConversationViewport.preload().then(() =>
+    import("@/components/MarkdownTextRenderer"),
+  );
+}

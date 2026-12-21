@@ -71,46 +71,28 @@ const SidebarPanelContent = forwardRef<HTMLElement, SidebarPanelProps>(function 
   width, isClosing = false, floating = false, header, contentClassName, className, style, children, ...props
 }, forwardedRef) {
   const [entered, setEntered] = useState(false);
-  const [settledOpen, setSettledOpen] = useState(false);
   const [actionsHost, setActionsHost] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
     let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => setEntered(true)); });
     return () => cancelAnimationFrame(frame);
   }, []);
-  useEffect(() => {
-    if (isClosing) {
-      setSettledOpen(false);
-      return;
-    }
-    if (!entered) return;
-    const timer = window.setTimeout(() => setSettledOpen(true), 230);
-    return () => window.clearTimeout(timer);
-  }, [entered, isClosing]);
-  const animateSlotWidth = !floating && (!settledOpen || isClosing);
   return <aside {...props} ref={forwardedRef} data-closing={isClosing || undefined}
     aria-hidden={isClosing ? true : props["aria-hidden"]}
     {...(isClosing ? { inert: "" } : {})}
     style={{
       "--file-preview-width": `${width}px`,
-      "--file-preview-slot-width": !entered || isClosing ? "0px" : `${width}px`,
+      "--file-preview-slot-width": `${width}px`,
       ...style,
     } as CSSProperties}
     className={cn(
       "file-preview-pane z-30 min-h-0 w-full overflow-visible",
-      animateSlotWidth
-        ? cn(
-            "transition-[width] [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
-            isClosing ? "duration-300" : "duration-200",
-          )
-        : "transition-none",
       floating ? "fixed inset-y-2 right-2 max-w-[420px]" : "absolute inset-y-0 right-0",
       isClosing && "pointer-events-none",
       className,
     )}>
-    <div className={cn("file-preview-content absolute top-[var(--sidebar-top-inset,0.5rem)] bottom-2 right-2 flex min-h-0 w-[calc(100cqw-1rem)] flex-col pb-[env(safe-area-inset-bottom)] transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none",
+    <div className={cn("file-preview-content absolute top-[var(--sidebar-top-inset,0.5rem)] bottom-2 right-2 flex min-h-0 w-[calc(100cqw-1rem)] flex-col pb-[env(safe-area-inset-bottom)] transition-[opacity,transform] duration-200 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
       floating && "w-[calc(min(420px,100vw)-1rem)]",
-      isClosing && "duration-300",
-      !entered || isClosing ? "translate-x-2 opacity-0" : "translate-x-0 opacity-100", contentClassName)}>
+      !entered || isClosing ? "translate-x-3 opacity-0" : "translate-x-0 opacity-100", contentClassName)}>
       {header && <div className="flex min-h-10 shrink-0 items-center gap-1 border-b border-border/40 px-2 pt-2">
         {header}
         <div ref={setActionsHost} className="shrink-0" />

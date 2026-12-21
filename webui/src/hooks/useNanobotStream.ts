@@ -1203,6 +1203,26 @@ export function useNanobotStream(
     [recoveryAction],
   );
 
+  const scopeMatches = messageScope.chatId === chatId
+    && messageScope.historyKey === historyKey
+    && messageScope.client === client;
+  const crossesEmptyScope = (!chatId && !historyKey)
+    || (!messageScope.chatId && !messageScope.historyKey);
+  const usePendingTranscript = !scopeMatches && crossesEmptyScope;
+  const pendingTranscript = useMemo(() => {
+    if (!usePendingTranscript) return null;
+    const saved = messageCacheKey ? messageCache?.get(messageCacheKey) : undefined;
+    const owner = createTranscript(initialMessages, saved, historyKey, temporary);
+    if (!saved && historyKey && owner.paging.version === 0) {
+      const cachedBody = client.threadCache.get(historyKey);
+      if (cachedBody) {
+        const read = owner.begin("initial");
+        owner.accept(cachedBody, read);
+      }
+    }
+    return owner;
+  }, [client, historyKey, initialMessages, messageCache, messageCacheKey, temporary, usePendingTranscript]);
+
   const visibleMessages = useMemo(() => {
     const inputs = liveInputs?.chatId === messageScope.chatId && liveInputs?.client === messageScope.client
       ? liveInputs : null;
@@ -1217,28 +1237,28 @@ export function useNanobotStream(
   }, [closedAssistantIds, liveInputs, messageScope, messages]);
 
   return {
-    messages: visibleMessages,
-    execSourceMessages,
-    modelRequests,
-    messagesKey: messageScope.historyKey ?? messageScope.chatId,
-    messagesReady: messageScope.chatId === chatId && messageScope.historyKey === historyKey && messageScope.client === client,
+    messages: usePendingTranscript ? pendingTranscript!.messages : visibleMessages,
+    execSourceMessages: usePendingTranscript ? pendingTranscript!.messages : execSourceMessages,
+    modelRequests: usePendingTranscript ? pendingTranscript!.modelRequests : modelRequests,
+    messagesKey: usePendingTranscript ? (historyKey ?? chatId) : (messageScope.historyKey ?? messageScope.chatId),
+    messagesReady: scopeMatches,
     isStreaming,
     stopPending,
     runStartedAt,
-    retryStatus,
+    retryStatus: usePendingTranscript ? null : retryStatus,
     goalState,
-    recoveryState,
+    recoveryState: usePendingTranscript ? null : recoveryState,
     continueRecovery,
     dismissRecovery,
     send,
     recallTurn,
     transcribeAudio,
     stop,
-    history: historyState,
+    history: usePendingTranscript ? pendingTranscript!.paging : historyState,
     refreshHistory,
     loadOlder,
     loadTraceDetails,
-    streamError,
+    streamError: usePendingTranscript ? null : streamError,
     dismissStreamError,
   };
 }

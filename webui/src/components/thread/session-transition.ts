@@ -15,6 +15,44 @@ export type ShellTransitionKind = keyof typeof ENTER_ANIMATIONS;
 
 let active: ViewTransition | null = null;
 let pending: (() => void) | null = null;
+const settledListeners = new Set<() => void>();
+let settledFrame = 0;
+
+export function isShellViewTransitionActive(): boolean {
+  if (active !== null) return true;
+  if (typeof document === "undefined") return false;
+  const root = document.documentElement;
+  return root.hasAttribute("data-session-transition") || root.hasAttribute("data-shell-transition");
+}
+
+function flushSettledListeners(): void {
+  settledFrame = 0;
+  if (isShellViewTransitionActive()) return;
+  const listeners = Array.from(settledListeners);
+  settledListeners.clear();
+  for (const listener of listeners) listener();
+}
+
+function notifyTransitionSettled(): void {
+  if (!settledListeners.size || settledFrame || isShellViewTransitionActive()) return;
+  if (typeof requestAnimationFrame === "function") {
+    settledFrame = requestAnimationFrame(flushSettledListeners);
+  } else {
+    flushSettledListeners();
+  }
+}
+
+export function onShellViewTransitionSettled(listener: () => void): () => void {
+  settledListeners.add(listener);
+  if (!isShellViewTransitionActive()) notifyTransitionSettled();
+  return () => {
+    settledListeners.delete(listener);
+    if (!settledListeners.size && settledFrame && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(settledFrame);
+      settledFrame = 0;
+    }
+  };
+}
 
 function isSessionKind(kind: ShellTransitionKind): boolean {
   return kind === "session" || kind === "session-hero";
@@ -54,6 +92,7 @@ export function finishSessionTransition(): void {
   active = null;
   clearTransitionMarkers(document.documentElement);
   if (update) flushSync(update);
+  notifyTransitionSettled();
 }
 
 export function transitionSession(
@@ -71,6 +110,7 @@ export function transitionSession(
     pending = null;
     clearTransitionMarkers(root);
     update();
+    notifyTransitionSettled();
     return;
   }
 
@@ -102,6 +142,7 @@ export function transitionSession(
     if (active !== transition) return;
     active = null;
     clearTransitionMarkers(root);
+    notifyTransitionSettled();
   };
   void transition.finished.then(release, release);
 }

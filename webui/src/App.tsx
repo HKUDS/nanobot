@@ -1042,7 +1042,7 @@ function Shell({
       updateWorkbenchState((current) => addWorkbenchPane(current, paneKey, newPaneKey));
       if (visit !== creationNavigation.current) return;
       pendingCreatedSessionKeyRef.current = newPaneKey;
-      navigate({ view: "chat", activeKey: newPaneKey, settingsSection: "overview" }, { animate: false });
+      navigate({ view: "chat", activeKey: newPaneKey, settingsSection: "overview" });
       if (scope) {
         setWorkspaceOverrides((current) => ({ ...current, [chatId]: normalizeWorkspaceScope(scope) }));
       }
