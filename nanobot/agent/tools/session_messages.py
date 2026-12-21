@@ -128,7 +128,7 @@ class SendSessionMessageTool(Tool):
 
     @property
     def description(self) -> str:
-        return "Message a session by @handle. Parents and background subtasks can use their shared @task-<id>."
+        return "Message a session by @handle or a running subtask by @task-<id> using the ID from subagent create."
 
     def runtime_context_provider(self) -> RuntimeContextProvider:
         return self._task_context
@@ -168,12 +168,10 @@ class SendSessionMessageTool(Tool):
             )
         except SessionMessageError as exc:
             return ToolResult.error(f"Error: {exc}")
+        receipt = "Sent." if target.startswith("@task-") else f"Sent to {target}."
         if expect_reply:
-            return (
-                f"Sent to {target}. A timeout notice will arrive after "
-                f"{reply_timeout_seconds}s unless it replies."
-            )
-        return f"Sent to {target}."
+            receipt += f" A timeout notice will arrive after {reply_timeout_seconds}s unless it replies."
+        return receipt
 
     async def _session_envelope(
         self, source_session_key: str, target_handle: str, expect_reply: bool,
@@ -333,10 +331,12 @@ class SendSessionMessageTool(Tool):
                 return
             self._pending_replies.pop(key, None)
             source_session_key, target_key = key
-            content = f"No reply from @{expected.target_handle} after {expected.timeout_seconds} seconds."
             if expected.target_handle.startswith("task-") and self._subagents is not None:
                 try:
-                    await self._subagents.send_message(expected.target_handle.removeprefix("task-"), target_key, content)
+                    await self._subagents.send_message(
+                        expected.target_handle.removeprefix("task-"), target_key,
+                        f"No reply after {expected.timeout_seconds} seconds.",
+                    )
                 except SubagentControlError:
                     pass
                 return
@@ -344,7 +344,7 @@ class SendSessionMessageTool(Tool):
                 channel="system",
                 sender_id="session_timeout",
                 chat_id=source_session_key,
-                content=content,
+                content=f"No reply from @{expected.target_handle} after {expected.timeout_seconds} seconds.",
                 session_key_override=source_session_key,
                 input_role="user",
             ))

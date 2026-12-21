@@ -92,10 +92,10 @@ async def test_subagent_background_run_wakeup_and_read_session(tmp_path: Path) -
             origin_message_id="msg-origin-1",
             parent_generation=parent.generation,
         )
-        assert "Subagent started" in out
         tasks = await loop.subagents.alist_for_parent(parent_key)
         assert len(tasks) == 1
         task_id = tasks[0]["task_id"]
+        assert out == f"Subagent started (id: {task_id})."
         child_key = tasks[0]["session_key"]
         assert child_key.startswith("websocket:")
         assert tasks[0]["promoted"] is False
@@ -128,6 +128,7 @@ async def test_subagent_background_run_wakeup_and_read_session(tmp_path: Path) -
         ]
         assert len(announce_msgs) == 1
         assert "Facts collected: 42." in announce_msgs[0]["content"]
+        assert child_key in announce_msgs[0]["content"]
         assert announce_msgs[0].get(HIDDEN_HISTORY_META) == {
             "kind": "subagent_result",
             "subagent_task_id": task_id,
@@ -167,6 +168,7 @@ async def test_background_task_private_messages(tmp_path: Path, channel: str) ->
     started, resume, progress, completed = (asyncio.Event() for _ in range(4))
     child_inputs: list[str] = []
     child_results: list[str] = []
+    updates: list[str] = []
 
     async def handle(call: dict[str, Any]) -> LLMResponse:
         messages = call["messages"]
@@ -176,6 +178,7 @@ async def test_background_task_private_messages(tmp_path: Path, channel: str) ->
                 completed.set()
             return LLMResponse(content="Delivered")
         if "Preview ready" in text:
+            updates.append(text)
             progress.set()
             return LLMResponse(content="Preview received")
         child_inputs.append(text)
@@ -184,7 +187,9 @@ async def test_background_task_private_messages(tmp_path: Path, channel: str) ->
             await resume.wait()
             return LLMResponse(content=None, tool_calls=[ToolCallRequest(
                 id="preview", name="send_session_message",
-                arguments={"to": address, "content": "Preview ready", "expect_reply": False},
+                arguments={
+                    "to": address, "content": "Preview ready", "expect_reply": True, "reply_timeout_seconds": 5,
+                },
             )])
         child_results.extend(str(m["content"]) for m in messages if m["role"] == "tool")
         await progress.wait()
@@ -207,18 +212,24 @@ async def test_background_task_private_messages(tmp_path: Path, channel: str) ->
         result = await loop.subagents.create("Compare images", parent_key=parent)
         await asyncio.wait_for(started.wait(), 5)
         task, = await loop.subagents.alist_for_parent(parent)
-        address = f"@task-{task['task_id']}"
+        task_id = task["task_id"]
+        address = f"@task-{task_id}"
+        assert result.count(task_id) == 1
+        assert "@task-<id>" in sender.description
+        assert address in child_inputs[0] and child_inputs[0].count(task_id) == 1
         assert await SessionHandleResolver(loop.sessions).ahandle_for_session(task["session_key"]) is None
         assert (await send("websocket:other")).startswith("Error:")
         assert (await send(parent, "stale")).startswith("Error:")
-        assert (await send(parent)).startswith("Sent to")
-        assert address in result and address in child_inputs[0]
+        receipt = await send(parent)
+        assert receipt.startswith("Sent.") and "5s" in receipt and task_id not in receipt
         resume.set()
         await asyncio.wait_for(progress.wait(), 5)
         await asyncio.wait_for(completed.wait(), 5)
-        assert child_results[0].startswith("Sent to")
+        assert child_results[0].startswith("Sent.") and task_id not in child_results[0]
+        assert address in updates[0] and updates[0].count(task_id) == 1
+        assert "Reply with send_session_message" in updates[0]
         assert len(child_inputs) == 2 and "Skip the report" in child_inputs[1]
-        assert "Reply with send_session_message" in child_inputs[1]
+        assert "Reply with send_session_message" in child_inputs[1] and task_id not in child_inputs[1]
         assert (await send(parent)).startswith("Error:")
     finally:
         progress.set()

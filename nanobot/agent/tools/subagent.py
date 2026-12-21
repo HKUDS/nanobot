@@ -34,10 +34,7 @@ if TYPE_CHECKING:
         min_length=1,
     ),
     wait=BooleanSchema(
-        description=(
-            "For create: wait for completion and return the result directly (blocks this turn). "
-            "False (default) runs in the background and notifies you on completion."
-        ),
+        description="For create: block this turn and return the result directly instead of running in the background.",
         default=False,
     ),
     task_id=StringSchema("Full task ID returned by create. Required for cancel.", min_length=1),
@@ -65,8 +62,8 @@ class SubagentTool(Tool):
     def description(self) -> str:
         return (
             "Spawn or cancel background subtask sessions for the current session. "
-            "Background tasks send a completion notification with their session_key; "
-            "use read_session with that session_key to inspect the result. "
+            "Background tasks return an ID. Don't poll or duplicate the work. "
+            "Completion wakes this session with the result and a session_key for read_session. "
             "Partial results or iteration limits do not mean completion."
         )
 

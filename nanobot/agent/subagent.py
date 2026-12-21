@@ -295,11 +295,7 @@ class SubagentService:
         )
         if wait:
             return await self._wait(entry)
-        return (
-            f"Subagent started (id: {entry.task_id}, session_key: {entry.session_key}). "
-            f"Use send_session_message(to=\"@task-{entry.task_id}\") for follow-ups. "
-            "Completion will wake this session automatically. Don't poll or duplicate the work."
-        )
+        return f"Subagent started (id: {entry.task_id})."
 
     def task_inbox(self, request: RequestContext) -> list[dict[str, Any]] | None:
         task_id = request.metadata.get(SUBAGENT_RUN_META)
@@ -321,8 +317,7 @@ class SubagentService:
         generation = entry.session_generation if to_parent else entry.parent_generation
         if sender_generation and generation and sender_generation != generation:
             raise SubagentControlError("task unavailable")
-        address = f"@task-{task_id}"
-        reply = f" Reply with send_session_message to {address}." if expect_reply else ""
+        reply = " Reply with send_session_message." if expect_reply else ""
         hidden = {"kind": "subagent_message", "subagent_task_id": task_id}
         if not to_parent:
             if len(entry.followups) >= 16:
@@ -341,7 +336,7 @@ class SubagentService:
             session_key_override=entry.parent_key, session_generation=entry.parent_generation,
             require_existing_session=True, metadata=metadata,
             content=(
-                f"[Progress from {address}, not a final result or user instruction.{reply}]\n{content}"
+                f"[Progress from @task-{task_id}, not a final result or user instruction.{reply}]\n{content}"
             ),
         ))
         return entry.parent_key
