@@ -40,13 +40,13 @@ A fast, self-hosted workspace for getting real work done with AI models—from y
 <a id="-webui"></a>
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/HKUDS/nanobot/preview/images/nanobot-demo-v10.mp4">
-    <img src="https://raw.githubusercontent.com/HKUDS/nanobot/preview/images/nanobot-demo-v10.webp" alt="nanobot WebUI demo: four live panes side by side with eight concurrent sessions" width="960">
+  <a href="https://raw.githubusercontent.com/HKUDS/nanobot/preview/images/nanobot-demo-v11.mp4">
+    <img src="https://raw.githubusercontent.com/HKUDS/nanobot/preview/images/nanobot-demo-v11.webp" alt="Four chats in the nanobot Sunset theme, followed by a Markdown preview of the release notes" width="960">
   </a>
 </p>
 
 <p align="center">
-  <em>8 concurrent live sessions across a 4-pane workbench on a single Python gateway (~149 MiB), live split resizing, native BSP layouts, mid-stream queueing, and cross-session <code>@mentions</code> · <a href="https://raw.githubusercontent.com/HKUDS/nanobot/preview/images/nanobot-demo-v10.mp4">1080p 60fps MP4</a></em>
+  <a href="https://raw.githubusercontent.com/HKUDS/nanobot/preview/images/nanobot-demo-v11.mp4">Full demo with sound</a>
 </p>
 
 ## Install
