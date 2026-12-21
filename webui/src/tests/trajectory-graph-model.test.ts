@@ -630,18 +630,6 @@ describe("trajectory-graph-model", () => {
       { lane: 3, fromRow: -1, toRow: 2 },
     ]);
 
-    const numeric: ToolProgressEvent[] = [
-      { call_id: "n1", name: "subagent", arguments: { action: "create", task: "Check" }, phase: "end", result: "@1" },
-      { call_id: "n2", name: "read_session", arguments: { session_key: "@1" }, phase: "end", result: JSON.stringify({ task_state: "running" }) },
-      { call_id: "n3", name: "read_session", arguments: { session_key: "@1" }, phase: "end", result: JSON.stringify({ task_state: "done" }) },
-    ];
-    expect(build([traceMessage("numeric", numeric.slice(0, 2))]).rows[1]).toMatchObject({
-      kind: "subagent-wait", subagentTaskId: "@1",
-    });
-    expect(build([traceMessage("numeric", numeric)]).rows.map((r) => [r.kind, r.subagentTaskId])).toEqual([
-      ["subagent-fork", "@1"], ["subagent-merge", "@1"],
-    ]);
-
     const labellessMerge = build([
       traceMessage("t-no-label", [
         {

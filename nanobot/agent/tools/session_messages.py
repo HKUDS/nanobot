@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from loguru import logger
 
-from nanobot.agent.subagent import SubagentControlError, SubagentService
+from nanobot.agent.subagent import SUBAGENT_RUN_META, SubagentControlError, SubagentService
 from nanobot.agent.tools.base import Tool, ToolResult, tool_parameters
 from nanobot.agent.tools.context import RequestContext, ToolContext, current_request_context
 from nanobot.agent.tools.schema import (
@@ -69,7 +69,6 @@ class _CancelHandle(Protocol):
 class _PendingReply:
     timeout_seconds: int
     target_handle: str
-    task_id: str | None
     timer: _CancelHandle | None = None
 
 
@@ -129,7 +128,7 @@ class SendSessionMessageTool(Tool):
 
     @property
     def description(self) -> str:
-        return "Message a session or a running background subtask by @handle."
+        return "Message a session by @handle. Parents and background subtasks can use their shared @task-<id>."
 
     def runtime_context_provider(self) -> RuntimeContextProvider:
         return self._task_context
@@ -140,7 +139,7 @@ class SendSessionMessageTool(Tool):
         return RuntimeContextBlock(
             source="subagent",
             content=(
-                "Parent session address for send_session_message: @0. "
+                f"Parent session address for send_session_message: @task-{request.metadata[SUBAGENT_RUN_META]}. "
                 "Use it for milestones or questions. The final result returns automatically."
             ),
         )
@@ -214,11 +213,9 @@ class SendSessionMessageTool(Tool):
         if content.lstrip().startswith("/"):
             raise SessionMessageError("slash commands cannot be sent between sessions")
         timeout_seconds = self._validate_reply_timeout(expect_reply, reply_timeout_seconds)
-        target_handle = target_handle.strip()
-        name = target_handle.removeprefix("@").casefold()
-        task_id = None
+        name = target_handle.strip().removeprefix("@").casefold()
         envelope = None
-        if not (target_handle.startswith("@") and name.isdecimal()):
+        if not name.startswith("task-"):
             envelope = await self._session_envelope(source_session_key, target_handle, expect_reply)
             source_session_key = envelope["source_session_key"]
 
@@ -240,9 +237,8 @@ class SendSessionMessageTool(Tool):
                 if self._subagents is None:
                     raise SessionMessageError("task unavailable")
                 try:
-                    task_id = self._subagents.resolve_active_task(target_handle, source_session_key)
                     target_key = await self._subagents.send_message(
-                        task_id, source_session_key, content,
+                        name.removeprefix("task-"), source_session_key, content,
                         expect_reply=expect_reply, sender_generation=source_generation,
                     )
                 except SubagentControlError as exc:
@@ -266,7 +262,7 @@ class SendSessionMessageTool(Tool):
             if timeout_seconds is not None:
                 wait_key = (source_session_key, target_key)
                 self._cancel_pending_reply(wait_key)
-                self._schedule_pending_reply(wait_key, timeout_seconds, name, task_id)
+                self._schedule_pending_reply(wait_key, timeout_seconds, name)
 
         return f"@{name}"
 
@@ -306,9 +302,8 @@ class SendSessionMessageTool(Tool):
         key: tuple[str, str],
         timeout_seconds: int,
         target_handle: str,
-        task_id: str | None,
     ) -> None:
-        pending = _PendingReply(timeout_seconds, target_handle, task_id)
+        pending = _PendingReply(timeout_seconds, target_handle)
         self._pending_replies[key] = pending
 
         def expire() -> None:
@@ -339,9 +334,9 @@ class SendSessionMessageTool(Tool):
             self._pending_replies.pop(key, None)
             source_session_key, target_key = key
             content = f"No reply from @{expected.target_handle} after {expected.timeout_seconds} seconds."
-            if expected.task_id is not None and self._subagents is not None:
+            if expected.target_handle.startswith("task-") and self._subagents is not None:
                 try:
-                    await self._subagents.send_message(expected.task_id, target_key, content)
+                    await self._subagents.send_message(expected.target_handle.removeprefix("task-"), target_key, content)
                 except SubagentControlError:
                     pass
                 return

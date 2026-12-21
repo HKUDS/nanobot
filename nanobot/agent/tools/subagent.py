@@ -34,10 +34,13 @@ if TYPE_CHECKING:
         min_length=1,
     ),
     wait=BooleanSchema(
-        description="For create: block this turn and return the result directly instead of running in the background.",
+        description=(
+            "For create: wait for completion and return the result directly (blocks this turn). "
+            "False (default) runs in the background and notifies you on completion."
+        ),
         default=False,
     ),
-    task_id=StringSchema("Subtask @handle returned by create. Required for cancel.", min_length=1),
+    task_id=StringSchema("Full task ID returned by create. Required for cancel.", min_length=1),
     required=["action"],
 ))
 class SubagentTool(Tool):
@@ -61,8 +64,9 @@ class SubagentTool(Tool):
     @property
     def description(self) -> str:
         return (
-            "Background creation returns a local handle (e.g. @1) for send_session_message, read_session or cancel. "
-            "Completion wakes this session automatically. Don't poll or duplicate the work. "
+            "Spawn or cancel background subtask sessions for the current session. "
+            "Background tasks send a completion notification with their session_key; "
+            "use read_session with that session_key to inspect the result. "
             "Partial results or iteration limits do not mean completion."
         )
 
@@ -91,11 +95,10 @@ class SubagentTool(Tool):
         if not owner:
             return ToolResult.error("Error: cancel requires an active session identity")
         try:
-            resolved = self._service.resolve_active_task(task_id, owner) if task_id.startswith("@") else task_id
-            record = await self._service.cancel(resolved, owner)
+            record = await self._service.cancel(task_id, owner)
         except SubagentControlError as exc:
             return ToolResult.error(f"Error: {exc}")
-        return json.dumps({"task_id": task_id, "state": record["state"]})
+        return json.dumps(record, ensure_ascii=False)
 
     async def _create_task(
         self,

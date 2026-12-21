@@ -10,7 +10,6 @@ type SubagentTaskState =
 
 export interface SubagentTaskSnapshot {
   task_id: string;
-  task_handle?: string | null;
   session_key: string;
   parent_session_key: string;
   title: string;
@@ -43,7 +42,6 @@ export function isSubagentTask(value: unknown): value is SubagentTaskSnapshot {
   if (!isRecord(value)) return false;
   const nullableText = (entry: unknown) => entry === null || typeof entry === "string";
   return typeof value.task_id === "string" && value.task_id.length > 0
-    && (value.task_handle === undefined || nullableText(value.task_handle))
     && typeof value.session_key === "string" && value.session_key.length > 0
     && typeof value.parent_session_key === "string" && value.parent_session_key.length > 0
     && typeof value.revision === "number" && Number.isSafeInteger(value.revision) && value.revision >= 0

@@ -45,7 +45,6 @@ class SubagentControlError(ValueError):
 
 class SubagentRecord(TypedDict):
     task_id: str
-    task_handle: str | None
     session_key: str
     parent_session_key: str
     title: str
@@ -81,7 +80,6 @@ class ScheduledTaskResult:
 @dataclass(slots=True)
 class _ActiveChild:
     task_id: str
-    handle: str | None
     session_key: str
     session_generation: str
     parent_key: str
@@ -108,14 +106,8 @@ class _ActiveChild:
     def accepts_messages(self) -> bool:
         return not (
             self.promoted or self.cancelled or self.suppress_notice
-            or self.handle is None or self.turn_future.done()
+            or self.check_route is not None or self.turn_future.done()
         )
-
-
-def _next_handle(metadata: dict[str, Any]) -> str:
-    # Keep the high-water mark on the parent even if a child is promoted or deleted.
-    metadata["_subagent_seq"] = metadata.get("_subagent_seq", 0) + 1
-    return f"@{metadata['_subagent_seq']}"
 
 
 def _preview_title(text: str) -> str:
@@ -233,7 +225,6 @@ class SubagentService:
             model_preset = None
         return {
             "task_id": task_id,
-            "task_handle": _as_optional_str(task.get("handle")),
             "session_key": session_key,
             "parent_session_key": parent,
             "title": title,
@@ -304,18 +295,11 @@ class SubagentService:
         )
         if wait:
             return await self._wait(entry)
-        assert entry.handle is not None
-        return entry.handle
-
-    def resolve_active_task(self, address: str, sender: str) -> str:
-        for entry in self._active.values():
-            if not entry.accepts_messages:
-                continue
-            if sender == entry.parent_key and address == entry.handle:
-                return entry.task_id
-            if sender == entry.session_key and address == "@0":
-                return entry.task_id
-        raise SubagentControlError("task unavailable")
+        return (
+            f"Subagent started (id: {entry.task_id}, session_key: {entry.session_key}). "
+            f"Use send_session_message(to=\"@task-{entry.task_id}\") for follow-ups. "
+            "Completion will wake this session automatically. Don't poll or duplicate the work."
+        )
 
     def task_inbox(self, request: RequestContext) -> list[dict[str, Any]] | None:
         task_id = request.metadata.get(SUBAGENT_RUN_META)
@@ -337,7 +321,7 @@ class SubagentService:
         generation = entry.session_generation if to_parent else entry.parent_generation
         if sender_generation and generation and sender_generation != generation:
             raise SubagentControlError("task unavailable")
-        address = entry.handle if to_parent else "@0"
+        address = f"@task-{task_id}"
         reply = f" Reply with send_session_message to {address}." if expect_reply else ""
         hidden = {"kind": "subagent_message", "subagent_task_id": task_id}
         if not to_parent:
@@ -455,15 +439,7 @@ class SubagentService:
                         if model_key in parent_header.metadata:
                             metadata[model_key] = parent_header.metadata[model_key]
 
-                handle = None
-                if parent_header is not None and parent_generation is None:
-                    parent_generation = parent_header.generation
                 try:
-                    if not suppress_notice and check_route is None:
-                        handle, _ = await self.sessions.state.mutate_metadata(
-                            parent_key, _next_handle, expected_generation=parent_generation, create_if_missing=True,
-                        )
-                        metadata[SUBAGENT_METADATA_KEY]["handle"] = handle
                     admission = asyncio.create_task(self.sessions.state.create_child(
                         parent_key,
                         key,
@@ -491,11 +467,10 @@ class SubagentService:
                 loop = asyncio.get_running_loop()
                 entry = _ActiveChild(
                     task_id=task_id,
-                    handle=handle,
                     session_key=child.key,
                     session_generation=child.generation,
                     parent_key=parent_key,
-                    parent_generation=parent_generation,
+                    parent_generation=parent_generation or (parent_header.generation if parent_header else None),
                     task_text=task,
                     prompt=prompt or task,
                     workspace_scope=workspace_scope,
@@ -759,7 +734,7 @@ class SubagentService:
         content = render_template(
             "agent/cron_result.md" if route else "agent/subagent_announce.md",
             instructions=entry.task_text,
-            session_key=entry.handle or entry.session_key,
+            session_key=entry.session_key,
             title=title,
             result=result,
             state=state,
