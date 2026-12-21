@@ -1,4 +1,4 @@
-import { type MouseEvent, type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -213,10 +213,10 @@ export function WorkspaceTopBar({
   const detailCapsuleRef = useRef<HTMLDivElement>(null);
   const rightCapsuleRef = useRef<HTMLDivElement>(null);
   const threadActionsHostRef = useRef<HTMLDivElement | null>(null);
-  const setThreadActionsHost = (element: HTMLDivElement | null) => {
+  const setThreadActionsHost = useCallback((element: HTMLDivElement | null) => {
     threadActionsHostRef.current = element;
     onThreadActionsHostChange?.(element);
-  };
+  }, [onThreadActionsHostChange]);
 
   const inChat = view === "chat";
   const visiblePanes = Array.from(visibleSessionKeys).flatMap(key => intelligence.byKey.get(key) ?? []);

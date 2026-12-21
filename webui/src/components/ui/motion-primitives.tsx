@@ -161,7 +161,7 @@ export function RollingNumber({ value, numericValue, className }: RollingNumberP
             key={slotKey}
             className="relative inline-flex overflow-hidden align-baseline"
           >
-            <AnimatePresence mode="popLayout" initial={false}>
+            <AnimatePresence initial={false}>
               <m.span
                 key={char}
                 initial={{
@@ -171,9 +171,12 @@ export function RollingNumber({ value, numericValue, className }: RollingNumberP
                 }}
                 animate={{ y: "0%", opacity: 1, filter: "blur(0px)" }}
                 exit={{
+                  position: "absolute",
+                  inset: 0,
                   y: direction > 0 ? "-80%" : "80%",
                   opacity: 0,
                   filter: "blur(1.5px)",
+                  pointerEvents: "none",
                 }}
                 transition={MOTION_SPRINGS.snappy}
                 className="inline-block"

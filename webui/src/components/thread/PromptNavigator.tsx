@@ -1,6 +1,6 @@
 import { DialogSearchRow, SearchMark, SearchSummary } from "@/components/ui/search";
 import { PromptNavigationIcon } from "@/icons";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
@@ -33,8 +33,9 @@ interface PromptNavigatorProps {
 type NavigationRow = Pick<PromptAnchor, "id" | "label" | "preview" | "createdAt"> & { target?: SearchMessageTarget };
 
 const ROW_HEIGHT = 64;
+const EMPTY_PROMPTS: PromptAnchor[] = [];
 
-export function PromptNavigator({
+export const PromptNavigator = memo(function PromptNavigator({
   messages,
   prompts: suppliedPrompts,
   onJumpToPrompt,
@@ -46,8 +47,11 @@ export function PromptNavigator({
 }: PromptNavigatorProps) {
   const { i18n, t } = useTranslation();
   const listboxId = useId();
-  const prompts = useMemo(() => suppliedPrompts ?? userPromptAnchors(messages), [suppliedPrompts, messages]);
   const [open, setOpen] = useState(false);
+  const prompts = useMemo(
+    () => suppliedPrompts ?? (open ? userPromptAnchors(messages) : EMPTY_PROMPTS),
+    [open, suppliedPrompts, messages],
+  );
   const [query, setQuery] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
   const [listTop, setListTop] = useState(0);
@@ -56,7 +60,7 @@ export function PromptNavigator({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const anchorRef = useRef<HTMLSpanElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
-  const available = prompts.length > 0 || messages.length > 0;
+  const available = (suppliedPrompts ? suppliedPrompts.length > 0 : false) || messages.length > 0;
 
   useEffect(() => {
     const openNavigator = (requireVisibleAria = true) => {
@@ -271,7 +275,7 @@ export function PromptNavigator({
       </Dialog>
     </>
   );
-}
+});
 
 interface PromptNavigatorRowProps {
   id: string;

@@ -9,6 +9,8 @@ uniform bool portrait;
 uniform sampler2D wind;
 uniform sampler2D art;
 uniform sampler2D layers;
+flat in vec2 vSun;
+flat in float vWarmth;
 out vec4 pixel;
 
 float field(vec2 p) { return texture(wind, p).r - .5; }
@@ -213,11 +215,9 @@ void main() {
     return;
   }
 
-  float set = 1. - exp(-t / 115.);
-  vec2 sun = vec2(.747 + .024 * set, .657 + .058 * set);
+  vec2 sun = vSun;
   float r = length((p-sun)*vec2(1.6,1.));
-  float veil = smoothstep(.06, .46, vapor(sun,t));
-  float warmth = (1. - .39*veil) * (1. - .17*set);
+  float warmth = vWarmth;
   float glow = exp(-r*r*31.) * warmth;
   vec3 sky = mix(vec3(198,216,227)/255.,vec3(255,240,222)/255.,smoothstep(-.13,.53,p.y));
   sky = mix(sky,vec3(255,188,132)/255.,smoothstep(.42,.75,p.y));

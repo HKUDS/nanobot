@@ -320,38 +320,125 @@ const FENCE_OPEN_RE = /^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)$/;
 const TABLE_ROW_RE = /^[ \t]*\|.*\|[ \t]*$/;
 const TABLE_SEP_RE = /^[ \t]*\|?([ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*:?-{3,}:?[ \t]*\|?[ \t]*$/;
 
+interface OpenFenceState {
+  char: "`" | "~";
+  len: number;
+  lineStart: number;
+  bodyStart: number;
+}
+
+let stabilizeFenceCache: {
+  source: string;
+  completedOffset: number;
+  openFence: OpenFenceState | null;
+} = {
+  source: "",
+  completedOffset: 0,
+  openFence: null,
+};
+
+function isClosingFenceLine(
+  source: string,
+  start: number,
+  end: number,
+  char: "`" | "~",
+  minLen: number,
+): boolean {
+  let pos = start;
+  let indent = 0;
+  while (pos < end && indent < 3 && (source.charCodeAt(pos) === 32 || source.charCodeAt(pos) === 9)) {
+    pos += 1;
+    indent += 1;
+  }
+  const fenceCode = char.charCodeAt(0);
+  let count = 0;
+  while (pos < end && source.charCodeAt(pos) === fenceCode) {
+    pos += 1;
+    count += 1;
+  }
+  if (count < minLen) return false;
+  while (pos < end) {
+    const code = source.charCodeAt(pos);
+    if (code !== 32 && code !== 9) return false;
+    pos += 1;
+  }
+  return true;
+}
+
+function advanceFenceLine(
+  source: string,
+  lineStart: number,
+  lineEnd: number,
+  hasTrailingNewline: boolean,
+  openFence: OpenFenceState | null,
+): OpenFenceState | null {
+  if (!openFence) {
+    const line = source.slice(lineStart, lineEnd);
+    const match = FENCE_OPEN_RE.exec(line);
+    if (match && !(match[1][0] === "`" && match[2].includes("`"))) {
+      return {
+        char: match[1][0] as "`" | "~",
+        len: match[1].length,
+        lineStart,
+        bodyStart: hasTrailingNewline ? lineEnd + 1 : -1,
+      };
+    }
+    return null;
+  }
+  return isClosingFenceLine(source, lineStart, lineEnd, openFence.char, openFence.len)
+    ? null
+    : openFence;
+}
+
+function matchesCachedPrefix(source: string, reference: string, length: number): boolean {
+  if (length <= 0 || source.length < length || reference.length < length) return false;
+  if (source.charCodeAt(length - 1) !== reference.charCodeAt(length - 1)) return false;
+  if (source.charCodeAt(0) !== reference.charCodeAt(0)) return false;
+  return source.startsWith(reference.slice(0, length));
+}
+
 export function stabilizeStreamingMarkdown(source: string, streaming: boolean): string {
   if (!streaming || !source) return source;
 
-  const lines = source.split("\n");
-  let openFence: { char: "`" | "~"; len: number; lineIndex: number } | null = null;
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    if (!openFence) {
-      const match = FENCE_OPEN_RE.exec(line);
-      if (match && !(match[1][0] === "`" && match[2].includes("`"))) {
-        openFence = { char: match[1][0] as "`" | "~", len: match[1].length, lineIndex: i };
-      }
-    } else if (new RegExp(`^[ \\t]{0,3}${openFence.char}{${openFence.len},}[ \\t]*$`).test(line)) {
-      openFence = null;
-    }
+  let scanStart = 0;
+  let openFence: OpenFenceState | null = null;
+  if (matchesCachedPrefix(source, stabilizeFenceCache.source, stabilizeFenceCache.completedOffset)) {
+    scanStart = stabilizeFenceCache.completedOffset;
+    openFence = stabilizeFenceCache.openFence ? { ...stabilizeFenceCache.openFence } : null;
   }
 
-  if (openFence) {
-    const body = lines.slice(openFence.lineIndex + 1).join("\n");
-    if (lines.length < openFence.lineIndex + 2 || body.trim().length === 0) {
-      return lines.slice(0, openFence.lineIndex).join("\n").trimEnd();
+  let pos = scanStart;
+  while (pos < source.length) {
+    const nl = source.indexOf("\n", pos);
+    if (nl < 0) break;
+    openFence = advanceFenceLine(source, pos, nl, true, openFence);
+    pos = nl + 1;
+  }
+
+  stabilizeFenceCache = {
+    source,
+    completedOffset: pos,
+    openFence: openFence ? { ...openFence } : null,
+  };
+
+  const finalFence = advanceFenceLine(source, pos, source.length, false, openFence);
+
+  if (finalFence) {
+    if (finalFence.bodyStart < 0 || source.slice(finalFence.bodyStart).trim().length === 0) {
+      return source.slice(0, finalFence.lineStart > 0 ? finalFence.lineStart - 1 : 0).trimEnd();
     }
     return source;
   }
 
-  const lastIdx = lines.length - 1;
-  const lastLine = lines[lastIdx];
-  const prevLine = lastIdx >= 1 ? lines[lastIdx - 1] : "";
-  const prevPrevLine = lastIdx >= 2 ? lines[lastIdx - 2] : "";
+  const lastNewline = pos - 1;
+  const lastLine = source.slice(pos);
+  const prevNewline = lastNewline >= 0 ? source.lastIndexOf("\n", lastNewline - 1) : -1;
+  const prevLine = lastNewline >= 0 ? source.slice(prevNewline + 1, lastNewline) : "";
+  const prevPrevNewline = prevNewline >= 0 ? source.lastIndexOf("\n", prevNewline - 1) : -1;
+  const prevPrevLine = prevNewline >= 0 ? source.slice(prevPrevNewline + 1, prevNewline) : "";
 
   if (/^[ \t]*\|/.test(lastLine) && !TABLE_ROW_RE.test(prevLine) && !TABLE_SEP_RE.test(prevLine)) {
-    return lines.slice(0, lastIdx).join("\n").trimEnd();
+    return lastNewline >= 0 ? source.slice(0, lastNewline).trimEnd() : "";
   }
   if (
     TABLE_ROW_RE.test(prevLine)
@@ -359,7 +446,7 @@ export function stabilizeStreamingMarkdown(source: string, streaming: boolean): 
     && !TABLE_SEP_RE.test(prevPrevLine)
     && /^[ \t]*\|?[\s:|-]*$/.test(lastLine)
   ) {
-    return lines.slice(0, lastIdx - 1).join("\n").trimEnd();
+    return prevNewline >= 0 ? source.slice(0, prevNewline).trimEnd() : "";
   }
 
   return hideTrailingIncompleteMarker(source);

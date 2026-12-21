@@ -2,9 +2,11 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { parseMarkdownIntoBlocks } from "streamdown";
 import { MarkdownText, preloadMarkdownText } from "@/components/MarkdownText";
 import { MessageBubble } from "@/components/MessageBubble";
 import { DEFAULT_LOCAL_PREFS, writeLocalPreferences } from "@/lib/local-preferences";
+import { parseMathAwareMarkdownBlocks } from "@/lib/markdown-streaming-blocks";
 import { hasActiveStreamingFrames } from "@/lib/streaming-frame-loop";
 import {
   createPaceState,
@@ -100,6 +102,91 @@ describe("streaming reveal algorithms", () => {
     expect(stabilizeStreamingMarkdown("Hello **bold**", true)).toBe("Hello **bold**");
 
     expect(stabilizeStreamingMarkdown("Hello **", false)).toBe("Hello **");
+  });
+
+  it("matches parseMarkdownIntoBlocks across incremental streaming prefixes of non-math documents and footnotes", () => {
+    const doc = [
+      "# Overview",
+      "",
+      "First paragraph with **bold**, [link](https://example.com), and [ref].",
+      "",
+      "",
+      "```ts",
+      "const value = 42;",
+      "",
+      "const next = 43;",
+      "```",
+      "",
+      "---",
+      "",
+      "- list item one ",
+      "",
+      "- list item two",
+      "",
+      "> quoted block",
+      "",
+      "    indented code line 1",
+      "",
+      "    indented code line 2",
+      "",
+      "| Col A | Col B |",
+      "| --- | --- |",
+      "| 1 | 2 |",
+      "",
+      "Setext Title",
+      "------------",
+      "",
+      "<div>",
+      "",
+      "html inner",
+      "",
+      "</div>",
+      "",
+      "[ref]: https://example.com",
+      "",
+      "~~~md",
+      "```tilde block```",
+      "~~~",
+      "",
+      "Trailing note with footnote[^1].",
+      "",
+      "[^1]: Footnote body.",
+    ].join("\n");
+
+    for (let end = 1; end <= doc.length; end += 1) {
+      const prefix = doc.slice(0, end);
+      expect(parseMathAwareMarkdownBlocks(prefix)).toEqual(parseMarkdownIntoBlocks(prefix));
+    }
+    expect(parseMathAwareMarkdownBlocks(doc)).toEqual(parseMarkdownIntoBlocks(doc));
+  });
+
+  it("keeps incremental fence caching in stabilizeStreamingMarkdown exact across prefixes and resets", () => {
+    const sample = [
+      "Intro paragraph.",
+      "",
+      "```ts",
+      "const a = 1;",
+      "```",
+      "",
+      "~~~py",
+      "x = 2",
+      "~~~",
+      "",
+      "| A | B |",
+      "| --- | --- |",
+      "| 1 | 2 |",
+      "",
+      "Tail **bold**",
+    ].join("\n");
+
+    for (let end = 1; end <= sample.length; end += 1) {
+      const prefix = sample.slice(0, end);
+      const cachedResult = stabilizeStreamingMarkdown(prefix, true);
+      // Force cache reset with an unrelated document, then re-evaluate cold.
+      stabilizeStreamingMarkdown("unrelated reset", true);
+      const coldResult = stabilizeStreamingMarkdown(prefix, true);
+      expect(cachedResult).toBe(coldResult);
+    }
   });
 });
 

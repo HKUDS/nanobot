@@ -52,16 +52,21 @@ function createVersionCheck(token: string, channels: boolean, client?: WebUIMuta
         const response = await checkVersion(token, "", channels);
         if (channels && !response.releaseStatus) throw new Error("The gateway did not return its update channel. Check again.");
         freshUntil = Date.now() + VERSION_CHECK_TTL_MS;
-        update({ installationMethod: UPDATE_METHODS.find((method) => method === response.installation_method) ?? null });
-        if (channels && response.releaseStatus) update({ releaseStatus: response.releaseStatus, canChangeChannel: response.can_change_channel === true });
-        update({ result: response.updateAvailable
-          ? { type: "update", ...response.updateAvailable }
-          : response.releaseStatus && response.releaseStatus.state !== "current"
-            ? { type: "release-status", state: response.releaseStatus.state }
-            : { type: "up-to-date" } });
+        update({
+          installationMethod: UPDATE_METHODS.find((method) => method === response.installation_method) ?? null,
+          ...(channels && response.releaseStatus
+            ? { releaseStatus: response.releaseStatus, canChangeChannel: response.can_change_channel === true }
+            : {}),
+          result: response.updateAvailable
+            ? { type: "update", ...response.updateAvailable }
+            : response.releaseStatus && response.releaseStatus.state !== "current"
+              ? { type: "release-status", state: response.releaseStatus.state }
+              : { type: "up-to-date" },
+          checking: false,
+        });
       } catch (error) {
         freshUntil = 0;
-        if (snapshot.checking) update({ result: { type: "error", message: (error as Error).message } });
+        if (snapshot.checking) update({ result: { type: "error", message: (error as Error).message }, checking: false });
       } finally {
         pending = null;
         if (snapshot.checking) update({ checking: false });
@@ -110,7 +115,12 @@ export function VersionCheckProvider({ token, channels = false, client, children
   const store = useMemo(() => createVersionCheck(token, channels, client), [token, channels, client]);
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
 
-  return <VersionCheckContext.Provider value={{ ...snapshot, check: store.check, dismiss: store.dismiss, changeChannel: store.changeChannel }}>
+  const value = useMemo<VersionCheckState>(
+    () => ({ ...snapshot, check: store.check, dismiss: store.dismiss, changeChannel: store.changeChannel }),
+    [snapshot, store],
+  );
+
+  return <VersionCheckContext.Provider value={value}>
     {children}
   </VersionCheckContext.Provider>;
 }

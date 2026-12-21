@@ -867,6 +867,11 @@ function ensureBezelFilter(shape: Shape): string | null {
 
 const deferredFits = new Set<() => void>();
 
+function isDeferredTransition(): boolean {
+  const root = document.documentElement;
+  return root.hasAttribute("data-session-hero") || root.hasAttribute("data-theme-snapshot");
+}
+
 function subscribeThemeChanges(listener: () => void): () => void {
   themeListeners.add(listener);
   if (!stopThemeObserver && typeof document !== "undefined" && typeof MutationObserver !== "undefined") {
@@ -874,14 +879,16 @@ function subscribeThemeChanges(listener: () => void): () => void {
       for (const each of themeListeners) each();
     };
     const observer = new MutationObserver(records => {
-      if (records.some(record => record.attributeName !== "data-session-hero")) notify();
-      else if (!document.documentElement.hasAttribute("data-session-hero")) {
-        for (const fit of deferredFits) fit();
+      if (records.some(record => record.attributeName === "class" || record.attributeName === "data-custom-background")) {
+        notify();
+      }
+      if (!isDeferredTransition() && deferredFits.size > 0) {
+        for (const fit of Array.from(deferredFits)) fit();
       }
     });
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["class", "data-custom-background", "data-session-hero"],
+      attributeFilter: ["class", "data-custom-background", "data-session-hero", "data-theme-snapshot"],
     });
     const media = typeof window.matchMedia === "function"
       ? window.matchMedia("(prefers-reduced-transparency: reduce), (prefers-contrast: more)")
@@ -955,8 +962,8 @@ export function attachLiquidGlass(
   let height = 0;
 
   const fitFull = () => {
-    // The two snapshots use different widths. Avoid encoding a canvas for the transient size.
-    if (document.documentElement.hasAttribute("data-session-hero")) {
+    // The two snapshots use different widths or theme palettes. Avoid encoding a canvas mid-snapshot.
+    if (isDeferredTransition()) {
       deferredFits.add(fitFull);
       return;
     }
@@ -982,7 +989,7 @@ export function attachLiquidGlass(
         height = nextHeight;
         clearTimeout(settleTimer);
         if (width < 4 || height < 4) return;
-        if (firstFit || prefersReducedTransparency() || document.documentElement.hasAttribute("data-session-hero")) return fitFull();
+        if (firstFit || prefersReducedTransparency() || isDeferredTransition()) return fitFull();
         const shape = paintRim(element, width, height, rim, true);
         if (fittedWidth && shape && (Math.abs(shape.width - fittedWidth) > 1 || Math.abs(shape.height - fittedHeight) > 1)) {
           clearRefraction();

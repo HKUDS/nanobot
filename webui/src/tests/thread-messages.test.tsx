@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Window as HappyWindow } from "happy-dom";
@@ -1801,5 +1802,39 @@ describe("ThreadMessages", () => {
         ["stopped", false],
       ]);
     }
+  });
+
+  it("toggles data-context-block-active on hover without re-rendering ThreadMessages", () => {
+    const onRender = vi.fn();
+    render(
+      <Profiler id="thread-messages-hover" onRender={onRender}>
+        <ThreadMessages
+          messages={[
+            { id: "u1", role: "user", content: "first prompt", createdAt: 100 },
+            { id: "a1", role: "assistant", content: "first answer", createdAt: 200 },
+            { id: "u2", role: "user", content: "second prompt", createdAt: 250 },
+            { id: "a2", role: "assistant", content: "second answer", createdAt: 300 },
+          ]}
+          isStreaming={false}
+        />
+      </Profiler>,
+    );
+
+    const row1 = screen.getByText("first answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+    const row2 = screen.getByText("second answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+    const initialRenders = onRender.mock.calls.length;
+
+    fireEvent.pointerEnter(row1, { pointerType: "mouse" });
+    expect(row1).toHaveAttribute("data-context-block-active", "true");
+    expect(row2).not.toHaveAttribute("data-context-block-active");
+
+    fireEvent.pointerEnter(row2, { pointerType: "mouse" });
+    expect(row1).not.toHaveAttribute("data-context-block-active");
+    expect(row2).toHaveAttribute("data-context-block-active", "true");
+
+    fireEvent.pointerLeave(row2, { pointerType: "mouse" });
+    expect(row2).not.toHaveAttribute("data-context-block-active");
+
+    expect(onRender).toHaveBeenCalledTimes(initialRenders);
   });
 });

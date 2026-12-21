@@ -5,9 +5,39 @@ import wind from "@/assets/sunset-wind.webp";
 import fragment from "./sunset.frag?raw";
 
 const vertex = `#version 300 es
+precision highp float;
+uniform float time;
+uniform bool dark;
+uniform bool reading;
+uniform sampler2D wind;
+flat out vec2 vSun;
+flat out float vWarmth;
+
+float field(vec2 p) { return texture(wind, p).r - .5; }
+float gust(vec2 p, float t) {
+  return field(p * vec2(.62, .45) - vec2(t * .0032, 0.)) + .45 * field(p * 1.45 - vec2(t * .0055, 0.));
+}
+float vapor(vec2 p, float t) {
+  vec2 q = p * vec2(.48, 1.55) - vec2(.0016 * t, 0.);
+  q.y += .052 * field(q * .68 - vec2(.0007 * t, -.0003 * t)) + .024 * gust(p, t);
+  float mass = field(q) + .42 * field(q * vec2(1.75, 1.85) - vec2(t * .0014, .0004 * t));
+  return mass + .10 * field(q * vec2(2.6, 4.2) - vec2(.0022 * t, 0.));
+}
+
 void main() {
   vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
   gl_Position = vec4(p * 2. - 1., 0., 1.);
+  if (dark) {
+    vSun = vec2(0.);
+    vWarmth = 0.;
+    return;
+  }
+  float t = reading ? time * .48 : time;
+  float set = 1. - exp(-t / 115.);
+  vec2 sun = vec2(.747 + .024 * set, .657 + .058 * set);
+  float veil = smoothstep(.06, .46, vapor(sun, t));
+  vSun = sun;
+  vWarmth = (1. - .39 * veil) * (1. - .17 * set);
 }`;
 
 async function loadImage(url: string) {
@@ -19,6 +49,7 @@ async function loadImage(url: string) {
 
 export interface SunsetPaintHandle {
   setReading: (reading: boolean) => void;
+  setActive: (active: boolean) => void;
 }
 
 export async function paintSunset(
@@ -26,6 +57,7 @@ export async function paintSunset(
   dark: boolean,
   reading: boolean,
   signal: AbortSignal,
+  initialActive = true,
 ): Promise<SunsetPaintHandle | undefined> {
   const sources = Object.entries({ wind, art: dark ? dusk : daylight, layers });
   const textures = await Promise.all(sources.map(([, url]) => loadImage(url)));
@@ -75,7 +107,27 @@ export async function paintSunset(
   let last = 0;
   let elapsed = 0;
   let frame = 0;
+  let timer = 0;
   let visible = false;
+  let active = initialActive;
+  const cancelLoop = () => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    clearTimeout(timer);
+    timer = 0;
+  };
+  const canRun = () => visible && active && !document.hidden && !disposed;
+  const queueNext = (delayMs: number) => {
+    if (!canRun()) return;
+    if (delayMs <= 0) {
+      frame = requestAnimationFrame(draw);
+      return;
+    }
+    timer = window.setTimeout(() => {
+      timer = 0;
+      if (canRun()) frame = requestAnimationFrame(draw);
+    }, delayMs);
+  };
   const applySize = (width: number, height: number) => {
     if (!width || !height || disposed) return;
     latestWidth = width;
@@ -90,18 +142,24 @@ export async function paintSunset(
     last = 0;
   };
   const draw = (now: number) => {
-    frame = requestAnimationFrame(draw);
-    if (now - last < interval - 1) return;
+    frame = 0;
+    if (!canRun()) return;
+    const wait = last ? interval - 1 - (now - last) : 0;
+    if (wait > 0) {
+      queueNext(Math.ceil(wait));
+      return;
+    }
     elapsed += last ? Math.min(now - last, 150) : 0;
     gl.uniform1f(time, elapsed / 1000);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (!last) canvas.dataset.ready = "";
     last = now;
+    queueNext(Math.max(0, Math.floor(interval - 16)));
   };
   const schedule = () => {
-    cancelAnimationFrame(frame);
+    cancelLoop();
     last = 0;
-    if (visible && !document.hidden && !disposed) frame = requestAnimationFrame(draw);
+    if (canRun()) frame = requestAnimationFrame(draw);
   };
   const resize = new ResizeObserver(([{ contentRect: { width, height } }]) => {
     applySize(width, height);
@@ -115,7 +173,7 @@ export async function paintSunset(
   document.addEventListener("visibilitychange", schedule);
   const dispose = () => {
     disposed = true;
-    cancelAnimationFrame(frame);
+    cancelLoop();
     resize.disconnect();
     intersection.disconnect();
     document.removeEventListener("visibilitychange", schedule);
@@ -137,6 +195,11 @@ export async function paintSunset(
       gl.useProgram(program);
       gl.uniform1i(readingUniform, Number(isReading));
       if (latestWidth && latestHeight) applySize(latestWidth, latestHeight);
+      schedule();
+    },
+    setActive(nextActive: boolean) {
+      if (disposed || signal.aborted || nextActive === active) return;
+      active = nextActive;
       schedule();
     },
   };

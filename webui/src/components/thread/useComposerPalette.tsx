@@ -174,11 +174,16 @@ export function useComposerPalette(
     };
 
     updateLayout();
+    const onDocumentScroll = (event: Event) => {
+      const target = event.target;
+      if (target instanceof Node && formRef.current && !target.contains(formRef.current)) return;
+      updateLayout();
+    };
     const viewport = window.visualViewport;
     viewport?.addEventListener("resize", updateLayout);
     viewport?.addEventListener("scroll", updateLayout);
     window.addEventListener("resize", updateLayout);
-    document.addEventListener("scroll", updateLayout, true);
+    document.addEventListener("scroll", onDocumentScroll, true);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateLayout);
     if (formRef.current) observer?.observe(formRef.current);
     return () => {
@@ -186,7 +191,7 @@ export function useComposerPalette(
       viewport?.removeEventListener("resize", updateLayout);
       viewport?.removeEventListener("scroll", updateLayout);
       window.removeEventListener("resize", updateLayout);
-      document.removeEventListener("scroll", updateLayout, true);
+      document.removeEventListener("scroll", onDocumentScroll, true);
     };
   }, [filteredMentionCandidates.length, filteredSkills.length, filteredSlashCommands.length, showAnyPalette]);
 
