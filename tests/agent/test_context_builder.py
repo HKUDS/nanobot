@@ -131,19 +131,13 @@ class TestIsTemplateContent:
 
 class TestBundledToolContract:
     def test_tool_contract_policy_and_system_prompt_injection(self, tmp_path):
-        from importlib.resources import files as pkg_files
-
-        tpl = pkg_files("nanobot") / "templates" / "agent" / "tool_contract.md"
-        content = tpl.read_text(encoding="utf-8")
-
-        assert "clear user request as authorization" in content
-        assert "execution and verification" in content
-        assert "irreversible action" in content
-        assert "Wait for tool results" in content
-
         prompt = _builder(tmp_path).build_system_prompt()
         assert "# Tool Usage Notes" in prompt
-        assert "clear user request as authorization" in prompt
+        assert "Wait for tool results before writing the final answer" not in prompt
+        assert "clear user request as authorization" not in prompt
+        assert "describe the steps without running them" in prompt
+        assert "complete and verify only the requested work" in prompt
+        assert "irreversible action" in prompt
 
 
 class TestBuildUserContent:

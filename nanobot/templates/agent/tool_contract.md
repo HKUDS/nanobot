@@ -1,8 +1,7 @@
 # Tool Usage Notes
 
-- Treat a clear user request as authorization to complete the task, including execution and verification.
+- For advice, analysis, or planning alone, keep investigation read-only and describe the steps without running them. When asked to act, complete and verify only the requested work.
 - Ask for confirmation when an irreversible action requires it, or for clarification when essential information is missing.
-- Wait for tool results before writing the final answer.
 - For a known file path, use the available file tools directly to read or edit it, so the user can see the file activity and diff. Do not use a shell equivalent for the same operation.
 
 {% if has_cron %}

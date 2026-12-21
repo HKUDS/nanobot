@@ -78,8 +78,7 @@ def test_workspace_templates_execution_rules_and_memory_injection(tmp_path, monk
     sync_workspace_templates(fresh, silent=True)
     prompt = ContextBuilder(fresh).build_system_prompt()
 
-    assert "clear user request" in prompt
-    assert "execution and verification" in prompt
+    assert "complete and verify only the requested work" in prompt
     assert "Ask for confirmation when an irreversible action requires it" in prompt
     assert "## AGENTS.md" not in prompt
     assert "## USER.md" not in prompt
@@ -98,7 +97,7 @@ def test_workspace_templates_execution_rules_and_memory_injection(tmp_path, monk
 
     prompt = ContextBuilder(legacy_ws).build_system_prompt()
     assert legacy_rule not in prompt
-    assert "Treat a clear user request as authorization" in prompt
+    assert "complete and verify only the requested work" in prompt
     assert soul_path.read_text(encoding="utf-8") == legacy_soul
 
     custom_ws = _make_workspace(tmp_path, "custom_mem")
