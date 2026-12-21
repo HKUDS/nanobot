@@ -13,7 +13,8 @@
     "he": "המשימה נעצרה.",
     "ru": "Остановлено.",
     "sv": "Stoppat.",
-    "lv": "Apturēts."
+    "lv": "Apturēts.",
+    "pl": "Zatrzymano."
   },
   "restart.started": {
     "en": "Restarting...",
@@ -29,7 +30,8 @@
     "he": "ההפעלה מחדש החלה…",
     "ru": "Перезапуск...",
     "sv": "Startar om…",
-    "lv": "Restartē..."
+    "lv": "Restartē...",
+    "pl": "Ponowne uruchamianie…"
   },
   "new.done": {
     "en": "New session started.",
@@ -45,7 +47,8 @@
     "he": "נפתחה שיחה חדשה.",
     "ru": "Создан новый чат.",
     "sv": "Ny session startad.",
-    "lv": "Sākta jauna sesija."
+    "lv": "Sākta jauna sesija.",
+    "pl": "Rozpoczęto nową sesję."
   },
   "model.current": {
     "en": "- Current model: `{model}`",
@@ -61,7 +64,8 @@
     "he": "- המודל הנוכחי: `{model}`",
     "ru": "- Текущая модель: `{model}`",
     "sv": "- Aktuell modell: `{model}`",
-    "lv": "- Pašreizējais modelis: `{model}`"
+    "lv": "- Pašreizējais modelis: `{model}`",
+    "pl": "- Bieżący model: `{model}`"
   },
   "model.preset": {
     "en": "- Current preset: `{preset}`",
@@ -77,7 +81,8 @@
     "he": "- התצורה הנוכחית: `{preset}`",
     "ru": "- Текущий пресет: `{preset}`",
     "sv": "- Aktuell förinställning: `{preset}`",
-    "lv": "- Pašreizējais iestatījums: `{preset}`"
+    "lv": "- Pašreizējais iestatījums: `{preset}`",
+    "pl": "- Bieżący profil: `{preset}`"
   },
   "model.options": {
     "en": "- Available presets: {names}",
@@ -93,7 +98,8 @@
     "he": "- תצורות זמינות: {names}",
     "ru": "- Доступные пресеты: {names}",
     "sv": "- Tillgängliga förinställningar: {names}",
-    "lv": "- Pieejamie iestatījumi: {names}"
+    "lv": "- Pieejamie iestatījumi: {names}",
+    "pl": "- Dostępne profile: {names}"
   },
   "model.hint": {
     "en": "- Switch with `/model <preset>`.",
@@ -109,7 +115,8 @@
     "he": "- כדי להחליף תצורה: `/model <preset>`.",
     "ru": "- Переключение: `/model <preset>`.",
     "sv": "- Byt med `/model <preset>`.",
-    "lv": "- Pārslēgt ar `/model <preset>`."
+    "lv": "- Pārslēgt ar `/model <preset>`.",
+    "pl": "- Zmień profil poleceniem `/model <profil>`."
   },
   "model.invalid": {
     "en": "- Current selection error: {error}",
@@ -125,7 +132,8 @@
     "he": "- יש בעיה בבחירה הנוכחית: {error}",
     "ru": "- Ошибка текущего выбора: {error}",
     "sv": "- Fel i aktuellt val: {error}",
-    "lv": "- Pašreizējās izvēles kļūda: {error}"
+    "lv": "- Pašreizējās izvēles kļūda: {error}",
+    "pl": "- Błąd bieżącego wyboru: {error}"
   },
   "model.failed": {
     "en": "Could not switch model preset: {error}",
@@ -141,7 +149,8 @@
     "he": "לא ניתן היה להחליף את תצורת המודל: {error}",
     "ru": "Не удалось переключить пресет модели: {error}",
     "sv": "Kunde inte byta modellförinställning: {error}",
-    "lv": "Neizdevās pārslēgt modeļa iestatījumu: {error}"
+    "lv": "Neizdevās pārslēgt modeļa iestatījumu: {error}",
+    "pl": "Nie udało się zmienić profilu modelu: {error}"
   },
   "model.switched": {
     "en": "Switched model preset to `{preset}`.",
@@ -157,7 +166,8 @@
     "he": "תצורת המודל הוחלפה ל־`{preset}`.",
     "ru": "Пресет модели переключён на `{preset}`.",
     "sv": "Bytte modellförinställning till `{preset}`.",
-    "lv": "Modeļa iestatījums pārslēgts uz `{preset}`."
+    "lv": "Modeļa iestatījums pārslēgts uz `{preset}`.",
+    "pl": "Zmieniono profil modelu na `{preset}`."
   },
   "model.scope": {
     "en": "- Scope: current session",
@@ -173,7 +183,8 @@
     "he": "- השינוי חל על השיחה הנוכחית בלבד",
     "ru": "- Область действия: текущий чат",
     "sv": "- Omfattning: aktuell session",
-    "lv": "- Darbības joma: pašreizējā sesija"
+    "lv": "- Darbības joma: pašreizējā sesija",
+    "pl": "- Zakres: bieżąca sesja"
   },
   "model.name": {
     "en": "- Model: `{model}`",
@@ -189,7 +200,8 @@
     "he": "- מודל: `{model}`",
     "ru": "- Модель: `{model}`",
     "sv": "- Modell: `{model}`",
-    "lv": "- Modelis: `{model}`"
+    "lv": "- Modelis: `{model}`",
+    "pl": "- Model: `{model}`"
   },
   "model.window": {
     "en": "- Context window: {tokens}",
@@ -205,7 +217,8 @@
     "he": "- גודל חלון ההקשר: {tokens}",
     "ru": "- Контекстное окно: {tokens}",
     "sv": "- Kontextfönster: {tokens}",
-    "lv": "- Konteksta logs: {tokens}"
+    "lv": "- Konteksta logs: {tokens}",
+    "pl": "- Okno kontekstu: {tokens}"
   },
   "model.max": {
     "en": "- Max output tokens: {tokens}",
@@ -221,7 +234,8 @@
     "he": "- מספר מרבי של אסימוני פלט: {tokens}",
     "ru": "- Максимум токенов ответа: {tokens}",
     "sv": "- Max utdatatokens: {tokens}",
-    "lv": "- Maks. izvades tokeni: {tokens}"
+    "lv": "- Maks. izvades tokeni: {tokens}",
+    "pl": "- Maksymalna liczba tokenów wyjściowych: {tokens}"
   },
   "help.title": {
     "en": "🐈 nanobot commands:",
@@ -237,7 +251,8 @@
     "he": "🐈 הפקודות של nanobot:",
     "ru": "🐈 Команды nanobot:",
     "sv": "🐈 Kommandon för nanobot:",
-    "lv": "🐈 nanobot komandas:"
+    "lv": "🐈 nanobot komandas:",
+    "pl": "🐈 Polecenia nanobot:"
   },
   "skill.empty": {
     "en": "No skills available.",
@@ -253,7 +268,8 @@
     "he": "אין מיומנויות זמינות.",
     "ru": "Нет доступных навыков.",
     "sv": "Inga färdigheter tillgängliga.",
-    "lv": "Nav pieejamu prasmju."
+    "lv": "Nav pieejamu prasmju.",
+    "pl": "Brak dostępnych umiejętności."
   },
   "skill.list": {
     "en": "Available skills ({count}):",
@@ -269,7 +285,8 @@
     "he": "מיומנויות זמינות ({count}):",
     "ru": "Доступные навыки ({count}):",
     "sv": "Tillgängliga färdigheter ({count}):",
-    "lv": "Pieejamās prasmes ({count}):"
+    "lv": "Pieejamās prasmes ({count}):",
+    "pl": "Dostępne umiejętności ({count}):"
   },
   "trigger.usage": {
     "en": "Usage: /trigger <name>",
@@ -285,7 +302,8 @@
     "he": "שימוש: /trigger <name>",
     "ru": "Использование: /trigger <name>",
     "sv": "Användning: /trigger <name>",
-    "lv": "Lietošana: /trigger <nosaukums>"
+    "lv": "Lietošana: /trigger <nosaukums>",
+    "pl": "Użycie: /trigger <nazwa>"
   },
   "trigger.created": {
     "en": "Trigger created: {name}",
@@ -301,7 +319,8 @@
     "he": "נוצר טריגר: {name}",
     "ru": "Триггер создан: {name}",
     "sv": "Utlösare skapad: {name}",
-    "lv": "Trigeris izveidots: {name}"
+    "lv": "Trigeris izveidots: {name}",
+    "pl": "Utworzono wyzwalacz: {name}"
   },
   "trigger.command": {
     "en": "Command:",
@@ -317,7 +336,8 @@
     "he": "פקודה:",
     "ru": "Команда:",
     "sv": "Kommando:",
-    "lv": "Komanda:"
+    "lv": "Komanda:",
+    "pl": "Polecenie:"
   },
   "goal.usage": {
     "en": "Usage: /goal <long-running task description>",
@@ -333,7 +353,8 @@
     "he": "שימוש: /goal <תיאור המשימה המתמשכת>",
     "ru": "Использование: /goal <описание долгосрочной задачи>",
     "sv": "Användning: /goal <beskrivning av långsiktig uppgift>",
-    "lv": "Lietošana: /goal <ilgtermiņa uzdevuma apraksts>"
+    "lv": "Lietošana: /goal <ilgtermiņa uzdevuma apraksts>",
+    "pl": "Użycie: /goal <opis długotrwałego zadania>"
   },
   "goal.userOnly": {
     "en": "Goal mode can only be started by a user `/goal <task>` command.",
@@ -349,7 +370,8 @@
     "he": "כדי להתחיל לעבוד על יעד, יש לשלוח את הפקודה `/goal <task>` בהודעת משתמש.",
     "ru": "Режим цели можно запустить только пользователем командой `/goal <task>`.",
     "sv": "Målläge kan bara startas av en användare med kommandot `/goal <task>`.",
-    "lv": "Mērķa režīmu var palaist tikai lietotājs ar komandu `/goal <task>`."
+    "lv": "Mērķa režīmu var palaist tikai lietotājs ar komandu `/goal <task>`.",
+    "pl": "Tylko użytkownik może uruchomić tryb celu poleceniem `/goal <zadanie>`."
   },
   "goal.temporary": {
     "en": "Goals can't start in a temporary session. Use a persistent session for `/goal`.",
@@ -365,7 +387,8 @@
     "he": "אי אפשר להגדיר יעד בשיחה זמנית. כדי להשתמש בפקודה `/goal`, יש לעבור לשיחה קבועה.",
     "ru": "Цели нельзя запустить во временном чате. Для `/goal` используйте постоянный чат.",
     "sv": "Mål kan inte startas i en tillfällig session. Använd en beständig session för `/goal`.",
-    "lv": "Mērķus nevar sākt pagaidu sesijā. Komandai `/goal` izmantojiet pastāvīgu sesiju."
+    "lv": "Mērķus nevar sākt pagaidu sesijā. Komandai `/goal` izmantojiet pastāvīgu sesiju.",
+    "pl": "Nie można rozpocząć realizacji celu w sesji tymczasowej. Użyj `/goal` w trwałej sesji."
   },
   "goal.cancelUserOnly": {
     "en": "Goals can only be cancelled by a user `/cancel_goal` command.",
@@ -381,7 +404,8 @@
     "he": "כדי לבטל יעד, יש לשלוח את הפקודה `/cancel_goal` בהודעת משתמש.",
     "ru": "Цель можно отменить только пользователем командой `/cancel_goal`.",
     "sv": "Mål kan bara avbrytas av en användare med kommandot `/cancel_goal`.",
-    "lv": "Mērķus var atcelt tikai lietotājs ar komandu `/cancel_goal`."
+    "lv": "Mērķus var atcelt tikai lietotājs ar komandu `/cancel_goal`.",
+    "pl": "Tylko użytkownik może anulować cel poleceniem `/cancel_goal`."
   },
   "goal.none": {
     "en": "No goal to cancel.",
@@ -397,7 +421,8 @@
     "he": "אין יעד לביטול.",
     "ru": "Нет цели для отмены.",
     "sv": "Inget mål att avbryta.",
-    "lv": "Nav mērķa, ko atcelt."
+    "lv": "Nav mērķa, ko atcelt.",
+    "pl": "Nie ma celu do anulowania."
   },
   "goal.changed": {
     "en": "The session changed. Try /cancel_goal again.",
@@ -413,7 +438,8 @@
     "he": "השיחה השתנתה. יש לנסות שוב עם /cancel_goal.",
     "ru": "Чат изменился. Повторите /cancel_goal.",
     "sv": "Sessionen ändrades. Försök med /cancel_goal igen.",
-    "lv": "Sesija mainījās. Mēģiniet /cancel_goal vēlreiz."
+    "lv": "Sesija mainījās. Mēģiniet /cancel_goal vēlreiz.",
+    "pl": "Sesja się zmieniła. Użyj ponownie /cancel_goal."
   },
   "goal.saveFailed": {
     "en": "Could not save the goal cancellation. Try /cancel_goal again.",
@@ -429,7 +455,8 @@
     "he": "לא ניתן היה לשמור את ביטול היעד. יש לנסות שוב עם /cancel_goal.",
     "ru": "Не удалось сохранить отмену цели. Повторите /cancel_goal.",
     "sv": "Kunde inte spara avbrytandet av målet. Försök med /cancel_goal igen.",
-    "lv": "Neizdevās saglabāt mērķa atcelšanu. Mēģiniet /cancel_goal vēlreiz."
+    "lv": "Neizdevās saglabāt mērķa atcelšanu. Mēģiniet /cancel_goal vēlreiz.",
+    "pl": "Nie udało się zapisać anulowania celu. Użyj ponownie /cancel_goal."
   },
   "goal.cancelled": {
     "en": "Goal cancelled.",
@@ -445,7 +472,8 @@
     "he": "היעד בוטל.",
     "ru": "Цель отменена.",
     "sv": "Mål avbrutet.",
-    "lv": "Mērķis atcelts."
+    "lv": "Mērķis atcelts.",
+    "pl": "Anulowano cel."
   },
   "invalid.args": {
     "en": "Command \"{command}\" does not accept arguments. Did you mean \"{command}\"?",
@@ -461,7 +489,8 @@
     "he": "הפקודה \"{command}\" לא מקבלת ארגומנטים. להפעיל את \"{command}\" בלי ארגומנטים?",
     "ru": "Команда «{command}» не принимает аргументы. Возможно, вы имели в виду «{command}»?",
     "sv": "Kommandot \"{command}\" tar inte emot argument. Menade du \"{command}\"?",
-    "lv": "Komanda \"{command}\" nepieņem argumentus. Vai domājāt \"{command}\"?"
+    "lv": "Komanda \"{command}\" nepieņem argumentus. Vai domājāt \"{command}\"?",
+    "pl": "Polecenie „{command}” nie przyjmuje argumentów. Czy chodziło o „{command}”?"
   },
   "invalid.command": {
     "en": "Invalid command \"{command}\". Use \"/help\" to list available commands.",
@@ -477,7 +506,8 @@
     "he": "הפקודה \"{command}\" אינה תקינה. להצגת הפקודות הזמינות: /help.",
     "ru": "Недопустимая команда «{command}». Используйте «/help», чтобы показать доступные команды.",
     "sv": "Ogiltigt kommando \"{command}\". Använd \"/help\" för att visa tillgängliga kommandon.",
-    "lv": "Nederīga komanda \"{command}\". Izmantojiet \"/help\", lai skatītu pieejamās komandas."
+    "lv": "Nederīga komanda \"{command}\". Izmantojiet \"/help\", lai skatītu pieejamās komandas.",
+    "pl": "Nieprawidłowe polecenie „{command}”. Użyj „/help”, aby wyświetlić dostępne polecenia."
   },
   "status.model": {
     "en": "🧠 Model: {model}",
@@ -493,7 +523,8 @@
     "he": "🧠 מודל: {model}",
     "ru": "🧠 Модель: {model}",
     "sv": "🧠 Modell: {model}",
-    "lv": "🧠 Modelis: {model}"
+    "lv": "🧠 Modelis: {model}",
+    "pl": "🧠 Model: {model}"
   },
   "status.context": {
     "en": "📚 Context: ≈{used}/{total} (≈{percent}%)",
@@ -509,7 +540,8 @@
     "he": "📚 הקשר: ≈{used}/{total} (≈{percent}%)",
     "ru": "📚 Контекст: ≈{used}/{total} (≈{percent}%)",
     "sv": "📚 Kontext: ≈{used}/{total} (≈{percent} %)",
-    "lv": "📚 Konteksts: ≈{used}/{total} (≈{percent}%)"
+    "lv": "📚 Konteksts: ≈{used}/{total} (≈{percent}%)",
+    "pl": "📚 Kontekst: ≈{used}/{total} (≈{percent}%)"
   },
   "status.context_recorded": {
     "en": "📚 Context (last request): {used}/{total} ({percent}%)",
@@ -525,7 +557,8 @@
     "he": "📚 הקשר בבקשה האחרונה: {used}/{total} ({percent}%)",
     "ru": "📚 Контекст (последний запрос): {used}/{total} ({percent}%)",
     "sv": "📚 Kontext (senaste begäran): {used}/{total} ({percent} %)",
-    "lv": "📚 Konteksts (pēdējais pieprasījums): {used}/{total} ({percent}%)"
+    "lv": "📚 Konteksts (pēdējais pieprasījums): {used}/{total} ({percent}%)",
+    "pl": "📚 Kontekst (ostatnie żądanie): {used}/{total} ({percent}%)"
   },
   "status.context_previous": {
     "en": "📚 Context: unavailable (last recorded request: {used} tokens)",
@@ -541,7 +574,8 @@
     "he": "📚 נתוני ההקשר אינם זמינים (מספר האסימונים בבקשה האחרונה שתועדה: {used})",
     "ru": "📚 Контекст: недоступен (последний сохранённый запрос: {used} токенов)",
     "sv": "📚 Kontext: otillgänglig (senaste registrerade begäran: {used} tokens)",
-    "lv": "📚 Konteksts: nav pieejams (pēdējais reģistrētais pieprasījums: {used} tokeni)"
+    "lv": "📚 Konteksts: nav pieejams (pēdējais reģistrētais pieprasījums: {used} tokeni)",
+    "pl": "📚 Kontekst niedostępny (liczba tokenów w ostatnim zarejestrowanym żądaniu: {used})"
   },
   "status.context_unavailable": {
     "en": "📚 Context: unavailable",
@@ -557,7 +591,8 @@
     "he": "📚 נתוני ההקשר אינם זמינים",
     "ru": "📚 Контекст: недоступен",
     "sv": "📚 Kontext: otillgänglig",
-    "lv": "📚 Konteksts: nav pieejams"
+    "lv": "📚 Konteksts: nav pieejams",
+    "pl": "📚 Kontekst niedostępny"
   },
   "status.session": {
     "en": "💬 Session: {count} messages",
@@ -573,7 +608,8 @@
     "he": "💬 מספר ההודעות בשיחה: {count}",
     "ru": "💬 Сообщений в чате: {count}",
     "sv": "💬 Meddelanden i sessionen: {count}",
-    "lv": "💬 Sesija: {count} ziņojumi"
+    "lv": "💬 Sesija: {count} ziņojumi",
+    "pl": "💬 Liczba wiadomości w sesji: {count}"
   },
   "status.uptime": {
     "en": "⏱ Uptime: {uptime}",
@@ -589,7 +625,8 @@
     "he": "⏱ זמן מאז ההפעלה: {uptime}",
     "ru": "⏱ Время работы: {uptime}",
     "sv": "⏱ Drifttid: {uptime}",
-    "lv": "⏱ Darbības laiks: {uptime}"
+    "lv": "⏱ Darbības laiks: {uptime}",
+    "pl": "⏱ Czas działania: {uptime}"
   },
   "status.tasks": {
     "en": "⚡ Tasks: {count} active",
@@ -605,7 +642,8 @@
     "he": "⚡ משימות פעילות: {count}",
     "ru": "⚡ Активные задачи: {count}",
     "sv": "⚡ Aktiva uppgifter: {count}",
-    "lv": "⚡ Uzdevumi: {count} aktīvi"
+    "lv": "⚡ Uzdevumi: {count} aktīvi",
+    "pl": "⚡ Aktywne zadania: {count}"
   },
   "search.provider": {
     "en": "🔍 Web Search: {provider}",
@@ -621,7 +659,8 @@
     "he": "🔍 חיפוש באינטרנט: {provider}",
     "ru": "🔍 Поиск в интернете: {provider}",
     "sv": "🔍 Webbsökning: {provider}",
-    "lv": "🔍 Tīmekļa meklēšana: {provider}"
+    "lv": "🔍 Tīmekļa meklēšana: {provider}",
+    "pl": "🔍 Wyszukiwanie w sieci: {provider}"
   },
   "search.search": {
     "en": "Search: {count}",
@@ -637,7 +676,8 @@
     "he": "חיפושים: {count}",
     "ru": "Поиск: {count}",
     "sv": "Sökning: {count}",
-    "lv": "Meklēšana: {count}"
+    "lv": "Meklēšana: {count}",
+    "pl": "Wyszukiwanie: {count}"
   },
   "search.extract": {
     "en": "Extract: {count}",
@@ -653,7 +693,8 @@
     "he": "פעולות חילוץ: {count}",
     "ru": "Извлечение: {count}",
     "sv": "Extrahering: {count}",
-    "lv": "Izvilkšana: {count}"
+    "lv": "Izvilkšana: {count}",
+    "pl": "Wyodrębnianie: {count}"
   },
   "search.crawl": {
     "en": "Crawl: {count}",
@@ -669,7 +710,8 @@
     "he": "סריקות אתרים: {count}",
     "ru": "Обход: {count}",
     "sv": "Genomsökning: {count}",
-    "lv": "Pārmeklēšana: {count}"
+    "lv": "Pārmeklēšana: {count}",
+    "pl": "Przeszukiwanie stron: {count}"
   },
   "search.remaining": {
     "en": "Remaining: {count}",
@@ -685,7 +727,8 @@
     "he": "יתרה: {count}",
     "ru": "Осталось: {count}",
     "sv": "Återstår: {count}",
-    "lv": "Atlicis: {count}"
+    "lv": "Atlicis: {count}",
+    "pl": "Pozostało: {count}"
   },
   "search.reset": {
     "en": "Resets: {date}",
@@ -701,7 +744,8 @@
     "he": "מועד האיפוס: {date}",
     "ru": "Сброс: {date}",
     "sv": "Återställs: {date}",
-    "lv": "Atiestatīšana: {date}"
+    "lv": "Atiestatīšana: {date}",
+    "pl": "Odnowienie limitu: {date}"
   },
   "status.tokens": {
     "en": "📊 Tokens: {incoming} in / {outgoing} out",
@@ -717,7 +761,8 @@
     "he": "📊 אסימונים: {incoming} בקלט / {outgoing} בפלט",
     "ru": "📊 Токены: {incoming} входящих / {outgoing} исходящих",
     "sv": "📊 Tokens: {incoming} in / {outgoing} ut",
-    "lv": "📊 Tokeni: {incoming} ienākošie / {outgoing} izejošie"
+    "lv": "📊 Tokeni: {incoming} ienākošie / {outgoing} izejošie",
+    "pl": "📊 Tokeny wejściowe: {incoming} / wyjściowe: {outgoing}"
   },
   "status.cache": {
     "en": "{percent}% cached",
@@ -733,7 +778,8 @@
     "he": "{percent}% מהמטמון",
     "ru": "Кэшировано: {percent}%",
     "sv": "{percent} % cachat",
-    "lv": "{percent}% kešatmiņā"
+    "lv": "{percent}% kešatmiņā",
+    "pl": "{percent}% w pamięci podręcznej"
   },
   "search.used": {
     "en": "Usage: {count} requests",
@@ -749,7 +795,8 @@
     "he": "מספר הבקשות שנוצלו: {count}",
     "ru": "Использование: {count} запросов",
     "sv": "Antal förfrågningar: {count}",
-    "lv": "Izmantojums: {count} pieprasījumi"
+    "lv": "Izmantojums: {count} pieprasījumi",
+    "pl": "Liczba żądań: {count}"
   },
   "search.quota": {
     "en": "Usage: {count} / {limit}",
@@ -765,7 +812,8 @@
     "he": "ניצול המכסה: {count} מתוך {limit}",
     "ru": "Использовано: {count} / {limit}",
     "sv": "Användning: {count} / {limit}",
-    "lv": "Izmantojums: {count} / {limit}"
+    "lv": "Izmantojums: {count} / {limit}",
+    "pl": "Wykorzystanie: {count} / {limit}"
   },
   "search.unavailable": {
     "en": "Usage: unavailable ({error})",
@@ -781,7 +829,8 @@
     "he": "נתוני השימוש אינם זמינים ({error})",
     "ru": "Использование: недоступно ({error})",
     "sv": "Användning: otillgänglig ({error})",
-    "lv": "Izmantojums: nav pieejams ({error})"
+    "lv": "Izmantojums: nav pieejams ({error})",
+    "pl": "Brak danych o wykorzystaniu ({error})"
   },
   "search.unsupported": {
     "en": "Usage tracking: not available for this provider",
@@ -797,7 +846,8 @@
     "he": "הספק הזה אינו מספק נתוני שימוש",
     "ru": "Отслеживание использования: недоступно для этого провайдера",
     "sv": "Användningsspårning: ej tillgänglig för den här leverantören",
-    "lv": "Izmantojuma izsekošana: nav pieejama šim nodrošinātājam"
+    "lv": "Izmantojuma izsekošana: nav pieejama šim nodrošinātājam",
+    "pl": "Ten dostawca nie udostępnia danych o wykorzystaniu"
   },
   "skill.item": {
     "en": "- **{name}** — {description}",
@@ -813,7 +863,8 @@
     "he": "- **{name}** — {description}",
     "ru": "- **{name}** — {description}",
     "sv": "- **{name}** — {description}",
-    "lv": "- **{name}** - {description}"
+    "lv": "- **{name}** - {description}",
+    "pl": "- **{name}**: {description}"
   },
   "trigger.id": {
     "en": "ID: {id}",
@@ -829,7 +880,8 @@
     "he": "מזהה: {id}",
     "ru": "ID: {id}",
     "sv": "ID: {id}",
-    "lv": "ID: {id}"
+    "lv": "ID: {id}",
+    "pl": "Identyfikator: {id}"
   },
   "shell.trusted": {
     "en": "Shell commands are only available from a trusted local client.",
@@ -845,7 +897,8 @@
     "he": "אפשר להריץ פקודות מעטפת רק מלקוח מקומי מהימן.",
     "ru": "Shell-команды доступны только из доверенного локального клиента.",
     "sv": "Skalkommandon är bara tillgängliga från en betrodd lokal klient.",
-    "lv": "Čaulas komandas ir pieejamas tikai no uzticama lokāla klienta."
+    "lv": "Čaulas komandas ir pieejamas tikai no uzticama lokāla klienta.",
+    "pl": "Polecenia powłoki są dostępne tylko z zaufanego klienta lokalnego."
   },
   "shell.usage": {
     "en": "Type a command after `!`, for example `!pwd`.",
@@ -861,7 +914,8 @@
     "he": "יש להקליד פקודה אחרי `!`, למשל `!pwd`.",
     "ru": "Введите команду после `!`, например `!pwd`.",
     "sv": "Skriv ett kommando efter `!`, till exempel `!pwd`.",
-    "lv": "Ierakstiet komandu aiz `!`, piemēram, `!pwd`."
+    "lv": "Ierakstiet komandu aiz `!`, piemēram, `!pwd`.",
+    "pl": "Wpisz polecenie po znaku `!`, np. `!pwd`."
   },
   "shell.disabled": {
     "en": "Shell execution is disabled in this nanobot configuration.",
@@ -877,7 +931,8 @@
     "he": "הרצת פקודות מעטפת מושבתת בהגדרות הנוכחיות של nanobot.",
     "ru": "Выполнение shell-команд отключено в этой конфигурации nanobot.",
     "sv": "Skalkörning är inaktiverad i den här konfigurationen för nanobot.",
-    "lv": "Čaulas komandu izpilde šajā nanobot konfigurācijā ir atspējota."
+    "lv": "Čaulas komandu izpilde šajā nanobot konfigurācijā ir atspējota.",
+    "pl": "W tej konfiguracji nanobot wykonywanie poleceń powłoki jest wyłączone."
   },
   "restart.complete": {
     "en": "Restart completed.",
@@ -893,7 +948,8 @@
     "he": "ההפעלה מחדש הושלמה.",
     "ru": "Перезапуск завершён.",
     "sv": "Omstart slutförd.",
-    "lv": "Restarts pabeigts."
+    "lv": "Restarts pabeigts.",
+    "pl": "Uruchomiono ponownie."
   },
   "restart.elapsed": {
     "en": "Restart completed in {seconds}s.",
@@ -909,7 +965,8 @@
     "he": "ההפעלה מחדש הושלמה תוך {seconds} שנ׳.",
     "ru": "Перезапуск завершён за {seconds} с.",
     "sv": "Omstart slutförd på {seconds} s.",
-    "lv": "Restarts pabeigts {seconds}s laikā."
+    "lv": "Restarts pabeigts {seconds}s laikā.",
+    "pl": "Ponowne uruchomienie zajęło {seconds} s."
   },
   "compact.empty": {
     "en": "Nothing to compact.",
@@ -925,7 +982,8 @@
     "he": "אין הקשר לדחיסה.",
     "ru": "Сжимать нечего.",
     "sv": "Inget att komprimera.",
-    "lv": "Nav nekā, ko saspiest."
+    "lv": "Nav nekā, ko saspiest.",
+    "pl": "Nie ma nic do skompaktowania."
   },
   "compact.started": {
     "en": "Compressing context…",
@@ -941,7 +999,8 @@
     "he": "דוחס את ההקשר…",
     "ru": "Сжимаем контекст…",
     "sv": "Komprimerar kontext…",
-    "lv": "Saspiež kontekstu…"
+    "lv": "Saspiež kontekstu…",
+    "pl": "Kompaktowanie kontekstu…"
   },
   "compact.succeeded": {
     "en": "Context compacted.",
@@ -957,7 +1016,8 @@
     "he": "ההקשר נדחס.",
     "ru": "Контекст сжат.",
     "sv": "Kontexten komprimerades.",
-    "lv": "Konteksts saspiests."
+    "lv": "Konteksts saspiests.",
+    "pl": "Skompaktowano kontekst."
   },
   "compact.failed": {
     "en": "Unable to compact context.",
@@ -973,7 +1033,8 @@
     "he": "לא ניתן היה לדחוס את ההקשר.",
     "ru": "Не удалось сжать контекст.",
     "sv": "Det gick inte att komprimera kontexten.",
-    "lv": "Neizdevās saspiest kontekstu."
+    "lv": "Neizdevās saspiest kontekstu.",
+    "pl": "Nie udało się skompaktować kontekstu."
   },
   "compact.cancelled": {
     "en": "Context compaction cancelled.",
@@ -989,7 +1050,8 @@
     "he": "דחיסת ההקשר בוטלה.",
     "ru": "Сжатие контекста отменено.",
     "sv": "Kontextkomprimeringen avbröts.",
-    "lv": "Konteksta saspiešana atcelta."
+    "lv": "Konteksta saspiešana atcelta.",
+    "pl": "Anulowano kompaktowanie kontekstu."
   },
   "native.denied": {
     "en": "You are not allowed to use this bot.",
@@ -1005,7 +1067,8 @@
     "he": "אין לך הרשאה להשתמש בבוט הזה.",
     "ru": "У вас нет разрешения на использование этого бота.",
     "sv": "Du har inte behörighet att använda den här boten.",
-    "lv": "Jums nav atļaujas izmantot šo botu."
+    "lv": "Jums nav atļaujas izmantot šo botu.",
+    "pl": "Nie masz uprawnień do korzystania z tego bota."
   },
   "native.channelDenied": {
     "en": "This channel is not allowed for this bot.",
@@ -1021,7 +1084,8 @@
     "he": "הערוץ הזה אינו מורשה להשתמש בבוט.",
     "ru": "Использование этого бота в этом канале запрещено.",
     "sv": "Den här kanalen är inte tillåten för den här boten.",
-    "lv": "Šis kanāls šim botam nav atļauts."
+    "lv": "Šis kanāls šim botam nav atļauts.",
+    "pl": "Ten bot nie może działać na tym kanale."
   },
   "native.processing": {
     "en": "Processing {command}...",
@@ -1037,7 +1101,8 @@
     "he": "הפקודה {command} מתבצעת…",
     "ru": "Обработка {command}...",
     "sv": "Bearbetar {command}…",
-    "lv": "Apstrādā {command}..."
+    "lv": "Apstrādā {command}...",
+    "pl": "Przetwarzanie polecenia {command}…"
   },
   "native.welcome": {
     "en": "👋 Hi {name}! I'm nanobot.\n\nSend me a message and I'll respond!\nType /help to see available commands.",
@@ -1053,7 +1118,8 @@
     "he": "👋 שלום {name}, כאן nanobot!\n\nאפשר לשלוח לי הודעה ולקבל תשובה.\nלרשימת הפקודות הזמינות: /help.",
     "ru": "👋 Привет, {name}! Я nanobot.\n\nНапишите мне сообщение, и я отвечу!\nВведите /help, чтобы посмотреть доступные команды.",
     "sv": "👋 Hej {name}! Jag är nanobot.\n\nSkicka ett meddelande till mig så svarar jag!\nSkriv /help för att se tillgängliga kommandon.",
-    "lv": "👋 Sveiki, {name}! Es esmu nanobot.\n\nNosūtiet man ziņojumu, un es atbildēšu!\nIerakstiet /help, lai skatītu pieejamās komandas."
+    "lv": "👋 Sveiki, {name}! Es esmu nanobot.\n\nNosūtiet man ziņojumu, un es atbildēšu!\nIerakstiet /help, lai skatītu pieejamās komandas.",
+    "pl": "👋 Cześć, {name}! Jestem nanobot.\n\nNapisz do mnie, a odpowiem!\nWpisz /help, aby zobaczyć dostępne polecenia."
   },
   "status.version": {
     "en": "🐈 nanobot v{version}",
@@ -1069,7 +1135,8 @@
     "he": "🐈 nanobot v{version}",
     "ru": "🐈 nanobot v{version}",
     "sv": "🐈 nanobot v{version}",
-    "lv": "🐈 nanobot v{version}"
+    "lv": "🐈 nanobot v{version}",
+    "pl": "🐈 nanobot v{version}"
   },
   "model.notFound": {
     "en": "Model preset `{preset}` not found.",
@@ -1085,6 +1152,7 @@
     "he": "תצורת המודל `{preset}` לא נמצאה.",
     "ru": "Пресет модели `{preset}` не найден.",
     "sv": "Modellförinställningen `{preset}` hittades inte.",
-    "lv": "Modeļa iestatījums `{preset}` nav atrasts."
+    "lv": "Modeļa iestatījums `{preset}` nav atrasts.",
+    "pl": "Nie znaleziono profilu modelu `{preset}`."
   }
 }

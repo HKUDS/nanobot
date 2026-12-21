@@ -411,6 +411,7 @@ describe("webui i18n", () => {
     expect(normalizeLocale("iw-IL")).toBe("he");
     expect(normalizeLocale("sv-SE")).toBe("sv");
     expect(normalizeLocale("lv-LV")).toBe("lv");
+    expect(normalizeLocale("pl-PL")).toBe("pl");
 
     localStorage.removeItem(LOCALE_STORAGE_KEY);
     vi.stubGlobal("navigator", { languages: ["zh-Hans-CN"], language: "zh-Hans-CN" });
@@ -445,6 +446,15 @@ describe("webui i18n", () => {
     const t = i18n.getFixedT("lv");
     expect([0, 1, 2, 11, 21].map((count) => t("message.agentActivity.files", { count })))
       .toEqual(["0 failu", "1 fails", "2 faili", "11 failu", "21 fails"]);
+  });
+
+  it("persists Polish and selects the right file counts for teens and fractions", async () => {
+    await setAppLanguage("pl");
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("pl");
+    expect(resolveInitialLocale()).toBe("pl");
+    expect(document.documentElement.lang).toBe("pl");
+    expect([1, 2, 5, 12, 22, 1.5].map((count) => i18n.t("message.agentActivity.files", { count })))
+      .toEqual(["1 plik", "2 pliki", "5 plików", "12 plików", "22 pliki", "1.5 pliku"]);
   });
 
   it("lists every language by native name and switches UI copy and document locale through LanguageSwitcher", async () => {

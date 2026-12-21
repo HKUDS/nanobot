@@ -454,6 +454,7 @@ describe("SessionSearchDialog", () => {
       "in:beta is:archived",
       "projekt:beta is:arkiverad",
       "projekts:beta is:arhivēts",
+      "projekt:beta is:zarchiwizowany",
     ]) {
       fireEvent.change(input, { target: { value: query } });
       await waitForSearch();

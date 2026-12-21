@@ -15,6 +15,7 @@ const locales = [
   { code: "ru", label: "Русский", title: "Галерея компонентов", search: "Поиск компонентов", preview: "Предпросмотр компонента" },
   { code: "sv", label: "Svenska", title: "Komponentgalleri", search: "Sök komponenter", preview: "Komponentförhandsvisning" },
   { code: "lv", label: "Latviešu", title: "Komponentu galerija", search: "Meklēt komponentus", preview: "Komponenta priekšskatījums" },
+  { code: "pl", label: "Polski", title: "Galeria komponentów", search: "Szukaj komponentów", preview: "Podgląd komponentu" },
 ];
 
 test("gallery switches across all supported locales without replacing preview state", async ({ browser, baseURL }) => {

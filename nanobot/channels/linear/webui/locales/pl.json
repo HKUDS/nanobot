@@ -1,0 +1,131 @@
+{
+  "setup": {
+    "docsLabel": "Otwórz instrukcję konfiguracji Linear",
+    "officialLabel": "Utwórz aplikację OAuth w Linear",
+    "fields": {
+      "clientId": {
+        "label": "Identyfikator klienta OAuth",
+        "placeholder": "Identyfikator klienta OAuth w Linear"
+      },
+      "clientSecret": {
+        "label": "Sekret klienta OAuth",
+        "placeholder": "••••••"
+      },
+      "webhookSigningSecret": {
+        "label": "Sekret do podpisywania webhooków",
+        "placeholder": "••••••"
+      },
+      "publicBaseUrl": {
+        "label": "Publiczny adres URL HTTPS",
+        "placeholder": "https://nanobot.example.com"
+      },
+      "host": {
+        "label": "Host nasłuchiwania",
+        "placeholder": "0.0.0.0"
+      },
+      "port": {
+        "label": "Port nasłuchiwania",
+        "placeholder": "3979"
+      },
+      "webhookPath": {
+        "label": "Ścieżka webhooka",
+        "placeholder": "/linear/webhook"
+      },
+      "oauthCallbackPath": {
+        "label": "Ścieżka wywołania zwrotnego OAuth",
+        "placeholder": "/linear/oauth/callback"
+      },
+      "allowFrom": {
+        "label": "Dozwoleni użytkownicy Linear",
+        "placeholder": "Identyfikatory użytkowników Linear oddzielone przecinkami"
+      },
+      "showReasoning": {
+        "label": "Pokaż tok rozumowania",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      }
+    }
+  },
+  "custom": {
+    "secretSaved": "Zapisano",
+    "replaceSecret": "Zastąp",
+    "replaceSecretLabel": "Zastąp {{name}}",
+    "enterSecret": "Wpisz sekret",
+    "secretSaveFailed": "Nie udało się potwierdzić zapisu. Spróbuj ponownie lub anuluj.",
+    "authorizeTitle": "Autoryzuj w Linear",
+    "authorizeDescription": "Dokończ autoryzację w Linear i wróć tutaj.\n\nPrzejdź do Linear, wybierz obszar roboczy i przyznaj aplikacji nanobot dostęp. Następnie wróć do tego okna.",
+    "waiting": "Oczekiwanie na autoryzację w Linear…",
+    "connected": "Połączono z Linear.",
+    "stopped": "Przerwano autoryzację.",
+    "connecting": "Łączenie…",
+    "connect": "Połącz z Linear",
+    "openLinear": "Kontynuuj w Linear",
+    "createApp": "Utwórz aplikację w Linear",
+    "savePublicUrl": "Aby utworzyć aplikację w Linear, podaj publiczny adres URL HTTPS.",
+    "retrySave": "Spróbuj ponownie",
+    "channelRunning": "Kanał działa",
+    "configureTools": "Skonfiguruj Linear MCP",
+    "workspacesTitle": "Autoryzowane obszary robocze",
+    "refreshWorkspaces": "Odśwież listę obszarów roboczych",
+    "loadingWorkspaces": "Wczytywanie obszarów roboczych…",
+    "noWorkspaces": "Nie autoryzowano żadnego obszaru roboczego. Połącz obszar roboczy, aby odbierać żądania kierowane do agenta w Linear.",
+    "refreshRequired": "Wymagane odnowienie autoryzacji",
+    "missingScopes": "Połącz się ponownie, aby przyznać uprawnienia: {{scopes}}",
+    "authorized": "Autoryzowano",
+    "confirmDisconnect": "Usuń obszar roboczy",
+    "disconnect": "Usuń obszar roboczy",
+    "workspaceActions": "Zarządzaj obszarem roboczym {{name}}",
+    "reauthorize": "Autoryzuj ponownie",
+    "disconnectTitle": "Usunąć obszar roboczy {{name}}?",
+    "disconnectDescription": "Cofniesz dostęp do obszaru roboczego bez utraty historii.\n\nCofniesz autoryzację tego obszaru i usuniesz ustawienia dostępu jego członków w aplikacji nanobot. Zgłoszenia i komentarze w Linear oraz historia rozmów w aplikacji nanobot zostaną zachowane. Nie wpłynie to na inne obszary robocze. Możesz później ponownie autoryzować ten obszar.",
+    "disconnectLast": "To ostatni połączony obszar roboczy, więc kanał Linear również zostanie wyłączony.",
+    "disconnecting": "Usuwanie…",
+    "addWorkspace": "Połącz obszar roboczy",
+    "addWorkspaceDetails": "O łączeniu obszarów roboczych",
+    "addWorkspaceHelp": "Do połączenia służy obecna aplikacja Linear. Aby połączyć kolejny obszar roboczy, aplikacja musi zezwalać na instalację w innych obszarach. Aplikacje prywatne działają tylko we własnym obszarze roboczym. Ponowna autoryzacja obszaru aktualizuje istniejące połączenie bez tworzenia duplikatu.",
+    "resetConnection": "Zresetuj połączenie z Linear",
+    "resetTitle": "Zresetować połączenie z Linear?",
+    "resetDescription": "Wszystkie obszary robocze połączone przez tę aplikację zostaną odłączone, a kanał zostanie zatrzymany.",
+    "resetClears": "Zostaną usunięte",
+    "resetClearsDetail": "Ustawienia dostępu członków i konfiguracja aplikacji w tej instancji, w tym zapisane dane uwierzytelniające.",
+    "resetKeeps": "Zostaną zachowane",
+    "resetKeepsDetail": "Aplikacja Linear, zgłoszenia, komentarze, historia rozmów i zatwierdzone parowania.",
+    "resetConfirm": "Zresetuj",
+    "resetting": "Resetowanie…",
+    "resetIncomplete": "Nie ukończono resetowania. Usunięte obszary robocze pozostaną odłączone. Spróbuj ponownie, aby dokończyć resetowanie.",
+    "resetInspectFailed": "Nie udało się zweryfikować połączonych obszarów roboczych. Ustawienia aplikacji zostały zachowane.",
+    "resetChanged": "Połączono kolejny obszar roboczy. Sprawdź połączenia i spróbuj ponownie.",
+    "resetStopFailed": "Nie udało się zatrzymać kanału Linear. Ustawienia aplikacji zostały zachowane.",
+    "resetSaveFailed": "Nie udało się wyczyścić ustawień aplikacji. Spróbuj ponownie.",
+    "requiredScopes": "wymagane zakresy uprawnień",
+    "webhookUrl": "Adres URL webhooka",
+    "redirectUri": "Adres URL wywołania zwrotnego OAuth",
+    "copyUrl": "Kopiuj",
+    "copyWebhookUrl": "Kopiuj adres URL webhooka",
+    "copyRedirectUri": "Kopiuj adres URL wywołania zwrotnego OAuth",
+    "unsavedSecretTitle": "Niezapisany sekret",
+    "unsavedSecretDescription": "Wpisany sekret nie został jeszcze zapisany. Zostań, aby go zapisać, lub odrzuć wersję roboczą.",
+    "keepEditing": "Kontynuuj edycję",
+    "discardDraft": "Odrzuć wersję roboczą"
+  },
+  "members": {
+    "title": "Dostęp członków",
+    "help": "Zezwól członkom na korzystanie z aplikacji nanobot bez kodu parowania. Nadal obowiązują uprawnienia nadane w Linear. Nie daje to dostępu do panelu administracyjnego aplikacji nanobot. Wyłączenie dostępu blokuje nowe żądania, ale nie przerywa trwających zadań.",
+    "allowAll": "W ustawieniach zaawansowanych przyznano dostęp wszystkim członkom (*), także nowym. Indywidualne blokady dostępu nadal mają pierwszeństwo. Usuń *, aby wymagać zatwierdzenia dostępu dla nowych członków.",
+    "search": "Szukaj członków",
+    "refresh": "Odśwież listę członków",
+    "working": "Zapisywanie…",
+    "saved": "Zapisano",
+    "retry": "Odśwież listę członków, aby sprawdzić aktualny stan, i spróbuj ponownie.",
+    "empty": "Brak aktywnych członków spełniających kryteria wyszukiwania",
+    "allow": "Zezwól użytkownikowi {{name}} na korzystanie z aplikacji nanobot",
+    "saveUnconfirmed": "Nie potwierdzono dostępu. Przed kolejną próbą odśwież listę członków.",
+    "guide": "W sekcji „Dostęp członków” możesz przyznać członkom zespołu dostęp bez kodów parowania. Wcześniej przyznany dostęp pozostaje aktywny, dopóki go nie wyłączysz. Połącz się z Linear MCP, aby wyszukiwać lub edytować zgłoszenia.",
+    "details": "Informacje o dostępie członków",
+    "summary": "Liczba osób z dostępem: {{allowed}}",
+    "loading": "Wyszukiwanie członków…",
+    "refreshing": "Sprawdzanie zmian…"
+  }
+}

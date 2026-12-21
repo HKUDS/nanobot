@@ -1,0 +1,79 @@
+{
+  "setup": {
+    "docsLabel": "Otwórz instrukcję konfiguracji agenta",
+    "officialLabel": "Otwórz pomoc dotyczącą agenta WhatsApp",
+    "privacyNotice": "Czaty z agentem nie są objęte szyfrowaniem end-to-end. Wiadomości są przetwarzane przez aplikację nanobot i wybranego dostawcę modelu.",
+    "fields": {
+      "token": {
+        "label": "Token API",
+        "placeholder": "Wklej klucz API agenta",
+        "description": "W WhatsApp przejdź do sekcji Ustawienia → Agenci i utwórz agenta. Następnie otwórz czat z agentem, wybierz Informacje o czacie → Klucz API i skopiuj klucz."
+      },
+      "allowFrom": {
+        "label": "Dozwoleni nadawcy",
+        "placeholder": "user:1234567890"
+      },
+      "stateDir": {
+        "label": "Katalog stanu",
+        "placeholder": "~/.nanobot/whatsapp-agent"
+      },
+      "pollTimeout": {
+        "label": "Limit czasu odpytywania (sekundy)",
+        "placeholder": "25"
+      },
+      "maxMediaMb": {
+        "label": "Maksymalny rozmiar multimediów (MB)",
+        "placeholder": "16"
+      },
+      "markRead": {
+        "label": "Wysyłaj potwierdzenia odczytu",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      },
+      "typingIndicator": {
+        "label": "Pokazuj wskaźnik pisania",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      },
+      "downloadMedia": {
+        "label": "Pobieraj otrzymane multimedia",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      },
+      "deleteMediaAfterDownload": {
+        "label": "Usuwaj multimedia po pobraniu",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      },
+      "retryAmbiguousSends": {
+        "label": "Ponawiaj wysyłanie, jeśli wynik poprzedniej próby jest nieznany",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      },
+      "sendProgress": {
+        "label": "Wysyłaj informacje o postępie",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      },
+      "sendToolHints": {
+        "label": "Wysyłaj wskazówki dotyczące narzędzi",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      }
+    }
+  }
+}

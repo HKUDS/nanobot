@@ -13,7 +13,8 @@
     "he": "Dream מארגן את הזיכרון…",
     "ru": "Dream запущен...",
     "sv": "Dream organiserar minnet…",
-    "lv": "Dream strādā..."
+    "lv": "Dream strādā...",
+    "pl": "Trwa cykl Dream…"
   },
   "dream.completed": {
     "en": "Dream completed in {elapsed}s.",
@@ -29,7 +30,8 @@
     "he": "Dream סיים תוך {elapsed} שנ׳.",
     "ru": "Dream завершён за {elapsed} с.",
     "sv": "Dream slutfördes på {elapsed} s.",
-    "lv": "Dream pabeidza darbu {elapsed}s laikā."
+    "lv": "Dream pabeidza darbu {elapsed}s laikā.",
+    "pl": "Cykl Dream zakończył się po {elapsed} s."
   },
   "dream.unchanged": {
     "en": "Dream completed in {elapsed}s; no memory changes.",
@@ -45,7 +47,8 @@
     "he": "Dream סיים תוך {elapsed} שנ׳. הזיכרון לא השתנה.",
     "ru": "Dream завершён за {elapsed} с; изменений в памяти нет.",
     "sv": "Dream slutfördes på {elapsed} s; inga ändringar i minnet.",
-    "lv": "Dream pabeidza darbu {elapsed}s laikā; atmiņā nav izmaiņu."
+    "lv": "Dream pabeidza darbu {elapsed}s laikā; atmiņā nav izmaiņu.",
+    "pl": "Cykl Dream zakończył się po {elapsed} s bez zmian w pamięci."
   },
   "dream.failed": {
     "en": "Dream did not complete after {elapsed}s ({error}).",
@@ -61,7 +64,8 @@
     "he": "Dream לא הסתיים גם לאחר {elapsed} שנ׳ ({error}).",
     "ru": "Dream не завершился за {elapsed} с ({error}).",
     "sv": "Dream slutfördes inte efter {elapsed} s ({error}).",
-    "lv": "Dream nepabeidza darbu pēc {elapsed}s ({error})."
+    "lv": "Dream nepabeidza darbu pēc {elapsed}s ({error}).",
+    "pl": "Cykl Dream nie zakończył się po {elapsed} s ({error})."
   },
   "dream.commit": {
     "en": "(commit {sha})",
@@ -77,7 +81,8 @@
     "he": "(קומיט {sha})",
     "ru": "(коммит {sha})",
     "sv": "(commit {sha})",
-    "lv": "(komits {sha})"
+    "lv": "(komits {sha})",
+    "pl": "(zatwierdzenie {sha})"
   },
   "dream.no_input": {
     "en": "Dream has no conversation history to process yet.\n\nDream reads new entries from `memory/history.jsonl` after the current Dream cursor. Short chats only reach that file after token compaction or idle auto-compact, so a fresh or short WebUI chat may leave Dream with no input.\n\nNext steps:\n- Enable `agents.defaults.idleCompactAfterMinutes` so completed chats become Dream input automatically.\n- Use `/compact` to compact the current chat.\n- If you expected history to exist, check whether `memory/history.jsonl` has new entries after the Dream cursor.\n- Use `/dream-prompt` to see or change how Dream organizes memory.",
@@ -93,7 +98,8 @@
     "he": "עדיין אין ל־Dream היסטוריית שיחות לעיבוד.\n\nDream קורא רשומות חדשות מתוך `memory/history.jsonl`, החל מהמקום שבו עצר בפעם הקודמת. שיחות קצרות נכתבות לקובץ רק לאחר דחיסת ההקשר, ידנית או אוטומטית בעקבות חוסר פעילות. לכן ייתכן ששיחה חדשה או קצרה בממשק הדפדפן עדיין לא זמינה ל־Dream.\n\nמה אפשר לעשות?\n- להפעיל את `agents.defaults.idleCompactAfterMinutes` כדי ששיחות שהסתיימו יהיו זמינות ל־Dream באופן אוטומטי.\n- לדחוס את ההקשר של השיחה הנוכחית באמצעות `/compact`.\n- אם כבר אמורה להיות היסטוריה, לבדוק אם נוספו לקובץ `memory/history.jsonl` רשומות אחרי הנקודה שבה Dream עצר.\n- להציג או לשנות את ההנחיות לארגון הזיכרון באמצעות `/dream-prompt`.",
     "ru": "У Dream пока нет истории диалога для обработки.\n\nDream считывает новые записи из `memory/history.jsonl` после текущего курсора Dream. Короткие чаты попадают в этот файл только после сжатия контекста или автоматического сжатия при простое, поэтому в новом или коротком чате WebUI у Dream может не оказаться входных данных.\n\nДальнейшие шаги:\n- Включите `agents.defaults.idleCompactAfterMinutes`, чтобы завершённые чаты автоматически становились входными данными Dream.\n- Используйте `/compact`, чтобы сжать текущий чат.\n- Если вы ожидали наличие истории, проверьте, есть ли в `memory/history.jsonl` новые записи после курсора Dream.\n- Используйте `/dream-prompt`, чтобы посмотреть или изменить организацию памяти Dream.",
     "sv": "Dream har ingen konversationshistorik att bearbeta ännu.\n\nDream läser nya poster från `memory/history.jsonl` efter den aktuella Dream-markören. Korta chattar hamnar i den filen först efter kontextkomprimering eller automatisk komprimering vid inaktivitet, så en ny eller kort chatt i webbgränssnittet kan lämna Dream utan indata.\n\nNästa steg:\n- Aktivera `agents.defaults.idleCompactAfterMinutes` så att avslutade chattar automatiskt blir indata för Dream.\n- Använd `/compact` för att komprimera den aktuella chatten.\n- Om du förväntade dig att historik skulle finnas, kontrollera om `memory/history.jsonl` har nya poster efter Dream-markören.\n- Använd `/dream-prompt` för att se eller ändra hur Dream organiserar minnet.",
-    "lv": "Dream vēl nav sarunu vēstures, ko apstrādāt.\n\nDream nolasa jaunus ierakstus no `memory/history.jsonl` aiz pašreizējā Dream kursora. Īsas sarunas šajā failā nonāk tikai pēc tokenu saspiešanas vai automātiskas saspiešanas dīkstāvē, tāpēc jaunā vai īsā WebUI sarunā Dream var nebūt ievaddatu.\n\nNākamās darbības:\n- Ieslēdziet `agents.defaults.idleCompactAfterMinutes`, lai pabeigtās sarunas automātiski kļūtu par Dream ievaddatiem.\n- Izmantojiet `/compact`, lai saspiestu pašreizējo sarunu.\n- Ja sagaidījāt, ka vēsture jau pastāv, pārbaudiet, vai `memory/history.jsonl` aiz Dream kursora ir jauni ieraksti.\n- Izmantojiet `/dream-prompt`, lai skatītu vai mainītu, kā Dream kārto atmiņu."
+    "lv": "Dream vēl nav sarunu vēstures, ko apstrādāt.\n\nDream nolasa jaunus ierakstus no `memory/history.jsonl` aiz pašreizējā Dream kursora. Īsas sarunas šajā failā nonāk tikai pēc tokenu saspiešanas vai automātiskas saspiešanas dīkstāvē, tāpēc jaunā vai īsā WebUI sarunā Dream var nebūt ievaddatu.\n\nNākamās darbības:\n- Ieslēdziet `agents.defaults.idleCompactAfterMinutes`, lai pabeigtās sarunas automātiski kļūtu par Dream ievaddatiem.\n- Izmantojiet `/compact`, lai saspiestu pašreizējo sarunu.\n- Ja sagaidījāt, ka vēsture jau pastāv, pārbaudiet, vai `memory/history.jsonl` aiz Dream kursora ir jauni ieraksti.\n- Izmantojiet `/dream-prompt`, lai skatītu vai mainītu, kā Dream kārto atmiņu.",
+    "pl": "Dream nie ma jeszcze historii rozmów do przetworzenia.\n\nDream odczytuje nowe wpisy z `memory/history.jsonl` po bieżącej pozycji kursora Dream. Krótkie rozmowy trafiają do tego pliku dopiero po kompaktowaniu kontekstu z powodu liczby tokenów lub bezczynności. Nowa lub krótka rozmowa w WebUI może więc nie dostarczyć danych dla Dream.\n\nCo możesz zrobić:\n- Włącz `agents.defaults.idleCompactAfterMinutes`, aby zakończone rozmowy automatycznie trafiały do Dream.\n- Użyj `/compact`, aby skompaktować bieżącą rozmowę.\n- Jeśli historia powinna już istnieć, sprawdź, czy w `memory/history.jsonl` są nowe wpisy za kursorem Dream.\n- Użyj `/dream-prompt`, aby sprawdzić lub zmienić sposób porządkowania pamięci przez Dream."
   },
   "dream.prompt.usage": {
     "en": "Usage: {command} [init]",
@@ -109,7 +115,8 @@
     "he": "שימוש: {command} [init]",
     "ru": "Использование: {command} [init]",
     "sv": "Användning: {command} [init]",
-    "lv": "Lietošana: {command} [init]"
+    "lv": "Lietošana: {command} [init]",
+    "pl": "Użycie: {command} [init]"
   },
   "dream.prompt.exists": {
     "en": "Dream memory instructions already exist at `{path}`.\n\nEdit that file, or delete/empty it to return to nanobot's default.",
@@ -125,7 +132,8 @@
     "he": "כבר קיים קובץ הנחיות לארגון הזיכרון של Dream בנתיב `{path}`.\n\nאפשר לערוך אותו. כדי לחזור לברירת המחדל של nanobot, יש למחוק את הקובץ או לרוקן אותו.",
     "ru": "Инструкции по памяти Dream уже существуют по пути `{path}`.\n\nИзмените этот файл или удалите либо очистите его, чтобы восстановить настройки nanobot по умолчанию.",
     "sv": "Minnesinstruktioner för Dream finns redan i `{path}`.\n\nRedigera filen, eller ta bort eller töm den för att återgå till standardinställningen i nanobot.",
-    "lv": "Dream atmiņas norādījumi jau pastāv failā `{path}`.\n\nRediģējiet šo failu vai dzēsiet/iztukšojiet to, lai atgrieztos pie nanobot noklusējuma."
+    "lv": "Dream atmiņas norādījumi jau pastāv failā `{path}`.\n\nRediģējiet šo failu vai dzēsiet/iztukšojiet to, lai atgrieztos pie nanobot noklusējuma.",
+    "pl": "Instrukcje zarządzania pamięcią dla Dream już istnieją w `{path}`.\n\nEdytuj ten plik albo usuń go lub wyczyść, aby wrócić do domyślnych instrukcji nanobot."
   },
   "dream.prompt.created": {
     "en": "Created Dream memory instructions at `{path}`.\n\nEdit that file to teach Dream how to organize memory. This fully replaces nanobot's default Dream guide for this workspace. Delete or empty it to return to nanobot's default.",
@@ -141,7 +149,8 @@
     "he": "נוצר קובץ הנחיות לארגון הזיכרון של Dream בנתיב `{path}`.\n\nעריכת הקובץ קובעת איך Dream יארגן את הזיכרון. ההנחיות בו מחליפות במלואן את הנחיות ברירת המחדל של nanobot בסביבת העבודה הזו. כדי לחזור לברירת המחדל, יש למחוק את הקובץ או לרוקן אותו.",
     "ru": "Созданы инструкции по памяти Dream по пути `{path}`.\n\nИзмените этот файл, чтобы настроить организацию памяти Dream. Он полностью заменяет стандартное руководство Dream для nanobot в этой рабочей области. Удалите или очистите его, чтобы восстановить настройки nanobot по умолчанию.",
     "sv": "Skapade minnesinstruktioner för Dream i `{path}`.\n\nRedigera filen för att styra hur Dream organiserar minnet. Den ersätter helt standardguiden för Dream i nanobot för den här arbetsytan. Ta bort eller töm filen för att återgå till standardinställningen i nanobot.",
-    "lv": "Izveidoti Dream atmiņas norādījumi failā `{path}`.\n\nRediģējiet šo failu, lai iemācītu Dream, kā kārtot atmiņu. Tas pilnībā aizstāj nanobot noklusējuma Dream ceļvedi šajā darbvietā. Dzēsiet vai iztukšojiet to, lai atgrieztos pie nanobot noklusējuma."
+    "lv": "Izveidoti Dream atmiņas norādījumi failā `{path}`.\n\nRediģējiet šo failu, lai iemācītu Dream, kā kārtot atmiņu. Tas pilnībā aizstāj nanobot noklusējuma Dream ceļvedi šajā darbvietā. Dzēsiet vai iztukšojiet to, lai atgrieztos pie nanobot noklusējuma.",
+    "pl": "Utworzono instrukcje zarządzania pamięcią dla Dream w `{path}`.\n\nEdytuj ten plik, aby określić, jak Dream ma porządkować pamięć. Plik w całości zastępuje domyślne instrukcje Dream w tym obszarze roboczym. Usuń go lub wyczyść, aby przywrócić ustawienia domyślne."
   },
   "dream.prompt.custom": {
     "en": "Dream memory instructions: custom for this workspace\n\n- Path: `{path}`\n- Delete or empty this file to return to nanobot's default.",
@@ -157,7 +166,8 @@
     "he": "הנחיות Dream לארגון הזיכרון: מותאמות לסביבת העבודה הזו\n\n- נתיב: `{path}`\n- כדי לחזור לברירת המחדל של nanobot, יש למחוק את הקובץ או לרוקן אותו.",
     "ru": "Инструкции по памяти Dream: пользовательские для этой рабочей области\n\n- Путь: `{path}`\n- Удалите или очистите этот файл, чтобы восстановить настройки nanobot по умолчанию.",
     "sv": "Minnesinstruktioner för Dream: anpassade för den här arbetsytan\n\n- Sökväg: `{path}`\n- Ta bort eller töm filen för att återgå till standardinställningen i nanobot.",
-    "lv": "Dream atmiņas norādījumi: pielāgoti šai darbvietai\n\n- Ceļš: `{path}`\n- Dzēsiet vai iztukšojiet šo failu, lai atgrieztos pie nanobot noklusējuma."
+    "lv": "Dream atmiņas norādījumi: pielāgoti šai darbvietai\n\n- Ceļš: `{path}`\n- Dzēsiet vai iztukšojiet šo failu, lai atgrieztos pie nanobot noklusējuma.",
+    "pl": "Instrukcje zarządzania pamięcią dla Dream: własne dla tego obszaru roboczego\n\n- Ścieżka: `{path}`\n- Usuń lub wyczyść ten plik, aby przywrócić domyślne instrukcje nanobot."
   },
   "dream.prompt.default": {
     "en": "Dream memory instructions: nanobot default\n\n- Editable file: `{path}`\n- Run `/dream-prompt init` to create an editable copy.",
@@ -173,7 +183,8 @@
     "he": "הנחיות Dream לארגון הזיכרון: ברירת המחדל של nanobot\n\n- קובץ לעריכה: `{path}`\n- ליצירת עותק שאפשר לערוך: `/dream-prompt init`.",
     "ru": "Инструкции по работе с памятью Dream: стандартные для nanobot\n\n- Редактируемый файл: `{path}`\n- Выполните `/dream-prompt init`, чтобы создать редактируемую копию.",
     "sv": "Minnesinstruktioner för Dream: standard i nanobot\n\n- Redigerbar fil: `{path}`\n- Kör `/dream-prompt init` för att skapa en redigerbar kopia.",
-    "lv": "Dream atmiņas norādījumi: nanobot noklusējums\n\n- Rediģējamais fails: `{path}`\n- Palaidiet `/dream-prompt init`, lai izveidotu rediģējamu kopiju."
+    "lv": "Dream atmiņas norādījumi: nanobot noklusējums\n\n- Rediģējamais fails: `{path}`\n- Palaidiet `/dream-prompt init`, lai izveidotu rediģējamu kopiju.",
+    "pl": "Instrukcje zarządzania pamięcią dla Dream: domyślne instrukcje nanobot\n\n- Plik do edycji: `{path}`\n- Użyj `/dream-prompt init`, aby utworzyć kopię do edycji."
   },
   "dream.history_unavailable": {
     "en": "Dream history is not available because memory versioning is not initialized.",
@@ -189,7 +200,8 @@
     "he": "היסטוריית Dream אינה זמינה כי ניהול הגרסאות של הזיכרון עדיין לא אותחל.",
     "ru": "История Dream недоступна, поскольку версионирование памяти не инициализировано.",
     "sv": "Dream-historiken är inte tillgänglig eftersom versionshantering för minnet inte har initierats.",
-    "lv": "Dream vēsture nav pieejama, jo atmiņas versiju kontrole nav inicializēta."
+    "lv": "Dream vēsture nav pieejama, jo atmiņas versiju kontrole nav inicializēta.",
+    "pl": "Historia Dream jest niedostępna, ponieważ nie zainicjowano wersjonowania pamięci."
   },
   "dream.log.not_run": {
     "en": "Dream has not run yet. Run `/dream`, or wait for the next scheduled Dream cycle.\n\nUse `/dream-prompt` to see or change how Dream organizes memory.",
@@ -205,7 +217,8 @@
     "he": "Dream עדיין לא הופעל. אפשר להפעיל אותו כעת באמצעות `/dream` או להמתין להפעלה המתוזמנת הבאה.\n\nלהצגת ההנחיות לארגון הזיכרון או לשינוי שלהן: `/dream-prompt`.",
     "ru": "Dream ещё не запускался. Выполните `/dream` или дождитесь следующего запланированного цикла Dream.\n\nИспользуйте `/dream-prompt`, чтобы посмотреть или изменить то, как Dream организует память.",
     "sv": "Dream har inte körts ännu. Kör `/dream`, eller vänta på nästa schemalagda Dream-cykel.\n\nAnvänd `/dream-prompt` för att se eller ändra hur Dream organiserar minnet.",
-    "lv": "Dream vēl nav palaists. Palaidiet `/dream` vai gaidiet nākamo plānoto Dream ciklu.\n\nIzmantojiet `/dream-prompt`, lai skatītu vai mainītu, kā Dream kārto atmiņu."
+    "lv": "Dream vēl nav palaists. Palaidiet `/dream` vai gaidiet nākamo plānoto Dream ciklu.\n\nIzmantojiet `/dream-prompt`, lai skatītu vai mainītu, kā Dream kārto atmiņu.",
+    "pl": "Nie uruchomiono jeszcze Dream. Użyj `/dream` lub poczekaj na następny zaplanowany cykl Dream.\n\nUżyj `/dream-prompt`, aby sprawdzić lub zmienić sposób porządkowania pamięci przez Dream."
   },
   "dream.log.empty": {
     "en": "Dream memory has no saved versions yet.\n\nUse `/dream-prompt` to see or change how Dream organizes memory.",
@@ -221,7 +234,8 @@
     "he": "עדיין אין גרסאות שמורות של זיכרון Dream.\n\nלהצגת ההנחיות לארגון הזיכרון או לשינוי שלהן: `/dream-prompt`.",
     "ru": "В памяти Dream пока нет сохранённых версий.\n\nИспользуйте `/dream-prompt`, чтобы посмотреть или изменить то, как Dream организует память.",
     "sv": "Dream-minnet har inga sparade versioner ännu.\n\nAnvänd `/dream-prompt` för att se eller ändra hur Dream organiserar minnet.",
-    "lv": "Dream atmiņā vēl nav saglabātu versiju.\n\nIzmantojiet `/dream-prompt`, lai skatītu vai mainītu, kā Dream kārto atmiņu."
+    "lv": "Dream atmiņā vēl nav saglabātu versiju.\n\nIzmantojiet `/dream-prompt`, lai skatītu vai mainītu, kā Dream kārto atmiņu.",
+    "pl": "Nie zapisano jeszcze żadnych wersji pamięci Dream.\n\nUżyj `/dream-prompt`, aby sprawdzić lub zmienić sposób porządkowania pamięci przez Dream."
   },
   "dream.log.not_found": {
     "en": "Couldn't find Dream change `{sha}`.\n\nUse `/dream-restore` to list recent versions, or `/dream-log` to inspect the latest one.",
@@ -237,7 +251,8 @@
     "he": "השינוי `{sha}` לא נמצא בהיסטוריית Dream.\n\nלרשימת הגרסאות האחרונות: `/dream-restore`. להצגת השינוי האחרון: `/dream-log`.",
     "ru": "Не удалось найти изменение Dream `{sha}`.\n\nИспользуйте `/dream-restore`, чтобы открыть список недавних версий, или `/dream-log`, чтобы просмотреть последнюю.",
     "sv": "Hittade inte Dream-ändringen `{sha}`.\n\nAnvänd `/dream-restore` för att visa de senaste versionerna, eller `/dream-log` för att granska den senaste.",
-    "lv": "Neizdevās atrast Dream izmaiņu `{sha}`.\n\nIzmantojiet `/dream-restore`, lai uzskaitītu jaunākās versijas, vai `/dream-log`, lai apskatītu pēdējo."
+    "lv": "Neizdevās atrast Dream izmaiņu `{sha}`.\n\nIzmantojiet `/dream-restore`, lai uzskaitītu jaunākās versijas, vai `/dream-log`, lai apskatītu pēdējo.",
+    "pl": "Nie znaleziono zmiany Dream `{sha}`.\n\nUżyj `/dream-restore`, aby wyświetlić ostatnie wersje, lub `/dream-log`, aby sprawdzić najnowszą."
   },
   "dream.log.selected": {
     "en": "## Dream Update\n\nHere is the selected Dream memory change.",
@@ -253,7 +268,8 @@
     "he": "## עדכון Dream\n\nזה השינוי שנבחר מתוך היסטוריית הזיכרון.",
     "ru": "## Обновление Dream\n\nВот выбранное изменение памяти Dream.",
     "sv": "## Dream-uppdatering\n\nHär är den valda minnesändringen från Dream.",
-    "lv": "## Dream atjauninājums\n\nŠeit ir izvēlētā Dream atmiņas izmaiņa."
+    "lv": "## Dream atjauninājums\n\nŠeit ir izvēlētā Dream atmiņas izmaiņa.",
+    "pl": "## Aktualizacja Dream\n\nWybrana zmiana w pamięci Dream."
   },
   "dream.log.latest": {
     "en": "## Dream Update\n\nHere is the latest Dream memory change.",
@@ -269,7 +285,8 @@
     "he": "## עדכון Dream\n\nזה השינוי האחרון ש־Dream ביצע בזיכרון.",
     "ru": "## Обновление Dream\n\nВот последнее изменение памяти Dream.",
     "sv": "## Dream-uppdatering\n\nHär är den senaste minnesändringen från Dream.",
-    "lv": "## Dream atjauninājums\n\nŠeit ir jaunākā Dream atmiņas izmaiņa."
+    "lv": "## Dream atjauninājums\n\nŠeit ir jaunākā Dream atmiņas izmaiņa.",
+    "pl": "## Aktualizacja Dream\n\nNajnowsza zmiana w pamięci Dream."
   },
   "dream.log.details": {
     "en": "- Commit: `{sha}`\n- Time: {timestamp}",
@@ -285,7 +302,8 @@
     "he": "- קומיט: `{sha}`\n- מועד: {timestamp}",
     "ru": "- Коммит: `{sha}`\n- Время: {timestamp}",
     "sv": "- Commit: `{sha}`\n- Tid: {timestamp}",
-    "lv": "- Komits: `{sha}`\n- Laiks: {timestamp}"
+    "lv": "- Komits: `{sha}`\n- Laiks: {timestamp}",
+    "pl": "- Zatwierdzenie: `{sha}`\n- Czas: {timestamp}"
   },
   "dream.log.files": {
     "en": "- Changed files: {files}",
@@ -301,7 +319,8 @@
     "he": "- קבצים שהשתנו: {files}",
     "ru": "- Изменённые файлы: {files}",
     "sv": "- Ändrade filer: {files}",
-    "lv": "- Mainītie faili: {files}"
+    "lv": "- Mainītie faili: {files}",
+    "pl": "- Zmienione pliki: {files}"
   },
   "dream.log.no_files": {
     "en": "- Changed files: No tracked memory files changed.",
@@ -317,7 +336,8 @@
     "he": "- קבצים שהשתנו: לא השתנו קובצי זיכרון במעקב.",
     "ru": "- Изменённые файлы: ни один отслеживаемый файл памяти не изменён.",
     "sv": "- Ändrade filer: Inga spårade minnesfiler ändrades.",
-    "lv": "- Mainītie faili: Neviens izsekotais atmiņas fails nav mainījies."
+    "lv": "- Mainītie faili: Neviens izsekotais atmiņas fails nav mainījies.",
+    "pl": "- Zmienione pliki: brak zmian w śledzonych plikach pamięci."
   },
   "dream.log.undo": {
     "en": "Use `/dream-restore {sha}` to undo this change.",
@@ -333,7 +353,8 @@
     "he": "לביטול השינוי: `/dream-restore {sha}`.",
     "ru": "Используйте `/dream-restore {sha}`, чтобы отменить это изменение.",
     "sv": "Använd `/dream-restore {sha}` för att ångra den här ändringen.",
-    "lv": "Izmantojiet `/dream-restore {sha}`, lai atsauktu šo izmaiņu."
+    "lv": "Izmantojiet `/dream-restore {sha}`, lai atsauktu šo izmaiņu.",
+    "pl": "Użyj `/dream-restore {sha}`, aby cofnąć tę zmianę."
   },
   "dream.log.no_diff": {
     "en": "Dream recorded this version, but there is no file diff to display.",
@@ -349,7 +370,8 @@
     "he": "Dream שמר את הגרסה הזו, אבל אין הבדלים בין הקבצים להצגה.",
     "ru": "Dream зафиксировал эту версию, но различий между файлами для отображения нет.",
     "sv": "Dream sparade den här versionen, men det finns ingen filskillnad att visa.",
-    "lv": "Dream saglabāja šo versiju, taču nav failu atšķirību, ko parādīt."
+    "lv": "Dream saglabāja šo versiju, taču nav failu atšķirību, ko parādīt.",
+    "pl": "Dream zapisał tę wersję, ale nie ma różnic w plikach do wyświetlenia."
   },
   "dream.restore.list": {
     "en": "## Dream Restore\n\nChoose a Dream memory version to restore. Latest first:",
@@ -365,7 +387,8 @@
     "he": "## שחזור הזיכרון של Dream\n\nאפשר לבחור גרסה לשחזור. הגרסה החדשה ביותר מופיעה ראשונה:",
     "ru": "## Восстановление Dream\n\nВыберите версию памяти Dream для восстановления. Сначала отображаются более новые версии:",
     "sv": "## Återställ Dream-minne\n\nVälj en minnesversion från Dream att återställa. Nyast först:",
-    "lv": "## Dream atjaunošana\n\nIzvēlieties atjaunojamo Dream atmiņas versiju. Jaunākās vispirms:"
+    "lv": "## Dream atjaunošana\n\nIzvēlieties atjaunojamo Dream atmiņas versiju. Jaunākās vispirms:",
+    "pl": "## Przywracanie pamięci Dream\n\nWybierz wersję pamięci Dream do przywrócenia. Najnowsza jest na początku listy:"
   },
   "dream.restore.guide": {
     "en": "Preview a version with `/dream-log <sha>` before restoring it.\nRestore a version with `/dream-restore <sha>`.",
@@ -381,7 +404,8 @@
     "he": "להצגת גרסה לפני השחזור: `/dream-log <sha>`.\nלשחזור גרסה: `/dream-restore <sha>`.",
     "ru": "Перед восстановлением просмотрите версию командой `/dream-log <sha>`.\nВосстановите версию командой `/dream-restore <sha>`.",
     "sv": "Förhandsgranska en version med `/dream-log <sha>` innan du återställer den.\nÅterställ en version med `/dream-restore <sha>`.",
-    "lv": "Priekšskatiet versiju ar `/dream-log <sha>` pirms atjaunošanas.\nAtjaunojiet versiju ar `/dream-restore <sha>`."
+    "lv": "Priekšskatiet versiju ar `/dream-log <sha>` pirms atjaunošanas.\nAtjaunojiet versiju ar `/dream-restore <sha>`.",
+    "pl": "Przed przywróceniem sprawdź wersję poleceniem `/dream-log <sha>`.\nPrzywróć wersję poleceniem `/dream-restore <sha>`."
   },
   "dream.restore.empty": {
     "en": "Dream memory has no saved versions to restore yet.",
@@ -397,7 +421,8 @@
     "he": "עדיין אין גרסאות שמורות של זיכרון Dream שאפשר לשחזר.",
     "ru": "В памяти Dream пока нет сохранённых версий для восстановления.",
     "sv": "Dream-minnet har inga sparade versioner att återställa ännu.",
-    "lv": "Dream atmiņā vēl nav saglabātu versiju, ko atjaunot."
+    "lv": "Dream atmiņā vēl nav saglabātu versiju, ko atjaunot.",
+    "pl": "Nie ma jeszcze zapisanych wersji pamięci Dream do przywrócenia."
   },
   "dream.restore.not_found": {
     "en": "Couldn't restore Dream change `{sha}`.\n\nOnly Dream memory versions can be restored. Use `/dream-restore` to list recent versions.",
@@ -413,7 +438,8 @@
     "he": "לא ניתן היה לשחזר את השינוי `{sha}`.\n\nאפשר לשחזר רק גרסאות של זיכרון Dream. לרשימת הגרסאות האחרונות: `/dream-restore`.",
     "ru": "Не удалось восстановить изменение Dream `{sha}`.\n\nВосстановить можно только версии памяти Dream. Используйте `/dream-restore`, чтобы открыть список недавних версий.",
     "sv": "Kunde inte återställa Dream-ändringen `{sha}`.\n\nEndast minnesversioner från Dream kan återställas. Använd `/dream-restore` för att visa de senaste versionerna.",
-    "lv": "Neizdevās atjaunot Dream izmaiņu `{sha}`.\n\nVar atjaunot tikai Dream atmiņas versijas. Izmantojiet `/dream-restore`, lai uzskaitītu jaunākās versijas."
+    "lv": "Neizdevās atjaunot Dream izmaiņu `{sha}`.\n\nVar atjaunot tikai Dream atmiņas versijas. Izmantojiet `/dream-restore`, lai uzskaitītu jaunākās versijas.",
+    "pl": "Nie udało się przywrócić zmiany Dream `{sha}`.\n\nMożna przywracać tylko wersje pamięci Dream. Użyj `/dream-restore`, aby wyświetlić ostatnie wersje."
   },
   "dream.restore.dirty_file": {
     "en": "Couldn't restore Dream change `{sha}`: `{path}` has uncommitted changes.",
@@ -429,7 +455,8 @@
     "he": "לא ניתן היה לשחזר את השינוי `{sha}` כי בקובץ `{path}` יש שינויים שטרם נשמרו בקומיט.",
     "ru": "Не удалось восстановить изменение Dream `{sha}`: в `{path}` есть незакоммиченные изменения.",
     "sv": "Kunde inte återställa Dream-ändringen `{sha}`: `{path}` har ändringar som inte har sparats i en commit.",
-    "lv": "Neizdevās atjaunot Dream izmaiņu `{sha}`: failā `{path}` ir nekomitētas izmaiņas."
+    "lv": "Neizdevās atjaunot Dream izmaiņu `{sha}`: failā `{path}` ir nekomitētas izmaiņas.",
+    "pl": "Nie udało się przywrócić zmiany Dream `{sha}`: plik `{path}` zawiera niezatwierdzone zmiany."
   },
   "dream.restore.staged": {
     "en": "Couldn't restore Dream change `{sha}`: the memory repository has staged changes.",
@@ -445,7 +472,8 @@
     "he": "לא ניתן היה לשחזר את השינוי `{sha}` כי במאגר הזיכרון יש שינויים שכבר סומנו לקומיט.",
     "ru": "Не удалось восстановить изменение Dream `{sha}`: в репозитории памяти есть изменения, подготовленные к коммиту.",
     "sv": "Kunde inte återställa Dream-ändringen `{sha}`: minnesarkivet har ändringar förberedda för commit.",
-    "lv": "Neizdevās atjaunot Dream izmaiņu `{sha}`: atmiņas repozitorijā ir sagatavotas izmaiņas."
+    "lv": "Neizdevās atjaunot Dream izmaiņu `{sha}`: atmiņas repozitorijā ir sagatavotas izmaiņas.",
+    "pl": "Nie udało się przywrócić zmiany Dream `{sha}`: w repozytorium pamięci są zmiany przygotowane do zatwierdzenia."
   },
   "dream.restore.retry": {
     "en": "Commit or undo your changes before trying again.",
@@ -461,7 +489,8 @@
     "he": "לפני ניסיון נוסף יש לשמור את השינויים בקומיט או לבטל אותם.",
     "ru": "Закоммитьте или отмените изменения перед повторной попыткой.",
     "sv": "Gör en commit eller ångra dina ändringar innan du försöker igen.",
-    "lv": "Pirms atkārtota mēģinājuma komitējiet vai atsauciet izmaiņas."
+    "lv": "Pirms atkārtota mēģinājuma komitējiet vai atsauciet izmaiņas.",
+    "pl": "Zatwierdź lub cofnij zmiany, a następnie spróbuj ponownie."
   },
   "dream.restore.done": {
     "en": "Restored Dream memory to the state before `{sha}`.\n\n- New safety commit: `{new_sha}`",
@@ -477,7 +506,8 @@
     "he": "זיכרון Dream שוחזר למצב שקדם ל־`{sha}`.\n\n- קומיט חדש לתיעוד השחזור: `{new_sha}`",
     "ru": "Память Dream восстановлена до состояния, которое предшествовало `{sha}`.\n\n- Новый страховочный коммит: `{new_sha}`",
     "sv": "Återställde Dream-minnet till tillståndet före `{sha}`.\n\n- Ny säkerhetscommit: `{new_sha}`",
-    "lv": "Dream atmiņa atjaunota stāvoklī pirms `{sha}`.\n\n- Jauns drošības komits: `{new_sha}`"
+    "lv": "Dream atmiņa atjaunota stāvoklī pirms `{sha}`.\n\n- Jauns drošības komits: `{new_sha}`",
+    "pl": "Przywrócono pamięć Dream do stanu sprzed `{sha}`.\n\n- Nowe zatwierdzenie zabezpieczające: `{new_sha}`"
   },
   "dream.restore.files": {
     "en": "- Restored files: {files}",
@@ -493,7 +523,8 @@
     "he": "- קבצים ששוחזרו: {files}",
     "ru": "- Восстановленные файлы: {files}",
     "sv": "- Återställda filer: {files}",
-    "lv": "- Atjaunotie faili: {files}"
+    "lv": "- Atjaunotie faili: {files}",
+    "pl": "- Przywrócone pliki: {files}"
   },
   "dream.restore.no_files": {
     "en": "- Restored files: No tracked memory files changed.",
@@ -509,7 +540,8 @@
     "he": "- קבצים ששוחזרו: לא השתנו קובצי זיכרון במעקב.",
     "ru": "- Восстановленные файлы: ни один отслеживаемый файл памяти не изменён.",
     "sv": "- Återställda filer: Inga spårade minnesfiler ändrades.",
-    "lv": "- Atjaunotie faili: Neviens izsekotais atmiņas fails nav mainījies."
+    "lv": "- Atjaunotie faili: Neviens izsekotais atmiņas fails nav mainījies.",
+    "pl": "- Przywrócone pliki: brak zmian w śledzonych plikach pamięci."
   },
   "dream.restore.inspect": {
     "en": "Use `/dream-log {sha}` to inspect the restore diff.",
@@ -525,7 +557,8 @@
     "he": "להצגת ההבדלים שנוצרו בשחזור: `/dream-log {sha}`.",
     "ru": "Используйте `/dream-log {sha}`, чтобы изучить изменения, внесённые при восстановлении.",
     "sv": "Använd `/dream-log {sha}` för att granska återställningsändringarna.",
-    "lv": "Izmantojiet `/dream-log {sha}`, lai pārbaudītu atjaunošanas atšķirības."
+    "lv": "Izmantojiet `/dream-log {sha}`, lai pārbaudītu atjaunošanas atšķirības.",
+    "pl": "Użyj `/dream-log {sha}`, aby zobaczyć zmiany po przywróceniu."
   },
   "dream.restore.no_parent": {
     "en": "Couldn't restore Dream change `{sha}`.\n\nIt may be the first saved version with no earlier state to restore.",
@@ -541,6 +574,7 @@
     "he": "לא ניתן היה לשחזר את השינוי `{sha}`.\n\nייתכן שזו הגרסה הראשונה שנשמרה, ולכן אין מצב קודם שאפשר לשחזר.",
     "ru": "Не удалось восстановить изменение Dream `{sha}`.\n\nВозможно, это первая сохранённая версия, у которой нет предыдущего состояния.",
     "sv": "Kunde inte återställa Dream-ändringen `{sha}`.\n\nDet kan vara den första sparade versionen utan något tidigare tillstånd att återställa.",
-    "lv": "Neizdevās atjaunot Dream izmaiņu `{sha}`.\n\nIespējams, tā ir pirmā saglabātā versija bez agrāka stāvokļa, ko atjaunot."
+    "lv": "Neizdevās atjaunot Dream izmaiņu `{sha}`.\n\nIespējams, tā ir pirmā saglabātā versija bez agrāka stāvokļa, ko atjaunot.",
+    "pl": "Nie udało się przywrócić zmiany Dream `{sha}`.\n\nTo może być pierwsza zapisana wersja bez wcześniejszego stanu do przywrócenia."
   }
 }
