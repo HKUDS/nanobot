@@ -337,7 +337,6 @@ function ComposerPaletteSurface({
         role="listbox"
         aria-label={ariaLabel}
         data-placement={layout.placement}
-        data-motion-driven="true"
         style={{ maxHeight: layout.maxHeight }}
         initial={{ opacity: 0, x: enterX, y: enterY, scale: 0.985 }}
         animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}

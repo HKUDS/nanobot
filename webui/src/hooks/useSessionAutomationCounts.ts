@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { usePageVisibility } from "@/hooks/usePageVisibility";
 import { AUTOMATION_BINDINGS_CHANGED, fetchSessionAutomationCounts } from "@/lib/api";
+import { isShellTransitionActive, scheduleAfterShellTransition } from "@/lib/shell-transition";
 
 type Counts = ReadonlyMap<string, number> | null;
 
@@ -28,12 +29,10 @@ export function useSessionAutomationCounts(getToken: () => string, enabled: bool
   }, [active, getToken]);
 
   useEffect(() => {
-    let deferTimer: ReturnType<typeof setTimeout> | undefined;
+    let cancelDeferred: (() => void) | undefined;
     const clearDeferred = () => {
-      if (deferTimer !== undefined) {
-        clearTimeout(deferTimer);
-        deferTimer = undefined;
-      }
+      cancelDeferred?.();
+      cancelDeferred = undefined;
     };
     if (!active) {
       request.current?.abort();
@@ -49,15 +48,12 @@ export function useSessionAutomationCounts(getToken: () => string, enabled: bool
       clearDeferred();
       void refresh();
     };
-    if (
-      typeof document !== "undefined"
-      && document.documentElement.hasAttribute("data-session-transition")
-    ) {
+    if (isShellTransitionActive()) {
       setCounts((current) => (current === null ? current : null));
-      deferTimer = setTimeout(() => {
-        deferTimer = undefined;
+      cancelDeferred = scheduleAfterShellTransition(() => {
+        cancelDeferred = undefined;
         void refresh();
-      }, 210);
+      });
     } else {
       invalidate();
     }

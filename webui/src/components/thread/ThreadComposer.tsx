@@ -1,5 +1,5 @@
 import type { ModelOptionsControlProps } from "@/components/thread/ModelOptionsControl";
-import { AnimatedPresencePanel, BlurMorph, RollingNumber, useMotionAllowed } from "@/components/ui/motion-primitives";
+import { AnimatedPresencePanel, AnimatedPresenceValue, BlurMorph, RollingNumber, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { pastedFilePath, PastedPathRange, type LocalAttachment } from "../../../../packages/client-events/attachments";
 import { AttachIcon, Maximize2, Minimize2, ToolRunIcon, X } from "@/icons";
 import {
@@ -1053,9 +1053,6 @@ export const ThreadComposer = memo(function ThreadComposer({
   const usageInMeta = mobileWorkspaceControls || narrowUsageControls;
   const usageControl = !isRecording
     ? renderContextUsage?.({ showLabel: usageInMeta, compactLabel: mobileWorkspaceControls }) : null;
-  const lastQueuedPromptRef = useRef(queuedPrompt);
-  if (queuedPrompt) lastQueuedPromptRef.current = queuedPrompt;
-  const displayedQueuedPrompt = queuedPrompt ?? (motionAllowed ? lastQueuedPromptRef.current : null);
   const inputTextClasses = cn(
     "w-full resize-none bg-transparent text-composer [text-autospace:no-autospace]",
     mobileInlineThread
@@ -1123,41 +1120,24 @@ export const ThreadComposer = memo(function ThreadComposer({
           isDragging && "ring-2 ring-primary/40 motion-reduce:ring-0 motion-reduce:border-primary",
         )}
       >
-        {motionAllowed ? (
-          <AnimatedPresencePanel open={Boolean(queuedPrompt)}>
-            {displayedQueuedPrompt ? (
-              <QueuedPromptPreview
-                prompt={displayedQueuedPrompt}
-                autoPaused={displayedQueuedPrompt.autoPaused === true}
-                pausedLabel={t("thread.sessionInfo.next.disabled")}
-                disabled={sendDisabled || !queuedPrompt}
-                editDisabled={encodingFiles || hasErrors || !queuedPrompt}
-                label={t("thread.composer.queued.label")}
-                guideLabel={t("thread.composer.queued.guide")}
-                deleteLabel={t("thread.composer.queued.delete")}
-                editLabel={t("thread.composer.queued.edit")}
-                onGuide={() => sendQueuedPrompt(displayedQueuedPrompt)}
-                onDelete={removeQueuedPrompt}
-                onEdit={() => editQueuedPrompt(displayedQueuedPrompt)}
-              />
-            ) : null}
-          </AnimatedPresencePanel>
-        ) : queuedPrompt ? (
-          <QueuedPromptPreview
-            prompt={queuedPrompt}
-            autoPaused={queuedPrompt.autoPaused === true}
-            pausedLabel={t("thread.sessionInfo.next.disabled")}
-            disabled={sendDisabled}
-            editDisabled={encodingFiles || hasErrors}
-            label={t("thread.composer.queued.label")}
-            guideLabel={t("thread.composer.queued.guide")}
-            deleteLabel={t("thread.composer.queued.delete")}
-            editLabel={t("thread.composer.queued.edit")}
-            onGuide={() => sendQueuedPrompt(queuedPrompt)}
-            onDelete={removeQueuedPrompt}
-            onEdit={() => editQueuedPrompt(queuedPrompt)}
-          />
-        ) : null}
+        <AnimatedPresenceValue value={queuedPrompt}>
+          {(prompt) => (
+            <QueuedPromptPreview
+              prompt={prompt}
+              autoPaused={prompt.autoPaused === true}
+              pausedLabel={t("thread.sessionInfo.next.disabled")}
+              disabled={sendDisabled}
+              editDisabled={encodingFiles || hasErrors}
+              label={t("thread.composer.queued.label")}
+              guideLabel={t("thread.composer.queued.guide")}
+              deleteLabel={t("thread.composer.queued.delete")}
+              editLabel={t("thread.composer.queued.edit")}
+              onGuide={() => sendQueuedPrompt(prompt)}
+              onDelete={removeQueuedPrompt}
+              onEdit={() => editQueuedPrompt(prompt)}
+            />
+          )}
+        </AnimatedPresenceValue>
         {!onCancelSend && images.length > 0 ? (
           <ComposerAttachmentTray tray={tray} upload={upload} motionAllowed={motionAllowed} t={t} />
         ) : null}

@@ -9,6 +9,10 @@ import { imageInputPresetFromFocus, type SettingsExitGuard, type SettingsFocusTa
 import { isAppsSection, isCapabilitySection, type AppsSectionKey, type SettingsSectionKey } from "@/components/settings/contracts";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { SlideSwap } from "@/components/ui/motion-primitives";
+import {
+  createSettingsSectionMotionState,
+  nextSettingsSectionMotionState,
+} from "@/components/settings/section-motion";
 import { SettingsFeature } from "@/components/settings/shared/SettingsFeature";
 import type { EditCompletion } from "@/components/settings/shared/useEditCompletion";
 import { SharedProxySetupDialog } from "@/components/settings/shared/SharedProxySetupDialog";
@@ -861,37 +865,16 @@ export function SettingsPage({
       errorToastRef.current = null;
     };
   }, [clearError, error, showPageActionError, showToast, t]);
-  const sectionKey = appsSection ? "apps" : activeSection;
+  const [sectionMotion, setSectionMotion] = useState(() =>
+    createSettingsSectionMotionState(activeSection, showSidebar),
+  );
+  const resolvedSectionMotion = nextSettingsSectionMotionState(sectionMotion, activeSection, showSidebar);
+  if (resolvedSectionMotion !== sectionMotion) {
+    setSectionMotion(resolvedSectionMotion);
+  }
+  const sectionKey = resolvedSectionMotion.groupKey;
   const initialSectionKeyRef = useRef(sectionKey);
   const animateSectionSwitch = sectionKey !== initialSectionKeyRef.current;
-  const [appsSwitchState, setAppsSwitchState] = useState<{
-    section: SettingsSectionKey;
-    switched: boolean;
-    direction: number;
-    usageDrill: number | null;
-  }>({
-    section: activeSection,
-    switched: false,
-    direction: 1,
-    usageDrill: null,
-  });
-  if (appsSwitchState.section !== activeSection) {
-    const appsOrder: readonly SettingsSectionKey[] = ["apps", "skills", "channels"];
-    const prevIdx = appsOrder.indexOf(appsSwitchState.section);
-    const nextIdx = appsOrder.indexOf(activeSection);
-    const switchedApps = prevIdx >= 0 && nextIdx >= 0;
-    const usageDrill = appsSwitchState.section === "overview" && activeSection === "usage"
-      ? 1
-      : appsSwitchState.section === "usage" && activeSection === "overview"
-        ? -1
-        : null;
-    setAppsSwitchState({
-      section: activeSection,
-      switched: switchedApps,
-      direction: switchedApps ? (nextIdx >= prevIdx ? 1 : -1) : 1,
-      usageDrill,
-    });
-  }
 
   const sidebarNode = showSidebar ? (
     <GatewaySettingsSidebar
@@ -1157,22 +1140,13 @@ export function SettingsPage({
                 />
               ) : null}
               {catalogSearch && <CatalogSearch inputRef={catalogSearchRef} {...catalogSearch} />}
-              <CatalogSectionTransitionContext.Provider value={appsSwitchState.switched}>
-                {appsSection && !showSidebar ? (
-                  <SlideSwap contentKey={activeSection} direction={appsSwitchState.direction}>
-                    {renderSection(isCapabilitySection(activeSection) ? "capabilities" : activeSection)}
-                  </SlideSwap>
-                ) : appsSwitchState.usageDrill !== null ? (
-                  <SlideSwap contentKey={sectionKey} direction={appsSwitchState.usageDrill}>
+              <CatalogSectionTransitionContext.Provider value={resolvedSectionMotion.catalogBodyTransition}>
+                {resolvedSectionMotion.mode === "overview-drill" ? (
+                  <SlideSwap contentKey={activeSection} direction={resolvedSectionMotion.direction}>
                     {renderSection(isCapabilitySection(activeSection) ? "capabilities" : activeSection)}
                   </SlideSwap>
                 ) : (
-                  <div className={cn(
-                    "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150",
-                    activeSection === "about" && "flex flex-1 flex-col",
-                  )}>
-                    {renderSection(isCapabilitySection(activeSection) ? "capabilities" : activeSection)}
-                  </div>
+                  renderSection(isCapabilitySection(activeSection) ? "capabilities" : activeSection)
                 )}
               </CatalogSectionTransitionContext.Provider>
             </div>

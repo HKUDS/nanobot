@@ -1077,14 +1077,13 @@ export function MissionControlView({
             <m.div
               data-testid="mission-control-batch-bar"
               layout={motionAllowed}
-              initial={motionAllowed ? { opacity: 0, y: 14, scale: 0.96, filter: "blur(4px)" } : false}
-              animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+              initial={motionAllowed ? { opacity: 0, y: 14, scale: 0.96 } : false}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={motionAllowed
                 ? {
                     opacity: 0,
                     y: 12,
                     scale: 0.96,
-                    filter: "blur(4px)",
                     pointerEvents: "none",
                     transition: { duration: 0.16, ease: MOTION_EASE },
                   }

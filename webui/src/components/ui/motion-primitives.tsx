@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AnimatePresence,
   MotionGlobalConfig,
@@ -216,6 +216,53 @@ export function AnimatedPresencePanel({
           className={cn("overflow-hidden", className)}
         >
           <div className={innerClassName}>{children}</div>
+        </m.div>
+      ) : null}
+    </AnimatePresence>
+  );
+}
+
+interface AnimatedPresenceValueProps<T> {
+  value: T | null | undefined;
+  children: (value: T) => ReactNode;
+  className?: string;
+  innerClassName?: string;
+}
+
+export function AnimatedPresenceValue<T>({
+  value,
+  children,
+  className,
+  innerClassName,
+}: AnimatedPresenceValueProps<T>) {
+  const allowed = useMotionAllowed();
+  const [retained, setRetained] = useState<T | null>(() => (value == null ? null : value));
+  if (!allowed) {
+    if (retained !== null) setRetained(null);
+    return value == null ? null : <div className={cn(className, innerClassName)}>{children(value)}</div>;
+  }
+  if (value != null && retained !== value) {
+    setRetained(value);
+  }
+  const activeValue = value ?? retained;
+  const open = value != null;
+  return (
+    <AnimatePresence
+      initial={false}
+      onExitComplete={() => {
+        if (value == null) setRetained(null);
+      }}
+    >
+      {open && activeValue != null ? (
+        <m.div
+          key="presence-value"
+          initial={{ height: 0, opacity: 0, y: -4 }}
+          animate={{ height: "auto", opacity: 1, y: 0 }}
+          exit={{ height: 0, opacity: 0, y: -4, pointerEvents: "none" }}
+          transition={{ duration: 0.22, ease: MOTION_EASE }}
+          className={cn("overflow-hidden", className)}
+        >
+          <div className={innerClassName}>{children(activeValue)}</div>
         </m.div>
       ) : null}
     </AnimatePresence>

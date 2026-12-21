@@ -8,7 +8,7 @@ import { sameHistoryRowIdentity, type HistoryRowIdentity, type HistoryRowSource 
 import { ThreadDivider } from "@/components/thread/ThreadDivider";
 import { AssistantSelectionAction, type QuoteSelection } from "@/components/thread/AssistantSelectionAction";
 import { editSourceId, messageEditorSlots, useMessageEditing } from "@/components/thread/MessageEditing";
-import { isShellViewTransitionActive, onShellViewTransitionSettled } from "@/components/thread/session-transition";
+import { deferWhileShellTransition } from "@/lib/shell-transition";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useFloatingPortal } from "@/components/ui/floating-portal";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
@@ -82,10 +82,8 @@ function ThreadPromptInset() {
     const bar = shell?.querySelector<HTMLElement>(":scope > [data-workspace-topbar]");
     if (!viewport || !frame || !bar) return;
 
-    let cancelDeferred: (() => void) | undefined;
     const capsules = () => Array.from(bar.querySelectorAll(".liquid-glass-capsule"));
     const update = () => {
-      cancelDeferred = undefined;
       const { left, right } = column.getBoundingClientRect();
       const { top } = frame.getBoundingClientRect();
       const overlaps = (control: Element) => {
@@ -106,23 +104,16 @@ function ThreadPromptInset() {
         viewport.toggleAttribute("data-topbar-overlap", obstructed);
       }
     };
-    const handleResize = () => {
-      if (isShellViewTransitionActive()) {
-        cancelDeferred?.();
-        cancelDeferred = onShellViewTransitionSettled(update);
-        return;
-      }
-      update();
-    };
+    const deferred = deferWhileShellTransition(update);
     update();
-    const observer = new ResizeObserver(handleResize);
+    const observer = new ResizeObserver(() => deferred.call());
     for (const element of [bar, frame, column]) observer.observe(element);
     for (const capsule of capsules()) {
       observer.observe(capsule);
       observer.observe(capsule.parentElement!);
     }
     return () => {
-      cancelDeferred?.();
+      deferred.cancel();
       observer.disconnect();
       viewport.removeAttribute("data-topbar-title-overlap");
       viewport.removeAttribute("data-topbar-overlap");

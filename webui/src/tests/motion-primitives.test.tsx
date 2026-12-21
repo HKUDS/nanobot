@@ -5,6 +5,7 @@ import { Clipboard } from "@/icons";
 
 import {
   AnimatedPresencePanel,
+  AnimatedPresenceValue,
   BlurMorph,
   MorphCopyIcon,
   RollingNumber,
@@ -75,6 +76,32 @@ describe("motion-primitives", () => {
       else expect(screen.getByText("Visible body")).toBeInTheDocument();
       rerender(<AnimatedPresencePanel open={false}>Visible body</AnimatedPresencePanel>);
       if (skip) expect(screen.queryByText("Visible body")).toBeNull();
+      unmount();
+    }
+  });
+
+  it("renders AnimatedPresenceValue symmetrically across animated and reduced paths", () => {
+    for (const skip of [true, false]) {
+      MotionGlobalConfig.skipAnimations = skip;
+      const { rerender, unmount } = render(
+        <AnimatedPresenceValue value={null}>
+          {(item: string) => <span>{item}</span>}
+        </AnimatedPresenceValue>,
+      );
+      expect(screen.queryByText("Queued prompt")).toBeNull();
+      rerender(
+        <AnimatedPresenceValue value="Queued prompt">
+          {(item) => <span>{item}</span>}
+        </AnimatedPresenceValue>,
+      );
+      if (skip) expect(screen.getByText("Queued prompt")).toBeVisible();
+      else expect(screen.getByText("Queued prompt")).toBeInTheDocument();
+      rerender(
+        <AnimatedPresenceValue value={null}>
+          {(item: string) => <span>{item}</span>}
+        </AnimatedPresenceValue>,
+      );
+      if (skip) expect(screen.queryByText("Queued prompt")).toBeNull();
       unmount();
     }
   });

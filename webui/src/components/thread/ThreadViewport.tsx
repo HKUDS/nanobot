@@ -41,6 +41,7 @@ import {
   type PromptAnchorCache,
 } from "@/components/thread/promptNavigation";
 import { useLiquidGlass } from "@/lib/liquid-glass";
+import { isSessionTransitionActive } from "@/lib/shell-transition";
 import { cn } from "@/lib/utils";
 import { Scrollbar } from "@/components/ui/scrollbar";
 import type { PromptHistoryNavigation } from "@/hooks/usePromptHistory";
@@ -899,9 +900,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     const surface = hasMessages ? messageRegionRef.current : emptyStateRef.current;
     const reduceMotion = typeof window.matchMedia === "function"
       && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const inViewTransition = typeof document !== "undefined"
-      && document.documentElement.hasAttribute("data-session-transition");
-    if (inViewTransition) {
+    if (isSessionTransitionActive()) {
       conversationHandoffPendingRef.current = false;
       return;
     }
@@ -1066,9 +1065,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     const surface = hasMessages ? messageRegionRef.current : emptyStateRef.current;
     const reduceMotion = typeof window.matchMedia === "function"
       && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const inViewTransition = typeof document !== "undefined"
-      && document.documentElement.hasAttribute("data-session-transition");
-    if (inViewTransition) {
+    if (isSessionTransitionActive()) {
       conversationHandoffPendingRef.current = false;
       return;
     }

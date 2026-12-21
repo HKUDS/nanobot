@@ -24,6 +24,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { ThreadThemeScene } from "@/components/thread/ThreadThemeScene";
+import { isSessionTransitionActive } from "@/lib/shell-transition";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -386,8 +387,7 @@ export function PaneWorkbench({
     const next = measurePanes();
     const reduceMotion = typeof window.matchMedia === "function"
       && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const inSessionTransition = typeof document !== "undefined"
-      && document.documentElement.hasAttribute("data-session-transition");
+    const inSessionTransition = isSessionTransitionActive();
 
     if (continuesLayout && !reduceMotion && !inSessionTransition && resizingRatioIndex === null) {
       for (const [key, nextRect] of next.byKey) {

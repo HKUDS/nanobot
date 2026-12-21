@@ -536,14 +536,13 @@ export function ToastProvider({ children, scopeKey }: { children: ReactNode; sco
       key={entry.id}
       layout="position"
       data-motion-managed={motionAllowed ? "true" : undefined}
-      initial={motionAllowed ? { opacity: 0, y: -8, scale: 0.96, filter: "blur(3px)" } : false}
-      animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+      initial={motionAllowed ? { opacity: 0, y: -8, scale: 0.96 } : false}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={motionAllowed
         ? {
             opacity: 0,
             y: -6,
             scale: 0.96,
-            filter: "blur(2px)",
             pointerEvents: "none",
             transition: { duration: 0.15, ease: MOTION_EASE },
           }

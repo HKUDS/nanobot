@@ -30,7 +30,7 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 import { RollingNumber, SlideSwap } from "@/components/ui/motion-primitives";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useHasOpenSidebarPanel } from "@/components/ui/sidebar-panel";
-import { isShellViewTransitionActive, onShellViewTransitionSettled } from "@/components/thread/session-transition";
+import { useShellTransitionActive } from "@/components/thread/session-transition";
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useLiquidGlass } from "@/lib/liquid-glass";
@@ -1122,6 +1122,25 @@ export function ActiveDialoguesPanel(props: ActiveDialoguesPanelProps) {
   </ProjectFolderFill.Provider>;
 }
 
+export type ActivePanelSurface =
+  | "hidden"
+  | "capsule"
+  | "holding-auto-pin"
+  | "floating-auto"
+  | "floating-pinned";
+
+export type DesiredActivePanelSurface = Exclude<ActivePanelSurface, "holding-auto-pin">;
+
+export function resolveActivePanelSurface(
+  desired: DesiredActivePanelSurface,
+  transitionActive: boolean,
+  alreadyFloating: boolean,
+): ActivePanelSurface {
+  if (desired !== "floating-auto") return desired;
+  if (alreadyFloating || !transitionActive) return "floating-auto";
+  return "holding-auto-pin";
+}
+
 function Panel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSession, onTogglePinTopic, onOpenOverview, onPinnedChange, mobile }: ActiveDialoguesPanelProps) {
   const { t } = useTranslation();
   const [prefs, setPrefs] = useState(readPanelPreferences);
@@ -1131,25 +1150,29 @@ function Panel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSes
   const [{ open, preview }, setPanel] = useState({ open: false, preview: false });
   const fitsViewport = useCanFloatPanel();
   const hasRightDrawer = useHasOpenSidebarPanel();
+  const transitionActive = useShellTransitionActive();
   const canAutoPin = allowAutoPin && fitsViewport && !hasRightDrawer;
-  const pinned = !mobile && (prefs.pinned ?? (canAutoPin && items.length > 0));
-  const [deferredPinVersion, setDeferredPinVersion] = useState(0);
-  const pinHoldRef = useRef(false);
-  const prevPinnedRef = useRef(pinned);
-  if (!pinned || prefs.pinned !== null) {
-    pinHoldRef.current = false;
-  } else if (!prevPinnedRef.current && isShellViewTransitionActive()) {
-    pinHoldRef.current = true;
-  }
-  prevPinnedRef.current = pinned;
-  const holdAutoPinFloating = pinned && pinHoldRef.current;
-  useEffect(() => {
-    if (!holdAutoPinFloating) return;
-    return onShellViewTransitionSettled(() => {
-      pinHoldRef.current = false;
-      setDeferredPinVersion((version) => version + 1);
-    });
-  }, [deferredPinVersion, holdAutoPinFloating]);
+  const desiredSurface: DesiredActivePanelSurface =
+    !mobile && prefs.pinned === true
+      ? "floating-pinned"
+      : !mobile && prefs.pinned === null && canAutoPin && items.length > 0
+        ? "floating-auto"
+        : items.length > 0 || open
+          ? "capsule"
+          : "hidden";
+  const [settledFloating, setSettledFloating] = useState(
+    () => desiredSurface === "floating-auto" && !transitionActive,
+  );
+  const activeSurface = resolveActivePanelSurface(
+    desiredSurface,
+    transitionActive,
+    settledFloating,
+  );
+  const isFloating = activeSurface === "floating-auto" || activeSurface === "floating-pinned";
+  useLayoutEffect(() => {
+    setSettledFloating(isFloating);
+  }, [isFloating]);
+  const pinned = desiredSurface === "floating-auto" || desiredSurface === "floating-pinned";
   const triggerRef = useRef<HTMLButtonElement>(null);
   const gripRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -1214,12 +1237,14 @@ function Panel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSes
     }
   }, [mobile, pinned, preview, setOpen]);
 
-  const triggerVisible = !pinned && (items.length > 0 || open);
+  const triggerVisible = activeSurface === "capsule";
   useLiquidGlass(triggerRef, { rim: "along", refract: true, enabled: triggerVisible });
 
-  if (pinned) return holdAutoPinFloating ? null : <FloatingPanel controls={controls} explicitPin={prefs.pinned === true} position={prefs.position} onMove={position => save({ ...prefs, position })}
-    onUnpin={togglePin} gripRef={gripRef} items={items} activeKey={activeKey} visibleKeys={visibleKeys} onSelectSession={onSelectSession} onTogglePinTopic={onTogglePinTopic} onOpenOverview={onOpenOverview} />;
-  if (!items.length && !open) return null;
+  if (activeSurface === "floating-auto" || activeSurface === "floating-pinned") {
+    return <FloatingPanel controls={controls} explicitPin={activeSurface === "floating-pinned"} position={prefs.position} onMove={position => save({ ...prefs, position })}
+      onUnpin={togglePin} gripRef={gripRef} items={items} activeKey={activeKey} visibleKeys={visibleKeys} onSelectSession={onSelectSession} onTogglePinTopic={onTogglePinTopic} onOpenOverview={onOpenOverview} />;
+  }
+  if (activeSurface !== "capsule") return null;
   const count = t("chat.activePanel.count", { count: items.length });
   const reasons = new Set(items.map(item => item.reason));
   const dot = reasons.has("recovery") ? "bg-amber-500 dark:bg-amber-400"

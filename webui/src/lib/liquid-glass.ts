@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
+import { isShellTransitionActive, scheduleAfterShellTransition } from "@/lib/shell-transition";
 
 interface LiquidGlassOptions {
   rim?: "along" | "diagonal";
@@ -65,9 +66,6 @@ const lensFilterCache = new Map<string, string>();
 const filterRefs = new Map<string, { node: SVGElement; count: number; cached: boolean }>();
 const themeListeners = new Set<() => void>();
 let stopThemeObserver: (() => void) | undefined;
-const transitionIdleListeners = new Set<() => void>();
-let stopTransitionObserver: (() => void) | undefined;
-let transitionIdleFrame = 0;
 
 const BEZEL_SAMPLES = (() => {
   const samples = new Float32Array(128);
@@ -897,64 +895,6 @@ function subscribeThemeChanges(listener: () => void): () => void {
   };
 }
 
-function isViewTransitionActive(): boolean {
-  if (typeof document === "undefined") return false;
-  const root = document.documentElement;
-  return root.hasAttribute("data-session-transition") || root.hasAttribute("data-shell-transition");
-}
-
-function scheduleWhenViewTransitionIdle(listener: () => void): () => void {
-  transitionIdleListeners.add(listener);
-  const stopObserving = () => {
-    stopTransitionObserver?.();
-    stopTransitionObserver = undefined;
-  };
-  const flush = () => {
-    transitionIdleFrame = 0;
-    if (isViewTransitionActive()) return;
-    const next = transitionIdleListeners.values().next();
-    if (next.done) {
-      stopObserving();
-      return;
-    }
-    const listener = next.value;
-    transitionIdleListeners.delete(listener);
-    listener();
-    if (transitionIdleListeners.size > 0) {
-      check();
-    } else {
-      stopObserving();
-    }
-  };
-  const check = () => {
-    if (isViewTransitionActive() || transitionIdleFrame) return;
-    if (typeof requestAnimationFrame === "function") {
-      transitionIdleFrame = requestAnimationFrame(flush);
-    } else {
-      flush();
-    }
-  };
-  if (!stopTransitionObserver && typeof document !== "undefined" && typeof MutationObserver !== "undefined") {
-    const observer = new MutationObserver(check);
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["data-session-transition", "data-shell-transition"],
-    });
-    stopTransitionObserver = () => {
-      observer.disconnect();
-      if (transitionIdleFrame && typeof cancelAnimationFrame === "function") {
-        cancelAnimationFrame(transitionIdleFrame);
-        transitionIdleFrame = 0;
-      }
-    };
-  }
-  if (!isViewTransitionActive()) check();
-  return () => {
-    transitionIdleListeners.delete(listener);
-    if (!transitionIdleListeners.size) stopObserving();
-  };
-}
-
 export function attachLiquidGlass(
   element: HTMLElement,
   { rim = "diagonal", refract = false }: Omit<LiquidGlassOptions, "enabled"> = {},
@@ -1022,9 +962,9 @@ export function attachLiquidGlass(
   };
 
   const runSettledFit = () => {
-    if (isViewTransitionActive()) {
+    if (isShellTransitionActive()) {
       cancelTransitionWait?.();
-      cancelTransitionWait = scheduleWhenViewTransitionIdle(fitFull);
+      cancelTransitionWait = scheduleAfterShellTransition(fitFull, { staggered: true });
       return;
     }
     fitFull();
@@ -1044,8 +984,8 @@ export function attachLiquidGlass(
         cancelTransitionWait = undefined;
         if (width < 4 || height < 4) return;
         if (prefersReducedTransparency()) return fitFull();
-        if (isViewTransitionActive()) {
-          cancelTransitionWait = scheduleWhenViewTransitionIdle(fitFull);
+        if (isShellTransitionActive()) {
+          cancelTransitionWait = scheduleAfterShellTransition(fitFull, { staggered: true });
           return;
         }
         if (firstFit) return fitFull();
@@ -1062,8 +1002,8 @@ export function attachLiquidGlass(
   } else {
     width = element.offsetWidth;
     height = element.offsetHeight;
-    if (isViewTransitionActive()) {
-      cancelTransitionWait = scheduleWhenViewTransitionIdle(fitFull);
+    if (isShellTransitionActive()) {
+      cancelTransitionWait = scheduleAfterShellTransition(fitFull, { staggered: true });
     } else {
       fitFull();
     }
