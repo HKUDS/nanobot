@@ -282,7 +282,7 @@ function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentT
             <span
               aria-hidden
               data-testid="subagent-dock-attention"
-              className="inline-flex min-w-0 max-w-full items-center gap-1.5 px-3 text-[11px] font-medium leading-none text-destructive"
+              className="inline-flex min-w-0 max-w-full items-center gap-1.5 px-3 text-[11px] font-medium leading-4 text-destructive"
             >
               <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-destructive" />
               <span className="truncate">{needsReviewLabel}</span>
@@ -291,7 +291,7 @@ function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentT
             <span
               aria-hidden
               data-testid="subagent-dock-live"
-              className="inline-flex min-w-0 max-w-full items-center gap-1.5 px-3 text-[11px] font-medium leading-none text-muted-foreground group-hover:text-foreground"
+              className="inline-flex min-w-0 max-w-full items-center gap-1.5 px-3 text-[11px] font-medium leading-4 text-muted-foreground group-hover:text-foreground"
             >
               <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[var(--usage-series-first)] motion-reduce:animate-none" />
               <span className="truncate tabular-nums">{summary}</span>

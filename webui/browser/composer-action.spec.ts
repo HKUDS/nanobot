@@ -1,5 +1,17 @@
 import { expect, test } from "@playwright/test";
 
+test("the collapsed task dock leaves room for descenders in the running count", async ({ page }) => {
+  await page.goto("/browser/fixture.html?case=composer-action&tasks");
+  const label = page.getByTestId("subagent-dock-live").getByText("Running: 2");
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await label.evaluate(async node => {
+      await document.fonts.ready;
+      return node.scrollHeight - node.clientHeight;
+    })).toBe(0);
+  }
+});
+
 test("task hover and keyboard focus stay on the title or stop control, never the whole row", async ({ page }) => {
   await page.goto("/browser/fixture.html?case=composer-action&tasks");
   await page.getByTestId("subagent-task-dock-trigger").click();
