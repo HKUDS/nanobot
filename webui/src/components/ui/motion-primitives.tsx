@@ -57,29 +57,19 @@ export function BlurMorph({
   }
 
   const Tag = inline ? m.span : m.div;
-  const Wrapper = inline ? "span" : "div";
   return (
-    <Wrapper
-      className={cn(
-        inline
-          ? "inline-grid place-items-center [&>*]:col-start-1 [&>*]:row-start-1"
-          : "grid [&>*]:col-start-1 [&>*]:row-start-1",
-        className,
-      )}
-    >
-      <AnimatePresence initial={false}>
-        <Tag
-          key={contentKey}
-          initial={{ opacity: 0, scale: initialScale, filter: `blur(${blurPx})` }}
-          animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-          exit={{ opacity: 0, scale: initialScale, filter: `blur(${blurPx})`, pointerEvents: "none" }}
-          transition={transition}
-          className={cn(inline && "inline-flex items-center justify-center")}
-        >
-          {children}
-        </Tag>
-      </AnimatePresence>
-    </Wrapper>
+    <AnimatePresence mode="popLayout" initial={false}>
+      <Tag
+        key={contentKey}
+        initial={{ opacity: 0, scale: initialScale, filter: `blur(${blurPx})` }}
+        animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+        exit={{ opacity: 0, scale: initialScale, filter: `blur(${blurPx})` }}
+        transition={transition}
+        className={cn(inline && "inline-flex items-center justify-center", className)}
+      >
+        {children}
+      </Tag>
+    </AnimatePresence>
   );
 }
 
@@ -169,7 +159,7 @@ export function RollingNumber({ value, numericValue, className }: RollingNumberP
         return (
           <span
             key={slotKey}
-            className="relative inline-grid overflow-hidden align-baseline [&>*]:col-start-1 [&>*]:row-start-1"
+            className="relative inline-flex overflow-hidden align-baseline"
           >
             <AnimatePresence initial={false}>
               <m.span
@@ -181,6 +171,8 @@ export function RollingNumber({ value, numericValue, className }: RollingNumberP
                 }}
                 animate={{ y: "0%", opacity: 1, filter: "blur(0px)" }}
                 exit={{
+                  position: "absolute",
+                  inset: 0,
                   y: direction > 0 ? "-80%" : "80%",
                   opacity: 0,
                   filter: "blur(1.5px)",
