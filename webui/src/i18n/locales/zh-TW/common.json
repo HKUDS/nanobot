@@ -816,7 +816,7 @@
       "texture": "主題紋理",
       "wallpaper": "全域桌布",
       "wallpaperHelp": "填滿整個視窗。此執行個體的所有裝置共用桌布、模糊及淡化設定。",
-      "customStyleHelp": "淺色和深色模式可共用一張圖片，也可分別設定。圖片僅儲存在此瀏覽器中。",
+      "customStyleHelp": "新對話顯示全圖，聊天時淡化為訊息背景。淺色和深色模式可共用一張圖片，也可分別設定。圖片僅儲存在此瀏覽器中。",
       "invalidArtwork": "請選擇有效的 PNG、JPEG 或 WebP 圖片",
       "backgroundTooLarge": "圖片不能超過 6 MiB",
       "backgroundFade": "背景淡化",

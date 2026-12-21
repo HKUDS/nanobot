@@ -885,7 +885,7 @@
       "texture": "主题纹理",
       "wallpaper": "全局壁纸",
       "wallpaperHelp": "铺满整个窗口。此实例的所有设备共用壁纸、模糊和淡化设置。",
-      "customStyleHelp": "新对话显示全图，聊天时只保留两侧纹理。可共用一张图，仅保存在此浏览器中。",
+      "customStyleHelp": "新对话显示全图，聊天时淡化为消息背景。两种模式可共用一张图，仅保存在此浏览器中。",
       "invalidArtwork": "请选择有效的 PNG、JPEG 或 WebP 图片",
       "backgroundTooLarge": "图片不能超过 6 MiB",
       "backgroundFade": "背景淡化",

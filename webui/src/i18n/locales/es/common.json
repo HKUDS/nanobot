@@ -816,7 +816,7 @@
       "texture": "Textura",
       "wallpaper": "Fondo",
       "wallpaperHelp": "Cubre la ventana. La imagen, el desenfoque y la atenuación se comparten en toda la instancia.",
-      "customStyleHelp": "Usa una imagen para ambos modos o una distinta para cada uno. Solo se guardan en este navegador.",
+      "customStyleHelp": "La imagen se ve completa en las conversaciones nuevas y se atenúa detrás de los mensajes. Usa una imagen para ambos modos o una distinta para cada uno. Solo se guardan en este navegador.",
       "invalidArtwork": "Elige una imagen PNG, JPEG o WebP válida.",
       "backgroundTooLarge": "La imagen no puede superar 6 MiB.",
       "backgroundFade": "Atenuar fondo",

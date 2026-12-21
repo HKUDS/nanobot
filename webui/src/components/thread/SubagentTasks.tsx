@@ -29,6 +29,7 @@ import { HoverChevron } from "@/components/ui/control-chevron";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { BlurMorph } from "@/components/ui/motion-primitives";
 import { HoverHint } from "@/components/ui/hover-hint";
+import { sidePanelSurfaceClassName } from "@/components/ui/floating-surface";
 import { SidebarPanel } from "@/components/ui/sidebar-panel";
 import { DiffViewportContext } from "@/components/thread/activity/DiffViewportContext";
 import { TaskElapsed } from "@/components/thread/SubagentTaskElapsed";
@@ -492,7 +493,7 @@ function useSubagentTasksController({
       >
         <div
           data-subagent-sheet=""
-          className="context-inspector-surface relative flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-[24px] bg-card"
+          className={cn(sidePanelSurfaceClassName, "relative flex h-full min-h-0 flex-1 flex-col")}
         >
           {panelBody}
         </div>

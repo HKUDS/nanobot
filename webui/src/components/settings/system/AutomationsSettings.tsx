@@ -320,7 +320,7 @@ function AutomationsSettingsInner({
           </div>
         ) : null}
 
-        <div className="automation-panel overflow-hidden rounded-panel bg-[hsl(var(--settings-surface))]">
+        <div className="automation-panel liquid-glass-panel overflow-hidden rounded-panel">
           <div className="automation-panel-toolbar bg-foreground/[0.025]">
             <div className="automation-view-switch" role="group" aria-label={tx("settings.automations.views.label", "Automation view")}>
               <SegmentedControl

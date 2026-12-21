@@ -16,7 +16,7 @@ const THREAD_HISTORY = canonicalThreadPayload({
   ],
 });
 
-async function installWallpaper(page: Page, colorScheme: "light" | "dark") {
+async function installWallpaper(page: Page, colorScheme: "light" | "dark", capabilities = ["webui.core.v1"]) {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.emulateMedia({ colorScheme });
   await page.addInitScript(() => {
@@ -37,7 +37,7 @@ async function installWallpaper(page: Page, colorScheme: "light" | "dark") {
       api_token: "fixture",
       ws_path: "/custom-background-events",
       expires_in: 300,
-      terminal: { webui: { capabilities: ["webui.core.v1"] } },
+      terminal: { webui: { capabilities } },
     },
   }));
   await page.routeWebSocket("**/custom-background-events*", () => {});
@@ -133,6 +133,85 @@ test("custom background clears the top bar, reveals overview, and renders transl
   expect(await page.locator("[data-workspace-stage]").evaluate((element) => getComputedStyle(element).backgroundColor)).toMatch(/^rgb\(/);
 });
 
+test("Manage connections retains the local wallpaper over a remote workspace", async ({ page }) => {
+  await installWallpaper(page, "light");
+  const host = { id: "11111111-1111-1111-1111-111111111111", name: "Studio", hostname: "studio", host: "studio.test", connected: true, gateway_id: "studio" };
+  await page.route("**/api/remote-instances*", route => route.fulfill({ json: { available: true, profiles: [host] } }));
+  await page.routeWebSocket("**/custom-background-events*", ws => ws.onMessage(raw => {
+    const frame = JSON.parse(String(raw));
+    if (frame.action === "remote.connect") ws.send(JSON.stringify({ event: "webui_response", request_id: frame.request_id,
+      ok: true, result: { ...host, url: new URL("/", page.url()).href } }));
+  }));
+  await page.goto("/#/remote");
+  await expect(page.locator("html")).toHaveAttribute("data-custom-background", "");
+  await page.getByRole("button", { name: "Studio studio.test" }).click();
+  await page.frameLocator('iframe[title="nanobot on Studio"]').getByRole("button", { name: "Switch host" }).click();
+  await page.getByRole("menuitem", { name: "Manage connections" }).click();
+  const management = page.getByTestId("remote-management-surface");
+  await expect(management).toBeVisible();
+  await expect(management).toHaveCSS("background-image", await page.locator("body").evaluate(node => getComputedStyle(node).backgroundImage));
+  await expect(management).toHaveCSS("background-attachment", "fixed");
+  await page.emulateMedia({ contrast: "more" });
+  await expect.poll(() => management.evaluate(node => getComputedStyle(node, "::before").backgroundColor)).toMatch(/^rgb\(/);
+});
+
+test("the calendar lets the wallpaper show through a single glass panel", async ({ page }) => {
+  await installWallpaper(page, "light");
+  await page.goto("/#/automations");
+  await expect(page.locator("html")).toHaveAttribute("data-custom-background", "");
+  const panel = page.locator(".automation-panel");
+  await expect(panel).toHaveCSS("background-color", /^rgba\(/);
+  await expect(panel).toHaveCSS("backdrop-filter", /blur\(/);
+  await expect(panel.locator(".automation-calendar")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await page.emulateMedia({ contrast: "more" });
+  await expect(panel).toHaveCSS("background-color", /^rgb\(/);
+  await expect(panel).toHaveCSS("backdrop-filter", "none");
+});
+
+test("Sunset stays full size behind chat sidebars and narrow file previews", async ({ page }) => {
+  await installWallpaper(page, "light", ["webui.core.v1", "webui.subagents.v1"]);
+  await page.addInitScript(() => localStorage.setItem("nanobot-webui.settings-preferences",
+    JSON.stringify({ schemaVersion: 1, themeStyle: "sunset" })));
+  await page.route("**/api/sessions/*/subagents", route => route.fulfill({ json: { tasks: [{
+    task_id: "task-1", session_key: "websocket:task-1", parent_session_key: "websocket:topic-0",
+    title: "Check notes", task_description: "Check notes", model_preset: null, state: "running",
+    promoted: false, revision: 1, origin_turn_id: null, origin_message_id: null, created_at: 100,
+    completed_at: null, elapsed_seconds: 3, result: null, stop_reason: null, error: null,
+  }] } }));
+  await page.route("**/api/sessions/*/webui-thread?*", route => route.fulfill({ json: canonicalThreadPayload({
+    schemaVersion: 3, messages: [{ id: "a", role: "assistant", content: "See [notes.txt](notes.txt).", createdAt: 1 }],
+  }) }));
+  await page.route("**/file-preview?*", route => route.fulfill({ json: new URL(route.request().url()).searchParams.has("probe")
+    ? { available: true } : { path: "/notes.txt", display_path: "notes.txt", kind: "text", content: "Notes", size: 5, truncated: false } }));
+  await page.goto("/#/chat/websocket%3Atopic-0");
+  const scene = page.locator('[data-scene="reading"]');
+  const stage = page.locator("[data-workspace-stage]");
+  await expect(scene).toBeVisible();
+  const bounds = await stage.boundingBox();
+  await page.getByTestId("subagent-task-dock-trigger").click();
+  await page.getByRole("button", { name: /^Check notes/ }).click();
+  const sheet = page.locator("[data-subagent-sheet]");
+  await expect(sheet).toBeVisible();
+  expect(await scene.boundingBox()).toEqual(bounds);
+  await expect(sheet).toHaveCSS("backdrop-filter", /blur\(/);
+  await page.getByTestId("composer-context-usage").click();
+  const graph = page.getByTestId("context-sidebar").locator(".context-inspector-surface").first();
+  await expect(graph).toHaveCSS("backdrop-filter", /blur\(/);
+  expect(await scene.boundingBox()).toEqual(bounds);
+  await page.getByRole("button", { name: "notes.txt" }).click();
+  await expect(page.getByTestId("preview-pane")).toBeVisible();
+  const divider = page.getByTestId("preview-pane").getByRole("separator");
+  await divider.press("ArrowLeft");
+  expect(await scene.boundingBox()).toEqual(bounds);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".thread-conversation")).toBeHidden();
+  await expect(scene).toBeVisible();
+  expect(await scene.boundingBox()).toEqual(await stage.boundingBox());
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(scene).toHaveCount(0);
+  await expect(page.locator("[data-thread-art]")).toBeVisible();
+});
+
 async function openAppearance(page: Page, colorScheme: "light" | "dark") {
   await installWallpaper(page, colorScheme);
   await page.goto("/#/settings?section=appearance");
@@ -140,7 +219,7 @@ async function openAppearance(page: Page, colorScheme: "light" | "dark") {
   const custom = page.getByRole("button", { name: "Custom", exact: true });
   const dialog = page.getByRole("dialog", { name: "Custom style" });
   const threadViewport = page.locator(".thread-message-viewport");
-  const artwork = () => page.locator(".thread-viewport").evaluate(node => {
+  const artwork = () => page.locator("[data-thread-art]").evaluate(node => {
     const style = getComputedStyle(node, "::before");
     return { image: style.backgroundImage, mask: style.maskImage, filter: style.filter, content: style.content };
   });
@@ -218,7 +297,8 @@ for (const themeStyle of ["sunset", "paper"] as const) {
       .toEqual(["none", "none"]);
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(viewports).toHaveCount(1);
-    await expect.poll(() => viewports.evaluate(node => getComputedStyle(node, "::before").content)).toBe('""');
+    await expect.poll(() => art.evaluate(node => getComputedStyle(node, "::before").content)).toBe('""');
+    expect(await art.boundingBox()).toEqual(await stage.boundingBox());
   });
 }
 
@@ -370,7 +450,7 @@ test("Paper and Sunset load their own home scenes and follow theme changes", asy
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(sunset).toHaveAttribute("data-sunset", "dark");
   // With motion running the artwork must still be visible, not replaced by an opaque canvas.
-  const backdrop = await page.locator(".thread-viewport").evaluate(node => {
+  const backdrop = await page.locator("[data-thread-art]").evaluate(node => {
     const style = getComputedStyle(node, "::before");
     return [style.backgroundImage, style.backgroundPosition, style.backgroundSize, style.opacity];
   });
@@ -461,7 +541,7 @@ test("portrait Sunset fills the viewport after reload and with reduced motion", 
   await page.setViewportSize({ width: 390, height: 844 });
   const panel = page.getByTestId("mission-control-glass-panel");
   await expect(panel).toBeVisible();
-  const viewport = page.locator(".thread-viewport");
+  const viewport = page.locator("[data-thread-art]");
   const bounds = (await viewport.boundingBox())!;
   await expect.poll(() => sunset.boundingBox()).toEqual(bounds);
   await expect(scene).toHaveCSS("mask-image", "none");
@@ -483,7 +563,7 @@ test("portrait night keeps the original sky above Topics and forest behind the c
   await page.getByRole("radio", { name: "Sunset" }).check();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#/new");
-  const viewport = page.locator(".thread-viewport");
+  const viewport = page.locator("[data-thread-art]");
   const panel = page.getByTestId("mission-control-glass-panel");
   const overlay = viewport.locator('canvas[data-sunset="dark"][data-ready]');
   const art = () => viewport.evaluate(node => {
@@ -567,7 +647,13 @@ test("custom textures persist, switch with the theme and can be removed without 
   await expect.poll(async () => (await artwork()).image).not.toBe(darkImage);
   await page.goto("/#/chat/websocket%3Atopic-1");
   await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
-  await expect.poll(artwork).toMatchObject({ image: expect.stringContaining("blob:"), mask: expect.stringContaining("linear-gradient(to right") });
+  await expect.poll(artwork).toMatchObject({ image: expect.stringContaining("blob:"), mask: "none" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(artwork).toMatchObject({ content: '""', image: expect.stringContaining("blob:"), mask: "none" });
+  await page.emulateMedia({ contrast: "more" });
+  await expect.poll(artwork).toMatchObject({ content: "none" });
+  await page.emulateMedia({ contrast: "no-preference" });
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/#/settings?section=appearance");
   await page.getByRole("radio", { name: "Paper" }).check();
   await custom.click();
