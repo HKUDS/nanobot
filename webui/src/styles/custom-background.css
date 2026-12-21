@@ -3,11 +3,11 @@ html[data-custom-background] {
   --custom-background-blur: 5px;
 }
 
-html[data-custom-background] body {
-  background: var(--custom-background-image) center / cover fixed no-repeat;
+html[data-custom-background] :is(body, [data-testid="remote-management-surface"]) {
+  background: hsl(var(--background)) var(--custom-background-image) center / cover fixed no-repeat;
 }
 
-html[data-custom-background] body::before {
+html[data-custom-background] :is(body, [data-testid="remote-management-surface"])::before {
   content: "";
   position: fixed;
   inset: 0;
@@ -15,6 +15,16 @@ html[data-custom-background] body::before {
   -webkit-backdrop-filter: blur(var(--custom-background-blur));
   backdrop-filter: blur(var(--custom-background-blur));
   pointer-events: none;
+}
+
+/* The host paints management above the remote frame. Keep its veil inside that surface. */
+html[data-custom-background] [data-testid="remote-management-surface"] {
+  isolation: isolate;
+}
+
+html[data-custom-background] [data-testid="remote-management-surface"]::before {
+  position: absolute;
+  z-index: -1;
 }
 
 /* A .bg-background selector would pull this override into Tailwind's @apply bg-background. */
@@ -45,7 +55,6 @@ html[data-custom-background] .settings-group:not(:where(.liquid-glass-modal *)),
 html[data-custom-background] .bg-settings-surface,
 html[data-custom-background] .thread-composer-surface:not(.liquid-glass-surface),
 html[data-custom-background] .user-message-surface,
-html[data-custom-background] .context-inspector-surface,
 html[data-custom-background] .side-panel-surface:not(.liquid-glass-modal) {
   background-color: hsl(var(--settings-surface) / 0.78);
   -webkit-backdrop-filter: blur(12px);
@@ -63,7 +72,7 @@ html[data-custom-background] aside.bg-settings-surface {
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  html[data-custom-background] body::before {
+  html[data-custom-background] :is(body, [data-testid="remote-management-surface"])::before {
     background: hsl(var(--background));
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -92,7 +101,6 @@ html[data-custom-background] aside.bg-settings-surface {
   html[data-custom-background] aside.bg-settings-surface,
   html[data-custom-background] .thread-composer-surface:not(.liquid-glass-surface),
   html[data-custom-background] .user-message-surface,
-  html[data-custom-background] .context-inspector-surface,
   html[data-custom-background] .side-panel-surface:not(.liquid-glass-modal) {
     background-color: hsl(var(--settings-surface));
     -webkit-backdrop-filter: none;
@@ -112,11 +120,11 @@ html[data-custom-background] aside.bg-settings-surface {
 }
 
 @media (forced-colors: active) {
-  html[data-custom-background] body {
+  html[data-custom-background] :is(body, [data-testid="remote-management-surface"]) {
     background: Canvas;
   }
 
-  html[data-custom-background] body::before {
+  html[data-custom-background] :is(body, [data-testid="remote-management-surface"])::before {
     display: none;
   }
 

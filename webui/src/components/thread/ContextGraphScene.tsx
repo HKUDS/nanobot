@@ -12,7 +12,7 @@ import type { ContextGraph } from "@/lib/types";
 import { createGraphPresentation } from "./graph-presentation";
 import { paintGraph, readGraphPalette, type GraphPalette } from "./graph-canvas";
 
-const surface = "context-inspector-surface select-none rounded-[20px] bg-card";
+const surface = "context-inspector-surface liquid-glass-modal select-none rounded-[20px]";
 
 export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch, expanded, onExpand, onClose, onOpenFile, onReady, sidebar = false }: {
   graph: ContextGraph; epoch?: string; expanded: boolean; onExpand?: () => void; onClose?: () => void; onOpenFile?: (path: string) => void; onReady?: (graph: ContextGraph) => void; sidebar?: boolean;

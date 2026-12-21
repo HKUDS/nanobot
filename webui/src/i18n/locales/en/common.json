@@ -885,7 +885,7 @@
       "texture": "Texture",
       "wallpaper": "Wallpaper",
       "wallpaperHelp": "Fills the window. The image, blur and fade are shared across this instance.",
-      "customStyleHelp": "Fades into the margins during chats. Use one image for both modes or one per mode. Saved in this browser only.",
+      "customStyleHelp": "The full image appears in new conversations and fades behind messages as you chat. Use one image for both modes or one per mode. Saved in this browser only.",
       "invalidArtwork": "Choose a valid PNG, JPEG or WebP image.",
       "backgroundTooLarge": "Image must be 6 MiB or smaller.",
       "backgroundFade": "Background fade",

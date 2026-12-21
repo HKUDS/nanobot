@@ -816,7 +816,7 @@
       "texture": "Tekstur",
       "wallpaper": "Gambar latar",
       "wallpaperHelp": "Memenuhi jendela. Gambar, efek buram, dan pemudaran digunakan bersama dalam instans ini.",
-      "customStyleHelp": "Gunakan satu gambar untuk kedua mode atau pilih gambar berbeda untuk setiap mode. Gambar hanya disimpan di peramban ini.",
+      "customStyleHelp": "Gambar tampil utuh dalam percakapan baru dan memudar di belakang pesan. Gunakan satu gambar untuk kedua mode atau pilih gambar berbeda untuk setiap mode. Gambar hanya disimpan di peramban ini.",
       "invalidArtwork": "Pilih gambar PNG, JPEG, atau WebP yang valid.",
       "backgroundTooLarge": "Ukuran gambar maksimal 6 MiB.",
       "backgroundFade": "Pudarkan latar",

@@ -21,7 +21,7 @@ export function preloadContextGraphScene(): Promise<void> {
 }
 
 const EMPTY_GRAPH: ContextGraph = { nodes: [], edges: [] };
-const surface = "context-inspector-surface select-none rounded-[20px] bg-card";
+const surface = "context-inspector-surface liquid-glass-modal select-none rounded-[20px]";
 
 function latestUsageSnapshot(snapshots: readonly ContextSnapshot[]) {
   for (let index = snapshots.length - 1; index >= 0; index -= 1) {

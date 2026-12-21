@@ -885,7 +885,7 @@
       "texture": "Textura",
       "wallpaper": "Papel de parede",
       "wallpaperHelp": "Preenche a janela. A imagem, o desfoque e a suavização são compartilhados nesta instância.",
-      "customStyleHelp": "Use uma imagem para os dois modos ou uma para cada um. As imagens ficam apenas neste navegador.",
+      "customStyleHelp": "A imagem aparece inteira em novas conversas e fica mais suave atrás das mensagens. Use uma imagem para os dois modos ou uma para cada um. As imagens ficam apenas neste navegador.",
       "invalidArtwork": "Escolha uma imagem PNG, JPEG ou WebP válida.",
       "backgroundTooLarge": "A imagem deve ter até 6 MiB.",
       "backgroundFade": "Suavizar fundo",

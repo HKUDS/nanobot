@@ -77,9 +77,7 @@
   }
 
   html[data-theme-style="custom"] [data-thread-art="reading"]::before {
-    --art-margin: max(0px, (100% - var(--content-column-width)) / 2);
-    -webkit-mask-image: linear-gradient(to right, black, transparent var(--art-margin), transparent calc(100% - var(--art-margin)), black);
-    mask-image: linear-gradient(to right, black, transparent var(--art-margin), transparent calc(100% - var(--art-margin)), black);
+    opacity: 0.18;
   }
 
   html[data-theme-style="sunset"] [data-thread-art="reading"]::before,
@@ -294,15 +292,10 @@
 
   html[data-theme-style] .settings-group:not(:where(.liquid-glass-modal *)),
   html[data-theme-style] .bg-settings-surface,
-  html[data-theme-style] .automation-panel,
   html[data-theme-style] .appearance-reading-card {
     background-color: hsl(var(--settings-surface) / 0.72);
     -webkit-backdrop-filter: blur(12px);
     backdrop-filter: blur(12px);
-  }
-
-  html[data-theme-style] .automation-panel .automation-calendar {
-    background-color: transparent;
   }
 
   html[data-theme-style] .appearance-theme-card {
@@ -326,11 +319,11 @@
   }
 
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-    html:is([data-theme-style="paper"], [data-theme-style="sunset"]) [data-thread-art="reading"] {
+    html[data-theme-style] [data-thread-art="reading"] {
       background: hsl(var(--background));
     }
 
-    html:is([data-theme-style="paper"], [data-theme-style="sunset"]) [data-thread-art="reading"]::before {
+    html[data-theme-style] [data-thread-art="reading"]::before {
       content: none;
     }
 
@@ -345,7 +338,6 @@
 
     html[data-theme-style] .settings-group:not(:where(.liquid-glass-modal *)),
     html[data-theme-style] .bg-settings-surface,
-    html[data-theme-style] .automation-panel,
     html[data-theme-style] .appearance-reading-card,
     html[data-theme-style] .appearance-theme-card,
     html[data-theme-style] .appearance-style-grid :is(button[aria-pressed="true"], input:checked + .appearance-theme-card) {

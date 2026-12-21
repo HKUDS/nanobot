@@ -22,7 +22,6 @@ import { ThreadMessages } from "@/components/thread/ThreadMessages";
 import { DiagramScope } from "@/components/markdown-diagrams/context";
 import { DiffViewportContext } from "./activity/DiffViewportContext";
 import { ThreadHistoryStatus } from "@/components/thread/ThreadHistoryStatus";
-import { ThreadThemeScene } from "@/components/thread/ThreadThemeScene";
 import { isActivityWindowMember } from "@/lib/activity-timeline";
 import { ThreadCameraController } from "@/components/thread/thread-camera";
 import { HISTORY_HOLD_PX, ThreadHistorySpring, type HistoryRevealPhase } from "@/components/thread/thread-history-spring";
@@ -53,7 +52,6 @@ export interface ThreadViewportHandle {
 
 interface ThreadViewportProps {
   messages: UIMessage[];
-  multiplePanes?: boolean;
   navigation?: PromptHistoryNavigation;
   temporary?: boolean;
   isStreaming: boolean;
@@ -297,7 +295,6 @@ function setHistoryPresentation(
 
 export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportProps>(function ThreadViewport({
   messages: latestMessages,
-  multiplePanes,
   navigation,
   temporary = false,
   isStreaming: liveStreaming,
@@ -1492,11 +1489,8 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     />
   ) : null;
 
-  const reading = hasThreadLayout || !hasComposer;
   return (
-    <div className="thread-viewport relative flex min-h-0 flex-1 overflow-hidden"
-      data-thread-art={multiplePanes ? undefined : reading ? "reading" : "hero"}>
-      {!multiplePanes && <ThreadThemeScene reading={reading} />}
+    <div className="thread-viewport relative flex min-h-0 flex-1 overflow-hidden">
       {toastViewport}
       <div
         ref={viewportFrameRef}

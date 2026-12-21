@@ -816,7 +816,7 @@
       "texture": "질감",
       "wallpaper": "배경화면",
       "wallpaperHelp": "창 전체에 표시됩니다. 이 인스턴스에서 이미지와 흐림 및 투명도 설정을 공유합니다.",
-      "customStyleHelp": "두 모드에 같은 이미지를 사용하거나 모드별로 다른 이미지를 선택하세요. 이미지는 이 브라우저에만 저장됩니다.",
+      "customStyleHelp": "새 대화에서는 이미지 전체가 보이고 대화가 시작되면 메시지 뒤에 옅게 표시됩니다. 두 모드에 같은 이미지를 사용하거나 모드별로 다른 이미지를 선택하세요. 이미지는 이 브라우저에만 저장됩니다.",
       "invalidArtwork": "올바른 PNG, JPEG 또는 WebP 이미지를 선택하세요.",
       "backgroundTooLarge": "이미지는 6 MiB 이하여야 합니다",
       "backgroundFade": "배경 흐리기",

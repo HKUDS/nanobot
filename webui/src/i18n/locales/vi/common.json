@@ -816,7 +816,7 @@
       "texture": "Họa tiết",
       "wallpaper": "Hình nền",
       "wallpaperHelp": "Phủ kín cửa sổ. Ảnh, độ mờ và độ nhạt được dùng chung trên phiên bản này.",
-      "customStyleHelp": "Dùng chung một ảnh cho cả hai chế độ hoặc chọn ảnh riêng cho từng chế độ. Ảnh chỉ được lưu trong trình duyệt này.",
+      "customStyleHelp": "Ảnh hiển thị đầy đủ trong cuộc trò chuyện mới và nhạt đi phía sau các tin nhắn. Dùng chung một ảnh cho cả hai chế độ hoặc chọn ảnh riêng cho từng chế độ. Ảnh chỉ được lưu trong trình duyệt này.",
       "invalidArtwork": "Chọn ảnh PNG, JPEG hoặc WebP hợp lệ.",
       "backgroundTooLarge": "Ảnh không được lớn hơn 6 MiB.",
       "backgroundFade": "Làm nhạt nền",

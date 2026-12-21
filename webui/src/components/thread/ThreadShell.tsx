@@ -30,6 +30,7 @@ import { ThreadLoadingSkeleton } from "@/components/thread/ThreadLoadingSkeleton
 import { PersistentToast, ThreadToastViewport, ToastProvider, useToast } from "@/components/ui/toast";
 import { modelFailureLine } from "@/lib/model-request-failure";
 import type { ThreadViewportHandle } from "@/components/thread/ThreadViewport";
+import { ThreadThemeScene } from "@/components/thread/ThreadThemeScene";
 import { WelcomeThreadViewport } from "@/components/thread/WelcomeThreadViewport";
 import { ExecSessionCommandsContext } from "@/components/thread/activity/exec-session-context";
 import type { FilePreviewStore } from "@/hooks/useFilePreviewState";
@@ -703,7 +704,6 @@ function ThreadShellContent({
 
   const welcomeViewport = (
     <WelcomeThreadViewport
-      multiplePanes={multiplePanes}
       toastViewport={toastViewport}
       emptyState={viewportMessages.length ? <ThreadLoadingSkeleton /> : emptyState}
       composer={inlineComposerHost}
@@ -713,9 +713,13 @@ function ThreadShellContent({
     />
   );
 
+  const reading = !showHeroComposer || !inlineComposerHost;
   return (
     <SubagentTasksContext.Provider value={subagentsEnabled ? subagentContext : null}>
-    <section ref={setSidebarHost} data-preview-open={sidebarOpen || undefined} data-temporary-readonly={temporaryReadOnly || undefined} className="thread-preview-layout relative flex min-h-0 flex-1 overflow-hidden">
+    <section ref={setSidebarHost} data-preview-open={sidebarOpen || undefined} data-temporary-readonly={temporaryReadOnly || undefined}
+      data-thread-art={multiplePanes ? undefined : reading ? "reading" : "hero"}
+      className="thread-preview-layout relative flex min-h-0 flex-1 overflow-hidden">
+      {!multiplePanes && <ThreadThemeScene reading={reading} />}
       <div ref={setConversationElement} data-active-thread={composerActive ? "" : undefined} className={cn(
         "thread-conversation relative flex min-w-0 flex-1 flex-col overflow-hidden",
         headerPortalTarget === undefined && !hideHeader && "thread-workspace",
@@ -761,7 +765,6 @@ function ThreadShellContent({
             <Suspense fallback={welcomeViewport}>
               <LazyThreadConversationViewport
                 ref={viewportRef}
-                multiplePanes={multiplePanes}
                 editingChatId={chatId}
                 editingBusy={turnActive}
                 editingHistoryVersion={historyVersion}

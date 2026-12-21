@@ -816,7 +816,7 @@
       "texture": "Motif",
       "wallpaper": "Fond d’écran",
       "wallpaperHelp": "Couvre la fenêtre. L’image, le flou et l’atténuation sont partagés sur cette instance.",
-      "customStyleHelp": "Utilisez la même image pour les deux modes ou une par mode. Les images restent dans ce navigateur.",
+      "customStyleHelp": "L’image s’affiche en entier dans les nouvelles conversations, puis s’estompe derrière les messages. Utilisez la même image pour les deux modes ou une par mode. Les images restent dans ce navigateur.",
       "invalidArtwork": "Choisissez une image PNG, JPEG ou WebP valide.",
       "backgroundTooLarge": "L’image ne doit pas dépasser 6 Mio.",
       "backgroundFade": "Atténuer le fond",
