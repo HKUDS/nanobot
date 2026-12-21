@@ -3,6 +3,7 @@ EXTENDS Naturals, FiniteSets, Sequences, TLC
 CONSTANTS NChats, NTurns, MaxOutages, MaxSwitches
 Chats == 1..NChats
 Turns == 1..NTurns
+UnnamedClock == NTurns + 1
 Readers == {"H", "R"}
 EmptyRead == [phase |-> 0, generation |-> 0, turn |-> 0,
               completed |-> {}, observed |-> {}, pending |-> FALSE, active |-> 0]
@@ -103,6 +104,7 @@ Process(c,r,accepted) ==
         l == ledger[c]
         completed == q.completed
         canApply == l.open \subseteq (completed \cup l.fenced) /\
+                    ~(l.clock # 0 /\ l.latest = 0 /\ q.pending) /\
                     (l.generation = q.generation \/ l.latest \in (completed \cup l.fenced))
         explicit == q.turn # 0 /\ q.turn \in completed
         idle == ~q.pending /\ q.active = 0
@@ -129,7 +131,8 @@ Process(c,r,accepted) ==
                          (l.latest # 0 /\ l.latest \notin completed /\ l.clock = l.latest => nextClock = l.clock),
            !.partial = @ /\ (adopt \/ ~l.anonymous \/ nextAnon),
            !.lifecycle = @ /\ (whole \/ (nl.fenced = l.fenced /\ nextAnon = l.anonymous)),
-           !.activeAdoption = @ /\ (~(r = "R" /\ ~hasOwner /\ ~idle) \/ ~adopt),
+           !.activeAdoption = @ /\ (~(r = "R" /\ ~hasOwner /\ ~idle) \/ ~adopt) /\
+                             (~(l.clock = UnnamedClock /\ l.latest = 0 /\ q.pending) \/ ~adopt),
            !.cacheOrder = @ /\ (r # "R" \/ ~adopt \/ canCache),
            !.handoff = @ /\ (completed \cap nextOpen = {}),
            !.soleActor = @ /\ ~(ownerWhole /\ backgroundWhole)]
@@ -146,13 +149,25 @@ EndRecovery(c) ==
                        (IF ledger[c].latest = 0 THEN {} ELSE {ledger[c].latest}),
                       ![c].open = {}, ![c].clock = 0, ![c].latest = 0, ![c].anonymous = FALSE]
  /\ UNCHANGED <<server, wire, reads, needHook, selected, mounted, switches, connected, outages, safe>>
+BeginUnnamedClock(c) ==
+ /\ UNCHANGED mounted
+ /\ connected /\ Running(c) # {} /\ ledger[c].open = {} /\ ledger[c].latest = 0
+ /\ ledger[c].clock = 0 /\ ~ledger[c].anonymous /\ ~ledger[c].recoverySeen
+ /\ ledger' = [ledger EXCEPT ![c].clock = UnnamedClock, ![c].generation = @+1,
+                             ![c].recoverySeen = TRUE]
+ /\ UNCHANGED <<server, wire, reads, needHook, selected, mounted, switches, connected, outages, safe>>
+EndUnnamedClock(c) ==
+ /\ UNCHANGED mounted
+ /\ connected /\ ledger[c].clock = UnnamedClock /\ ledger[c].latest = 0 /\ Done(c) = Turns
+ /\ ledger' = [ledger EXCEPT ![c].clock = 0, ![c].anonymous = FALSE]
+ /\ UNCHANGED <<server, wire, reads, needHook, selected, mounted, switches, connected, outages, safe>>
 CaptureAny(c,r) == \E pending \in BOOLEAN : Capture(c,r,pending)
 ProcessAny(c,r) == \E accepted \in BOOLEAN : Process(c,r,accepted)
 Next ==
  \/ \E c \in Chats, t \in Turns : Start(c,t) \/ Finish(c,t)
  \/ Disconnect \/ Reconnect \/ HookEffect
  \/ \E c \in Chats \cup {0} : Switch(c)
- \/ \E c \in Chats : Receive(c) \/ BeginRecovery(c) \/ EndRecovery(c)
+ \/ \E c \in Chats : Receive(c) \/ BeginRecovery(c) \/ EndRecovery(c) \/ BeginUnnamedClock(c) \/ EndUnnamedClock(c)
  \/ \E c \in Chats, r \in Readers : CaptureAny(c,r) \/ ProcessAny(c,r)
 Spec == Init /\ [][Next]_vars
 FairSpec == Spec /\ WF_vars(Reconnect) /\ WF_vars(HookEffect) /\
@@ -165,8 +180,8 @@ TypeOK ==
  /\ needHook \subseteq Chats
  /\ \A c \in Chats : /\ ledger[c].open \subseteq Turns /\ ledger[c].closed \subseteq Turns
                      /\ ledger[c].fenced \subseteq Turns /\ ledger[c].latest \in Turns \cup {0}
-                     /\ ledger[c].clock \in Turns \cup {0}
-                     /\ ledger[c].generation \in 0..(NTurns+MaxOutages)
+                     /\ ledger[c].clock \in Turns \cup {0, UnnamedClock}
+                     /\ ledger[c].generation \in 0..(NTurns+MaxOutages+1)
 RawExplicitCompletionsSettle == \A c \in Chats : ledger[c].learned \cap ledger[c].open = {}
 ExplicitCompletionsSettle == RawExplicitCompletionsSettle
 NoOlderCompletionClearsNewer == safe.collateral
@@ -176,6 +191,6 @@ ActiveUnmountedSnapshotIsNotAdopted == safe.activeAdoption
 CachePrecedesIdleNotification == safe.cacheOrder
 ExplicitCompletionHandoffSettles == safe.handoff
 SoleCanonicalActor == safe.soleActor
-Quiescent == connected /\ (\A c \in Chats : Done(c) = Turns /\ ~ledger[c].anonymous)
+Quiescent == connected /\ (\A c \in Chats : Done(c) = Turns /\ ~ledger[c].anonymous /\ ledger[c].clock # UnnamedClock)
 EventuallyIdle == [] (Quiescent => <>[] (\A c \in Chats : ~Active(c)))
 =============================================================================

@@ -5,6 +5,7 @@ CONSTANTS A, B, Mounted
 
 Turns == {A, B}
 None == "none"
+Unnamed == "unnamed"
 Frames == [kind : {"running", "end"}, turn : Turns]
 
 VARIABLES server, connected, disconnected, wire,
@@ -117,7 +118,7 @@ Receive ==
                           /\ clock' = IF latest = None \/ latest = m.turn THEN None ELSE clock
                           /\ anonymous' = IF latest = None \/ latest = m.turn THEN FALSE ELSE anonymous
                           /\ UNCHANGED <<latest, generation>>
-          /\ readPhase' = IF ~ignored /\ m.kind = "end" /\ readPhase \in {"requested", "ready"}
+          /\ readPhase' = IF ~ignored /\ m.kind = "end" /\ readPhase \in {"requested", "ready", "owner-ready"}
                              THEN "requested" ELSE readPhase
           /\ lastAction' = IF m.kind = "running"
                               THEN IF m.turn = A THEN "receive-running-A" ELSE "receive-running-B"
@@ -145,10 +146,10 @@ TypeOK ==
     /\ connected \in BOOLEAN /\ disconnected \in BOOLEAN
     /\ \A i \in 1..Len(wire) : wire[i] \in Frames
     /\ open \subseteq Turns /\ closed \subseteq Turns /\ fenced \subseteq Turns
-    /\ latest \in Turns \cup {None} /\ clock \in Turns \cup {None}
-    /\ generation \in 0..4 /\ requestGeneration \in 0..4
+    /\ latest \in Turns \cup {None} /\ clock \in Turns \cup {Unnamed, None}
+    /\ generation \in 0..5 /\ requestGeneration \in 0..5
     /\ anonymous \in BOOLEAN /\ recoverySeen \in BOOLEAN
-    /\ readPhase \in {"none", "requested", "ready", "handled"}
+    /\ readPhase \in {"none", "requested", "ready", "owner-ready", "handled"}
     /\ requestTurn \in Turns \cup {None}
     /\ snapshotCompleted \subseteq Turns /\ snapshotObserved \subseteq Turns
     /\ snapshotActive \in Turns \cup {None} /\ snapshotPending \in BOOLEAN
@@ -159,7 +160,7 @@ ExplicitCompletionsSettle == learned \cap open = {}
 NoOlderCompletionClearsNewer == collateral = {}
 PartialCompletionPreservesRecovery == partialRecoveryPreserved
 
-Quiescent == server[A] = "done" /\ server[B] = "done" /\ connected /\ ~anonymous
+Quiescent == server[A] = "done" /\ server[B] = "done" /\ connected /\ ~anonymous /\ clock # Unnamed
 EventuallyIdle == [] (Quiescent => <>[] ~Active)
 
 =============================================================================
