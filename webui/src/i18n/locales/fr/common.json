@@ -1451,6 +1451,14 @@
       "pagesRevokedToast": "Pages révoquées pour {{name}}.",
       "pluginPagesChanged": "Les fichiers du paquet ont changé. Vérifiez puis autorisez à nouveau.",
       "pageUnavailable": "Cette page d’application est indisponible ou non autorisée.",
+      "runtimeService": "Service en arrière-plan",
+      "runtimeStatusRunning": "En cours",
+      "runtimeStatusAuthorized": "Autorisé, arrêté",
+      "runtimeStatusChanged": "Fichiers modifiés",
+      "runtimeStatusDisabled": "Désactivé",
+      "runtimeServiceHint": "Service en arrière-plan géré dans la configuration de la passerelle.",
+      "runtimeServiceAuthorizedHint": "Autorisé dans la configuration. Redémarrez la passerelle pour le démarrer.",
+      "runtimeServiceChangedHint": "Les fichiers du paquet ont changé. Vérifiez et réautorisez dans la configuration.",
       "jobsSection": "Demandes de taches en arriere-plan",
       "jobsRefresh": "Actualiser",
       "jobsApprove": "Approuver",
@@ -2891,5 +2899,20 @@
       "cancel": "Annuler",
       "switchDirectory": "Changer de dossier"
     }
+  },
+  "pluginDock": {
+    "railLabel": "Extensions",
+    "allPlugins": "Toutes les extensions",
+    "allPluginsTitle": "Extensions",
+    "collapseRail": "Réduire la barre",
+    "expandRail": "Afficher les extensions",
+    "searchPlaceholder": "Rechercher des extensions",
+    "windowsHeading": "Fenêtres d'extension",
+    "servicesHeading": "Services en arrière-plan",
+    "noMatchingPlugins": "Aucune extension correspondante",
+    "stateOpen": "Ouvert",
+    "stateMinimized": "Réduit",
+    "minimizeWindow": "Réduire la fenêtre",
+    "closeWindow": "Fermer la fenêtre"
   }
 }

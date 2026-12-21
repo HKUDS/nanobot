@@ -84,6 +84,13 @@ import { SettingsTextEditor } from "@/components/settings/shared/SettingsTextEdi
 import { useLogoFallback } from "@/hooks/useLogoFallback";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { isGenericRepositoryLogoUrl, logoFallbackUrls } from "@/lib/provider-brand";
+import {
+  getAgentPluginPackageName,
+  hasLegacyEnableControl,
+  isAgentPluginReady,
+  isRuntimeServiceActive,
+  runtimeServiceStatusMeta,
+} from "@/lib/plugin-status";
 import type {
   CliAppInfo,
   CliAppsPayload,
@@ -319,9 +326,7 @@ export function AppsCatalogSettings({
     }> = [];
     for (const preset of mcpPresets?.presets ?? []) {
       if (preset.source !== "agent-plugin" || !preset.webui_views?.length) continue;
-      const packageName = preset.name.startsWith("plugin-")
-        ? preset.name.slice("plugin-".length)
-        : preset.name;
+      const packageName = getAgentPluginPackageName(preset);
       for (const view of preset.webui_views) {
         if (!view.authorized) continue;
         const text = `${preset.display_name} ${packageName} ${view.title} ${view.id}`.toLowerCase();
@@ -877,12 +882,13 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
   const anotherOAuthBusy = hasActionPrefix(actionKey, "oauth:") && !oauthBusy;
   const proxyBusy = hasActionKey(actionKey, `proxy:${preset.name}`);
   const agentPlugin = preset.source === "agent-plugin";
-  const packageName = preset.name.startsWith("plugin-") ? preset.name.slice("plugin-".length) : preset.name;
+  const packageName = getAgentPluginPackageName(preset);
   const webuiBusy = hasActionKey(actionKey, `webui:${packageName}`);
   const busy = enableBusy || disableBusy || removeBusy || testBusy || reconnectBusy || toolsBusy || oauthBusy || proxyBusy
     || webuiBusy || hasActionKey(actionKey, `sign_out:${preset.name}`);
-  const hasSkillsOrMcp = Boolean((preset.plugin_skills?.length ?? 0) > 0 || (preset.plugin_servers?.length ?? 0) > 0 || preset.enabled);
-  const pagesOnlyPlugin = agentPlugin && (preset.webui_views?.length ?? 0) > 0 && !hasSkillsOrMcp;
+  const showLegacyEnable = !agentPlugin || hasLegacyEnableControl(preset);
+  const runtimeOnlyOrPagesOnly = agentPlugin && !showLegacyEnable;
+  const runtimeServiceRunning = isRuntimeServiceActive(preset.runtime_service);
   const firstAuthorizedView = preset.webui_views?.find((item) => item.authorized);
   const toggleable = preset.enabled !== undefined;
   const isOAuth = preset.auth === "oauth";
@@ -890,13 +896,22 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
   const hasFields = preset.required_fields.length > 0;
   const needsSetupInput = missingFields.length > 0;
   const configuredInstalled = preset.installed && preset.configured;
-  const readyInstalled = pagesOnlyPlugin ? Boolean(preset.webui_authorized) : (preset.enabled ?? configuredInstalled);
+  const readyInstalled = runtimeOnlyOrPagesOnly
+    ? Boolean(preset.webui_authorized) || runtimeServiceRunning
+    : (preset.enabled ?? configuredInstalled);
   const runtime = toggleable ? undefined : mcpConnectionStatus(preset);
   const runtimeConnecting = runtime === "connecting";
   const runtimeFailed = preset.installed && runtime === "failed";
   const connecting = Boolean(oauthFlow) || (runtimeConnecting && configuredInstalled);
-  const statusLabel = pagesOnlyPlugin
-    ? preset.webui_authorized ? tx("settings.values.enabled", "Enabled") : tx("settings.values.disabled", "Disabled")
+  const runtimeServiceMeta = preset.runtime_service?.declared
+    ? runtimeServiceStatusMeta(preset.runtime_service)
+    : null;
+  const statusLabel = runtimeOnlyOrPagesOnly
+    ? preset.webui_authorized
+      ? tx("settings.values.enabled", "Enabled")
+      : runtimeServiceMeta
+        ? tx(runtimeServiceMeta.labelKey, runtimeServiceMeta.fallback)
+        : tx("settings.values.disabled", "Disabled")
     : toggleable
       ? preset.enabled ? tx("settings.values.enabled", "Enabled") : tx("settings.values.disabled", "Disabled")
       : runtime === "connected"
@@ -1008,7 +1023,7 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
             >
               <AppActionsIcon className="h-4 w-4" aria-hidden />
             </AppsActionButton>
-          ) : pagesOnlyPlugin ? (
+          ) : runtimeOnlyOrPagesOnly ? (
             preset.webui_authorized && firstAuthorizedView && onOpenPluginView ? (
               <AppsActionButton
                 ariaLabel={`${tx("settings.apps.openPage", "Open")}: ${firstAuthorizedView.title}`}
@@ -1017,6 +1032,15 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
                 disabled={busy}
                 tone="installed"
                 onClick={() => onOpenPluginView(packageName, firstAuthorizedView.id)}
+              />
+            ) : runtimeServiceRunning ? (
+              <AppsActionButton
+                ariaLabel={`${preset.display_name}: ${tx("settings.apps.runtimeStatusRunning", "Running")}`}
+                visibleLabel={tx("settings.apps.runtimeStatusRunning", "Running")}
+                busy={webuiBusy}
+                disabled={busy}
+                tone="installed"
+                onClick={() => openManagement()}
               />
             ) : (
               <AppsActionButton
@@ -1337,6 +1361,7 @@ function mcpConnectionStatus(preset: McpPresetInfo) {
 }
 
 function mcpPresetReady(preset: McpPresetInfo): boolean {
+  if (preset.source === "agent-plugin") return isAgentPluginReady(preset);
   if (preset.webui_authorized) return true;
   if (preset.enabled !== undefined) return preset.enabled;
   return preset.installed && preset.configured && mcpConnectionStatus(preset) === "connected";
@@ -1372,6 +1397,7 @@ function appsSearchText(item: AppsCatalogItem): string {
     ...(preset.plugin_skills ?? []).flatMap((skill) => [skill.name, skill.description]),
     ...(preset.plugin_servers ?? []),
     ...(preset.webui_views ?? []).flatMap((view) => [view.id, view.title]),
+    preset.runtime_service?.declared ? `runtime background service ${preset.runtime_service.status}` : "",
     preset.note,
     preset.transport,
     preset.source ?? "",

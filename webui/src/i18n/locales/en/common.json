@@ -1451,6 +1451,14 @@
       "pagesRevokedToast": "Revoked pages for {{name}}.",
       "pluginPagesChanged": "Package files changed. Review and allow pages again.",
       "pageUnavailable": "This app page is unavailable or not allowed.",
+      "runtimeService": "Background service",
+      "runtimeStatusRunning": "Running",
+      "runtimeStatusAuthorized": "Authorized, not running",
+      "runtimeStatusChanged": "Files changed",
+      "runtimeStatusDisabled": "Not enabled",
+      "runtimeServiceHint": "Runs as a background gateway service managed in configuration.",
+      "runtimeServiceAuthorizedHint": "Authorized in gateway configuration. Restart the gateway to start this service.",
+      "runtimeServiceChangedHint": "Package files changed. Review and re-authorize in gateway configuration.",
       "jobsSection": "Background task requests",
       "jobsRefresh": "Refresh",
       "jobsApprove": "Approve",
@@ -2891,5 +2899,20 @@
       "cancel": "Cancel",
       "switchDirectory": "Switch directory"
     }
+  },
+  "pluginDock": {
+    "railLabel": "Plugins",
+    "allPlugins": "All plugins",
+    "allPluginsTitle": "Plugins",
+    "collapseRail": "Collapse rail",
+    "expandRail": "Show plugins",
+    "searchPlaceholder": "Search plugins",
+    "windowsHeading": "Plugin windows",
+    "servicesHeading": "Background services",
+    "noMatchingPlugins": "No matching plugins",
+    "stateOpen": "Open",
+    "stateMinimized": "Minimized",
+    "minimizeWindow": "Minimize window",
+    "closeWindow": "Close window"
   }
 }

@@ -1451,6 +1451,14 @@
       "pagesRevokedToast": "已撤銷 {{name}} 的頁面。",
       "pluginPagesChanged": "套件檔案已變更，請重新核對並允許。",
       "pageUnavailable": "此應用頁面無法使用或未獲允許。",
+      "runtimeService": "背景服務",
+      "runtimeStatusRunning": "執行中",
+      "runtimeStatusAuthorized": "已授權，未執行",
+      "runtimeStatusChanged": "檔案已變更",
+      "runtimeStatusDisabled": "未啟用",
+      "runtimeServiceHint": "由閘道設定管理的背景服務。",
+      "runtimeServiceAuthorizedHint": "已在閘道設定授權，重啟後啟動。",
+      "runtimeServiceChangedHint": "套件檔案已變更，請在設定中重審授權。",
       "jobsSection": "背景任務審批",
       "jobsRefresh": "重新整理",
       "jobsApprove": "批准",
@@ -2891,5 +2899,20 @@
       "cancel": "取消",
       "switchDirectory": "切換目錄"
     }
+  },
+  "pluginDock": {
+    "railLabel": "外掛",
+    "allPlugins": "全部外掛",
+    "allPluginsTitle": "外掛",
+    "collapseRail": "收合側欄",
+    "expandRail": "展開外掛",
+    "searchPlaceholder": "搜尋外掛",
+    "windowsHeading": "外掛視窗",
+    "servicesHeading": "背景服務",
+    "noMatchingPlugins": "沒有符合的外掛",
+    "stateOpen": "已開啟",
+    "stateMinimized": "已收合",
+    "minimizeWindow": "最小化視窗",
+    "closeWindow": "關閉視窗"
   }
 }

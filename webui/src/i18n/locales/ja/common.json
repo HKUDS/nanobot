@@ -1451,6 +1451,14 @@
       "pagesRevokedToast": "{{name}} のページを取り消しました。",
       "pluginPagesChanged": "パッケージが変更されました。確認して再度許可してください。",
       "pageUnavailable": "このアプリページは利用できないか許可されていません。",
+      "runtimeService": "バックグラウンドサービス",
+      "runtimeStatusRunning": "実行中",
+      "runtimeStatusAuthorized": "許可済み・未起動",
+      "runtimeStatusChanged": "ファイル変更あり",
+      "runtimeStatusDisabled": "無効",
+      "runtimeServiceHint": "ゲートウェイ設定で管理されるバックグラウンドサービスです。",
+      "runtimeServiceAuthorizedHint": "設定で許可済みです。ゲートウェイを再起動すると開始されます。",
+      "runtimeServiceChangedHint": "パッケージファイルが変更されました。設定で内容を確認し再許可してください。",
       "jobsSection": "バックグラウンドタスクの承認",
       "jobsRefresh": "更新",
       "jobsApprove": "承認",
@@ -2891,5 +2899,20 @@
       "cancel": "キャンセル",
       "switchDirectory": "ディレクトリ切り替え"
     }
+  },
+  "pluginDock": {
+    "railLabel": "プラグイン",
+    "allPlugins": "すべてのプラグイン",
+    "allPluginsTitle": "プラグイン",
+    "collapseRail": "サイドバーを折りたたむ",
+    "expandRail": "プラグインを表示",
+    "searchPlaceholder": "プラグインを検索",
+    "windowsHeading": "プラグインウィンドウ",
+    "servicesHeading": "バックグラウンドサービス",
+    "noMatchingPlugins": "一致するプラグインはありません",
+    "stateOpen": "開いています",
+    "stateMinimized": "最小化",
+    "minimizeWindow": "ウィンドウを最小化",
+    "closeWindow": "ウィンドウを閉じる"
   }
 }

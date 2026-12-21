@@ -106,9 +106,23 @@ function failAll(code, message) {
   pending.clear();
 }
 
+function notifyFocus(ev) {
+  if (revoked || port === null) return;
+  if (!ev || ev.isTrusted !== true) return;
+  if (ev.type !== "pointerdown" && navigator.userActivation && navigator.userActivation.isActive === false) return;
+  try {
+    port.postMessage({
+      type: "nanobot.webui.focus",
+      version: cfg.version
+    });
+  } catch (_e) {}
+}
+
 function revokeLocal(notifyHost, message) {
   if (revoked) return;
   revoked = true;
+  window.removeEventListener("pointerdown", notifyFocus, true);
+  window.removeEventListener("focusin", notifyFocus, true);
   const activePort = port;
   port = null;
   if (activePort) {
@@ -167,6 +181,8 @@ try {
   revokeLocal(false, "Could not connect to plugin host bridge.");
 }
 
+window.addEventListener("pointerdown", notifyFocus, { capture: true, passive: true });
+window.addEventListener("focusin", notifyFocus, { capture: true });
 window.addEventListener("pagehide", function() {
   revokeLocal(true, "Plugin page navigated away.");
 });
@@ -292,6 +308,7 @@ export interface PluginViewBridgeHostOptions {
     params: Record<string, unknown>,
     signal: AbortSignal,
   ) => Promise<unknown>;
+  onFrameFocus?: () => void;
   eventTarget?: PluginViewMessageEventTarget;
   maxPending?: number;
   maxParamsBytes?: number;
@@ -401,6 +418,10 @@ export function createPluginViewBridgeHost(
     if (raw.version !== PLUGIN_VIEW_BRIDGE_VERSION) return;
     if (raw.type === "nanobot.webui.disconnect") {
       revoke();
+      return;
+    }
+    if (raw.type === "nanobot.webui.focus") {
+      options.onFrameFocus?.();
       return;
     }
     if (

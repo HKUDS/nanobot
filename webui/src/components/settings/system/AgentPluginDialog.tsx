@@ -24,10 +24,17 @@ import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { LocalToastViewport } from "@/components/ui/toast";
 import type {
+  AgentPluginRuntimeServiceInfo,
   AgentPluginSkillInfo,
   AgentPluginWebUIViewInfo,
   McpPresetInfo,
 } from "@/lib/types";
+import {
+  getAgentPluginPackageName,
+  hasLegacyEnableControl,
+  isRuntimeServiceActive,
+  runtimeServiceStatusMeta,
+} from "@/lib/plugin-status";
 import { cn } from "@/lib/utils";
 import { Scrollbar } from "@/components/ui/scrollbar";
 
@@ -61,18 +68,49 @@ export function AgentPluginDialog({
   const { t } = useTranslation();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   const enabled = Boolean(plugin.enabled);
-  const packageName = plugin.name.startsWith("plugin-") ? plugin.name.slice("plugin-".length) : plugin.name;
+  const packageName = getAgentPluginPackageName(plugin);
   const webuiViews = useMemo(() => plugin.webui_views ?? [], [plugin.webui_views]);
+  const runtimeService = plugin.runtime_service?.declared ? plugin.runtime_service : undefined;
   const pagesAuthorized = Boolean(plugin.webui_authorized);
   const pagesChanged = Boolean(plugin.webui_fingerprint_changed);
   const pagesBusy = hasActionKey(actionKey, `webui:${packageName}`);
   const action = enabled ? "disable" : "enable";
   const busy = hasActionKey(actionKey, `${action}:${plugin.name}`);
-  const hasSkillsOrMcp = Boolean((plugin.plugin_skills?.length ?? 0) > 0 || (plugin.plugin_servers?.length ?? 0) > 0 || enabled);
-  const pagesOnlyPlugin = webuiViews.length > 0 && !hasSkillsOrMcp;
-  const effectiveEnabled = pagesOnlyPlugin ? pagesAuthorized : enabled;
-  const statusLabel = t(effectiveEnabled ? "settings.values.enabled" : "settings.values.disabled");
-  const statusTone = effectiveEnabled ? "success" : "neutral";
+  const showLegacyEnable = hasLegacyEnableControl(plugin);
+  const runtimeMeta = runtimeService ? runtimeServiceStatusMeta(runtimeService) : null;
+  const runtimeActive = isRuntimeServiceActive(runtimeService);
+  let statusLabel: string;
+  let statusTone: "success" | "warning" | "neutral";
+  if (!showLegacyEnable && webuiViews.length === 0 && runtimeMeta) {
+    statusLabel = tx(runtimeMeta.labelKey, runtimeMeta.fallback);
+    statusTone = runtimeMeta.tone;
+  } else if (!showLegacyEnable) {
+    if (pagesAuthorized) {
+      statusLabel = t("settings.values.enabled");
+      statusTone = "success";
+    } else if (runtimeActive && runtimeMeta) {
+      statusLabel = tx(runtimeMeta.labelKey, runtimeMeta.fallback);
+      statusTone = "success";
+    } else if (pagesChanged || runtimeService?.fingerprint_changed) {
+      statusLabel = tx("settings.apps.runtimeStatusChanged", "Files changed");
+      statusTone = "warning";
+    } else {
+      statusLabel = t("settings.values.disabled");
+      statusTone = "neutral";
+    }
+  } else if (enabled) {
+    statusLabel = t("settings.values.enabled");
+    statusTone = "success";
+  } else if (pagesAuthorized) {
+    statusLabel = t("settings.values.enabled");
+    statusTone = "success";
+  } else if (runtimeActive && runtimeMeta) {
+    statusLabel = tx(runtimeMeta.labelKey, runtimeMeta.fallback);
+    statusTone = "success";
+  } else {
+    statusLabel = t("settings.values.disabled");
+    statusTone = "neutral";
+  }
   const description = plugin.description || plugin.note || plugin.display_name;
   const permissions = useMemo(
     () => (plugin.permissions?.length ? plugin.permissions : splitCommaItems(plugin.requires)),
@@ -178,6 +216,7 @@ export function AgentPluginDialog({
                   servers={servers}
                   skills={skills}
                   webuiViews={webuiViews}
+                  runtimeService={runtimeService}
                   pagesAuthorized={pagesAuthorized}
                   pagesChanged={pagesChanged}
                   pagesBusy={pagesBusy}
@@ -206,6 +245,7 @@ export function AgentPluginDialog({
               servers={servers}
               skills={skills}
               webuiViews={webuiViews}
+              runtimeService={runtimeService}
               pagesAuthorized={pagesAuthorized}
               pagesChanged={pagesChanged}
               pagesBusy={pagesBusy}
@@ -227,7 +267,7 @@ export function AgentPluginDialog({
               </span>
             ) : null}
           </div>
-          {!pagesOnlyPlugin ? (
+          {showLegacyEnable ? (
             <Button
               type="button"
               variant={enabled ? "outline" : "default"}
@@ -265,6 +305,7 @@ function PluginOverviewPanel({
   servers,
   skills,
   webuiViews,
+  runtimeService,
   pagesAuthorized,
   pagesChanged,
   pagesBusy,
@@ -279,6 +320,7 @@ function PluginOverviewPanel({
   servers: string[];
   skills: AgentPluginSkillInfo[];
   webuiViews: AgentPluginWebUIViewInfo[];
+  runtimeService?: AgentPluginRuntimeServiceInfo;
   pagesAuthorized: boolean;
   pagesChanged: boolean;
   pagesBusy: boolean;
@@ -419,6 +461,13 @@ function PluginOverviewPanel({
         </section>
       ) : null}
 
+      {runtimeService ? (
+        <PluginRuntimeServiceSection
+          service={runtimeService}
+          fingerprint={webuiViews.length === 0 ? fingerprint : ""}
+        />
+      ) : null}
+
       {previewSkills.length ? (
         <section className="rounded-floating bg-muted/45 px-4 py-3.5">
           <div className="flex items-center justify-between gap-2">
@@ -513,6 +562,60 @@ function PluginOverviewPanel({
         </section>
       ) : null}
     </div>
+  );
+}
+
+function PluginRuntimeServiceSection({
+  service,
+  fingerprint,
+}: {
+  service: AgentPluginRuntimeServiceInfo;
+  fingerprint: string;
+}) {
+  const { t } = useTranslation();
+  const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
+  const meta = runtimeServiceStatusMeta(service);
+  return (
+    <section
+      data-testid="plugin-runtime-service-section"
+      className={cn(APPS_DIALOG_CARD_CLASS, "overflow-hidden")}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-foreground/[0.06] bg-foreground/[0.02] px-4 py-2.5 dark:border-white/[0.07] dark:bg-white/[0.02]">
+        <div className="flex min-w-0 items-center gap-2">
+          <h3 className="text-[13px] font-semibold text-foreground">
+            {tx("settings.apps.runtimeService", "Background service")}
+          </h3>
+          {fingerprint ? (
+            <code
+              data-testid="plugin-runtime-fingerprint"
+              title={fingerprint}
+              className="truncate rounded-full bg-foreground/[0.06] px-2 py-0.5 font-mono text-[11px] text-muted-foreground select-all dark:bg-white/[0.08]"
+            >
+              {fingerprint.slice(0, 12)}
+            </code>
+          ) : null}
+        </div>
+        <span
+          data-testid="plugin-runtime-service-status"
+          className={cn(
+            "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-medium ring-1 ring-inset",
+            meta.tone === "success" && "bg-emerald-500/10 text-emerald-700 ring-emerald-500/20 dark:text-emerald-300 dark:ring-emerald-400/20",
+            meta.tone === "warning" && "bg-amber-500/10 text-amber-700 ring-amber-500/25 dark:text-amber-300 dark:ring-amber-400/25",
+            meta.tone === "neutral" && "bg-foreground/[0.05] text-muted-foreground ring-foreground/[0.08] dark:bg-white/[0.07] dark:ring-white/[0.1]",
+          )}
+        >
+          <span className={cn("h-1.5 w-1.5 rounded-full bg-current", meta.tone === "neutral" && "opacity-55")} aria-hidden />
+          {tx(meta.labelKey, meta.fallback)}
+        </span>
+      </div>
+      <p className="px-4 py-2.5 text-[12.5px] leading-5 text-muted-foreground">
+        {service.status === "fingerprint_changed"
+          ? tx("settings.apps.runtimeServiceChangedHint", "Package files changed. Review and re-authorize in gateway configuration.")
+          : service.status === "authorized"
+            ? tx("settings.apps.runtimeServiceAuthorizedHint", "Authorized in gateway configuration. Restart the gateway to start this service.")
+            : tx("settings.apps.runtimeServiceHint", "Runs as a background gateway service managed in configuration.")}
+      </p>
+    </section>
   );
 }
 

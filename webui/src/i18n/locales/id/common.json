@@ -1451,6 +1451,14 @@
       "pagesRevokedToast": "Halaman untuk {{name}} dicabut.",
       "pluginPagesChanged": "File paket berubah. Tinjau lalu izinkan kembali.",
       "pageUnavailable": "Halaman aplikasi ini tidak tersedia atau belum diizinkan.",
+      "runtimeService": "Layanan latar belakang",
+      "runtimeStatusRunning": "Berjalan",
+      "runtimeStatusAuthorized": "Diizinkan, belum berjalan",
+      "runtimeStatusChanged": "Berkas berubah",
+      "runtimeStatusDisabled": "Belum aktif",
+      "runtimeServiceHint": "Berjalan sebagai layanan latar belakang gateway yang dikelola lewat konfigurasi.",
+      "runtimeServiceAuthorizedHint": "Diizinkan di konfigurasi gateway. Mulai ulang gateway untuk menjalankannya.",
+      "runtimeServiceChangedHint": "Berkas paket berubah. Tinjau dan izinkan ulang di konfigurasi gateway.",
       "jobsSection": "Permintaan tugas latar belakang",
       "jobsRefresh": "Muat ulang",
       "jobsApprove": "Setujui",
@@ -2891,5 +2899,20 @@
       "cancel": "Batal",
       "switchDirectory": "Ganti direktori"
     }
+  },
+  "pluginDock": {
+    "railLabel": "Plugin",
+    "allPlugins": "Semua plugin",
+    "allPluginsTitle": "Plugin",
+    "collapseRail": "Ciutkan bilah",
+    "expandRail": "Tampilkan plugin",
+    "searchPlaceholder": "Cari plugin",
+    "windowsHeading": "Jendela plugin",
+    "servicesHeading": "Layanan latar belakang",
+    "noMatchingPlugins": "Tidak ada plugin yang cocok",
+    "stateOpen": "Terbuka",
+    "stateMinimized": "Diminimalkan",
+    "minimizeWindow": "Minimalkan jendela",
+    "closeWindow": "Tutup jendela"
   }
 }

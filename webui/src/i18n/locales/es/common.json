@@ -1451,6 +1451,14 @@
       "pagesRevokedToast": "Se revocaron las páginas de {{name}}.",
       "pluginPagesChanged": "Los archivos del paquete cambiaron. Revíselos y permítalos de nuevo.",
       "pageUnavailable": "Esta página de aplicación no está disponible o no está permitida.",
+      "runtimeService": "Servicio en segundo plano",
+      "runtimeStatusRunning": "En ejecución",
+      "runtimeStatusAuthorized": "Autorizado, detenido",
+      "runtimeStatusChanged": "Archivos modificados",
+      "runtimeStatusDisabled": "Desactivado",
+      "runtimeServiceHint": "Servicio en segundo plano gestionado en la configuración de la pasarela.",
+      "runtimeServiceAuthorizedHint": "Autorizado en la configuración. Reinicia la pasarela para iniciarlo.",
+      "runtimeServiceChangedHint": "Los archivos del paquete cambiaron. Revísalos y vuelve a autorizarlo en la configuración.",
       "jobsSection": "Solicitudes de tareas en segundo plano",
       "jobsRefresh": "Actualizar",
       "jobsApprove": "Aprobar",
@@ -2891,5 +2899,20 @@
       "cancel": "Cancelar",
       "switchDirectory": "Cambiar directorio"
     }
+  },
+  "pluginDock": {
+    "railLabel": "Complementos",
+    "allPlugins": "Todos los complementos",
+    "allPluginsTitle": "Complementos",
+    "collapseRail": "Contraer barra",
+    "expandRail": "Mostrar complementos",
+    "searchPlaceholder": "Buscar complementos",
+    "windowsHeading": "Ventanas de complementos",
+    "servicesHeading": "Servicios en segundo plano",
+    "noMatchingPlugins": "No hay complementos coincidentes",
+    "stateOpen": "Abierta",
+    "stateMinimized": "Minimizada",
+    "minimizeWindow": "Minimizar ventana",
+    "closeWindow": "Cerrar ventana"
   }
 }

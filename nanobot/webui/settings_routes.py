@@ -206,6 +206,7 @@ class WebUISettingsRouter:
         channel_feature_action: Callable[..., Any] | None = None,
         channel_runtime_status: Callable[[], dict[str, Any]] | None = None,
         mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None = None,
+        plugin_runtime_snapshot: Callable[[], frozenset[str]] | None = None,
         mcp_reload: Callable[[], Awaitable[dict[str, Any]]] | None = None,
         mcp_apply_proxy: Callable[[str, str], None] | None = None,
         image_generation_reload: Callable[[], Awaitable[dict[str, Any]]] | None = None,
@@ -223,6 +224,7 @@ class WebUISettingsRouter:
         self._channel_feature_action = channel_feature_action
         self._channel_runtime_status = channel_runtime_status
         self._mcp_runtime_snapshot = mcp_runtime_snapshot
+        self._plugin_runtime_snapshot = plugin_runtime_snapshot
         self._mcp_reload = mcp_reload
         self._mcp_apply_proxy = mcp_apply_proxy
         self._image_generation_reload = image_generation_reload
@@ -493,6 +495,7 @@ class WebUISettingsRouter:
             reload_mcp=self._reload_mcp_runtime,
             apply_mcp_proxy=self._mcp_apply_proxy,
             mcp_runtime_snapshot=self._mcp_runtime_snapshot,
+            plugin_runtime_snapshot=self._plugin_runtime_snapshot,
             check_for_update=check_for_update,
             channel_feature_action=self._channel_feature_action,
             channel_runtime_status=self._channel_runtime_status,

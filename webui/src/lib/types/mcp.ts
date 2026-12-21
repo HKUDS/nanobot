@@ -29,6 +29,20 @@ export interface AgentPluginWebUIViewInfo {
   authorized: boolean;
 }
 
+export type AgentPluginRuntimeServiceStatus =
+  | "running"
+  | "authorized"
+  | "fingerprint_changed"
+  | "disabled";
+
+export interface AgentPluginRuntimeServiceInfo {
+  declared: boolean;
+  authorized: boolean;
+  running: boolean;
+  fingerprint_changed: boolean;
+  status: AgentPluginRuntimeServiceStatus;
+}
+
 export interface PluginWebUIDocumentPayload {
   plugin: string;
   display_name: string;
@@ -127,6 +141,7 @@ export interface McpPresetInfo {
   webui_views?: AgentPluginWebUIViewInfo[];
   webui_authorized?: boolean;
   webui_fingerprint_changed?: boolean;
+  runtime_service?: AgentPluginRuntimeServiceInfo;
   version?: string;
   note: string;
   install_supported: boolean;

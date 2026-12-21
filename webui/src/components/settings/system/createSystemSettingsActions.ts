@@ -729,12 +729,9 @@ export function createSystemSettingsActions({
     enabled: boolean,
     options: { fingerprint?: string; views?: string[]; displayName?: string } = {},
   ) => {
-    const cleanName = pluginName.startsWith("plugin-")
-      ? pluginName.slice("plugin-".length)
-      : pluginName;
-    return withMcpAction(`webui:${cleanName}`, async () => {
+    return withMcpAction(`webui:${pluginName}`, async () => {
       await authorizePluginWebuiViews(client, {
-        plugin: cleanName,
+        plugin: pluginName,
         enabled,
         fingerprint: options.fingerprint,
         views: options.views,
@@ -746,7 +743,7 @@ export function createSystemSettingsActions({
         setMcpMessage(
           t(
             enabled ? "settings.apps.pagesGrantedToast" : "settings.apps.pagesRevokedToast",
-            { name: options.displayName || cleanName },
+            { name: options.displayName || pluginName },
           ),
         );
       }

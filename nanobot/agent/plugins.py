@@ -815,11 +815,70 @@ def discover_agent_plugins(workspace: Path) -> list[AgentPlugin]:
             plugin,
             skills=_plugin_skill_summaries(plugin),
             mcp_servers=tuple(sorted(_plugin_mcp_servers(workspace, plugin))),
-            fingerprint=_package_fingerprint(plugin.root) if plugin.webui is not None else None,
+            fingerprint=(
+                _package_fingerprint(plugin.root)
+                if (plugin.webui is not None or plugin.runtime is not None)
+                else None
+            ),
             enabled=_enabled(workspace, plugin),
         )
         for plugin in _installed_plugins(workspace)
     ]
+
+
+def plugin_runtime_service_state(
+    plugin: AgentPlugin,
+    authorizations: Mapping[str, PluginRuntimeAuthorizationConfig] | None,
+    active_runtime_names: frozenset[str] | None = None,
+) -> dict[str, Any] | None:
+    """Project safe, read-only runtime background service status without paths or config values."""
+    if plugin.runtime is None:
+        return None
+    current_fp = (
+        plugin.fingerprint
+        if plugin.fingerprint is not None
+        else (_package_fingerprint(plugin.root) or "")
+    )
+    auth = (authorizations or {}).get(plugin.name)
+    approved_fp = auth.fingerprint.strip().lower() if auth is not None else ""
+    fp_matches = bool(
+        auth is not None
+        and auth.enabled
+        and current_fp
+        and _SHA256_HEX.fullmatch(approved_fp) is not None
+        and approved_fp == current_fp
+    )
+    fingerprint_changed = bool(
+        auth is not None
+        and auth.enabled
+        and current_fp
+        and approved_fp != current_fp
+    )
+    authorized = bool(
+        fp_matches
+        and auth is not None
+        and bool(
+            set(auth.capabilities)
+            & set(plugin.runtime.capabilities)
+            & RUNTIME_EXTENSION_ACTION_CAPABILITIES
+        )
+    )
+    running = bool(active_runtime_names is not None and plugin.name in active_runtime_names)
+    if fingerprint_changed:
+        status = "fingerprint_changed"
+    elif not authorized:
+        status = "disabled"
+    elif running:
+        status = "running"
+    else:
+        status = "authorized"
+    return {
+        "declared": True,
+        "authorized": authorized,
+        "running": running,
+        "fingerprint_changed": fingerprint_changed,
+        "status": status,
+    }
 
 
 def plugin_webui_view_state(

@@ -101,4 +101,130 @@ describe("Apps default filter", () => {
     expect(screen.getByRole("switch", { name: "Ready only" })).toBeChecked();
     expect(screen.getByRole("heading", { name: "Docs MCP" })).toBeInTheDocument();
   });
+
+  it("treats only running runtime-only plugins as Ready and hides legacy Enable buttons for them", async () => {
+    const runtimeRunningA = {
+      ...plugin,
+      name: "plugin-svc-a",
+      display_name: "Service A",
+      enabled: false,
+      available: false,
+      status: "disabled",
+      plugin_skills: [],
+      plugin_servers: [],
+      runtime_service: {
+        declared: true,
+        authorized: true,
+        running: true,
+        fingerprint_changed: false,
+        status: "running",
+      },
+    };
+    const runtimeRunningB = {
+      ...runtimeRunningA,
+      name: "plugin-svc-b",
+      display_name: "Service B",
+    };
+    const runtimeConfiguredNotRunning = {
+      ...runtimeRunningA,
+      name: "plugin-svc-c",
+      display_name: "Service C",
+      runtime_service: {
+        declared: true,
+        authorized: true,
+        running: false,
+        fingerprint_changed: false,
+        status: "authorized",
+      },
+    };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+      if (String(input) === "/api/settings/mcp-presets") return jsonResponse({
+        presets: [runtimeRunningA, runtimeRunningB, runtimeConfiguredNotRunning],
+        installed_count: 2,
+      });
+      return jsonResponse(settingsPayload());
+    }));
+
+    renderSettingsView({ initialSettings: settingsPayload() });
+    expect(await screen.findByRole("heading", { name: "Service A" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Service B" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Ready only" })).toBeChecked();
+    expect(screen.queryByRole("heading", { name: "Service C" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Enable" })).not.toBeInTheDocument();
+
+    await showOnlyReadyTools(false);
+    expect(await screen.findByRole("heading", { name: "Service C" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Enable" })).not.toBeInTheDocument();
+  });
+
+  it("ignores stale legacy enabled marker and modified-while-running process in Apps Ready filter and controls", async () => {
+    const healthyRunning = {
+      ...plugin,
+      name: "plugin-healthy",
+      display_name: "Healthy Service",
+      enabled: false,
+      available: false,
+      status: "disabled",
+      plugin_skills: [],
+      plugin_servers: [],
+      runtime_service: {
+        declared: true,
+        authorized: true,
+        running: true,
+        fingerprint_changed: false,
+        status: "running" as const,
+      },
+    };
+    const staleLegacyEnabled = {
+      ...healthyRunning,
+      name: "plugin-hindsight",
+      display_name: "Hindsight Legacy",
+      enabled: true,
+      available: true,
+      status: "enabled",
+      runtime_service: {
+        declared: true,
+        authorized: false,
+        running: false,
+        fingerprint_changed: false,
+        status: "disabled" as const,
+      },
+    };
+    const changedWhileRunning = {
+      ...healthyRunning,
+      name: "plugin-kanban",
+      display_name: "Kanban Mutated",
+      runtime_service: {
+        declared: true,
+        authorized: false,
+        running: true,
+        fingerprint_changed: true,
+        status: "fingerprint_changed" as const,
+      },
+    };
+
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+      if (String(input) === "/api/settings/mcp-presets") {
+        return jsonResponse({
+          presets: [healthyRunning, staleLegacyEnabled, changedWhileRunning],
+          installed_count: 1,
+        });
+      }
+      return jsonResponse(settingsPayload());
+    }));
+
+    renderSettingsView({ initialSettings: settingsPayload() });
+    expect(await screen.findByRole("heading", { name: "Healthy Service" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Ready only" })).toBeChecked();
+    expect(screen.queryByRole("heading", { name: "Hindsight Legacy" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Kanban Mutated" })).not.toBeInTheDocument();
+
+    await showOnlyReadyTools(false);
+    expect(await screen.findByRole("heading", { name: "Hindsight Legacy" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Kanban Mutated" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Hindsight Legacy: Enabled/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Kanban Mutated: Running/ })).not.toBeInTheDocument();
+  });
 });

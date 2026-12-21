@@ -90,6 +90,7 @@ class SystemSettingsOperations:
     apply_mcp_proxy: Callable[[str, str], None] | None
     mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None
     check_for_update: Callable[[], Awaitable[dict[str, Any]]]
+    plugin_runtime_snapshot: Callable[[], frozenset[str]] | None = None
     channel_feature_action: SettingsOperation | None = None
     channel_runtime_status: Callable[[], dict[str, Any]] | None = None
 
@@ -1169,6 +1170,7 @@ class SystemSettingsHandler:
                 reload_mcp=operations.reload_mcp,
                 apply_mcp_proxy=operations.apply_mcp_proxy,
                 mcp_runtime_snapshot=operations.mcp_runtime_snapshot,
+                plugin_runtime_snapshot=operations.plugin_runtime_snapshot,
                 config=self.settings.config,
             )
         except Exception as exc:

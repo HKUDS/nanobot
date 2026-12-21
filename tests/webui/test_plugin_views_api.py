@@ -925,3 +925,195 @@ async def test_plugin_prefix_package_name_does_not_collide_with_unprefixed_sibli
         assert "FOO_PAGE" in doc_foo2["html"]
     finally:
         await sessions.state.aclose()
+
+
+async def test_runtime_only_plugins_report_live_gateway_status_and_ready_count_without_leaks(
+    tmp_path: Path,
+) -> None:
+    config_path = tmp_path / "host-config" / "config.json"
+    workspace = tmp_path / "workspace"
+
+    # Install 3 runtime-only packages (no WebUI views, no Skills, no MCP servers):
+    # - svc-running-a, svc-running-b: authorized and actually started in Gateway
+    # - svc-not-started: authorized in config AFTER Gateway startup (so configured but NOT running)
+    # - svc-disabled: installed but NOT authorized
+    root_a, fp_a = _write_plugin(
+        workspace,
+        "svc-running-a",
+        runtime_caps=["context.provide"],
+        worker_script=_WEBUI_WORKER_SCRIPT,
+    )
+    _, fp_b = _write_plugin(
+        workspace,
+        "svc-running-b",
+        runtime_caps=["event.notify"],
+        worker_script=_WEBUI_WORKER_SCRIPT,
+    )
+    _, fp_c = _write_plugin(
+        workspace,
+        "svc-not-started",
+        runtime_caps=["context.provide"],
+        worker_script=_WEBUI_WORKER_SCRIPT,
+    )
+    _, _ = _write_plugin(
+        workspace,
+        "svc-disabled",
+        runtime_caps=["context.provide"],
+        worker_script=_WEBUI_WORKER_SCRIPT,
+    )
+    assert fp_a and fp_b and fp_c
+
+    cfg_start = Config.model_validate({
+        "agents": {"defaults": {"workspace": str(workspace)}},
+        "plugins": {
+            "runtime": {
+                "svc-running-a": {
+                    "enabled": True,
+                    "fingerprint": fp_a,
+                    "capabilities": ["context.provide"],
+                },
+                "svc-running-b": {
+                    "enabled": True,
+                    "fingerprint": fp_b,
+                    "capabilities": ["event.notify"],
+                },
+            }
+        },
+    })
+    save_config(cfg_start, config_path)
+
+    sessions = SessionManager(workspace)
+    ext = RuntimeExtensionManager.from_config(cfg_start, sessions=sessions, tools=ToolRegistry())
+    await ext.start()
+
+    # Now add svc-not-started to config WITHOUT starting a worker for it:
+    # config allowed != actually running!
+    cfg_after = Config.model_validate({
+        "agents": {"defaults": {"workspace": str(workspace)}},
+        "plugins": {
+            "runtime": {
+                "svc-running-a": {
+                    "enabled": True,
+                    "fingerprint": fp_a,
+                    "capabilities": ["context.provide"],
+                },
+                "svc-running-b": {
+                    "enabled": True,
+                    "fingerprint": fp_b,
+                    "capabilities": ["event.notify"],
+                },
+                "svc-not-started": {
+                    "enabled": True,
+                    "fingerprint": fp_c,
+                    "capabilities": ["context.provide"],
+                },
+            }
+        },
+    })
+    save_config(cfg_after, config_path)
+
+    gateway = build_gateway_services(
+        config=WebSocketConfig(),
+        bus=MessageBus(),
+        session_manager=sessions,
+        static_dist_path=None,
+        workspace_path=workspace,
+        config_path=config_path,
+        default_restrict_to_workspace=True,
+        runtime_model_name=None,
+        runtime_surface="browser",
+        runtime_capabilities_overrides=None,
+        runtime_extensions=ext,
+    )
+    token = gateway.tokens.issue_api_token(300)
+    try:
+        st, _, payload = await _http_get(gateway, "/api/settings/mcp-presets", token=token)
+        assert st == 200
+        # Exactly 2 actually running services count as ready/installed (NOT 0, NOT 3).
+        assert payload["installed_count"] == 2
+        by_name = {item["name"]: item for item in payload["presets"]}
+
+        for running_key in ("plugin-svc-running-a", "plugin-svc-running-b"):
+            row = by_name[running_key]
+            assert row["enabled"] is False
+            assert row["runtime_service"] == {
+                "declared": True,
+                "authorized": True,
+                "running": True,
+                "fingerprint_changed": False,
+                "status": "running",
+            }
+            assert row["plugin_fingerprint"]
+
+        not_started = by_name["plugin-svc-not-started"]
+        assert not_started["enabled"] is False
+        assert not_started["runtime_service"] == {
+            "declared": True,
+            "authorized": True,
+            "running": False,
+            "fingerprint_changed": False,
+            "status": "authorized",
+        }
+
+        disabled = by_name["plugin-svc-disabled"]
+        assert disabled["enabled"] is False
+        assert disabled["runtime_service"] == {
+            "declared": True,
+            "authorized": False,
+            "running": False,
+            "fingerprint_changed": False,
+            "status": "disabled",
+        }
+
+        # Never leak filesystem paths, worker commands, or args in catalog JSON.
+        serialized = json.dumps(by_name["plugin-svc-running-a"])
+        assert str(root_a) not in serialized
+        assert "worker.py" not in serialized
+        assert "PLUGIN_DATA" not in serialized
+
+        # R33-3: Legacy Skills/MCP enabled marker on a pure runtime-only plugin
+        # must NOT inflate installed_count or mark the runtime service active.
+        from nanobot.agent.plugins import set_agent_plugin_enabled
+
+        set_agent_plugin_enabled(workspace, "svc-disabled", True)
+        st_legacy, _, payload_legacy = await _http_get(gateway, "/api/settings/mcp-presets", token=token)
+        assert st_legacy == 200
+        assert payload_legacy["installed_count"] == 2
+        by_name_legacy = {item["name"]: item for item in payload_legacy["presets"]}
+        assert by_name_legacy["plugin-svc-disabled"]["runtime_service"]["status"] == "disabled"
+
+        # R33-4: Mutating worker.py of a currently running runtime plugin must
+        # report status="fingerprint_changed" (NOT "running") and drop it from installed_count.
+        worker_a = root_a / "worker.py"
+        worker_a.write_text(worker_a.read_text(encoding="utf-8") + "\n# mutated\n", encoding="utf-8")
+        st_mut, _, payload_mut = await _http_get(gateway, "/api/settings/mcp-presets", token=token)
+        assert st_mut == 200
+        assert payload_mut["installed_count"] == 1
+        by_name_mut = {item["name"]: item for item in payload_mut["presets"]}
+        assert by_name_mut["plugin-svc-running-a"]["runtime_service"] == {
+            "declared": True,
+            "authorized": False,
+            "running": True,
+            "fingerprint_changed": True,
+            "status": "fingerprint_changed",
+        }
+
+        # Revoking runtime authorization while old worker process is still alive
+        # must report status="disabled" and drop it from installed_count too.
+        cfg_revoked = load_config(config_path)
+        cfg_revoked.plugins.runtime["svc-running-b"].enabled = False
+        save_config(cfg_revoked, config_path)
+        st_rev, _, payload_rev = await _http_get(gateway, "/api/settings/mcp-presets", token=token)
+        assert st_rev == 200
+        assert payload_rev["installed_count"] == 0
+        by_name_rev = {item["name"]: item for item in payload_rev["presets"]}
+        assert by_name_rev["plugin-svc-running-b"]["runtime_service"] == {
+            "declared": True,
+            "authorized": False,
+            "running": True,
+            "fingerprint_changed": False,
+            "status": "disabled",
+        }
+    finally:
+        await ext.aclose()
+        await sessions.state.aclose()

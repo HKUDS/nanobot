@@ -1451,6 +1451,14 @@
       "pagesRevokedToast": "{{name}} 페이지를 철회했습니다.",
       "pluginPagesChanged": "패키지 파일이 변경되었습니다. 확인 후 다시 허용하세요.",
       "pageUnavailable": "이 앱 페이지를 사용할 수 없거나 허용되지 않았습니다.",
+      "runtimeService": "백그라운드 서비스",
+      "runtimeStatusRunning": "실행 중",
+      "runtimeStatusAuthorized": "승인됨, 실행 안 됨",
+      "runtimeStatusChanged": "파일 변경됨",
+      "runtimeStatusDisabled": "비활성화됨",
+      "runtimeServiceHint": "게이트웨이 설정에서 관리되는 백그라운드 서비스입니다.",
+      "runtimeServiceAuthorizedHint": "게이트웨이 설정에서 승인되었습니다. 시작하려면 게이트웨이를 재시작하세요.",
+      "runtimeServiceChangedHint": "패키지 파일이 변경되었습니다. 설정에서 검토 후 다시 승인하세요.",
       "jobsSection": "백그라운드 작업 승인",
       "jobsRefresh": "새로 고침",
       "jobsApprove": "승인",
@@ -2891,5 +2899,20 @@
       "cancel": "취소",
       "switchDirectory": "디렉터리 전환"
     }
+  },
+  "pluginDock": {
+    "railLabel": "플러그인",
+    "allPlugins": "모든 플러그인",
+    "allPluginsTitle": "플러그인",
+    "collapseRail": "사이드바 접기",
+    "expandRail": "플러그인 보기",
+    "searchPlaceholder": "플러그인 검색",
+    "windowsHeading": "플러그인 창",
+    "servicesHeading": "백그라운드 서비스",
+    "noMatchingPlugins": "일치하는 플러그인이 없습니다",
+    "stateOpen": "열림",
+    "stateMinimized": "최소화됨",
+    "minimizeWindow": "창 최소화",
+    "closeWindow": "창 닫기"
   }
 }

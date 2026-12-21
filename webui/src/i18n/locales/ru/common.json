@@ -1451,6 +1451,14 @@
       "pagesRevokedToast": "Страницы для {{name}} отозваны.",
       "pluginPagesChanged": "Файлы пакета изменились. Проверьте и разрешите снова.",
       "pageUnavailable": "Эта страница приложения недоступна или не разрешена.",
+      "runtimeService": "Фоновая служба",
+      "runtimeStatusRunning": "Работает",
+      "runtimeStatusAuthorized": "Разрешена, не запущена",
+      "runtimeStatusChanged": "Файлы изменены",
+      "runtimeStatusDisabled": "Отключена",
+      "runtimeServiceHint": "Фоновая служба шлюза, управляемая через конфигурацию.",
+      "runtimeServiceAuthorizedHint": "Разрешена в конфигурации. Перезапустите шлюз для запуска службы.",
+      "runtimeServiceChangedHint": "Файлы пакета изменились. Проверьте и заново разрешите службу в конфигурации.",
       "jobsSection": "Запросы фоновых задач",
       "jobsRefresh": "Обновить",
       "jobsApprove": "Одобрить",
@@ -2911,5 +2919,20 @@
       "cancel": "Отмена",
       "switchDirectory": "Сменить каталог"
     }
+  },
+  "pluginDock": {
+    "railLabel": "Плагины",
+    "allPlugins": "Все плагины",
+    "allPluginsTitle": "Плагины",
+    "collapseRail": "Свернуть панель",
+    "expandRail": "Показать плагины",
+    "searchPlaceholder": "Поиск плагинов",
+    "windowsHeading": "Окна плагинов",
+    "servicesHeading": "Фоновые службы",
+    "noMatchingPlugins": "Подходящие плагины не найдены",
+    "stateOpen": "Открыто",
+    "stateMinimized": "Свёрнуто",
+    "minimizeWindow": "Свернуть окно",
+    "closeWindow": "Закрыть окно"
   }
 }

@@ -73,6 +73,10 @@ async function loadFixture() {
       const { MobileChatLayoutFixture } = await import("./mobile-chat-layout-fixture");
       return withClient(<MobileChatLayoutFixture parameters={parameters} />);
     }
+    case "plugin-dock-layout": {
+      const { PluginDockLayoutFixture } = await import("./plugin-dock-layout-fixture");
+      return withClient(<PluginDockLayoutFixture parameters={parameters} />);
+    }
     case "long-user-message": {
       const { LongUserMessageFixture } = await import("./long-user-message-fixture");
       const { MessageEditingProvider } = await import("@/components/thread/MessageEditing");

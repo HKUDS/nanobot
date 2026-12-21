@@ -1451,6 +1451,14 @@
       "pagesRevokedToast": "Páginas revogadas para {{name}}.",
       "pluginPagesChanged": "Os arquivos do pacote mudaram. Revise e permita novamente.",
       "pageUnavailable": "Esta página de app está indisponível ou não foi permitida.",
+      "runtimeService": "Serviço em segundo plano",
+      "runtimeStatusRunning": "Em execução",
+      "runtimeStatusAuthorized": "Autorizado, parado",
+      "runtimeStatusChanged": "Arquivos alterados",
+      "runtimeStatusDisabled": "Desativado",
+      "runtimeServiceHint": "Serviço em segundo plano gerenciado na configuração do gateway.",
+      "runtimeServiceAuthorizedHint": "Autorizado na configuração. Reinicie o gateway para iniciar este serviço.",
+      "runtimeServiceChangedHint": "Os arquivos do pacote mudaram. Revise e autorize novamente na configuração.",
       "jobsSection": "Solicitacoes de tarefas em segundo plano",
       "jobsRefresh": "Atualizar",
       "jobsApprove": "Aprovar",
@@ -2891,5 +2899,20 @@
       "cancel": "Cancelar",
       "switchDirectory": "Trocar diretório"
     }
+  },
+  "pluginDock": {
+    "railLabel": "Plugins",
+    "allPlugins": "Todos os plugins",
+    "allPluginsTitle": "Plugins",
+    "collapseRail": "Recolher barra",
+    "expandRail": "Mostrar plugins",
+    "searchPlaceholder": "Pesquisar plugins",
+    "windowsHeading": "Janelas de plugins",
+    "servicesHeading": "Serviços em segundo plano",
+    "noMatchingPlugins": "Nenhum plugin correspondente",
+    "stateOpen": "Aberta",
+    "stateMinimized": "Minimizada",
+    "minimizeWindow": "Minimizar janela",
+    "closeWindow": "Fechar janela"
   }
 }

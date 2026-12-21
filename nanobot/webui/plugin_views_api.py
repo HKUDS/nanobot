@@ -54,6 +54,9 @@ _SAFE_JSON_HEADERS: list[tuple[str, str]] = [
 class PluginWebUIRuntimeDispatcher(Protocol):
     """Narrow runtime-extension capability consumed by the WebUI plugin page service."""
 
+    @property
+    def active_names(self) -> tuple[str, ...]: ...
+
     def webui_worker_identity(
         self,
         plugin_name: str,

@@ -1,32 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ChevronLeft, PauseCircle, RotateCcw, TriangleAlert } from "@/icons";
-import { useRemoteConnections } from "@/components/remote/remote-context";
+import { ChevronLeft, PauseCircle, RotateCcw } from "@/icons";
+import { PluginViewFrame, usePluginViewHost } from "@/components/plugins/PluginViewSurface";
 import { Button } from "@/components/ui/button";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { LocalToastViewport, ToastProvider, useToast } from "@/components/ui/toast";
-import {
-  authorizePluginWebuiViews,
-  fetchPluginWebuiDocument,
-  requestPluginWebuiBackend,
-} from "@/lib/api";
-import {
-  PLUGIN_VIEW_CSP,
-  buildIsolatedPluginSrcDoc,
-  createPluginViewBridgeHost,
-  createPluginViewNonce,
-  type PluginViewBridgeHost,
-} from "@/lib/plugin-view-bridge";
-import type { PluginWebUIDocumentPayload } from "@/lib/types";
-import { useClient } from "@/providers/ClientProvider";
-
-interface LoadedViewState {
-  instanceKey: string;
-  nonce: string;
-  doc: PluginWebUIDocumentPayload;
-  srcDoc: string;
-}
 
 export function PluginAppViewScreen(props: {
   plugin: string;
@@ -55,126 +34,45 @@ function PluginAppViewScreenInner({
   onBackToApps: () => void;
   onAuthorizationChanged?: () => void;
 }) {
-  const { t, i18n } = useTranslation();
-  const { client, getToken, token } = useClient();
-  const remote = useRemoteConnections();
+  const { t } = useTranslation();
   const showToast = useToast();
-  const hostKey = remote?.activeHostId ?? "local";
 
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const bridgeRef = useRef<PluginViewBridgeHost | null>(null);
-  const [reloadNonce, setReloadNonce] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [unavailable, setUnavailable] = useState(false);
-  const [revoking, setRevoking] = useState(false);
-  const [loaded, setLoaded] = useState<LoadedViewState | null>(null);
-  const themeRef = useRef(theme);
-  themeRef.current = theme;
-  const localeRef = useRef(i18n.language || "en");
-  localeRef.current = i18n.language || "en";
-  const onAuthChangedRef = useRef(onAuthorizationChanged);
-  onAuthChangedRef.current = onAuthorizationChanged;
-
-  const revokeActiveBridge = useCallback(() => {
-    if (bridgeRef.current) {
-      bridgeRef.current.revoke();
-      bridgeRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    revokeActiveBridge();
-    setLoading(true);
-    setUnavailable(false);
-    setLoaded(null);
-
-    let cancelled = false;
-    const loadAbort = new AbortController();
-    const nonce = createPluginViewNonce();
-    const instanceKey = `${hostKey}:${plugin}:${viewId}:${reloadNonce}:${nonce}`;
-
-    void fetchPluginWebuiDocument(getToken(), plugin, viewId, { signal: loadAbort.signal })
-      .then((doc) => {
-        if (cancelled) return;
-        const srcDoc = buildIsolatedPluginSrcDoc({
-          html: doc.html,
-          nonce,
-          context: {
-            plugin: doc.plugin,
-            view: doc.view.id,
-            theme: themeRef.current,
-            locale: localeRef.current,
-          },
-        });
-        bridgeRef.current = createPluginViewBridgeHost({
-          getCurrentWindow: () => iframeRef.current?.contentWindow ?? null,
-          nonce,
-          dispatchRequest: (method, requestParams, signal) =>
-            requestPluginWebuiBackend(getToken(), {
-              plugin: doc.plugin,
-              viewId: doc.view.id,
-              authorizationEpoch: doc.authorization_epoch,
-              method,
-              requestParams,
-              signal,
-            }),
-        });
-        setLoaded({ instanceKey, nonce, doc, srcDoc });
-        setLoading(false);
-      })
-      .catch((err: unknown) => {
-        if (cancelled || loadAbort.signal.aborted) return;
-        setLoading(false);
-        setUnavailable(true);
-        onAuthChangedRef.current?.();
-        const message = err instanceof Error && err.message
-          ? err.message
-          : t("settings.apps.pageUnavailable");
-        showToast?.({
-          tone: "error",
-          message,
-          dedupeKey: `plugin-view:load:${plugin}:${viewId}`,
-        });
+  const handleLoadError = useCallback(
+    (message: string) => {
+      showToast?.({
+        tone: "error",
+        message,
+        dedupeKey: `plugin-view:load:${plugin}:${viewId}`,
       });
+    },
+    [plugin, showToast, viewId],
+  );
 
-    return () => {
-      cancelled = true;
-      loadAbort.abort();
-      revokeActiveBridge();
-    };
-  }, [
-    client,
-    getToken,
-    hostKey,
+  const {
+    iframeRef,
+    loaded,
+    loading,
+    unavailable,
+    revoking,
+    handleFrameLoad,
+    handleReload,
+    revokePagesAuthorization,
+  } = usePluginViewHost({
     plugin,
-    reloadNonce,
-    revokeActiveBridge,
-    showToast,
-    t,
-    token,
     viewId,
-  ]);
-
-  const handleFrameLoad = useCallback(() => {
-    bridgeRef.current?.notifyFrameLoad();
-  }, []);
-
-  const handleReload = useCallback(() => {
-    revokeActiveBridge();
-    setReloadNonce((prev) => prev + 1);
-  }, [revokeActiveBridge]);
+    theme,
+    onAuthorizationChanged,
+    onLoadError: handleLoadError,
+    onBackendInvalidated: handleLoadError,
+  });
 
   const handleRevoke = useCallback(async () => {
-    if (revoking) return;
-    setRevoking(true);
-    revokeActiveBridge();
     try {
-      const displayName = loaded?.doc.display_name ?? plugin;
-      await authorizePluginWebuiViews(client, { plugin, enabled: false });
-      onAuthorizationChanged?.();
+      const result = await revokePagesAuthorization();
+      if (!result) return;
       showToast?.({
         tone: "success",
-        message: t("settings.apps.pagesRevokedToast", { name: displayName }),
+        message: t("settings.apps.pagesRevokedToast", { name: result.displayName }),
         dedupeKey: `plugin-view:revoked:${plugin}`,
       });
       onBackToApps();
@@ -185,17 +83,11 @@ function PluginAppViewScreenInner({
         message,
         dedupeKey: `plugin-view:revoke-error:${plugin}`,
       });
-    } finally {
-      setRevoking(false);
     }
-  }, [client, loaded, onAuthorizationChanged, onBackToApps, plugin, revokeActiveBridge, revoking, showToast, t]);
+  }, [onBackToApps, plugin, revokePagesAuthorization, showToast, t]);
 
   const headerTitle = loaded?.doc.view.title ?? viewId;
   const pluginDisplayName = loaded?.doc.display_name ?? plugin;
-  const iframeCspProps = useMemo(
-    () => ({ csp: PLUGIN_VIEW_CSP }) as Record<string, string>,
-    [],
-  );
 
   return (
     <div
@@ -273,19 +165,14 @@ function PluginAppViewScreenInner({
         data-testid="plugin-view-stage"
         className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
       >
-        {loading ? (
-          <div className="grid flex-1 place-items-center p-6">
-            <LoadingRing className="h-6 w-6 text-muted-foreground" />
-          </div>
-        ) : unavailable || !loaded ? (
-          <div
-            data-testid="plugin-view-unavailable"
-            className="mx-auto flex max-w-md flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
-          >
-            <TriangleAlert className="h-6 w-6 text-muted-foreground" aria-hidden />
-            <p className="text-[13.5px] leading-5 text-muted-foreground">
-              {t("settings.apps.pageUnavailable")}
-            </p>
+        <PluginViewFrame
+          iframeRef={iframeRef}
+          loaded={loaded}
+          loading={loading}
+          unavailable={unavailable}
+          onFrameLoad={handleFrameLoad}
+          unavailableMessage={t("settings.apps.pageUnavailable")}
+          unavailableAction={(
             <Button
               type="button"
               variant="outline"
@@ -295,21 +182,8 @@ function PluginAppViewScreenInner({
             >
               {t("settings.apps.backToApps")}
             </Button>
-          </div>
-        ) : (
-          <iframe
-            key={loaded.instanceKey}
-            ref={iframeRef}
-            data-testid="plugin-view-frame"
-            title={`${loaded.doc.display_name}: ${loaded.doc.view.title}`}
-            sandbox="allow-scripts"
-            referrerPolicy="no-referrer"
-            {...iframeCspProps}
-            srcDoc={loaded.srcDoc}
-            onLoad={handleFrameLoad}
-            className="block h-full min-h-0 w-full flex-1 border-0 bg-background"
-          />
-        )}
+          )}
+        />
       </div>
     </div>
   );

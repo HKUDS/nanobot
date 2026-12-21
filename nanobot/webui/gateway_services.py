@@ -198,6 +198,11 @@ def build_gateway_services(
         channel_feature_action=channel_feature_action,
         channel_runtime_status=channel_runtime_status,
         mcp_runtime_snapshot=mcp_runtime_snapshot,
+        plugin_runtime_snapshot=(
+            (lambda: frozenset(runtime_extensions.active_names))
+            if runtime_extensions is not None
+            else None
+        ),
         mcp_reload=mcp_reload,
         mcp_apply_proxy=mcp_apply_proxy,
         image_generation_reload=image_generation_reload,

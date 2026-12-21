@@ -18,6 +18,7 @@ import { LazyThreadShell as ThreadShell, preloadThreadShell, preloadThreadViewpo
 import { ThreadVisibilityContext } from "@/hooks/useThreadVisibility";
 import { defaultShellRoute, overviewShellRoute, readShellRoute, type ShellRoute } from "@/shell-route";
 import { PaneWorkbench } from "@/components/workbench/PaneWorkbench";
+import { ChatPluginDock } from "@/components/plugins/ChatPluginDock";
 import type { SubagentHandoffMessage } from "@/components/thread/SubagentTasks";
 import { transitionSession } from "@/components/thread/session-transition";
 import {
@@ -1539,6 +1540,11 @@ function Shell({
                     />
                   </Suspense>
                 </ThreadVisibilityContext.Provider>
+                <ChatPluginDock
+                  theme={theme}
+                  visible={workspaceSurfaceVisible}
+                  layoutKey={`${view}:${chatActiveKey ?? ""}:${renderedWorkbenchLayout}:${renderedWorkbenchPanes.length}:${activeSession?.updatedAt ?? ""}`}
+                />
               </div>}
               {view !== "chat" && view !== "overview" && (
                 <div className="absolute inset-0 flex flex-col">

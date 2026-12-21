@@ -1451,6 +1451,14 @@
       "pagesRevokedToast": "הרשאת הדפים של {{name}} בוטלה.",
       "pluginPagesChanged": "קובצי החבילה השתנו. בדוק ואשר את הדפים מחדש.",
       "pageUnavailable": "דף אפליקציה זה אינו זמין או שאינו מאושר.",
+      "runtimeService": "שירות רקע",
+      "runtimeStatusRunning": "פועל",
+      "runtimeStatusAuthorized": "מורשה, לא פועל",
+      "runtimeStatusChanged": "הקבצים השתנו",
+      "runtimeStatusDisabled": "לא מופעל",
+      "runtimeServiceHint": "פועל כשירות רקע של השער ומנוהל דרך קובץ התצורה.",
+      "runtimeServiceAuthorizedHint": "מורשה בתצורת השער. הפעל מחדש את השער כדי להפעיל שירות זה.",
+      "runtimeServiceChangedHint": "קבצי החבילה השתנו. בדוק ואשר מחדש בתצורת השער.",
       "jobsSection": "בקשות משימות רקע",
       "jobsRefresh": "רענון",
       "jobsApprove": "אישור",
@@ -2901,5 +2909,20 @@
       "cancel": "ביטול",
       "switchDirectory": "החלפת תיקייה"
     }
+  },
+  "pluginDock": {
+    "railLabel": "תוספים",
+    "allPlugins": "כל התוספים",
+    "allPluginsTitle": "תוספים",
+    "collapseRail": "כווץ סרגל",
+    "expandRail": "הצג תוספים",
+    "searchPlaceholder": "חיפוש תוספים",
+    "windowsHeading": "חלונות תוספים",
+    "servicesHeading": "שירותי רקע",
+    "noMatchingPlugins": "אין תוספים תואמים",
+    "stateOpen": "פתוח",
+    "stateMinimized": "ממוזער",
+    "minimizeWindow": "מזער חלון",
+    "closeWindow": "סגור חלון"
   }
 }
