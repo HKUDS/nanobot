@@ -189,13 +189,12 @@ test("standalone toggle morphs, handles reduced motion, and preserves settings s
 
       const notifications = page.getByRole("navigation").getByRole("button", { name: "Notifications" });
       await notifications.hover();
-      for (const row of [highlight, notifications]) {
-        await expect(row).toHaveCSS("background-image", "none");
-        await expect(row).toHaveCSS("box-shadow", "none");
-        await expect(row).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      }
-      const selectedFill = await highlight.evaluate(node => getComputedStyle(node).backgroundColor);
-      await expect(notifications).not.toHaveCSS("background-color", selectedFill);
+      await expect(notifications).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(notifications.locator('[data-icon="chevron-right"]')).toHaveCSS("opacity", "1");
+      await expect(highlight).toHaveAttribute("data-active-id", "appearance");
+      await expect(highlight).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(highlight).toHaveCSS("box-shadow", "none");
+      await expect(highlight).not.toHaveCSS("clip-path", "none");
     } finally {
       await context.close();
     }

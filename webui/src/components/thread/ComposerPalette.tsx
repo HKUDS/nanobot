@@ -3,7 +3,6 @@ import type { TFunction } from "i18next";
 import {
   ActivityIcon,
   ArchiveIcon,
-  ChevronRight,
   CompactIcon,
   DreamIcon,
   DreamLogIcon,
@@ -31,7 +30,6 @@ import { useTranslation } from "react-i18next";
 import { INLINE_REFERENCE_HIGHLIGHT_COLOR, INLINE_TOKEN_HIGHLIGHT_COLOR } from "@/components/InlineTokenHighlight";
 import {
   floatingItemClassName,
-  floatingItemFocusClassName,
   floatingSurfaceElevationClassName,
 } from "@/components/ui/floating-surface";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
@@ -139,19 +137,6 @@ function HighlightedText({ text, query }: { text: string; query: string }) {
   );
 }
 
-function SelectionChevron({ selected, className }: { selected: boolean; className?: string }) {
-  return (
-    <ChevronRight
-      aria-hidden
-      className={cn(
-        "hidden h-3.5 w-3.5 shrink-0 text-muted-foreground/50 transition-opacity duration-100 sm:block",
-        selected ? "opacity-100" : "opacity-0",
-        className,
-      )}
-    />
-  );
-}
-
 function PaletteKeyHint({ text }: { text: string }) {
   const separator = text.indexOf(" ");
   if (separator < 0) return <span className="text-[11px] text-muted-foreground/70">{text}</span>;
@@ -234,22 +219,22 @@ function PaletteOption({
       data-palette-index={index}
       aria-selected={selected}
       aria-label={ariaLabel}
-      onMouseEnter={() => onHover(index)}
+      onPointerMove={(event) => {
+        // Keyboard scrolling can put another row under a stationary pointer.
+        if (event.pointerType !== "touch" && !selected) onHover(index);
+      }}
       onMouseDown={(e) => {
         e.preventDefault();
       }}
       onClick={onChoose}
       className={cn(
         floatingItemClassName,
-        floatingItemFocusClassName,
-        "flex w-full min-w-0 overflow-hidden px-2.5 text-left transition-colors duration-100",
-        selected
-          ? "bg-foreground/[0.06] text-foreground dark:bg-black/[0.16]"
-          : "text-foreground/90 hover:bg-foreground/[0.04] dark:hover:bg-black/[0.10]",
+        "w-full min-w-0 overflow-hidden ps-2.5 pe-8 text-left text-foreground hover:bg-transparent",
         className,
       )}
     >
       {children}
+      {selected && <span aria-hidden className="absolute end-2 top-1/2 -translate-y-1/2 text-base leading-none">↵</span>}
     </button>
   );
 }
@@ -430,7 +415,7 @@ export function SlashCommandPalette({
               </span>
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="flex min-w-0 items-baseline gap-2">
-                  <span className={cn("min-w-0 truncate font-mono text-[13px] tracking-tight text-foreground", selected ? "font-semibold" : "font-medium")}>
+                  <span className="min-w-0 truncate font-mono text-[13px] font-medium tracking-tight text-foreground">
                     <HighlightedText text={command.command} query={query} />
                   </span>
                   <span className="max-w-[46%] shrink-0 truncate text-[12px] text-muted-foreground/80">
@@ -443,11 +428,7 @@ export function SlashCommandPalette({
                   </span>
                 ) : null}
               </span>
-              {badgeLabel ? (
-                <span className={cn(badgeClass, "ml-auto mt-0.5 sm:mt-0")}>{badgeLabel}</span>
-              ) : (
-                <SelectionChevron selected={selected} className="ml-auto" />
-              )}
+              {badgeLabel && <span className={cn(badgeClass, "ml-auto mt-0.5 sm:mt-0")}>{badgeLabel}</span>}
             </PaletteOption>
           );
         })}
@@ -555,7 +536,7 @@ export function SkillPalette({
                 className="min-h-[40px] flex-col items-stretch gap-0.5 py-2 sm:min-h-[36px] sm:py-1.5"
               >
                 <span className="flex w-full min-w-0 items-center gap-2">
-                  <span className={cn("flex min-w-0 flex-1 items-baseline font-mono text-[13px] tracking-tight text-foreground", selected ? "font-semibold" : "font-medium")}>
+                  <span className="flex min-w-0 flex-1 items-baseline font-mono text-[13px] font-medium tracking-tight text-foreground">
                     <span aria-hidden className="select-none font-normal opacity-90" style={{ color: INLINE_REFERENCE_HIGHLIGHT_COLOR }}>$</span>
                     <span data-palette-skill-name className="min-w-0 break-words [overflow-wrap:anywhere]">
                       <HighlightedText text={skill.name} query={query} />
@@ -565,9 +546,7 @@ export function SkillPalette({
                     <span className={badgeClass}>{recentLabel}</span>
                   ) : sourceText ? (
                     <span className="shrink-0 text-[11px] font-normal text-muted-foreground/70">{sourceText}</span>
-                  ) : (
-                    <SelectionChevron selected={selected} />
-                  )}
+                  ) : null}
                 </span>
                 {showDescription ? (
                   <span className="line-clamp-2 w-full break-words text-[12px] leading-[1.45] text-muted-foreground sm:hidden">
