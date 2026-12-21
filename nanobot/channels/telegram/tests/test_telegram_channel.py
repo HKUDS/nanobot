@@ -940,6 +940,31 @@ async def test_send_rich_message_flag_and_error_latching() -> None:
 
 
 @pytest.mark.asyncio
+async def test_interleaved_topic_drafts_finalize_independently() -> None:
+    channel = _make_channel(rich_messages=True)
+    bot = channel._app.bot
+    bot.do_api_request = AsyncMock(return_value=True)
+    bot.set_message_reaction = AsyncMock()
+    first = {"is_group": False, "message_thread_id": 42}
+    second = {"is_group": False, "message_thread_id": 43}
+    channel._message_threads[("123", 8)] = 42
+
+    await channel.send_delta("123", "First", first, stream_id="a")
+    await channel.send_delta("123", "Second", second, stream_id="b")
+    await channel.send_delta("123", "", {"message_id": "8"}, stream_id="a", stream_end=True)
+    await channel.send_delta("123", "", second, stream_id="b", stream_end=True)
+
+    finals = [
+        call.kwargs["api_kwargs"] for call in bot.do_api_request.await_args_list
+        if call.args[0] == "sendRichMessage"
+    ]
+    assert [(msg["message_thread_id"], msg["rich_message"]["markdown"]) for msg in finals] == [
+        (42, "First"), (43, "Second"),
+    ]
+    assert not channel._stream_bufs
+
+
+@pytest.mark.asyncio
 async def test_send_delta_rich_draft_lifecycle_and_rate_limit() -> None:
     from telegram.error import TimedOut
 
@@ -948,9 +973,10 @@ async def test_send_delta_rich_draft_lifecycle_and_rate_limit() -> None:
     metadata = {"is_group": False, "message_thread_id": 42}
 
     await channel.send_delta("123", "# head", metadata, stream_id="s:0")
-    draft_id = channel._stream_bufs["123"].draft_id
+    buf = channel._stream_bufs["123:topic:42"]
+    draft_id = buf.draft_id
     assert draft_id is not None and draft_id != 0
-    channel._stream_bufs["123"].last_edit = 0.0
+    buf.last_edit = 0.0
     await channel.send_delta("123", "\n\n**body**", metadata, stream_id="s:0")
     await channel.send_delta("123", "", metadata, stream_id="s:0", stream_end=True)
 
@@ -972,7 +998,7 @@ async def test_send_delta_rich_draft_lifecycle_and_rate_limit() -> None:
     assert calls[2].kwargs["api_kwargs"]["message_thread_id"] == 42
     assert calls[2].kwargs["api_kwargs"]["rich_message"] == {"markdown": "# head\n\n**body**"}
     assert channel._app.bot.sent_messages == []
-    assert "123" not in channel._stream_bufs
+    assert not channel._stream_bufs
 
     channel = _make_channel(rich_messages=True)
     channel._stream_bufs["123"] = _StreamBuf(
@@ -1235,12 +1261,28 @@ async def test_on_error_logging_levels_and_formatting(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_interleaved_topic_streams_edit_their_original_messages() -> None:
+    channel = _make_channel(stream_edit_interval=60)
+    bot = channel._app.bot
+    bot.edit_message_text = AsyncMock()
+    first = {"message_thread_id": 42}
+    second = {"message_thread_id": 43}
+
+    await channel.send_delta("123", "First", first, stream_id="a")
+    await channel.send_delta("123", "Second", second, stream_id="b")
+    await channel.send_delta("123", " reply", first, stream_id="a")
+    await channel.send_delta("123", "", second, stream_id="b", stream_end=True)
+    await channel.send_delta("123", "", first, stream_id="a", stream_end=True)
+
+    assert [msg["message_thread_id"] for msg in bot.sent_messages] == [42, 43]
+    edits = [call.kwargs for call in bot.edit_message_text.await_args_list]
+    assert [(edit["message_id"], edit["text"]) for edit in edits] == [(2, "Second"), (1, "First reply")]
+    assert not channel._stream_bufs
+
+
+@pytest.mark.asyncio
 async def test_send_delta_stream_lifecycle_and_thread_routing() -> None:
     from telegram.error import BadRequest
-
-    channel = _make_channel()
-    await channel.send_delta("123", "hello", {"message_thread_id": 42}, stream_id="s:0")
-    assert channel._app.bot.sent_messages[0]["message_thread_id"] == 42
 
     channel = _make_channel()
     channel._app.bot.send_message = AsyncMock(return_value=SimpleNamespace(message_id=42))
@@ -1271,6 +1313,7 @@ async def test_send_delta_stream_lifecycle_and_thread_routing() -> None:
         text="hello", message_id=7, last_edit=0.0, stream_id="old:0",
     )
     await channel.send_delta("123", "world", stream_id="new:0")
+    await channel.send_delta("123", "", stream_id="old:0", stream_end=True)
     buf = channel._stream_bufs["123"]
     assert buf.text == "world"
     assert buf.stream_id == "new:0"
