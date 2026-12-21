@@ -1,0 +1,35 @@
+{
+  "setup": {
+    "primaryAction": "Savienot WhatsApp",
+    "docsLabel": "Atvērt WhatsApp iestatīšanu",
+    "officialLabel": "Atvērt WhatsApp palīdzību",
+    "fields": {
+      "allowFrom": {
+        "label": "Atļautie kontakti",
+        "placeholder": "Tālruņu numuri vai WhatsApp ID"
+      },
+      "groupPolicy": {
+        "label": "Grupu noteikumi",
+        "choices": {
+          "mention": "Tikai ar pieminēšanu",
+          "open": "Visi ziņojumi",
+          "allowlist": "Atļauto saraksts"
+        }
+      },
+      "useProxy": {
+        "label": "Izmantot starpniekserveri"
+      }
+    }
+  },
+  "custom": {
+    "qrAlt": "WhatsApp piesaistes QR kods",
+    "scanTitle": "Piesaistīt WhatsApp",
+    "scanDescription": "Lietotnē WhatsApp atveriet Saistītās ierīces, izvēlieties Saistīt ierīci un noskenējiet šo kodu.",
+    "waiting": "Gaida WhatsApp…",
+    "connected": "WhatsApp ir savienots.",
+    "stopped": "WhatsApp savienojuma mēģinājums apturēts. Sāciet vēlreiz, lai iegūtu jaunu kodu.",
+    "connecting": "Savienojas…",
+    "scanAgain": "Piesaistīt citu kontu",
+    "connect": "Piesaistīt WhatsApp"
+  }
+}

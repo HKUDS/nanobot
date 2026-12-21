@@ -1,0 +1,166 @@
+{
+  "setup": {
+    "docsLabel": "Atvērt e-pasta iestatīšanu",
+    "officialLabel": "Atvērt lietotnes paroles pamācību",
+    "presetLabel": "Ātrā aizpilde",
+    "sections": {
+      "receiving": "Pasta saņemšana",
+      "sending": "Pasta sūtīšana"
+    },
+    "presets": {
+      "gmail": "Gmail",
+      "outlook": "Outlook",
+      "icloud": "iCloud"
+    },
+    "fields": {
+      "consentGranted": {
+        "label": "Piekļuve e-pastam",
+        "choices": {
+          "true": "Piešķirta",
+          "false": "Nav piešķirta"
+        }
+      },
+      "imapHost": {
+        "label": "IMAP resursdators",
+        "placeholder": "imap.gmail.com"
+      },
+      "imapUsername": {
+        "label": "IMAP lietotājvārds",
+        "placeholder": "bot@example.com"
+      },
+      "imapPassword": {
+        "label": "IMAP parole",
+        "placeholder": "Lietotnes parole"
+      },
+      "smtpHost": {
+        "label": "SMTP resursdators",
+        "placeholder": "smtp.gmail.com"
+      },
+      "smtpUsername": {
+        "label": "SMTP lietotājvārds",
+        "placeholder": "bot@example.com"
+      },
+      "smtpPassword": {
+        "label": "SMTP parole",
+        "placeholder": "Lietotnes parole"
+      },
+      "imapPort": {
+        "label": "IMAP ports",
+        "placeholder": "993"
+      },
+      "smtpPort": {
+        "label": "SMTP ports",
+        "placeholder": "587"
+      },
+      "fromAddress": {
+        "label": "Sūtītāja adrese",
+        "placeholder": "bot@example.com"
+      },
+      "pollIntervalSeconds": {
+        "label": "Pārbaudes intervāls (sekundes)",
+        "placeholder": "30"
+      },
+      "allowFrom": {
+        "label": "Atļautie sūtītāji",
+        "placeholder": "E-pasta adreses, atdalītas ar komatu"
+      },
+      "verifyDkim": {
+        "label": "Pārbaudīt DKIM",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "verifySpf": {
+        "label": "Pārbaudīt SPF",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "imapMailbox": {
+        "label": "IMAP pastkaste"
+      },
+      "imapUseSsl": {
+        "label": "IMAP SSL",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "smtpUseTls": {
+        "label": "SMTP TLS",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "smtpUseSsl": {
+        "label": "SMTP SSL",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "autoReplyEnabled": {
+        "label": "Automātiskās atbildes",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "markSeen": {
+        "label": "Atzīmēt kā izlasītu",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "postAction": {
+        "label": "Pēc apstrādes",
+        "choices": {
+          "": "Atstāt iesūtnē",
+          "delete": "Dzēst",
+          "move": "Pārvietot"
+        }
+      },
+      "postActionMoveMailbox": {
+        "label": "Mērķa pastkaste"
+      },
+      "postActionExpunge": {
+        "label": "Neatgriezeniska dzēšana",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "postActionIgnoreSkipped": {
+        "label": "Saglabāt izlaisto pastu",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "maxBodyChars": {
+        "label": "Teksta garuma limits (rakstzīmes)"
+      },
+      "subjectPrefix": {
+        "label": "Temata prefikss"
+      },
+      "allowedAttachmentTypes": {
+        "label": "Pielikumu tipi"
+      },
+      "maxAttachmentSize": {
+        "label": "Pielikuma lieluma limits (baiti)"
+      },
+      "maxAttachmentsPerEmail": {
+        "label": "Pielikumu skaita limits"
+      },
+      "trustedAuthservIds": {
+        "label": "Uzticamie autentifikācijas pakalpojumi",
+        "placeholder": "mx.google.com, atdalīti ar komatu",
+        "description": "Ja ir ieslēgta DKIM vai SPF pārbaude, norādiet uzticamu pakalpojumu (piemēram, mx.google.com). Ja jūsu pakalpojumu sniedzējs nepievieno galveni Authentication-Results, sadaļā “Papildu” izslēdziet “Pārbaudīt DKIM” un “Pārbaudīt SPF”."
+      }
+    }
+  }
+}

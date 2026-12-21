@@ -1,0 +1,95 @@
+{
+  "setup": {
+    "primaryAction": "Savienot ar Feishu",
+    "docsLabel": "Atvērt Feishu iestatīšanu",
+    "officialLabel": "Atvērt Feishu konsoli",
+    "fields": {
+      "appId": {
+        "label": "Lietotnes ID",
+        "placeholder": "cli_xxx"
+      },
+      "appSecret": {
+        "label": "Lietotnes noslēpums",
+        "placeholder": "Atstājiet tukšu, lai saglabātu pašreizējo noslēpumu"
+      },
+      "domain": {
+        "label": "Reģions",
+        "choices": {
+          "feishu": "Feishu",
+          "lark": "Lark"
+        }
+      },
+      "groupPolicy": {
+        "label": "Grupu noteikumi",
+        "choices": {
+          "mention": "Tikai ar pieminēšanu",
+          "open": "Visi ziņojumi",
+          "allowlist": "Atļauto saraksts"
+        }
+      },
+      "allowFrom": {
+        "label": "Atļautie lietotāji",
+        "placeholder": "Lietotāju ID, atdalīti ar komatu"
+      },
+      "topicIsolation": {
+        "label": "Tēmu sesijas",
+        "choices": {
+          "true": "Atsevišķas sesijas",
+          "false": "Koplietota sesija"
+        }
+      },
+      "name": {
+        "label": "Konta nosaukums"
+      },
+      "encryptKey": {
+        "label": "Šifrēšanas atslēga"
+      },
+      "verificationToken": {
+        "label": "Verifikācijas marķieris"
+      },
+      "reactEmoji": {
+        "label": "Izlasīšanas emocijzīme"
+      },
+      "doneEmoji": {
+        "label": "Pabeigšanas emocijzīme"
+      },
+      "toolHintPrefix": {
+        "label": "Norādes prefikss"
+      },
+      "replyToMessage": {
+        "label": "Atbildēt uz ziņojumu",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "streaming": {
+        "label": "Straumēšana",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      }
+    }
+  },
+  "custom": {
+    "addAssistant": "Pievienot citu asistentu",
+    "toggleAssistant": "{{name}} asistents",
+    "configured": "Savienots",
+    "needsSetup": "Nepieciešama autorizācija",
+    "qrAlt": "Feishu savienojuma QR kods",
+    "scanTitle": "Noskenēt ar Feishu",
+    "scanDescription": "Noskenējiet šo kodu tālrunī ar Feishu vai Lark. nanobot automātiski pabeigs iestatīšanu pēc autorizācijas.",
+    "waiting": "Gaida autorizāciju...",
+    "connected": "Feishu ir savienots.",
+    "stopped": "Savienojums apturēts.",
+    "connecting": "Savienojas...",
+    "reauthorize": "Autorizēt vēlreiz",
+    "removeAssistant": "Noņemt",
+    "removeAssistantLabel": "Noņemt {{name}}",
+    "removeAssistantTitle": "Noņemt {{name}}?",
+    "removeAssistantDescription": "Šis asistents tiks apturēts un noņemts kopā ar pārī savienoto lietotāju sarakstu. Citi Feishu asistenti netiks ietekmēti.",
+    "removeLastAssistantDescription": "Asistents tiks apturēts, un tiks dzēsti tā Feishu piekļuves dati un pārī savienoto lietotāju saraksts. Vēlāk varēsiet to autorizēt vēlreiz.",
+    "removeAssistantConfirm": "Noņemt asistentu"
+  }
+}

@@ -1,0 +1,527 @@
+{
+  "common": {
+    "unavailable": "Nav pieejams",
+    "selected": "Atlasīts: {{value}}",
+    "savingPreview": "Saglabā priekšskatījuma vērtības…",
+    "savedPreview": "Priekšskatījuma vērtības saglabātas",
+    "providerAction": "Atlasīta pakalpojumu sniedzēja konfigurācijas darbība",
+    "reset": "Atiestatīt priekšskatījumu"
+  },
+  "button": {
+    "title": "Pogas",
+    "description": "Viena poga, vairāki izskati un izmēri. Tas pats komponents mainās atkarībā no opcijām.",
+    "options": "variant maina izskatu; size maina izmērus; disabled bloķē mijiedarbību; onClick pieder izsaucējam.",
+    "variants": "Varianti - dažādi vienas pogas stili",
+    "sizes": "Izmēri",
+    "add": "Pievienot piemēru",
+    "clicks": "Pogas klikšķi: {{count}}"
+  },
+  "input": {
+    "title": "Teksta ievades lauki",
+    "description": "Teksta ievade un kopīgais meklēšanas lauka variants.",
+    "options": "Parastiem laukiem izmantojiet Input, bet meklēšanai SearchInput. Norādiet label un aprakstiet nederīgu ievadi.",
+    "name": "Piemēra nosaukums",
+    "projectName": "Projekta nosaukums",
+    "search": "Meklēt",
+    "searchName": "Piemēra meklēšana",
+    "searchProjects": "Meklēt projektos",
+    "invalid": "Nederīgs",
+    "invalidName": "Nederīgs nosaukums",
+    "required": "Ievadiet projekta nosaukumu.",
+    "disabledName": "Atspējots nosaukums"
+  },
+  "textarea": {
+    "title": "Vairākrindu ievades lauki",
+    "description": "Vairākrindu teksts ar kopīgo fokusa noformējumu.",
+    "options": "Pieņem standarta textarea rekvizītus: value, onChange, rows un disabled.",
+    "notes": "Piemēra piezīmes",
+    "disabledNotes": "Atspējotas piezīmes",
+    "readOnly": "Tikai lasāms priekšskatījums"
+  },
+  "toggle": {
+    "title": "Slēdži",
+    "description": "Kontrolēts ieslēgšanas/izslēgšanas slēdzis, ko kopīgi izmanto iestatījumi, darbvietas un kanāli.",
+    "options": "Izsaucējs pārvalda checked un onChange. label nodrošina pieejamības nosaukumu.",
+    "enable": "Iespējot piemēru",
+    "unavailableOn": "Nepieejams ieslēgts slēdzis",
+    "unavailableOff": "Nepieejams izslēgts slēdzis"
+  },
+  "select": {
+    "title": "Atlases vadīklas",
+    "description": "Viena izvēle ar tastatūras navigāciju un atspējotām opcijām.",
+    "options": "Komponējiet Select, SelectTrigger, SelectValue, SelectContent un SelectItem. Saknes komponents pārvalda value/onValueChange.",
+    "fast": "Ātrs",
+    "model": "Piemēra modelis",
+    "disabledModel": "Atspējots modelis"
+  },
+  "codexSpeed": {
+    "title": "Codex ātrums",
+    "description": "Izvēlieties Fast vai Ultrafast. Atlasiet aktīvo ātrumu vēlreiz, lai to izslēgtu.",
+    "options": "Rādīt Ultrafast atbalstītajiem modeļiem."
+  },
+  "segmented": {
+    "title": "Segmentēta izvēle",
+    "description": "Īsa, vienmēr redzama izvēļu kopa.",
+    "options": "value, options un onChange ir kontrolēti. mode=\"tabs\" pievieno ciļņu navigāciju ar bultiņu taustiņiem.",
+    "day": "Diena",
+    "week": "Nedēļa",
+    "month": "Mēnesis",
+    "period": "Piemēra periods",
+    "selected": "Atlasītais periods: {{value}}"
+  },
+  "combobox": {
+    "title": "Meklējamas izvēles",
+    "description": "Meklējamas opcijas ar kopīgu tastatūras un rādītāja navigāciju.",
+    "options": "useComboboxNavigation nodrošina input/list/option rekvizītus; izsaucējs filtrē vērtības un pārvalda atlasi.",
+    "search": "Meklēt piemēra opcijās",
+    "placeholder": "Rakstiet vai izmantojiet bultiņu taustiņus",
+    "choices": "Piemēra opcijas",
+    "empty": "Nav atbilstošu opciju",
+    "selected": "Atlasītā opcija: {{value}}"
+  },
+  "chevron": {
+    "title": "Vadīklas bultiņa",
+    "description": "Kopīgā bultiņa, ko izmanto atlases vadīklas.",
+    "options": "className var pielāgot novietojumu. Ikona ir dekoratīva; īpašniekvadīkla nodrošina pieejamības nosaukumu."
+  },
+  "dialog": {
+    "title": "Dialoglodziņi",
+    "description": "Modāls redaktors ar sagatavotām izmaiņām, ligzdotu atlasi un fokusa atgriešanu.",
+    "options": "Izsaucējs pārvalda open/onOpenChange un melnraksta/saglabāšanas uzvedību. Vienmēr norādiet DialogTitle un vajadzības gadījumā aprakstu.",
+    "open": "Atvērt dialoglodziņu",
+    "edit": "Rediģēt piemēra etiķeti",
+    "help": "Izmaiņas attiecas tikai uz šo priekšskatījumu.",
+    "label": "Piemēra etiķete",
+    "save": "Saglabāt etiķeti",
+    "saved": "Saglabātā etiķete: {{name}}"
+  },
+  "alert": {
+    "title": "Apstiprinājuma dialoglodziņi",
+    "description": "Tiešs apstiprinājums ar atsevišķām atcelšanas un darbības vadīklām.",
+    "options": "Komponējiet title, description un footer; darbību izpildiet AlertDialogAction apstrādātājā.",
+    "remove": "Noņemt piemēru",
+    "confirmTitle": "Noņemt šo piemēru?",
+    "help": "Tas maina tikai priekšskatījuma stāvokli.",
+    "confirm": "Apstiprināt noņemšanu",
+    "removed": "Piemērs noņemts.",
+    "available": "Piemērs ir pieejams."
+  },
+  "toast": {
+    "title": "Īsie paziņojumi",
+    "description": "Īsi paziņojumi par kļūdām, panākumiem un atsaucāmām darbībām.",
+    "options": "Pievienojiet ToastProvider un izsauciet useToast, lai parādītu paziņojumu. Neobligāta darbība dod lietotājam vairāk laika reaģēt.",
+    "showError": "Rādīt kļūdu",
+    "error": "Neizdevās saglabāt piemēru.",
+    "pending": "Piemērs tiks noņemts.",
+    "restored": "Piemērs atjaunots."
+  },
+  "sheet": {
+    "title": "Sānu paneļi",
+    "description": "Modāls panelis, kas piestiprināts skatlaukuma malai.",
+    "options": "SheetContent atbalsta side. Iekļaujiet SheetTitle un SheetDescription.",
+    "open": "Atvērt sānu paneli",
+    "panelTitle": "Piemēra sānu panelis",
+    "help": "Papildu vadīklas blakus pašreizējai lapai.",
+    "notes": "Paneļa piezīmes",
+    "placeholder": "Pamēģiniet rediģēt šeit"
+  },
+  "popover": {
+    "title": "Uznirstošie logi",
+    "description": "Neliela interaktīva virsma, kas piesaistīta tās aktivizētājam.",
+    "options": "Komponējiet trigger un content; open/onOpenChange var būt kontrolēti. Saturs seko īpašniekdialoga portālam.",
+    "open": "Atvērt uznirstošo logu",
+    "note": "Ātra piezīme"
+  },
+  "menu": {
+    "title": "Nolaižamās izvēlnes",
+    "description": "Darbības, radio izvēles, ligzdotas izvēlnes un atspējoti vienumi.",
+    "options": "Darbībām izmantojiet onSelect, bet pastāvīgai izvēlei radio grupu.",
+    "view": "Skata opcijas",
+    "layout": "Izkārtojums",
+    "comfortable": "Ērts",
+    "compact": "Kompakts",
+    "rename": "Pārdēvēt",
+    "more": "Vairāk darbību",
+    "duplicate": "Dublēt",
+    "none": "Nav",
+    "status": "Blīvums: {{density}}. Darbība: {{action}}."
+  },
+  "tooltip": {
+    "title": "Rīka padomi un norādes",
+    "description": "HoverHint apvieno kopīgos rīka padomu primitīvus; tooltip.tsx ir to publiskā importa saskarne.",
+    "options": "Parastām norādēm izmantojiet HoverHint. Būtiskas kļūdas saglabājiet redzamas. Virināšana un tastatūras fokuss izmanto kopīgus produkta laika noteikumus.",
+    "primitive": "Primitīva rīka padoms",
+    "primitiveHelp": "Kopīga rādītāja aizkave un tūlītējs tastatūras fokuss.",
+    "hint": "Virināšanas norāde",
+    "hintHelp": "Komponēta norāde ar tādu pašu fokusa un rādītāja uzvedību."
+  },
+  "truncated": {
+    "title": "Saīsināta teksta norādes",
+    "description": "Rāda norādi tikai tad, kad izmērītais teksts ir saīsināts.",
+    "options": "Norādiet tekstu un ierobežotu platumu. Pievienojiet tabIndex, kad pašam tekstam jāsaņem tastatūras fokuss."
+  },
+  "disclosure": {
+    "title": "Sakļaujams saturs",
+    "description": "Izvēršams saturs, kas saglabā bērnu stāvokli, kamēr ir sakļauts.",
+    "options": "Disclosure pārvalda izvēršanu; DisclosureContent pieņem kontrolētu open rekvizītu pielāgotiem aktivizētājiem.",
+    "show": "Rādīt papildu opcijas",
+    "help": "Šis melnraksts saglabājas pēc aizvēršanas un atkārtotas atvēršanas.",
+    "draft": "Izvēršamā bloka melnraksts"
+  },
+  "expandable": {
+    "title": "Izvēršams teksts",
+    "description": "Pašas pievienotās teksta vienības rindiņu skaita ierobežots priekšskatījums.",
+    "options": "Izsaucējs pārvalda expanded. lines nosaka sakļauto rindiņu skaitu; nodrošiniet pieejamu pārslēgu.",
+    "less": "Rādīt mazāk",
+    "more": "Rādīt vairāk"
+  },
+  "imageViewport": {
+    "title": "Attēla skatlaukums",
+    "description": "Attēlam specifiskas ietilpināšanas, tālummaiņas, panoramēšanas un savilkšanas vadīklas.",
+    "options": "Norādiet ierobežotu className un atkārtoti pievienojiet citai attēla identitātei. Iestatiet panWithArrows=false, kad galerija pārvalda navigāciju ar bultiņām."
+  },
+  "loadingRing": {
+    "title": "Ielādes gredzens",
+    "description": "Kopīgs aktivitātes gredzens ar neobligātu celiņu.",
+    "options": "className nosaka izmēru un krāsu. track=false paslēpj celiņu; strokeWidth un strokeDasharray pielāgo loku. Ievēro samazinātas kustības iestatījumus."
+  },
+  "streaming": {
+    "title": "Animētas etiķetes",
+    "description": "Kopīga teksta animācija aktīvām domāšanas un rīku etiķetēm.",
+    "options": "active kontrolē animāciju. Virknes vai skaitļa bērni nodrošina zīmju pārklājumu; tiek ievēroti samazinātas kustības iestatījumi.",
+    "animate": "Animēt etiķeti",
+    "working": "Izpilda nākamo soli…"
+  },
+  "markdown": {
+    "title": "Markdown atbildes",
+    "description": "Produkcijas straumēšanas renderētājs, tostarp tabulas, kods un matemātika.",
+    "options": "children ir Markdown teksts. streaming kontrolē nepabeigtu saturu; onOpenFilePreview pieder ekrānam.",
+    "state": "Markdown stāvoklis"
+  },
+  "code": {
+    "title": "Koda attēlojums",
+    "description": "Sintakses izcelšana, rindiņu numuri, kopēšana starpliktuvē, ANSI izvade un skatlaukumam pielāgotas rindas.",
+    "options": "code un language nodrošina saturu; showLineNumbers, wrapLongLines un chrome kontrolē noformējumu. Skatlaukuma izcelšanai nepieciešami rindiņu numuri un nepārnestas rindas.",
+    "format": "Koda formāts"
+  },
+  "math": {
+    "title": "Matemātiskās formulas",
+    "description": "Kopīgais ietilpināšanas ietvars ap Markdown renderēto bloka matemātiku.",
+    "options": "TeX pirmkodam izmantojiet MarkdownText. Pats DisplayMath pieņem jau renderētus matemātikas mezglus un mērogo tos atbilstoši pieejamajam platumam."
+  },
+  "message": {
+    "title": "Ziņojumi",
+    "description": "Lietotāja un asistenta ziņojumi, tostarp domāšanas un piegādes stāvokļi.",
+    "options": "message ir UIMessage, ko projicē tērzēšanas izpildvide. Datu un tīkla darbības paliek ārpus renderētāja.",
+    "state": "Ziņojuma stāvoklis"
+  },
+  "activity": {
+    "title": "Aģenta aktivitāte",
+    "description": "Aktivitātes primitīvi, kas sakomponēti aktīvā, pabeigtā vai neveiksmīgā secībā.",
+    "options": "Nododiet text, status un kontrolētu izvēršanu. Vārteja pārvalda rīku izpildi; šie komponenti attēlo tās projicēto stāvokli.",
+    "state": "Aktivitātes stāvoklis",
+    "working": "Strādā",
+    "details": "Aktivitātes detaļas",
+    "collapse": "Sakļaut",
+    "readError": "Neizdevās nolasīt failu",
+    "read": "Lasīt pirmkodu"
+  },
+  "files": {
+    "title": "Failu labojumi",
+    "description": "Failu atsauces, mainīto rindiņu skaits un izvēršamas atšķirības.",
+    "options": "edits satur attēlošanas kopsavilkumus; displayMode izvēlas summary/diff/collapsed_diff; onOpenFilePreview nodrošina ekrāns.",
+    "error": "Piemēra labojumu neizdevās lietot.",
+    "state": "Faila labojuma stāvoklis",
+    "operation": "Faila darbība",
+    "display": "Atšķirību attēlojums",
+    "selected": "Atlasītais fails: {{path}}",
+    "hint": "Atlasiet faila atsauci, lai pārbaudītu tās atzvanījumu."
+  },
+  "media": { "study": "Krāsu studija {{count}}" },
+  "imageGallery": {
+    "title": "Attēlu sīktēli",
+    "description": "Vairāku attēlu izkārtojums, sīktēlu atlase un pārpilde.",
+    "options": "images nodrošina URL un nosaukumus; size izvēlas lielus vai kompaktus sīktēlus, align kontrolē līdzinājumu. Tiek rādīti tikai četri sīktēli; sakomponētais ImageLightbox ietver visus skatāmos attēlus.",
+    "sixImages": "Seši attēli",
+    "compact": "Kompakti sīktēli",
+    "hint": "Atlasiet sīktēlu vai +2, lai skatītu visus sešus attēlus."
+  },
+  "imageLightbox": {
+    "title": "Pilnekrāna attēlu skatītājs",
+    "description": "Kontrolēta pilnekrāna skatīšana un attēlu navigācija.",
+    "options": "index ir null, kad aizvērts. Izsaucējs pārvalda index un atvēršanas atzvanījumus; ImageLightbox komponē ZoomableImage un atiestata skatu, mainot attēlus.",
+    "open": "Atvērt pilnekrāna skatītāju",
+    "hint": "Izmantojiet iepriekšējais/nākamais, ←/→ vai Home/End; aizveriet ar × vai Escape."
+  },
+  "zoomableImage": {
+    "title": "Attēla tālummaiņa",
+    "description": "Viena attēla tālummaiņa, ierobežota panoramēšana un žesti.",
+    "options": "src un alt nodrošina vienu attēlu. Novietojiet to pozicionētā konteinerā ar noteiktu augstumu; mainot attēlus, pievienojiet no jauna. Fokusējiet skatlaukumu +, − un 0 tastatūras vadīklām.",
+    "hint": "Tuviniet ar +/−, dubultklikšķi, Ctrl+ritināšanu vai savilkšanu. Pēc tālummaiņas velciet vai ritiniet, lai panoramētu; noklikšķiniet uz procentiem vai nospiediet 0, lai atiestatītu."
+  },
+  "attachment": {
+    "title": "Pielikumi",
+    "description": "Attēlu priekšskatījums, video atskaņošana, failu lejupielāde un nepieejami pielikumi.",
+    "options": "attachment.kind izvēlas image, video vai file. Attēli atver ImageLightbox, video izmanto iebūvētās vadīklas, faili izmanto lejupielādes saites. Trūkstoši URL attēlo nepieejamus elementus; arī neveiksmīga attēla ielāde attēlo nepieejamu elementu.",
+    "image": "Attēls",
+    "video": "Atskaņojams video",
+    "file": "Lejupielādēt failu",
+    "unavailable": "Nepieejami pielikumi (nav URL)"
+  },
+  "fileReference": {
+    "title": "Failu atsauces",
+    "description": "Faila atsauce ar izsaucēja pārvaldītu atvēršanas darbību.",
+    "options": "path nodrošina etiķeti; onOpen nodrošina darbību. Komponents neizlemj par darbvietas atļaujām.",
+    "select": "Atlasiet faila atsauci."
+  },
+  "settingsComposition": {
+    "title": "Iestatījumu kompozīcija",
+    "description": "Īstie iestatījumu rindu/grupu/iespēju komponenti, kas sakomponēti ar kopīgajām vadīklām.",
+    "options": "Ietverošais iestatījumu kontrolieris pārvalda vērtības un saglabāšanu. Galerijas atzvanījums atjaunina tikai lokālo priekšskatījuma stāvokli.",
+    "preferences": "Piemēra preferences",
+    "keepDrafts": "Saglabāt melnrakstus",
+    "switchHint": "Kopīga iestatījumu rinda ar kontrolētu slēdzi.",
+    "projectLabel": "Projekta etiķete",
+    "projectName": "Iestatījumu projekta etiķete",
+    "capability": "Piemēra iespēja",
+    "notes": "Piezīmes",
+    "capabilityNotes": "Iespējas piezīmes",
+    "localOnly": "Tikai lokāls priekšskatījums"
+  },
+  "modelPickers": {
+    "title": "Modeļu atlasītāji",
+    "description": "Izvēlieties pakalpojumu sniedzēju, meklējiet vai ievadiet modeļa ID un pielāgojiet spriešanas piepūli.",
+    "options": "Izsaucējs nodrošina ProviderPicker vērtības un darbības. ModelIdPicker models var nodrošināt fiksētu katalogu; ReasoningEffortPicker savedValues nodrošina esošās opcijas.",
+    "chooseProvider": "Izvēlēties pakalpojumu sniedzēju",
+    "configure": "Konfigurēt {{provider}}"
+  },
+  "providerIcons": {
+    "title": "Pakalpojumu sniedzēju ikonas",
+    "description": "Salīdziniet parasto, kompakto un pilnā aizpildījuma izmēru, kā arī atlasītāja nekonfigurēto stāvokli.",
+    "options": "provider izvēlas esošu ikonu; compact un fill kontrolē izmēru. showBrandLogos=false izmanto iebūvētās ikonas.",
+    "size": "Ikonas izmērs"
+  },
+  "timezone": {
+    "title": "Laika joslas atlasītājs",
+    "description": "Meklējiet pēc laika joslas nosaukuma, nosaukuma ķīniešu valodā vai UTC nobīdes un skatiet to pašu mirkli vietējā laikā.",
+    "options": "value ir IANA laika josla; onChange atjaunina izsaucēja vērtību. Komponents nodrošina meklēšanu un tastatūras navigāciju."
+  },
+  "textEditor": {
+    "title": "Teksta redaktors un norādes",
+    "description": "Atveriet redaktoru, lai mainītu, saglabātu vai atceltu. Notīriet saturu un saglabājiet, lai redzētu kļūdas atgriezenisko saiti.",
+    "options": "SettingsTextEditor aizveras pēc veiksmīga onSave un rāda kļūdas neveiksmes gadījumā; SettingsHint atveras, virinot kursoru, fokusējot vai noklikšķinot.",
+    "state": "Rediģēšanas stāvoklis",
+    "hint": "Atveriet redaktoru, lai mainītu, saglabātu vai atceltu. Notīriet saturu, lai redzētu kļūdas stāvokli.",
+    "instructions": "Piemēra norādījumi",
+    "edit": "Rediģēt piemēra norādījumus",
+    "help": "Pēc saglabāšanas atjauninātais saturs parādīsies zemāk.",
+    "required": "Ievadiet saturu."
+  },
+  "removePreset": {
+    "title": "Modeļu sagatavju noņemšana",
+    "description": "Dzēsiet neizmantotās modeļu sagataves un skatiet noklusējuma modeļa izmantotās sagataves atspējoto stāvokli.",
+    "options": "Šī ir dzēšanas poga, ko izmanto ModelsSettings; izsaucējs nodrošina disabled un dzēšanas darbību. Pakalpojumu sniedzēju pārvaldība izmanto ProvidersSettings dialoglodziņu.",
+    "defaultModel": "Noklusējuma modelis",
+    "codeAssistant": "Kodēšanas asistents",
+    "remove": "Dzēst {{name}}",
+    "primaryHint": "Sagatavi, ko izmanto noklusējuma modelis, nevar dzēst.",
+    "count": "Priekšskatījuma sagataves: {{count}}"
+  },
+  "loading": {
+    "title": "Ielādes izkārtojumi",
+    "description": "Pārslēdziet lietotņu, kanālu un prasmju katalogu ielādes izkārtojumus un skatiet kopīgo stāvokļa konteineru.",
+    "options": "CatalogSkeleton layout izvēlas izkārtojumu. SkeletonStatus izmanto label ekrānlasītāja stāvoklim un atzīmē dekoratīvo saturu kā aria-hidden.",
+    "layout": "Kataloga izkārtojums",
+    "catalog": "Ielādē priekšskatījuma katalogu"
+  },
+  "sidebar": {
+    "title": "Iestatījumu navigācija",
+    "description": "Atlasiet sadaļas, apstrādājiet gaidošu restartēšanu un sašauriniet pārlūku, lai skatītu mobilo izvēlni.",
+    "options": "activeSection un onSelectSection kontrolē atlasi; atgriešanās, izrakstīšanās un restartēšanas darbības ir izsaucēja atzvanījumi.",
+    "back": "Atpakaļ uz tērzēšanu",
+    "logout": "Izrakstīties",
+    "restart": "Priekšskatījuma restartēšanas darbība apstrādāta",
+    "hint": "Izvēlieties iestatījumu sadaļu vai sašauriniet pārlūku, lai redzētu mobilo navigāciju.",
+    "toggleRestart": "Pārslēgt gaidošo restartēšanu"
+  },
+  "providerSearch": {
+    "title": "Pakalpojumu sniedzēju meklēšana",
+    "description": "Meklējiet pakalpojumu sniedzējus, kas sagrupēti pēc OAuth, API atslēgas un lokālās piekļuves, pēc tam atlasiet ierakstu vai pielāgotu pakalpojumu sniedzēju.",
+    "options": "providers ir esošais katalogs. query ir kontrolēta meklēšanas vērtība; onSelect un onCustom nodod atlasi vecākkomponentam.",
+    "closed": "Meklēšana aizvērta",
+    "custom": "Atlasīts pielāgots pakalpojumu sniedzējs",
+    "hint": "Meklējiet pakalpojumu sniedzējos vai izmantojiet bultiņu taustiņus, lai izvēlētos."
+  },
+  "requestParameters": {
+    "title": "Pieprasījuma parametri",
+    "description": "Rediģējiet galvenes, vaicājuma parametrus un pieprasījuma pamattekstu; ievadiet nederīgu JSON, lai redzētu īstu validācijas atgriezenisko saiti.",
+    "options": "fields izvēlas redzamos ierakstus; form glabā JSON tekstu. Galvenes un vaicājuma parametri pieņem tikai virkņu vērtības; pieprasījuma pamatteksts pieņem jebkuras JSON objekta vērtības."
+  },
+  "requestAPI": {
+    "title": "Pieprasījuma API vadīklas",
+    "description": "Atlasiet atbalstītās pakalpojumu sniedzēja API, noklusējuma API, modeļa pārrakstījumus un rezerves opcijas.",
+    "options": "ProviderAPIControl saglabā vismaz vienu API. ModelAPIControl pieļauj null automātiskai izvēlei un rāda pieejamās API atkarībā no pakalpojumu sniedzēja iespējām.",
+    "providerAPI": "Pakalpojumu sniedzēja API",
+    "modelOverride": "Modeļa pārrakstījums"
+  },
+  "usage": {
+    "title": "Žetonu lietojums",
+    "description": "Pārslēdzieties starp datiem, tukšiem ierakstiem un nepieejamiem stāvokļiem. Viriniet kursoru virs joslām, lai redzētu dienas lietojumu; atveriet detalizētu skatu modeļu tendencēm.",
+    "options": "usage ir izsaucēja nodrošināts statistikas ieraksts; timeZone nosaka datumu robežas. Detaļu dialoglodziņš un diagrammas rāda tikai nodrošinātos datus.",
+    "state": "Lietojuma stāvoklis"
+  },
+  "overview": {
+    "title": "Iestatījumu pārskats",
+    "description": "Skatiet pašreizējo modeli, iespēju stāvokli un lietojumu; atlasiet funkciju rindas, lai izmēģinātu sadaļu navigāciju.",
+    "options": "settings nodrošina pārskata datus; onSelectSection saņem atlasīto iestatījumu sadaļu.",
+    "selected": "Atlasītā sadaļa: {{section}}"
+  },
+  "web": {
+    "title": "Tīmekļa meklēšanas iestatījumi",
+    "description": "Pārslēdzieties starp pakalpojumu sniedzējiem, kuriem nav nepieciešami akreditācijas dati, ir nepieciešama API atslēga vai servera URL; pielāgojiet meklēšanas opcijas un izmēģiniet automātisko saglabāšanu.",
+    "options": "settings glabā pašreizējo konfigurāciju; form glabā rediģētās vērtības. Vecākkomponents nodrošina saglabāšanas, akreditācijas datu redzamības un pakalpojumu sniedzēja pārslēgšanas darbības.",
+    "unsaved": "Priekšskatījuma melnraksts nav saglabāts"
+  },
+  "image": {
+    "title": "Attēlu ģenerēšanas iestatījumi",
+    "description": "Pārslēdziet attēlu ģenerēšanu, izvēlieties no fiksēta modeļu kataloga, malu attiecības un attēlu izmērus, un izvērsiet papildu opcijas, lai pielāgotu skaitu.",
+    "options": "form ir kontrolēta konfigurācija; dirty atzīmē izmaiņas. Komponents atkārtoti izmanto pakalpojumu sniedzēja akreditācijas datus; saglabāšanu īsteno vecākkomponents."
+  },
+  "voice": {
+    "title": "Transkripcijas iestatījumi",
+    "description": "Pārslēdziet transkripciju; rediģējiet modeli, valodu, ilguma un augšupielādes izmēra ierobežojumus; izmēģiniet automātisko saglabāšanu.",
+    "options": "settings nodrošina pakalpojumu sniedzēja informāciju; vecākkomponents pārvalda formu un saglabāšanas atzvanījumus."
+  },
+  "safety": {
+    "title": "Piekļuves iestatījumi",
+    "description": "Pārslēdziet lokālo pakalpojumu piekļuvi un noklusējuma atļaujas; skatiet iestatījumu rindas, norādes un automātiskās saglabāšanas atgriezenisko saiti.",
+    "options": "form nodrošina attēlojuma vērtības; onSave apstrādā saglabāšanas pieprasījumus. Atļauju izpilde izpildlaikā paliek vārtejas atbildībā."
+  },
+  "channelCatalog": {
+    "title": "Kanālu katalogs un identitāte",
+    "description": "Pārslēdziet darbojošos, startējošo, neveiksmīgo un neinstalēto stāvokli; izmēģiniet slēdzi, instalēšanas ierakstu un palīdzības izvēlni.",
+    "options": "feature nodrošina instalēšanas un izpildlaika stāvokļus. Vecākkomponents apstrādā onAction un onSelect; identitāte, kļūdas un palīdzība izmanto tos pašus kanāla datus.",
+    "exampleChannel": "Piemēra kanāls",
+    "state": "Kanāla stāvoklis",
+    "error": "Piemēra savienojums neizdevās.",
+    "stopped": "Apturēts",
+    "running": "Darbojas",
+    "starting": "Startē",
+    "failed": "Neizdevās",
+    "selected": "Atlasīti kanāla iestatījumi",
+    "hint": "Izmantojiet slēdzi vai instalēšanas pogu, lai redzētu stāvokļa izmaiņas."
+  },
+  "credentials": {
+    "title": "Kanāla akreditācijas dati",
+    "description": "Ievadiet akreditācijas datus, parādiet vai paslēpiet noslēpumus, lietojiet savienojuma sagataves, pārbaudiet obligātos laukus un nokopējiet palīgkomandu.",
+    "options": "fields definē grupas un vadīklas; values un visibleSecrets ir kontrolēti. requirements definē akreditācijas datu kombinācijas; sagataves un saglabāšanas atzvanījumi atjaunina tikai šo piemēru.",
+    "botToken": "Bota pilnvara",
+    "tokenPlaceholder": "Piemēra pilnvara",
+    "serverURL": "Servera URL",
+    "replyMode": "Atbildes režīms",
+    "mentions": "Pieminēšanas",
+    "allMessages": "Visi ziņojumi",
+    "allowFrom": "Atļaut no",
+    "local": "Lokālais serveris",
+    "hosted": "Mitināts serveris",
+    "required": "Ievadiet bota pilnvaru.",
+    "checkSave": "Pārbaudīt un saglabāt",
+    "command": "Piemēra komanda",
+    "applied": "Lietots {{name}}",
+    "incomplete": "Aizpildiet akreditācijas datus.",
+    "saved": "Priekšskatījuma akreditācijas dati saglabāti.",
+    "hint": "Aizpildiet akreditācijas datus, pārslēdziet noslēpuma redzamību vai lietojiet savienojuma sagatavi."
+  },
+  "channelValidation": {
+    "title": "Savienojuma pārbaudes",
+    "description": "Pārslēdzieties starp pārbaudi, panākumiem un kļūdu; vērojiet, kā pārbaudes parādās secībā ar identitātes kopsavilkumu.",
+    "options": "validation nodrošina pārbaužu ierakstus; validating kontrolē ielādi. Komponents tikai attēlo rezultātus.",
+    "expired": "Piemēra pilnvaras derīgums ir beidzies.",
+    "result": "Pārbaudes rezultāts"
+  },
+  "runAt": {
+    "title": "Ieplānotā laika atlasītājs",
+    "description": "Ievadiet datumu un laiku vai atveriet kalendāru un izvēlieties ar peli, bultiņu taustiņiem un lapas taustiņiem.",
+    "options": "value izmanto YYYY-MM-DDTHH:mm vietējo laiku; onChange atgriež rediģēto vērtību. Nederīga ievade tiek rādīta esošajā formas vadīklā."
+  },
+  "automationCalendar": {
+    "title": "Automatizācijas kalendārs",
+    "description": "Mainiet mēnešus, pārslēdziet grafikus un vēsturi un atlasiet veiksmīgus vai neveiksmīgus ierakstus, lai atvērtu rezultātus. Šauros konteineros automātiski tiek rādīta darba kārtība.",
+    "options": "jobs un month nosaka kalendāra saturu. onInspect apstrādā ieplānotos uzdevumus; izsaucējs nodrošina rezultātu attēlošanu caur renderRunDialog. Kalendārs nelasa pakalpojumus.",
+    "providerError": "Piemēra pakalpojumu sniedzējs nebija pieejams.",
+    "state": "Grafika stāvoklis",
+    "previousMonth": "Iepriekšējais mēnesis",
+    "nextMonth": "Nākamais mēnesis",
+    "planned": "Ieplānots",
+    "recorded": "Izpildes vēsture",
+    "running": "Darbojas",
+    "failed": "Neizdevās",
+    "completed": "Pabeigts",
+    "skipped": "Izlaists",
+    "system": "Sistēmas uzdevums",
+    "noEntries": "Šajā mēnesī nav grafiku",
+    "more": "vēl {{count}}",
+    "selected": "Atlasītais uzdevums: {{name}}",
+    "hint": "Atlasiet izpildes ierakstu, lai skatītu tā rezultātu, vai izvēlieties ieplānotu uzdevumu."
+  },
+  "providers": {
+    "title": "Pakalpojumu sniedzēju pārvaldība",
+    "description": "Skatiet īsto pakalpojumu sniedzēju pārvaldības dialoglodziņu un pakalpojumu sniedzēja pievienošanas plūsmu.",
+    "options": "Atkārtoti izmanto ProvidersSettings no iestatījumiem. Izsaucējs kontrolē katalogu, formas un saglabāšanas atzvanījumus; šis priekšskatījums maina lokālos parauga datus un atbalsta konfigurēšanu, meklēšanu, izveidi un atcelšanu.",
+    "invalidParameters": "Ievadiet derīgu pieprasījuma parametru JSON; galvenes un vaicājuma parametru vērtībām jābūt virknēm.",
+    "saved": "Saglabāta priekšskatījuma konfigurācija pakalpojumu sniedzējam {{name}}",
+    "added": "Pievienots {{name}}",
+    "signedIn": "Priekšskatījuma autorizācija iestatīta uz pierakstītu",
+    "signedOut": "Priekšskatījuma autorizācija iestatīta uz izrakstītu",
+    "builtInIcons": "Izmantot iebūvētās ikonas",
+    "brandIcons": "Izmantot zīmolu ikonas",
+    "configured": "Konfigurētie pakalpojumu sniedzēji: {{count}}",
+    "providerAdded": "Pakalpojumu sniedzējs pievienots"
+  },
+  "runResult": {
+    "title": "Automatizācijas izpildes rezultāti",
+    "description": "Atveriet izpildes rezultātus, lai salīdzinātu Markdown atbildes, ielādi, atkārtošanu, tukšas atbildes un trūkstošu vēsturi.",
+    "options": "result nodrošina ielādes stāvokli un izgūto atbildi. Izsaucējs apstrādā onRetry; šis skats nelasa izpildlaika stāvokli un nepieprasa rezultātus.",
+    "state": "Izpildes rezultāts",
+    "view": "Skatīt izpildes rezultātu"
+  },
+  "chatBinding": {
+    "title": "Automatizācijas izpildes tērzēšana",
+    "description": "Izvēlieties izpildes tērzēšanu, rediģējiet norādījumus, apstipriniet, pārslēdzieties atpakaļ vai atceliet; salīdziniet aizņemtus uzdevumus, ielādes kļūdas un konfliktus.",
+    "options": "data un job nodrošina pieejamās tērzēšanas un piesaistes versijas. Skats pārvalda apstiprinājuma melnrakstu; funkcijas ieejas punkts savieno onSave, onSaved un onReload ar datu darbībām.",
+    "state": "Tērzēšanas piesaistes stāvoklis",
+    "setChat": "Iestatīt izpildes tērzēšanu",
+    "saved": "Nākamā izpilde notiks tērzēšanā {{title}}",
+    "hint": "Izvēlieties mērķa tērzēšanu, pēc tam apstipriniet vai rediģējiet uzdevuma norādījumus."
+  },
+  "about": {
+    "title": "Skats Par un versijas",
+    "description": "Salīdziniet versijas pārbaudes stāvokļus, izmaiņu saites, atjaunināšanas ierakstus un lapu Par; pogas atjaunina skatu ar parauga rezultātiem.",
+    "options": "AboutSettingsView pieņem sakomponētas versijas un atbalsta saites. VersionCheckRowView attēlo pārbaudi/rezultātu un pieprasa pārbaudes caur onCheck. Funkcijas ieejas punktam pieder īstās pārbaudes un diagnostikas saišu dati.",
+    "error": "Neizdevās iegūt versijas informāciju. Mēģiniet vēlreiz.",
+    "state": "Versijas stāvoklis",
+    "selectedLink": "Atlasīta GitHub saite",
+    "updateRequested": "Atlasīta atjauninājuma pārskatīšana; šis priekšskatījums neko neinstalē un nerestartē."
+  },
+  "appearance": {
+    "title": "Izskata preferences",
+    "description": "Pārslēdziet izskatu, aktivitātes attēlojumu, failu atšķirības un paziņojumu preferences; parauga vērtības parādās zemāk.",
+    "options": "Izsaucējs pārvalda motīvu un preferences. onChangeBrowserNotifications deleģē atļauju pieprasījumus funkcijas ieejas punktam; priekšskatījuma atzvanījumi maina tikai parauga slēdžus."
+  },
+  "starInvitation": {
+    "title": "Atbalsta uzaicinājums",
+    "description": "Atveriet īsto uzaicinājuma dialoglodziņu, salīdziniet saglabāšanas un kļūdas stāvokļus un izmēģiniet atlikšanu, GitHub saiti un pastāvīgu noraidīšanu.",
+    "options": "open, saving un error ir attēlošanas stāvokļi. Esošais StarPrompt ieejas punkts pārvalda uzaicinājumu pieprasīšanu un preferenču saglabāšanu; skats izsauc tikai nodotās darbības.",
+    "state": "Uzaicinājuma stāvoklis",
+    "view": "Skatīt uzaicinājumu",
+    "dismissed": "Priekšskatījumā atlasīts Vairs neatgādināt",
+    "starred": "Priekšskatījumā atlasīta GitHub saite"
+  },
+  "sidebarPanel": {
+    "title": "Sānu panelis",
+    "toggle": "Pārslēgt sānu paneli",
+    "content": "Detaļas paliek pašreizējā rūtī.",
+    "description": "Nemodāls sānu panelis ar kopīgu atvēršanas pāreju.",
+    "options": "width, header, isClosing, floating, contentClassName"
+  }
+}

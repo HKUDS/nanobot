@@ -11,7 +11,7 @@ import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { StartupSkeleton } from "@/components/StartupSkeleton";
 import { ContextCompactionNotice } from "@/components/thread/ContextCompactionNotice";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
-import { loadAllLocaleResources, resources, setAppLanguage } from "@/i18n";
+import i18n, { loadAllLocaleResources, resources, setAppLanguage } from "@/i18n";
 import {
   LOCALE_STORAGE_KEY,
   normalizeLocale,
@@ -410,6 +410,7 @@ describe("webui i18n", () => {
     expect(normalizeLocale("iw")).toBe("he");
     expect(normalizeLocale("iw-IL")).toBe("he");
     expect(normalizeLocale("sv-SE")).toBe("sv");
+    expect(normalizeLocale("lv-LV")).toBe("lv");
 
     localStorage.removeItem(LOCALE_STORAGE_KEY);
     vi.stubGlobal("navigator", { languages: ["zh-Hans-CN"], language: "zh-Hans-CN" });
@@ -438,6 +439,12 @@ describe("webui i18n", () => {
     expect(document.documentElement.lang).toBe("en");
     expect(document.documentElement.dir).toBe("ltr");
     expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("en");
+  });
+
+  it("selects Latvian file counts by the last digits, including the zero form for teens", () => {
+    const t = i18n.getFixedT("lv");
+    expect([0, 1, 2, 11, 21].map((count) => t("message.agentActivity.files", { count })))
+      .toEqual(["0 failu", "1 fails", "2 faili", "11 failu", "21 fails"]);
   });
 
   it("lists every language by native name and switches UI copy and document locale through LanguageSwitcher", async () => {

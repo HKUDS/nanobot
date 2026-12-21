@@ -1,0 +1,131 @@
+{
+  "setup": {
+    "docsLabel": "Atvērt Linear iestatīšanas pamācību",
+    "officialLabel": "Izveidot Linear OAuth lietotni",
+    "fields": {
+      "clientId": {
+        "label": "OAuth klienta ID",
+        "placeholder": "Linear OAuth klienta ID"
+      },
+      "clientSecret": {
+        "label": "OAuth klienta noslēpums",
+        "placeholder": "••••••"
+      },
+      "webhookSigningSecret": {
+        "label": "Webhook parakstīšanas noslēpums",
+        "placeholder": "••••••"
+      },
+      "publicBaseUrl": {
+        "label": "Publisks HTTPS URL",
+        "placeholder": "https://nanobot.example.com"
+      },
+      "host": {
+        "label": "Klausīšanās resursdators",
+        "placeholder": "0.0.0.0"
+      },
+      "port": {
+        "label": "Klausīšanās ports",
+        "placeholder": "3979"
+      },
+      "webhookPath": {
+        "label": "Webhook ceļš",
+        "placeholder": "/linear/webhook"
+      },
+      "oauthCallbackPath": {
+        "label": "OAuth atzvanīšanas ceļš",
+        "placeholder": "/linear/oauth/callback"
+      },
+      "allowFrom": {
+        "label": "Atļautie Linear lietotāji",
+        "placeholder": "Linear lietotāju ID, atdalīti ar komatu"
+      },
+      "showReasoning": {
+        "label": "Rādīt spriešanu",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      }
+    }
+  },
+  "custom": {
+    "secretSaved": "Saglabāts",
+    "replaceSecret": "Aizstāt",
+    "replaceSecretLabel": "Aizstāt {{name}}",
+    "enterSecret": "Ievadiet noslēpumu",
+    "secretSaveFailed": "Neizdevās apstiprināt saglabāšanu. Mēģiniet vēlreiz vai atceliet.",
+    "authorizeTitle": "Autorizēt pakalpojumā Linear",
+    "authorizeDescription": "Autorizējieties pakalpojumā Linear, pēc tam atgriezieties šeit.\n\nTurpiniet pakalpojumā Linear, lai izvēlētos darbvietu un autorizētu nanobot. Kad būsiet pabeidzis, atgriezieties šeit.",
+    "waiting": "Gaida Linear autorizāciju...",
+    "connected": "Linear ir savienots.",
+    "stopped": "Autorizācija apturēta.",
+    "connecting": "Savienojas...",
+    "connect": "Savienot Linear",
+    "openLinear": "Turpināt pakalpojumā Linear",
+    "createApp": "Izveidot Linear lietotni",
+    "savePublicUrl": "Ievadiet publisku HTTPS URL, lai izveidotu Linear lietotni.",
+    "retrySave": "Mēģināt vēlreiz",
+    "channelRunning": "Kanāls darbojas",
+    "configureTools": "Konfigurēt Linear MCP",
+    "workspacesTitle": "Autorizētās darbvietas",
+    "refreshWorkspaces": "Atsvaidzināt darbvietas",
+    "loadingWorkspaces": "Ielādē darbvietas",
+    "noWorkspaces": "Nav autorizētu darbvietu. Savienojiet darbvietu, lai saņemtu Linear aģenta pieprasījumus.",
+    "refreshRequired": "Nepieciešama autorizācijas atsvaidzināšana",
+    "missingScopes": "Savienojiet vēlreiz, lai piešķirtu: {{scopes}}",
+    "authorized": "Autorizēts",
+    "confirmDisconnect": "Noņemt darbvietu",
+    "disconnect": "Noņemt darbvietu",
+    "workspaceActions": "Pārvaldīt {{name}}",
+    "reauthorize": "Autorizēt vēlreiz",
+    "disconnectTitle": "Noņemt {{name}}?",
+    "disconnectDescription": "Noņemt piekļuvi darbvietai, saglabājot vēsturi.\n\nAtsauciet šīs darbvietas autorizāciju un notīriet tās dalībnieku piekļuves iestatījumus nanobot. Linear uzdevumi, komentāri un nanobot sarunu vēsture tiks saglabāti. Citas darbvietas netiks ietekmētas. Vēlāk šo darbvietu varēsiet autorizēt vēlreiz.",
+    "disconnectLast": "Šī ir pēdējā savienotā darbvieta, tāpēc arī Linear kanāls tiks izslēgts.",
+    "disconnecting": "Noņem…",
+    "addWorkspace": "Savienot darbvietu",
+    "addWorkspaceDetails": "Par darbvietu savienošanu",
+    "addWorkspaceHelp": "Izmanto pašreizējo Linear lietotni. Lai savienotu citu darbvietu, lietotnei jāatļauj instalēšana citās darbvietās; privātās lietotnes darbojas tikai savā darbvietā. Jau savienotas darbvietas atkārtota autorizācija atjaunina savienojumu, neveidojot dublikātu.",
+    "resetConnection": "Atiestatīt Linear savienojumu",
+    "resetTitle": "Atiestatīt Linear?",
+    "resetDescription": "Atvienot visas ar šo lietotni saistītās darbvietas un apturēt kanālu.",
+    "resetClears": "Notīra",
+    "resetClearsDetail": "Dalībnieku piekļuves iestatījumus un šīs instances lietotnes konfigurāciju, tostarp saglabātos akreditācijas datus.",
+    "resetKeeps": "Saglabā",
+    "resetKeepsDetail": "Linear lietotni, uzdevumus, komentārus, tērzēšanas vēsturi un savienošanas apstiprinājumus.",
+    "resetConfirm": "Atiestatīt",
+    "resetting": "Atiestata…",
+    "resetIncomplete": "Atiestatīšana nav pabeigta. Jau noņemtās darbvietas paliek noņemtas; mēģiniet vēlreiz, lai pabeigtu atlikušās darbības.",
+    "resetInspectFailed": "Neizdevās pārbaudīt savienotās darbvietas. Lietotnes iestatījumi tika saglabāti.",
+    "resetChanged": "Tika savienota cita darbvieta. Pārskatiet savienojumus un mēģiniet vēlreiz.",
+    "resetStopFailed": "Neizdevās apturēt Linear kanālu. Lietotnes iestatījumi tika saglabāti.",
+    "resetSaveFailed": "Neizdevās notīrīt lietotnes iestatījumus. Lūdzu, mēģiniet vēlreiz.",
+    "requiredScopes": "nepieciešamās atļaujas",
+    "webhookUrl": "Webhook URL adrese",
+    "redirectUri": "OAuth atzvanīšanas URL adrese",
+    "copyUrl": "Kopēt",
+    "copyWebhookUrl": "Kopēt Webhook URL adresi",
+    "copyRedirectUri": "Kopēt OAuth atzvanīšanas URL adresi",
+    "unsavedSecretTitle": "Nesaglabāts noslēpuma melnraksts",
+    "unsavedSecretDescription": "Ievadītais noslēpums vēl nav saglabāts. Palieciet šeit, lai to saglabātu, vai atmetiet melnrakstu.",
+    "keepEditing": "Turpināt rediģēt",
+    "discardDraft": "Atmest melnrakstu"
+  },
+  "members": {
+    "title": "Dalībnieku piekļuve",
+    "help": "Ļaujiet dalībniekiem izmantot nanobot bez savienošanas koda. Linear esošā autorizācija joprojām ir spēkā. Tas nepiešķir piekļuvi nanobot administratora saskarnei. Piekļuves izslēgšana bloķē jaunus pieprasījumus, bet ne jau esošos uzdevumus.",
+    "allowAll": "Papildu iestatījumi pašlaik atļauj piekļuvi visiem dalībniekiem (*), tostarp jauniem dalībniekiem. Individuālie izslēgšanas slēdži joprojām ir prioritāri. Noņemiet *, lai jaunajiem dalībniekiem pieprasītu apstiprinājumu.",
+    "search": "Meklēt dalībniekus",
+    "refresh": "Atsvaidzināt dalībniekus",
+    "working": "Saglabā…",
+    "saved": "Saglabāts",
+    "retry": "Atsvaidziniet dalībniekus, lai pārbaudītu pašreizējo stāvokli, un mēģiniet vēlreiz.",
+    "empty": "Nav atbilstošu aktīvu dalībnieku",
+    "allow": "Atļaut {{name}} izmantot nanobot",
+    "saveUnconfirmed": "Piekļuve netika apstiprināta. Pirms atkārtota mēģinājuma atsvaidziniet dalībniekus.",
+    "guide": "Izmantojiet dalībnieku piekļuvi, lai apstiprinātu komandas biedrus bez savienošanas kodiem. Esošie apstiprinājumi turpina darboties, ja vien netiek izslēgti. Savienojiet Linear MCP, lai meklētu vai rediģētu uzdevumus.",
+    "details": "Par dalībnieku piekļuvi",
+    "summary": "{{allowed}} ieslēgti",
+    "loading": "Meklē dalībniekus…",
+    "refreshing": "Pārbauda atjauninājumus…"
+  }
+}

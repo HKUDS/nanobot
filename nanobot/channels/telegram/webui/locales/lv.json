@@ -1,0 +1,113 @@
+{
+  "setup": {
+    "docsLabel": "Atvērt Telegram iestatīšanu",
+    "officialLabel": "Atvērt BotFather",
+    "fields": {
+      "token": {
+        "label": "Bota marķieris",
+        "placeholder": "123456:ABC..."
+      },
+      "useProxy": {
+        "label": "Izmantot starpniekserveri"
+      },
+      "allowFrom": {
+        "label": "Atļautie lietotāji",
+        "placeholder": "* vai Telegram lietotāju ID"
+      },
+      "language": {
+        "label": "Komandu valoda",
+        "placeholder": "Kā Telegram"
+      },
+      "groupPolicy": {
+        "label": "Grupu noteikumi",
+        "choices": {
+          "mention": "Tikai ar pieminēšanu",
+          "open": "Visi ziņojumi",
+          "allowlist": "Atļauto saraksts"
+        }
+      },
+      "mode": {
+        "label": "Savienojuma režīms",
+        "choices": {
+          "polling": "Ilgā aptauja (long polling)",
+          "webhook": "Webhook"
+        }
+      },
+      "replyToMessage": {
+        "label": "Atbildēt uz ziņojumu",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "reactEmoji": {
+        "label": "Izlasīšanas emocijzīme"
+      },
+      "connectionPoolSize": {
+        "label": "Savienojumu kopas lielums"
+      },
+      "poolTimeout": {
+        "label": "Savienojumu kopas noildze"
+      },
+      "streaming": {
+        "label": "Straumēšana",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "inlineKeyboards": {
+        "label": "Ziņojumu pogas",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "richMessages": {
+        "label": "Formatēti ziņojumi",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "coalesceToolHints": {
+        "label": "Apvienot secīgās rīku norādes",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "autoTopicTitle": {
+        "label": "MI nosaukumi privātajām tēmām",
+        "choices": {
+          "true": "Ieslēgts",
+          "false": "Izslēgts"
+        }
+      },
+      "autoTopicTitleMaxChars": {
+        "label": "Tēmas nosaukuma limits (1-128 rakstzīmes)"
+      },
+      "streamEditInterval": {
+        "label": "Atjaunināšanas intervāls (sekundes)"
+      },
+      "webhookUrl": {
+        "label": "Webhook URL"
+      },
+      "webhookListenHost": {
+        "label": "Webhook klausīšanās resursdators"
+      },
+      "webhookListenPort": {
+        "label": "Webhook klausīšanās ports"
+      },
+      "webhookPath": {
+        "label": "Webhook ceļš"
+      },
+      "webhookSecretToken": {
+        "label": "Webhook slepenais marķieris"
+      },
+      "webhookMaxConnections": {
+        "label": "Webhook savienojumu limits"
+      }
+    }
+  }
+}

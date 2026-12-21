@@ -1,0 +1,76 @@
+{
+  "setup": {
+    "primaryAction": "Savienot WeChat",
+    "docsLabel": "Atvērt WeChat iestatīšanu",
+    "officialLabel": "Atvērt WeChat",
+    "fields": {
+      "allowFrom": {
+        "label": "Atļautie lietotāji",
+        "placeholder": "Lietotāju ID, atdalīti ar komatu"
+      },
+      "token": {
+        "label": "Marķieris",
+        "placeholder": "Saglabāts pēc QR pieslēgšanās"
+      },
+      "sendProgress": {
+        "label": "Sūtīt progresu"
+      },
+      "sendToolHints": {
+        "label": "Rīku norādes"
+      },
+      "streaming": {
+        "label": "Izmantot straumēšanas API"
+      },
+      "replyProgressMessages": {
+        "label": "Detalizēts progress"
+      },
+      "replyProgressMaxMessages": {
+        "label": "Progresa ziņojumu limits"
+      },
+      "contextMessageBudget": {
+        "label": "Konteksta ziņojumu limits"
+      },
+      "blockStreaming": {
+        "label": "Atbildēt pa blokiem"
+      },
+      "blockStreamingMinChars": {
+        "label": "Minimālais bloka garums (rakstzīmes)"
+      },
+      "blockStreamingMaxMessages": {
+        "label": "Bloku skaita limits"
+      },
+      "baseUrl": {
+        "label": "API URL"
+      },
+      "cdnBaseUrl": {
+        "label": "CDN URL"
+      },
+      "routeTag": {
+        "label": "Maršrutēšanas birka"
+      },
+      "stateDir": {
+        "label": "Stāvokļa direktorija"
+      },
+      "pollTimeout": {
+        "label": "Aptaujas noildze (sekundes)"
+      }
+    }
+  },
+  "custom": {
+    "qrAlt": "WeChat pieslēgšanās QR kods",
+    "scanTitle": "Noskenēt ar WeChat",
+    "scanDescription": "Noskenējiet ar WeChat, lai savienotu.",
+    "waiting": "Gaida, kamēr noskenēsiet ar WeChat…",
+    "connected": "WeChat ir savienots.",
+    "stopped": "WeChat pieslēgšanās apturēta.",
+    "connecting": "Savienojas...",
+    "verifyTitle": "Nepieciešama verifikācija",
+    "verifyDescription": "Lai turpinātu, ievadiet WeChat parādīto numuru.",
+    "verifyMismatch": "Šis kods nesakrita. Ievadiet jauno WeChat parādīto numuru.",
+    "expired": "WeChat pieslēgšanās derīgums beidzies. Noskenējiet vēlreiz, lai savienotos atkārtoti.",
+    "failed": "Neizdevās savienot WeChat. Mēģiniet vēlreiz.",
+    "verifyPlaceholder": "Kods",
+    "verifySubmit": "Verificēt",
+    "switchAccount": "Mainīt kontu / savienot vēlreiz"
+  }
+}

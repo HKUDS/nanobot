@@ -453,6 +453,7 @@ describe("SessionSearchDialog", () => {
     for (const query of [
       "in:beta is:archived",
       "projekt:beta is:arkiverad",
+      "projekts:beta is:arhivēts",
     ]) {
       fireEvent.change(input, { target: { value: query } });
       await waitForSearch();
