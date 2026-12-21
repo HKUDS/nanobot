@@ -1,0 +1,76 @@
+{
+  "setup": {
+    "primaryAction": "Anslut WeChat",
+    "docsLabel": "Öppna guide för WeChat",
+    "officialLabel": "Öppna WeChat",
+    "fields": {
+      "allowFrom": {
+        "label": "Tillåtna användare",
+        "placeholder": "Användar-ID:n, kommaseparerade"
+      },
+      "token": {
+        "label": "Token",
+        "placeholder": "Sparad via QR-inloggning"
+      },
+      "sendProgress": {
+        "label": "Skicka förlopp"
+      },
+      "sendToolHints": {
+        "label": "Verktygsnotiser"
+      },
+      "streaming": {
+        "label": "Använd strömnings-API"
+      },
+      "replyProgressMessages": {
+        "label": "Detaljerat förlopp"
+      },
+      "replyProgressMaxMessages": {
+        "label": "Maxantal förloppsmeddelanden"
+      },
+      "contextMessageBudget": {
+        "label": "Maxantal kontextmeddelanden"
+      },
+      "blockStreaming": {
+        "label": "Svara i block"
+      },
+      "blockStreamingMinChars": {
+        "label": "Minsta blocklängd (tecken)"
+      },
+      "blockStreamingMaxMessages": {
+        "label": "Maxantal block"
+      },
+      "baseUrl": {
+        "label": "API-URL"
+      },
+      "cdnBaseUrl": {
+        "label": "CDN-URL"
+      },
+      "routeTag": {
+        "label": "Routningstagg"
+      },
+      "stateDir": {
+        "label": "Tillståndskatalog"
+      },
+      "pollTimeout": {
+        "label": "Tidsgräns för pollning (sekunder)"
+      }
+    }
+  },
+  "custom": {
+    "qrAlt": "QR-kod för inloggning i WeChat",
+    "scanTitle": "Skanna med WeChat",
+    "scanDescription": "Skanna med WeChat för att ansluta.",
+    "waiting": "Väntar på att du ska skanna med WeChat…",
+    "connected": "WeChat har anslutits.",
+    "stopped": "Inloggningen i WeChat stoppades.",
+    "connecting": "Ansluter...",
+    "verifyTitle": "Verifiering krävs",
+    "verifyDescription": "Ange numret som visas i WeChat för att fortsätta.",
+    "verifyMismatch": "Koden stämde inte. Ange det nya numret som visas i WeChat.",
+    "expired": "Inloggningen i WeChat har gått ut. Skanna igen för att ansluta på nytt.",
+    "failed": "Det gick inte att ansluta WeChat. Försök igen.",
+    "verifyPlaceholder": "Kod",
+    "verifySubmit": "Verifiera",
+    "switchAccount": "Byt / Anslut igen"
+  }
+}

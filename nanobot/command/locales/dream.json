@@ -11,7 +11,8 @@
     "vi": "Dream đang sắp xếp bộ nhớ…",
     "id": "Dream sedang menata memori…",
     "he": "Dream מארגן את הזיכרון…",
-    "ru": "Dream запущен..."
+    "ru": "Dream запущен...",
+    "sv": "Dream organiserar minnet…"
   },
   "dream.completed": {
     "en": "Dream completed in {elapsed}s.",
@@ -25,7 +26,8 @@
     "vi": "Dream đã hoàn tất sau {elapsed} giây.",
     "id": "Dream selesai dalam {elapsed} detik.",
     "he": "Dream סיים תוך {elapsed} שנ׳.",
-    "ru": "Dream завершён за {elapsed} с."
+    "ru": "Dream завершён за {elapsed} с.",
+    "sv": "Dream slutfördes på {elapsed} s."
   },
   "dream.unchanged": {
     "en": "Dream completed in {elapsed}s; no memory changes.",
@@ -39,7 +41,8 @@
     "vi": "Dream đã hoàn tất sau {elapsed} giây; bộ nhớ không thay đổi.",
     "id": "Dream selesai dalam {elapsed} detik tanpa mengubah memori.",
     "he": "Dream סיים תוך {elapsed} שנ׳. הזיכרון לא השתנה.",
-    "ru": "Dream завершён за {elapsed} с; изменений в памяти нет."
+    "ru": "Dream завершён за {elapsed} с; изменений в памяти нет.",
+    "sv": "Dream slutfördes på {elapsed} s; inga ändringar i minnet."
   },
   "dream.failed": {
     "en": "Dream did not complete after {elapsed}s ({error}).",
@@ -53,7 +56,8 @@
     "vi": "Dream chưa hoàn tất sau {elapsed} giây ({error}).",
     "id": "Dream tidak berhasil diselesaikan setelah {elapsed} detik ({error}).",
     "he": "Dream לא הסתיים גם לאחר {elapsed} שנ׳ ({error}).",
-    "ru": "Dream не завершился за {elapsed} с ({error})."
+    "ru": "Dream не завершился за {elapsed} с ({error}).",
+    "sv": "Dream slutfördes inte efter {elapsed} s ({error})."
   },
   "dream.commit": {
     "en": "(commit {sha})",
@@ -67,7 +71,8 @@
     "vi": "(commit {sha})",
     "id": "(komit {sha})",
     "he": "(קומיט {sha})",
-    "ru": "(коммит {sha})"
+    "ru": "(коммит {sha})",
+    "sv": "(commit {sha})"
   },
   "dream.no_input": {
     "en": "Dream has no conversation history to process yet.\n\nDream reads new entries from `memory/history.jsonl` after the current Dream cursor. Short chats only reach that file after token compaction or idle auto-compact, so a fresh or short WebUI chat may leave Dream with no input.\n\nNext steps:\n- Enable `agents.defaults.idleCompactAfterMinutes` so completed chats become Dream input automatically.\n- Use `/compact` to compact the current chat.\n- If you expected history to exist, check whether `memory/history.jsonl` has new entries after the Dream cursor.\n- Use `/dream-prompt` to see or change how Dream organizes memory.",
@@ -81,7 +86,8 @@
     "vi": "Dream chưa có lịch sử trò chuyện để xử lý.\n\nDream đọc các mục mới sau vị trí con trỏ hiện tại trong `memory/history.jsonl`. Các cuộc trò chuyện ngắn chỉ được ghi vào tệp này sau khi nén ngữ cảnh hoặc tự động nén lúc không hoạt động. Vì vậy, một cuộc trò chuyện mới hoặc ngắn trên WebUI có thể chưa cung cấp dữ liệu cho Dream.\n\nBước tiếp theo:\n- Bật `agents.defaults.idleCompactAfterMinutes` để Dream tự động nhận dữ liệu từ các cuộc trò chuyện đã kết thúc.\n- Dùng `/compact` để nén cuộc trò chuyện hiện tại.\n- Nếu lẽ ra đã có lịch sử, hãy kiểm tra các mục mới sau con trỏ Dream trong `memory/history.jsonl`.\n- Dùng `/dream-prompt` để xem hoặc thay đổi cách Dream sắp xếp bộ nhớ.",
     "id": "Dream belum memiliki riwayat percakapan untuk diproses.\n\nDream membaca entri baru dalam `memory/history.jsonl` setelah posisi kursor saat ini. Percakapan singkat baru dicatat ke berkas tersebut setelah pemadatan konteks atau pemadatan otomatis saat tidak aktif. Karena itu, percakapan baru atau singkat di WebUI mungkin belum menyediakan masukan untuk Dream.\n\nLangkah berikutnya:\n- Aktifkan `agents.defaults.idleCompactAfterMinutes` agar percakapan yang selesai otomatis menjadi masukan untuk Dream.\n- Gunakan `/compact` untuk memadatkan percakapan saat ini.\n- Jika seharusnya sudah ada riwayat, periksa apakah ada entri baru setelah kursor Dream dalam `memory/history.jsonl`.\n- Gunakan `/dream-prompt` untuk melihat atau mengubah cara Dream menata memori.",
     "he": "עדיין אין ל־Dream היסטוריית שיחות לעיבוד.\n\nDream קורא רשומות חדשות מתוך `memory/history.jsonl`, החל מהמקום שבו עצר בפעם הקודמת. שיחות קצרות נכתבות לקובץ רק לאחר דחיסת ההקשר, ידנית או אוטומטית בעקבות חוסר פעילות. לכן ייתכן ששיחה חדשה או קצרה בממשק הדפדפן עדיין לא זמינה ל־Dream.\n\nמה אפשר לעשות?\n- להפעיל את `agents.defaults.idleCompactAfterMinutes` כדי ששיחות שהסתיימו יהיו זמינות ל־Dream באופן אוטומטי.\n- לדחוס את ההקשר של השיחה הנוכחית באמצעות `/compact`.\n- אם כבר אמורה להיות היסטוריה, לבדוק אם נוספו לקובץ `memory/history.jsonl` רשומות אחרי הנקודה שבה Dream עצר.\n- להציג או לשנות את ההנחיות לארגון הזיכרון באמצעות `/dream-prompt`.",
-    "ru": "У Dream пока нет истории диалога для обработки.\n\nDream считывает новые записи из `memory/history.jsonl` после текущего курсора Dream. Короткие чаты попадают в этот файл только после сжатия контекста или автоматического сжатия при простое, поэтому в новом или коротком чате WebUI у Dream может не оказаться входных данных.\n\nДальнейшие шаги:\n- Включите `agents.defaults.idleCompactAfterMinutes`, чтобы завершённые чаты автоматически становились входными данными Dream.\n- Используйте `/compact`, чтобы сжать текущий чат.\n- Если вы ожидали наличие истории, проверьте, есть ли в `memory/history.jsonl` новые записи после курсора Dream.\n- Используйте `/dream-prompt`, чтобы посмотреть или изменить организацию памяти Dream."
+    "ru": "У Dream пока нет истории диалога для обработки.\n\nDream считывает новые записи из `memory/history.jsonl` после текущего курсора Dream. Короткие чаты попадают в этот файл только после сжатия контекста или автоматического сжатия при простое, поэтому в новом или коротком чате WebUI у Dream может не оказаться входных данных.\n\nДальнейшие шаги:\n- Включите `agents.defaults.idleCompactAfterMinutes`, чтобы завершённые чаты автоматически становились входными данными Dream.\n- Используйте `/compact`, чтобы сжать текущий чат.\n- Если вы ожидали наличие истории, проверьте, есть ли в `memory/history.jsonl` новые записи после курсора Dream.\n- Используйте `/dream-prompt`, чтобы посмотреть или изменить организацию памяти Dream.",
+    "sv": "Dream har ingen konversationshistorik att bearbeta ännu.\n\nDream läser nya poster från `memory/history.jsonl` efter den aktuella Dream-markören. Korta chattar hamnar i den filen först efter kontextkomprimering eller automatisk komprimering vid inaktivitet, så en ny eller kort chatt i webbgränssnittet kan lämna Dream utan indata.\n\nNästa steg:\n- Aktivera `agents.defaults.idleCompactAfterMinutes` så att avslutade chattar automatiskt blir indata för Dream.\n- Använd `/compact` för att komprimera den aktuella chatten.\n- Om du förväntade dig att historik skulle finnas, kontrollera om `memory/history.jsonl` har nya poster efter Dream-markören.\n- Använd `/dream-prompt` för att se eller ändra hur Dream organiserar minnet."
   },
   "dream.prompt.usage": {
     "en": "Usage: {command} [init]",
@@ -95,7 +101,8 @@
     "vi": "Cú pháp: {command} [init]",
     "id": "Penggunaan: {command} [init]",
     "he": "שימוש: {command} [init]",
-    "ru": "Использование: {command} [init]"
+    "ru": "Использование: {command} [init]",
+    "sv": "Användning: {command} [init]"
   },
   "dream.prompt.exists": {
     "en": "Dream memory instructions already exist at `{path}`.\n\nEdit that file, or delete/empty it to return to nanobot's default.",
@@ -109,7 +116,8 @@
     "vi": "Đã có hướng dẫn sắp xếp bộ nhớ cho Dream tại `{path}`.\n\nSửa tệp đó, hoặc xóa tệp hay xóa hết nội dung để khôi phục mặc định của nanobot.",
     "id": "Petunjuk memori Dream sudah ada di `{path}`.\n\nEdit berkas tersebut, atau hapus berkas atau isinya untuk kembali ke pengaturan bawaan nanobot.",
     "he": "כבר קיים קובץ הנחיות לארגון הזיכרון של Dream בנתיב `{path}`.\n\nאפשר לערוך אותו. כדי לחזור לברירת המחדל של nanobot, יש למחוק את הקובץ או לרוקן אותו.",
-    "ru": "Инструкции по памяти Dream уже существуют по пути `{path}`.\n\nИзмените этот файл или удалите либо очистите его, чтобы восстановить настройки nanobot по умолчанию."
+    "ru": "Инструкции по памяти Dream уже существуют по пути `{path}`.\n\nИзмените этот файл или удалите либо очистите его, чтобы восстановить настройки nanobot по умолчанию.",
+    "sv": "Minnesinstruktioner för Dream finns redan i `{path}`.\n\nRedigera filen, eller ta bort eller töm den för att återgå till standardinställningen i nanobot."
   },
   "dream.prompt.created": {
     "en": "Created Dream memory instructions at `{path}`.\n\nEdit that file to teach Dream how to organize memory. This fully replaces nanobot's default Dream guide for this workspace. Delete or empty it to return to nanobot's default.",
@@ -123,7 +131,8 @@
     "vi": "Đã tạo hướng dẫn sắp xếp bộ nhớ cho Dream tại `{path}`.\n\nSửa tệp để chỉ định cách Dream sắp xếp bộ nhớ. Tệp này thay thế hoàn toàn hướng dẫn Dream mặc định của nanobot trong không gian làm việc này. Xóa tệp hoặc xóa hết nội dung để khôi phục mặc định.",
     "id": "Petunjuk memori Dream dibuat di `{path}`.\n\nEdit berkas tersebut untuk menentukan cara Dream menata memori. Berkas ini sepenuhnya menggantikan panduan Dream bawaan nanobot untuk ruang kerja ini. Hapus berkas atau isinya untuk kembali ke panduan bawaan.",
     "he": "נוצר קובץ הנחיות לארגון הזיכרון של Dream בנתיב `{path}`.\n\nעריכת הקובץ קובעת איך Dream יארגן את הזיכרון. ההנחיות בו מחליפות במלואן את הנחיות ברירת המחדל של nanobot בסביבת העבודה הזו. כדי לחזור לברירת המחדל, יש למחוק את הקובץ או לרוקן אותו.",
-    "ru": "Созданы инструкции по памяти Dream по пути `{path}`.\n\nИзмените этот файл, чтобы настроить организацию памяти Dream. Он полностью заменяет стандартное руководство Dream для nanobot в этой рабочей области. Удалите или очистите его, чтобы восстановить настройки nanobot по умолчанию."
+    "ru": "Созданы инструкции по памяти Dream по пути `{path}`.\n\nИзмените этот файл, чтобы настроить организацию памяти Dream. Он полностью заменяет стандартное руководство Dream для nanobot в этой рабочей области. Удалите или очистите его, чтобы восстановить настройки nanobot по умолчанию.",
+    "sv": "Skapade minnesinstruktioner för Dream i `{path}`.\n\nRedigera filen för att styra hur Dream organiserar minnet. Den ersätter helt standardguiden för Dream i nanobot för den här arbetsytan. Ta bort eller töm filen för att återgå till standardinställningen i nanobot."
   },
   "dream.prompt.custom": {
     "en": "Dream memory instructions: custom for this workspace\n\n- Path: `{path}`\n- Delete or empty this file to return to nanobot's default.",
@@ -137,7 +146,8 @@
     "vi": "Hướng dẫn bộ nhớ cho Dream: tùy chỉnh cho không gian làm việc này\n\n- Đường dẫn: `{path}`\n- Xóa tệp hoặc xóa hết nội dung để khôi phục mặc định của nanobot.",
     "id": "Petunjuk memori Dream: khusus untuk ruang kerja ini\n\n- Jalur: `{path}`\n- Hapus berkas ini atau isinya untuk kembali ke pengaturan bawaan nanobot.",
     "he": "הנחיות Dream לארגון הזיכרון: מותאמות לסביבת העבודה הזו\n\n- נתיב: `{path}`\n- כדי לחזור לברירת המחדל של nanobot, יש למחוק את הקובץ או לרוקן אותו.",
-    "ru": "Инструкции по памяти Dream: пользовательские для этой рабочей области\n\n- Путь: `{path}`\n- Удалите или очистите этот файл, чтобы восстановить настройки nanobot по умолчанию."
+    "ru": "Инструкции по памяти Dream: пользовательские для этой рабочей области\n\n- Путь: `{path}`\n- Удалите или очистите этот файл, чтобы восстановить настройки nanobot по умолчанию.",
+    "sv": "Minnesinstruktioner för Dream: anpassade för den här arbetsytan\n\n- Sökväg: `{path}`\n- Ta bort eller töm filen för att återgå till standardinställningen i nanobot."
   },
   "dream.prompt.default": {
     "en": "Dream memory instructions: nanobot default\n\n- Editable file: `{path}`\n- Run `/dream-prompt init` to create an editable copy.",
@@ -151,7 +161,8 @@
     "vi": "Hướng dẫn bộ nhớ cho Dream: mặc định của nanobot\n\n- Tệp có thể chỉnh sửa: `{path}`\n- Chạy `/dream-prompt init` để tạo bản sao có thể chỉnh sửa.",
     "id": "Petunjuk memori Dream: bawaan nanobot\n\n- Berkas yang dapat diedit: `{path}`\n- Jalankan `/dream-prompt init` untuk membuat salinan yang dapat diedit.",
     "he": "הנחיות Dream לארגון הזיכרון: ברירת המחדל של nanobot\n\n- קובץ לעריכה: `{path}`\n- ליצירת עותק שאפשר לערוך: `/dream-prompt init`.",
-    "ru": "Инструкции по работе с памятью Dream: стандартные для nanobot\n\n- Редактируемый файл: `{path}`\n- Выполните `/dream-prompt init`, чтобы создать редактируемую копию."
+    "ru": "Инструкции по работе с памятью Dream: стандартные для nanobot\n\n- Редактируемый файл: `{path}`\n- Выполните `/dream-prompt init`, чтобы создать редактируемую копию.",
+    "sv": "Minnesinstruktioner för Dream: standard i nanobot\n\n- Redigerbar fil: `{path}`\n- Kör `/dream-prompt init` för att skapa en redigerbar kopia."
   },
   "dream.history_unavailable": {
     "en": "Dream history is not available because memory versioning is not initialized.",
@@ -165,7 +176,8 @@
     "vi": "Không thể xem lịch sử Dream vì hệ thống quản lý phiên bản bộ nhớ chưa được khởi tạo.",
     "id": "Riwayat Dream tidak tersedia karena pengelolaan versi memori belum diinisialisasi.",
     "he": "היסטוריית Dream אינה זמינה כי ניהול הגרסאות של הזיכרון עדיין לא אותחל.",
-    "ru": "История Dream недоступна, поскольку версионирование памяти не инициализировано."
+    "ru": "История Dream недоступна, поскольку версионирование памяти не инициализировано.",
+    "sv": "Dream-historiken är inte tillgänglig eftersom versionshantering för minnet inte har initierats."
   },
   "dream.log.not_run": {
     "en": "Dream has not run yet. Run `/dream`, or wait for the next scheduled Dream cycle.\n\nUse `/dream-prompt` to see or change how Dream organizes memory.",
@@ -179,7 +191,8 @@
     "vi": "Dream chưa chạy lần nào. Hãy chạy `/dream` hoặc chờ đến chu kỳ đã lên lịch tiếp theo.\n\nDùng `/dream-prompt` để xem hoặc thay đổi cách Dream sắp xếp bộ nhớ.",
     "id": "Dream belum pernah dijalankan. Jalankan `/dream` atau tunggu siklus terjadwal berikutnya.\n\nGunakan `/dream-prompt` untuk melihat atau mengubah cara Dream menata memori.",
     "he": "Dream עדיין לא הופעל. אפשר להפעיל אותו כעת באמצעות `/dream` או להמתין להפעלה המתוזמנת הבאה.\n\nלהצגת ההנחיות לארגון הזיכרון או לשינוי שלהן: `/dream-prompt`.",
-    "ru": "Dream ещё не запускался. Выполните `/dream` или дождитесь следующего запланированного цикла Dream.\n\nИспользуйте `/dream-prompt`, чтобы посмотреть или изменить то, как Dream организует память."
+    "ru": "Dream ещё не запускался. Выполните `/dream` или дождитесь следующего запланированного цикла Dream.\n\nИспользуйте `/dream-prompt`, чтобы посмотреть или изменить то, как Dream организует память.",
+    "sv": "Dream har inte körts ännu. Kör `/dream`, eller vänta på nästa schemalagda Dream-cykel.\n\nAnvänd `/dream-prompt` för att se eller ändra hur Dream organiserar minnet."
   },
   "dream.log.empty": {
     "en": "Dream memory has no saved versions yet.\n\nUse `/dream-prompt` to see or change how Dream organizes memory.",
@@ -193,7 +206,8 @@
     "vi": "Bộ nhớ Dream chưa có phiên bản nào được lưu.\n\nDùng `/dream-prompt` để xem hoặc thay đổi cách Dream sắp xếp bộ nhớ.",
     "id": "Belum ada versi memori Dream yang tersimpan.\n\nGunakan `/dream-prompt` untuk melihat atau mengubah cara Dream menata memori.",
     "he": "עדיין אין גרסאות שמורות של זיכרון Dream.\n\nלהצגת ההנחיות לארגון הזיכרון או לשינוי שלהן: `/dream-prompt`.",
-    "ru": "В памяти Dream пока нет сохранённых версий.\n\nИспользуйте `/dream-prompt`, чтобы посмотреть или изменить то, как Dream организует память."
+    "ru": "В памяти Dream пока нет сохранённых версий.\n\nИспользуйте `/dream-prompt`, чтобы посмотреть или изменить то, как Dream организует память.",
+    "sv": "Dream-minnet har inga sparade versioner ännu.\n\nAnvänd `/dream-prompt` för att se eller ändra hur Dream organiserar minnet."
   },
   "dream.log.not_found": {
     "en": "Couldn't find Dream change `{sha}`.\n\nUse `/dream-restore` to list recent versions, or `/dream-log` to inspect the latest one.",
@@ -207,7 +221,8 @@
     "vi": "Không tìm thấy thay đổi Dream `{sha}`.\n\nDùng `/dream-restore` để liệt kê các phiên bản gần đây hoặc `/dream-log` để xem phiên bản mới nhất.",
     "id": "Perubahan Dream `{sha}` tidak ditemukan.\n\nGunakan `/dream-restore` untuk melihat daftar versi terbaru, atau `/dream-log` untuk memeriksa versi terakhir.",
     "he": "השינוי `{sha}` לא נמצא בהיסטוריית Dream.\n\nלרשימת הגרסאות האחרונות: `/dream-restore`. להצגת השינוי האחרון: `/dream-log`.",
-    "ru": "Не удалось найти изменение Dream `{sha}`.\n\nИспользуйте `/dream-restore`, чтобы открыть список недавних версий, или `/dream-log`, чтобы просмотреть последнюю."
+    "ru": "Не удалось найти изменение Dream `{sha}`.\n\nИспользуйте `/dream-restore`, чтобы открыть список недавних версий, или `/dream-log`, чтобы просмотреть последнюю.",
+    "sv": "Hittade inte Dream-ändringen `{sha}`.\n\nAnvänd `/dream-restore` för att visa de senaste versionerna, eller `/dream-log` för att granska den senaste."
   },
   "dream.log.selected": {
     "en": "## Dream Update\n\nHere is the selected Dream memory change.",
@@ -221,7 +236,8 @@
     "vi": "## Cập nhật Dream\n\nĐây là thay đổi đã chọn trong bộ nhớ Dream.",
     "id": "## Pembaruan Dream\n\nBerikut perubahan memori Dream yang dipilih.",
     "he": "## עדכון Dream\n\nזה השינוי שנבחר מתוך היסטוריית הזיכרון.",
-    "ru": "## Обновление Dream\n\nВот выбранное изменение памяти Dream."
+    "ru": "## Обновление Dream\n\nВот выбранное изменение памяти Dream.",
+    "sv": "## Dream-uppdatering\n\nHär är den valda minnesändringen från Dream."
   },
   "dream.log.latest": {
     "en": "## Dream Update\n\nHere is the latest Dream memory change.",
@@ -235,7 +251,8 @@
     "vi": "## Cập nhật Dream\n\nĐây là thay đổi mới nhất trong bộ nhớ Dream.",
     "id": "## Pembaruan Dream\n\nBerikut perubahan terbaru pada memori Dream.",
     "he": "## עדכון Dream\n\nזה השינוי האחרון ש־Dream ביצע בזיכרון.",
-    "ru": "## Обновление Dream\n\nВот последнее изменение памяти Dream."
+    "ru": "## Обновление Dream\n\nВот последнее изменение памяти Dream.",
+    "sv": "## Dream-uppdatering\n\nHär är den senaste minnesändringen från Dream."
   },
   "dream.log.details": {
     "en": "- Commit: `{sha}`\n- Time: {timestamp}",
@@ -249,7 +266,8 @@
     "vi": "- Commit: `{sha}`\n- Thời gian: {timestamp}",
     "id": "- Komit: `{sha}`\n- Waktu: {timestamp}",
     "he": "- קומיט: `{sha}`\n- מועד: {timestamp}",
-    "ru": "- Коммит: `{sha}`\n- Время: {timestamp}"
+    "ru": "- Коммит: `{sha}`\n- Время: {timestamp}",
+    "sv": "- Commit: `{sha}`\n- Tid: {timestamp}"
   },
   "dream.log.files": {
     "en": "- Changed files: {files}",
@@ -263,7 +281,8 @@
     "vi": "- Tệp đã thay đổi: {files}",
     "id": "- Berkas yang diubah: {files}",
     "he": "- קבצים שהשתנו: {files}",
-    "ru": "- Изменённые файлы: {files}"
+    "ru": "- Изменённые файлы: {files}",
+    "sv": "- Ändrade filer: {files}"
   },
   "dream.log.no_files": {
     "en": "- Changed files: No tracked memory files changed.",
@@ -277,7 +296,8 @@
     "vi": "- Tệp đã thay đổi: không có thay đổi trong các tệp bộ nhớ được theo dõi.",
     "id": "- Berkas yang diubah: tidak ada perubahan pada berkas memori yang dilacak.",
     "he": "- קבצים שהשתנו: לא השתנו קובצי זיכרון במעקב.",
-    "ru": "- Изменённые файлы: ни один отслеживаемый файл памяти не изменён."
+    "ru": "- Изменённые файлы: ни один отслеживаемый файл памяти не изменён.",
+    "sv": "- Ändrade filer: Inga spårade minnesfiler ändrades."
   },
   "dream.log.undo": {
     "en": "Use `/dream-restore {sha}` to undo this change.",
@@ -291,7 +311,8 @@
     "vi": "Dùng `/dream-restore {sha}` để hoàn tác thay đổi này.",
     "id": "Gunakan `/dream-restore {sha}` untuk membatalkan perubahan ini.",
     "he": "לביטול השינוי: `/dream-restore {sha}`.",
-    "ru": "Используйте `/dream-restore {sha}`, чтобы отменить это изменение."
+    "ru": "Используйте `/dream-restore {sha}`, чтобы отменить это изменение.",
+    "sv": "Använd `/dream-restore {sha}` för att ångra den här ändringen."
   },
   "dream.log.no_diff": {
     "en": "Dream recorded this version, but there is no file diff to display.",
@@ -305,7 +326,8 @@
     "vi": "Dream đã ghi lại phiên bản này, nhưng không có khác biệt giữa các tệp để hiển thị.",
     "id": "Dream mencatat versi ini, tetapi tidak ada perbedaan berkas untuk ditampilkan.",
     "he": "Dream שמר את הגרסה הזו, אבל אין הבדלים בין הקבצים להצגה.",
-    "ru": "Dream зафиксировал эту версию, но различий между файлами для отображения нет."
+    "ru": "Dream зафиксировал эту версию, но различий между файлами для отображения нет.",
+    "sv": "Dream sparade den här versionen, men det finns ingen filskillnad att visa."
   },
   "dream.restore.list": {
     "en": "## Dream Restore\n\nChoose a Dream memory version to restore. Latest first:",
@@ -319,7 +341,8 @@
     "vi": "## Khôi phục bộ nhớ Dream\n\nChọn phiên bản bộ nhớ Dream để khôi phục. Phiên bản mới nhất đứng đầu:",
     "id": "## Pemulihan Dream\n\nPilih versi memori Dream untuk dipulihkan. Versi terbaru ditampilkan lebih dahulu:",
     "he": "## שחזור הזיכרון של Dream\n\nאפשר לבחור גרסה לשחזור. הגרסה החדשה ביותר מופיעה ראשונה:",
-    "ru": "## Восстановление Dream\n\nВыберите версию памяти Dream для восстановления. Сначала отображаются более новые версии:"
+    "ru": "## Восстановление Dream\n\nВыберите версию памяти Dream для восстановления. Сначала отображаются более новые версии:",
+    "sv": "## Återställ Dream-minne\n\nVälj en minnesversion från Dream att återställa. Nyast först:"
   },
   "dream.restore.guide": {
     "en": "Preview a version with `/dream-log <sha>` before restoring it.\nRestore a version with `/dream-restore <sha>`.",
@@ -333,7 +356,8 @@
     "vi": "Xem trước phiên bản bằng `/dream-log <sha>` trước khi khôi phục.\nKhôi phục bằng `/dream-restore <sha>`.",
     "id": "Periksa versi dengan `/dream-log <sha>` sebelum memulihkannya.\nPulihkan dengan `/dream-restore <sha>`.",
     "he": "להצגת גרסה לפני השחזור: `/dream-log <sha>`.\nלשחזור גרסה: `/dream-restore <sha>`.",
-    "ru": "Перед восстановлением просмотрите версию командой `/dream-log <sha>`.\nВосстановите версию командой `/dream-restore <sha>`."
+    "ru": "Перед восстановлением просмотрите версию командой `/dream-log <sha>`.\nВосстановите версию командой `/dream-restore <sha>`.",
+    "sv": "Förhandsgranska en version med `/dream-log <sha>` innan du återställer den.\nÅterställ en version med `/dream-restore <sha>`."
   },
   "dream.restore.empty": {
     "en": "Dream memory has no saved versions to restore yet.",
@@ -347,7 +371,8 @@
     "vi": "Chưa có phiên bản bộ nhớ Dream nào được lưu để khôi phục.",
     "id": "Belum ada versi memori Dream tersimpan untuk dipulihkan.",
     "he": "עדיין אין גרסאות שמורות של זיכרון Dream שאפשר לשחזר.",
-    "ru": "В памяти Dream пока нет сохранённых версий для восстановления."
+    "ru": "В памяти Dream пока нет сохранённых версий для восстановления.",
+    "sv": "Dream-minnet har inga sparade versioner att återställa ännu."
   },
   "dream.restore.not_found": {
     "en": "Couldn't restore Dream change `{sha}`.\n\nOnly Dream memory versions can be restored. Use `/dream-restore` to list recent versions.",
@@ -361,7 +386,8 @@
     "vi": "Không thể khôi phục thay đổi Dream `{sha}`.\n\nChỉ có thể khôi phục các phiên bản bộ nhớ Dream. Dùng `/dream-restore` để liệt kê các phiên bản gần đây.",
     "id": "Perubahan Dream `{sha}` tidak dapat dipulihkan.\n\nHanya versi memori Dream yang dapat dipulihkan. Gunakan `/dream-restore` untuk melihat daftar versi terbaru.",
     "he": "לא ניתן היה לשחזר את השינוי `{sha}`.\n\nאפשר לשחזר רק גרסאות של זיכרון Dream. לרשימת הגרסאות האחרונות: `/dream-restore`.",
-    "ru": "Не удалось восстановить изменение Dream `{sha}`.\n\nВосстановить можно только версии памяти Dream. Используйте `/dream-restore`, чтобы открыть список недавних версий."
+    "ru": "Не удалось восстановить изменение Dream `{sha}`.\n\nВосстановить можно только версии памяти Dream. Используйте `/dream-restore`, чтобы открыть список недавних версий.",
+    "sv": "Kunde inte återställa Dream-ändringen `{sha}`.\n\nEndast minnesversioner från Dream kan återställas. Använd `/dream-restore` för att visa de senaste versionerna."
   },
   "dream.restore.dirty_file": {
     "en": "Couldn't restore Dream change `{sha}`: `{path}` has uncommitted changes.",
@@ -375,7 +401,8 @@
     "vi": "Không thể khôi phục thay đổi Dream `{sha}`: `{path}` có thay đổi chưa được commit.",
     "id": "Perubahan Dream `{sha}` tidak dapat dipulihkan: `{path}` memiliki perubahan yang belum dikomit.",
     "he": "לא ניתן היה לשחזר את השינוי `{sha}` כי בקובץ `{path}` יש שינויים שטרם נשמרו בקומיט.",
-    "ru": "Не удалось восстановить изменение Dream `{sha}`: в `{path}` есть незакоммиченные изменения."
+    "ru": "Не удалось восстановить изменение Dream `{sha}`: в `{path}` есть незакоммиченные изменения.",
+    "sv": "Kunde inte återställa Dream-ändringen `{sha}`: `{path}` har ändringar som inte har sparats i en commit."
   },
   "dream.restore.staged": {
     "en": "Couldn't restore Dream change `{sha}`: the memory repository has staged changes.",
@@ -389,7 +416,8 @@
     "vi": "Không thể khôi phục thay đổi Dream `{sha}`: kho bộ nhớ có thay đổi đã được đưa vào vùng staging.",
     "id": "Perubahan Dream `{sha}` tidak dapat dipulihkan: repositori memori memiliki perubahan yang sudah masuk staging.",
     "he": "לא ניתן היה לשחזר את השינוי `{sha}` כי במאגר הזיכרון יש שינויים שכבר סומנו לקומיט.",
-    "ru": "Не удалось восстановить изменение Dream `{sha}`: в репозитории памяти есть изменения, подготовленные к коммиту."
+    "ru": "Не удалось восстановить изменение Dream `{sha}`: в репозитории памяти есть изменения, подготовленные к коммиту.",
+    "sv": "Kunde inte återställa Dream-ändringen `{sha}`: minnesarkivet har ändringar förberedda för commit."
   },
   "dream.restore.retry": {
     "en": "Commit or undo your changes before trying again.",
@@ -403,7 +431,8 @@
     "vi": "Hãy commit hoặc hoàn tác các thay đổi trước khi thử lại.",
     "id": "Komit atau batalkan perubahan sebelum mencoba lagi.",
     "he": "לפני ניסיון נוסף יש לשמור את השינויים בקומיט או לבטל אותם.",
-    "ru": "Закоммитьте или отмените изменения перед повторной попыткой."
+    "ru": "Закоммитьте или отмените изменения перед повторной попыткой.",
+    "sv": "Gör en commit eller ångra dina ändringar innan du försöker igen."
   },
   "dream.restore.done": {
     "en": "Restored Dream memory to the state before `{sha}`.\n\n- New safety commit: `{new_sha}`",
@@ -417,7 +446,8 @@
     "vi": "Đã khôi phục bộ nhớ Dream về trạng thái trước `{sha}`.\n\n- Commit an toàn mới: `{new_sha}`",
     "id": "Memori Dream dipulihkan ke keadaan sebelum `{sha}`.\n\n- Komit pengaman baru: `{new_sha}`",
     "he": "זיכרון Dream שוחזר למצב שקדם ל־`{sha}`.\n\n- קומיט חדש לתיעוד השחזור: `{new_sha}`",
-    "ru": "Память Dream восстановлена до состояния, которое предшествовало `{sha}`.\n\n- Новый страховочный коммит: `{new_sha}`"
+    "ru": "Память Dream восстановлена до состояния, которое предшествовало `{sha}`.\n\n- Новый страховочный коммит: `{new_sha}`",
+    "sv": "Återställde Dream-minnet till tillståndet före `{sha}`.\n\n- Ny säkerhetscommit: `{new_sha}`"
   },
   "dream.restore.files": {
     "en": "- Restored files: {files}",
@@ -431,7 +461,8 @@
     "vi": "- Tệp đã khôi phục: {files}",
     "id": "- Berkas yang dipulihkan: {files}",
     "he": "- קבצים ששוחזרו: {files}",
-    "ru": "- Восстановленные файлы: {files}"
+    "ru": "- Восстановленные файлы: {files}",
+    "sv": "- Återställda filer: {files}"
   },
   "dream.restore.no_files": {
     "en": "- Restored files: No tracked memory files changed.",
@@ -445,7 +476,8 @@
     "vi": "- Tệp đã khôi phục: không có thay đổi trong các tệp bộ nhớ được theo dõi.",
     "id": "- Berkas yang dipulihkan: tidak ada perubahan pada berkas memori yang dilacak.",
     "he": "- קבצים ששוחזרו: לא השתנו קובצי זיכרון במעקב.",
-    "ru": "- Восстановленные файлы: ни один отслеживаемый файл памяти не изменён."
+    "ru": "- Восстановленные файлы: ни один отслеживаемый файл памяти не изменён.",
+    "sv": "- Återställda filer: Inga spårade minnesfiler ändrades."
   },
   "dream.restore.inspect": {
     "en": "Use `/dream-log {sha}` to inspect the restore diff.",
@@ -459,7 +491,8 @@
     "vi": "Dùng `/dream-log {sha}` để xem những thay đổi do lần khôi phục này tạo ra.",
     "id": "Gunakan `/dream-log {sha}` untuk memeriksa perbedaan akibat pemulihan.",
     "he": "להצגת ההבדלים שנוצרו בשחזור: `/dream-log {sha}`.",
-    "ru": "Используйте `/dream-log {sha}`, чтобы изучить изменения, внесённые при восстановлении."
+    "ru": "Используйте `/dream-log {sha}`, чтобы изучить изменения, внесённые при восстановлении.",
+    "sv": "Använd `/dream-log {sha}` för att granska återställningsändringarna."
   },
   "dream.restore.no_parent": {
     "en": "Couldn't restore Dream change `{sha}`.\n\nIt may be the first saved version with no earlier state to restore.",
@@ -473,6 +506,7 @@
     "vi": "Không thể khôi phục thay đổi Dream `{sha}`.\n\nĐây có thể là phiên bản đầu tiên được lưu, không có trạng thái trước đó để khôi phục.",
     "id": "Perubahan Dream `{sha}` tidak dapat dipulihkan.\n\nIni mungkin versi pertama yang tersimpan sehingga tidak ada keadaan sebelumnya untuk dipulihkan.",
     "he": "לא ניתן היה לשחזר את השינוי `{sha}`.\n\nייתכן שזו הגרסה הראשונה שנשמרה, ולכן אין מצב קודם שאפשר לשחזר.",
-    "ru": "Не удалось восстановить изменение Dream `{sha}`.\n\nВозможно, это первая сохранённая версия, у которой нет предыдущего состояния."
+    "ru": "Не удалось восстановить изменение Dream `{sha}`.\n\nВозможно, это первая сохранённая версия, у которой нет предыдущего состояния.",
+    "sv": "Kunde inte återställa Dream-ändringen `{sha}`.\n\nDet kan vara den första sparade versionen utan något tidigare tillstånd att återställa."
   }
 }

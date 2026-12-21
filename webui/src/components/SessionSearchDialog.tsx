@@ -40,7 +40,7 @@ interface ParsedSearchQuery {
 const ARCHIVED_STATUS_ALIASES = new Set([
   "archived", "done", "已归档", "归档", "已封存", "封存",
   "archivado", "archivé", "archive", "ארכיון", "arsip",
-  "アーカイブ", "보관됨", "arquivado", "архив", "lưu-trữ",
+  "アーカイブ", "보관됨", "arquivado", "архив", "lưu-trữ", "arkiverad", "arkiv",
 ]);
 
 const ACTIVE_STATUS_ALIASES = new Set([
@@ -53,16 +53,16 @@ const RUNNING_STATUS_ALIASES = new Set([
 
 const LIVE_STATUS_ALIASES = new Set([
   "live", "活跃", "活躍", "实时", "即時", "进行中", "進行中",
-  "activo", "actif", "פעיל", "aktif", "진행중", "активный", "đang-mở",
+  "activo", "actif", "פעיל", "aktif", "진행중", "активный", "đang-mở", "aktiv",
 ]);
 
 const ALL_STATUS_ALIASES = new Set([
-  "all", "全部", "todos", "tous", "הכל", "semua", "すべて", "전체", "все", "tất-cả",
+  "all", "全部", "todos", "tous", "הכל", "semua", "すべて", "전체", "все", "tất-cả", "alla",
 ]);
 
 const PROJECT_PREFIXES = [
   "in:", "project:", "项目:", "專案:", "proyecto:", "projet:",
-  "פרויקט:", "proyek:", "プロジェクト:", "프로젝트:", "projeto:", "проект:", "dự-án:",
+  "פרויקט:", "proyek:", "プロジェクト:", "프로젝트:", "projeto:", "проект:", "dự-án:", "projekt:",
 ];
 
 function parseSessionSearchQuery(raw: string): ParsedSearchQuery {

@@ -1,0 +1,425 @@
+{
+  "goal": {
+    "title": "GoalIsland – Mål",
+    "description": "Förhandsgranska målet och dess detaljer.",
+    "options": "Skicka med målets status, sammanfattning, målbeskrivning och en valfri återblick.",
+    "state": "Status",
+    "summary": "Förbered utgåvan",
+    "objective": "Granska ändringarna och verifiera utgåvan.\n\n- Kontrollera tester\n- Granska dokumentation\n- Bekräfta att allt är redo",
+    "recap": "Väntar på godkännande."
+  },
+  "rename": {
+    "title": "RenameDialog – Byt namn på grupper och projekt",
+    "description": "Testa namnbytesdialogen för grupper och projekt. Ämnen byter namn direkt i chattlistan.",
+    "options": "Anroparen anger dialogTitle, description och placeholder. title anger startvärdet; onConfirm tar emot den trimmade rubriken. Tomma rubriker kan inte sparas.",
+    "hint": "Sparande uppdaterar rubriken ovan."
+  },
+  "inlineTokens": {
+    "title": "Inline-tokens – Kommandon och sessionshandtag",
+    "description": "Redigera kommandon och handtag för att se markering och stabila sessionsfärger.",
+    "options": "SlashCommandText tar command; InlineTokenHighlight tar color och innehåll. SessionHandleLabel härleder sin färg från id.",
+    "command": "Kommandotext",
+    "run": "Kör <command/> för att kontrollera status.",
+    "handle": "Sessionshandtag",
+    "continue": "Fortsätt arbeta i <session/>.",
+    "highlight": "Delad markering",
+    "review": "Använd <skill/> för att granska ändringar.",
+    "skill": "Färdighet: {{name}}"
+  },
+  "sessionLinks": {
+    "selected": "Vald session: {{name}}.",
+    "hint": "Välj ett sessionsomnämnande för att se återkoppling."
+  },
+  "userText": {
+    "title": "UserMessageText – Omnämnanden i meddelanden",
+    "description": "Redigera ett meddelande med omnämnanden av färdigheter, appar, MCP och sessioner.",
+    "options": "text är det ursprungliga meddelandet. cliApps, mcpPresets och sessionMentions löser upp omnämnanden. Färdigheter använder $name; övriga omnämnanden använder @name.",
+    "message": "Meddelandetext"
+  },
+  "capabilityTokens": {
+    "title": "CapabilityMentionToken – Appomnämnanden",
+    "description": "Jämför omnämnanden av appar, MCP och sessioner i meddelandefältet och i meddelanden.",
+    "options": "segment anger cli, mcp eller session samt dess metadata. variant väljer composer eller message. Det här exemplet använder en lokal varumärkesbild.",
+    "position": "Plats för omnämnande"
+  },
+  "productIcons": {
+    "title": "Produktikoner – Ikonkatalog",
+    "description": "Bläddra bland produktikoner, ändra deras storlek och välj en markering.",
+    "options": "Ikoner tar emot LucideProps som size, strokeWidth och className. Färg ärver currentColor; knappar har tillgängliga åtgärdsnamn.",
+    "size": "Ikonstorlek",
+    "selected": "Vald: {{name}}"
+  },
+  "startup": {
+    "title": "StartupShell – Platshållare vid start",
+    "description": "Förhandsgranska den lugna platshållaren medan appen ansluter.",
+    "options": "embedded renderar en section; annars är elementet main. aria-busy och laddningsstatus förblir tillgängliga. Platshållarstilar kommer från appingången."
+  },
+  "fileActions": {
+    "title": "FileActions – Filmeny",
+    "description": "Högerklicka på en fil för att kopiera dess fullständiga sökväg, relativa sökväg eller referenstext.",
+    "options": "path är referenstexten. metadata anger den fullständiga sökvägen och en valfri relativ sökväg. Galleriet tillhandahåller metadata utan att läsa in en fil.",
+    "scope": "Filomfång",
+    "hint": "Högerklicka för kopieringsmenyn, eller fokusera filen och tryck Skift+F10."
+  },
+  "workbench": {
+    "title": "PaneWorkbench – Flera paneler",
+    "description": "Byt layout, aktivera eller lägg till paneler och justera deras placering och storlek.",
+    "options": "Anroparen styr panes, activePaneKey, layout och splitRatios. renderPane tillhandahåller innehåll; återanrop uppdaterar lokalt förhandsvisningstillstånd. Smala skärmar visar den aktiva panelen.",
+    "layout": "Panellayout",
+    "limit": "Upp till fyra paneler",
+    "notes": "Anteckningar för {{title}}",
+    "active": "Aktiv panel",
+    "activate": "Välj den här panelen för att aktivera den",
+    "hint": "Aktiv: {{title}}. Dra det nedre handtaget för att flytta en panel; dra i kanterna för att ändra storlek."
+  },
+  "hostConnection": {
+    "title": "HostConnectionStatus – Anslutningsstatus",
+    "description": "Jämför tillstånden ansluten, frånkopplad, ansluter och fel.",
+    "options": "state styr ikonen och texten. compact döljer synlig text men behåller tillgänglig status och verktygstips.",
+    "state": "Anslutningstillstånd",
+    "withText": "Status med text",
+    "compact": "Kompakt visning"
+  },
+  "compatibility": {
+    "title": "HostCompatibilityDialog – Versionskompatibilitet",
+    "description": "Granska versioner, förberedelseanteckningar och uppgraderingsguiden för varje kompatibilitetsresultat.",
+    "options": "En profil öppnar dialogrutan; compatibility anger resultatet och versionerna. onClose stänger den. Den här komponenten visar bara information.",
+    "state": "Versionskompatibilitet",
+    "open": "Visa kompatibilitetsdetaljer"
+  },
+  "composer": {
+    "title": "ThreadComposer – Meddelandeinmatning",
+    "description": "Testa att skicka meddelanden, bilagor, kommandon och citat i upptagna och inaktiverade tillstånd.",
+    "options": "Ett lyckat onSend rensar inmatningen. isStreaming styr stopp och kö; variant väljer tråd- eller välkomstsidestil. Skickade meddelanden stannar i den här förhandsvisningen.",
+    "statusCommand": "Sessionsstatus",
+    "statusDescription": "Visa aktuell sessionsstatus",
+    "compactCommand": "Komprimera kontext",
+    "compactDescription": "Komprimera den aktuella sessionens kontext",
+    "helpCommand": "Kommandohjälp",
+    "helpDescription": "Visa tillgängliga kommandon",
+    "state": "Inmatningstillstånd",
+    "addQuote": "Lägg till citat",
+    "input": "Exempelmeddelande",
+    "placeholder": "Skriv ett meddelande, eller / för kommandon",
+    "stopped": "Exempeluppgiften stoppades.",
+    "sent": "Skickat: {{content}}{{attachments}}",
+    "attachments": ", bilagor: {{amount}}",
+    "hint": "Testa att skicka ett meddelande, välja bilagor, byta modell och öppna kommandon."
+  },
+  "modelPreset": {
+    "title": "ModelPresetBadge – Modellförinställningar",
+    "description": "Testa modellmenyn, tangentbordsnavigering och installationstillståndet.",
+    "options": "modelPresets anger förinställningar; modelPreset och onPresetChange styr urvalet. needsSetup visar konfigurationsposten.",
+    "state": "Tillstånd för modellkontroll",
+    "manage": "Öppnade modellhantering.",
+    "settings": "Öppnade modellinställningar.",
+    "hint": "Aktuell förinställning: {{preset}}. Öppna menyn eller använd piltangenterna för att byta."
+  },
+  "usage": {
+    "title": "ComposerUsagePopover – Kontextanvändning",
+    "description": "Visa kontext, cache och genereringstid med varningstillstånd och en nedre panel.",
+    "options": "context anger kapacitet; rounds anger statistik per omgång. bottomSheet väljer mobilpanelen.",
+    "state": "Användningstillstånd",
+    "hint": "Öppna användningsdetaljer för kontext, cache och genereringstid per omgång."
+  },
+  "workspace": {
+    "title": "WorkspaceControls – Arbetskatalog",
+    "description": "Välj ett exempelprojekt och ändra åtkomstläget i den här förhandsvisningen.",
+    "options": "scope och onChange styr urvalet; onLoadProjects anger exempelkataloger. Gatewayen löser upp riktiga sökvägar och upprätthåller behörigheter.",
+    "state": "Tillstånd för arbetskatalog"
+  },
+  "navigator": {
+    "title": "PromptNavigator – Meddelandenavigering",
+    "description": "Sök bland tidigare frågor och inspektera hoppåteranropet.",
+    "options": "messages anger hela konversationen; komponenten extraherar användarfrågor. onJumpToPrompt tar emot målmeddelandets ID.",
+    "hint": "Öppna meddelandenavigering, sök och välj en fråga.",
+    "empty": "Ingen fråga vald ännu"
+  },
+  "header": {
+    "title": "ThreadHeader – Chatthuvud",
+    "description": "Testa kontrollerna för sidofält, tema, tillfällig chatt och meddelandenavigering.",
+    "options": "title, handle, theme och temporaryChatEnabled anger visningstillstånd. Återanrop skickar åtgärder till anroparen.",
+    "jump": "Hoppade till {{id}}",
+    "sidebar": "Växlade sidofält",
+    "hint": "Testa åtgärderna i chatthuvudet",
+    "temporary": "Tillfällig chatt",
+    "regular": "Vanlig chatt"
+  },
+  "messages": {
+    "title": "ThreadMessages – Meddelandelista",
+    "description": "Utforska en konversation med flera turer, meddelandemenyer, grenar och citat av markerad text.",
+    "options": "messages innehåller projicerade meddelanden. onForkFromMessage tar emot index för en användarfråga; onQuoteSelection tar emot markerad svarstext.",
+    "quoted": "Citerat: {{text}}",
+    "forked": "Skapade en gren från fråga {{index}}",
+    "hint": "Öppna en meddelandemeny, eller markera svarstext och välj Citera."
+  },
+  "viewport": {
+    "title": "ThreadViewport – Chattrullning",
+    "description": "Rulla i en lång konversation med frågemarkeringar, navigering och återgång längst ner.",
+    "options": "Förhandsvisningen har en fast höjd. messages driver historiken; ref.jumpToUserPrompt hittar en fråga. emptyState anger innehåll för tom chatt.",
+    "state": "Chattvy",
+    "empty": "Skriv ett meddelande för att starta en chatt",
+    "hint": "Rulla för att utforska frågemarkeringar, eller använd navigeringen och hoppa längst ner."
+  },
+  "history": {
+    "title": "ThreadHistoryStatus – Historikstatus",
+    "description": "Visa inläsning, början på historiken och fel med nytt försök.",
+    "options": "loading indikerar en begäran, exhausted innebär att det inte finns några tidigare meddelanden, error anger feldetaljer och onRetry försöker läsa in igen.",
+    "state": "Historiktillstånd",
+    "error": "Exempelhistoriken är otillgänglig.",
+    "retries": "Försök igen: {{amount}}"
+  },
+  "recovery": {
+    "title": "RecoveryNotice – Uppgiftsåterställning",
+    "description": "Jämför tillstånden avbruten, återupptar, misslyckades och otillgänglig; testa Fortsätt och Stäng.",
+    "options": "state anger en ögonblicksbild för återställning. onContinue och onDismiss returnerar Promises. Dessa återanrop uppdaterar bara förhandsvisningen.",
+    "state": "Återställningstillstånd",
+    "continued": "Fortsatte exempeluppgiften.",
+    "dismissed": "Återställningsnotis stängd.",
+    "reset": "Återställ förhandsvisning",
+    "hint": "Välj ett återställningstillstånd och testa sedan att fortsätta eller stänga."
+  },
+  "sandbox": {
+    "gateway": "Exempelgateway",
+    "unknownGateway": "Ej angiven",
+    "title": "Kommandonotis",
+    "description": "Använd produktionsnotisen för att jämföra saknade komponenter, oskyddade installationer och startfel.",
+    "options": "Notisen tar inte fokus och kör inte om kommandon. Byt tillstånd, stäng den och fortsätt skriva.",
+    "missing": "Komponent hittades inte",
+    "permissions": "Installationen kräver åtgärd",
+    "startup": "Start otillgänglig",
+    "hint": "Endast komponentdemo. Inga kommandon körs och inga inställningar ändras.",
+    "settingsAction": "Begärde sandlådeinställningar (demo)."
+  },
+  "fallback": {
+    "title": "ModelFallbackNotice – Reservmodell",
+    "description": "Visa notiser om reservmodell och utgången auktorisering, inställningar och stängning.",
+    "options": "model identifierar reservmodellen; reauthProviderLabel namnger den utgångna auktoriseringen. Anroparen tillhandahåller onOpenSettings och onDismiss.",
+    "state": "Tillstånd för reservmodell",
+    "showAgain": "Visa igen",
+    "hint": "Testa länken till modellinställningar och stängningsknappen."
+  },
+  "compaction": {
+    "title": "ContextCompactionNotice – Kontextkomprimering",
+    "description": "Jämför påbörjad, lyckad, misslyckad och avbruten komprimering.",
+    "options": "compaction.phase väljer notis; announce styr meddelanden till skärmläsare.",
+    "phase": "Fas för kontextkomprimering"
+  },
+  "streamError": {
+    "title": "StreamErrorNotice – Meddelandefel",
+    "description": "Jämför fel för meddelandestorlek, katalogbehörighet, avvisad tur och modellbegäran.",
+    "options": "error.kind väljer felmeddelandet; onDismiss stänger notisen.",
+    "kind": "Typ av meddelandefel"
+  },
+  "cluster": {
+    "title": "AgentActivityCluster – Fullständig aktivitet",
+    "description": "Visa resonemangs- och verktygsposter i pågående, slutfört och misslyckat tillstånd.",
+    "options": "messages innehåller projiceringar av resonemang och spårning. isTurnStreaming styr aktiviteten; expanded kan styras av anroparen.",
+    "state": "Aktivitetstillstånd",
+    "error": "Filen kunde inte läsas."
+  },
+  "search": {
+    "title": "WebSearchRun – Sökaktivitet",
+    "description": "Visa sökförlopp och källor för webb- och X-sökningar.",
+    "options": "run anger fråga, mål, status och källor; turnActive styr pågående effekt. Delade komponenter läser in ikoner för källwebbplatser.",
+    "state": "Söktillstånd",
+    "source": "Sökkälla"
+  },
+  "responseSources": {
+    "title": "FallbackResponseSources – Svarskällor",
+    "description": "Visa de reservförinställningar, modeller och leverantörer som använts i tidigare svar.",
+    "options": "sources bevarar modellens ögonblicksbild vid svarstillfället. Endast källor med fallback satt till true visar ett märke.",
+    "hint": "Välj ett reservmärke för att se förinställning, modell och leverantör som användes för det svaret."
+  },
+  "filePreview": {
+    "title": "FilePreviewPanelView – Filinnehåll",
+    "description": "Jämför text, bilder, avkortning, inläsning och fel. Välj en bild för att zooma.",
+    "options": "state anger en ögonblicksbild för visning; path bestämmer filtyp och filnamn. Återanrop för bildöppning och fel uppdaterar förhandsvisningen.",
+    "state": "Tillstånd för filförhandsvisning"
+  },
+  "session": {
+    "title": "SessionInfoPopoverView – Sessionsautomatiseringar",
+    "description": "Visa, redigera, inaktivera och ta bort jobb med laddnings- och feltillstånd.",
+    "options": "Anroparen anger jobs, loading, loadFailed och now. onAction och onEdit returnerar uppdaterade jobb; vyn samordnar dialoger, fokus och återkoppling.",
+    "state": "Tillstånd för sessionsautomatisering",
+    "saveError": "Exempelsparningen misslyckades. Försök igen.",
+    "providerError": "Exempelleverantören är otillgänglig.",
+    "saved": "Automatiseringen sparades.",
+    "openedChat": "Öppnade exempelchatten.",
+    "openedCalendar": "Öppnade automatiseringskalendern.",
+    "actionError": "Exempelåtgärden misslyckades. Försök igen.",
+    "delete": "Borttagen: {{name}}",
+    "run": "Körning begärd: {{name}}",
+    "enable": "Aktiverad: {{name}}",
+    "disable": "Inaktiverad: {{name}}",
+    "hint": "Öppna sessionsdetaljer för att visa, växla, redigera och ta bort automatiseringar."
+  },
+  "subagent": {
+    "title": "SubagentThreadView – Underagentmeddelanden",
+    "description": "Visa underagentmeddelanden, resonemang, inläsning och fel; testa återanropet för nytt försök.",
+    "options": "Körtiden projicerar meddelanden. loading och error använder delad historikstatus; isStreaming och activeTurnId identifierar aktivitet. Vyn hämtar inte historik.",
+    "state": "Tillstånd för underagentchatt"
+  },
+  "pairRoute": {
+    "title": "PairRouteSettingsView – Parkopplingsväg",
+    "description": "Välj och spara nätverksvägar lokalt med tillstånden sparad, sparar, fel och misslyckad uppdatering.",
+    "options": "Anroparen hanterar route och original; routes anger SSH-vägar. Lyckad sparning och misslyckad kataloguppdatering visas separat. Galleriet och inställningarna delar den här vyn.",
+    "state": "Tillstånd för nätverksväg"
+  },
+  "quickPair": {
+    "title": "QuickPairSetupView – Snabbparkoppling",
+    "description": "Testa att kopiera inbjudan, ange kvitto, bekräfta åtkomst, befintliga värdar och nya försök.",
+    "options": "state anger parkopplings- och visningstillstånd; återanrop utför åtgärder. routeSettings kombinerar väginställningar. Galleriet använder testdata och lokala återanrop; QuickPairSetup hanterar riktig parkoppling.",
+    "state": "Parkopplingssteg",
+    "open": "Öppna snabbparkoppling",
+    "connected": "Vald anslutning: {{name}}.",
+    "ssh": "Valde SSH-anslutning.",
+    "hint": "Exempelinbjudningar och exempelkvitton är bara för visning. Bekräftelse uppdaterar lokal återkoppling."
+  },
+  "sshHost": {
+    "title": "SSHHostPickerView – SSH-adress",
+    "description": "Filtrera SSH-alias, välj med piltangenterna och jämför import-, laddnings- och feltillstånd.",
+    "options": "discovery anger värdar från aktuell konfiguration. Anroparen styr value, busy, error och återanrop. customConfig behåller upptäckt av alias från anpassad konfiguration; inputRef återställer fokus efter val.",
+    "state": "Tillstånd för SSH-adress",
+    "refreshed": "Exempeladresser uppdaterades.",
+    "entered": "Angivet: {{value}}",
+    "hint": "Skriv för att filtrera adresser; använd piltangenterna för att välja ett SSH-alias."
+  },
+  "connectionBadge": {
+    "title": "ConnectionBadge – Anslutningsindikator",
+    "description": "Jämför anslutningsfärger, animeringar och tillgänglig statustext.",
+    "options": "Anroparen anger status. Sidbehållaren äger anslutningsprenumerationen.",
+    "state": "Anslutningstillstånd",
+    "idle": "Viloläge",
+    "connecting": "Ansluter",
+    "open": "Ansluten",
+    "reconnecting": "Återansluter",
+    "closed": "Frånkopplad",
+    "error": "Anslutningsfel"
+  },
+  "hostPicker": {
+    "title": "HostSwitcherView – Värdmeny",
+    "description": "Välj lokala värdar eller exempelvärdar; jämför väntande, offline- och hopfällda tillstånd.",
+    "options": "picker anger värddata och återanrop; status är aktuellt anslutningstillstånd. Produktionskomponenten HostSwitcher prenumererar på klienten.",
+    "state": "Tillstånd för värdmeny",
+    "offline": "Exempelvärden är frånkopplad.",
+    "manage": "Öppnade anslutningshantering.",
+    "cancelled": "Bytet av exempelvärd avbröts.",
+    "selected": "Förhandsvisningsvärd: {{name}}"
+  },
+  "language": {
+    "title": "LanguageSwitcher – Gränssnittsspråk",
+    "description": "Byt språk i galleriet och i produktionskomponenterna.",
+    "options": "Använder appens i18n och webbläsarens språkinställning, utan gateway. Språkväljaren högst upp är samma komponent."
+  },
+  "channelMarks": {
+    "title": "Kanalmärken – Kanalidentitet",
+    "description": "Visa reservtext för avatarer, arbetsyteikoner och WebSocket-märket.",
+    "options": "LinearAvatar tar name, url och workspace. Utan en giltig bild visas reservtext eller en ikon.",
+    "name": "Avatarnamn",
+    "member": "Medlemsavatar",
+    "workspace": "Arbetsyteikon"
+  },
+  "secret": {
+    "title": "LinearSecretField – Redigering av hemlighet",
+    "description": "Redigera, visa, spara och ersätt en hemlighet; kontrollera att utkastet behålls efter en misslyckad sparning.",
+    "options": "configured indikerar sparat tillstånd; onSave sparar hemligheten permanent. Galleriåteranrop uppdaterar bara lokalt tillstånd.",
+    "state": "Hemlighetstillstånd",
+    "error": "Exempelsparningen misslyckades.",
+    "hint": "Ange exempeltext och spara, eller välj feltillståndet för att kontrollera att utkastet behålls."
+  },
+  "channelHelp": {
+    "title": "LinearHelpContent – Kanalhjälp",
+    "description": "Visa kanalhjälp i den riktiga rullgardinsmenyn.",
+    "options": "Innehållet använder befintliga kanalöversättningar; anroparen tillhandahåller menybehållaren.",
+    "open": "Öppna kanalhjälp"
+  },
+  "channel": {
+    "title": "{{channel}} – Kanalinställning",
+    "description": "Utforska det riktiga formuläret för kanalinställning och dess tillstånd.",
+    "options": "Använder kanalregistreringar, ögonblicksbilder av installationskontrakt från Python och produktionskomponenten ChannelSetupSurfaceView. Inmatningar, synlighet för autentiseringsuppgifter, förinställningar, kontroller och reglage påverkar bara den här förhandsvisningen.",
+    "state": "Tillstånd för kanalinställning",
+    "credentialsError": "Exempeluppgifterna avvisades. Uppdatera värdena i förhandsvisningen och försök igen.",
+    "validation": "Förhandsvisningskonfiguration"
+  },
+  "channelConnect": {
+    "state": "Anslutningstillstånd för {{channel}}",
+    "error": "Auktorisering är tillfälligt otillgänglig. Försök igen."
+  },
+  "qqConnect": {
+    "title": "QQConnectFlowView – QR-anslutning för QQ",
+    "description": "Utforska QR-inloggning för QQ, nya försök och varningen vid byte av App Secret.",
+    "options": "Vyn tar emot anslutningstillstånd och återanrop. Förhandsvisningsåtgärder stannar lokalt; körtidsingången skapar sessioner och pollar QQ-portalen."
+  },
+  "feishuConnect": {
+    "title": "FeishuConnectFlowView – QR-auktorisering för Feishu",
+    "description": "Testa det riktiga QR-flödet för Feishu med väntan, lyckat resultat, utgången tid, avbrott och fel.",
+    "options": "connect, busy och error anger visningstillstånd; QR-koder genereras lokalt. Funktionen äger start, avbrott och pollning; förhandsvisningsåteranrop ändrar bara det här exemplet."
+  },
+  "feishuAssistants": {
+    "title": "FeishuAssistantsPanelView – Feishu-assistenter",
+    "description": "Utforska assistentkort, körtids- och auktoriseringstillstånd, reglage, avancerade inställningar och att lägga till en assistent.",
+    "options": "feature och instances anger ögonblicksbilder av assistenter. Vyn äger utkast och sparningsåterkoppling; onToggleInstance, onSaveInstance och renderConnectFlow kopplar körtidsåtgärder.",
+    "state": "Körtidstillstånd för assistent",
+    "error": "Assistenten stoppades. Kontrollera dess autentiseringsuppgifter innan du startar om.",
+    "on": "{{name}}: på",
+    "off": "{{name}}: av",
+    "saved": "{{name}}: sparade förhandsvisningsfält: {{amount}}"
+  },
+  "whatsappConnect": {
+    "title": "WhatsAppConnectFlowView – Enhetslänkning för WhatsApp",
+    "description": "Jämför automatisk länkning, lyckad anslutning, utgången tid och fel i den minimala QR-layouten; testa att länka ett annat konto.",
+    "options": "Vyn bevarar visningsreglerna för automatisk start och minimal layout. Anroparen styr tillstånd och nya försök. Den riktiga anslutningsingången äger automatisk start, tvingade nya försök och pollning."
+  },
+  "linearPanel": {
+    "title": "LinearPanelView – Konfigurera Linear",
+    "description": "Utforska appdetaljer, hemligheter, avancerade inställningar, arbetsytor, medlemsåtkomst och webbläsarauktorisering.",
+    "options": "state och workspaces anger ögonblicksbilder; återanrop kopplar åtgärder för arbetsyta, sparning och MCP. Tre platser kombinerar produktionsvyer för medlemmar, auktorisering och återställning.",
+    "state": "Installationstillstånd för Linear",
+    "runtimeError": "Det gick inte att starta webhooken för Linear.",
+    "saveError": "Det gick inte att spara inställningarna. Ditt utkast har behållits.",
+    "inspectionError": "Det gick inte att inspektera anslutna arbetsytor.",
+    "refreshed": "Exempelarbetsytorna uppdaterades.",
+    "removed": "Tog bort exempelarbetsyta: {{name}}",
+    "mcp": "Valde MCP-inställning för Linear."
+  },
+  "linearMembers": {
+    "title": "LinearMemberAccessView – Medlemsåtkomst",
+    "description": "Sök medlemmar, ändra åtkomst och jämför tillstånden laddar, tom, sparar och obekräftad.",
+    "options": "snapshot innehåller bekräftat medlemstillstånd. onLoad och onSetAllowed tillhör kanalingången; gatewayen validerar ändå behörigheter.",
+    "state": "Medlemstillstånd",
+    "loadError": "Medlemskatalogen är otillgänglig.",
+    "saveError": "Åtkomsten bekräftades inte."
+  },
+  "linearConnect": {
+    "title": "LinearConnectFlowView – Auktorisering för Linear",
+    "description": "Testa webbläsarauktorisering och väntenotiser i stegen start, avbryt, lyckades och misslyckades.",
+    "options": "Återanvänder ChannelQrConnectFlowView. Linear tillhandahåller visning, etiketter och fokushantering för webbläsarauktorisering; körtidsingången äger sessionsskapande och pollning.",
+    "state": "Auktoriseringssteg",
+    "error": "Auktoriseringen kunde inte slutföras.",
+    "hint": "Auktoriseringslänken och arbetsytan är exempel. Starta och Avbryt ändrar bara förhandsvisningssteget."
+  },
+  "linearReset": {
+    "title": "LinearResetConnectionView – Återställ anslutning",
+    "description": "Granska vad som rensas eller behålls, upptaget tillstånd och nya försök efter en partiell återställning.",
+    "options": "onReset utför hela transaktionen för återkallande och rensning. Vyn hanterar bekräftelse, fel, stängningsbegränsningar och fokusåterställning.",
+    "state": "Återställningsresultat",
+    "error": "Kanalen kunde inte stoppas. Appinställningarna behölls.",
+    "completed": "Förhandsvisningens arbetsyta och appinställningar rensades."
+  },
+  "weixinPanel": {
+    "title": "WeixinPanelView – Inställningar för Weixin",
+    "description": "Utforska inställningar för Weixin, avancerade alternativ, sparningsåterkoppling och återställning efter utgången inloggning.",
+    "options": "Fälten kommer från kanalens installationskontrakt. Vyn äger utfällning och synlighet för hemligheter; körtidsingången äger autosparning, sammanslagning av utkast och inloggningsåterställning.",
+    "state": "Paneltillstånd för Weixin"
+  },
+  "weixinConnect": {
+    "title": "WeixinConnectFlowView – QR och verifiering för Weixin",
+    "description": "Jämför QR-skanning, verifieringskoder, lyckad anslutning, utgången tid, avbrott och anslutningsfel.",
+    "options": "Vyn tar emot ögonblicksbilder av anslutningen samt återanrop och behåller verifieringsutkastet. QR-koder genereras i webbläsaren. Den riktiga ingången äger auktorisering, pauser i pollning, uppdatering och avbrott.",
+    "state": "Anslutningstillstånd för Weixin",
+    "error": "Anslutningen avbröts. Försök igen.",
+    "refreshed": "En ny QR-kod för förhandsvisning visas.",
+    "hint": "Ange 123456 för att slutföra förhandsvisningen av verifieringen. Annan inmatning behåller ditt utkast och visar ett fel."
+  }
+}

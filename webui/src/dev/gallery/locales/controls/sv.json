@@ -1,0 +1,527 @@
+{
+  "common": {
+    "unavailable": "Otillgänglig",
+    "selected": "Vald: {{value}}",
+    "savingPreview": "Sparar förhandsvisningsvärden…",
+    "savedPreview": "Förhandsvisningsvärden sparade",
+    "providerAction": "Åtgärd för leverantörskonfiguration vald",
+    "reset": "Återställ förhandsvisning"
+  },
+  "button": {
+    "title": "Knappar",
+    "description": "En knapp med flera utseenden och storlekar. Samma komponent ändras med sina alternativ.",
+    "options": "variant ändrar utseende; size ändrar mått; disabled blockerar interaktion; onClick tillhör anroparen.",
+    "variants": "Varianter: olika stilar av samma knapp",
+    "sizes": "Storlekar",
+    "add": "Lägg till exempel",
+    "clicks": "Knappklick: {{count}}"
+  },
+  "input": {
+    "title": "Textfält",
+    "description": "Textinmatning och den delade sökfältsvarianten.",
+    "options": "Använd Input för vanliga fält och SearchInput för sökning. Ange en etikett och beskriv ogiltig inmatning.",
+    "name": "Exempelnamn",
+    "projectName": "Projektnamn",
+    "search": "Sök",
+    "searchName": "Exempelsökning",
+    "searchProjects": "Sök projekt",
+    "invalid": "Ogiltig",
+    "invalidName": "Ogiltigt namn",
+    "required": "Ange ett projektnamn.",
+    "disabledName": "Inaktiverat namn"
+  },
+  "textarea": {
+    "title": "Flerradiga textfält",
+    "description": "Flerradig text med den delade fokushanteringen.",
+    "options": "Tar emot inbyggda egenskaper för textarea: value, onChange, rows och disabled.",
+    "notes": "Exempelanteckningar",
+    "disabledNotes": "Inaktiverade anteckningar",
+    "readOnly": "Skrivskyddad förhandsvisning"
+  },
+  "toggle": {
+    "title": "Reglage",
+    "description": "Ett kontrollerat på/av-reglage som delas av inställningar, arbetsytor och kanaler.",
+    "options": "Anroparen äger checked och onChange. label anger det tillgängliga namnet.",
+    "enable": "Aktivera exempel",
+    "unavailableOn": "Otillgängligt aktiverat reglage",
+    "unavailableOff": "Otillgängligt inaktiverat reglage"
+  },
+  "select": {
+    "title": "Valkontroller",
+    "description": "Ett enkelval med tangentbordsnavigering och inaktiverade alternativ.",
+    "options": "Kombinera Select, SelectTrigger, SelectValue, SelectContent och SelectItem. Rotkomponenten äger value/onValueChange.",
+    "fast": "Snabb",
+    "model": "Exempelmodell",
+    "disabledModel": "Inaktiverad modell"
+  },
+  "codexSpeed": {
+    "title": "Codex-hastighet",
+    "description": "Välj Snabb eller Ultrasnabb. Välj den aktiva hastigheten igen för att stänga av den.",
+    "options": "Visa Ultrasnabb för modeller som stöds."
+  },
+  "segmented": {
+    "title": "Segmenterade val",
+    "description": "En kort, alltid synlig uppsättning val.",
+    "options": "value, options och onChange är kontrollerade. mode=\"tabs\" lägger till fliknavigering med piltangenter.",
+    "day": "Dag",
+    "week": "Vecka",
+    "month": "Månad",
+    "period": "Exempelperiod",
+    "selected": "Vald period: {{value}}"
+  },
+  "combobox": {
+    "title": "Sökbara val",
+    "description": "Sökbara alternativ med delad tangentbords- och pekarnavigering.",
+    "options": "useComboboxNavigation tillhandahåller egenskaper för inmatning, lista och alternativ; anroparen filtrerar värden och äger urvalet.",
+    "search": "Sök exempelalternativ",
+    "placeholder": "Skriv eller använd piltangenterna",
+    "choices": "Exempelalternativ",
+    "empty": "Inga matchande alternativ",
+    "selected": "Valt alternativ: {{value}}"
+  },
+  "chevron": {
+    "title": "Vinkelpil för kontroller",
+    "description": "Den delade vinkelpilen som används av valkontroller.",
+    "options": "className kan justera placeringen. Ikonen är dekorativ; den ägande kontrollen anger sitt tillgängliga namn."
+  },
+  "dialog": {
+    "title": "Dialogrutor",
+    "description": "En modal redigerare med mellanlagrade ändringar, nästlade val och fokusåtergång.",
+    "options": "Anroparen äger open/onOpenChange samt utkast och sparande. Ange alltid DialogTitle och en beskrivning när det är användbart.",
+    "open": "Öppna dialogruta",
+    "edit": "Redigera exempeletikett",
+    "help": "Ändringar gäller bara för den här förhandsvisningen.",
+    "label": "Exempeletikett",
+    "save": "Spara etikett",
+    "saved": "Sparad etikett: {{name}}"
+  },
+  "alert": {
+    "title": "Bekräftelsedialoger",
+    "description": "En tydlig bekräftelse med separata kontroller för avbryt och åtgärd.",
+    "options": "Kombinera rubrik, beskrivning och sidfot; utför åtgärden i hanteraren för AlertDialogAction.",
+    "remove": "Ta bort exempel",
+    "confirmTitle": "Ta bort det här exemplet?",
+    "help": "Det här ändrar bara förhandsvisningens tillstånd.",
+    "confirm": "Bekräfta borttagning",
+    "removed": "Exemplet togs bort.",
+    "available": "Exemplet är tillgängligt."
+  },
+  "toast": {
+    "title": "Snabbnotiser",
+    "description": "Korta notiser för fel, bekräftelser och åtgärder som går att ångra.",
+    "options": "Montera ToastProvider och anropa useToast för att visa en notis. En valfri åtgärd ger användaren mer tid att svara.",
+    "showError": "Visa fel",
+    "error": "Det gick inte att spara exemplet.",
+    "pending": "Exemplet kommer att tas bort.",
+    "restored": "Exemplet återställdes."
+  },
+  "sheet": {
+    "title": "Sidopaneler",
+    "description": "En modal panel fäst vid en kant av vyporten.",
+    "options": "SheetContent stöder side. Inkludera SheetTitle och SheetDescription.",
+    "open": "Öppna sidopanel",
+    "panelTitle": "Exempel på sidopanel",
+    "help": "Stödjande kontroller bredvid den aktuella sidan.",
+    "notes": "Panelanteckningar",
+    "placeholder": "Testa att redigera här"
+  },
+  "popover": {
+    "title": "Popovers",
+    "description": "En liten interaktiv yta förankrad vid sin utlösare.",
+    "options": "Kombinera utlösare och innehåll; open/onOpenChange kan kontrolleras. Innehållet följer portalen för den ägande dialogrutan.",
+    "open": "Öppna popover",
+    "note": "Snabbanteckning"
+  },
+  "menu": {
+    "title": "Rullgardinsmenyer",
+    "description": "Åtgärder, alternativknappar, undermenyer och inaktiverade poster.",
+    "options": "Använd onSelect för åtgärder och en alternativknappsgrupp för ett beständigt val.",
+    "view": "Visningsalternativ",
+    "layout": "Layout",
+    "comfortable": "Rymlig",
+    "compact": "Kompakt",
+    "rename": "Byt namn",
+    "more": "Fler åtgärder",
+    "duplicate": "Duplicera",
+    "none": "Ingen",
+    "status": "Täthet: {{density}}. Åtgärd: {{action}}."
+  },
+  "tooltip": {
+    "title": "Verktygstips och hjälptexter",
+    "description": "HoverHint kombinerar de delade primitiven för verktygstips; tooltip.tsx är deras publika importyta.",
+    "options": "Använd HoverHint för vanliga hjälptexter. Håll viktiga fel synliga. Hovring och tangentbordsfokus delar produktens tidsregler.",
+    "primitive": "Primitivt verktygstips",
+    "primitiveHelp": "Delad pekarfördröjning och omedelbart tangentbordsfokus.",
+    "hint": "Hovringshjälptext",
+    "hintHelp": "En sammansatt hjälptext med samma fokus- och pekarbeteende."
+  },
+  "truncated": {
+    "title": "Hjälptext för avkortad text",
+    "description": "Visar bara en hjälptext när den uppmätta texten är avkortad.",
+    "options": "Ange text och en begränsad bredd. Lägg till tabIndex när själva texten ska kunna få tangentbordsfokus."
+  },
+  "disclosure": {
+    "title": "Hopfällbart innehåll",
+    "description": "Utfällbart innehåll som bevarar underordnat tillstånd när det är hopfällt.",
+    "options": "Disclosure äger utfällningen; DisclosureContent tar emot en kontrollerad open-egenskap för anpassade utlösare.",
+    "show": "Visa avancerade alternativ",
+    "help": "Det här utkastet bevaras när sektionen stängs och öppnas igen.",
+    "draft": "Utkast i hopfällbar sektion"
+  },
+  "expandable": {
+    "title": "Utfällbar text",
+    "description": "En radbegränsad förhandsvisning av samma monterade text.",
+    "options": "Anroparen äger expanded. lines anger antal rader i hopfällt läge; tillhandahåll en tillgänglig växlingsknapp.",
+    "less": "Visa mindre",
+    "more": "Visa mer"
+  },
+  "imageViewport": {
+    "title": "Bildvyport",
+    "description": "Bildlokala kontroller för anpassning, zoom, panorering och nypzoom.",
+    "options": "Ange en avgränsad className och montera om vid byte av bildidentitet. Ange panWithArrows=false när ett galleri äger pilnavigering."
+  },
+  "loadingRing": {
+    "title": "Laddningsring",
+    "description": "En delad aktivitetsring med valfritt spår.",
+    "options": "className anger storlek och färg. track=false döljer spåret; strokeWidth och strokeDasharray justerar bågen. Respekterar inställningar för minskad rörelse."
+  },
+  "streaming": {
+    "title": "Animerade etiketter",
+    "description": "En delad textanimering för aktiva etiketter för resonemang och verktyg.",
+    "options": "active styr animeringen. children som sträng eller tal tillhandahåller glyföverlägget; inställningar för minskad rörelse respekteras.",
+    "animate": "Animera etikett",
+    "working": "Arbetar med nästa steg…"
+  },
+  "markdown": {
+    "title": "Markdown-svar",
+    "description": "Produktionsrenderaren för strömmande text, inklusive tabeller, kod och matematik.",
+    "options": "children är Markdown-text. streaming styr ofullständigt innehåll; onOpenFilePreview tillhör vyn.",
+    "state": "Markdown-tillstånd"
+  },
+  "code": {
+    "title": "Kodvisning",
+    "description": "Syntaxmarkering, radnummer, kopiering till urklipp, ANSI-utdata och vyportmedvetna rader.",
+    "options": "code och language anger innehållet; showLineNumbers, wrapLongLines och chrome styr presentationen. Vyportmarkering kräver radnummer och rader utan radbrytning.",
+    "format": "Kodformat"
+  },
+  "math": {
+    "title": "Matematiska formler",
+    "description": "Det delade anpassningshöljet kring renderad visningsmatematik i Markdown.",
+    "options": "Använd MarkdownText för TeX-källkod. DisplayMath tar emot redan renderade matematiknoder och skalar dem till tillgänglig bredd."
+  },
+  "message": {
+    "title": "Meddelanden",
+    "description": "Användar- och assistentmeddelanden, inklusive resonemangs- och leveranstillstånd.",
+    "options": "message är en UIMessage projicerad av chattkörtiden. Data- och nätverksåtgärder hålls utanför renderaren.",
+    "state": "Meddelandetillstånd"
+  },
+  "activity": {
+    "title": "Agentaktivitet",
+    "description": "Aktivitetsprimitiv sammansatta till en pågående, slutförd eller misslyckad sekvens.",
+    "options": "Skicka text, status och kontrollerad utfällning. Gatewayen äger verktygskörningen; dessa komponenter renderar dess projicerade tillstånd.",
+    "state": "Aktivitetstillstånd",
+    "working": "Arbetar",
+    "details": "Aktivitetsdetaljer",
+    "collapse": "Fäll ihop",
+    "readError": "Det gick inte att läsa filen",
+    "read": "Läs källkod"
+  },
+  "files": {
+    "title": "Filredigeringar",
+    "description": "Filreferenser, antal radändringar och utfällbara diffar.",
+    "options": "edits innehåller visningssammanfattningar; displayMode väljer summary/diff/collapsed_diff; onOpenFilePreview anges av vyn.",
+    "error": "Exempelredigeringen kunde inte tillämpas.",
+    "state": "Tillstånd för filredigering",
+    "operation": "Filåtgärd",
+    "display": "Diff-visning",
+    "selected": "Vald fil: {{path}}",
+    "hint": "Välj en filreferens för att testa dess återanrop."
+  },
+  "media": { "study": "Färgstudie {{count}}" },
+  "imageGallery": {
+    "title": "Bildminiatyrer",
+    "description": "Flerbildslayout, val av miniatyrer och överflöd.",
+    "options": "images anger URL:er och namn; size väljer stora eller kompakta miniatyrer, align styr justering. Bara fyra miniatyrer visas; den sammansatta ImageLightbox omfattar alla visningsbara bilder.",
+    "sixImages": "Sex bilder",
+    "compact": "Kompakta miniatyrer",
+    "hint": "Välj en miniatyr eller +2 för att visa alla sex bilder."
+  },
+  "imageLightbox": {
+    "title": "Bildvisare i helskärm",
+    "description": "Kontrollerad helskärmsvisning och bildnavigering.",
+    "options": "index är null när visaren är stängd. Anroparen äger index och öppningsåteranrop; ImageLightbox kombinerar ZoomableImage och återställer vyn vid bildbyte.",
+    "open": "Öppna helskärmsvisare",
+    "hint": "Använd föregående/nästa, ←/→ eller Home/End; stäng med × eller Escape."
+  },
+  "zoomableImage": {
+    "title": "Bildzoom",
+    "description": "Zoom för enskild bild, avgränsad panorering och gester.",
+    "options": "src och alt anger en bild. Placera den i en positionerad behållare med definierad höjd; montera om vid bildbyte. Fokusera vyporten för tangentbordskontrollerna +, − och 0.",
+    "hint": "Zooma med +/−, dubbelklick, Ctrl+skrollhjul eller nypzoom. Dra eller rulla för att panorera efter inzoomning; klicka på procentsatsen eller tryck 0 för att återställa."
+  },
+  "attachment": {
+    "title": "Bilagor",
+    "description": "Bildförhandsvisning, videouppspelning, filnedladdning och otillgängliga bilagor.",
+    "options": "attachment.kind väljer image, video eller file. Bilder öppnar ImageLightbox, videor använder inbyggda kontroller och filer använder nedladdningslänkar. Saknade URL:er renderar otillgängliga brickor; misslyckade bildinläsningar renderar också en otillgänglig bricka.",
+    "image": "Bild",
+    "video": "Spelbar video",
+    "file": "Ladda ner fil",
+    "unavailable": "Otillgängliga bilagor (ingen URL)"
+  },
+  "fileReference": {
+    "title": "Filreferenser",
+    "description": "En filreferens med en öppningsåtgärd som ägs av anroparen.",
+    "options": "path anger etiketten; onOpen anger åtgärden. Komponenten bestämmer inte behörigheter för arbetsytan.",
+    "select": "Välj filreferensen."
+  },
+  "settingsComposition": {
+    "title": "Sammansättning av inställningar",
+    "description": "De faktiska komponenterna för inställningsrader, grupper och funktioner kombinerade med delade kontroller.",
+    "options": "Den omgivande inställningskontrollen äger värden och lagring. Ett galleriåteranrop uppdaterar bara lokalt förhandsvisningstillstånd.",
+    "preferences": "Exempelinställningar",
+    "keepDrafts": "Behåll utkast",
+    "switchHint": "En delad inställningsrad med ett kontrollerat reglage.",
+    "projectLabel": "Projektetikett",
+    "projectName": "Projektetikett i inställningar",
+    "capability": "Exempelfunktion",
+    "notes": "Anteckningar",
+    "capabilityNotes": "Funktionsanteckningar",
+    "localOnly": "Endast lokal förhandsvisning"
+  },
+  "modelPickers": {
+    "title": "Modellväljare",
+    "description": "Välj en leverantör, sök efter eller ange ett modell-ID och justera resonemangsnivån.",
+    "options": "Anroparen anger värden och åtgärder för ProviderPicker. models i ModelIdPicker kan ange en fast katalog; savedValues i ReasoningEffortPicker anger befintliga alternativ.",
+    "chooseProvider": "Välj leverantör",
+    "configure": "Konfigurera {{provider}}"
+  },
+  "providerIcons": {
+    "title": "Leverantörsikoner",
+    "description": "Jämför normal, kompakt och utfyllande storlek samt väljarens okonfigurerade tillstånd.",
+    "options": "provider väljer en befintlig ikon; compact och fill styr storleken. showBrandLogos=false använder inbyggda ikoner.",
+    "size": "Ikonstorlek"
+  },
+  "timezone": {
+    "title": "Tidszonsväljare",
+    "description": "Sök efter tidszonsnamn, kinesiskt namn eller UTC-förskjutning och visa sedan samma tidpunkt i lokal tid.",
+    "options": "value är en IANA-tidszon; onChange uppdaterar anroparens värde. Komponenten tillhandahåller sökning och tangentbordsnavigering."
+  },
+  "textEditor": {
+    "title": "Textredigerare och hjälptexter",
+    "description": "Öppna redigeraren för att ändra, spara eller avbryta. Rensa innehållet och spara för att se felåterkoppling.",
+    "options": "SettingsTextEditor stängs när onSave lyckas och visar fel vid misslyckande; SettingsHint öppnas vid hovring, fokus eller klick.",
+    "state": "Redigeringstillstånd",
+    "hint": "Öppna redigeraren för att ändra, spara eller avbryta. Rensa innehållet för att se feltillståndet.",
+    "instructions": "Exempelinstruktioner",
+    "edit": "Redigera exempelinstruktioner",
+    "help": "Efter sparning visas det uppdaterade innehållet nedan.",
+    "required": "Ange innehåll."
+  },
+  "removePreset": {
+    "title": "Ta bort modellförinställningar",
+    "description": "Ta bort oanvända modellförinställningar och visa det inaktiverade tillståndet för förinställningen som används av standardmodellen.",
+    "options": "Det här är borttagningsknappen som används av ModelsSettings; anroparen anger disabled och borttagningsåtgärden. Leverantörshantering använder dialogrutan ProvidersSettings.",
+    "defaultModel": "Standardmodell",
+    "codeAssistant": "Kodassistent",
+    "remove": "Ta bort {{name}}",
+    "primaryHint": "Förinställningen som används av standardmodellen kan inte tas bort.",
+    "count": "Förinställningar i förhandsvisning: {{count}}"
+  },
+  "loading": {
+    "title": "Laddningslayouter",
+    "description": "Växla laddningslayouter för app-, kanal- och färdighetskataloger och visa den delade statusbehållaren.",
+    "options": "layout i CatalogSkeleton väljer layouten. SkeletonStatus använder label för skärmläsarstatus och markerar dekorativt innehåll med aria-hidden.",
+    "layout": "Kataloglayout",
+    "catalog": "Läser in förhandsvisningskatalog"
+  },
+  "sidebar": {
+    "title": "Inställningsnavigering",
+    "description": "Välj avsnitt, hantera en väntande omstart och gör webbläsaren smalare för att se mobilmenyn.",
+    "options": "activeSection och onSelectSection styr urvalet; åtgärder för tillbaka, utloggning och omstart är återanrop från anroparen.",
+    "back": "Tillbaka till chatten",
+    "logout": "Logga ut",
+    "restart": "Omstartsåtgärd i förhandsvisning hanterad",
+    "hint": "Välj ett inställningsavsnitt eller gör webbläsaren smalare för att se mobilnavigering.",
+    "toggleRestart": "Växla väntande omstart"
+  },
+  "providerSearch": {
+    "title": "Leverantörssökning",
+    "description": "Sök leverantörer grupperade efter OAuth, API-nyckel och lokal åtkomst och välj sedan en post eller en anpassad leverantör.",
+    "options": "providers är den befintliga katalogen. query är ett kontrollerat sökvärde; onSelect och onCustom skickar urvalet till överordnad komponent.",
+    "closed": "Sökning stängd",
+    "custom": "Anpassad leverantör vald",
+    "hint": "Sök efter leverantörer eller använd piltangenterna för att välja."
+  },
+  "requestParameters": {
+    "title": "Förfrågningsparametrar",
+    "description": "Redigera huvuden, frågeparametrar och förfrågningsinnehåll; ange ogiltig JSON för att se riktig valideringsåterkoppling.",
+    "options": "fields väljer synliga poster; form innehåller JSON-text. Huvuden och frågeparametrar tar bara emot strängvärden; förfrågningsinnehållet tar emot valfria värden i ett JSON-objekt."
+  },
+  "requestAPI": {
+    "title": "Kontroller för förfrågnings-API",
+    "description": "Välj leverantörs-API:er som stöds, standard-API, modellåsidosättningar och reservalternativ.",
+    "options": "ProviderAPIControl behåller minst ett API. ModelAPIControl tillåter null för automatiskt val och visar tillgängliga API:er baserat på leverantörens funktioner.",
+    "providerAPI": "Leverantörs-API",
+    "modelOverride": "Modellåsidosättning"
+  },
+  "usage": {
+    "title": "Tokenanvändning",
+    "description": "Växla mellan data, tomma poster och otillgängliga tillstånd. Hovra över staplar för daglig användning och öppna detaljer för modelltrender.",
+    "options": "usage är en statistikpost från anroparen; timeZone definierar datumgränser. Detaljdialogen och diagrammen visar bara tillhandahållna data.",
+    "state": "Användningstillstånd"
+  },
+  "overview": {
+    "title": "Inställningsöversikt",
+    "description": "Visa aktuell modell, funktionsstatus och användning; välj funktionsrader för att testa avsnittsnavigering.",
+    "options": "settings anger översiktsdata; onSelectSection tar emot det valda inställningsavsnittet.",
+    "selected": "Valt avsnitt: {{section}}"
+  },
+  "web": {
+    "title": "Inställningar för webbsökning",
+    "description": "Växla mellan leverantörer som inte kräver inloggningsuppgifter, kräver en API-nyckel eller en server-URL; justera sökalternativ och testa autosparning.",
+    "options": "settings innehåller aktuell konfiguration; form innehåller redigerade värden. Överordnad komponent tillhandahåller åtgärder för sparning, synlighet för inloggningsuppgifter och leverantörsbyte.",
+    "unsaved": "Utkastet i förhandsvisningen har inte sparats"
+  },
+  "image": {
+    "title": "Inställningar för bildgenerering",
+    "description": "Växla bildgenerering, välj ur en fast modellkatalog, bildförhållanden och bildstorlekar och fäll ut avancerade alternativ för att justera antalet.",
+    "options": "form är kontrollerad konfiguration; dirty markerar ändringar. Komponenten återanvänder leverantörens autentiseringsuppgifter; överordnad komponent implementerar sparning."
+  },
+  "voice": {
+    "title": "Inställningar för transkribering",
+    "description": "Växla transkribering; redigera modell, språk, varaktighet och gränser för uppladdningsstorlek; testa autosparning.",
+    "options": "settings anger leverantörsinformation; överordnad komponent hanterar form och sparningsåteranrop."
+  },
+  "safety": {
+    "title": "Åtkomstinställningar",
+    "description": "Växla åtkomst till lokala tjänster och standardbehörigheter; visa inställningsrader, hjälptexter och återkoppling för autosparning.",
+    "options": "form anger visningsvärden; onSave hanterar sparningsbegäranden. Kontroll av behörigheter under körning ligger kvar hos gatewayen."
+  },
+  "channelCatalog": {
+    "title": "Kanalkatalog och identitet",
+    "description": "Växla mellan tillstånden körs, startar, misslyckades och avinstallerad; testa reglaget, installationsposten och hjälpmenyn.",
+    "options": "feature anger installations- och körtidstillstånd. Överordnad komponent hanterar onAction och onSelect; identitet, fel och hjälp använder samma kanaldata.",
+    "exampleChannel": "Exempelkanal",
+    "state": "Kanaltillstånd",
+    "error": "Exempelanslutningen misslyckades.",
+    "stopped": "Stoppad",
+    "running": "Körs",
+    "starting": "Startar",
+    "failed": "Misslyckades",
+    "selected": "Kanalinställningar valda",
+    "hint": "Använd reglaget eller installationsknappen för att se tillståndsändringar."
+  },
+  "credentials": {
+    "title": "Autentiseringsuppgifter för kanal",
+    "description": "Ange autentiseringsuppgifter, visa eller dölj hemligheter, tillämpa anslutningsförinställningar, kontrollera obligatoriska fält och kopiera ett hjälpkommando.",
+    "options": "fields definierar grupper och kontroller; values och visibleSecrets är kontrollerade. requirements definierar kombinationer av autentiseringsuppgifter; återanrop för förinställning och sparning uppdaterar bara det här exemplet.",
+    "botToken": "Bot-token",
+    "tokenPlaceholder": "Exempeltoken",
+    "serverURL": "Server-URL",
+    "replyMode": "Svarsläge",
+    "mentions": "Omnämnanden",
+    "allMessages": "Alla meddelanden",
+    "allowFrom": "Tillåt från",
+    "local": "Lokal server",
+    "hosted": "Hostad server",
+    "required": "Ange en bot-token.",
+    "checkSave": "Kontrollera och spara",
+    "command": "Exempelkommando",
+    "applied": "Tillämpade {{name}}",
+    "incomplete": "Fyll i autentiseringsuppgifterna.",
+    "saved": "Autentiseringsuppgifterna i förhandsvisningen sparades.",
+    "hint": "Fyll i autentiseringsuppgifter, växla synlighet för hemligheter eller tillämpa en anslutningsförinställning."
+  },
+  "channelValidation": {
+    "title": "Anslutningskontroller",
+    "description": "Växla mellan kontroll pågår, lyckades och misslyckades; följ hur kontroller visas i sekvens med en identitetssammanfattning.",
+    "options": "validation anger kontrollposter; validating styr laddning. Komponenten visar enbart resultaten.",
+    "expired": "Exempeltoken har gått ut.",
+    "result": "Kontrollresultat"
+  },
+  "runAt": {
+    "title": "Väljare för schemalagd tid",
+    "description": "Ange datum och tid, eller öppna kalendern och välj med musen, piltangenterna och sidbläddringstangenterna.",
+    "options": "value använder lokal tid i formatet YYYY-MM-DDTHH:mm; onChange returnerar det redigerade värdet. Ogiltig inmatning visas på den befintliga formulärkontrollen."
+  },
+  "automationCalendar": {
+    "title": "Automatiseringskalender",
+    "description": "Byt månad, växla mellan scheman och historik och välj lyckade eller misslyckade poster för att öppna resultat. Smala behållare visar automatiskt en agenda.",
+    "options": "jobs och month bestämmer kalenderinnehållet. onInspect hanterar schemalagda jobb; anroparen tillhandahåller resultatvisning via renderRunDialog. Kalendern läser inte några tjänster.",
+    "providerError": "Exempelleverantören var otillgänglig.",
+    "state": "Schematillstånd",
+    "previousMonth": "Föregående månad",
+    "nextMonth": "Nästa månad",
+    "planned": "Schemalagd",
+    "recorded": "Körningshistorik",
+    "running": "Körs",
+    "failed": "Misslyckades",
+    "completed": "Slutförd",
+    "skipped": "Överhoppad",
+    "system": "Systemjobb",
+    "noEntries": "Inga schemaläggningar den här månaden",
+    "more": "{{count}} till",
+    "selected": "Valt jobb: {{name}}",
+    "hint": "Välj en körningspost för att visa dess resultat, eller välj ett schemalagt jobb."
+  },
+  "providers": {
+    "title": "Leverantörshantering",
+    "description": "Visa den faktiska dialogrutan för leverantörshantering och flödet för att lägga till en leverantör.",
+    "options": "Återanvänder ProvidersSettings från inställningarna. Anroparen styr katalogen, formulären och sparningsåteranropen; den här förhandsvisningen ändrar lokala exempeldata och stöder konfiguration, sökning, att lägga till och att avbryta.",
+    "invalidParameters": "Ange giltig JSON för förfrågningsparametrar; värden för huvuden och frågeparametrar måste vara strängar.",
+    "saved": "Sparade förhandsvisningskonfiguration för {{name}}",
+    "added": "Lade till {{name}}",
+    "signedIn": "Förhandsvisningsauktorisering satt till inloggad",
+    "signedOut": "Förhandsvisningsauktorisering satt till utloggad",
+    "builtInIcons": "Använd inbyggda ikoner",
+    "brandIcons": "Använd varumärkesikoner",
+    "configured": "Konfigurerade leverantörer: {{count}}",
+    "providerAdded": "Leverantör tillagd"
+  },
+  "runResult": {
+    "title": "Körningsresultat för automatisering",
+    "description": "Öppna körningsresultat för att jämföra Markdown-svar, inläsning, nytt försök, tomma svar och saknad historik.",
+    "options": "result anger laddningstillstånd och hämtat svar. Anroparen hanterar onRetry; den här vyn läser varken körtidstillstånd eller begär resultat.",
+    "state": "Körningsresultat",
+    "view": "Visa körningsresultat"
+  },
+  "chatBinding": {
+    "title": "Körningschatt för automatisering",
+    "description": "Välj körningschatt, redigera instruktioner, bekräfta, växla tillbaka eller avbryt; jämför upptagna jobb, inläsningsfel och konflikter.",
+    "options": "data och job anger tillgängliga chattar och bindningsversioner. Vyn hanterar bekräftelseutkastet; funktionsingången kopplar onSave, onSaved och onReload till dataåtgärder.",
+    "state": "Tillstånd för chattbindning",
+    "setChat": "Välj körningschatt",
+    "saved": "Nästa körning sker i {{title}}",
+    "hint": "Välj en målchatt och bekräfta eller redigera sedan uppgiftsinstruktionerna."
+  },
+  "about": {
+    "title": "Om- och versionsvyer",
+    "description": "Jämför tillstånd för versionskontroll, commit-länkar, uppdateringsposter och Om-sidan; knapparna uppdaterar vyn med exempelresultat.",
+    "options": "AboutSettingsView tar emot sammansatta versions- och supportlänkar. VersionCheckRowView visar kontroll och resultat samt begär kontroller via onCheck. Funktionsingången äger faktiska kontroller och data för diagnostiklänkar.",
+    "error": "Det gick inte att hämta versionsinformation. Försök igen.",
+    "state": "Versionstillstånd",
+    "selectedLink": "GitHub-länk vald",
+    "updateRequested": "Uppdateringsgranskning vald; den här förhandsvisningen installerar eller startar inte om någonting."
+  },
+  "appearance": {
+    "title": "Utseendeinställningar",
+    "description": "Växla inställningar för utseende, aktivitetsvisning, fildiffar och aviseringar; exempelvärden visas nedan.",
+    "options": "Anroparen hanterar tema och inställningar. onChangeBrowserNotifications delegerar behörighetsbegäranden till funktionsingången; återanrop i förhandsvisningen ändrar bara exempelreglage."
+  },
+  "starInvitation": {
+    "title": "Stödinbjudan",
+    "description": "Öppna den faktiska inbjudningsdialogen, jämför sparande- och feltillstånd och testa att skjuta upp, öppna GitHub-länken eller stänga permanent.",
+    "options": "open, saving och error är visningstillstånd. Den befintliga StarPrompt-ingången äger mottagande av inbjudningar och lagring av inställningar; vyn anropar bara angivna åtgärder.",
+    "state": "Inbjudningstillstånd",
+    "view": "Visa inbjudan",
+    "dismissed": "Påminn inte igen valdes i förhandsvisningen",
+    "starred": "GitHub-länk valdes i förhandsvisningen"
+  },
+  "sidebarPanel": {
+    "title": "Sidofältspanel",
+    "toggle": "Växla sidofält",
+    "content": "Detaljer stannar kvar i den aktuella panelen.",
+    "description": "En icke-modal sidopanel med en delad öppningsövergång.",
+    "options": "width, header, isClosing, floating, contentClassName"
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "setup": {
+    "docsLabel": "Öppna guide för Discord",
+    "officialLabel": "Öppna portalen för Discord",
+    "fields": {
+      "token": {
+        "label": "Bot-token",
+        "placeholder": "Bot-token för Discord"
+      },
+      "allowChannels": {
+        "label": "Tillåtna kanaler",
+        "placeholder": "Kanal-ID:n, kommaseparerade"
+      },
+      "groupPolicy": {
+        "label": "Gruppregler",
+        "choices": {
+          "mention": "Endast omnämnanden",
+          "open": "Alla meddelanden",
+          "allowlist": "Tillåtelselista"
+        }
+      },
+      "allowFrom": {
+        "label": "Tillåtna användare",
+        "placeholder": "Användar-ID:n, kommaseparerade"
+      },
+      "useProxy": {
+        "label": "Använd proxy"
+      },
+      "intents": {
+        "label": "Gateway-intents"
+      },
+      "readReceiptEmoji": {
+        "label": "Emoji för läst"
+      },
+      "workingEmoji": {
+        "label": "Emoji för arbete"
+      },
+      "workingEmojiDelay": {
+        "label": "Emojifördröjning (sekunder)"
+      },
+      "streaming": {
+        "label": "Strömning",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "replyToMessage": {
+        "label": "Svara på meddelande",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      }
+    }
+  }
+}

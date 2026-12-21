@@ -1,0 +1,113 @@
+{
+  "setup": {
+    "docsLabel": "Öppna guide för Telegram",
+    "officialLabel": "Öppna BotFather",
+    "fields": {
+      "token": {
+        "label": "Bot-token",
+        "placeholder": "123456:ABC..."
+      },
+      "useProxy": {
+        "label": "Använd proxy"
+      },
+      "allowFrom": {
+        "label": "Tillåtna användare",
+        "placeholder": "* eller användar-ID:n i Telegram"
+      },
+      "language": {
+        "label": "Kommandospråk",
+        "placeholder": "Följ Telegram"
+      },
+      "groupPolicy": {
+        "label": "Gruppregler",
+        "choices": {
+          "mention": "Endast omnämnanden",
+          "open": "Alla meddelanden",
+          "allowlist": "Tillåtelselista"
+        }
+      },
+      "mode": {
+        "label": "Anslutningsläge",
+        "choices": {
+          "polling": "Long polling",
+          "webhook": "Webhook"
+        }
+      },
+      "replyToMessage": {
+        "label": "Svara på meddelande",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "reactEmoji": {
+        "label": "Emoji för läst"
+      },
+      "connectionPoolSize": {
+        "label": "Storlek på anslutningspool"
+      },
+      "poolTimeout": {
+        "label": "Tidsgräns för anslutningspool"
+      },
+      "streaming": {
+        "label": "Strömning",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "inlineKeyboards": {
+        "label": "Meddelandeknappar",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "richMessages": {
+        "label": "Formaterade meddelanden",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "coalesceToolHints": {
+        "label": "Slå samman efterföljande verktygsnotiser",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "autoTopicTitle": {
+        "label": "AI-titlar för privata ämnen",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "autoTopicTitleMaxChars": {
+        "label": "Maxlängd för ämnestitel (1–128 tecken)"
+      },
+      "streamEditInterval": {
+        "label": "Uppdateringsintervall (sekunder)"
+      },
+      "webhookUrl": {
+        "label": "Webhook-URL"
+      },
+      "webhookListenHost": {
+        "label": "Lyssningsvärd för webhook"
+      },
+      "webhookListenPort": {
+        "label": "Lyssningsport för webhook"
+      },
+      "webhookPath": {
+        "label": "Webhook-sökväg"
+      },
+      "webhookSecretToken": {
+        "label": "Hemlig webhook-token"
+      },
+      "webhookMaxConnections": {
+        "label": "Anslutningsgräns för webhook"
+      }
+    }
+  }
+}
