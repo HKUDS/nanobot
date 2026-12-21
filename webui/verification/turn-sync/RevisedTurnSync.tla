@@ -76,6 +76,32 @@ RevisedStartAnonymousRecovery ==
                    snapshotObserved, snapshotPending, learned, collateral, partialRecoveryPreserved>>
     /\ UNCHANGED extraVars
 
+RevisedStartUnnamedClock ==
+    /\ connected /\ latest = None /\ open = {} /\ clock = None
+    /\ (\E t \in Turns : server[t] = "running")
+    /\ ~anonymous /\ ~recoverySeen
+    /\ clock' = Unnamed
+    /\ generation' = generation + 1
+    /\ recoverySeen' = TRUE
+    /\ lastAction' = "receive-unnamed-running"
+    /\ UNCHANGED <<server, connected, disconnected, wire, open, closed, fenced,
+                   latest, anonymous, readPhase, requestTurn, requestGeneration,
+                   snapshotCompleted, snapshotActive, snapshotObserved,
+                   snapshotPending, learned, collateral, partialRecoveryPreserved>>
+    /\ UNCHANGED extraVars
+
+EndUnnamedClock ==
+    /\ connected /\ clock = Unnamed /\ latest = None /\ server[B] = "done"
+    /\ clock' = None
+    /\ anonymous' = FALSE
+    /\ lastAction' = "end-unnamed-running"
+    /\ UNCHANGED <<server, connected, disconnected, wire, open, closed, fenced,
+                   latest, generation, recoverySeen, readPhase, requestTurn,
+                   requestGeneration, snapshotCompleted, snapshotActive,
+                   snapshotObserved, snapshotPending, learned, collateral,
+                   partialRecoveryPreserved>>
+    /\ UNCHANGED extraVars
+
 BufferProbe ==
     /\ ~Mounted /\ connected /\ probeTurn \in open
     /\ bufferedProbe = "absent" /\ probeTurn \notin fenced
@@ -104,24 +130,92 @@ ReceiveLateProbe ==
                    lifecycleOnlyPreserved, mountedFragmentPreserved,
                    activeSnapshotNotAdopted, cacheBeforeNotification, cached, effectsOrder>>
 
-RevisedProcessWithAcceptance(accepted) ==
+RevisedProcessReconnect(accepted) ==
     /\ readPhase = "ready" /\ connected
     /\ accepted \in BOOLEAN
     /\ LET completed == snapshotCompleted
-           represented == latest # None /\ latest \in completed
-           canApply == open \subseteq completed /\
+           represented == latest # None /\ latest \in (completed \cup fenced)
+           canApply == open \subseteq (completed \cup fenced) /\
+                       ~(clock # None /\ latest = None /\ snapshotPending) /\
                        (generation = requestGeneration \/ represented)
            explicit == requestTurn # None /\ requestTurn \in completed
            idleSnapshot == ~snapshotPending /\ snapshotActive = None
            canCache == (explicit \/ idleSnapshot) /\
                        (requestTurn = None \/ explicit \/ requestTurn \in snapshotObserved) /\
                        canApply
-           fragmentReady == snapshotIsFragment /\ (~Mounted \/ accepted)
+           didCache == IF snapshotIsFragment THEN canApply ELSE canCache
+           handoff == Mounted /\ didCache
+           lifecyclePath == IF snapshotIsFragment
+                            THEN (~Mounted \/ (handoff /\ accepted))
+                            ELSE TRUE
+           wholeFence == ~snapshotIsFragment /\
+                         (IF Mounted THEN handoff ELSE canCache /\ idleSnapshot)
            fullAccept == ~snapshotIsFragment /\
-                         (IF Mounted THEN accepted /\ ~snapshotPending /\ canApply
+                         (IF Mounted THEN handoff /\ accepted /\ ~snapshotPending /\ canApply
                                      ELSE canCache /\ idleSnapshot)
-           lifecyclePath == fragmentReady \/ (~snapshotIsFragment /\ ~Mounted)
-           wholeFence == ~snapshotIsFragment /\ (Mounted \/ fullAccept)
+           settleIds == lifecyclePath \/ wholeFence
+           nextReadPhase == IF Mounted /\ ~handoff THEN "owner-ready" ELSE "handled"
+           nextOpen == IF settleIds THEN open \ completed ELSE open
+           nextClosed == IF settleIds THEN closed \cup completed ELSE closed
+           nextFenced == IF wholeFence THEN fenced \cup completed ELSE fenced
+           nextClock == IF fullAccept \/ (settleIds /\ latest \in completed)
+                        THEN None ELSE clock
+           nextAnonymous == IF fullAccept THEN FALSE ELSE anonymous
+           nextBuffered == IF wholeFence /\ probeTurn \in completed /\ bufferedProbe = "queued"
+                           THEN "pruned" ELSE bufferedProbe
+           lifecycleOnly == lifecyclePath /\ ~wholeFence
+           order == IF Mounted /\ ~snapshotIsFragment /\ handoff
+                    THEN <<"cache", "fence">> \o (IF fullAccept THEN <<"adopt">> ELSE <<>>) \o <<"lifecycle">>
+                    ELSE (IF didCache THEN <<"cache">> ELSE <<>>) \o
+                         (IF lifecyclePath THEN <<"lifecycle">> ELSE <<>>) \o
+                         (IF wholeFence THEN <<"fence">> ELSE <<>>) \o
+                         (IF fullAccept THEN <<"adopt">> ELSE <<>>)
+           willNotifyIdle == Active /\ nextOpen = {} /\ nextClock = None /\ ~nextAnonymous
+       IN /\ open' = nextOpen
+          /\ closed' = nextClosed
+          /\ fenced' = nextFenced
+          /\ clock' = nextClock
+          /\ anonymous' = nextAnonymous
+          /\ learned' = learned \cup (IF settleIds THEN completed ELSE {})
+          /\ collateral' = collateral \cup ((open \ completed) \ nextOpen) \cup
+                 (IF latest # None /\ latest \notin completed /\ clock = latest /\ nextClock # clock
+                  THEN {latest} ELSE {})
+          /\ partialRecoveryPreserved' = (partialRecoveryPreserved /\ (fullAccept \/ ~anonymous \/ nextAnonymous))
+          /\ bufferedProbe' = nextBuffered
+          /\ contentLost' = (contentLost \/
+                 (lifecycleOnly /\ bufferedProbe = "queued" /\ nextBuffered # "queued"))
+          /\ probeProtected' = IF wholeFence /\ probeTurn \in completed THEN FALSE
+                                ELSE probeProtected \/ (lifecycleOnly /\ probeTurn \in completed)
+          /\ lifecycleOnlyPreserved' = (lifecycleOnlyPreserved /\ (~lifecycleOnly \/
+                 (nextFenced = fenced /\ nextBuffered = bufferedProbe /\ nextAnonymous = anonymous)))
+          /\ mountedFragmentPreserved' = (mountedFragmentPreserved /\ (~(Mounted /\ snapshotIsFragment /\ ~accepted) \/
+                 (nextOpen = open /\ nextClosed = closed /\ nextFenced = fenced /\
+                  nextClock = clock /\ nextAnonymous = anonymous)))
+          /\ activeSnapshotNotAdopted' = (activeSnapshotNotAdopted /\
+                 (Mounted \/ snapshotIsFragment \/ idleSnapshot \/ ~fullAccept) /\
+                 ~(clock = Unnamed /\ latest = None /\ snapshotPending /\ (didCache \/ fullAccept)))
+          /\ cached' = (cached \/ didCache)
+          /\ effectsOrder' = order
+          /\ cacheBeforeNotification' = (cacheBeforeNotification /\ (~(~Mounted /\ didCache /\ willNotifyIdle) \/
+                                           (Len(order) > 0 /\ Head(order) = "cache")))
+          /\ readPhase' = nextReadPhase
+    /\ lastAction' = "process-reconnect-history"
+    /\ UNCHANGED <<server, connected, disconnected, wire, latest, generation,
+                   recoverySeen, requestTurn, requestGeneration, snapshotCompleted,
+                   snapshotActive, snapshotObserved, snapshotPending,
+                   snapshotIsFragment, probeTurn, lateProbe>>
+
+RevisedProcessOwner(accepted) ==
+    /\ Mounted /\ readPhase \in {"ready", "owner-ready"} /\ connected
+    /\ accepted \in BOOLEAN
+    /\ LET completed == snapshotCompleted
+           represented == latest # None /\ latest \in (completed \cup fenced)
+           canApply == open \subseteq (completed \cup fenced) /\
+                       ~(clock # None /\ latest = None /\ snapshotPending) /\
+                       (generation = requestGeneration \/ represented)
+           lifecyclePath == snapshotIsFragment /\ accepted
+           wholeFence == ~snapshotIsFragment
+           fullAccept == ~snapshotIsFragment /\ accepted /\ ~snapshotPending /\ canApply
            settleIds == lifecyclePath \/ wholeFence
            nextOpen == IF settleIds THEN open \ completed ELSE open
            nextClosed == IF settleIds THEN closed \cup completed ELSE closed
@@ -132,45 +226,43 @@ RevisedProcessWithAcceptance(accepted) ==
            nextBuffered == IF wholeFence /\ probeTurn \in completed /\ bufferedProbe = "queued"
                            THEN "pruned" ELSE bufferedProbe
            lifecycleOnly == lifecyclePath /\ ~wholeFence
-           didCache == IF snapshotIsFragment THEN canApply ELSE ~Mounted /\ canCache
-           order == (IF didCache THEN <<"cache">> ELSE <<>>) \o
+           order == <<"cache">> \o
                     (IF lifecyclePath THEN <<"lifecycle">> ELSE <<>>) \o
                     (IF wholeFence THEN <<"fence">> ELSE <<>>) \o
                     (IF fullAccept THEN <<"adopt">> ELSE <<>>)
-           willNotifyIdle == Active /\ nextOpen = {} /\ nextClock = None /\ ~nextAnonymous
        IN /\ open' = nextOpen
           /\ closed' = nextClosed
           /\ fenced' = nextFenced
           /\ clock' = nextClock
           /\ anonymous' = nextAnonymous
-          /\ learned' = learned \cup (IF ~snapshotIsFragment \/ fragmentReady THEN completed ELSE {})
-          /\ collateral' = ((open \ completed) \ nextOpen) \cup
+          /\ learned' = learned \cup (IF settleIds THEN completed ELSE {})
+          /\ collateral' = collateral \cup ((open \ completed) \ nextOpen) \cup
                  (IF latest # None /\ latest \notin completed /\ clock = latest /\ nextClock # clock
                   THEN {latest} ELSE {})
-          /\ partialRecoveryPreserved' = (fullAccept \/ ~anonymous \/ nextAnonymous)
+          /\ partialRecoveryPreserved' = (partialRecoveryPreserved /\ (fullAccept \/ ~anonymous \/ nextAnonymous))
           /\ bufferedProbe' = nextBuffered
           /\ contentLost' = (contentLost \/
                  (lifecycleOnly /\ bufferedProbe = "queued" /\ nextBuffered # "queued"))
           /\ probeProtected' = IF wholeFence /\ probeTurn \in completed THEN FALSE
                                 ELSE probeProtected \/ (lifecycleOnly /\ probeTurn \in completed)
-          /\ lifecycleOnlyPreserved' = (~lifecycleOnly \/
-                 (nextFenced = fenced /\ nextBuffered = bufferedProbe /\ nextAnonymous = anonymous))
-          /\ mountedFragmentPreserved' = (~(Mounted /\ snapshotIsFragment /\ ~accepted) \/
+          /\ lifecycleOnlyPreserved' = (lifecycleOnlyPreserved /\ (~lifecycleOnly \/
+                 (nextFenced = fenced /\ nextBuffered = bufferedProbe /\ nextAnonymous = anonymous)))
+          /\ mountedFragmentPreserved' = (mountedFragmentPreserved /\ (~(Mounted /\ snapshotIsFragment /\ ~accepted) \/
                  (nextOpen = open /\ nextClosed = closed /\ nextFenced = fenced /\
-                  nextClock = clock /\ nextAnonymous = anonymous))
-          /\ activeSnapshotNotAdopted' = (Mounted \/ snapshotIsFragment \/ idleSnapshot \/ ~fullAccept)
-          /\ cached' = (cached \/ didCache)
+                  nextClock = clock /\ nextAnonymous = anonymous)))
+          /\ activeSnapshotNotAdopted' = (activeSnapshotNotAdopted /\
+                 ~(clock = Unnamed /\ latest = None /\ snapshotPending /\ fullAccept))
+          /\ cached' = TRUE
           /\ effectsOrder' = order
-          /\ cacheBeforeNotification' = (~(~Mounted /\ didCache /\ willNotifyIdle) \/
-                                           (Len(order) > 0 /\ Head(order) = "cache"))
-    /\ readPhase' = "handled"
-    /\ lastAction' = "process-revised-history"
+          /\ cacheBeforeNotification' = cacheBeforeNotification
+          /\ readPhase' = "handled"
+    /\ lastAction' = "process-owner-history"
     /\ UNCHANGED <<server, connected, disconnected, wire, latest, generation,
                    recoverySeen, requestTurn, requestGeneration, snapshotCompleted,
                    snapshotActive, snapshotObserved, snapshotPending,
                    snapshotIsFragment, probeTurn, lateProbe>>
 
-RevisedProcess == \E accepted \in BOOLEAN : RevisedProcessWithAcceptance(accepted)
+RevisedProcess == \E accepted \in BOOLEAN : RevisedProcessReconnect(accepted) \/ RevisedProcessOwner(accepted)
 
 RevisedNext ==
     \/ ((\/ \E t \in Turns : Start(t)
@@ -179,6 +271,8 @@ RevisedNext ==
          \/ EndAnonymousRecovery)
         /\ UNCHANGED extraVars)
     \/ RevisedStartAnonymousRecovery
+    \/ RevisedStartUnnamedClock
+    \/ EndUnnamedClock
     \/ RevisedCapture
     \/ RevisedProcess
     \/ BufferProbe
