@@ -2,20 +2,12 @@ import { createContext, useContext, useId, useLayoutEffect, useRef, useState, ty
 import { m } from "motion/react";
 import { IconSearchField } from "@/components/ui/search";
 import { ToggleButton } from "@/components/ui/toggle-button";
-import { MOTION_EASE, MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { BLUR_MORPH_TRANSITION, MOTION_SPRINGS } from "@/components/ui/motion-presets";
 import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import { SETTINGS_SEARCH_INPUT_CLASS } from "@/components/settings/shared/SettingsControls";
 import { cn } from "@/lib/utils";
 
-export interface CatalogSectionTransitionState {
-  readonly animate: boolean;
-  readonly direction: 1 | -1;
-}
-
-export const CatalogSectionTransitionContext = createContext<CatalogSectionTransitionState>({
-  animate: false,
-  direction: 1,
-});
+export const CatalogSectionTransitionContext = createContext<boolean>(false);
 
 export function CatalogAnimatedBody({
   children,
@@ -25,16 +17,15 @@ export function CatalogAnimatedBody({
   className?: string;
 }) {
   const motionAllowed = useMotionAllowed();
-  const { animate, direction } = useContext(CatalogSectionTransitionContext);
-  if (!motionAllowed || !animate) {
+  const animateEnter = useContext(CatalogSectionTransitionContext);
+  if (!motionAllowed || !animateEnter) {
     return <div className={cn("catalog-body min-w-0", className)}>{children}</div>;
   }
-  const shift = direction >= 0 ? 14 : -14;
   return (
     <m.div
-      initial={{ opacity: 0, x: shift }}
-      animate={{ opacity: 1, x: 0 }}
-      transition={{ duration: 0.16, ease: MOTION_EASE }}
+      initial={{ opacity: 0, scale: 0.985, filter: "blur(3px)" }}
+      animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+      transition={BLUR_MORPH_TRANSITION}
       className={cn("catalog-body min-w-0", className)}
     >
       {children}

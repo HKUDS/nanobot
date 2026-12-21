@@ -8,11 +8,6 @@ import { PersistentToast, ToastViewport, useToast, type ToastController } from "
 import { imageInputPresetFromFocus, type SettingsExitGuard, type SettingsFocusTarget } from "@/components/settings/contracts";
 import { isAppsSection, isCapabilitySection, type AppsSectionKey, type SettingsSectionKey } from "@/components/settings/contracts";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { SlideSwap } from "@/components/ui/motion-primitives";
-import {
-  createSettingsSectionMotionState,
-  nextSettingsSectionMotionState,
-} from "@/components/settings/section-motion";
 import { SettingsFeature } from "@/components/settings/shared/SettingsFeature";
 import type { EditCompletion } from "@/components/settings/shared/useEditCompletion";
 import { SharedProxySetupDialog } from "@/components/settings/shared/SharedProxySetupDialog";
@@ -865,16 +860,19 @@ export function SettingsPage({
       errorToastRef.current = null;
     };
   }, [clearError, error, showPageActionError, showToast, t]);
-  const [sectionMotion, setSectionMotion] = useState(() =>
-    createSettingsSectionMotionState(activeSection, showSidebar),
-  );
-  const resolvedSectionMotion = nextSettingsSectionMotionState(sectionMotion, activeSection, showSidebar);
-  if (resolvedSectionMotion !== sectionMotion) {
-    setSectionMotion(resolvedSectionMotion);
-  }
-  const sectionKey = resolvedSectionMotion.groupKey;
+  const sectionKey = appsSection ? "apps" : activeSection;
   const initialSectionKeyRef = useRef(sectionKey);
   const animateSectionSwitch = sectionKey !== initialSectionKeyRef.current;
+  const [appsSwitchState, setAppsSwitchState] = useState<{ section: SettingsSectionKey; switched: boolean }>({
+    section: activeSection,
+    switched: false,
+  });
+  if (appsSwitchState.section !== activeSection) {
+    setAppsSwitchState({
+      section: activeSection,
+      switched: isAppsSection(activeSection) && isAppsSection(appsSwitchState.section),
+    });
+  }
 
   const sidebarNode = showSidebar ? (
     <GatewaySettingsSidebar
@@ -1140,14 +1138,8 @@ export function SettingsPage({
                 />
               ) : null}
               {catalogSearch && <CatalogSearch inputRef={catalogSearchRef} {...catalogSearch} />}
-              <CatalogSectionTransitionContext.Provider value={resolvedSectionMotion.catalogBodyTransition}>
-                {resolvedSectionMotion.mode === "overview-drill" ? (
-                  <SlideSwap contentKey={activeSection} direction={resolvedSectionMotion.direction}>
-                    {renderSection(isCapabilitySection(activeSection) ? "capabilities" : activeSection)}
-                  </SlideSwap>
-                ) : (
-                  renderSection(isCapabilitySection(activeSection) ? "capabilities" : activeSection)
-                )}
+              <CatalogSectionTransitionContext.Provider value={appsSwitchState.switched}>
+                {renderSection(isCapabilitySection(activeSection) ? "capabilities" : activeSection)}
               </CatalogSectionTransitionContext.Provider>
             </div>
           ) : null}

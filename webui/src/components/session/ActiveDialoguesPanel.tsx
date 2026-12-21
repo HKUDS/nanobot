@@ -30,7 +30,6 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 import { RollingNumber, SlideSwap } from "@/components/ui/motion-primitives";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useHasOpenSidebarPanel } from "@/components/ui/sidebar-panel";
-import { useShellTransitionActive } from "@/components/thread/session-transition";
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useLiquidGlass } from "@/lib/liquid-glass";
@@ -1062,24 +1061,23 @@ function PanelList({ controls, mobileGroupId, onSelectMobileGroup, alignedToGrip
   </>;
 }
 
-function FloatingPanel({ position, onMove, onUnpin, gripRef, controls, explicitPin = false, ...actions }: Actions & {
+function FloatingPanel({ position, onMove, onUnpin, gripRef, controls, ...actions }: Actions & {
   controls: ViewControls;
   position: PanelPoint | null;
   onMove(point: PanelPoint): void;
   onUnpin(): void;
   gripRef: RefObject<HTMLButtonElement>;
-  explicitPin?: boolean;
 }) {
   const { t } = useTranslation();
   const { panel, style, dragHandle, onGripKeyDown } = usePanelPosition(position, onMove);
   useLiquidGlass(panel, { rim: "diagonal", refract: true });
   const floatingControls = useMemo<ViewControls>(() => ({ ...controls, panelRef: panel }), [controls, panel]);
   return createPortal(
-    <section ref={panel} data-active-dialogues-panel={explicitPin ? "pinned" : "auto"} aria-label={t("chat.activePanel.title")} style={style}
+    <section ref={panel} aria-label={t("chat.activePanel.title")} style={style}
       className={cn(
         "rounded-floating text-popover-foreground liquid-glass-panel",
         floatingPanelClassName,
-        "group/panel floating-panel-surface host-no-drag fixed z-40 max-h-[calc(100dvh-1rem)] transition-none motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150",
+        "group/panel floating-panel-surface host-no-drag fixed z-40 max-h-[calc(100dvh-1rem)]",
       )}>
       <header
         className={cn(floatingPanelHeaderClassName, "touch-none cursor-grab select-none active:cursor-grabbing")}
@@ -1122,25 +1120,6 @@ export function ActiveDialoguesPanel(props: ActiveDialoguesPanelProps) {
   </ProjectFolderFill.Provider>;
 }
 
-export type ActivePanelSurface =
-  | "hidden"
-  | "capsule"
-  | "holding-auto-pin"
-  | "floating-auto"
-  | "floating-pinned";
-
-export type DesiredActivePanelSurface = Exclude<ActivePanelSurface, "holding-auto-pin">;
-
-export function resolveActivePanelSurface(
-  desired: DesiredActivePanelSurface,
-  transitionActive: boolean,
-  alreadyFloating: boolean,
-): ActivePanelSurface {
-  if (desired !== "floating-auto") return desired;
-  if (alreadyFloating || !transitionActive) return "floating-auto";
-  return "holding-auto-pin";
-}
-
 function Panel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSession, onTogglePinTopic, onOpenOverview, onPinnedChange, mobile }: ActiveDialoguesPanelProps) {
   const { t } = useTranslation();
   const [prefs, setPrefs] = useState(readPanelPreferences);
@@ -1150,29 +1129,8 @@ function Panel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSes
   const [{ open, preview }, setPanel] = useState({ open: false, preview: false });
   const fitsViewport = useCanFloatPanel();
   const hasRightDrawer = useHasOpenSidebarPanel();
-  const transitionActive = useShellTransitionActive();
   const canAutoPin = allowAutoPin && fitsViewport && !hasRightDrawer;
-  const desiredSurface: DesiredActivePanelSurface =
-    !mobile && prefs.pinned === true
-      ? "floating-pinned"
-      : !mobile && prefs.pinned === null && canAutoPin && items.length > 0
-        ? "floating-auto"
-        : items.length > 0 || open
-          ? "capsule"
-          : "hidden";
-  const [settledFloating, setSettledFloating] = useState(
-    () => desiredSurface === "floating-auto" && !transitionActive,
-  );
-  const activeSurface = resolveActivePanelSurface(
-    desiredSurface,
-    transitionActive,
-    settledFloating,
-  );
-  const isFloating = activeSurface === "floating-auto" || activeSurface === "floating-pinned";
-  useLayoutEffect(() => {
-    setSettledFloating(isFloating);
-  }, [isFloating]);
-  const pinned = desiredSurface === "floating-auto" || desiredSurface === "floating-pinned";
+  const pinned = !mobile && (prefs.pinned ?? (canAutoPin && items.length > 0));
   const triggerRef = useRef<HTMLButtonElement>(null);
   const gripRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -1237,21 +1195,19 @@ function Panel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSes
     }
   }, [mobile, pinned, preview, setOpen]);
 
-  const triggerVisible = activeSurface === "capsule";
+  const triggerVisible = !pinned && (items.length > 0 || open);
   useLiquidGlass(triggerRef, { rim: "along", refract: true, enabled: triggerVisible });
 
-  if (activeSurface === "floating-auto" || activeSurface === "floating-pinned") {
-    return <FloatingPanel controls={controls} explicitPin={activeSurface === "floating-pinned"} position={prefs.position} onMove={position => save({ ...prefs, position })}
-      onUnpin={togglePin} gripRef={gripRef} items={items} activeKey={activeKey} visibleKeys={visibleKeys} onSelectSession={onSelectSession} onTogglePinTopic={onTogglePinTopic} onOpenOverview={onOpenOverview} />;
-  }
-  if (activeSurface !== "capsule") return null;
+  if (pinned) return <FloatingPanel controls={controls} position={prefs.position} onMove={position => save({ ...prefs, position })}
+    onUnpin={togglePin} gripRef={gripRef} items={items} activeKey={activeKey} visibleKeys={visibleKeys} onSelectSession={onSelectSession} onTogglePinTopic={onTogglePinTopic} onOpenOverview={onOpenOverview} />;
+  if (!items.length && !open) return null;
   const count = t("chat.activePanel.count", { count: items.length });
   const reasons = new Set(items.map(item => item.reason));
   const dot = reasons.has("recovery") ? "bg-amber-500 dark:bg-amber-400"
     : reasons.has("updated") && !reasons.has("running") && !reasons.has("queued") ? "bg-[#d97742]/85 dark:bg-[#ea8c55]/85"
     : "bg-foreground/45 dark:bg-foreground/50";
   const trigger = <button type="button" ref={triggerRef} data-testid="live-pulse-trigger" aria-label={count}
-    className="liquid-glass-capsule host-no-drag inline-flex h-9 items-center gap-1.5 rounded-full ps-2.5 pe-3 text-[12px] font-medium leading-[1.25] text-foreground/80 transition-colors duration-150 hover:text-foreground data-[state=open]:text-foreground motion-safe:animate-in motion-safe:fade-in-0 lg:ps-3 lg:pe-4">
+    className="liquid-glass-capsule host-no-drag inline-flex h-9 items-center gap-1.5 rounded-full ps-2.5 pe-3 text-[12px] font-medium leading-[1.25] text-foreground/80 transition-colors duration-150 hover:text-foreground data-[state=open]:text-foreground lg:ps-3 lg:pe-4">
     <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full transition-colors duration-200 motion-reduce:transition-none", dot)} />
     <RollingNumber value={items.length} className={cn(!mobile && "lg:hidden")} />
     {!mobile && (
@@ -1305,7 +1261,7 @@ function Panel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSes
           </header>
           <div className="min-h-0 overflow-x-hidden">
             <SlideSwap
-              contentKey={mobileGroupId ? `group:${mobileGroupId}` : `root:${prefs.groupBy}`}
+              contentKey={mobileGroupId ?? "root"}
               direction={mobileGroupId ? 1 : -1}
               className="flex min-h-0 flex-col"
             >

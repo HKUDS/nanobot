@@ -1,6 +1,19 @@
 import { expect, test } from "@playwright/test";
 import { installArchiveCatalog } from "./archive-rows-fixture";
 
+test("Undo returns to the topic archived from the top bar", async ({ page }) => {
+  await installArchiveCatalog(page);
+  await page.goto("/#/overview");
+  await page.getByRole("button", { name: "Review the outline", exact: true }).click();
+  await expect(page).toHaveURL(/sample-0$/);
+  const topic = page.url();
+  await page.getByTestId("topbar-done-button").click();
+  await expect(page).toHaveURL(/#\/overview$/);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page).toHaveURL(topic);
+  await expect(page.getByTestId("topbar-done-button")).toBeVisible();
+});
+
 test.describe("touch topic actions", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
 

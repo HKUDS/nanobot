@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
-import { isShellTransitionActive, scheduleAfterShellTransition } from "@/lib/shell-transition";
 
 interface LiquidGlassOptions {
   rim?: "along" | "diagonal";
@@ -866,16 +865,23 @@ function ensureBezelFilter(shape: Shape): string | null {
   return id;
 }
 
+const deferredFits = new Set<() => void>();
+
 function subscribeThemeChanges(listener: () => void): () => void {
   themeListeners.add(listener);
   if (!stopThemeObserver && typeof document !== "undefined" && typeof MutationObserver !== "undefined") {
     const notify = () => {
       for (const each of themeListeners) each();
     };
-    const observer = new MutationObserver(notify);
+    const observer = new MutationObserver(records => {
+      if (records.some(record => record.attributeName !== "data-session-hero")) notify();
+      else if (!document.documentElement.hasAttribute("data-session-hero")) {
+        for (const fit of deferredFits) fit();
+      }
+    });
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["class", "data-custom-background"],
+      attributeFilter: ["class", "data-custom-background", "data-session-hero"],
     });
     const media = typeof window.matchMedia === "function"
       ? window.matchMedia("(prefers-reduced-transparency: reduce), (prefers-contrast: more)")
@@ -900,7 +906,6 @@ export function attachLiquidGlass(
   { rim = "diagonal", refract = false }: Omit<LiquidGlassOptions, "enabled"> = {},
 ): () => void {
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
-  let cancelTransitionWait: (() => void) | undefined;
   let fittedWidth = 0;
   let fittedHeight = 0;
   let activeFilterId: string | null = null;
@@ -950,7 +955,12 @@ export function attachLiquidGlass(
   let height = 0;
 
   const fitFull = () => {
-    cancelTransitionWait = undefined;
+    // The two snapshots use different widths. Avoid encoding a canvas for the transient size.
+    if (document.documentElement.hasAttribute("data-session-hero")) {
+      deferredFits.add(fitFull);
+      return;
+    }
+    deferredFits.delete(fitFull);
     if (width < 4 || height < 4) return;
     if (prefersReducedTransparency()) {
       element.style.removeProperty("--lg-rim");
@@ -959,15 +969,6 @@ export function attachLiquidGlass(
       return;
     }
     applyRefraction(paintRim(element, width, height, rim, false));
-  };
-
-  const runSettledFit = () => {
-    if (isShellTransitionActive()) {
-      cancelTransitionWait?.();
-      cancelTransitionWait = scheduleAfterShellTransition(fitFull, { staggered: true });
-      return;
-    }
-    fitFull();
   };
 
   const observer = typeof ResizeObserver !== "undefined"
@@ -980,20 +981,13 @@ export function attachLiquidGlass(
         width = nextWidth;
         height = nextHeight;
         clearTimeout(settleTimer);
-        cancelTransitionWait?.();
-        cancelTransitionWait = undefined;
         if (width < 4 || height < 4) return;
-        if (prefersReducedTransparency()) return fitFull();
-        if (isShellTransitionActive()) {
-          cancelTransitionWait = scheduleAfterShellTransition(fitFull, { staggered: true });
-          return;
-        }
-        if (firstFit) return fitFull();
+        if (firstFit || prefersReducedTransparency() || document.documentElement.hasAttribute("data-session-hero")) return fitFull();
         const shape = paintRim(element, width, height, rim, true);
         if (fittedWidth && shape && (Math.abs(shape.width - fittedWidth) > 1 || Math.abs(shape.height - fittedHeight) > 1)) {
           clearRefraction();
         }
-        settleTimer = setTimeout(runSettledFit, SETTLE_MS);
+        settleTimer = setTimeout(fitFull, SETTLE_MS);
       })
     : undefined;
 
@@ -1002,20 +996,15 @@ export function attachLiquidGlass(
   } else {
     width = element.offsetWidth;
     height = element.offsetHeight;
-    if (isShellTransitionActive()) {
-      cancelTransitionWait = scheduleAfterShellTransition(fitFull, { staggered: true });
-    } else {
-      fitFull();
-    }
+    fitFull();
   }
   const stopTheme = subscribeThemeChanges(fitFull);
 
   return () => {
     clearTimeout(settleTimer);
-    cancelTransitionWait?.();
-    cancelTransitionWait = undefined;
     observer?.disconnect();
     stopTheme();
+    deferredFits.delete(fitFull);
     clearRefraction();
     element.style.removeProperty("--lg-rim");
     element.removeAttribute("data-lg-rim");

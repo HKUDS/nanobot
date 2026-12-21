@@ -7,17 +7,6 @@ function synchronizeRing(element: SVGCircleElement | null) {
   for (const animation of element.getAnimations()) animation.startTime = 0;
 }
 
-function scheduleSynchronizeRing(element: SVGCircleElement | null) {
-  if (!element) return;
-  if (typeof requestAnimationFrame === "function") {
-    requestAnimationFrame(() => {
-      if (element.isConnected) synchronizeRing(element);
-    });
-  } else {
-    synchronizeRing(element);
-  }
-}
-
 export function LoadingRing({ track = true, strokeDasharray = "16 46.8", ...props }: SVGProps<SVGSVGElement> & { track?: boolean }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true" {...props}>
@@ -25,7 +14,7 @@ export function LoadingRing({ track = true, strokeDasharray = "16 46.8", ...prop
       <circle
         cx="12" cy="12" r="10" strokeDasharray={strokeDasharray} strokeLinecap="round"
         className="loading-ring-arc"
-        ref={scheduleSynchronizeRing}
+        ref={synchronizeRing}
         onAnimationStart={(event) => synchronizeRing(event.currentTarget)}
       />
     </svg>

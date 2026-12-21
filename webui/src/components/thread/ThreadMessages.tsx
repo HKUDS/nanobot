@@ -8,7 +8,6 @@ import { sameHistoryRowIdentity, type HistoryRowIdentity, type HistoryRowSource 
 import { ThreadDivider } from "@/components/thread/ThreadDivider";
 import { AssistantSelectionAction, type QuoteSelection } from "@/components/thread/AssistantSelectionAction";
 import { editSourceId, messageEditorSlots, useMessageEditing } from "@/components/thread/MessageEditing";
-import { deferWhileShellTransition } from "@/lib/shell-transition";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useFloatingPortal } from "@/components/ui/floating-portal";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
@@ -104,16 +103,14 @@ function ThreadPromptInset() {
         viewport.toggleAttribute("data-topbar-overlap", obstructed);
       }
     };
-    const deferred = deferWhileShellTransition(update);
     update();
-    const observer = new ResizeObserver(() => deferred.call());
+    const observer = new ResizeObserver(update);
     for (const element of [bar, frame, column]) observer.observe(element);
     for (const capsule of capsules()) {
       observer.observe(capsule);
       observer.observe(capsule.parentElement!);
     }
     return () => {
-      deferred.cancel();
       observer.disconnect();
       viewport.removeAttribute("data-topbar-title-overlap");
       viewport.removeAttribute("data-topbar-overlap");

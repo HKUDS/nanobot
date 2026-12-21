@@ -82,7 +82,7 @@ describe("Context sidebar", () => {
     await user.click(within(footer).getByTestId("composer-context-usage"));
     expect(sidebar).toBeInTheDocument();
     expect(sidebar).toHaveAttribute("inert");
-    expect(sidebar.style.getPropertyValue("--file-preview-slot-width")).toBe("0px");
+    expect(sidebar.style.getPropertyValue("--file-preview-slot-width")).toBe("420px");
     await user.click(within(footer).getByTestId("composer-context-usage"));
     expect(screen.getByRole("complementary")).toBe(sidebar);
     await user.click(within(footer).getByTestId("composer-context-usage"));

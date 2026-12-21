@@ -396,8 +396,6 @@ export function WorkspaceTopBar({
 
   const newTopicMenuItem = (project: EnrichedSession["project"] | null) => isChannelWorkspace(project?.id) ? null : (
     <DropdownMenuItem
-      onPointerEnter={onOverviewIntent}
-      onFocus={onOverviewIntent}
       onSelect={() => startNewTopicInProject(project)}
       className="font-medium text-foreground/85 focus:text-foreground"
     >
@@ -677,10 +675,7 @@ export function WorkspaceTopBar({
               className="host-no-drag inline-flex min-w-0 items-baseline gap-1.5 py-1 font-medium text-foreground/85 transition-colors hover:text-foreground"
             >
               <MutedHandleBadge handle={activeSession?.session.handle} />
-              <span
-                key={activeSession?.session.key ?? activeTemporaryKey ?? "temp"}
-                className="min-w-0 truncate transition-none motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150"
-              >
+              <span className="truncate">
                 {activeSession ? activeSession.title : activeTemporaryTitle}
               </span>
             </button>}
@@ -805,10 +800,7 @@ export function WorkspaceTopBar({
               </DropdownMenuTrigger>
               {surfacesMenuContent}
             </DropdownMenu>
-            <span
-              key={currentSurfaceKey}
-              className="min-w-0 truncate ps-0.5 font-medium text-foreground/90 transition-none motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150"
-            >
+            <span className="truncate ps-0.5 font-medium text-foreground/90">
               {surfaces.find(item => item.id === currentSurfaceKey)?.label}
             </span>
           </nav>
@@ -838,12 +830,7 @@ export function WorkspaceTopBar({
                 ) : !showHoverSessionDetail ? (
                   <div className="flex min-w-0 flex-1 items-center gap-2 pl-0.5">
                     <MutedHandleBadge handle={activeSession.session.handle} />
-                    <span
-                      key={activeSession.session.key}
-                      className="min-w-0 truncate font-medium text-foreground/90 transition-none motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150"
-                    >
-                      {activeSession.title}
-                    </span>
+                    <span className="truncate font-medium text-foreground/90">{activeSession.title}</span>
                   </div>
                 ) : null}
                 {isSplitChat && switcher}
@@ -870,7 +857,7 @@ export function WorkspaceTopBar({
             data-testid="topbar-back-to-chat"
             onClick={onBackToChat}
             aria-label={t("settings.backToChat")}
-            className="group liquid-glass-capsule host-no-drag pointer-events-auto inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-[13px] font-medium leading-[1.25] text-foreground/85 transition-[color,transform] duration-150 hover:text-foreground motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150 motion-safe:active:scale-[0.97] motion-reduce:transition-none max-sm:w-9 max-sm:px-0 sm:ps-2.5 sm:pe-3.5"
+            className="group liquid-glass-capsule host-no-drag pointer-events-auto inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-[13px] font-medium leading-[1.25] text-foreground/85 transition-[color,transform] duration-150 hover:text-foreground motion-safe:active:scale-[0.97] motion-reduce:transition-none max-sm:w-9 max-sm:px-0 sm:ps-2.5 sm:pe-3.5"
           >
             <ArrowLeft className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-safe:group-hover:-translate-x-0.5 motion-reduce:transition-none rtl:rotate-180 motion-safe:rtl:group-hover:translate-x-0.5" aria-hidden />
             <span className="hidden sm:inline">{t("settings.backToChat")}</span>
@@ -882,7 +869,7 @@ export function WorkspaceTopBar({
             ref={detailCapsuleRef}
             data-edit-title={editing ? activeSession.title : undefined}
             className={cn(
-              "session-crumb-detail liquid-glass-capsule host-no-drag pointer-events-auto hidden h-9 min-w-0 items-center gap-2 rounded-full ps-2.5 text-[13px] leading-normal transition-none motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-left-1 motion-safe:duration-150 md:inline-flex",
+              "session-crumb-detail liquid-glass-capsule host-no-drag pointer-events-auto hidden h-9 min-w-0 items-center gap-2 rounded-full ps-2.5 text-[13px] leading-normal md:inline-flex",
               !editing && hasSwitchTarget ? "pe-2" : "pe-3.5",
               editing ? "min-w-[14rem] max-w-[min(24rem,calc(50vw-9rem))]" : "max-w-[min(19rem,max(10rem,calc(50vw-11rem)))]",
             )}
@@ -949,7 +936,7 @@ export function WorkspaceTopBar({
                 data-testid="topbar-done-button"
                 aria-label={archiveLabel}
                 onClick={archiveActive}
-                className="host-no-drag hidden h-7 w-7 rounded-full p-0 text-muted-foreground/80 transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150 md:inline-flex"
+                className="host-no-drag hidden h-7 w-7 rounded-full p-0 text-muted-foreground/80 transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] md:inline-flex"
               >
                 <ArchiveActionIcon className="h-4 w-4" aria-hidden />
               </Button>
@@ -987,7 +974,7 @@ export function WorkspaceTopBar({
               onFocus={onOverviewIntent}
               onClick={onNewChat}
               className={cn(
-                "host-no-drag h-8 w-8 rounded-full p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150 md:h-7 md:w-7",
+                "host-no-drag h-8 w-8 rounded-full p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] md:h-7 md:w-7",
                 inChat && "hidden md:inline-flex",
               )}
             >

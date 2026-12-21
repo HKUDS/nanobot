@@ -3,7 +3,6 @@ import type { TFunction } from "i18next";
 
 import { useLocalPreferences } from "@/hooks/useLocalPreferences";
 import { onFontsReady } from "@/lib/fonts-ready";
-import { deferWhileShellTransition } from "@/lib/shell-transition";
 
 const COMPACT_CONTROLS_WIDTH_PX = 512;
 const NARROW_USAGE_META_WIDTH_PX = 360;
@@ -65,14 +64,12 @@ export function useComposerSizing(
         setDraftOverflows(input.scrollHeight > input.clientHeight);
       }
     };
-    const deferred = deferWhileShellTransition(update);
     update();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => deferred.call());
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
     observer?.observe(form);
     if (expandable) observer?.observe(input);
     window.addEventListener("resize", update);
     return () => {
-      deferred.cancel();
       observer?.disconnect();
       window.removeEventListener("resize", update);
     };
@@ -91,15 +88,13 @@ export function useComposerSizing(
       const available = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       if (available > 0) setCompactPlaceholder(text.getBoundingClientRect().width > available);
     };
-    const deferred = deferWhileShellTransition(measure);
     measure();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => deferred.call());
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     observer?.observe(input);
     observer?.observe(text);
     window.addEventListener("resize", measure);
     const stopFonts = onFontsReady(measure);
     return () => {
-      deferred.cancel();
       stopFonts();
       observer?.disconnect();
       window.removeEventListener("resize", measure);

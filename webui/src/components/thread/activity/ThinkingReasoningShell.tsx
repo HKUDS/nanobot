@@ -14,7 +14,7 @@ import {
 } from "react";
 import { ChevronRight } from "@/icons";
 
-import { AnimatedPresencePanel, RollingNumber } from "@/components/ui/motion-primitives";
+import { RollingNumber } from "@/components/ui/motion-primitives";
 import { cn } from "@/lib/utils";
 import { DiffViewportContext } from "./DiffViewportContext";
 import { TrajectoryMiniGraph } from "./TrajectoryMiniGraph";
@@ -368,9 +368,9 @@ export const ThinkingReasoningShell = memo(function ThinkingReasoningShell({
         </div>
       ) : null}
 
-      <AnimatedPresencePanel open={!expanded && Boolean(pinnedBelow)}>
-        {pinnedBelow ? <div className="mt-0.5">{pinnedBelow}</div> : null}
-      </AnimatedPresencePanel>
+      {!expanded && pinnedBelow ? (
+        <div className="mt-0.5">{pinnedBelow}</div>
+      ) : null}
     </div>
   );
 });

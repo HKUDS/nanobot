@@ -1,5 +1,5 @@
 import type { ModelOptionsControlProps } from "@/components/thread/ModelOptionsControl";
-import { AnimatedPresencePanel, AnimatedPresenceValue, BlurMorph, RollingNumber, useMotionAllowed } from "@/components/ui/motion-primitives";
+import { AnimatedPresencePanel, BlurMorph, RollingNumber, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { pastedFilePath, PastedPathRange, type LocalAttachment } from "../../../../packages/client-events/attachments";
 import { AttachIcon, Maximize2, Minimize2, ToolRunIcon, X } from "@/icons";
 import {
@@ -377,8 +377,8 @@ export const ThreadComposer = memo(function ThreadComposer({
   } = useComposerSizing(textareaRef, expandable, placeholder, t);
   const { draftExpanded, draftOverflows, draftResizeLabel, toggleDraftSize } = resize;
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const queueScopeKey = pendingQueueKey ?? temporaryQueueChatId ?? null;
-  const previousQueueScopeKeyRef = useRef(queueScopeKey);
+  const queueScope = pendingQueueKey ?? temporaryQueueChatId;
+  const previousQueueScope = useRef(queueScope);
   const projectPickerAvailable =
     !workspaceProjectLocked
     && !!workspaceDefaultScope
@@ -466,7 +466,7 @@ export const ThreadComposer = memo(function ThreadComposer({
     anchors,
     inputRef: textareaRef,
     onEdit: editMentionInput,
-    resetKey: queueScopeKey,
+    resetKey: queueScope,
   });
   const hasComposerContent = mentionInput.value.trim().length > 0 || readyImages.length > 0;
   const canSend =
@@ -687,8 +687,8 @@ export const ThreadComposer = memo(function ThreadComposer({
   });
 
   useLayoutEffect(() => {
-    if (previousQueueScopeKeyRef.current === queueScopeKey) return;
-    previousQueueScopeKeyRef.current = queueScopeKey;
+    if (previousQueueScope.current === queueScope) return;
+    previousQueueScope.current = queueScope;
     pathCheckGeneration.current += 1;
     setPathInspection(null);
     setDraft({ value: "", anchors: [] });
@@ -697,7 +697,7 @@ export const ThreadComposer = memo(function ThreadComposer({
     setCliAppMenuDismissed(false);
     setCursorPosition(0);
     clear();
-  }, [clear, queueScopeKey]);
+  }, [clear, queueScope]);
 
   const { handleSessionDrop, previewSessionDrop } = useComposerSessionDrop(
     sessionDragPreview, setSessionDragPreview, insertableSessionMentions, interactionDisabled, rawSelection, insertMention,
@@ -1060,7 +1060,7 @@ export const ThreadComposer = memo(function ThreadComposer({
       : compactControls
         ? "min-h-[52px] px-4 pb-2 pt-3"
         : isHero
-          ? cn("min-h-[78px] px-4 sm:px-5 motion-safe:transition-[padding] motion-safe:duration-150 motion-safe:ease-out", relaxedHeroInput ? "pb-2 pt-[27px]" : "pb-1.5 pt-4")
+          ? cn("min-h-[78px] px-4 sm:px-5", relaxedHeroInput ? "pb-2 pt-[27px]" : "pb-1.5 pt-4")
           : "min-h-[50px] px-3.5 pb-1.5 pt-3 sm:px-4",
   );
 
@@ -1120,24 +1120,22 @@ export const ThreadComposer = memo(function ThreadComposer({
           isDragging && "ring-2 ring-primary/40 motion-reduce:ring-0 motion-reduce:border-primary",
         )}
       >
-        <AnimatedPresenceValue value={queuedPrompt}>
-          {(prompt) => (
-            <QueuedPromptPreview
-              prompt={prompt}
-              autoPaused={prompt.autoPaused === true}
-              pausedLabel={t("thread.sessionInfo.next.disabled")}
-              disabled={sendDisabled}
-              editDisabled={encodingFiles || hasErrors}
-              label={t("thread.composer.queued.label")}
-              guideLabel={t("thread.composer.queued.guide")}
-              deleteLabel={t("thread.composer.queued.delete")}
-              editLabel={t("thread.composer.queued.edit")}
-              onGuide={() => sendQueuedPrompt(prompt)}
-              onDelete={removeQueuedPrompt}
-              onEdit={() => editQueuedPrompt(prompt)}
-            />
-          )}
-        </AnimatedPresenceValue>
+        {queuedPrompt ? (
+          <QueuedPromptPreview
+            prompt={queuedPrompt}
+            autoPaused={queuedPrompt.autoPaused === true}
+            pausedLabel={t("thread.sessionInfo.next.disabled")}
+            disabled={sendDisabled}
+            editDisabled={encodingFiles || hasErrors}
+            label={t("thread.composer.queued.label")}
+            guideLabel={t("thread.composer.queued.guide")}
+            deleteLabel={t("thread.composer.queued.delete")}
+            editLabel={t("thread.composer.queued.edit")}
+            onGuide={() => sendQueuedPrompt(queuedPrompt)}
+            onDelete={removeQueuedPrompt}
+            onEdit={() => editQueuedPrompt(queuedPrompt)}
+          />
+        ) : null}
         {!onCancelSend && images.length > 0 ? (
           <ComposerAttachmentTray tray={tray} upload={upload} motionAllowed={motionAllowed} t={t} />
         ) : null}
@@ -1269,9 +1267,7 @@ export const ThreadComposer = memo(function ThreadComposer({
             {mobileOverview || !mobileWorkspaceControls ? accessControl : null}
             {!mobileWorkspaceControls ? targetPaneControl : null}
             {recording ? (
-              <span className="inline-flex items-center motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150">
-                <VoiceRecordingMeter isHero={isHero} recording={recording} />
-              </span>
+              <VoiceRecordingMeter isHero={isHero} recording={recording} />
             ) : inspectingPath && !mobileWorkspaceControls ? (
               <span
                 data-testid="composer-path-inspecting"
@@ -1297,7 +1293,7 @@ export const ThreadComposer = memo(function ThreadComposer({
                 title={t("common.cancel")}
                 onClick={voiceRecorder.cancelRecording}
                 className={cn(
-                  "thread-composer-action thread-composer-round-action touch-target shrink-0 rounded-full text-muted-foreground hover:text-foreground motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-150",
+                  "thread-composer-action thread-composer-round-action touch-target shrink-0 rounded-full text-muted-foreground hover:text-foreground",
                   isHero ? "h-8 w-8" : "h-9 w-9",
                 )}
               >

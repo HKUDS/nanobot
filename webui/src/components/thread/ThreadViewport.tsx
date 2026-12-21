@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import { ArrowDown } from "@/icons";
-import { AnimatePresence, m } from "motion/react";
+import { m } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 
@@ -40,8 +40,8 @@ import {
   type PromptAnchor,
   type PromptAnchorCache,
 } from "@/components/thread/promptNavigation";
+import { isSessionTransitionActive } from "./session-transition";
 import { useLiquidGlass } from "@/lib/liquid-glass";
-import { isSessionTransitionActive } from "@/lib/shell-transition";
 import { cn } from "@/lib/utils";
 import { Scrollbar } from "@/components/ui/scrollbar";
 import type { PromptHistoryNavigation } from "@/hooks/usePromptHistory";
@@ -883,7 +883,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     resetHistoryHeader();
     conversationHandoffAnimationRef.current?.cancel();
     conversationHandoffAnimationRef.current = null;
-    conversationHandoffPendingRef.current = true;
+    conversationHandoffPendingRef.current = !isSessionTransitionActive();
     pendingConversationScrollRef.current = true;
     historyScrollAnchorRef.current = null;
     restoreScrollAfterPrependRef.current = null;
@@ -900,11 +900,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     const surface = hasMessages ? messageRegionRef.current : emptyStateRef.current;
     const reduceMotion = typeof window.matchMedia === "function"
       && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (isSessionTransitionActive()) {
-      conversationHandoffPendingRef.current = false;
-      return;
-    }
-    if (!surface || reduceMotion || typeof surface.animate !== "function") return;
+    if (!conversationHandoffPendingRef.current || !surface || reduceMotion || typeof surface.animate !== "function") return;
     conversationHandoffAnimationRef.current = surface.animate(
       [{ opacity: 1 }, { opacity: SESSION_HANDOFF_OPACITY }],
       {
@@ -1065,11 +1061,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     const surface = hasMessages ? messageRegionRef.current : emptyStateRef.current;
     const reduceMotion = typeof window.matchMedia === "function"
       && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (isSessionTransitionActive()) {
-      conversationHandoffPendingRef.current = false;
-      return;
-    }
-    if (!surface || reduceMotion || typeof surface.animate !== "function") return;
+    if (!surface || reduceMotion || isSessionTransitionActive() || typeof surface.animate !== "function") return;
 
     const animation = surface.animate(
       [{ opacity: SESSION_HANDOFF_OPACITY }, { opacity: 1 }],
@@ -1676,32 +1668,31 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         />
       ) : null}
 
-      <ScrollToBottomGlassButton
-        open={Boolean(showScrollButton)}
-        bottom={scrollButtonBottom}
-        label={detachedAtTail ? t("thread.returnToLive") : t("thread.scrollToBottom")}
-        showLabel={detachedAtTail}
-        onClick={() => {
-          if (historyWindow) {
-            reattachToLatest();
-          } else {
-            navigation?.latest();
-            scrollToBottom(true, { force: true });
-          }
-        }}
-      />
+      {showScrollButton ? (
+        <ScrollToBottomGlassButton
+          bottom={scrollButtonBottom}
+          label={detachedAtTail ? t("thread.returnToLive") : t("thread.scrollToBottom")}
+          showLabel={detachedAtTail}
+          onClick={() => {
+            if (historyWindow) {
+              reattachToLatest();
+            } else {
+              navigation?.latest();
+              scrollToBottom(true, { force: true });
+            }
+          }}
+        />
+      ) : null}
     </div>
   );
 });
 
 function ScrollToBottomGlassButton({
-  open,
   bottom,
   label,
   showLabel = false,
   onClick,
 }: {
-  open: boolean;
   bottom: number;
   label: string;
   showLabel?: boolean;
@@ -1728,35 +1719,21 @@ function ScrollToBottomGlassButton({
       {showLabel ? <span>{label}</span> : null}
     </Button>
   );
-  if (!motionAllowed) {
-    if (!open) return null;
-    return (
-      <div
-        className="absolute left-1/2 z-20 mb-[var(--pane-composer-overlap,0px)] -translate-x-1/2"
-        style={{ bottom }}
-      >
-        {button}
-      </div>
-    );
-  }
   return (
-    <AnimatePresence initial={false}>
-      {open ? (
-        <div
-          key="scroll-to-bottom-host"
-          className="absolute left-1/2 z-20 mb-[var(--pane-composer-overlap,0px)] -translate-x-1/2"
-          style={{ bottom }}
+    <div
+      className="absolute left-1/2 z-20 mb-[var(--pane-composer-overlap,0px)] -translate-x-1/2"
+      style={{ bottom }}
+    >
+      {motionAllowed ? (
+        <m.div
+          initial={{ scale: 0.85, y: 8, opacity: 0 }}
+          animate={{ scale: 1, y: 0, opacity: 1 }}
+          exit={{ scale: 0.85, y: 8, opacity: 0 }}
+          transition={MOTION_SPRINGS.snappy}
         >
-          <m.div
-            initial={{ scale: 0.85, y: 8, opacity: 0 }}
-            animate={{ scale: 1, y: 0, opacity: 1 }}
-            exit={{ scale: 0.85, y: 8, opacity: 0, pointerEvents: "none" }}
-            transition={MOTION_SPRINGS.snappy}
-          >
-            {button}
-          </m.div>
-        </div>
-      ) : null}
-    </AnimatePresence>
+          {button}
+        </m.div>
+      ) : button}
+    </div>
   );
 }

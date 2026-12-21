@@ -25,7 +25,9 @@ test("moves the hero composer to the conversation when Enter follows typing imme
     const style = getComputedStyle(document.documentElement, "::view-transition-group(session-composer)");
     return style.transform === "none" ? null : new DOMMatrix(style.transform).m42;
   });
-  await composer.locator("textarea").fill("How does this work?");
+  const input = composer.locator("textarea");
+  await input.fill("How does this work?");
+  const original = await input.elementHandle();
   await page.keyboard.press("Enter");
   await expect.poll(position).toBeGreaterThan(start);
   await expect(page.getByTestId("thread-message-region")).toContainText("How does this work?");
@@ -38,7 +40,14 @@ test("moves the hero composer to the conversation when Enter follows typing imme
   expect(mid).toBeLessThan((await composer.boundingBox())!.y);
   await pause.evaluate(style => { style.textContent = ""; });
   await expect.poll(position).toBeNull();
+  expect(await input.evaluate((current, before) => current === before, original)).toBe(true);
+  await expect(input).toHaveValue("");
   expect(sentTo).toEqual(["new-topic"]);
+  await input.fill("A follow-up for this topic");
+  await page.getByTestId("topbar-new-chat-button").click();
+  await expect(page).toHaveURL(/#\/new$/);
+  await expect(input).toHaveValue("");
+  expect(await original.evaluate(el => el.isConnected)).toBe(false);
 });
 
 async function installPreview(page: Page) {
@@ -697,36 +706,24 @@ test("keeps the hero composer centered and fades the overview panel out during h
 
   await page.getByRole("button", { name: "Review the outline", exact: true }).click();
 
-  const snapshot = await expect.poll(() => page.evaluate(() => {
-    const hero = document.documentElement.hasAttribute("data-session-hero");
-    const composerGroup = getComputedStyle(document.documentElement, "::view-transition-group(session-composer)");
-    const overviewOld = getComputedStyle(document.documentElement, "::view-transition-old(session-overview-panel)");
-    if (composerGroup.transform === "none") return null;
-    const matrix = new DOMMatrix(composerGroup.transform);
-    const width = Number.parseFloat(composerGroup.width);
-    return {
-      hero,
-      centerX: matrix.m41 + width / 2,
-      y: matrix.m42,
-      overviewAnimation: overviewOld.animationName,
-      overviewOpacity: Number.parseFloat(overviewOld.opacity),
-    };
-  })).not.toBeNull().then(() => page.evaluate(() => {
-    const hero = document.documentElement.hasAttribute("data-session-hero");
+  await page.waitForFunction(() => getComputedStyle(document.documentElement,
+    "::view-transition-group(session-composer)").transform !== "none");
+  const snapshot = await page.evaluate(() => {
+    const image = getComputedStyle(document.documentElement, "::view-transition-new(session-composer)");
     const composerGroup = getComputedStyle(document.documentElement, "::view-transition-group(session-composer)");
     const overviewOld = getComputedStyle(document.documentElement, "::view-transition-old(session-overview-panel)");
     const matrix = new DOMMatrix(composerGroup.transform);
     const width = Number.parseFloat(composerGroup.width);
     return {
-      hero,
+      objectPosition: image.objectPosition,
       centerX: matrix.m41 + width / 2,
       y: matrix.m42,
       overviewAnimation: overviewOld.animationName,
       overviewOpacity: Number.parseFloat(overviewOld.opacity),
     };
-  }));
+  });
 
-  expect(snapshot.hero).toBe(true);
+  expect(snapshot.objectPosition).toBe("50% 0%");
   expect(Math.abs(snapshot.centerX - startCenterX)).toBeLessThan(3);
   expect(snapshot.y).toBeGreaterThan(startBox.y);
   expect(snapshot.overviewAnimation).toBe("session-overview-out");

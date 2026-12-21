@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { usePageVisibility } from "@/hooks/usePageVisibility";
 import { AUTOMATION_BINDINGS_CHANGED, fetchSessionAutomationCounts } from "@/lib/api";
-import { isShellTransitionActive, scheduleAfterShellTransition } from "@/lib/shell-transition";
 
 type Counts = ReadonlyMap<string, number> | null;
 
@@ -29,38 +28,18 @@ export function useSessionAutomationCounts(getToken: () => string, enabled: bool
   }, [active, getToken]);
 
   useEffect(() => {
-    let cancelDeferred: (() => void) | undefined;
-    const clearDeferred = () => {
-      cancelDeferred?.();
-      cancelDeferred = undefined;
-    };
-    if (!active) {
-      request.current?.abort();
-      setCounts((current) => (current === null ? current : null));
-      return;
-    }
     const invalidate = () => {
-      clearDeferred();
-      setCounts((current) => (current === null ? current : null));
+      setCounts(null);
       void refresh();
     };
     const revalidate = () => {
-      clearDeferred();
       void refresh();
     };
-    if (isShellTransitionActive()) {
-      setCounts((current) => (current === null ? current : null));
-      cancelDeferred = scheduleAfterShellTransition(() => {
-        cancelDeferred = undefined;
-        void refresh();
-      });
-    } else {
-      invalidate();
-    }
+    invalidate();
+    if (!active) return;
     window.addEventListener(AUTOMATION_BINDINGS_CHANGED, invalidate);
     window.addEventListener("focus", revalidate);
     return () => {
-      clearDeferred();
       request.current?.abort();
       window.removeEventListener(AUTOMATION_BINDINGS_CHANGED, invalidate);
       window.removeEventListener("focus", revalidate);

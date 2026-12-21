@@ -24,7 +24,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { ThreadThemeScene } from "@/components/thread/ThreadThemeScene";
-import { isSessionTransitionActive } from "@/lib/shell-transition";
+import { isSessionTransitionActive } from "@/components/thread/session-transition";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
