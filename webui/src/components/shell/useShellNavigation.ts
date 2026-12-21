@@ -161,7 +161,9 @@ export function useShellNavigation({
       !== workbenchTabForPane(workbenchState, next.activeKey).tabKey;
   }, [mobileWorkbench, workbenchState]);
   const shellTransitionFor = useCallback((current: ShellRoute, next: ShellRoute): ShellTransitionKind | null => {
-    if (changesVisibleSession(current, next)) return "session";
+    if (changesVisibleSession(current, next)) {
+      return isUnifiedHeroRoute(current) || isUnifiedHeroRoute(next) ? "session-hero" : "session";
+    }
     if (isUnifiedHeroRoute(current) && isUnifiedHeroRoute(next)) return null;
     if (current.view === next.view) return null;
     if (!settingsViewLoaded && (next.view === "settings" || next.view === "apps" || next.view === "automations")) {

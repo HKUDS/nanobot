@@ -377,7 +377,8 @@ export const ThreadComposer = memo(function ThreadComposer({
   } = useComposerSizing(textareaRef, expandable, placeholder, t);
   const { draftExpanded, draftOverflows, draftResizeLabel, toggleDraftSize } = resize;
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const previousPendingQueueKeyRef = useRef(pendingQueueKey);
+  const queueScope = pendingQueueKey ?? temporaryQueueChatId;
+  const previousQueueScope = useRef(queueScope);
   const projectPickerAvailable =
     !workspaceProjectLocked
     && !!workspaceDefaultScope
@@ -465,7 +466,7 @@ export const ThreadComposer = memo(function ThreadComposer({
     anchors,
     inputRef: textareaRef,
     onEdit: editMentionInput,
-    resetKey: pendingQueueKey,
+    resetKey: queueScope,
   });
   const hasComposerContent = mentionInput.value.trim().length > 0 || readyImages.length > 0;
   const canSend =
@@ -686,16 +687,17 @@ export const ThreadComposer = memo(function ThreadComposer({
   });
 
   useLayoutEffect(() => {
-    if (previousPendingQueueKeyRef.current === pendingQueueKey) return;
-    previousPendingQueueKeyRef.current = pendingQueueKey;
+    if (previousQueueScope.current === queueScope) return;
+    previousQueueScope.current = queueScope;
     pathCheckGeneration.current += 1;
     setPathInspection(null);
     setDraft({ value: "", anchors: [] });
+    setBoundSessionMentions([]);
     setSlashMenuDismissed(false);
     setCliAppMenuDismissed(false);
     setCursorPosition(0);
     clear();
-  }, [clear, pendingQueueKey]);
+  }, [clear, queueScope]);
 
   const { handleSessionDrop, previewSessionDrop } = useComposerSessionDrop(
     sessionDragPreview, setSessionDragPreview, insertableSessionMentions, interactionDisabled, rawSelection, insertMention,

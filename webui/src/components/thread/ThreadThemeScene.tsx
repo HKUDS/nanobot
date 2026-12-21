@@ -3,21 +3,37 @@ import { useLocalPreferences } from "@/hooks/useLocalPreferences";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useThemeValue } from "@/hooks/useTheme";
 
+import type { SunsetPaintHandle } from "./sunset";
+
 function Sunset({ reading }: { reading: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const readingRef = useRef(reading);
+  const handleRef = useRef<SunsetPaintHandle | null>(null);
   const theme = useThemeValue();
   useEffect(() => {
     const canvas = ref.current!;
     const controller = new AbortController();
     const { signal } = controller;
+    handleRef.current = null;
     delete canvas.dataset.fallback;
-    import("./sunset").then(({ paintSunset }) => {
-      if (!signal.aborted) return paintSunset(canvas, theme === "dark", reading, signal);
+    import("./sunset").then(async ({ paintSunset }) => {
+      if (signal.aborted) return;
+      const handle = await paintSunset(canvas, theme === "dark", readingRef.current, signal);
+      if (signal.aborted || !handle) return;
+      handleRef.current = handle;
+      handle.setReading(readingRef.current);
     }).catch(() => {
       if (!signal.aborted) canvas.dataset.fallback = "";
     });
-    return () => controller.abort();
-  }, [theme, reading]);
+    return () => {
+      handleRef.current = null;
+      controller.abort();
+    };
+  }, [theme]);
+  useEffect(() => {
+    readingRef.current = reading;
+    handleRef.current?.setReading(reading);
+  }, [reading]);
   return <>
     {theme === "dark" && <>
       <span className="theme-sunset-glow" />

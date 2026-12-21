@@ -865,16 +865,23 @@ function ensureBezelFilter(shape: Shape): string | null {
   return id;
 }
 
+const deferredFits = new Set<() => void>();
+
 function subscribeThemeChanges(listener: () => void): () => void {
   themeListeners.add(listener);
   if (!stopThemeObserver && typeof document !== "undefined" && typeof MutationObserver !== "undefined") {
     const notify = () => {
       for (const each of themeListeners) each();
     };
-    const observer = new MutationObserver(notify);
+    const observer = new MutationObserver(records => {
+      if (records.some(record => record.attributeName !== "data-session-hero")) notify();
+      else if (!document.documentElement.hasAttribute("data-session-hero")) {
+        for (const fit of deferredFits) fit();
+      }
+    });
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["class", "data-custom-background"],
+      attributeFilter: ["class", "data-custom-background", "data-session-hero"],
     });
     const media = typeof window.matchMedia === "function"
       ? window.matchMedia("(prefers-reduced-transparency: reduce), (prefers-contrast: more)")
@@ -948,6 +955,12 @@ export function attachLiquidGlass(
   let height = 0;
 
   const fitFull = () => {
+    // The two snapshots use different widths. Avoid encoding a canvas for the transient size.
+    if (document.documentElement.hasAttribute("data-session-hero")) {
+      deferredFits.add(fitFull);
+      return;
+    }
+    deferredFits.delete(fitFull);
     if (width < 4 || height < 4) return;
     if (prefersReducedTransparency()) {
       element.style.removeProperty("--lg-rim");
@@ -969,7 +982,7 @@ export function attachLiquidGlass(
         height = nextHeight;
         clearTimeout(settleTimer);
         if (width < 4 || height < 4) return;
-        if (firstFit || prefersReducedTransparency()) return fitFull();
+        if (firstFit || prefersReducedTransparency() || document.documentElement.hasAttribute("data-session-hero")) return fitFull();
         const shape = paintRim(element, width, height, rim, true);
         if (fittedWidth && shape && (Math.abs(shape.width - fittedWidth) > 1 || Math.abs(shape.height - fittedHeight) > 1)) {
           clearRefraction();
@@ -991,6 +1004,7 @@ export function attachLiquidGlass(
     clearTimeout(settleTimer);
     observer?.disconnect();
     stopTheme();
+    deferredFits.delete(fitFull);
     clearRefraction();
     element.style.removeProperty("--lg-rim");
     element.removeAttribute("data-lg-rim");

@@ -17,10 +17,19 @@ async function loadImage(url: string) {
   return image;
 }
 
-export async function paintSunset(canvas: HTMLCanvasElement, dark: boolean, reading: boolean, signal: AbortSignal) {
+export interface SunsetPaintHandle {
+  setReading: (reading: boolean) => void;
+}
+
+export async function paintSunset(
+  canvas: HTMLCanvasElement,
+  dark: boolean,
+  reading: boolean,
+  signal: AbortSignal,
+): Promise<SunsetPaintHandle | undefined> {
   const sources = Object.entries({ wind, art: dark ? dusk : daylight, layers });
   const textures = await Promise.all(sources.map(([, url]) => loadImage(url)));
-  if (signal.aborted) return;
+  if (signal.aborted) return undefined;
   const gl = canvas.getContext("webgl2", { alpha: dark, depth: false, antialias: false, powerPreference: "low-power" });
   if (!gl) throw new Error("WebGL 2 unavailable");
   const program = gl.createProgram();
@@ -52,16 +61,34 @@ export async function paintSunset(canvas: HTMLCanvasElement, dark: boolean, read
     gl.uniform1i(gl.getUniformLocation(program, name), index);
     return texture;
   });
+  let isReading = reading;
+  let interval = 1000 / (isReading ? 12 : 24);
+  let latestWidth = 0;
+  let latestHeight = 0;
+  let disposed = false;
   gl.uniform1i(gl.getUniformLocation(program, "dark"), Number(dark));
-  gl.uniform1i(gl.getUniformLocation(program, "reading"), Number(reading));
+  const readingUniform = gl.getUniformLocation(program, "reading");
+  gl.uniform1i(readingUniform, Number(isReading));
   const portrait = gl.getUniformLocation(program, "portrait");
   const resolution = gl.getUniformLocation(program, "resolution");
   const time = gl.getUniformLocation(program, "time");
-  const interval = 1000 / (reading ? 12 : 24);
   let last = 0;
   let elapsed = 0;
   let frame = 0;
   let visible = false;
+  const applySize = (width: number, height: number) => {
+    if (!width || !height || disposed) return;
+    latestWidth = width;
+    latestHeight = height;
+    const budget = isReading ? 520_000 : 1_200_000;
+    const scale = Math.min(devicePixelRatio, 1.5, Math.sqrt(budget / (width * height)));
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.uniform1i(portrait, Number(!dark && !isReading && width < 640 && width <= height * .9));
+    gl.uniform2f(resolution, canvas.width, canvas.height);
+    last = 0;
+  };
   const draw = (now: number) => {
     frame = requestAnimationFrame(draw);
     if (now - last < interval - 1) return;
@@ -74,18 +101,10 @@ export async function paintSunset(canvas: HTMLCanvasElement, dark: boolean, read
   const schedule = () => {
     cancelAnimationFrame(frame);
     last = 0;
-    if (visible && !document.hidden) frame = requestAnimationFrame(draw);
+    if (visible && !document.hidden && !disposed) frame = requestAnimationFrame(draw);
   };
   const resize = new ResizeObserver(([{ contentRect: { width, height } }]) => {
-    if (!width || !height) return;
-    const budget = reading ? 520_000 : 1_200_000;
-    const scale = Math.min(devicePixelRatio, 1.5, Math.sqrt(budget / (width * height)));
-    canvas.width = Math.round(width * scale);
-    canvas.height = Math.round(height * scale);
-    gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.uniform1i(portrait, Number(!dark && !reading && width < 640 && width <= height * .9));
-    gl.uniform2f(resolution, canvas.width, canvas.height);
-    last = 0;
+    applySize(width, height);
   });
   const intersection = new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
@@ -95,6 +114,7 @@ export async function paintSunset(canvas: HTMLCanvasElement, dark: boolean, read
   intersection.observe(canvas);
   document.addEventListener("visibilitychange", schedule);
   const dispose = () => {
+    disposed = true;
     cancelAnimationFrame(frame);
     resize.disconnect();
     intersection.disconnect();
@@ -109,4 +129,15 @@ export async function paintSunset(canvas: HTMLCanvasElement, dark: boolean, read
   };
   signal.addEventListener("abort", dispose);
   canvas.addEventListener("webglcontextlost", dispose);
+  return {
+    setReading(nextReading: boolean) {
+      if (disposed || signal.aborted || nextReading === isReading) return;
+      isReading = nextReading;
+      interval = 1000 / (isReading ? 12 : 24);
+      gl.useProgram(program);
+      gl.uniform1i(readingUniform, Number(isReading));
+      if (latestWidth && latestHeight) applySize(latestWidth, latestHeight);
+      schedule();
+    },
+  };
 }

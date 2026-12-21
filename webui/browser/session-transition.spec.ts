@@ -25,7 +25,9 @@ test("moves the hero composer to the conversation when Enter follows typing imme
     const style = getComputedStyle(document.documentElement, "::view-transition-group(session-composer)");
     return style.transform === "none" ? null : new DOMMatrix(style.transform).m42;
   });
-  await composer.locator("textarea").fill("How does this work?");
+  const input = composer.locator("textarea");
+  await input.fill("How does this work?");
+  const original = await input.elementHandle();
   await page.keyboard.press("Enter");
   await expect.poll(position).toBeGreaterThan(start);
   await expect(page.getByTestId("thread-message-region")).toContainText("How does this work?");
@@ -38,7 +40,14 @@ test("moves the hero composer to the conversation when Enter follows typing imme
   expect(mid).toBeLessThan((await composer.boundingBox())!.y);
   await pause.evaluate(style => { style.textContent = ""; });
   await expect.poll(position).toBeNull();
+  expect(await input.evaluate((current, before) => current === before, original)).toBe(true);
+  await expect(input).toHaveValue("");
   expect(sentTo).toEqual(["new-topic"]);
+  await input.fill("A follow-up for this topic");
+  await page.getByTestId("topbar-new-chat-button").click();
+  await expect(page).toHaveURL(/#\/new$/);
+  await expect(input).toHaveValue("");
+  expect(await original.evaluate(el => el.isConnected)).toBe(false);
 });
 
 async function installPreview(page: Page) {
@@ -665,4 +674,69 @@ test("goal notch follows workbench pane, collapses smoothly across widths, and r
       await page.close();
     }
   }
+});
+
+test("keeps the hero composer centered and fades the overview panel out during hero-to-conversation transitions", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await installArchiveCatalog(page);
+  await page.route("**/api/sessions/*/webui-thread?*", route => route.fulfill({ json: {
+    schemaVersion: 3,
+    projection: "events",
+    page: { user_message_offset: 0, has_more_before: false, has_more_after: false, history_generation: "g" },
+    events: [
+      { event: "user_message", chat_id: "sample-0", projection_id: "p1", turn_id: "t1", starts_turn: true, text: "Review the outline" },
+      { event: "message", chat_id: "sample-0", projection_id: "a1", turn_id: "t1", text: "Outline looks solid." },
+    ],
+  } }));
+  await page.goto("/#/overview");
+  await expect(page.getByTestId("mission-control-glass-panel")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+
+  const composer = page.locator("[data-active-composer] .thread-composer-surface");
+  const startBox = (await composer.boundingBox())!;
+  const startCenterX = startBox.x + startBox.width / 2;
+
+  const pause = await page.addStyleTag({ content: `
+    :root::view-transition-group(session-composer),
+    :root[data-session-transition][data-session-hero]::view-transition-old(session-overview-panel) {
+      animation-play-state: paused !important;
+      animation-delay: -60ms !important;
+    }
+  ` });
+
+  await page.getByRole("button", { name: "Review the outline", exact: true }).click();
+
+  await page.waitForFunction(() => getComputedStyle(document.documentElement,
+    "::view-transition-group(session-composer)").transform !== "none");
+  const snapshot = await page.evaluate(() => {
+    const image = getComputedStyle(document.documentElement, "::view-transition-new(session-composer)");
+    const composerGroup = getComputedStyle(document.documentElement, "::view-transition-group(session-composer)");
+    const overviewOld = getComputedStyle(document.documentElement, "::view-transition-old(session-overview-panel)");
+    const matrix = new DOMMatrix(composerGroup.transform);
+    const width = Number.parseFloat(composerGroup.width);
+    return {
+      objectPosition: image.objectPosition,
+      oldForm: getComputedStyle(document.documentElement, "::view-transition-old(session-composer)").display,
+      centerX: matrix.m41 + width / 2,
+      y: matrix.m42,
+      overviewAnimation: overviewOld.animationName,
+      overviewOpacity: Number.parseFloat(overviewOld.opacity),
+    };
+  });
+
+  expect(snapshot.objectPosition).toBe("50% 0%");
+  expect(snapshot.oldForm).toBe("none");
+  expect(Math.abs(snapshot.centerX - startCenterX)).toBeLessThan(3);
+  expect(snapshot.y).toBeGreaterThan(startBox.y);
+  expect(snapshot.overviewAnimation).toBe("session-overview-out");
+  expect(snapshot.overviewOpacity).toBeGreaterThan(0);
+  expect(snapshot.overviewOpacity).toBeLessThan(1);
+
+  await pause.evaluate(style => { style.textContent = ""; });
+  await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-session-transition"))).toBe(false);
+
+  // Return to Hero Overview and verify transition runs and cleans up.
+  await page.getByTestId("topbar-overview-button").click();
+  await expect(page.getByTestId("mission-control-glass-panel")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-session-transition"))).toBe(false);
 });

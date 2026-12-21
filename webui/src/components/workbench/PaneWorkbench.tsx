@@ -24,6 +24,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { ThreadThemeScene } from "@/components/thread/ThreadThemeScene";
+import { isSessionTransitionActive } from "@/components/thread/session-transition";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -154,20 +155,36 @@ interface PaneMeasurements {
 function animatePane(element: HTMLElement, before: DOMRect | undefined, after: DOMRect) {
   if (!before) {
     return element.animate([
-      { opacity: 0, transform: "translateY(5px) scale(0.995)" },
-      { opacity: 1, transform: "translateY(0) scale(1)" },
-    ], { duration: 180, easing: LAYOUT_MOTION_EASING, fill: "backwards" });
+      { opacity: 0, transform: "translate3d(14px, 0, 0) scale(0.988)" },
+      { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
+    ], { duration: 200, easing: LAYOUT_MOTION_EASING, fill: "backwards" });
   }
   if (!before.width || !before.height) return;
   const x = before.left - after.left;
   const y = before.top - after.top;
   const sx = before.width / after.width;
   const sy = before.height / after.height;
-  if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5 && Math.abs(sx - 1) < 0.002 && Math.abs(sy - 1) < 0.002) return;
+  if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5 && Math.abs(sx - 1) < 0.008 && Math.abs(sy - 1) < 0.008) return;
+  if (Math.abs(sx - 1) >= 0.04 || Math.abs(sy - 1) >= 0.04) {
+    const rawCx = (before.left + before.width / 2) - (after.left + after.width / 2);
+    const rawCy = (before.top + before.height / 2) - (after.top + after.height / 2);
+    const cx = Math.max(-28, Math.min(28, rawCx * 0.12));
+    const cy = Math.max(-20, Math.min(20, rawCy * 0.12));
+    return element.animate([
+      { opacity: 0.9, transform: `translate3d(${cx}px, ${cy}px, 0) scale(0.992)` },
+      { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
+    ], { duration: 200, easing: LAYOUT_MOTION_EASING });
+  }
+  if (Math.abs(x) >= 0.5 || Math.abs(y) >= 0.5) {
+    return element.animate([
+      { transform: `translate(${x}px, ${y}px) scale(1, 1)` },
+      { transform: "translate(0, 0) scale(1, 1)" },
+    ], { duration: LAYOUT_MOTION_DURATION_MS, easing: LAYOUT_MOTION_EASING });
+  }
   return element.animate([
-    { transform: `translate(${x}px, ${y}px) scale(${sx}, ${sy})` },
-    { transform: "translate(0, 0) scale(1, 1)" },
-  ], { duration: LAYOUT_MOTION_DURATION_MS, easing: LAYOUT_MOTION_EASING });
+    { opacity: 0.92, transform: "scale(0.992)" },
+    { opacity: 1, transform: "scale(1)" },
+  ], { duration: 180, easing: LAYOUT_MOTION_EASING });
 }
 
 function paneInDirection(
@@ -370,8 +387,9 @@ export function PaneWorkbench({
     const next = measurePanes();
     const reduceMotion = typeof window.matchMedia === "function"
       && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const inSessionTransition = isSessionTransitionActive();
 
-    if (continuesLayout && !reduceMotion) {
+    if (continuesLayout && !reduceMotion && !inSessionTransition && resizingRatioIndex === null) {
       for (const [key, nextRect] of next.byKey) {
         const element = paneRefs.current.get(key);
         if (!element || typeof element.animate !== "function") continue;
@@ -387,7 +405,7 @@ export function PaneWorkbench({
       }
     }
     previousLayout.current = next;
-  }, [activePaneKey, layout, measurePanes, paneOrder]);
+  }, [activePaneKey, displayedPanes.length, layout, measurePanes, paneOrder, resizingRatioIndex]);
 
   useEffect(() => () => {
     for (const animation of animationsRef.current.values()) animation.cancel();

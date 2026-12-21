@@ -39,6 +39,7 @@ import {
   type PromptAnchor,
   type PromptAnchorCache,
 } from "@/components/thread/promptNavigation";
+import { isSessionTransitionActive } from "./session-transition";
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
 import { Scrollbar } from "@/components/ui/scrollbar";
@@ -879,7 +880,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     resetHistoryHeader();
     conversationHandoffAnimationRef.current?.cancel();
     conversationHandoffAnimationRef.current = null;
-    conversationHandoffPendingRef.current = true;
+    conversationHandoffPendingRef.current = !isSessionTransitionActive();
     pendingConversationScrollRef.current = true;
     historyScrollAnchorRef.current = null;
     restoreScrollAfterPrependRef.current = null;
@@ -896,7 +897,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     const surface = hasMessages ? messageRegionRef.current : emptyStateRef.current;
     const reduceMotion = typeof window.matchMedia === "function"
       && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!surface || reduceMotion || typeof surface.animate !== "function") return;
+    if (!conversationHandoffPendingRef.current || !surface || reduceMotion || typeof surface.animate !== "function") return;
     conversationHandoffAnimationRef.current = surface.animate(
       [{ opacity: 1 }, { opacity: SESSION_HANDOFF_OPACITY }],
       {
@@ -1057,7 +1058,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     const surface = hasMessages ? messageRegionRef.current : emptyStateRef.current;
     const reduceMotion = typeof window.matchMedia === "function"
       && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!surface || reduceMotion || typeof surface.animate !== "function") return;
+    if (!surface || reduceMotion || isSessionTransitionActive() || typeof surface.animate !== "function") return;
 
     const animation = surface.animate(
       [{ opacity: SESSION_HANDOFF_OPACITY }, { opacity: 1 }],

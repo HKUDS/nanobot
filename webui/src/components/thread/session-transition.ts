@@ -10,18 +10,23 @@ const ENTER_ANIMATIONS = {
   "promote-subagent": ["subagent-handoff-in"],
 } as const;
 
-export type ShellTransitionKind = keyof typeof ENTER_ANIMATIONS;
+export type ShellTransitionKind = keyof typeof ENTER_ANIMATIONS | "session-hero";
+
+export function isSessionTransitionActive(): boolean {
+  return document.documentElement.hasAttribute("data-session-transition");
+}
 
 let active: ViewTransition | null = null;
 let pending: (() => void) | null = null;
 
 function clearTransitionMarkers(root: HTMLElement): void {
   delete root.dataset.sessionTransition;
+  delete root.dataset.sessionHero;
   delete root.dataset.shellTransition;
   delete root.dataset.transitionPhase;
 }
 
-function runningInDomTransitions(kind: ShellTransitionKind): Animation[] {
+function runningInDomTransitions(kind: keyof typeof ENTER_ANIMATIONS): Animation[] {
   const selector = kind === "session"
     ? '.thread-message-viewport, .thread-empty-region, [data-testid="mission-control-glass-panel"]'
     : "[data-workspace-stage]";
@@ -63,8 +68,9 @@ export function transitionSession(
   }
 
   clearTransitionMarkers(root);
-  if (kind === "session") {
+  if (kind === "session" || kind === "session-hero") {
     root.dataset.sessionTransition = "";
+    if (kind === "session-hero") root.dataset.sessionHero = "";
   } else {
     root.dataset.shellTransition = kind;
   }
@@ -78,7 +84,7 @@ export function transitionSession(
   void transition.ready.catch(() => {});
   const release = async () => {
     if (active !== transition) return;
-    const animations = runningInDomTransitions(kind);
+    const animations = runningInDomTransitions(kind === "session-hero" ? "session" : kind);
     if (animations.length) await Promise.allSettled(animations.map(animation => animation.finished));
     if (active !== transition) return;
     active = null;

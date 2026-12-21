@@ -907,7 +907,7 @@ export function WorkspaceTopBar({
 
       <div className="pointer-events-auto flex h-9 shrink-0 items-center gap-2">
         <ActiveDialoguesPanel items={activeDialogues} mobile={mobile}
-          allowAutoPin={inChat && !isSplitChat}
+          allowAutoPin={inChat && !onUnifiedHero && !isSplitChat}
           activeKey={inChat ? (activeKey ?? activeTemporaryKey ?? null) : null}
           visibleKeys={inChat ? visibleSessionKeys : undefined}
           onSelectSession={onSelectSession}

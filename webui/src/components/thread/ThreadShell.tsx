@@ -370,7 +370,10 @@ function ThreadShellContent({
   const firstPrompt = opening || landingChat ? openingMessage?.prompt : undefined;
   const viewportMessages = useMemo(() => firstPrompt ? [firstPrompt] : displayMessages, [firstPrompt, displayMessages]);
   const initialHistoryFailed = Boolean((session || openingHistoryKey) && historyError && viewportMessages.length === 0 && !initialHistoryLoading);
-  const showHeroComposer = viewportMessages.length === 0 && !initialHistoryLoading && !initialHistoryFailed;
+  // During a navigation snapshot the stream can still contain the previous topic's messages.
+  const showHeroComposer = !session && !openingHistoryKey
+    ? !firstPrompt
+    : viewportMessages.length === 0 && !initialHistoryLoading && !initialHistoryFailed;
   const composerVariant = showHeroComposer ? emptyComposerVariant : "thread";
   const projectLocked = !session ? booting : session.projectLocked !== false
     || pendingFirstTargetChatId === chatId || pendingFirstMessage?.chatId === chatId
@@ -478,6 +481,12 @@ function ThreadShellContent({
 
   const subagentsEnabled = !temporary && !!session?.key.startsWith("websocket:") && webuiCapabilities.includes("webui.subagents.v1");
   const hasSubagentDockTasks = subagentsEnabled && Boolean(subagentContext?.available && subagentContext.tasks.length > 0);
+  // Assigning the first chat ID transfers the same draft. Every other switch needs a clean form.
+  const [form, setForm] = useState({ draftKey, id: 0 });
+  if (form.draftKey !== draftKey) {
+    const assigned = landingChat && openingMessage?.draftKey === form.draftKey;
+    setForm({ draftKey, id: assigned ? form.id : form.id + 1 });
+  }
   const composer = (renderContextUsage: ComposerUsageControl | undefined) => (
     <ShakeBox
       trigger={restoreRevision}
@@ -489,7 +498,7 @@ function ThreadShellContent({
         </Suspense>
       ) : null}
       <ThreadComposer
-        key={session ? `${draftKey}:${restoreRevision}` : draftKey}
+        key={`${form.id}:${restoreRevision}`}
         draftKey={draftKey}
         draftStore={activeDraftStore}
         persistDraft={persistDraft}
@@ -845,7 +854,6 @@ function ThreadShellContent({
             aria-hidden={!composerActive}
             data-testid={composerActive ? "active-pane-composer" : undefined}
             data-active-composer={composerActive || undefined}
-            data-opening-chat={opening || undefined}
           >
             {waitingForSession ? null : composer(renderContextUsage)}
           </div>,
