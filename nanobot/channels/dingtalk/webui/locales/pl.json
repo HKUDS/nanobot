@@ -1,0 +1,44 @@
+{
+  "setup": {
+    "docsLabel": "Otwórz instrukcję konfiguracji DingTalk",
+    "officialLabel": "Otwórz konsolę DingTalk",
+    "fields": {
+      "clientId": {
+        "label": "Identyfikator klienta",
+        "placeholder": "Identyfikator klienta DingTalk"
+      },
+      "clientSecret": {
+        "label": "Sekret klienta",
+        "placeholder": "••••••"
+      },
+      "allowFrom": {
+        "label": "Dozwoleni użytkownicy",
+        "placeholder": "Identyfikatory użytkowników oddzielone przecinkami"
+      },
+      "allowRemoteMediaRedirects": {
+        "label": "Przekierowania multimediów",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      },
+      "remoteMediaRedirectAllowedHosts": {
+        "label": "Hosty docelowe przekierowań"
+      },
+      "groupUserIsolation": {
+        "label": "Osobna sesja dla każdego członka grupy",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      },
+      "disablePrivateChat": {
+        "label": "Wyłącz wiadomości prywatne",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      }
+    }
+  }
+}

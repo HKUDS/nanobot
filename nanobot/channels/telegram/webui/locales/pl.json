@@ -1,0 +1,113 @@
+{
+  "setup": {
+    "docsLabel": "Otwórz instrukcję konfiguracji Telegrama",
+    "officialLabel": "Otwórz BotFather",
+    "fields": {
+      "token": {
+        "label": "Token bota",
+        "placeholder": "123456:ABC..."
+      },
+      "useProxy": {
+        "label": "Używaj serwera proxy"
+      },
+      "allowFrom": {
+        "label": "Dozwoleni użytkownicy",
+        "placeholder": "* lub identyfikatory użytkowników Telegrama"
+      },
+      "language": {
+        "label": "Język poleceń",
+        "placeholder": "Zgodnie z ustawieniami Telegrama"
+      },
+      "groupPolicy": {
+        "label": "Zasady w grupach",
+        "choices": {
+          "mention": "Tylko wzmianki",
+          "open": "Wszystkie wiadomości",
+          "allowlist": "Lista dozwolonych"
+        }
+      },
+      "mode": {
+        "label": "Tryb połączenia",
+        "choices": {
+          "polling": "Długie odpytywanie",
+          "webhook": "Webhook"
+        }
+      },
+      "replyToMessage": {
+        "label": "Odpowiadaj na wiadomość",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      },
+      "reactEmoji": {
+        "label": "Emoji odczytania"
+      },
+      "connectionPoolSize": {
+        "label": "Rozmiar puli połączeń"
+      },
+      "poolTimeout": {
+        "label": "Limit czasu puli połączeń"
+      },
+      "streaming": {
+        "label": "Przesyłanie strumieniowe",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      },
+      "inlineKeyboards": {
+        "label": "Przyciski w wiadomościach",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      },
+      "richMessages": {
+        "label": "Rozbudowane wiadomości",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      },
+      "coalesceToolHints": {
+        "label": "Łącz kolejne wskazówki dotyczące narzędzi",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      },
+      "autoTopicTitle": {
+        "label": "Tytuły prywatnych tematów generowane przez AI",
+        "choices": {
+          "true": "Włączone",
+          "false": "Wyłączone"
+        }
+      },
+      "autoTopicTitleMaxChars": {
+        "label": "Maksymalna długość tytułu tematu (1–128 znaków)"
+      },
+      "streamEditInterval": {
+        "label": "Odstęp między aktualizacjami (sekundy)"
+      },
+      "webhookUrl": {
+        "label": "Adres URL webhooka"
+      },
+      "webhookListenHost": {
+        "label": "Host nasłuchiwania webhooka"
+      },
+      "webhookListenPort": {
+        "label": "Port nasłuchiwania webhooka"
+      },
+      "webhookPath": {
+        "label": "Ścieżka webhooka"
+      },
+      "webhookSecretToken": {
+        "label": "Sekretny token webhooka"
+      },
+      "webhookMaxConnections": {
+        "label": "Limit połączeń webhooka"
+      }
+    }
+  }
+}
