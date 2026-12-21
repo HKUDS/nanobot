@@ -50,13 +50,13 @@
   object-position: bottom left;
   mix-blend-mode: normal;
 }
-:root[data-session-transition]:not([data-session-hero])::view-transition-old(session-composer),
+:root[data-session-transition]::view-transition-old(session-composer),
 :root[data-session-transition]::view-transition-old(session-input),
 :root[data-session-transition]::view-transition-old(session-toolbar),
 :root[data-session-transition]::view-transition-old(session-meta) {
   display: none;
 }
-:root[data-session-transition]:not([data-session-hero])::view-transition-new(session-composer),
+:root[data-session-transition]::view-transition-new(session-composer),
 :root[data-session-transition]::view-transition-new(session-input),
 :root[data-session-transition]::view-transition-new(session-toolbar),
 :root[data-session-transition]::view-transition-new(session-meta) {
@@ -67,18 +67,11 @@
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   z-index: 2;
 }
-:root[data-session-hero]::view-transition-old(session-composer),
 :root[data-session-hero]::view-transition-new(session-composer) {
   width: 100%;
   height: auto;
   object-fit: contain;
   object-position: top center;
-}
-:root[data-session-hero]::view-transition-old(session-composer) {
-  animation: session-thread-in 95ms ease-out reverse both;
-}
-:root[data-session-hero]::view-transition-new(session-composer) {
-  animation: session-thread-in 150ms cubic-bezier(0.22, 1, 0.36, 1) 15ms both;
 }
 :root[data-session-hero]:not([data-transition-phase]) [data-testid="mission-control-glass-panel"] {
   view-transition-name: session-overview-panel;

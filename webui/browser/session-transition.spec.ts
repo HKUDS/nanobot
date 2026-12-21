@@ -716,6 +716,7 @@ test("keeps the hero composer centered and fades the overview panel out during h
     const width = Number.parseFloat(composerGroup.width);
     return {
       objectPosition: image.objectPosition,
+      oldForm: getComputedStyle(document.documentElement, "::view-transition-old(session-composer)").display,
       centerX: matrix.m41 + width / 2,
       y: matrix.m42,
       overviewAnimation: overviewOld.animationName,
@@ -724,6 +725,7 @@ test("keeps the hero composer centered and fades the overview panel out during h
   });
 
   expect(snapshot.objectPosition).toBe("50% 0%");
+  expect(snapshot.oldForm).toBe("none");
   expect(Math.abs(snapshot.centerX - startCenterX)).toBeLessThan(3);
   expect(snapshot.y).toBeGreaterThan(startBox.y);
   expect(snapshot.overviewAnimation).toBe("session-overview-out");
