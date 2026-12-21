@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -335,12 +336,16 @@ function UserDeliveryFailure({
   );
 }
 
-export function MessageBubble({
+const EMPTY_CLI_APPS: CliAppInfo[] = [];
+const EMPTY_MCP_PRESETS: McpPresetInfo[] = [];
+const EMPTY_SLASH_COMMANDS: SlashCommand[] = [];
+
+export const MessageBubble = memo(function MessageBubble({
   message,
   temporary = false,
-  cliApps = [],
-  mcpPresets = [],
-  slashCommands = [],
+  cliApps = EMPTY_CLI_APPS,
+  mcpPresets = EMPTY_MCP_PRESETS,
+  slashCommands = EMPTY_SLASH_COMMANDS,
   onOpenFilePreview,
   contextMenu,
   editor,
@@ -520,7 +525,7 @@ export function MessageBubble({
       onOpenFilePreview={onOpenFilePreview}
     />
   );
-}
+});
 
 function AssistantMessageBody({
   message,

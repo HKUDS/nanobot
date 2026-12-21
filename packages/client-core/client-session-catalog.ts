@@ -30,6 +30,67 @@ type Snapshot = Readonly<{
 type View = { token: string; includeArchived: boolean; notify: () => void };
 type Read = { removed: Set<string>; pending: boolean; done: Promise<void> };
 
+function sameFlatRecord(
+  a: object | null | undefined,
+  b: object | null | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  let leftCount = 0;
+  for (const key in left) {
+    if (left[key] === undefined) continue;
+    leftCount += 1;
+    if (!Object.is(left[key], right[key])) return false;
+  }
+  let rightCount = 0;
+  for (const key in right) {
+    if (right[key] === undefined) continue;
+    rightCount += 1;
+  }
+  return leftCount === rightCount;
+}
+
+function sameWorkspaceScope(
+  a: WorkspaceScopePayload | null | undefined,
+  b: WorkspaceScopePayload | null | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.project_path === b.project_path
+    && a.project_name === b.project_name
+    && a.access_mode === b.access_mode
+    && a.restrict_to_workspace === b.restrict_to_workspace
+    && sameFlatRecord(a.sandbox_status, b.sandbox_status)
+  );
+}
+
+function sameChatSummary(a: ChatSummary, b: ChatSummary): boolean {
+  return (
+    a.key === b.key
+    && a.chatId === b.chatId
+    && a.channel === b.channel
+    && a.kind === b.kind
+    && a.archived === b.archived
+    && a.channelPlatformEnabled === b.channelPlatformEnabled
+    && a.createdAt === b.createdAt
+    && a.updatedAt === b.updatedAt
+    && a.title === b.title
+    && a.preview === b.preview
+    && a.modelPreset === b.modelPreset
+    && a.runStartedAt === b.runStartedAt
+    && a.projectLocked === b.projectLocked
+    && a.parentSessionKey === b.parentSessionKey
+    && a.parentHandle === b.parentHandle
+    && sameFlatRecord(a.handle, b.handle)
+    && sameFlatRecord(a.modelOptions, b.modelOptions)
+    && sameFlatRecord(a.recoveryState, b.recoveryState)
+    && sameWorkspaceScope(a.workspaceScope, b.workspaceScope)
+  );
+}
+
 function immutableRow(row: ChatSummary) {
   const copy = { ...row };
   if (row.handle) copy.handle = Object.freeze({ ...row.handle });
@@ -148,7 +209,7 @@ export class ClientSessionCatalog<Result extends DeleteResult> {
           if (request.removed.has(row.key)) continue;
           this.optimistic.delete(row.key);
           const old = previous.get(row.key);
-          next.push(old && JSON.stringify(old) === JSON.stringify(row) ? old : immutableRow(row));
+          next.push(old && sameChatSummary(old, row) ? old : immutableRow(row));
         }
         for (const row of this.snapshot.sessions) if (this.optimistic.has(row.key)) next.push(row);
         this.loaded = true;

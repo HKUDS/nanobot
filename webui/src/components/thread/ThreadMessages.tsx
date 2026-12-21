@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/
 import { useFloatingPortal } from "@/components/ui/floating-portal";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { isAnswerClosed, leadingDisplayNoopCount, projectActivityTimeline, type TurnUnit } from "@/lib/activity-timeline";
+import { formatMessageHoverTime } from "@/lib/format-time";
 import { cn } from "@/lib/utils";
 import type { CliAppInfo, McpPresetInfo, RetryStatus, SlashCommand, UIMessage } from "@/lib/types";
 
@@ -120,6 +121,9 @@ function ThreadPromptInset() {
 }
 
 const OFFSCREEN_RESIZE_SETTLE_MS = 120;
+const EMPTY_CLI_APPS: CliAppInfo[] = [];
+const EMPTY_MCP_PRESETS: McpPresetInfo[] = [];
+const EMPTY_SLASH_COMMANDS: SlashCommand[] = [];
 
 interface OffscreenLayoutMetrics {
   width: number;
@@ -174,9 +178,9 @@ export function ThreadMessages({
   runStartedAt = null,
   retryStatus = null,
   hiddenUserMessageCount = 0,
-  cliApps = [],
-  mcpPresets = [],
-  slashCommands = [],
+  cliApps = EMPTY_CLI_APPS,
+  mcpPresets = EMPTY_MCP_PRESETS,
+  slashCommands = EMPTY_SLASH_COMMANDS,
   forkBoundaryMessageCount = null,
   traceDetailScope = null,
   onLoadTraceDetails,
@@ -373,14 +377,63 @@ export function ThreadMessages({
     };
   }, []);
 
-  const [activeContextBlockKey, setActiveContextBlockKey] = useState<string | null>(null);
   const [openContextBlockKey, setOpenContextBlockKey] = useState<string | null>(null);
   if (!mobileActions && openContextBlockKey !== null) setOpenContextBlockKey(null);
+  const activeContextBlockKeyRef = useRef<string | null>(null);
+  const openContextBlockKeyRef = useRef<string | null>(openContextBlockKey);
+  openContextBlockKeyRef.current = openContextBlockKey;
+  const appliedContextBlockRef = useRef<{ key: string; element: HTMLElement } | null>(null);
+  const contextBlockElementsRef = useRef(new Map<string, HTMLElement>());
   const pointedContextBlockRef = useRef<string | null>(null);
-  const setContextBlockActive = useCallback((key: string | null) => {
-    setActiveContextBlockKey((current) => current === key ? current : key);
-    setOpenContextBlockKey((current) => current !== null && current !== key ? null : current);
+  const syncActiveContextBlockDom = useCallback(() => {
+    const nextKey = openContextBlockKeyRef.current ?? activeContextBlockKeyRef.current;
+    const nextElement = nextKey ? contextBlockElementsRef.current.get(nextKey) ?? null : null;
+    const applied = appliedContextBlockRef.current;
+    if (applied && (applied.key !== nextKey || applied.element !== nextElement)) {
+      applied.element.removeAttribute("data-context-block-active");
+      appliedContextBlockRef.current = null;
+    }
+    if (nextKey && nextElement) {
+      if (nextElement.getAttribute("data-context-block-active") !== "true") {
+        nextElement.setAttribute("data-context-block-active", "true");
+        for (const timeEl of nextElement.querySelectorAll<HTMLTimeElement>("time[data-message-hover-time]")) {
+          const parsed = Date.parse(timeEl.dateTime);
+          if (Number.isFinite(parsed)) {
+            const label = formatMessageHoverTime(parsed);
+            if (timeEl.textContent !== label) timeEl.textContent = label;
+          }
+        }
+      }
+      appliedContextBlockRef.current = { key: nextKey, element: nextElement };
+    }
   }, []);
+  const registerContextBlockElement = useCallback((key: string, element: HTMLElement | null) => {
+    const elements = contextBlockElementsRef.current;
+    if (element) {
+      elements.set(key, element);
+    } else {
+      const existing = elements.get(key);
+      if (existing) {
+        existing.removeAttribute("data-context-block-active");
+        elements.delete(key);
+      }
+      if (appliedContextBlockRef.current?.key === key) {
+        appliedContextBlockRef.current = null;
+      }
+    }
+    syncActiveContextBlockDom();
+  }, [syncActiveContextBlockDom]);
+  useLayoutEffect(() => {
+    syncActiveContextBlockDom();
+  }, [openContextBlockKey, syncActiveContextBlockDom]);
+  const setContextBlockActive = useCallback((key: string | null) => {
+    activeContextBlockKeyRef.current = key;
+    if (openContextBlockKeyRef.current !== null && openContextBlockKeyRef.current !== key) {
+      openContextBlockKeyRef.current = null;
+      setOpenContextBlockKey(null);
+    }
+    syncActiveContextBlockDom();
+  }, [syncActiveContextBlockDom]);
   const setContextBlockPointed = useCallback((key: string | null) => {
     pointedContextBlockRef.current = key;
     setContextBlockActive(key);
@@ -501,11 +554,8 @@ export function ThreadMessages({
             activityOutcome={activityOutcome}
             suppressUnit={suppressUnit}
             contextBlockKey={contextBlockKey}
-            contextBlockActive={
-              contextBlockKey !== undefined
-              && contextBlockKey === (openContextBlockKey ?? activeContextBlockKey)
-            }
             contextBlockMenuOpen={contextBlockKey === openContextBlockKey}
+            registerContextBlockElement={registerContextBlockElement}
             deferOffscreenRender={deferOffscreenRender}
             observeOffscreen={observeOffscreen}
             getOffscreenLayoutMetrics={getOffscreenLayoutMetrics}
@@ -614,8 +664,8 @@ interface ThreadDisplayUnitProps {
   activityOutcome?: "stopped";
   suppressUnit: boolean;
   contextBlockKey?: string;
-  contextBlockActive: boolean;
   contextBlockMenuOpen: boolean;
+  registerContextBlockElement: (key: string, element: HTMLElement | null) => void;
   deferOffscreenRender: boolean;
   observeOffscreen: (
     element: HTMLElement,
@@ -726,8 +776,8 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
   activityOutcome,
   suppressUnit,
   contextBlockKey,
-  contextBlockActive,
   contextBlockMenuOpen,
+  registerContextBlockElement,
   deferOffscreenRender,
   observeOffscreen,
   getOffscreenLayoutMetrics,
@@ -757,6 +807,12 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
     historyRows.set(element, scrollAnchor);
     return () => { historyRows.delete(element); };
   }, [historyRows, scrollAnchor]);
+  useLayoutEffect(() => {
+    const element = elementRef.current;
+    if (!element || !contextBlockKey) return;
+    registerContextBlockElement(contextBlockKey, element);
+    return () => { registerContextBlockElement(contextBlockKey, null); };
+  }, [contextBlockKey, registerContextBlockElement]);
   const measuredLayoutRef = useRef<{ height: number; width: number; fontSize: number } | null>(null);
   const placeholderHeightRef = useRef(0);
   const [nearViewport, setNearViewport] = useState(true);
@@ -830,7 +886,6 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
         data-user-prompt-id={userPromptId}
         data-search-hit-id={searchHitId}
         data-message-context-block={contextBlockKey}
-        data-context-block-active={contextBlockActive || undefined}
         onPointerEnter={(event) => {
           if (event.pointerType === "touch") return;
           onContextBlockActiveChange(contextBlockKey ?? null);
@@ -909,8 +964,8 @@ function threadDisplayUnitPropsEqual(
     && previous.activityOutcome === next.activityOutcome
     && previous.suppressUnit === next.suppressUnit
     && previous.contextBlockKey === next.contextBlockKey
-    && previous.contextBlockActive === next.contextBlockActive
     && previous.contextBlockMenuOpen === next.contextBlockMenuOpen
+    && previous.registerContextBlockElement === next.registerContextBlockElement
     && previous.deferOffscreenRender === next.deferOffscreenRender
     && previous.isTurnStreaming === next.isTurnStreaming
     && previous.runStartedAtMs === next.runStartedAtMs

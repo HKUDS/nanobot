@@ -116,7 +116,10 @@ export function useComposerSizing(
     formRef, mentionOverlayRef, compactControls, narrowUsageControls,
     placeholderMeasureRef, resolvedPlaceholder, displayedPlaceholder, nativeDraftSizing,
     resize: { draftExpanded, draftOverflows, draftResizeLabel, toggleDraftSize },
-    measurement: { measureDraft, compactControls, draftExpanded, setDraftExpanded, readingTextSize, customReadingTextSize },
+    measurement: {
+      measureDraft, compactControls, draftExpanded, setDraftExpanded,
+      readingTextSize, customReadingTextSize, nativeDraftSizing, mentionOverlayRef, draftOverflows,
+    },
   };
 }
 
@@ -124,12 +127,28 @@ export function useComposerDraftMeasurement(
   measurement: ReturnType<typeof useComposerSizing>["measurement"],
   mentionInput: { value: string; isComposing: boolean },
 ) {
-  const { measureDraft, compactControls, draftExpanded, setDraftExpanded, readingTextSize, customReadingTextSize } = measurement;
+  const {
+    measureDraft, compactControls, draftExpanded, setDraftExpanded,
+    readingTextSize, customReadingTextSize, nativeDraftSizing, mentionOverlayRef, draftOverflows,
+  } = measurement;
   useLayoutEffect(() => {
     if (mentionInput.isComposing) return;
     if (!mentionInput.value) setDraftExpanded(false);
+    if (
+      nativeDraftSizing
+      && !mentionOverlayRef.current
+      && !draftOverflows
+      && mentionInput.value.length > 0
+      && mentionInput.value.length < 64
+      && !mentionInput.value.includes("\n")
+    ) {
+      return;
+    }
     measureDraft();
-  }, [compactControls, draftExpanded, measureDraft, mentionInput.isComposing, mentionInput.value]);
+  }, [
+    compactControls, draftExpanded, draftOverflows, measureDraft,
+    mentionInput.isComposing, mentionInput.value, mentionOverlayRef, nativeDraftSizing, setDraftExpanded,
+  ]);
 
   useEffect(() => {
     measureDraft();

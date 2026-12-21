@@ -294,6 +294,10 @@ function setHistoryPresentation(
   status?.style.setProperty("--history-pull", `${distance}px`);
 }
 
+const EMPTY_CLI_APPS: CliAppInfo[] = [];
+const EMPTY_MCP_PRESETS: McpPresetInfo[] = [];
+const EMPTY_SLASH_COMMANDS: SlashCommand[] = [];
+
 export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportProps>(function ThreadViewport({
   messages: latestMessages,
   navigation,
@@ -316,9 +320,9 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   fromWelcome = false,
   conversationReady = true,
   showScrollToBottomButton = true,
-  cliApps = [],
-  mcpPresets = [],
-  slashCommands = [],
+  cliApps = EMPTY_CLI_APPS,
+  mcpPresets = EMPTY_MCP_PRESETS,
+  slashCommands = EMPTY_SLASH_COMMANDS,
   forkBoundaryMessageCount: latestForkBoundary = null,
   hasMoreBefore: latestHasMoreBefore = false,
   loadingOlder: latestLoadingOlder = false,
@@ -489,22 +493,28 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         const inset = promptTopInset(scrollEl);
         const latest = latestPromptRef.current;
         const latestTop = latest ? Math.floor(Math.max(0, promptTop(scrollEl, latest) - inset)) : null;
+        const target = promptId && (submitted ? findPromptElement(scrollEl, promptId) : findNavigationElement(scrollEl, promptId));
+        const targetTop = target === latest ? latestTop : target ? promptTop(scrollEl, target) - inset : null;
+        const scrollTop = scrollEl.scrollTop;
+        const clientHeight = scrollEl.clientHeight;
+        const end = bottomRef.current;
+        const endInScroller = end?.offsetParent === scrollEl;
+        const inFlowHeight = endInScroller ? end.offsetTop + end.offsetHeight : scrollEl.scrollHeight;
         if (promptSpaceRef.current) {
           const nextPromptSpaceHeight = latestTop === null ? "" : `calc(100% + ${latestTop}px)`;
           if (promptSpaceRef.current.style.height !== nextPromptSpaceHeight) {
             promptSpaceRef.current.style.height = nextPromptSpaceHeight;
           }
         }
-        const target = promptId && (submitted ? findPromptElement(scrollEl, promptId) : findNavigationElement(scrollEl, promptId));
-        const targetTop = target === latest ? latestTop : target ? promptTop(scrollEl, target) - inset : null;
-        const scrollHeight = scrollEl.scrollHeight;
-        const clientHeight = scrollEl.clientHeight;
+        const scrollHeight = endInScroller
+          ? (latestTop === null ? Math.max(inFlowHeight, clientHeight) : Math.max(inFlowHeight, clientHeight + latestTop))
+          : scrollEl.scrollHeight;
         const maxScrollTop = Math.max(0, scrollHeight - clientHeight);
         return {
-          scrollTop: scrollEl.scrollTop,
+          scrollTop,
           scrollHeight,
           clientHeight,
-          contentEndTop: contentEndTop(scrollEl, bottomRef.current),
+          contentEndTop: Math.max(0, inFlowHeight - clientHeight),
           composerHeight,
           promptTop: targetTop !== null
             ? Math.min(maxScrollTop, Math.max(0, targetTop))

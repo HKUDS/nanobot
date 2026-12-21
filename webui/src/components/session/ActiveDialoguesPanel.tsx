@@ -216,8 +216,6 @@ function ToolbarControls({ controls, tabIndex, mobile = false, showGroupBy = tru
   const { t } = useTranslation();
   const groupOpen = controls.activeToolbarMenu === "group";
   const filterOpen = controls.activeToolbarMenu === "filter";
-  const filterMenuRef = useRef<HTMLDivElement>(null);
-  useLiquidGlass(filterMenuRef, { rim: "diagonal", refract: true, enabled: filterOpen });
 
   const filterCount = countActiveFilters(controls.filter);
   const facets = useMemo(
@@ -276,7 +274,7 @@ function ToolbarControls({ controls, tabIndex, mobile = false, showGroupBy = tru
             </button>
           </PopoverTrigger>
         </HoverHint>
-        <PopoverContent ref={filterMenuRef} align="end" sideOffset={6} collisionPadding={8} data-active-dialogue-submenu=""
+        <PopoverContent align="end" sideOffset={6} collisionPadding={8} data-active-dialogue-submenu=""
           data-testid="active-dialogues-filter-menu" aria-label={t("chat.activePanel.filter")}
           className="liquid-glass-panel host-no-drag z-50 w-[15rem] max-w-[calc(100vw-1rem)] p-1.5 text-popover-foreground">
           <div className="mb-1 flex items-center justify-between gap-2 border-b border-foreground/[0.08] px-2 pb-1.5 pt-0.5">

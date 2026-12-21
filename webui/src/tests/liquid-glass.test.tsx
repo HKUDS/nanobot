@@ -254,6 +254,29 @@ describe("liquid-glass optical attachment", () => {
 
     for (const detach of cleanups) detach();
   });
+
+  it("defers theme refits while data-theme-snapshot is active and flushes once cleared", async () => {
+    const toDataUrlSpy = vi.spyOn(HTMLCanvasElement.prototype, "toDataURL");
+    const el = makeSizedBox(180, 40, "20px");
+    const detach = attachLiquidGlass(el, { rim: "along", refract: false });
+    try {
+      const countAfterMount = toDataUrlSpy.mock.calls.length;
+
+      document.documentElement.setAttribute("data-theme-snapshot", "");
+      el.style.setProperty("--lg-rim-shine", "0.22");
+      document.documentElement.classList.add("dark");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(toDataUrlSpy.mock.calls.length).toBe(countAfterMount);
+
+      document.documentElement.removeAttribute("data-theme-snapshot");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(toDataUrlSpy.mock.calls.length).toBe(countAfterMount + 1);
+    } finally {
+      detach();
+      document.documentElement.removeAttribute("data-theme-snapshot");
+      document.documentElement.classList.remove("dark");
+    }
+  });
 });
 
 describe("liquid-glass bit-for-bit pixel parity", () => {

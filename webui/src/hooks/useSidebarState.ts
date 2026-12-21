@@ -108,6 +108,16 @@ function pruneMissingSessions(
   sessions: readonly ChatSummary[],
 ): SidebarStatePayload {
   const valid = new Set(sessions.map((session) => session.key));
+  const missingInList = (keys: string[]) => keys.some((key) => !valid.has(key));
+  const missingInMap = (map: Record<string, unknown>) => Object.keys(map).some((key) => !valid.has(key));
+  if (
+    !missingInList(state.pinned_keys)
+    && !missingInList(state.session_order)
+    && !missingInMap(state.title_overrides)
+    && !missingInMap(state.tags_by_key)
+  ) {
+    return state;
+  }
   const filterKeys = (keys: string[]) => keys.filter((key) => valid.has(key));
   const filterMap = <T,>(map: Record<string, T>): Record<string, T> => {
     const out: Record<string, T> = {};
@@ -321,7 +331,12 @@ export function useSidebarState(
         confirmation?.reject(new Error("Sidebar state is not loaded"));
         return;
       }
-      const next = normalizeSidebarState(updater(stateRef.current));
+      const raw = updater(stateRef.current);
+      if (raw === stateRef.current) {
+        confirmation?.resolve();
+        return;
+      }
+      const next = normalizeSidebarState(raw);
       if (sameState(next, stateRef.current)) {
         confirmation?.resolve();
         return;
@@ -381,7 +396,7 @@ export function useSidebarState(
 
   useEffect(() => {
     if (catalogLoaded && !loading) update(current => pruneMissingSessions(current, sessions));
-  }, [loading, sessions, catalogLoaded, state, update]);
+  }, [loading, sessions, catalogLoaded, update]);
 
   return { state, loading, loadError, retryLoad, saveError, retrySave, update, updateConfirmed, rename };
 }
