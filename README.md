@@ -46,8 +46,7 @@ A fast, self-hosted workspace for getting real work done with AI models—from y
 </p>
 
 <p align="center">
-  <em>Draft release notes across four panes, pull in context with <code>@mentions</code>, and preview the Markdown beside your chat.</em><br>
-  <a href="https://raw.githubusercontent.com/HKUDS/nanobot/preview/images/nanobot-demo-v11.mp4">Full demo with sound (40s, 1080p60 MP4)</a>
+  <a href="https://raw.githubusercontent.com/HKUDS/nanobot/preview/images/nanobot-demo-v11.mp4">Full demo with sound</a>
 </p>
 
 ## Install
