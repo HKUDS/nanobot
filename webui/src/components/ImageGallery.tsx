@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { ImageLightbox } from "@/components/ImageLightbox";
 import { PendingEdgeOverlay, type PendingEdgeState } from "@/components/PendingEdgeOverlay";
-import { IMAGE_GAP, imageFrameRatio, layoutImageRows, signedImageDimensions, type ImageDimensions } from "@/lib/image-gallery-layout";
+import { IMAGE_GAP, imageFrameRatio, layoutImageRows, signedMediaDimensions, type ImageDimensions } from "@/lib/image-gallery-layout";
 import type { UIImage } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -68,7 +68,7 @@ export function ImageGallery({ images, align = "left", size = "large", edgeState
   const viewable = images.filter((image) => image.url);
   const visible = images.slice(0, 4);
   const measured = visible.map(({ url }) => !url ? null
-    : url in dimensions ? dimensions[url] : signedImageDimensions(url));
+    : url in dimensions ? dimensions[url] : signedMediaDimensions(url));
   const ready = measured.every((image) => image !== undefined);
   const maxWidth = size === "large" ? 448 : 360;
   const maxHeight = visible.length === 1 ? (size === "large" ? 352 : 320) : (size === "large" ? 256 : 224);
@@ -217,7 +217,7 @@ export function ImageThumbnail({ image, size = "large", frame, single, onOpen, l
   const style: CSSProperties | undefined = frame ? { ...frame, position: "absolute" } : undefined;
   const unavailable = t("message.attachmentUnavailable");
   const edgeOverlay = <PendingEdgeOverlay state={edgeState} solidTone="media" onSealEnd={onSealEnd} />;
-  const intrinsic = frame ? undefined : signedImageDimensions(image.url) ?? signedImageDimensions(activeUrl);
+  const intrinsic = frame ? undefined : signedMediaDimensions(image.url) ?? signedMediaDimensions(activeUrl);
   const content = activeUrl && !failed ? <img src={activeUrl} alt={image.name ?? ""} width={intrinsic?.width} height={intrinsic?.height}
     loading={activeUrl.startsWith("data:") || activeUrl.startsWith("blob:") ? undefined : "lazy"} decoding="async" draggable={false}
     onLoad={(event) => {

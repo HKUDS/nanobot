@@ -9,6 +9,20 @@ import { toMediaAttachment } from "@/lib/media";
 
 beforeAll(preloadMarkdownText);
 
+describe("video attachments", () => {
+  it("reserves the signed display ratio before metadata and keeps the native player", () => {
+    const url = "/api/media/sig/movie#nb-size=360x640";
+    const { container, rerender } = render(<AttachmentTile attachment={{ kind: "video", url }} />);
+    const player = container.querySelector("video")!;
+    expect(player.style.aspectRatio).toBe("360 / 640");
+    expect(player).toHaveAttribute("src", url);
+    expect(player).toHaveAttribute("controls");
+    expect(player).toHaveAttribute("preload", "metadata");
+    rerender(<AttachmentTile inline variant="compact" attachment={{ kind: "video", url: "/api/media/sig/legacy" }} />);
+    expect(container.querySelector("video")).toHaveClass("aspect-video", "object-contain");
+  });
+});
+
 describe("attachment download cards", () => {
   it("keeps a download-only card in an unrelated WebView2 host", async () => {
     const postMessage = vi.fn();

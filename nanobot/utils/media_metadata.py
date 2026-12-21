@@ -12,7 +12,8 @@ from typing import BinaryIO
 
 from nanobot.config.paths import get_config_path
 
-_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+_VIDEO_SUFFIXES = {".mp4", ".mov", ".webm"}
+_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif"} | _VIDEO_SUFFIXES
 _MAX_PREFIX = 256 * 1024
 _MAX_CHUNKS = 256
 _MAX_PIXELS = 32_000_000
@@ -24,7 +25,7 @@ def _index_path() -> Path:
     return get_config_path().absolute().parent / "image-dimensions.sqlite3"
 
 
-def _file_key(path: Path, info: os.stat_result) -> bytes:
+def media_file_key(path: Path, info: os.stat_result) -> bytes:
     identity = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
     digest = hashlib.sha256(repr(identity).encode("ascii"))
     if not info.st_ino:
@@ -45,7 +46,7 @@ def _lookup(index: Path, revision: int, key: bytes) -> tuple[int, int] | None:
     return None
 
 
-def read_image_dimensions(path: Path) -> tuple[int, int] | None:
+def read_media_dimensions(path: Path) -> tuple[int, int] | None:
     if path.suffix.lower() not in _SUFFIXES:
         return None
     try:
@@ -54,7 +55,7 @@ def read_image_dimensions(path: Path) -> tuple[int, int] | None:
             index = _index_path()
             db_info = index.lstat()
             if stat.S_ISREG(db_info.st_mode):
-                return _lookup(index, db_info.st_mtime_ns, _file_key(path, info))
+                return _lookup(index, db_info.st_mtime_ns, media_file_key(path, info))
     except (OSError, ValueError, sqlite3.Error):
         pass
     return None
@@ -110,24 +111,29 @@ def _measure(stream: BinaryIO, length: int) -> tuple[int, int] | None:
         return image.size
 
 
-def record_image_dimensions(path: Path) -> None:
+def record_media_dimensions(path: Path) -> None:
     if path.suffix.lower() not in _SUFFIXES:
         return
     try:
         info = path.lstat()
         if not stat.S_ISREG(info.st_mode) or not info.st_size:
             return
-        key = _file_key(path, info)
+        key = media_file_key(path, info)
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
         with os.fdopen(os.open(path, flags), "rb", buffering=0) as stream:
             if not os.path.samestat(info, os.fstat(stream.fileno())):
                 return
             try:
-                size = _measure(stream, info.st_size)
+                if path.suffix.lower() in _VIDEO_SUFFIXES:
+                    from nanobot.utils.video_dimensions import video_dimensions
+
+                    size = video_dimensions(stream, info.st_size)
+                else:
+                    size = _measure(stream, info.st_size)
             except Exception:
                 return
             # Windows lstat and fstat can disagree on ctime for the same unchanged file.
-            if not size or key != _file_key(path, path.lstat()):
+            if not size or not _valid_size(*size) or key != media_file_key(path, path.lstat()):
                 return
         index = _index_path()
         index.parent.mkdir(parents=True, exist_ok=True)

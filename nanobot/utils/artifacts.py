@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 from nanobot.config.paths import get_media_dir
 from nanobot.utils.helpers import detect_image_mime, ensure_dir
-from nanobot.utils.image_dimensions import record_image_dimensions
+from nanobot.utils.media_metadata import record_media_dimensions
 
 _DATA_IMAGE_RE = re.compile(r"^data:(image/[A-Za-z0-9.+-]+);base64,(.*)$", re.DOTALL)
 _MIME_EXTENSIONS = {
@@ -87,7 +87,7 @@ def store_generated_image_artifact(
     metadata_path = day_dir / f"{artifact_id}.json"
 
     image_path.write_bytes(raw)
-    record_image_dimensions(image_path)
+    record_media_dimensions(image_path)
     metadata: dict[str, Any] = {
         "id": artifact_id,
         "path": str(image_path),

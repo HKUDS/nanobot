@@ -12,8 +12,8 @@ from PIL import Image
 from nanobot.channels.websocket.attachment_policy import MAX_VIDEO_BYTES, AttachmentIngressLimits
 from nanobot.channels.websocket.attachment_store import AttachmentStore, AttachmentUploadError
 from nanobot.session.manager import SessionManager
-from nanobot.utils.image_dimensions import read_image_dimensions
 from nanobot.utils.media_decode import save_base64_data_url
+from nanobot.utils.media_metadata import read_media_dimensions
 
 
 async def chunks(raw: bytes):
@@ -23,6 +23,15 @@ async def chunks(raw: bytes):
 
 async def upload(store, raw=b"attachment", owner="owner", mime="image/png", **kwargs):
     return await store.upload(chunks(raw), owner=owner, mime=mime, size=len(raw), **kwargs)
+
+
+async def test_webm_upload_records_video_display_dimensions(tmp_path):
+    # Segment of unknown length, Tracks, TrackEntry, Video, PixelWidth and PixelHeight.
+    raw = bytes.fromhex("1a45dfa3 80 18538067 ff 1654ae6b 8c ae 8a e0 88 b0 82 0280 ba 82 0168")
+    store = AttachmentStore(tmp_path)
+    ref = await upload(store, raw, mime="video/webm")
+    path, = store.commit([ref], owner="owner")
+    assert read_media_dimensions(Path(path)) == (640, 360)
 
 
 async def test_upload_layout_orientation_and_session_persistence(tmp_path):
@@ -35,7 +44,7 @@ async def test_upload_layout_orientation_and_session_persistence(tmp_path):
     Image.new("RGB", (19, 37)).save(raw_img, format="JPEG", exif=exif)
     ref = await upload(store, raw_img.getvalue(), mime="image/jpeg")
     path, = store.commit([ref], owner="owner")
-    assert read_image_dimensions(Path(path)) == (37, 19)
+    assert read_media_dimensions(Path(path)) == (37, 19)
 
     large_dir = tmp_path / "large"
     large_dir.mkdir()

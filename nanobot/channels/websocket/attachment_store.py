@@ -16,12 +16,13 @@ from nanobot.channels.websocket.attachment_policy import (
     UPLOAD_IDLE_TIMEOUT_SECONDS,
     UPLOAD_MIME_ALLOWED,
     UPLOAD_TIMEOUT_SECONDS,
+    VIDEO_MIME_ALLOWED,
     AttachmentIngressLimits,
     validate_upload_batch,
     validate_upload_size,
 )
-from nanobot.utils.image_dimensions import record_image_dimensions
 from nanobot.utils.media_decode import media_destination
+from nanobot.utils.media_metadata import record_media_dimensions
 
 
 class AttachmentUploadError(ValueError):
@@ -117,8 +118,8 @@ class AttachmentStore:
                         output.write(chunk)
             if received != size:
                 raise AttachmentUploadError("Incomplete attachment body")
-            if mime in IMAGE_MIME_ALLOWED:
-                await asyncio.to_thread(record_image_dimensions, path)
+            if mime in IMAGE_MIME_ALLOWED or mime in VIDEO_MIME_ALLOWED:
+                await asyncio.to_thread(record_media_dimensions, path)
             reference = secrets.token_urlsafe(32)
             self._entries[reference] = StagedAttachment(
                 owner, path, mime, size, time.monotonic() + self.ttl_seconds,

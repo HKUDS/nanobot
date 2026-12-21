@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import struct
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -11,7 +12,7 @@ import pytest
 
 from nanobot.channels.websocket.runtime import WebSocketChannel, WebSocketConfig
 from nanobot.session.manager import SessionManager
-from nanobot.utils.image_dimensions import record_image_dimensions
+from nanobot.utils.media_metadata import record_media_dimensions
 from nanobot.webui.gateway_services import build_gateway_services
 from nanobot.webui.media_api import (
     b64url_decode,
@@ -107,7 +108,7 @@ def test_sign_media_path_security_and_hmac_round_trip(
     channel = _ch(bus, port=0)
     with patch("nanobot.webui.media_gateway.get_media_dir", return_value=media):
         url = _sign_media_path(channel, image)
-        record_image_dimensions(image)
+        record_media_dimensions(image)
         assert _sign_media_path(channel, image) == f"{url}#nb-size=1x1"
     assert url is not None
     assert url.startswith("/api/media/")
@@ -117,6 +118,23 @@ def test_sign_media_path_security_and_hmac_round_trip(
     ).digest()[:16]
     assert b64url_decode(sig) == expected
     assert b64url_decode(payload).decode() == "a.png"
+
+
+def test_video_staging_keeps_rotated_display_size_on_replay(bus: MagicMock, tmp_path: Path) -> None:
+    def box(kind: bytes, payload: bytes) -> bytes:
+        return (len(payload) + 8).to_bytes(4, "big") + kind + payload
+
+    # A quarter-turn track matrix, followed by 16.16 fixed-point display dimensions.
+    matrix = struct.pack(">9i", 0, 65536, 0, -65536, 0, 0, 0, 0, 1 << 30)
+    track = box(b"tkhd", bytes(40) + matrix + struct.pack(">II", 640 << 16, 360 << 16))
+    path = tmp_path / "phone.mp4"
+    path.write_bytes(box(b"mdat", bytes(300000)) + box(b"moov", box(b"trak", track)))
+    channel = _ch(bus, workspace_path=tmp_path, port=0)
+    with patch("nanobot.webui.media_gateway.get_media_dir", side_effect=_fake_media_dir(tmp_path / "media")):
+        first = channel.gateway.media.sign_or_stage_media_path(path)
+        assert first and first["url"].endswith("#nb-size=360x640")
+        with patch("os.open", side_effect=AssertionError("replay opened video")):
+            assert channel.gateway.media.sign_or_stage_media_path(path) == first
 
 
 def test_local_markdown_media_staging_rewriting_and_escape_guard(
@@ -131,7 +149,7 @@ def test_local_markdown_media_staging_rewriting_and_escape_guard(
     channel = _ch(bus, workspace_path=workspace, port=0)
     with (
         patch("nanobot.webui.media_gateway.get_media_dir", side_effect=_fake_media_dir(media)),
-        patch("nanobot.webui.media_api.record_image_dimensions", wraps=record_image_dimensions) as record,
+        patch("nanobot.webui.media_api.record_media_dimensions", wraps=record_media_dimensions) as record,
     ):
         first = channel.gateway.media.rewrite_local_markdown_images(
             "The result:\n![Cloud Architecture Diagram](demo_arch.png)"
@@ -224,6 +242,21 @@ async def test_media_route_serves_signed_files_and_byte_ranges(
                 f"http://127.0.0.1:29920{mp4_url}",
                 headers={"Range": "bytes=-3"},
             )
+            full_resp = await _http_get(f"http://127.0.0.1:29920{mp4_url}")
+            etag = full_resp.headers.get("etag")
+            assert etag and etag.startswith('"') and etag.endswith('"')
+            cached = await _http_get(
+                f"http://127.0.0.1:29920{mp4_url}", headers={"If-None-Match": etag},
+            )
+            resumed = await _http_get(
+                f"http://127.0.0.1:29920{mp4_url}", headers={"Range": "bytes=6-", "If-Range": etag},
+            )
+            replacement = media / "new.mp4"
+            replacement.write_bytes(b"abcdefghij")
+            replacement.replace(mp4_target)
+            changed = await _http_get(
+                f"http://127.0.0.1:29920{mp4_url}", headers={"Range": "bytes=6-", "If-Range": etag},
+            )
             bad_range_resp = await _http_get(
                 f"http://127.0.0.1:29920{mp4_url}",
                 headers={"Range": "bytes=100-200"},
@@ -239,6 +272,12 @@ async def test_media_route_serves_signed_files_and_byte_ranges(
     assert png_resp.headers.get("accept-ranges") == "bytes"
     assert png_resp.headers.get("x-content-type-options") == "nosniff"
 
+    assert range_resp.headers["etag"] == suffix_resp.headers["etag"] == etag
+    assert "immutable" in range_resp.headers["cache-control"]
+    assert cached.status_code == 304 and not cached.content
+    assert resumed.status_code == 206 and resumed.content == b"6789"
+    assert changed.status_code == 200 and changed.content == b"abcdefghij"
+    assert changed.headers["etag"] != etag
     assert range_resp.status_code == 206
     assert range_resp.content == b"2345"
     assert range_resp.headers["content-type"].startswith("video/mp4")

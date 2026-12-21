@@ -8,7 +8,7 @@ from websockets.http11 import Request
 
 from nanobot.channels.websocket.attachment_policy import AttachmentIngressLimits
 from nanobot.security.workspace_access import default_workspace_scope
-from nanobot.utils.image_dimensions import record_image_dimensions
+from nanobot.utils.media_metadata import record_media_dimensions
 from nanobot.webui.attachments import inspect_local_attachment
 from nanobot.webui.file_preview import WebUIFilePreviewError
 from nanobot.webui.media_gateway import WebUIMediaGateway
@@ -76,6 +76,7 @@ def test_local_media_ranges_latest_contents_and_current_scope_without_staging(tm
     assert response.status_code == 206
     assert bytes(response.body) == b"latest"
     assert response.headers["Cache-Control"] == "no-store"
+    assert "ETag" not in response.headers
     assert not media.exists()
     scope = default_workspace_scope(project, True)
     assert fetch().status_code == 403
@@ -121,7 +122,7 @@ async def test_mixed_media_replay_keeps_uploaded_cache_and_borrowed_freshness(tm
     Image.new("RGB", (7, 5)).save(uploaded)
     Image.new("RGB", (3, 6)).save(borrowed)
     for image in (uploaded, borrowed):
-        record_image_dimensions(image)
+        record_media_dimensions(image)
     paths = [str(uploaded), str(borrowed)]
     metadata = {"local_media_paths": [str(borrowed)]}
     gateway = WebUIMediaGateway(workspace_path=tmp_path, logger=Mock(), media_dir=lambda _: media)
