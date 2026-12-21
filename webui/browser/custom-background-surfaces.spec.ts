@@ -180,6 +180,48 @@ test("built-in styles follow the theme and preserve the wallpaper across reloads
   await expect(root).toHaveAttribute("data-custom-background", "");
 });
 
+for (const themeStyle of ["sunset", "paper"] as const) {
+  test(`${themeStyle} spans split panes and stays put when the divider moves`, async ({ page }) => {
+    await installWallpaper(page, themeStyle === "sunset" ? "dark" : "light");
+    await page.addInitScript(style => localStorage.setItem("nanobot-webui.settings-preferences",
+      JSON.stringify({ schemaVersion: 1, themeStyle: style })), themeStyle);
+    const paneKeys = ["websocket:topic-0", "websocket:topic-1"];
+    const layout = themeStyle === "sunset" ? "columns" : "rows";
+    await page.route("**/api/webui/sidebar-state*", route => route.fulfill({ json: {
+      workbench: { version: 1, tabs: { split: { explicit: true, paneKeys, layout } } },
+    } }));
+    await page.goto("/#/chat/websocket%3Atopic-0");
+    await expect(page.getByText("Checking top bar and overview.")).toHaveCount(2);
+    const scene = page.locator('[data-scene="reading"]');
+    const stage = page.locator("[data-workspace-stage]");
+    await expect(scene).toHaveCount(1);
+    await expect(scene.locator(themeStyle === "sunset" ? "canvas" : ".theme-paper-leaves")).toBeVisible();
+    await expect(page.getByTestId("pane-grid")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    for (const key of paneKeys) {
+      await expect(page.getByTestId(`workbench-pane-${key}`)).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    }
+    const bounds = await stage.boundingBox();
+    expect(await scene.boundingBox()).toEqual(bounds);
+    const divider = page.getByRole("separator", { name: /Resize pane boundary/ });
+    await divider.press(layout === "columns" ? "ArrowRight" : "ArrowDown");
+    await expect(divider).not.toHaveAttribute("aria-valuenow", "50");
+    expect(await scene.boundingBox()).toEqual(bounds);
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(scene).toHaveCount(0);
+    const art = page.locator("[data-thread-art]");
+    expect(await art.boundingBox()).toEqual(bounds);
+    expect(await art.evaluate(node => getComputedStyle(node, "::before").backgroundImage))
+      .toContain(themeStyle === "sunset" ? "sunset-dark" : "radial-gradient");
+    const viewports = page.locator(".thread-viewport");
+    expect(await viewports.evaluateAll(nodes => nodes.map(node => getComputedStyle(node, "::before").content)))
+      .toEqual(["none", "none"]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(viewports).toHaveCount(1);
+    await expect.poll(() => viewports.evaluate(node => getComputedStyle(node, "::before").content)).toBe('""');
+  });
+}
+
 test("Paper keeps a faint texture when there are no margins beside the conversation", async ({ page }) => {
   const { artwork, threadViewport } = await openAppearance(page, "light");
   await page.getByRole("radio", { name: "Paper" }).check();

@@ -23,6 +23,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
+import { ThreadThemeScene } from "@/components/thread/ThreadThemeScene";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -326,6 +327,7 @@ export function PaneWorkbench({
       ?? orderedPanes[0];
     return activePane ? [activePane] : [];
   }, [activePaneKey, compact, orderedPanes]);
+  const multiplePanes = displayedPanes.length > 1;
   const paneOrder = displayedPanes.map((pane) => pane.key).join("\u0000");
 
   useEffect(() => {
@@ -771,7 +773,7 @@ export function PaneWorkbench({
     </div>
   ) : null;
 
-  const activePaneForTarget = !compact && displayedPanes.length > 1
+  const activePaneForTarget = multiplePanes
     ? (orderedPanes.find((pane) => pane.key === activePaneKey) ?? orderedPanes[0])
     : null;
   const composerTargetControl = activePaneForTarget ? (
@@ -905,13 +907,14 @@ export function PaneWorkbench({
     <section
       ref={setNavigationFrame}
       data-theme-surface
+      data-thread-art={multiplePanes ? "reading" : undefined}
       aria-label={t("workbench.aria", { defaultValue: "Conversation workbench" })}
       className={cn(
         "thread-workspace relative flex h-full min-h-0 flex-col overflow-hidden bg-background",
-        chrome && displayedPanes.length > 1
-          && "[--thread-header-position:relative]",
+        chrome && multiplePanes && "[--thread-header-position:relative]",
       )}
     >
+        {multiplePanes && <ThreadThemeScene reading />}
         {chrome && !hideHeaderHost ? (
           <header className="pointer-events-none inset-x-0 top-0 z-30 shrink-0 [position:var(--thread-header-position,absolute)]">
             <div
@@ -920,7 +923,7 @@ export function PaneWorkbench({
             />
           </header>
         ) : null}
-        <div className={cn("workbench-body relative z-0 min-h-0 flex-1", displayedPanes.length > 1 && "workbench-split-clear")}>
+        <div className={cn("workbench-body relative z-0 min-h-0 flex-1", multiplePanes && "workbench-split-clear")}>
           <div
             ref={gridRef}
             data-theme-surface
@@ -930,7 +933,7 @@ export function PaneWorkbench({
             className={cn(
               "grid h-full min-h-0 min-w-0 bg-background",
               !sharedComposer && "overflow-hidden",
-              chrome && displayedPanes.length > 1 && "gap-px",
+              chrome && multiplePanes && "gap-px",
             )}
             style={gridStyle}
           >
@@ -953,16 +956,16 @@ export function PaneWorkbench({
                   onFocusCapture={(event) => activatePane(pane.key, event.target)}
                   className={cn(
                     "workbench-pane relative flex min-h-0 min-w-0 overflow-hidden bg-background",
-                    chrome && displayedPanes.length > 1 && "shadow-[1px_0,0_1px] shadow-border/[0.55] transition-[background-color,scale] duration-200 motion-reduce:transition-none",
-                    chrome && displayedPanes.length > 1 && !active
+                    chrome && multiplePanes && "shadow-[1px_0,0_1px] shadow-border/[0.55] transition-[background-color,scale] duration-200 motion-reduce:transition-none",
+                    chrome && multiplePanes && !active
                       && "bg-foreground/[0.024] dark:bg-black/[0.16] [&>:not([data-workbench-move-handle])]:opacity-[0.76] hover:[&>:not([data-workbench-move-handle])]:opacity-95 [&>:not([data-workbench-move-handle])]:transition-opacity [&>:not([data-workbench-move-handle])]:duration-200",
                   )}
                   style={layoutGeometry.paneStyles[index]}
                 >
                   {renderPane(pane, {
                     active,
-                    multiplePanes: displayedPanes.length > 1,
-                    headerPortalTarget: chrome && !hideHeaderHost && displayedPanes.length > 1 ? headerPortalTarget : undefined,
+                    multiplePanes,
+                    headerPortalTarget: chrome && !hideHeaderHost && multiplePanes ? headerPortalTarget : undefined,
                     composerPortalTarget: sharedComposer ? composerPortalTarget : undefined,
                     composerTargetControl: active ? composerTargetControl : undefined,
                     navigationFrame: displayedPanes.length === 1 ? navigationFrame : undefined,
