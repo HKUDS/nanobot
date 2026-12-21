@@ -1,7 +1,7 @@
 import itertools
 import os
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, call, patch
 
 import pytest
 
@@ -62,7 +62,8 @@ def _make_channel(
     client = _FakeWeComClient()
     channel._client = client
     if with_req_id:
-        channel._generate_req_id = lambda x: f"req_{x}"
+        ids = itertools.count(1)
+        channel._generate_req_id = lambda prefix: f"{prefix}_{next(ids)}"
     return channel, client
 
 
@@ -167,24 +168,19 @@ async def test_compaction_notice_policy() -> None:
 @pytest.mark.asyncio
 async def test_send_text_progress_proactive_and_error_propagation() -> None:
     channel, client = _make_channel(with_req_id=True)
-    channel._chat_frames["chat1"] = _FakeFrame()
-    await channel.send(OutboundMessage(channel="wecom", chat_id="chat1", content="hello"))
-    client.reply_stream.assert_called_once()
-    assert client.reply_stream.call_args[0][2] == "hello"
-
-    channel, client = _make_channel(with_req_id=True)
-    channel._chat_frames["chat1"] = _FakeFrame()
-    await channel.send(
-        OutboundMessage(
-            channel="wecom",
-            chat_id="chat1",
-            content="thinking...",
-            event=ProgressEvent(content="thinking..."),
-        )
-    )
-    client.reply_stream.assert_called_once()
-    assert client.reply_stream.call_args[0][2] == "thinking..."
-    assert client.reply_stream.call_args[1]["finish"] is False
+    frame = _FakeFrame()
+    channel._chat_frames["chat1"] = frame
+    for event in (
+        ProgressEvent(content="Checking scheduled tasks..."),
+        ProgressEvent(content='cron("list")', tool_hint=True),
+    ):
+        await channel.send(outbound_message_for_event(channel="wecom", chat_id="chat1", event=event))
+    await channel.send(OutboundMessage(channel="wecom", chat_id="chat1", content="No tasks."))
+    assert client.reply_stream.await_args_list == [
+        call(frame, "stream_1", "Checking scheduled tasks...", finish=True),
+        call(frame, "stream_2", 'cron("list")', finish=True),
+        call(frame, "stream_3", "No tasks.", finish=True),
+    ]
 
     channel, client = _make_channel()
     await channel.send(OutboundMessage(channel="wecom", chat_id="chat1", content="proactive msg"))

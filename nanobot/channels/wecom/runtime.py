@@ -400,12 +400,8 @@ class WecomChannel(BaseChannel):
                 if generate_req_id is None:
                     raise RuntimeError("WeCom request-id generator is not initialized")
                 stream_id = generate_req_id("stream")
-                await self._client.reply_stream(
-                    frame,
-                    stream_id,
-                    content,
-                    finish=not is_progress,
-                )
+                # A later reply uses a different stream ID and cannot finish this bubble.
+                await self._client.reply_stream(frame, stream_id, content, finish=True)
                 self.logger.debug(
                     "{} sent to {}",
                     "progress" if is_progress else "message",
