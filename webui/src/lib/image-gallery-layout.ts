@@ -3,7 +3,7 @@ export interface ImageDimensions {
   height: number;
 }
 
-export function signedImageDimensions(url?: string): ImageDimensions | undefined {
+export function signedMediaDimensions(url?: string): ImageDimensions | undefined {
   if (!url?.startsWith("/api/media/")) return;
   const match = /^\/api\/media\/[^/?#]+\/[^/?#]+#nb-size=([1-9]\d{0,8})x([1-9]\d{0,8})$/.exec(url);
   if (match) return { width: Number(match[1]), height: Number(match[2]) };

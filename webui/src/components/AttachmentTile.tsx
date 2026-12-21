@@ -5,6 +5,7 @@ import { useToastAttempt } from "@/hooks/useToastAttempt";
 import { localDocumentOpener } from "@/lib/runtime";
 
 import { cn } from "@/lib/utils";
+import { signedMediaDimensions } from "@/lib/image-gallery-layout";
 import type { LinkedAttachment } from "@/lib/inline-attachments";
 import type { UIMediaAttachment } from "@/lib/types";
 import { ImageThumbnail } from "@/components/ImageGallery";
@@ -47,6 +48,7 @@ export function AttachmentTile({ attachment, className, inline = false, variant 
   }
 
   if (attachment.kind === "video" && hasUrl && !failed) {
+    const size = signedMediaDimensions(videoUrl);
     return (
       <AttachmentFrame
         attachment={attachment}
@@ -62,8 +64,9 @@ export function AttachmentTile({ attachment, className, inline = false, variant 
           controls
           preload="metadata"
           onError={() => setFailedUrl(videoUrl)}
+          style={size ? { aspectRatio: `${size.width} / ${size.height}` } : undefined}
           className={cn(
-            "block w-full bg-[var(--media-ink)]",
+            "block aspect-video w-full bg-[var(--media-ink)] object-contain",
             variant === "compact" ? "max-h-40" : "max-h-[26rem]",
           )}
           aria-label={attachment.name ? `${t("message.videoAttachment", { defaultValue: "Video attachment" })}: ${attachment.name}` : t("message.videoAttachment", { defaultValue: "Video attachment" })}
