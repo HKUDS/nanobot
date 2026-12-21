@@ -409,6 +409,7 @@ describe("webui i18n", () => {
     expect(normalizeLocale("zh-Hans-SG")).toBe("zh-CN");
     expect(normalizeLocale("iw")).toBe("he");
     expect(normalizeLocale("iw-IL")).toBe("he");
+    expect(normalizeLocale("sv-SE")).toBe("sv");
 
     localStorage.removeItem(LOCALE_STORAGE_KEY);
     vi.stubGlobal("navigator", { languages: ["zh-Hans-CN"], language: "zh-Hans-CN" });
@@ -576,7 +577,8 @@ describe("webui i18n", () => {
         "settings.usage.breakdownModes.cache",
       ].filter(
         (key) => current.get(key) === english.get(key)
-          && !(locale === "fr" && key === "settings.nav.notifications"),
+          && !(locale === "fr" && key === "settings.nav.notifications")
+          && !(locale === "sv" && key === "settings.nav.runtime"),
       );
 
       const allowedMultiWordSame = new Set([
@@ -615,11 +617,12 @@ describe("webui i18n", () => {
           "settings.usage.modelDayLabel",
         ]),
         ru: new Set(["settings.providers.capabilityXSearch"]),
+        sv: new Set(["settings.models.contextWindowHint"]),
       };
       const leakedRemote = Array.from(english.keys()).filter((key) => {
         if (!key.startsWith("remote.") || key === "remote.setup.nanobot") return false;
         if ((locale === "es" || locale === "fr") && key === "remote.compatibility.compatible") return false;
-        if (locale === "id" && (key === "remote.compatibility.host" || key === "remote.setup.server")) return false;
+        if ((locale === "id" || locale === "sv") && (key === "remote.compatibility.host" || key === "remote.setup.server")) return false;
         return current.get(key) === english.get(key);
       });
       const leakedMultiWord = Array.from(english.entries())

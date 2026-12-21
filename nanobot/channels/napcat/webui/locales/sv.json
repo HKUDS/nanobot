@@ -1,0 +1,41 @@
+{
+  "setup": {
+    "docsLabel": "Öppna guide för NapCat",
+    "officialLabel": "Öppna dokumentation för NapCat",
+    "fields": {
+      "wsUrl": {
+        "label": "WebSocket-URL",
+        "placeholder": "ws://127.0.0.1:3001"
+      },
+      "accessToken": {
+        "label": "Åtkomsttoken",
+        "placeholder": "Valfri token"
+      },
+      "groupPolicy": {
+        "label": "Gruppregler",
+        "choices": {
+          "mention": "Endast omnämnanden",
+          "open": "Alla meddelanden",
+          "allowlist": "Tillåtelselista"
+        }
+      },
+      "allowFrom": {
+        "label": "Tillåtna användare",
+        "placeholder": "QQ-ID:n, kommaseparerade"
+      },
+      "groupPolicyOverrides": {
+        "label": "Gruppundantag (JSON)"
+      },
+      "welcomeNewMembers": {
+        "label": "Välkomna nya medlemmar",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "maxImageBytes": {
+        "label": "Maxstorlek för bild (byte)"
+      }
+    }
+  }
+}

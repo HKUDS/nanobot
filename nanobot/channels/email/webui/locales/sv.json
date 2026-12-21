@@ -1,0 +1,167 @@
+{
+  "displayName": "E-post",
+  "setup": {
+    "docsLabel": "Öppna guide för e-post",
+    "officialLabel": "Öppna guide för applösenord",
+    "presetLabel": "Snabbifyllning",
+    "sections": {
+      "receiving": "Ta emot e-post",
+      "sending": "Skicka e-post"
+    },
+    "presets": {
+      "gmail": "Gmail",
+      "outlook": "Outlook",
+      "icloud": "iCloud"
+    },
+    "fields": {
+      "consentGranted": {
+        "label": "E-poståtkomst",
+        "choices": {
+          "true": "Beviljad",
+          "false": "Ej beviljad"
+        }
+      },
+      "imapHost": {
+        "label": "IMAP-värd",
+        "placeholder": "imap.gmail.com"
+      },
+      "imapUsername": {
+        "label": "IMAP-användarnamn",
+        "placeholder": "bot@example.com"
+      },
+      "imapPassword": {
+        "label": "IMAP-lösenord",
+        "placeholder": "Applösenord"
+      },
+      "smtpHost": {
+        "label": "SMTP-värd",
+        "placeholder": "smtp.gmail.com"
+      },
+      "smtpUsername": {
+        "label": "SMTP-användarnamn",
+        "placeholder": "bot@example.com"
+      },
+      "smtpPassword": {
+        "label": "SMTP-lösenord",
+        "placeholder": "Applösenord"
+      },
+      "imapPort": {
+        "label": "IMAP-port",
+        "placeholder": "993"
+      },
+      "smtpPort": {
+        "label": "SMTP-port",
+        "placeholder": "587"
+      },
+      "fromAddress": {
+        "label": "Avsändaradress",
+        "placeholder": "bot@example.com"
+      },
+      "pollIntervalSeconds": {
+        "label": "Kontrollintervall (sekunder)",
+        "placeholder": "30"
+      },
+      "allowFrom": {
+        "label": "Tillåtna avsändare",
+        "placeholder": "E-postadresser, kommaseparerade"
+      },
+      "verifyDkim": {
+        "label": "Verifiera DKIM",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "verifySpf": {
+        "label": "Verifiera SPF",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "imapMailbox": {
+        "label": "IMAP-mapp (t.ex. INBOX)"
+      },
+      "imapUseSsl": {
+        "label": "IMAP SSL",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "smtpUseTls": {
+        "label": "SMTP TLS",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "smtpUseSsl": {
+        "label": "SMTP SSL",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "autoReplyEnabled": {
+        "label": "Automatiska svar",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "markSeen": {
+        "label": "Markera som läst",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "postAction": {
+        "label": "Efter bearbetning",
+        "choices": {
+          "": "Behåll i inkorgen",
+          "delete": "Ta bort",
+          "move": "Flytta"
+        }
+      },
+      "postActionMoveMailbox": {
+        "label": "Målmapp (IMAP)"
+      },
+      "postActionExpunge": {
+        "label": "Permanent borttagning",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "postActionIgnoreSkipped": {
+        "label": "Behåll överhoppad e-post",
+        "choices": {
+          "true": "På",
+          "false": "Av"
+        }
+      },
+      "maxBodyChars": {
+        "label": "Maxlängd för meddelandetext (tecken)"
+      },
+      "subjectPrefix": {
+        "label": "Ämnesprefix"
+      },
+      "allowedAttachmentTypes": {
+        "label": "Bilagetyper"
+      },
+      "maxAttachmentSize": {
+        "label": "Maxstorlek för bilaga (byte)"
+      },
+      "maxAttachmentsPerEmail": {
+        "label": "Maxantal bilagor"
+      },
+      "trustedAuthservIds": {
+        "label": "Betrodda autentiseringstjänster",
+        "placeholder": "mx.google.com, kommaseparerade",
+        "description": "Krävs när DKIM- eller SPF-verifiering är aktiverad (t.ex. mx.google.com). Slå av Verifiera DKIM och Verifiera SPF under Avancerat om din leverantör inte lägger till huvudet Authentication-Results."
+      }
+    }
+  }
+}

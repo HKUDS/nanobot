@@ -450,10 +450,15 @@ describe("SessionSearchDialog", () => {
     expect(screen.getByText("Chat 2")).toBeInTheDocument();
     expect(screen.getByText("Chat 3")).toBeInTheDocument();
 
-    fireEvent.change(input, { target: { value: "in:beta is:archived" } });
-    await waitForSearch();
-    expect(screen.queryByText("Chat 2")).not.toBeInTheDocument();
-    expect(screen.getByText("Chat 3")).toBeInTheDocument();
+    for (const query of [
+      "in:beta is:archived",
+      "projekt:beta is:arkiverad",
+    ]) {
+      fireEvent.change(input, { target: { value: query } });
+      await waitForSearch();
+      expect(screen.queryByText("Chat 2")).not.toBeInTheDocument();
+      expect(screen.getByText("Chat 3")).toBeInTheDocument();
+    }
 
     fireEvent.change(input, { target: { value: "in:beta is:live" } });
     await waitForSearch();
