@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Mapping
 from typing import Any
@@ -49,6 +50,7 @@ def _session_ref(session_key: str) -> str:
 
 class _SessionTool(Tool):
     def __init__(self, sessions: SessionManager) -> None:
+        self._sessions = sessions
         self._access = SessionHistoryReader(sessions)
         self._handles = SessionHandleResolver(sessions)
 
@@ -135,8 +137,7 @@ class SearchSessionsTool(_SessionTool):
 @tool_parameters(
     tool_parameters_schema(
         session_key=StringSchema(
-            "Exact session_key from a selected reference, search_sessions, or an owned subagent "
-            "notification, or a session @handle.",
+            "Exact session_key from a selected reference or search_sessions, or a session or subtask @handle.",
             min_length=1,
             max_length=512,
         ),
@@ -169,8 +170,15 @@ class ReadSessionTool(_SessionTool):
         session_key = session_key.strip()
         if not session_key:
             return ToolResult.error("Error: session_key must not be empty")
+        caller_key = current_request_session_key()
+        reference = session_key
         handle_name: str | None = None
-        if session_key.startswith("@"):
+        if caller_key and session_key.startswith("@") and session_key[1:].isdecimal():
+            child = await asyncio.to_thread(self._sessions.subagent_key, caller_key, session_key)
+            if child is None:
+                return ToolResult.error(f"Error: session not found: {reference}")
+            session_key = child
+        elif session_key.startswith("@"):
             try:
                 handle_name = normalize_session_handle(session_key)
             except ValueError as exc:
@@ -185,7 +193,6 @@ class ReadSessionTool(_SessionTool):
                 "Error: query matches literal substrings; '*' and '.*' do not mean match all. "
                 "Omit query to read the latest messages."
             )
-        caller_key = current_request_session_key()
         allow_owned_by = caller_key if handle_name is None else None
         match = await self._access.aread(
             session_key,
@@ -199,7 +206,6 @@ class ReadSessionTool(_SessionTool):
             allow_owned_by=allow_owned_by,
         ) if match is not None else []
         if not validated or (handle_name is not None and validated[0][1] is None):
-            reference = f"@{handle_name}" if handle_name is not None else session_key
             return ToolResult.error(f"Error: session not found: {reference}")
         match = validated[0][0]
         needle = query_text.casefold()
@@ -212,8 +218,8 @@ class ReadSessionTool(_SessionTool):
                 for message in match["messages"]
             ],
         }
-        if handle_name is not None:
-            result["handle"] = f"@{handle_name}"
+        if reference.startswith("@"):
+            result["handle"] = f"@{handle_name}" if handle_name is not None else reference
         else:
             result.update({
                 "session_key": match["session_key"],

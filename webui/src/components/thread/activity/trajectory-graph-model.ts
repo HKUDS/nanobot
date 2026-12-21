@@ -128,6 +128,7 @@ interface RawStep {
 }
 
 const ACTIVE_SUBAGENT_TASK_STATES = new Set(["queued", "running", "stopping"]);
+const SUBAGENT_HANDLE = /^@[1-9]\d*$/;
 
 function readSessionKeyArg(event: ToolProgressEvent | undefined, line: string): string | undefined {
   const raw = event ? parseToolEventArgs(event) : parseInlineTraceArgs(line, "mcp");
@@ -138,6 +139,7 @@ function readSessionKeyArg(event: ToolProgressEvent | undefined, line: string): 
 
 function extractSpawnedTaskId(result: unknown): string | undefined {
   if (typeof result !== "string") return undefined;
+  if (SUBAGENT_HANDLE.test(result)) return result;
   return /\(id:\s*([A-Za-z0-9._-]+)[,)]/.exec(result)?.[1]
     ?? /session_key:\s*(?:websocket|subagent):([A-Za-z0-9._-]+)/.exec(result)?.[1];
 }
@@ -323,7 +325,8 @@ function extractRawSteps(
       const readSessionKey = name === "read_session" && typeof callArgs?.session_key === "string"
         ? callArgs.session_key.trim() || undefined : undefined;
       const readSubagentTaskId = readSessionKey?.startsWith("subagent:")
-        ? readSessionKey.slice("subagent:".length).trim() || undefined : undefined;
+        ? readSessionKey.slice("subagent:".length).trim() || undefined
+        : readSessionKey && SUBAGENT_HANDLE.test(readSessionKey) ? readSessionKey : undefined;
       const candidateSubagentTaskId = readSessionKey?.startsWith("websocket:")
         ? readSessionKey.slice("websocket:".length).trim() || undefined : undefined;
       const readTaskState = name === "read_session" ? readSessionTaskState(genericBufFirstEvent?.result) : undefined;
@@ -558,7 +561,7 @@ function extractRawSteps(
         const prev = genericBuf[genericBuf.length - 1];
         const isSubagentReadNode = (name: string | undefined, ev: typeof event, raw: string | undefined) => {
           const key = name === "read_session" ? readSessionKeyArg(ev, raw ?? "") : undefined;
-          return Boolean(key && (key.startsWith("subagent:") || key.startsWith("websocket:")));
+          return Boolean(key && (SUBAGENT_HANDLE.test(key) || key.startsWith("subagent:") || key.startsWith("websocket:")));
         };
         const isSubagentNode = genericTrace.name === "spawn"
           || genericTrace.name === "subagent"

@@ -1575,7 +1575,9 @@ function TrajectoryExecChecksRow({
   );
 }
 
-export function matchTrajectorySubagentTask<T extends { task_id: string; title: string; task_description: string }>(
+export function matchTrajectorySubagentTask<T extends {
+  task_id: string; task_handle?: string | null; title: string; task_description: string;
+}>(
   row: Pick<TrajectoryRow, "subagentTaskId" | "subagentLabel">,
   items: GenericToolRunItem[],
   tasks: readonly T[],
@@ -1584,6 +1586,7 @@ export function matchTrajectorySubagentTask<T extends { task_id: string; title: 
 ): T | undefined {
   if (!tasks.length) return undefined;
   if (row.subagentTaskId) {
+    if (row.subagentTaskId.startsWith("@")) return tasks.find((task) => task.task_handle === row.subagentTaskId);
     const byId = tasks.find((task) => task.task_id === row.subagentTaskId);
     if (byId) return byId;
   }

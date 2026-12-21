@@ -959,6 +959,16 @@ class SqliteSessionStore:
                 (parent_key,),
             )]
 
+    def subagent_key(self, parent_key: str, handle: str) -> str | None:
+        with self.transaction(write=False) as db:
+            row = db.execute(
+                f"""SELECT key FROM sessions WHERE {_CHILD_OF}
+                    AND json_extract(metadata, '$.{SESSION_TYPE_KEY}')='subagent'
+                    AND json_extract(metadata, '$.subagent_task.handle')=?""",
+                (parent_key, handle),
+            ).fetchone()
+            return row[0] if row else None
+
     def active_subagent_headers(self) -> list[tuple[str, dict[str, Any]]]:
         with self.transaction(write=False) as db:
             return [(key, _object(metadata)) for key, metadata in db.execute(

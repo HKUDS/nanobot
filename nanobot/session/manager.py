@@ -507,6 +507,9 @@ class SessionManager:
     def get_or_create(self, key: str) -> Session:
         return self._store.load(key) or Session(key=key)
 
+    def subagent_key(self, parent_key: str, handle: str) -> str | None:
+        return self._store.subagent_key(parent_key, handle)
+
     def list_child_session_metadata(self, parent_key: str) -> list[SessionMetadataPayload]:
         return self._store.list_child_session_metadata(parent_key)
 

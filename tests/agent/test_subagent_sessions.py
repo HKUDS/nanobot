@@ -92,7 +92,7 @@ async def test_subagent_background_run_wakeup_and_read_session(tmp_path: Path) -
             origin_message_id="msg-origin-1",
             parent_generation=parent.generation,
         )
-        assert "Subagent started" in out
+        assert out == "@1"
         tasks = await loop.subagents.alist_for_parent(parent_key)
         assert len(tasks) == 1
         task_id = tasks[0]["task_id"]
@@ -128,6 +128,7 @@ async def test_subagent_background_run_wakeup_and_read_session(tmp_path: Path) -
         ]
         assert len(announce_msgs) == 1
         assert "Facts collected: 42." in announce_msgs[0]["content"]
+        assert "@1" in announce_msgs[0]["content"] and task_id not in announce_msgs[0]["content"]
         assert announce_msgs[0].get(HIDDEN_HISTORY_META) == {
             "kind": "subagent_result",
             "subagent_task_id": task_id,
@@ -136,7 +137,9 @@ async def test_subagent_background_run_wakeup_and_read_session(tmp_path: Path) -
         read_tool = loop.tools.get("read_session")
         assert read_tool is not None
         with request_context(RequestContext(channel="websocket", chat_id="parent-1", session_key=parent_key)):
-            parent_read = json.loads(await read_tool.execute(session_key=child_key))
+            parent_read = json.loads(await read_tool.execute(session_key=out))
+            assert parent_read["handle"] == out
+            assert task_id not in json.dumps(parent_read)
         assert parent_read["task_state"] == "done"
         assert any("Facts collected: 42." in str(m.get("content", "")) for m in parent_read["messages"])
 
@@ -176,6 +179,7 @@ async def test_background_task_private_messages(tmp_path: Path, channel: str) ->
                 completed.set()
             return LLMResponse(content="Delivered")
         if "Preview ready" in text:
+            assert "Progress from @1," in text
             progress.set()
             return LLMResponse(content="Preview received")
         child_inputs.append(text)
@@ -184,7 +188,7 @@ async def test_background_task_private_messages(tmp_path: Path, channel: str) ->
             await resume.wait()
             return LLMResponse(content=None, tool_calls=[ToolCallRequest(
                 id="preview", name="send_session_message",
-                arguments={"to": address, "content": "Preview ready", "expect_reply": False},
+                arguments={"to": "@0", "content": "Preview ready", "expect_reply": False},
             )])
         child_results.extend(str(m["content"]) for m in messages if m["role"] == "tool")
         await progress.wait()
@@ -207,22 +211,58 @@ async def test_background_task_private_messages(tmp_path: Path, channel: str) ->
         result = await loop.subagents.create("Compare images", parent_key=parent)
         await asyncio.wait_for(started.wait(), 5)
         task, = await loop.subagents.alist_for_parent(parent)
-        address = f"@task-{task['task_id']}"
+        address = result
+        assert address == "@1" and task["task_handle"] == address
         assert await SessionHandleResolver(loop.sessions).ahandle_for_session(task["session_key"]) is None
         assert (await send("websocket:other")).startswith("Error:")
         assert (await send(parent, "stale")).startswith("Error:")
         assert (await send(parent)).startswith("Sent to")
-        assert address in result and address in child_inputs[0]
+        assert "@0" in child_inputs[0] and task["task_id"] not in child_inputs[0]
         resume.set()
         await asyncio.wait_for(progress.wait(), 5)
         await asyncio.wait_for(completed.wait(), 5)
-        assert child_results[0].startswith("Sent to")
+        assert child_results[0] == "Sent to @0."
         assert len(child_inputs) == 2 and "Skip the report" in child_inputs[1]
-        assert "Reply with send_session_message" in child_inputs[1]
+        assert "Reply with send_session_message to @0" in child_inputs[1]
         assert (await send(parent)).startswith("Error:")
     finally:
         progress.set()
         resume.set()
+        await stop_loop(loop, worker, timeout=5)
+
+
+@pytest.mark.asyncio
+async def test_task_handles_are_parent_local_and_survive_restart(tmp_path: Path) -> None:
+    parent, other = "websocket:one", "websocket:two"
+    provider = _ScriptedProvider(lambda _: LLMResponse(content="finished"))
+    loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=provider)
+    await loop.sessions.state.get_header(parent)
+    worker = asyncio.create_task(loop.run())
+    try:
+        assert await loop.subagents.create("Wait", parent_key=parent, wait=True) == "finished"
+        assert await loop.subagents.create("First", parent_key=parent) == "@1"
+        pending = [child.runner_task for child in loop.subagents._active.values() if child.runner_task]
+        await asyncio.wait_for(asyncio.gather(*pending), timeout=5)
+    finally:
+        await stop_loop(loop, worker, timeout=5)
+
+    loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=provider)
+    worker = asyncio.create_task(loop.run())
+    try:
+        read = loop.tools.get("read_session")
+        assert read is not None
+        with request_context(RequestContext("websocket", "one", session_key=parent)):
+            saved = json.loads(await read.execute(session_key="@1"))
+            assert saved["task_state"] == "done" and saved["handle"] == "@1"
+            assert "First" in str(saved["messages"])
+            assert (await read.execute(session_key="@0")).startswith("Error:")
+        with request_context(RequestContext("websocket", "two", session_key=other)):
+            assert (await read.execute(session_key="@1")).startswith("Error:")
+        assert await loop.subagents.create("Second", parent_key=parent) == "@2"
+        assert await loop.subagents.create("Independent", parent_key=other) == "@1"
+        with pytest.raises(SubagentControlError, match="unavailable"):
+            loop.subagents.resolve_active_task("@1", parent)
+    finally:
         await stop_loop(loop, worker, timeout=5)
 
 
@@ -335,7 +375,7 @@ async def test_subagent_wait_true_does_not_deadlock_under_concurrency_gate(
             c for c in provider.calls
             if any("Compute 2+2" in str(m.get("content", "")) for m in c["messages"])
         )
-        assert "@task-" not in str(child_call["messages"])
+        assert "Parent session address" not in str(child_call["messages"])
         assert child_call["model"] == "fast-model"
         assert child_call["temperature"] == pytest.approx(0.15)
         child_tool_names = {t["function"]["name"] for t in (child_call["tools"] or [])}
@@ -420,7 +460,7 @@ async def test_promoted_child_survives_parent_stop_delete_and_skips_wakeup(tmp_p
             ),
         ):
             nested_allowed = await subagent_tool.execute(action="create", task="Grandchild task")
-        assert "Subagent started" in nested_allowed
+        assert nested_allowed == "@1"
 
         with pytest.raises(SubagentControlError, match="foreground chat"):
             await loop.subagents.cancel(task_id, parent_key)
@@ -592,11 +632,16 @@ async def test_subagent_cancel_stops_active_background_child(tmp_path: Path) -> 
         tasks = await loop.subagents.alist_for_parent(parent_key)
         task_id = tasks[0]["task_id"]
 
-        cancelled = await loop.subagents.cancel(task_id, parent_key)
-        assert cancelled["state"] == "cancelled"
-        assert cancelled["promoted"] is False
+        tool = loop.tools.get("subagent")
+        assert tool is not None
+        with request_context(RequestContext("websocket", "parent-cancel", session_key=parent_key)):
+            cancelled = json.loads(await tool.execute(action="cancel", task_id="@1"))
+        assert cancelled == {"task_id": "@1", "state": "cancelled"}
+        assert (await loop.subagents.aget(task_id, parent_key))["state"] == "cancelled"
         with pytest.raises(SubagentControlError, match="unavailable"):
             await loop.subagents.send_message(task_id, parent_key, "Late follow-up")
+        await loop.sessions.state.delete(tasks[0]["session_key"])
+        assert await loop.subagents.create("Next task", parent_key=parent_key) == "@2"
     finally:
         block.set()
         await stop_loop(loop, worker, timeout=5.0)
@@ -1091,6 +1136,7 @@ async def test_concurrent_subagent_start_burst_does_not_overflow_session_queue(t
         )
         errors = [item for item in results if isinstance(item, BaseException)]
         assert errors == []
+        assert set(results) == {f"@{n}" for n in range(1, 81)}
         assert len(loop.subagents._active) == 80
     finally:
         release.set()
