@@ -27,6 +27,28 @@
   width: calc(100% - 2 * var(--subagent-handle-inset));
 }
 
+@media (hover: hover) {
+  /* The result preview also opens the task, except for its own controls. */
+  .subagent-task-row:hover:not(:has(:is(
+    button:not([data-subagent-id]), a[href], input, textarea, select, summary,
+    [role=button], [role=link], [contenteditable=true], [data-scrollbar]
+  ):hover)) .hover-chevron {
+    opacity: 1;
+  }
+}
+
+@media (forced-colors: active), (prefers-contrast: more) {
+  .subagent-task-dock button:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .subagent-task-row .icon-action:enabled:hover svg {
+    outline: 1px solid ButtonText;
+    outline-offset: 2px;
+  }
+}
+
 .subagent-task-dock + .thread-composer-form {
   padding-top: 0;
 }

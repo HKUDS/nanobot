@@ -195,6 +195,19 @@ test("slash and skill palettes match composer width with split preview on deskto
         const slashPalette = page.getByRole("listbox", { name: "Slash commands" });
         await expect(slashPalette).toBeVisible();
         const slashBox = await settledBox(slashPalette);
+        const options = slashPalette.getByRole("option");
+        await options.nth(1).hover();
+        await expect(options.nth(1).getByText("↵")).toBeVisible();
+        await input.press("ArrowUp");
+        const current = options.first();
+        await expect(current).toHaveAttribute("aria-selected", "true");
+        await expect(input).toBeFocused();
+        await expect(input).toHaveAttribute("aria-activedescendant", (await current.getAttribute("id"))!);
+        await expect(current.getByText("↵")).toBeVisible();
+        await expect(options.nth(1).getByText("↵")).toBeHidden();
+        for (const option of [options.nth(1), current]) {
+          await expect(option).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        }
         const surfaceBox = (await surface.boundingBox())!;
         expect(Math.abs(slashBox.x - surfaceBox.x)).toBeLessThanOrEqual(2);
         expect(Math.abs(slashBox.width - surfaceBox.width)).toBeLessThanOrEqual(2);
@@ -205,6 +218,9 @@ test("slash and skill palettes match composer width with split preview on deskto
         expect(await slashPalette.locator(":scope > div").first().evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
         await page.screenshot({ path: info.outputPath(`slash-palette-${narrow ? "narrow" : "desktop"}-${theme}.png`) });
 
+        const command = (await current.getAttribute("aria-label"))!.split(" ")[0];
+        await input.press("Enter");
+        expect((await input.inputValue()).trim()).toBe(command);
         await input.fill("$");
         const skillPalette = page.getByRole("listbox", { name: "Skills" });
         await expect(skillPalette).toBeVisible();

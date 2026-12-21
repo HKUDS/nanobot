@@ -1,4 +1,4 @@
-import { ChevronDown } from "@/icons";
+import { ChevronDown, ChevronRight } from "@/icons";
 
 import { cn } from "@/lib/utils";
 
@@ -9,4 +9,11 @@ export function ControlChevron({ className }: { className?: string }) {
       aria-hidden
     />
   );
+}
+
+export function HoverChevron({ className }: { className?: string }) {
+  return <ChevronRight aria-hidden className={cn(
+    "hover-chevron pointer-events-none size-4 shrink-0 opacity-0 motion-safe:transition-opacity motion-safe:duration-150 rtl:rotate-180",
+    className,
+  )} />;
 }

@@ -31,6 +31,10 @@
   }
 
   @media (hover: hover) {
+    .hover-action:enabled:hover .hover-chevron {
+      opacity: 1;
+    }
+
     :where(.quiet-control, .icon-action, .glass-item, .settings-hover):hover:not(
       :where(:disabled, [aria-disabled="true"], [data-disabled], .liquid-glass-capsule)
     ) {

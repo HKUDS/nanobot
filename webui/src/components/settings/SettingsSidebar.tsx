@@ -17,6 +17,7 @@ import {
   type IconComponent,
 } from "@/icons";
 import { useContext, useRef, useState } from "react";
+import { HoverChevron } from "@/components/ui/control-chevron";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { HostNavigationContext, HostSwitcher } from "@/components/remote/HostSwitcher";
 import { useTranslation } from "react-i18next";
@@ -162,6 +163,7 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
           targetRef={activeNavItemRef}
           activeId={navSection}
           scope="settings"
+          highlightClassName="settings-current-indicator bg-sidebar-accent-foreground"
           className="relative hidden space-y-1 lg:block"
         >
           {SETTINGS_NAV_ITEMS.map(({ key, icon: Icon, fallback }) => {
@@ -178,13 +180,14 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
                   SIDEBAR_SELECTION_ITEM_CLASS,
                   active
                     ? "text-sidebar-accent-foreground"
-                    : "text-sidebar-content settings-hover hover:text-foreground",
+                    : "hover-action text-sidebar-content",
                 )}
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="truncate">
                   {t(`settings.nav.${key}`, { defaultValue: fallback })}
                 </span>
+                <HoverChevron className="ms-auto" />
               </button>
             );
           })}

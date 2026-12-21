@@ -277,7 +277,7 @@ function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentT
             if (suppressClick.current && event.detail !== 0) { suppressClick.current = false; return; }
             changeOpen(!open, open);
           }}
-          className="group relative flex h-6 w-full touch-none select-none items-center justify-center text-muted-foreground outline-none transition-colors before:absolute before:inset-x-0 before:-top-2.5 before:bottom-0 hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing motion-reduce:transition-none sm:h-7 sm:cursor-grab sm:before:hidden">
+          className="group relative flex h-6 w-full touch-none select-none items-center justify-center text-muted-foreground outline-none transition-colors before:absolute before:inset-x-0 before:-top-2.5 before:bottom-0 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing motion-reduce:transition-none sm:h-7 sm:cursor-grab sm:before:hidden">
           {!open && attention > 0 ? (
             <span
               aria-hidden
@@ -331,12 +331,12 @@ function TaskTree({ tasks, maxHeight }: { tasks: readonly ObservedSubagentTask[]
           if (selection && !selection.isCollapsed && selection.containsNode(event.currentTarget, true)) return;
           context.open(task, event.currentTarget.querySelector<HTMLButtonElement>("[data-subagent-id]")!);
         }}
-        className="cursor-pointer rounded-lg transition-colors duration-150 hover:bg-muted/50 focus-within:bg-muted/50 motion-reduce:transition-none">
+        className="subagent-task-row cursor-pointer">
         <div className="flex min-w-0 items-center gap-0.5">
           <SubagentTaskButton task={task} />
           {!task.promoted && (task.state === "queued" || task.state === "running") ? <HoverHint content={t("thread.subagents.stopTask", { label: task.title })}>
             <Button type="button" variant="ghost" size="icon"
-              className="h-11 w-11 shrink-0 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive motion-reduce:transition-none sm:h-9 sm:w-9"
+              className="h-11 w-11 shrink-0 rounded-lg text-muted-foreground hover:bg-transparent enabled:hover:text-destructive focus-visible:ring-inset focus-visible:ring-offset-0 motion-reduce:transition-none sm:h-9 sm:w-9"
               aria-label={t("thread.subagents.stopTask", { label: task.title })} aria-busy={context.stoppingId === task.task_id}
               disabled={context.stoppingId !== null} onClick={() => void context.stop(task)}>
               <BlurMorph contentKey={context.stoppingId === task.task_id ? "stopping" : "stop"} variant="icon">

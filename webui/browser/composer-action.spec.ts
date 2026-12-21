@@ -1,5 +1,41 @@
 import { expect, test } from "@playwright/test";
 
+test("task hover and keyboard focus stay on the title or stop control, never the whole row", async ({ page }) => {
+  await page.goto("/browser/fixture.html?case=composer-action&tasks");
+  await page.getByTestId("subagent-task-dock-trigger").click();
+  const row = page.getByTestId("subagent-task-tree").getByRole("listitem").last();
+  const title = row.getByRole("button").first();
+  const stop = row.getByRole("button").last();
+  const arrow = title.locator('[data-icon="chevron-right"]');
+  const clear = "rgba(0, 0, 0, 0)";
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await title.hover({ trial: true });
+    await page.mouse.move(0, 0);
+    const idleColor = await stop.evaluate(node => getComputedStyle(node).color);
+    const label = title.getByText(/^Compare the published/);
+    const before = await label.boundingBox();
+    await title.hover();
+    await expect(row).toHaveCSS("background-color", clear);
+    await expect(title).toHaveCSS("background-color", clear);
+    await expect(arrow).toHaveCSS("opacity", "1");
+    expect(await label.boundingBox()).toEqual(before);
+    await expect(stop).toHaveCSS("color", idleColor);
+    await stop.hover();
+    await expect(arrow).toHaveCSS("opacity", "0");
+    await expect(stop).toHaveCSS("background-color", clear);
+    await expect(stop).not.toHaveCSS("color", idleColor);
+    await expect(row).toHaveCSS("background-color", clear);
+    await page.mouse.move(0, 0);
+    await title.press("Tab");
+    await expect(stop).toBeFocused();
+    await expect(row).toHaveCSS("background-color", clear);
+    await expect(stop).not.toHaveCSS("box-shadow", "none");
+  }
+  await page.emulateMedia({ forcedColors: "active" });
+  await expect(stop).toHaveCSS("outline-style", "solid");
+});
+
 test("IME confirmation Enter commits to the draft; the next Enter sends", async ({ page }) => {
   await page.goto("/browser/fixture.html?case=composer-action&paths");
   const draft = page.getByRole("textbox");
