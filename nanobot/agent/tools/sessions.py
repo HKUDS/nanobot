@@ -8,9 +8,15 @@ from typing import Any
 from urllib.parse import quote
 
 from nanobot.agent.tools.base import Tool, ToolResult, tool_parameters
-from nanobot.agent.tools.context import ToolContext, current_request_session_key
+from nanobot.agent.tools.context import (
+    RequestContext,
+    ToolContext,
+    current_request_context,
+    current_request_session_key,
+)
 from nanobot.agent.tools.schema import StringSchema, tool_parameters_schema
-from nanobot.session.history import SessionHistoryReader
+from nanobot.security.network import is_loopback_host
+from nanobot.session.history import HistoryFilter, SessionHistoryReader
 from nanobot.session.manager import SessionManager
 from nanobot.session.session_handles import (
     SessionHandleResolver,
@@ -47,10 +53,51 @@ def _session_ref(session_key: str) -> str:
     return f"#session/{quote(session_key, safe='')}"
 
 
+def _local_webui_user(request: RequestContext) -> bool:
+    # The gateway binds this scope to authenticated turns. The webui flag alone is client supplied.
+    if not (
+        request.channel == "websocket" and request.session_key == f"websocket:{request.chat_id}"
+        and request.persist_session and request.session_generation
+        and request.metadata.get("_webui_session_tools") == [request.chat_id, request.session_key]
+    ):
+        return False
+    match request.metadata.get("remote"):
+        case [str(host), *_]:
+            return is_loopback_host(host)
+        case _:
+            return False
+
+
 class _SessionTool(Tool):
     def __init__(self, sessions: SessionManager) -> None:
+        self._sessions = sessions
         self._access = SessionHistoryReader(sessions)
         self._handles = SessionHandleResolver(sessions)
+
+    async def _history_filter(self) -> HistoryFilter:
+        request = current_request_context()
+        if request is None or not request.session_key:
+            return lambda target: not target.get("agent_id")
+        source = await self._sessions.state.read_header(request.session_key)
+        if source is None:
+            return lambda target: not request.session_generation and not target.get("agent_id")
+        if request.session_generation not in (None, source.generation):
+            return lambda target: False
+
+        named = bool(source.metadata.get("agent_id"))
+        local_user = (
+            not named and not source.metadata.get("agent_remote")
+            and self._sessions.types.public_history(source.metadata) and _local_webui_user(request)
+        )
+
+        def visible(target: Mapping[str, Any]) -> bool:
+            if not target.get("agent_id"):
+                return not named
+            return local_user or (
+                target.get("delegated_from") == source.key and target.get("delegated_generation") == source.generation
+            )
+
+        return visible
 
     @classmethod
     def create(cls, ctx: ToolContext) -> Tool:
@@ -102,7 +149,7 @@ class SearchSessionsTool(_SessionTool):
             return ToolResult.error("Error: search query must not be empty")
         validated = await self._access.asearch(
             query, _SEARCH_LIMIT, handles=self._handles,
-            exclude_session_key=current_request_session_key(),
+            exclude_session_key=current_request_session_key(), visible=await self._history_filter(),
         )
         needle = query.casefold()
         result = {
@@ -187,16 +234,17 @@ class ReadSessionTool(_SessionTool):
             )
         caller_key = current_request_session_key()
         allow_owned_by = caller_key if handle_name is None else None
+        visible = await self._history_filter()
         match = await self._access.aread(
             session_key,
             query=query_text,
             limit=_READ_LIMIT,
             exclude_session_key=caller_key,
-            allow_owned_by=allow_owned_by,
+            allow_owned_by=allow_owned_by, visible=visible,
         )
         validated = await self._access.avalidate(
             [match], {session_key: handle_name} if handle_name is not None else {},
-            allow_owned_by=allow_owned_by,
+            allow_owned_by=allow_owned_by, visible=visible,
         ) if match is not None else []
         if not validated or (handle_name is not None and validated[0][1] is None):
             reference = f"@{handle_name}" if handle_name is not None else session_key

@@ -1440,7 +1440,7 @@ class WebUICommandRouter:
                         await self._dialogues.changed([payload["key"]], confirmed_removal=True)
                         await self.broadcast_webui_event("sessions_changed")
                     elif (
-                        action == "subagent.promote"
+                        action in {"subagent.promote", "agents.open"}
                         and response.result
                         and isinstance(response.result.get("session_key"), str)
                     ):

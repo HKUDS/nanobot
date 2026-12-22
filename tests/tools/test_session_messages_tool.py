@@ -162,6 +162,43 @@ async def test_schema_send_validation_and_recycled_handle(tmp_path: Path) -> Non
 
 
 @pytest.mark.asyncio
+async def test_named_agent_handles_cannot_bypass_delegation_in_either_direction(tmp_path: Path) -> None:
+    sessions = SessionManager(tmp_path)
+    bus = MessageBus()
+    scheduler = _Scheduler()
+    tool = SendSessionMessageTool(sessions=sessions, bus=bus, schedule_later=scheduler)
+    try:
+        parent = await sessions.state.get_header("telegram:parent")
+        legacy = await sessions.state.get_header("websocket:agent-legacy")
+        home = await sessions.state.import_messages(
+            "websocket:agent-editor", [], metadata={"agent_id": "editor", "agent_home": True},
+        )
+        work = await sessions.state.import_messages("websocket:ordinary-id", [], metadata={
+            "agent_id": "editor", "delegated_from": parent.key, "delegated_generation": parent.generation,
+        })
+        handles = await SessionHandleResolver(sessions).alist_all_by_key()
+        for source, target in ((parent, work), (legacy, home), (home, work), (work, parent)):
+            channel, chat_id = source.key.split(":", 1)
+            with request_context(RequestContext(
+                channel, chat_id, session_key=source.key, session_generation=source.generation,
+            )):
+                result = await tool.execute(
+                    to=f"@{handles[target.key].name}", content="continue", expect_reply=True, reply_timeout_seconds=5,
+                )
+            assert result.is_error
+            if target is not parent:
+                assert "agents(action='continue', session=" in result
+        assert bus.inbound.empty() and not scheduler.calls
+        assert not tool._sent_at
+
+        await tool.enqueue(source_session_key=parent.key, target_handle=handles[legacy.key].name,
+                           content="ordinary message", expect_reply=False)
+        assert (await bus.consume_inbound()).session_key == legacy.key
+    finally:
+        await sessions.state.aclose()
+
+
+@pytest.mark.asyncio
 async def test_rate_limit_rolling_window_and_source_cleanup(tmp_path: Path) -> None:
     dir1 = tmp_path / "rolling"
     dir1.mkdir()
@@ -274,13 +311,18 @@ async def test_reply_timeout_delivery_failure_and_reverse_cancellation(
         expect_reply=True,
         reply_timeout_seconds=5,
     )
-    await bus.consume_inbound()
+    inbound = await bus.consume_inbound()
+    assert inbound.session_generation == sessions.read_session_version(target.session_key)[0]
+    source_generation = sessions.read_session_version("websocket:source")[0]
+    await sessions.state.delete("websocket:source")
+    await sessions.state.import_messages("websocket:source", [], metadata={"agent_id": "editor"})
     delay, timer = scheduler.calls[0]
     assert delay == 5
     timer.fire()
     await asyncio.sleep(0)
     timeout = await bus.consume_inbound()
     assert timeout.chat_id == "websocket:source"
+    assert timeout.session_generation == source_generation
     assert timeout.is_user_input
     assert timeout.content == f"No reply from @{target.name} after 5 seconds."
 

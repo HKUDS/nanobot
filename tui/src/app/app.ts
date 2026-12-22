@@ -35,6 +35,8 @@ import {
   fetchSessionUsage,
   fetchSettingsSnapshot,
   fetchSlashCommands,
+  type AgentCatalog,
+  type AgentProfile,
   type ApiReauthenticator,
   type ConnectionStatus,
   type ConnectionStatusInfo,
@@ -60,6 +62,7 @@ import {
   resolveSlashCommandLifecycle,
   type ResolvedSlashCommandLifecycle,
 } from "../menus/command-menu"
+import { AgentMenu } from "../menus/agent-menu"
 import { SessionMenu, sessionLabel } from "../menus/session-menu"
 import { ContextPanel, formatTokenCount } from "../views/context-panel"
 import { ConfigEditor } from "../views/config"
@@ -78,6 +81,7 @@ import {
 import { BranchMenu, branchPoints } from "../menus/branch-menu"
 import {
   MentionMenu,
+  agentMentions,
   insertMention,
   mentionOptions,
   mentionQuery,
@@ -146,6 +150,7 @@ export class NanobotTui {
   private readonly historyEditor: HistoryEditor
   private readonly commandMenu: CommandMenu
   private readonly sessionMenu: SessionMenu
+  private readonly agentMenu: AgentMenu
   private readonly mentionMenu: MentionMenu
   private readonly skillMenu: SkillMenu
   private readonly branchMenu: BranchMenu
@@ -208,12 +213,15 @@ export class NanobotTui {
   private modelPreset: string
   private sessionModelPreset: string | null | undefined
   private sessionTitle = ""
+  private agentChat?: { chatId: string; name: string }
   private sessionMetadataId = 0
   private contextTokens: number | null = null
   private contextWindowTokens: number | null = null
   private lastUsage: TokenUsage | null = null
   private readyDetail = ""
   private mentionCandidates: MentionCandidate[] = []
+  private mentionAgents: Pick<AgentProfile, "name" | "description" | "archived">[] = []
+  private agentMentionRequest: Promise<AgentCatalog> | null = null
   private activeMentionQuery: MentionQuery | null = null
   private skillCandidates: SkillCandidate[] = []
   private activeSkillQuery: SkillQuery | null = null
@@ -316,6 +324,16 @@ export class NanobotTui {
       commandMenuTheme(this.palette),
       (session) => this.switchSession(session),
     )
+    this.agentMenu = new AgentMenu(renderer, commandMenuTheme(this.palette), {
+      requestMutation: (action, payload) => this.requestMutation(action, payload),
+      setInput: (text) => {
+        this.setComposer(text)
+        this.syncComposerPlaceholder()
+        this.updateMeta()
+      },
+      onClose: () => this.closeAgents(),
+      onSession: (chatId, name) => this.switchSession({ chatId, name }),
+    })
     this.mentionMenu = new MentionMenu(renderer, commandMenuTheme(this.palette))
     this.skillMenu = new SkillMenu(renderer, commandMenuTheme(this.palette))
     this.branchMenu = new BranchMenu(renderer, commandMenuTheme(this.palette))
@@ -420,7 +438,7 @@ export class NanobotTui {
         this.options.apiToken,
         this.apiReauthenticator,
       ),
-      requestMutation: (action, payload, timeoutMs) => this.requestConfigMutation(action, payload, timeoutMs),
+      requestMutation: (action, payload, timeoutMs) => this.requestMutation(action, payload, timeoutMs),
       openUrl: openExternalUrl,
       copyText: async (text) => {
         if (!this.renderer.copyToClipboardOSC52(text)) await copyWithSystemClipboard(text)
@@ -449,6 +467,7 @@ export class NanobotTui {
         transcript: this.transcript,
         commandMenu: this.commandMenu,
         sessionMenu: this.sessionMenu,
+        agentMenu: this.agentMenu,
         mentionMenu: this.mentionMenu,
         skillMenu: this.skillMenu,
         branchMenu: this.branchMenu,
@@ -613,6 +632,10 @@ export class NanobotTui {
       this.runtimeControls.choose()
       return
     }
+    if (this.agentMenu.visible) {
+      this.agentMenu.choose()
+      return
+    }
     if (this.sessionMenu.visible) {
       const session = this.sessionMenu.choose()
       if (session) this.switchSession(session)
@@ -667,7 +690,10 @@ export class NanobotTui {
     if (command?.source === "tui") {
       if (command.command.action === "config") void this.openConfig(false)
       else if (command.command.action === "sessions") void this.openSessions()
-      else if (command.command.action === "context") void this.openContext()
+      else if (command.command.action === "agents") {
+        this.closeTransientMenus()
+        this.agentMenu.open()
+      } else if (command.command.action === "context") void this.openContext()
       else if (command.command.action === "usage") this.openUsage()
       else if (command.command.action === "diff") this.openDiff()
       else if (command.command.action === "diagrams") { this.clearComposer(); this.transcript.diagrams.open() }
@@ -718,7 +744,7 @@ export class NanobotTui {
       return
     }
     this.unsentSubmit = false
-    this.clearComposer()
+    if (!this.agentMenu.visible) this.clearComposer()
     this.commandMenu.hide()
     this.mentionMenu.hide()
     this.skillMenu.hide()
@@ -784,6 +810,9 @@ export class NanobotTui {
       this.historyEditor.disarm()
       this.currentChatId = event.chat_id
       this.host.reportSession(event.chat_id)
+      if (this.agentChat?.chatId === event.chat_id) void this.refreshSessionMetadata(event.chat_id)
+      else this.agentChat = undefined
+      this.syncComposerPlaceholder()
       this.closeUsage()
       if (event.usage) this.lastUsage = event.usage
       if (event.model_preset !== undefined) {
@@ -1245,7 +1274,7 @@ export class NanobotTui {
     await this.configEditor.open(onboarding)
   }
 
-  private requestConfigMutation<T = unknown>(
+  private requestMutation<T = unknown>(
     action: string,
     payload: Record<string, unknown> = {},
     timeoutMs = 20_000,
@@ -1468,6 +1497,7 @@ export class NanobotTui {
   private restoreQueuedPrompts(): void {
     const queued = this.promptQueue.restore()
     if (!queued.length) return
+    if (this.agentMenu.visible) this.closeAgents()
     this.syncQueuePreview()
     const current = this.draft.project(this.composer.plainText).content.trim()
     this.setComposer([current, ...queued.map((prompt) => prompt.content)].filter(Boolean).join("\n\n"))
@@ -1548,6 +1578,10 @@ export class NanobotTui {
     }
     if (key.name !== "escape") this.historyEditor.disarm()
     if (this.historyEditor.handleKey(key)) return
+    if (this.agentMenu.visible) {
+      this.agentMenu.handleKey(key)
+      return
+    }
     if (this.transcript.diagrams.viewer.visible) {
       this.transcript.diagrams.viewer.handleKey(key)
       key.preventDefault()
@@ -1854,6 +1888,7 @@ export class NanobotTui {
     this.transcript.setTheme(transcriptTheme(this.palette, this.backgroundKnown))
     this.commandMenu.setTheme(commandMenuTheme(this.palette))
     this.sessionMenu.setTheme(commandMenuTheme(this.palette))
+    this.agentMenu.setTheme(commandMenuTheme(this.palette))
     this.mentionMenu.setTheme(commandMenuTheme(this.palette))
     this.skillMenu.setTheme(commandMenuTheme(this.palette))
     this.branchMenu.setTheme(commandMenuTheme(this.palette))
@@ -1897,6 +1932,7 @@ export class NanobotTui {
       return
     }
     const mode: FooterMode = this.runtimeControls.visible ? "runtime"
+      : this.agentMenu.visible ? (this.agentMenu.editing ? "agent-edit" : "agent")
       : this.mentionMenu.visible ? "mention"
       : this.skillMenu.visible ? "skill"
       : this.usagePanel.visible ? "usage"
@@ -2003,36 +2039,46 @@ export class NanobotTui {
       ? null
       : this.historyEditor.phase === "select" ? "Select a message to edit"
       : this.historyEditor.phase ? "Edit message"
+      : this.agentMenu.visible ? (this.agentMenu.editing ? "Enter a value" : "Filter agents and work")
       : this.sessionMenu.visible
         ? "Search sessions"
         : this.branchMenu.visible
           ? "Search branch points"
-          : this.activeTurn ? activePlaceholder : COMPOSER_PLACEHOLDER
+          : this.activeTurn ? activePlaceholder
+          : this.agentChat?.name ? `Ask ${this.agentChat.name} anything` : COMPOSER_PLACEHOLDER
     if (this.composer.placeholder !== placeholder) this.composer.placeholder = placeholder
   }
 
   private syncCommandMenu(): void {
-    if (this.historyEditor.phase) return
-    const limit = this.renderer.height >= 20 ? 8 : 3
+    if (this.historyEditor.phase || this.agentMenu.visible) return
+    const limit = this.renderer.height >= 20 ? 9 : 3
     this.commandMenu.update(this.composer.plainText, limit)
     this.updateMeta()
   }
 
   private syncComposerMenus(): void {
-    if (this.historyEditor.phase) return
+    if (this.historyEditor.phase || this.agentMenu.visible) return
     const value = this.composer.plainText
     const cursor = this.composerStringCursor()
+    const previous = this.activeMentionQuery
     this.activeMentionQuery = mentionQuery(value, cursor)
     this.activeSkillQuery = skillQuery(value, cursor)
-    const mentionCandidates = this.availableMentions()
-    if (this.activeMentionQuery && mentionCandidates.length) {
-      this.commandMenu.hide()
-      this.skillMenu.hide()
-      const limit = this.renderer.height >= 20 ? 7 : 4
-      if (this.mentionMenu.visible) this.mentionMenu.update(this.activeMentionQuery.query, limit)
-      else this.mentionMenu.show(mentionCandidates, this.activeMentionQuery.query, limit)
-      this.updateMeta()
-      return
+    if (this.activeMentionQuery) {
+      const { start, query } = this.activeMentionQuery
+      const bracketed = query.startsWith("[")
+      const candidates = bracketed ? [] : this.availableMentions()
+      const leading = !value.slice(0, start).trim()
+      if (leading) {
+        if (previous?.start !== start) void this.loadAgentMentions()
+        candidates.push(...agentMentions(this.mentionAgents, this.mentionCandidates, bracketed))
+      }
+      if (candidates.length || (leading && this.agentMentionRequest)) {
+        this.commandMenu.hide()
+        this.skillMenu.hide()
+        this.mentionMenu.show(candidates, query, this.renderer.height >= 20 ? 7 : 4)
+        this.updateMeta()
+        return
+      }
     }
     this.mentionMenu.hide()
     if (this.activeSkillQuery && this.skillCandidates.length) {
@@ -2123,7 +2169,8 @@ export class NanobotTui {
     if (this.contextPanel.visible && value) this.contextPanel.hide()
     if (this.usagePanel.visible && value) this.closeUsage()
     this.syncComposerPlaceholder()
-    if (this.sessionMenu.visible) this.syncSessionMenu()
+    if (this.agentMenu.visible) this.agentMenu.update(value)
+    else if (this.sessionMenu.visible) this.syncSessionMenu()
     else if (this.branchMenu.visible) this.syncBranchMenu()
     else this.syncComposerMenus()
     this.resizeComposer()
@@ -2222,6 +2269,10 @@ export class NanobotTui {
       if (this.historyEditor.phase === "edit") this.composer.insertText(value)
       return
     }
+    if (this.agentMenu.visible) {
+      this.composer.insertText(value)
+      return
+    }
     const path = pastedFilePath(value)
     if (path && !this.pathInspectionPending) {
       this.composer.insertText(value)
@@ -2284,6 +2335,7 @@ export class NanobotTui {
   }
 
   private closeTransientMenus(): void {
+    if (this.agentMenu.visible) this.closeAgents()
     this.commandMenu.hide()
     this.hideSessionMenu()
     this.mentionMenu.hide()
@@ -2314,6 +2366,21 @@ export class NanobotTui {
       )
       if (this.activeMentionQuery) this.syncComposerMenus()
     } catch {
+    }
+  }
+
+  private async loadAgentMentions(): Promise<void> {
+    if (!this.ready || !this.client.requestMutation || this.agentMentionRequest) return
+    this.agentMentionRequest = this.requestMutation<AgentCatalog>("agents.list")
+    try {
+      const { agents } = await this.agentMentionRequest
+      this.mentionAgents = agents.map(({ name, description, archived }) => ({ name, description, archived }))
+    } catch {
+      // Session and tool mentions stay available if the agent directory is unavailable.
+      this.mentionAgents = []
+    } finally {
+      this.agentMentionRequest = null
+      if (!this.quitting && this.activeMentionQuery) this.syncComposerMenus()
     }
   }
 
@@ -2415,6 +2482,14 @@ export class NanobotTui {
     this.updateMeta()
   }
 
+  private closeAgents(): void {
+    this.agentMenu.hide()
+    this.mentionAgents = []
+    this.clearComposer()
+    this.syncComposerPlaceholder()
+    this.updateMeta()
+  }
+
   private async openSessions(): Promise<void> {
     this.closeUsage()
     this.commandMenu.hide()
@@ -2471,22 +2546,30 @@ export class NanobotTui {
     }
   }
 
-  private switchSession(session: SessionSummary): void {
-    this.sessionMenu.markRead(session.chatId)
-    if (session.chatId === this.client.activeChatId) {
-      this.sessionTitle = sessionLabel(session)
-      this.applySessionModel(session)
-      this.applySessionScope(session)
-      this.applyRecoveryState(session.recoveryState ?? null)
-      this.updateTitle()
-      this.closeSessions()
-      return
-    }
-    if (!this.ready) {
+  private switchSession(target: SessionSummary | { chatId: string; name: string }): void {
+    const { chatId } = target
+    const current = chatId === this.client.activeChatId
+    if (!current && !this.ready) {
       this.status.content = "Preparing chat…"
       return
     }
-    this.closeSessions()
+    this.sessionMenu.markRead(chatId)
+    let session: SessionSummary | undefined
+    if ("name" in target) {
+      this.agentChat = target
+      this.closeAgents()
+    } else {
+      session = target
+      if (current) {
+        this.sessionTitle = sessionLabel(session)
+        this.applySessionModel(session)
+        this.applySessionScope(session)
+        this.applyRecoveryState(session.recoveryState ?? null)
+        this.updateTitle()
+      }
+      this.closeSessions()
+    }
+    if (current) return
     try {
       this.ready = false
       this.activeTurnId = null
@@ -2495,15 +2578,15 @@ export class NanobotTui {
       this.queuePreview.update([])
       this.sessionMetadataId += 1
       this.host.reportTitle("")
-      this.sessionTitle = sessionLabel(session)
-      this.applySessionModel(session)
-      this.applySessionScope(session)
+      this.sessionTitle = session ? sessionLabel(session) : ""
+      this.applyModelPreset(session?.modelPreset ?? null)
+      if (session) this.applySessionScope(session)
       this.contextTokens = null
       this.lastUsage = null
       this.readyDetail = ""
       this.updateTitle()
       this.status.content = "Opening session…"
-      this.client.attach(session.chatId)
+      this.client.attach(chatId)
     } catch (error) {
       this.status.content = error instanceof Error ? error.message : String(error)
     }

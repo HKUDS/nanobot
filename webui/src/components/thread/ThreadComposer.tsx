@@ -62,6 +62,7 @@ import {
   type ModelPresetOption,
 } from "@/components/thread/ModelPresetBadge";
 import type { ComposerUsageControl } from "@/components/thread/ComposerUsagePopover";
+import type { AgentProfile } from "@/lib/endpoints/agents";
 import { ACCEPT_ATTR, type RestoredReadyImage } from "@/hooks/useAttachedImages";
 import { useComposerMentionInput, type ComposerInputEdit } from "@/hooks/useComposerMentionInput";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
@@ -140,7 +141,8 @@ interface ThreadComposerProps {
   variant?: "thread" | "hero";
   withOverview?: boolean;
   slashCommands?: SlashCommand[];
-  onMentionSearch?: () => void;
+  onMentionSearch?: (atStart: boolean) => void;
+  agents?: Pick<AgentProfile, "name" | "description">[];
   cliApps?: CliAppInfo[];
   mcpPresets?: McpPresetInfo[];
   sessions?: readonly ChatSummary[];
@@ -251,6 +253,7 @@ export const ThreadComposer = memo(function ThreadComposer({
   withOverview = false,
   slashCommands = [],
   onMentionSearch,
+  agents = [],
   cliApps = [],
   mcpPresets = [],
   sessions = [],
@@ -574,7 +577,7 @@ export const ThreadComposer = memo(function ThreadComposer({
     };
   }, [draftKey, draftStore, persistDraft]);
   const { insertableSessionMentions, filteredMentionCandidates } = useComposerMentionCandidates(
-    cliAppMention, { cliApps, mcpPresets }, { availableSessionMentions, sessionMentionCatalog, activeSessionMentions },
+    cliAppMention, { cliApps, mcpPresets, agents }, { availableSessionMentions, sessionMentionCatalog, activeSessionMentions },
   );
   const inlineSegments = useMemo(
     () => isUserShell ? displayMentionSegments : withSkillReferences(displayMentionSegments),

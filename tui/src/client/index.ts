@@ -21,6 +21,9 @@ export {
 export { NanobotClient } from "./nanobot-client"
 export { editSourceId } from "./validation"
 export type {
+  AgentCatalog,
+  AgentProfile,
+  AgentSession,
   ApiReauthenticator,
   ChannelFeatureInfo,
   ChannelSetupField,

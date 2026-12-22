@@ -50,6 +50,7 @@ def register_default_tools(
         workspace_sandbox=loop.workspace_scopes.sandbox_status,
         runtime_control=runtime_control,
         subagent_service=loop.subagents,
+        named_agent_service=loop.named_agents,
     )
     registered = ToolLoader().load(ctx, loop.tools)
     logger.info("Registered {} tools: {}", len(registered), registered)

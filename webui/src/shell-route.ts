@@ -5,7 +5,7 @@ export const RESTART_STARTED_KEY = "nanobot-webui.restartStartedAt";
 export const RESTART_ROUTE_KEY = "nanobot-webui.restartRoute";
 const RESTART_ROUTE_TTL_MS = 5 * 60 * 1000;
 
-export type ShellView = "overview" | "chat" | "settings" | "apps" | "automations" | "remote";
+export type ShellView = "overview" | "chat" | "settings" | "apps" | "automations" | "agents" | "remote";
 export type ShellRoute = {
   view: ShellView;
   activeKey: string | null;
@@ -115,6 +115,9 @@ export function readShellRoute(): ShellRoute {
   }
   if (path === "/apps") {
     return { view: "apps", activeKey, temporary, settingsSection: isAppsSection(settingsSection) ? settingsSection : "apps" };
+  }
+  if (path === "/agents") {
+    return { view: "agents", activeKey, temporary, settingsSection: "overview" };
   }
   if (path === "/automations") {
     return { view: "automations", activeKey, temporary, settingsSection: "automations" };

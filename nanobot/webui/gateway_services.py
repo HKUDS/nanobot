@@ -30,6 +30,7 @@ from nanobot.webui.ws_http import GatewayHTTPHandler
 if TYPE_CHECKING:
     from aiohttp import web
 
+    from nanobot.agent.named_agents import NamedAgentService
     from nanobot.agent.subagent import SubagentService
     from nanobot.bus.queue import MessageBus
     from nanobot.channels.websocket.runtime import WebSocketConfig
@@ -63,6 +64,7 @@ class GatewayServices:
     local_trigger_store: LocalTriggerStore | None
     pending_automations_for_session: PendingAutomationLookup | None
     subagent_service: SubagentService | None = None
+    named_agent_service: NamedAgentService | None = None
     enqueue_if_idle: EnqueueIfIdle | None = None
 
     async def handle_body_request(self, request: web.BaseRequest) -> web.StreamResponse:
@@ -102,6 +104,7 @@ def build_gateway_services(
     request_gateway_stop: Callable[[], None] | None = None,
     discard_session: Callable[[str], Awaitable[None]] | None = None,
     subagent_service: SubagentService | None = None,
+    named_agent_service: NamedAgentService | None = None,
     enqueue_if_idle: EnqueueIfIdle | None = None,
     logger: Any = default_logger,
 ) -> GatewayServices:
@@ -186,6 +189,7 @@ def build_gateway_services(
         request_gateway_stop=request_gateway_stop,
         discard_session=discard_session,
         subagent_service=subagent_service,
+        named_agent_service=named_agent_service,
         log=logger,
     )
     endpoint = WebUIGatewayEndpoint(config=config, http=http, tokens=tokens)
@@ -208,5 +212,6 @@ def build_gateway_services(
         local_trigger_store=local_trigger_store,
         pending_automations_for_session=pending_automations_for_session,
         subagent_service=subagent_service,
+        named_agent_service=named_agent_service,
         enqueue_if_idle=enqueue_if_idle,
     )

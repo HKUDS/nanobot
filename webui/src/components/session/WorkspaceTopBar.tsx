@@ -7,6 +7,7 @@ import {
   ArchiveRestore,
   ArrowLeft,
   AutomationsIcon,
+  Bot,
   CalendarClock,
   Check,
   ChevronRight,
@@ -145,6 +146,7 @@ export interface WorkspaceTopBarProps {
   onArchiveSession: (key: string, archive: boolean) => void;
   onDismissNewChat?: () => void;
   onOpenSearch: () => void;
+  onOpenAgents?: () => void;
   onOpenApps: () => void;
   onOpenSkills?: () => void;
   onOpenChannels?: () => void;
@@ -185,6 +187,7 @@ export function WorkspaceTopBar({
   onArchiveSession,
   onDismissNewChat,
   onOpenSearch,
+  onOpenAgents,
   onOpenApps,
   onOpenSkills,
   onOpenChannels,
@@ -522,6 +525,7 @@ export function WorkspaceTopBar({
   const surfaces = [
     ...(onBackToChat ? [{ id: "chat", label: t("settings.backToChat"), onClick: onBackToChat }] : []),
     { id: "overview", label: homeHintLabel, onClick: () => onOpenOverview("all") },
+    ...(onOpenAgents ? [{ id: "agents", label: t("namedAgents.title"), onClick: onOpenAgents }] : []),
     { id: "apps", label: t("sidebar.apps"), onClick: onOpenApps },
     { id: "skills", label: t("settings.nav.skills"), onClick: openSkills },
     { id: "channels", label: t("settings.nav.channels"), onClick: openChannels },
@@ -556,8 +560,9 @@ export function WorkspaceTopBar({
   const hideSessionDetailAtRest = showHoverSessionDetail && activeDialoguesPinned;
   const canDragTitlebar = hostChromeInset || (typeof window !== "undefined" && Boolean(window.webkit?.messageHandlers?.nanobotTitlebarDrag));
   const hasChatBreadcrumb = Boolean(inChat && (activeSession || activeTemporaryTitle));
-  const hasSurfaceBreadcrumb = view === "settings" || view === "apps" || view === "automations" || view === "remote";
-  const hasGlobalMenuSurface = view === "settings" || view === "apps" || view === "automations";
+  const hasSurfaceBreadcrumb = !inChat && view !== "overview";
+  const hasGlobalMenuSurface = view === "settings" || view === "apps" || view === "automations"
+    || (view === "agents" && Boolean(onOpenAgents));
   const showBackToChat = hasSurfaceBreadcrumb && Boolean(onBackToChat);
   useLiquidGlass(leftCapsuleRef, { rim: "along", refract: true });
   useLiquidGlass(backCapsuleRef, { rim: "along", refract: true, enabled: showBackToChat });
@@ -1115,6 +1120,13 @@ export function WorkspaceTopBar({
                 </>
               ) : null}
 
+              {onOpenAgents && (
+                <DropdownMenuItem onSelect={onOpenAgents} aria-current={view === "agents" ? "page" : undefined}>
+                  <Bot className="h-3.5 w-3.5" />
+                  <span className="min-w-0 flex-1 truncate">{t("namedAgents.title")}</span>
+                  {view === "agents" && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem
                 aria-current={currentSurfaceKey === "channels" ? "page" : undefined}
                 onSelect={openChannels}

@@ -71,6 +71,7 @@ import { useSessionDeletion } from "@/components/shell/useSessionDeletion";
 import { useVisiblePanes } from "@/components/shell/useVisiblePanes";
 import { useShellShortcuts } from "@/components/shell/useShellShortcuts";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
+import { AGENTS_CAPABILITY } from "@/lib/endpoints/agents";
 import { useChatCreation } from "@/components/shell/useChatCreation";
 import {
   useTemporaryChatState, useTemporaryChatActions, useTemporaryChatDisconnect,
@@ -85,6 +86,7 @@ export const preloadAuthForm = () => AuthForm.preload();
 export const MissionControlView = lazyWithPreload(() =>
   import("@/components/session/MissionControlView").then(({ MissionControlView: component }) => ({ default: component })),
 );
+const AgentsView = lazyWithPreload(() => import("@/components/session/AgentsView"));
 const SessionSearchDialog = lazyWithPreload(() =>
   import("@/components/SessionSearchDialog").then(({ SessionSearchDialog: component }) => ({ default: component })),
 );
@@ -236,7 +238,8 @@ function Shell({
     report();
     return () => { observer.disconnect(); window.removeEventListener("resize", report); };
   }, [reportManagementSurface, theme]);
-  const { client, getToken } = useClient();
+  const { client, getToken, webuiCapabilities } = useClient();
+  const agentsEnabled = webuiCapabilities.includes(AGENTS_CAPABILITY);
   useReconnectRuns(client, getToken);
   const initialRouteRef = useRef<ShellRoute | null>(null);
   if (!initialRouteRef.current) initialRouteRef.current = readShellRoute();
@@ -726,6 +729,16 @@ function Shell({
     [activeTabState, deletingKeys, mobileWorkbench, navigate, sessions, view],
   );
 
+  const onSelectAgentWork = async (key: string) => {
+    if (!sessionsByKey.has(key)) {
+      const navigation = creationNavigation.current;
+      pendingCreatedSessionKeyRef.current = key;
+      await refresh();
+      if (navigation !== creationNavigation.current) return;
+    }
+    onSelectChat(key);
+  };
+
   const onTogglePin = useCallback((key: string) => {
     updateSidebarState(current => ({ ...current, pinned_keys: current.pinned_keys.includes(key)
       ? current.pinned_keys.filter(pin => pin !== key) : [...current.pinned_keys, key] }));
@@ -1114,6 +1127,10 @@ function Shell({
       });
       return;
     }
+    if (view === "agents") {
+      document.title = t("app.documentTitle.chat", { title: t("namedAgents.title") });
+      return;
+    }
     if (view === "automations") {
       document.title = t("app.documentTitle.chat", {
         title: t("settings.nav.automations", { defaultValue: "Automations" }),
@@ -1256,6 +1273,11 @@ function Shell({
           onArchiveSession={(key, archive) => onArchiveMany([key], archive)}
           onDismissNewChat={renderChat && !activeKey && !temporaryChatEnabled && !managingConnections && draftWorkspaceScope !== null ? onDismissNewChat : undefined}
           onOpenSearch={onOpenSessionSearch}
+          onOpenAgents={agentsEnabled ? () => {
+            if (!managingConnections && view === "agents") return onBackToChat();
+            setSessionSearchOpen(false);
+            navigate({ view: "agents", activeKey, settingsSection: "overview" });
+          } : undefined}
           onOpenApps={() => (!managingConnections && view === "apps" && settingsInitialSection === "apps" ? onBackToChat() : onOpenApps())}
           onOpenSkills={() => (!managingConnections && view === "apps" && settingsInitialSection === "skills" ? onBackToChat() : onOpenSettings("skills"))}
           onOpenChannels={() => (!managingConnections && view === "apps" && settingsInitialSection === "channels" ? onBackToChat() : onOpenSettings("channels"))}
@@ -1541,7 +1563,13 @@ function Shell({
               </div>}
               {view !== "chat" && view !== "overview" && (
                 <div className="absolute inset-0 flex flex-col">
-                  {view === "remote" ? <LazyRemoteConnectionsPage
+                  {view === "agents" ? (
+                    <Suspense fallback={<StartupShell embedded />}>
+                      {agentsEnabled ? <AgentsView onSelectSession={onSelectAgentWork}
+                        presets={settingsSnapshot?.model_presets.map(preset => preset.name)} />
+                        : <Button variant="ghost" onClick={onBackToChat}>{t("settings.backToChat")}</Button>}
+                    </Suspense>
+                  ) : view === "remote" ? <LazyRemoteConnectionsPage
                     hostChromeInset={showHostChrome}
                     onBackToChat={onBackToChat}
                   /> : <Suspense fallback={<StartupShell embedded />}>

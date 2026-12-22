@@ -1,7 +1,7 @@
 import { type BoxRenderable, type CliRenderer } from "@opentui/core"
 
 import { PickerMenu, type PickerMenuTheme } from "./picker-menu"
-import type { MentionCandidate, MessageOptions } from "../client"
+import type { AgentProfile, MentionCandidate, MessageOptions } from "../client"
 
 export interface MentionQuery {
   query: string
@@ -11,11 +11,28 @@ export interface MentionQuery {
 
 export function mentionQuery(value: string, cursor: number): MentionQuery | null {
   const end = Math.min(Math.max(cursor, 0), value.length)
-  const match = /(?:^|[\s([{])@([\p{L}\p{N}_-]*)$/u.exec(value.slice(0, end))
+  const prefix = value.slice(0, end)
+  const match = /^\s*@(\[[^\s@\]]*)$/u.exec(prefix) ?? /(?:^|[\s([{])@([\p{L}\p{N}_-]*)$/u.exec(prefix)
   if (!match) return null
   const valueQuery = match[1] ?? ""
   const start = end - valueQuery.length - 1
   return { query: valueQuery.toLocaleLowerCase(), start, end }
+}
+
+// Agents are routed by the gateway from the leading text, never via session_mentions.
+export function agentMentions(
+  agents: Pick<AgentProfile, "name" | "description" | "archived">[],
+  candidates: MentionCandidate[],
+  bracketed: boolean,
+): MentionCandidate[] {
+  const reserved = new Set(candidates.map((item) => item.name.toLocaleLowerCase()))
+  return agents.filter((agent) => !agent.archived).map(({ name, description }) => ({
+    kind: "agent",
+    name: bracketed || reserved.has(name.toLocaleLowerCase()) || !/^[\p{L}\p{N}_-]+$/u.test(name)
+      ? `[${name}]` : name,
+    displayName: name,
+    description,
+  }))
 }
 
 export function insertMention(
@@ -56,9 +73,12 @@ export class MentionMenu {
   constructor(renderer: CliRenderer, theme: PickerMenuTheme) {
     this.picker = new PickerMenu(renderer, theme, {
       id: "nanobot-tui-mention-menu",
+      key: (item) => `${item.kind}:${item.name}`,
       searchText: (item) => `${item.name} ${item.displayName} ${item.description}`,
-      render: (item) => `${item.displayName}  @${item.name}  ${item.kind}`,
-      emptyText: "No matching sessions or tools",
+      render: (item) => item.kind === "agent"
+        ? `@${item.name}  agent  ${item.description.replace(/\s+/gu, " ")}`
+        : `${item.displayName}  @${item.name}  ${item.kind}`,
+      emptyText: "No matching mentions",
     })
     this.root = this.picker.root
   }

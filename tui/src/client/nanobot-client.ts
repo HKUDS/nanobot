@@ -24,6 +24,7 @@ export class NanobotClient {
   private uploadBase = ""
   private receipts = new DeliveryReceipts()
   private identityVerified = false
+  private desktopAgentsAvailable = false
   private handshakeTimer: ReturnType<typeof setTimeout> | null = null
   private socket: WebSocket | null = null
   private chatId = ""
@@ -278,6 +279,9 @@ export class NanobotClient {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
       return Promise.reject(new Error("gateway connection is not open"))
     }
+    if (this.options.expectedGatewayId && action.startsWith("agents.") && !this.desktopAgentsAvailable) {
+      return Promise.reject(new Error("This Desktop gateway does not support named agents"))
+    }
     const requestId = `tui-${crypto.randomUUID()}`
     const frame = JSON.stringify({
       type: "webui_request",
@@ -330,6 +334,9 @@ export class NanobotClient {
         return
       }
       this.identityVerified = true
+      const { webui } = value.terminal
+      this.desktopAgentsAvailable = isRecord(webui) && Array.isArray(webui.capabilities)
+        && webui.capabilities.includes("webui.agents.v1")
       if (this.handshakeTimer) clearTimeout(this.handshakeTimer)
       this.handshakeTimer = null
     }

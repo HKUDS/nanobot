@@ -126,6 +126,15 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       {...overrides} />;
   }
 
+  it.each([false, true])("opens agents from the main menu (mobile=%s)", async mobile => {
+    const user = userEvent.setup();
+    const onOpenAgents = vi.fn();
+    render(topBar({ mobile, onOpenAgents }));
+    await user.click(screen.getByTestId("topbar-global-menu"));
+    await user.click(screen.getByRole("menuitem", { name: "Agents" }));
+    expect(onOpenAgents).toHaveBeenCalledOnce();
+  });
+
   it("warms thread shell on navigation intent, surfaces attention cards and stale archive, and scopes Archived by project", async () => {
     const props = missionProps();
     const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
@@ -691,6 +700,12 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(textarea).toHaveFocus();
     expect(textarea).toHaveValue("jke");
     expect(props.onArchiveMany).not.toHaveBeenCalled();
+  });
+
+  it("keeps Back to chat and the More menu indicator on the agents view", () => {
+    render(topBar({ view: "agents", onOpenAgents: vi.fn(), onBackToChat: vi.fn() }));
+    expect(screen.getByRole("button", { name: "Back to chat" })).toBeVisible();
+    expect(screen.getByTestId("topbar-global-menu").querySelector("span")).not.toBeNull();
   });
 
   it("shows the global menu active dot only for views represented in the More menu, not remote connections", async () => {

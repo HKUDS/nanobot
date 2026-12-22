@@ -21,6 +21,8 @@ export type FooterMode =
   | "branch"
   | "command"
   | "session"
+  | "agent"
+  | "agent-edit"
   | "context"
   | "usage"
   | "history"
@@ -84,6 +86,10 @@ function hintsFor(
       hint("tab", copy.complete), hint("esc", copy.close),
     ]
   }
+  if (mode === "agent-edit") return [hint("enter", "save"), hint("esc", "cancel")]
+  if (mode === "agent") return width >= 64
+    ? [hint("type", "filter"), hint("↑↓", "choose"), hint("enter", "select"), hint("esc", "back")]
+    : [hint("enter", "select"), hint("esc", "back")]
   if (mode === "session") return width >= 64
     ? [hint("type", "filter"), hint("↑↓", "choose"), hint("enter", "open"), hint("esc", "close")]
     : [hint("enter", "open"), hint("esc", "close")]

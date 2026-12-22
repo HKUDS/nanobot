@@ -11,6 +11,7 @@ export type CommandMenuTheme = PickerMenuTheme
 
 type TuiCommandAction =
   | "config"
+  | "agents"
   | "sessions"
   | "new-chat"
   | "context"

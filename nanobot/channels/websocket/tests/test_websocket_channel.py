@@ -1090,6 +1090,72 @@ async def test_gateway_stop_only_after_ack_sent(bus, send_fails):
     await channel.stop()
 
 
+async def test_named_agent_mutations_require_webui_and_preserve_remote_wire(
+    tmp_path, monkeypatch, start_listener,
+) -> None:
+    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
+    config = Config.model_validate({
+        "agents": {"defaults": {"workspace": str(tmp_path / "workspace")}},
+        "channels": {"websocket": {"enabled": True, "port": 0, "path": "/ws", "token": "static"}},
+    })
+    service = MagicMock(request=AsyncMock())
+    manager = ChannelManager(
+        config, MessageBus(), config_path=tmp_path / "config.json", webui_static_dist=False,
+        webui_named_agent_service=service,
+    )
+    channel = manager.channels["websocket"]
+    assert isinstance(channel, WebSocketChannel)
+    port, _ = await start_listener(channel)
+    base = f"http://127.0.0.1:{port}"
+    ws = f"ws://127.0.0.1:{port}/ws"
+    forwarded = {"X-Forwarded-For": "192.0.2.1"}
+    async with websockets.connect(f"{ws}?token=static") as generic:
+        assert (await _webui_mutate(generic, "agents.list")).status_code == 403
+    bootstrap = await _http_get(
+        f"{base}/webui/bootstrap", headers={**forwarded, "X-Nanobot-Auth": "static"},
+    )
+    assert bootstrap.status_code == 200
+    data = bootstrap.json()
+    assert "webui.agents.v1" in data["terminal"]["webui"]["capabilities"]
+    headers = {"Authorization": f"Bearer {data['api_token']}"}
+    assert (await _http_get(f"{base}/api/webui/agents/list", headers=headers)).status_code == 405
+    async with websockets.connect(
+        f"{ws}?token={data['token']}", additional_headers=forwarded,
+    ) as client:
+        assert (await _webui_mutate(client, "agents.save.extra")).status_code == 404
+        blocked = await _webui_mutate(client, "settings.runtime_config.update", {
+            "values": {"tools.webui_allow_remote_package_install": True},
+        })
+        assert blocked.status_code == 403
+        service.request.assert_not_awaited()
+
+        draft = {"name": "小明", "disabled_tools": ["exec"], "allow_remote": False}
+        profile = {**draft, "id": "a1", "workspace": None, "archived": False}
+        key = "websocket:agent-work"
+        session = {"session_key": key, "agent_id": "a1", "agent_home": True, "status": "idle"}
+        for action, payload, result in [
+            ("agents.list", {}, {"agents": [profile], "default_id": "a1", "sessions": [session]}),
+            ("agents.save", {"agent": draft}, {"agent": profile}),
+            ("agents.open", {"agent_id": "a1", "mode": "home"}, {"session_key": key}),
+            ("agents.default", {"agent_id": "a1"}, {"default_id": "a1"}),
+            ("agents.stop", {"session_key": key}, {"stopped": False}),
+        ]:
+            service.request.return_value = result
+            response = await _webui_mutate(client, action, payload)
+            assert response.status_code == 200 and response.json() == result
+            service.request.assert_awaited_once_with(action, payload)
+            service.request.reset_mock()
+
+        service.request.side_effect = ValueError("unknown agent")
+        invalid = await _webui_mutate(client, "agents.open", {"agent_id": "missing", "mode": "new"})
+        assert invalid.status_code == 400 and invalid.json() == {"error": "unknown agent"}
+
+
+async def test_named_agent_mutation_without_service(bus) -> None:
+    response = await _basic_handler(bus).http.dispatch_webui_mutation(None, "agents.list", {})
+    assert response.status_code == 503
+
+
 @pytest.mark.asyncio
 async def test_webui_request_correlation_auth_errors_and_idempotency(bus: MagicMock) -> None:
     channel = _ch(bus)

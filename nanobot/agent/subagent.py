@@ -9,6 +9,7 @@ from typing import Any, Literal, TypedDict, cast
 
 from loguru import logger
 
+from nanobot.agent.automation_turns import automation_source
 from nanobot.agent.tools.context import BACKGROUND_CHECK_META, RequestContext
 from nanobot.bus.delivery import DELIVERY_RUN_META
 from nanobot.bus.events import INBOUND_META_MESSAGE_SOURCE, InboundMessage
@@ -380,9 +381,17 @@ class SubagentService:
             async with self._admit_slots:
                 if self._closed:
                     raise SubagentControlError("subagent service is closed")
-                parent_header = await self.sessions.state.read_header(parent_key)
-                if parent_header is not None and not self.sessions.types.public_history(parent_header.metadata):
-                    raise SubagentControlError("you cannot create subagents")
+                if check_route is not None:
+                    source = await automation_source(self.sessions, parent_key)
+                    if source is None:
+                        raise SubagentControlError("scheduled task requires an active source session")
+                    parent_generation, parent_metadata = source
+                else:
+                    parent = await self.sessions.state.read_header(parent_key)
+                    if parent is None or not self.sessions.types.public_history(parent.metadata):
+                        raise SubagentControlError("you cannot create subagents")
+                    parent_generation = parent_generation or parent.generation
+                    parent_metadata = parent.metadata
 
                 task_id = str(uuid.uuid4())
                 key = self.child_key(task_id, parent_key)
@@ -407,13 +416,12 @@ class SubagentService:
                 if self._is_webui_key(parent_key):
                     metadata["webui"] = True
                 if check_route is not None:
-                    if parent_header is None:
-                        raise SubagentControlError("scheduled task requires an existing session")
                     metadata[SUBAGENT_METADATA_KEY]["scheduled"] = True
                     metadata["title"] = _preview_title(title or task)
-                    parent_generation = parent_header.generation
-                    if WORKSPACE_SCOPE_METADATA_KEY in parent_header.metadata:
-                        metadata[WORKSPACE_SCOPE_METADATA_KEY] = parent_header.metadata[WORKSPACE_SCOPE_METADATA_KEY]
+                # Carry identity and its restrictions, not ownership of the home or delegation.
+                for field_name in ("agent_id", "agent_remote", "agent_chain", WORKSPACE_SCOPE_METADATA_KEY):
+                    if field_name in parent_metadata:
+                        metadata[field_name] = parent_metadata[field_name]
                 if workspace_scope is not None:
                     metadata[WORKSPACE_SCOPE_METADATA_KEY] = workspace_scope.metadata()
 
@@ -429,10 +437,10 @@ class SubagentService:
                         detail = str(exc.args[0]) if exc.args else str(exc)
                         raise SubagentControlError(detail) from exc
                     metadata.update(SessionModelPreset(base_preset=normalized_preset).metadata_update())
-                elif parent_header is not None:
+                else:
                     for model_key in SESSION_MODEL_KEYS:
-                        if model_key in parent_header.metadata:
-                            metadata[model_key] = parent_header.metadata[model_key]
+                        if model_key in parent_metadata:
+                            metadata[model_key] = parent_metadata[model_key]
 
                 try:
                     admission = asyncio.create_task(self.sessions.state.create_child(
@@ -465,7 +473,7 @@ class SubagentService:
                     session_key=child.key,
                     session_generation=child.generation,
                     parent_key=parent_key,
-                    parent_generation=parent_generation or (parent_header.generation if parent_header else None),
+                    parent_generation=parent_generation,
                     task_text=task,
                     prompt=prompt or task,
                     workspace_scope=workspace_scope,

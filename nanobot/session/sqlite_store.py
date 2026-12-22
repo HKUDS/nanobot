@@ -987,6 +987,10 @@ class SqliteSessionStore:
         with self.transaction(write=False) as db:
             return sqlite_catalog.list_metadata(db, str(self.path), archived=archived, keys=keys)
 
+    def list_agent_metadata(self) -> list[dict[str, Any]]:
+        with self.transaction(write=False) as db:
+            return sqlite_catalog.list_metadata(db, str(self.path), archived=False, keys=None, agents_only=True)
+
     def list_webui_metadata(
         self,
         *,
