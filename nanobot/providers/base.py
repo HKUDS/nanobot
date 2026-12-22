@@ -1560,7 +1560,7 @@ class LLMProvider(ABC):
                     if stripped is not None:
                         if isinstance(retry_mode, RetryBudget):
                             retry_mode.take()
-                        if state is not None:
+                        if isinstance(context, ProviderCallContext) and state is not None:
                             context = replace(context, conversation_state=state.with_pending_messages(stripped))
                         else:
                             kw = {**kw, "messages": stripped}

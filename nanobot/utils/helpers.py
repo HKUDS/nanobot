@@ -446,7 +446,8 @@ def safe_filename(name: str) -> str:
 
 
 def media_placeholder(block: dict[str, Any]) -> dict[str, str]:
-    path = (block.get("_meta") or {}).get("path")
+    metadata: dict[str, Any] = block.get("_meta") or {}
+    path = metadata.get("path")
     label = "audio" if block["type"] == "input_audio" else "video"
     return {"type": "text", "text": f"[{label}: {path}]" if path else f"[{label}]"}
 
