@@ -341,7 +341,7 @@ describe("ThreadViewport", () => {
       prompts: [], window: { messages, userMessageOffset: 0, hasMoreBefore: false,
         hasMoreAfter: true, forkBoundaryMessageCount: null },
       target: null, operation: null, loading: false, error: null, jump: vi.fn(), older: vi.fn(),
-      newer: vi.fn(), cancel: vi.fn(), latest: vi.fn(), retry: vi.fn(), updateMessages: vi.fn(),
+      newer: vi.fn(), cancel: vi.fn(), latest: vi.fn(), retry: vi.fn(), expandTraceDetail: vi.fn(),
     };
     const props = { messages, isStreaming: false, conversationKey: "read", onLatestVisible };
     const view = render(<ThreadViewport {...props} navigation={navigation} />);
