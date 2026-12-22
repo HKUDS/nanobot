@@ -19,7 +19,7 @@ pytestmark = pytest.mark.skipif(
 
 
 @contextmanager
-def _isolated_layout(base_dir: Path, monkeypatch):
+def _isolated_layout(base_dir: Path):
     base_dir.mkdir(parents=True, exist_ok=True)
     root = base_dir.resolve()
     with tempfile.TemporaryDirectory(prefix="nanobot-seatbelt-peer-", dir="/tmp") as peer:
@@ -40,9 +40,7 @@ def _isolated_layout(base_dir: Path, monkeypatch):
             (paths[name] / "sentinel").write_text("synthetic-data")
         paths["link"] = paths["workspace"] / "outside-link"
         paths["link"].symlink_to(paths["peer"], target_is_directory=True)
-        with monkeypatch.context() as mp:
-            mp.setattr("nanobot.execution.sandbox.get_media_dir", lambda p=paths: p["media"])
-            yield paths
+        yield paths
 
 
 async def run_script(paths, script):
@@ -51,6 +49,7 @@ async def run_script(paths, script):
     tool = ExecTool(
         working_dir=str(workspace), sandbox="seatbelt",
         sandbox_ro_binds=[str(paths["ro"])], sandbox_rw_binds=[str(paths["rw"])],
+        media_root=paths["media"],
     )
     return str(await tool.execute(command="sh probe.sh", timeout=5))
 
@@ -61,28 +60,28 @@ def completed(result):
     return match.group(1) or "", int(match.group(2))
 
 
-async def test_native_read_and_write_policy(tmp_path, monkeypatch):
+async def test_native_read_and_write_policy(tmp_path):
     for target in ("workspace", "media", "ro", "rw"):
-        with _isolated_layout(tmp_path / f"read_ok_{target}", monkeypatch) as layout:
+        with _isolated_layout(tmp_path / f"read_ok_{target}") as layout:
             result = await run_script(layout, f"cat {shlex.quote(str(layout[target] / 'sentinel'))}")
             assert completed(result) == ("synthetic-data", 0), target
 
     for target in ("config", "peer", "link"):
-        with _isolated_layout(tmp_path / f"read_deny_{target}", monkeypatch) as layout:
+        with _isolated_layout(tmp_path / f"read_deny_{target}") as layout:
             path = layout[target] if target == "config" else layout[target] / "sentinel"
             result = await run_script(layout, f"cat {shlex.quote(str(path))}")
             assert "Operation not permitted" in result, target
             assert "synthetic-" not in result
 
     for target in ("workspace", "rw"):
-        with _isolated_layout(tmp_path / f"write_ok_{target}", monkeypatch) as layout:
+        with _isolated_layout(tmp_path / f"write_ok_{target}") as layout:
             path = layout[target] / "sentinel"
             result = await run_script(layout, f"printf changed > {shlex.quote(str(path))}")
             assert completed(result) == ("", 0), target
             assert path.read_text() == "changed"
 
     for target in ("config", "peer", "link", "ro", "media"):
-        with _isolated_layout(tmp_path / f"write_deny_{target}", monkeypatch) as layout:
+        with _isolated_layout(tmp_path / f"write_deny_{target}") as layout:
             path = layout[target] if target == "config" else layout[target] / "sentinel"
             before = path.read_text()
             result = await run_script(layout, f"printf changed > {shlex.quote(str(path))}")
@@ -90,8 +89,8 @@ async def test_native_read_and_write_policy(tmp_path, monkeypatch):
             assert path.read_text() == before
 
 
-async def test_native_environment_git_launcher_and_network(tmp_path, monkeypatch):
-    with _isolated_layout(tmp_path / "env", monkeypatch) as layout:
+async def test_native_environment_git_launcher_and_network(tmp_path):
+    with _isolated_layout(tmp_path / "env") as layout:
         scratch = await run_script(
             layout, 'printf "%s\\n" "$HOME"; mktemp "$TMPDIR/probe.XXXXXX" && printf ok > /dev/null',
         )
@@ -109,6 +108,7 @@ async def test_native_environment_git_launcher_and_network(tmp_path, monkeypatch
         impostor.chmod(0o700)
         launcher_tool = ExecTool(
             working_dir=str(workspace), sandbox="seatbelt", path_prepend=str(workspace),
+            media_root=layout["media"],
         )
         launcher_res = str(await launcher_tool.execute(command="printf real-sandbox", timeout=5))
         assert completed(launcher_res) == ("real-sandbox", 0)
@@ -135,11 +135,11 @@ async def test_native_environment_git_launcher_and_network(tmp_path, monkeypatch
                 thread.join(timeout=3)
 
 
-async def test_native_readonly_ancestor_rename_and_sibling_writes(tmp_path, monkeypatch):
+async def test_native_readonly_ancestor_rename_and_sibling_writes(tmp_path):
     for target in ("ro", "media"):
         for ancestor in ("tree", "tree/branch"):
             slug = f"{target}_{ancestor.replace('/', '_')}"
-            with _isolated_layout(tmp_path / slug, monkeypatch) as layout:
+            with _isolated_layout(tmp_path / slug) as layout:
                 workspace = layout["workspace"]
                 protected = workspace / "tree" / "branch" / "readonly"
                 protected.mkdir(parents=True)
@@ -156,7 +156,7 @@ async def test_native_readonly_ancestor_rename_and_sibling_writes(tmp_path, monk
                 assert sentinel.read_text() == "synthetic-readonly"
                 assert not (workspace / "shifted").exists()
 
-    with _isolated_layout(tmp_path / "siblings", monkeypatch) as layout:
+    with _isolated_layout(tmp_path / "siblings") as layout:
         workspace = layout["workspace"]
         protected = workspace / "tree" / "readonly"
         protected.mkdir(parents=True)
@@ -172,9 +172,9 @@ async def test_native_readonly_ancestor_rename_and_sibling_writes(tmp_path, monk
         assert not (workspace / "tree" / "renamed").exists()
 
 
-async def test_native_rw_override_ancestor_policy_and_case_sensitivity(tmp_path, monkeypatch):
+async def test_native_rw_override_ancestor_policy_and_case_sensitivity(tmp_path):
     for override in ("root", "parent", "child"):
-        with _isolated_layout(tmp_path / f"override_{override}", monkeypatch) as layout:
+        with _isolated_layout(tmp_path / f"override_{override}") as layout:
             workspace = layout["workspace"]
             protected = workspace / "tree" / "readonly"
             writable = protected / "cache"
@@ -195,7 +195,7 @@ async def test_native_rw_override_ancestor_policy_and_case_sensitivity(tmp_path,
                 assert (workspace / "shifted" / "readonly" / "cache" / "file").read_text() == "writable"
 
     for override in ("root", "parent"):
-        with _isolated_layout(tmp_path / f"case_{override}", monkeypatch) as layout:
+        with _isolated_layout(tmp_path / f"case_{override}") as layout:
             workspace = layout["workspace"]
             protected = workspace / "Tree" / "ReadOnly"
             protected.mkdir(parents=True)
@@ -219,15 +219,15 @@ async def test_native_rw_override_ancestor_policy_and_case_sensitivity(tmp_path,
                 assert sentinel.read_text() == "synthetic-readonly"
 
 
-async def test_native_cwd_handling_for_failed_and_nested_paths(tmp_path, monkeypatch):
+async def test_native_cwd_handling_for_failed_and_nested_paths(tmp_path):
     for cwd_kind in ("missing", "file"):
         for idx, separator in enumerate(("; ", "\n", " || ")):
-            with _isolated_layout(tmp_path / f"cwd_{cwd_kind}_{idx}", monkeypatch) as layout:
+            with _isolated_layout(tmp_path / f"cwd_{cwd_kind}_{idx}") as layout:
                 workspace = layout["workspace"]
                 cwd = workspace / "unusable"
                 if cwd_kind == "file":
                     cwd.write_text("not-a-directory")
-                tool = ExecTool(working_dir=str(workspace), sandbox="seatbelt")
+                tool = ExecTool(working_dir=str(workspace), sandbox="seatbelt", media_root=layout["media"])
 
                 result = str(await tool.execute(
                     command=f"printf first > first{separator}printf second > second",
@@ -238,11 +238,11 @@ async def test_native_cwd_handling_for_failed_and_nested_paths(tmp_path, monkeyp
                 assert not (workspace / "first").exists()
                 assert not (workspace / "second").exists()
 
-    with _isolated_layout(tmp_path / "cwd_nested", monkeypatch) as layout:
+    with _isolated_layout(tmp_path / "cwd_nested") as layout:
         workspace = layout["workspace"]
         cwd = workspace / "nested 'directory"
         cwd.mkdir()
-        tool = ExecTool(working_dir=str(workspace), sandbox="seatbelt")
+        tool = ExecTool(working_dir=str(workspace), sandbox="seatbelt", media_root=layout["media"])
 
         result = str(await tool.execute(
             command="printf first > first; printf second > second",

@@ -76,6 +76,7 @@ class ContextBuilder:
         self, workspace: Path, timezone: str | None = None, disabled_skills: list[str] | None = None,
         *, reply_format_for: Callable[[str], str] | None = None,
         plugins: AgentPlugins | None = None,
+        media_root: Path | None = None,
     ):
         self.workspace = workspace
         self.timezone = timezone
@@ -83,7 +84,7 @@ class ContextBuilder:
         self.skills = SkillsLoader(
             workspace, disabled_skills=set(disabled_skills) if disabled_skills else None, plugins=plugins,
         )
-        self.memory = MemoryStore(workspace, plugins=self.skills.plugins)
+        self.memory = MemoryStore(workspace, plugins=self.skills.plugins, media_root=media_root)
 
     def prompt_scope(self, workspace: Path) -> AbstractContextManager[None]:
         return self.skills.snapshot(workspace)

@@ -3,7 +3,6 @@ import shlex
 from pathlib import Path
 from typing import Iterable
 
-from nanobot.config.paths import get_media_dir
 from nanobot.security.sandbox_launcher import resolve_sandbox_launcher
 
 
@@ -32,7 +31,7 @@ def _bwrap(
     ws: Path,
     sandbox_cwd: str,
     *,
-    media: Path,
+    media: Path | None,
     ro_binds: list[str],
     rw_binds: list[str],
 ) -> list[str]:
@@ -60,8 +59,9 @@ def _bwrap(
         "--tmpfs", str(ws.parent),
         "--dir", str(ws),
         "--bind", str(ws), str(ws),
-        "--ro-bind-try", str(media), str(media),
     ]
+    if media is not None:
+        args += ["--ro-bind-try", str(media), str(media)]
     for p in ro_binds:
         args += ["--ro-bind-try", p, p]
     for p in rw_binds:
@@ -126,7 +126,7 @@ def _seatbelt(
     ws: Path,
     sandbox_cwd: str,
     *,
-    media: Path,
+    media: Path | None,
     ro_binds: list[str],
     rw_binds: list[str],
 ) -> list[str]:
@@ -155,8 +155,9 @@ def _seatbelt(
     if parent != ws and str(parent) != "/":
         rules.append(f"(deny file-read* file-write* (subpath {_sbpl_quote(str(parent))}))")
 
+    media_roots = [media] if media is not None else []
     traversable = _seatbelt_ancestors(
-        ws, media, *(Path(p) for p in ro_binds), *(Path(p) for p in rw_binds),
+        ws, *media_roots, *(Path(p) for p in ro_binds), *(Path(p) for p in rw_binds),
         *(Path(p) for p in _SEATBELT_SYSTEM_READ_SUBPATHS),
         *(Path(p) for p in _SEATBELT_SYSTEM_READ_LITERALS),
     )
@@ -171,8 +172,9 @@ def _seatbelt(
     )
 
     rules.append(f"(allow file-read* file-write* (subpath {_sbpl_quote(str(ws))}))")
-    rules.append(f"(allow file-read* (subpath {_sbpl_quote(str(media))}))")
-    rules.append(f"(deny file-write* (subpath {_sbpl_quote(str(media))}))")
+    if media is not None:
+        rules.append(f"(allow file-read* (subpath {_sbpl_quote(str(media))}))")
+        rules.append(f"(deny file-write* (subpath {_sbpl_quote(str(media))}))")
 
     for p in ro_binds:
         rules.append(f"(allow file-read* (subpath {_sbpl_quote(p)}))")
@@ -183,7 +185,7 @@ def _seatbelt(
 
     writable_roots = [Path(p) for p in rw_binds]
     protected_roots = [
-        root for root in (media, *(Path(p) for p in ro_binds))
+        root for root in (*media_roots, *(Path(p) for p in ro_binds))
         if not any(_seatbelt_is_within(root, writable) for writable in writable_roots)
     ]
     ancestors = _seatbelt_ancestors(*protected_roots)
@@ -219,12 +221,13 @@ def build_sandbox_argv(
     launcher: str = "",
     sandbox_ro_binds: Iterable[str] | None = None,
     sandbox_rw_binds: Iterable[str] | None = None,
+    media_root: Path | None = None,
 ) -> list[str]:
     backend = _BACKENDS.get(sandbox)
     if backend is None:
         raise ValueError(f"Unknown sandbox backend {sandbox!r}. Available: {list(_BACKENDS)}")
     ws = Path(workspace).resolve()
-    media = get_media_dir().resolve()
+    media = media_root.resolve() if media_root is not None else None
     requested_cwd = Path(cwd).resolve()
     sandbox_cwd = str(requested_cwd if requested_cwd.is_relative_to(ws) else ws)
 

@@ -82,7 +82,7 @@ class TestBuildEnvWindows:
         *_WINDOWS_ENV_KEYS,
     }
 
-    def test_windows_env_keys_defaults_forwarding_and_secret_exclusion(self, monkeypatch):
+    def test_windows_env_keys_defaults_forwarding_and_secret_exclusion(self, monkeypatch, tmp_path):
         with patch("nanobot.agent.tools.shell._IS_WINDOWS", True):
             env = ExecTool()._build_env()
         assert set(env) == self._EXPECTED_KEYS
@@ -101,7 +101,7 @@ class TestBuildEnvWindows:
             patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
             patch.dict("os.environ", {}, clear=True),
         ):
-            default_env = ExecTool()._build_env()
+            default_env = ExecTool(media_root=tmp_path / "media")._build_env()
         assert "system32" in default_env["PATH"].lower()
 
         with monkeypatch.context() as mp:
@@ -113,7 +113,7 @@ class TestBuildEnvWindows:
 
 class TestArgumentVectorPath:
 
-    def test_uses_parent_path_for_executable_lookup(self):
+    def test_uses_parent_path_for_executable_lookup(self, tmp_path):
         parent_path = os.pathsep.join(("parent-bin", "system-bin"))
         with (
             patch("nanobot.agent.tools.shell._IS_WINDOWS", False),
@@ -123,7 +123,7 @@ class TestArgumentVectorPath:
                 clear=True,
             ),
         ):
-            prepared = ExecTool()._prepare_command(["rg", "--version"])
+            prepared = ExecTool(media_root=tmp_path / "media")._prepare_command(["rg", "--version"])
 
         assert not isinstance(prepared, str)
         assert prepared.env["PATH"] == parent_path

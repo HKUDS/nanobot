@@ -436,9 +436,8 @@ def test_exec_guard_urls_dev_media_and_windows_drive(tmp_path, monkeypatch) -> N
     media_dir.mkdir()
     media_file = media_dir / "photo.jpg"
     media_file.write_text("ok", encoding="utf-8")
-    with monkeypatch.context() as mp:
-        mp.setattr("nanobot.agent.tools.shell.get_media_dir", lambda: media_dir)
-        assert tool._guard_command(f'cat "{media_file}"', str(tmp_path / "workspace")) is None
+    media_tool = ExecTool(restrict_to_workspace=True, media_root=media_dir)
+    assert media_tool._guard_command(f'cat "{media_file}"', str(tmp_path / "workspace")) is None
 
     ws = tmp_path / "workspace"
     ws.mkdir()

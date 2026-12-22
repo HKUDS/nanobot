@@ -66,6 +66,7 @@ class _FsTool(Tool):
         sandbox_restricts_workspace: bool = False,
         extra_read_allowed_files: list[Path] | None = None,
         plugins: AgentPlugins | None = None,
+        media_root: Path | None = None,
     ):
         if plugins is None and workspace is not None:
             from nanobot.config.loader import get_config_path
@@ -78,7 +79,10 @@ class _FsTool(Tool):
         self._files = WorkspaceFiles(
             workspace=workspace,
             allowed_dir=allowed_dir,
-            extra_read_allowed_dirs=(*(extra_allowed_dirs or ()), *(extra_read_allowed_dirs or ())),
+            extra_read_allowed_dirs=(
+                media_root if media_root is not None else paths.get_media_root(),
+                *(extra_allowed_dirs or ()), *(extra_read_allowed_dirs or ()),
+            ),
             extra_write_allowed_dirs=extra_write_allowed_dirs,
             extra_write_allowed_files=extra_write_allowed_files,
             restrict_to_workspace=restrict_to_workspace,
@@ -99,6 +103,7 @@ class _FsTool(Tool):
         return cls(
             workspace=workspace,
             plugins=ctx.plugins,
+            media_root=ctx.media_root,
             allowed_dir=workspace if restricted or sandboxed else None,
             extra_read_allowed_dirs=[
                 BUILTIN_SKILLS_DIR, root / "skills", paths.get_shared_skills_dir(), root / "memory" / "wiki",

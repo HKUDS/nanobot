@@ -50,7 +50,6 @@ def _turn_context(loop: AgentLoop, msg: InboundMessage) -> TurnContext:
 @pytest.mark.asyncio
 async def test_document_attachment_is_referenced_and_read_on_demand(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -58,7 +57,6 @@ async def test_document_attachment_is_referenced_and_read_on_demand(
     media_dir.mkdir()
     csv_path = media_dir / "report.csv"
     csv_path.write_text("name,value\nnanobot,1", encoding="utf-8")
-    monkeypatch.setattr("nanobot.config.loader._current_config_path", tmp_path / "config.json")
 
     loop = _make_loop(workspace)
     msg = InboundMessage(
@@ -76,7 +74,7 @@ async def test_document_attachment_is_referenced_and_read_on_demand(
     assert "name,value" not in ctx.msg.content
     assert ctx.msg.media == []
 
-    read_tool = ReadFileTool(workspace=workspace, allowed_dir=workspace)
+    read_tool = ReadFileTool(workspace=workspace, allowed_dir=workspace, media_root=media_dir)
     result = await read_tool.execute(path=str(csv_path))
 
     assert "1| name,value" in result

@@ -26,7 +26,12 @@ from nanobot.agent.context_governance import (
     with_replay_opener,
 )
 from nanobot.bus.outbound_events import TurnFailureNotice
-from nanobot.config.paths import DREAM_CURSOR_PATH, MEMORY_CURSOR_PATH, MEMORY_JOURNAL_PATH
+from nanobot.config.paths import (
+    DREAM_CURSOR_PATH,
+    MEMORY_CURSOR_PATH,
+    MEMORY_JOURNAL_PATH,
+    get_media_root,
+)
 from nanobot.context_sources import PromptSourcesEvent, capture_sources
 from nanobot.events import NO_EVENTS, CompactionReason, ContextCompactionEvent, EventSink
 from nanobot.llm_usage.context import llm_usage_source
@@ -87,6 +92,7 @@ class MemoryStore:
         max_history_entries: int = _DEFAULT_MAX_HISTORY,
         *,
         plugins: AgentPlugins | None = None,
+        media_root: Path | None = None,
     ):
         if plugins is None:
             from nanobot.agent.plugins import AgentPlugins
@@ -94,6 +100,7 @@ class MemoryStore:
 
             plugins = AgentPlugins(home=get_config_path().expanduser().resolve().parent, workspace=workspace)
         self.plugins = plugins
+        self.media_root = media_root if media_root is not None else get_media_root()
         self.workspace = workspace
         self.max_history_entries = max_history_entries
         self.memory_dir = ensure_dir(workspace / "memory")
@@ -530,6 +537,7 @@ class MemoryStore:
         tools.register(ReadFileTool(
             workspace=workspace,
             plugins=self.plugins,
+            media_root=self.media_root,
             allowed_dir=workspace,
             extra_read_allowed_dirs=extra_read,
             file_states=file_states,
@@ -537,6 +545,7 @@ class MemoryStore:
         tools.register(ApplyPatchTool(
             workspace=workspace,
             plugins=self.plugins,
+            media_root=self.media_root,
             allowed_dir=skills_dir,
             extra_write_allowed_dirs=[self.wiki_dir],
             extra_write_allowed_files=editable_files,
@@ -545,6 +554,7 @@ class MemoryStore:
         tools.register(WriteFileTool(
             workspace=workspace,
             plugins=self.plugins,
+            media_root=self.media_root,
             allowed_dir=skills_dir,
             extra_write_allowed_dirs=[self.wiki_dir],
             extra_write_allowed_files=editable_files,

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Protocol, runtime_checkable
 
 from nanobot.config.network import NetworkConfig
+from nanobot.config.paths import get_media_root
 
 if TYPE_CHECKING:
     from nanobot.agent.plugins import AgentPlugins
@@ -108,3 +109,4 @@ class ToolContext:
     local_trigger_store: LocalTriggerStore | None = None
     subagent_service: SubagentService | None = None
     plugins: AgentPlugins | None = None
+    media_root: Path = field(default_factory=get_media_root, kw_only=True)

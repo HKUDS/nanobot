@@ -75,7 +75,7 @@ class TestBwrapBackend:
         quoted_tokens = build_sandbox_argv("bwrap", cmd, str(ws), str(ws))
         assert quoted_tokens[quoted_tokens.index("--") + 1:] == ["sh", "-c", cmd]
 
-    def test_media_and_custom_binds_policy(self, tmp_path, monkeypatch):
+    def test_media_and_custom_binds_policy(self, tmp_path):
         ws = tmp_path / "private" / "project"
         fake_media = tmp_path / "media"
         fake_media.mkdir()
@@ -83,16 +83,15 @@ class TestBwrapBackend:
         cache_dir = tmp_path / "cache"
         parent = ws.parent.resolve(strict=False)
 
-        with monkeypatch.context() as mp:
-            mp.setattr("nanobot.execution.sandbox.get_media_dir", lambda: fake_media)
-            tokens = build_sandbox_argv(
-                "bwrap",
-                "uv --version",
-                str(ws),
-                str(ws),
-                sandbox_ro_binds=[str(tool_bin), "relative/bin", str(parent)],
-                sandbox_rw_binds=[str(cache_dir), "relative/cache", str(parent)],
-            )
+        tokens = build_sandbox_argv(
+            "bwrap",
+            "uv --version",
+            str(ws),
+            str(ws),
+            media_root=fake_media,
+            sandbox_ro_binds=[str(tool_bin), "relative/bin", str(parent)],
+            sandbox_rw_binds=[str(cache_dir), "relative/cache", str(parent)],
+        )
 
         ro_try_pairs = {
             (tokens[i + 1], tokens[i + 2])
@@ -183,7 +182,7 @@ class TestSeatbeltBackend:
         assert f'(allow file-read* file-write* (subpath "{escaped}"))' in profile
         assert _sbpl_quote(r'path\with"quotes') == r'"path\\with\"quotes"'
 
-    def test_media_and_custom_binds_policy(self, tmp_path, monkeypatch):
+    def test_media_and_custom_binds_policy(self, tmp_path):
         ws = (tmp_path / "private" / "project").resolve()
         parent = ws.parent.resolve(strict=False)
         fake_media = (tmp_path / "media").resolve()
@@ -192,18 +191,17 @@ class TestSeatbeltBackend:
         cache_dir = (tmp_path / "cache").resolve(strict=False)
         ro_inside_ws = ws / "readonly"
 
-        with monkeypatch.context() as mp:
-            mp.setattr("nanobot.execution.sandbox.get_media_dir", lambda: fake_media)
-            profile = self._profile(
-                build_sandbox_argv(
-                    "seatbelt",
-                    "ls",
-                    str(ws),
-                    str(ws),
-                    sandbox_ro_binds=[str(tool_bin), str(ro_inside_ws), str(parent)],
-                    sandbox_rw_binds=[str(cache_dir), str(parent)],
-                )
+        profile = self._profile(
+            build_sandbox_argv(
+                "seatbelt",
+                "ls",
+                str(ws),
+                str(ws),
+                media_root=fake_media,
+                sandbox_ro_binds=[str(tool_bin), str(ro_inside_ws), str(parent)],
+                sandbox_rw_binds=[str(cache_dir), str(parent)],
             )
+        )
 
         assert f"(allow file-read* (subpath {self._quote(fake_media)}))" in profile
         assert f"(deny file-write* (subpath {self._quote(fake_media)}))" in profile
@@ -216,18 +214,16 @@ class TestSeatbeltBackend:
         assert f"(allow file-read* (subpath {self._quote(parent)}))" not in profile
         assert f"(allow file-read* file-write* (subpath {self._quote(parent)}))" not in profile
 
-    def test_readonly_ancestor_unlink_protection_and_rw_overrides(self, tmp_path, monkeypatch):
+    def test_readonly_ancestor_unlink_protection_and_rw_overrides(self, tmp_path):
         for source in ("bind", "media"):
             case_dir = tmp_path / f"unlink_{source}"
             ws = (case_dir / "workspace").resolve()
             ro = ws / 'tree with "quotes' / "branch" / "readonly"
             media = ro if source == "media" else case_dir / "media"
-            with monkeypatch.context() as mp:
-                mp.setattr("nanobot.execution.sandbox.get_media_dir", lambda m=media: m)
-                profile = self._profile(build_sandbox_argv(
-                    "seatbelt", "ls", str(ws), str(ws),
-                    sandbox_ro_binds=[str(ro)] if source == "bind" else [],
-                ))
+            profile = self._profile(build_sandbox_argv(
+                "seatbelt", "ls", str(ws), str(ws), media_root=media,
+                sandbox_ro_binds=[str(ro)] if source == "bind" else [],
+            ))
             rule = profile.splitlines()[-1]
             assert rule.startswith("(deny file-write-unlink "), source
             for parent in ro.parents:
@@ -239,12 +235,10 @@ class TestSeatbeltBackend:
             ws = (case_dir / "workspace").resolve()
             ro = ws / "tree" / "readonly"
             rw = {"root": ro, "parent": ro.parent, "child": ro / "cache"}[override]
-            with monkeypatch.context() as mp:
-                mp.setattr("nanobot.execution.sandbox.get_media_dir", lambda r=ro: r)
-                profile = self._profile(build_sandbox_argv(
-                    "seatbelt", "ls", str(ws), str(ws),
-                    sandbox_ro_binds=[str(ro)], sandbox_rw_binds=[str(rw)],
-                ))
+            profile = self._profile(build_sandbox_argv(
+                "seatbelt", "ls", str(ws), str(ws), media_root=ro,
+                sandbox_ro_binds=[str(ro)], sandbox_rw_binds=[str(rw)],
+            ))
             if override == "child":
                 assert profile.splitlines()[-1].startswith("(deny file-write-unlink ")
                 assert f"(literal {self._quote(ro.parent)})" in profile.splitlines()[-1]
