@@ -5,6 +5,7 @@ import json
 import math
 import time
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -18,11 +19,11 @@ from nanobot.webui.remote_ssh import Tunnel
 
 @asynccontextmanager
 async def _keepalive_upstream():
-    counts = {"accepts": 0, "requests": 0}
+    stats = SimpleNamespace(accepts=0, requests=0, cookies=[])
     writers: set[asyncio.StreamWriter] = set()
 
     async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        counts["accepts"] += 1
+        stats.accepts += 1
         writers.add(writer)
         try:
             while True:
@@ -30,12 +31,17 @@ async def _keepalive_upstream():
                 lines = head.decode("latin1").split("\r\n")
                 method, path, _ = lines[0].split(" ", 2)
                 content_length = 0
+                cookie_header: str | None = None
                 for line in lines[1:]:
-                    if line.lower().startswith("content-length:"):
+                    lowered = line.lower()
+                    if lowered.startswith("content-length:"):
                         content_length = int(line.split(":", 1)[1].strip())
+                    elif lowered.startswith("cookie:"):
+                        cookie_header = line.split(":", 1)[1].strip()
                 if content_length:
                     await reader.readexactly(content_length)
-                counts["requests"] += 1
+                stats.requests += 1
+                stats.cookies.append(cookie_header)
                 if path == "/webui/bootstrap":
                     status = "200 OK"
                     body = json.dumps({
@@ -58,6 +64,7 @@ async def _keepalive_upstream():
                 response = (
                     f"HTTP/1.1 {status}\r\n"
                     "Content-Type: application/json\r\n"
+                    "Set-Cookie: credential=upstream-secret; Path=/\r\n"
                     f"Content-Length: {len(body)}\r\n"
                     "Connection: keep-alive\r\n\r\n"
                 ).encode() + body
@@ -76,7 +83,7 @@ async def _keepalive_upstream():
     server = await asyncio.start_server(handle_client, "127.0.0.1", 0)
     port = int(server.sockets[0].getsockname()[1])
     try:
-        yield port, counts
+        yield port, stats
     finally:
         for writer in list(writers):
             writer.close()
@@ -101,7 +108,7 @@ class _UploadPayload:
 
 @pytest.mark.asyncio
 async def test_remote_proxy_reuses_http_client_and_connection_across_requests() -> None:
-    async with _keepalive_upstream() as (port, counts):
+    async with _keepalive_upstream() as (port, stats):
         proxy = _make_proxy(port)
         try:
             assert proxy._http_client is None
@@ -144,15 +151,17 @@ async def test_remote_proxy_reuses_http_client_and_connection_across_requests() 
             assert upload_resp.status == 201
             assert proxy._http_client is first_client
 
-            assert counts["requests"] == 7
-            assert counts["accepts"] == 1
+            assert stats.requests == 7
+            assert stats.accepts == 1
+            assert stats.cookies == [None] * 7
+            assert len(first_client.cookies) == 0
         finally:
             await proxy.close()
 
 
 @pytest.mark.asyncio
 async def test_remote_proxy_closes_http_client_on_pause_and_close() -> None:
-    async with _keepalive_upstream() as (port, counts):
+    async with _keepalive_upstream() as (port, stats):
         proxy = _make_proxy(port)
         try:
             proxy._api["api-tok"] = _Grant("remote-api", time.monotonic() + 300)
@@ -182,7 +191,7 @@ async def test_remote_proxy_closes_http_client_on_pause_and_close() -> None:
             assert second_client is not None
             assert second_client is not first_client
             assert not second_client.is_closed
-            assert counts["accepts"] == 2
+            assert stats.accepts == 2
         finally:
             await proxy.close()
 

@@ -7,6 +7,7 @@ import weakref
 from collections import OrderedDict
 from collections.abc import AsyncIterable, Awaitable, Callable
 from dataclasses import dataclass
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import TYPE_CHECKING, Any, cast
 
 import httpx
@@ -111,7 +112,9 @@ class ResponsesBackend:
             if owner_ref() is loop and not client.is_closed:
                 return client
             self._http_clients.pop(key, None)
-        options: dict[str, Any] = {}
+        options: dict[str, Any] = {
+            "cookies": CookieJar(policy=DefaultCookiePolicy(allowed_domains=())),
+        }
         if verify is not None:
             options["verify"] = verify
         if normalized_proxy:

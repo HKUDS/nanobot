@@ -10,6 +10,7 @@ import socket
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any, cast
 
 import httpx
@@ -124,7 +125,10 @@ class RemoteProxy:
     def _get_http_client(self) -> httpx.AsyncClient:
         client = self._http_client
         if client is None or client.is_closed:
-            client = httpx.AsyncClient(trust_env=False)
+            client = httpx.AsyncClient(
+                trust_env=False,
+                cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=())),
+            )
             self._http_client = client
         return client
 

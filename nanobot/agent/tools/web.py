@@ -10,6 +10,7 @@ import re
 import weakref
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any, cast
 from urllib.parse import parse_qsl, quote, urlparse
 
@@ -90,7 +91,10 @@ class _LoopClientPool:
             if owner_ref() is loop and not client.is_closed:
                 return client
             self._clients.pop(key, None)
-        client = httpx.AsyncClient(transport=routes.transport())
+        client = httpx.AsyncClient(
+            transport=routes.transport(),
+            cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=())),
+        )
         self._clients[key] = (weakref.ref(loop), client)
         return client
 
