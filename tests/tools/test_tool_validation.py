@@ -639,7 +639,7 @@ async def test_exec_execution_output_truncation_and_timeouts(tmp_path) -> None:
 
 
 async def test_exec_command_wrapper(tmp_path: Path) -> None:
-    cfg = ExecToolConfig.model_validate({"commandWrapper": "echo WRAPPED: {command}"})
+    cfg = ExecToolConfig.model_validate({"commandWrapper": 'echo "WRAPPED: {command}"'})
     tool = ExecTool(command_wrapper=cfg.command_wrapper, deny_patterns=["^forbidden$"])
     result = await tool.execute(command="hello", yield_time_ms=10000)
     assert "WRAPPED: hello" in result
