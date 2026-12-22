@@ -120,8 +120,8 @@ from nanobot.webui.sidebar_state import (
 )
 from nanobot.webui.skills_api import (
     SkillManagementError,
-    delete_webui_skill,
-    set_webui_skill_enabled,
+    delete_skill,
+    set_skill_enabled,
     webui_skill_detail_payload,
     webui_skills_payload,
 )
@@ -1820,14 +1820,12 @@ class GatewayHTTPHandler:
             return MutationResult.failure(400, "enabled must be true or false")
         try:
             action = await asyncio.to_thread(
-                self.settings.config.run_serialized,
-                lambda config_path: set_webui_skill_enabled(
-                    self.skills_workspace_path,
-                    name,
-                    enabled=enabled,
-                    disabled_skills=self.disabled_skills,
-                    config_path=config_path,
-                ),
+                set_skill_enabled,
+                self.settings.config,
+                self.skills_workspace_path,
+                name,
+                enabled=enabled,
+                disabled_skills=self.disabled_skills,
             )
         except SkillManagementError as exc:
             return MutationResult.failure(exc.status, exc.message)
@@ -1848,13 +1846,11 @@ class GatewayHTTPHandler:
         name = _mutation_text(params, "name") or ""
         try:
             action = await asyncio.to_thread(
-                self.settings.config.run_serialized,
-                lambda config_path: delete_webui_skill(
-                    self.skills_workspace_path,
-                    name,
-                    disabled_skills=self.disabled_skills,
-                    config_path=config_path,
-                ),
+                delete_skill,
+                self.settings.config,
+                self.skills_workspace_path,
+                name,
+                disabled_skills=self.disabled_skills,
             )
         except SkillManagementError as exc:
             return MutationResult.failure(exc.status, exc.message)

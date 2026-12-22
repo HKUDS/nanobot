@@ -4,11 +4,11 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol, TypeVar
+from typing import TYPE_CHECKING, Protocol, TypeVar
 
 from filelock import FileLock
 
-from nanobot.config.loader import load_config, save_config
+from nanobot.config.loader import config_persistence_data, load_config, save_config
 from nanobot.config.schema import Config
 
 if TYPE_CHECKING:
@@ -28,18 +28,36 @@ class WebUISettingsConfig:
 
     def load(self) -> Config:
         with self._lock:
-            return load_config(self.path)
+            return self._read()
 
-    def update(self, mutation: Callable[[Config], _T]) -> _T:
+    def _read(self) -> Config:
+        return load_config(self.path)
+
+    def _write(self, config: Config) -> None:
+        save_config(config, self.path)
+
+    def update(
+        self,
+        mutation: Callable[[Config], _T],
+        *,
+        on_save_error: Callable[[_T], None] | None = None,
+        on_commit: Callable[[_T], None] | None = None,
+    ) -> _T:
+        """Apply and atomically persist one path-scoped read-modify-write operation."""
         with self._lock, self._file_lock:
-            config = load_config(self.path)
+            config = self._read()
+            before = config_persistence_data(config)
             result = mutation(config)
-            save_config(config, self.path)
+            try:
+                if config_persistence_data(config) != before:
+                    self._write(config)
+            except BaseException:
+                if on_save_error is not None:
+                    on_save_error(result)
+                raise
+            if on_commit is not None:
+                on_commit(result)
             return result
-
-    def run_serialized(self, operation: Callable[[Path], _T]) -> _T:
-        with self._lock, self._file_lock:
-            return operation(self.path)
 
 
 class WebUIOAuthToken(Protocol):
@@ -202,28 +220,4 @@ class WebUISettingsServices:
             rename_model_preset=rename_model_preset,
             refresh_runtime_config=refresh_runtime_config,
             apply_state=apply_state,
-        )
-
-    def read(
-        self,
-        operation: Callable[..., _T],
-        /,
-        *args: Any,
-        **kwargs: Any,
-    ) -> _T:
-        return operation(*args, config_path=self.config.path, **kwargs)
-
-    def mutate(
-        self,
-        operation: Callable[..., _T],
-        /,
-        *args: Any,
-        **kwargs: Any,
-    ) -> _T:
-        return self.config.run_serialized(
-            lambda config_path: operation(
-                *args,
-                config_path=config_path,
-                **kwargs,
-            )
         )

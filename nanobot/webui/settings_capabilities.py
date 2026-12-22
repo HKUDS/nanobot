@@ -49,7 +49,7 @@ from nanobot.webui.workspaces import (
 if TYPE_CHECKING:
     from nanobot.webui.settings_services import WebUISettingsServices
 
-SettingsOperation = Callable[..., dict[str, Any]]
+SettingsOperation = Callable[[QueryParams], dict[str, Any]]
 
 
 @dataclass(frozen=True)
@@ -489,7 +489,7 @@ class CapabilitySettingsHandler:
             return SettingsRouteResult.failure(404, "unknown settings action")
 
         try:
-            payload = await asyncio.to_thread(self.settings.mutate, mutation, request.query)
+            payload = await asyncio.to_thread(mutation, request.query)
         except WebUISettingsError as exc:
             return SettingsRouteResult.failure(exc.status, exc.message)
         return SettingsRouteResult.success(payload, decorate_restart=True)
