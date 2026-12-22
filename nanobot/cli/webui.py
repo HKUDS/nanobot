@@ -1,7 +1,9 @@
 import hashlib
+import importlib
 import sys
 from contextlib import ExitStack
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import typer
 from rich.console import Console
@@ -28,22 +30,42 @@ from nanobot.cli.webui_support import (
     home_setup_lock,
     prepare_local_gateway_profile,
 )
-from nanobot.utils.helpers import sync_workspace_templates
-from nanobot.webui.dev import (
-    WebUIDevError,
-    WebUIDevServer,
-    run_webui_dev_server,
-    webui_dev_browser_url,
-    webui_dev_proxy_target,
-)
+
+if TYPE_CHECKING:
+    from nanobot.webui.dev import WebUIDevServer
 
 console = Console()
+
+_LAZY_DEPENDENCIES = {
+    "WebUIDevError": ("nanobot.webui.dev", "WebUIDevError"),
+    "WebUIDevServer": ("nanobot.webui.dev", "WebUIDevServer"),
+    "run_webui_dev_server": ("nanobot.webui.dev", "run_webui_dev_server"),
+    "sync_workspace_templates": ("nanobot.utils.helpers", "sync_workspace_templates"),
+    "webui_dev_browser_url": ("nanobot.webui.dev", "webui_dev_browser_url"),
+    "webui_dev_proxy_target": ("nanobot.webui.dev", "webui_dev_proxy_target"),
+}
+
+
+def __getattr__(name: str) -> Any:
+    dependency = _LAZY_DEPENDENCIES.get(name)
+    if dependency is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module_name, attribute = dependency
+    value = getattr(importlib.import_module(module_name), attribute)
+    globals()[name] = value
+    return value
+
+
+def _lazy_dependency(name: str) -> Any:
+    if name in globals():
+        return globals()[name]
+    return __getattr__(name)
 
 
 def _wait_with_existing_foreground_gateway(
     gateway_host: str,
     gateway_port: int,
-    dev_server: WebUIDevServer,
+    dev_server: "WebUIDevServer",
 ) -> None:
     import time
 
@@ -171,7 +193,7 @@ def webui(
         warn_bind_scope=True,
         save_on_provider_error=True,
         sync_templates_silent=True,
-        sync_templates=sync_workspace_templates,
+        sync_templates=_lazy_dependency("sync_workspace_templates"),
     )
     runtime_config = prepared.runtime_config
     provider_error = prepared.provider_error
@@ -301,12 +323,22 @@ def webui(
         if setup_lock is not None:
             setup_lock.release()
         if dev:
+            from nanobot.webui.dev import (
+                WebUIDevError,
+                webui_dev_browser_url,
+                webui_dev_proxy_target,
+            )
+
+            def _print_dev_output(message: str) -> None:
+                console.print(message, style="dim", markup=False)
+
             dev_browser_url = webui_dev_browser_url(webui_url, port=dev_port)
+            run_dev_server = _lazy_dependency("run_webui_dev_server")
             try:
-                with run_webui_dev_server(
+                with run_dev_server(
                     target_url=webui_dev_proxy_target(webui_url),
                     port=dev_port,
-                    output=lambda message: console.print(message, style="dim", markup=False),
+                    output=_print_dev_output,
                 ) as dev_server:
                     live_status = runtime.status()
                     managed = not existing_gateway or live_status.running

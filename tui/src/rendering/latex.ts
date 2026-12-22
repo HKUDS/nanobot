@@ -260,76 +260,105 @@ const SUB: Readonly<Record<string, string>> = {
 
 const MAX_MATH_LENGTH = 20_000
 const MAX_GROUP_DEPTH = 64
+const PLAIN_TRIGGER_NO_LINKS = /[`$~<]|\\[[(]/g
+const PLAIN_TRIGGER_NO_LINKS_WITH_URLS = /[`$~<]|\\[[(]|https?:\/\/|mailto:/g
+const PLAIN_TRIGGER_WITH_LINKS = /[`$~<]|\\[[(]|\]\(/g
+const PLAIN_TRIGGER_WITH_LINKS_AND_URLS = /[`$~<]|\\[[(]|\]\(|https?:\/\/|mailto:/g
+const LINK_DESTINATION_SCAN = /[\\\n()]/g
+const ANGLE_DESTINATION =
+  /<(?:[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*|[^<>\s@]+@[^<>\s@]+|\/?[A-Za-z][^<>\n]*)>/yu
+const BARE_URL_END = /[\s<>]/gu
 
 export function renderLatexAsUnicode(markdown: string): string {
   if (!markdown.includes("$") && !markdown.includes("\\(") && !markdown.includes("\\[")) {
     return markdown
   }
   let rendered = ""
+  let plainStart = 0
   let cursor = 0
   const missingClosers = new Set<string>()
   const inlineCodeEnds = markdown.includes("`") ? markdownInlineCodeEnds(markdown) : null
-  const linkDestinationEnds = markdown.includes("](")
+  const rawLinkDestinationEnds = markdown.includes("](")
     ? markdownLinkDestinationEnds(markdown)
     : null
+  const linkDestinationEnds = rawLinkDestinationEnds && rawLinkDestinationEnds.size > 0
+    ? rawLinkDestinationEnds
+    : null
+  const hasBareUrl = markdown.includes("http://")
+    || markdown.includes("https://")
+    || markdown.includes("mailto:")
+  const triggerPattern = linkDestinationEnds !== null
+    ? (hasBareUrl ? PLAIN_TRIGGER_WITH_LINKS_AND_URLS : PLAIN_TRIGGER_WITH_LINKS)
+    : (hasBareUrl ? PLAIN_TRIGGER_NO_LINKS_WITH_URLS : PLAIN_TRIGGER_NO_LINKS)
 
   while (cursor < markdown.length) {
-    const fencedEnd = fencedCodeEnd(markdown, cursor)
-    if (fencedEnd !== null) {
-      rendered += markdown.slice(cursor, fencedEnd)
-      cursor = fencedEnd
-      continue
-    }
+    const ch = markdown[cursor]
 
-    if (markdown[cursor] === "`") {
-      const delimiterLength = repeatedCharacterCount(markdown, cursor, "`")
-      const inlineEnd = inlineCodeEnds?.get(cursor)
-      if (inlineEnd !== undefined) {
-        rendered += markdown.slice(cursor, inlineEnd)
-        cursor = inlineEnd
+    if (ch === "`" || ch === "~") {
+      const fencedEnd = fencedCodeEnd(markdown, cursor)
+      if (fencedEnd !== null) {
+        cursor = fencedEnd
         continue
       }
-      rendered += markdown.slice(cursor, cursor + delimiterLength)
-      cursor += delimiterLength
-      continue
+
+      if (ch === "`") {
+        const delimiterLength = repeatedCharacterCount(markdown, cursor, "`")
+        const inlineEnd = inlineCodeEnds?.get(cursor)
+        cursor = inlineEnd ?? cursor + delimiterLength
+        continue
+      }
     }
 
-    const destinationEnd = markdownDestinationEnd(markdown, cursor, linkDestinationEnds)
-    if (destinationEnd !== null) {
-      rendered += markdown.slice(cursor, destinationEnd)
-      cursor = destinationEnd
-      continue
+    if (
+      (ch === "(" && linkDestinationEnds !== null)
+      || ch === "<"
+      || (hasBareUrl && (ch === "h" || ch === "m"))
+    ) {
+      const destinationEnd = markdownDestinationEnd(markdown, cursor, linkDestinationEnds)
+      if (destinationEnd !== null) {
+        cursor = destinationEnd
+        continue
+      }
     }
 
-    const explicitOpening = explicitMathOpeningAt(markdown, cursor)
-    const math = mathSpanAt(markdown, cursor, explicitOpening, missingClosers)
-    if (math) {
-      if (math.literal) {
-        rendered += markdown.slice(cursor, math.end)
+    if (ch === "$" || ch === "\\") {
+      const explicitOpening = explicitMathOpeningAt(markdown, cursor)
+      const math = mathSpanAt(markdown, cursor, explicitOpening, missingClosers)
+      if (math) {
+        if (!math.literal) {
+          const converted = convertMath(math.content)
+          if (converted !== null) {
+            rendered += markdown.slice(plainStart, cursor) + escapeMarkdown(converted)
+            cursor = math.end
+            plainStart = cursor
+            continue
+          }
+        }
         cursor = math.end
         continue
       }
-      const converted = convertMath(math.content)
-      if (converted !== null) {
-        rendered += escapeMarkdown(converted)
-        cursor = math.end
+      if (explicitOpening) {
+        cursor += explicitOpening.length
         continue
       }
-      rendered += markdown.slice(cursor, math.end)
-      cursor = math.end
-      continue
     }
-    if (explicitOpening) {
-      rendered += explicitOpening
-      cursor += explicitOpening.length
+
+    if (linkDestinationEnds !== null && ch === "]" && markdown[cursor + 1] === "(") {
+      cursor += 1
       continue
     }
 
-    rendered += markdown[cursor]
-    cursor += 1
+    triggerPattern.lastIndex = cursor + 1
+    const match = triggerPattern.exec(markdown)
+    cursor = match === null
+      ? markdown.length
+      : match[0] === "]("
+        ? match.index + 1
+        : match.index
   }
 
-  return rendered
+  if (plainStart === 0) return markdown
+  return plainStart < markdown.length ? rendered + markdown.slice(plainStart) : rendered
 }
 
 interface MathSpan {
@@ -447,11 +476,16 @@ function delimitedMath(
   const cacheKey = `${closing}:${boundary}`
   if (missingClosers.has(cacheKey)) return null
 
-  for (let close = contentStart; close + closing.length <= boundary; close += 1) {
-    if (!source.startsWith(closing, close) || isEscaped(source, close)) continue
-    if (closing === "$" && (source[close - 1] === "$" || source[close + 1] === "$")) continue
-    const content = source.slice(start + opening.length, close)
-    return content ? { content, end: close + closing.length } : null
+  let close = source.indexOf(closing, contentStart)
+  while (close !== -1 && close + closing.length <= boundary) {
+    if (
+      !isEscaped(source, close)
+      && (closing !== "$" || (source[close - 1] !== "$" && source[close + 1] !== "$"))
+    ) {
+      const content = source.slice(contentStart, close)
+      return content ? { content, end: close + closing.length } : null
+    }
+    close = source.indexOf(closing, close + 1)
   }
   missingClosers.add(cacheKey)
   return null
@@ -460,33 +494,32 @@ function delimitedMath(
 function fencedCodeEnd(source: string, start: number): number | null {
   const marker = source[start]
   if (marker !== "`" && marker !== "~") return null
+  const count = repeatedCharacterCount(source, start, marker)
+  if (count < 3) return null
   const lineStart = source.lastIndexOf("\n", start - 1) + 1
   const context = fenceContext(source.slice(lineStart, start))
   if (!context) return null
 
-  const count = repeatedCharacterCount(source, start, marker)
-  if (count < 3) return null
   const openingLineEnd = source.indexOf("\n", start + count)
   if (openingLineEnd < 0) return source.length
 
-  let candidateStart = openingLineEnd + 1
-  while (candidateStart <= source.length) {
-    const candidateEnd = source.indexOf("\n", candidateStart)
+  const closingNeedle = marker.repeat(count)
+  let searchFrom = openingLineEnd + 1
+  while (searchFrom < source.length) {
+    const matchIndex = source.indexOf(closingNeedle, searchFrom)
+    if (matchIndex < 0) return source.length
+    const candidateStart = source.lastIndexOf("\n", matchIndex - 1) + 1
+    const candidateEnd = source.indexOf("\n", matchIndex + count)
     const lineEnd = candidateEnd < 0 ? source.length : candidateEnd
-    const line = source.slice(candidateStart, lineEnd)
-    const markerOffset = closingFenceOffset(line, context)
-    if (markerOffset === null) {
-      if (candidateEnd < 0) break
-      candidateStart = candidateEnd + 1
-      continue
-    }
-    const markerStart = candidateStart + markerOffset
-    const closingCount = repeatedCharacterCount(source, markerStart, marker)
-    if (closingCount >= count && source.slice(markerStart + closingCount, lineEnd).trim() === "") {
-      return candidateEnd < 0 ? source.length : candidateEnd + 1
+    const markerOffset = closingFenceOffset(source, candidateStart, lineEnd, context)
+    if (markerOffset !== null && candidateStart + markerOffset === matchIndex) {
+      const closingCount = repeatedCharacterCount(source, matchIndex, marker)
+      if (closingCount >= count && source.slice(matchIndex + closingCount, lineEnd).trim() === "") {
+        return candidateEnd < 0 ? source.length : candidateEnd + 1
+      }
     }
     if (candidateEnd < 0) break
-    candidateStart = candidateEnd + 1
+    searchFrom = candidateEnd + 1
   }
   return source.length
 }
@@ -512,31 +545,43 @@ function fenceContext(prefix: string): FenceContext | null {
   return { quoteDepth, maxIndent: Math.max(3, list?.length ?? 0, rest.length) }
 }
 
-function closingFenceOffset(line: string, context: FenceContext): number | null {
-  let offset = 0
+function closingFenceOffset(
+  source: string,
+  lineStart: number,
+  lineEnd: number,
+  context: FenceContext,
+): number | null {
+  let offset = lineStart
   for (let depth = 0; depth < context.quoteDepth; depth += 1) {
-    const quote = line.slice(offset).match(/^[ \t]{0,3}>[ \t]?/u)?.[0]
-    if (!quote) return null
-    offset += quote.length
+    let spaces = 0
+    while (offset < lineEnd && spaces < 3 && (source[offset] === " " || source[offset] === "\t")) {
+      offset += 1
+      spaces += 1
+    }
+    if (offset >= lineEnd || source[offset] !== ">") return null
+    offset += 1
+    if (offset < lineEnd && (source[offset] === " " || source[offset] === "\t")) {
+      offset += 1
+    }
   }
-  const indent = line.slice(offset).match(new RegExp(`^[ \\t]{0,${context.maxIndent}}`, "u"))?.[0]
-  return indent === undefined ? null : offset + indent.length
+  let indent = 0
+  while (offset < lineEnd && indent < context.maxIndent && (source[offset] === " " || source[offset] === "\t")) {
+    offset += 1
+    indent += 1
+  }
+  return offset - lineStart
 }
 
 function markdownInlineCodeEnds(source: string): ReadonlyMap<number, number> {
   const ends = new Map<number, number>()
   const previousRun = new Map<number, number>()
-  let cursor = 0
-  while (cursor < source.length) {
-    if (source[cursor] !== "`") {
-      cursor += 1
-      continue
-    }
+  let cursor = source.indexOf("`")
+  while (cursor !== -1) {
     const count = repeatedCharacterCount(source, cursor, "`")
     const previous = previousRun.get(count)
     if (previous !== undefined) ends.set(previous, cursor + count)
     previousRun.set(count, cursor)
-    cursor += count
+    cursor = source.indexOf("`", cursor + count)
   }
   return ends
 }
@@ -544,24 +589,24 @@ function markdownInlineCodeEnds(source: string): ReadonlyMap<number, number> {
 function markdownLinkDestinationEnds(source: string): ReadonlyMap<number, number> {
   const ends = new Map<number, number>()
   const openParentheses: number[] = []
-  let cursor = 0
-  while (cursor < source.length) {
-    const value = source[cursor]
+  LINK_DESTINATION_SCAN.lastIndex = 0
+  let match = LINK_DESTINATION_SCAN.exec(source)
+  while (match !== null) {
+    const index = match.index
+    const value = match[0]
     if (value === "\\") {
-      cursor += Math.min(2, source.length - cursor)
-      continue
-    }
-    if (value === "\n") {
+      LINK_DESTINATION_SCAN.lastIndex = index + 2
+    } else if (value === "\n") {
       openParentheses.length = 0
     } else if (value === "(") {
-      openParentheses.push(cursor)
-    } else if (value === ")") {
+      openParentheses.push(index)
+    } else {
       const opening = openParentheses.pop()
       if (opening !== undefined && source[opening - 1] === "]" && !isEscaped(source, opening - 1)) {
-        ends.set(opening, cursor + 1)
+        ends.set(opening, index + 1)
       }
     }
-    cursor += 1
+    match = LINK_DESTINATION_SCAN.exec(source)
   }
   return ends
 }
@@ -571,25 +616,24 @@ function markdownDestinationEnd(
   start: number,
   linkDestinationEnds: ReadonlyMap<number, number> | null,
 ): number | null {
-  if (source[start] === "(" && source[start - 1] === "]" && !isEscaped(source, start - 1)) {
+  const ch = source[start]
+  if (ch === "(" && source[start - 1] === "]" && !isEscaped(source, start - 1)) {
     return linkDestinationEnds?.get(start) ?? null
   }
 
-  if (source[start] === "<") {
-    const angle = source.slice(start).match(
-      /^<(?:[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*|[^<>\s@]+@[^<>\s@]+|\/?[A-Za-z][^<>\n]*)>/u,
-    )?.[0]
-    if (angle) return start + angle.length
+  if (ch === "<") {
+    ANGLE_DESTINATION.lastIndex = start
+    const match = ANGLE_DESTINATION.exec(source)
+    if (match) return start + match[0].length
   }
 
   if (
-    source.startsWith("http://", start)
-    || source.startsWith("https://", start)
-    || source.startsWith("mailto:", start)
+    (ch === "h" && (source.startsWith("http://", start) || source.startsWith("https://", start)))
+    || (ch === "m" && source.startsWith("mailto:", start))
   ) {
-    let end = start
-    while (end < source.length && !/[\s<>]/u.test(source[end] ?? "")) end += 1
-    return end
+    BARE_URL_END.lastIndex = start + 7
+    const match = BARE_URL_END.exec(source)
+    return match === null ? source.length : match.index
   }
   return null
 }

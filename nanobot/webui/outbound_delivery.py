@@ -205,8 +205,10 @@ class WebUIOutboundDelivery:
         return channel_session_key(chat_id) is None and self._temporary_chats.should_persist_transcript(chat_id)
 
     def discard(self, chat_id: str, *, complete: bool = False) -> None:
-        if not complete or self._persists_transcript(chat_id):
+        if not complete or channel_session_key(chat_id) is not None or self._persists_transcript(chat_id):
             self._context_graph.discard(chat_id)
+        if not complete:
+            self._transcripts.discard(chat_id)
         for buffers in (self._stream_text_buffers, self._reasoning_text_buffers):
             for key in tuple(buffers):
                 if key[0] == chat_id:

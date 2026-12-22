@@ -1,3 +1,6 @@
+from __future__ import annotations
+
+import importlib
 import os
 import re
 import shutil
@@ -10,7 +13,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
 import typer
-from pydantic import ValidationError
 from rich.console import Console
 from rich.markup import escape
 from rich.text import Text
@@ -22,20 +24,15 @@ from nanobot.cli.runtime_config import (
     _provider_setup_error,
     _validate_session_storage,
 )
-from nanobot.config.schema import Config
 from nanobot.config.selectors import require_home_selectors
 from nanobot.utils.network_address import local_connect_host, local_url_authority
-from nanobot.webui.build import (
-    BuildMode,
-    WebUIBuildError,
-    ensure_webui_bundle,
-    inspect_webui_bundle,
-)
 
 if TYPE_CHECKING:
     from filelock import BaseFileLock
 
+    from nanobot.config.schema import Config
     from nanobot.gateway.runtime import GatewayInstance, GatewayRuntime, GatewayWebUI
+    from nanobot.webui.build import BuildMode
 
 __all__ = [
     "PreparedGatewayProfile",
@@ -74,6 +71,28 @@ __all__ = [
 console = Console()
 
 _TEXT_ONLY_BROWSERS = frozenset({"elinks", "links", "links2", "lynx", "w3m"})
+
+_LAZY_WEBUI_BUILD_EXPORTS = {
+    "WebUIBuildError": ("nanobot.webui.build", "WebUIBuildError"),
+    "ensure_webui_bundle": ("nanobot.webui.build", "ensure_webui_bundle"),
+    "inspect_webui_bundle": ("nanobot.webui.build", "inspect_webui_bundle"),
+}
+
+
+def __getattr__(name: str) -> Any:
+    target = _LAZY_WEBUI_BUILD_EXPORTS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module_name, attribute = target
+    value = getattr(importlib.import_module(module_name), attribute)
+    globals()[name] = value
+    return value
+
+
+def _lazy_webui_build(name: str) -> Any:
+    if name in globals():
+        return globals()[name]
+    return __getattr__(name)
 
 
 def _launch_browser(url: str) -> bool:
@@ -241,6 +260,8 @@ def _webui_channel_enabled(config: Config) -> bool:
 
 
 def _validate_gateway_startup(config: Config) -> str | None:
+    from pydantic import ValidationError
+
     from nanobot.config.loader import get_config_path
 
     config_path = get_config_path()
@@ -302,16 +323,20 @@ def _prepare_webui_bundle_for_gateway(
     if not webui_static_dist or not _webui_channel_enabled(config):
         return
 
+    from nanobot.webui.build import WebUIBuildError
+
     def _print(message: str) -> None:
         console.print(f"[yellow]{escape(message)}[/yellow]")
 
     def _confirm(message: str) -> bool:
         return typer.confirm(message, default=True)
 
+    inspect_bundle = _lazy_webui_build("inspect_webui_bundle")
+    ensure_bundle = _lazy_webui_build("ensure_webui_bundle")
     try:
-        if mode not in {"skip", "warn"} and inspect_webui_bundle().source_available:
+        if mode not in {"skip", "warn"} and inspect_bundle().source_available:
             mode = "auto"
-        ensure_webui_bundle(
+        ensure_bundle(
             mode=mode,
             confirm=_confirm if mode == "prompt" else None,
             output=_print,
@@ -868,6 +893,8 @@ def prepare_local_gateway_profile(
     workspace_resolver: Callable[[str | Path], Path] | None = None,
 ) -> PreparedGatewayProfile:
     import shlex
+
+    from pydantic import ValidationError
 
     from nanobot.config.errors import ConfigLoadError
     from nanobot.config.loader import load_config_for_setup, resolve_config_env_vars, save_config

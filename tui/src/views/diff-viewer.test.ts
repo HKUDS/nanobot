@@ -1,6 +1,45 @@
-import { describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { RGBA, SyntaxStyle, type TextRenderable } from "@opentui/core"
+import { MockTreeSitterClient, createTestRenderer, type TestRendererSetup } from "@opentui/core/testing"
 
-import { latestTurnFileEdits, mergeFileEdits } from "./diff-viewer"
+import type { FileEditEvent } from "../client"
+import { DiffViewer, type DiffViewerTheme, latestTurnFileEdits, mergeFileEdits } from "./diff-viewer"
+
+function makeTheme(addedBackground: string, text = "#ECEDEE"): DiffViewerTheme {
+  return {
+    text,
+    muted: "#A1A1AA",
+    accent: "#EF8E30",
+    success: "#22C55E",
+    error: "#F87171",
+    addedBackground,
+    removedBackground: "#352024",
+    selectionBackground: "#3F3F46",
+    selectionForeground: text,
+    syntax: SyntaxStyle.fromStyles({
+      default: { fg: RGBA.fromHex(text) },
+    }),
+  }
+}
+
+const sampleEdit: FileEditEvent = {
+  call_id: "edit-1",
+  tool: "edit_file",
+  path: "src/app.ts",
+  status: "done",
+  added: 1,
+  deleted: 1,
+  diff: {
+    format: "unified",
+    text: [
+      "--- a/src/app.ts",
+      "+++ b/src/app.ts",
+      "@@ -1,1 +1,1 @@",
+      "-const oldValue = 1",
+      "+const newValue = 2",
+    ].join("\n"),
+  },
+}
 
 describe("DiffViewer projection", () => {
   test("merges lifecycle frames into final unified patches and scopes diffs to the latest user turn", () => {
@@ -40,5 +79,66 @@ describe("DiffViewer projection", () => {
       { role: "activity", content: "", fileEdits: [oldEdit] },
       { role: "assistant", content: "done" },
     ])).toEqual([oldEdit])
+  })
+})
+
+describe("DiffViewer theme updates", () => {
+  let setup: TestRendererSetup | undefined
+  let viewer: DiffViewer | undefined
+
+  afterEach(() => {
+    if (setup && !setup.renderer.isDestroyed) setup.renderer.destroy()
+    setup = undefined
+    viewer?.destroy()
+    viewer = undefined
+  })
+
+  test("skips rendering on setTheme() while hidden and renders when visible or re-shown", async () => {
+    setup = await createTestRenderer({ width: 80, height: 24, screenMode: "alternate-screen" })
+    viewer = new DiffViewer(
+      setup.renderer,
+      makeTheme("#142D22", "#ECEDEE"),
+      new MockTreeSitterClient({ autoResolveTimeout: 0 }),
+    )
+    setup.renderer.root.add(viewer.root)
+
+    const internals = viewer as unknown as {
+      render(): void
+      fileHeader: TextRenderable
+      scroll: { getChildren(): Array<{ addedBg?: { toInts(): number[] } }> }
+    }
+    const renderSpy = spyOn(internals, "render")
+    const initialFileHeader = internals.fileHeader.content
+
+    viewer.setTheme(makeTheme("#E7F6EC", "#18181B"))
+    expect(renderSpy).toHaveBeenCalledTimes(0)
+    expect(internals.scroll.getChildren()).toHaveLength(0)
+    expect(internals.fileHeader.content).toBe(initialFileHeader)
+    await setup.renderer.idle()
+
+    viewer.show([sampleEdit])
+    await setup.renderOnce()
+    expect(renderSpy).toHaveBeenCalledTimes(1)
+    expect(internals.scroll.getChildren()[0]?.addedBg?.toInts().slice(0, 3)).toEqual([231, 246, 236])
+    expect(setup.captureCharFrame()).toContain("const newValue = 2")
+
+    viewer.setTheme(makeTheme("#142D22", "#ECEDEE"))
+    await setup.renderOnce()
+    expect(renderSpy).toHaveBeenCalledTimes(2)
+    const visibleChild = internals.scroll.getChildren()[0]
+    expect(visibleChild?.addedBg?.toInts().slice(0, 3)).toEqual([20, 45, 34])
+    await setup.renderer.idle()
+
+    viewer.hide()
+    viewer.setTheme(makeTheme("#E7F6EC", "#18181B"))
+    expect(renderSpy).toHaveBeenCalledTimes(2)
+    expect(internals.scroll.getChildren()[0]).toBe(visibleChild)
+    await setup.renderer.idle()
+
+    viewer.show([sampleEdit])
+    await setup.renderOnce()
+    expect(renderSpy).toHaveBeenCalledTimes(3)
+    expect(internals.scroll.getChildren()[0]?.addedBg?.toInts().slice(0, 3)).toEqual([231, 246, 236])
+    expect(setup.captureCharFrame()).toContain("const newValue = 2")
   })
 })

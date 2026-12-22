@@ -1,12 +1,17 @@
+from __future__ import annotations
+
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import typer
-from pydantic import ValidationError
 from rich.console import Console
 from rich.markup import escape
 from rich.text import Text
 
-from nanobot.config.schema import Config
+if TYPE_CHECKING:
+    from pydantic import ValidationError
+
+    from nanobot.config.schema import Config
 
 __all__ = [
     "_load_inspection_config",
@@ -200,7 +205,7 @@ def _load_inspection_config(
     return display_path, loaded
 
 
-def _migrate_cron_store(config: "Config") -> None:
+def _migrate_cron_store(config: Config) -> None:
     from nanobot.config.paths import get_cron_dir
 
     legacy_path = get_cron_dir() / "jobs.json"

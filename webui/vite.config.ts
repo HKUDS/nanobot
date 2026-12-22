@@ -351,10 +351,14 @@ function commandPaletteLocaleBundles(repoRoot: string): Plugin {
 }
 
 export function webuiManualChunk(id: string): string | undefined {
-  const virtualChannelLocale = /^\0virtual:nanobot-channel-locales\/([^/]+)$/.exec(id)?.[1];
-  if (virtualChannelLocale) return `locale-${virtualChannelLocale}`;
-  const virtualCommandPaletteLocale = /^\0virtual:nanobot-command-palette\/([^/]+)$/.exec(id)?.[1];
-  if (virtualCommandPaletteLocale) return `locale-${virtualCommandPaletteLocale}`;
+  if (id.startsWith(RESOLVED_CHANNEL_LOCALE_BUNDLE_PREFIX)) {
+    const locale = id.slice(RESOLVED_CHANNEL_LOCALE_BUNDLE_PREFIX.length);
+    if (locale && !locale.includes("/")) return `locale-${locale}`;
+  }
+  if (id.startsWith(RESOLVED_COMMAND_PALETTE_BUNDLE_PREFIX)) {
+    const locale = id.slice(RESOLVED_COMMAND_PALETTE_BUNDLE_PREFIX.length);
+    if (locale && !locale.includes("/")) return `locale-${locale}`;
+  }
   const locale = /\/webui\/locales\/([^/]+)\.json$/.exec(id)?.[1]
     ?? /\/src\/i18n\/locales\/([^/]+)\/common\.json$/.exec(id)?.[1];
   if (locale) return `locale-${locale}`;
@@ -470,7 +474,7 @@ export default defineConfig(({ mode }) => {
         provider: "v8",
         // With external sources, V8 matches absolute paths rather than paths relative to webui.
         allowExternal: true,
-        include: ["**/webui/src/**/*.{ts,tsx}", "**/packages/client-core/**/*.ts"],
+        include: ["**/webui/src/**/*.{ts,tsx}", "**/packages/client-core/**/*.ts", "**/packages/client-events/**/*.ts"],
         exclude: ["**/webui/src/tests/**", "**/webui/src/dev/**", "**/*.d.ts"],
         reporter: ["text", "json-summary"],
         thresholds: {

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -55,44 +55,50 @@ export function findLocaleCopyViolations(repoRoot) {
     // Optional channel plugin directory.
   }
 
+  const jsonFiles = roots.flatMap((root) => collectJsonFiles(root));
+  const paletteFile = path.join(repoRoot, "nanobot", "command", "locales", "palette.json");
+  if (existsSync(paletteFile)) {
+    jsonFiles.push(paletteFile);
+  }
+
   const violations = [];
-  for (const root of roots) {
-    for (const file of collectJsonFiles(root)) {
-      const parsed = JSON.parse(readFileSync(file, "utf8"));
-      const matches = [];
-      collectCopyViolations(parsed, "", matches);
-      for (const match of matches) {
-        violations.push({
-          file: path.relative(repoRoot, file),
-          key: match.key,
-          value: match.value,
-          reason: match.reason,
-        });
-      }
+  for (const file of jsonFiles) {
+    const parsed = JSON.parse(readFileSync(file, "utf8"));
+    const matches = [];
+    collectCopyViolations(parsed, "", matches);
+    for (const match of matches) {
+      violations.push({
+        file: path.relative(repoRoot, file).replaceAll("\\", "/"),
+        key: match.key,
+        value: match.value,
+        reason: match.reason,
+      });
     }
   }
-  const indexHtml = path.join(repoRoot, "webui", "index.html");
-  try {
-    readFileSync(indexHtml, "utf8").split("\n").forEach((line, index) => {
-      if (line.includes(EM_DASH)) {
-        violations.push({
-          file: "webui/index.html",
-          key: `line ${index + 1}`,
-          value: line.trim(),
-          reason: `em-dash ("${EM_DASH}")`,
-        });
-      }
-      if (MIDDLE_DOT_SEPARATOR_RE.test(line)) {
-        violations.push({
-          file: "webui/index.html",
-          key: `line ${index + 1}`,
-          value: line.trim(),
-          reason: 'middle-dot separator ("·")',
-        });
-      }
-    });
-  } catch {
-    // Optional entry file.
+  for (const relPath of ["webui/index.html", "webui/gallery.html"]) {
+    const htmlPath = path.join(repoRoot, ...relPath.split("/"));
+    try {
+      readFileSync(htmlPath, "utf8").split("\n").forEach((line, index) => {
+        if (line.includes(EM_DASH)) {
+          violations.push({
+            file: relPath,
+            key: `line ${index + 1}`,
+            value: line.trim(),
+            reason: `em-dash ("${EM_DASH}")`,
+          });
+        }
+        if (MIDDLE_DOT_SEPARATOR_RE.test(line)) {
+          violations.push({
+            file: relPath,
+            key: `line ${index + 1}`,
+            value: line.trim(),
+            reason: 'middle-dot separator ("·")',
+          });
+        }
+      });
+    } catch {
+      // Optional entry file.
+    }
   }
   return violations;
 }

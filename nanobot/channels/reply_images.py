@@ -12,6 +12,8 @@ from nanobot.bus.outbound_events import (
 )
 from nanobot.channels.markdown_images import extract_reply_images
 
+_MAX_REPLY_IMAGE_STREAMS = 256
+
 
 def is_reply(msg: OutboundMessage) -> bool:
     if msg.event is None:
@@ -46,7 +48,14 @@ async def prepare_reply_images(
     event = msg.event
     if isinstance(event, StreamDeltaEvent | StreamEndEvent):
         key = (msg.chat_id, event.stream_id)
-        stream = streams[key]
+        if key in streams:
+            stream = streams.pop(key)
+            streams[key] = stream
+        else:
+            if not (isinstance(event, StreamEndEvent) and not event.merge_next):
+                while streams and len(streams) >= _MAX_REPLY_IMAGE_STREAMS:
+                    del streams[next(iter(streams))]
+            stream = streams[key]
         delta = stream.feed(msg.content)
         if isinstance(event, StreamEndEvent) and not event.merge_next:
             del streams[key]

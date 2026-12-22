@@ -20,10 +20,11 @@ class _SdkLikeClient:
         self.reconnects = 0
         self._receiving = False
         self._receive_events: asyncio.Queue[Exception] = asyncio.Queue()
+        self._receive_task: asyncio.Task[None] | None = None
 
     async def _connect(self) -> None:
         self.connected.set()
-        asyncio.create_task(self._receive_message_loop())
+        self._receive_task = asyncio.create_task(self._receive_message_loop())
 
     async def _receive_message_loop(self) -> None:
         try:
