@@ -20,6 +20,7 @@ RUN apt-get update && \
 WORKDIR /app
 
 ENV VIRTUAL_ENV=/app/.venv
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 UV_COMPILE_BYTECODE=1
 ENV PATH="/app/.venv/bin:$PATH"
 RUN uv venv --seed "$VIRTUAL_ENV"
 
