@@ -170,7 +170,7 @@ test.describe("touch graph", () => {
 
 declare global {
   interface Window {
-    graphDrawTrace: { arcs: number; frames: number; maxTask: number; start: number };
+    graphDrawTrace: { arcs: number; frames: number; maxTask: number; start: number; partialControls: boolean };
     pythonLabelPaints: number[];
   }
 }
@@ -208,12 +208,20 @@ test.describe("normal-motion file loading", () => {
 
 test("500 reduced-motion nodes settle over multiple frames and are all painted", async ({ page }) => {
   await page.addInitScript(() => {
-    window.graphDrawTrace = { arcs: 0, frames: 0, maxTask: 0, start: Infinity };
+    window.graphDrawTrace = { arcs: 0, frames: 0, maxTask: 0, start: Infinity, partialControls: false };
     const clear = CanvasRenderingContext2D.prototype.clearRect;
     CanvasRenderingContext2D.prototype.clearRect = function (...args) { window.graphDrawTrace.arcs = 0; return clear.apply(this, args); };
     const arc = CanvasRenderingContext2D.prototype.arc;
     CanvasRenderingContext2D.prototype.arc = function (...args) { window.graphDrawTrace.arcs++; return arc.apply(this, args); };
-    const count = () => { window.graphDrawTrace.frames++; requestAnimationFrame(count); };
+    const count = () => {
+      const trace = window.graphDrawTrace;
+      trace.frames++;
+      if (!trace.partialControls) {
+        const mounted = document.querySelectorAll("[data-context-node]").length;
+        trace.partialControls = mounted > 2 && mounted < 500;
+      }
+      requestAnimationFrame(count);
+    };
     requestAnimationFrame(count);
     new PerformanceObserver((entries) => {
       for (const entry of entries.getEntries()) if (entry.startTime >= window.graphDrawTrace.start) window.graphDrawTrace.maxTask = Math.max(window.graphDrawTrace.maxTask, entry.duration);
@@ -221,13 +229,14 @@ test("500 reduced-motion nodes settle over multiple frames and are all painted",
   });
   await page.goto("/browser/context-graph.html");
   await expect.poll(() => page.evaluate(() => window.graphDrawTrace.arcs)).toBe(2);
-  await page.evaluate(() => { window.graphDrawTrace = { arcs: 0, frames: 0, maxTask: 0, start: performance.now() }; });
+  await page.evaluate(() => { window.graphDrawTrace = { arcs: 0, frames: 0, maxTask: 0, start: performance.now(), partialControls: false }; });
   await page.getByRole("button", { name: "Load 500 nodes" }).click();
   await expect(page.getByRole("button", { name: /^file-\d+\.md$/ })).toHaveCount(500);
   await expect.poll(() => page.evaluate(() => window.graphDrawTrace.arcs), { timeout: 15000 }).toBe(500);
   const trace = await page.evaluate(() => window.graphDrawTrace);
   expect(trace.frames).toBeGreaterThan(2);
   expect(trace.maxTask).toBeLessThan(150);
+  expect(trace.partialControls).toBe(true);
 });
 
 
