@@ -230,7 +230,7 @@ export class DiffViewer {
     this.header.fg = theme.text
     this.fileHeader.fg = theme.muted
     this.footer.fg = theme.muted
-    this.render()
+    if (this.visible) this.render()
     void this.renderer.idle().catch(() => {}).finally(() => previousSyntax.destroy())
   }
 
