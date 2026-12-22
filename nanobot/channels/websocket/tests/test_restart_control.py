@@ -96,7 +96,7 @@ async def test_restart_completion_after_gateway_start(history, tmp_path, monkeyp
             monkeypatch.setattr(target, "send", send)
             append = fresh.state.append_history
 
-            async def busy_once(key, facts, *, expected_generation, skip_invalid):
+            async def busy_once(key, facts, *, expected_generation, skip_invalid, notify_completion):
                 monkeypatch.setattr(fresh.state, "append_history", append)
                 if scenario == "reset_during_retry":
                     await fresh.state.reset(key)
