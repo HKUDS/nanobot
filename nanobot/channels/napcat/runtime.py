@@ -25,6 +25,7 @@ from nanobot.config.paths import get_media_dir
 from nanobot.config_base import Base
 from nanobot.events import ContextCompactionEvent
 from nanobot.security.network import validate_url_target
+from nanobot.utils.file_io import write_bytes_unique
 from nanobot.utils.helpers import safe_filename
 
 _DOWNLOAD_TIMEOUT = aiohttp.ClientTimeout(total=60)
@@ -533,10 +534,9 @@ class NapcatChannel(BaseChannel):
             name = safe_filename(filename_hint)
         else:
             name = f"{int(time.time() * 1000)}.jpg"
-        path = self._media_root / name
         try:
-            await asyncio.to_thread(path.write_bytes, data)
-        except OSError as e:
+            path = await asyncio.to_thread(write_bytes_unique, self._media_root, name, data)
+        except (OSError, ValueError) as e:
             logger.warning("napcat: failed to save image: {}", e)
             return None
         return str(path)

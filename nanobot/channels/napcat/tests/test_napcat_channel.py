@@ -146,6 +146,25 @@ async def test_notice_with_invalid_ids_is_ignored(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_same_name_images_keep_both_downloads(tmp_path, monkeypatch) -> None:
+    channel = _channel()
+    channel._media_root = tmp_path
+    monkeypatch.setattr("nanobot.channels.napcat.runtime.validate_url_target", lambda _url: (True, ""))
+    paths = []
+    for version in (1, 2):
+        channel._http = _FakeHttp(_FakeResponse(200, [f"image-{version}".encode()]))
+        await channel._on_message({
+            "message_type": "private", "message_id": version, "user_id": "user1",
+            "message": [{"type": "image", "data": {"url": f"https://example.com/{version}", "file": "a.png"}}],
+        })
+        msg = await asyncio.wait_for(channel.bus.consume_inbound(), timeout=1)
+        paths.extend(Path(p) for p in msg.media)
+
+    assert [p.read_bytes() for p in paths] == [b"image-1", b"image-2"]
+    assert paths == [tmp_path / "a.png", tmp_path / "a_1.png"]
+
+
+@pytest.mark.asyncio
 async def test_download_image_rejects_redirects(tmp_path, monkeypatch) -> None:
     channel = _channel()
     channel._media_root = tmp_path
