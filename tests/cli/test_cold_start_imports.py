@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import textwrap
@@ -12,9 +13,15 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _run_python(script: str) -> subprocess.CompletedProcess[str]:
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("COV_CORE", "COVERAGE_"))
+    }
     return subprocess.run(
         [sys.executable, "-c", textwrap.dedent(script)],
         cwd=REPO_ROOT,
+        env=env,
         capture_output=True,
         text=True,
         encoding="utf-8",
