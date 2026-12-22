@@ -5,7 +5,7 @@ import asyncio
 import json
 from typing import TYPE_CHECKING, Any
 
-from nanobot.agent.agent_work import is_remote
+from nanobot.agent.named_agents.sessions import is_remote
 from nanobot.agent.tools.base import Tool, ToolResult, tool_parameters
 from nanobot.agent.tools.context import RequestContext, ToolContext, current_request_context
 from nanobot.agent.tools.schema import BooleanSchema, StringSchema, tool_parameters_schema
@@ -13,7 +13,7 @@ from nanobot.runtime_context import RuntimeContextBlock, RuntimeContextProvider
 from nanobot.security.workspace_access import WorkspaceScopeError
 
 if TYPE_CHECKING:
-    from nanobot.agent.named_agents import NamedAgentService
+    from nanobot.agent.named_agents.service import NamedAgentService
 
 
 @tool_parameters(tool_parameters_schema(

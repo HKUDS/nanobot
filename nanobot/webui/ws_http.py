@@ -194,7 +194,7 @@ for _ext, _ctype in _MIME_FIXES.items():
 
 
 if TYPE_CHECKING:
-    from nanobot.agent.named_agents import NamedAgentService
+    from nanobot.agent.named_agents.management import AgentManagement
     from nanobot.agent.subagent import SubagentService
     from nanobot.bus.queue import MessageBus
     from nanobot.channels.websocket.runtime import WebSocketConfig
@@ -392,7 +392,7 @@ class GatewayHTTPHandler:
         ) = None,
         discard_session: Callable[[str], Awaitable[None]] | None = None,
         subagent_service: SubagentService | None = None,
-        named_agent_service: NamedAgentService | None = None,
+        named_agent_service: AgentManagement | None = None,
         log: Any = logger,
     ) -> None:
         self.config = config

@@ -10,6 +10,7 @@ from typing import Any, Literal, TypedDict, cast
 from loguru import logger
 
 from nanobot.agent.automation_turns import automation_source
+from nanobot.agent.named_agents.sessions import delegated_task_id
 from nanobot.agent.tools.context import BACKGROUND_CHECK_META, RequestContext
 from nanobot.bus.delivery import DELIVERY_RUN_META
 from nanobot.bus.events import INBOUND_META_MESSAGE_SOURCE, InboundMessage
@@ -120,13 +121,6 @@ def _preview_title(text: str) -> str:
 
 def _as_optional_str(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
-
-
-def delegated_task_id(metadata: Mapping[str, Any]) -> str | None:
-    # A subagent shares the task ID for bookkeeping, but not the delegation.
-    if not metadata.get("delegated_from"):
-        return None
-    return _as_optional_str(metadata.get("agent_task_id"))
 
 
 def _as_float(value: object, default: float = 0.0) -> float:

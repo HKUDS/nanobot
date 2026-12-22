@@ -1,9 +1,10 @@
-"""Resolve a saved agent for a single turn, without switching the instance's defaults."""
+"""AgentLoop integration for per-turn identity, isolation, outcomes and compaction."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from contextlib import ExitStack
 from copy import deepcopy
 from functools import partial
 from pathlib import Path
@@ -11,10 +12,12 @@ from typing import TYPE_CHECKING, Any
 
 from nanobot.agent.context import ContextBuilder, PersistedPromptContextResolver
 from nanobot.agent.memory import Consolidator, MemoryStore
-from nanobot.agent.profiles import AgentProfile, AgentRegistry
+from nanobot.agent.named_agents.profiles import AgentProfile, AgentRegistry
+from nanobot.agent.named_agents.sessions import is_agent_session
 from nanobot.agent.tools.agents import CoordinatorTool
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.agent.tools.tool_search import tool_view
+from nanobot.execution.files import exclude_file_paths
 from nanobot.security.workspace_access import (
     WORKSPACE_SCOPE_METADATA_KEY,
     WorkspaceScope,
@@ -95,13 +98,13 @@ def _workspace(
 def _resolve(
     loop: AgentLoop, session: Session, channel: str, *, incoming: object = None, new_chat: bool = False,
 ) -> tuple[ContextBuilder, WorkspaceScope | None]:
-    profile = session_profile(loop.agent_registry, session, use_default=new_chat)
+    profile = session_profile(loop.named_agents.registry, session, use_default=new_chat)
     if new_chat and profile.id == "default":
         return loop.context, None
     scope = _workspace(loop.workspace_scopes, profile, session, channel, incoming=incoming, new_chat=new_chat)
     if profile.id == "default":
         return loop.context, scope
-    home = loop.agent_registry.home(profile.id)
+    home = loop.named_agents.registry.home(profile.id)
     memory_file = home / "memory" / "MEMORY.md"
     if memory_file.resolve() != memory_file:
         raise ValueError("Agent memory must not use symlinks")
@@ -136,6 +139,60 @@ async def prepare_turn(loop: AgentLoop, ctx: TurnContext, *, user_turn: bool) ->
         if ctx.tools is not None and ctx.tools.has("agents"):
             home_tools.register(CoordinatorTool(loop.named_agents))
         ctx.tools = home_tools
+
+
+def restrict_memory(
+    stack: ExitStack, default: ContextBuilder, current: ContextBuilder, *, include_memory: bool,
+) -> None:
+    if not include_memory:
+        stack.enter_context(exclude_file_paths(*default.private_memory_paths()))
+        if current.profile:
+            stack.enter_context(exclude_file_paths(current.workspace.parent))
+    elif current.profile:
+        stack.enter_context(exclude_file_paths(
+            default.memory.soul_file, default.memory.memory_dir, *current.other_agent_paths,
+        ))
+        stack.enter_context(exclude_file_paths(default.memory.user_file, writes_only=current.profile.share_user))
+
+
+def record_cancellation(session: Session) -> None:
+    if is_agent_session(session.key, session.metadata):
+        session.metadata["agent_status"] = "cancelled"
+
+
+def record_outcome(ctx: TurnContext) -> None:
+    if not is_agent_session(ctx.session_key, ctx.session.metadata):
+        return
+    if ctx.failure_message or ctx.failure_error_kind:
+        status = "failed"
+    elif ctx.stop_reason in ("iteration_limit", "max_iterations") or (
+        ctx.msg.sender_id == "agent" and (ctx.final_content or "").lstrip().startswith("BLOCKED:")
+    ):
+        status = "blocked"
+    else:
+        status = "completed"
+    ctx.session.metadata["agent_status"] = status
+
+
+async def complete_turn(loop: AgentLoop, ctx: TurnContext) -> None:
+    # A later user turn in the same chat is not an assignment result.
+    if ctx.commit_session and not ctx.ephemeral and ctx.msg.sender_id == "agent":
+        await loop.named_agents.tasks.finish(
+            ctx.msg, ctx.session.metadata.get("agent_status", "failed"), ctx.failure_message or ctx.final_content,
+        )
+
+
+async def deliver_result(loop: AgentLoop, ctx: TurnContext) -> bool:
+    """Persist the worker's reply in the origin without another model turn."""
+    if ctx.msg.channel != "system" or ctx.msg.sender_id != "agent_result":
+        return False
+    ctx.session.add_message("assistant", ctx.msg.content)
+    await loop.sessions.state.prepare_input(ctx.session)
+    ctx.outbound = ctx.delivery.background_response(ctx.msg.content, streamed=False, latency_ms=None)
+    await loop.runtime_event_publisher.session_turn_persisted(
+        ctx.msg, ctx.session_key, turn_id=ctx.turn_id, attributes=ctx.attributes,
+    )
+    return True
 
 
 class ProfileConsolidator(Consolidator):

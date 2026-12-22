@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
-from nanobot.agent.subagent import SubagentControlError, SubagentService, delegated_task_id
+from nanobot.agent.named_agents.sessions import delegated_task_id
+from nanobot.agent.subagent import SubagentControlError, SubagentService
 from nanobot.agent.tools.base import Tool, ToolResult, tool_parameters
 from nanobot.agent.tools.context import current_request_context, current_request_session_key
 from nanobot.agent.tools.schema import (

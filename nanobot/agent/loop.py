@@ -19,8 +19,6 @@ from loguru import logger
 
 from nanobot.agent import context as agent_context
 from nanobot.agent import model_presets as preset_helpers
-from nanobot.agent import profile_runtime
-from nanobot.agent.agent_work import MENTION, is_work
 from nanobot.agent.autocompact import AutoCompact
 from nanobot.agent.automation_turns import AutomationTurnCoordinator, AutomationTurnError
 from nanobot.agent.context import ContextBuilder, TranscriptInput
@@ -33,10 +31,11 @@ from nanobot.agent.execution_policy import ExecutionControlError, ExecutionPolic
 from nanobot.agent.hook import AgentHook, AgentTurnHookFactory
 from nanobot.agent.memory import ArchiveError
 from nanobot.agent.model_runtime import ModelRuntimeResolver
-from nanobot.agent.named_agents import NamedAgentService
+from nanobot.agent.named_agents import runtime as profile_runtime
+from nanobot.agent.named_agents.profiles import AgentProfile
+from nanobot.agent.named_agents.runtime import ProfileConsolidator as Consolidator
+from nanobot.agent.named_agents.service import NamedAgentService
 from nanobot.agent.pending_inputs import PendingInputs
-from nanobot.agent.profile_runtime import ProfileConsolidator as Consolidator
-from nanobot.agent.profiles import AgentProfile, AgentRegistry
 from nanobot.agent.runner import AgentCheckpoint, AgentRunner, AgentRunResult, AgentRunSpec
 from nanobot.agent.session_inbox import SessionExecutionClosedError, SessionInbox, SessionInboxes
 from nanobot.agent.subagent import SUBAGENT_RUN_META, SubagentService
@@ -297,9 +296,8 @@ class AgentLoop:
         )
         self._preserve_inflight_turns_on_shutdown = False
         self._automation_turns = AutomationTurnCoordinator(enqueue=self._enqueue_session_message)
-        self.agent_registry = AgentRegistry(self.workspace)
         self.named_agents = NamedAgentService(
-            registry=self.agent_registry, sessions=self.sessions, workspace=self.workspace,
+            sessions=self.sessions, workspace=self.workspace,
             restricted=restrict_to_workspace, enqueue=self._submit_subagent_turn,
             cancel=self._cancel_subagent_session, busy=self._pending_queues.__contains__,
             resolve_preset=self._normalize_model_preset, limit=settings.max_concurrent_subagents,
@@ -480,7 +478,7 @@ class AgentLoop:
         profile: AgentProfile | None = None,
     ) -> LLMRuntime:
         if profile is None and "agent_id" in session.metadata:
-            profile = await asyncio.to_thread(profile_runtime.session_profile, self.agent_registry, session)
+            profile = await asyncio.to_thread(profile_runtime.session_profile, self.named_agents.registry, session)
         selection = SessionModelPreset.from_metadata(session.metadata)
         fallback = profile.model_preset if profile else None
         runtime = self._resolve_session_runtime(
@@ -769,9 +767,7 @@ class AgentLoop:
         logger.info("Agent loop stopping")
 
     async def _prepare_followup(self, inbox: SessionInbox, msg: InboundMessage) -> InboundMessage | None:
-        if (self._automation_turns.should_defer(msg) or msg.sender_id in ("agent_result", "agent")
-                or msg.session_key in self.named_agents.tasks.active
-                or (msg.is_user_input and MENTION.match(msg.content.strip()))):
+        if self._automation_turns.should_defer(msg) or self.named_agents.should_defer(msg):
             inbox.defer(msg)
             return None
         if not self._can_inject_message(msg):
@@ -924,8 +920,7 @@ class AgentLoop:
                 return True
             assert session is not None
             restore_runtime_checkpoint(session)
-            if is_work(session_key, session.metadata):
-                session.metadata["agent_status"] = "cancelled"
+            profile_runtime.record_cancellation(session)
             await self.sessions.state.finish_turn(session)
             logger.info("Saved cancelled turn for session {}", session_key)
         except SessionConflictError:
@@ -1000,7 +995,7 @@ class AgentLoop:
         )
         gate = None if is_subagent_turn else self._concurrency_gate
         # A background job can occupy the last regular slot. Reserve one for coordination.
-        if gate and await self.named_agents.work.is_home(session_key):
+        if gate and await self.named_agents.sessions.is_home(session_key):
             gate = self._home_gate
 
         delivery = self.turn_delivery_factory.unrouted(msg, session_key)
@@ -1463,10 +1458,7 @@ class AgentLoop:
                     raise
             await self._run_turn_stage(ctx, "save", self._persist_turn)
             await self._run_turn_stage(ctx, "respond", self._prepare_outbound)
-            if ctx.commit_session and not ctx.ephemeral and ctx.msg.sender_id == "agent":
-                await self.named_agents.tasks.finish(
-                    ctx.msg, ctx.session.metadata.get("agent_status", "failed"), ctx.failure_message or ctx.final_content,
-                )
+            await profile_runtime.complete_turn(self, ctx)
             self.subagents.complete_turn(
                 ctx.msg,
                 final_content=ctx.final_content,
@@ -1608,15 +1600,7 @@ class AgentLoop:
 
     async def _dispatch_command(self, ctx: TurnContext) -> bool:
         if ctx.kind is TurnKind.SYSTEM or ctx.msg.channel == "system":
-            if ctx.msg.channel == "system" and ctx.msg.sender_id == "agent_result":
-                ctx.session.add_message("assistant", ctx.msg.content)
-                await self.sessions.state.prepare_input(ctx.session)
-                ctx.outbound = ctx.delivery.background_response(ctx.msg.content, streamed=False, latency_ms=None)
-                await self.runtime_event_publisher.session_turn_persisted(
-                    ctx.msg, ctx.session_key, turn_id=ctx.turn_id, attributes=ctx.attributes,
-                )
-                return True
-            return False
+            return await profile_runtime.deliver_result(self, ctx)
         session = ctx.session
         raw = command_text(ctx.msg)
         is_user_turn = ctx.original_user_text is not None and not local_trigger(ctx.msg.metadata)
@@ -1632,7 +1616,7 @@ class AgentLoop:
         command_matched = self.commands.command_name(raw) is not None
         receipt = None
         if (self._running and not ctx.ephemeral and ctx.commit_session and ctx.original_user_text
-                and ctx.tools and ctx.tools.has("agents") and MENTION.match(ctx.msg.content.strip())):
+                and ctx.tools and ctx.tools.has("agents") and self.named_agents.is_mention(ctx.msg)):
             scope = ctx.agent_scope or await self._resolve_workspace_scope(
                 channel=ctx.delivery.route.channel, message_metadata=ctx.msg.metadata, session=session,
             )
@@ -1797,13 +1781,7 @@ class AgentLoop:
             turn_continuation.record_iteration_limit(
                 session.metadata, ctx.stop_reason,
             )
-        if is_work(ctx.session_key, session.metadata):
-            session.metadata["agent_status"] = (
-                "failed" if ctx.failure_message or ctx.failure_error_kind else
-                "blocked" if ctx.stop_reason in ("iteration_limit", "max_iterations") or (
-                    ctx.msg.sender_id == "agent" and (ctx.final_content or "").lstrip().startswith("BLOCKED:")
-                ) else "completed"
-            )
+        profile_runtime.record_outcome(ctx)
         summary = None if ctx.ephemeral else ctx.summary_checkpoint
         if summary and summary.transcript_boundary < ctx.transcript_input.message_count - 1:
             summary = None
@@ -1923,21 +1901,11 @@ class AgentLoop:
         stack.callback(reset_request_context, bind_request_context(run_ctx.request_ctx))
         stack.callback(reset_workspace_scope, bind_workspace_scope(run_ctx.effective_scope))
         stack.enter_context(run_ctx.context.prompt_scope(run_ctx.effective_scope.project_path))
-        if run_ctx.context.profile and run_ctx.include_memory:
+        profile_runtime.restrict_memory(stack, self.context, run_ctx.context, include_memory=run_ctx.include_memory)
+        if not run_ctx.include_memory and not run_ctx.effective_tools.has("cron"):
             stack.enter_context(exclude_file_paths(
-                self.context.memory.soul_file, self.context.memory.memory_dir, *run_ctx.context.other_agent_paths,
+                self.workspace / "HEARTBEAT.md", self.workspace / "heartbeat.md", writes_only=True,
             ))
-            stack.enter_context(exclude_file_paths(
-                self.context.memory.user_file, writes_only=run_ctx.context.profile.share_user,
-            ))
-        if not run_ctx.include_memory:
-            stack.enter_context(exclude_file_paths(*self.context.private_memory_paths()))
-            if run_ctx.context.profile:
-                stack.enter_context(exclude_file_paths(run_ctx.context.workspace.parent))
-            if not run_ctx.effective_tools.has("cron"):
-                stack.enter_context(exclude_file_paths(
-                    self.workspace / "HEARTBEAT.md", self.workspace / "heartbeat.md", writes_only=True,
-                ))
         if self.execution_policy is None:
             return None
         execution_scope = stack.enter_context(self.execution_policy.scope(

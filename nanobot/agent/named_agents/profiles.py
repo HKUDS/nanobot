@@ -205,3 +205,13 @@ class AgentRegistry:
         if agent.id == _BUILTIN.id:
             return self._workspace
         return self._controlled(self._root / agent.id)
+
+    def remember(self, agent_id: str, note: str) -> None:
+        path = self.home(agent_id) / "memory" / "MEMORY.md"
+        if len(note) > 2048:
+            raise ValueError("Memory note is too long")
+        if path.resolve() != path:
+            raise ValueError("Agent memory must not use symlinks")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as file:
+            file.write(f"\n- {note.strip()}\n")

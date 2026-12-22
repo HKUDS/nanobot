@@ -8,8 +8,8 @@ from uuid import uuid4
 
 from loguru import logger
 
-from nanobot.agent.agent_work import is_remote, work_link
-from nanobot.agent.profiles import AgentRegistry
+from nanobot.agent.named_agents.profiles import AgentRegistry
+from nanobot.agent.named_agents.sessions import is_remote, work_link
 from nanobot.bus.events import INBOUND_META_TURN_ID, InboundMessage
 from nanobot.session.agent_tasks import AgentTask
 from nanobot.session.manager import Session, SessionManager
@@ -18,18 +18,27 @@ from nanobot.session.manager import Session, SessionManager
 class AgentTasks:
     def __init__(
         self, sessions: SessionManager, registry: AgentRegistry,
-        enqueue: Callable[[InboundMessage], Awaitable[None]], cancel: Callable[[str], Awaitable[int]],
+        enqueue: Callable[[InboundMessage], Awaitable[None]], cancel: Callable[[str], Awaitable[int]], limit: int,
     ) -> None:
         self._state = sessions.state
         self._registry = registry
         self._enqueue = enqueue
         self._cancel = cancel
         # Only live assignments own cancellation. Opening the transcript later does not reacquire it.
-        self.active: dict[str, AgentTask] = {}
+        self._active: dict[str, AgentTask] = {}
+        self._limit = limit
+
+    def is_active(self, key: str) -> bool:
+        return key in self._active
+
+    def check_capacity(self, source_key: str, session_key: str) -> None:
+        if self._limit > 0 and not self.is_active(session_key):
+            if sum(t.source_key == source_key for t in self._active.values()) >= self._limit:
+                raise ValueError("Too many active delegated sessions")
 
     async def snapshot(self, key: str, generation: str, names: dict[str, str]) -> list[dict[str, str]]:
         recent = await self._state.agent_tasks(source_key=key, source_generation=generation, limit=24)
-        current = [t for t in self.active.values() if t.source_key == key and t.source_generation == generation]
+        current = [t for t in self._active.values() if t.source_key == key and t.source_generation == generation]
         tasks = {t.task_id: t for t in [*current, *recent]}
         return [
             {"task_id": t.task_id, "owner": names[t.agent_id], "goal": t.title, "status": t.status,
@@ -63,7 +72,7 @@ class AgentTasks:
         expected = previous[0].run_id if previous else None
         if not await self._state.save_agent_task(task, expected_run_id=expected):
             raise ValueError("Task or conversation changed. Check the current status before retrying.")
-        self.active[target.key] = task
+        self._active[target.key] = task
         msg = InboundMessage(
             channel="websocket", chat_id=target.key.split(":", 1)[1], sender_id="agent",
             content=text, media=media or [], session_generation=target.generation, require_existing_session=True,
@@ -77,15 +86,15 @@ class AgentTasks:
         return task
 
     async def stop(self, source: Session, key: str) -> bool:
-        task = self.active.get(key)
+        task = self._active.get(key)
         if not task or (task.source_key, task.source_generation) != (source.key, source.generation):
             return False
         return bool(await self._cancel(key))
 
     async def cancel_by_parent(self, key: str) -> int:
         count = 0
-        for task in tuple(self.active.values()):
-            if task.source_key == key and self.active.get(task.session_key) is task:
+        for task in tuple(self._active.values()):
+            if task.source_key == key and self._active.get(task.session_key) is task:
                 count += await self._cancel(task.session_key)
         return count
 
@@ -94,7 +103,7 @@ class AgentTasks:
     ) -> None:
         if msg.sender_id != "agent":
             return
-        task = self.active.get(msg.session_key)
+        task = self._active.get(msg.session_key)
         if (not task or task.run_id != msg.metadata.get(INBOUND_META_TURN_ID)
                 or task.session_generation != msg.session_generation):
             return  # A queued correction superseded this turn. Only the last answer goes back.
@@ -107,13 +116,13 @@ class AgentTasks:
             saved = await self._state.save_agent_task(
                 replace(task, status=status, result=text), expected_run_id=task.run_id,
             )
-            if saved and notify and self.active.get(task.session_key) is task and status != "cancelled":
+            if saved and notify and self._active.get(task.session_key) is task and status != "cancelled":
                 await self._deliver(task, status, text)
         except Exception:
             logger.exception("Could not finish agent assignment {}", task.task_id)
         finally:
-            if self.active.get(task.session_key) is task:
-                del self.active[task.session_key]
+            if self._active.get(task.session_key) is task:
+                del self._active[task.session_key]
 
     async def _deliver(self, task: AgentTask, status: str, text: str) -> None:
         source = await self._state.read_header(task.source_key)

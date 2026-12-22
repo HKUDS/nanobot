@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
-import AgentsView from "@/components/session/AgentsView";
+import AgentsView from "@/components/agents/AgentsView";
 import type { AgentDirectory, AgentProfile } from "@/lib/endpoints/agents";
 
 const client = vi.hoisted(() => ({ status: "open", onStatus: () => () => {}, requestMutation: vi.fn() }));

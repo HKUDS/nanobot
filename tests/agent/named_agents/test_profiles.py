@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from nanobot.agent.profiles import AgentProfile, AgentRegistry
+from nanobot.agent.named_agents.profiles import AgentProfile, AgentRegistry
 from nanobot.utils import atomic_file
 
 

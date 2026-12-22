@@ -55,7 +55,7 @@ from nanobot.utils.restart import (
 if TYPE_CHECKING:
     import socket
 
-    from nanobot.agent.named_agents import NamedAgentService
+    from nanobot.agent.named_agents.management import AgentManagement
     from nanobot.agent.subagent import SubagentService
     from nanobot.cron.service import CronService
     from nanobot.session.automation_spec import PendingAutomationLookup
@@ -127,7 +127,7 @@ class ChannelManager:
         ) = None,
         webui_discard_session: Callable[[str], Awaitable[None]] | None = None,
         webui_subagent_service: SubagentService | None = None,
-        webui_named_agent_service: NamedAgentService | None = None,
+        webui_named_agent_service: AgentManagement | None = None,
         enqueue_if_idle: EnqueueIfIdle | None = None,
         config_path: Path | None = None,
     ):

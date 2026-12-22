@@ -993,7 +993,7 @@ class SqliteSessionStore:
     def list_agent_metadata(self) -> list[dict[str, Any]]:
         with self.transaction(write=False) as db:
             rows = sqlite_catalog.list_metadata(db, str(self.path), archived=False, keys=None, agents_only=True)
-            statuses = dict(db.execute("SELECT task_id, status FROM agent_tasks"))
+            statuses = agent_tasks.statuses(db)
             for row in rows:
                 row["task_status"] = statuses.get(row["metadata"].get("agent_task_id"))
             return rows

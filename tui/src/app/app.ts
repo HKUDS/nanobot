@@ -35,7 +35,7 @@ import {
   fetchSessionUsage,
   fetchSettingsSnapshot,
   fetchSlashCommands,
-  type AgentCatalog,
+  type AgentDirectory,
   type AgentProfile,
   type ApiReauthenticator,
   type ConnectionStatus,
@@ -221,7 +221,7 @@ export class NanobotTui {
   private readyDetail = ""
   private mentionCandidates: MentionCandidate[] = []
   private mentionAgents: Pick<AgentProfile, "name" | "description" | "archived">[] = []
-  private agentMentionRequest: Promise<AgentCatalog> | null = null
+  private agentMentionRequest: Promise<AgentDirectory> | null = null
   private activeMentionQuery: MentionQuery | null = null
   private skillCandidates: SkillCandidate[] = []
   private activeSkillQuery: SkillQuery | null = null
@@ -2371,7 +2371,7 @@ export class NanobotTui {
 
   private async loadAgentMentions(): Promise<void> {
     if (!this.ready || !this.client.requestMutation || this.agentMentionRequest) return
-    this.agentMentionRequest = this.requestMutation<AgentCatalog>("agents.list")
+    this.agentMentionRequest = this.requestMutation<AgentDirectory>("agents.list")
     try {
       const { agents } = await this.agentMentionRequest
       this.mentionAgents = agents.map(({ name, description, archived }) => ({ name, description, archived }))

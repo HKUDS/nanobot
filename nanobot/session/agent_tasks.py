@@ -1,3 +1,5 @@
+"""SQLite records for delegated assignments, keyed by task and pinned to both session generations."""
+
 import sqlite3
 from dataclasses import asdict, dataclass, fields
 from datetime import UTC, datetime
@@ -35,6 +37,10 @@ def migrate_v8(db: sqlite3.Connection) -> None:
     db.execute("CREATE INDEX agent_tasks_updated ON agent_tasks(updated_at DESC)")
     for column in ("source_key", "session_key", "agent_id"):
         db.execute(f"CREATE INDEX agent_tasks_{column} ON agent_tasks({column}, updated_at DESC)")
+
+
+def statuses(db: sqlite3.Connection) -> dict[str, str]:
+    return dict(db.execute("SELECT task_id, status FROM agent_tasks"))
 
 
 def query(db: sqlite3.Connection, *, limit: int, **filters: str | None) -> list[AgentTask]:

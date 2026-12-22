@@ -1,4 +1,5 @@
 import { terminalLocale } from "../platform/locale"
+import { AGENTS_CAPABILITY } from "../../../packages/client-events/agents"
 import { uploadAttachments, uploadCapability, isLocalAttachment, type AttachmentReference, type UploadCapability } from "../../../packages/client-events/attachments"
 import { DeliveryReceipts } from "../../../packages/client-events/delivery"
 import { isRecoveryState } from "../../../packages/client-events/notifications"
@@ -336,7 +337,7 @@ export class NanobotClient {
       this.identityVerified = true
       const { webui } = value.terminal
       this.desktopAgentsAvailable = isRecord(webui) && Array.isArray(webui.capabilities)
-        && webui.capabilities.includes("webui.agents.v1")
+        && webui.capabilities.includes(AGENTS_CAPABILITY)
       if (this.handshakeTimer) clearTimeout(this.handshakeTimer)
       this.handshakeTimer = null
     }

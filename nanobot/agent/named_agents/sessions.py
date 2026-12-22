@@ -1,3 +1,5 @@
+"""Home and work session identity, workspace bounds and source-scoped lookups."""
+
 from __future__ import annotations
 
 import re
@@ -7,14 +9,13 @@ from typing import Any
 from urllib.parse import quote
 from uuid import uuid4
 
-from nanobot.agent.profiles import AgentProfile
+from nanobot.agent.named_agents.profiles import AgentProfile
 from nanobot.security.workspace_access import WorkspaceScope, validate_workspace_scope_payload
 from nanobot.session.identity import is_webui_session_key, webui_session_key
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.types import SESSION_TYPE_KEY
 
 _HOME_PREFIX = webui_session_key("agent-")
-MENTION = re.compile(r"^@(?:\[([^\]\s]+)\]|([^\s@]+))\s+(.+)$", re.DOTALL)
 _REFERENCE = re.compile(r"(?:[\w.-]+/[\w.-]+)?#\d+\b|https?://[^\s<>]+")
 
 
@@ -27,7 +28,13 @@ def work_link(key: str) -> str:
     return f"#session/{quote(key, safe='')}"
 
 
-def is_work(key: str, metadata: Mapping[str, Any]) -> bool:
+def delegated_task_id(metadata: Mapping[str, Any]) -> str | None:
+    # A subagent shares the task ID for bookkeeping, but not the delegation.
+    task_id = metadata.get("agent_task_id")
+    return task_id if metadata.get("delegated_from") and isinstance(task_id, str) and task_id else None
+
+
+def is_agent_session(key: str, metadata: Mapping[str, Any]) -> bool:
     return is_webui_session_key(key) and bool(metadata.get("agent_id")) and SESSION_TYPE_KEY not in metadata
 
 
@@ -40,9 +47,9 @@ def can_follow(source: Session, target: Mapping[str, Any]) -> bool:
     return target.get("delegated_from") == source.key and target.get("delegated_generation") == source.generation
 
 
-class AgentWork:
+class AgentSessions:
     def __init__(self, sessions: SessionManager, workspace: Path, restricted: bool, busy: Callable[[str], bool]):
-        self.sessions = sessions
+        self._state = sessions.state
         self.workspace = workspace
         self.restricted = restricted
         self.busy = busy
@@ -67,8 +74,21 @@ class AgentWork:
     async def is_home(self, key: str) -> bool:
         if not key.startswith(_HOME_PREFIX):
             return False
-        session = await self.sessions.state.read_header(key)
+        session = await self._state.read_header(key)
         return session is not None and session.metadata.get("agent_home") is True
+
+    async def target(self, key: str, source: Session | None = None) -> Session:
+        session = await self._state.read_header(key)
+        if (session is None or not is_agent_session(key, session.metadata)
+                or (source and (key == source.key or not can_follow(source, session.metadata)))):
+            raise ValueError("No accessible agent session matches this request")
+        return session
+
+    async def matching_work(self, source: Session, agent_id: str, ref: str) -> str:
+        matches = [row["session_key"] for row in await self.rows(source, agent_id) if row["agent_ref"] == ref]
+        if len(matches) > 1:
+            raise ValueError("Multiple matching conversations. Select a specific one to continue.")
+        return matches[0] if matches else ""
 
     async def open(
         self, profile: AgentProfile, *, home: bool = False, title: str = "", project: str | None = None,
@@ -78,7 +98,7 @@ class AgentWork:
             raise ValueError("Agent is archived")
         if home:
             key = _HOME_PREFIX + profile.id
-            current = await self.sessions.state.read_header(key)
+            current = await self._state.read_header(key)
             if current is not None:
                 if current.metadata.get("agent_id") != profile.id or not current.metadata.get("agent_home"):
                     raise ValueError("This chat is already in use")
@@ -97,11 +117,11 @@ class AgentWork:
                 delegated_from=source.key, delegated_generation=source.generation, agent_chain=chain,
                 agent_task_id=uuid4().hex, agent_ref=ref, agent_remote=is_remote(source.key, source.metadata),
             )
-        generation, _ = await self.sessions.state.open_with_metadata(key, {}, on_create=metadata)
+        generation, _ = await self._state.open_with_metadata(key, {}, on_create=metadata)
         return key, generation
 
     async def rows(self, source: Session | None = None, agent_id: str = "") -> list[dict[str, Any]]:
-        rows = await self.sessions.state.list_agent_metadata()
+        rows = await self._state.list_agent_metadata()
         result: list[dict[str, Any]] = []
         for row in rows:
             meta = row["metadata"]
