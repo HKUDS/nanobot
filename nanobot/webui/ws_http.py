@@ -165,6 +165,7 @@ _REMOTE_MUTATION_ACTIONS = frozenset({
     "pair_route", "inspect", "pick_file", "save", "rename",
     "connect", "disconnect", "remove", "fingerprint", "trust",
 })
+_NAMED_AGENT_MUTATION_ACTIONS = frozenset({"list", "save", "open", "default", "stop"})
 _AUTOMATION_MUTATION_ACTIONS = frozenset({
     "enable", "disable", "delete", "run", "update", "change_chat",
 })
@@ -193,6 +194,7 @@ for _ext, _ctype in _MIME_FIXES.items():
 
 
 if TYPE_CHECKING:
+    from nanobot.agent.named_agents import NamedAgentService
     from nanobot.agent.subagent import SubagentService
     from nanobot.bus.queue import MessageBus
     from nanobot.channels.websocket.runtime import WebSocketConfig
@@ -390,6 +392,7 @@ class GatewayHTTPHandler:
         ) = None,
         discard_session: Callable[[str], Awaitable[None]] | None = None,
         subagent_service: SubagentService | None = None,
+        named_agent_service: NamedAgentService | None = None,
         log: Any = logger,
     ) -> None:
         self.config = config
@@ -418,6 +421,7 @@ class GatewayHTTPHandler:
         self.request_gateway_stop = request_gateway_stop
         self.discard_session = discard_session
         self.subagent_service = subagent_service
+        self.named_agent_service = named_agent_service
         self._skill_install_lock = asyncio.Lock()
         self.automation_routes = automation_routes
         self._log = log
@@ -504,6 +508,8 @@ class GatewayHTTPHandler:
                     return await self._import_profile(connection, operation, payload)
                 if kind == "remote" and operation in _REMOTE_MUTATION_ACTIONS:
                     return await self._mutate_remote_instances(connection, headers, operation, payload)
+                if kind == "agents" and operation in _NAMED_AGENT_MUTATION_ACTIONS:
+                    return await self._mutate_named_agents(action, payload)
                 if kind == "automation" and operation in _AUTOMATION_MUTATION_ACTIONS:
                     return await self.automation_routes.mutate(params, operation.replace("_", "-"))
                 if kind == "recovery" and operation in _RECOVERY_MUTATION_ACTIONS:
@@ -1507,6 +1513,14 @@ class GatewayHTTPHandler:
             extra_headers=_NO_STORE_HEADERS,
         )
 
+    async def _mutate_named_agents(self, action: str, payload: dict[str, Any]) -> MutationResult:
+        if self.named_agent_service is None:
+            return MutationResult.failure(503, "named agent service unavailable")
+        try:
+            return MutationResult.success(await self.named_agent_service.request(action, payload))
+        except ValueError as exc:
+            return MutationResult.failure(400, str(exc))
+
     def _validate_subagent_mutation_target(
         self, payload: dict[str, Any],
     ) -> tuple[str, str] | MutationResult:
@@ -2041,6 +2055,7 @@ class GatewayHTTPHandler:
         ),
     }
     _STATIC_MUTATION_PATHS: ClassVar[frozenset[str]] = frozenset({
+        *(f"/api/webui/agents/{op}" for op in _NAMED_AGENT_MUTATION_ACTIONS),
         *(f"/api/webui/automations/{op.replace('_', '-')}" for op in _AUTOMATION_MUTATION_ACTIONS),
         *(f"/api/webui/recovery/{op}" for op in _RECOVERY_MUTATION_ACTIONS),
         *(f"/api/webui/star-prompt/{op}" for op in _STAR_PROMPT_MUTATION_ACTIONS),

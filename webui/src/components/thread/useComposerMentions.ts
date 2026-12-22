@@ -8,6 +8,7 @@ import { hasDraggedSession, readDraggedSession } from "@/lib/session-drag";
 import type {
   ChatSummary, CliAppInfo, McpPresetInfo, OutboundCliAppMention, OutboundMcpPresetMention, SessionMention,
 } from "@/lib/types";
+import type { AgentProfile } from "@/lib/endpoints/agents";
 import type { MentionCandidate } from "./ComposerPalette";
 import type { ComposerPaletteSearch } from "./useComposerPalette";
 import { readyImagesToQueuedImages } from "./useQueuedPrompt";
@@ -70,13 +71,13 @@ export function mcpPresetMentionPayload(preset: McpPresetInfo): OutboundMcpPrese
 export function useComposerMentionQuery(
   { value, cursorPosition, interactionDisabled, isUserShell }: ComposerPaletteSearch,
   cliAppMenuDismissed: boolean,
-  onMentionSearch?: () => void,
+  onMentionSearch?: (atStart: boolean) => void,
 ) {
   const cliAppMention = useMemo<CliAppMentionQuery | null>(() => {
     if (interactionDisabled || isUserShell || cliAppMenuDismissed) return null;
     const caret = Math.min(Math.max(cursorPosition, 0), value.length);
     const beforeCaret = value.slice(0, caret);
-    const match = /@([\p{L}\p{N}_-]*)$/iu.exec(beforeCaret);
+    const match = /^@(\[?[^\s@\[\]]*)$/u.exec(beforeCaret) ?? /@([\p{L}\p{N}_-]*)$/iu.exec(beforeCaret);
     if (!match || !isCapabilityMentionStart(value, match.index)) return null;
     const query = match[1].toLowerCase();
     return {
@@ -86,10 +87,10 @@ export function useComposerMentionQuery(
     };
   }, [cliAppMenuDismissed, cursorPosition, interactionDisabled, isUserShell, value]);
 
-  const mentionSearchActive = cliAppMention !== null;
+  const start = cliAppMention?.start;
   useEffect(() => {
-    if (mentionSearchActive) onMentionSearch?.();
-  }, [mentionSearchActive, onMentionSearch]);
+    if (start !== undefined) onMentionSearch?.(start === 0);
+  }, [start, onMentionSearch]);
   return cliAppMention;
 }
 
@@ -149,7 +150,9 @@ export function useBoundSessionMentions(
 
 export function useComposerMentionCandidates(
   cliAppMention: CliAppMentionQuery | null,
-  { cliApps, mcpPresets }: Pick<MentionSources, "cliApps" | "mcpPresets">,
+  { cliApps, mcpPresets, agents }: Pick<MentionSources, "cliApps" | "mcpPresets"> & {
+    agents: Pick<AgentProfile, "name" | "description">[];
+  },
   { availableSessionMentions, sessionMentionCatalog, activeSessionMentions }: {
     availableSessionMentions: SessionMention[];
     sessionMentionCatalog: SessionMention[];
@@ -220,8 +223,14 @@ export function useComposerMentionCandidates(
         logoUrl: preset.logo_url ?? null,
         initials: capabilityInitials(preset),
       }));
+    // The current and archived chats may have handles absent from the local catalog.
+    // Explicit syntax always dispatches to the agent, without binding a session mention.
+    const agentCandidates: MentionCandidate[] = cliAppMention.start === 0 ? agents
+      .filter(agent => `[${agent.name}] ${agent.description}`.toLowerCase().includes(cliAppMention.query))
+      .map(agent => ({ kind: "agent", name: `[${agent.name}]`, displayName: agent.description })) : [];
     const groups = [
-      { candidates: sessionCandidates, reserved: 4 },
+      { candidates: sessionCandidates, reserved: agentCandidates.length ? 2 : 4 },
+      { candidates: agentCandidates, reserved: 2 },
       { candidates: cliCandidates, reserved: 2 },
       { candidates: mcpCandidates, reserved: 2 },
     ];
@@ -231,13 +240,13 @@ export function useComposerMentionCandidates(
       remaining -= count;
       return count;
     });
-    for (const index of [0, 1, 2]) {
+    for (const index of groups.keys()) {
       const extra = Math.min(remaining, groups[index].candidates.length - counts[index]);
       counts[index] += extra;
       remaining -= extra;
     }
     return groups.flatMap(({ candidates }, index) => candidates.slice(0, counts[index]));
-  }, [cliAppMention, cliApps, insertableSessionMentions, mcpPresets, sessionMentionCatalog]);
+  }, [agents, cliAppMention, cliApps, insertableSessionMentions, mcpPresets, sessionMentionCatalog]);
   return { insertableSessionMentions, filteredMentionCandidates };
 }
 

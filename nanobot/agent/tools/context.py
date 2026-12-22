@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Callable, Protocol, runtime_checkable
 from nanobot.config.network import NetworkConfig
 
 if TYPE_CHECKING:
+    from nanobot.agent.named_agents import NamedAgentService
     from nanobot.agent.subagent import SubagentService
     from nanobot.agent.tools.exec_session import ExecSessionManager
     from nanobot.agent.tools.file_state import FileStates
@@ -106,3 +107,4 @@ class ToolContext:
     runtime_control: RuntimeControl | None = None
     local_trigger_store: LocalTriggerStore | None = None
     subagent_service: SubagentService | None = None
+    named_agent_service: NamedAgentService | None = None

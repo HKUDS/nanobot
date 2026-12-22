@@ -8,6 +8,12 @@ export const LOCAL_COMMANDS: TuiCommand[] = [
     action: "config",
   },
   {
+    command: "/agents",
+    title: "Agents",
+    description: "Manage agents, open chats and find their work",
+    action: "agents",
+  },
+  {
     command: "/sessions",
     title: "Sessions",
     description: "Find and switch conversations",

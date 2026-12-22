@@ -83,7 +83,11 @@ describe("CommandMenu", () => {
         expect(menu.complete()).toBe("/diff")
         menu.update("/", 2)
         await setup.renderOnce()
-        expect(setup.captureCharFrame()).toContain("1–2 sur 13 ↓")
+        expect(setup.captureCharFrame()).toContain("1–2 sur 14 ↓")
+        menu.update("/agents")
+        await setup.renderOnce()
+        expect(setup.captureCharFrame()).toContain("Gérer les agents")
+        expect(menu.resolve("/agents")).toMatchObject({ source: "tui", command: { action: "agents" } })
         menu.update("/introuvable")
         await setup.renderOnce()
         expect(setup.captureCharFrame()).toContain("Aucun résultat")
@@ -115,7 +119,7 @@ describe("CommandMenu", () => {
       expect(menu.complete()).toBe("/model ")
 
       menu.update("/")
-      expect(menu.completion("/")).toBe("/branch")
+      expect(menu.completion("/")).toBe("/agents")
     })
   })
 

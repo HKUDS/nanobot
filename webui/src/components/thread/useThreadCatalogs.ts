@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchInstalledCliApps, listSlashCommands } from "@/lib/api";
+import { AGENTS_CAPABILITY, listAgents, type AgentProfile } from "@/lib/endpoints/agents";
 import { CLI_APPS_CHANGED_EVENT, installedCliAppsFromPayload, isCliAppsPayload } from "@/lib/cli-app-events";
 import { useMcpPresetCatalog } from "@/hooks/useMcpPresetCatalog";
 import { installedMcpPresetsFromPayload } from "@/lib/mcp-preset-events";
@@ -76,15 +77,28 @@ function useInstalledCliApps(requestCount: number, getToken: () => string) {
   return apps;
 }
 
-export function useThreadMentionCatalogs() {
-  const { client, token, getToken } = useClient();
+export function useThreadMentionCatalogs(temporary: boolean, channelSession: boolean) {
+  const { client, token, getToken, webuiCapabilities } = useClient();
   const [mentionCatalogRequestCount, setMentionCatalogRequestCount] = useState(0);
-  const requestMentionCatalogs = useCallback(() => setMentionCatalogRequestCount((count) => count + 1), []);
+  const [agents, setAgents] = useState<Pick<AgentProfile, "name" | "description">[]>([]);
+  const agentRequest = useRef(0);
+  const agentsEnabled = !temporary && webuiCapabilities.includes(AGENTS_CAPABILITY);
+  const requestMentionCatalogs = useCallback((atStart = false) => {
+    setMentionCatalogRequestCount(count => count + 1);
+    if (!atStart || !agentsEnabled) return;
+    const request = ++agentRequest.current;
+    setAgents([]);
+    void listAgents(client).then(({ agents }) => {
+      if (request !== agentRequest.current) return;
+      setAgents(agents.filter(agent => !agent.archived && (!channelSession || agent.allow_remote))
+        .map(({ name, description }) => ({ name, description })));
+    }).catch(() => { /* Session and app mentions remain available. */ });
+  }, [agentsEnabled, channelSession, client]);
   const cliApps = useInstalledCliApps(mentionCatalogRequestCount, getToken);
   const toolsCatalog = getToolsCatalog(client, token);
   const mcpPayload = useMcpPresetCatalog(toolsCatalog, mentionCatalogRequestCount, true);
   const mcpPresets = useMemo(() => mcpPayload ? installedMcpPresetsFromPayload(mcpPayload) : [], [mcpPayload]);
-  return { requestMentionCatalogs, toolsCatalog, cliApps, mcpPresets };
+  return { requestMentionCatalogs, toolsCatalog, cliApps, mcpPresets, agents: agentsEnabled ? agents : [] };
 }
 
 export function useThreadSlashCommands(temporary: boolean, channelSession: boolean) {

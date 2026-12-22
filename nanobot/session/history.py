@@ -151,6 +151,7 @@ def _matching_messages(
 
 _SearchCandidate = tuple[int, int, str | SessionMatch]
 _SearchMatch = tuple[int, int, SessionMatch]
+HistoryFilter = Callable[[Mapping[str, Any]], bool]
 
 
 class SessionHistoryReader:
@@ -159,22 +160,22 @@ class SessionHistoryReader:
 
     async def asearch(
         self, query: str, limit: int, *, handles: SessionHandleResolver,
-        exclude_session_key: str | None = None,
+        exclude_session_key: str | None = None, visible: HistoryFilter | None = None,
     ) -> list[tuple[SessionMatch, str | None]]:
         candidates, matches = await _run_cancellable(lambda cancelled: self._start_search(
-            query, limit, exclude_session_key, cancelled,
+            query, limit, exclude_session_key, cancelled, visible,
         ))
         if not matches:
             return []
         resolved = await handles.alist_all_by_key()
         names = {key: handle.name for key, handle in resolved.items()}
         return await _run_cancellable(lambda cancelled: self._sessions.read_batch(
-            lambda: self._complete_search(query, candidates, matches, names, limit, cancelled),
+            lambda: self._complete_search(query, candidates, matches, names, limit, cancelled, visible),
         ))
 
     def _start_search(
         self, query: str, limit: int, exclude_session_key: str | None,
-        cancelled: threading.Event | None,
+        cancelled: threading.Event | None, visible: HistoryFilter | None = None,
     ) -> tuple[list[_SearchCandidate], list[_SearchMatch]]:
         candidates: list[_SearchCandidate] = []
         needle = query.casefold()
@@ -186,7 +187,7 @@ class SessionHistoryReader:
                 if not isinstance(key, str) or key == exclude_session_key:
                     continue
                 payload = self._sessions.read_history_header(key)
-                if payload is None or not self._sessions.types.public_history(payload["metadata"]):
+                if payload is None or not self._can_read(payload["metadata"], visible=visible):
                     continue
                 title = _text(row.get("title"))
                 rank = _title_rank(title, needle)
@@ -205,14 +206,14 @@ class SessionHistoryReader:
         def start() -> list[_SearchMatch]:
             self._sessions.read_consistently(headers, cancelled=cancelled)
             candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
-            return self._take_matches(query, candidates, limit, cancelled)
+            return self._take_matches(query, candidates, limit, cancelled, visible)
 
         matches = self._sessions.read_batch(start)
         return candidates, matches
 
     def _take_matches(
         self, query: str, candidates: list[_SearchCandidate], limit: int,
-        cancelled: threading.Event | None,
+        cancelled: threading.Event | None, visible: HistoryFilter | None,
     ) -> list[_SearchMatch]:
         matches: list[_SearchMatch] = []
         needle = query.casefold()
@@ -220,7 +221,7 @@ class SessionHistoryReader:
             _check_cancelled(cancelled)
             rank, position, candidate = candidates.pop()
             if isinstance(candidate, str):
-                match = self.read(candidate, query=query, limit=2, cancelled=cancelled, _for_search=True)
+                match = self.read(candidate, query=query, limit=2, cancelled=cancelled, _for_search=True, visible=visible)
                 if match is None:
                     continue
                 title_rank = _title_rank(match["title"], needle)
@@ -238,35 +239,37 @@ class SessionHistoryReader:
 
     def _complete_search(
         self, query: str, candidates: list[_SearchCandidate], matches: list[_SearchMatch],
-        handles: Mapping[str, str], limit: int, cancelled: threading.Event,
+        handles: Mapping[str, str], limit: int, cancelled: threading.Event, visible: HistoryFilter | None,
     ) -> list[tuple[SessionMatch, str | None]]:
         while True:
             _check_cancelled(cancelled)
             valid = self._validate(
                 [match for _, _, match in matches], handles, cancelled,
-                conflict_minimum=limit if candidates else 0,
+                conflict_minimum=limit if candidates else 0, visible=visible,
             )
             if len(valid) >= limit or not candidates:
                 return valid
             keys = {match["session_key"] for match, _ in valid}
             matches = [item for item in matches if item[2]["session_key"] in keys]
-            matches.extend(self._take_matches(query, candidates, limit - len(matches), cancelled))
+            matches.extend(self._take_matches(query, candidates, limit - len(matches), cancelled, visible))
             matches.sort(key=lambda item: (item[0], item[1]))
 
-    def _can_read(self, metadata: Mapping[str, Any], *, allow_owned_by: str | None = None) -> bool:
+    def _can_read(
+        self, metadata: Mapping[str, Any], *, visible: HistoryFilter | None, allow_owned_by: str | None = None,
+    ) -> bool:
         if self._sessions.types.public_history(metadata):
-            return True
+            return visible is None or visible(metadata)
         return allow_owned_by is not None and metadata.get(PARENT_SESSION_KEY) == allow_owned_by
 
     async def aread(
         self, session_key: str, *, query: str, limit: int,
         exclude_session_key: str | None = None,
-        allow_owned_by: str | None = None,
+        allow_owned_by: str | None = None, visible: HistoryFilter | None = None,
     ) -> SessionMatch | None:
         return await _run_cancellable(lambda cancelled: self.read(
             session_key, query=query, limit=limit,
             exclude_session_key=exclude_session_key,
-            allow_owned_by=allow_owned_by,
+            allow_owned_by=allow_owned_by, visible=visible,
             cancelled=cancelled,
         ))
 
@@ -278,6 +281,7 @@ class SessionHistoryReader:
         limit: int,
         exclude_session_key: str | None = None,
         allow_owned_by: str | None = None,
+        visible: HistoryFilter | None = None,
         cancelled: threading.Event | None = None,
         _for_search: bool = False,
     ) -> SessionMatch | None:
@@ -289,7 +293,7 @@ class SessionHistoryReader:
         ) -> SessionMatch | None:
             _check_cancelled(cancelled)
             metadata = payload["metadata"]
-            if not self._can_read(metadata, allow_owned_by=allow_owned_by):
+            if not self._can_read(metadata, allow_owned_by=allow_owned_by, visible=visible):
                 return None
             updated = payload.get("updated_at")
             raw_title = metadata_title(metadata) if _for_search else metadata.get("title")
@@ -319,15 +323,15 @@ class SessionHistoryReader:
 
     async def avalidate(
         self, matches: list[SessionMatch], handles: Mapping[str, str],
-        *, allow_owned_by: str | None = None,
+        *, allow_owned_by: str | None = None, visible: HistoryFilter | None = None,
     ) -> list[tuple[SessionMatch, str | None]]:
         return await _run_cancellable(
-            lambda cancelled: self._validate(matches, handles, cancelled, allow_owned_by=allow_owned_by),
+            lambda cancelled: self._validate(matches, handles, cancelled, allow_owned_by=allow_owned_by, visible=visible),
         )
 
     def _validate(
         self, matches: list[SessionMatch], handles: Mapping[str, str], cancelled: threading.Event,
-        *, conflict_minimum: int = 0, allow_owned_by: str | None = None,
+        *, conflict_minimum: int = 0, allow_owned_by: str | None = None, visible: HistoryFilter | None = None,
     ) -> list[tuple[SessionMatch, str | None]]:
         def validate() -> list[tuple[SessionMatch, str | None]]:
             valid: list[tuple[SessionMatch, str | None]] = []
@@ -338,7 +342,7 @@ class SessionHistoryReader:
                 if payload is None or payload["generation"] != match["generation"]:
                     continue
                 metadata = payload["metadata"]
-                if not self._can_read(metadata, allow_owned_by=allow_owned_by):
+                if not self._can_read(metadata, allow_owned_by=allow_owned_by, visible=visible):
                     continue
                 handle = handles.get(key)
                 if (

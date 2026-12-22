@@ -101,12 +101,16 @@ def list_metadata(
     archived: bool | None,
     keys: Sequence[str] | None,
     key_patterns: Sequence[str] | None = None,
+    agents_only: bool = False,
 ) -> list[dict[str, Any]]:
     if (keys is not None and not keys) or (key_patterns is not None and not key_patterns):
         return []
     projected = key_patterns is not None
     archive_join = "JOIN" if archived is True else "LEFT JOIN"
     filters = ["session_archives.key IS NULL"] if archived is False else []
+    if agents_only:
+        filters.extend(("sessions.key GLOB 'websocket:*'", _NOT_SUBAGENT,
+                        "CASE WHEN json_valid(metadata) THEN json_type(metadata, '$.agent_id')='text' END"))
     parameters = [] if keys is None else [json.dumps(keys)]
     candidates = "SELECT key FROM sessions" if keys is None else "SELECT value FROM json_each(?)"
     source = "sessions"

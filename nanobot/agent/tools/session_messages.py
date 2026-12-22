@@ -69,6 +69,7 @@ class _CancelHandle(Protocol):
 class _PendingReply:
     timeout_seconds: int
     target_handle: str
+    source_generation: str | None
     timer: _CancelHandle | None = None
 
 
@@ -98,6 +99,7 @@ class SendSessionMessageTool(Tool):
     ) -> None:
         self._bus = bus
         self._subagents = subagents
+        self._sessions = sessions
         self._handles = SessionHandleResolver(sessions)
         self._max_messages_per_minute = max_messages_per_minute
         self._schedule_later = schedule_later
@@ -243,6 +245,20 @@ class SendSessionMessageTool(Tool):
                     raise SessionMessageError(str(exc)) from exc
             else:
                 target_key = envelope["target_session_key"]
+                source = await self._sessions.state.read_header(source_session_key)
+                if source is None or source_generation not in (None, source.generation):
+                    raise SessionMessageError("source session was not found")
+                target = await self._sessions.state.read_header(target_key)
+                if target is None:
+                    raise SessionMessageError(f"session @{name} was not found")
+                if target.metadata.get("agent_id"):
+                    raise SessionMessageError(
+                        "Use agents(action='continue', session=..., task=...) to contact a named agent."
+                    )
+                if source.metadata.get("agent_id"):
+                    raise SessionMessageError("Named agents cannot message other sessions by handle.")
+                # Neither a queued message nor a timeout should wake a replacement session.
+                source_generation = source.generation
                 await self._bus.publish_inbound(InboundMessage(
                     channel="system",
                     sender_id="session",
@@ -250,6 +266,7 @@ class SendSessionMessageTool(Tool):
                     content=content,
                     metadata={SESSION_MESSAGE_METADATA_KEY: envelope},
                     session_key_override=target_key,
+                    session_generation=target.generation,
                     require_existing_session=True,
                     input_role="user",
                 ))
@@ -260,7 +277,7 @@ class SendSessionMessageTool(Tool):
             if timeout_seconds is not None:
                 wait_key = (source_session_key, target_key)
                 self._cancel_pending_reply(wait_key)
-                self._schedule_pending_reply(wait_key, timeout_seconds, name)
+                self._schedule_pending_reply(wait_key, timeout_seconds, name, source_generation)
 
         return f"@{name}"
 
@@ -300,8 +317,9 @@ class SendSessionMessageTool(Tool):
         key: tuple[str, str],
         timeout_seconds: int,
         target_handle: str,
+        source_generation: str | None,
     ) -> None:
-        pending = _PendingReply(timeout_seconds, target_handle)
+        pending = _PendingReply(timeout_seconds, target_handle, source_generation)
         self._pending_replies[key] = pending
 
         def expire() -> None:
@@ -346,5 +364,6 @@ class SendSessionMessageTool(Tool):
                 chat_id=source_session_key,
                 content=f"No reply from @{expected.target_handle} after {expected.timeout_seconds} seconds.",
                 session_key_override=source_session_key,
+                session_generation=expected.source_generation,
                 input_role="user",
             ))

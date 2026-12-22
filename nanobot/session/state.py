@@ -1058,6 +1058,9 @@ class SessionState:
             write=False,
         )
 
+    async def list_agent_metadata(self) -> list[dict[str, Any]]:
+        return await self._run_operation(self._store.list_agent_metadata, write=False)
+
     async def list_metadata(self) -> list[dict[str, Any]]:
         return await self.query_metadata(lambda rows: rows)
 

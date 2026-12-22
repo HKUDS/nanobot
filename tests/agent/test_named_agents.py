@@ -1,0 +1,138 @@
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from agent.session_helpers import make_agent_loop, stop_loop
+from nanobot.agent.tools.context import RequestContext
+from nanobot.bus.events import InboundMessage
+from nanobot.bus.queue import MessageBus
+from nanobot.providers.base import LLMProvider, LLMResponse
+from nanobot.security.workspace_access import build_workspace_scope
+
+
+class _Provider(LLMProvider):
+    def __init__(self) -> None:
+        super().__init__(api_key=None, api_base=None, provider_name="test")
+        self.prompts: list[str] = []
+        self.working = asyncio.Event()
+
+    def get_default_model(self) -> str:
+        return "test-model"
+
+    async def chat(self, messages: list[dict[str, Any]], **kwargs: Any) -> LLMResponse:
+        self.prompts.append(str(messages))
+        if "WAIT_FOR_CANCEL" in str(messages):
+            self.working.set()
+            await asyncio.Event().wait()
+        return LLMResponse(content="Issue checked")
+
+
+@pytest.mark.asyncio
+async def test_agent_home_and_independent_work_survive_restart(tmp_path: Path) -> None:
+    loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=_Provider())
+    service = loop.named_agents
+    profile = (await service.request("agents.save", {"agent": {"name": "小明"}}))["agent"]
+    home = {"agent_id": profile["id"], "mode": "home"}
+    first = await service.request("agents.open", home)
+    second = await service.request("agents.open", {**home, "mode": "new", "title": "Release"})
+    assert first != second
+    await service.request("agents.save", {"agent": {"id": profile["id"], "name": "Ming"}})
+    await loop.aclose()
+    loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=_Provider())
+    try:
+        assert await loop.named_agents.request("agents.open", home) == first
+        rows = (await loop.named_agents.request("agents.list", {}))["sessions"]
+        assert sorted(r["agent_home"] for r in rows) == [False, True]
+        assert {r["session_key"] for r in rows} == {first["session_key"], second["session_key"]}
+        assert loop.agent_registry.resolve("Ming").id == home["agent_id"]
+    finally:
+        await loop.aclose()
+
+
+@pytest.mark.asyncio
+async def test_mention_creates_work_then_follows_up_without_poll_or_summary_turn(tmp_path: Path) -> None:
+    provider = _Provider()
+    loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=provider)
+    project = tmp_path / "project"
+    project.mkdir()
+    profile = loop.agent_registry.save({"name": "小明", "workspace": str(project), "instructions": "NAMED_ROLE"})
+    state = loop.sessions.state
+    worker = asyncio.create_task(loop.run())
+    try:
+        for count, text in enumerate(["@小明 investigate #123", "@[小明] test #123", "@小明 check #456"], 1):
+            await loop.bus.publish_inbound(InboundMessage("websocket", "user", "source", text))
+            async with asyncio.timeout(6):
+                while True:
+                    parent = await state.read("websocket:source")
+                    if parent and sum("Issue checked" in str(m["content"]) for m in parent.messages) == count:
+                        break
+                    await asyncio.sleep(0.02)
+        assert len(provider.prompts) == 3
+        assert all("NAMED_ROLE" in msg for msg in provider.prompts)
+        assert "investigate #123" in provider.prompts[1]
+        assert "investigate #123" not in provider.prompts[2]
+        assert "agent_id" not in parent.metadata
+        assert "#session/websocket%3Awork-" in str(parent.messages)
+        rows = await loop.named_agents.work.rows()
+        assert {r["agent_ref"] for r in rows} == {"#123", "#456"}
+        for row in rows:
+            child = await state.read_header(row["session_key"])
+            assert child.metadata["workspace_scope"]["project_path"] == str(project)
+            assert child.metadata["agent_id"] == profile.id
+            assert child.metadata["delegated_from"] == parent.key
+    finally:
+        await stop_loop(loop, worker, timeout=5)
+
+
+@pytest.mark.asyncio
+async def test_agent_access_and_stop(tmp_path: Path) -> None:
+    provider = _Provider()
+    loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=provider)
+    profile = loop.agent_registry.save({"name": "QA"})
+    service = loop.named_agents
+    state = loop.sessions.state
+    source = await state.get_header("websocket:source")
+    worker = asyncio.create_task(loop.run())
+    try:
+        await asyncio.sleep(0)
+        remote = await state.get_header("telegram:123")
+        with pytest.raises(ValueError, match="unavailable"):
+            await service.delegate(remote, None, agent="QA", task="read")
+        with pytest.raises(ValueError, match="expand"):
+            await service.delegate(source, build_workspace_scope(tmp_path / "other", "restricted"), agent="QA", task="test")
+        receipt = await service.delegate(source, None, agent=profile.name, task="WAIT_FOR_CANCEL")
+        key = receipt["session_key"]
+        await asyncio.wait_for(provider.working.wait(), timeout=5)
+        ctx = RequestContext("websocket", "source", session_key=source.key)
+        assert (await service.work.rows())[0]["status"] == "active"
+        assert await service.action(ctx, "stop", session=key) == {"stopped": True}
+        assert (await service.work.rows())[0]["status"] == "cancelled"
+        await state.reset(source.key)
+        with pytest.raises(ValueError, match="accessible"):
+            await service.action(ctx, "continue", session=key, task="go")
+    finally:
+        await stop_loop(loop, worker, timeout=5)
+
+
+@pytest.mark.asyncio
+async def test_other_chat_cannot_discover_redirect_or_stop_an_assignment(tmp_path: Path) -> None:
+    loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=_Provider())
+    try:
+        service = loop.named_agents
+        profile = loop.agent_registry.save({"name": "QA"})
+        origin = await loop.sessions.state.get_header("websocket:original")
+        key, _ = await service.work.open(profile, source=origin, title="Private issue")
+        other, _ = await service.work.open(profile, home=True)
+        for source in [await loop.sessions.state.get_header("websocket:another"),
+                       await loop.sessions.state.get_header(other)]:
+            ctx = RequestContext("websocket", source.key.partition(":")[2], session_key=source.key)
+            assert await service.action(ctx, "work") == []
+            for action in ("continue", "stop"):
+                with pytest.raises(ValueError, match="accessible"):
+                    await service.action(ctx, action, session=key, task="redirect")
+    finally:
+        await loop.aclose()

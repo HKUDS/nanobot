@@ -120,6 +120,17 @@ nanobot includes built-in tools for files, shell commands, web search/fetch, ima
 - For chat apps, use pairing or `allowFrom` allowlists so only people you approve can talk to your bot.
 - For tighter restrictions, sandboxing, and network rules, see [Configuration: Security](./configuration.md#security).
 
+## Named agents
+
+Open **More → Agents** in the WebUI or `/agents` in the TUI. Give an agent a unique name without spaces. You can set its instructions, model preset, project directory and allowed capabilities. A new default applies to new WebUI chats, not existing conversations.
+
+- Open the agent's home chat for an ongoing conversation. Start new work for a separate history. Chats with the same agent share its memory, not their transcripts.
+- From any persistent chat, even without a project, ask “Have Ming investigate issue #123” or start a message with `@Ming investigate #123`. Use `@[Ming]` if a session handle has the same name. Include the details the agent needs. A direct mention sends the request and attachments, not the whole chat.
+- Repeat the same issue reference or URL in the same chat to follow up. A different issue starts separate work. If several assignments match, open the one you want from **Agents**. You can also inspect the original replies and stop running work there.
+- Results return to the assigning chat. Renaming an agent keeps its chats. Archiving prevents new runs until you restore it.
+
+Messaging channels can delegate only to agents you explicitly enable for remote use. Delegation cannot expand a restricted workspace or restore disabled tools and skills. Separate agent memory and project folders are not a security sandbox.
+
 ## Subagents
 
 nanobot can delegate parts of a complex request to subagents while staying responsible for your final answer. Inside the same conversation, you can ask it to check progress, send follow-up instructions, wait for results, or cancel a specific subtask.

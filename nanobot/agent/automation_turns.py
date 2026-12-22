@@ -3,13 +3,23 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
+from typing import Any
 
 from nanobot.bus.events import InboundMessage, OutboundMessage
+from nanobot.session.manager import SessionManager
 from nanobot.triggers.local_session_turns import local_trigger
 
 
 class AutomationTurnError(RuntimeError):
     pass
+
+
+async def automation_source(sessions: SessionManager, key: str) -> tuple[str, dict[str, Any]] | None:
+    """Read identity and generation together, without creating a missing or archived chat."""
+    rows = await sessions.state.query_metadata(lambda rows: rows, keys=[key], archived=False)
+    if not rows or not sessions.types.public_history(rows[0]["metadata"]):
+        return None
+    return rows[0]["generation"], rows[0]["metadata"]
 
 
 @dataclass
@@ -36,7 +46,7 @@ class AutomationTurnCoordinator:
     def should_defer(self, msg: InboundMessage) -> bool:
         return local_trigger(msg.metadata) is not None
 
-    async def submit(self, msg: InboundMessage) -> OutboundMessage | None:
+    async def submit(self, msg: InboundMessage, sessions: SessionManager) -> OutboundMessage | None:
         trigger = local_trigger(msg.metadata)
         if trigger is None:
             raise ValueError("missing automation trigger metadata")
@@ -50,6 +60,11 @@ class AutomationTurnCoordinator:
         trigger_id = trigger.get("trigger_id")
         self._pending[key] = _PendingTurn(msg.session_key, trigger_id if isinstance(trigger_id, str) else "", future)
         try:
+            if msg.require_existing_session:
+                source = await automation_source(sessions, msg.session_key)
+                if source is None or msg.session_generation not in (None, source[0]):
+                    raise AutomationTurnError("local trigger requires an active source session")
+                msg.session_generation = source[0]
             await self._enqueue(msg)
             try:
                 return await future

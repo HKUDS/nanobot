@@ -9,6 +9,7 @@ import {
 
 import type { QueuePreview } from "../composer/queue-preview"
 import { ComposerTextarea } from "../composer/textarea"
+import type { AgentMenu } from "../menus/agent-menu"
 import type { BranchMenu } from "../menus/branch-menu"
 import type { CommandMenu } from "../menus/command-menu"
 import type { MentionMenu } from "../menus/mention-menu"
@@ -34,6 +35,7 @@ interface LayoutComponents {
   transcript: Transcript
   commandMenu: CommandMenu
   sessionMenu: SessionMenu
+  agentMenu: AgentMenu
   mentionMenu: MentionMenu
   skillMenu: SkillMenu
   branchMenu: BranchMenu
@@ -190,6 +192,7 @@ export function createAppLayout(
   shell.add(components.transcript.root)
   shell.add(components.commandMenu.root)
   shell.add(components.sessionMenu.root)
+  shell.add(components.agentMenu.root)
   shell.add(components.mentionMenu.root)
   shell.add(components.skillMenu.root)
   shell.add(components.branchMenu.root)

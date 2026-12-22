@@ -78,6 +78,7 @@ def _patch_fake_agent_loop(monkeypatch, target, fake):
 
 class _GatewayAgentContractStub:
     tools = ToolRegistry()
+    named_agents = MagicMock(request=AsyncMock())
 
     @cached_property
     def settings_store(self) -> SettingsStore:
@@ -2799,6 +2800,7 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
 
             def __init__(self, *_args, **_kwargs) -> None:
                 seen["webui_discard_session"] = _kwargs["webui_discard_session"]
+                seen["webui_named_agent_service"] = _kwargs["webui_named_agent_service"]
                 seen["enqueue_if_idle"] = _kwargs["enqueue_if_idle"]
 
             def get_channel(self, name: str) -> object | None:
@@ -2822,6 +2824,7 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
                 session_manager=lambda _workspace: _EmptyGatewaySessionManager(),
                 cron_service=lambda _store_path, **_kwargs: _FakeCronService(),
             )
+            mp.setattr("nanobot.config.loader._current_config_path", case_dir / "config.json")
             _patch_fake_agent_loop(mp, "nanobot.cli.gateway_runtime.AgentLoop", _FakeAgentLoop)
             mp.setattr("nanobot.channels.manager.ChannelManager", _FakeChannelManager)
             mp.setattr("nanobot.triggers.local_runner.run_local_trigger_queue", _fake_run_local_trigger_queue)
@@ -2838,6 +2841,7 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
             agent_kwargs = seen["agent_from_config_kwargs"]
             kwargs = seen["local_trigger_queue_kwargs"]
             assert seen["webui_discard_session"] == agent.discard_session
+            assert seen["webui_named_agent_service"] is agent.named_agents
             assert seen["enqueue_if_idle"] == agent.enqueue_if_idle
             assert isinstance(agent_kwargs["provider"].provider, UnconfiguredProvider) is bool(setup_error)
             refreshed_snapshot = agent_kwargs["provider_snapshot_loader"]()

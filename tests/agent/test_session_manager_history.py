@@ -529,6 +529,34 @@ async def test_fork_session_prefix_metadata_and_validation(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_named_agent_fork_and_reset_keep_restrictions_without_replaying_delegation(tmp_path):
+    manager = SessionManager(tmp_path)
+    restricted = {
+        "agent_id": "editor", "agent_remote": True,
+        "workspace_scope": {"project_path": str(tmp_path), "access_mode": "restricted"},
+        "disabled_tools": ["exec"], "disabled_skills": ["github"],
+    }
+    delegation = {
+        "agent_ref": "#123", "delegated_from": "telegram:parent", "delegated_generation": "original",
+        "agent_chain": ["default"], "agent_status": "completed", "agent_origin": {"turn_id": "old"},
+    }
+    try:
+        source = await manager.state.import_messages(
+            "websocket:agent-editor", [], metadata={**restricted, **delegation, "agent_home": True},
+        )
+        fork = await manager.state.fork(source.key, "websocket:fork", 0)
+        assert fork is not None and "agent_home" not in fork.metadata
+        await manager.state.reset(source.key)
+        reset = await manager.state.read_header(source.key)
+        assert reset is not None and reset.metadata["agent_home"] is True
+        for session in (fork, reset):
+            assert restricted.items() <= session.metadata.items()
+            assert delegation.keys().isdisjoint(session.metadata)
+    finally:
+        await manager.state.aclose()
+
+
+@pytest.mark.asyncio
 async def test_fork_session_runtime_context_and_archive_checkpoints(tmp_path):
     ctx_dir = tmp_path / "runtime_context"
     ctx_dir.mkdir()

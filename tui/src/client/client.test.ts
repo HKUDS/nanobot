@@ -106,6 +106,27 @@ describe("Desktop attach-only protocol", () => {
       })
     }
   })
+  test("uses Desktop's named agent capability without blocking ordinary chats", async () => {
+    for (const enabled of [false, true]) {
+      await fixture(async (client, socket) => {
+        const webui = { capabilities: enabled ? ["webui.agents.v1"] : [] }
+        socket.emit("message", { data: JSON.stringify({ event: "ready", chat_id: "", client_id: "test",
+          terminal: { protocolVersion: 1, gatewayId, webui } }) })
+        expect(socket.sent.map((frame) => JSON.parse(frame).type)).toEqual(["new_chat"])
+        const result = client.requestMutation("agents.list")
+        if (!enabled) {
+          await expect(result).rejects.toThrow("does not support named agents")
+          expect(socket.sent).toHaveLength(1)
+          return
+        }
+        const frame = JSON.parse(socket.sent.at(-1)!)
+        expect(frame).toMatchObject({ type: "webui_request", action: "agents.list", payload: {} })
+        socket.emit("message", { data: JSON.stringify({ event: "webui_response", request_id: frame.request_id,
+          ok: true, result: { agents: [], default_id: "default", sessions: [] } }) })
+        expect(await result).toMatchObject({ default_id: "default" })
+      })
+    }
+  })
   test("connects once without replay/reconnect, validates edit receipts, and exits without lifecycle commands", async () => {
     await fixture(async (client, socket, statuses, attempts) => {
       socket.emit("message", { data: JSON.stringify({ event: "ready", chat_id: "", client_id: "test", terminal: { protocolVersion: 1, gatewayId } }) })

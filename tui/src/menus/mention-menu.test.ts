@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { insertMention, mentionOptions, mentionQuery } from "./mention-menu"
+import { agentMentions, insertMention, mentionOptions, mentionQuery } from "./mention-menu"
 import type { MentionCandidate } from "../client"
 
 const candidates: MentionCandidate[] = [
@@ -16,6 +16,22 @@ const candidates: MentionCandidate[] = [
 ]
 
 describe("mention projection", () => {
+  test("reserves handles and tools and inserts agent text without projecting agent metadata", () => {
+    const profiles = ["小明", "LuMa", "github", "linear", "luma.bot", "old"].map((name) => ({
+      name, description: "", archived: name === "old",
+    }))
+    const agents = agentMentions(profiles, candidates, false)
+    expect(agents.map((item) => item.name)).toEqual(["小明", "[LuMa]", "[github]", "[linear]", "[luma.bot]"])
+    expect(insertMention("@小", agents[0]!, mentionQuery("@小", 2)!)).toEqual({ value: "@小明 ", cursor: 4 })
+    const text = insertMention("@lu review", agents[1]!, mentionQuery("@lu review", 3)!).value
+    expect(text).toBe("@[LuMa] review")
+    expect(mentionOptions(text, [...candidates, ...agents])).toEqual({ cliApps: [], mcpPresets: [], sessionMentions: [] })
+    expect(mentionOptions("@luma review", [...candidates, ...agents]).sessionMentions).toEqual([candidates[2]!.session!])
+    const bracketed = agentMentions(profiles, candidates, true)
+    expect(insertMention("@[小", bracketed[0]!, mentionQuery("@[小", 3)!).value).toBe("@[小明] ")
+    expect(mentionQuery("ask @[小", 7)).toBeNull()
+  })
+
   test("queries, inserts, disambiguates aliases, and projects mentions onto gateway metadata lanes", () => {
     const value = "ask @lu about this"
     const query = mentionQuery(value, 7)

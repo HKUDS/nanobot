@@ -11,6 +11,22 @@ import type { ChatSummary } from "@/lib/types";
 afterEach(resetComposerTest);
 
 describe("ThreadComposer", () => {
+  it("completes agents only at the start and keeps a conflicting chat handle separate", () => {
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} sessions={[session("review", "Review", "", "bime")]}
+      agents={[{ name: "bime", description: "Reviewer" }]} />);
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "ask @bi", selectionStart: 7 } });
+    expect(screen.queryByRole("group", { name: "Agents" })).toBeNull();
+    fireEvent.change(input, { target: { value: "@bi", selectionStart: 3 } });
+    expect(screen.getByRole("option", { name: /@bime / })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("option", { name: /@\[bime\]/ }));
+    expect(input).toHaveValue("@[bime] ");
+    fireEvent.change(input, { target: { value: "@[bime] review" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith("@[bime] review", undefined, undefined);
+  });
+
   it("recognizes typed, pasted, punctuated, and palette-completed session handles while ignoring invalid handles", async () => {
     const user = userEvent.setup();
     for (const entry of ["typed", "pasted"] as const) {

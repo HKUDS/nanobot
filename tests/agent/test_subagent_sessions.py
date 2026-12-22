@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from agent.session_helpers import make_agent_loop, stop_loop
+from agent.session_helpers import make_agent_loop, set_session_policy, stop_loop
 from nanobot.agent.subagent import (
     SUBAGENT,
     SUBAGENT_METADATA_KEY,
@@ -18,12 +18,17 @@ from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import SessionUpdatedEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.config.schema import ModelPresetConfig
+from nanobot.cron.bound_runner import run_bound_cron_job
+from nanobot.cron.service import CronService
+from nanobot.cron.types import CronSchedule
 from nanobot.providers.base import LLMProvider, LLMResponse, ToolCallRequest
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META
 from nanobot.session.manager import SessionPolicy
 from nanobot.session.model_selection import SessionModelPreset
 from nanobot.session.session_handles import SessionHandleResolver
 from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY
+from nanobot.triggers.local_runner import _run_delivery
+from nanobot.triggers.local_store import LocalTriggerStore
 
 
 class _ScriptedProvider(LLMProvider):
@@ -56,6 +61,111 @@ class _ScriptedProvider(LLMProvider):
         if asyncio.iscoroutine(result):
             return await result
         return result
+
+
+@pytest.mark.asyncio
+async def test_named_session_children_and_triggers_use_the_source_identity(tmp_path: Path) -> None:
+    provider = _ScriptedProvider(lambda _: LLMResponse(content="Checked"))
+    cron = CronService(tmp_path / "cron/jobs.json")
+    triggers = LocalTriggerStore(tmp_path)
+    loop = make_agent_loop(
+        workspace=tmp_path, bus=MessageBus(), provider=provider, cron_service=cron,
+        local_trigger_store=triggers, model_presets={"fast": ModelPresetConfig(model="fast-model")},
+    )
+    key = "websocket:source"
+    state = loop.sessions.state
+    project = tmp_path / "project"
+    project.mkdir()
+    scope = {"project_path": str(project), "access_mode": "restricted"}
+    try:
+        worker = loop.agent_registry.save({
+            "name": "worker", "model_preset": "fast", "disabled_tools": ["exec"], "allow_remote": True,
+        })
+        memory = loop.agent_registry.home(worker.id) / "memory"
+        memory.mkdir(parents=True, exist_ok=True)
+        (memory / "MEMORY.md").write_text("Worker-only note", encoding="utf-8")
+        source = await state.get_header(key)
+        await state.update_metadata(key, {
+            "agent_id": worker.id, "agent_remote": True, "agent_chain": ["default"],
+            "delegated_from": "telegram:owner", "workspace_scope": scope,
+        })
+        await set_session_policy(state, key, SessionPolicy(disabled_tools=frozenset({"write_file"})))
+        with request_context(RequestContext(
+            "websocket", "source", session_key=key, session_generation=source.generation,
+            metadata={"agent_id": "forged"},
+        )):
+            await loop.tools.get("cron").execute(action="add", message="Check reports", every_seconds=60)
+            await loop.tools.get("local_trigger").execute(action="create", name="Reports")
+            result = await loop.tools.get("subagent").execute(action="create", task="Check files", wait=True)
+        assert result == "Checked"
+        loop.agent_registry.save({"id": worker.id, "name": "renamed"})
+        job, = CronService(cron.store_path).list_jobs()
+        check = await run_bound_cron_job(job, agent=loop, cron=cron)
+        assert check.response == "Checked"
+        children = await loop.subagents.alist_for_parent(key)
+        assert len(children) == 2
+        for child in children:
+            header = await state.read_header(child["session_key"])
+            assert header.metadata["agent_id"] == worker.id
+            assert header.metadata["agent_remote"] is True
+            assert header.metadata["agent_chain"] == ["default"]
+            assert "delegated_from" not in header.metadata
+            assert header.metadata["workspace_scope"] == scope
+            assert "write_file" in header.policy.disabled_tools
+        notice = await asyncio.wait_for(loop.bus.consume_inbound(), 3)
+        assert notice.session_key == key and notice.session_generation == source.generation
+        await loop._dispatch_inbound(notice)
+        await asyncio.gather(*loop._active_tasks[key])
+
+        trigger, = triggers.list_triggers()
+        triggers.enqueue(trigger.id, "Review report")
+        delivery, = triggers.claim_deliveries()
+        await _run_delivery(triggers, delivery, submit_turn=loop.submit_automation_turn, is_channel_enabled=lambda _: True)
+        assert triggers.get(trigger.id).last_status == "ok"
+        assert len(provider.calls) == 4
+        for call in provider.calls:
+            assert call["model"] == "fast-model"
+            prompt = call["messages"][0]["content"]
+            assert "Worker-only note" in prompt and str(project.resolve()) in prompt
+            tools = {tool["function"]["name"] for tool in call["tools"]}
+            assert "read_file" in tools and not {"exec", "write_file"} & tools
+        assert (await state.read_replay(key)).messages[-1]["content"] == "Checked"
+    finally:
+        await loop.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["deleted", "archived", "agent_archived", "remote_revoked"])
+async def test_automations_do_not_recreate_or_wake_unavailable_sources(tmp_path: Path, reason: str) -> None:
+    provider = _ScriptedProvider(lambda _: LLMResponse(content="Unexpected fallback"))
+    loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=provider)
+    cron = CronService(tmp_path / "cron/jobs.json")
+    triggers = LocalTriggerStore(tmp_path)
+    key = "websocket:source"
+    try:
+        worker = loop.agent_registry.save({"name": "worker", "allow_remote": True})
+        await loop.sessions.state.get_header(key)
+        await loop.sessions.state.update_metadata(key, {"agent_id": worker.id, "agent_remote": True})
+        job = cron.add_job("Report", CronSchedule(kind="every", every_ms=60000), "Check",
+                           session_key=key, origin_channel="websocket", origin_chat_id="source")
+        trigger = triggers.create(name="Review", channel="websocket", chat_id="source", session_key=key)
+        triggers.enqueue(trigger.id, "Review report")
+        if reason == "deleted":
+            await loop.sessions.state.delete(key)
+        elif reason == "archived":
+            await loop.sessions.state.set_archived([key], True)
+        elif reason == "agent_archived":
+            loop.agent_registry.save({"id": worker.id, "archived": True})
+        else:
+            loop.agent_registry.save({"id": worker.id, "allow_remote": False})
+        check = await run_bound_cron_job(job, agent=loop, cron=cron)
+        delivery, = triggers.claim_deliveries()
+        await _run_delivery(triggers, delivery, submit_turn=loop.submit_automation_turn, is_channel_enabled=lambda _: True)
+        assert check.error and triggers.get(trigger.id).last_status == "error"
+        assert not provider.calls and not loop.bus.inbound_size
+        assert (await loop.sessions.state.read_header(key) is not None) == (reason != "deleted")
+    finally:
+        await loop.aclose()
 
 
 @pytest.mark.asyncio

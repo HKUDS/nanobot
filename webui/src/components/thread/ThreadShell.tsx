@@ -266,7 +266,7 @@ function ThreadShellContent({
     favoriteWorkspaceProject, resolveWorkspaceProject, loadWorkspaceProjects,
     browseWorkspaceDirectories, inspectAttachment,
   } = useThreadWorkspace(chatId, channelSession, workspaceScope);
-  const { requestMentionCatalogs, cliApps, toolsCatalog, mcpPresets } = useThreadMentionCatalogs();
+  const { requestMentionCatalogs, cliApps, toolsCatalog, mcpPresets, agents } = useThreadMentionCatalogs(temporary, channelSession);
   const sandboxNotice = useSandboxNotice(client, chatId, webuiCapabilities.includes("webui.sandbox-settings.v1"));
   const pane = useThreadPane({ previewSessionKey, chatId, temporary, filePreviewStore, multiplePanes, headerActive });
   const {
@@ -519,6 +519,7 @@ function ThreadShellContent({
         withOverview={Boolean(heroBelowComposer && showHeroComposer)}
         surfaceRef={setComposerSurface}
         slashCommands={availableSlashCommands}
+        agents={agents}
         onMentionSearch={requestMentionCatalogs}
         cliApps={cliApps}
         mcpPresets={mcpPresets}

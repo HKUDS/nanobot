@@ -20,6 +20,7 @@ from nanobot.runtime_context import RuntimeContextBlock, append_runtime_context
 from nanobot.sdk.clients import SessionClient
 from nanobot.session.manager import SessionManager
 from nanobot.session.session_handles import SessionHandleResolver
+from nanobot.webui.metadata import WEBUI_SESSION_TOOLS_METADATA_KEY
 
 
 @asynccontextmanager
@@ -345,6 +346,80 @@ async def test_session_tools_cross_channel_handles_and_ambient_context(tmp_path)
 
         assert [row["session_key"] for row in result["results"]] == ["custom:history"]
         assert read["session_key"] == "custom:history"
+
+
+@pytest.mark.asyncio
+async def test_named_agent_history_is_scoped_before_ranking_and_by_caller_generation(tmp_path, monkeypatch):
+    async with _open_manager(tmp_path, "agent_history") as manager:
+        im = await manager.state.get_header("telegram:parent")
+        agent = await manager.state.import_messages("websocket:editor", [], metadata={"agent_id": "editor"})
+        legacy = "websocket:work-legacy"
+        body = [{"role": "user", "content": "needle in body"}]
+        await manager.state.import_messages(legacy, body)
+        for source in (im, agent):
+            await manager.state.import_messages(f"websocket:work-{source.generation}", body, metadata={
+                "agent_id": "writer", "delegated_from": source.key, "delegated_generation": source.generation,
+            })
+        for i in range(6):
+            await manager.state.import_messages(f"websocket:other-{i}", body, metadata={
+                "agent_id": "editor", "title": "needle", "delegated_from": im.key, "delegated_generation": "old",
+            })
+        home = "websocket:agent-editor"
+        await manager.state.import_messages(home, body, metadata={"agent_id": "editor", "agent_home": True})
+        handles = await SessionHandleResolver(manager).alist_all_by_key()
+        search, read = SearchSessionsTool(manager), ReadSessionTool(manager)
+        original = search._access.read
+        scanned = []
+
+        def track_read(key, **kwargs):
+            scanned.append(key)
+            return original(key, **kwargs)
+
+        monkeypatch.setattr(search._access, "read", track_read)
+        for source in (im, agent):
+            channel, chat_id = source.key.split(":", 1)
+            owned = f"websocket:work-{source.generation}"
+            expected = {owned, legacy} if source is im else {owned}
+            scanned.clear()
+            with request_context(RequestContext(
+                channel, chat_id, session_key=source.key, session_generation=source.generation,
+                metadata={WEBUI_SESSION_TOOLS_METADATA_KEY: [chat_id, source.key], "remote": ("127.0.0.1", 1234)},
+            )):
+                rows = json.loads(await search.execute(query="needle"))["results"]
+                assert {row["session_key"] for row in rows} == expected
+                assert set(scanned) == expected
+                assert json.loads(await read.execute(session_key=f"@{handles[owned].name}"))["messages"]
+                for key in (home, f"@{handles[home].name}", "websocket:other-0"):
+                    assert "session not found" in await read.execute(session_key=key)
+                if source is agent:
+                    assert "session not found" in await read.execute(session_key=legacy)
+
+        await manager.state.reset(im.key)
+        fresh = await manager.state.read_header(im.key)
+        with request_context(RequestContext("telegram", "parent", session_key=im.key, session_generation=fresh.generation)):
+            assert "session not found" in await read.execute(session_key=f"websocket:work-{im.generation}")
+
+
+@pytest.mark.asyncio
+async def test_named_agent_history_requires_authenticated_local_webui_for_unrelated_work(tmp_path):
+    async with _open_manager(tmp_path, "agent_webui") as manager:
+        source = await manager.state.get_header("websocket:current")
+        key = "websocket:unrelated"
+        await manager.state.import_messages(key, [], metadata={"title": "private title", "agent_id": "writer"})
+        search, read = SearchSessionsTool(manager), ReadSessionTool(manager)
+        assert json.loads(await search.execute(query="private"))["results"] == []
+        assert "session not found" in await read.execute(session_key=key)
+        for scope, peer, allowed in (
+            (None, "127.0.0.1", False), (["other", source.key], "::1", False),
+            (["current", source.key], "192.0.2.1", False), (["current", source.key], "::1", True),
+        ):
+            with request_context(RequestContext(
+                "websocket", "current", session_key=source.key, session_generation=source.generation,
+                metadata={"webui": True, "remote": (peer, 1000), WEBUI_SESSION_TOOLS_METADATA_KEY: scope},
+            )):
+                rows = json.loads(await search.execute(query="private"))["results"]
+                assert [row["session_key"] for row in rows] == ([key] if allowed else [])
+                assert ("private title" in await read.execute(session_key=key)) is allowed
 
 
 @pytest.mark.asyncio

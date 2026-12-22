@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from nanobot.agent.memory import MemoryStore
+from nanobot.agent.profiles import AgentProfile
 from nanobot.agent.skills import SkillsLoader
 from nanobot.agent.tools import mcp as mcp_tools
 from nanobot.agent.tools import sessions as session_tools
@@ -74,12 +75,24 @@ class ContextBuilder:
     def __init__(
         self, workspace: Path, timezone: str | None = None, disabled_skills: list[str] | None = None,
         *, reply_format_for: Callable[[str], str] | None = None,
+        profile: AgentProfile | None = None, memory: MemoryStore | None = None,
     ):
-        self.workspace = workspace
+        self.profile = profile
         self.timezone = timezone
         self._reply_format_for = reply_format_for
-        self.memory = MemoryStore(workspace)
+        self.memory = memory or MemoryStore(workspace)
+        self.workspace = self.memory.workspace
         self.skills = SkillsLoader(workspace, disabled_skills=set(disabled_skills) if disabled_skills else None)
+        self.other_agent_paths = (
+            tuple(path for path in self.workspace.parent.iterdir() if path != self.workspace) if profile else ()
+        )
+
+    def for_profile(self, profile: AgentProfile, memory: MemoryStore) -> "ContextBuilder":
+        # Installed skills belong to the instance, not the agent's private memory directory.
+        return ContextBuilder(
+            self.skills.workspace, self.timezone, [*self.skills.disabled_skills, *profile.disabled_skills],
+            reply_format_for=self._reply_format_for, profile=profile, memory=memory,
+        )
 
     def prompt_scope(self, workspace: Path) -> AbstractContextManager[None]:
         return self.skills.snapshot(workspace)
@@ -102,6 +115,8 @@ class ContextBuilder:
     ) -> str:
         root = workspace or self.skills.project_workspace
         parts = [self._get_identity(channel=channel, workspace=root, include_memory=include_memory)]
+        if self.profile is not None:
+            parts.append(f"# Agent: {self.profile.name}\n\n{self.profile.instructions}".rstrip())
 
         bootstrap = self._load_bootstrap_files(root, include_memory=include_memory)
         if bootstrap:
@@ -170,8 +185,10 @@ class ContextBuilder:
     def _load_bootstrap_files(self, workspace: Path | None = None, *, include_memory: bool = True) -> str:
         parts: list[str] = []
         sources = [("AGENTS.md", workspace or self.workspace)]
-        if include_memory:
+        if include_memory and self.profile is None:
             sources.extend([("SOUL.md", self.workspace), ("USER.md", self.workspace)])
+        elif include_memory and self.profile and self.profile.share_user:
+            sources.append(("USER.md", self.skills.workspace))
 
         for filename, root in sources:
             file_path = root / filename
