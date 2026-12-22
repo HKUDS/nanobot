@@ -5,6 +5,7 @@ import json
 import os
 import random
 import re
+import sys
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
@@ -483,6 +484,55 @@ class LLMProvider(ABC):
             finished_at_ns=finished_at_ns, stream=stream,
         )
 
+    @staticmethod
+    def _should_offload_observer(observer: LLMCallObserver, finish_reason: str) -> bool:
+        if finish_reason == "cancelled":
+            return False
+        if "nanobot.llm_usage.service" not in sys.modules:
+            return False
+        from nanobot.llm_usage.service import record_llm_call
+
+        return observer is record_llm_call
+
+    def _build_llm_call_record(
+        self,
+        response: LLMResponse,
+        kwargs: dict[str, Any],
+        *,
+        usage: LLMUsage | None,
+        started_at_ms: int,
+        started_at_ns: int,
+        finished_at_ns: int,
+        stream: bool,
+    ) -> LLMCallRecord:
+        from nanobot.llm_usage.context import current_llm_usage_source
+        from nanobot.llm_usage.models import LLMCallRecord
+
+        model_value = kwargs.get("model")
+        model = model_value if isinstance(model_value, str) and model_value else self.get_default_model()
+        return LLMCallRecord(
+            started_at_ms=started_at_ms,
+            duration_ms=max(0, (finished_at_ns - started_at_ns) // 1_000_000),
+            provider=self.provider_name,
+            model=model,
+            source=current_llm_usage_source(),
+            stream=stream,
+            finish_reason=response.finish_reason,
+            usage=usage,
+            error_status_code=response.error_status_code,
+            error_kind=response.error_kind,
+        )
+
+    def _invoke_llm_call_observer(
+        self,
+        observer: LLMCallObserver,
+        record: LLMCallRecord,
+    ) -> None:
+        try:
+            observer(record)
+        except Exception:
+            logger.exception("LLM call observer failed for {}", self.provider_name)
+
     async def _observe_llm_call_async(
         self,
         response: LLMResponse,
@@ -493,25 +543,54 @@ class LLMProvider(ABC):
         stream: bool,
     ) -> LLMResponse:
         observer = self._llm_call_observer
+        if observer is None:
+            return response
         if (
-            observer is None
-            or response.finish_reason in {"error", "cancelled"}
+            response.finish_reason in {"error", "cancelled"}
             or (response.usage is not None and response.usage.total_tokens > 0)
         ):
-            return self._observe_llm_call(
-                response, kwargs, started_at_ms=started_at_ms,
-                started_at_ns=started_at_ns, stream=stream,
-            )
+            finished_at_ns = time.monotonic_ns()
+            usage = self._usage_for_call(response, kwargs)
+            if not self._should_offload_observer(observer, response.finish_reason):
+                return self._record_llm_call(
+                    response, kwargs, observer=observer, usage=usage,
+                    started_at_ms=started_at_ms, started_at_ns=started_at_ns,
+                    finished_at_ns=finished_at_ns, stream=stream,
+                )
+            if usage is not None:
+                response.usage = usage
+            try:
+                record = self._build_llm_call_record(
+                    response, kwargs, usage=usage,
+                    started_at_ms=started_at_ms, started_at_ns=started_at_ns,
+                    finished_at_ns=finished_at_ns, stream=stream,
+                )
+            except Exception:
+                logger.exception("LLM call observer failed for {}", self.provider_name)
+                return response
+            await shield_and_drain(asyncio.to_thread(self._invoke_llm_call_observer, observer, record))
+            return response
         finished_at_ns = time.monotonic_ns()
 
         async def observe() -> LLMResponse:
             async with self._usage_estimation_slots:
                 usage = await asyncio.to_thread(self._usage_for_call, response, kwargs)
-            return self._record_llm_call(
-                response, kwargs, observer=observer, usage=usage,
-                started_at_ms=started_at_ms, started_at_ns=started_at_ns,
-                finished_at_ns=finished_at_ns, stream=stream,
-            )
+            if usage is not None:
+                response.usage = usage
+            try:
+                record = self._build_llm_call_record(
+                    response, kwargs, usage=usage,
+                    started_at_ms=started_at_ms, started_at_ns=started_at_ns,
+                    finished_at_ns=finished_at_ns, stream=stream,
+                )
+            except Exception:
+                logger.exception("LLM call observer failed for {}", self.provider_name)
+                return response
+            if self._should_offload_observer(observer, response.finish_reason):
+                await asyncio.to_thread(self._invoke_llm_call_observer, observer, record)
+            else:
+                self._invoke_llm_call_observer(observer, record)
+            return response
 
         return await shield_and_drain(observe())
 
@@ -529,24 +608,13 @@ class LLMProvider(ABC):
     ) -> LLMResponse:
         if usage is not None:
             response.usage = usage
-        model_value = kwargs.get("model")
-        model = model_value if isinstance(model_value, str) and model_value else self.get_default_model()
         try:
-            from nanobot.llm_usage.context import current_llm_usage_source
-            from nanobot.llm_usage.models import LLMCallRecord
-
-            observer(LLMCallRecord(
-                started_at_ms=started_at_ms,
-                duration_ms=max(0, (finished_at_ns - started_at_ns) // 1_000_000),
-                provider=self.provider_name,
-                model=model,
-                source=current_llm_usage_source(),
-                stream=stream,
-                finish_reason=response.finish_reason,
-                usage=usage,
-                error_status_code=response.error_status_code,
-                error_kind=response.error_kind,
-            ))
+            record = self._build_llm_call_record(
+                response, kwargs, usage=usage,
+                started_at_ms=started_at_ms, started_at_ns=started_at_ns,
+                finished_at_ns=finished_at_ns, stream=stream,
+            )
+            observer(record)
         except Exception:
             logger.exception("LLM call observer failed for {}", self.provider_name)
         return response

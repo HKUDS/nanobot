@@ -91,6 +91,10 @@ class LinearStateStore:
                     allowed INTEGER NOT NULL CHECK (allowed IN (0, 1)),
                     PRIMARY KEY (oauth_client_id, organization_id, user_id)
                 );
+                CREATE INDEX IF NOT EXISTS webhook_events_pending_idx
+                    ON webhook_events(status, next_attempt_at, created_at);
+                CREATE INDEX IF NOT EXISTS webhook_receipts_received_idx
+                    ON webhook_receipts(received_at);
                 """
             )
             columns = {
@@ -312,11 +316,12 @@ class LinearStateStore:
                 """,
                 (now, limit),
             ).fetchall()
-            for row in rows:
-                connection.execute(
+            if rows:
+                connection.executemany(
                     "UPDATE webhook_events SET status = 'processing' WHERE delivery_id = ?",
-                    (row["delivery_id"],),
+                    [(str(row["delivery_id"]),) for row in rows],
                 )
+            for row in rows:
                 value: object = json.loads(str(row["payload_json"]))
                 if isinstance(value, dict):
                     claimed.append(

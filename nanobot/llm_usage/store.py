@@ -9,6 +9,7 @@ import time
 from collections.abc import Iterable
 from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -79,6 +80,10 @@ _AGGREGATES = {
 _AGGREGATE_SQL = ", ".join(f"{expr} AS {name}" for name, expr in _AGGREGATES.items())
 
 
+_EPOCH_UTC = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+@lru_cache(maxsize=64)
 def _zone(timezone_name: str | None) -> timezone | ZoneInfo:
     if not timezone_name:
         return timezone.utc
@@ -86,6 +91,76 @@ def _zone(timezone_name: str | None) -> timezone | ZoneInfo:
         return ZoneInfo(timezone_name)
     except ZoneInfoNotFoundError:
         return timezone.utc
+
+
+@lru_cache(maxsize=8192)
+def _local_day_for_minute(minute_epoch: int, timezone_name: str) -> str:
+    return datetime.fromtimestamp(minute_epoch * 60, _zone(timezone_name)).date().isoformat()
+
+
+@lru_cache(maxsize=2048)
+def _local_day_window(utc_day: int, timezone_name: str) -> tuple[int, str, str] | None:
+    zone = _zone(timezone_name)
+    start_s = utc_day * 86_400
+    end_s = start_s + 86_399
+    start_dt = datetime.fromtimestamp(start_s, zone)
+    end_dt = datetime.fromtimestamp(end_s, zone)
+    if start_dt.utcoffset() != end_dt.utcoffset():
+        return None
+    start_date = start_dt.date()
+    end_date = end_dt.date()
+    if start_date == end_date:
+        day = start_date.isoformat()
+        return (0, day, day)
+    if end_date != start_date + timedelta(days=1):
+        return None
+    split_s = int(datetime.combine(end_date, datetime.min.time(), tzinfo=zone).timestamp())
+    if (
+        start_s < split_s <= end_s
+        and datetime.fromtimestamp(split_s - 1, zone).date() == start_date
+        and datetime.fromtimestamp(split_s, zone).date() == end_date
+    ):
+        return (split_s * 1000, start_date.isoformat(), end_date.isoformat())
+    return None
+
+
+@lru_cache(maxsize=64)
+def _constant_utc_offset_ms(
+    timezone_name: str,
+    start_utc_day: int,
+    end_utc_day: int,
+) -> int | None:
+    if start_utc_day < 0 or end_utc_day < start_utc_day or (end_utc_day - start_utc_day) > 405:
+        return None
+    zone = _zone(timezone_name)
+    if isinstance(zone, timezone):
+        offset = zone.utcoffset(None)
+        return int(offset.total_seconds() * 1000) if offset is not None else None
+    first_offset = datetime.fromtimestamp(start_utc_day * 86_400, zone).utcoffset()
+    if first_offset is None:
+        return None
+    for utc_day in range(start_utc_day + 1, end_utc_day + 1):
+        if datetime.fromtimestamp(utc_day * 86_400, zone).utcoffset() != first_offset:
+            return None
+    if datetime.fromtimestamp((end_utc_day + 1) * 86_400 - 1, zone).utcoffset() != first_offset:
+        return None
+    return int(first_offset.total_seconds() * 1000)
+
+
+def _local_day_sql_expr(
+    timezone_name: str,
+    start_ms: int,
+    end_ms: int,
+) -> tuple[str, int | str]:
+    if start_ms >= 0 and end_ms > start_ms:
+        offset_ms = _constant_utc_offset_ms(
+            timezone_name,
+            start_ms // 86_400_000,
+            (end_ms - 1) // 86_400_000,
+        )
+        if offset_ms is not None and start_ms + offset_ms >= 0:
+            return "date((started_at_ms + ?) / 1000, 'unixepoch')", offset_ms
+    return "llm_usage_local_day(started_at_ms, ?)", timezone_name
 
 
 def _clean_error_kind(value: str | None) -> str | None:
@@ -214,7 +289,12 @@ class LLMUsageStore:
     def _local_day(started_at_ms: object, timezone_name: object) -> str | None:
         if not isinstance(started_at_ms, int) or not isinstance(timezone_name, str):
             return None
-        dt = datetime.fromtimestamp(started_at_ms / 1000, timezone.utc)
+        if started_at_ms >= 0:
+            window = _local_day_window(started_at_ms // 86_400_000, timezone_name)
+            if window is not None:
+                return window[1] if started_at_ms < window[0] else window[2]
+            return _local_day_for_minute(started_at_ms // 60_000, timezone_name)
+        dt = _EPOCH_UTC + timedelta(milliseconds=started_at_ms)
         return dt.astimezone(_zone(timezone_name)).date().isoformat()
 
     def close(self) -> None:
@@ -327,8 +407,9 @@ class LLMUsageStore:
         end_ms: int,
         timezone_name: str,
     ) -> list[dict[str, Any]]:
+        day_expr, day_param = _local_day_sql_expr(timezone_name, start_ms, end_ms)
         query = f"""
-            SELECT llm_usage_local_day(started_at_ms, ?) AS date, source,
+            SELECT {day_expr} AS date, source,
                    {_AGGREGATE_SQL}
             FROM llm_calls
             WHERE started_at_ms >= ? AND started_at_ms < ?
@@ -337,7 +418,7 @@ class LLMUsageStore:
         """
         rows = connection.execute(
             query,
-            (timezone_name, start_ms, end_ms),
+            (day_param, start_ms, end_ms),
         ).fetchall()
         by_date: dict[str, dict[str, Any]] = {}
         for row in rows:
@@ -421,6 +502,11 @@ class LLMUsageStore:
                 }
                 for row in provider_rows
             ]
+            model_day_expr, model_day_param = _local_day_sql_expr(
+                zone_name,
+                last_30_start_ms,
+                end_ms,
+            )
             model_days_30d = [
                 {
                     "date": str(row["date"]),
@@ -438,7 +524,7 @@ class LLMUsageStore:
                 }
                 for row in connection.execute(
                     f"""
-                    SELECT llm_usage_local_day(started_at_ms, ?) AS date, provider, model,
+                    SELECT {model_day_expr} AS date, provider, model,
                            {_AGGREGATE_SQL}
                     FROM llm_calls
                     WHERE started_at_ms >= ? AND started_at_ms < ?
@@ -446,7 +532,7 @@ class LLMUsageStore:
                     HAVING SUM(total_tokens) > 0
                     ORDER BY date, provider, model
                     """,
-                    (zone_name, last_30_start_ms, end_ms),
+                    (model_day_param, last_30_start_ms, end_ms),
                 )
             ] if include_models else []
 
