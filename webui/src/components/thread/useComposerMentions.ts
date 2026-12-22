@@ -77,7 +77,7 @@ export function useComposerMentionQuery(
     if (interactionDisabled || isUserShell || cliAppMenuDismissed) return null;
     const caret = Math.min(Math.max(cursorPosition, 0), value.length);
     const beforeCaret = value.slice(0, caret);
-    const match = /^@(\[?[^\s@\[\]]*)$/u.exec(beforeCaret) ?? /@([\p{L}\p{N}_-]*)$/iu.exec(beforeCaret);
+    const match = /^@(\[?[^\s@[\]]*)$/u.exec(beforeCaret) ?? /@([\p{L}\p{N}_-]*)$/iu.exec(beforeCaret);
     if (!match || !isCapabilityMentionStart(value, match.index)) return null;
     const query = match[1].toLowerCase();
     return {

@@ -1287,6 +1287,7 @@ async def test_single_source_route_registries_and_native_json_mutations(tmp_path
     from nanobot.webui.gateway_services import build_gateway_services
     from nanobot.webui.ws_http import (
         _AUTOMATION_MUTATION_ACTIONS,
+        _NAMED_AGENT_MUTATION_ACTIONS,
         _RECOVERY_MUTATION_ACTIONS,
         _REMOTE_MUTATION_ACTIONS,
         _STAR_PROMPT_MUTATION_ACTIONS,
@@ -1325,6 +1326,7 @@ async def test_single_source_route_registries_and_native_json_mutations(tmp_path
     )
     try:
         expected_static = {
+            *(f"/api/webui/agents/{op}" for op in _NAMED_AGENT_MUTATION_ACTIONS),
             *(f"/api/webui/automations/{op.replace('_', '-')}" for op in _AUTOMATION_MUTATION_ACTIONS),
             *(f"/api/webui/recovery/{op}" for op in _RECOVERY_MUTATION_ACTIONS),
             *(f"/api/webui/star-prompt/{op}" for op in _STAR_PROMPT_MUTATION_ACTIONS),

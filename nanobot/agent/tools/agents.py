@@ -5,6 +5,7 @@ import asyncio
 import json
 from typing import TYPE_CHECKING, Any
 
+from nanobot.agent.agent_work import is_remote
 from nanobot.agent.tools.base import Tool, ToolResult, tool_parameters
 from nanobot.agent.tools.context import RequestContext, ToolContext, current_request_context
 from nanobot.agent.tools.schema import BooleanSchema, StringSchema, tool_parameters_schema
@@ -61,7 +62,7 @@ class NamedAgentsTool(Tool):
         agents = await asyncio.to_thread(self.service.registry.list)
         if len(agents) == 1:
             return None
-        remote = not ctx.session_key.startswith("websocket:") or ctx.metadata.get("agent_remote")
+        remote = is_remote(ctx.session_key, ctx.metadata)
         visible = [a for a in agents if not remote or a.allow_remote]
         if not visible:
             return None

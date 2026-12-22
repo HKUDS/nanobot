@@ -179,14 +179,16 @@ function WorkList({ directory, disabled, onSelect, onStop }: {
         const rows = work.filter(row => row.status === value);
         return rows.length > 0 && (
           <div key={value}>
-            <h3 className="py-2 text-xs font-medium text-muted-foreground">{t(`namedAgents.status.${value}`)} · {rows.length}</h3>
+            <h3 className="py-2 text-xs font-medium text-muted-foreground">{t(`namedAgents.status.${value}`)} ({rows.length})</h3>
             {rows.map(row => (
               <div key={row.session_key} className="flex items-center gap-2 border-t border-border/60">
                 <button type="button" disabled={disabled} onClick={() => onSelect(row.session_key)}
                   className="min-w-0 flex-1 py-3 text-start text-sm hover:underline">
                   <span className="block truncate">{row.title || t("chat.newChat")}</span>
                   <span className="block truncate text-xs text-muted-foreground">
-                    {names.get(row.agent_id)}{row.agent_home && ` · ${t("namedAgents.home")}`}{row.agent_ref && ` · ${row.agent_ref}`}
+                    {names.get(row.agent_id)}
+                    {row.agent_home && <span className="ms-2">{t("namedAgents.home")}</span>}
+                    {row.agent_ref && <span className="ms-2">{row.agent_ref}</span>}
                   </span>
                 </button>
                 <time dateTime={row.updated_at} className="shrink-0 text-xs text-muted-foreground">

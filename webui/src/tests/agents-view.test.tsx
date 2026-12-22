@@ -7,10 +7,11 @@ import type { AgentDirectory, AgentProfile } from "@/lib/endpoints/agents";
 const client = vi.hoisted(() => ({ status: "open", onStatus: () => () => {}, requestMutation: vi.fn() }));
 vi.mock("@/providers/ClientProvider", () => ({ useClient: () => ({ client }) }));
 
-const agent: AgentProfile = {
-  id: "a", name: "小明", description: "", instructions: "", archived: false,
-  workspace: null, model_preset: null, disabled_tools: [], disabled_skills: [], allow_remote: false, share_user: false,
+const defaults = {
+  name: "小明", description: "", instructions: "", workspace: null, model_preset: null,
+  disabled_tools: [], disabled_skills: [], allow_remote: false, share_user: false,
 };
+const agent: AgentProfile = { ...defaults, id: "a", archived: false };
 const directory: AgentDirectory = {
   agents: [{ ...agent, id: "default", name: "nanobot" }, agent], default_id: "default",
   sessions: [{ agent_id: agent.id, title: "Review", session_key: "websocket:review", agent_home: false,
@@ -35,7 +36,6 @@ it("creates with only a name and edits restrictions without replacing the agent 
   expect(save).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Writer" } });
   await user.click(save);
-  const { id, archived, ...defaults } = agent;
   expect(client.requestMutation).toHaveBeenCalledWith("agents.save", { agent: { ...defaults, name: "Writer" } }, expect.any(Number));
   await user.click(within(card).getByRole("button", { name: "More" }));
   await user.click(screen.getByRole("menuitem", { name: "Edit agent" }));
@@ -43,7 +43,7 @@ it("creates with only a name and edits restrictions without replacing the agent 
   await user.click(screen.getByLabelText("Allow access from messaging channels"));
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(client.requestMutation).toHaveBeenCalledWith("agents.save", {
-    agent: { ...defaults, id, disabled_tools: ["exec", "read_file"], allow_remote: true },
+    agent: { ...defaults, id: agent.id, disabled_tools: ["exec", "read_file"], allow_remote: true },
   }, expect.any(Number));
 });
 
