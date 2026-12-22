@@ -1214,6 +1214,8 @@ class ExecTool(Tool):
                 expanded_target = resolved_env
 
             if re.fullmatch(r"[A-Za-z]:", expanded_target):
+                if not cwd_path.drive:
+                    return boundary_err
                 expanded_target = f"{expanded_target}\\"
 
             if expanded_target.startswith("\\") and not expanded_target.startswith("\\\\"):

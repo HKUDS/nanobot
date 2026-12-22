@@ -586,22 +586,14 @@ class WebUIOutboundDelivery:
             chat_id, persisted=persisted, metadata=metadata, phase=phase,
         )
 
-    def _workspace_path_for_chat(self, chat_id: str) -> Path | None:
-        if self._workspaces is None:
-            return None
-        scope = self._workspaces.scope_for_session_key(webui_display_session_key(chat_id))
-        project_path = getattr(scope, "project_path", None)
-        return project_path if isinstance(project_path, Path) else None
-
     async def _rewrite_markdown_images(self, chat_id: str, text: str) -> str:
         if "![" not in text:
             return text
-        workspace_path = self._workspace_path_for_chat(chat_id)
-        return await asyncio.to_thread(
-            self._media.rewrite_local_markdown_images,
-            text,
-            workspace_path=workspace_path,
+        scope = (
+            self._workspaces.scope_for_session_key(webui_display_session_key(chat_id))
+            if self._workspaces is not None else None
         )
+        return await asyncio.to_thread(self._media.rewrite_local_markdown_images, text, scope=scope)
 
     async def _message_payload(self, msg: OutboundMessage, progress: ProgressEvent | None) -> dict[str, Any]:
         text = msg.content

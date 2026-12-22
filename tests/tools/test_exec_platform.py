@@ -536,7 +536,16 @@ class TestWindowsMultilineExec:
 class TestResolveShellWindows:
 
     @pytest.mark.asyncio
-    async def test_resolves_allowed_and_rejected_windows_shells(self):
+    async def test_resolves_allowed_and_rejected_windows_shells(self, tmp_path, monkeypatch):
+        system32 = tmp_path / "Windows" / "System32"
+        powershell = system32 / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+        cmd = system32 / "cmd.exe"
+        powershell.parent.mkdir(parents=True)
+        for executable in (powershell, cmd):
+            executable.touch(mode=0o755)
+        monkeypatch.setenv("SYSTEMROOT", str(system32.parent))
+        monkeypatch.delenv("COMSPEC", raising=False)
+
         with (
             patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
             patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec,
@@ -549,6 +558,7 @@ class TestResolveShellWindows:
         assert "hello" in ps_result
         ps_args = mock_exec.call_args[0]
         assert "powershell" in ps_args[0].lower()
+        assert ps_args[0] == str(powershell)
         assert "-NonInteractive" in ps_args
 
         with (
@@ -562,6 +572,7 @@ class TestResolveShellWindows:
             cmd_result = await ExecTool().execute(command='echo "a & b"', shell="cmd")
         assert '"a & b"' in cmd_result
         assert mock_shell.call_args[0] == ('echo "a & b"',)
+        assert mock_shell.call_args.kwargs["env"]["COMSPEC"] == str(cmd)
 
         with patch("nanobot.agent.tools.shell._IS_WINDOWS", True):
             bash_result = await ExecTool().execute(command="echo hello", shell="bash")

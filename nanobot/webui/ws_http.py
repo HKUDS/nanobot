@@ -1350,7 +1350,7 @@ class GatewayHTTPHandler:
             decoded_key, history=history, include_model_requests=include_model_requests,
             augment_user_media=lambda paths, local: self.media.augment_transcript_user_media(paths, local, session_key=decoded_key),
             augment_assistant_media=lambda paths, urls: self.media.augment_transcript_media(paths, urls, session_key=decoded_key),
-            augment_assistant_text=self.media.rewrite_local_markdown_images,
+            augment_assistant_text=lambda text: self.media.rewrite_local_markdown_images(text, scope=scope),
             session_messages_loader=lambda: self._read_session_messages(decoded_key),
             session_version_loader=lambda: source_version,
             active_turn_started_at=active_turn_started_at,

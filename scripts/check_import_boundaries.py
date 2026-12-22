@@ -155,7 +155,14 @@ IMPORT_RULES = (
         ("nanobot.agent.tools.filesystem", "nanobot.agent.tools.apply_patch",
          "nanobot.agent.tools.search", "nanobot.agent.tools.message",
          "nanobot.agent.tools.image_generation", "nanobot.utils.file_edit_events"),
-        ("nanobot.security", "nanobot.agent.tools.path_utils", "os", "shutil", "glob"),
+        ("nanobot.security", "nanobot.agent.tools", "os", "shutil", "glob"),
+        allowed_targets=(
+            "nanobot.agent.tools._search_content", "nanobot.agent.tools.base",
+            "nanobot.agent.tools.context", "nanobot.agent.tools.file_state",
+            "nanobot.agent.tools.filesystem", "nanobot.agent.tools.filesystem_config",
+            "nanobot.agent.tools.image_generation_config", "nanobot.agent.tools.registry",
+            "nanobot.agent.tools.schema",
+        ),
     ),
     ImportRule(
         "websocket-transport",

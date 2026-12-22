@@ -539,7 +539,7 @@ class WorkspaceFiles:
                 return request_root, request_root is not None
         except (OSError, RuntimeError, TypeError, ValueError):
             root = request_root if request_root is not None else self._allowed_dir
-            return root, root is not None
+            return root, True
         return self._allowed_dir, True
 
     def _roots(self) -> tuple[Path | None, Path | None, bool]:

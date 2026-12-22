@@ -546,6 +546,9 @@ def test_exec_workspace_guard_blocks_bare_dotdot_env_paths_cd_and_windows_paths(
         r"rg secret \Windows\win.ini",
         f'type "{workspace} secrets\\key.txt"',
     ]
+    if sys.platform != "win32":
+        # Backslashes are literal on POSIX, so this names a sibling of the workspace.
+        blocked_commands.append(f'type "{workspace}\\sub dir\\ok.txt"')
     for cmd in blocked_commands:
         error = tool._guard_command(
             cmd, str(workspace), restrict_to_workspace=True, workspace_root=str(workspace)
@@ -557,7 +560,7 @@ def test_exec_workspace_guard_blocks_bare_dotdot_env_paths_cd_and_windows_paths(
         "git log main..HEAD",
         "git diff origin/main..HEAD",
         "cd subdir && ls",
-        f'type "{workspace}\\sub dir\\ok.txt"',
+        f'type "{workspace / "sub dir" / "ok.txt"}"',
         'python -c "lambda x: x + 1"',
         'python -c "def f(x: int) -> int: return x"',
         'python -c "d = {k: v for k, v in []}"',
