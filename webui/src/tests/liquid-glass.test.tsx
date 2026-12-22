@@ -1,4 +1,5 @@
 import { render } from "@testing-library/react";
+import type { Window as HappyWindow } from "happy-dom";
 import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { attachLiquidGlass, supportsBackdropRefraction, useLiquidGlass } from "@/lib/liquid-glass";
@@ -256,6 +257,7 @@ describe("liquid-glass optical attachment", () => {
   });
 
   it("defers theme refits while data-theme-snapshot is active and flushes once cleared", async () => {
+    const { happyDOM } = window as unknown as HappyWindow;
     const toDataUrlSpy = vi.spyOn(HTMLCanvasElement.prototype, "toDataURL");
     const el = makeSizedBox(180, 40, "20px");
     const detach = attachLiquidGlass(el, { rim: "along", refract: false });
@@ -265,11 +267,12 @@ describe("liquid-glass optical attachment", () => {
       document.documentElement.setAttribute("data-theme-snapshot", "");
       el.style.setProperty("--lg-rim-shine", "0.22");
       document.documentElement.classList.add("dark");
-      await vi.advanceTimersByTimeAsync(0);
+      // happy-dom delivers mutations outside Vitest's fake clock. Keep the two batches separate.
+      await happyDOM.waitUntilComplete();
       expect(toDataUrlSpy.mock.calls.length).toBe(countAfterMount);
 
       document.documentElement.removeAttribute("data-theme-snapshot");
-      await vi.advanceTimersByTimeAsync(0);
+      await happyDOM.waitUntilComplete();
       expect(toDataUrlSpy.mock.calls.length).toBe(countAfterMount + 1);
     } finally {
       detach();
