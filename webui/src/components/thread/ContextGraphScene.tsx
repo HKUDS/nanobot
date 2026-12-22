@@ -200,8 +200,12 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
   const anchor = useRef({ getBoundingClientRect: () => new DOMRect() });
   anchor.current.getBoundingClientRect = () => {
     const rect = container.current?.getBoundingClientRect(), point = active ? positions.current.get(active) : undefined;
-    return new DOMRect((rect?.x ?? 0) + (point?.x ?? 0) * view.current.k + view.current.x - 22,
-      (rect?.y ?? 0) + (point?.y ?? 0) * view.current.k + view.current.y - 22, 44, 44);
+    if (!rect || !point) return new DOMRect();
+    // Keyboard navigation can reach nodes outside the panned canvas.
+    const { x, y, k } = view.current;
+    const cx = Math.max(0, Math.min(rect.width, point.x * k + x));
+    const cy = Math.max(0, Math.min(rect.height, point.y * k + y));
+    return new DOMRect(rect.left + cx - 22, rect.top + cy - 22, 44, 44);
   };
   const endDrag = (id: number, cancelled: boolean) => {
     const drag = dragging.current;
@@ -261,6 +265,13 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
     if (pan.current?.id === id) pan.current = null;
   };
   return <div ref={container} className={cn(surface, "relative isolate overflow-clip touch-none cursor-grab active:cursor-grabbing", sidebar ? "min-h-0 flex-1" : expanded ? "h-[min(82dvh,900px)]" : "h-[300px]")}
+    onKeyDown={(e) => {
+      if (e.key !== "Escape" || !selected || e.defaultPrevented) return;
+      // The first Escape can arrive before the popover registers its dismiss handler.
+      e.preventDefault();
+      setActive(null);
+      nodeElements.current.get(selected.path)?.focus();
+    }}
     onPointerDown={(e) => {
       if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
       if (e.target instanceof Element && e.target.closest("button")) return;
