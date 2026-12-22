@@ -110,9 +110,10 @@ class WebUIMediaGateway:
         except (OSError, RuntimeError):
             return None
 
-    def rewrite_local_markdown_images(self, text: str) -> str:
+    def rewrite_local_markdown_images(self, text: str, *, start_at: int = 0) -> str:
         return rewrite_local_markdown_images(
             text,
+            start_at=start_at,
             workspace_path=self.workspace_path,
             media_dir=self._media_dir(None) if "![" in text else None,
             sign_path=self.sign_or_stage_media_path,

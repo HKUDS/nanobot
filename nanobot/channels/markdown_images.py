@@ -60,15 +60,17 @@ def _source_position(
 def project_markdown_images(
     text: str, *, resolve_url: Callable[[str], str | None] | None = None,
     replace_image: Callable[[str, str], str | None] | None = None,
+    start_at: int = 0,
 ) -> str:
+    """Parse the full Markdown context, projecting only the unpublished suffix."""
     if "![" not in text:
-        return text
+        return text[start_at:]
     env = {"image_refs": set[str]()}
     blocks = _MD.parse(text, env)
     source = text.replace("\0", "\ufffd")
     lines = list(accumulate(map(len, StringIO(source, newline="")), initial=0))
     parts: list[str] = []
-    cursor = 0
+    cursor = start_at
     for block in blocks:
         if not block.map:
             continue
@@ -98,6 +100,8 @@ def project_markdown_images(
                 start += len("![](") + len(token.content)
                 while block.content[start] in " \t\n":
                     start += 1
+                if position(start) < start_at:
+                    continue
                 dest = parseLinkDestination(block.content, start, end)
                 if not dest.ok or not (replacement := resolve_url(dest.str)):
                     continue

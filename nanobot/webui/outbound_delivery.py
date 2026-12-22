@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeAlias
 
 from loguru import logger
+from markdown_it.helpers import parseLinkDestination, parseLinkTitle
 
 from nanobot.bus.events import (
     INBOUND_META_MODEL_CONTROL,
@@ -115,11 +116,47 @@ class WebUIOutboundTransport(Protocol):
     ) -> None: ...
 
 
+def _incomplete_image_target(target: str) -> bool:
+    # Don't let malformed Markdown hold back the rest of a reply.
+    if "\n" in target or len(target) > 8192:
+        return False
+    if ")" not in target:
+        return True
+    # A ')' inside a path or quoted title need not close the image.
+    target = target.lstrip()
+    dest = parseLinkDestination(target, 0, len(target))
+    if not dest.ok:
+        return not target.startswith(")")
+    rest = target[dest.pos:].lstrip()
+    title = parseLinkTitle(rest, 0, len(rest))
+    return title.can_continue or not rest[title.pos:].strip()
+
+
 @dataclass
 class _StreamBuffer:
     chunks: list[str] = field(default_factory=list)
     from_seq: int | None = None
     last_delta: Mapping[str, Any] | None = None
+    image_label: bool = False
+    pending_target: str | None = None
+
+    def answer_delta(self, delta: str) -> tuple[str, bool]:
+        """Hold just a possible image destination until it can be signed in context."""
+        text = (self.pending_target or "") + delta
+        # Either delimiter can straddle chunks. Only the last destination can
+        # still be open; the full Markdown parser decides what to sign.
+        boundary = self.chunks[-1][-1:] + text if self.chunks else text
+        prefix, marker, tail = boundary.rpartition("](")
+        opened = marker and (self.image_label or "![" in prefix)
+        self.image_label = "![" in tail or (self.image_label and not marker)
+        if not opened and self.pending_target is None:
+            return text, False
+
+        target = tail if opened else text
+        self.pending_target = target if _incomplete_image_target(target) else None
+        if self.pending_target:
+            text = text[:-len(self.pending_target)]
+        return text, ")" in text
 
     def observe(self, event: Mapping[str, Any]) -> None:
         if self.from_seq is None:
@@ -220,7 +257,10 @@ class WebUIOutboundDelivery:
                 delta = stream.last_delta
                 if delta is None or stream.from_seq is None:
                     continue
-                body = {**delta, **stream.snapshot(), "text": "".join(stream.chunks)}
+                text = "".join(stream.chunks)
+                if delta["event"] == "delta":
+                    text = await self._rewrite_markdown_images(text)
+                body = {**delta, **stream.snapshot(), "text": text}
                 await self._fanout((connection,), body, label=" stream snapshot ")
 
     async def hydrate(self, chat_id: str) -> None:
@@ -693,6 +733,8 @@ class WebUIOutboundDelivery:
                 self._stream_text_buffers.setdefault(stream_key, _StreamBuffer())
                 if merge_next else self._stream_text_buffers.pop(stream_key, _StreamBuffer())
             )
+            delta = (buffered.pending_target or "") + delta
+            buffered.pending_target = None
             if delta:
                 buffered.chunks.append(delta)
             completed_text = "".join(buffered.chunks)
@@ -700,9 +742,17 @@ class WebUIOutboundDelivery:
             if delta or rewritten != completed_text:
                 payload["text"] = rewritten
         else:
-            payload = {"event": "delta", "chat_id": chat_id, "text": delta}
             buffered = self._stream_text_buffers.setdefault(stream_key, _StreamBuffer())
-            buffered.chunks.append(delta)
+            text, check_images = buffered.answer_delta(delta)
+            if not text:
+                return
+            buffered.chunks.append(text)
+            if check_images:
+                visible = "".join(buffered.chunks)
+                text = await asyncio.to_thread(
+                    self._media.rewrite_local_markdown_images, visible, start_at=len(visible) - len(text),
+                )
+            payload = {"event": "delta", "chat_id": chat_id, "text": text}
         if stream_id is not None:
             payload["stream_id"] = stream_id
         if stream_end and event.resuming:

@@ -140,6 +140,7 @@ def rewrite_local_markdown_images(
     workspace_path: Path,
     sign_path: Callable[[Path], Mapping[str, Any] | None],
     media_dir: Path | None = None,
+    start_at: int = 0,
 ) -> str:
     def resolve_url(raw_url: str) -> str | None:
         resolved = local_media_path(raw_url, workspace_path, media_dir, video=True)
@@ -148,7 +149,7 @@ def rewrite_local_markdown_images(
         signed = sign_path(resolved)
         return str(signed.get("url")) if signed and signed.get("url") else None
 
-    return project_markdown_images(text, resolve_url=resolve_url)
+    return project_markdown_images(text, resolve_url=resolve_url, start_at=start_at)
 
 
 def _media_kind_from_name(name: str) -> str:
