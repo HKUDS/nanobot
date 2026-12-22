@@ -329,13 +329,16 @@ def webui(
                 webui_dev_proxy_target,
             )
 
+            def _print_dev_output(message: str) -> None:
+                console.print(message, style="dim", markup=False)
+
             dev_browser_url = webui_dev_browser_url(webui_url, port=dev_port)
             run_dev_server = _lazy_dependency("run_webui_dev_server")
             try:
                 with run_dev_server(
                     target_url=webui_dev_proxy_target(webui_url),
                     port=dev_port,
-                    output=lambda message: console.print(message, style="dim", markup=False),
+                    output=_print_dev_output,
                 ) as dev_server:
                     live_status = runtime.status()
                     managed = not existing_gateway or live_status.running
