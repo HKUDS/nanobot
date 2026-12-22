@@ -22,6 +22,7 @@ from nanobot.session.session_handles import (
     SessionHandleResolver,
     normalize_session_handle,
 )
+from nanobot.webui.session_identity import webui_session_key
 
 _SEARCH_LIMIT = 5
 _READ_LIMIT = 8
@@ -56,7 +57,7 @@ def _session_ref(session_key: str) -> str:
 def _local_webui_user(request: RequestContext) -> bool:
     # The gateway binds this scope to authenticated turns. The webui flag alone is client supplied.
     if not (
-        request.channel == "websocket" and request.session_key == f"websocket:{request.chat_id}"
+        request.channel == "websocket" and request.session_key == webui_session_key(request.chat_id)
         and request.persist_session and request.session_generation
         and request.metadata.get("_webui_session_tools") == [request.chat_id, request.session_key]
     ):

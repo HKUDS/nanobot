@@ -22,6 +22,7 @@ from nanobot.security.workspace_access import (
 )
 from nanobot.session.manager import Session
 from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY
+from nanobot.webui.session_identity import is_webui_session_key
 
 if TYPE_CHECKING:
     from nanobot.agent.context_governance import HistorySummary
@@ -109,7 +110,7 @@ async def prepare_turn(loop: AgentLoop, ctx: TurnContext, *, user_turn: bool) ->
     saved = session.metadata
     new_chat = "agent_id" not in saved
     if new_chat and not (
-        user_turn and ctx.msg.channel == "websocket" and session.key.startswith("websocket:")
+        user_turn and ctx.msg.channel == "websocket" and is_webui_session_key(session.key)
         and ctx.msg.metadata.get("webui") is True
         and ctx.commit_session and not ctx.ephemeral and not session.total_message_count
         and not any(key in saved for key in (*_AGENT_FIELDS, PARENT_SESSION_KEY, SESSION_TYPE_KEY))

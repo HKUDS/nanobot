@@ -10,8 +10,10 @@ from agent.session_helpers import make_agent_loop, stop_loop
 from nanobot.agent.tools.context import RequestContext
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
+from nanobot.channels.notification_routes import TurnRoute
 from nanobot.providers.base import LLMProvider, LLMResponse
 from nanobot.security.workspace_access import build_workspace_scope
+from nanobot.session.webui_turns import WebuiTurnCoordinator, WebuiTurnRoutePolicy
 
 
 class _Provider(LLMProvider):
@@ -57,6 +59,7 @@ async def test_agent_home_and_independent_work_survive_restart(tmp_path: Path) -
 async def test_mention_creates_work_then_follows_up_without_poll_or_summary_turn(tmp_path: Path) -> None:
     provider = _Provider()
     loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=provider)
+    WebuiTurnCoordinator(bus=loop.bus, sessions=loop.sessions).subscribe()
     project = tmp_path / "project"
     project.mkdir()
     profile = loop.agent_registry.save({"name": "小明", "workspace": str(project), "instructions": "NAMED_ROLE"})
@@ -84,6 +87,12 @@ async def test_mention_creates_work_then_follows_up_without_poll_or_summary_turn
             assert child.metadata["workspace_scope"]["project_path"] == str(project)
             assert child.metadata["agent_id"] == profile.id
             assert child.metadata["delegated_from"] == parent.key
+            # Each assignment needs a distinct input for the work transcript, not just the model prompt.
+            saved = await state.read(child.key)
+            input_ids = {m["input_id"] for m in saved.messages if m["role"] == "user"}
+            assert None not in input_ids
+            assert len(input_ids) == (2 if row["agent_ref"] == "#123" else 1)
+            assert await state.project_history(child.key, lambda history: history.has_all_inputs(input_ids))
     finally:
         await stop_loop(loop, worker, timeout=5)
 
@@ -134,5 +143,21 @@ async def test_other_chat_cannot_discover_redirect_or_stop_an_assignment(tmp_pat
             for action in ("continue", "stop"):
                 with pytest.raises(ValueError, match="accessible"):
                     await service.action(ctx, action, session=key, task="redirect")
+    finally:
+        await loop.aclose()
+
+
+@pytest.mark.asyncio
+async def test_webui_result_is_not_replayed_as_part_of_the_previous_turn(tmp_path: Path) -> None:
+    loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=_Provider())
+    try:
+        key = "websocket:original"
+        await loop.sessions.state.open_with_metadata(key, {}, on_create={"webui": True})
+        policy = WebuiTurnRoutePolicy(loop.sessions)
+        route = TurnRoute(channel="websocket", chat_id="original", metadata={})
+        msg = InboundMessage("system", "agent_result", key, "Done", metadata={"injected_event": "agent_result"})
+        first, second = policy(msg, key, route), policy(msg, key, route)
+        assert first.publish_lifecycle and first.turn_id
+        assert second.turn_id and second.turn_id != first.turn_id
     finally:
         await loop.aclose()

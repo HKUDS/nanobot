@@ -98,7 +98,7 @@ export function useThreadMentionCatalogs(temporary: boolean, channelSession: boo
   const toolsCatalog = getToolsCatalog(client, token);
   const mcpPayload = useMcpPresetCatalog(toolsCatalog, mentionCatalogRequestCount, true);
   const mcpPresets = useMemo(() => mcpPayload ? installedMcpPresetsFromPayload(mcpPayload) : [], [mcpPayload]);
-  return { requestMentionCatalogs, toolsCatalog, cliApps, mcpPresets, agents: agentsEnabled ? agents : [] };
+  return { requestMentionCatalogs, toolsCatalog, cliApps, mcpPresets, agents: agentsEnabled ? agents : undefined };
 }
 
 export function useThreadSlashCommands(temporary: boolean, channelSession: boolean) {

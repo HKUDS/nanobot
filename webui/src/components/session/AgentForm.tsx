@@ -26,7 +26,7 @@ export function AgentForm({ target, agents, presets, busy, offline, onClose, onS
   const work = kind === "newWork";
   const presetList = useId();
   const [name, setName] = useState(agent?.name ?? "");
-  const invalid = /[\s@\[\]]/.test(name) || agents.some(other => other.id !== agent?.id
+  const invalid = /[\s@[\]]/.test(name) || agents.some(other => other.id !== agent?.id
     && other.name.toLowerCase() === name.toLowerCase());
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -55,7 +55,7 @@ export function AgentForm({ target, agents, presets, busy, offline, onClose, onS
     <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
       <DialogContent aria-describedby={undefined} className="max-h-full grid-cols-1 overflow-y-auto px-4 sm:px-6">
         <DialogHeader>
-          <DialogTitle className="break-words">{t(`namedAgents.${kind}`)}{work && ` · ${agent.name}`}</DialogTitle>
+          <DialogTitle className="break-words">{t(`namedAgents.${kind}`)}{work && ` (${agent.name})`}</DialogTitle>
         </DialogHeader>
         <form className="grid min-w-0 grid-cols-1 gap-4 text-sm [&_label]:grid-cols-1" onSubmit={submit}>
           {work ? (

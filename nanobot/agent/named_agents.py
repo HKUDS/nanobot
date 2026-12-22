@@ -8,10 +8,18 @@ from uuid import uuid4
 
 from loguru import logger
 
-from nanobot.agent.agent_work import MENTION, AgentWork, can_follow, is_work, work_link, work_ref
+from nanobot.agent.agent_work import (
+    MENTION,
+    AgentWork,
+    can_follow,
+    is_remote,
+    is_work,
+    work_link,
+    work_ref,
+)
 from nanobot.agent.profiles import AgentProfile, AgentRegistry
 from nanobot.agent.tools.context import RequestContext
-from nanobot.bus.events import InboundMessage
+from nanobot.bus.events import INBOUND_META_TURN_ID, InboundMessage
 from nanobot.security.workspace_access import WorkspaceScope, WorkspaceScopeError
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.session_handles import SessionHandleResolver
@@ -25,7 +33,7 @@ def _string(data: dict[str, Any], field: str, default: str = "") -> str:
 
 
 def _remote(source: Session) -> bool:
-    return not source.key.startswith("websocket:") or bool(source.metadata.get("agent_remote"))
+    return is_remote(source.key, source.metadata)
 
 
 class NamedAgentService:
@@ -135,12 +143,12 @@ class NamedAgentService:
                     if running >= self._limit:
                         raise ValueError("Too many active delegated sessions")
                 key, generation = await self.work.open(
-                    profile, source=source, scope=scope, ref=ref, title=f"{profile.name} · {task.splitlines()[0]}",
+                    profile, source=source, scope=scope, ref=ref, title=f"{profile.name} — {task.splitlines()[0]}",
                 )
             await self._enqueue(InboundMessage(
                 channel="websocket", chat_id=key.split(":", 1)[1], sender_id="agent",
                 content=task, media=media or [], session_generation=generation, require_existing_session=True,
-                metadata={"message_id": uuid4().hex},
+                metadata={INBOUND_META_TURN_ID: f"agent:{uuid4().hex}"},
             ))
         return {"agent": profile.name, "session_key": key, "session_ref": work_link(key),
                 "continued": bool(session)}
@@ -240,7 +248,7 @@ class NamedAgentService:
             if len(text) > 1800:
                 text = text[:1800] + "…"
             if status != "completed" or not text:
-                label += f" · {status}"
+                label += f" ({status})"
             await self._enqueue(InboundMessage(
                 channel="system", sender_id="agent_result", chat_id=key,
                 content=f"{label}\n\n{text}".rstrip(), session_key_override=key,

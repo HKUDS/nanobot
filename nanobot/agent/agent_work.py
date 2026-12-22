@@ -10,6 +10,7 @@ from uuid import uuid4
 from nanobot.agent.profiles import AgentProfile
 from nanobot.security.workspace_access import WorkspaceScope, validate_workspace_scope_payload
 from nanobot.session.manager import Session, SessionManager
+from nanobot.webui.session_identity import is_webui_session_key, webui_session_key
 
 MENTION = re.compile(r"^@(?:\[([^\]\s]+)\]|([^\s@]+))\s+(.+)$", re.DOTALL)
 _REFERENCE = re.compile(r"(?:[\w.-]+/[\w.-]+)?#\d+\b|https?://[^\s<>]+")
@@ -25,7 +26,11 @@ def work_link(key: str) -> str:
 
 
 def is_work(key: str, metadata: Mapping[str, Any]) -> bool:
-    return key.startswith("websocket:") and bool(metadata.get("agent_id"))
+    return is_webui_session_key(key) and bool(metadata.get("agent_id"))
+
+
+def is_remote(key: str, metadata: Mapping[str, Any]) -> bool:
+    return not is_webui_session_key(key) or bool(metadata.get("agent_remote"))
 
 
 def can_follow(source: Session, target: Mapping[str, Any]) -> bool:
@@ -64,16 +69,16 @@ class AgentWork:
         if profile.archived:
             raise ValueError("Agent is archived")
         if home:
-            key = f"websocket:agent-{profile.id}"
+            key = webui_session_key(f"agent-{profile.id}")
             current = await self.sessions.state.read_header(key)
             if current is not None:
                 if current.metadata.get("agent_id") != profile.id or not current.metadata.get("agent_home"):
                     raise ValueError("This chat is already in use")
                 return key, current.generation
         else:
-            key = f"websocket:work-{uuid4().hex}"
+            key = webui_session_key(f"work-{uuid4().hex}")
         metadata: dict[str, Any] = {
-            "title": (title.strip() or profile.name)[:120], "agent_id": profile.id, "agent_home": home,
+            "title": (title.strip() or profile.name)[:120], "agent_id": profile.id, "agent_home": home, "webui": True,
             "workspace_scope": self.scope(profile, project, scope).metadata(),
         }
         if source:
@@ -82,7 +87,7 @@ class AgentWork:
                 raise ValueError("Recursive delegation is not allowed")
             metadata.update(
                 delegated_from=source.key, delegated_generation=source.generation, agent_chain=chain,
-                agent_ref=ref, agent_remote=not source.key.startswith("websocket:") or bool(source.metadata.get("agent_remote")),
+                agent_ref=ref, agent_remote=is_remote(source.key, source.metadata),
             )
         generation, _ = await self.sessions.state.open_with_metadata(key, {}, on_create=metadata)
         return key, generation

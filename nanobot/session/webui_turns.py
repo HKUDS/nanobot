@@ -249,7 +249,11 @@ class WebuiTurnRoutePolicy:
             and msg.sender_id == "subagent"
             and msg.metadata.get("injected_event") == "subagent_result"
         )
-        if (internal_user_input or subagent_wakeup) and route.channel == "websocket":
+        assignment_result = (
+            msg.channel == "system" and msg.sender_id == "agent_result"
+            and msg.metadata.get("injected_event") == "agent_result"
+        )
+        if (internal_user_input or subagent_wakeup or assignment_result) and route.channel == "websocket":
             metadata_snapshot = self.sessions.state.peek_metadata(session_key)
             if metadata_snapshot is not None and metadata_snapshot.get(WEBUI_SESSION_METADATA_KEY) is True:
                 subagent_run_id = msg.metadata.get(SUBAGENT_RUN_META)
@@ -257,6 +261,8 @@ class WebuiTurnRoutePolicy:
                     turn_id = f"subagent:{subagent_run_id}"
                 elif subagent_wakeup:
                     turn_id = f"subagent-result:{uuid4().hex}"
+                elif assignment_result:
+                    turn_id = f"agent-result:{uuid4().hex}"
                 else:
                     turn_id = f"session-input:{uuid4().hex}"
                 metadata = dict(route.metadata)
@@ -434,10 +440,15 @@ class WebuiTurnCoordinator:
             await self.bus.publish_event(SessionUpdatedEvent(scope="metadata"), channel="websocket", chat_id=chat_id)
 
     async def _handle_user_input_accepted(self, event: UserInputAccepted) -> None:
-        if event.context.channel != "system":
+        ctx = event.context
+        turn = ctx.metadata.get(WEBUI_TURN_METADATA_KEY)
+        assignment = (ctx.channel == "websocket" and isinstance(turn, str)
+                      and turn.startswith("agent:") and not ctx.metadata.get(WEBUI_SESSION_METADATA_KEY))
+        if ctx.channel != "system":
             await self._unarchive_on_input(event)
-            return
-        session_key = event.context.session_key
+            if not assignment:
+                return
+        session_key = ctx.session_key
         if not is_webui_session_key(session_key):
             return
         envelope = session_message_envelope(event.context.metadata)
@@ -446,7 +457,7 @@ class WebuiTurnCoordinator:
         if envelope is not None:
             if envelope["target_session_key"] != session_key:
                 return
-        elif not is_subagent_spawn:
+        elif not is_subagent_spawn and not assignment:
             return
         persisted = await self.sessions.state.read_metadata(session_key)
         metadata_value: object = persisted.get("metadata") if persisted is not None else None
@@ -484,8 +495,13 @@ class WebuiTurnCoordinator:
                 ),
             ))
             return
-        assert isinstance(subagent_run_id, str)
-        turn_id = f"subagent:{subagent_run_id}"
+        if assignment:
+            if not metadata.get("delegated_from") or not isinstance(turn, str):
+                return
+            turn_id = turn
+        else:
+            assert isinstance(subagent_run_id, str)
+            turn_id = f"subagent:{subagent_run_id}"
         record_meta = {
             HISTORY_GENERATION_METADATA_KEY: generation,
             WEBUI_TURN_METADATA_KEY: turn_id,
@@ -493,7 +509,7 @@ class WebuiTurnCoordinator:
         if not await WebUITranscriptRecorder(self.sessions).append_user_message(
             chat_id, event.content, metadata=record_meta,
         ):
-            logger.warning("Failed to persist subagent prompt {}", subagent_run_id)
+            logger.warning("Failed to persist agent prompt {}", turn_id)
             return
         if self.sessions.types.public_history(metadata):
             await self.bus.publish_outbound(outbound_message_for_event(
