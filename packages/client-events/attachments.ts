@@ -46,7 +46,7 @@ export type AttachmentReference =
 
 export function pastedFilePath(text: string): string | null {
   let value = text.trim();
-  if (!value || /[\r\n\0]/.test(value)) return null;
+  if (!value || value.includes("\0") || /[\r\n]/.test(value)) return null;
   const quoted = (value.startsWith('"') && value.endsWith('"'))
     || (value.startsWith("'") && value.endsWith("'"));
   if (quoted) value = value.slice(1, -1);
