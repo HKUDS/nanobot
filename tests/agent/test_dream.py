@@ -318,6 +318,38 @@ class TestDreamTools:
         assert not memory_child.exists()
         assert not user_child.exists()
 
+        # Directory grants (wiki/skills) allow create, move, delete; single-file grants do not allow delete/move.
+        wiki_old = store.workspace / "memory" / "wiki" / "draft.md"
+        assert "Patch applied" in await tools.execute(
+            "apply_patch",
+            {"edits": [{"path": "memory/wiki/draft.md", "action": "create", "new_text": "# Draft\n"}]},
+        )
+        assert wiki_old.exists()
+        assert "Patch applied" in await tools.execute(
+            "apply_patch",
+            {"edits": [{"path": "memory/wiki/draft.md", "action": "move", "to_path": "memory/wiki/final.md"}]},
+        )
+        assert not wiki_old.exists()
+        assert (store.workspace / "memory" / "wiki" / "final.md").exists()
+        assert "Patch applied" in await tools.execute(
+            "apply_patch",
+            {"edits": [{"path": "memory/wiki/final.md", "action": "delete"}]},
+        )
+        assert not (store.workspace / "memory" / "wiki" / "final.md").exists()
+
+        store.user_file.write_text("# User\n", encoding="utf-8")
+        for protected in ("memory/MEMORY.md", "SOUL.md", "USER.md"):
+            del_res = await tools.execute("apply_patch", {"edits": [{"path": protected, "action": "delete"}]})
+            move_res = await tools.execute(
+                "apply_patch",
+                {"edits": [{"path": protected, "action": "move", "to_path": "memory/wiki/stolen.md"}]},
+            )
+            assert "outside allowed directory" in del_res, protected
+            assert "outside allowed directory" in move_res, protected
+        assert store.memory_file.exists()
+        assert store.soul_file.exists()
+        assert store.user_file.exists()
+
 
 class TestEphemeralDirect:
 
