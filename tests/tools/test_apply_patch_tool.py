@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import stat
+
+import pytest
 
 from nanobot.agent.tools.apply_patch import ApplyPatchTool
 from nanobot.execution.files import WritableFile
@@ -336,6 +340,56 @@ def test_apply_patch_create_delete_move_and_chaining(tmp_path):
     ]))
 
 
+@pytest.mark.parametrize("action", ["delete", "move", "create", "move_to_link"])
+def test_apply_patch_does_not_follow_link_for_file_operations(tmp_path, action):
+    tool = ApplyPatchTool(workspace=tmp_path, allowed_dir=tmp_path)
+    real = tmp_path / "guide-v2.md"
+    old = tmp_path / "guide-legacy.md"
+    src = tmp_path / "other.md"
+    src.write_text("other")
+    if action in ("delete", "move"):
+        real.write_text("keep")
+    try:
+        old.symlink_to(real.name)
+    except OSError as exc:
+        pytest.skip(f"Cannot create symlinks: {exc}")
+    edit = {
+        "delete": {"action": "delete", "path": old.name},
+        "move": {"action": "move", "path": old.name, "to_path": "moved.md"},
+        "create": {"action": "create", "path": old.name, "new_text": "new"},
+        "move_to_link": {"action": "move", "path": src.name, "to_path": old.name},
+    }[action]
+    result = asyncio.run(tool.execute(edits=[edit]))
+    assert old.is_symlink() and src.read_text() == "other"
+    assert not (tmp_path / "moved.md").exists()
+    if action in ("delete", "move"):
+        assert real.read_text() == "keep"
+    else:
+        assert not real.exists()
+    assert "symlink" in result.lower()
+    assert all(target.path != real for target in tool.file_edit_targets({"edits": [edit]}))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits")
+def test_apply_patch_permissions_follow_content_through_moves(tmp_path):
+    private, script = tmp_path / "private", tmp_path / "script"
+    private.write_text("draft")
+    private.chmod(0o600)
+    script.write_text("run")
+    script.chmod(0o751)
+    tool = ApplyPatchTool(workspace=tmp_path)
+    result = asyncio.run(tool.execute(edits=[
+        {"path": "private", "action": "move", "to_path": "temporary"},
+        {"path": "script", "action": "move", "to_path": "private"},
+        {"path": "temporary", "action": "move", "to_path": "notes"},
+        {"path": "notes", "action": "replace", "old_text": "draft", "new_text": "final"},
+    ]))
+    assert result.startswith("Patch applied")
+    notes = tmp_path / "notes"
+    assert notes.read_text() == "final" and stat.S_IMODE(notes.stat().st_mode) == 0o600
+    assert private.read_text() == "run" and stat.S_IMODE(private.stat().st_mode) == 0o751
+
+
 def test_apply_patch_rolls_back_deletes_and_moves_on_commit_failure(tmp_path, monkeypatch):
     src = tmp_path / "src.py"
     src_bytes = b"def keep():\r\n    return 1\r\n"
@@ -343,6 +397,9 @@ def test_apply_patch_rolls_back_deletes_and_moves_on_commit_failure(tmp_path, mo
     gone = tmp_path / "gone.py"
     gone_bytes = b"TEMP = 1\n"
     gone.write_bytes(gone_bytes)
+    if os.name == "posix":
+        src.chmod(0o751)
+        gone.chmod(0o600)
     tool = ApplyPatchTool(workspace=tmp_path)
 
     original_write = WritableFile.write
@@ -364,6 +421,9 @@ def test_apply_patch_rolls_back_deletes_and_moves_on_commit_failure(tmp_path, mo
     assert src.read_bytes() == src_bytes
     assert gone.read_bytes() == gone_bytes
     assert not (tmp_path / "dst.py").exists()
+    if os.name == "posix":
+        assert stat.S_IMODE(src.stat().st_mode) == 0o751
+        assert stat.S_IMODE(gone.stat().st_mode) == 0o600
 
     # Failure during second unlink restores the first deleted file
     second = tmp_path / "second.py"
@@ -408,3 +468,15 @@ def test_apply_patch_closest_match_diagnostic_on_stale_old_text(tmp_path):
     assert "old_text not found in service.py" in result
     assert "Closest match (lines" in result
     assert "4| def compute_total(items, tax_rate=0.08):" in result
+
+
+def test_apply_patch_locates_stale_line_near_end_of_long_file_without_replacing(tmp_path):
+    text = "PRICE = 1\n" * 2700 + "RETAIL_MARGIN = 31   # percent\n"
+    path = tmp_path / "pricing.py"
+    path.write_text(text)
+    result = asyncio.run(ApplyPatchTool(workspace=tmp_path).execute(edits=[{
+        "path": path.name, "action": "replace",
+        "old_text": "RETAIL_MARGIN = 31  # percent", "new_text": "RETAIL_MARGIN = 32",
+    }]))
+    assert "2701| RETAIL_MARGIN = 31   # percent" in result
+    assert path.read_text() == text

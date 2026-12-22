@@ -60,11 +60,11 @@ class NotRegularFileError(OSError):
 @contextmanager
 def _open_regular_file(
     resolved_path: Path | str, *, dir_fd: int | None = None, write: bool = False,
-    expected: os.stat_result | None = None,
+    expected: os.stat_result | None = None, create_mode: int = 0o666,
 ) -> Generator[tuple[BinaryIO, int]]:
     flags = (os.O_WRONLY | os.O_CREAT) if write else os.O_RDONLY
     flags |= getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
-    with os.fdopen(os.open(resolved_path, flags, 0o666, dir_fd=dir_fd), "wb" if write else "rb") as stream:
+    with os.fdopen(os.open(resolved_path, flags, create_mode, dir_fd=dir_fd), "wb" if write else "rb") as stream:
         opened = os.fstat(stream.fileno())
         if not stat.S_ISREG(opened.st_mode):
             raise NotRegularFileError
@@ -131,20 +131,30 @@ class FileSnapshot:
 
 
 @dataclass(frozen=True, slots=True)
+class FileContent:
+    text: str
+    mode: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class WritableFile:
     path: Path
 
     def exists(self) -> bool:
         return self.path.exists()
 
-    def read_bytes(self) -> bytes:
-        with _open_regular_file(self.path) as (stream, _):
-            return stream.read()
+    def read_for_edit(self) -> FileContent | None:
+        try:
+            with _open_regular_file(self.path) as (stream, _):
+                mode = os.fstat(stream.fileno()).st_mode & 0o777 if os.name == "posix" else None
+                return FileContent(stream.read().decode("utf-8"), mode)
+        except FileNotFoundError:
+            return None
 
-    def write(self, content: str, *, create_parents: bool = False) -> None:
+    def write(self, content: str, *, create_parents: bool = False, mode: int | None = None) -> None:
         if create_parents:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-        _write_regular_file(self.path, content.encode("utf-8"))
+        _write_regular_file(self.path, content.encode("utf-8"), mode)
 
     def unlink(self) -> None:
         info = self.path.lstat()
@@ -171,38 +181,40 @@ class WritableFile:
         return FileSnapshot(exists=True, text=text.replace("\r\n", "\n"))
 
 
-def _write_regular_file(path: Path, data: bytes) -> None:
-    with _open_regular_file(path, write=True) as (stream, _):
+def _write_regular_file(path: Path, data: bytes, mode: int | None = None) -> None:
+    # A private file must not be readable under the default umask before chmod.
+    with _open_regular_file(path, write=True, create_mode=0o600 if mode is not None else 0o666) as (stream, _):
         stream.truncate(0)
+        if mode is not None and os.name == "posix":
+            os.fchmod(stream.fileno(), mode)
         stream.write(data)
 
 
 def commit_file_edits(
-    writes: dict[WritableFile, str],
-    deletes: Iterable[WritableFile] = (),
+    before: dict[WritableFile, FileContent | None],
+    changes: dict[WritableFile, FileContent | None],
 ) -> None:
-    delete_targets = list(dict.fromkeys(target for target in deletes if target not in writes))
-    backups = {
-        target: target.read_bytes() if target.exists() else None
-        for target in (*delete_targets, *writes)
-    }
     attempted: list[WritableFile] = []
     try:
-        for target in delete_targets:
+        for target, content in changes.items():
+            if content is None:
+                target.unlink()
+                attempted.append(target)
+        for target, content in changes.items():
+            if content is None:
+                continue
+            original = before[target]
+            mode = content.mode if original is None or original.mode != content.mode else None
             attempted.append(target)
-            target.unlink()
-        for target, content in writes.items():
-            attempted.append(target)
-            target.write(content, create_parents=True)
+            target.write(content.text, create_parents=True, mode=mode)
     except Exception:
         for target in reversed(attempted):
-            data = backups[target]
+            original = before[target]
             with suppress(OSError):
-                if data is None:
+                if original is None:
                     target.path.unlink(missing_ok=True)
                 else:
-                    target.path.parent.mkdir(parents=True, exist_ok=True)
-                    _write_regular_file(target.path, data)
+                    _write_regular_file(target.path, original.text.encode("utf-8"), original.mode)
         raise
 
 
@@ -532,7 +544,7 @@ class WorkspaceFiles:
         )
         return _require_visible(target, _FILE_EXCLUSIONS.get())
 
-    def _writable_target(self, path: str, *, allow_file_grants: bool) -> WritableFile:
+    def _writable_target(self, path: str, *, allow_file_grants: bool, follow_leaf: bool) -> WritableFile:
         workspace, root = self._roots()
         target = resolve_allowed_path(
             path,
@@ -541,6 +553,11 @@ class WorkspaceFiles:
             extra_allowed_roots=self._write_dirs if root is not None else (),
             extra_allowed_files=self._write_files if allow_file_grants else (),
         )
+        if not follow_leaf:
+            # Authorization resolves the leaf. A file operation must never mutate its referent.
+            requested = Path(path).expanduser()
+            if resolve_path(requested.parent, workspace) / requested.name != target:
+                raise NotRegularFileError(f"Cannot use a symlink for this operation: {path}")
         _require_visible(target, _FILE_EXCLUSIONS.get())
         if _is_excluded(target, _FILE_WRITE_EXCLUSIONS.get()):
             raise WorkspaceBoundaryError("This path is read-only to file tools in this session.")
@@ -562,10 +579,13 @@ class WorkspaceFiles:
         return WritableFile(target)
 
     def edit_target(self, path: str) -> WritableFile:
-        return self._writable_target(path, allow_file_grants=True)
+        return self._writable_target(path, allow_file_grants=True, follow_leaf=True)
+
+    def create_target(self, path: str) -> WritableFile:
+        return self._writable_target(path, allow_file_grants=True, follow_leaf=False)
 
     def delete_target(self, path: str) -> WritableFile:
-        return self._writable_target(path, allow_file_grants=False)
+        return self._writable_target(path, allow_file_grants=False, follow_leaf=False)
 
     def read_file(self, path: str) -> ReadableFile:
         _reject_device(path)
