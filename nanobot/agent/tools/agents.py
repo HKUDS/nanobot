@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from nanobot.agent.named_agents.sessions import is_remote
 from nanobot.agent.tools.base import Tool, ToolResult, tool_parameters
 from nanobot.agent.tools.context import RequestContext, ToolContext, current_request_context
+from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.agent.tools.schema import BooleanSchema, StringSchema, tool_parameters_schema
 from nanobot.runtime_context import RuntimeContextBlock, RuntimeContextProvider
 from nanobot.security.workspace_access import WorkspaceScopeError
@@ -117,3 +118,11 @@ class CoordinatorTool(NamedAgentsTool):
             "parallel parts; tell the worker to use parallel subagents and synthesize one answer. Use continue for "
             "corrections or answers to blocked work. Acknowledge briefly and end your turn; results return here."
         )
+
+
+def coordinator_tools(available: ToolRegistry, service: NamedAgentService) -> ToolRegistry:
+    # Build an allowlist so newly registered tools cannot leak into a home chat.
+    tools = ToolRegistry()
+    if available.has("agents"):
+        tools.register(CoordinatorTool(service))
+    return tools

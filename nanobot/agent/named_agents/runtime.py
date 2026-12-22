@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Callable
 from contextlib import ExitStack
 from copy import deepcopy
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -14,7 +15,6 @@ from nanobot.agent.context import ContextBuilder, PersistedPromptContextResolver
 from nanobot.agent.memory import Consolidator, MemoryStore
 from nanobot.agent.named_agents.profiles import AgentProfile, AgentRegistry
 from nanobot.agent.named_agents.sessions import is_agent_session
-from nanobot.agent.tools.agents import CoordinatorTool
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.agent.tools.tool_search import tool_view
 from nanobot.execution.files import exclude_file_paths
@@ -31,7 +31,9 @@ from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY
 
 if TYPE_CHECKING:
     from nanobot.agent.context_governance import HistorySummary
-    from nanobot.agent.loop import AgentLoop, TurnContext
+    from nanobot.agent.runner import AgentRunner
+    from nanobot.bus.events import InboundMessage
+    from nanobot.session.manager import SessionManager
     from nanobot.utils.llm_runtime import LLMRuntime
 
 
@@ -95,50 +97,48 @@ def _workspace(
     )
 
 
-def _resolve(
-    loop: AgentLoop, session: Session, channel: str, *, incoming: object = None, new_chat: bool = False,
-) -> tuple[ContextBuilder, WorkspaceScope | None]:
-    profile = session_profile(loop.named_agents.registry, session, use_default=new_chat)
-    if new_chat and profile.id == "default":
-        return loop.context, None
-    scope = _workspace(loop.workspace_scopes, profile, session, channel, incoming=incoming, new_chat=new_chat)
-    if profile.id == "default":
-        return loop.context, scope
-    home = loop.named_agents.registry.home(profile.id)
-    memory_file = home / "memory" / "MEMORY.md"
-    if memory_file.resolve() != memory_file:
-        raise ValueError("Agent memory must not use symlinks")
-    return loop.context.for_profile(profile, MemoryStore(home)), scope
+@dataclass(frozen=True, slots=True)
+class ProfileRuntime:
+    """Resolve the same identity and workspace for live turns and offline compaction."""
 
+    registry: AgentRegistry
+    context: ContextBuilder
+    workspace_scopes: WorkspaceScopeResolver
 
-async def prepare_turn(loop: AgentLoop, ctx: TurnContext, *, user_turn: bool) -> None:
-    session = ctx.session
-    saved = session.metadata
-    new_chat = "agent_id" not in saved
-    if new_chat and not (
-        user_turn and ctx.msg.channel == "websocket" and is_webui_session_key(session.key)
-        and ctx.msg.metadata.get("webui") is True
-        and ctx.commit_session and not ctx.ephemeral and not session.total_message_count
-        and not any(key in saved for key in (*_AGENT_FIELDS, PARENT_SESSION_KEY, SESSION_TYPE_KEY))
-    ):
-        return
-    ctx.context, ctx.agent_scope = await loop.runner.prepare_prompt(
-        _resolve, loop, session, ctx.delivery.route.channel,
-        incoming=ctx.msg.metadata.get(WORKSPACE_SCOPE_METADATA_KEY), new_chat=new_chat,
-    )
-    if ctx.agent_scope is None:
-        return
-    saved[WORKSPACE_SCOPE_METADATA_KEY] = ctx.agent_scope.metadata()
-    if profile := ctx.context.profile:
-        saved["agent_id"] = profile.id
-        assert ctx.tools is not None
-        ctx.tools = ctx.tools.excluding(frozenset(profile.disabled_tools))
-    if saved.get("agent_home"):
-        # New tools and dynamically discovered MCP tools must not sneak into the coordinator.
-        home_tools = ToolRegistry()
-        if ctx.tools is not None and ctx.tools.has("agents"):
-            home_tools.register(CoordinatorTool(loop.named_agents))
-        ctx.tools = home_tools
+    def resolve(
+        self, session: Session, channel: str, *, incoming: object = None, new_chat: bool = False,
+    ) -> tuple[ContextBuilder, WorkspaceScope | None]:
+        profile = session_profile(self.registry, session, use_default=new_chat)
+        if new_chat and profile.id == "default":
+            return self.context, None
+        scope = _workspace(self.workspace_scopes, profile, session, channel, incoming=incoming, new_chat=new_chat)
+        if profile.id == "default":
+            return self.context, scope
+        home = self.registry.home(profile.id)
+        memory_file = home / "memory" / "MEMORY.md"
+        if memory_file.resolve() != memory_file:
+            raise ValueError("Agent memory must not use symlinks")
+        return self.context.for_profile(profile, MemoryStore(home)), scope
+
+    async def prepare_turn(
+        self, runner: AgentRunner, session: Session, msg: InboundMessage, channel: str, *, allow_default: bool,
+    ) -> tuple[ContextBuilder, WorkspaceScope | None]:
+        saved = session.metadata
+        new_chat = "agent_id" not in saved
+        if new_chat and not (
+            allow_default and msg.channel == "websocket" and is_webui_session_key(session.key)
+            and msg.metadata.get("webui") is True and not session.total_message_count
+            and not any(key in saved for key in (*_AGENT_FIELDS, PARENT_SESSION_KEY, SESSION_TYPE_KEY))
+        ):
+            return self.context, None
+        context, scope = await runner.prepare_prompt(
+            self.resolve, session, channel, incoming=msg.metadata.get(WORKSPACE_SCOPE_METADATA_KEY), new_chat=new_chat,
+        )
+        if scope is not None:
+            saved[WORKSPACE_SCOPE_METADATA_KEY] = scope.metadata()
+            if context.profile:
+                saved["agent_id"] = context.profile.id
+        return context, scope
 
 
 def restrict_memory(
@@ -160,60 +160,44 @@ def record_cancellation(session: Session) -> None:
         session.metadata["agent_status"] = "cancelled"
 
 
-def record_outcome(ctx: TurnContext) -> None:
-    if not is_agent_session(ctx.session_key, ctx.session.metadata):
+def record_outcome(
+    session: Session, msg: InboundMessage, *, failed: bool, stop_reason: str, result: str | None,
+) -> None:
+    if not is_agent_session(session.key, session.metadata):
         return
-    if ctx.failure_message or ctx.failure_error_kind:
+    if failed:
         status = "failed"
-    elif ctx.stop_reason in ("iteration_limit", "max_iterations") or (
-        ctx.msg.sender_id == "agent" and (ctx.final_content or "").lstrip().startswith("BLOCKED:")
+    elif stop_reason in ("iteration_limit", "max_iterations") or (
+        msg.sender_id == "agent" and (result or "").lstrip().startswith("BLOCKED:")
     ):
         status = "blocked"
     else:
         status = "completed"
-    ctx.session.metadata["agent_status"] = status
-
-
-async def complete_turn(loop: AgentLoop, ctx: TurnContext) -> None:
-    # A later user turn in the same chat is not an assignment result.
-    if ctx.commit_session and not ctx.ephemeral and ctx.msg.sender_id == "agent":
-        await loop.named_agents.tasks.finish(
-            ctx.msg, ctx.session.metadata.get("agent_status", "failed"), ctx.failure_message or ctx.final_content,
-        )
-
-
-async def deliver_result(loop: AgentLoop, ctx: TurnContext) -> bool:
-    """Persist the worker's reply in the origin without another model turn."""
-    if ctx.msg.channel != "system" or ctx.msg.sender_id != "agent_result":
-        return False
-    ctx.session.add_message("assistant", ctx.msg.content)
-    await loop.sessions.state.prepare_input(ctx.session)
-    ctx.outbound = ctx.delivery.background_response(ctx.msg.content, streamed=False, latency_ms=None)
-    await loop.runtime_event_publisher.session_turn_persisted(
-        ctx.msg, ctx.session_key, turn_id=ctx.turn_id, attributes=ctx.attributes,
-    )
-    return True
+    session.metadata["agent_status"] = status
 
 
 class ProfileConsolidator(Consolidator):
     """Idle and manual archives run outside the turn. Rebuild from their own session snapshot."""
 
-    def __init__(self, loop: AgentLoop, build_messages: Callable[..., list[dict[str, Any]]]) -> None:
-        self._loop = loop
+    def __init__(
+        self, profiles: ProfileRuntime, sessions: SessionManager, tools: ToolRegistry,
+        build_messages: Callable[..., list[dict[str, Any]]],
+    ) -> None:
+        self._profiles = profiles
+        self._tools = tools
         # Concurrent conversations in the same home must share its journal cursor lock.
         self._journals: dict[Path, MemoryStore] = {}
         super().__init__(
-            store=loop.context.memory, sessions=loop.sessions, build_messages=build_messages,
-            get_tool_definitions=lambda: tool_view(loop.tools).get_definitions(),
-            resolve_prompt_context=PersistedPromptContextResolver(loop.workspace_scopes),
+            store=profiles.context.memory, sessions=sessions, build_messages=build_messages,
+            get_tool_definitions=lambda: tool_view(tools).get_definitions(),
+            resolve_prompt_context=PersistedPromptContextResolver(profiles.workspace_scopes),
         )
 
     def _for_agent(self, session: Session) -> Consolidator:
-        loop = self._loop
         channel = session.key.partition(":")[0]
-        context, scope = _resolve(loop, session, channel)
+        context, scope = self._profiles.resolve(session, channel)
         assert scope is not None
-        tools = loop.tools.excluding(session.policy.disabled_tools)
+        tools = self._tools.excluding(session.policy.disabled_tools)
         if context.profile:
             tools = tools.excluding(frozenset(context.profile.disabled_tools))
         return Consolidator(
