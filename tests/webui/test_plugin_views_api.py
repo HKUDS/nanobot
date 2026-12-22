@@ -6,6 +6,16 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+from plugins._harness import (
+    EXP_CTX,
+    EXP_EVT,
+    EXP_TOOLS,
+    EXP_VIEW,
+    http_get_json,
+    http_post_view_json,
+    install_wit_plugin,
+    path_with_base_python,
+)
 
 from nanobot.agent import plugins as agent_plugins
 from nanobot.agent.plugins import (
@@ -23,16 +33,6 @@ from nanobot.process_runtime import process_is_running
 from nanobot.session.manager import SessionManager
 from nanobot.webui.gateway_services import GatewayServices, build_gateway_services
 from nanobot.webui.mcp_presets_api import mcp_presets_payload
-from tests.plugins._harness import (
-    EXP_CTX,
-    EXP_EVT,
-    EXP_TOOLS,
-    EXP_VIEW,
-    http_get_json,
-    http_post_view_json,
-    install_wit_plugin,
-    path_with_base_python,
-)
 
 
 @pytest.fixture(autouse=True)

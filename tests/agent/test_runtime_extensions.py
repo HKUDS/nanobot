@@ -21,6 +21,22 @@ from typing import Any
 import pytest
 import websockets
 from loguru import logger
+from plugins._harness import (
+    EXP_CTX,
+    EXP_EVT,
+    EXP_TOOLS,
+    IMP_ACTOR,
+    IMP_SENDER,
+    IMP_WS,
+    PYTHON_BIN_DIR,
+    ControllableProvider,
+    DummyChannels,
+    build_assembled_runtime,
+    free_port,
+    install_wit_plugin,
+    path_with_base_python,
+    read_plugin_events,
+)
 
 from nanobot.agent import plugins as agent_plugins
 from nanobot.agent.plugins import (
@@ -47,22 +63,6 @@ from nanobot.session.manager import SessionPolicy
 from nanobot.session.session_messages import SESSION_MESSAGE_METADATA_KEY
 from nanobot.session.turn_continuation import INTERNAL_CONTINUATION_META
 from nanobot.triggers.local_session_turns import LOCAL_TRIGGER_META
-from tests.plugins._harness import (
-    EXP_CTX,
-    EXP_EVT,
-    EXP_TOOLS,
-    IMP_ACTOR,
-    IMP_SENDER,
-    IMP_WS,
-    PYTHON_BIN_DIR,
-    ControllableProvider,
-    DummyChannels,
-    build_assembled_runtime,
-    free_port,
-    install_wit_plugin,
-    path_with_base_python,
-    read_plugin_events,
-)
 
 
 @pytest.fixture(autouse=True)

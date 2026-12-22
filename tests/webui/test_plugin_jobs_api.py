@@ -8,6 +8,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from plugins._harness import (
+    EXP_TOOLS,
+    EXP_VIEW,
+    IMP_JOBS,
+    http_get_json,
+    install_wit_plugin,
+    path_with_base_python,
+)
 
 from nanobot.agent import plugins as agent_plugins
 from nanobot.agent.loop import AgentLoop
@@ -26,14 +34,6 @@ from nanobot.providers.base import LLMProvider, LLMResponse, ToolCallRequest
 from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY
 from nanobot.session.manager import SessionManager
 from nanobot.webui.gateway_services import build_gateway_services
-from tests.plugins._harness import (
-    EXP_TOOLS,
-    EXP_VIEW,
-    IMP_JOBS,
-    http_get_json,
-    install_wit_plugin,
-    path_with_base_python,
-)
 
 
 class _RecordingProvider(LLMProvider):
