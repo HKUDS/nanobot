@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import subprocess
 import sys
-from collections.abc import Callable
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import typer
 from loguru import logger
@@ -18,7 +17,6 @@ from nanobot.cli.webui_support import (
     _webui_channel_enabled,
     _webui_config_dict,
 )
-from nanobot.config.schema import Config
 from nanobot.gateway import (
     GatewayAlreadyRunningError,
     GatewayInstance,
@@ -33,14 +31,19 @@ from nanobot.gateway.service import (
     ServiceManagerKind,
 )
 from nanobot.utils.log_config import add_console_log_sink
-from nanobot.webui.build import BuildMode
 
-RuntimeConfigLoader = Callable[[str | None, str | None], Config]
-GatewayRunner = Callable[..., None]
-GatewayConfigValidator = Callable[[Config], str | None]
-GatewayRuntimeFactory = Callable[..., Any]
-GatewayServiceFactory = Callable[[], Any]
-WebUIBundlePreparer = Callable[[Config, BuildMode], None]
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from nanobot.config.schema import Config
+    from nanobot.webui.build import BuildMode
+
+    RuntimeConfigLoader = Callable[[str | None, str | None], Config]
+    GatewayRunner = Callable[..., None]
+    GatewayConfigValidator = Callable[[Config], str | None]
+    GatewayRuntimeFactory = Callable[..., Any]
+    GatewayServiceFactory = Callable[[], Any]
+    WebUIBundlePreparer = Callable[[Config, BuildMode], None]
 
 
 def _resolved_config_selector(config: str | None) -> Path:

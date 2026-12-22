@@ -6,6 +6,8 @@ from pathlib import Path
 
 import yaml
 
+from scripts.ci_impact import PYTHON_TEST_MATRIX
+
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
 
 
@@ -96,14 +98,21 @@ def test_ci_windows_jobs_and_sharding():
 
     test_job = jobs["test"]
     stop_path = "tests/test_update_stop.py"
-    entries = test_job["strategy"]["matrix"]["include"]
+    assert test_job["strategy"]["matrix"]["include"] == "${{ fromJSON(needs.changes.outputs.python_test_matrix) }}"
+    entries = list(PYTHON_TEST_MATRIX)
     windows = next(item for item in entries if item["os"] == "windows-latest" and not item.get("windows_clients"))
     for item in entries:
-        assert (f"--ignore={stop_path}" in item["pytest_args"].split()) == (item == windows)
+        assert (f"--ignore={stop_path}" in str(item["pytest_args"]).split()) == (item == windows)
     stop_steps = [step for step in test_job["steps"] if stop_path in step.get("run", "").split()]
     assert len(stop_steps) == 1
-    assert stop_steps[0]["if"] == "runner.os == 'Windows' && !matrix.windows_clients"
+    assert stop_steps[0]["if"] == "steps.lane_active.outputs.run == 'true' && runner.os == 'Windows' && !matrix.windows_clients"
     assert "-n" not in stop_steps[0]["run"].split()
+
+    setup_python = next(step for step in test_job["steps"] if step.get("uses") == "actions/setup-python@v5")
+    assert setup_python["if"] == "steps.lane_active.outputs.run == 'true'"
+    upload_timings = next(step for step in test_job["steps"] if step.get("name") == "Upload Python test timings")
+    assert upload_timings["if"] == "always() && steps.lane_active.outputs.run == 'true'"
+    assert upload_timings["with"]["if-no-files-found"] == "ignore"
 
     for job_name, test_file, shard_count in (
         ("windows_installers", "tests/test_install_scripts.py", 3),
@@ -151,6 +160,14 @@ def test_ci_webui_lanes_coverage_and_tia_contracts():
         "windows_update_jobs_required",
     ):
         assert changes["outputs"][lane_out].endswith("|| 'true' }}")
+    matrix_expr = changes["outputs"]["python_test_matrix"]
+    prefix = "${{ steps.python_impact.outputs.python_test_matrix || '"
+    suffix = "' }}"
+    assert matrix_expr.startswith(prefix) and matrix_expr.endswith(suffix)
+    assert json.loads(matrix_expr.removeprefix(prefix).removesuffix(suffix)) == [
+        dict(entry) for entry in PYTHON_TEST_MATRIX
+    ]
+    assert jobs["test"]["strategy"]["matrix"]["include"] == "${{ fromJSON(needs.changes.outputs.python_test_matrix) }}"
     assert any(
         step.get("name") == "Export Python coverage-context test map"
         and "github.event_name == 'push'" in step.get("if", "")
@@ -175,7 +192,8 @@ def test_ci_pytest_shard_collection_and_partitioning(tmp_path, monkeypatch):
     roots_dir = tmp_path / "roots"
     roots_dir.mkdir()
     jobs = workflow("ci.yml")["jobs"]
-    windows = [item for item in jobs["test"]["strategy"]["matrix"]["include"] if item["os"] == "windows-latest"]
+    assert jobs["test"]["strategy"]["matrix"]["include"] == "${{ fromJSON(needs.changes.outputs.python_test_matrix) }}"
+    windows = [item for item in PYTHON_TEST_MATRIX if item["os"] == "windows-latest"]
     (roots_dir / "pytest.ini").write_text("[pytest]\ntestpaths = tests nanobot/channels\n")
     files = {"tests/test_core.py", "tests/webui/test_webui.py", "nanobot/channels/demo/tests/test_demo.py"}
     for file in files:
@@ -184,7 +202,7 @@ def test_ci_pytest_shard_collection_and_partitioning(tmp_path, monkeypatch):
         path.write_text("def test_example(): pass\n")
     collected_files = []
     for item in windows:
-        targets = [arg for arg in item["pytest_args"].split() if "/" in arg]
+        targets = [arg for arg in str(item["pytest_args"]).split() if "/" in arg]
         result = subprocess.run(
             [sys.executable, "-m", "pytest", "--collect-only", "-q", *targets],
             cwd=roots_dir,
@@ -220,3 +238,75 @@ def test_ci_pytest_shard_collection_and_partitioning(tmp_path, monkeypatch):
         collected_items.extend(line.split("::")[-1] for line in result.stdout.splitlines() if "::test_case_" in line)
     assert len(collected_items) == 7
     assert set(collected_items) == {f"test_case_{i}" for i in range(7)}
+
+
+def test_docker_upgrade_baseline_tracks_latest_stable_release():
+    repo_root = Path(__file__).resolve().parents[2]
+    ci_text = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    docker_steps = workflow("ci.yml")["jobs"]["docker"]["steps"]
+
+    checkout_step = next(
+        step for step in docker_steps
+        if step.get("with", {}).get("path") == ".docker-baseline"
+    )
+    baseline_ref = checkout_step["with"]["ref"]
+    assert re.fullmatch(r"[0-9a-f]{40}", baseline_ref), baseline_ref
+
+    ref_comment_match = re.search(
+        rf"^\s*ref:\s*{re.escape(baseline_ref)}\s*#\s*v(\d+\.\d+\.\d+)\s*$",
+        ci_text,
+        re.MULTILINE,
+    )
+    assert ref_comment_match is not None, "Expected '# vX.Y.Z' comment on .docker-baseline ref"
+    baseline_version = ref_comment_match.group(1)
+
+    build_step = next(
+        step for step in docker_steps
+        if step.get("with", {}).get("tags") == "nanobot:baseline"
+    )
+    for key in ("cache-from", "cache-to"):
+        cache_match = re.search(
+            r"(?:^|,)scope=docker-baseline-v(\d+\.\d+\.\d+)(?:,|$)",
+            build_step["with"][key],
+        )
+        assert cache_match is not None, f"Missing docker-baseline-vX.Y.Z scope in {key}"
+        assert cache_match.group(1) == baseline_version
+
+    smoke_text = (repo_root / "scripts/docker_upgrade_smoke.py").read_text(encoding="utf-8")
+    default_match = re.search(
+        r"""["']--baseline-version["']\s*,\s*default=["'](\d+\.\d+\.\d+)["']""",
+        smoke_text,
+    )
+    assert default_match is not None, "Missing --baseline-version default in scripts/docker_upgrade_smoke.py"
+    assert default_match.group(1) == baseline_version
+
+    try:
+        tag_result = subprocess.run(
+            ["git", "tag", "--list", "v*.*.*"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return
+    if tag_result.returncode != 0:
+        return
+    stable_tags = [
+        (tuple(int(part) for part in match.groups()), tag)
+        for line in tag_result.stdout.splitlines()
+        if (tag := line.strip()) and (match := re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", tag))
+    ]
+    if not stable_tags:
+        return
+
+    _, latest_tag = max(stable_tags)
+    assert f"v{baseline_version}" == latest_tag
+    rev_result = subprocess.run(
+        ["git", "rev-list", "-n", "1", latest_tag],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert rev_result.stdout.strip() == baseline_ref
