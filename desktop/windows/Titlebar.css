@@ -1,0 +1,17 @@
+:root {
+  --window-controls-top: INSET;
+}
+
+/* Only empty space is a caption. Respect the WebUI's own interactive regions. */
+html.window-controls-overlay:not(:has([role="dialog"], [role="menu"])) [data-workspace-topbar] {
+  pointer-events: auto;
+  -webkit-app-region: drag;
+}
+
+[data-workspace-topbar] .host-no-drag.pointer-events-none {
+  -webkit-app-region: inherit;
+}
+
+[data-workspace-topbar] :is(button, a, input, textarea, select, [role="button"], [contenteditable]) {
+  -webkit-app-region: no-drag;
+}
