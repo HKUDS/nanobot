@@ -375,20 +375,13 @@ class ContextGovernor:
         return message_content_blocks(left) + message_content_blocks(right)
 
     @staticmethod
-    def _result_batch_template(row: dict[str, Any]) -> str | None:
+    def _is_scheduled_result(row: dict[str, Any]) -> bool:
         marker = row.get(HIDDEN_HISTORY_META)
-        if not (
-            row.get("role") == "user"
-            and isinstance(marker, dict)
+        return (
+            row.get("role") == "user" and isinstance(marker, dict)
+            and cast(dict[str, Any], marker).get("kind") == "cron_result"
             and allows_conversation_message_merge(row)
-        ):
-            return None
-        kind = cast(dict[str, Any], marker).get("kind")
-        if kind == "cron_result":
-            return "agent/cron_result_batch.md"
-        if kind == "subagent_result":
-            return "agent/subagent_announce_batch.md"
-        return None
+        )
 
     @classmethod
     def merge_adjacent_users(
@@ -441,35 +434,16 @@ class ContextGovernor:
             prepared.append(injection)
 
         projected: list[dict[str, Any]] = []
-        for template, rows in groupby(prepared, cls._result_batch_template):
-            if template is None:
+        for scheduled, rows in groupby(prepared, cls._is_scheduled_result):
+            if not scheduled:
                 projected.extend(rows)
                 continue
             batch = list(rows)
             first = batch[0]
             if len(batch) > 1:
                 first["content"] = render_template(
-                    template, results=[row["content"] for row in batch], strip=True,
+                    "agent/cron_result_batch.md", results=[row["content"] for row in batch], strip=True,
                 )
-                if template == "agent/subagent_announce_batch.md":
-                    task_ids: list[str] = []
-                    for row in batch:
-                        marker = row.get(HIDDEN_HISTORY_META)
-                        if not isinstance(marker, dict):
-                            continue
-                        marker_dict = cast(dict[str, Any], marker)
-                        batch_ids = marker_dict.get("subagent_task_ids")
-                        if isinstance(batch_ids, list):
-                            for item in cast(list[object], batch_ids):
-                                if isinstance(item, str) and item and item not in task_ids:
-                                    task_ids.append(item)
-                        elif isinstance(task_id := marker_dict.get("subagent_task_id"), str) and task_id:
-                            if task_id not in task_ids:
-                                task_ids.append(task_id)
-                    if task_ids and isinstance(first.get(HIDDEN_HISTORY_META), dict):
-                        first_marker = dict(cast(dict[str, Any], first[HIDDEN_HISTORY_META]))
-                        first_marker["subagent_task_ids"] = task_ids
-                        first[HIDDEN_HISTORY_META] = first_marker
             projected.append(first)
         return projected
 
