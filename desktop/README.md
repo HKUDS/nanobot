@@ -1,116 +1,95 @@
 # nanobot desktop
 
-> Native desktop hosts for Windows, macOS and Linux.
+[简体中文](README.zh-CN.md)
 
-<div align="center">
-  <a href="./README.md">English</a> |
-  <a href="./README.zh-CN.md">简体中文</a>
-</div>
+nanobot desktop runs the [Python gateway](../nanobot/) on your computer and opens
+the [shared WebUI](../webui/) in a native window. It uses the system web view.
+There is no second frontend or bundled Chromium.
 
-nanobot desktop does not bundle Chromium or fork the WebUI. The
-Windows host uses the installed Edge WebView2 Runtime; the macOS host shows
-the same WebUI in the system WKWebView. Linux uses GTK 4 and WebKitGTK.
-All three control the same pinned `nanobot-ai` build through its public CLI.
-Windows and Linux use private uv-managed runtimes; each macOS app ships a
-complete Python environment. None modifies global Python, uv, virtual environments,
-shell profiles, or `PATH`.
-
-| What to change | Where |
-| --- | --- |
-| Native windows and OS integration | [macOS](macos/) · [Windows](windows/) · [Linux](linux/) |
-| Runtime and packaging | [Scripts](scripts/) · [Windows installer](installer/) · [Tool versions](release.json) |
-| Agent, permissions or shared UI | [Python gateway](../nanobot/) · [WebUI](../webui/) |
-
-## Platforms
-
-- Windows 10/11 x64: native C# WinForms tray and per-user NSIS installer.
-- macOS 13 or newer: native AppKit/WKWebView window and SwiftUI menu bar app,
-  with separate Apple Silicon and Intel DMGs.
-- macOS ships its Python environment. Windows installs a private copy offline
-  from the installer; the system WebView2 Runtime is still required.
-- Linux (glibc x64 and ARM64): [run the GTK app or build a Debian package](docs/development.md#build-the-core-on-linux).
-
-## Product Shape
-
-- In [nanobot (beta)](docs/beta-main-updates.md), choose **Update to main…** from the macOS Dock, Windows tray or Linux window menu to build the latest CI-verified core locally.
-- On Windows and macOS, open the shared WebUI or control the gateway from the system tray or menu bar.
-- Closing the window keeps the gateway running on Windows and macOS. Click the Mac Dock icon to return to the same window and draft. On Linux, closing the window quits that edition and stops its gateway.
-- On macOS, drag the app from the disk image to Applications and open the
-  installed copy. Launch at login stays quietly in the menu bar.
-- Windows and macOS also support **Open in Browser** and launch at login. macOS has a native project-folder picker.
-- Verify the bundled macOS installation, or repair the private Windows runtime,
-  without replacing config, workspace, transcripts, or logs.
-- Desktop does not bundle a TUI or install a shell command. On Windows and macOS, use a separately installed nanobot CLI to attach to the running app.
-- Loopback-only gateway and WebSocket endpoints with token authentication.
-- A build from one selected nanobot commit, plus pinned uv, Python,
-  dependency constraints, and checksums.
-
-## Data And Runtime
-
-Windows stores code and data under the selected per-user install directory.
-macOS keeps its read-only Python and nanobot runtime inside `Nanobot.app`, with
-mutable state under `~/Library/Application Support/Nanobot`. The beta uses
-`nanobot (beta).app` and its own `~/Library/Application Support/NanobotBeta`:
-
-```text
-Nanobot/
-  data/
-    config.json
-    workspace/
-    webui/
-    logs/
-    desktop-state.json
-```
-
-The first config is created with explicit config and workspace paths. Later
-lifecycle commands keep passing the explicit config and never replace a custom
-workspace or provider. Quit the macOS app before replacing its bundle;
-`Verify Installation` checks the shipped commands and prepares missing desktop settings.
-Removing the desktop app preserves user data by default.
+- [macOS 13+](macos/) (Apple silicon or Intel) uses AppKit and WKWebView. The gateway keeps running after you close the window. Click the Dock icon to return to your draft.
+- [Windows 10/11](windows/) (x64) uses WinForms and WebView2. When you close the window, the gateway keeps running. Reopen the window from the system tray.
+- [Linux](linux/) (glibc x64 or ARM64) uses GTK 4 and WebKitGTK. Closing the window quits the app and stops its gateway.
 
 ## Build
 
-Run these commands from `desktop/`. Choose `main`, a release tag or a full
-commit SHA from HKUDS/nanobot. When the core lives alongside `desktop/`,
-replace `main` with `--local` to test the current commit, not uncommitted edits.
-All targets use [one core lock](docs/development.md#release-inputs). Changing the core
-does not require a desktop commit. Use a separate checkout for each concurrent build.
-The commands below build the white-icon app. To build the black-and-gold beta
-or both packages from that lock, see [Build channels](docs/development.md#build-channels).
+Run the commands for **one platform** from `desktop/`. You need Git, Python 3.11+
+and Bun 1.3.13. The first build downloads dependencies. It does not publish anything.
 
-Windows, from PowerShell 7 with .NET 8, Python 3.11+ (`python` on PATH), curl and Bun 1.3.13:
+`--local` selects the current **commit** for the gateway and WebUI. Commit changes
+to either before running it. Native host edits build from the working tree.
+To use a different core, replace `--local` with `main`, a release tag or a full commit SHA.
+
+### macOS
+
+Install the Xcode Command Line Tools. For Intel, set `mac_target` to `macos-x64`.
+To build and test the app without a disk image:
+
+```bash
+mac_target=macos-arm64
+python3 scripts/prepare_core.py --local
+SKIP_DMG=1 scripts/macos/build.sh \
+  "$mac_target"
+scripts/macos/smoke.sh "$mac_target"
+```
+
+The app is in `artifacts/macos/<target>/Nanobot.app`. To create a DMG, omit
+`SKIP_DMG=1` and run `scripts/macos/verify-artifacts.sh "$mac_target"` after the build.
+To install, drag the app to Applications before opening it.
+
+### Windows
+
+Use PowerShell 7 with the .NET 8 SDK, `python` and `curl` on PATH.
 
 ```powershell
-python scripts/prepare_core.py main
+python scripts/prepare_core.py --local
 .\scripts\validate-release.ps1
 .\scripts\fetch-nsis.ps1
 .\scripts\build.ps1
 ```
 
-macOS, with Xcode command line tools, Python 3.11+, and Bun 1.3.13:
+The [installer](installer/) in `dist/` includes Python and its dependencies.
+Setup and repair work offline. The system must have the WebView2 Runtime.
+
+### Linux
+
+Install the [GTK dependencies and pinned uv](docs/development.md#build-the-core-on-linux).
+Use the system `python3` for the host. The gateway has its own Python environment.
 
 ```bash
-python3 scripts/prepare_core.py main
-scripts/macos/build.sh macos-arm64   # or macos-x64 on Intel
-scripts/macos/smoke.sh macos-arm64
-scripts/macos/verify-artifacts.sh macos-arm64
+python3 scripts/prepare_core.py --local
+python3 scripts/build_linux.py
 ```
 
-Local builds produce unsigned/ad-hoc signed test artifacts. Use `SKIP_DMG=1`
-to build a directly runnable macOS app without an installer. See [distribution checks](docs/development.md#distribution-checks)
-before sharing any build. Local builds never publish.
+Run `artifacts/linux-x64/stable/nanobot` (use `linux-arm64` on ARM64).
+For a Debian package, add `--deb` to the build command.
 
-## Offline setup
+## Editions and data
 
-Both Windows editions include the pinned nanobot wheel, Python and dependencies.
-Setup and repair need no GitHub or PyPI access. The bundled copy is kept for
-repair. Manual beta updates still require network access and Bun.
+The commands above build the regular app. [Build the black-and-gold beta or both
+editions](docs/development.md#build-channels) from the same [core lock](docs/development.md#release-inputs).
+Use separate checkouts for concurrent builds.
 
-## Contributor Guides
+Only beta offers [Update to main…](docs/beta-main-updates.md). It builds the
+current `main` **core and WebUI** locally after CI passes. It needs Bun and network
+access. To update the native host, install a new desktop build. Do not run
+`pip` or `uv` against the app's private Python environment.
 
-Run the [desktop checks](docs/development.md#local-checks) for the affected host.
+Each edition has its own profile. Desktop does not modify your shell or
+automatically import data from `~/.nanobot`. To copy chats or model settings
+(including API keys), choose **Settings → System → Local data** in the desktop
+window and select a trusted source.
 
-- [Desktop development](docs/development.md)
-- [Native host contract](docs/host-contract.md)
-- [Desktop/Python coexistence](docs/local-instance-coexistence.md)
-- [Terminal access and local validation](docs/terminal-access.md)
+- **macOS:** `Nanobot/data` or `NanobotBeta/data` under `~/Library/Application Support/`.
+- **Windows:** `data` in the installation directory for that edition. Uninstall keeps it by default.
+- **Linux:** `ai.nanobot.Desktop` or `ai.nanobot.Desktop.Beta` under the XDG data directory.
+
+## Contributing
+
+Keep window behavior and OS integration in the [native hosts](docs/host-contract.md),
+agent behavior and permissions in the gateway, and shared controls in the WebUI.
+[Build scripts](scripts/) use the tool versions in [release.json](release.json).
+
+Run the [local checks](docs/development.md#local-checks) for your change.
+See [local profiles](docs/local-instance-coexistence.md) and [terminal access](docs/terminal-access.md)
+to test with a separate CLI. Only macOS and Windows support terminal attachment.
+Complete the [distribution checks](docs/development.md#distribution-checks) before sharing a build.
