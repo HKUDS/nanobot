@@ -39,6 +39,7 @@ test("task hover and keyboard focus stay on the title or stop control, never the
     await expect(stop).not.toHaveCSS("color", idleColor);
     await expect(row).toHaveCSS("background-color", clear);
     await page.mouse.move(0, 0);
+    await expect(stop).toHaveCSS("color", idleColor);
     await title.press("Tab");
     await expect(stop).toBeFocused();
     await expect(row).toHaveCSS("background-color", clear);
