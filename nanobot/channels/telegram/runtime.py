@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Literal, TypeAlias, TypeVar, cast
 from urllib.parse import urlparse
 
+import httpx
 from pydantic import Field, field_validator, model_validator
 from telegram import (
     Bot,
@@ -26,7 +27,17 @@ from telegram import (
     Update,
     User,
 )
-from telegram.error import BadRequest, InvalidToken, NetworkError, RetryAfter, TimedOut
+from telegram.error import (
+    BadRequest,
+    ChatMigrated,
+    EndPointNotFound,
+    Forbidden,
+    InvalidToken,
+    NetworkError,
+    RetryAfter,
+    TelegramError,
+    TimedOut,
+)
 from telegram.ext import Application, CallbackQueryHandler, ContextTypes, MessageHandler, filters
 from telegram.request import BaseRequest, HTTPXRequest
 
@@ -442,6 +453,11 @@ class _StreamBuf:
 class _HintBatch:
     message_id: int | None
     text: str
+
+
+@dataclass
+class _ScheduledSend:
+    sent_any: bool = False
 
 
 @dataclass
@@ -962,6 +978,7 @@ class TelegramChannel(BaseChannel):
         reply_markup: InlineKeyboardMarkup | None = None,
         *,
         silent: bool = False,
+        scheduled: _ScheduledSend | None = None,
     ) -> bool:
         if not self._app:
             return False
@@ -991,17 +1008,17 @@ class TelegramChannel(BaseChannel):
             payload["reply_markup"] = reply_markup
 
         try:
-            await self._call_with_retry(
-                self._app.bot.do_api_request,
-                "sendRichMessage",
-                api_kwargs=payload,
+            await self._call_api(
+                scheduled, self._app.bot.do_api_request, "sendRichMessage", api_kwargs=payload,
             )
             return True
-        except BadRequest as exc:
+        except (BadRequest, EndPointNotFound) as exc:
             if not self._mark_rich_unavailable(exc, "sendRichMessage"):
                 self.logger.debug("sendRichMessage rejected: {}", exc)
             return False
         except Exception as exc:
+            if scheduled is not None:
+                raise
             if self._mark_rich_unavailable(exc, "sendRichMessage"):
                 return False
             err_str = str(exc).lower()
@@ -1138,6 +1155,20 @@ class TelegramChannel(BaseChannel):
             pending[key] = _HintBatch(message_id, text)
 
     async def send(self, msg: OutboundMessage) -> None:
+        scheduled = _ScheduledSend() if msg.delivery_id is not None else None
+        try:
+            await self._send(msg, scheduled)
+        except TelegramError as exc:
+            # The outbox replays the entire message, including any successful prefix.
+            if scheduled is None or scheduled.sent_any:
+                raise
+            if isinstance(exc, (BadRequest, Forbidden, InvalidToken, ChatMigrated, RetryAfter)):
+                raise DeliveryRejectedError("Telegram rejected the scheduled message") from exc
+            if isinstance(exc.__cause__, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)):
+                raise ChannelNotReadyError("Telegram request not submitted") from exc
+            raise
+
+    async def _send(self, msg: OutboundMessage, scheduled: _ScheduledSend | None) -> None:
         if isinstance(msg.event, ContextCompactionEvent) and not (
             msg.event.notify or self.show_compaction_notices
         ):
@@ -1217,8 +1248,8 @@ class TelegramChannel(BaseChannel):
                     ok, error = validate_url_target(media_path)
                     if not ok:
                         raise ValueError(f"unsafe media URL: {error}")
-                    await self._call_with_retry(
-                        sender,
+                    await self._call_api(
+                        scheduled, sender,
                         chat_id=chat_id,
                         **{param: media_path},
                         reply_parameters=reply_params,
@@ -1230,15 +1261,17 @@ class TelegramChannel(BaseChannel):
                 media_bytes = Path(media_path).read_bytes()
                 filename = Path(media_path).name
                 send_kwargs = {param: media_bytes, "filename": filename}
-                await self._call_with_retry(
-                    sender,
+                await self._call_api(
+                    scheduled, sender,
                     chat_id=chat_id,
                     reply_parameters=reply_params,
                     **thread_kwargs,
                     **extra,
                     **send_kwargs,
                 )
-            except Exception:
+            except Exception as exc:
+                if scheduled is not None and isinstance(exc, TelegramError):
+                    raise
                 filename = media_path.rsplit("/", 1)[-1]
                 self.logger.exception("Failed to send media {}", media_path)
                 await app.bot.send_message(
@@ -1248,6 +1281,8 @@ class TelegramChannel(BaseChannel):
                     reply_parameters=reply_params,
                     **thread_kwargs,
                 )
+                if scheduled is not None:
+                    scheduled.sent_any = True
 
         if msg.content and msg.content != "[empty message]":
             render_as_blockquote = bool(progress_event and progress_event.tool_hint)
@@ -1266,6 +1301,7 @@ class TelegramChannel(BaseChannel):
             ):
                 rich_ok = await self._try_send_rich(
                     chat_id, text, reply_params, thread_kwargs, reply_markup, silent=progress_event is not None,
+                    scheduled=scheduled,
                 )
                 if rich_ok:
                     return
@@ -1278,19 +1314,28 @@ class TelegramChannel(BaseChannel):
                     render_as_blockquote=render_as_blockquote,
                     silent=progress_event is not None,
                     reply_markup=reply_markup if is_last else None,
+                    scheduled=scheduled,
                 )
 
-    async def _call_with_retry(
+    async def _call_with_retry(self, fn: Callable[..., Awaitable[_T]], *args: Any, **kwargs: Any) -> _T:
+        return await self._call_api(None, fn, *args, **kwargs)
+
+    async def _call_api(
         self,
+        scheduled: _ScheduledSend | None,
         fn: Callable[..., Awaitable[_T]],
+        /,
         *args: Any,
         **kwargs: Any,
     ) -> _T:
         for attempt in range(1, _SEND_MAX_RETRIES + 1):
             try:
-                return await fn(*args, **kwargs)
+                result = await fn(*args, **kwargs)
+                if scheduled is not None:
+                    scheduled.sent_any = True
+                return result
             except TimedOut:
-                if attempt == _SEND_MAX_RETRIES:
+                if scheduled is not None or attempt == _SEND_MAX_RETRIES:
                     raise
                 delay = _SEND_RETRY_BASE_DELAY * (2 ** (attempt - 1))
                 self.logger.warning(
@@ -1324,6 +1369,7 @@ class TelegramChannel(BaseChannel):
         reply_markup: InlineKeyboardMarkup | None = None,
         *,
         silent: bool = False,
+        scheduled: _ScheduledSend | None = None,
     ) -> None:
         app = self._require_app()
         options: dict[str, Any] = dict(thread_kwargs or {})
@@ -1331,8 +1377,8 @@ class TelegramChannel(BaseChannel):
             options["disable_notification"] = True
         try:
             html = _tool_hint_to_telegram_blockquote(text) if render_as_blockquote else _markdown_to_telegram_html(text)
-            await self._call_with_retry(
-                app.bot.send_message,
+            await self._call_api(
+                scheduled, app.bot.send_message,
                 chat_id=chat_id, text=html, parse_mode="HTML",
                 reply_parameters=reply_params,
                 reply_markup=reply_markup,
@@ -1342,8 +1388,8 @@ class TelegramChannel(BaseChannel):
             # Plain-text fallback after a timeout could duplicate an accepted message (#3050).
             self.logger.warning("HTML parse failed, falling back to plain text: {}", e)
             try:
-                await self._call_with_retry(
-                    app.bot.send_message,
+                await self._call_api(
+                    scheduled, app.bot.send_message,
                     chat_id=chat_id,
                     text=text,
                     reply_parameters=reply_params,
