@@ -502,41 +502,22 @@ def analyze_impact(
         if path.startswith("nanobot/"):
             python_prod_changed = True
         file_tests: set[str] = set()
-        if path in cov_map:
-            affected_modules.add(path)
-            for cov_test in cov_map[path]:
+        queue: deque[str] = deque([path])
+        visited: set[str] = {path}
+        while queue:
+            cur = queue.popleft()
+            affected_modules.add(cur)
+            for cov_test in cov_map.get(cur, ()):
                 if cov_test in all_tests_set:
                     file_tests.add(cov_test)
-            direct_mods: list[str] = []
-            for dependent in reverse.get(path, ()):
+            for dependent in reverse.get(cur, ()):
                 if is_test_file(dependent):
                     if dependent in all_tests_set:
                         file_tests.add(dependent)
-                else:
-                    direct_mods.append(dependent)
-                    if len(reverse.get(dependent, ())) <= 15:
-                        affected_modules.add(dependent)
-                        for cov_test in cov_map.get(dependent, ()):
-                            if cov_test in all_tests_set:
-                                file_tests.add(cov_test)
-            traces[path] = sorted(direct_mods)[:10]
-        else:
-            queue: deque[str] = deque([path])
-            visited: set[str] = {path}
-            while queue:
-                cur = queue.popleft()
-                affected_modules.add(cur)
-                for cov_test in cov_map.get(cur, ()):
-                    if cov_test in all_tests_set:
-                        file_tests.add(cov_test)
-                for dependent in reverse.get(cur, ()):
-                    if is_test_file(dependent):
-                        if dependent in all_tests_set:
-                            file_tests.add(dependent)
-                    elif dependent not in visited:
-                        visited.add(dependent)
-                        queue.append(dependent)
-            traces[path] = sorted(visited - {path})[:10]
+                elif dependent not in visited:
+                    visited.add(dependent)
+                    queue.append(dependent)
+        traces[path] = sorted(visited - {path})[:10]
 
         if path.startswith(("nanobot/", "desktop/")) and not file_tests:
             return _full_result(
