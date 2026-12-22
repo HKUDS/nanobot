@@ -310,3 +310,53 @@ def test_docker_upgrade_baseline_tracks_latest_stable_release():
         check=True,
     )
     assert rev_result.stdout.strip() == baseline_ref
+
+
+def test_tui_release_workflow_hardening_and_manifest_guard():
+    tui_wf = workflow("tui-release.yml")
+    assert tui_wf["permissions"] == {}
+    concurrency = tui_wf["concurrency"]
+    assert concurrency["group"] == "tui-release-${{ inputs.tag }}"
+    assert concurrency["cancel-in-progress"] == "false"
+
+    build = tui_wf["jobs"]["build"]
+    assert build["permissions"] == {"contents": "write"}
+    assert build["environment"] == "release-approval"
+    assert "github.repository == 'HKUDS/nanobot'" in build["if"]
+    assert "inputs.compliance_reviewed" in build["if"]
+
+    steps = build["steps"]
+    uses_steps = [step for step in steps if "uses" in step]
+    assert len(uses_steps) >= 3
+    for step in uses_steps:
+        assert re.fullmatch(r"[^@]+@[0-9a-f]{40}", step["uses"]), f"unpinned action: {step['uses']}"
+
+    checkout = next(step for step in uses_steps if step["uses"].startswith("actions/checkout@"))
+    assert checkout["with"]["persist-credentials"] == "false"
+
+    def _cmd_step_index(cmd: str) -> int:
+        for idx, step in enumerate(steps):
+            lines = [line.strip() for line in step.get("run", "").splitlines()]
+            if cmd in lines:
+                return idx
+        raise AssertionError(f"missing step running {cmd!r}")
+
+    def _run_step_index(needle: str) -> int:
+        for idx, step in enumerate(steps):
+            if needle in step.get("run", ""):
+                return idx
+        raise AssertionError(f"missing step command containing {needle!r}")
+
+    build_idx = _run_step_index("bun run build")
+    for check_cmd in ("bun run check:imports", "bun run check", "bun run test"):
+        idx = _cmd_step_index(check_cmd)
+        assert idx < build_idx, f"{check_cmd} must run before bun run build"
+        assert steps[idx]["working-directory"] == "tui"
+
+    guard_idx = _run_step_index("release-manifest.json")
+    upload_idx = _run_step_index("gh release upload")
+    assert guard_idx < upload_idx
+    guard_run = steps[guard_idx]["run"]
+    assert "gh release download" in guard_run
+    assert "sha256" in guard_run
+    assert "size" in guard_run
