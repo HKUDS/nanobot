@@ -42,6 +42,29 @@ for (const width of [1280, 360]) {
     await expect(clockRows.first()).toContainText("left");
     await expect(clockRows.first().locator('[data-icon="clock-activity"]')).toHaveAttribute("data-clock-state", "running");
 
+    const wait = await clockRows.first().evaluate((row) => {
+      const marker = row.querySelector("[data-activity-marker]")!;
+      const baselines = Array.from(marker.nextElementSibling!.children, (part) => {
+        // An empty inline block sits on the text baseline, independent of font size.
+        const probe = document.createElement("span");
+        probe.style.display = "inline-block";
+        part.append(probe);
+        const y = probe.getBoundingClientRect().top;
+        probe.remove();
+        return y;
+      });
+      const center = (el: Element) => {
+        const { top, height } = el.getBoundingClientRect();
+        return top + height / 2;
+      };
+      return {
+        baselineDrift: Math.max(...baselines) - Math.min(...baselines),
+        dialDrift: Math.abs(center(marker.querySelector("circle")!) - center(row)),
+      };
+    });
+    expect(wait.baselineDrift).toBeLessThan(0.5);
+    expect(wait.dialDrift).toBeLessThan(0.5);
+
     await page.getByRole("button", { name: "collapsed-wait", exact: true }).click();
     await expect(region.locator(".activity-shell-trigger")).toHaveAccessibleName(/^Waiting/);
     await expect(region.getByTestId("latest-activity-wheel")).toContainText("left");

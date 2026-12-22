@@ -390,7 +390,7 @@ function CommitRowLine({
           {prefix}
         </span>
       ) : null}
-      <span ref={textGroupRef} className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden whitespace-nowrap">
+      <span ref={textGroupRef} className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden whitespace-nowrap">
         <span
           data-sheen-text={active && typeof action === "string" ? action : undefined}
           className={cn(
