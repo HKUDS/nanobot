@@ -141,6 +141,29 @@ if TYPE_CHECKING:
 _T = TypeVar("_T")
 
 
+MAX_CONCURRENT_REQUESTS_ENV = "NANOBOT_MAX_CONCURRENT_REQUESTS"
+
+
+def resolve_max_concurrent_requests(env_value: str | None = None) -> int | None:
+    """Return the concurrent-request cap, or ``None`` for unlimited.
+
+    Mirrors ``nanobot.providers.base.resolve_stream_idle_timeout_s``: an unusable value
+    degrades to the documented default (unlimited) instead of raising, so a stray entry in
+    an environment file cannot stop the gateway from starting.
+    """
+    raw = os.environ.get(MAX_CONCURRENT_REQUESTS_ENV) if env_value is None else env_value
+    if raw is None or not raw.strip():
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        logger.warning("Ignoring invalid {}={!r}; using unlimited", MAX_CONCURRENT_REQUESTS_ENV, raw)
+        return None
+    if value <= 0:
+        return None
+    return value
+
+
 def _prompt_scope_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
     key = WORKSPACE_SCOPE_METADATA_KEY
     return {key: deepcopy(metadata[key])} if key in metadata else {}
@@ -307,9 +330,9 @@ class AgentLoop:
             resolve_preset=self._normalize_model_preset,
             max_concurrent_subagents=settings.max_concurrent_subagents,
         )
-        max_concurrent_requests = int(os.environ.get("NANOBOT_MAX_CONCURRENT_REQUESTS", "0"))
+        max_concurrent_requests = resolve_max_concurrent_requests()
         self._concurrency_gate: asyncio.Semaphore | None = (
-            asyncio.Semaphore(max_concurrent_requests) if max_concurrent_requests > 0 else None
+            asyncio.Semaphore(max_concurrent_requests) if max_concurrent_requests is not None else None
         )
         self.auto_compact = AutoCompact(
             sessions=self.sessions,
