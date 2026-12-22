@@ -18,7 +18,7 @@ import { LazyThreadShell as ThreadShell, preloadThreadShell, preloadThreadViewpo
 import { ThreadVisibilityContext } from "@/hooks/useThreadVisibility";
 import { defaultShellRoute, overviewShellRoute, readShellRoute, type ShellRoute } from "@/shell-route";
 import { PaneWorkbench } from "@/components/workbench/PaneWorkbench";
-import { ChatPluginDock } from "@/components/plugins/ChatPluginDock";
+import { ChatPluginDockHost } from "@/components/plugins/LazyChatPluginDock";
 import type { SubagentHandoffMessage } from "@/components/thread/SubagentTasks";
 import { transitionSession } from "@/components/thread/session-transition";
 import {
@@ -398,6 +398,28 @@ function Shell({
   const chatVisible = renderChat && localActive && !managingConnections;
   const renderWorkspaceSurface = (view === "chat" || view === "overview") && !pendingLanding;
   const workspaceSurfaceVisible = renderWorkspaceSurface && localActive && !managingConnections;
+  useEffect(() => {
+    if (!renderWorkspaceSurface) return;
+    const warmThreadModules = () => {
+      preloadThreadShell();
+      preloadThreadViewport();
+      void import("@/components/MarkdownTextRenderer");
+    };
+    if (chatActiveKey) {
+      warmThreadModules();
+      return;
+    }
+    const idleApi = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof idleApi.requestIdleCallback === "function") {
+      const id = idleApi.requestIdleCallback(warmThreadModules, { timeout: 150 });
+      return () => idleApi.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(warmThreadModules, 60);
+    return () => window.clearTimeout(timer);
+  }, [renderWorkspaceSurface, chatActiveKey]);
   const [openingHistoryKey, setOpeningHistoryKey] = useState(() =>
     chatVisible && !remoteConnections?.embeddedManagement && !initialRouteRef.current?.temporary
       && !activeSession && activeKey?.startsWith("websocket:") ? activeKey : null);
@@ -1540,7 +1562,7 @@ function Shell({
                     />
                   </Suspense>
                 </ThreadVisibilityContext.Provider>
-                <ChatPluginDock
+                <ChatPluginDockHost
                   theme={theme}
                   visible={workspaceSurfaceVisible}
                   layoutKey={`${view}:${chatActiveKey ?? ""}:${renderedWorkbenchLayout}:${renderedWorkbenchPanes.length}:${activeSession?.updatedAt ?? ""}`}
