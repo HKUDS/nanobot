@@ -134,8 +134,7 @@ def _constant_utc_offset_ms(
         return None
     zone = _zone(timezone_name)
     if isinstance(zone, timezone):
-        offset = zone.utcoffset(None)
-        return int(offset.total_seconds() * 1000) if offset is not None else None
+        return int(zone.utcoffset(None).total_seconds() * 1000)
     first_offset = datetime.fromtimestamp(start_utc_day * 86_400, zone).utcoffset()
     if first_offset is None:
         return None
