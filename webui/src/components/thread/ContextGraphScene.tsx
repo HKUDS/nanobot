@@ -14,6 +14,20 @@ import { paintGraph, readGraphPalette, type GraphPalette } from "./graph-canvas"
 
 const surface = "context-inspector-surface liquid-glass-modal select-none rounded-[20px]";
 
+const CONTROL_BATCH = 64;
+
+function GraphControls({ children }: { children: React.ReactElement[] }) {
+  const [limit, setLimit] = useState(CONTROL_BATCH);
+  const next = Math.max(CONTROL_BATCH, Math.min(children.length, limit + CONTROL_BATCH));
+  useEffect(() => {
+    if (limit === next) return;
+    const frame = requestAnimationFrame(() => setLimit(next));
+    return () => cancelAnimationFrame(frame);
+  }, [limit, next]);
+
+  return <div className="sr-only" aria-busy={limit < children.length}>{children.slice(0, limit)}</div>;
+}
+
 export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch, expanded, onExpand, onClose, onOpenFile, onReady, sidebar = false }: {
   graph: ContextGraph; epoch?: string; expanded: boolean; onExpand?: () => void; onClose?: () => void; onOpenFile?: (path: string) => void; onReady?: (graph: ContextGraph) => void; sidebar?: boolean;
 }) {
@@ -241,7 +255,7 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
     modality.observe(document.documentElement, { attributes: true, attributeFilter: ["data-focus-modality"] });
     return () => { observer.disconnect(); modality.disconnect(); };
   }, [schedule]);
-  const controls = useMemo(() => (<div className="sr-only">
+  const controls = useMemo(() => (<GraphControls>
       {graph.nodes.map((node) => <button key={node.path} type="button" data-context-node={node.path} aria-label={node.name} aria-expanded={active === node.path} aria-haspopup="dialog"
         ref={(element) => { if (element) nodeElements.current.set(node.path, element); else nodeElements.current.delete(node.path); }}
         onFocus={() => { focused.current = node.path; setHovered(node.path); schedule(); }}
@@ -253,7 +267,7 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
           }
         }}
         onClick={() => setActive((path) => path === node.path ? null : node.path)}>{node.name}</button>)}
-    </div>), [graph.nodes, active, schedule]);
+    </GraphControls>), [graph.nodes, active, schedule]);
   const releasePointer = (id: number, cancelled: boolean) => {
     activePointers.current.delete(id);
     if (activePointers.current.size < 2) pinch.current = null;
