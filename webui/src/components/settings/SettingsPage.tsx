@@ -12,7 +12,6 @@ import { SettingsFeature } from "@/components/settings/shared/SettingsFeature";
 import type { EditCompletion } from "@/components/settings/shared/useEditCompletion";
 import { CatalogSkeleton } from "@/components/settings/shared/CatalogSkeleton";
 import { SettingsSectionSkeleton } from "@/components/settings/shared/SettingsSectionSkeleton";
-import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
 
 import { SkillsCatalogPage, useSkillsCatalogSearch } from "@/components/settings/SkillsCatalogSettings";
 import { CatalogSearch, CatalogSectionTransitionContext } from "@/components/settings/shared/CatalogToolbar";
@@ -49,6 +48,10 @@ import {
   RestartRequiredNotice,
 } from "@/components/settings/shared/SettingsControls";
 import { AppsCatalogPage } from "@/components/settings/system/AppsSettings";
+import {
+  AutomationEditDialog,
+  AutomationsSettings,
+} from "@/components/settings/system/AutomationsSettings";
 import { RUNTIME_CONFIG_FIELDS, type RuntimeConfigPage } from "@/components/settings/system/runtime-config-fields";
 import { RuntimeConfigSettings } from "@/components/settings/system/RuntimeConfigSettings";
 import { isManagedDesktopWindow } from "@/lib/runtime";
@@ -71,18 +74,6 @@ const LazyTokenUsagePage = lazyWithPreload(() =>
 const LazyChannelsSettings = lazyWithPreload(() =>
   import("@/components/settings/system/ChannelsSettings").then((module) => ({
     default: module.ChannelsSettings,
-  })),
-);
-const loadAutomationsModule = () =>
-  import("@/components/settings/system/AutomationsSettings");
-const LazyAutomationsSettings = lazyWithPreload(() =>
-  loadAutomationsModule().then((module) => ({
-    default: module.AutomationsSettings,
-  })),
-);
-const LazyAutomationEditDialog = lazyWithPreload(() =>
-  loadAutomationsModule().then((module) => ({
-    default: module.AutomationEditDialog,
   })),
 );
 const LazyProfileImport = lazyWithPreload(() =>
@@ -317,11 +308,6 @@ export function SettingsPage({
   useEffect(() => {
     if (activeSection === "channels") {
       void LazyChannelsSettings.preload().catch(() => {});
-    } else if (activeSection === "automations") {
-      void Promise.all([
-        LazyAutomationsSettings.preload(),
-        LazyAutomationEditDialog.preload(),
-      ]).catch(() => {});
     } else if (activeSection === "usage") {
       void LazyTokenUsagePage.preload().catch(() => {});
     }
@@ -854,62 +840,35 @@ export function SettingsPage({
               isRestarting={restartInProgress}
             />
         );
-      case "automations": {
-        const automationsFallback = (
-          <div className="automations-page">
-            <header className="settings-feature-header mb-7">
-              <h1 className="text-[24px] font-normal leading-tight tracking-normal text-foreground outline-none sm:text-[28px]">
-                {t("settings.nav.automations")}
-              </h1>
-            </header>
-            <SkeletonStatus label={t("settings.automations.loading")} className="space-y-1 p-1">
-              {[0, 1, 2].map((index) => (
-                <div key={index} data-automation-task-skeleton className="px-3 py-3">
-                  <div className="flex h-[21px] items-center"><div className="h-3.5 w-2/5 rounded bg-muted-foreground/20" /></div>
-                  <div className="mt-1 flex h-5 items-center"><div className="h-3 w-1/4 rounded bg-muted-foreground/15" /></div>
-                </div>
-              ))}
-            </SkeletonStatus>
-          </div>
-        );
-        if (
-          systemState.automationsLoading
-          && !systemState.automations
-          && !systemState.automationsError
-        ) {
-          return <div className="settings-stack">{automationsFallback}</div>;
-        }
+      case "automations":
         return (
           <div className="settings-stack">
-            <Suspense fallback={automationsFallback}>
-              <LazyAutomationsSettings
-                token={token}
-                payload={systemState.automations}
-                titleOverrides={titleOverrides}
-                sessions={sessions}
-                settingsSnapshot={controller.settings}
-                onStartChat={onStartAutomationChat}
-                loading={systemState.automationsLoading}
-                filter={systemState.automationsFilter}
-                actionKey={systemState.automationAction}
-                error={systemState.automationsError}
-                onFilterChange={systemState.setAutomationsFilter}
-                onAction={systemActions.handleAutomationAction}
-                onRequestEdit={(job) => {
-                  setAutomationDetailReturn(null);
-                  systemState.setAutomationDialogError(null);
-                  systemState.setAutomationPendingEdit(job);
-                }}
-                onRequestDelete={(job) => deletion.stage(job, () => systemActions.handleAutomationAction("delete", job))}
-                onChangeChat={systemActions.handleAutomationChat}
-                onManageModels={() => selectSection("models")}
-                returnToDetailJob={automationDetailReturn}
-                onReturnToDetailHandled={() => setAutomationDetailReturn(null)}
-              />
-            </Suspense>
+            <AutomationsSettings
+              token={token}
+              payload={systemState.automations}
+              titleOverrides={titleOverrides}
+              sessions={sessions}
+              settingsSnapshot={controller.settings}
+              onStartChat={onStartAutomationChat}
+              loading={systemState.automationsLoading}
+              filter={systemState.automationsFilter}
+              actionKey={systemState.automationAction}
+              error={systemState.automationsError}
+              onFilterChange={systemState.setAutomationsFilter}
+              onAction={systemActions.handleAutomationAction}
+              onRequestEdit={(job) => {
+                setAutomationDetailReturn(null);
+                systemState.setAutomationDialogError(null);
+                systemState.setAutomationPendingEdit(job);
+              }}
+              onRequestDelete={(job) => deletion.stage(job, () => systemActions.handleAutomationAction("delete", job))}
+              onChangeChat={systemActions.handleAutomationChat}
+              onManageModels={() => selectSection("models")}
+              returnToDetailJob={automationDetailReturn}
+              onReturnToDetailHandled={() => setAutomationDetailReturn(null)}
+            />
           </div>
         );
-      }
       case "skills":
         return <SkillsCatalogPage skills={skills} loading={skillsLoading} error={skillsError}
           searchPending={skillsSearch.view === "installed" ? installedSearch.pending : false}
@@ -1130,20 +1089,16 @@ export function SettingsPage({
         })}
       />
 
-      {systemState.automationPendingEdit ? (
-        <Suspense fallback={null}>
-          <LazyAutomationEditDialog
-            job={systemState.automationPendingEdit}
-            saving={systemState.automationAction === `update:${systemState.automationPendingEdit.id}`}
-            error={systemState.automationDialogError}
-            onOpenChange={(open) => {
-              if (!open) systemState.setAutomationPendingEdit(null);
-            }}
-            onCancel={(job) => setAutomationDetailReturn(job)}
-            onSave={systemActions.handleAutomationEdit}
-          />
-        </Suspense>
-      ) : null}
+      <AutomationEditDialog
+        job={systemState.automationPendingEdit}
+        saving={systemState.automationAction === `update:${systemState.automationPendingEdit?.id ?? ""}`}
+        error={systemState.automationPendingEdit ? systemState.automationDialogError : null}
+        onOpenChange={(open) => {
+          if (!open) systemState.setAutomationPendingEdit(null);
+        }}
+        onCancel={(job) => setAutomationDetailReturn(job)}
+        onSave={systemActions.handleAutomationEdit}
+      />
 
       <div
         ref={scrollportRef}
