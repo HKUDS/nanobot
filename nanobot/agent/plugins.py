@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
@@ -39,9 +41,17 @@ class _PackageSnapshot:
 
 
 @dataclass(frozen=True, slots=True)
+class _VerifiedPluginSkills:
+    fingerprint: str
+    activation_marker: str
+    skills: tuple[AgentPluginSkill, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class _SkillCacheEntry:
     skills: tuple[tuple[str, Path], ...]
     packages: tuple[_PackageSnapshot, ...]
+    verified: dict[Path, _VerifiedPluginSkills]
 
 
 _SKILL_CACHE: dict[tuple[Path, Path], _SkillCacheEntry] = {}
@@ -70,8 +80,13 @@ class AgentPlugin:
     enabled: bool = False
 
 
-def _installed_plugins(workspace: Path) -> list[AgentPlugin]:
-    workspace = workspace.expanduser().resolve()
+def _installed_plugins(
+    workspace: Path,
+    *,
+    include_logo: bool = False,
+    resolved: bool = False,
+) -> list[AgentPlugin]:
+    workspace = workspace if resolved else workspace.expanduser().resolve()
     root = _contained(workspace / "plugins", workspace, directory=True)
     if root is None:
         return []
@@ -80,7 +95,7 @@ def _installed_plugins(workspace: Path) -> list[AgentPlugin]:
         plugin_root = _contained(candidate, root, directory=True)
         if plugin_root is None:
             continue
-        plugin = _load_manifest(plugin_root)
+        plugin = _load_manifest(plugin_root, include_logo=include_logo)
         if plugin is not None:
             if plugin.name in plugins:
                 logger.warning("Ignoring duplicate Agent Plugin identity '{}'", plugin.name)
@@ -95,39 +110,97 @@ def enabled_agent_plugin_skills(workspace: Path) -> list[tuple[str, Path]]:
 
 
 def enabled_agent_plugin_skill_documents(workspace: Path) -> list[AgentPluginSkill]:
+    key = _skill_cache_key(workspace)
+    resolved_workspace, resolved_config = key
+    cached = _SKILL_CACHE.get(key)
+    previous_verified = cached.verified if cached is not None else {}
+
     skills: list[AgentPluginSkill] = []
     packages: list[_PackageSnapshot] = []
-    for plugin in _installed_plugins(workspace):
-        skill_files = _plugin_skill_files(plugin.name, plugin.root)
-        documents: dict[Path, bytes | None] = {path: None for _name, path in skill_files}
-        fingerprint = _enabled_package_fingerprint(workspace, plugin, documents=documents)
-        if fingerprint is None:
-            continue
-        plugin_skills: list[AgentPluginSkill] = []
-        for name, path in skill_files:
-            raw = documents[path]
-            try:
-                content = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n") if raw is not None else ""
-            except UnicodeError:
-                content = ""
-            metadata = parse_skill_metadata(content)
-            if metadata is None or not valid_skill_metadata(metadata, name):
-                logger.warning("Ignoring Agent Plugin '{}' skill '{}': invalid metadata", plugin.name, name)
-                continue
-            plugin_skills.append(AgentPluginSkill(name, path, content, metadata))
-        skills.extend(plugin_skills)
-        if plugin_skills:
-            packages.append(
-                _PackageSnapshot(
-                    root=plugin.root,
-                    fingerprint=fingerprint,
-                    skill_dirs=tuple(skill.path.parent for skill in plugin_skills),
-                )
-            )
+    verified: dict[Path, _VerifiedPluginSkills] = {}
 
-    key = _skill_cache_key(workspace)
+    installed = _installed_plugins(resolved_workspace, resolved=True)
+    if installed:
+        data_root = _plugin_data_root(resolved_workspace, resolved_config.parent, create=False)
+        for plugin in installed:
+            marker = _plugin_data_subdir(data_root, plugin.name, create=False) / "enabled"
+            try:
+                if not marker.is_file():
+                    continue
+                current = marker.read_text(encoding="utf-8")
+            except OSError:
+                _invalidate_skill_cache(resolved_workspace)
+                continue
+
+            prev = previous_verified.get(plugin.root)
+            if prev is not None and current == prev.activation_marker:
+                fingerprint = _enabled_package_fingerprint(
+                    resolved_workspace, plugin, marker=marker, current=current,
+                )
+                if fingerprint is None:
+                    continue
+                if fingerprint == prev.fingerprint:
+                    verified[plugin.root] = prev
+                    skills.extend(
+                        AgentPluginSkill(skill.name, skill.path, skill.content, deepcopy(skill.metadata))
+                        for skill in prev.skills
+                    )
+                    if prev.skills:
+                        packages.append(
+                            _PackageSnapshot(
+                                root=plugin.root,
+                                fingerprint=fingerprint,
+                                skill_dirs=tuple(skill.path.parent for skill in prev.skills),
+                            )
+                        )
+                    continue
+
+            skill_files = _plugin_skill_files(plugin.name, plugin.root)
+            documents: dict[Path, bytes | None] = {path: None for _name, path in skill_files}
+            fingerprint = _enabled_package_fingerprint(
+                resolved_workspace,
+                plugin,
+                documents=documents,
+                marker=marker,
+                current=current,
+            )
+            if fingerprint is None:
+                continue
+            plugin_skills: list[AgentPluginSkill] = []
+            for name, path in skill_files:
+                raw = documents[path]
+                try:
+                    content = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n") if raw is not None else ""
+                except UnicodeError:
+                    content = ""
+                metadata = parse_skill_metadata(content)
+                if metadata is None or not valid_skill_metadata(metadata, name):
+                    logger.warning("Ignoring Agent Plugin '{}' skill '{}': invalid metadata", plugin.name, name)
+                    continue
+                plugin_skills.append(AgentPluginSkill(name, path, content, metadata))
+            cached_skills = tuple(
+                AgentPluginSkill(skill.name, skill.path, skill.content, deepcopy(skill.metadata))
+                for skill in plugin_skills
+            )
+            verified[plugin.root] = _VerifiedPluginSkills(
+                fingerprint=fingerprint,
+                activation_marker=_format_activation_marker(plugin.root, fingerprint),
+                skills=cached_skills,
+            )
+            skills.extend(plugin_skills)
+            if plugin_skills:
+                packages.append(
+                    _PackageSnapshot(
+                        root=plugin.root,
+                        fingerprint=fingerprint,
+                        skill_dirs=tuple(skill.path.parent for skill in plugin_skills),
+                    )
+                )
+
     _SKILL_CACHE[key] = _SkillCacheEntry(
-        tuple((skill.name, skill.path) for skill in skills), tuple(packages)
+        tuple((skill.name, skill.path) for skill in skills),
+        tuple(packages),
+        verified,
     )
     return skills
 
@@ -182,34 +255,51 @@ def _invalidate_skill_cache(workspace: Path) -> None:
     _SKILL_CACHE.pop(_skill_cache_key(workspace), None)
 
 
+def _entry_sort_key(entry: os.DirEntry[str]) -> tuple[str, str]:
+    return (os.path.normcase(entry.name), entry.name)
+
+
 def _package_fingerprint(
     root: Path, *, documents: dict[Path, bytes | None] | None = None,
 ) -> str | None:
     digest = sha256()
-    try:
-        for candidate in sorted(root.rglob("*")):
-            relative = candidate.relative_to(root).as_posix()
+
+    def _walk(directory: str | Path, prefix: str) -> bool:
+        with os.scandir(directory) as scanner:
+            entries = sorted(scanner, key=_entry_sort_key)
+        for entry in entries:
+            relative = f"{prefix}/{entry.name}" if prefix else entry.name
             digest.update(relative.encode())
-            if candidate.is_symlink():
+            if entry.is_symlink():
                 digest.update(b"\0link\0")
-                digest.update(candidate.readlink().as_posix().encode())
-            elif candidate.is_file():
+                digest.update(Path(entry.path).readlink().as_posix().encode())
+                digest.update(b"\0")
+            elif entry.is_file(follow_symlinks=False):
+                candidate = Path(entry.path)
                 content = candidate.read_bytes()
                 digest.update(b"\0file\0")
                 digest.update(content)
+                digest.update(b"\0")
                 if documents is not None and candidate in documents:
                     documents[candidate] = content
-            elif candidate.is_dir():
+            elif entry.is_dir(follow_symlinks=False):
                 digest.update(b"\0dir\0")
+                digest.update(b"\0")
+                if not _walk(entry.path, relative):
+                    return False
             else:
-                return None
-            digest.update(b"\0")
+                return False
+        return True
+
+    try:
+        if not _walk(root, ""):
+            return None
     except OSError:
         return None
     return digest.hexdigest()
 
 
-def _load_manifest(plugin_root: Path) -> AgentPlugin | None:
+def _load_manifest(plugin_root: Path, *, include_logo: bool = False) -> AgentPlugin | None:
     payload = _read_object(plugin_root / "plugin.json", plugin_root)
     if payload is None:
         return None
@@ -235,7 +325,7 @@ def _load_manifest(plugin_root: Path) -> AgentPlugin | None:
         display_name=_string(nanobot.get("displayName")) or name,
         category=_string(nanobot.get("category")) or "Plugin",
         accent_color=_accent_color(nanobot.get("accentColor")),
-        logo=_plugin_logo(nanobot.get("logo"), plugin_root),
+        logo=_plugin_logo(nanobot.get("logo"), plugin_root) if include_logo else None,
         permissions=_string_tuple(nanobot.get("permissions")),
         version=_string(payload.get("version")),
     )
@@ -271,7 +361,7 @@ def discover_agent_plugins(workspace: Path) -> list[AgentPlugin]:
             mcp_servers=tuple(sorted(_plugin_mcp_servers(workspace, plugin))),
             enabled=_enabled(workspace, plugin),
         )
-        for plugin in _installed_plugins(workspace)
+        for plugin in _installed_plugins(workspace, include_logo=True)
     ]
 
 
@@ -435,10 +525,12 @@ def _expand(value: str, root: Path, data: Path) -> str:
     return value.replace("${PLUGIN_ROOT}", str(root)).replace("${PLUGIN_DATA}", str(data))
 
 
-def _plugin_data_dir(workspace: Path, name: str, *, create: bool) -> Path:
-    workspace_id = sha256(str(workspace.expanduser().resolve()).encode()).hexdigest()[:12]
-    current = get_config_path().expanduser().resolve().parent
-    for segment in ("plugin-data", workspace_id, name):
+def _plugin_data_root(
+    resolved_workspace: Path, config_dir: Path, *, create: bool,
+) -> Path:
+    workspace_id = sha256(str(resolved_workspace).encode()).hexdigest()[:12]
+    current = config_dir
+    for segment in ("plugin-data", workspace_id):
         path = current / segment
         if create:
             path.mkdir(parents=True, exist_ok=True)
@@ -454,14 +546,45 @@ def _plugin_data_dir(workspace: Path, name: str, *, create: bool) -> Path:
     return current
 
 
-def _enabled_package_fingerprint(
-    workspace: Path, plugin: AgentPlugin, *, documents: dict[Path, bytes | None] | None = None,
-) -> str | None:
-    marker = _plugin_data_dir(workspace, plugin.name, create=False) / "enabled"
+def _plugin_data_subdir(data_root: Path, name: str, *, create: bool) -> Path:
+    path = data_root / name
+    if create:
+        path.mkdir(parents=True, exist_ok=True)
     try:
-        if not marker.is_file():
-            return None
-        current = marker.read_text(encoding="utf-8")
+        resolved = path.resolve(strict=create)
+    except OSError as exc:
+        raise RuntimeError("Agent Plugin data directory is unavailable") from exc
+    if not resolved.is_relative_to(data_root):
+        raise RuntimeError("Agent Plugin data directory escapes its parent")
+    if create:
+        resolved.chmod(0o700)
+    return resolved
+
+
+def _plugin_data_dir(workspace: Path, name: str, *, create: bool) -> Path:
+    data_root = _plugin_data_root(
+        workspace.expanduser().resolve(),
+        get_config_path().expanduser().resolve().parent,
+        create=create,
+    )
+    return _plugin_data_subdir(data_root, name, create=create)
+
+
+def _enabled_package_fingerprint(
+    workspace: Path,
+    plugin: AgentPlugin,
+    *,
+    documents: dict[Path, bytes | None] | None = None,
+    marker: Path | None = None,
+    current: str | None = None,
+) -> str | None:
+    if marker is None:
+        marker = _plugin_data_dir(workspace, plugin.name, create=False) / "enabled"
+    try:
+        if current is None:
+            if not marker.is_file():
+                return None
+            current = marker.read_text(encoding="utf-8")
         activation = _activation_marker(plugin, documents=documents)
         if activation is None:
             marker.unlink(missing_ok=True)
@@ -489,17 +612,21 @@ def _enabled(workspace: Path, plugin: AgentPlugin) -> bool:
     return _enabled_package_fingerprint(workspace, plugin) is not None
 
 
+def _format_activation_marker(root: Path, fingerprint: str) -> str:
+    return json.dumps(
+        {"fingerprint": fingerprint, "root": str(root)},
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+
+
 def _activation_marker(
     plugin: AgentPlugin, *, documents: dict[Path, bytes | None] | None = None,
 ) -> str | None:
     fingerprint = _package_fingerprint(plugin.root, documents=documents)
     if fingerprint is None:
         return None
-    return json.dumps(
-        {"fingerprint": fingerprint, "root": str(plugin.root)},
-        separators=(",", ":"),
-        sort_keys=True,
-    )
+    return _format_activation_marker(plugin.root, fingerprint)
 
 
 def _plugin_skill_files(plugin_name: str, plugin_root: Path) -> list[tuple[str, Path]]:
