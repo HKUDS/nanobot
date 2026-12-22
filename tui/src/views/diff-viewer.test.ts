@@ -108,11 +108,12 @@ describe("DiffViewer theme updates", () => {
       scroll: { getChildren(): Array<{ addedBg?: { toInts(): number[] } }> }
     }
     const renderSpy = spyOn(internals, "render")
+    const initialFileHeader = internals.fileHeader.content
 
     viewer.setTheme(makeTheme("#E7F6EC", "#18181B"))
     expect(renderSpy).toHaveBeenCalledTimes(0)
     expect(internals.scroll.getChildren()).toHaveLength(0)
-    expect(internals.fileHeader.content).toBe("")
+    expect(internals.fileHeader.content).toBe(initialFileHeader)
     await setup.renderer.idle()
 
     viewer.show([sampleEdit])
