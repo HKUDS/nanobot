@@ -7,28 +7,24 @@ from functools import cache
 from typing import Any, TypeGuard
 
 from nanobot.channels.registry import discover_plugins
+from nanobot.session.identity import (
+    WEBUI_SESSION_STORAGE_PREFIX as WEBUI_SESSION_STORAGE_PREFIX,
+)
+from nanobot.session.identity import (
+    is_webui_session_key as is_webui_session_key,
+)
+from nanobot.session.identity import (
+    webui_chat_id as webui_chat_id,
+)
+from nanobot.session.identity import (
+    webui_session_key as webui_session_key,
+)
 
-WEBUI_SESSION_STORAGE_PREFIX = "websocket:"
 _WEBUI_CHAT_ID_RE = re.compile(r"^[A-Za-z0-9_:-]{1,64}$")
 
 
 def is_valid_webui_chat_id(value: Any) -> TypeGuard[str]:
     return isinstance(value, str) and _WEBUI_CHAT_ID_RE.fullmatch(value) is not None
-
-
-def webui_session_key(chat_id: str) -> str:
-    return f"{WEBUI_SESSION_STORAGE_PREFIX}{chat_id}"
-
-
-def is_webui_session_key(session_key: str) -> bool:
-    return session_key.startswith(WEBUI_SESSION_STORAGE_PREFIX)
-
-
-def webui_chat_id(session_key: str) -> str | None:
-    if not is_webui_session_key(session_key):
-        return None
-    chat_id = session_key.removeprefix(WEBUI_SESSION_STORAGE_PREFIX)
-    return chat_id or None
 
 
 _CHANNEL_CHAT_PREFIX = "channel."

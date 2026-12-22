@@ -210,8 +210,13 @@ class NamedAgentService:
             raise ValueError("Unknown agent action")
         if not ctx.can_receive_background_results:
             raise ValueError("Background delegation requires a running gateway")
-        return await self.delegate(source, ctx.workspace_scope, agent=agent, task=task, session=session,
-                                   ref=ref, fresh=fresh)
+        receipt = await self.delegate(source, ctx.workspace_scope, agent=agent, task=task, session=session,
+                                      ref=ref, fresh=fresh)
+        # Results are queued behind the originating turn, never injected into a waiting tool call.
+        return {**receipt, "delivery": (
+            "Accepted. The reply will appear here automatically after you end this turn. "
+            "Acknowledge with [@name](session_ref) now. Do not sleep, poll or fetch the answer."
+        )}
 
     async def failed(self, msg: InboundMessage) -> None:
         if msg.sender_id != "agent" or not msg.session_generation:

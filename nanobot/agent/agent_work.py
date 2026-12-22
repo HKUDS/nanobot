@@ -9,8 +9,8 @@ from uuid import uuid4
 
 from nanobot.agent.profiles import AgentProfile
 from nanobot.security.workspace_access import WorkspaceScope, validate_workspace_scope_payload
+from nanobot.session.identity import is_webui_session_key, webui_session_key
 from nanobot.session.manager import Session, SessionManager
-from nanobot.webui.session_identity import is_webui_session_key, webui_session_key
 
 MENTION = re.compile(r"^@(?:\[([^\]\s]+)\]|([^\s@]+))\s+(.+)$", re.DOTALL)
 _REFERENCE = re.compile(r"(?:[\w.-]+/[\w.-]+)?#\d+\b|https?://[^\s<>]+")

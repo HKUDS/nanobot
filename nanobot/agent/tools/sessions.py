@@ -17,12 +17,12 @@ from nanobot.agent.tools.context import (
 from nanobot.agent.tools.schema import StringSchema, tool_parameters_schema
 from nanobot.security.network import is_loopback_host
 from nanobot.session.history import HistoryFilter, SessionHistoryReader
+from nanobot.session.identity import webui_session_key
 from nanobot.session.manager import SessionManager
 from nanobot.session.session_handles import (
     SessionHandleResolver,
     normalize_session_handle,
 )
-from nanobot.webui.session_identity import webui_session_key
 
 _SEARCH_LIMIT = 5
 _READ_LIMIT = 8

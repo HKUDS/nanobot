@@ -494,7 +494,7 @@ def test_probe_tcp_connects_to_the_validated_ip(monkeypatch: pytest.MonkeyPatch)
 
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-_SESSION_IDENTITY_PATH = _REPOSITORY_ROOT / "nanobot" / "webui" / "session_identity.py"
+_SESSION_IDENTITY_PATH = _REPOSITORY_ROOT / "nanobot" / "session" / "identity.py"
 
 
 def _session_namespace_literal_lines(source: str) -> list[int]:
