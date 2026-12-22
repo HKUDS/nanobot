@@ -54,8 +54,8 @@ async def test_home_stays_available_with_only_dispatch_while_worker_holds_last_s
     provider = _Provider()
     loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=provider)
     service = loop.named_agents
-    profile = loop.agent_registry.save({"name": "Ming"}) if named else loop.agent_registry.get("default")
-    key, _ = await service.work.open(profile, home=True)
+    profile = service.registry.save({"name": "Ming"}) if named else service.registry.get("default")
+    key, _ = await service.sessions.open(profile, home=True)
     state = loop.sessions.state
     source = await state.get_header(key)
     worker = asyncio.create_task(loop.run())
@@ -133,7 +133,7 @@ async def test_queued_correction_only_delivers_latest_outcome_then_resumes(tmp_p
                     break
                 await asyncio.sleep(0.02)
         assert "Superseded answer" not in str(origin.messages)
-        row, = await service.work.rows(source)
+        row, = await service.sessions.rows(source)
         assert row["task_status"] == "blocked" and row["task_id"] == first["task_id"]
         await service.delegate(source, None, agent="default", task="Project A #123")
         async with asyncio.timeout(4):

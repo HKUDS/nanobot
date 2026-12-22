@@ -20,10 +20,8 @@ export {
 } from "./connection"
 export { NanobotClient } from "./nanobot-client"
 export { editSourceId } from "./validation"
+export type { AgentDirectory, AgentProfile, AgentSession } from "../../../packages/client-events/agents"
 export type {
-  AgentCatalog,
-  AgentProfile,
-  AgentSession,
   ApiReauthenticator,
   ChannelFeatureInfo,
   ChannelSetupField,

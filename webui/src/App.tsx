@@ -86,7 +86,7 @@ export const preloadAuthForm = () => AuthForm.preload();
 export const MissionControlView = lazyWithPreload(() =>
   import("@/components/session/MissionControlView").then(({ MissionControlView: component }) => ({ default: component })),
 );
-const AgentsView = lazyWithPreload(() => import("@/components/session/AgentsView"));
+const AgentsView = lazyWithPreload(() => import("@/components/agents/AgentsView"));
 const SessionSearchDialog = lazyWithPreload(() =>
   import("@/components/SessionSearchDialog").then(({ SessionSearchDialog: component }) => ({ default: component })),
 );

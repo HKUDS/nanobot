@@ -43,11 +43,12 @@ async def test_named_turn_isolated_from_concurrent_default_and_reloads_on_resume
     project = tmp_path / "project"
     project.mkdir()
     (project / "AGENTS.md").write_text("project guidance")
-    profile = loop.agent_registry.save({
+    registry = loop.named_agents.registry
+    profile = registry.save({
         "name": "Editor", "instructions": "proofread carefully", "workspace": str(project),
         "model_preset": "fast", "disabled_tools": ["write_file"], "disabled_skills": ["local-off"],
     })
-    memory = loop.agent_registry.home(profile.id) / "memory" / "MEMORY.md"
+    memory = registry.home(profile.id) / "memory" / "MEMORY.md"
     memory.parent.mkdir(parents=True)
     memory.write_text("agent secrets")
     key = "websocket:editor"
@@ -82,7 +83,7 @@ async def test_named_turn_isolated_from_concurrent_default_and_reloads_on_resume
             assert marker not in str(turn["messages"]) and marker in str(default["messages"])
         assert "visible procedure" in str(turn["messages"])
         assert "global-off procedure" not in str(turn["messages"])
-        loop.agent_registry.save({"id": profile.id, "share_user": True, "workspace": str(tmp_path)})
+        registry.save({"id": profile.id, "share_user": True, "workspace": str(tmp_path)})
         await loop.set_session_model_preset(key, "deep")
         await loop._process_message(_web("editor", "again"))
         resumed, turn = calls[key]
@@ -96,12 +97,13 @@ async def test_named_turn_isolated_from_concurrent_default_and_reloads_on_resume
 
 async def test_profile_denies_disabled_tools_and_default_memory_even_on_tool_call(tmp_path):
     loop = _loop(tmp_path)
-    profile = loop.agent_registry.save({"name": "Editor", "disabled_tools": ["write_file"]})
+    registry = loop.named_agents.registry
+    profile = registry.save({"name": "Editor", "disabled_tools": ["write_file"]})
     await loop.sessions.state.open_with_metadata("websocket:editor", {"agent_id": profile.id})
     loop.context.memory.user_file.write_text("private profile")
     loop.context.memory.write_memory("private memory")
-    other = loop.agent_registry.save({"name": "Other"})
-    other_memory = loop.agent_registry.home(other.id) / "memory" / "MEMORY.md"
+    other = registry.save({"name": "Other"})
+    other_memory = registry.home(other.id) / "memory" / "MEMORY.md"
     other_memory.parent.mkdir(parents=True)
     other_memory.write_text("other private memory")
     chat = loop.runtime_resolver.runtime.provider.chat_stream_with_retry
@@ -124,11 +126,12 @@ async def test_configured_default_only_binds_fresh_persistent_web_conversations(
     loop = _loop(tmp_path)
     project = tmp_path / "docs"
     project.mkdir()
-    profile = loop.agent_registry.save({"name": "Writer", "workspace": str(project), "model_preset": "fast"})
+    registry = loop.named_agents.registry
+    profile = registry.save({"name": "Writer", "workspace": str(project), "model_preset": "fast"})
     state = loop.sessions.state
     try:
         await loop._process_message(_web("old"))
-        loop.agent_registry.set_default(profile.id)
+        registry.set_default(profile.id)
         scope = {"project_path": str(tmp_path), "access_mode": "restricted"}
         await state.open_with_metadata("websocket:new", {"webui": True, "workspace_scope": scope})
         await loop._process_message(_web("new", workspace_scope=scope))
@@ -143,7 +146,7 @@ async def test_configured_default_only_binds_fresh_persistent_web_conversations(
                         InboundMessage("telegram", "user", "im", "hello", metadata={"agent_id": profile.id})):
             await loop._process_message(message)
             assert "agent_id" not in (await state.get_header(message.session_key)).metadata
-        loop.agent_registry.set_default("default")
+        registry.set_default("default")
         await loop._process_message(_web("new", workspace_scope={"project_path": str(tmp_path), "access_mode": "full"}))
         assert (await state.get_header(new.key)).metadata["workspace_scope"] == new.metadata["workspace_scope"]
         assert loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args.kwargs["model"] == "fast"
@@ -153,18 +156,19 @@ async def test_configured_default_only_binds_fresh_persistent_web_conversations(
 
 async def test_agent_rejects_invalid_saved_identity_preset_or_project_before_inference(tmp_path):
     loop = _loop(tmp_path, restricted=True)
-    profile = loop.agent_registry.save({"name": "Editor", "model_preset": "removed"})
+    registry = loop.named_agents.registry
+    profile = registry.save({"name": "Editor", "model_preset": "removed"})
     key = "websocket:unavailable"
     state = loop.sessions.state
     await state.open_with_metadata(key, {"agent_id": profile.id})
     try:
         with pytest.raises(KeyError, match="removed"):
             await loop._process_message(_web("unavailable"))
-        loop.agent_registry.save({"id": profile.id, "model_preset": None})
+        registry.save({"id": profile.id, "model_preset": None})
         await state.update_metadata(key, {"workspace_scope": {"project_path": str(tmp_path / "missing")}})
         with pytest.raises(ValueError, match="directory"):
             await loop._process_message(_web("unavailable"))
-        loop.agent_registry.save({"id": profile.id, "archived": True})
+        registry.save({"id": profile.id, "archived": True})
         with pytest.raises(ValueError, match="archived"):
             await loop._process_message(_web("unavailable"))
         await state.update_metadata(key, {"agent_id": profile.name})
@@ -179,7 +183,7 @@ async def test_agent_rejects_invalid_saved_identity_preset_or_project_before_inf
 async def test_named_compaction_uses_its_own_prompt_tools_and_journal(tmp_path):
     loop = _loop(tmp_path)
     loop.context.memory.write_memory("private default notes")
-    profile = loop.agent_registry.save({"name": "Reviewer", "instructions": "review docs", "disabled_tools": ["exec"]})
+    profile = loop.named_agents.registry.save({"name": "Reviewer", "instructions": "review docs", "disabled_tools": ["exec"]})
     key = "websocket:review"
     await loop.sessions.state.open_with_metadata(key, {"agent_id": profile.id})
     try:
@@ -194,7 +198,7 @@ async def test_named_compaction_uses_its_own_prompt_tools_and_journal(tmp_path):
         assert "review docs" in str(archive["messages"]) and "private default notes" not in str(archive["messages"])
         assert "exec" not in {tool["function"]["name"] for tool in archive["tools"]}
         assert not loop.context.memory.history_file.exists()
-        journal = loop.agent_registry.home(profile.id) / "memory" / "history.jsonl"
+        journal = loop.named_agents.registry.home(profile.id) / "memory" / "history.jsonl"
         assert "agent summary" in journal.read_text()
     finally:
         await loop.aclose()

@@ -307,37 +307,6 @@ interface SessionMention {
   title?: string
 }
 
-export interface AgentProfile {
-  id: string
-  name: string
-  description: string
-  instructions: string
-  workspace: string | null
-  model_preset: string | null
-  archived: boolean
-  disabled_tools: string[]
-  disabled_skills: string[]
-  allow_remote: boolean
-  share_user: boolean
-}
-
-export interface AgentSession {
-  session_key: string
-  agent_id: string
-  title: string
-  agent_home: boolean
-  delegated_from: string | null
-  agent_ref: string | null
-  status: "active" | "idle" | "blocked" | "completed" | "failed" | "cancelled"
-  updated_at: string
-}
-
-export interface AgentCatalog {
-  agents: AgentProfile[]
-  default_id: string
-  sessions: AgentSession[]
-}
-
 export interface MentionCandidate {
   kind: "session" | "cli" | "mcp" | "agent"
   name: string

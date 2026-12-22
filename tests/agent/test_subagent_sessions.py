@@ -79,10 +79,11 @@ async def test_named_session_children_and_triggers_use_the_source_identity(tmp_p
     project.mkdir()
     scope = {"project_path": str(project), "access_mode": "restricted"}
     try:
-        worker = loop.agent_registry.save({
+        registry = loop.named_agents.registry
+        worker = registry.save({
             "name": "worker", "model_preset": "fast", "disabled_tools": ["exec"], "allow_remote": True,
         })
-        memory = loop.agent_registry.home(worker.id) / "memory"
+        memory = registry.home(worker.id) / "memory"
         memory.mkdir(parents=True, exist_ok=True)
         (memory / "MEMORY.md").write_text("Worker-only note", encoding="utf-8")
         source = await state.get_header(key)
@@ -99,7 +100,7 @@ async def test_named_session_children_and_triggers_use_the_source_identity(tmp_p
             await loop.tools.get("local_trigger").execute(action="create", name="Reports")
             result = await loop.tools.get("subagent").execute(action="create", task="Check files", wait=True)
         assert result == "Checked"
-        loop.agent_registry.save({"id": worker.id, "name": "renamed"})
+        registry.save({"id": worker.id, "name": "renamed"})
         job, = CronService(cron.store_path).list_jobs()
         check = await run_bound_cron_job(job, agent=loop, cron=cron)
         assert check.response == "Checked"
@@ -163,7 +164,7 @@ async def test_agent_task_waits_for_parallel_subagents_without_background_notice
     loop = make_agent_loop(workspace=tmp_path, bus=bus, provider=provider)
     state = loop.sessions.state
     key = "websocket:work-review"
-    profile = loop.agent_registry.save({"name": "QA", "allow_remote": True, "disabled_tools": ["exec"]})
+    profile = loop.named_agents.registry.save({"name": "QA", "allow_remote": True, "disabled_tools": ["exec"]})
     scope = {"project_path": str(tmp_path), "access_mode": "restricted"}
     worker = asyncio.create_task(loop.run())
     try:
@@ -236,7 +237,8 @@ async def test_automations_do_not_recreate_or_wake_unavailable_sources(tmp_path:
     triggers = LocalTriggerStore(tmp_path)
     key = "websocket:source"
     try:
-        worker = loop.agent_registry.save({"name": "worker", "allow_remote": True})
+        registry = loop.named_agents.registry
+        worker = registry.save({"name": "worker", "allow_remote": True})
         await loop.sessions.state.get_header(key)
         await loop.sessions.state.update_metadata(key, {"agent_id": worker.id, "agent_remote": True})
         job = cron.add_job("Report", CronSchedule(kind="every", every_ms=60000), "Check",
@@ -248,9 +250,9 @@ async def test_automations_do_not_recreate_or_wake_unavailable_sources(tmp_path:
         elif reason == "archived":
             await loop.sessions.state.set_archived([key], True)
         elif reason == "agent_archived":
-            loop.agent_registry.save({"id": worker.id, "archived": True})
+            registry.save({"id": worker.id, "archived": True})
         else:
-            loop.agent_registry.save({"id": worker.id, "allow_remote": False})
+            registry.save({"id": worker.id, "allow_remote": False})
         check = await run_bound_cron_job(job, agent=loop, cron=cron)
         delivery, = triggers.claim_deliveries()
         await _run_delivery(triggers, delivery, submit_turn=loop.submit_automation_turn, is_channel_enabled=lambda _: True)

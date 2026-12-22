@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import type { TextareaRenderable } from "@opentui/core"
 import { MockTreeSitterClient, createTestRenderer, type TestRendererSetup } from "@opentui/core/testing"
 
-import type { AgentCatalog, AgentProfile, MentionCandidate, MessageOptions } from "../client"
+import type { AgentDirectory, AgentProfile, MentionCandidate, MessageOptions } from "../client"
 import type { AgentMenu } from "../menus/agent-menu"
 import { NanobotTui } from "./app"
 import { client, options, waitUntil } from "./test-support"
@@ -12,7 +12,7 @@ const profile: AgentProfile = {
   workspace: null, model_preset: null, archived: false, disabled_tools: [], disabled_skills: [],
   allow_remote: false, share_user: false,
 }
-const catalog: AgentCatalog = {
+const catalog: AgentDirectory = {
   agents: [{ ...profile, id: "default", name: "nanobot", description: "" }, profile,
     { ...profile, id: "editor", name: "小明" }, { ...profile, id: "old", name: "past", archived: true }],
   default_id: "default",

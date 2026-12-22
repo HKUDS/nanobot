@@ -36,7 +36,7 @@ class _Provider(LLMProvider):
 @pytest.mark.asyncio
 async def test_agent_home_and_independent_work_survive_restart(tmp_path: Path) -> None:
     loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=_Provider())
-    service = loop.named_agents
+    service = loop.named_agents.management
     profile = (await service.request("agents.save", {"agent": {"name": "小明"}}))["agent"]
     home = {"agent_id": profile["id"], "mode": "home"}
     first = await service.request("agents.open", home)
@@ -46,11 +46,12 @@ async def test_agent_home_and_independent_work_survive_restart(tmp_path: Path) -
     await loop.aclose()
     loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=_Provider())
     try:
-        assert await loop.named_agents.request("agents.open", home) == first
-        rows = (await loop.named_agents.request("agents.list", {}))["sessions"]
+        service = loop.named_agents.management
+        assert await service.request("agents.open", home) == first
+        rows = (await service.request("agents.list", {}))["sessions"]
         assert sorted(r["agent_home"] for r in rows) == [False, True]
         assert {r["session_key"] for r in rows} == {first["session_key"], second["session_key"]}
-        assert loop.agent_registry.resolve("Ming").id == home["agent_id"]
+        assert service.registry.resolve("Ming").id == home["agent_id"]
     finally:
         await loop.aclose()
 
@@ -62,7 +63,7 @@ async def test_mention_creates_work_then_follows_up_without_poll_or_summary_turn
     WebuiTurnCoordinator(bus=loop.bus, sessions=loop.sessions).subscribe()
     project = tmp_path / "project"
     project.mkdir()
-    profile = loop.agent_registry.save({"name": "小明", "workspace": str(project), "instructions": "NAMED_ROLE"})
+    profile = loop.named_agents.registry.save({"name": "小明", "workspace": str(project), "instructions": "NAMED_ROLE"})
     state = loop.sessions.state
     worker = asyncio.create_task(loop.run())
     try:
@@ -80,7 +81,7 @@ async def test_mention_creates_work_then_follows_up_without_poll_or_summary_turn
         assert "investigate #123" not in provider.prompts[2]
         assert "agent_id" not in parent.metadata
         assert "#session/websocket%3Awork-" in str(parent.messages)
-        rows = await loop.named_agents.work.rows()
+        rows = await loop.named_agents.sessions.rows()
         assert {r["agent_ref"] for r in rows} == {"#123", "#456"}
         for row in rows:
             child = await state.read_header(row["session_key"])
@@ -101,8 +102,8 @@ async def test_mention_creates_work_then_follows_up_without_poll_or_summary_turn
 async def test_agent_access_and_stop(tmp_path: Path) -> None:
     provider = _Provider()
     loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=provider)
-    profile = loop.agent_registry.save({"name": "QA"})
     service = loop.named_agents
+    profile = service.registry.save({"name": "QA"})
     state = loop.sessions.state
     source = await state.get_header("websocket:source")
     worker = asyncio.create_task(loop.run())
@@ -117,9 +118,9 @@ async def test_agent_access_and_stop(tmp_path: Path) -> None:
         key = receipt["session_key"]
         await asyncio.wait_for(provider.working.wait(), timeout=5)
         ctx = RequestContext("websocket", "source", session_key=source.key)
-        assert (await service.work.rows())[0]["status"] == "active"
+        assert (await service.sessions.rows())[0]["status"] == "active"
         assert await service.action(ctx, "stop", session=key) == {"stopped": True}
-        assert (await service.work.rows())[0]["status"] == "cancelled"
+        assert (await service.sessions.rows())[0]["status"] == "cancelled"
         await state.reset(source.key)
         with pytest.raises(ValueError, match="accessible"):
             await service.action(ctx, "continue", session=key, task="go")
@@ -132,10 +133,10 @@ async def test_other_chat_cannot_discover_redirect_or_stop_an_assignment(tmp_pat
     loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=_Provider())
     try:
         service = loop.named_agents
-        profile = loop.agent_registry.save({"name": "QA"})
+        profile = service.registry.save({"name": "QA"})
         origin = await loop.sessions.state.get_header("websocket:original")
-        key, _ = await service.work.open(profile, source=origin, title="Private issue")
-        other, _ = await service.work.open(profile, home=True)
+        key, _ = await service.sessions.open(profile, source=origin, title="Private issue")
+        other, _ = await service.sessions.open(profile, home=True)
         for source in [await loop.sessions.state.get_header("websocket:another"),
                        await loop.sessions.state.get_header(other)]:
             ctx = RequestContext("websocket", source.key.partition(":")[2], session_key=source.key)

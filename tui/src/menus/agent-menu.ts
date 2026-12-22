@@ -1,6 +1,6 @@
 import type { BoxRenderable, CliRenderer, KeyEvent } from "@opentui/core"
 
-import type { AgentCatalog, AgentProfile, AgentSession } from "../client"
+import type { AgentDirectory, AgentProfile, AgentSession } from "../client"
 import { PickerMenu, type PickerMenuTheme } from "./picker-menu"
 
 interface AgentMenuOptions {
@@ -69,7 +69,7 @@ export class AgentMenu {
 
   open(agentId?: string): void {
     this.show("Agents", [{ label: "Refresh agents", select: () => this.open() }])
-    this.request<AgentCatalog>("agents.list", {}, (catalog) => {
+    this.request<AgentDirectory>("agents.list", {}, (catalog) => {
       const agent = catalog.agents.find((item) => item.id === agentId)
       if (agent) this.profile(catalog, agent)
       else this.directory(catalog)
@@ -137,7 +137,7 @@ export class AgentMenu {
     }
   }
 
-  private directory(catalog: AgentCatalog): void {
+  private directory(catalog: AgentDirectory): void {
     const names = new Map(catalog.agents.map((agent) => [agent.id, agent.name]))
     const rows: Row[] = catalog.agents.map((agent) => ({
       label: [agent.name, agent.id === catalog.default_id ? "(default)" : "",
@@ -156,7 +156,7 @@ export class AgentMenu {
     this.show(`Agents · Chats (${catalog.sessions.length})`, rows)
   }
 
-  private profile(catalog: AgentCatalog, agent: AgentProfile): void {
+  private profile(catalog: AgentDirectory, agent: AgentProfile): void {
     const sessions = catalog.sessions.filter((item) => item.agent_id === agent.id)
     const rows: Row[] = []
     const back = () => this.profile(catalog, agent)
