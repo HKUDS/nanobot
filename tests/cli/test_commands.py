@@ -3353,9 +3353,11 @@ def test_gateway_shutdown_event_exits_forever_runtime_tasks(
             seen["graceful_shutdown_requested"] = True
             signal.raise_signal(shutdown_signal)
 
-        asyncio.create_task(_trigger_shutdown())
+        shutdown_task = asyncio.create_task(_trigger_shutdown())
 
         def _restore() -> None:
+            if not shutdown_task.done():
+                shutdown_task.cancel()
             restore()
             seen["shutdown_handlers_restored"] = True
 
