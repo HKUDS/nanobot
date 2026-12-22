@@ -155,6 +155,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ matrix.coverage && needs.changes.outputs.python_impact_mode == 'affected' && '0' || '1' }}
 
       - name: Download CI impact plan
         uses: actions/download-artifact@v4
@@ -237,7 +239,7 @@ jobs:
       # later uv run sync pruning the packages installed by the previous step.
       - name: Lint with ruff
         if: matrix.coverage
-        run: uv run --no-sync ruff check nanobot tests conftest.py scripts/check_import_boundaries.py scripts/pytest_timing.py scripts/ci_scope.py scripts/ci_gate.py scripts/ci_impact.py scripts/ci_coverage_map.py scripts/ci_run_pytest.py scripts/native_acceptance_input.py scripts/verify_packaged_update.py
+        run: uv run --no-sync ruff check nanobot tests conftest.py scripts/check_import_boundaries.py scripts/pytest_timing.py scripts/ci_scope.py scripts/ci_gate.py scripts/ci_impact.py scripts/ci_coverage_map.py scripts/ci_run_pytest.py scripts/ci_diff_coverage.py scripts/native_acceptance_input.py scripts/verify_packaged_update.py
 
       - name: Check direct HTTP shortcuts in agent tools
         if: matrix.coverage
@@ -267,6 +269,7 @@ jobs:
         run: >-
           python scripts/ci_run_pytest.py --uv
           --plan .ci-impact/python-impact.json --lane linux_main
+          --keep-cov
           ${{ github.event_name == 'push' && '--cov-context' || '' }} --
           ${{ matrix.pytest_args }}
           --cov=nanobot --cov-report=term-missing:skip-covered
@@ -279,12 +282,22 @@ jobs:
         run: >-
           python scripts/ci_run_pytest.py --uv
           --plan .ci-impact/python-impact.json --lane serial_cli
+          --keep-cov
           ${{ github.event_name == 'push' && '--cov-context' || '' }} --
           tests/cli/test_cli_input.py tests/cli/test_desktop_target.py
           tests/cli/test_desktop_target_entrypoints.py tests/cli/test_commands.py
           --cov=nanobot --cov-append --cov-report=term-missing:skip-covered
           --junitxml=test-results/cli.xml --timing-report=test-results/cli.json
           --durations=25 --durations-min=1.0
+
+      - name: Check changed-line coverage in affected mode
+        if: matrix.coverage && needs.changes.outputs.python_impact_mode == 'affected'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: >-
+          uv run --no-sync python scripts/ci_diff_coverage.py
+          --base "$BASE_SHA" --head "$HEAD_SHA" --coverage-db .coverage
 
       - name: Export Python coverage-context test map
         if: matrix.coverage && github.event_name == 'push'
@@ -537,6 +550,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
       - name: Download CI impact plan
         uses: actions/download-artifact@v4
         with:
@@ -577,7 +592,13 @@ jobs:
       - name: Run affected WebUI unit tests
         if: steps.webui_impact.outputs.unit_mode == 'affected'
         working-directory: webui
-        run: bun scripts/run-affected-unit.mjs --impact-file ../.ci-impact/webui-impact.json
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: >-
+          bun scripts/run-affected-unit.mjs
+          --impact-file ../.ci-impact/webui-impact.json
+          --base "$BASE_SHA" --head "$HEAD_SHA"
       - name: Retain unit and coverage results
         if: always()
         uses: actions/upload-artifact@v4

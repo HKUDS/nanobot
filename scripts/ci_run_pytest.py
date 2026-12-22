@@ -22,6 +22,8 @@ from pathlib import Path
 
 _FLAGS_WITH_VALUE = {"-n", "--dist", "-o", "--maxfail"}
 _COV_PREFIXES = ("--cov", "--no-cov")
+_COV_SKIP_WITH_VALUE = {"--cov-report", "--cov-fail-under"}
+_COV_SKIP_PREFIXES = ("--cov-report=", "--cov-fail-under=")
 
 
 def _extract_timing_report_path(args: list[str]) -> Path | None:
@@ -33,13 +35,40 @@ def _extract_timing_report_path(args: list[str]) -> Path | None:
     return None
 
 
-def build_affected_pytest_args(full_args: list[str], selected: list[str]) -> list[str]:
+def build_affected_pytest_args(
+    full_args: list[str],
+    selected: list[str],
+    *,
+    keep_cov: bool = False,
+) -> list[str]:
     use_xdist = len(selected) > 2
     filtered: list[str] = []
+    has_cov = False
     idx = 0
     while idx < len(full_args):
         arg = full_args[idx]
         if arg.startswith(_COV_PREFIXES):
+            if keep_cov:
+                if arg == "--cov" and idx + 1 < len(full_args):
+                    filtered.extend([arg, full_args[idx + 1]])
+                    has_cov = True
+                    idx += 2
+                    continue
+                if arg.startswith("--cov="):
+                    filtered.append(arg)
+                    has_cov = True
+                    idx += 1
+                    continue
+                if arg == "--cov-append":
+                    filtered.append(arg)
+                    idx += 1
+                    continue
+                if arg in _COV_SKIP_WITH_VALUE:
+                    idx += 2
+                    continue
+                if arg.startswith(_COV_SKIP_PREFIXES):
+                    idx += 1
+                    continue
             idx += 1
             continue
         if arg.startswith(("--ignore=", "--ignore-glob=")):
@@ -68,6 +97,8 @@ def build_affected_pytest_args(full_args: list[str], selected: list[str]) -> lis
             idx += 1
             continue
         idx += 1
+    if keep_cov and has_cov:
+        filtered.extend(["--cov-fail-under=0", "--cov-report="])
     return [*filtered, *selected]
 
 
@@ -118,6 +149,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Add --cov-context=test when running full coverage mode",
     )
+    parser.add_argument(
+        "--keep-cov",
+        action="store_true",
+        help="Keep --cov recording in affected mode with --cov-fail-under=0 and quiet reporting",
+    )
     args = parser.parse_args(own_args)
 
     pytest_cmd = ["uv", "run", "--no-sync", "python", "-m", "pytest"] if args.uv else [sys.executable, "-m", "pytest"]
@@ -146,7 +182,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"TIA (affected): 0 affected test files for lane '{args.lane}' (skipped cleanly)", flush=True)
         return 0
 
-    affected_args = build_affected_pytest_args(pytest_args, selected)
+    affected_args = build_affected_pytest_args(pytest_args, selected, keep_cov=args.keep_cov)
     print(
         f"TIA (affected): running {len(selected)} affected test file(s) for lane '{args.lane}': "
         + ", ".join(selected[:10])

@@ -266,6 +266,72 @@ def test_ci_run_pytest_args_filtering_empty_lane_and_ctrace(
     assert all(not arg.startswith("--ignore") for arg in larger)
     assert larger[-3:] == ["tests/core/test_a.py", "tests/core/test_b.py", "tests/core/test_c.py"]
 
+    kept_cov = build_affected_pytest_args(
+        full_args,
+        ["tests/core/test_mod_b.py"],
+        keep_cov=True,
+    )
+    assert kept_cov == [
+        "--cov=nanobot",
+        "-o", "faulthandler_timeout=60",
+        "--junitxml=test-results/main.xml",
+        "--cov-fail-under=0",
+        "--cov-report=",
+        "tests/core/test_mod_b.py",
+    ]
+    kept_append = build_affected_pytest_args(
+        [
+            "tests/cli/test_commands.py",
+            "--cov=nanobot",
+            "--cov-append",
+            "--cov-report=term-missing:skip-covered",
+            "--cov-fail-under=75",
+        ],
+        ["tests/cli/test_commands.py"],
+        keep_cov=True,
+    )
+    assert kept_append == [
+        "--cov=nanobot",
+        "--cov-append",
+        "--cov-fail-under=0",
+        "--cov-report=",
+        "tests/cli/test_commands.py",
+    ]
+    no_cov_flag = build_affected_pytest_args(
+        ["-q", "tests/core/test_mod_b.py"],
+        ["tests/core/test_mod_b.py"],
+        keep_cov=True,
+    )
+    assert no_cov_flag == ["-q", "tests/core/test_mod_b.py"]
+
+    affected_plan = tmp_path / "affected_plan.json"
+    affected_plan.write_text(
+        json.dumps({"mode": "affected", "lanes": {"linux_main": ["tests/core/test_mod_b.py"]}}),
+        encoding="utf-8",
+    )
+    affected_calls: list[list[str]] = []
+
+    def fake_affected_run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        affected_calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(ci_run_pytest.subprocess, "run", fake_affected_run)
+        assert ci_run_pytest.main([
+            "--plan", str(affected_plan),
+            "--lane", "linux_main",
+            "--keep-cov",
+            "--",
+            "--cov=nanobot",
+            "--cov-report=term-missing:skip-covered",
+            "tests/core/test_mod_b.py",
+        ]) == 0
+        cmd = affected_calls[-1]
+        assert "--cov=nanobot" in cmd
+        assert "--cov-fail-under=0" in cmd
+        assert "--cov-report=" in cmd
+        assert "--cov-report=term-missing:skip-covered" not in cmd
+
     empty_plan = tmp_path / "empty_plan.json"
     timing_file = tmp_path / "timing.json"
     empty_plan.write_text(

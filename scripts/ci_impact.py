@@ -67,6 +67,7 @@ FULL_SUITE_PATTERNS = (
     "scripts/ci_impact.py",
     "scripts/ci_coverage_map.py",
     "scripts/ci_run_pytest.py",
+    "scripts/ci_diff_coverage.py",
     "scripts/pytest_timing.py",
     "scripts/install_channel_dependencies.py",
     "nanobot/__init__.py",
