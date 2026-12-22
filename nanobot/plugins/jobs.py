@@ -1,17 +1,9 @@
 """Host-owned durable background job proposals and single-use human approval for Agent Plugins.
 
-Security & lifecycle invariants:
-- Single durable SQLite WAL store located outside plugin-owned files (``<config_dir>/plugin-jobs/``).
-- Plugins may only propose bounded one-off jobs through their authorized ``job.propose`` runtime
-  capability; approval and denial exist strictly on the trusted host surface.
-- Untrusted plugin payloads cannot choose raw session keys, filesystem roots, principals,
-  privileges, or delivery channels; host policy binds workspace, package fingerprint, and any
-  human-selected ordinary conversation (verified by session generation).
-- Every execution runs through the Gateway's existing ``SubagentService`` with extension tools,
-  ``subagent``, ``clock``, and outbound messaging tools disabled on the child session.
-- Atomic SQLite CAS guards single-use approval, dispatch claims, and cancellation races.
-  Interrupted ``dispatching``/``running`` jobs recover conservatively as ``interrupted`` on restart
-  and are never automatically replayed.
+Mounted onto ``PluginContext`` as the ``nanobot:host/jobs@1.0.0`` ``HostService``.
+SQLite WAL storage under ``<config-dir>/plugin-jobs/`` is created lazily on first proposal.
+Approved jobs run once through ``SubagentService`` under ``BACKGROUND_READONLY_ALLOWED_TOOLS``
+and restricted workspace clamping; interrupted runs never auto-replay on restart.
 """
 
 from __future__ import annotations
@@ -22,21 +14,35 @@ import re
 import secrets
 import sqlite3
 import time
-from collections.abc import Callable
-from contextlib import suppress
+from collections.abc import Callable, Generator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, Literal, TypeVar
 
 from loguru import logger
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    StrictStr,
+    ValidationError,
+    field_validator,
+)
 
 from nanobot.agent.plugins import (
     agent_plugin_package_fingerprint,
     discover_agent_plugins,
+    resolve_authorized_runtime_interfaces,
 )
 from nanobot.agent.subagent import SubagentControlError, SubagentService
 from nanobot.config.loader import load_config
+from nanobot.plugins.contract import IMPORT_JOBS, V1, grant_allows
+from nanobot.plugins.cordis import HostService, PluginIdentity
+from nanobot.plugins.runtime import HostRpcCallError
 from nanobot.security.workspace_access import (
     WORKSPACE_SCOPE_METADATA_KEY,
     WorkspaceScopeError,
@@ -45,6 +51,8 @@ from nanobot.security.workspace_access import (
 )
 from nanobot.session.keys import is_internal_session
 from nanobot.session.manager import SessionManager, SessionPolicy
+
+_T = TypeVar("_T")
 
 PluginJobStatus = Literal[
     "pending_approval",
@@ -60,7 +68,6 @@ PluginJobStatus = Literal[
     "interrupted",
 ]
 
-_ACTIVE_STATUSES: frozenset[str] = frozenset({"scheduled", "dispatching", "running"})
 _TERMINAL_STATUSES: frozenset[str] = frozenset({
     "completed",
     "denied",
@@ -84,23 +91,12 @@ _MAX_ACTIVE_PER_PLUGIN = 8
 _MAX_HISTORY_RECORDS = 200
 _MAX_RESULT_CHARS = 8_000
 _MAX_ERROR_CHARS = 240
-# Positive allowlist of pure-Python workspace-enforced read-only tools.
-# Explicitly excludes command execution (including rg/ExecTool), writes,
-# cross-session tools, network tools, MCP, plugin tools, and future tools.
+
 BACKGROUND_READONLY_ALLOWED_TOOLS: frozenset[str] = frozenset({
     "read_file",
     "list_dir",
     "find_files",
     "grep",
-})
-_PROPOSE_ALLOWED_FIELDS: frozenset[str] = frozenset({
-    "idempotencyKey",
-    "title",
-    "instructions",
-    "delaySeconds",
-    "ttlSeconds",
-    "shareResult",
-    "requiresSession",
 })
 
 
@@ -115,57 +111,74 @@ class PluginJobError(RuntimeError):
 
 
 @dataclass(frozen=True, slots=True)
-class _PolicyCheckResult:
+class _PolicyCheck:
     ok: bool
     code: str | None = None
     reason: str | None = None
     display_name: str = ""
 
 
-def _clean_printable(raw: object, *, max_chars: int, field_name: str, allow_newlines: bool) -> str:
-    if not isinstance(raw, str):
-        raise PluginJobError("invalid_params", f"{field_name} must be a string.", status=400)
-    normalized = raw.replace("\r\n", "\n").replace("\r", "\n")
-    cleaned = normalized.strip()
+def _clean_printable(raw: str, *, max_chars: int, field_name: str, allow_newlines: bool) -> str:
+    cleaned = raw.replace("\r\n", "\n").replace("\r", "\n").strip()
     if not cleaned:
-        raise PluginJobError("invalid_params", f"{field_name} must not be empty.", status=400)
+        raise ValueError(f"{field_name} must not be empty.")
     if len(cleaned) > max_chars:
-        raise PluginJobError(
-            "invalid_params",
-            f"{field_name} exceeds {max_chars} characters.",
-            status=400,
-        )
+        raise ValueError(f"{field_name} exceeds {max_chars} characters.")
     for ch in cleaned:
         code = ord(ch)
         if code == 127 or (code < 32 and not (allow_newlines and ch in {"\n", "\t"})):
-            raise PluginJobError(
-                "invalid_params",
-                f"{field_name} contains disallowed control characters.",
-                status=400,
-            )
+            raise ValueError(f"{field_name} contains unsupported control characters.")
     return cleaned
 
 
 def _sanitize_error_text(raw: str | None, fallback: str) -> str:
     if not raw:
         return fallback
-    compact = " ".join(ch for ch in raw.splitlines() if ch.strip()).strip()
-    if not compact:
-        return fallback
-    return compact[:_MAX_ERROR_CHARS]
+    cleaned = "".join(ch for ch in raw.replace("\r\n", " ").replace("\n", " ") if 32 <= ord(ch) != 127).strip()
+    return cleaned[:_MAX_ERROR_CHARS] or fallback
+
+
+class _JobProposalParams(BaseModel):
+    """Strict security boundary for ``nanobot:host/jobs@1#propose`` payloads."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    idempotency_key: StrictStr = Field(alias="idempotencyKey")
+    title: StrictStr
+    instructions: StrictStr
+    delay_seconds: StrictInt = Field(default=0, ge=0, le=_MAX_DELAY_SECONDS, alias="delaySeconds")
+    ttl_seconds: StrictInt = Field(default=_DEFAULT_TTL_SECONDS, ge=_MIN_TTL_SECONDS, le=_MAX_TTL_SECONDS, alias="ttlSeconds")
+    share_result: StrictBool = Field(default=True, alias="shareResult")
+    requires_session: StrictBool = Field(default=False, alias="requiresSession")
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def _check_key(cls, value: str) -> str:
+        if _IDEMPOTENCY_KEY_RE.fullmatch(value) is None:
+            raise ValueError("idempotencyKey must be 1..96 safe identifier characters.")
+        return value
+
+    @field_validator("title")
+    @classmethod
+    def _check_title(cls, value: str) -> str:
+        return _clean_printable(value, max_chars=_MAX_TITLE_CHARS, field_name="title", allow_newlines=False)
+
+    @field_validator("instructions")
+    @classmethod
+    def _check_instructions(cls, value: str) -> str:
+        return _clean_printable(value, max_chars=_MAX_INSTRUCTIONS_CHARS, field_name="instructions", allow_newlines=True)
 
 
 def _plugin_jobs_db_path(config_path: Path, workspace: Path) -> Path:
-    workspace_id = sha256(str(workspace.expanduser().resolve()).encode("utf-8")).hexdigest()[:12]
-    jobs_dir = config_path.expanduser().resolve().parent / "plugin-jobs"
-    return jobs_dir / f"{workspace_id}.sqlite3"
+    ws_id = sha256(str(workspace.expanduser().resolve()).encode("utf-8")).hexdigest()[:12]
+    return config_path.expanduser().resolve().parent / "plugin-jobs" / f"{ws_id}.sqlite3"
 
 
 def _connect_db(db_path: Path) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with suppress(OSError):
         db_path.parent.chmod(0o700)
-    conn = sqlite3.connect(str(db_path), timeout=5.0, isolation_level=None)
+    conn = sqlite3.connect(str(db_path), timeout=15.0, isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
@@ -206,20 +219,24 @@ def _connect_db(db_path: Path) -> sqlite3.Connection:
         )
         """
     )
-    cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(plugin_jobs)").fetchall()}
-    if "target_workspace_path" not in cols:
-        conn.execute("ALTER TABLE plugin_jobs ADD COLUMN target_workspace_path TEXT")
-    conn.execute(
-        "CREATE INDEX IF NOT EXISTS idx_plugin_jobs_status_created "
-        "ON plugin_jobs(status, created_at DESC)"
-    )
-    conn.execute(
-        "CREATE INDEX IF NOT EXISTS idx_plugin_jobs_plugin_created "
-        "ON plugin_jobs(plugin_name, created_at DESC)"
-    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_plugin_jobs_status_created ON plugin_jobs(status, created_at DESC)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_plugin_jobs_plugin_created ON plugin_jobs(plugin_name, created_at DESC)")
     with suppress(OSError):
         db_path.chmod(0o600)
     return conn
+
+
+@contextmanager
+def _immediate_tx(conn: sqlite3.Connection) -> Generator[sqlite3.Connection, None, None]:
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield conn
+        if conn.in_transaction:
+            conn.execute("COMMIT")
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
 
 
 class PluginJobService:
@@ -246,8 +263,64 @@ class PluginJobService:
         self._closed = False
         self._started = False
 
+    @property
+    def db_path(self) -> Path:
+        return self._db_path
+
+    @property
+    def workspace_label(self) -> str:
+        return self._workspace.name or "workspace"
+
     def _effective_allowed_tools(self) -> frozenset[str]:
         return BACKGROUND_READONLY_ALLOWED_TOOLS & self._registered_tool_names()
+
+    def _run_db(self, fn: Callable[[sqlite3.Connection], _T]) -> _T:
+        conn = _connect_db(self._db_path)
+        try:
+            return fn(conn)
+        finally:
+            conn.close()
+
+    def as_host_service(self) -> HostService:
+        """Mount ``nanobot:host/jobs@1.0.0`` onto ``PluginContext``."""
+
+        async def _wrap(coro: Any) -> object:
+            try:
+                return await coro
+            except PluginJobError as exc:
+                raise HostRpcCallError(-32010, exc.code, data={"code": exc.code, "message": exc.message}) from exc
+
+        async def _rpc_propose(ident: PluginIdentity, params: dict[str, Any]) -> object:
+            return await _wrap(self.propose(plugin_name=ident.name, plugin_fingerprint=ident.fingerprint, params=params))
+
+        async def _rpc_get(ident: PluginIdentity, params: dict[str, Any]) -> object:
+            job_id = params.get("jobId")
+            if type(job_id) is not str:
+                raise HostRpcCallError(-32602, "invalid_params")
+            return await _wrap(self.get_for_plugin(plugin_name=ident.name, plugin_fingerprint=ident.fingerprint, job_id=job_id))
+
+        async def _rpc_list(ident: PluginIdentity, params: dict[str, Any]) -> object:
+            raw_limit = params.get("limit", 20)
+            if type(raw_limit) is not int:
+                raise HostRpcCallError(-32602, "invalid_params")
+            return await _wrap(self.list_for_plugin(plugin_name=ident.name, plugin_fingerprint=ident.fingerprint, limit=raw_limit))
+
+        async def _rpc_cancel(ident: PluginIdentity, params: dict[str, Any]) -> object:
+            job_id = params.get("jobId")
+            if type(job_id) is not str:
+                raise HostRpcCallError(-32602, "invalid_params")
+            return await _wrap(self.cancel(job_id=job_id, plugin_name=ident.name, plugin_fingerprint=ident.fingerprint))
+
+        return HostService(
+            interface_id=IMPORT_JOBS,
+            version=V1,
+            rpc_handlers={
+                "propose": _rpc_propose,
+                "get": _rpc_get,
+                "list": _rpc_list,
+                "cancel": _rpc_cancel,
+            },
+        )
 
     def _resolve_session_workspace(self, metadata: dict[str, Any]) -> Path:
         raw_scope = metadata.get(WORKSPACE_SCOPE_METADATA_KEY)
@@ -274,61 +347,35 @@ class PluginJobService:
             )
         return resolved_root
 
-    @property
-    def db_path(self) -> Path:
-        return self._db_path
-
-    @property
-    def workspace_label(self) -> str:
-        return self._workspace.name or "workspace"
-
-    def _run_db(self, fn: Callable[[sqlite3.Connection], Any]) -> Any:
-        conn = _connect_db(self._db_path)
-        try:
-            return fn(conn)
-        finally:
-            conn.close()
-
-    def _verify_plugin_policy_sync(
-        self,
-        plugin_name: str,
-        expected_fingerprint: str,
-    ) -> _PolicyCheckResult:
+    def _verify_plugin_policy_sync(self, plugin_name: str, expected_fingerprint: str) -> _PolicyCheck:
         try:
             cfg = load_config(self._config_path)
         except Exception:
-            return _PolicyCheckResult(False, "policy_unavailable", "Host configuration could not be read.")
+            return _PolicyCheck(False, "policy_unavailable", "Host configuration could not be read.")
         auth = cfg.plugins.runtime.get(plugin_name)
         if auth is None or not auth.enabled:
-            return _PolicyCheckResult(False, "runtime_revoked", "Plugin runtime authorization is disabled.")
-        if "job.propose" not in auth.capabilities:
-            return _PolicyCheckResult(
-                False,
-                "capability_revoked",
-                "Plugin runtime is not authorized for job proposals.",
-            )
+            return _PolicyCheck(False, "runtime_revoked", "Plugin runtime authorization is disabled.")
         approved_fp = auth.fingerprint.strip().lower()
         if approved_fp != expected_fingerprint.strip().lower():
-            return _PolicyCheckResult(
-                False,
-                "fingerprint_mismatch",
-                "Plugin authorization fingerprint changed.",
-            )
+            return _PolicyCheck(False, "fingerprint_mismatch", "Plugin authorization fingerprint changed.")
         plugin = next((p for p in discover_agent_plugins(self._workspace) if p.name == plugin_name), None)
-        if plugin is None or plugin.runtime is None or "job.propose" not in plugin.runtime.capabilities:
-            return _PolicyCheckResult(
+        if plugin is None or plugin.runtime is None or not plugin.runtime.declares_import(IMPORT_JOBS, 1):
+            return _PolicyCheck(
                 False,
                 "plugin_unavailable",
-                "Plugin package is missing or no longer declares job.propose.",
+                "Plugin package is missing or no longer imports nanobot:host/jobs@1.",
+            )
+        resolved = resolve_authorized_runtime_interfaces(plugin.runtime, auth)
+        if resolved is None or not any(grant_allows(g, IMPORT_JOBS, V1) for g in resolved[1]):
+            return _PolicyCheck(
+                False,
+                "capability_revoked",
+                "Plugin runtime is not authorized for nanobot:host/jobs@1.",
             )
         actual_fp = agent_plugin_package_fingerprint(plugin.root)
         if actual_fp is None or actual_fp != approved_fp:
-            return _PolicyCheckResult(
-                False,
-                "package_modified",
-                "Plugin package files changed since authorization.",
-            )
-        return _PolicyCheckResult(True, display_name=plugin.display_name)
+            return _PolicyCheck(False, "package_modified", "Plugin package files changed since authorization.")
+        return _PolicyCheck(True, display_name=plugin.display_name)
 
     async def _validate_ordinary_session(
         self,
@@ -344,27 +391,15 @@ class PluginJobService:
         if header is None:
             raise PluginJobError("invalid_session", "Selected conversation no longer exists.", status=404)
         if not header.policy.persist or not self._sessions.types.public_history(header.metadata):
-            raise PluginJobError(
-                "invalid_session",
-                "Selected conversation is private, temporary, or non-ordinary.",
-                status=400,
-            )
+            raise PluginJobError("invalid_session", "Selected conversation is private, temporary, or non-ordinary.", status=400)
         if expected_generation is not None and header.generation != expected_generation:
-            raise PluginJobError(
-                "session_changed",
-                "Target conversation generation changed before dispatch.",
-                status=409,
-            )
-        effective_workspace = self._resolve_session_workspace(header.metadata)
-        if expected_workspace is not None and str(effective_workspace) != expected_workspace:
-            raise PluginJobError(
-                "session_workspace_changed",
-                "Target conversation workspace changed before dispatch.",
-                status=409,
-            )
+            raise PluginJobError("session_changed", "Target conversation generation changed before dispatch.", status=409)
+        effective_ws = self._resolve_session_workspace(header.metadata)
+        if expected_workspace is not None and str(effective_ws) != expected_workspace:
+            raise PluginJobError("session_workspace_changed", "Target conversation workspace changed before dispatch.", status=409)
         raw_title = header.metadata.get("title")
         title = raw_title.strip() if isinstance(raw_title, str) and raw_title.strip() else cleaned
-        return cleaned, header.generation, title[:120], effective_workspace
+        return cleaned, header.generation, title[:120], effective_ws
 
     async def _list_ordinary_sessions(self) -> list[dict[str, str]]:
         rows = await asyncio.to_thread(self._sessions.list_sessions)
@@ -374,44 +409,29 @@ class PluginJobService:
             if not isinstance(key, str) or not key or is_internal_session(key):
                 continue
             header = await self._sessions.state.read_header(key)
-            if header is None:
-                continue
-            metadata: dict[str, Any] = header.metadata
-            if not header.policy.persist or not self._sessions.types.public_history(metadata):
+            if header is None or not header.policy.persist or not self._sessions.types.public_history(header.metadata):
                 continue
             try:
-                resolved_ws = self._resolve_session_workspace(metadata)
+                resolved_ws = self._resolve_session_workspace(header.metadata)
             except PluginJobError:
                 continue
-            raw_title = metadata.get("title")
-            title = (
-                raw_title.strip()
-                if isinstance(raw_title, str) and raw_title.strip()
-                else str(row.get("title") or key)
-            )
-            out.append({
-                "key": key,
-                "title": title[:120],
-                "workspace_label": resolved_ws.name or "workspace",
-            })
+            raw_title = header.metadata.get("title")
+            title = raw_title.strip() if isinstance(raw_title, str) and raw_title.strip() else str(row.get("title") or key)
+            out.append({"key": key, "title": title[:120], "workspace_label": resolved_ws.name or "workspace"})
             if len(out) >= 50:
                 break
         return out
 
     def _prune_history(self, conn: sqlite3.Connection) -> None:
-        count = int(conn.execute("SELECT COUNT(*) FROM plugin_jobs").fetchone()[0])
-        overflow = count - _MAX_HISTORY_RECORDS
+        overflow = int(conn.execute("SELECT COUNT(*) FROM plugin_jobs").fetchone()[0]) - _MAX_HISTORY_RECORDS
         if overflow <= 0:
             return
-        terminal_list = ",".join("?" for _ in _TERMINAL_STATUSES)
+        placeholders = ",".join("?" for _ in _TERMINAL_STATUSES)
         conn.execute(
             f"""
-            DELETE FROM plugin_jobs
-            WHERE job_id IN (
-                SELECT job_id FROM plugin_jobs
-                WHERE status IN ({terminal_list})
-                ORDER BY COALESCE(completed_at, decided_at, created_at) ASC
-                LIMIT ?
+            DELETE FROM plugin_jobs WHERE job_id IN (
+                SELECT job_id FROM plugin_jobs WHERE status IN ({placeholders})
+                ORDER BY COALESCE(completed_at, decided_at, created_at) ASC LIMIT ?
             )
             """,
             (*sorted(_TERMINAL_STATUSES), overflow),
@@ -421,25 +441,17 @@ class PluginJobService:
         conn.execute(
             """
             UPDATE plugin_jobs
-            SET status = 'expired',
-                completed_at = ?,
-                error_code = 'approval_expired',
-                error_message = 'Approval request expired before decision.'
+            SET status = 'expired', completed_at = ?,
+                error_code = 'approval_expired', error_message = 'Approval request expired before decision.'
             WHERE status = 'pending_approval' AND expires_at <= ?
             """,
             (now, now),
         )
 
-    def _project_for_plugin(
-        self,
-        row: sqlite3.Row,
-        *,
-        policy_ok: bool,
-        deduplicated: bool = False,
-    ) -> dict[str, Any]:
+    def _project_for_plugin(self, row: sqlite3.Row, *, policy_ok: bool, deduplicated: bool = False) -> dict[str, Any]:
         status = str(row["status"])
         share_allowed = bool(row["share_result"]) and bool(row["approved_share_result"])
-        disclosed_result = (
+        disclosed = (
             str(row["result_text"])
             if status == "completed" and share_allowed and policy_ok and row["result_text"] is not None
             else None
@@ -450,16 +462,14 @@ class PluginJobService:
             "title": str(row["title"]),
             "delaySeconds": int(row["delay_seconds"]),
             "shareResult": bool(row["share_result"]),
-            "approvedShareResult": (
-                None if row["approved_share_result"] is None else bool(row["approved_share_result"])
-            ),
+            "approvedShareResult": None if row["approved_share_result"] is None else bool(row["approved_share_result"]),
             "requiresSession": bool(row["requires_session"]),
             "createdAt": float(row["created_at"]),
             "expiresAt": float(row["expires_at"]),
             "decidedAt": float(row["decided_at"]) if row["decided_at"] is not None else None,
             "runAt": float(row["run_at"]) if row["run_at"] is not None else None,
             "completedAt": float(row["completed_at"]) if row["completed_at"] is not None else None,
-            "result": disclosed_result,
+            "result": disclosed,
             "errorCode": str(row["error_code"]) if row["error_code"] else None,
             "error": str(row["error_message"]) if row["error_message"] else None,
         }
@@ -467,19 +477,8 @@ class PluginJobService:
             payload["deduplicated"] = True
         return payload
 
-    def _project_for_host(
-        self,
-        row: sqlite3.Row,
-        policy: _PolicyCheckResult,
-    ) -> dict[str, Any]:
-        target_title = str(row["target_session_title"]) if row["target_session_title"] else None
-        target_ws_raw = str(row["target_workspace_path"]) if row["target_workspace_path"] else None
-        workspace_label = (
-            (Path(target_ws_raw).name or "workspace")
-            if target_ws_raw
-            else self.workspace_label
-        )
-        allowed_tools = sorted(self._effective_allowed_tools())
+    def _project_for_host(self, row: sqlite3.Row, policy: _PolicyCheck) -> dict[str, Any]:
+        target_ws = str(row["target_workspace_path"]) if row["target_workspace_path"] else None
         return {
             "job_id": str(row["job_id"]),
             "plugin": str(row["plugin_name"]),
@@ -490,19 +489,17 @@ class PluginJobService:
             "status": str(row["status"]),
             "delay_seconds": int(row["delay_seconds"]),
             "share_result": bool(row["share_result"]),
-            "approved_share_result": (
-                None if row["approved_share_result"] is None else bool(row["approved_share_result"])
-            ),
+            "approved_share_result": None if row["approved_share_result"] is None else bool(row["approved_share_result"]),
             "requires_session": bool(row["requires_session"]),
             "created_at": float(row["created_at"]),
             "expires_at": float(row["expires_at"]),
             "decided_at": float(row["decided_at"]) if row["decided_at"] is not None else None,
             "run_at": float(row["run_at"]) if row["run_at"] is not None else None,
             "completed_at": float(row["completed_at"]) if row["completed_at"] is not None else None,
-            "workspace_label": workspace_label,
-            "allowed_tools": allowed_tools,
+            "workspace_label": (Path(target_ws).name or "workspace") if target_ws else self.workspace_label,
+            "allowed_tools": sorted(self._effective_allowed_tools()),
             "target_session_key": str(row["target_session_key"]) if row["target_session_key"] else None,
-            "target_session_title": target_title,
+            "target_session_title": str(row["target_session_title"]) if row["target_session_title"] else None,
             "result": str(row["result_text"]) if row["result_text"] is not None else None,
             "error_code": str(row["error_code"]) if row["error_code"] else None,
             "error": str(row["error_message"]) if row["error_message"] else None,
@@ -511,14 +508,12 @@ class PluginJobService:
         }
 
     async def start(self) -> None:
-        """Recover interrupted/expired jobs after restart and re-arm still-valid scheduled timers."""
         if self._started or self._closed:
             return
         self._started = True
         if not self._db_path.is_file():
             return
-        scheduled_rows = await asyncio.to_thread(self._recover_sync)
-        for job_id, run_at in scheduled_rows:
+        for job_id, run_at in await asyncio.to_thread(self._recover_sync):
             self._schedule_dispatch_task(job_id, run_at)
 
     def _recover_sync(self) -> list[tuple[str, float]]:
@@ -526,48 +521,33 @@ class PluginJobService:
         rearm: list[tuple[str, float]] = []
 
         def _tx(conn: sqlite3.Connection) -> None:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
+            with _immediate_tx(conn):
                 self._expire_stale_pending(conn, now)
-                # Interrupted dispatch/running recovery: never assume no work happened and never replay.
                 conn.execute(
                     """
                     UPDATE plugin_jobs
-                    SET status = 'interrupted',
-                        completed_at = ?,
+                    SET status = 'interrupted', completed_at = ?,
                         error_code = 'interrupted_restart',
                         error_message = 'Job was interrupted by gateway restart and was not replayed.'
                     WHERE status IN ('dispatching', 'running')
                     """,
                     (now,),
                 )
-                rows = conn.execute(
+                for row in conn.execute(
                     "SELECT job_id, plugin_name, package_fingerprint, run_at FROM plugin_jobs WHERE status = 'scheduled'"
-                ).fetchall()
-                for row in rows:
-                    policy = self._verify_plugin_policy_sync(
-                        str(row["plugin_name"]),
-                        str(row["package_fingerprint"]),
-                    )
+                ).fetchall():
+                    policy = self._verify_plugin_policy_sync(str(row["plugin_name"]), str(row["package_fingerprint"]))
                     if not policy.ok:
                         conn.execute(
                             """
                             UPDATE plugin_jobs
-                            SET status = 'revoked',
-                                completed_at = ?,
-                                error_code = ?,
-                                error_message = ?
+                            SET status = 'revoked', completed_at = ?, error_code = ?, error_message = ?
                             WHERE job_id = ? AND status = 'scheduled'
                             """,
                             (now, policy.code or "policy_revoked", policy.reason or "Policy revoked.", str(row["job_id"])),
                         )
                     else:
                         rearm.append((str(row["job_id"]), float(row["run_at"] or now)))
-                conn.execute("COMMIT")
-            except BaseException:
-                if conn.in_transaction:
-                    conn.execute("ROLLBACK")
-                raise
 
         self._run_db(_tx)
         return rearm
@@ -581,56 +561,20 @@ class PluginJobService:
     ) -> dict[str, Any]:
         if self._closed:
             raise PluginJobError("service_closed", "Background job service is stopping.", status=503)
-        if params.keys() - _PROPOSE_ALLOWED_FIELDS:
-            raise PluginJobError(
-                "invalid_params",
-                "Job proposal contains unsupported or host-owned fields.",
-                status=400,
-            )
-
-        raw_key = params.get("idempotencyKey")
-        if not isinstance(raw_key, str) or _IDEMPOTENCY_KEY_RE.fullmatch(raw_key) is None:
-            raise PluginJobError(
-                "invalid_params",
-                "idempotencyKey must be 1..96 safe identifier characters.",
-                status=400,
-            )
-        title = _clean_printable(params.get("title"), max_chars=_MAX_TITLE_CHARS, field_name="title", allow_newlines=False)
-        instructions = _clean_printable(
-            params.get("instructions"),
-            max_chars=_MAX_INSTRUCTIONS_CHARS,
-            field_name="instructions",
-            allow_newlines=True,
-        )
-        raw_delay = params.get("delaySeconds", 0)
-        if type(raw_delay) is not int or not (0 <= raw_delay <= _MAX_DELAY_SECONDS):
-            raise PluginJobError(
-                "invalid_params",
-                f"delaySeconds must be an integer between 0 and {_MAX_DELAY_SECONDS}.",
-                status=400,
-            )
-        raw_ttl = params.get("ttlSeconds", _DEFAULT_TTL_SECONDS)
-        if type(raw_ttl) is not int or not (_MIN_TTL_SECONDS <= raw_ttl <= _MAX_TTL_SECONDS):
-            raise PluginJobError(
-                "invalid_params",
-                f"ttlSeconds must be an integer between {_MIN_TTL_SECONDS} and {_MAX_TTL_SECONDS}.",
-                status=400,
-            )
-        raw_share = params.get("shareResult", True)
-        if type(raw_share) is not bool:
-            raise PluginJobError("invalid_params", "shareResult must be a boolean.", status=400)
-        raw_req_session = params.get("requiresSession", False)
-        if type(raw_req_session) is not bool:
-            raise PluginJobError("invalid_params", "requiresSession must be a boolean.", status=400)
+        try:
+            req = _JobProposalParams.model_validate(params)
+        except ValidationError as exc:
+            first_msg = exc.errors()[0]["msg"] if exc.errors() else "Invalid job proposal parameters."
+            raise PluginJobError("invalid_params", str(first_msg), status=400) from exc
 
         payload_hash = sha256(
             json.dumps(
                 {
-                    "title": title,
-                    "instructions": instructions,
-                    "delaySeconds": raw_delay,
-                    "shareResult": raw_share,
-                    "requiresSession": raw_req_session,
+                    "title": req.title,
+                    "instructions": req.instructions,
+                    "delaySeconds": req.delay_seconds,
+                    "shareResult": req.share_result,
+                    "requiresSession": req.requires_session,
                 },
                 sort_keys=True,
                 separators=(",", ":"),
@@ -648,12 +592,11 @@ class PluginJobService:
             now = time.time()
 
             def _tx(conn: sqlite3.Connection) -> dict[str, Any]:
-                conn.execute("BEGIN IMMEDIATE")
-                try:
+                with _immediate_tx(conn):
                     self._expire_stale_pending(conn, now)
                     existing = conn.execute(
                         "SELECT * FROM plugin_jobs WHERE plugin_name = ? AND idempotency_key = ?",
-                        (plugin_name, raw_key),
+                        (plugin_name, req.idempotency_key),
                     ).fetchone()
                     if existing is not None:
                         if str(existing["payload_hash"]) != payload_hash:
@@ -662,36 +605,26 @@ class PluginJobService:
                                 "idempotencyKey was already used with different job parameters.",
                                 status=409,
                             )
-                        conn.execute("COMMIT")
                         return self._project_for_plugin(existing, policy_ok=True, deduplicated=True)
 
-                    pending_count = int(
+                    pending = int(
                         conn.execute(
                             "SELECT COUNT(*) FROM plugin_jobs WHERE plugin_name = ? AND status = 'pending_approval'",
                             (plugin_name,),
                         ).fetchone()[0]
                     )
-                    if pending_count >= _MAX_PENDING_PER_PLUGIN:
-                        raise PluginJobError(
-                            "quota_exceeded",
-                            "Too many pending background job proposals for this plugin.",
-                            status=429,
-                        )
-                    active_count = int(
+                    if pending >= _MAX_PENDING_PER_PLUGIN:
+                        raise PluginJobError("quota_exceeded", "Too many pending background job proposals for this plugin.", status=429)
+                    active = int(
                         conn.execute(
                             "SELECT COUNT(*) FROM plugin_jobs WHERE plugin_name = ? AND status IN ('scheduled','dispatching','running')",
                             (plugin_name,),
                         ).fetchone()[0]
                     )
-                    if active_count >= _MAX_ACTIVE_PER_PLUGIN:
-                        raise PluginJobError(
-                            "quota_exceeded",
-                            "Too many active background jobs for this plugin.",
-                            status=429,
-                        )
+                    if active >= _MAX_ACTIVE_PER_PLUGIN:
+                        raise PluginJobError("quota_exceeded", "Too many active background jobs for this plugin.", status=429)
 
                     job_id = f"job_{secrets.token_hex(12)}"
-                    expires_at = now + float(raw_ttl)
                     conn.execute(
                         """
                         INSERT INTO plugin_jobs (
@@ -706,38 +639,27 @@ class PluginJobService:
                             plugin_name,
                             policy.display_name or plugin_name,
                             plugin_fingerprint.strip().lower(),
-                            raw_key,
+                            req.idempotency_key,
                             payload_hash,
-                            title,
-                            instructions,
-                            raw_delay,
-                            1 if raw_share else 0,
-                            1 if raw_req_session else 0,
+                            req.title,
+                            req.instructions,
+                            req.delay_seconds,
+                            1 if req.share_result else 0,
+                            1 if req.requires_session else 0,
                             now,
-                            expires_at,
+                            now + float(req.ttl_seconds),
                         ),
                     )
                     self._prune_history(conn)
                     row = conn.execute("SELECT * FROM plugin_jobs WHERE job_id = ?", (job_id,)).fetchone()
-                    conn.execute("COMMIT")
                     assert row is not None
                     return self._project_for_plugin(row, policy_ok=True, deduplicated=False)
-                except BaseException:
-                    if conn.in_transaction:
-                        conn.execute("ROLLBACK")
-                    raise
 
-            return cast(dict[str, Any], self._run_db(_tx))
+            return self._run_db(_tx)
 
         return await asyncio.to_thread(_apply)
 
-    async def get_for_plugin(
-        self,
-        *,
-        plugin_name: str,
-        plugin_fingerprint: str,
-        job_id: str,
-    ) -> dict[str, Any]:
+    async def get_for_plugin(self, *, plugin_name: str, plugin_fingerprint: str, job_id: str) -> dict[str, Any]:
         if _JOB_ID_RE.fullmatch(job_id) is None:
             raise PluginJobError("invalid_params", "Invalid jobId.", status=400)
         if not self._db_path.is_file():
@@ -748,33 +670,21 @@ class PluginJobService:
             now = time.time()
 
             def _tx(conn: sqlite3.Connection) -> dict[str, Any]:
-                conn.execute("BEGIN IMMEDIATE")
-                try:
+                with _immediate_tx(conn):
                     self._expire_stale_pending(conn, now)
                     row = conn.execute(
                         "SELECT * FROM plugin_jobs WHERE job_id = ? AND plugin_name = ?",
                         (job_id, plugin_name),
                     ).fetchone()
-                    conn.execute("COMMIT")
                     if row is None:
                         raise PluginJobError("not_found", "Job not found.", status=404)
                     return self._project_for_plugin(row, policy_ok=policy.ok)
-                except BaseException:
-                    if conn.in_transaction:
-                        conn.execute("ROLLBACK")
-                    raise
 
-            return cast(dict[str, Any], self._run_db(_tx))
+            return self._run_db(_tx)
 
         return await asyncio.to_thread(_query)
 
-    async def list_for_plugin(
-        self,
-        *,
-        plugin_name: str,
-        plugin_fingerprint: str,
-        limit: int = 20,
-    ) -> dict[str, Any]:
+    async def list_for_plugin(self, *, plugin_name: str, plugin_fingerprint: str, limit: int = 20) -> dict[str, Any]:
         if type(limit) is not int or not (1 <= limit <= 50):
             raise PluginJobError("invalid_params", "limit must be an integer between 1 and 50.", status=400)
         if not self._db_path.is_file():
@@ -785,66 +695,46 @@ class PluginJobService:
             now = time.time()
 
             def _tx(conn: sqlite3.Connection) -> dict[str, Any]:
-                conn.execute("BEGIN IMMEDIATE")
-                try:
+                with _immediate_tx(conn):
                     self._expire_stale_pending(conn, now)
                     rows = conn.execute(
                         "SELECT * FROM plugin_jobs WHERE plugin_name = ? ORDER BY created_at DESC LIMIT ?",
                         (plugin_name, limit),
                     ).fetchall()
-                    conn.execute("COMMIT")
                     return {"jobs": [self._project_for_plugin(r, policy_ok=policy.ok) for r in rows]}
-                except BaseException:
-                    if conn.in_transaction:
-                        conn.execute("ROLLBACK")
-                    raise
 
-            return cast(dict[str, Any], self._run_db(_tx))
+            return self._run_db(_tx)
 
         return await asyncio.to_thread(_query)
 
     async def list_for_host(self, *, limit: int = 60) -> dict[str, Any]:
         if not self._db_path.is_file():
-            return {
-                "jobs": [],
-                "sessions": await self._list_ordinary_sessions(),
-            }
+            return {"jobs": [], "sessions": await self._list_ordinary_sessions()}
 
         def _query() -> list[dict[str, Any]]:
             now = time.time()
 
             def _tx(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-                conn.execute("BEGIN IMMEDIATE")
-                try:
+                with _immediate_tx(conn):
                     self._expire_stale_pending(conn, now)
-                    rows = conn.execute(
+                    return conn.execute(
                         "SELECT * FROM plugin_jobs ORDER BY created_at DESC LIMIT ?",
                         (min(max(limit, 1), _MAX_HISTORY_RECORDS),),
                     ).fetchall()
-                    conn.execute("COMMIT")
-                    return rows
-                except BaseException:
-                    if conn.in_transaction:
-                        conn.execute("ROLLBACK")
-                    raise
 
-            rows = cast(list[sqlite3.Row], self._run_db(_tx))
-            policy_cache: dict[tuple[str, str], _PolicyCheckResult] = {}
-            jobs_out: list[dict[str, Any]] = []
+            rows = self._run_db(_tx)
+            cache: dict[tuple[str, str], _PolicyCheck] = {}
+            out: list[dict[str, Any]] = []
             for row in rows:
                 key = (str(row["plugin_name"]), str(row["package_fingerprint"]))
-                policy = policy_cache.get(key)
+                policy = cache.get(key)
                 if policy is None:
-                    policy = self._verify_plugin_policy_sync(key[0], key[1])
-                    policy_cache[key] = policy
-                jobs_out.append(self._project_for_host(row, policy))
-            return jobs_out
+                    policy = self._verify_plugin_policy_sync(*key)
+                    cache[key] = policy
+                out.append(self._project_for_host(row, policy))
+            return out
 
-        jobs_out = await asyncio.to_thread(_query)
-        return {
-            "jobs": jobs_out,
-            "sessions": await self._list_ordinary_sessions(),
-        }
+        return {"jobs": await asyncio.to_thread(_query), "sessions": await self._list_ordinary_sessions()}
 
     async def approve(
         self,
@@ -853,7 +743,6 @@ class PluginJobService:
         session_key: str | None = None,
         share_result: bool | None = None,
     ) -> dict[str, Any]:
-        """Single-use host-only approval committing an atomic CAS transition to ``scheduled``."""
         if self._closed:
             raise PluginJobError("service_closed", "Background job service is stopping.", status=503)
         if _JOB_ID_RE.fullmatch(job_id) is None:
@@ -861,21 +750,18 @@ class PluginJobService:
         if share_result is not None and type(share_result) is not bool:
             raise PluginJobError("invalid_params", "shareResult must be a boolean.", status=400)
 
-        existing_row = await asyncio.to_thread(self._fetch_job_sync, job_id)
-        if existing_row is None:
+        existing = await asyncio.to_thread(self._fetch_job_sync, job_id)
+        if existing is None:
             raise PluginJobError("not_found", "Job not found.", status=404)
 
-        requires_session = bool(existing_row["requires_session"])
-        bound_session_key: str | None = None
-        bound_session_gen: str | None = None
-        bound_session_title: str | None = None
-        bound_workspace_path: str = str(self._workspace)
+        bound_key: str | None = None
+        bound_gen: str | None = None
+        bound_title: str | None = None
+        bound_ws = str(self._workspace)
         if isinstance(session_key, str) and session_key.strip():
-            bound_session_key, bound_session_gen, bound_session_title, resolved_ws = (
-                await self._validate_ordinary_session(session_key)
-            )
-            bound_workspace_path = str(resolved_ws)
-        elif requires_session:
+            bound_key, bound_gen, bound_title, resolved_ws = await self._validate_ordinary_session(session_key)
+            bound_ws = str(resolved_ws)
+        elif bool(existing["requires_session"]):
             raise PluginJobError(
                 "session_required",
                 "Select an authorized ordinary conversation before approving this task.",
@@ -886,90 +772,52 @@ class PluginJobService:
             now = time.time()
 
             def _tx(conn: sqlite3.Connection) -> tuple[dict[str, Any], float]:
-                conn.execute("BEGIN IMMEDIATE")
-                try:
+                with _immediate_tx(conn):
                     self._expire_stale_pending(conn, now)
                     row = conn.execute("SELECT * FROM plugin_jobs WHERE job_id = ?", (job_id,)).fetchone()
                     if row is None:
                         raise PluginJobError("not_found", "Job not found.", status=404)
-                    status = str(row["status"])
-                    if status != "pending_approval":
-                        raise PluginJobError(
-                            "already_decided",
-                            f"Job can no longer be approved (current status: {status}).",
-                            status=409,
-                        )
-                    policy = self._verify_plugin_policy_sync(
-                        str(row["plugin_name"]),
-                        str(row["package_fingerprint"]),
-                    )
+                    if str(row["status"]) != "pending_approval":
+                        raise PluginJobError("already_decided", f"Job can no longer be approved (current status: {row['status']}).", status=409)
+                    policy = self._verify_plugin_policy_sync(str(row["plugin_name"]), str(row["package_fingerprint"]))
                     if not policy.ok:
                         conn.execute(
                             """
                             UPDATE plugin_jobs
-                            SET status = 'revoked',
-                                decided_at = ?,
-                                completed_at = ?,
-                                error_code = ?,
-                                error_message = ?
+                            SET status = 'revoked', decided_at = ?, completed_at = ?, error_code = ?, error_message = ?
                             WHERE job_id = ? AND status = 'pending_approval'
                             """,
                             (now, now, policy.code or "policy_revoked", policy.reason or "Policy revoked.", job_id),
                         )
                         conn.execute("COMMIT")
-                        raise PluginJobError(
-                            policy.code or "policy_revoked",
-                            policy.reason or "Plugin authorization or package changed.",
-                            status=403,
-                        )
+                        raise PluginJobError(policy.code or "policy_revoked", policy.reason or "Plugin authorization or package changed.", status=403)
 
-                    requested_share = bool(row["share_result"])
-                    approved_share = requested_share if share_result is None else (requested_share and share_result)
+                    req_share = bool(row["share_result"])
+                    approved_share = req_share if share_result is None else (req_share and share_result)
                     run_at = now + float(int(row["delay_seconds"]))
-                    cursor = conn.execute(
+                    cur = conn.execute(
                         """
                         UPDATE plugin_jobs
-                        SET status = 'scheduled',
-                            decided_at = ?,
-                            run_at = ?,
-                            approved_share_result = ?,
-                            target_session_key = ?,
-                            target_session_generation = ?,
-                            target_session_title = ?,
-                            target_workspace_path = ?
+                        SET status = 'scheduled', decided_at = ?, run_at = ?, approved_share_result = ?,
+                            target_session_key = ?, target_session_generation = ?,
+                            target_session_title = ?, target_workspace_path = ?
                         WHERE job_id = ? AND status = 'pending_approval' AND expires_at > ?
                         """,
-                        (
-                            now,
-                            run_at,
-                            1 if approved_share else 0,
-                            bound_session_key,
-                            bound_session_gen,
-                            bound_session_title,
-                            bound_workspace_path,
-                            job_id,
-                            now,
-                        ),
+                        (now, run_at, 1 if approved_share else 0, bound_key, bound_gen, bound_title, bound_ws, job_id, now),
                     )
-                    if cursor.rowcount != 1:
+                    if cur.rowcount != 1:
                         raise PluginJobError("already_decided", "Job was already decided or expired.", status=409)
                     updated = conn.execute("SELECT * FROM plugin_jobs WHERE job_id = ?", (job_id,)).fetchone()
-                    conn.execute("COMMIT")
                     assert updated is not None
                     return self._project_for_host(updated, policy), run_at
-                except BaseException:
-                    if conn.in_transaction:
-                        conn.execute("ROLLBACK")
-                    raise
 
-            return cast(tuple[dict[str, Any], float], self._run_db(_tx))
+            return self._run_db(_tx)
 
         projected, run_at = await asyncio.to_thread(_commit)
         self._schedule_dispatch_task(job_id, run_at)
         return projected
 
     async def deny(self, *, job_id: str) -> dict[str, Any]:
-        """Single-use host-only denial guaranteeing zero execution."""
         if _JOB_ID_RE.fullmatch(job_id) is None:
             raise PluginJobError("invalid_params", "Invalid jobId.", status=400)
         if not self._db_path.is_file():
@@ -979,42 +827,26 @@ class PluginJobService:
             now = time.time()
 
             def _tx(conn: sqlite3.Connection) -> dict[str, Any]:
-                conn.execute("BEGIN IMMEDIATE")
-                try:
+                with _immediate_tx(conn):
                     self._expire_stale_pending(conn, now)
-                    cursor = conn.execute(
+                    cur = conn.execute(
                         """
                         UPDATE plugin_jobs
-                        SET status = 'denied',
-                            decided_at = ?,
-                            completed_at = ?,
-                            error_code = 'denied_by_user',
-                            error_message = 'Denied by host operator.'
+                        SET status = 'denied', decided_at = ?, completed_at = ?,
+                            error_code = 'denied_by_user', error_message = 'Denied by host operator.'
                         WHERE job_id = ? AND status = 'pending_approval'
                         """,
                         (now, now, job_id),
                     )
                     row = conn.execute("SELECT * FROM plugin_jobs WHERE job_id = ?", (job_id,)).fetchone()
-                    conn.execute("COMMIT")
                     if row is None:
                         raise PluginJobError("not_found", "Job not found.", status=404)
-                    if cursor.rowcount != 1:
-                        raise PluginJobError(
-                            "already_decided",
-                            f"Job can no longer be denied (current status: {row['status']}).",
-                            status=409,
-                        )
-                    policy = self._verify_plugin_policy_sync(
-                        str(row["plugin_name"]),
-                        str(row["package_fingerprint"]),
-                    )
+                    if cur.rowcount != 1:
+                        raise PluginJobError("already_decided", f"Job can no longer be denied (current status: {row['status']}).", status=409)
+                    policy = self._verify_plugin_policy_sync(str(row["plugin_name"]), str(row["package_fingerprint"]))
                     return self._project_for_host(row, policy)
-                except BaseException:
-                    if conn.in_transaction:
-                        conn.execute("ROLLBACK")
-                    raise
 
-            return cast(dict[str, Any], self._run_db(_tx))
+            return self._run_db(_tx)
 
         return await asyncio.to_thread(_commit)
 
@@ -1025,7 +857,6 @@ class PluginJobService:
         plugin_name: str | None = None,
         plugin_fingerprint: str | None = None,
     ) -> dict[str, Any]:
-        """Cancel a pending, scheduled, dispatching, or running job (host or owning plugin)."""
         if _JOB_ID_RE.fullmatch(job_id) is None:
             raise PluginJobError("invalid_params", "Invalid jobId.", status=400)
 
@@ -1036,95 +867,62 @@ class PluginJobService:
                 policy = self._verify_plugin_policy_sync(plugin_name, plugin_fingerprint)
                 policy_ok = policy.ok
                 if not policy.ok:
-                    raise PluginJobError(
-                        policy.code or "not_authorized",
-                        policy.reason or "Plugin is not authorized.",
-                        status=403,
-                    )
+                    raise PluginJobError(policy.code or "not_authorized", policy.reason or "Plugin is not authorized.", status=403)
             if not self._db_path.is_file():
                 raise PluginJobError("not_found", "Job not found.", status=404)
 
             def _tx(conn: sqlite3.Connection) -> tuple[sqlite3.Row, str | None, str | None, bool]:
-                conn.execute("BEGIN IMMEDIATE")
-                try:
+                with _immediate_tx(conn):
                     self._expire_stale_pending(conn, now)
-                    if plugin_name is not None:
-                        row = conn.execute(
-                            "SELECT * FROM plugin_jobs WHERE job_id = ? AND plugin_name = ?",
-                            (job_id, plugin_name),
-                        ).fetchone()
-                    else:
-                        row = conn.execute("SELECT * FROM plugin_jobs WHERE job_id = ?", (job_id,)).fetchone()
+                    row = (
+                        conn.execute("SELECT * FROM plugin_jobs WHERE job_id = ? AND plugin_name = ?", (job_id, plugin_name)).fetchone()
+                        if plugin_name is not None
+                        else conn.execute("SELECT * FROM plugin_jobs WHERE job_id = ?", (job_id,)).fetchone()
+                    )
                     if row is None:
                         raise PluginJobError("not_found", "Job not found.", status=404)
-                    status = str(row["status"])
-                    subagent_task_id = str(row["subagent_task_id"]) if row["subagent_task_id"] else None
-                    parent_owner = (
-                        str(row["target_session_key"])
-                        if row["target_session_key"]
-                        else f"plugin-job:{row['plugin_name']}"
-                    )
-                    if status in _TERMINAL_STATUSES:
-                        conn.execute("COMMIT")
+                    if str(row["status"]) in _TERMINAL_STATUSES:
                         return row, None, None, policy_ok
-
+                    sub_id = str(row["subagent_task_id"]) if row["subagent_task_id"] else None
+                    owner = str(row["target_session_key"]) if row["target_session_key"] else f"plugin-job:{row['plugin_name']}"
                     conn.execute(
                         """
                         UPDATE plugin_jobs
-                        SET status = 'cancelled',
-                            completed_at = ?,
-                            error_code = 'cancelled',
-                            error_message = 'Job cancelled.'
+                        SET status = 'cancelled', completed_at = ?, error_code = 'cancelled', error_message = 'Job cancelled.'
                         WHERE job_id = ? AND status IN ('pending_approval', 'scheduled', 'dispatching', 'running')
                         """,
                         (now, job_id),
                     )
                     updated = conn.execute("SELECT * FROM plugin_jobs WHERE job_id = ?", (job_id,)).fetchone()
-                    conn.execute("COMMIT")
                     assert updated is not None
-                    return updated, subagent_task_id, parent_owner, policy_ok
-                except BaseException:
-                    if conn.in_transaction:
-                        conn.execute("ROLLBACK")
-                    raise
+                    return updated, sub_id, owner, policy_ok
 
-            return cast(tuple[sqlite3.Row, str | None, str | None, bool], self._run_db(_tx))
+            return self._run_db(_tx)
 
-        row, subagent_task_id, parent_owner, policy_ok = await asyncio.to_thread(_mark_cancelled)
-
+        row, sub_id, owner, policy_ok = await asyncio.to_thread(_mark_cancelled)
         task = self._tasks.pop(job_id, None)
         if task is not None and not task.done():
             task.cancel()
-        if subagent_task_id and parent_owner and self._subagents is not None:
+        if sub_id and owner and self._subagents is not None:
             with suppress(SubagentControlError, Exception):
-                await self._subagents.cancel(subagent_task_id, parent_owner)
+                await self._subagents.cancel(sub_id, owner)
         if task is not None:
             await asyncio.gather(task, return_exceptions=True)
 
         if plugin_name is not None:
             return self._project_for_plugin(row, policy_ok=policy_ok)
-        policy = await asyncio.to_thread(
-            self._verify_plugin_policy_sync,
-            str(row["plugin_name"]),
-            str(row["package_fingerprint"]),
-        )
+        policy = await asyncio.to_thread(self._verify_plugin_policy_sync, str(row["plugin_name"]), str(row["package_fingerprint"]))
         return self._project_for_host(row, policy)
 
     def _fetch_job_sync(self, job_id: str) -> sqlite3.Row | None:
         if not self._db_path.is_file():
             return None
-        return cast(
-            sqlite3.Row | None,
-            self._run_db(lambda conn: conn.execute("SELECT * FROM plugin_jobs WHERE job_id = ?", (job_id,)).fetchone()),
-        )
+        return self._run_db(lambda conn: conn.execute("SELECT * FROM plugin_jobs WHERE job_id = ?", (job_id,)).fetchone())
 
     def _schedule_dispatch_task(self, job_id: str, run_at: float) -> None:
         if self._closed or job_id in self._tasks:
             return
-        task = asyncio.create_task(
-            self._run_scheduled_job(job_id, run_at),
-            name=f"nanobot-plugin-job:{job_id}",
-        )
+        task = asyncio.create_task(self._run_scheduled_job(job_id, run_at), name=f"nanobot-plugin-job:{job_id}")
         self._tasks[job_id] = task
         task.add_done_callback(lambda _t, jid=job_id: self._tasks.pop(jid, None))
 
@@ -1136,38 +934,23 @@ class PluginJobService:
             if self._closed:
                 return
 
-            # 1. Atomically claim scheduled -> dispatching BEFORE calling SubagentService.
             claimed = await asyncio.to_thread(self._claim_for_dispatch_sync, job_id)
             if claimed is None:
                 return
-            (
-                plugin_name,
-                instructions,
-                title,
-                target_session_key,
-                target_session_gen,
-                target_workspace_path,
-            ) = claimed
+            plugin_name, instructions, title, target_key, target_gen, target_ws = claimed
 
-            # 2. Re-check target session generation and workspace scope if bound to an ordinary conversation.
             parent_key = f"plugin-job:{plugin_name}"
             parent_gen: str | None = None
-            effective_workspace = self._workspace
-            if target_session_key is not None:
+            effective_ws = self._workspace
+            if target_key is not None:
                 try:
-                    parent_key, parent_gen, _, effective_workspace = await self._validate_ordinary_session(
-                        target_session_key,
-                        expected_generation=target_session_gen,
-                        expected_workspace=target_workspace_path,
+                    parent_key, parent_gen, _, effective_ws = await self._validate_ordinary_session(
+                        target_key,
+                        expected_generation=target_gen,
+                        expected_workspace=target_ws,
                     )
                 except PluginJobError as exc:
-                    await asyncio.to_thread(
-                        self._settle_job_sync,
-                        job_id,
-                        status="revoked",
-                        error_code=exc.code,
-                        error_message=exc.message,
-                    )
+                    await asyncio.to_thread(self._settle_job_sync, job_id, status="revoked", error_code=exc.code, error_message=exc.message)
                     return
 
             if self._subagents is None:
@@ -1180,21 +963,15 @@ class PluginJobService:
                 )
                 return
 
-            allowed_tools = self._effective_allowed_tools()
-            policy = SessionPolicy(
-                persist=True,
-                allowed_tools=allowed_tools,
-                strict_workspace_root=True,
-            )
-            workspace_scope = build_workspace_scope(effective_workspace, "restricted")
-
+            policy = SessionPolicy(persist=True, allowed_tools=self._effective_allowed_tools(), strict_workspace_root=True)
+            ws_scope = build_workspace_scope(effective_ws, "restricted")
             try:
                 task_id, child_key, runner_task = await self._subagents.start_background_task(
                     instructions,
                     parent_key=parent_key,
                     parent_generation=parent_gen,
                     title=title,
-                    workspace_scope=workspace_scope,
+                    workspace_scope=ws_scope,
                     session_policy=policy,
                     suppress_notice=True,
                 )
@@ -1208,14 +985,7 @@ class PluginJobService:
                 )
                 return
 
-            # 3. CAS dispatching -> running; if cancelled mid-dispatch, stop child immediately!
-            transitioned = await asyncio.to_thread(
-                self._mark_running_sync,
-                job_id,
-                task_id,
-                child_key,
-            )
-            if not transitioned:
+            if not await asyncio.to_thread(self._mark_running_sync, job_id, task_id, child_key):
                 with suppress(SubagentControlError, Exception):
                     await self._subagents.cancel(task_id, parent_key)
                 return
@@ -1227,23 +997,15 @@ class PluginJobService:
                     await self._subagents.cancel(task_id, parent_key)
                 raise
 
-            # Read final SubagentRecord state so errors/cancellations are reported honestly.
             try:
                 sub_record = await self._subagents.aget(task_id, parent_key)
                 sub_state = sub_record["state"]
                 sub_error = sub_record["error"]
             except SubagentControlError:
-                sub_state = "done"
-                sub_error = None
+                sub_state, sub_error = "done", None
 
             if sub_state == "cancelled":
-                await asyncio.to_thread(
-                    self._settle_job_sync,
-                    job_id,
-                    status="cancelled",
-                    error_code="cancelled",
-                    error_message="Job cancelled.",
-                )
+                await asyncio.to_thread(self._settle_job_sync, job_id, status="cancelled", error_code="cancelled", error_message="Job cancelled.")
             elif sub_state == "interrupted":
                 await asyncio.to_thread(
                     self._settle_job_sync,
@@ -1261,12 +1023,11 @@ class PluginJobService:
                     error_message=_sanitize_error_text(sub_error, "Background job did not complete."),
                 )
             else:
-                bounded_result = (raw_result or "").strip()[:_MAX_RESULT_CHARS]
                 await asyncio.to_thread(
                     self._settle_job_sync,
                     job_id,
                     status="completed",
-                    result_text=bounded_result,
+                    result_text=(raw_result or "").strip()[:_MAX_RESULT_CHARS],
                 )
         except asyncio.CancelledError:
             raise
@@ -1287,43 +1048,30 @@ class PluginJobService:
         now = time.time()
 
         def _tx(conn: sqlite3.Connection) -> tuple[str, str, str, str | None, str | None, str | None] | None:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
+            with _immediate_tx(conn):
                 row = conn.execute("SELECT * FROM plugin_jobs WHERE job_id = ?", (job_id,)).fetchone()
                 if row is None or str(row["status"]) != "scheduled":
-                    conn.execute("COMMIT")
                     return None
-                policy = self._verify_plugin_policy_sync(
-                    str(row["plugin_name"]),
-                    str(row["package_fingerprint"]),
-                )
+                policy = self._verify_plugin_policy_sync(str(row["plugin_name"]), str(row["package_fingerprint"]))
                 if not policy.ok:
                     conn.execute(
                         """
                         UPDATE plugin_jobs
-                        SET status = 'revoked',
-                            completed_at = ?,
-                            error_code = ?,
-                            error_message = ?
+                        SET status = 'revoked', completed_at = ?, error_code = ?, error_message = ?
                         WHERE job_id = ? AND status = 'scheduled'
                         """,
                         (now, policy.code or "policy_revoked", policy.reason or "Policy revoked.", job_id),
                     )
-                    conn.execute("COMMIT")
                     return None
-                attempt_id = secrets.token_hex(8)
-                cursor = conn.execute(
+                cur = conn.execute(
                     """
                     UPDATE plugin_jobs
-                    SET status = 'dispatching',
-                        dispatch_started_at = ?,
-                        dispatch_attempt_id = ?
+                    SET status = 'dispatching', dispatch_started_at = ?, dispatch_attempt_id = ?
                     WHERE job_id = ? AND status = 'scheduled'
                     """,
-                    (now, attempt_id, job_id),
+                    (now, secrets.token_hex(8), job_id),
                 )
-                conn.execute("COMMIT")
-                if cursor.rowcount != 1:
+                if cur.rowcount != 1:
                     return None
                 return (
                     str(row["plugin_name"]),
@@ -1333,35 +1081,23 @@ class PluginJobService:
                     str(row["target_session_generation"]) if row["target_session_generation"] else None,
                     str(row["target_workspace_path"]) if row["target_workspace_path"] else None,
                 )
-            except BaseException:
-                if conn.in_transaction:
-                    conn.execute("ROLLBACK")
-                raise
 
-        return cast(tuple[str, str, str, str | None, str | None, str | None] | None, self._run_db(_tx))
+        return self._run_db(_tx)
 
     def _mark_running_sync(self, job_id: str, task_id: str, child_key: str) -> bool:
         def _tx(conn: sqlite3.Connection) -> bool:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
-                cursor = conn.execute(
+            with _immediate_tx(conn):
+                cur = conn.execute(
                     """
                     UPDATE plugin_jobs
-                    SET status = 'running',
-                        subagent_task_id = ?,
-                        subagent_session_key = ?
+                    SET status = 'running', subagent_task_id = ?, subagent_session_key = ?
                     WHERE job_id = ? AND status = 'dispatching'
                     """,
                     (task_id, child_key, job_id),
                 )
-                conn.execute("COMMIT")
-                return cursor.rowcount == 1
-            except BaseException:
-                if conn.in_transaction:
-                    conn.execute("ROLLBACK")
-                raise
+                return cur.rowcount == 1
 
-        return bool(self._run_db(_tx))
+        return self._run_db(_tx)
 
     def _settle_job_sync(
         self,
@@ -1375,31 +1111,22 @@ class PluginJobService:
         now = time.time()
 
         def _tx(conn: sqlite3.Connection) -> None:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
+            with _immediate_tx(conn):
                 conn.execute(
                     """
                     UPDATE plugin_jobs
-                    SET status = ?,
-                        completed_at = ?,
+                    SET status = ?, completed_at = ?,
                         result_text = COALESCE(?, result_text),
-                        error_code = ?,
-                        error_message = ?
+                        error_code = ?, error_message = ?
                     WHERE job_id = ? AND status IN ('dispatching', 'running')
                     """,
                     (status, now, result_text, error_code, error_message, job_id),
                 )
                 self._prune_history(conn)
-                conn.execute("COMMIT")
-            except BaseException:
-                if conn.in_transaction:
-                    conn.execute("ROLLBACK")
-                raise
 
         self._run_db(_tx)
 
     async def aclose(self) -> None:
-        """Stop scheduled timers and await active wrappers cleanly without losing durable state."""
         if self._closed:
             return
         self._closed = True

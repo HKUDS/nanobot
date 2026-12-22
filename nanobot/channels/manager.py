@@ -57,7 +57,7 @@ if TYPE_CHECKING:
 
     from nanobot.agent.subagent import SubagentService
     from nanobot.cron.service import CronService
-    from nanobot.plugin_jobs import PluginJobService
+    from nanobot.plugins.jobs import PluginJobService
     from nanobot.session.automation_spec import PendingAutomationLookup
     from nanobot.session.manager import SessionManager
     from nanobot.triggers.local_store import LocalTriggerStore

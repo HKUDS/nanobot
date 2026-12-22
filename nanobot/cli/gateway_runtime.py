@@ -46,8 +46,8 @@ from nanobot.config.schema import Config
 from nanobot.gateway.home_endpoints import HomeEndpoints, ListenerSpec, reserve_home_endpoints
 from nanobot.gateway.runtime import GatewayInstance, GatewayRuntime
 from nanobot.installation_lock import installation_access
-from nanobot.plugin_jobs import PluginJobService
-from nanobot.runtime_extensions import RuntimeExtensionManager
+from nanobot.plugins.jobs import PluginJobService
+from nanobot.plugins.runtime import RuntimeExtensionManager
 from nanobot.security.network import is_loopback_host
 from nanobot.session.manager import SessionManager
 from nanobot.utils.helpers import sync_workspace_templates

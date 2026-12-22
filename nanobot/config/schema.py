@@ -487,18 +487,6 @@ class ToolsConfig(Base):
     ssrf_whitelist: list[str] = Field(default_factory=list)
 
 
-RuntimeExtensionCapability = Literal[
-    "context.provide",
-    "event.notify",
-    "tool.call",
-    "webui.request",
-    "job.propose",
-    "workspace.path",
-    "sender.id",
-    "actor.direct",
-]
-
-
 class PluginRuntimeAuthorizationConfig(Base):
     """Explicit host-side authorization for one Agent Plugin runtime extension."""
 
@@ -506,7 +494,8 @@ class PluginRuntimeAuthorizationConfig(Base):
 
     enabled: bool = False
     fingerprint: str = ""
-    capabilities: list[RuntimeExtensionCapability] = Field(default_factory=list)
+    exports: list[str] = Field(default_factory=list)
+    imports: list[str] = Field(default_factory=list)
     startup_timeout_ms: int = Field(default=5_000, ge=100, le=30_000)
     context_timeout_ms: int = Field(default=1_500, ge=50, le=15_000)
     notify_timeout_ms: int = Field(default=2_000, ge=50, le=15_000)
@@ -517,6 +506,15 @@ class PluginRuntimeAuthorizationConfig(Base):
     max_tool_result_chars: int = Field(default=8_000, ge=64, le=16_000)
     max_webui_result_bytes: int = Field(default=65_536, ge=256, le=131_072)
     queue_size: int = Field(default=64, ge=1, le=1_024)
+
+    @field_validator("exports", "imports")
+    @classmethod
+    def _validate_interface_refs(cls, value: list[str]) -> list[str]:
+        from nanobot.plugins.contract import parse_interface_ref
+
+        for item in value:
+            parse_interface_ref(item)
+        return value
 
 
 class PluginWebUIAuthorizationConfig(Base):

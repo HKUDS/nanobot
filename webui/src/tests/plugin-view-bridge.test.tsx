@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentPluginDialog } from "@/components/settings/system/AgentPluginDialog";
 import { PluginAppViewScreen } from "@/components/settings/system/PluginAppViewScreen";
 import {
+  PLUGIN_VIEW_BRIDGE_WIRE_KEY,
   PLUGIN_VIEW_CSP,
   buildIsolatedPluginSrcDoc,
   createPluginViewBridgeHost,
@@ -80,7 +81,7 @@ function createConnectedChild(
 
   eventTarget.emit({
     source,
-    data: { type: "nanobot.webui.connect", version: "1.0", nonce },
+    data: { type: "nanobot.webui.connect", interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY, nonce },
     ports: [channel.port2],
   });
 
@@ -89,7 +90,7 @@ function createConnectedChild(
       return revoked;
     },
     disconnect() {
-      childPort.postMessage({ type: "nanobot.webui.disconnect", version: "1.0" });
+      childPort.postMessage({ type: "nanobot.webui.disconnect", interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY });
     },
     sendRaw(frame: Record<string, unknown>, timeoutMs = 400): Promise<unknown> {
       const id = ++nextId;
@@ -187,13 +188,13 @@ describe("Plugin view isolation wrapper and MessageChannel bridge", () => {
     const spoofChannel1 = new MessageChannel();
     eventTarget.emit({
       source: otherWindow,
-      data: { type: "nanobot.webui.connect", version: "1.0", nonce: "nonce-xyz" },
+      data: { type: "nanobot.webui.connect", interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY, nonce: "nonce-xyz" },
       ports: [spoofChannel1.port2],
     });
     const spoofChannel2 = new MessageChannel();
     eventTarget.emit({
       source: frameWindow,
-      data: { type: "nanobot.webui.connect", version: "1.0", nonce: "wrong-nonce" },
+      data: { type: "nanobot.webui.connect", interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY, nonce: "wrong-nonce" },
       ports: [spoofChannel2.port2],
     });
     expect(host.bound).toBe(false);
@@ -215,16 +216,18 @@ describe("Plugin view isolation wrapper and MessageChannel bridge", () => {
     const replayChannel = new MessageChannel();
     eventTarget.emit({
       source: frameWindow,
-      data: { type: "nanobot.webui.connect", version: "1.0", nonce: "nonce-xyz" },
+      data: { type: "nanobot.webui.connect", interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY, nonce: "nonce-xyz" },
       ports: [replayChannel.port2],
     });
     replayChannel.port1.close();
 
+    // Additive unknown frame fields (e.g. minor-version traceId) are tolerated cleanly.
     const okRes = await child.sendRaw({
       type: "nanobot.webui.request",
-      version: "1.0",
+      interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY,
       method: "cards.list",
       params: { limit: 5 },
+      traceId: "future-v1.1-field",
     });
     expect(okRes).toEqual({ echoed: { limit: 5 } });
     expect(dispatched).toHaveLength(1);
@@ -233,7 +236,7 @@ describe("Plugin view isolation wrapper and MessageChannel bridge", () => {
     await expect(
       child.sendRaw({
         type: "nanobot.webui.request",
-        version: "1.0",
+        interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY,
         method: "../tool.call",
         params: {},
       }),
@@ -242,7 +245,7 @@ describe("Plugin view isolation wrapper and MessageChannel bridge", () => {
     await expect(
       child.sendRaw({
         type: "nanobot.webui.request",
-        version: "1.0",
+        interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY,
         method: "cards.create",
         params: ["not-an-object"] as unknown as Record<string, unknown>,
       }),
@@ -251,7 +254,7 @@ describe("Plugin view isolation wrapper and MessageChannel bridge", () => {
     await expect(
       child.sendRaw({
         type: "nanobot.webui.request",
-        version: "1.0",
+        interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY,
         method: "cards.create",
         params: { huge: "x".repeat(200) },
       }),
@@ -261,13 +264,13 @@ describe("Plugin view isolation wrapper and MessageChannel bridge", () => {
     // 3. Queue bound (maxPending = 2) and 2nd onLoad (cross-document navigation) revokes immediately.
     const slow1 = child.sendRaw({
       type: "nanobot.webui.request",
-      version: "1.0",
+      interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY,
       method: "slow.wait",
       params: { slot: 1 },
     });
     const slow2 = child.sendRaw({
       type: "nanobot.webui.request",
-      version: "1.0",
+      interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY,
       method: "slow.wait",
       params: { slot: 2 },
     });
@@ -276,7 +279,7 @@ describe("Plugin view isolation wrapper and MessageChannel bridge", () => {
     await expect(
       child.sendRaw({
         type: "nanobot.webui.request",
-        version: "1.0",
+        interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY,
         method: "cards.list",
         params: {},
       }),
@@ -296,7 +299,7 @@ describe("Plugin view isolation wrapper and MessageChannel bridge", () => {
       child.sendRaw(
         {
           type: "nanobot.webui.request",
-          version: "1.0",
+          interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY,
           method: "cards.list",
           params: {},
         },
@@ -488,7 +491,7 @@ describe("Plugin view isolation wrapper and MessageChannel bridge", () => {
     window.dispatchEvent(
       new MessageEvent("message", {
         source: frameWindow,
-        data: { type: "nanobot.webui.connect", version: "1.0", nonce },
+        data: { type: "nanobot.webui.connect", interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY, nonce },
         ports: [ch.port2],
       }),
     );
@@ -502,7 +505,7 @@ describe("Plugin view isolation wrapper and MessageChannel bridge", () => {
     );
     ch.port1.postMessage({
       type: "nanobot.webui.request",
-      version: "1.0",
+      interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY,
       id: 1,
       method: "board.ping",
       params: {},
@@ -530,7 +533,7 @@ describe("Plugin view isolation wrapper and MessageChannel bridge", () => {
     // Requests after cross-document navigation never reach the backend.
     ch.port1.postMessage({
       type: "nanobot.webui.request",
-      version: "1.0",
+      interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY,
       id: 2,
       method: "board.ping",
       params: {},
@@ -568,7 +571,7 @@ describe("Plugin view isolation wrapper and MessageChannel bridge", () => {
     window.dispatchEvent(
       new MessageEvent("message", {
         source: reloadedFrame.contentWindow,
-        data: { type: "nanobot.webui.connect", version: "1.0", nonce: nonce2 },
+        data: { type: "nanobot.webui.connect", interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY, nonce: nonce2 },
         ports: [ch2.port2],
       }),
     );
@@ -580,7 +583,7 @@ describe("Plugin view isolation wrapper and MessageChannel bridge", () => {
     );
     ch2.port1.postMessage({
       type: "nanobot.webui.request",
-      version: "1.0",
+      interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY,
       id: 1,
       method: "board.ping",
       params: {},
@@ -593,5 +596,39 @@ describe("Plugin view isolation wrapper and MessageChannel bridge", () => {
       authorizationEpoch: "epoch-2",
     });
     ch2.port1.close();
+  });
+
+  it("exposes COM/WIT-style window.nanobot.query() returning null for unsupported interfaces or versions", () => {
+    const srcDoc = buildIsolatedPluginSrcDoc({
+      html: "<!doctype html><html><head></head><body></body></html>",
+      nonce: "nonce-query-test",
+      context: { plugin: "mini-board", view: "board", theme: "light", locale: "en" },
+    });
+    const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(srcDoc);
+    expect(scriptMatch).not.toBeNull();
+
+    const fakeWin: Record<string, unknown> = {
+      parent: { postMessage: vi.fn() },
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+    const runner = new Function("window", "navigator", scriptMatch![1]);
+    runner(fakeWin, {});
+
+    const api = fakeWin.nanobot as {
+      version: string;
+      interfaces: readonly string[];
+      context: { plugin: string; view: string };
+      query: (spec: string) => { interface: string; version: string; request: unknown } | null;
+    };
+    expect(api.version).toBe("1.0.0");
+    expect(api.interfaces).toEqual(["nanobot:webui/bridge@1.0.0"]);
+    expect(api.query("nanobot:webui/bridge@1")).not.toBeNull();
+    expect(api.query("nanobot:webui/bridge@1.0")).not.toBeNull();
+    expect(api.query("nanobot:webui/bridge@1.0.0")?.interface).toBe("nanobot:webui/bridge@1");
+    expect(api.query("nanobot:webui/bridge@1.1.0")).toBeNull();
+    expect(api.query("nanobot:webui/bridge@2")).toBeNull();
+    expect(api.query("nanobot:webui/storage@1")).toBeNull();
+    expect(api.query("not-a-valid-spec")).toBeNull();
   });
 });

@@ -24,45 +24,27 @@ from nanobot.config.schema import (
     PluginRuntimeAuthorizationConfig,
     PluginWebUIAuthorizationConfig,
 )
+from nanobot.plugins.contract import (
+    EXPORT_VIEW,
+    KNOWN_EXPORT_INTERFACES,
+    KNOWN_IMPORT_INTERFACES,
+    MAX_WEBUI_VIEW_HTML_BYTES,
+    WEBUI_VIEW_ID_RE,
+    InterfaceRef,
+    RuntimeManifestModel,
+    SemVer,
+    WebUIManifestModel,
+    grant_allows,
+    parse_interface_ref,
+    semver_satisfies,
+)
 
 AGENT_PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 AGENT_PLUGIN_MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
-RUNTIME_EXTENSION_PROTOCOL_VERSION = 1
-WEBUI_EXTENSION_PROTOCOL_VERSION = 1
-RUNTIME_EXTENSION_ACTION_CAPABILITIES: frozenset[str] = frozenset({
-    "context.provide",
-    "event.notify",
-    "tool.call",
-    "webui.request",
-    "job.propose",
-})
-RUNTIME_EXTENSION_DATA_CAPABILITIES: frozenset[str] = frozenset({
-    "workspace.path",
-    "sender.id",
-    "actor.direct",
-})
-RUNTIME_EXTENSION_CAPABILITIES: frozenset[str] = (
-    RUNTIME_EXTENSION_ACTION_CAPABILITIES | RUNTIME_EXTENSION_DATA_CAPABILITIES
-)
 
 _PLUGIN_NAME = re.compile(r"^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$")
-_WEBUI_VIEW_ID = re.compile(r"^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$")
 _SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 _MCP_SERVER_FIELDS = {"type", "command", "args", "env", "cwd"}
-_WEBUI_MANIFEST_FIELDS = {"protocolVersion", "contributes"}
-_WEBUI_CONTRIBUTES_FIELDS = {"views"}
-_WEBUI_VIEW_FIELDS = {"id", "title", "path"}
-_MAX_WEBUI_VIEWS = 8
-_MAX_WEBUI_VIEW_TITLE_CHARS = 80
-_MAX_WEBUI_VIEW_HTML_BYTES = 512 * 1024
-_RUNTIME_MANIFEST_FIELDS = {
-    "protocolVersion",
-    "command",
-    "args",
-    "env",
-    "cwd",
-    "capabilities",
-}
 _RESERVED_RUNTIME_ENV_KEYS = {
     "HOME",
     "PATH",
@@ -167,13 +149,24 @@ class VerifiedPluginWebUIDocument:
 
 @dataclass(frozen=True, slots=True)
 class AgentPluginRuntimeManifest:
-    """Runtime extension declaration inside ``extensions["dev.nanobot"].runtime``."""
+    """WIT-modeled runtime declaration inside ``extensions["dev.nanobot"].runtime``."""
 
     command: str
     args: tuple[str, ...] = ()
     env: tuple[tuple[str, str], ...] = ()
     cwd: str | None = None
-    capabilities: frozenset[str] = frozenset()
+    exports: tuple[InterfaceRef, ...] = ()
+    required_imports: tuple[InterfaceRef, ...] = ()
+    optional_imports: tuple[InterfaceRef, ...] = ()
+
+    def declares_export(self, iface_id: str, major: int = 1) -> bool:
+        return any(ref.id == iface_id and ref.version.major == major for ref in self.exports)
+
+    def declares_import(self, iface_id: str, major: int = 1) -> bool:
+        return any(
+            ref.id == iface_id and ref.version.major == major
+            for ref in (*self.required_imports, *self.optional_imports)
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,7 +186,10 @@ class ResolvedAgentPluginRuntime:
     args: tuple[str, ...]
     env: dict[str, str]
     cwd: Path
-    capabilities: frozenset[str]
+    exports: dict[str, SemVer]
+    required_imports: tuple[InterfaceRef, ...]
+    optional_imports: tuple[InterfaceRef, ...]
+    granted_imports: tuple[InterfaceRef, ...]
     startup_timeout_ms: int
     context_timeout_ms: int
     notify_timeout_ms: int
@@ -425,91 +421,25 @@ def _parse_manifest_payload(payload: dict[str, object], plugin_root: Path) -> Ag
 def _parse_webui_manifest(raw: object, plugin_root: Path) -> AgentPluginWebUIManifest | None:
     if raw is None:
         return None
-    if not isinstance(raw, dict):
-        logger.warning("Ignoring invalid webui component in '{}': expected object", plugin_root)
-        return None
-    payload = cast(dict[str, object], raw)
-    if payload.keys() - _WEBUI_MANIFEST_FIELDS:
-        logger.warning("Ignoring invalid webui component in '{}': unknown fields", plugin_root)
-        return None
-    raw_version = payload.get("protocolVersion")
-    if type(raw_version) is not int or raw_version != WEBUI_EXTENSION_PROTOCOL_VERSION:
-        logger.warning(
-            "Ignoring webui component in '{}': unsupported protocolVersion {!r}",
-            plugin_root,
-            raw_version,
-        )
-        return None
-    raw_contributes = payload.get("contributes")
-    if not isinstance(raw_contributes, dict):
-        logger.warning("Ignoring invalid webui.contributes in '{}'", plugin_root)
-        return None
-    contributes = cast(dict[str, object], raw_contributes)
-    if contributes.keys() - _WEBUI_CONTRIBUTES_FIELDS:
-        logger.warning("Ignoring invalid webui.contributes fields in '{}'", plugin_root)
-        return None
-    raw_views = contributes.get("views")
-    if not isinstance(raw_views, list):
-        logger.warning("Ignoring invalid webui.contributes.views in '{}'", plugin_root)
-        return None
-    raw_view_list = cast(list[object], raw_views)
-    if not (1 <= len(raw_view_list) <= _MAX_WEBUI_VIEWS):
-        logger.warning("Ignoring invalid webui.contributes.views in '{}'", plugin_root)
+    try:
+        model = WebUIManifestModel.model_validate(raw)
+    except ValidationError:
+        logger.warning("Ignoring invalid webui component in '{}'", plugin_root)
         return None
 
     views: list[AgentPluginWebUIView] = []
-    seen_ids: set[str] = set()
-    for item in raw_view_list:
-        if not isinstance(item, dict):
-            logger.warning("Ignoring invalid webui view entry in '{}'", plugin_root)
-            return None
-        entry = cast(dict[str, object], item)
-        if entry.keys() - _WEBUI_VIEW_FIELDS:
-            logger.warning("Ignoring webui view with unknown fields in '{}'", plugin_root)
-            return None
-        view_id = entry.get("id")
-        raw_title = entry.get("title")
-        view_path = entry.get("path")
-        if (
-            not isinstance(view_id, str)
-            or _WEBUI_VIEW_ID.fullmatch(view_id) is None
-            or view_id in seen_ids
-        ):
-            logger.warning("Ignoring webui view with invalid or duplicate id in '{}'", plugin_root)
-            return None
-        if not isinstance(raw_title, str):
-            logger.warning("Ignoring webui view '{}' without title in '{}'", view_id, plugin_root)
-            return None
-        title = raw_title.strip()
-        if (
-            not title
-            or len(title) > _MAX_WEBUI_VIEW_TITLE_CHARS
-            or any(ord(ch) < 32 or ord(ch) == 127 for ch in title)
-        ):
-            logger.warning("Ignoring webui view '{}' with invalid title in '{}'", view_id, plugin_root)
-            return None
-        if (
-            not isinstance(view_path, str)
-            or not view_path.startswith("./")
-            or "\\" in view_path
-            or "\x00" in view_path
-            or not view_path.lower().endswith(".html")
-        ):
-            logger.warning("Ignoring webui view '{}' with invalid HTML path in '{}'", view_id, plugin_root)
-            return None
-        contained_html = _contained(plugin_root / view_path[2:], plugin_root)
+    for item in model.views:
+        contained_html = _contained(plugin_root / item.path[2:], plugin_root)
         if contained_html is None:
-            logger.warning("Ignoring webui view '{}' with missing or escaping HTML file in '{}'", view_id, plugin_root)
+            logger.warning("Ignoring webui view '{}' with missing or escaping HTML file in '{}'", item.id, plugin_root)
             return None
         try:
-            if contained_html.stat().st_size > _MAX_WEBUI_VIEW_HTML_BYTES:
-                logger.warning("Ignoring oversize webui view '{}' in '{}'", view_id, plugin_root)
+            if contained_html.stat().st_size > MAX_WEBUI_VIEW_HTML_BYTES:
+                logger.warning("Ignoring oversize webui view '{}' in '{}'", item.id, plugin_root)
                 return None
         except OSError:
             return None
-        seen_ids.add(view_id)
-        views.append(AgentPluginWebUIView(id=view_id, title=title, path=view_path))
-
+        views.append(AgentPluginWebUIView(id=item.id, title=item.title, path=item.path))
     return AgentPluginWebUIManifest(views=tuple(views))
 
 
@@ -535,71 +465,63 @@ def _valid_manifest_cwd(value: object, root: Path) -> bool:
 def _parse_runtime_manifest(raw: object, plugin_root: Path) -> AgentPluginRuntimeManifest | None:
     if raw is None:
         return None
-    if not isinstance(raw, dict):
-        logger.warning("Ignoring invalid runtime component in '{}': expected object", plugin_root)
+    try:
+        model = RuntimeManifestModel.model_validate(raw)
+    except ValidationError:
+        logger.warning("Ignoring invalid runtime component in '{}'", plugin_root)
         return None
-    payload = cast(dict[str, object], raw)
-    if payload.keys() - _RUNTIME_MANIFEST_FIELDS:
-        logger.warning("Ignoring invalid runtime component in '{}': unknown fields", plugin_root)
-        return None
-    raw_version = payload.get("protocolVersion")
-    if type(raw_version) is not int or raw_version != RUNTIME_EXTENSION_PROTOCOL_VERSION:
-        logger.warning(
-            "Ignoring runtime component in '{}': unsupported protocolVersion {!r}",
-            plugin_root,
-            raw_version,
-        )
-        return None
-    raw_command = payload.get("command")
-    if not isinstance(raw_command, str) or _stdio_command(raw_command, plugin_root) is None:
+    if _stdio_command(model.command, plugin_root) is None:
         logger.warning("Ignoring invalid runtime command in '{}'", plugin_root)
         return None
-    raw_args = payload.get("args", [])
-    if not isinstance(raw_args, list) or not all(isinstance(item, str) for item in cast(list[object], raw_args)):
-        logger.warning("Ignoring invalid runtime args in '{}'", plugin_root)
-        return None
-    raw_env = payload.get("env", {})
-    if not isinstance(raw_env, dict):
-        logger.warning("Ignoring invalid runtime env in '{}'", plugin_root)
+    if not _valid_manifest_cwd(model.cwd, plugin_root):
+        logger.warning("Ignoring invalid runtime cwd in '{}'", plugin_root)
         return None
     env_items: list[tuple[str, str]] = []
-    for key, val in cast(dict[object, object], raw_env).items():
-        if (
-            not isinstance(key, str)
-            or not key
-            or "=" in key
-            or "\x00" in key
-            or key in _RESERVED_RUNTIME_ENV_KEYS
-            or not isinstance(val, str)
-            or "\x00" in val
-        ):
+    for key, val in model.env.items():
+        if not key or "=" in key or "\x00" in key or key in _RESERVED_RUNTIME_ENV_KEYS or "\x00" in val:
             logger.warning("Ignoring invalid runtime env key in '{}'", plugin_root)
             return None
         env_items.append((key, val))
-    raw_cwd = payload.get("cwd")
-    if not _valid_manifest_cwd(raw_cwd, plugin_root):
-        logger.warning("Ignoring invalid runtime cwd in '{}'", plugin_root)
-        return None
-    raw_caps = payload.get("capabilities")
-    if not isinstance(raw_caps, list) or not raw_caps:
-        logger.warning("Ignoring runtime component in '{}': missing capabilities", plugin_root)
-        return None
-    caps: set[str] = set()
-    for item in cast(list[object], raw_caps):
-        if not isinstance(item, str) or item not in RUNTIME_EXTENSION_CAPABILITIES:
-            logger.warning("Ignoring runtime component in '{}': unknown capability {!r}", plugin_root, item)
-            return None
-        caps.add(item)
-    if not (caps & RUNTIME_EXTENSION_ACTION_CAPABILITIES):
-        logger.warning("Ignoring runtime component in '{}': no action capability declared", plugin_root)
-        return None
     return AgentPluginRuntimeManifest(
-        command=raw_command,
-        args=tuple(cast(list[str], raw_args)),
+        command=model.command,
+        args=tuple(model.args),
         env=tuple(sorted(env_items)),
-        cwd=cast(str | None, raw_cwd),
-        capabilities=frozenset(caps),
+        cwd=model.cwd,
+        exports=model.export_refs(),
+        required_imports=model.imports.required_refs(),
+        optional_imports=model.imports.optional_refs(),
     )
+
+
+def resolve_authorized_runtime_interfaces(
+    manifest: AgentPluginRuntimeManifest,
+    auth: PluginRuntimeAuthorizationConfig,
+) -> tuple[dict[str, SemVer], tuple[InterfaceRef, ...]] | None:
+    """Intersect manifest exports and required imports with host support and operator grants."""
+    try:
+        granted_exports = tuple(parse_interface_ref(item) for item in auth.exports)
+        granted_imports = tuple(parse_interface_ref(item) for item in auth.imports)
+    except ValueError:
+        return None
+
+    authorized_exports: dict[str, SemVer] = {}
+    for declared in manifest.exports:
+        host_min = KNOWN_EXPORT_INTERFACES.get((declared.id, declared.version.major))
+        if host_min is None or not semver_satisfies(declared.version, host_min):
+            continue
+        if any(grant_allows(grant, declared.id, host_min) for grant in granted_exports):
+            authorized_exports[declared.wire_key] = host_min
+    if not authorized_exports:
+        return None
+
+    for req in manifest.required_imports:
+        host_ver = KNOWN_IMPORT_INTERFACES.get((req.id, req.version.major))
+        if host_ver is None or not semver_satisfies(host_ver, req.version):
+            return None
+        if not any(grant_allows(grant, req.id, req.version) for grant in granted_imports):
+            return None
+
+    return authorized_exports, granted_imports
 
 
 def _build_runtime_env(
@@ -729,21 +651,22 @@ def authorized_agent_plugin_runtimes(
                 plugin.name,
             )
             continue
-        granted_caps = frozenset(auth.capabilities)
-        effective_caps = granted_caps & verified.runtime.capabilities
-        if not granted_caps or not (effective_caps & RUNTIME_EXTENSION_ACTION_CAPABILITIES):
+        resolved_ifaces = resolve_authorized_runtime_interfaces(verified.runtime, auth)
+        if resolved_ifaces is None:
             logger.warning(
-                "Refusing to start runtime extension '{}': no authorized action capabilities",
+                "Refusing to start runtime extension '{}': no authorized exports or unsatisfied required imports",
                 plugin.name,
             )
             continue
-        if extra_caps := granted_caps - verified.runtime.capabilities:
+        authorized_exports, granted_imports = resolved_ifaces
+        try:
+            data_dir = _plugin_data_dir(workspace, plugin.name, create=True)
+        except (OSError, RuntimeError):
             logger.warning(
-                "Runtime extension '{}' ignores undeclared capabilities: {}",
+                "Refusing to start runtime extension '{}': plugin data directory unavailable",
                 plugin.name,
-                ", ".join(sorted(extra_caps)),
             )
-        data_dir = _plugin_data_dir(workspace, plugin.name, create=True)
+            continue
         command = _stdio_command(verified.runtime.command, plugin.root)
         cwd = _stdio_cwd(verified.runtime.cwd, plugin.root, data_dir)
         if command is None or cwd is None:
@@ -770,7 +693,10 @@ def authorized_agent_plugin_runtimes(
                     host_env=source_env,
                 ),
                 cwd=cwd,
-                capabilities=effective_caps,
+                exports=authorized_exports,
+                required_imports=verified.runtime.required_imports,
+                optional_imports=verified.runtime.optional_imports,
+                granted_imports=granted_imports,
                 startup_timeout_ms=auth.startup_timeout_ms,
                 context_timeout_ms=auth.context_timeout_ms,
                 notify_timeout_ms=auth.notify_timeout_ms,
@@ -857,11 +783,7 @@ def plugin_runtime_service_state(
     authorized = bool(
         fp_matches
         and auth is not None
-        and bool(
-            set(auth.capabilities)
-            & set(plugin.runtime.capabilities)
-            & RUNTIME_EXTENSION_ACTION_CAPABILITIES
-        )
+        and resolve_authorized_runtime_interfaces(plugin.runtime, auth) is not None
     )
     running = bool(active_runtime_names is not None and plugin.name in active_runtime_names)
     if fingerprint_changed:
@@ -934,7 +856,7 @@ def load_authorized_agent_plugin_webui_document(
     view_id: str,
 ) -> VerifiedPluginWebUIDocument:
     """Verify explicit WebUI grant and return the exact HTML bytes that passed SHA-256 verification."""
-    if _PLUGIN_NAME.fullmatch(plugin_name) is None or _WEBUI_VIEW_ID.fullmatch(view_id) is None:
+    if _PLUGIN_NAME.fullmatch(plugin_name) is None or WEBUI_VIEW_ID_RE.fullmatch(view_id) is None:
         raise PluginWebUIViewError("invalid_identifier", "Invalid plugin or view identifier.", status=400)
 
     plugin = next((item for item in _installed_plugins(workspace) if item.name == plugin_name), None)
@@ -981,7 +903,7 @@ def load_authorized_agent_plugin_webui_document(
     )
     if verified_view is None:
         raise PluginWebUIViewError("view_not_found", "Plugin page declaration changed.", status=403)
-    if len(html_bytes) > _MAX_WEBUI_VIEW_HTML_BYTES or b"\x00" in html_bytes:
+    if len(html_bytes) > MAX_WEBUI_VIEW_HTML_BYTES or b"\x00" in html_bytes:
         raise PluginWebUIViewError("invalid_document", "Plugin page exceeds size or encoding limits.", status=400)
     try:
         html_text = html_bytes.decode("utf-8")
@@ -997,7 +919,7 @@ def load_authorized_agent_plugin_webui_document(
         grant_id=auth.grant_id.strip(),
         html=html_text,
         declares_runtime_webui=bool(
-            verified.runtime is not None and "webui.request" in verified.runtime.capabilities
+            verified.runtime is not None and verified.runtime.declares_export(EXPORT_VIEW, 1)
         ),
     )
 

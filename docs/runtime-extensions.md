@@ -1,13 +1,18 @@
 # Agent Plugin Runtime Extensions and Interactive Pages
 
-Agent Plugins located under `<workspace>/plugins/<plugin-name>/` can contribute interactive WebUI pages (`extensions["dev.nanobot"].webui`, protocol `1`) and supervised stdio JSON-RPC workers (`extensions["dev.nanobot"].runtime`, protocol `1`) without modifying nanobot core or rebuilding the WebUI bundle.
+Agent Plugins under `<workspace>/plugins/<plugin-name>/` can contribute interactive WebUI pages (`extensions["dev.nanobot"].webui`) and supervised stdio JSON-RPC workers (`extensions["dev.nanobot"].runtime`) without patching nanobot core or rebuilding the WebUI.
+
+The contract follows **WebAssembly Component Model (WIT)** interface versioning (`docs/nanobot-plugin.wit`) and **Cordis-style** scoped service injection:
+- Every capability is an independently versioned interface (`<ns>:<pkg>/<iface>@<major>.<minor>.<patch>`), split into **`exports`** (plugin-implemented hooks) and **`imports`** (`required` / `optional` host services).
+- Minor bumps under major `>= 1` are strictly additive (`1.2.0` satisfies `1.0.0`), and extensible manifest/RPC descriptors ignore unknown fields so older hosts do not break on newer plugins.
+- Breaking changes introduce a new major interface (`@2`) side-by-side without invalidating `@1` plugins.
 
 > [!IMPORTANT]
-> Both surfaces default to **disabled** and require explicit host-side authorization bound to the reviewed SHA-256 fingerprint of the entire plugin package. Enabling a plugin's Skills or MCP servers never enables its WebUI pages or runtime worker, and granting WebUI pages never implies background execution, model tools, or workspace access. Editing any file in an installed plugin invalidates prior authority until reviewed and allowed again. Separate child processes isolate memory and crash blast radius; they are trusted local code, **not** an OS security sandbox.
+> Both surfaces default to **disabled** and require explicit host authorization bound to the SHA-256 fingerprint of the entire plugin package. Enabling Skills or MCP never enables WebUI pages or runtime workers. Editing any file in an installed plugin invalidates authorization until reviewed again. Separate child processes isolate memory and crash blast radius; they are trusted local code, **not** an OS security sandbox.
 
 ## Package Manifest (`plugin.json`)
 
-A plugin may ship **pure UI** (only `webui`, starting zero processes), a **runtime worker** (only `runtime`), or **both** (`webui` + `runtime` with `"webui.request"`):
+A plugin may ship **pure UI** (`webui` only, zero processes), a **runtime worker** (`runtime` only), or **both** (`webui` + `runtime` exporting `nanobot:plugin/view@1.0.0`):
 
 ```json
 {
@@ -19,49 +24,50 @@ A plugin may ship **pure UI** (only `webui`, starting zero processes), a **runti
     "dev.nanobot": {
       "displayName": "Mini Board",
       "webui": {
-        "protocolVersion": 1,
-        "contributes": {
-          "views": [
-            {
-              "id": "board",
-              "title": "Task Board",
-              "path": "./ui/board.html"
-            }
-          ]
-        }
+        "api": "nanobot:webui/bridge@1.0.0",
+        "views": [
+          {
+            "id": "board",
+            "title": "Task Board",
+            "path": "./ui/board.html"
+          }
+        ]
       },
       "runtime": {
-        "protocolVersion": 1,
         "command": "python3",
         "args": ["-B", "${PLUGIN_ROOT}/worker.py"],
         "cwd": "${PLUGIN_DATA}",
-        "capabilities": ["webui.request"]
+        "exports": ["nanobot:plugin/view@1.0.0"],
+        "imports": {
+          "required": [],
+          "optional": ["nanobot:host/workspace@1.0.0", "nanobot:host/jobs@1.0.0"]
+        }
       }
     }
   }
 }
 ```
 
-### Manifest Rules
+### Interface Catalog (see `docs/nanobot-plugin.wit`)
 
-- `webui.protocolVersion`: required explicit integer `1` (missing, non-integer, or alternate keys are rejected).
-- `webui.contributes.views`: `1..8` views per plugin.
-  - `id`: unique within the plugin, matching `^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$`.
-  - `title`: `1..80` printable characters shown in host chrome.
-  - `path`: package-relative `./...html` file (`<= 512 KiB`, UTF-8, contained inside the plugin root; inline CSS, JS, and `data:` images/fonts only).
-- `runtime.protocolVersion`: required explicit integer `1` (missing, non-integer, or alternate keys are rejected).
-- `runtime.command`: bare executable name on `PATH` or `./...` executable inside the plugin root (never invoked through a shell).
-- `runtime.capabilities`:
-  - Action capabilities (at least one required for a runtime worker): `"context.provide"`, `"event.notify"`, `"tool.call"`, `"webui.request"`, `"job.propose"`.
-  - Optional data capabilities (independently granted and negotiated): `"workspace.path"`, `"sender.id"`, `"actor.direct"`.
+- **Guest Exports** (`runtime.exports`, at least one authorized export required):
+  - `nanobot:plugin/context@1.0.0` — `nanobot:plugin/context@1#provide`
+  - `nanobot:plugin/events@1.0.0` — `nanobot:plugin/events@1#notify`
+  - `nanobot:plugin/tools@1.0.0` — `nanobot:plugin/tools@1#call`
+  - `nanobot:plugin/view@1.0.0` — `nanobot:plugin/view@1#request`
+- **Host Imports** (`runtime.imports` as `{required, optional}` or list shorthand for `required`):
+  - `nanobot:host/jobs@1.0.0` — `nanobot:host/jobs@1#propose`, `#get`, `#list`, `#cancel`
+  - `nanobot:host/workspace@1.0.0` — injects `scope.workspace`
+  - `nanobot:host/sender@1.0.0` — injects sanitized `scope.senderId`
+  - `nanobot:host/direct-actor@1.0.0` — injects HMAC-scoped `scope.directActorKey` on verified direct turns
 
-## Host Authorization
+Unrecognized or ungranted `optional` imports and unrecognized extra `exports` are omitted gracefully instead of failing manifest loading. Missing or ungranted `required` imports fail closed before launch.
+
+## Host Authorization (`config.json`)
 
 ### Interactive Pages (`plugins.webui`)
 
-Open **Apps**, select the plugin, verify its package fingerprint, and click **Allow pages** (or **Revoke pages** at any time from the plugin dialog or the page's host bar). Changes to WebUI page grants and plugin HTML files take effect without rebuilding the WebUI.
-
-In `config.json`, the Gateway stores view grants under `plugins.webui`:
+Open **Apps**, review the package fingerprint, and click **Allow pages** (or **Revoke pages** at any time):
 
 ```json
 {
@@ -79,7 +85,7 @@ In `config.json`, the Gateway stores view grants under `plugins.webui`:
 
 ### Runtime Workers (`plugins.runtime`)
 
-Runtime workers require explicit authorization in `config.json` and apply on Gateway start:
+Runtime grants authorize `exports` and `imports` independently (major shorthand `@1` permits compatible `@1.x` minor versions):
 
 ```json
 {
@@ -88,7 +94,8 @@ Runtime workers require explicit authorization in `config.json` and apply on Gat
       "mini-board": {
         "enabled": true,
         "fingerprint": "<64-char-package-sha256>",
-        "capabilities": ["webui.request"],
+        "exports": ["nanobot:plugin/view@1"],
+        "imports": ["nanobot:host/workspace@1"],
         "webuiTimeoutMs": 5000
       }
     }
@@ -96,119 +103,50 @@ Runtime workers require explicit authorization in `config.json` and apply on Gat
 }
 ```
 
-## Browser Contract (`window.nanobot` v1.0)
+## Browser Contract (`window.nanobot`, `nanobot:webui/bridge@1`)
 
-Authorized views open inside **Apps** as a full-size screen with a separate trusted host header bar (**Back to Apps**, plugin identity, **Reload**, and **Revoke pages**).
+Authorized pages run inside `<iframe sandbox="allow-scripts" srcdoc=...>` under strict CSP (`default-src 'none'; connect-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:`) and communicate over a one-shot nonce-verified `MessageChannel`.
 
-The package HTML runs inside `<iframe sandbox="allow-scripts" srcdoc=...>` (opaque `"null"` origin, no `allow-same-origin`, no popups, no forms, no top navigation, and a strict Content-Security-Policy with `default-src 'none'; connect-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:`). It has no access to host DOM, `localStorage`, cookies, or Gateway tokens.
-
-The host injects a frozen `window.nanobot` bridge backed by a one-shot, bootstrap-initiated `MessageChannel` (`nanobot.webui.connect` verified by source `WindowProxy` and one-time nonce). The host never pushes capability ports on subsequent iframe `load` events, revokes the bridge immediately on cross-document navigation (`pagehide` or any second `load`), unmount, reload, revocation, or host switch, and binds every backend RPC to a parent-only `authorization_epoch` so stale pages fail closed after revocation/re-grant, runtime policy changes, or package edits:
+Pages can probe interfaces via COM-style `window.nanobot.query(...)` (returns `null` when unsupported) or use the top-level v1 convenience methods:
 
 ```html
-<!doctype html>
-<html>
-<head>
-  <style>
-    body { font-family: system-ui, sans-serif; margin: 1.25rem; }
-  </style>
-</head>
-<body>
-  <h2 id="heading">Loading...</h2>
-  <button id="add" type="button">Add Item</button>
-  <ul id="items"></ul>
-  <script>
-    const { plugin, view, theme, locale } = window.nanobot.context;
-    document.getElementById("heading").textContent = `${plugin}/${view} (${theme}, ${locale})`;
-
-    async function refresh() {
-      const res = await window.nanobot.request("items.list", {});
-      const list = document.getElementById("items");
-      list.replaceChildren(
-        ...res.items.map((item) => {
-          const li = document.createElement("li");
-          li.textContent = item.title;
-          return li;
-        }),
-      );
-    }
-
-    document.getElementById("add").addEventListener("click", async () => {
-      await window.nanobot.request("items.add", { title: "Shipped via MessageChannel" });
-      await refresh();
-    });
-
-    refresh();
-  </script>
-</body>
-</html>
+<script>
+  const bridge = window.nanobot.query("nanobot:webui/bridge@1");
+  const { plugin, view, theme, locale } = bridge.context;
+  const res = await bridge.request("items.list", {});
+</script>
 ```
 
-### Bridge Limits
+## Runtime Worker Contract (`stdio` JSON-RPC 2.0)
 
-- `method`: must match `^[a-z][a-z0-9_.-]{0,63}$`.
-- `params`: plain JSON object (`<= 32 KiB` UTF-8), defaults to `{}`.
-- Max concurrent in-flight requests: `8` per view document (`4` concurrent RPCs per runtime worker).
-- A view can address **only** its own plugin's authorized `"webui.request"` handler — never another plugin, chat tools, or arbitrary JSON-RPC methods.
-
-## Runtime Worker Contract (`stdio` JSON-RPC 2.0, Protocol `"1.0"`)
-
-Workers read newline-delimited JSON-RPC 2.0 requests from `stdin`, write single-line JSON-RPC 2.0 responses to `stdout`, and store durable state under `os.environ["PLUGIN_DATA"]` (never inside `PLUGIN_ROOT`).
-
-1. **`initialize`**: return `{"protocolVersion": "1.0", "capabilities": [...]}` listing the exact subset of capabilities the worker accepts (three-way intersection of manifest, host grant, and `initialize` response).
-2. **`webui.request`**: receives host-projected `view.id` and `request.{method, params}`:
+Workers read newline-delimited JSON-RPC 2.0 frames from `stdin`, write single-line responses to `stdout`, and keep durable data under `os.environ["PLUGIN_DATA"]`:
 
 ```python
-import json
-import os
-import sys
+import json, os, sys
 from pathlib import Path
 
 store = Path(os.environ["PLUGIN_DATA"]) / "items.json"
-
-def load_items() -> list[dict[str, str]]:
-    if not store.exists():
-        return []
-    return json.loads(store.read_text(encoding="utf-8"))
-
-def save_items(items: list[dict[str, str]]) -> None:
-    tmp = store.with_suffix(".tmp")
-    tmp.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(store)
 
 for raw in sys.stdin:
     line = raw.strip()
     if not line:
         continue
     msg = json.loads(line)
-    req_id = msg.get("id")
-    method = msg.get("method")
-    params = msg.get("params") or {}
+    req_id, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
 
-    if method == "initialize":
-        accepted = [c for c in params.get("capabilities", []) if c == "webui.request"]
-        result = {"protocolVersion": "1.0", "capabilities": accepted}
-    elif method == "webui.request":
-        req = params.get("request") or {}
-        op = req.get("method")
-        op_params = req.get("params") or {}
-        items = load_items()
+    if method == "nanobot:lifecycle@1#initialize":
+        result = {"exports": {"nanobot:plugin/view@1": "1.0.0"}}
+    elif method == "nanobot:plugin/view@1#request":
+        op = params.get("method")
         if op == "items.list":
-            result = {"view": params["view"]["id"], "items": items}
-        elif op == "items.add":
-            items.append({"title": str(op_params.get("title", "")).strip()})
-            save_items(items)
-            result = {"ok": True, "items": items}
+            items = json.loads(store.read_text("utf-8")) if store.exists() else []
+            result = {"view": params["scope"]["viewId"], "items": items}
         else:
-            sys.stdout.write(json.dumps({
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "error": {"code": -32601, "message": "unknown_method"},
-            }) + "\n")
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": "unknown_method"}}) + "\n")
             sys.stdout.flush()
             continue
-    elif method == "shutdown":
-        result = {"ok": True}
-        sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": result}) + "\n")
+    elif method == "nanobot:lifecycle@1#shutdown":
+        sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"ok": True}}) + "\n")
         sys.stdout.flush()
         break
     else:
@@ -218,12 +156,10 @@ for raw in sys.stdin:
     sys.stdout.flush()
 ```
 
-## Background Jobs and Trusted Approval (`"job.propose"`)
+## Background Jobs and Trusted Approval (`nanobot:host/jobs@1`)
 
-A runtime worker explicitly declared, granted, and negotiated with `"job.propose"` may propose bounded background tasks and inspect or cancel **only its own** jobs via worker-to-host stdio JSON-RPC requests (`job.propose`, `job.get`, `job.list`, `job.cancel`). A plugin page can initiate proposals indirectly through its plugin's `"webui.request"` handler.
+Workers injected with `nanobot:host/jobs@1` can propose, inspect, list, and cancel **only their own** background jobs via `nanobot:host/jobs@1#propose`, `#get`, `#list`, and `#cancel`. Approval and denial exist strictly on the trusted host surface (**Apps -> Background task requests**).
 
-- **Zero plugin or model approval path**: neither the browser bridge (`window.nanobot`), stdio JSON-RPC, nor model tool APIs expose any approve/deny method.
-- **Host-only approval**: pending requests appear in the trusted WebUI under **Apps -> Background task requests** (backed by authenticated `GET /api/webui/plugin-jobs` and WebSocket mutations `plugin_jobs.approve`, `plugin_jobs.deny`, `plugin_jobs.cancel`). Before approving, the operator reviews the plugin identity and package fingerprint, exact instructions, actual workspace (and optional or required host-selected existing authorized conversation), granted read-only capabilities, timing (immediate or bounded delay up to 86,400s), and whether the bounded result will be shared back with the plugin.
-- **Strict read-only positive allowlist & workspace boundary**: `job.propose` accepts only `{idempotencyKey, title, instructions, delaySeconds?, ttlSeconds?, shareResult?, requiresSession?}` and rejects unknown or host-owned target fields (such as raw `sessionKey`, workspace path, channel, or permissions). Approved jobs execute once through the Gateway's existing `SubagentService` under a **positive tool allowlist** limited exclusively to pure-Python workspace-enforced read-only tools (`read_file`, `list_dir`, `find_files`, `grep`) when registered, falling back to reasoning-only (`[]`) if file tools are disabled. Command execution (including `rg`), file writes, cross-session access, external network, messaging, schedulers/goals/triggers, MCP tools, plugin tools, and any future tools are denied by default. Workspace scope always runs in `"restricted"` mode strictly confined to the effective workspace root (clamped to the selected conversation's workspace, never exceeding host workspace restriction, and with ambient extra read roots disabled).
-- **Durable, non-replaying recovery**: job state lives in host-owned SQLite WAL storage outside plugin directories (`<config-dir>/plugin-jobs/`). Approval is single-use atomic CAS; duplicate `idempotencyKey` submissions with identical payloads deduplicate cleanly (mismatched payloads fail with `idempotency_conflict`). Before dispatch, the Gateway re-checks live package fingerprint, authorization grant, and target session generation, revoking on mismatch. After a Gateway crash or restart, any job that had already entered `dispatching` or `running` transitions conservatively to `interrupted` and is **never** automatically replayed.
-- **Policy-gated result sharing**: a plugin can read a completed job's bounded `result` through `job.get`/`job.list` only when `shareResult` was both requested and approved **and** the plugin's live package fingerprint and `"job.propose"` grant remain valid.
+- **Strict read-only positive allowlist**: approved jobs run once via `SubagentService` restricted exclusively to `read_file`, `list_dir`, `find_files`, and `grep` (falling back to reasoning-only `[]` if disabled), strictly confined to the effective workspace root.
+- **Lazy, non-replaying SQLite WAL storage**: stored under `<config-dir>/plugin-jobs/` and created lazily on the first proposal. Restart recovers any `dispatching`/`running` job conservatively as `interrupted` without automatic replay.
+- **Policy-gated result disclosure**: completed job results are returned to the plugin only when `shareResult` was requested and approved and the plugin's live package fingerprint and `nanobot:host/jobs@1` grant remain valid.

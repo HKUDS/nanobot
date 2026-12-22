@@ -12,6 +12,7 @@ import {
   type AuthorizedPluginViewEntry,
 } from "@/components/plugins/plugin-window-model";
 import i18n from "@/i18n";
+import { PLUGIN_VIEW_BRIDGE_WIRE_KEY } from "@/lib/plugin-view-bridge";
 import { getToolsCatalog } from "@/lib/tools-catalog-cache";
 import type { McpPresetInfo, McpPresetsPayload } from "@/lib/types";
 import { ClientProvider } from "@/providers/ClientProvider";
@@ -68,7 +69,7 @@ function connectChildPort(frame: HTMLIFrameElement) {
   window.dispatchEvent(
     new MessageEvent("message", {
       source: frameWindow,
-      data: { type: "nanobot.webui.connect", version: "1.0", nonce },
+      data: { type: "nanobot.webui.connect", interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY, nonce },
       ports: [ch.port2],
     }),
   );
@@ -239,14 +240,14 @@ describe("ChatPluginDock and independent floating plugin windows", () => {
     // Verify independent bridges route requests strictly to their own plugin/view/epoch without cross-window leakage.
     alphaChild.port.postMessage({
       type: "nanobot.webui.request",
-      version: "1.0",
+      interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY,
       id: 1,
       method: "cards.list",
       params: {},
     });
     betaChild.port.postMessage({
       type: "nanobot.webui.request",
-      version: "1.0",
+      interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY,
       id: 1,
       method: "notes.list",
       params: {},
@@ -516,7 +517,7 @@ describe("ChatPluginDock and independent floating plugin windows", () => {
 
     alphaChild.port.postMessage({
       type: "nanobot.webui.request",
-      version: "1.0",
+      interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY,
       id: 1,
       method: "cards.list",
       params: {},
@@ -529,7 +530,7 @@ describe("ChatPluginDock and independent floating plugin windows", () => {
     expect(betaChild.isRevoked()).toBe(false);
     betaChild.port.postMessage({
       type: "nanobot.webui.request",
-      version: "1.0",
+      interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY,
       id: 1,
       method: "cards.list",
       params: {},
@@ -684,7 +685,7 @@ describe("ChatPluginDock and independent floating plugin windows", () => {
     window.dispatchEvent(
       new MessageEvent("message", {
         source: alphaFrame.contentWindow,
-        data: { type: "nanobot.webui.focus", version: "1.0" },
+        data: { type: "nanobot.webui.focus", interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY },
       }),
     );
     expect(Number(betaWin.style.zIndex)).toBeGreaterThan(Number(alphaWin.style.zIndex));
@@ -700,7 +701,7 @@ describe("ChatPluginDock and independent floating plugin windows", () => {
 
     // 2) Direct iframe-to-iframe focus: Beta receives trusted focus via bound MessagePort while activeElement is betaFrame.
     mockActiveElement = betaFrame;
-    betaChild.port.postMessage({ type: "nanobot.webui.focus", version: "1.0" });
+    betaChild.port.postMessage({ type: "nanobot.webui.focus", interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY });
     await waitFor(() =>
       expect(Number(betaWin.style.zIndex)).toBeGreaterThan(Number(alphaWin.style.zIndex)),
     );
@@ -710,7 +711,7 @@ describe("ChatPluginDock and independent floating plugin windows", () => {
     fireEvent.click(screen.getByTestId("plugin-window-minimize:alpha:main"));
     expect(alphaWin).toHaveAttribute("data-window-mode", "minimized");
     mockActiveElement = alphaFrame;
-    alphaChild.port.postMessage({ type: "nanobot.webui.focus", version: "1.0" });
+    alphaChild.port.postMessage({ type: "nanobot.webui.focus", interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY });
     fireEvent.blur(window);
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(alphaWin).toHaveAttribute("data-window-mode", "minimized");

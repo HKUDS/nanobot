@@ -2,6 +2,9 @@
  * Isolated document wrapper and one-shot per-document MessageChannel bridge for
  * Agent Plugin WebUI views.
  *
+ * Exposes COM/WIT-style capability lookup (`window.nanobot.query("nanobot:webui/bridge@1")`)
+ * alongside frozen v1 convenience bindings (`context`, `getContext`, `request`).
+ *
  * Security invariants:
  * - Rendered inside `<iframe sandbox="allow-scripts" srcdoc=...>` (opaque `"null"` origin; no
  *   `allow-same-origin`, popups, top navigation, forms, or modals).
@@ -15,7 +18,9 @@
  *   when the host explicitly reloads the document.
  */
 
-export const PLUGIN_VIEW_BRIDGE_VERSION = "1.0";
+export const PLUGIN_VIEW_BRIDGE_INTERFACE = "nanobot:webui/bridge";
+export const PLUGIN_VIEW_BRIDGE_WIRE_KEY = "nanobot:webui/bridge@1";
+export const PLUGIN_VIEW_BRIDGE_VERSION = "1.0.0";
 export const PLUGIN_VIEW_MAX_PENDING = 8;
 export const PLUGIN_VIEW_MAX_PARAMS_BYTES = 32 * 1024;
 export const PLUGIN_VIEW_DEFAULT_TIMEOUT_MS = 10_000;
@@ -69,6 +74,8 @@ function safeInlineJson(value: unknown): string {
 
 function buildBridgeBootstrapScript(nonce: string, context: PluginViewClientContext): string {
   const initJson = safeInlineJson({
+    interfaceId: PLUGIN_VIEW_BRIDGE_INTERFACE,
+    wireKey: PLUGIN_VIEW_BRIDGE_WIRE_KEY,
     version: PLUGIN_VIEW_BRIDGE_VERSION,
     nonce,
     maxPending: PLUGIN_VIEW_MAX_PENDING,
@@ -80,6 +87,7 @@ function buildBridgeBootstrapScript(nonce: string, context: PluginViewClientCont
 "use strict";
 const cfg = ${initJson};
 const METHOD_RE = /^[a-z][a-z0-9_.-]{0,63}$/;
+const IFACE_RE = /^([a-z][a-z0-9-]*:[a-z][a-z0-9-]*\\/[a-z][a-z0-9-]*)@(0|[1-9][0-9]*)(?:\\.(0|[1-9][0-9]*)(?:\\.(0|[1-9][0-9]*))?)?$/;
 const frozenContext = Object.freeze({
   version: cfg.version,
   plugin: cfg.context.plugin,
@@ -111,10 +119,7 @@ function notifyFocus(ev) {
   if (!ev || ev.isTrusted !== true) return;
   if (ev.type !== "pointerdown" && navigator.userActivation && navigator.userActivation.isActive === false) return;
   try {
-    port.postMessage({
-      type: "nanobot.webui.focus",
-      version: cfg.version
-    });
+    port.postMessage({ type: "nanobot.webui.focus", interface: cfg.wireKey });
   } catch (_e) {}
 }
 
@@ -128,10 +133,7 @@ function revokeLocal(notifyHost, message) {
   if (activePort) {
     if (notifyHost) {
       try {
-        activePort.postMessage({
-          type: "nanobot.webui.disconnect",
-          version: cfg.version
-        });
+        activePort.postMessage({ type: "nanobot.webui.disconnect", interface: cfg.wireKey });
       } catch (_e) {}
     }
     try { activePort.onmessage = null; activePort.close(); } catch (_e) {}
@@ -141,7 +143,7 @@ function revokeLocal(notifyHost, message) {
 
 function handlePortMessage(event) {
   const data = event && event.data;
-  if (!data || typeof data !== "object" || data.version !== cfg.version) return;
+  if (!data || typeof data !== "object" || data.interface !== cfg.wireKey) return;
   if (data.type === "nanobot.webui.revoke") {
     revokeLocal(false, "Plugin page bridge was revoked.");
     return;
@@ -171,6 +173,7 @@ try {
   window.parent.postMessage(
     {
       type: "nanobot.webui.connect",
+      interface: cfg.wireKey,
       version: cfg.version,
       nonce: connectNonce
     },
@@ -214,7 +217,7 @@ function request(method, params) {
   const id = ++nextId;
   const frame = {
     type: "nanobot.webui.request",
-    version: cfg.version,
+    interface: cfg.wireKey,
     id: id,
     method: method,
     params: cleanParams
@@ -236,10 +239,35 @@ function request(method, params) {
   });
 }
 
-const api = Object.freeze({
+const getContext = function() { return Promise.resolve(frozenContext); };
+const bridgeV1 = Object.freeze({
+  interface: cfg.wireKey,
   version: cfg.version,
   context: frozenContext,
-  getContext: function() { return Promise.resolve(frozenContext); },
+  getContext: getContext,
+  request: request
+});
+
+function queryInterface(spec) {
+  if (typeof spec !== "string") return null;
+  const m = IFACE_RE.exec(spec);
+  if (!m) return null;
+  const id = m[1];
+  const major = Number(m[2]);
+  const minor = m[3] !== undefined ? Number(m[3]) : 0;
+  const patch = m[4] !== undefined ? Number(m[4]) : 0;
+  if (id === cfg.interfaceId && major === 1 && minor === 0 && patch === 0) {
+    return bridgeV1;
+  }
+  return null;
+}
+
+const api = Object.freeze({
+  version: cfg.version,
+  interfaces: Object.freeze([cfg.interfaceId + "@" + cfg.version]),
+  query: queryInterface,
+  context: frozenContext,
+  getContext: getContext,
   request: request
 });
 Object.defineProperty(window, "nanobot", {
@@ -354,10 +382,7 @@ export function createPluginViewBridgeHost(
   };
 
   const isSourceCurrent = (): boolean => (
-    !isRevoked
-    && isBound
-    && boundWindow !== null
-    && options.getCurrentWindow() === boundWindow
+    !isRevoked && isBound && boundWindow !== null && options.getCurrentWindow() === boundWindow
   );
 
   const revoke = () => {
@@ -369,10 +394,7 @@ export function createPluginViewBridgeHost(
     boundWindow = null;
     if (port) {
       try {
-        port.postMessage({
-          type: "nanobot.webui.revoke",
-          version: PLUGIN_VIEW_BRIDGE_VERSION,
-        });
+        port.postMessage({ type: "nanobot.webui.revoke", interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY });
       } catch {
         // Ignore already-closed port.
       }
@@ -391,15 +413,13 @@ export function createPluginViewBridgeHost(
 
   const sendResponse = (
     id: number,
-    payload:
-      | { ok: true; result: unknown }
-      | { ok: false; error: { code: string; message: string } },
+    payload: { ok: true; result: unknown } | { ok: false; error: { code: string; message: string } },
   ) => {
     if (!isSourceCurrent() || !activePort) return;
     try {
       activePort.postMessage({
         type: "nanobot.webui.response",
-        version: PLUGIN_VIEW_BRIDGE_VERSION,
+        interface: PLUGIN_VIEW_BRIDGE_WIRE_KEY,
         id,
         ...payload,
       });
@@ -414,8 +434,7 @@ export function createPluginViewBridgeHost(
       return;
     }
     const raw = event.data;
-    if (!isPlainJsonObject(raw)) return;
-    if (raw.version !== PLUGIN_VIEW_BRIDGE_VERSION) return;
+    if (!isPlainJsonObject(raw) || raw.interface !== PLUGIN_VIEW_BRIDGE_WIRE_KEY) return;
     if (raw.type === "nanobot.webui.disconnect") {
       revoke();
       return;
@@ -514,7 +533,7 @@ export function createPluginViewBridgeHost(
     if (!isPlainJsonObject(raw)) return;
     if (
       raw.type !== "nanobot.webui.connect"
-      || raw.version !== PLUGIN_VIEW_BRIDGE_VERSION
+      || raw.interface !== PLUGIN_VIEW_BRIDGE_WIRE_KEY
       || raw.nonce !== options.nonce
     ) {
       return;
@@ -546,8 +565,6 @@ export function createPluginViewBridgeHost(
       if (isRevoked) return;
       loadCount += 1;
       if (loadCount > 1) {
-        // Any load after the initial srcdoc indicates cross-document navigation or an
-        // iframe-initiated reload; disconnect immediately and never issue a new channel.
         revoke();
       }
     },

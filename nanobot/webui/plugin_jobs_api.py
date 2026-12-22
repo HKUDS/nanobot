@@ -7,7 +7,7 @@ from typing import Any
 from websockets.http11 import Request as WsRequest
 from websockets.http11 import Response
 
-from nanobot.plugin_jobs import PluginJobError, PluginJobService
+from nanobot.plugins.jobs import PluginJobError, PluginJobService
 from nanobot.webui.http_utils import http_error, http_json_response
 from nanobot.webui.mutation import MutationResult
 

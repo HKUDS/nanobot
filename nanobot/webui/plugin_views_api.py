@@ -22,7 +22,8 @@ from nanobot.agent.plugins import (
 )
 from nanobot.config.loader import load_config, save_config
 from nanobot.config.schema import Config
-from nanobot.runtime_extensions import WebUIExtensionRequestError
+from nanobot.plugins.contract import EXPORT_VIEW, V1, grant_allows, parse_interface_ref
+from nanobot.plugins.runtime import WebUIExtensionRequestError
 from nanobot.webui.http_utils import (
     bearer_token,
     http_error,
@@ -118,8 +119,11 @@ class WebUIPluginViewsService:
                 "runtime_fp": (
                     runtime_auth.fingerprint.strip().lower() if runtime_auth is not None else ""
                 ),
-                "runtime_caps": (
-                    sorted(runtime_auth.capabilities) if runtime_auth is not None else []
+                "runtime_exports": (
+                    sorted(runtime_auth.exports) if runtime_auth is not None else []
+                ),
+                "runtime_imports": (
+                    sorted(runtime_auth.imports) if runtime_auth is not None else []
                 ),
                 "worker_fp": worker_identity[0] if worker_identity is not None else "",
                 "worker_pid": worker_identity[1] if worker_identity is not None else None,
@@ -254,7 +258,10 @@ class WebUIPluginViewsService:
                 "Plugin runtime authorization is disabled or outdated.",
                 status=403,
             )
-        if "webui.request" not in runtime_auth.capabilities:
+        if not any(
+            grant_allows(parse_interface_ref(item), EXPORT_VIEW, V1)
+            for item in runtime_auth.exports
+        ):
             raise PluginWebUIViewError(
                 "capability_not_authorized",
                 "Plugin runtime is not authorized for WebUI requests.",
