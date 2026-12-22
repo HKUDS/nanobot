@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
-from nanobot.agent.subagent import SubagentControlError, SubagentService
+from nanobot.agent.subagent import SubagentControlError, SubagentService, delegated_task_id
 from nanobot.agent.tools.base import Tool, ToolResult, tool_parameters
 from nanobot.agent.tools.context import current_request_context, current_request_session_key
 from nanobot.agent.tools.schema import (
@@ -13,11 +13,12 @@ from nanobot.agent.tools.schema import (
     StringSchema,
     tool_parameters_schema,
 )
+from nanobot.runtime_context import RuntimeContextBlock, RuntimeContextProvider
 from nanobot.security.workspace_access import current_workspace_scope
 from nanobot.session.manager import SessionPolicy
 
 if TYPE_CHECKING:
-    from nanobot.agent.tools.context import ToolContext
+    from nanobot.agent.tools.context import RequestContext, ToolContext
 
 
 @tool_parameters(tool_parameters_schema(
@@ -71,6 +72,21 @@ class SubagentTool(Tool):
     def concurrency_safe(self) -> bool:
         return True
 
+    def runtime_context_provider(self) -> RuntimeContextProvider:
+        return self._task_context
+
+    async def _task_context(self, request: RequestContext) -> RuntimeContextBlock | None:
+        if delegated_task_id(request.metadata) is None:
+            return None
+        return RuntimeContextBlock(
+            source="subagent",
+            content=(
+                "In this delegated task, subagent create always waits and returns results here. "
+                "Issue independent, self-contained calls in the same turn to run them in parallel, "
+                "then combine their results."
+            ),
+        )
+
     async def execute(
         self,
         action: str,
@@ -117,6 +133,7 @@ class SubagentTool(Tool):
             wait
             or not request_ctx.persist_session
             or not request_ctx.can_receive_background_results
+            or delegated_task_id(request_ctx.metadata) is not None
         )
         try:
             return await self._service.create(

@@ -122,6 +122,13 @@ def _as_optional_str(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def delegated_task_id(metadata: Mapping[str, Any]) -> str | None:
+    # A subagent shares the task ID for bookkeeping, but not the delegation.
+    if not metadata.get("delegated_from"):
+        return None
+    return _as_optional_str(metadata.get("agent_task_id"))
+
+
 def _as_float(value: object, default: float = 0.0) -> float:
     return float(value) if isinstance(value, (int, float)) else default
 
@@ -418,6 +425,8 @@ class SubagentService:
                 if check_route is not None:
                     metadata[SUBAGENT_METADATA_KEY]["scheduled"] = True
                     metadata["title"] = _preview_title(title or task)
+                elif agent_task_id := delegated_task_id(parent_metadata):
+                    metadata["agent_task_id"] = agent_task_id
                 # Carry identity and its restrictions, not ownership of the home or delegation.
                 for field_name in ("agent_id", "agent_remote", "agent_chain", WORKSPACE_SCOPE_METADATA_KEY):
                     if field_name in parent_metadata:

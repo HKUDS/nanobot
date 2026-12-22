@@ -11,6 +11,7 @@ from nanobot.agent.profiles import AgentProfile
 from nanobot.security.workspace_access import WorkspaceScope, validate_workspace_scope_payload
 from nanobot.session.identity import is_webui_session_key, webui_session_key
 from nanobot.session.manager import Session, SessionManager
+from nanobot.session.types import SESSION_TYPE_KEY
 
 MENTION = re.compile(r"^@(?:\[([^\]\s]+)\]|([^\s@]+))\s+(.+)$", re.DOTALL)
 _REFERENCE = re.compile(r"(?:[\w.-]+/[\w.-]+)?#\d+\b|https?://[^\s<>]+")
@@ -26,7 +27,7 @@ def work_link(key: str) -> str:
 
 
 def is_work(key: str, metadata: Mapping[str, Any]) -> bool:
-    return is_webui_session_key(key) and bool(metadata.get("agent_id"))
+    return is_webui_session_key(key) and bool(metadata.get("agent_id")) and SESSION_TYPE_KEY not in metadata
 
 
 def is_remote(key: str, metadata: Mapping[str, Any]) -> bool:
@@ -87,7 +88,7 @@ class AgentWork:
                 raise ValueError("Recursive delegation is not allowed")
             metadata.update(
                 delegated_from=source.key, delegated_generation=source.generation, agent_chain=chain,
-                agent_ref=ref, agent_remote=is_remote(source.key, source.metadata),
+                agent_task_id=uuid4().hex, agent_ref=ref, agent_remote=is_remote(source.key, source.metadata),
             )
         generation, _ = await self.sessions.state.open_with_metadata(key, {}, on_create=metadata)
         return key, generation
@@ -101,11 +102,13 @@ class AgentWork:
                 continue
             if source and (source.key == row["key"] or not can_follow(source, meta)):
                 continue
+            status = row.get("task_status") or meta.get("agent_status", "idle")
             result.append({
                 "session_key": row["key"], "agent_id": meta["agent_id"],
+                "task_id": meta.get("agent_task_id"), "task_status": row.get("task_status"),
                 "title": meta.get("title") or row.get("preview") or "",
                 "agent_home": bool(meta.get("agent_home")), "delegated_from": meta.get("delegated_from"),
                 "agent_ref": meta.get("agent_ref"), "updated_at": row["updated_at"],
-                "status": "active" if self.busy(row["key"]) else meta.get("agent_status", "idle"),
+                "status": "active" if self.busy(row["key"]) else "blocked" if status == "interrupted" else status,
             })
         return result

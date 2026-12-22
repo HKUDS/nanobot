@@ -124,10 +124,12 @@ nanobot includes built-in tools for files, shell commands, web search/fetch, ima
 
 Open **More → Agents** in the WebUI or `/agents` in the TUI. Give an agent a unique name without spaces. You can set its instructions, model preset, project directory and allowed capabilities. A new default applies to new WebUI chats, not existing conversations.
 
-- Open the agent's home chat for an ongoing conversation. Start new work for a separate history. Chats with the same agent share its memory, not their transcripts.
+- Use the home chat to talk, assign work, ask for status or change direction. It can coordinate tasks but cannot run other tools directly. Start new work to use tools in the conversation itself. Chats with the same agent share its memory, not their transcripts.
+- Ask for one outcome, such as “Compare three options in parallel and recommend one.” The worker can split the research into parallel parts and return one answer. You can keep chatting while it works.
 - From any persistent chat, even without a project, ask “Have Ming investigate issue #123” or start a message with `@Ming investigate #123`. Use `@[Ming]` if a session handle has the same name. Include the details the agent needs. A direct mention sends the request and attachments, not the whole chat.
 - Repeat the same issue reference or URL in the same chat to follow up. A different issue starts separate work. If several assignments match, open the one you want from **Agents**. You can also inspect the original replies and stop running work there.
-- Results return to the assigning chat. Renaming an agent keeps its chats. Archiving prevents new runs until you restore it.
+- Results and requests for input return to the assigning chat. Use `/stop` there to cancel outstanding assignments, including their subtasks. This does not stop work you started directly in an old transcript after delivery. Interrupted assignments appear as blocked after a gateway restart. Ask to continue when ready.
+- Renaming an agent keeps its chats. Archiving prevents new runs until you restore it.
 
 Messaging channels can delegate only to agents you explicitly enable for remote use. Delegation cannot expand a restricted workspace or restore disabled tools and skills. Separate agent memory and project folders are not a security sandbox.
 

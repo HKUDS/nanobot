@@ -4,10 +4,11 @@ import asyncio
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
-from agent.session_helpers import make_agent_loop, set_session_policy, stop_loop
+from agent.session_helpers import make_agent_loop, run_session, set_session_policy, stop_loop
 from nanobot.agent.subagent import (
     SUBAGENT,
     SUBAGENT_METADATA_KEY,
@@ -110,6 +111,7 @@ async def test_named_session_children_and_triggers_use_the_source_identity(tmp_p
             assert header.metadata["agent_remote"] is True
             assert header.metadata["agent_chain"] == ["default"]
             assert "delegated_from" not in header.metadata
+            assert "agent_task_id" not in header.metadata
             assert header.metadata["workspace_scope"] == scope
             assert "write_file" in header.policy.disabled_tools
         notice = await asyncio.wait_for(loop.bus.consume_inbound(), 3)
@@ -131,6 +133,97 @@ async def test_named_session_children_and_triggers_use_the_source_identity(tmp_p
             assert "read_file" in tools and not {"exec", "write_file"} & tools
         assert (await state.read_replay(key)).messages[-1]["content"] == "Checked"
     finally:
+        await loop.aclose()
+
+
+@pytest.mark.asyncio
+async def test_agent_task_waits_for_parallel_subagents_without_background_notices(tmp_path: Path) -> None:
+    children = asyncio.Barrier(2)
+    results: list[str] = []
+
+    async def handle(call: dict[str, Any]) -> LLMResponse:
+        messages = call["messages"]
+        text = next(m["content"] for m in reversed(messages) if m["role"] == "user")
+        if "Review both" in text:
+            results.extend(m["content"] for m in messages if m["role"] == "tool")
+            if results:
+                return LLMResponse(content="Combined review")
+            return LLMResponse(content=None, tool_calls=[
+                ToolCallRequest(id="first", name="subagent", arguments={"action": "create", "task": "Review A"}),
+                ToolCallRequest(id="second", name="subagent", arguments={
+                    "action": "create", "task": "Review B", "wait": False,
+                }),
+            ])
+        await children.wait()  # Both model calls must be in flight before either can return.
+        return LLMResponse(content="A checked" if "Review A" in text else "B checked")
+
+    provider = _ScriptedProvider(handle)
+    bus = MessageBus()
+    bus.publish_inbound = AsyncMock()
+    loop = make_agent_loop(workspace=tmp_path, bus=bus, provider=provider)
+    state = loop.sessions.state
+    key = "websocket:work-review"
+    profile = loop.agent_registry.save({"name": "QA", "allow_remote": True, "disabled_tools": ["exec"]})
+    scope = {"project_path": str(tmp_path), "access_mode": "restricted"}
+    worker = asyncio.create_task(loop.run())
+    try:
+        await state.open_with_metadata(key, {}, on_create={
+            "agent_id": profile.id, "agent_chain": ["default"], "agent_remote": True, "agent_home": False,
+            "agent_task_id": "review", "delegated_from": "telegram:owner", "workspace_scope": scope,
+        })
+        await set_session_policy(state, key, SessionPolicy(disabled_tools=frozenset({"write_file"})))
+        msg = InboundMessage("websocket", "user", "work-review", "Review both")
+        await asyncio.wait_for(run_session(loop, msg), 5)
+        assert results == ["A checked", "B checked"]
+        bus.publish_inbound.assert_not_awaited()
+        assert not loop.subagents.has_pending_work
+        records = await loop.subagents.alist_for_parent(key)
+        assert len(records) == 2
+        for record in records:
+            assert record["state"] == "done"
+            child = await state.read_header(record["session_key"])
+            assert child.metadata[SESSION_TYPE_KEY] == SUBAGENT.name
+            assert child.metadata["agent_task_id"] == "review"
+            assert child.metadata["agent_id"] == profile.id
+            assert child.metadata["agent_remote"] and child.metadata["agent_chain"] == ["default"]
+            assert child.metadata["workspace_scope"] == scope
+            assert not {"agent_home", "delegated_from", "agent_status"} & child.metadata.keys()
+        guidance = "subagent create always waits"
+        assert guidance in provider.calls[0]["messages"][-1]["content"]
+        for call in provider.calls[1:3]:
+            assert guidance not in str(call["messages"])
+            assert "@task-" not in str(call["messages"])
+            assert not {"exec", "write_file"} & {tool["function"]["name"] for tool in call["tools"]}
+    finally:
+        await stop_loop(loop, worker, timeout=5)
+
+
+@pytest.mark.asyncio
+async def test_agent_task_cancels_waiting_subagent_with_the_tool(tmp_path: Path) -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def handle(_: dict[str, Any]) -> LLMResponse:
+        started.set()
+        await release.wait()
+        return LLMResponse(content="Too late")
+
+    loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=_ScriptedProvider(handle))
+    key = "websocket:work-cancel"
+    metadata = {"agent_task_id": "review", "agent_id": "default", "delegated_from": "websocket:source"}
+    try:
+        await loop.sessions.state.open_with_metadata(key, {}, on_create=metadata)
+        with request_context(RequestContext("websocket", "work-cancel", session_key=key, metadata=metadata)):
+            task = asyncio.create_task(loop.tools.get("subagent").execute(action="create", task="Review"))
+            await asyncio.wait_for(started.wait(), 5)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        record, = await loop.subagents.alist_for_parent(key)
+        assert record["state"] == "cancelled"
+        assert not loop.subagents.has_pending_work and not loop.bus.inbound_size
+    finally:
+        release.set()
         await loop.aclose()
 
 
@@ -456,6 +549,7 @@ async def test_subagent_wait_true_does_not_deadlock_under_concurrency_gate(
             c for c in provider.calls
             if any("Compute 2+2" in str(m.get("content", "")) for m in c["messages"])
         )
+        assert "subagent create always waits" not in str(provider.calls[0]["messages"])
         assert "@task-" not in str(child_call["messages"])
         assert child_call["model"] == "fast-model"
         assert child_call["temperature"] == pytest.approx(0.15)

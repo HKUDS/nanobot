@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, Any
 from nanobot.agent.context import ContextBuilder, PersistedPromptContextResolver
 from nanobot.agent.memory import Consolidator, MemoryStore
 from nanobot.agent.profiles import AgentProfile, AgentRegistry
+from nanobot.agent.tools.agents import CoordinatorTool
+from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.agent.tools.tool_search import tool_view
 from nanobot.security.workspace_access import (
     WORKSPACE_SCOPE_METADATA_KEY,
@@ -31,7 +33,8 @@ if TYPE_CHECKING:
 
 
 _AGENT_FIELDS = (
-    "agent_id", "agent_home", "delegated_from", "delegated_generation", "agent_ref", "agent_remote", "agent_chain",
+    "agent_id", "agent_home", "agent_task_id", "delegated_from", "delegated_generation", "agent_ref", "agent_remote",
+    "agent_chain",
 )
 
 
@@ -127,6 +130,12 @@ async def prepare_turn(loop: AgentLoop, ctx: TurnContext, *, user_turn: bool) ->
         saved["agent_id"] = profile.id
         assert ctx.tools is not None
         ctx.tools = ctx.tools.excluding(frozenset(profile.disabled_tools))
+    if saved.get("agent_home"):
+        # New tools and dynamically discovered MCP tools must not sneak into the coordinator.
+        home_tools = ToolRegistry()
+        if ctx.tools is not None and ctx.tools.has("agents"):
+            home_tools.register(CoordinatorTool(loop.named_agents))
+        ctx.tools = home_tools
 
 
 class ProfileConsolidator(Consolidator):

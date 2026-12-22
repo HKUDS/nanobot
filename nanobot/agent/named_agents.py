@@ -4,10 +4,8 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, cast
-from uuid import uuid4
 
-from loguru import logger
-
+from nanobot.agent.agent_tasks import AgentTasks
 from nanobot.agent.agent_work import (
     MENTION,
     AgentWork,
@@ -19,10 +17,11 @@ from nanobot.agent.agent_work import (
 )
 from nanobot.agent.profiles import AgentProfile, AgentRegistry
 from nanobot.agent.tools.context import RequestContext
-from nanobot.bus.events import INBOUND_META_TURN_ID, InboundMessage
+from nanobot.bus.events import InboundMessage
 from nanobot.security.workspace_access import WorkspaceScope, WorkspaceScopeError
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.session_handles import SessionHandleResolver
+from nanobot.utils.cancellation import shield_and_drain
 
 
 def _string(data: dict[str, Any], field: str, default: str = "") -> str:
@@ -45,7 +44,7 @@ class NamedAgentService:
         self.registry = registry
         self.work = AgentWork(sessions, workspace, restricted, busy)
         self._sessions = sessions
-        self._enqueue = enqueue
+        self.tasks = AgentTasks(sessions, registry, enqueue, cancel)
         self._cancel = cancel
         self._resolve_preset = resolve_preset
         self._limit = limit
@@ -99,6 +98,8 @@ class NamedAgentService:
         return [p for p in self.registry.list() if not _remote(source) or p.allow_remote]
 
     def _authorize(self, source: Session, profile: AgentProfile) -> None:
+        if source.metadata.get("agent_task_id"):
+            raise ValueError("Use subagents for independent parts of this assignment")
         if profile.archived or (_remote(source) and not profile.allow_remote):
             raise ValueError("Agent unavailable for this conversation")
         if not source.policy.persist or not source.policy.log_content:
@@ -130,28 +131,25 @@ class NamedAgentService:
             ref = ref[:512] or work_ref(task)
             if not session and ref and not fresh:
                 session = await self._matching_work(source, profile, ref)
+            active = self.tasks.active
+            if session not in active and self._limit > 0:
+                if sum(t.source_key == source.key for t in active.values()) >= self._limit:
+                    raise ValueError("Too many active delegated sessions")
             if session:
                 target = await self._target(session, source)
+                if session not in active and self.work.busy(session):
+                    raise ValueError("This work chat is in use. Wait for the direct turn to finish.")
                 if target.metadata["agent_id"] != profile.id:
                     raise ValueError("Session belongs to another agent")
                 self.work.check_scope(scope, target.metadata.get("workspace_scope", {}))
-                key, generation = target.key, target.generation
             else:
-                if self._limit > 0:
-                    running = sum(row["status"] == "active" and row["delegated_from"] == source.key
-                                  for row in await self.work.rows(source))
-                    if running >= self._limit:
-                        raise ValueError("Too many active delegated sessions")
-                key, generation = await self.work.open(
+                key, _ = await self.work.open(
                     profile, source=source, scope=scope, ref=ref, title=f"{profile.name} — {task.splitlines()[0]}",
                 )
-            await self._enqueue(InboundMessage(
-                channel="websocket", chat_id=key.split(":", 1)[1], sender_id="agent",
-                content=task, media=media or [], session_generation=generation, require_existing_session=True,
-                metadata={INBOUND_META_TURN_ID: f"agent:{uuid4().hex}"},
-            ))
-        return {"agent": profile.name, "session_key": key, "session_ref": work_link(key),
-                "continued": bool(session)}
+                target = await self._target(key, source)
+            assignment = await shield_and_drain(self.tasks.start(source, target, task, media))
+        return {"agent": profile.name, "task_id": assignment.task_id, "session_key": target.key,
+                "session_ref": work_link(target.key), "continued": bool(session)}
 
     async def mention(
         self, msg: InboundMessage, source: Session, scope: WorkspaceScope,
@@ -176,7 +174,7 @@ class NamedAgentService:
 
     async def action(
         self, ctx: RequestContext, action: str, *, agent: str = "", session: str = "", task: str = "",
-        ref: str = "", fresh: bool = False,
+        ref: str = "", fresh: bool = False, task_id: str = "",
     ) -> object:
         if not ctx.session_key or not ctx.persist_session or not ctx.log_content:
             raise ValueError("Agent operations need a persistent session")
@@ -191,6 +189,11 @@ class NamedAgentService:
             return [{**row, "agent": visible[row["agent_id"]], "session_ref": work_link(row["session_key"])}
                     for row in await self.work.rows(source, profile_id)
                     if row["agent_id"] in visible and (not ref or ref in (row["agent_ref"], row["title"]))][:50]
+        if source.metadata.get("agent_home"):
+            if action == "delegate" and not agent:
+                agent = source.metadata["agent_id"]
+            if action not in ("delegate", "continue", "stop"):
+                raise ValueError("Only task coordination is allowed in the home chat")
         if action == "remember":
             owner = source.metadata.get("agent_id", "default")
             if owner == "default" or not task.strip() or _remote(source):
@@ -199,12 +202,16 @@ class NamedAgentService:
                 await asyncio.to_thread(self._remember, owner, task)
             return "Saved."
         if action in ("stop", "continue"):
+            if task_id:
+                session = (await self.tasks.lookup(source, task_id)).session_key
             target = await self._target(session, source)
+            if task_id and target.metadata.get("agent_task_id") != task_id:
+                raise ValueError("Task is no longer linked to this conversation")
             profile = self.registry.get(target.metadata["agent_id"])
             self._authorize(source, profile)
             self.work.check_scope(ctx.workspace_scope, target.metadata.get("workspace_scope", {}))
             if action == "stop":
-                return {"stopped": bool(await self._cancel(session))}
+                return {"stopped": await self.tasks.stop(source, session)}
             agent = profile.id
         elif action != "delegate":
             raise ValueError("Unknown agent action")
@@ -217,51 +224,6 @@ class NamedAgentService:
             "Accepted. The reply will appear here automatically after you end this turn. "
             "Acknowledge with [@name](session_ref) now. Do not sleep, poll or fetch the answer."
         )}
-
-    async def failed(self, msg: InboundMessage) -> None:
-        if msg.sender_id != "agent" or not msg.session_generation:
-            return
-        try:
-            session = await self._sessions.state.read_header(msg.session_key)
-            if session is None or session.generation != msg.session_generation or not session.metadata.get("delegated_from"):
-                return
-            await self._sessions.state.update_metadata(
-                session.key, {"agent_status": "failed"}, expected_generation=session.generation,
-            )
-            session.metadata["agent_status"] = "failed"
-            await self.report(session, None)
-        except Exception:
-            logger.exception("Could not mark agent session {} as failed", msg.session_key)
-
-    async def report(self, session: Session, result: str | None) -> None:
-        meta = session.metadata
-        key, generation = meta.get("delegated_from"), meta.get("delegated_generation")
-        if not key or not generation or not is_work(session.key, meta):
-            return
-        try:
-            source = await self._sessions.state.read_header(key)
-            if source is None or source.generation != generation:
-                return
-            profile = self.registry.get(meta["agent_id"])
-            if profile.archived or (_remote(source) and not profile.allow_remote):
-                return
-            label = f"@{profile.name}"
-            if not _remote(source):
-                label = f"[{label}]({work_link(session.key)})"
-            status = meta.get("agent_status", "failed")
-            text = result or ""
-            if len(text) > 1800:
-                text = text[:1800] + "…"
-            if status != "completed" or not text:
-                label += f" ({status})"
-            await self._enqueue(InboundMessage(
-                channel="system", sender_id="agent_result", chat_id=key,
-                content=f"{label}\n\n{text}".rstrip(), session_key_override=key,
-                session_generation=generation, require_existing_session=True,
-                metadata={"injected_event": "agent_result"},
-            ))
-        except Exception:
-            logger.exception("Could not deliver agent result for {}", session.key)
 
     def _remember(self, agent_id: str, note: str) -> None:
         path = self.registry.home(agent_id) / "memory" / "MEMORY.md"

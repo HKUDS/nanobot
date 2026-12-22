@@ -804,6 +804,7 @@ def _run_claimed_gateway(
             subagents = getattr(agent, "subagents", None)
             if subagents is not None:
                 await subagents.recover_interrupted()
+                await session_manager.state.interrupt_agent_tasks()
             if update_startup is not None:
                 startup_gate.enter_context(bus.admission.pause_before_start())
             await try_import_heartbeat_task(config, Path(config_path), cron, session_manager)

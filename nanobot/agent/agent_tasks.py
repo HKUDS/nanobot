@@ -1,0 +1,136 @@
+"""One user-visible outcome per assignment, independent of the work chat's lifetime."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
+from uuid import uuid4
+
+from loguru import logger
+
+from nanobot.agent.agent_work import is_remote, work_link
+from nanobot.agent.profiles import AgentRegistry
+from nanobot.bus.events import INBOUND_META_TURN_ID, InboundMessage
+from nanobot.session.agent_tasks import AgentTask
+from nanobot.session.manager import Session, SessionManager
+
+
+class AgentTasks:
+    def __init__(
+        self, sessions: SessionManager, registry: AgentRegistry,
+        enqueue: Callable[[InboundMessage], Awaitable[None]], cancel: Callable[[str], Awaitable[int]],
+    ) -> None:
+        self._state = sessions.state
+        self._registry = registry
+        self._enqueue = enqueue
+        self._cancel = cancel
+        # Only live assignments own cancellation. Opening the transcript later does not reacquire it.
+        self.active: dict[str, AgentTask] = {}
+
+    async def snapshot(self, key: str, generation: str, names: dict[str, str]) -> list[dict[str, str]]:
+        recent = await self._state.agent_tasks(source_key=key, source_generation=generation, limit=24)
+        current = [t for t in self.active.values() if t.source_key == key and t.source_generation == generation]
+        tasks = {t.task_id: t for t in [*current, *recent]}
+        return [
+            {"task_id": t.task_id, "owner": names[t.agent_id], "goal": t.title, "status": t.status,
+             "result": t.result[:240], "ref": t.ref[:120]}
+            for t in tasks.values() if t.agent_id in names
+        ][:24]
+
+    async def lookup(self, source: Session, task_id: str) -> AgentTask:
+        tasks = await self._state.agent_tasks(
+            source_key=source.key, source_generation=source.generation, task_id=task_id,
+        )
+        if not tasks:
+            raise ValueError("No accessible task matches this request")
+        return tasks[0]
+
+    async def start(self, source: Session, target: Session, text: str, media: list[str] | None) -> AgentTask:
+        meta = target.metadata
+        task_id = meta.get("agent_task_id")
+        if not task_id:  # A work chat created before task records were introduced.
+            task_id = uuid4().hex
+            await self._state.update_metadata(
+                target.key, {"agent_task_id": task_id}, expected_generation=target.generation,
+            )
+        previous = await self._state.agent_tasks(task_id=task_id)
+        task = AgentTask(
+            task_id=task_id, agent_id=meta["agent_id"], source_key=source.key, source_generation=source.generation,
+            session_key=target.key, session_generation=target.generation, ref=meta.get("agent_ref", ""),
+            title=previous[0].title if previous else text.splitlines()[0][:160],
+            status="active", run_id=f"agent:{uuid4().hex}",
+        )
+        expected = previous[0].run_id if previous else None
+        if not await self._state.save_agent_task(task, expected_run_id=expected):
+            raise ValueError("Task or conversation changed. Check the current status before retrying.")
+        self.active[target.key] = task
+        msg = InboundMessage(
+            channel="websocket", chat_id=target.key.split(":", 1)[1], sender_id="agent",
+            content=text, media=media or [], session_generation=target.generation, require_existing_session=True,
+            metadata={INBOUND_META_TURN_ID: task.run_id},
+        )
+        try:
+            await self._enqueue(msg)
+        except BaseException:
+            await self.finish(msg, "failed", notify=False)
+            raise
+        return task
+
+    async def stop(self, source: Session, key: str) -> bool:
+        task = self.active.get(key)
+        if not task or (task.source_key, task.source_generation) != (source.key, source.generation):
+            return False
+        return bool(await self._cancel(key))
+
+    async def cancel_by_parent(self, key: str) -> int:
+        count = 0
+        for task in tuple(self.active.values()):
+            if task.source_key == key and self.active.get(task.session_key) is task:
+                count += await self._cancel(task.session_key)
+        return count
+
+    async def finish(
+        self, msg: InboundMessage, status: str, result: str | None = None, *, notify: bool = True,
+    ) -> None:
+        if msg.sender_id != "agent":
+            return
+        task = self.active.get(msg.session_key)
+        if (not task or task.run_id != msg.metadata.get(INBOUND_META_TURN_ID)
+                or task.session_generation != msg.session_generation):
+            return  # A queued correction superseded this turn. Only the last answer goes back.
+        text = result or ""
+        if len(text) > 1800:
+            text = text[:1800] + "…"
+        if status == "completed" and not text.strip():
+            status = "failed"
+        try:
+            saved = await self._state.save_agent_task(
+                replace(task, status=status, result=text), expected_run_id=task.run_id,
+            )
+            if saved and notify and self.active.get(task.session_key) is task and status != "cancelled":
+                await self._deliver(task, status, text)
+        except Exception:
+            logger.exception("Could not finish agent assignment {}", task.task_id)
+        finally:
+            if self.active.get(task.session_key) is task:
+                del self.active[task.session_key]
+
+    async def _deliver(self, task: AgentTask, status: str, text: str) -> None:
+        source = await self._state.read_header(task.source_key)
+        if source is None or source.generation != task.source_generation:
+            return
+        remote = is_remote(source.key, source.metadata)
+        profile = self._registry.get(task.agent_id)
+        if profile.archived or (remote and not profile.allow_remote):
+            return
+        label = f"@{profile.name}"
+        if not remote:
+            label = f"[{label}]({work_link(task.session_key)})"
+        if status != "completed":
+            label += f" ({status})"
+        await self._enqueue(InboundMessage(
+            channel="system", sender_id="agent_result", chat_id=source.key,
+            content=f"{label}\n\n{text}".rstrip(), session_key_override=source.key,
+            session_generation=source.generation, require_existing_session=True,
+            metadata={"injected_event": "agent_result"},
+        ))
