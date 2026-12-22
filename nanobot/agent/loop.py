@@ -1000,10 +1000,8 @@ class AgentLoop:
         )
         gate = None if is_subagent_turn else self._concurrency_gate
         # A background job can occupy the last regular slot. Reserve one for coordination.
-        if gate and session_key.startswith("websocket:agent-"):
-            header = await self.sessions.state.read_header(session_key)
-            if header and header.metadata.get("agent_home"):
-                gate = self._home_gate
+        if gate and await self.named_agents.work.is_home(session_key):
+            gate = self._home_gate
 
         delivery = self.turn_delivery_factory.unrouted(msg, session_key)
         silent_route = delivery.is_silent_route
