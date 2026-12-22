@@ -138,25 +138,134 @@ _THINKING_TAG_PREFIX = "|".join(
     )
 )
 _PARTIAL_THINKING_TAG = rf"</?(?:{_THINKING_TAG_PREFIX})>?"
+_PARTIAL_CONTROL_TAG = (
+    rf"{_PARTIAL_THINKING_TAG}|"
+    r"<\|?(?:c|ch|cha|chan|chann|channe|channel)(?:\|?>?)?"
+)
+
+_THINK_OPEN_PREFIXES = ("<think", "<thought")
+_THINK_CLOSE_PREFIXES = ("</think", "</thought")
+_CHANNEL_PREFIXES = ("<channel", "<|channel")
+_TRAILING_TAG_WINDOW = 32
+
+_CLOSED_THINK_RE: re.Pattern[str] = re.compile(
+    rf"<(?P<tag>{_THINKING_TAG})>([\s\S]*?)</(?P=tag)>"
+)
+_UNCLOSED_LEADING_THINK_RE: re.Pattern[str] = re.compile(
+    rf"^\s*<{_THINKING_TAG}>[\s\S]*$"
+)
+_LEADING_SELF_CLOSING_THINKING_RE: re.Pattern[str] = re.compile(
+    rf"^\s*<{_INLINE_SELF_CLOSING_THINKING_TAG}/>\s*"
+)
+_INLINE_SELF_CLOSING_THINKING_RE: re.Pattern[str] = re.compile(
+    rf"<{_INLINE_SELF_CLOSING_THINKING_TAG}/>"
+)
+_MALFORMED_THINK_OPEN_RE: re.Pattern[str] = re.compile(
+    rf"<{_THINKING_TAG}(?![A-Za-z0-9_\-:>/])"
+)
+_LEADING_THINK_CLOSE_RE: re.Pattern[str] = re.compile(
+    rf"^\s*</{_THINKING_TAG}>\s*"
+)
+_THINK_CLOSE_RE: re.Pattern[str] = re.compile(rf"</{_THINKING_TAG}>")
+_LEADING_CHANNEL_RE: re.Pattern[str] = re.compile(r"^\s*<\|?channel\|?>\s*")
+_TRAILING_PARTIAL_CONTROL_TAG_RE: re.Pattern[str] = re.compile(
+    rf"(?:{_PARTIAL_CONTROL_TAG})$"
+)
+_STANDALONE_ANGLE_RE: re.Pattern[str] = re.compile(r"^\s*<\|?$")
+
+_LEADING_REASONING_SELF_CLOSING_RE: re.Pattern[str] = re.compile(
+    rf"^\s*<{_THINKING_TAG}/>\s*"
+)
+_REASONING_SELF_CLOSING_RE: re.Pattern[str] = re.compile(rf"<{_THINKING_TAG}/>")
+_LEADING_REASONING_OPEN_RE: re.Pattern[str] = re.compile(
+    rf"^\s*<{_THINKING_TAG}>\s*"
+)
+_TRAILING_PARTIAL_THINKING_RE: re.Pattern[str] = re.compile(
+    rf"(?:{_PARTIAL_THINKING_TAG})$"
+)
+
+
+def _first_non_ws_index(text: str) -> int:
+    i = 0
+    n = len(text)
+    while i < n and text[i].isspace():
+        i += 1
+    return i
+
+
+def _strip_trailing_ws_tag(text: str, pattern: re.Pattern[str]) -> str:
+    end = len(text)
+    while end > 0 and text[end - 1].isspace():
+        end -= 1
+    lt_pos = text.rfind("<", max(0, end - _TRAILING_TAG_WINDOW), end)
+    if lt_pos == -1:
+        return text
+    match = pattern.match(text, lt_pos, end)
+    if match is None or match.end() != end:
+        return text
+    while lt_pos > 0 and text[lt_pos - 1].isspace():
+        lt_pos -= 1
+    return text[:lt_pos]
+
+
+def _strip_trailing_partial_tag(
+    text: str,
+    pattern: re.Pattern[str],
+    *,
+    strip_leading_ws: bool,
+) -> str:
+    end = len(text) - 1 if text.endswith("\n") else len(text)
+    lt_pos = text.rfind("<", max(0, end - _TRAILING_TAG_WINDOW), end)
+    if lt_pos == -1:
+        return text
+    match = pattern.match(text, lt_pos)
+    if match is None:
+        return text
+    cut = lt_pos
+    if strip_leading_ws:
+        while cut > 0 and text[cut - 1].isspace():
+            cut -= 1
+    return text[:cut] + text[match.end() :]
+
+
+def _extract_closed_think(text: str) -> str | None:
+    if "<th" not in text or "</th" not in text:
+        return None
+    if "<think" not in text and "<thought" not in text:
+        return None
+    parts: list[str] = []
+    for m in _CLOSED_THINK_RE.finditer(text):
+        parts.append(m.group(2).strip())
+    return "\n\n".join(parts) if parts else None
 
 
 def strip_think(text: str) -> str:
     if "<" not in text:
         return text.strip()
-    text = re.sub(rf"<(?P<tag>{_THINKING_TAG})>[\s\S]*?</(?P=tag)>", "", text)
-    text = re.sub(rf"^\s*<{_THINKING_TAG}>[\s\S]*$", "", text)
-    text = re.sub(rf"^\s*<{_INLINE_SELF_CLOSING_THINKING_TAG}/>\s*", "", text)
-    text = re.sub(rf"\s*<{_INLINE_SELF_CLOSING_THINKING_TAG}/>\s*$", "", text)
-    text = re.sub(rf"<{_THINKING_TAG}(?![A-Za-z0-9_\-:>/])", "", text)
-    text = re.sub(rf"^\s*</{_THINKING_TAG}>\s*", "", text)
-    text = re.sub(rf"\s*</{_THINKING_TAG}>\s*$", "", text)
-    text = re.sub(r"^\s*<\|?channel\|?>\s*", "", text)
-    partial_control_tag = (
-        rf"{_PARTIAL_THINKING_TAG}|"
-        r"<\|?(?:c|ch|cha|chan|chann|channe|channel)(?:\|?>?)?"
+    if "<th" in text and ("<think" in text or "<thought" in text):
+        if "</th" in text:
+            text = _CLOSED_THINK_RE.sub("", text)
+        start = _first_non_ws_index(text)
+        if start < len(text) and text.startswith(_THINK_OPEN_PREFIXES, start):
+            text = _UNCLOSED_LEADING_THINK_RE.sub("", text, count=1)
+            if text and text.startswith("<thinking/>", start):
+                text = _LEADING_SELF_CLOSING_THINKING_RE.sub("", text, count=1)
+        text = _strip_trailing_ws_tag(text, _INLINE_SELF_CLOSING_THINKING_RE)
+        if "<th" in text and ("<think" in text or "<thought" in text):
+            text = _MALFORMED_THINK_OPEN_RE.sub("", text)
+    start = _first_non_ws_index(text)
+    if start < len(text) and text.startswith(_THINK_CLOSE_PREFIXES, start):
+        text = _LEADING_THINK_CLOSE_RE.sub("", text, count=1)
+    text = _strip_trailing_ws_tag(text, _THINK_CLOSE_RE)
+    start = _first_non_ws_index(text)
+    if start < len(text) and text.startswith(_CHANNEL_PREFIXES, start):
+        text = _LEADING_CHANNEL_RE.sub("", text, count=1)
+    text = _strip_trailing_partial_tag(
+        text, _TRAILING_PARTIAL_CONTROL_TAG_RE, strip_leading_ws=False
     )
-    text = re.sub(rf"(?:{partial_control_tag})$", "", text)
-    text = re.sub(r"^\s*<\|?$", "", text)
+    start = _first_non_ws_index(text)
+    if len(text) - start <= 3 and start < len(text) and text[start] == "<":
+        text = _STANDALONE_ANGLE_RE.sub("", text, count=1)
     return text.strip()
 
 
@@ -165,22 +274,24 @@ def strip_reasoning_tags(text: object) -> str:
         return ""
     if "<" not in text:
         return text.strip()
-    text = re.sub(rf"^\s*<{_THINKING_TAG}/>\s*", "", text)
-    text = re.sub(rf"\s*<{_THINKING_TAG}/>\s*$", "", text)
-    text = re.sub(rf"^\s*<{_THINKING_TAG}>\s*", "", text)
-    text = re.sub(rf"\s*</{_THINKING_TAG}>\s*$", "", text)
-    text = re.sub(rf"\s*(?:{_PARTIAL_THINKING_TAG})$", "", text)
+    start = _first_non_ws_index(text)
+    if start < len(text) and text.startswith(_THINK_OPEN_PREFIXES, start):
+        text = _LEADING_REASONING_SELF_CLOSING_RE.sub("", text, count=1)
+    text = _strip_trailing_ws_tag(text, _REASONING_SELF_CLOSING_RE)
+    start = _first_non_ws_index(text)
+    if start < len(text) and text.startswith(_THINK_OPEN_PREFIXES, start):
+        text = _LEADING_REASONING_OPEN_RE.sub("", text, count=1)
+    text = _strip_trailing_ws_tag(text, _THINK_CLOSE_RE)
+    text = _strip_trailing_partial_tag(
+        text, _TRAILING_PARTIAL_THINKING_RE, strip_leading_ws=True
+    )
     return text.strip()
 
 
 def extract_think(text: str) -> tuple[str | None, str]:
     if "<" not in text:
         return None, text.strip()
-    parts: list[str] = []
-    for m in re.finditer(rf"<(?P<tag>{_THINKING_TAG})>([\s\S]*?)</(?P=tag)>", text):
-        parts.append(m.group(2).strip())
-    thinking = "\n\n".join(parts) if parts else None
-    return thinking, strip_think(text)
+    return _extract_closed_think(text), strip_think(text)
 
 
 class IncrementalThinkExtractor:
@@ -193,7 +304,7 @@ class IncrementalThinkExtractor:
         self._emitted = ""
 
     async def feed(self, buf: str, emit: Any) -> bool:
-        thinking, _ = extract_think(buf)
+        thinking = _extract_closed_think(buf)
         if not thinking or thinking == self._emitted:
             return False
         new = thinking[len(self._emitted) :]

@@ -176,6 +176,7 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "W"]
+extend-select = ["B006", "B011", "B012", "B015", "B018", "B033", "ASYNC100", "ASYNC210", "ASYNC251", "PGH004", "RUF006"]
 ignore = ["E501"]
 
 [tool.basedpyright]
@@ -188,6 +189,14 @@ pythonVersion = "3.11"
 asyncio_mode = "auto"
 testpaths = ["tests", "nanobot/channels"]
 pythonpath = ["tests"]
+strict_markers = true
+strict_config = true
+xfail_strict = true
+filterwarnings = [
+    "error:coroutine .* was never awaited:RuntimeWarning",
+    "error::pytest.PytestUnraisableExceptionWarning",
+    "error::pytest.PytestUnhandledThreadExceptionWarning",
+]
 
 [tool.coverage.run]
 source = ["nanobot"]

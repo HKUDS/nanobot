@@ -56,6 +56,90 @@ WINDOWS_COORDINATION_TESTS = (
     "tests/test_update_stop.py",
 )
 
+PYTHON_TEST_MATRIX: tuple[dict[str, object], ...] = (
+    {
+        "name": "minimum, 3.11",
+        "os": "ubuntu-latest",
+        "python-version": "3.11",
+        "coverage": False,
+        "lane": "linux_main",
+        "pytest_args": (
+            "-n 4 --dist loadfile "
+            "--ignore=tests/cli/test_commands.py "
+            "--ignore=tests/cli/test_cli_input.py "
+            "--ignore=tests/cli/test_desktop_target.py "
+            "--ignore=tests/cli/test_desktop_target_entrypoints.py "
+            "--ignore=tests/test_update_jobs.py "
+            "--ignore=tests/test_install_scripts.py"
+        ),
+    },
+    {
+        "name": "latest, 3.14 + coverage",
+        "os": "ubuntu-latest",
+        "python-version": "3.14",
+        "coverage": True,
+        "lane": "linux_main",
+        "pytest_args": (
+            "-n 4 --dist loadfile "
+            "--ignore=tests/cli/test_commands.py "
+            "--ignore=tests/cli/test_cli_input.py "
+            "--ignore=tests/cli/test_desktop_target.py "
+            "--ignore=tests/cli/test_desktop_target_entrypoints.py "
+            "--ignore=tests/test_update_jobs.py "
+            "--ignore=tests/test_install_scripts.py"
+        ),
+    },
+    {
+        "name": "minimum isolated, 3.11",
+        "os": "ubuntu-latest",
+        "python-version": "3.11",
+        "coverage": False,
+        "linux_isolated": True,
+        "lane": "linux_isolated",
+        "pytest_args": "-n 4 --dist load tests/test_update_jobs.py tests/test_install_scripts.py",
+    },
+    {
+        "name": "latest isolated, 3.14",
+        "os": "ubuntu-latest",
+        "python-version": "3.14",
+        "coverage": False,
+        "linux_isolated": True,
+        "lane": "linux_isolated",
+        "pytest_args": "-n 4 --dist load tests/test_update_jobs.py tests/test_install_scripts.py",
+    },
+    {
+        "name": "Windows, 3.14",
+        "os": "windows-latest",
+        "python-version": "3.14",
+        "coverage": False,
+        "lane": "windows_core",
+        "pytest_args": (
+            "-n 4 --dist loadfile "
+            "--ignore=tests/cli/test_commands.py "
+            "--ignore=tests/cli/test_cli_input.py "
+            "--ignore=tests/cli/test_desktop_target.py "
+            "--ignore=tests/cli/test_desktop_target_entrypoints.py "
+            "--ignore=tests/tools/test_exec_platform.py "
+            "--ignore=tests/cli/test_wsl_browser.py "
+            "--ignore=tests/test_install_scripts.py "
+            "--ignore=tests/test_update_jobs.py "
+            "--ignore=tests/test_update_profiles.py "
+            "--ignore=tests/test_update_stop.py "
+            "--ignore=tests/webui "
+            "--ignore-glob=nanobot/channels/*"
+        ),
+    },
+    {
+        "name": "Windows channels and WebUI, 3.14",
+        "os": "windows-latest",
+        "python-version": "3.14",
+        "coverage": False,
+        "windows_clients": True,
+        "lane": "windows_clients",
+        "pytest_args": "-n 4 --dist loadfile tests/webui nanobot/channels",
+    },
+)
+
 FULL_SUITE_PATTERNS = (
     ".github/workflows/*",
     "pyproject.toml",
@@ -502,41 +586,22 @@ def analyze_impact(
         if path.startswith("nanobot/"):
             python_prod_changed = True
         file_tests: set[str] = set()
-        if path in cov_map:
-            affected_modules.add(path)
-            for cov_test in cov_map[path]:
+        queue: deque[str] = deque([path])
+        visited: set[str] = {path}
+        while queue:
+            cur = queue.popleft()
+            affected_modules.add(cur)
+            for cov_test in cov_map.get(cur, ()):
                 if cov_test in all_tests_set:
                     file_tests.add(cov_test)
-            direct_mods: list[str] = []
-            for dependent in reverse.get(path, ()):
+            for dependent in reverse.get(cur, ()):
                 if is_test_file(dependent):
                     if dependent in all_tests_set:
                         file_tests.add(dependent)
-                else:
-                    direct_mods.append(dependent)
-                    if len(reverse.get(dependent, ())) <= 15:
-                        affected_modules.add(dependent)
-                        for cov_test in cov_map.get(dependent, ()):
-                            if cov_test in all_tests_set:
-                                file_tests.add(cov_test)
-            traces[path] = sorted(direct_mods)[:10]
-        else:
-            queue: deque[str] = deque([path])
-            visited: set[str] = {path}
-            while queue:
-                cur = queue.popleft()
-                affected_modules.add(cur)
-                for cov_test in cov_map.get(cur, ()):
-                    if cov_test in all_tests_set:
-                        file_tests.add(cov_test)
-                for dependent in reverse.get(cur, ()):
-                    if is_test_file(dependent):
-                        if dependent in all_tests_set:
-                            file_tests.add(dependent)
-                    elif dependent not in visited:
-                        visited.add(dependent)
-                        queue.append(dependent)
-            traces[path] = sorted(visited - {path})[:10]
+                elif dependent not in visited:
+                    visited.add(dependent)
+                    queue.append(dependent)
+        traces[path] = sorted(visited - {path})[:10]
 
         if path.startswith(("nanobot/", "desktop/")) and not file_tests:
             return _full_result(
@@ -680,6 +745,21 @@ def _lane_flags(result: dict[str, object]) -> dict[str, bool]:
     }
 
 
+def build_python_test_matrix(result: dict[str, object]) -> list[dict[str, object]]:
+    flags = _lane_flags(result)
+    lane_required = {
+        "linux_main": True,
+        "linux_isolated": flags["linux_isolated_required"],
+        "windows_core": flags["windows_core_required"],
+        "windows_clients": flags["windows_clients_required"],
+    }
+    return [
+        dict(entry)
+        for entry in PYTHON_TEST_MATRIX
+        if lane_required.get(str(entry["lane"]), True)
+    ]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--event", choices=("pull_request", "push", "workflow_dispatch"))
@@ -742,18 +822,22 @@ def main() -> int:
         summary_view["selected_tests_preview"] = result["selected_tests"][:25]  # type: ignore[index]
         print(json.dumps(summary_view, indent=2, ensure_ascii=True))
 
+    matrix = build_python_test_matrix(result)
     if gh_out := os.environ.get("GITHUB_OUTPUT"):
         flags = _lane_flags(result)
+        matrix_json = json.dumps(matrix, separators=(",", ":"), ensure_ascii=True)
         with open(gh_out, "a", encoding="utf-8") as stream:
             stream.write(f"python_impact_mode={result['mode']}\n")
             for key, value in flags.items():
                 stream.write(f"{key}={str(value).lower()}\n")
+            stream.write(f"python_test_matrix={matrix_json}\n")
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as stream:
             stream.write(
                 f"### Python Test Impact Analysis (`{result['mode']}`)\n\n"
                 f"- Reason: `{html.escape(str(result['reason']))}`\n"
                 f"- Selected test files: **{result['selected_test_count']} / {result['total_test_files']}**\n"
+                f"- Scheduled Python matrix VMs: **{len(matrix)} / {len(PYTHON_TEST_MATRIX)}**\n"
                 f"- Coverage-context map used: `{result['coverage_map_used']}`\n\n"
             )
     return 0

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from collections import OrderedDict
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -121,10 +122,13 @@ def _restore(history: HistoryReader, generation: str | None) -> _State:
     return state
 
 
+_MAX_CONTEXT_STATES = 256
+
+
 class ContextGraphObserver:
     def __init__(self, sessions: SessionManager | None) -> None:
         self._sessions = sessions
-        self._states: dict[tuple[str, str | None], _State] = {}
+        self._states: OrderedDict[tuple[str, str | None], _State] = OrderedDict()
 
     def discard(self, chat_id: str) -> None:
         for key in tuple(self._states):
@@ -135,13 +139,18 @@ class ContextGraphObserver:
         raw_generation = metadata.get(HISTORY_GENERATION_METADATA_KEY)
         generation = raw_generation if isinstance(raw_generation, str) else None
         key = (chat_id, generation)
-        if key not in self._states:
-            self.discard(chat_id)
-            state = await self._sessions.state.project_history(
-                webui_session_key(chat_id), lambda history: _restore(history, generation),
-            ) if persistent and self._sessions is not None else _State()
-            self._states[key] = state
-        return self._states[key]
+        if key in self._states:
+            self._states.move_to_end(key)
+            return self._states[key]
+        self.discard(chat_id)
+        state = await self._sessions.state.project_history(
+            webui_session_key(chat_id), lambda history: _restore(history, generation),
+        ) if persistent and self._sessions is not None else _State()
+        self._states[key] = state
+        self._states.move_to_end(key)
+        while len(self._states) > _MAX_CONTEXT_STATES:
+            self._states.popitem(last=False)
+        return state
 
     async def observe_tools(
         self, chat_id: str, events: list[dict[str, Any]], metadata: Mapping[str, Any], *, persistent: bool,

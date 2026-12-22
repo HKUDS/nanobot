@@ -52,7 +52,7 @@ export default tseslint.config(
   {
     ignores: ["dist", "coverage", "node_modules", "*.config.js"],
     linterOptions: {
-      reportUnusedDisableDirectives: "off",
+      reportUnusedDisableDirectives: "error",
     },
   },
   js.configs.recommended,
@@ -85,6 +85,12 @@ export default tseslint.config(
     files: ["scripts/check_client_import_boundaries*.mjs", "webui/scripts/**/*.mjs"],
     languageOptions: {
       globals: { ...globals.node, Bun: "readonly" },
+    },
+  },
+  {
+    files: ["webui/vite.config.ts", "webui/playwright.config.ts"],
+    languageOptions: {
+      globals: { ...globals.node },
     },
   },
   {

@@ -4,7 +4,7 @@ import signal
 import sys
 from collections.abc import Awaitable, Callable
 from types import FrameType
-from typing import Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import typer
 from rich.console import Console
@@ -18,7 +18,9 @@ from nanobot.cli.runtime_config import (
     _print_agent_start_error,
     resolve_launch_selectors,
 )
-from nanobot.config.schema import Config
+
+if TYPE_CHECKING:
+    from nanobot.config.schema import Config
 
 console = Console()
 
@@ -206,7 +208,7 @@ def agent(
         _run_classic(runtime_config, message=message, session_id=session_id, markdown=markdown, logs=logs)
 
 
-def _run_classic(runtime_config: Config, *, message: str | None, session_id: str | None,
+def _run_classic(runtime_config: "Config", *, message: str | None, session_id: str | None,
                  markdown: bool, logs: bool) -> None:
     from nanobot.agent.hooks import create_file_edit_activity_hook
     from nanobot.agent.tools.image_generation import register_image_generation_tool

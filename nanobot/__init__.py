@@ -1,7 +1,3 @@
-import tomllib
-from importlib.metadata import PackageNotFoundError
-from importlib.metadata import version as _pkg_version
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 _FALLBACK_VERSION = "0.5.1"
@@ -32,8 +28,13 @@ if TYPE_CHECKING:
     )
     from .runtime_context import RuntimeContextBlock, RuntimeContextProvider
 
+    __version__: str
+
 
 def _read_pyproject_version() -> str | None:
+    import tomllib
+    from pathlib import Path
+
     pyproject = Path(__file__).resolve().parent.parent / "pyproject.toml"
     if not pyproject.exists():
         return None
@@ -47,13 +48,15 @@ def _read_pyproject_version() -> str | None:
 def _resolve_version() -> str:
     if version := _read_pyproject_version():
         return version
+    from importlib.metadata import PackageNotFoundError
+    from importlib.metadata import version as _pkg_version
+
     try:
         return _pkg_version("nanobot-ai")
     except PackageNotFoundError:
         return _FALLBACK_VERSION
 
 
-__version__ = _resolve_version()
 __logo__ = "🐈"
 
 _LAZY_EXPORTS = {
@@ -84,6 +87,10 @@ _LAZY_EXPORTS = {
 
 
 def __getattr__(name: str) -> Any:
+    if name == "__version__":
+        val = _resolve_version()
+        globals()[name] = val
+        return val
     module_path = _LAZY_EXPORTS.get(name)
     if module_path is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
