@@ -94,7 +94,7 @@ async def test_desktop_document_resolves_the_original_not_the_download(history, 
         assert json.loads(response.body) == {"path": str(source.resolve())}
         assert "no-store" in response.headers["Cache-Control"]
     assert (await resolve(ticket, secret="wrong")).status_code == 401
-    assert (await resolve(ticket, secret="错误")).status_code == 401
+    assert (await resolve(ticket, secret="erroné")).status_code == 401
     assert (await resolve(ticket, duplicate=True)).status_code == 401
     assert (await resolve(ticket, peer="192.0.2.1")).status_code == 403
     assert (await resolve("invalid")).status_code == 404
