@@ -183,9 +183,13 @@ async def test_edit_prefix_idempotency_concurrency_pre_id_and_atomicity(
     async with _editing(_case_dir(tmp_path, "retry")) as (manager, host):
         request = payload("user:old-1")
         expected = {"accepted": True, "turn_id": request["turn_id"]}
+        await manager.state.set_archived([KEY], True)
         assert await edit_webui_message(host, request) == expected
+        assert await manager.state.archived_keys() == []
         accepted = await manager.state.read(KEY)
+        await manager.state.set_archived([KEY], True)
         assert await edit_webui_message(host, request) == expected
+        assert await manager.state.archived_keys() == [KEY]
         with pytest.raises(EditError, match="edit_request_conflict"):
             await edit_webui_message(host, {**request, "text": "different"})
         assert (await manager.state.read(KEY)).revision == accepted.revision

@@ -17,6 +17,7 @@ from nanobot.agent.turn_delivery import TurnDeliveryFactory
 from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.outbound_events import SessionUpdatedEvent
 from nanobot.bus.queue import MessageBus
+from nanobot.bus.runtime_events import UserInputAccepted
 from nanobot.channels.base import BaseChannel
 from nanobot.channels.manager import ChannelManager
 from nanobot.channels.websocket.runtime import WebSocketChannel
@@ -614,6 +615,38 @@ async def test_webui_cannot_create_unknown_channel(
     assert await runtime.sessions.state.read(_TOPIC) is None
 
 
+@pytest.mark.parametrize("origin", ["telegram", "webui-channel", "webui"])
+async def test_new_input_restores_only_its_archived_topic(channel_runtime: _Runtime, origin: str) -> None:
+    runtime = channel_runtime
+    state = runtime.sessions.state
+    key = "websocket:browser" if origin == "webui" else _TOPIC
+    sibling = f"telegram:{_TELEGRAM_CHAT}:topic:18"
+    for topic in (key, sibling):
+        await state.import_messages(topic, [{"role": "user", "content": "Earlier question"}])
+    await state.set_archived([key, sibling], True)
+    chat_id = "browser" if origin == "webui" else channel_session_chat_id(key)
+    assert chat_id is not None
+    if origin == "telegram":
+        await runtime.active_dialogues()
+        message = await _TelegramIngress({"allowFrom": ["user"]}, runtime.bus).input("New question")
+    else:
+        message = await runtime.message(chat_id, "New question", turn_id="new-question")
+    assert set(await state.archived_keys()) == {key, sibling}
+
+    await runtime.loop._dispatch_inbound(message)
+    tasks = tuple(runtime.loop._active_tasks[key])
+    assert await state.archived_keys() == [sibling]
+    update = runtime.bus.outbound.get_nowait()
+    assert update.channel == "websocket" and update.chat_id == chat_id
+    assert isinstance(update.event, SessionUpdatedEvent) and update.event.scope == "metadata"
+    await runtime.channel.send(update)
+    assert any(frame["event"] == "session_updated" and frame["chat_id"] == chat_id for frame in runtime.connection.sent)
+
+    await state.set_archived([key], True)
+    await asyncio.gather(*tasks)
+    assert set(await state.archived_keys()) == {key, sibling}
+
+
 @pytest.mark.parametrize("first_origin", ["telegram", "websocket"])
 async def test_shared_channel_turns_share_context_but_keep_reply_routes(
     channel_runtime: _Runtime, monkeypatch: pytest.MonkeyPatch, first_origin: str,
@@ -740,8 +773,13 @@ async def test_shared_channel_web_stop_cancels_external_turn_without_reset(
         await runtime.frame("message", alias, content=command, webui=True)
         assert runtime.connection.sent[-1]["detail"] == "command_unavailable"
         assert runtime.bus.inbound_size == 0
+    await runtime.sessions.state.set_archived([_TOPIC], True)
+    accepted: list[UserInputAccepted] = []
+    runtime.bus.subscribe(accepted.append, UserInputAccepted)
     await asyncio.wait_for(runtime.loop._dispatch_inbound(await runtime.message(alias, "/stop")), timeout=5)
     assert cancelled.is_set()
+    assert [event.content for event in accepted] == ["/stop"]
+    assert await runtime.sessions.state.archived_keys() == [_TOPIC]
     snapshot = await runtime.sessions.state.read(_TOPIC)
     assert snapshot is not None and snapshot.generation == header.generation
     assert "Keep this input" in public_history_message(snapshot.messages[0])["content"]
