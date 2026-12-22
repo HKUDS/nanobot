@@ -500,21 +500,24 @@ async def test_inbound_post_files_and_audio_media_handling(monkeypatch, tmp_path
         ch._processed_message_ids.clear()
         ch._add_reaction = AsyncMock(return_value=None)
         mp.setattr(feishu, "get_media_dir", lambda _channel: post_dir)
-        ch._download_file_sync = MagicMock(return_value=(b"pdf content", None))
+        ch._download_file_sync = MagicMock(side_effect=[(b"original", None), (b"revised", "notice.pdf")])
         payload = {
             "content": [[{"tag": "text", "text": "Please read"}]],
-            "files": [{"file_key": "file_test", "file_name": "notice.pdf", "is_folder": False}],
+            "files": [
+                {"file_key": "file_test", "file_name": "notice.pdf", "is_folder": False},
+                {"file_key": "file_update", "file_name": "notice.pdf", "is_folder": False},
+            ],
         }
         await ch._on_message(_make_feishu_event(
             message_id="om_post_file", msg_type="post", content=json.dumps(payload),
         ))
         inbound = await asyncio.wait_for(ch.bus.consume_inbound(), timeout=1)
-        saved = post_dir / "notice.pdf"
-        ch._download_file_sync.assert_called_once_with("om_post_file", "file_test", "file")
-        assert saved.read_bytes() == b"pdf content"
-        assert inbound.media == [str(saved)]
+        ch._download_file_sync.assert_any_call("om_post_file", "file_test", "file")
+        ch._download_file_sync.assert_any_call("om_post_file", "file_update", "file")
+        assert [Path(p).read_bytes() for p in inbound.media] == [b"original", b"revised"]
+        assert inbound.media == [str(post_dir / "notice.pdf"), str(post_dir / "notice_1.pdf")]
         assert "Please read" in inbound.content
-        assert str(saved) in inbound.content
+        assert all(p in inbound.content for p in inbound.media)
 
     ch_fail = _make_feishu_channel()
     ch_fail._processed_message_ids.clear()

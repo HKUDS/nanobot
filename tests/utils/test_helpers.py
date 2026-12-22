@@ -1,6 +1,7 @@
 import errno
 import os
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from itertools import product
 from pathlib import Path
 
@@ -78,6 +79,36 @@ def test_split_message_exhaustive_invariants():
         for padding in range(3 * limit + 1):
             text = head + "\r\n" + " " * padding + "x"
             assert split_message(text, limit) == [head, " " * (padding % limit) + "x"]
+
+
+def test_concurrent_writes_keep_existing_file_and_each_payload(tmp_path: Path) -> None:
+    original = tmp_path / "report.csv"
+    original.write_bytes(b"original")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        writes = [
+            pool.submit(file_io.write_bytes_unique, tmp_path, original.name, data) for data in (b"v1", b"v2")
+        ]
+        paths = [write.result() for write in writes]
+
+    assert original.read_bytes() == b"original"
+    assert set(paths) == {tmp_path / "report_1.csv", tmp_path / "report_2.csv"}
+    assert [p.read_bytes() for p in paths] == [b"v1", b"v2"]
+
+
+def test_unique_write_skips_dangling_symlink(tmp_path: Path, create_symlink) -> None:
+    media = tmp_path / "media"
+    media.mkdir()
+    target = tmp_path / "outside"
+    create_symlink(media / "photo.png", target)
+    saved = file_io.write_bytes_unique(media, "photo.png", b"image")
+    assert saved == media / "photo_1.png"
+    assert not target.exists()
+
+
+@pytest.mark.parametrize("name", ["", ".", "..", "../report.csv"])
+def test_unique_write_requires_a_filename(tmp_path: Path, name: str) -> None:
+    with pytest.raises(ValueError):
+        file_io.write_bytes_unique(tmp_path, name, b"data")
 
 
 def test_write_text_atomic_fsync_behavior(

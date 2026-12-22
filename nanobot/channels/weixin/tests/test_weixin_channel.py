@@ -723,6 +723,24 @@ async def test_media_aes_upload_and_download_fallbacks(tmp_path, monkeypatch) ->
     with monkeypatch.context() as mp:
         mp.setattr(weixin_mod, "get_media_dir", lambda _name: dl_dir)
 
+        ch, bus = _make_channel()
+        _patch_weixin_media(mp, lambda req: httpx.Response(
+            200, content=_encrypt_aes_ecb(req.url.path.encode(), key_b64),
+        ))
+        await ch._process_message({
+            "message_type": 1, "message_id": "files", "from_user_id": "wx-user",
+            "item_list": [
+                {"type": weixin_mod.ITEM_FILE, "file_item": {
+                    "file_name": "report.csv",
+                    "media": {"full_url": f"https://cdn.example.test/{version}", "aes_key": key_b64},
+                }} for version in ("v1", "v2")
+            ],
+        })
+        inbound = await asyncio.wait_for(bus.consume_inbound(), timeout=1)
+        assert [Path(p).read_bytes() for p in inbound.media] == [b"/v1", b"/v2"]
+        assert inbound.media == [str(dl_dir / "report.csv"), str(dl_dir / "report_1.csv")]
+        assert all(p in inbound.content for p in inbound.media)
+
         full_url = "https://cdn.example.test/download/full"
         ch_d1, _ = _make_channel()
         urls_d1 = _patch_weixin_media(mp, lambda _req: httpx.Response(200, content=b"raw-image-bytes"))

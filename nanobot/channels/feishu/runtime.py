@@ -44,6 +44,7 @@ from nanobot.command.router import normalize_command_text
 from nanobot.config.paths import get_media_dir
 from nanobot.events import ContextCompactionEvent
 from nanobot.pairing import PAIRING_CODE_META_KEY, clear_channel
+from nanobot.utils.file_io import write_bytes_unique
 from nanobot.utils.helpers import safe_filename
 from nanobot.utils.logging_bridge import redirect_lib_logging
 
@@ -1694,8 +1695,7 @@ class FeishuChannel(BaseChannel):
 
         if data and filename:
             filename = self._safe_media_filename(filename, fallback_filename)
-            file_path = media_dir / filename
-            file_path.write_bytes(data)
+            file_path = await asyncio.to_thread(write_bytes_unique, media_dir, filename, data)
             path_str = str(file_path)
             self.logger.debug("Downloaded {} to {}", msg_type, path_str)
             return path_str, f"[{msg_type}: {path_str}]"

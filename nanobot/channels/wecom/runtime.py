@@ -19,6 +19,7 @@ from nanobot.channels.base import BaseChannel
 from nanobot.config.paths import get_media_dir
 from nanobot.config_base import Base
 from nanobot.events import ContextCompactionEvent
+from nanobot.utils.file_io import write_bytes_unique
 
 WECOM_AVAILABLE = importlib.util.find_spec("wecom_aibot_sdk") is not None
 WECOM_WEBSOCKET_HOST = "openws.work.weixin.qq.com"
@@ -347,8 +348,7 @@ class WecomChannel(BaseChannel):
             fallback_name = fname or f"{media_type}_{hash(file_url) % 100000}"
             filename = _sanitize_filename(cast(str, filename or fallback_name), fallback=fallback_name)
 
-            file_path = media_dir / filename
-            await asyncio.to_thread(file_path.write_bytes, data)
+            file_path = await asyncio.to_thread(write_bytes_unique, media_dir, filename, data)
             self.logger.debug("Downloaded {} to {}", media_type, file_path)
             return str(file_path)
 

@@ -32,6 +32,7 @@ from nanobot.config_base import Base
 from nanobot.events import ContextCompactionEvent
 from nanobot.execution.http import RedirectLimitError, open_redirected_get
 from nanobot.security.network import PinnedDNSAsyncTransport, UnsafeURLRequestError
+from nanobot.utils.file_io import write_bytes_unique
 from nanobot.utils.helpers import safe_filename
 from nanobot.utils.logging_bridge import redirect_lib_logging
 
@@ -1396,9 +1397,7 @@ class WeixinChannel(BaseChannel):
             safe_name = safe_filename(Path(raw_name).name or raw_name)
             if not safe_name or safe_name in (".", ".."):
                 safe_name = f"{media_type}_{int(time.time())}{ext}"
-            file_path = (media_dir / safe_name).resolve()
-            file_path.relative_to(media_dir)
-            await asyncio.to_thread(file_path.write_bytes, data)
+            file_path = await asyncio.to_thread(write_bytes_unique, media_dir, safe_name, data)
             return str(file_path)
 
         except Exception:
