@@ -1,11 +1,14 @@
-import { resolve } from "node:path";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { cwd } from "node:process";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ViteDevServer } from "vite";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import { Gallery, examples } from "@/dev/gallery/Gallery";
-import { componentInventory } from "@/dev/gallery/inventory-plugin";
+import { componentGallery, componentInventory } from "@/dev/gallery/inventory-plugin";
 import { foundationPath } from "@/dev/gallery/inventory";
 import { initializeGalleryI18n } from "@/dev/gallery/i18n";
 import { registeredChannelUiContributions } from "@/channel-plugins/registry";
@@ -228,5 +231,70 @@ it("previews registered Telegram and QQ channel setups without a gateway", async
     expect(preview.getByText("Configured")).toBeVisible();
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch.mock.calls[0][0]).toBe("/__nanobot_components");
+  }
+});
+
+it("caches the dev gallery inventory until watched source files change", () => {
+  const repo = mkdtempSync(join(tmpdir(), "nanobot-gallery-plugin-"));
+  try {
+    const componentFile = join(repo, "webui/src/components/ui/sample.tsx");
+    const ignoredTestFile = join(repo, "webui/src/tests/ignored.tsx");
+    mkdirSync(join(repo, "webui/src/components/ui"), { recursive: true });
+    mkdirSync(join(repo, "webui/src/tests"), { recursive: true });
+    mkdirSync(join(repo, "nanobot/channels"), { recursive: true });
+    writeFileSync(componentFile, "export function Sample() { return 'initial'; }\n", "utf8");
+    writeFileSync(ignoredTestFile, "export const ignored = true;\n", "utf8");
+
+    const listeners = new Map<string, Array<(file: string) => void>>();
+    let handler: ((request: unknown, response: {
+      statusCode?: number;
+      setHeader: (name: string, value: string) => void;
+      end: (body: string) => void;
+    }) => void) | undefined;
+
+    const plugin = componentGallery(repo);
+    const configure = typeof plugin.configureServer === "function"
+      ? plugin.configureServer
+      : plugin.configureServer?.handler;
+    configure?.call({} as never, {
+      config: { logger: { error: vi.fn() } },
+      watcher: {
+        on: (event: string, listener: (file: string) => void) => {
+          const existing = listeners.get(event) ?? [];
+          existing.push(listener);
+          listeners.set(event, existing);
+        },
+      },
+      middlewares: {
+        use: (route: string, fn: typeof handler) => {
+          if (route === "/__nanobot_components") handler = fn;
+        },
+      },
+    } as unknown as ViteDevServer);
+
+    expect(handler).toBeDefined();
+    const requestInventory = () => {
+      let body = "";
+      handler!({}, { setHeader: () => {}, end: (chunk: string) => { body = chunk; } });
+      return JSON.parse(body) as Array<{ path: string; source: string }>;
+    };
+
+    expect(requestInventory()[0]?.source).toContain("initial");
+
+    writeFileSync(componentFile, "export function Sample() { return 'updated'; }\n", "utf8");
+    expect(requestInventory()[0]?.source).toContain("initial");
+
+    for (const listener of listeners.get("change") ?? []) {
+      listener(join(repo, "README.md"));
+      listener(ignoredTestFile);
+    }
+    expect(requestInventory()[0]?.source).toContain("initial");
+
+    for (const listener of listeners.get("change") ?? []) {
+      listener(componentFile);
+    }
+    expect(requestInventory()[0]?.source).toContain("updated");
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
   }
 });

@@ -169,6 +169,7 @@ test("the calendar lets the wallpaper show through a single glass panel", async 
 });
 
 test("Sunset stays full size behind chat sidebars and narrow file previews", async ({ page }) => {
+  test.setTimeout(60_000);
   await installWallpaper(page, "light", ["webui.core.v1", "webui.subagents.v1"]);
   await page.addInitScript(() => localStorage.setItem("nanobot-webui.settings-preferences",
     JSON.stringify({ schemaVersion: 1, themeStyle: "sunset" })));

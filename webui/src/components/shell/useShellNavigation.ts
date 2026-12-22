@@ -104,11 +104,12 @@ interface ShellNavigationOptions {
   workbenchState: WorkbenchState;
   archivedPaneKeys: Set<string>;
   recordView: ReturnType<typeof useDialogueFeed>["recordView"];
+  preloadRoute?: (route: ShellRoute) => void;
 }
 
 export function useShellNavigation({
   location, remoteConnections, initialRoute, mobileWorkbench, workbenchState, archivedPaneKeys,
-  recordView,
+  recordView, preloadRoute,
 }: ShellNavigationOptions) {
   const {
     activeKey, setActiveKey, setView, setPendingLanding, setSettingsInitialSection,
@@ -180,6 +181,7 @@ export function useShellNavigation({
       const current = currentShellRouteRef.current;
       const transitionKind = shellTransitionFor(current, route);
       const leave = () => {
+        preloadRoute?.(route);
         if (options?.preserveTransition) {
           commitNavigation(route, options);
           return;
@@ -194,7 +196,7 @@ export function useShellNavigation({
         settingsExitGuardRef.current(leave, { promptRestart: current.view !== route.view });
       } else leave();
     },
-    [commitNavigation, shellTransitionFor],
+    [commitNavigation, preloadRoute, shellTransitionFor],
   );
 
   useEffect(() => {
@@ -206,6 +208,7 @@ export function useShellNavigation({
       if (changesSettingsSurface(current, route) && settingsExitGuardRef.current) {
         writeShellRoute(current, false);
         settingsExitGuardRef.current(() => {
+          preloadRoute?.(route);
           lastAppliedRouteKeyRef.current = targetKey;
           setSearchDestination(null);
           creationNavigation.current++;
@@ -222,6 +225,7 @@ export function useShellNavigation({
         }, { promptRestart: current.view !== route.view });
         return;
       }
+      preloadRoute?.(route);
       lastAppliedRouteKeyRef.current = targetKey;
       setSearchDestination(null);
       creationNavigation.current++;
@@ -246,7 +250,7 @@ export function useShellNavigation({
       window.removeEventListener("hashchange", applyRoute);
       window.removeEventListener("popstate", applyRoute);
     };
-  }, [recordRouteView, shellTransitionFor]);
+  }, [preloadRoute, recordRouteView, shellTransitionFor]);
 
   const onOpenSettings = useCallback((section: SettingsSectionKey = "overview") => {
     setSessionSearchOpen(false);

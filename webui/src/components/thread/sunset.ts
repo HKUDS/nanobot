@@ -149,12 +149,15 @@ export async function paintSunset(
       queueNext(Math.ceil(wait));
       return;
     }
+    const frameSpan = last ? now - last : interval;
     elapsed += last ? Math.min(now - last, 150) : 0;
     gl.uniform1f(time, elapsed / 1000);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (!last) canvas.dataset.ready = "";
-    last = now;
-    queueNext(Math.max(0, Math.floor(interval - 16)));
+    const finished = Math.max(now, performance.now());
+    last = finished;
+    const recovery = frameSpan > interval * 2 ? Math.min(250, Math.round(frameSpan)) : 0;
+    queueNext(Math.max(0, Math.floor(interval - 16), Math.ceil(finished - now), recovery));
   };
   const schedule = () => {
     cancelLoop();
