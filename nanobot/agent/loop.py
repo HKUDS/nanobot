@@ -318,6 +318,7 @@ class AgentLoop:
         self._concurrency_gate: asyncio.Semaphore | None = (
             asyncio.Semaphore(max_concurrent_requests) if max_concurrent_requests > 0 else None
         )
+        self._home_gate = asyncio.Semaphore(1) if self._concurrency_gate else None
         self.auto_compact = AutoCompact(
             sessions=self.sessions,
             consolidator=self.consolidator,
@@ -768,7 +769,8 @@ class AgentLoop:
         logger.info("Agent loop stopping")
 
     async def _prepare_followup(self, inbox: SessionInbox, msg: InboundMessage) -> InboundMessage | None:
-        if (self._automation_turns.should_defer(msg) or msg.sender_id == "agent_result"
+        if (self._automation_turns.should_defer(msg) or msg.sender_id in ("agent_result", "agent")
+                or msg.session_key in self.named_agents.tasks.active
                 or (msg.is_user_input and MENTION.match(msg.content.strip()))):
             inbox.defer(msg)
             return None
@@ -837,10 +839,12 @@ class AgentLoop:
                 except asyncio.CancelledError as exc:
                     self._automation_turns.complete(item, error=exc)
                     self.subagents.complete_turn(item, error=exc)
+                    await self.named_agents.tasks.finish(item, "cancelled")
                     raise
                 except Exception as exc:
                     self._automation_turns.complete(item, error=exc)
                     self.subagents.complete_turn(item, error=exc)
+                    await self.named_agents.tasks.finish(item, "failed")
                     logger.opt(exception=log_content).error(
                         "Session worker failed one message for {}; continuing FIFO",
                         session_key,
@@ -861,6 +865,7 @@ class AgentLoop:
         for item in pending.drain():
             self._automation_turns.complete(item, error=error)
             self.subagents.complete_turn(item, error=error)
+            await self.named_agents.tasks.finish(item, "cancelled")
             if item.channel != "system" and self.commands.requires_session_queue(command_text(item)):
                 delivery = self.turn_delivery_factory.unrouted(item, session_key)
                 await delivery.complete(None, publish_completion=True)
@@ -922,8 +927,6 @@ class AgentLoop:
             if is_work(session_key, session.metadata):
                 session.metadata["agent_status"] = "cancelled"
             await self.sessions.state.finish_turn(session)
-            if msg.sender_id == "agent":
-                await self.named_agents.report(session, None)
             logger.info("Saved cancelled turn for session {}", session_key)
         except SessionConflictError:
             if await self._clear_if_stale_generation(session_key, delivery):
@@ -960,7 +963,7 @@ class AgentLoop:
             logger.opt(exception=log_content).error(
                 "Error processing message for session {}", session_key,
             )
-            await self.named_agents.failed(msg)
+            await self.named_agents.tasks.finish(msg, "failed")
             if not silent_route:
                 await delivery.fail(exc, publish_completion=True)
             return skip_idle
@@ -995,7 +998,12 @@ class AgentLoop:
         is_subagent_turn = isinstance(msg.metadata.get(SUBAGENT_RUN_META), str) and bool(
             msg.metadata.get(SUBAGENT_RUN_META)
         )
-        gate = nullcontext() if is_subagent_turn else (self._concurrency_gate or nullcontext())
+        gate = None if is_subagent_turn else self._concurrency_gate
+        # A background job can occupy the last regular slot. Reserve one for coordination.
+        if gate and session_key.startswith("websocket:agent-"):
+            header = await self.sessions.state.read_header(session_key)
+            if header and header.metadata.get("agent_home"):
+                gate = self._home_gate
 
         delivery = self.turn_delivery_factory.unrouted(msg, session_key)
         silent_route = delivery.is_silent_route
@@ -1011,7 +1019,7 @@ class AgentLoop:
                             self._notify_turn_rejected(msg, "turn was rejected by recovery admission")
                             return
                     await execution.enter_async_context(lock)
-                    await execution.enter_async_context(gate)
+                    await execution.enter_async_context(gate or nullcontext())
                     session = await self.sessions.state.read_replay(session_key)
                     if msg.session_generation is not None and (
                         session is None or session.generation != msg.session_generation
@@ -1107,7 +1115,8 @@ class AgentLoop:
             await self.sessions.state.acknowledge_followups(key, journaled_followup_ids)
         exec_cancelled = await self._exec_session_manager.terminate_by_owner(key)
         sub_cancelled = await self.subagents.cancel_by_parent(key)
-        return cancelled + exec_cancelled + sub_cancelled
+        assigned = await self.named_agents.tasks.cancel_by_parent(key)
+        return cancelled + exec_cancelled + sub_cancelled + assigned
 
     async def discard_session(self, key: str) -> None:
         with self.bus.admission.activity():
@@ -1456,8 +1465,10 @@ class AgentLoop:
                     raise
             await self._run_turn_stage(ctx, "save", self._persist_turn)
             await self._run_turn_stage(ctx, "respond", self._prepare_outbound)
-            if ctx.commit_session and not ctx.ephemeral and ctx.msg.sender_id in ("agent", "agent_result"):
-                await self.named_agents.report(ctx.session, ctx.failure_message or ctx.final_content)
+            if ctx.commit_session and not ctx.ephemeral and ctx.msg.sender_id == "agent":
+                await self.named_agents.tasks.finish(
+                    ctx.msg, ctx.session.metadata.get("agent_status", "failed"), ctx.failure_message or ctx.final_content,
+                )
             self.subagents.complete_turn(
                 ctx.msg,
                 final_content=ctx.final_content,
@@ -1599,8 +1610,7 @@ class AgentLoop:
 
     async def _dispatch_command(self, ctx: TurnContext) -> bool:
         if ctx.kind is TurnKind.SYSTEM or ctx.msg.channel == "system":
-            if (ctx.msg.channel == "system" and ctx.msg.sender_id == "agent_result"
-                    and not ctx.session.metadata.get("delegated_from")):
+            if ctx.msg.channel == "system" and ctx.msg.sender_id == "agent_result":
                 ctx.session.add_message("assistant", ctx.msg.content)
                 await self.sessions.state.prepare_input(ctx.session)
                 ctx.outbound = ctx.delivery.background_response(ctx.msg.content, streamed=False, latency_ms=None)
@@ -1792,7 +1802,9 @@ class AgentLoop:
         if is_work(ctx.session_key, session.metadata):
             session.metadata["agent_status"] = (
                 "failed" if ctx.failure_message or ctx.failure_error_kind else
-                "blocked" if ctx.stop_reason in ("iteration_limit", "max_iterations") else "completed"
+                "blocked" if ctx.stop_reason in ("iteration_limit", "max_iterations") or (
+                    ctx.msg.sender_id == "agent" and (ctx.final_content or "").lstrip().startswith("BLOCKED:")
+                ) else "completed"
             )
         summary = None if ctx.ephemeral else ctx.summary_checkpoint
         if summary and summary.transcript_boundary < ctx.transcript_input.message_count - 1:

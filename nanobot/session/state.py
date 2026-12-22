@@ -13,6 +13,8 @@ from datetime import datetime
 from typing import Any, Literal, TypeVar, cast
 
 from nanobot.bus.events import INBOUND_META_TURN_ID, InboundMessage
+from nanobot.session import agent_tasks
+from nanobot.session.agent_tasks import AgentTask
 from nanobot.session.display_history import HistoryFact, HistoryKind, HistoryReader
 from nanobot.session.keys import is_dream_session
 from nanobot.session.manager import (
@@ -1031,6 +1033,34 @@ class SessionState:
             return True
 
         return await self._execute(key, lambda: self._store.run_write(restore), operation_name="unarchive_on_input")
+
+    async def agent_tasks(
+        self, *, source_key: str | None = None, source_generation: str | None = None,
+        agent_id: str | None = None, task_id: str | None = None, session_key: str | None = None,
+        status: str | None = None, limit: int = 100,
+    ) -> list[AgentTask]:
+        def read() -> list[AgentTask]:
+            with self._store.transaction(write=False) as db:
+                return agent_tasks.query(
+                    db, source_key=source_key, source_generation=source_generation,
+                    agent_id=agent_id, task_id=task_id, session_key=session_key, status=status, limit=limit,
+                )
+
+        return await self._execute(None, read, operation_name="agent_tasks", write=False)
+
+    async def save_agent_task(self, task: AgentTask, *, expected_run_id: str | None = None) -> bool:
+        def save() -> bool:
+            with self._store.transaction() as db:
+                return agent_tasks.save(db, task, expected_run_id)
+
+        return await self._execute((task.source_key, task.session_key), save, operation_name="save_agent_task")
+
+    async def interrupt_agent_tasks(self) -> None:
+        def interrupt() -> None:
+            with self._store.transaction() as db:
+                agent_tasks.interrupt(db)
+
+        await self._execute(None, interrupt, operation_name="interrupt_agent_tasks")
 
     async def active_subagent_headers(self) -> list[tuple[str, dict[str, Any]]]:
         return await self._execute(

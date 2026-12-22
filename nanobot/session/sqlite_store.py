@@ -14,7 +14,7 @@ from typing import Any, TypeVar, cast
 from uuid import uuid4
 
 from nanobot.providers.base import ProviderConversationState
-from nanobot.session import sqlite_archive, sqlite_catalog
+from nanobot.session import agent_tasks, sqlite_archive, sqlite_catalog
 from nanobot.session.display_history import HistoryFact, HistoryKind, HistoryReader
 from nanobot.session.history_graph import history_record_size
 from nanobot.session.history_visibility import is_hidden_history_message
@@ -158,7 +158,7 @@ def _create_schema_v6(db: sqlite3.Connection) -> None:
 
 _SCHEMA_MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _create_schema_v1, _create_schema_v2, _create_schema_v3, _create_schema_v4, _create_schema_v5,
-    _create_schema_v6, sqlite_archive.migrate_v7,
+    _create_schema_v6, sqlite_archive.migrate_v7, agent_tasks.migrate_v8,
 )
 
 
@@ -860,6 +860,7 @@ class SqliteSessionStore:
             ).rowcount
             if changed != 1:
                 raise SessionConflictError("session history changed")
+            agent_tasks.retire_session(db, key)
             db.execute("DELETE FROM messages WHERE session_key=? AND position>=?", (key, len(session.messages)))
             self._write_metadata(db, key, session.metadata, bump_revision=False)
             self._truncate_display_history(key, ordinal, position)
@@ -938,6 +939,8 @@ class SqliteSessionStore:
             if not preserve_archive:
                 archived = db.execute("DELETE FROM session_archives WHERE key=?", (key,)).rowcount > 0
             deleted = db.execute("DELETE FROM sessions WHERE key=?", (key,)).rowcount > 0
+            if deleted:
+                agent_tasks.retire_session(db, key)
             return archived or deleted
 
     def list_session_activity(self) -> list[tuple[str, str]]:
@@ -989,7 +992,11 @@ class SqliteSessionStore:
 
     def list_agent_metadata(self) -> list[dict[str, Any]]:
         with self.transaction(write=False) as db:
-            return sqlite_catalog.list_metadata(db, str(self.path), archived=False, keys=None, agents_only=True)
+            rows = sqlite_catalog.list_metadata(db, str(self.path), archived=False, keys=None, agents_only=True)
+            statuses = dict(db.execute("SELECT task_id, status FROM agent_tasks"))
+            for row in rows:
+                row["task_status"] = statuses.get(row["metadata"].get("agent_task_id"))
+            return rows
 
     def list_webui_metadata(
         self,
