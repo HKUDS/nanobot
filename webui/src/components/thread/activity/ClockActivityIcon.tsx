@@ -57,6 +57,7 @@ export function ClockActivityIcon({
       data-clock-state={error ? "error" : active ? "running" : interrupted ? "woken" : "done"}
       className={cn(
         "h-3.5 w-3.5 shrink-0",
+        isWait && "-translate-y-px",
         error ? "text-destructive/85" : active ? "text-[var(--traj-active)]" : "text-muted-foreground",
         className,
       )}
