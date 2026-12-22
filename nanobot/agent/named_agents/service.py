@@ -4,20 +4,18 @@ from __future__ import annotations
 
 import asyncio
 import re
-from collections.abc import Awaitable, Callable
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from nanobot.agent.named_agents.management import AgentManagement
 from nanobot.agent.named_agents.profiles import AgentProfile, AgentRegistry
 from nanobot.agent.named_agents.sessions import AgentSessions, is_remote, work_link, work_ref
 from nanobot.agent.named_agents.tasks import AgentTasks
-from nanobot.agent.tools.context import RequestContext
 from nanobot.bus.events import InboundMessage
 from nanobot.security.workspace_access import WorkspaceScope, WorkspaceScopeError
-from nanobot.session.manager import Session, SessionManager
-from nanobot.session.session_handles import SessionHandleResolver
+from nanobot.session.manager import Session
 from nanobot.utils.cancellation import shield_and_drain
+
+if TYPE_CHECKING:
+    from nanobot.agent.tools.context import RequestContext
 
 _MENTION = re.compile(r"^@(?:\[([^\]\s]+)\]|([^\s@]+))\s+(.+)$", re.DOTALL)
 
@@ -28,15 +26,11 @@ def _remote(source: Session) -> bool:
 
 class NamedAgentService:
     def __init__(
-        self, *, sessions: SessionManager, workspace: Path, restricted: bool,
-        enqueue: Callable[[InboundMessage], Awaitable[None]], cancel: Callable[[str], Awaitable[int]],
-        busy: Callable[[str], bool], resolve_preset: Callable[[str], str], limit: int,
+        self, *, registry: AgentRegistry, sessions: AgentSessions, tasks: AgentTasks,
     ):
-        self.registry = AgentRegistry(workspace)
-        self.sessions = AgentSessions(sessions, workspace, restricted, busy)
-        self.tasks = AgentTasks(sessions, self.registry, enqueue, cancel, limit)
-        self.management = AgentManagement(self.registry, self.sessions, resolve_preset, cancel)
-        self._manager = sessions
+        self.registry = registry
+        self.sessions = sessions
+        self.tasks = tasks
         self._lock = asyncio.Lock()
 
     def should_defer(self, msg: InboundMessage) -> bool:
@@ -106,7 +100,7 @@ class NamedAgentService:
         if not explicit:
             if not any(p.name.casefold() == name.casefold() for p in self.available(source)):
                 return None
-            if await SessionHandleResolver(self._manager).aresolve(name) is not None:
+            if await self.sessions.has_handle(name):
                 return None
         try:
             receipt = await self.delegate(source, scope, agent=name, task=text, media=msg.media)
@@ -122,9 +116,7 @@ class NamedAgentService:
     ) -> object:
         if not ctx.session_key or not ctx.persist_session or not ctx.log_content:
             raise ValueError("Agent operations need a persistent session")
-        source = await self._manager.state.read_header(ctx.session_key)
-        if source is None or (ctx.session_generation and source.generation != ctx.session_generation):
-            raise ValueError("Source session no longer exists")
+        source = await self.sessions.source(ctx.session_key, ctx.session_generation)
         if action == "list":
             return [{"name": p.name, "description": p.description} for p in self.available(source)]
         if action == "work":

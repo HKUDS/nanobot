@@ -32,13 +32,17 @@ from nanobot.agent.hook import AgentHook, AgentTurnHookFactory
 from nanobot.agent.memory import ArchiveError
 from nanobot.agent.model_runtime import ModelRuntimeResolver
 from nanobot.agent.named_agents import runtime as profile_runtime
-from nanobot.agent.named_agents.profiles import AgentProfile
+from nanobot.agent.named_agents.management import AgentManagement
+from nanobot.agent.named_agents.profiles import AgentProfile, AgentRegistry
 from nanobot.agent.named_agents.runtime import ProfileConsolidator as Consolidator
 from nanobot.agent.named_agents.service import NamedAgentService
+from nanobot.agent.named_agents.sessions import AgentSessions
+from nanobot.agent.named_agents.tasks import AgentTasks
 from nanobot.agent.pending_inputs import PendingInputs
 from nanobot.agent.runner import AgentCheckpoint, AgentRunner, AgentRunResult, AgentRunSpec
 from nanobot.agent.session_inbox import SessionExecutionClosedError, SessionInbox, SessionInboxes
 from nanobot.agent.subagent import SUBAGENT_RUN_META, SubagentService
+from nanobot.agent.tools.agents import coordinator_tools
 from nanobot.agent.tools.context import (
     BACKGROUND_CHECK_META,
     RequestContext,
@@ -282,7 +286,9 @@ class AgentLoop:
         self.tools = tool_registry
         self._exec_session_manager = ExecSessionManager()
         self.runner = AgentRunner()
-        self.consolidator = Consolidator(self, self._build_compaction_messages)
+        registry = AgentRegistry(self.workspace)
+        self._profiles = profile_runtime.ProfileRuntime(registry, self.context, self.workspace_scopes)
+        self.consolidator = Consolidator(self._profiles, self.sessions, self.tools, self._build_compaction_messages)
         self._running = False
         self._runtime_context_providers: list[RuntimeContextProvider] = []
         self._active_tasks: dict[str, set[asyncio.Task[Any]]] = {}
@@ -296,11 +302,12 @@ class AgentLoop:
         )
         self._preserve_inflight_turns_on_shutdown = False
         self._automation_turns = AutomationTurnCoordinator(enqueue=self._enqueue_session_message)
+        chats = AgentSessions(self.sessions, self.workspace, restrict_to_workspace, self._pending_queues.__contains__)
+        self.agent_management = AgentManagement(registry, chats, self._normalize_model_preset, self._cancel_subagent_session)
         self.named_agents = NamedAgentService(
-            sessions=self.sessions, workspace=self.workspace,
-            restricted=restrict_to_workspace, enqueue=self._submit_subagent_turn,
-            cancel=self._cancel_subagent_session, busy=self._pending_queues.__contains__,
-            resolve_preset=self._normalize_model_preset, limit=settings.max_concurrent_subagents,
+            registry=registry, sessions=chats,
+            tasks=AgentTasks(self.sessions, registry, self._submit_subagent_turn, self._cancel_subagent_session,
+                             limit=settings.max_concurrent_subagents),
         )
         self.subagents = SubagentService(
             bus=bus,
@@ -478,7 +485,7 @@ class AgentLoop:
         profile: AgentProfile | None = None,
     ) -> LLMRuntime:
         if profile is None and "agent_id" in session.metadata:
-            profile = await asyncio.to_thread(profile_runtime.session_profile, self.named_agents.registry, session)
+            profile = await asyncio.to_thread(profile_runtime.session_profile, self._profiles.registry, session)
         selection = SessionModelPreset.from_metadata(session.metadata)
         fallback = profile.model_preset if profile else None
         runtime = self._resolve_session_runtime(
@@ -1458,7 +1465,10 @@ class AgentLoop:
                     raise
             await self._run_turn_stage(ctx, "save", self._persist_turn)
             await self._run_turn_stage(ctx, "respond", self._prepare_outbound)
-            await profile_runtime.complete_turn(self, ctx)
+            if ctx.commit_session and not ctx.ephemeral and ctx.msg.sender_id == "agent":
+                await self.named_agents.tasks.finish(
+                    ctx.msg, ctx.session.metadata.get("agent_status", "failed"), ctx.failure_message or ctx.final_content,
+                )
             self.subagents.complete_turn(
                 ctx.msg,
                 final_content=ctx.final_content,
@@ -1559,8 +1569,15 @@ class AgentLoop:
         await ctx.delivery.bind_session_generation(session.generation)
         ctx.ephemeral = ctx.ephemeral or not session.policy.persist
         ctx.tools = self._session_tools(ctx.tools, session)
-        ctx.context = self.context
-        await profile_runtime.prepare_turn(self, ctx, user_turn=self._is_user_turn(msg))
+        ctx.context, ctx.agent_scope = await self._profiles.prepare_turn(
+            self.runner, session, msg, ctx.delivery.route.channel,
+            allow_default=self._is_user_turn(msg) and ctx.commit_session and not ctx.ephemeral,
+        )
+        if ctx.agent_scope is not None:
+            if profile := ctx.context.profile:
+                ctx.tools = ctx.tools.excluding(frozenset(profile.disabled_tools))
+            if session.metadata.get("agent_home"):
+                ctx.tools = coordinator_tools(ctx.tools, self.named_agents)
 
         if ctx.kind is TurnKind.SYSTEM:
             logger.info("Processing system message from {}", msg.sender_id)
@@ -1600,7 +1617,16 @@ class AgentLoop:
 
     async def _dispatch_command(self, ctx: TurnContext) -> bool:
         if ctx.kind is TurnKind.SYSTEM or ctx.msg.channel == "system":
-            return await profile_runtime.deliver_result(self, ctx)
+            if ctx.msg.channel != "system" or ctx.msg.sender_id != "agent_result":
+                return False
+            # A completed assignment is already a reply, not input for another model turn.
+            ctx.session.add_message("assistant", ctx.msg.content)
+            await self.sessions.state.prepare_input(ctx.session)
+            ctx.outbound = ctx.delivery.background_response(ctx.msg.content, streamed=False, latency_ms=None)
+            await self.runtime_event_publisher.session_turn_persisted(
+                ctx.msg, ctx.session_key, turn_id=ctx.turn_id, attributes=ctx.attributes,
+            )
+            return True
         session = ctx.session
         raw = command_text(ctx.msg)
         is_user_turn = ctx.original_user_text is not None and not local_trigger(ctx.msg.metadata)
@@ -1781,7 +1807,10 @@ class AgentLoop:
             turn_continuation.record_iteration_limit(
                 session.metadata, ctx.stop_reason,
             )
-        profile_runtime.record_outcome(ctx)
+        profile_runtime.record_outcome(
+            session, ctx.msg, failed=bool(ctx.failure_message or ctx.failure_error_kind),
+            stop_reason=ctx.stop_reason, result=ctx.final_content,
+        )
         summary = None if ctx.ephemeral else ctx.summary_checkpoint
         if summary and summary.transcript_boundary < ctx.transcript_input.message_count - 1:
             summary = None

@@ -13,6 +13,7 @@ from nanobot.agent.named_agents.profiles import AgentProfile
 from nanobot.security.workspace_access import WorkspaceScope, validate_workspace_scope_payload
 from nanobot.session.identity import is_webui_session_key, webui_session_key
 from nanobot.session.manager import Session, SessionManager
+from nanobot.session.session_handles import SessionHandleResolver
 from nanobot.session.types import SESSION_TYPE_KEY
 
 _HOME_PREFIX = webui_session_key("agent-")
@@ -50,6 +51,7 @@ def can_follow(source: Session, target: Mapping[str, Any]) -> bool:
 class AgentSessions:
     def __init__(self, sessions: SessionManager, workspace: Path, restricted: bool, busy: Callable[[str], bool]):
         self._state = sessions.state
+        self._handles = SessionHandleResolver(sessions)
         self.workspace = workspace
         self.restricted = restricted
         self.busy = busy
@@ -76,6 +78,15 @@ class AgentSessions:
             return False
         session = await self._state.read_header(key)
         return session is not None and session.metadata.get("agent_home") is True
+
+    async def has_handle(self, name: str) -> bool:
+        return await self._handles.aresolve(name) is not None
+
+    async def source(self, key: str, generation: str | None) -> Session:
+        session = await self._state.read_header(key)
+        if session is None or (generation and session.generation != generation):
+            raise ValueError("Source session no longer exists")
+        return session
 
     async def target(self, key: str, source: Session | None = None) -> Session:
         session = await self._state.read_header(key)

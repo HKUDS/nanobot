@@ -36,7 +36,7 @@ class _Provider(LLMProvider):
 @pytest.mark.asyncio
 async def test_agent_home_and_independent_work_survive_restart(tmp_path: Path) -> None:
     loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=_Provider())
-    service = loop.named_agents.management
+    service = loop.agent_management
     profile = (await service.request("agents.save", {"agent": {"name": "小明"}}))["agent"]
     home = {"agent_id": profile["id"], "mode": "home"}
     first = await service.request("agents.open", home)
@@ -46,7 +46,7 @@ async def test_agent_home_and_independent_work_survive_restart(tmp_path: Path) -
     await loop.aclose()
     loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=_Provider())
     try:
-        service = loop.named_agents.management
+        service = loop.agent_management
         assert await service.request("agents.open", home) == first
         rows = (await service.request("agents.list", {}))["sessions"]
         assert sorted(r["agent_home"] for r in rows) == [False, True]
