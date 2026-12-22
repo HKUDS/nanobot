@@ -1,10 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { loadDurations, partitionFiles } from "./test-shards.mjs";
-import { browserTests, verifyBrowserShard } from "./browser-report.mjs";
+import {
+  browserTests,
+  collectFlakyBrowserTests,
+  formatFlakyBrowserSummary,
+  verifyBrowserShard,
+} from "./browser-report.mjs";
 
 const cli = path.resolve("node_modules/@playwright/test/cli.js");
 
@@ -118,8 +123,34 @@ if (!selected.length) {
     if (result.error) throw result.error;
     process.exitCode = result.status ?? 1;
     if (result.status === 0) {
+      const report = JSON.parse(readFileSync(reportFile, "utf8"));
       const selectedFiles = new Set(selected);
-      verifyBrowserShard(JSON.parse(readFileSync(reportFile, "utf8")), tests.filter((test) => selectedFiles.has(test.file)), process.cwd());
+      verifyBrowserShard(report, tests.filter((test) => selectedFiles.has(test.file)), process.cwd());
+      const flaky = collectFlakyBrowserTests(report, process.cwd());
+      console.log(`Browser shard ${index}/${count}: ${flaky.length} flaky test(s)`);
+      if (flaky.length > 0) {
+        const escapeData = (value) => String(value)
+          .replaceAll("%", "%25")
+          .replaceAll("\r", "%0D")
+          .replaceAll("\n", "%0A");
+        const escapeProperty = (value) => escapeData(value)
+          .replaceAll(":", "%3A")
+          .replaceAll(",", "%2C");
+        for (const entry of flaky) {
+          const firstError = (entry.errors[0] ?? "").split(/\r?\n/, 1)[0] ?? "";
+          const detail = firstError ? `: ${firstError}` : "";
+          console.log(
+            `::warning file=${escapeProperty(`webui/${entry.file}`)}::Flaky browser test (shard ${index}/${count}, ${entry.attempts} attempts): ${escapeData(`${entry.title}${detail}`)}`,
+          );
+        }
+        if (process.env.GITHUB_STEP_SUMMARY) {
+          appendFileSync(
+            process.env.GITHUB_STEP_SUMMARY,
+            `${formatFlakyBrowserSummary(flaky, `shard ${index}/${count}`)}\n`,
+            "utf8",
+          );
+        }
+      }
     }
   } finally {
     rmSync(directory, { recursive: true });
