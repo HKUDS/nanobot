@@ -107,6 +107,11 @@ def _dispatch() -> None:
     dispatch_args = ["agent", *agent_args] if agent_args is not None else raw_args
     set_cli_process_identity(dispatch_args)
     configure_windows_console()
+    if not shell_completion and raw_args in (["--version"], ["-v"]):
+        from nanobot import __logo__, __version__
+
+        print(f"{__logo__} nanobot v{__version__}")
+        return
     if not shell_completion and raw_args[:1] == ["update"]:
         import typer
 
