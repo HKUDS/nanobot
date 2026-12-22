@@ -45,9 +45,8 @@ async def test_exec_blocks_internal_urls_and_allows_public():
         wget_result = await tool.execute(command="wget http://localhost:8080/secret -O /tmp/out")
     assert "Error" in wget_result
 
-    public_tool = ExecTool()
     with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_public):
-        assert public_tool._guard_command("curl https://example.com/api", "/tmp") is None
+        assert tool._guard_command("curl https://example.com/api", "/tmp") is None
 
 
 def test_exec_workspace_scope_network_access(tmp_path):
@@ -74,7 +73,7 @@ def test_exec_workspace_scope_network_access(tmp_path):
         token = bind_workspace_scope(scope)
         try:
             with patch("nanobot.security.network.socket.getaddrinfo", resolver):
-                error = tool._guard_command(cmd, str(case_dir))
+                error = tool._guard_command(cmd, str(case_dir), restrict_to_workspace=True)
         finally:
             reset_workspace_scope(token)
         if expect_blocked:
@@ -85,36 +84,49 @@ def test_exec_workspace_scope_network_access(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_exec_full_access_and_normal_commands(tmp_path):
+async def test_exec_full_access_enforces_only_configured_patterns(tmp_path):
     unrestricted = ExecTool(
         working_dir=str(tmp_path),
         restrict_to_workspace=False,
         deny_patterns=[r"echo\s+blocked"],
     )
-    for command in ("echo blocked", "echo http://169.254.169.254/latest/meta-data/"):
+    assert "blocked by deny pattern" in await unrestricted.execute(command="echo blocked")
+    for command in ("echo reboot", "echo ../outside", "echo http://169.254.169.254/latest/meta-data/"):
         result = await unrestricted.execute(command=command, yield_time_ms=10000)
         assert "Exit code: 0" in result, f"command={command}"
         assert "Command blocked" not in result, f"command={command}"
 
-    scoped_tool = ExecTool(working_dir=str(tmp_path), restrict_to_workspace=True)
+
+@pytest.mark.asyncio
+async def test_exec_session_full_access_keeps_allowlist(tmp_path):
+    scoped_tool = ExecTool(
+        working_dir=str(tmp_path),
+        restrict_to_workspace=True,
+        allow_patterns=[r"echo http://169\.254\.169\.254/latest/meta-data/"],
+    )
+    command = "echo http://169.254.169.254/latest/meta-data/"
+    assert "internal/private URL" in await scoped_tool.execute(command=command)
+
     scope = build_workspace_scope(tmp_path, "full", source_channel="websocket")
     token = bind_workspace_scope(scope)
     try:
-        scoped_result = await scoped_tool.execute(
-            command="echo http://169.254.169.254/latest/meta-data/", yield_time_ms=10000
-        )
+        assert "blocked by allowlist" in await scoped_tool.execute(command="echo other")
+        scoped_result = await scoped_tool.execute(command=command, yield_time_ms=10000)
     finally:
         reset_workspace_scope(token)
     assert "Exit code: 0" in scoped_result
     assert "Command blocked" not in scoped_result
 
+
+@pytest.mark.asyncio
+async def test_exec_normal_command():
     normal_result = await ExecTool(timeout=5).execute(command="echo hello", yield_time_ms=10000)
     assert "hello" in normal_result
     assert "Error" not in normal_result.split("\n")[0]
 
 
 def test_exec_internal_state_file_write_and_read_guard():
-    tool = ExecTool()
+    tool = ExecTool(restrict_to_workspace=True)
     blocked_commands = [
         "cat foo >> history.jsonl",
         "echo '{}' > history.jsonl",
@@ -159,7 +171,7 @@ def test_exec_format_command_deny_pattern():
         "|format",
     ]
     for command in blocked_commands:
-        result = tool._guard_command(command, "/tmp")
+        result = tool._guard_patterns(command, restricted=True)
         assert result is not None, f"expected blocked: {command}"
         assert "deny pattern filter" in result.lower(), f"command={command}"
 
@@ -170,7 +182,7 @@ def test_exec_format_command_deny_pattern():
         "echo reformat",
     ]
     for command in allowed_commands:
-        assert tool._guard_command(command, "/tmp") is None, f"expected allowed: {command}"
+        assert tool._guard_patterns(command, restricted=True) is None, f"expected allowed: {command}"
 
 
 @pytest.mark.asyncio

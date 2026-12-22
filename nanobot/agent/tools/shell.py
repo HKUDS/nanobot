@@ -187,7 +187,9 @@ class ExecTool(Tool):
         self.working_dir = working_dir
         self.sandbox = sandbox
         self.sandbox_launcher = sandbox_launcher
-        self.deny_patterns = (deny_patterns or []) + [
+        self.deny_patterns = tuple(deny_patterns or ())
+        self._restricted_deny_patterns = (
+            *self.deny_patterns,
             r"\brm\s+-[rf]{1,2}\b",
             r"\bdel\s+/[fq]\b",
             r"\brmdir\s+/s\b",
@@ -203,7 +205,7 @@ class ExecTool(Tool):
             r"\b(?:cp|mv)\b(?:\s+[^\s|;&<>]+)+\s+\S*(?:history\.jsonl|\.dream_cursor)",
             r"\bdd\b[^|;&<>]*\bof=\S*(?:history\.jsonl|\.dream_cursor)",
             r"\bsed\s+-i[^|;&<>]*(?:history\.jsonl|\.dream_cursor)",
-        ]
+        )
         self.allow_patterns = allow_patterns or []
         self.restrict_to_workspace = restrict_to_workspace
         if allow_local_preview_access is not None:
@@ -378,11 +380,11 @@ class ExecTool(Tool):
                     + _WORKSPACE_BOUNDARY_NOTE
                 )
 
-        if access.restrict_to_workspace:
+        if access.restrict_to_workspace or self.deny_patterns or self.allow_patterns:
             guard_error = self._guard_command(
                 shlex.join(command) if isinstance(command, list) else command,
                 cwd,
-                restrict_to_workspace=True,
+                restrict_to_workspace=access.restrict_to_workspace,
                 workspace_root=workspace_root,
             )
             if guard_error:
@@ -561,6 +563,23 @@ class ExecTool(Tool):
                 env[key] = val
         return env
 
+    def _guard_patterns(self, command: str, *, restricted: bool) -> str | None:
+        lower = command.lower()
+        if self.allow_patterns:
+            segments = self._split_shell_segments(lower)
+            if segments and all(
+                any(re.fullmatch(pattern, segment) for pattern in self.allow_patterns)
+                for segment in segments
+            ):
+                return None
+
+        deny_patterns = self._restricted_deny_patterns if restricted else self.deny_patterns
+        if any(re.search(pattern, lower) for pattern in deny_patterns):
+            return ToolResult.error("Error: Command blocked by deny pattern filter")
+        if self.allow_patterns:
+            return ToolResult.error("Error: Command blocked by allowlist filter (not in allowlist)")
+        return None
+
     def _guard_command(
         self,
         command: str,
@@ -569,33 +588,22 @@ class ExecTool(Tool):
         restrict_to_workspace: bool | None = None,
         workspace_root: str | None = None,
     ) -> str | None:
-        cmd = command.strip()
-        lower = cmd.lower()
-
-        segments = self._split_shell_segments(lower)
-        explicitly_allowed = bool(self.allow_patterns) and bool(segments) and all(
-            any(re.fullmatch(pattern, segment) for pattern in self.allow_patterns)
-            for segment in segments
-        )
-        if not explicitly_allowed:
-            for pattern in self.deny_patterns:
-                if re.search(pattern, lower):
-                    return ToolResult.error("Error: Command blocked by deny pattern filter")
-
-            if self.allow_patterns:
-                return ToolResult.error("Error: Command blocked by allowlist filter (not in allowlist)")
-
-        from nanobot.security.network import contains_internal_url
-        if contains_internal_url(
-            cmd,
-            allow_loopback=current_scope_allows_loopback(
-                enabled=self.webui_allow_local_service_access,
-            ),
-        ):
-            return ToolResult.error("Error: Command blocked by safety guard (internal/private URL detected)")
-
         should_restrict = self.restrict_to_workspace if restrict_to_workspace is None else restrict_to_workspace
+        cmd = command.strip()
+        pattern_error = self._guard_patterns(cmd, restricted=should_restrict)
+        if pattern_error:
+            return pattern_error
+
         if should_restrict:
+            from nanobot.security.network import contains_internal_url
+            if contains_internal_url(
+                cmd,
+                allow_loopback=current_scope_allows_loopback(
+                    enabled=self.webui_allow_local_service_access,
+                ),
+            ):
+                return ToolResult.error("Error: Command blocked by safety guard (internal/private URL detected)")
+
             if "..\\" in cmd or "../" in cmd:
                 return ToolResult.error(
                     "Error: Command blocked by safety guard (path traversal detected)"

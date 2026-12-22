@@ -67,7 +67,7 @@ chmod 600 ~/.nanobot/config.json
 
 ### 3. Shell Command Execution
 
-The `exec` tool filters command text before execution. These checks are not filesystem or network isolation. To limit what commands can access:
+The `exec` tool applies your `tools.exec.allowPatterns` and `tools.exec.denyPatterns` in every access mode. Built-in deny patterns, internal URL checks and path checks apply only when workspace restriction is active or a shell sandbox is configured. These text checks do not isolate files or network access. To limit what commands can access:
 
 - ✅ **Enable the exec sandbox** (`"tools.exec.sandbox": "bwrap"` on Linux, `"seatbelt"` on macOS) for kernel-level isolation
 - ✅ Review all tool usage in agent logs
@@ -97,7 +97,7 @@ Set `"tools.exec.sandbox"` to isolate commands launched by the built-in shell to
 > [!NOTE]
 > The OS sandbox isolates the filesystem (not network access) and automatically enables `restrictToWorkspace` for file tools. Keep `~/.nanobot/config.json` and secrets outside your workspace, and use narrow `sandboxRoBinds` / `sandboxRwBinds` only when a tool needs extra paths. On macOS Seatbelt, `HOME` and `TMPDIR` point inside the workspace.
 
-**Blocked patterns:**
+**Built-in deny patterns for restricted execution**
 - `rm -rf /` - Root filesystem deletion
 - Fork bombs
 - Filesystem formatting (`mkfs.*`)

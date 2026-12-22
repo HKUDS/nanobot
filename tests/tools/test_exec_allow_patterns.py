@@ -6,7 +6,7 @@ from nanobot.agent.tools.shell import ExecTool
 
 
 def test_deny_patterns_block_rm_rf():
-    tool = ExecTool()
+    tool = ExecTool(restrict_to_workspace=True)
     result = tool._guard_command("rm -rf /tmp/build", "/tmp")
     assert result is not None
     assert "deny pattern filter" in result.lower()
@@ -39,7 +39,7 @@ def test_deny_patterns_block_rm_rf():
     ],
 )
 def test_allow_patterns_accept_matching_commands(command, allow_pattern):
-    tool = ExecTool(allow_patterns=[allow_pattern])
+    tool = ExecTool(allow_patterns=[allow_pattern], restrict_to_workspace=True)
     result = tool._guard_command(command, "/tmp")
     assert result is None
 
@@ -86,14 +86,14 @@ def test_allow_patterns_accept_matching_commands(command, allow_pattern):
     ],
 )
 def test_allow_patterns_do_not_bypass_rejected_commands(command, reason, allow_pattern):
-    tool = ExecTool(allow_patterns=[allow_pattern])
+    tool = ExecTool(allow_patterns=[allow_pattern], restrict_to_workspace=True)
     result = tool._guard_command(command, "/tmp")
     assert result is not None
     assert reason in result.lower()
 
 
 def test_extra_deny_patterns_from_config():
-    tool = ExecTool(deny_patterns=[r"\bping\b"])
+    tool = ExecTool(deny_patterns=[r"\bping\b"], restrict_to_workspace=True)
     assert tool._guard_command("ping example.com", "/tmp") is not None
     assert tool._guard_command("rm -rf /tmp/x", "/tmp") is not None
 
