@@ -388,16 +388,7 @@ async def test_process_inbound_media_and_mixed_messages(tmp_path: Path) -> None:
             }),
             "file",
         )
-    msg = await channel.bus.consume_inbound()
-    assert len(msg.media) == 1
-    assert msg.media[0].endswith("report.pdf")
-    assert "[file: report.pdf]" in msg.content
-
-    sdk_dir = tmp_path / "sdk_name"
-    sdk_dir.mkdir()
-    channel, client = _make_channel(allow_from=["user1"])
-    client.download_file.return_value = (b"%PDF-1.4 fake", "real_name.pdf")
-    with patch("nanobot.channels.wecom.runtime.get_media_dir", return_value=sdk_dir):
+        client.download_file.return_value = (b"%PDF-1.4 revised", "report.pdf")
         await channel._process_message(
             _FakeFrame(body={
                 "msgid": "msg_file_2",
@@ -407,9 +398,14 @@ async def test_process_inbound_media_and_mixed_messages(tmp_path: Path) -> None:
             }),
             "file",
         )
-    msg = await channel.bus.consume_inbound()
-    assert msg.media == [str(sdk_dir / "real_name.pdf")]
-    assert "[file: real_name.pdf]" in msg.content
+    first = await channel.bus.consume_inbound()
+    second = await channel.bus.consume_inbound()
+    assert first.media == [str(file_dir / "report.pdf")]
+    assert "[file: report.pdf]" in first.content
+    assert Path(first.media[0]).read_bytes() == b"%PDF-1.4 fake"
+    assert second.media == [str(file_dir / "report_1.pdf")]
+    assert "[file: report_1.pdf]" in second.content
+    assert Path(second.media[0]).read_bytes() == b"%PDF-1.4 revised"
 
     mixed_dir = tmp_path / "mixed"
     mixed_dir.mkdir()
