@@ -10,7 +10,12 @@ from pathlib import Path
 import pytest
 
 from scripts.ci_coverage_map import extract_coverage_map
-from scripts.ci_impact import analyze_impact, build_reverse_graph
+from scripts.ci_impact import (
+    PYTHON_TEST_MATRIX,
+    analyze_impact,
+    build_python_test_matrix,
+    build_reverse_graph,
+)
 
 
 def _write(root: Path, rel: str, content: str) -> None:
@@ -444,3 +449,72 @@ def test_ci_run_pytest_cov_context_keeps_subprocess_stderr_clean_and_records_con
     cov_map = extracted["map"]
     assert isinstance(cov_map, dict)
     assert cov_map.get("nanobot/utils/rotating_output.py") == ["tests/utils/test_rotating_output.py"]
+
+
+def test_build_python_test_matrix_prunes_inactive_vms_and_never_empty(tmp_path: Path) -> None:
+    repo = _make_sample_repo(tmp_path)
+    _write(repo, "tests/test_install_scripts.py", "def test_install():\n    assert True\n")
+
+    full = analyze_impact(["pyproject.toml"], root=repo)
+    assert full["mode"] == "full"
+    full_matrix = build_python_test_matrix(full)
+    assert len(full_matrix) == 6
+    assert full_matrix == [dict(entry) for entry in PYTHON_TEST_MATRIX]
+
+    provider = analyze_impact(["nanobot/providers/alpha.py"], root=repo)
+    assert provider["mode"] == "affected"
+    provider_matrix = build_python_test_matrix(provider)
+    assert [entry["name"] for entry in provider_matrix] == [
+        "minimum, 3.11",
+        "latest, 3.14 + coverage",
+        "Windows, 3.14",
+    ]
+    assert {entry["lane"] for entry in provider_matrix} == {"linux_main", "windows_core"}
+
+    channel_test = analyze_impact(["nanobot/channels/discord/tests/test_discord.py"], root=repo)
+    assert channel_test["mode"] == "affected"
+    channel_matrix = build_python_test_matrix(channel_test)
+    assert [entry["name"] for entry in channel_matrix] == [
+        "minimum, 3.11",
+        "latest, 3.14 + coverage",
+        "Windows channels and WebUI, 3.14",
+    ]
+    assert {entry["lane"] for entry in channel_matrix} == {"linux_main", "windows_clients"}
+
+    isolated = analyze_impact(["tests/test_install_scripts.py"], root=repo)
+    assert isolated["mode"] == "affected"
+    isolated_matrix = build_python_test_matrix(isolated)
+    assert [entry["name"] for entry in isolated_matrix] == [
+        "minimum, 3.11",
+        "latest, 3.14 + coverage",
+        "minimum isolated, 3.11",
+        "latest isolated, 3.14",
+    ]
+
+    non_python = analyze_impact(["docs/ci.md"], root=repo)
+    assert non_python["mode"] == "affected"
+    min_matrix = build_python_test_matrix(non_python)
+    assert [entry["name"] for entry in min_matrix] == [
+        "minimum, 3.11",
+        "latest, 3.14 + coverage",
+    ]
+
+    plan_file = tmp_path / "provider_plan.json"
+    plan_file.write_text(json.dumps(provider), encoding="utf-8")
+    gh_out = tmp_path / "github_output.txt"
+    env = {**os.environ, "GITHUB_OUTPUT": str(gh_out)}
+    proc = subprocess.run(
+        [sys.executable, "scripts/ci_impact.py", "--plan-file", str(plan_file)],
+        cwd=Path(__file__).resolve().parents[2],
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0
+    outputs = dict(
+        line.split("=", 1)
+        for line in gh_out.read_text(encoding="utf-8").splitlines()
+        if "=" in line
+    )
+    assert json.loads(outputs["python_test_matrix"]) == provider_matrix
