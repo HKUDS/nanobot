@@ -34,29 +34,35 @@ from nanobot.bus.runtime_events import (
     UserInputAccepted,
 )
 from nanobot.channels.notification_routes import TurnRoute
+from nanobot.command.application import builtin_command_starts_agent_turn
 from nanobot.providers.base import LLMUsage
 from nanobot.providers.fallback_provider import FallbackModelObserver, FallbackModelSelection
 from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
 from nanobot.session.manager import SessionManager
+from nanobot.session.recovery import PENDING_FOLLOWUP_ID_KEY
 from nanobot.session.session_messages import (
     SESSION_MESSAGE_METADATA_KEY,
     session_message_envelope,
     session_message_public_metadata,
 )
 from nanobot.session.sqlite_store import SessionConflictError
+from nanobot.session.turn_continuation import internal_continuation_inbound
 from nanobot.webui.goal_state import goal_state_ws_blob
 from nanobot.webui.metadata import (
     WEBSOCKET_TURN_OWNER_METADATA_KEY,
     WEBUI_MESSAGE_SOURCE_METADATA_KEY,
     WEBUI_SESSION_TOOLS_METADATA_KEY,
+    WEBUI_SYSTEM_COMMAND_TURN_PREFIX,
     WEBUI_TURN_METADATA_KEY,
 )
 from nanobot.webui.recovery import RecoveryCoordinator
 from nanobot.webui.session_identity import (
     channel_session_chat_id,
     is_webui_session_key,
+    webui_chat_id,
     webui_display_session_key,
 )
+from nanobot.webui.sidebar_state import ensure_webui_archives_imported
 from nanobot.webui.star_prompt import update_star_prompt
 from nanobot.webui.transcript import WebUITranscriptRecorder
 
@@ -410,9 +416,29 @@ class WebuiTurnCoordinator:
     def _is_websocket_event(ctx: RuntimeEventContext) -> bool:
         return ctx.channel == "websocket"
 
+    async def _unarchive_on_input(self, event: UserInputAccepted) -> None:
+        ctx = event.context
+        turn_id = ctx.metadata.get(WEBUI_TURN_METADATA_KEY)
+        if (
+            not builtin_command_starts_agent_turn(event.content)
+            or internal_continuation_inbound(ctx.metadata)
+            or PENDING_FOLLOWUP_ID_KEY in ctx.metadata
+            or (isinstance(turn_id, str) and turn_id.startswith(WEBUI_SYSTEM_COMMAND_TURN_PREFIX))
+        ):
+            return
+        chat_id = webui_chat_id(ctx.session_key) or channel_session_chat_id(ctx.session_key)
+        if chat_id is None:
+            return
+        await ensure_webui_archives_imported(self.sessions.state)
+        if await self.sessions.state.unarchive_on_input(ctx.session_key, expected_generation=ctx.session_generation):
+            await self.bus.publish_event(SessionUpdatedEvent(scope="metadata"), channel="websocket", chat_id=chat_id)
+
     async def _handle_user_input_accepted(self, event: UserInputAccepted) -> None:
+        if event.context.channel != "system":
+            await self._unarchive_on_input(event)
+            return
         session_key = event.context.session_key
-        if event.context.channel != "system" or not is_webui_session_key(session_key):
+        if not is_webui_session_key(session_key):
             return
         envelope = session_message_envelope(event.context.metadata)
         subagent_run_id = event.context.metadata.get(SUBAGENT_RUN_META)

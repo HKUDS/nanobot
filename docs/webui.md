@@ -183,6 +183,8 @@ Open a new topic and toggle **Temporary chat** in the header when you want a thr
 
 In **Overview**, choose a workspace such as **WeChat**, **Feishu**, or **Telegram** to see that platform’s saved conversations. Private chats, groups, and separately recorded group threads open their own history. Accounts on the same platform share a workspace, not a conversation. Each conversation has its own title and `@handle`. If there’s no saved title, WebUI uses a preview of the conversation, or the channel name when there’s no usable preview. You can also find a conversation by `@handle` in the toolbar search.
 
+Sending a new message in WebUI or a connected chat app brings that conversation back to **Overview**. Stopping a reply or checking `/status` leaves it archived.
+
 If you disable a channel and all its conversations are archived, its tab disappears from the active view. Open **More actions → Archived** to find it again.
 
 Nanobot shares the conversation history across the channel and WebUI, but each reply goes only to the place that started the turn. Replies to messages you send in WebUI stream in the browser. For messages sent from the channel, WebUI shows when the conversation is running and refreshes the history after the turn ends. **Stop** can stop work started from either place.

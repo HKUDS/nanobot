@@ -1020,6 +1020,18 @@ class SessionState:
         if values:
             await self._execute(values, lambda: self._store.set_archived(values, archived), operation_name="set_archived")
 
+    async def unarchive_on_input(self, key: str, *, expected_generation: str | None) -> bool:
+        def restore() -> bool:
+            rows = self._store.list_metadata(archived=True, keys=[key])
+            if not rows or not self._types.public_history(rows[0]["metadata"]):
+                return False
+            if expected_generation is not None and rows[0]["generation"] != expected_generation:
+                return False
+            self._store.set_archived([key], False)
+            return True
+
+        return await self._execute(key, lambda: self._store.run_write(restore), operation_name="unarchive_on_input")
+
     async def active_subagent_headers(self) -> list[tuple[str, dict[str, Any]]]:
         return await self._execute(
             None, self._store.active_subagent_headers,
@@ -1281,6 +1293,7 @@ class SessionState:
                 raise ValueError("replacement input cannot be journaled")
             session.metadata[EDIT_RECEIPT_KEY] = receipt
             self._store.replace_input_suffix(session, ordinal, entry, new_input)
+            self._store.set_archived([key], False)
             return session, followup_id
 
         def commit() -> Session | None:

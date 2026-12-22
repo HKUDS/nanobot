@@ -13,6 +13,7 @@ from websockets.http11 import Request
 
 from nanobot.bus.events import INBOUND_META_LOCAL_MEDIA
 from nanobot.bus.queue import MessageBus
+from nanobot.bus.runtime_events import RuntimeEventContext, UserInputAccepted
 from nanobot.channels.websocket.runtime import WebSocketConfig
 from nanobot.config.paths import get_media_dir
 from nanobot.runtime_context import RUNTIME_CONTEXT_HISTORY_META
@@ -24,6 +25,7 @@ from nanobot.session.recovery import RECOVERY_METADATA_KEY
 from nanobot.session.session_handles import SessionHandleResolver
 from nanobot.session.types import SESSION_TYPE_KEY
 from nanobot.session.webui_turns import (
+    WebuiTurnCoordinator,
     clear_websocket_turns,
     register_queued_websocket_turn_if_idle,
     websocket_turn_wall_started_at,
@@ -138,6 +140,37 @@ async def test_channel_catalog_titles_use_public_topic_text_before_channel_name(
     assert rows[other.key]["preview"] == ""
     assert rows[other.key]["title"] == "Telegram"
     assert rows[key]["chat_id"] != rows[other.key]["chat_id"]
+
+
+async def test_fresh_channel_input_brings_the_original_conversation_back_to_overview(gateway):
+    sessions, _, get = gateway
+    key = "feishu.work:chat"
+    original = _conversation(sessions, key)
+    await sessions.state.set_archived([key], True)
+    bus = MessageBus()
+    with WebuiTurnCoordinator(bus, sessions).connected():
+        for ctx in (
+            RuntimeEventContext("system", "chat", key),
+            RuntimeEventContext("websocket", "chat", key, metadata={"_internal_continuation": True}),
+            RuntimeEventContext("websocket", "chat", key, metadata={"_recovery_followup_id": "queued"}),
+            RuntimeEventContext("websocket", "chat", key, metadata={"webui_turn_id": "webui-system:model"}),
+            RuntimeEventContext("websocket", "chat", key, session_generation="retired"),
+        ):
+            await bus.publish(UserInputAccepted(ctx, "not a new message"))
+        ctx = RuntimeEventContext("feishu.work", "chat", key)
+        for command in ("/stop@bot", "/status", "/model", "/cancel_goal"):
+            await bus.publish(UserInputAccepted(ctx, command))
+        assert json.loads((await get("/api/sessions?archived=false")).body)["sessions"] == []
+        assert not bus.outbound_size
+
+        await bus.publish(UserInputAccepted(ctx, "/goal plan the trip"))
+        assert bus.outbound_size == 1
+        await bus.publish(UserInputAccepted(ctx, "one more"))
+        assert bus.outbound_size == 1
+    rows = json.loads((await get("/api/sessions?archived=false")).body)["sessions"]
+    assert [row["key"] for row in rows] == [key]
+    assert (await sessions.state.read_header(key)).generation == original.generation
+    assert json.loads((await get("/api/sessions?archived=true")).body)["sessions"] == []
 
 
 async def test_archived_channel_rows_report_whether_any_platform_instance_is_enabled(gateway):
