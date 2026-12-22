@@ -534,7 +534,8 @@ async def test_desktop_terminal_identity_and_independent_client_lifetime(tmp_pat
         first = _wait_for_bootstrap(base_url, process, log_path)
         terminal = first["terminal"]
         assert terminal["protocolVersion"] == 1
-        unauthenticated = httpx.get(f"{base_url}/webui/terminal", trust_env=False)
+        async with httpx.AsyncClient(trust_env=False) as client:
+            unauthenticated = await client.get(f"{base_url}/webui/terminal")
         assert unauthenticated.status_code == 401
         probe = _get_bootstrap(f"{base_url}/webui/terminal")
         assert probe == terminal

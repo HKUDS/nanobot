@@ -237,7 +237,7 @@ jobs:
       # later uv run sync pruning the packages installed by the previous step.
       - name: Lint with ruff
         if: matrix.coverage
-        run: uv run --no-sync ruff check nanobot tests conftest.py scripts/check_import_boundaries.py scripts/pytest_timing.py scripts/ci_scope.py scripts/ci_gate.py scripts/ci_impact.py scripts/ci_coverage_map.py scripts/ci_run_pytest.py scripts/native_acceptance_input.py scripts/verify_packaged_update.py
+        run: uv run --no-sync ruff check nanobot tests conftest.py hatch_build.py scripts tui/scripts
 
       - name: Check direct HTTP shortcuts in agent tools
         if: matrix.coverage
