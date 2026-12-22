@@ -235,6 +235,56 @@ def test_coverage_map_hybrid_selection_and_fail_closed_fallbacks(tmp_path: Path)
     assert "high fan-out" in str(fanout["reason"])
 
 
+def test_coverage_map_unions_with_transitive_static_dependents(tmp_path: Path) -> None:
+    repo = _make_sample_repo(tmp_path)
+    _write(
+        repo,
+        "tests/test_update_jobs.py",
+        "from nanobot.core.mod_b import run_b\ndef test_update_job():\n    assert run_b() == 2\n",
+    )
+    _write(
+        repo,
+        "tests/test_install_scripts.py",
+        "from nanobot.core.mod_b import run_b\ndef test_install_script():\n    assert run_b() == 2\n",
+    )
+
+    map_path = tmp_path / "python-test-map.json"
+    map_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "map": {
+                    "nanobot/core/mod_a.py": ["tests/unrelated/test_u0.py"],
+                    "nanobot/core/mod_c.py": ["tests/unrelated/test_u2.py"],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = analyze_impact(["nanobot/core/mod_a.py"], root=repo, coverage_map_path=map_path)
+    assert result["mode"] == "affected"
+    assert result["coverage_map_used"] is True
+
+    selected = set(result["selected_tests"])  # type: ignore[arg-type]
+    assert "tests/unrelated/test_u0.py" in selected
+    assert "tests/unrelated/test_u2.py" in selected
+    assert "tests/core/test_mod_b.py" in selected
+    assert "tests/core/test_mod_c.py" in selected
+    assert "tests/test_update_jobs.py" in selected
+    assert "tests/test_install_scripts.py" in selected
+    assert "tests/unrelated/test_u1.py" not in selected
+
+    lanes = result["lanes"]
+    assert isinstance(lanes, dict)
+    assert lanes["linux_isolated"] == [
+        "tests/test_update_jobs.py",
+        "tests/test_install_scripts.py",
+    ]
+    assert lanes["windows_update_jobs"] == ["tests/test_update_jobs.py"]
+    assert lanes["windows_installers"] == ["tests/test_install_scripts.py"]
+
+
 def test_ci_run_pytest_args_filtering_empty_lane_and_ctrace(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
