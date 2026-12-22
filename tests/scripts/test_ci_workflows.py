@@ -220,3 +220,75 @@ def test_ci_pytest_shard_collection_and_partitioning(tmp_path, monkeypatch):
         collected_items.extend(line.split("::")[-1] for line in result.stdout.splitlines() if "::test_case_" in line)
     assert len(collected_items) == 7
     assert set(collected_items) == {f"test_case_{i}" for i in range(7)}
+
+
+def test_docker_upgrade_baseline_tracks_latest_stable_release():
+    repo_root = Path(__file__).resolve().parents[2]
+    ci_text = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    docker_steps = workflow("ci.yml")["jobs"]["docker"]["steps"]
+
+    checkout_step = next(
+        step for step in docker_steps
+        if step.get("with", {}).get("path") == ".docker-baseline"
+    )
+    baseline_ref = checkout_step["with"]["ref"]
+    assert re.fullmatch(r"[0-9a-f]{40}", baseline_ref), baseline_ref
+
+    ref_comment_match = re.search(
+        rf"^\s*ref:\s*{re.escape(baseline_ref)}\s*#\s*v(\d+\.\d+\.\d+)\s*$",
+        ci_text,
+        re.MULTILINE,
+    )
+    assert ref_comment_match is not None, "Expected '# vX.Y.Z' comment on .docker-baseline ref"
+    baseline_version = ref_comment_match.group(1)
+
+    build_step = next(
+        step for step in docker_steps
+        if step.get("with", {}).get("tags") == "nanobot:baseline"
+    )
+    for key in ("cache-from", "cache-to"):
+        cache_match = re.search(
+            r"(?:^|,)scope=docker-baseline-v(\d+\.\d+\.\d+)(?:,|$)",
+            build_step["with"][key],
+        )
+        assert cache_match is not None, f"Missing docker-baseline-vX.Y.Z scope in {key}"
+        assert cache_match.group(1) == baseline_version
+
+    smoke_text = (repo_root / "scripts/docker_upgrade_smoke.py").read_text(encoding="utf-8")
+    default_match = re.search(
+        r"""["']--baseline-version["']\s*,\s*default=["'](\d+\.\d+\.\d+)["']""",
+        smoke_text,
+    )
+    assert default_match is not None, "Missing --baseline-version default in scripts/docker_upgrade_smoke.py"
+    assert default_match.group(1) == baseline_version
+
+    try:
+        tag_result = subprocess.run(
+            ["git", "tag", "--list", "v*.*.*"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return
+    if tag_result.returncode != 0:
+        return
+    stable_tags = [
+        (tuple(int(part) for part in match.groups()), tag)
+        for line in tag_result.stdout.splitlines()
+        if (tag := line.strip()) and (match := re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", tag))
+    ]
+    if not stable_tags:
+        return
+
+    _, latest_tag = max(stable_tags)
+    assert f"v{baseline_version}" == latest_tag
+    rev_result = subprocess.run(
+        ["git", "rev-list", "-n", "1", latest_tag],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert rev_result.stdout.strip() == baseline_ref
