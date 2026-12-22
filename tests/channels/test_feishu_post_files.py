@@ -102,6 +102,7 @@ def test_folder_without_name_gets_placeholder() -> None:
 
 
 def test_caption_still_extracted_alongside_files() -> None:
-    text, images = feishu_runtime._extract_post_content(_POST_WITH_FILE)
+    text, images, media = feishu_runtime._extract_post_content(_POST_WITH_FILE)
     assert text == "see attached"
     assert images == []
+    assert media == []

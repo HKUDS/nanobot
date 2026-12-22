@@ -21,8 +21,10 @@ from loguru import logger
 from PIL import Image
 from pypdf import PdfWriter
 
+from nanobot.agent.context import ContextBuilder
 from nanobot.agent.model_runtime import ModelRuntimeResolver
 from nanobot.bus.queue import MessageBus
+from nanobot.config.schema import InputLimitsConfig
 from nanobot.providers.base import LLMResponse, ProviderCallContext
 from nanobot.providers.factory import ProviderSnapshot
 from nanobot.providers.openai_codex_provider import OpenAICodexProvider
@@ -296,6 +298,8 @@ async def test_gateway_image_and_pdf_attachments_and_batch_budget(monkeypatch, t
         agent = make_agent_loop(
             bus=MessageBus(), provider=provider, workspace=batch_dir,
             model=provider.get_default_model(), context_window_tokens=128_000,
+            # Exercise the provider's byte budget with the entire four-image batch.
+            context_builder=ContextBuilder(batch_dir, input_limits=InputLimitsConfig(max_input_images=4)),
         )
         try:
             result = await agent.process_direct(
