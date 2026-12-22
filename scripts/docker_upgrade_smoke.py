@@ -101,7 +101,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image")
     parser.add_argument("--baseline-image")
-    parser.add_argument("--baseline-version", default="0.5.0")
+    parser.add_argument("--baseline-version", default="0.5.1")
     parser.add_argument("--version", required=True)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--source-commit")
