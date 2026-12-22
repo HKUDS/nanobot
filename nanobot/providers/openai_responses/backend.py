@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import ssl
+import weakref
 from collections import OrderedDict
 from collections.abc import AsyncIterable, Awaitable, Callable
 from dataclasses import dataclass
@@ -58,17 +59,66 @@ class PreparedResponsesRequest:
     replayed: bool
 
 
+_REAL_ASYNC_CLIENT = httpx.AsyncClient
+_HTTPPoolKey = tuple[int, ssl.SSLContext | bool | None, str | None]
+
+
 class ResponsesBackend:
     def __init__(self, *, websocket_options: ResponsesWebSocketOptions | None = None) -> None:
         self.native_compaction_available = True
         self.websocket_options = websocket_options
         self._sessions: OrderedDict[str, ResponsesWebSocketSession] = OrderedDict()
         self._sessions_lock = asyncio.Lock()
+        self._http_clients: dict[
+            _HTTPPoolKey,
+            tuple[weakref.ref[asyncio.AbstractEventLoop], httpx.AsyncClient],
+        ] = {}
 
     async def aclose(self) -> None:
         sessions = list(self._sessions.values())
         self._sessions.clear()
-        await asyncio.gather(*(session.aclose() for session in sessions))
+        current_loop = asyncio.get_running_loop()
+        clients = [
+            client
+            for owner_ref, client in self._http_clients.values()
+            if not client.is_closed and owner_ref() is current_loop
+        ]
+        self._http_clients.clear()
+        await asyncio.gather(
+            *(session.aclose() for session in sessions),
+            *(client.aclose() for client in clients),
+        )
+
+    def _get_http_client(
+        self,
+        *,
+        verify: ssl.SSLContext | bool | None = None,
+        proxy: str | None = None,
+    ) -> httpx.AsyncClient:
+        loop = asyncio.get_running_loop()
+        stale = [
+            key
+            for key, (owner_ref, client) in self._http_clients.items()
+            if (owner := owner_ref()) is None or owner.is_closed() or client.is_closed
+        ]
+        for key in stale:
+            self._http_clients.pop(key, None)
+        normalized_proxy = proxy or None
+        key: _HTTPPoolKey = (id(loop), verify, normalized_proxy)
+        entry = self._http_clients.get(key)
+        if entry is not None:
+            owner_ref, client = entry
+            if owner_ref() is loop and not client.is_closed:
+                return client
+            self._http_clients.pop(key, None)
+        options: dict[str, Any] = {}
+        if verify is not None:
+            options["verify"] = verify
+        if normalized_proxy:
+            options.update(proxy=normalized_proxy, trust_env=False)
+        client = httpx.AsyncClient(**options)
+        self._http_clients[key] = (weakref.ref(loop), client)
+        return client
 
     async def websocket_request(
         self,
@@ -232,6 +282,51 @@ class ResponsesBackend:
         return result
 
     @staticmethod
+    async def _stream_sse_request(
+        client: httpx.AsyncClient,
+        url: str,
+        headers: dict[str, str],
+        body: dict[str, Any],
+        *,
+        error_factory: Callable[[int, httpx.Headers, str], Exception],
+        timeout: float | None = None,
+        drain_for_keepalive: bool = False,
+        provider: str | None = None,
+        on_content_delta: Callable[[str], Awaitable[None]] | None = None,
+        on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
+        on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+        on_response_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+    ) -> LLMResponse:
+        if timeout is None:
+            stream = client.stream("POST", url, headers=headers, json=body)
+        else:
+            stream = client.stream("POST", url, headers=headers, json=body, timeout=timeout)
+        async with stream as response:
+            if response.status_code != 200:
+                raw = (await response.aread()).decode("utf-8", "ignore")
+                raise error_factory(response.status_code, response.headers, raw)
+            events = iter_sse(response)
+            try:
+                result = await ResponsesBackend.consume(
+                    events, provider=provider, body=body,
+                    on_content_delta=on_content_delta, on_thinking_delta=on_thinking_delta,
+                    on_tool_call_delta=on_tool_call_delta, on_response_event=on_response_event,
+                )
+                if drain_for_keepalive:
+                    # consume() stops at the terminal SSE event before httpx observes EOF,
+                    # which would otherwise force httpcore to close the connection instead of
+                    # returning it to the keep-alive pool.
+                    try:
+                        async with asyncio.timeout(0.05):
+                            async for _ in events:
+                                pass
+                    except (TimeoutError, httpx.HTTPError, OSError):
+                        pass
+                return result
+            finally:
+                await events.aclose()
+
+    @staticmethod
     async def sse_request(
         url: str,
         headers: dict[str, str],
@@ -255,15 +350,47 @@ class ResponsesBackend:
         if proxy:
             options.update(proxy=proxy, trust_env=False)
         async with httpx.AsyncClient(**options) as client:
-            async with client.stream("POST", url, headers=headers, json=body) as response:
-                if response.status_code != 200:
-                    raw = (await response.aread()).decode("utf-8", "ignore")
-                    raise error_factory(response.status_code, response.headers, raw)
-                return await ResponsesBackend.consume(
-                    iter_sse(response), provider=provider, body=body,
-                    on_content_delta=on_content_delta, on_thinking_delta=on_thinking_delta,
-                    on_tool_call_delta=on_tool_call_delta, on_response_event=on_response_event,
-                )
+            return await ResponsesBackend._stream_sse_request(
+                client, url, headers, body, error_factory=error_factory,
+                provider=provider, on_content_delta=on_content_delta,
+                on_thinking_delta=on_thinking_delta,
+                on_tool_call_delta=on_tool_call_delta,
+                on_response_event=on_response_event,
+            )
+
+    async def send_sse_request(
+        self,
+        url: str,
+        headers: dict[str, str],
+        body: dict[str, Any],
+        *,
+        error_factory: Callable[[int, httpx.Headers, str], Exception],
+        timeout_s: float | None = None,
+        provider: str | None = None,
+        verify: ssl.SSLContext | bool | None = None,
+        proxy: str | None = None,
+        on_content_delta: Callable[[str], Awaitable[None]] | None = None,
+        on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
+        on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+        on_response_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+    ) -> LLMResponse:
+        if httpx.AsyncClient is not _REAL_ASYNC_CLIENT:
+            return await ResponsesBackend.sse_request(
+                url, headers, body, error_factory=error_factory, timeout_s=timeout_s,
+                provider=provider, verify=verify, proxy=proxy,
+                on_content_delta=on_content_delta, on_thinking_delta=on_thinking_delta,
+                on_tool_call_delta=on_tool_call_delta, on_response_event=on_response_event,
+            )
+        idle_timeout = resolve_stream_idle_timeout_s() if timeout_s is None else timeout_s
+        body = await prepare_inline_images(body)
+        client = self._get_http_client(verify=verify, proxy=proxy)
+        return await ResponsesBackend._stream_sse_request(
+            client, url, headers, body, error_factory=error_factory, timeout=idle_timeout,
+            drain_for_keepalive=True, provider=provider, on_content_delta=on_content_delta,
+            on_thinking_delta=on_thinking_delta,
+            on_tool_call_delta=on_tool_call_delta,
+            on_response_event=on_response_event,
+        )
 
     async def sdk_request(
         self,

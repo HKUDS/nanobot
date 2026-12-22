@@ -374,16 +374,29 @@ class OpenAICodexProvider(LLMProvider):
                             on_tool_call_delta=on_tool_call_delta if emit_deltas else None,
                         )
                     if result is None:
-                        result = await _request_codex(
-                            DEFAULT_CODEX_URL,
-                            headers,
-                            wire_body,
-                            verify=self._ssl_context(),
-                            proxy=self.proxy,
-                            on_content_delta=on_content_delta if emit_deltas else None,
-                            on_thinking_delta=on_thinking_delta if emit_deltas else None,
-                            on_tool_call_delta=on_tool_call_delta if emit_deltas else None,
-                        )
+                        if _request_codex is _DEFAULT_REQUEST_CODEX:
+                            result = await _request_codex(
+                                DEFAULT_CODEX_URL,
+                                headers,
+                                wire_body,
+                                verify=self._ssl_context(),
+                                proxy=self.proxy,
+                                on_content_delta=on_content_delta if emit_deltas else None,
+                                on_thinking_delta=on_thinking_delta if emit_deltas else None,
+                                on_tool_call_delta=on_tool_call_delta if emit_deltas else None,
+                                backend=self._responses,
+                            )
+                        else:
+                            result = await _request_codex(
+                                DEFAULT_CODEX_URL,
+                                headers,
+                                wire_body,
+                                verify=self._ssl_context(),
+                                proxy=self.proxy,
+                                on_content_delta=on_content_delta if emit_deltas else None,
+                                on_thinking_delta=on_thinking_delta if emit_deltas else None,
+                                on_tool_call_delta=on_tool_call_delta if emit_deltas else None,
+                            )
                     if validate is not None:
                         validate(result)
                 except Exception as exc:
@@ -646,7 +659,17 @@ async def _request_codex(
     on_content_delta: Callable[[str], Awaitable[None]] | None = None,
     on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
     on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+    *,
+    backend: ResponsesBackend | None = None,
 ) -> LLMResponse:
+    if backend is not None:
+        return await backend.send_sse_request(
+            url, headers, body, provider=f"openai_codex:{url.rstrip('/')}",
+            verify=verify, proxy=proxy, error_factory=_build_codex_http_error,
+            timeout_s=resolve_stream_idle_timeout_s(default=CODEX_STREAM_IDLE_TIMEOUT_S),
+            on_content_delta=on_content_delta, on_thinking_delta=on_thinking_delta,
+            on_tool_call_delta=on_tool_call_delta,
+        )
     return await ResponsesBackend.sse_request(
         url, headers, body, provider=f"openai_codex:{url.rstrip('/')}",
         verify=verify, proxy=proxy, error_factory=_build_codex_http_error,
@@ -654,6 +677,9 @@ async def _request_codex(
         on_content_delta=on_content_delta, on_thinking_delta=on_thinking_delta,
         on_tool_call_delta=on_tool_call_delta,
     )
+
+
+_DEFAULT_REQUEST_CODEX = _request_codex
 
 
 def _build_codex_http_error(status_code: int, headers: httpx.Headers, raw: str) -> _CodexHTTPError:

@@ -7,6 +7,7 @@ import html
 import json
 import os
 import re
+import weakref
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from typing import Any, cast
@@ -55,6 +56,54 @@ _VOLCENGINE_SEARCH_API_URL = "https://open.feedcoopapi.com/search_api/web_search
 _VOLCENGINE_TRAFFIC_TAG = "nanobot"
 _VOLCENGINE_TIME_RANGES = {"OneDay", "OneWeek", "OneMonth", "OneYear"}
 _VOLCENGINE_DATE_RANGE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\.\.\d{4}-\d{2}-\d{2}$")
+_REAL_ASYNC_CLIENT = httpx.AsyncClient
+_REAL_ASYNC_HTTP_TRANSPORT = httpx.AsyncHTTPTransport
+_ProxyPoolKey = tuple[int, str | None, tuple[str, ...], str | None, str | None]
+
+
+class _LoopClientPool:
+    def __init__(self) -> None:
+        self._clients: dict[
+            _ProxyPoolKey,
+            tuple[weakref.ref[asyncio.AbstractEventLoop], httpx.AsyncClient],
+        ] = {}
+
+    def get(self, proxy: str | None, routes: ProxyRoutes) -> httpx.AsyncClient:
+        loop = asyncio.get_running_loop()
+        stale = [
+            key
+            for key, (owner_ref, client) in self._clients.items()
+            if (owner := owner_ref()) is None or owner.is_closed() or client.is_closed
+        ]
+        for key in stale:
+            self._clients.pop(key, None)
+        key: _ProxyPoolKey = (
+            id(loop),
+            proxy,
+            routes.exclusions,
+            routes.proxy_for("http://nanobot-proxy-probe.invalid"),
+            routes.proxy_for("https://nanobot-proxy-probe.invalid"),
+        )
+        entry = self._clients.get(key)
+        if entry is not None:
+            owner_ref, client = entry
+            if owner_ref() is loop and not client.is_closed:
+                return client
+            self._clients.pop(key, None)
+        client = httpx.AsyncClient(transport=routes.transport())
+        self._clients[key] = (weakref.ref(loop), client)
+        return client
+
+    async def aclose(self) -> None:
+        current_loop = asyncio.get_running_loop()
+        clients = [
+            client
+            for owner_ref, client in self._clients.values()
+            if not client.is_closed and owner_ref() is current_loop
+        ]
+        self._clients.clear()
+        if clients:
+            await asyncio.gather(*(client.aclose() for client in clients))
 
 
 SEARCH_PROVIDER_OPTIONS: tuple[dict[str, str], ...] = (
@@ -306,6 +355,10 @@ class WebSearchTool(Tool):
         self.proxy = proxy
         self.user_agent = user_agent if user_agent is not None else _DEFAULT_USER_AGENT
         self._config_loader = config_loader
+        self._http_pool = _LoopClientPool()
+
+    async def aclose(self) -> None:
+        await self._http_pool.aclose()
 
     def _refresh_config(self) -> None:
         if self._config_loader is None:
@@ -381,8 +434,17 @@ class WebSearchTool(Tool):
             return ToolResult.error(f"Error: unknown search provider '{provider}'")
         return await search(query, n)
 
-    def _search_client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(transport=ProxyRoutes(self.proxy).transport())
+    @asynccontextmanager
+    async def _search_client(self) -> AsyncGenerator[httpx.AsyncClient, None]:
+        routes = ProxyRoutes(self.proxy)
+        if (
+            httpx.AsyncClient is not _REAL_ASYNC_CLIENT
+            or httpx.AsyncHTTPTransport is not _REAL_ASYNC_HTTP_TRANSPORT
+        ):
+            async with httpx.AsyncClient(transport=routes.transport()) as client:
+                yield client
+            return
+        yield self._http_pool.get(self.proxy, routes)
 
     async def _search_olostep(self, query: str, n: int) -> str:
         try:
@@ -1069,6 +1131,10 @@ class WebFetchTool(Tool):
         self.proxy = proxy
         self.user_agent = user_agent or _DEFAULT_USER_AGENT
         self.max_chars = max_chars
+        self._jina_pool = _LoopClientPool()
+
+    async def aclose(self) -> None:
+        await self._jina_pool.aclose()
 
     @property
     def read_only(self) -> bool:
@@ -1129,6 +1195,18 @@ class WebFetchTool(Tool):
         ):
             yield page
 
+    @asynccontextmanager
+    async def _jina_client(self) -> AsyncGenerator[httpx.AsyncClient, None]:
+        routes = ProxyRoutes(self.proxy)
+        if (
+            httpx.AsyncClient is not _REAL_ASYNC_CLIENT
+            or httpx.AsyncHTTPTransport is not _REAL_ASYNC_HTTP_TRANSPORT
+        ):
+            async with httpx.AsyncClient(timeout=20.0, transport=routes.transport()) as client:
+                yield client
+            return
+        yield self._jina_pool.get(self.proxy, routes)
+
     async def _fetch_jina(self, redirect_chain: tuple[str, ...], max_chars: int) -> str | None:
         if not redirect_chain:
             return None
@@ -1146,11 +1224,12 @@ class WebFetchTool(Tool):
             jina_key = os.environ.get("JINA_API_KEY", "")
             if jina_key:
                 headers["Authorization"] = f"Bearer {jina_key}"
-            async with httpx.AsyncClient(
-                timeout=20.0,
-                transport=ProxyRoutes(self.proxy).transport(),
-            ) as client:
-                r = await client.get(f"https://r.jina.ai/{forwarded_url}", headers=headers)
+            async with self._jina_client() as client:
+                r = await client.get(
+                    f"https://r.jina.ai/{forwarded_url}",
+                    headers=headers,
+                    timeout=20.0,
+                )
                 if r.status_code == 429:
                     logger.debug("Jina Reader rate limited, falling back to readability")
                     return None

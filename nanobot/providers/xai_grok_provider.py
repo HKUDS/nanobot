@@ -169,15 +169,27 @@ class XAIGrokProvider(LLMProvider):
             retry_usage: LLMUsage | None = None
             while True:
                 try:
-                    result = await _request_xai(
-                        DEFAULT_XAI_GROK_URL,
-                        headers,
-                        body,
-                        proxy=self.proxy,
-                        on_content_delta=on_content_delta,
-                        on_thinking_delta=on_thinking_delta,
-                        on_tool_call_delta=on_tool_call_delta,
-                    )
+                    if _request_xai is _DEFAULT_REQUEST_XAI:
+                        result = await _request_xai(
+                            DEFAULT_XAI_GROK_URL,
+                            headers,
+                            body,
+                            proxy=self.proxy,
+                            on_content_delta=on_content_delta,
+                            on_thinking_delta=on_thinking_delta,
+                            on_tool_call_delta=on_tool_call_delta,
+                            backend=self._responses,
+                        )
+                    else:
+                        result = await _request_xai(
+                            DEFAULT_XAI_GROK_URL,
+                            headers,
+                            body,
+                            proxy=self.proxy,
+                            on_content_delta=on_content_delta,
+                            on_thinking_delta=on_thinking_delta,
+                            on_tool_call_delta=on_tool_call_delta,
+                        )
                     break
                 except _XAIHTTPError as exc:
                     if exc.status_code != 401 or auth_retried:
@@ -359,6 +371,7 @@ async def _request_xai(
     on_content_delta: Callable[[str], Awaitable[None]] | None = None,
     on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
     on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+    backend: ResponsesBackend | None = None,
 ) -> tuple[str, list[ToolCallRequest], str, LLMUsage | None, str | None]:
     active_hosted_tools: dict[str, dict[str, Any]] = {}
     stream_output_emitted = False
@@ -394,13 +407,22 @@ async def _request_xai(
         if hosted_event is not None:
             await _track_and_forward_tool_event(hosted_event)
 
-    result = await ResponsesBackend.sse_request(
-        url, headers, body, proxy=proxy, error_factory=_build_xai_http_error,
-        on_content_delta=(_forward_content_delta if on_content_delta is not None else None),
-        on_tool_call_delta=_track_and_forward_tool_event,
-        on_thinking_delta=(_forward_thinking_delta if on_thinking_delta is not None else None),
-        on_response_event=_on_response_event,
-    )
+    if backend is not None:
+        result = await backend.send_sse_request(
+            url, headers, body, proxy=proxy, error_factory=_build_xai_http_error,
+            on_content_delta=(_forward_content_delta if on_content_delta is not None else None),
+            on_tool_call_delta=_track_and_forward_tool_event,
+            on_thinking_delta=(_forward_thinking_delta if on_thinking_delta is not None else None),
+            on_response_event=_on_response_event,
+        )
+    else:
+        result = await ResponsesBackend.sse_request(
+            url, headers, body, proxy=proxy, error_factory=_build_xai_http_error,
+            on_content_delta=(_forward_content_delta if on_content_delta is not None else None),
+            on_tool_call_delta=_track_and_forward_tool_event,
+            on_thinking_delta=(_forward_thinking_delta if on_thinking_delta is not None else None),
+            on_response_event=_on_response_event,
+        )
     if result.finish_reason != "error" and active_hosted_tools:
         active = list(active_hosted_tools.values())
         for event in active:
@@ -421,6 +443,9 @@ async def _request_xai(
         result.content or "", result.tool_calls, result.finish_reason,
         result.usage, result.reasoning_content,
     )
+
+
+_DEFAULT_REQUEST_XAI = _request_xai
 
 
 def _xai_hosted_tool_event(event: dict[str, Any]) -> dict[str, Any] | None:

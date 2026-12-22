@@ -73,6 +73,7 @@ class RemoteProxy:
         self._bootstrap_lock = asyncio.Lock()
         self._enabled = True
         self._runner: web.AppRunner | None = None
+        self._http_client: httpx.AsyncClient | None = None
         self.assets = LocalClientAssets()
 
     @classmethod
@@ -120,12 +121,26 @@ class RemoteProxy:
         self._issue_path = issue_path.rstrip("/") or ""
         self._enabled = True
 
+    def _get_http_client(self) -> httpx.AsyncClient:
+        client = self._http_client
+        if client is None or client.is_closed:
+            client = httpx.AsyncClient(trust_env=False)
+            self._http_client = client
+        return client
+
+    async def _close_http_client(self) -> None:
+        client = self._http_client
+        self._http_client = None
+        if client is not None and not client.is_closed:
+            await client.aclose()
+
     async def pause(self) -> None:
         self._enabled = False
         tasks = list(self._tasks)
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        await self._close_http_client()
         self._api.clear()
         self._ws.clear()
         self._uploads.clear()
@@ -219,10 +234,14 @@ class RemoteProxy:
                 del grants[key]
             if len(grants) >= _MAX_CAPABILITIES:
                 raise web.HTTPTooManyRequests()
-        async with httpx.AsyncClient(trust_env=False, timeout=20) as client:
-            response = await client.get(self._upstream("/webui/bootstrap"), headers={
+        client = self._get_http_client()
+        response = await client.get(
+            self._upstream("/webui/bootstrap"),
+            headers={
                 "X-Nanobot-Auth": self._remote_secret, "Host": f"127.0.0.1:{self.port}",
-            })
+            },
+            timeout=20,
+        )
         if response.status_code != 200:
             raise web.HTTPBadGateway(text="Remote authentication unavailable")
         payload: object = response.json()
@@ -314,33 +333,35 @@ class RemoteProxy:
             content = await read_bounded_json_body(request, SEARCH_BODY_BYTES)
         elif request.method not in {"GET", "HEAD"}:
             raise web.HTTPMethodNotAllowed(request.method, ["GET", "HEAD"])
-        async with httpx.AsyncClient(trust_env=False, timeout=30) as client:
-            async with client.stream(request.method, self._upstream(str(url)), headers=headers, content=content) as upstream:
-                if upstream.is_redirect:
-                    raise web.HTTPBadGateway(text="Unexpected remote redirect")
-                outgoing = {key: value for key, value in upstream.headers.items()
-                            if key.lower() in _RESPONSE_HEADERS}
-                outgoing["Cache-Control"] = "no-store"
-                outgoing["X-Content-Type-Options"] = "nosniff"
-                outgoing["Content-Security-Policy"] = (
-                    "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:"
-                )
-                if "application/json" in upstream.headers.get("content-type", ""):
-                    body = bytearray()
-                    async for chunk in upstream.aiter_bytes():
-                        body.extend(chunk)
-                        if len(body) > _MAX_BYTES:
-                            raise ValueError("response too large")
-                    if request.method == "HEAD":
-                        return web.Response(status=upstream.status_code, headers=outgoing)
-                    return web.Response(body=json.dumps(self._rewrite(json.loads(body))).encode(),
-                                        status=upstream.status_code, headers=outgoing)
-                result = web.StreamResponse(status=upstream.status_code, headers=outgoing)
-                await result.prepare(request)
+        client = self._get_http_client()
+        async with client.stream(
+            request.method, self._upstream(str(url)), headers=headers, content=content, timeout=30,
+        ) as upstream:
+            if upstream.is_redirect:
+                raise web.HTTPBadGateway(text="Unexpected remote redirect")
+            outgoing = {key: value for key, value in upstream.headers.items()
+                        if key.lower() in _RESPONSE_HEADERS}
+            outgoing["Cache-Control"] = "no-store"
+            outgoing["X-Content-Type-Options"] = "nosniff"
+            outgoing["Content-Security-Policy"] = (
+                "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:"
+            )
+            if "application/json" in upstream.headers.get("content-type", ""):
+                body = bytearray()
                 async for chunk in upstream.aiter_bytes():
-                    await result.write(chunk)
-                await result.write_eof()
-                return result
+                    body.extend(chunk)
+                    if len(body) > _MAX_BYTES:
+                        raise ValueError("response too large")
+                if request.method == "HEAD":
+                    return web.Response(status=upstream.status_code, headers=outgoing)
+                return web.Response(body=json.dumps(self._rewrite(json.loads(body))).encode(),
+                                    status=upstream.status_code, headers=outgoing)
+            result = web.StreamResponse(status=upstream.status_code, headers=outgoing)
+            await result.prepare(request)
+            async for chunk in upstream.aiter_bytes():
+                await result.write(chunk)
+            await result.write_eof()
+            return result
 
     async def _upload(self, request: web.Request) -> web.Response:
         if request.method != "POST":
@@ -368,11 +389,12 @@ class RemoteProxy:
                         return
                 yield chunk
 
-        async with asyncio.timeout(UPLOAD_REQUEST_TIMEOUT_SECONDS), httpx.AsyncClient(
-            trust_env=False, timeout=httpx.Timeout(UPLOAD_IDLE_TIMEOUT_SECONDS, connect=20),
-        ) as client:
-            async with client.stream("POST", self._upstream(UPLOAD_PATH), headers=headers,
-                                     content=upload_body()) as upstream:
+        async with asyncio.timeout(UPLOAD_REQUEST_TIMEOUT_SECONDS):
+            client = self._get_http_client()
+            async with client.stream(
+                "POST", self._upstream(UPLOAD_PATH), headers=headers, content=upload_body(),
+                timeout=httpx.Timeout(UPLOAD_IDLE_TIMEOUT_SECONDS, connect=20),
+            ) as upstream:
                 if upstream.is_redirect:
                     raise web.HTTPBadGateway(text="Unexpected remote redirect")
                 body = bytearray()
