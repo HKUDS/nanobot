@@ -38,6 +38,7 @@ from nanobot.bus.outbound_events import (
     UserInputEvent,
 )
 from nanobot.bus.queue import MessageBus
+from nanobot.channels.markdown_images import incomplete_image_target
 from nanobot.command.results import message_text
 from nanobot.context_graph import ContextGraph, ContextGraphParts, ContextSnapshot, graph_from_parts
 from nanobot.context_sources import PromptSourcesEvent
@@ -120,6 +121,8 @@ class _StreamBuffer:
     chunks: list[str] = field(default_factory=list)
     from_seq: int | None = None
     last_delta: Mapping[str, Any] | None = None
+    pending_target: str | None = None
+    published: int = 0
 
     def observe(self, event: Mapping[str, Any]) -> None:
         if self.from_seq is None:
@@ -220,7 +223,10 @@ class WebUIOutboundDelivery:
                 delta = stream.last_delta
                 if delta is None or stream.from_seq is None:
                     continue
-                body = {**delta, **stream.snapshot(), "text": "".join(stream.chunks)}
+                text = "".join(stream.chunks)
+                if delta["event"] == "delta":
+                    text = await self._rewrite_markdown_images(text)
+                body = {**delta, **stream.snapshot(), "text": text}
                 await self._fanout((connection,), body, label=" stream snapshot ")
 
     async def hydrate(self, chat_id: str) -> None:
@@ -693,16 +699,36 @@ class WebUIOutboundDelivery:
                 self._stream_text_buffers.setdefault(stream_key, _StreamBuffer())
                 if merge_next else self._stream_text_buffers.pop(stream_key, _StreamBuffer())
             )
+            delta = (buffered.pending_target or "") + delta
+            buffered.pending_target = None
             if delta:
                 buffered.chunks.append(delta)
             completed_text = "".join(buffered.chunks)
             rewritten = await self._rewrite_markdown_images(completed_text)
             if delta or rewritten != completed_text:
                 payload["text"] = rewritten
+            buffered.published = len(rewritten)
         else:
-            payload = {"event": "delta", "chat_id": chat_id, "text": delta}
             buffered = self._stream_text_buffers.setdefault(stream_key, _StreamBuffer())
+            delta = (buffered.pending_target or "") + delta
+            previous = buffered.chunks[-1][-1:] if buffered.chunks else ""
+            _, marker, target = (previous + delta).rpartition("](")
+            candidate = buffered.pending_target is not None or (marker and "![" in "".join(buffered.chunks) + delta)
+            if candidate:
+                if not marker:
+                    target = delta
+                buffered.pending_target = target if incomplete_image_target(target) else None
+                if buffered.pending_target:
+                    delta = delta[:-len(target)]
+            if not delta:
+                return
             buffered.chunks.append(delta)
+            if candidate and ")" in delta:
+                # Parse with full context (including code fences), but send only new text.
+                rendered = await self._rewrite_markdown_images("".join(buffered.chunks))
+                delta = rendered[buffered.published:]
+            buffered.published += len(delta)
+            payload = {"event": "delta", "chat_id": chat_id, "text": delta}
         if stream_id is not None:
             payload["stream_id"] = stream_id
         if stream_end and event.resuming:

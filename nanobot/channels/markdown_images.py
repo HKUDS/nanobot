@@ -32,6 +32,13 @@ _MD = MarkdownIt("commonmark", {"store_labels": True, "inline_definitions": True
 _MD.inline.ruler.at("image", _image_with_span)
 
 
+def incomplete_image_target(target: str) -> bool:
+    """Use the inline image rule so parentheses in paths and titles don't end a stream fragment."""
+    if "\n" in target or len(target) > 8192:
+        return False
+    return ")" not in target or not image(StateInline("![](" + target, _MD, {}, []), silent=True)
+
+
 def _image_label(image_token: Token) -> str:
     return ''.join(
         _image_label(child) if child.type == 'image' else
