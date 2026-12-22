@@ -20,16 +20,27 @@ const locales = [
 
 test("gallery switches across all supported locales without replacing preview state", async ({ browser, baseURL }) => {
   test.setTimeout(120_000);
-  for (const locale of locales) {
-    const context = await browser.newContext({
-      baseURL,
-      viewport: { width: locale.code === "en" || locale.code.startsWith("zh") ? 1280 : 390, height: 960 },
-    });
-    try {
-      const page = await context.newPage();
-      let inventoryRequests = 0;
-      page.on("request", (request) => { if (new URL(request.url()).pathname === "/__nanobot_components") inventoryRequests += 1; });
-      await page.goto("/gallery.html#component=webui%2Fsrc%2Fcomponents%2Fui%2Finput.tsx");
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: 1280, height: 960 },
+  });
+  try {
+    const page = await context.newPage();
+    let inventoryRequests = 0;
+    page.on("request", (request) => { if (new URL(request.url()).pathname === "/__nanobot_components") inventoryRequests += 1; });
+    for (const [index, locale] of locales.entries()) {
+      await page.setViewportSize({
+        width: locale.code === "en" || locale.code.startsWith("zh") ? 1280 : 390,
+        height: 960,
+      });
+      if (index === 0) {
+        inventoryRequests = 0;
+        await page.goto("/gallery.html#component=webui%2Fsrc%2Fcomponents%2Fui%2Finput.tsx");
+      } else {
+        await page.evaluate(() => localStorage.removeItem("nanobot.locale"));
+        inventoryRequests = 0;
+        await page.reload();
+      }
       const input = page.getByRole("region", { name: "Component preview", exact: true }).getByRole("textbox").first();
       await input.fill("Keep this draft 中文");
       const originalInput = await input.elementHandle();
@@ -55,9 +66,9 @@ test("gallery switches across all supported locales without replacing preview st
       await page.reload();
       await expect(page.getByRole("heading", { name: locale.title, exact: true })).toBeVisible();
       await expect(page.locator(".gallery-header").getByRole("combobox")).toHaveText(locale.label);
-    } finally {
-      await context.close();
     }
+  } finally {
+    await context.close();
   }
 });
 

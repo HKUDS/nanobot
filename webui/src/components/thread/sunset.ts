@@ -64,6 +64,15 @@ export async function paintSunset(
   if (signal.aborted) return undefined;
   const gl = canvas.getContext("webgl2", { alpha: dark, depth: false, antialias: false, powerPreference: "low-power" });
   if (!gl) throw new Error("WebGL 2 unavailable");
+  const debugRenderer = gl.getExtension?.("WEBGL_debug_renderer_info");
+  const rendererName = String(
+    (debugRenderer && gl.getParameter(debugRenderer.UNMASKED_RENDERER_WEBGL))
+    || gl.getParameter(gl.RENDERER)
+    || "",
+  );
+  const softwareGl = /SwiftShader|llvmpipe|Software|Microsoft Basic Render/i.test(rendererName);
+  const frameInterval = (readingMode: boolean) =>
+    1000 / (softwareGl ? (readingMode ? 8 : 12) : (readingMode ? 12 : 24));
   const program = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
     const shader = gl.createShader(type)!;
@@ -94,7 +103,7 @@ export async function paintSunset(
     return texture;
   });
   let isReading = reading;
-  let interval = 1000 / (isReading ? 12 : 24);
+  let interval = frameInterval(isReading);
   let latestWidth = 0;
   let latestHeight = 0;
   let disposed = false;
@@ -132,7 +141,9 @@ export async function paintSunset(
     if (!width || !height || disposed) return;
     latestWidth = width;
     latestHeight = height;
-    const budget = isReading ? 520_000 : 1_200_000;
+    const budget = softwareGl
+      ? (isReading ? 240_000 : 360_000)
+      : (isReading ? 520_000 : 1_200_000);
     const scale = Math.min(devicePixelRatio, 1.5, Math.sqrt(budget / (width * height)));
     canvas.width = Math.round(width * scale);
     canvas.height = Math.round(height * scale);
@@ -149,12 +160,15 @@ export async function paintSunset(
       queueNext(Math.ceil(wait));
       return;
     }
+    const frameSpan = last ? now - last : interval;
     elapsed += last ? Math.min(now - last, 150) : 0;
     gl.uniform1f(time, elapsed / 1000);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (!last) canvas.dataset.ready = "";
-    last = now;
-    queueNext(Math.max(0, Math.floor(interval - 16)));
+    const finished = Math.max(now, performance.now());
+    last = finished;
+    const recovery = frameSpan > interval * 2 ? Math.min(250, Math.round(frameSpan)) : 0;
+    queueNext(Math.max(0, Math.floor(interval - 16), Math.ceil(finished - now), recovery));
   };
   const schedule = () => {
     cancelLoop();
@@ -191,7 +205,7 @@ export async function paintSunset(
     setReading(nextReading: boolean) {
       if (disposed || signal.aborted || nextReading === isReading) return;
       isReading = nextReading;
-      interval = 1000 / (isReading ? 12 : 24);
+      interval = frameInterval(isReading);
       gl.useProgram(program);
       gl.uniform1i(readingUniform, Number(isReading));
       if (latestWidth && latestHeight) applySize(latestWidth, latestHeight);

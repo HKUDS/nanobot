@@ -723,4 +723,68 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
     expect(screen.getByTestId("activity-subagent-status")).toHaveTextContent("Review needed: 1");
     expect(screen.getByText("2 subtasks")).toBeInTheDocument();
   });
+
+  it("disables transform transitions on passive content resize after the dock settles open", async () => {
+    const callbacks: ResizeObserverCallback[] = [];
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+    class TestResizeObserver {
+      callback: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.callback = cb;
+        callbacks.push(cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", TestResizeObserver);
+
+    let resolveOpenAnimation!: () => void;
+    const openAnimation = {
+      finished: new Promise<void>((resolve) => { resolveOpenAnimation = resolve; }),
+    } as unknown as Animation;
+    let currentAnimations: Animation[] = [openAnimation];
+
+    try {
+      const runningTask = makeTask({ state: "running" });
+      vi.mocked(fetch).mockResolvedValue(jsonResponse({ tasks: [runningTask] }));
+      const { container } = renderDock();
+
+      const trigger = await screen.findByTestId("subagent-task-dock-trigger");
+      const surface = container.querySelector<HTMLElement>(".subagent-task-dock-surface")!;
+      surface.getAnimations = () => currentAnimations;
+
+      const contentHost = surface.querySelector<HTMLElement>('[role="region"] > div')!;
+      let measuredHeight = 86;
+      vi.spyOn(contentHost, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 0, 320, measuredHeight));
+
+      fireEvent.click(trigger);
+      expect(surface.style.transform).toBe("translateY(-86px)");
+      expect(surface.style.transitionProperty).toBe("");
+
+      await act(async () => {
+        currentAnimations = [];
+        resolveOpenAnimation();
+        await openAnimation.finished;
+      });
+      expect(surface.style.transitionProperty).toBe("none");
+
+      measuredHeight = 112;
+      act(() => {
+        for (const cb of callbacks) cb([], {} as ResizeObserver);
+      });
+      expect(surface.style.transform).toBe("translateY(-112px)");
+      expect(surface.style.transitionProperty).toBe("none");
+
+      const closeAnimation = {
+        finished: new Promise<void>(() => {}),
+      } as unknown as Animation;
+      currentAnimations = [closeAnimation];
+      fireEvent.click(trigger);
+      expect(surface.style.transform).toBe("translateY(0px)");
+      expect(surface.style.transitionProperty).toBe("");
+    } finally {
+      vi.stubGlobal("ResizeObserver", OriginalResizeObserver);
+    }
+  });
 });

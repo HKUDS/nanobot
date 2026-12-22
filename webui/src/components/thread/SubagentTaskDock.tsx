@@ -52,6 +52,7 @@ function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentT
   const [expandedHeight, setExpandedHeight] = useState(0);
   const [release, setRelease] = useState<{ target: number; easing: string } | null>(null);
   const [dragHeight, setDragHeight] = useState<number | null>(null);
+  const [animating, setAnimating] = useState(false);
   const { open, setOpen, tasks } = useSubagentActivity(allTasks, inputKey, context.detailOpen || focused || hovered || dragHeight !== null);
   const visible = tasks.length > 0;
   const running = allTasks.filter(isActiveSubagentTask).length;
@@ -59,6 +60,7 @@ function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentT
   const changeOpen = (next: boolean, returnFocus = false, preserveFeedback = false) => {
     if (next === open) return;
     setRelease(null);
+    setAnimating(true);
     if (next) setTreeMounted(true);
     setOpen(next, { preserveFeedback });
     if (!next && returnFocus) (running ? trigger.current : composerInput())?.focus({ preventScroll: true });
@@ -70,6 +72,7 @@ function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentT
     gesture.current = null;
     suppressClick.current = true;
     if (trigger.current?.hasPointerCapture(start.pointerId)) trigger.current.releasePointerCapture(start.pointerId);
+    if (start.wasOpen === open && start.lastHeight !== (open ? expandedHeight : 0)) setAnimating(true);
     setDragHeight(null);
     changeOpen(start.wasOpen, false, true);
   };
@@ -150,6 +153,21 @@ function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentT
   }, [treeMounted]);
 
   useEffect(() => {
+    if (!animating || dragHeight !== null) return;
+    if (open && expandedHeight === 0) return;
+    const animations = surface.current?.getAnimations?.() ?? [];
+    if (!animations.length) {
+      setAnimating(false);
+      return;
+    }
+    let cancelled = false;
+    void Promise.allSettled(animations.map(animation => animation.finished)).then(() => {
+      if (!cancelled) setAnimating(false);
+    });
+    return () => { cancelled = true; };
+  }, [animating, open, expandedHeight, dragHeight]);
+
+  useEffect(() => {
     if (open || dragHeight !== null || !treeMounted) return;
     const animations = surface.current?.getAnimations?.() ?? [];
     if (!animations.length) { finishExit(); return; }
@@ -217,10 +235,13 @@ function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentT
   if (!visible) return null;
   const drawer = (
     <div ref={surface} className="subagent-task-dock-surface pointer-events-auto relative -top-px overflow-hidden rounded-t-2xl border border-b-0 transition-transform duration-200 ease-out motion-reduce:transition-none"
-      style={{ transform: `translateY(${-reveal}px)`, transitionProperty: dragHeight === null ? undefined : "none",
+      style={{ transform: `translateY(${-reveal}px)`, transitionProperty: dragHeight === null && animating ? undefined : "none",
         transitionTimingFunction: release?.target === (open ? expandedHeight : 0) ? release.easing : undefined }}
       onTransitionEnd={event => {
-        if (event.target === event.currentTarget && event.propertyName === "transform") setRelease(null);
+        if (event.target === event.currentTarget && event.propertyName === "transform") {
+          setRelease(null);
+          setAnimating(false);
+        }
       }}>
       <HoverHint enabled={!open && dragHeight === null} content={collapsedLabel}>
         <button ref={trigger} type="button" data-testid="subagent-task-dock-trigger"
@@ -268,6 +289,7 @@ function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentT
             const target = next ? expandedHeight : 0;
             if (start.dragged && target !== start.lastHeight) {
               const freshness = Math.max(0, 1 - (event.timeStamp - start.lastTime) / 80);
+              setAnimating(true);
               setRelease({ target, easing: releaseEasing(start.lastHeight, target, expandedHeight, start.velocity * freshness) });
             }
           }}

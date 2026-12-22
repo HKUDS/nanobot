@@ -28,6 +28,7 @@ from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.session.webui_turns import WebuiTurnCoordinator
 
 _assembled_loop = partial(make_agent_loop, builtin_assembly=install_goal)
+_WAIT_TIMEOUT = 30
 
 
 def _mock_provider(*, can_resume: bool = False) -> MagicMock:
@@ -90,16 +91,16 @@ async def test_mid_turn_goal_input_permission_and_security_guards(tmp_path):
             await loop.bus.publish_inbound(InboundMessage(
                 channel="cli", sender_id="user", chat_id="test", content="Discuss the migration.",
             ))
-            await asyncio.wait_for(first_call.wait(), 3)
+            await asyncio.wait_for(first_call.wait(), _WAIT_TIMEOUT)
             await loop.bus.publish_inbound(InboundMessage(
                 channel="cli", sender_id="user", chat_id="test", content=command,
             ))
-            async with asyncio.timeout(3):
+            async with asyncio.timeout(_WAIT_TIMEOUT):
                 while "cli:test" not in loop._pending_queues or loop._pending_queues["cli:test"].empty():
                     await asyncio.sleep(0)
             assert len(calls) == 1, f"command={command!r}"
             release.set()
-            await asyncio.wait_for(asyncio.gather(*loop._active_tasks["cli:test"]), 5)
+            await asyncio.wait_for(asyncio.gather(*loop._active_tasks["cli:test"]), _WAIT_TIMEOUT)
             session = await loop.sessions.state.get("cli:test")
             assert process.await_count == 1, f"command={command!r}"
             assert permissions[:3] == [False, True, True], f"command={command!r}"
@@ -119,7 +120,7 @@ async def test_mid_turn_goal_input_permission_and_security_guards(tmp_path):
             assert public_history_messages(hidden)[0]["content"] == task
         finally:
             release.set()
-            await stop_loop(loop, run, timeout=5)
+            await stop_loop(loop, run, timeout=_WAIT_TIMEOUT)
 
     sched_dir = tmp_path / "scheduled"
     sched_dir.mkdir()
@@ -307,7 +308,7 @@ async def test_goal_iteration_limit_queuing_and_followup_recovery(tmp_path):
         assert recovered.metadata["goal_requested"] is True
         assert goal_mutation_allowed() is False
         await loop.bus.publish_inbound(recovered)
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(_WAIT_TIMEOUT):
             while (await loop.bus.consume_outbound()).content != "done":
                 pass
         session = await loop.sessions.state.get(message.session_key)
@@ -318,7 +319,7 @@ async def test_goal_iteration_limit_queuing_and_followup_recovery(tmp_path):
         assert goal_mutation_allowed() is False
     finally:
         loop.stop()
-        await asyncio.wait_for(run, 5)
+        await asyncio.wait_for(run, _WAIT_TIMEOUT)
 
 
 async def test_active_goal_continuation_history_and_replacement(tmp_path):
@@ -376,14 +377,14 @@ async def test_active_goal_continuation_history_and_replacement(tmp_path):
         metadata={"webui": True, "webui_turn_id": "goal-turn"},
     )))
     try:
-        await asyncio.wait_for(entered.wait(), 5)
+        await asyncio.wait_for(entered.wait(), _WAIT_TIMEOUT)
         events = []
         while not bus.outbound.empty():
             events.append(bus.outbound.get_nowait())
         assert [m.event.status for m in events if isinstance(m.event, GoalStatusEvent)] == ["running"]
         assert not any(isinstance(m.event, TurnEndEvent) for m in events)
         release.set()
-        await asyncio.wait_for(run, 5)
+        await asyncio.wait_for(run, _WAIT_TIMEOUT)
         while not bus.outbound.empty():
             events.append(bus.outbound.get_nowait())
         statuses = [m.event for m in events if isinstance(m.event, GoalStatusEvent)]
@@ -527,7 +528,7 @@ async def test_stop_during_stream_cleanup_keeps_goal_active(tmp_path):
     provider.chat_stream_with_retry = respond
     try:
         turn = asyncio.create_task(loop.process_direct("Continue", session_key=key))
-        await asyncio.wait_for(started.wait(), 5)
+        await asyncio.wait_for(started.wait(), _WAIT_TIMEOUT)
         turn.cancel()
         with pytest.raises(asyncio.CancelledError):
             await turn

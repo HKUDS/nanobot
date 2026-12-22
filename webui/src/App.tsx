@@ -111,18 +111,27 @@ function writeSessionUpdateChatIds(chatIds: Set<string>): void {
   }
 }
 
-function prefetchChat() {
-  const route = readShellRoute();
+function preloadShellRoute(route: ShellRoute) {
   if (route.view === "chat" && !route.landing) {
-    preloadThreadShell();
+    const shellReady = preloadThreadShell();
     if (route.activeKey) {
-      preloadThreadViewport();
-      void import("@/components/MarkdownTextRenderer");
+      const viewportReady = preloadThreadViewport();
+      void Promise.all([shellReady, viewportReady]).then(() => {
+        window.setTimeout(() => {
+          void import("@/components/MarkdownTextRenderer").catch(() => {});
+        }, 0);
+      });
     }
   } else if (route.view === "overview" || route.landing) {
-    preloadThreadShell();
+    void preloadThreadShell();
     void MissionControlView.preload();
+  } else if (route.view === "settings" || route.view === "apps" || route.view === "automations") {
+    void SettingsView.preload();
   }
+}
+
+function prefetchChat() {
+  preloadShellRoute(readShellRoute());
 }
 
 export default function App() {
@@ -331,7 +340,7 @@ function Shell({
     onOpenSandboxSettings, onOpenApps, onOpenAutomations, onSettingsSectionChange,
   } = useShellNavigation({
     location, remoteConnections, initialRoute: initialRouteRef.current, mobileWorkbench,
-    workbenchState, archivedPaneKeys, recordView,
+    workbenchState, archivedPaneKeys, recordView, preloadRoute: preloadShellRoute,
   });
 
   const runningChatIds = useMemo(() => new Set(runningChatIdList), [runningChatIdList]);

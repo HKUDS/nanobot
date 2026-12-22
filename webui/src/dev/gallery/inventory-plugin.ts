@@ -109,15 +109,44 @@ export function componentInventory(repo: string): ComponentSource[] {
 }
 
 export function componentGallery(repo: string): Plugin {
+  const frontendRoot = path.resolve(repo, "webui/src");
+  const channelsRoot = path.resolve(repo, "nanobot/channels");
+  const isWatchedRoot = (resolved: string) =>
+    resolved === frontendRoot
+    || resolved.startsWith(frontendRoot + path.sep)
+    || resolved === channelsRoot
+    || resolved.startsWith(channelsRoot + path.sep);
+  const isIgnoredSegment = (resolved: string) =>
+    path.relative(repo, resolved).split(path.sep).some((segment) => (
+      segment === "tests" || segment === "dev" || segment === "locales"
+    ));
+
   return {
     name: "nanobot-component-gallery",
     apply: "serve",
     configureServer(server) {
+      let cachedPayload: string | null = null;
+      const invalidateFile = (file: string) => {
+        const resolved = path.resolve(file);
+        if (!/\.tsx?$/.test(resolved) || !isWatchedRoot(resolved) || isIgnoredSegment(resolved)) return;
+        cachedPayload = null;
+      };
+      const invalidateDir = (directory: string) => {
+        const resolved = path.resolve(directory);
+        if (!isWatchedRoot(resolved) || isIgnoredSegment(resolved)) return;
+        cachedPayload = null;
+      };
+      server.watcher.on("add", invalidateFile);
+      server.watcher.on("change", invalidateFile);
+      server.watcher.on("unlink", invalidateFile);
+      server.watcher.on("addDir", invalidateDir);
+      server.watcher.on("unlinkDir", invalidateDir);
       server.middlewares.use("/__nanobot_components", (_request, response) => {
         try {
+          cachedPayload ??= JSON.stringify(componentInventory(repo));
           response.setHeader("Content-Type", "application/json; charset=utf-8");
           response.setHeader("Cache-Control", "no-store");
-          response.end(JSON.stringify(componentInventory(repo)));
+          response.end(cachedPayload);
         } catch (error) {
           server.config.logger.error(String(error));
           response.statusCode = 500;
