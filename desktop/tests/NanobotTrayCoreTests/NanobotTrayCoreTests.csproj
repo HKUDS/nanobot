@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants Condition="'$(DesktopChannel)' == 'beta'">$(DefineConstants);NANOBOT_BETA</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\windows\TitlebarLayout.cs" Link="TitlebarLayout.cs" />
+    <Compile Include="..\..\windows\SingleInstance.cs" Link="SingleInstance.cs" />
+    <Compile Include="..\..\windows\DesktopChannel.cs" Link="DesktopChannel.cs" />
+    <Compile Include="..\..\windows\DesktopDocument.cs" Link="DesktopDocument.cs" />
+    <Compile Include="..\..\windows\BrowserHandoff.cs" Link="BrowserHandoff.cs" />
+    <Compile Include="..\..\windows\RuntimeEnvironment.cs" Link="RuntimeEnvironment.cs" />
+    <Compile Include="..\..\windows\TerminalAccess.cs" Link="TerminalAccess.cs" />
+    <Compile Include="..\..\windows\TerminalTUIConnection.cs" Link="TerminalTUIConnection.cs" />
+    <Compile Include="..\..\windows\TerminalRegistration.cs" Link="TerminalRegistration.cs" />
+    <Compile Include="..\..\windows\LocalPorts.cs" Link="LocalPorts.cs" />
+    <Compile Include="..\..\windows\DesktopConfig.cs" Link="DesktopConfig.cs" />
+    <Compile Include="..\..\windows\DesktopEndpoints.cs" Link="DesktopEndpoints.cs" />
+    <Compile Include="..\..\windows\GatewayManager.cs" Link="GatewayManager.cs" />
+    <Compile Include="..\..\windows\DesktopNavigationPolicy.cs"
+             Link="DesktopNavigationPolicy.cs" />
+    <Compile Include="..\..\windows\NanobotState.cs"
+             Link="NanobotState.cs" />
+    <Compile Include="..\..\windows\WebUiAddress.cs"
+             Link="WebUiAddress.cs" />
+  </ItemGroup>
+</Project>

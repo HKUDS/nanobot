@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 2,
+  "desktopVersion": "0.1.0",
+  "pythonVersion": "3.12.13",
+  "targets": {
+    "win-x64": {
+      "runtimeIdentifier": "win-x64",
+      "pythonPlatform": "x86_64-pc-windows-msvc",
+      "pythonBuild": "20260623",
+      "pythonSha256": "de3e362376859b060fa8b856c434efa81fcf6d4ede3d6e177c7e2169670cac50",
+      "constraints": "resources/nanobot/constraints.txt",
+      "constraintsSha256": "41fc6bde8dc12410855c087af18712bbe004cb510772c2c395af8f89088989ee",
+      "uv": {
+        "version": "0.11.28",
+        "asset": "uv-x86_64-pc-windows-msvc.zip",
+        "url": "https://github.com/astral-sh/uv/releases/download/0.11.28/uv-x86_64-pc-windows-msvc.zip",
+        "sha256": "0a23463216d09c6a72ff80ef5dc5a795f07dc1575cb84d24596c2f124a441b7b"
+      }
+    },
+    "linux-x64": {
+      "runtimeIdentifier": "linux-x64",
+      "pythonPlatform": "x86_64-unknown-linux-gnu",
+      "constraints": "resources/nanobot/constraints-unix.txt",
+      "constraintsSha256": "ce63cb8c5d1a832fd31435086dca3b16322c483fb830028b7590549de4a2f71e",
+      "uv": {
+        "version": "0.11.28",
+        "asset": "uv-x86_64-unknown-linux-gnu.tar.gz",
+        "url": "https://github.com/astral-sh/uv/releases/download/0.11.28/uv-x86_64-unknown-linux-gnu.tar.gz",
+        "sha256": "e490a6464492183c5d4534a5527fb4440f7f2bb2f228162ad7e4afe076dc0224",
+        "executableSha256": "1cb9cd0a1749debf6049d7d2bb933882cc52d81016326ee6d99a786d6c988b03"
+      }
+    },
+    "linux-arm64": {
+      "runtimeIdentifier": "linux-arm64",
+      "pythonPlatform": "aarch64-unknown-linux-gnu",
+      "constraints": "resources/nanobot/constraints-unix.txt",
+      "constraintsSha256": "ce63cb8c5d1a832fd31435086dca3b16322c483fb830028b7590549de4a2f71e",
+      "uv": {
+        "version": "0.11.28",
+        "asset": "uv-aarch64-unknown-linux-gnu.tar.gz",
+        "url": "https://github.com/astral-sh/uv/releases/download/0.11.28/uv-aarch64-unknown-linux-gnu.tar.gz",
+        "sha256": "03e9fe0a81b0718d0bc84625de3885df6cc3f89a8b6af6121d6b9f6113fb6533",
+        "executableSha256": "b9f74e398b6b15826a4b68b5a83d039036d47df64013e7faf1a9974ec199c144"
+      }
+    },
+    "macos-arm64": {
+      "runtimeIdentifier": "macos-arm64",
+      "pythonPlatform": "aarch64-apple-darwin",
+      "constraints": "resources/nanobot/constraints-unix.txt",
+      "constraintsSha256": "ce63cb8c5d1a832fd31435086dca3b16322c483fb830028b7590549de4a2f71e",
+      "uv": {
+        "version": "0.11.28",
+        "asset": "uv-aarch64-apple-darwin.tar.gz",
+        "url": "https://github.com/astral-sh/uv/releases/download/0.11.28/uv-aarch64-apple-darwin.tar.gz",
+        "sha256": "33540eb7c883ab857eff79bd5ac2aa31fe27b595abecb4a9c003a2c998447232",
+        "executableSha256": "0e71bad1f36bc9762cdecef1932f68ea3db541e45495c60dd474e1c860e21edf"
+      }
+    },
+    "macos-x64": {
+      "runtimeIdentifier": "macos-x64",
+      "pythonPlatform": "x86_64-apple-darwin",
+      "constraints": "resources/nanobot/constraints-unix.txt",
+      "constraintsSha256": "ce63cb8c5d1a832fd31435086dca3b16322c483fb830028b7590549de4a2f71e",
+      "uv": {
+        "version": "0.11.28",
+        "asset": "uv-x86_64-apple-darwin.tar.gz",
+        "url": "https://github.com/astral-sh/uv/releases/download/0.11.28/uv-x86_64-apple-darwin.tar.gz",
+        "sha256": "2ad79983127ffca7d77b77ce6a24278d7e4f7b817a1acf72fea5f8124b4aac5e",
+        "executableSha256": "583ea84ad16ff33f7d22353bc64dee4500a8ba01f514f91f11ad1f2cf7db4569"
+      }
+    }
+  },
+  "nsis": {
+    "version": "3.11",
+    "asset": "nsis-3.11.zip",
+    "url": "https://downloads.sourceforge.net/project/nsis/NSIS%203/3.11/nsis-3.11.zip",
+    "sha256": "c7d27f780ddb6cffb4730138cd1591e841f4b7edb155856901cdf5f214394fa1"
+  }
+}
