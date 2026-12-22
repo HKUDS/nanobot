@@ -13,6 +13,7 @@ from nanobot.session.identity import is_webui_session_key, webui_session_key
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.types import SESSION_TYPE_KEY
 
+_HOME_PREFIX = webui_session_key("agent-")
 MENTION = re.compile(r"^@(?:\[([^\]\s]+)\]|([^\s@]+))\s+(.+)$", re.DOTALL)
 _REFERENCE = re.compile(r"(?:[\w.-]+/[\w.-]+)?#\d+\b|https?://[^\s<>]+")
 
@@ -63,6 +64,12 @@ class AgentWork:
                 or not Path(target["project_path"]).resolve().is_relative_to(parent.project_path)):
             raise ValueError("Delegation cannot expand this session's workspace access")
 
+    async def is_home(self, key: str) -> bool:
+        if not key.startswith(_HOME_PREFIX):
+            return False
+        session = await self.sessions.state.read_header(key)
+        return session is not None and session.metadata.get("agent_home") is True
+
     async def open(
         self, profile: AgentProfile, *, home: bool = False, title: str = "", project: str | None = None,
         source: Session | None = None, scope: WorkspaceScope | None = None, ref: str = "",
@@ -70,7 +77,7 @@ class AgentWork:
         if profile.archived:
             raise ValueError("Agent is archived")
         if home:
-            key = webui_session_key(f"agent-{profile.id}")
+            key = _HOME_PREFIX + profile.id
             current = await self.sessions.state.read_header(key)
             if current is not None:
                 if current.metadata.get("agent_id") != profile.id or not current.metadata.get("agent_home"):
