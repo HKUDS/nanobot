@@ -602,7 +602,7 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
             "mcp_oauth_refresh_claim",
             default=None,
         )
-        self._token_issuer: str | None = None
+        self._stored_token_issuer: str | None = None
         super().__init__(
             server_url,
             client_metadata,
@@ -617,11 +617,24 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
         self._initialized = True
 
     def _apply_snapshot(self, snapshot: _OAuthSnapshot) -> None:
-        self.context.current_tokens = snapshot.tokens
+        tokens = snapshot.tokens
+        # MCP 2.4 checks these bindings before rediscovery. Older nanobot stores
+        # kept the issuer separately, alongside the registered client.
+        if (
+            tokens is not None and snapshot.token_issuer and snapshot.client_info
+            and "bound_issuer" in OAuthToken.model_fields
+            and getattr(tokens, "bound_issuer", None) is None
+            and getattr(tokens, "bound_client_id", None) is None
+        ):
+            tokens = tokens.model_copy(update={
+                "bound_issuer": snapshot.token_issuer,
+                "bound_client_id": snapshot.client_info.client_id,
+            })
+        self.context.current_tokens = tokens
         self.context.token_expiry_time = snapshot.expires_at
         if snapshot.oauth_metadata is None or snapshot.oauth_issuer is None:
             self.context.token_expiry_time = None
-        self._token_issuer = snapshot.token_issuer
+        self._stored_token_issuer = snapshot.token_issuer
         self.context.client_info = snapshot.client_info
         self.context.oauth_metadata = snapshot.oauth_metadata
         self.context.auth_server_url = snapshot.oauth_issuer
@@ -668,7 +681,7 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
                 if not cleared:
                     return await self._reload_after_lost_claim(lease)
                 self.context.clear_tokens()
-                self._token_issuer = None
+                self._stored_token_issuer = None
                 if clear_client:
                     self.context.client_info = None
                 return False
@@ -691,7 +704,10 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
             raise MCPTokenRefreshError("MCP OAuth token refresh returned an invalid response") from exc
 
         previous = self.context.current_tokens
-        updates: dict[str, str] = {}
+        updates: dict[str, str | None] = {}
+        if "bound_issuer" in OAuthToken.model_fields and self.context.client_info is not None:
+            updates["bound_issuer"] = lease.token_issuer
+            updates["bound_client_id"] = self.context.client_info.client_id
         if previous is not None:
             if token_response.refresh_token is None and previous.refresh_token is not None:
                 updates["refresh_token"] = previous.refresh_token
@@ -724,12 +740,12 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
             stored_tokens.access_token,
             stored_tokens.refresh_token,
             snapshot.token_issuer,
-        ) != (tokens.access_token, tokens.refresh_token, self._token_issuer):
+        ) != (tokens.access_token, tokens.refresh_token, self._stored_token_issuer):
             await lock.release()
             self._apply_snapshot(snapshot)
             raise _RetryOAuthWithStoredCredentials
         metadata = self.context.oauth_metadata
-        token_issuer = self._token_issuer
+        token_issuer = self._stored_token_issuer
         oauth_issuer = self.context.auth_server_url
         if metadata is None or oauth_issuer is None or token_issuer != _normalize_issuer(oauth_issuer):
             try:
@@ -737,7 +753,7 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
             finally:
                 await lock.release()
             self.context.clear_tokens()
-            self._token_issuer = None
+            self._stored_token_issuer = None
             raise _RetryOAuthWithStoredCredentials
         assert token_issuer is not None
         lease = _RefreshLease(
@@ -749,6 +765,12 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
         self._refresh_claim.set(lease)
         self._refresh_attempted.set(True)
         try:
+            # MCP 2.4 can refresh directly, without entering _perform_authorization.
+            if self._refresh_after_discovery.get():
+                await self._nanobot_storage.set_oauth_metadata(
+                    metadata, issuer=token_issuer,
+                    protected_resource_metadata=self.context.protected_resource_metadata,
+                )
             return await super()._refresh_token()
         except BaseException:
             await self._release_refresh_claim()
@@ -764,12 +786,12 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
                 protected_resource_metadata=self.context.protected_resource_metadata,
             )
         if self._refresh_after_discovery.get():
-            if metadata is not None and oauth_issuer == self._token_issuer:
+            if metadata is not None and oauth_issuer == self._stored_token_issuer:
                 raise _RetryOAuthWithDiscoveredMetadata
             await self._nanobot_storage.clear_tokens_and_client()
             self.context.clear_tokens()
             self.context.client_info = None
-            self._token_issuer = None
+            self._stored_token_issuer = None
             raise _RetryOAuthWithStoredCredentials
         try:
             return await super()._perform_authorization()
