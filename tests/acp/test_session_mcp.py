@@ -85,8 +85,8 @@ async def test_real_session_tools_configured_tools_resume_and_teardown(tmp_path)
     script = tmp_path / "server.py"
     script.write_text('''
 import json, os
-from mcp.server.fastmcp import FastMCP
-server = FastMCP("test")
+from mcp.server import MCPServer
+server = MCPServer("test")
 @server.tool()
 def who() -> str:
     return json.dumps([os.environ["LABEL"], os.getcwd(), os.getpid()])
