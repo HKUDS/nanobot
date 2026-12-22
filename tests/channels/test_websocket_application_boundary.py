@@ -16,7 +16,7 @@ from nanobot.channels.websocket import runtime
 from nanobot.webui.gateway_services import build_gateway_services
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-_SESSION_IDENTITY_PATH = _REPOSITORY_ROOT / "nanobot" / "webui" / "session_identity.py"
+_SESSION_IDENTITY_PATH = _REPOSITORY_ROOT / "nanobot" / "session" / "identity.py"
 
 
 @pytest.fixture

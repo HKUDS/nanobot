@@ -20,9 +20,9 @@ from nanobot.security.workspace_access import (
     default_workspace_scope,
     validate_workspace_scope_payload,
 )
+from nanobot.session.identity import is_webui_session_key
 from nanobot.session.manager import Session
 from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY
-from nanobot.webui.session_identity import is_webui_session_key
 
 if TYPE_CHECKING:
     from nanobot.agent.context_governance import HistorySummary
