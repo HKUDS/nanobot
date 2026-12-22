@@ -72,6 +72,36 @@ test("graph keyboard controls, pointer hit targets, pixels and replay agree", as
   await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "20");
 });
 
+test("Escape immediately after opening a node dismisses only its details", async ({ page }) => {
+  await page.goto("/browser/context-graph.html?single&drawer");
+  await page.getByTestId("composer-context-usage").click();
+  const node = page.getByRole("button", { name: "a.md", exact: true });
+  await node.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(node).toHaveAttribute("aria-expanded", "false");
+  await expect(node).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("button", { name: "Open file" })).toBeVisible();
+});
+
+test("keyboard users can open a file after panning its node out of view", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 740 });
+  await page.goto("/browser/context-graph.html?single");
+  const canvas = page.locator("canvas");
+  const box = (await canvas.boundingBox())!;
+  await expect.poll(() => dotWidth(canvas, box.width / 2, box.height / 2)).toBeGreaterThan(0);
+  await canvas.hover({ position: { x: 20, y: 55 } });
+  await page.mouse.down();
+  await page.mouse.move(380, 720);
+  await page.mouse.up();
+  await page.getByRole("button", { name: "a.md", exact: true }).press("Enter");
+  const open = page.getByRole("button", { name: "Open file" });
+  await expect(page.getByRole("dialog")).toBeInViewport({ ratio: 1 });
+  await open.click();
+  await expect(page.locator("output")).toHaveText("/a.md");
+});
+
 test("closes the context sidebar from its own control", async ({ page }) => {
   await page.goto("/browser/context-graph.html?single&drawer");
   await page.getByTestId("composer-context-usage").click();
