@@ -82,19 +82,20 @@ def test_delivery_outbox_indexes_journal_mode_and_steady_state_connect(
     open_calls = 0
     real_open = os.open
 
-    def count_open(path: object, flags: int, mode: int = 0o777) -> int:
+    def count_open(*args, **kwargs) -> int:
         nonlocal open_calls
         open_calls += 1
-        return real_open(path, flags, mode)
+        return real_open(*args, **kwargs)
 
-    monkeypatch.setattr(os, "open", count_open)
-    assert len(outbox.ready()) == 1
-    outbox.record(_message("run-2", "chat-2", "second"))
-    assert open_calls == 0
+    with monkeypatch.context() as mp:
+        mp.setattr(os, "open", count_open)
+        assert len(outbox.ready()) == 1
+        outbox.record(_message("run-2", "chat-2", "second"))
+        assert open_calls == 0
 
-    outbox.path.unlink()
-    outbox.record(_message("run-3", "chat-3", "recreated"))
-    assert open_calls == 1
+        outbox.path.unlink()
+        outbox.record(_message("run-3", "chat-3", "recreated"))
+        assert open_calls == 1
     assert [msg.content for msg in outbox.ready()] == ["recreated"]
 
 
