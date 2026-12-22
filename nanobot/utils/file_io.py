@@ -20,6 +20,9 @@ def write_bytes_unique(directory: Path, filename: str, data: bytes) -> Path:
     index = 0
     while True:
         try:
+            # On Windows, "xb" can create the target of a dangling symlink.
+            if os.name == "nt" and path.is_symlink():
+                raise FileExistsError(path)
             output = path.open("xb")
             break
         except FileExistsError:
