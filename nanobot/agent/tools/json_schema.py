@@ -19,9 +19,16 @@ from referencing import Registry
 from referencing.exceptions import Unresolvable
 
 
-def _finite_number(_checker: TypeChecker, value: Any) -> bool:
+class _SchemaTypeChecker(Protocol):
+    def is_type(self, instance: object, type: str, /) -> bool: ...
+
+
+_DRAFT_TYPE_CHECKER: _SchemaTypeChecker = Draft202012Validator.TYPE_CHECKER
+
+
+def _finite_number(_checker: TypeChecker, value: object) -> bool:
     # Python's JSON decoder accepts NaN and Infinity, neither of which is a JSON number.
-    return Draft202012Validator.TYPE_CHECKER.is_type(value, "number") and (
+    return _DRAFT_TYPE_CHECKER.is_type(value, "number") and (
         not isinstance(value, float) or math.isfinite(value)
     )
 
