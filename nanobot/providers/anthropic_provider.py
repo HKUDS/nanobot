@@ -22,8 +22,8 @@ from nanobot.providers.base import (
 )
 from nanobot.providers.claude_models import (
     ADAPTIVE_ONLY_MIN_VERSIONS,
-    THINKING_DISABLE_MIN_VERSIONS,
     model_version_at_least,
+    resolve_thinking_effort,
 )
 from nanobot.providers.images import prepare_message_images
 from nanobot.providers.registry import MINIMAX_EFFORT_MODELS
@@ -468,15 +468,12 @@ class AnthropicProvider(LLMProvider):
             self._spec.request_model_name(model or self.default_model)
             if self._spec is not None else self._strip_prefix(model or self.default_model)
         )
-        reasoning_effort_lower = reasoning_effort.lower() if reasoning_effort else None
-        disable_thinking = reasoning_effort_lower == "none" and model_version_at_least(
-            model_name, THINKING_DISABLE_MIN_VERSIONS,
-        )
+        reasoning_effort_lower, off_type = resolve_thinking_effort(model_name, reasoning_effort)
         check_binding = model_version_at_least(model_name, _PREFIX_BOUND_THINKING_MIN_VERSIONS) and any(
             msg.get("thinking_blocks") for msg in messages if msg.get("role") == "assistant"
         )
         # Anthropic rejects block_binding when thinking is disabled.
-        if check_binding and disable_thinking:
+        if check_binding and off_type:
             messages = [
                 {k: v for k, v in msg.items() if k != "thinking_blocks"}
                 for msg in messages
@@ -511,8 +508,8 @@ class AnthropicProvider(LLMProvider):
                 kwargs["output_config"] = {"effort": "low"}
             elif reasoning_effort_lower and reasoning_effort_lower != "adaptive":
                 kwargs["output_config"] = {"effort": reasoning_effort_lower}
-        elif disable_thinking:
-            kwargs["thinking"] = {"type": "disabled"}
+        elif off_type:
+            kwargs["thinking"] = {"type": off_type}
         elif reasoning_effort_lower == "adaptive":
             kwargs["thinking"] = {"type": "adaptive"}
             if not omit_temperature:
@@ -540,7 +537,7 @@ class AnthropicProvider(LLMProvider):
 
         headers = self.extra_headers
         # Only Anthropic can verify a replayed thinking signature against the current prefix.
-        if check_binding and not disable_thinking:
+        if check_binding and not off_type:
             kwargs.setdefault("thinking", {"type": "adaptive"})["block_binding"] = {
                 "prefix_mismatch_behavior": "drop_block",
             }
