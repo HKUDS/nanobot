@@ -10,8 +10,7 @@ GTK application ID per edition. Closing the window stops that profile's
 gateway. It passes both `--home` and `--config`, accepts IPv4 loopback only,
 and checks that the PID from gateway status owns **both** listening sockets
 before passing the bootstrap fragment to WebKit. Only same-origin navigation
-stays in the view. This first host has no tray, browser fallback, native
-folder bridge or terminal discovery.
+stays in the view. This first host has no tray, browser fallback or terminal discovery.
 
 GTK keeps its resize border and native window controls, but shares the
 WebUI's top row. The `nanobot-window/overlay` layout hint reserves the
@@ -32,14 +31,12 @@ crosses the system drag threshold.
 - start, stop, restart, and inspect the background gateway;
 - present the shared WebUI without copying or modifying its source;
 - expose only tray-native actions such as logs, directories, and autostart;
-- expose a narrowly scoped, authenticated loopback bridge for the native
-  project-folder picker;
 - keep gateway and WebSocket listeners on loopback;
 - provide current-user discovery and attach-only terminal clients, with no
   terminal-to-host start/stop/restart operations;
 - preserve user data through repair, upgrade, and app removal/default uninstall.
 
-Native bridges handle window and file actions only. The host does not proxy WebSocket messages or implement agent, provider or tool behavior. The folder picker is the only loopback host action; it cannot execute arbitrary commands or read files. The macOS WKWebView accepts only the exact local WebUI scheme, host, and effective port; main-frame external links leave the app for the default browser.
+Native bridges handle window and file actions only. The host does not proxy WebSocket messages or implement agent, provider or tool behavior. Project folder selection uses the shared WebUI and gateway. The macOS WKWebView accepts only the exact local WebUI scheme, host, and effective port; main-frame external links leave the app for the default browser.
 
 A WebUI link is distinct from the host's **Open in Browser** command. Only HTTP(S) links activated from the local WebUI are eligible for browser handoff. Redirects, local media downloads, and desktop bootstrap parameters are not forwarded as ordinary links.
 
@@ -98,9 +95,6 @@ beta rollback to the same runtime.
   If an owned gateway's config disappears, restore it before retrying the stop.
   These checks do not restrict the workspace selected in the config.
 - WebSocket token authentication is always enabled.
-- The folder-picker bridge binds to `127.0.0.1` on an ephemeral port, requires
-  an app-generated bearer token and exact WebUI origin, and closes with the
-  gateway or menu bar app.
 - Windows factory install and repair verify the bundled archive and run uv
   offline against its local Python mirror and wheels. macOS does not access
   a package index at launch. Manual beta builds still need network access.

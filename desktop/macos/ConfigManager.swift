@@ -13,8 +13,8 @@ struct WebUIConnection: Equatable, Sendable {
         }
     }
 
-    func browserURL(nativeBridge: NativeBridgeEndpoint? = nil) throws -> URL {
-        try WebUIBrowserURL.build(baseURL: endpoints.webUIURL, bootstrapSecret: secret, nativeBridge: nativeBridge)
+    func browserURL() throws -> URL {
+        try WebUIBrowserURL.build(baseURL: endpoints.webUIURL, bootstrapSecret: secret)
     }
 }
 
