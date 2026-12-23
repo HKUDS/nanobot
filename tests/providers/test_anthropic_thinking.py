@@ -76,10 +76,25 @@ def test_adaptive_family_models_temperature_and_effort() -> None:
         if model == "claude-opus-4-7":
             assert "thinking" not in kw
 
-    kw_sonnet5_none = _build(_make_provider("anthropic/claude-sonnet-5"), "none")
-    assert "temperature" not in kw_sonnet5_none
-    assert kw_sonnet5_none["thinking"] == {"type": "disabled"}
-    assert "output_config" not in kw_sonnet5_none
+
+@pytest.mark.parametrize(("model", "thinking", "output_config"), [
+    ("anthropic/claude-sonnet-5", "disabled", None),
+    ("claude-haiku-5-5", "disabled", None),
+    ("claude-sonnet-5-5", "between_tools", None),
+    ("claude-sonnet-5-6", "adaptive", {"effort": "low"}),
+    ("claude-opus-5-5", "adaptive", {"effort": "low"}),
+    ("claude-opus-5-6", "adaptive", {"effort": "low"}),
+    ("claude-fable-5-2", "adaptive", {"effort": "low"}),
+    ("claude-mythos-5-1", "adaptive", {"effort": "low"}),
+])
+def test_none_uses_supported_thinking_mode(model, thinking, output_config) -> None:
+    kw = _build(_make_provider(model), "none")
+    assert "temperature" not in kw
+    assert kw["thinking"] == {"type": thinking}
+    if output_config is None:
+        assert "output_config" not in kw
+    else:
+        assert kw["output_config"] == output_config
 
 
 def test_opus_5_thinking_and_effort_controls() -> None:
@@ -121,8 +136,13 @@ def test_dated_and_preview_model_capability_resolution() -> None:
 
 def test_replay_signed_thinking() -> None:
     block = {"type": "thinking", "thinking": "plan", "signature": "sig"}
-    for effort in (None, "none"):
-        provider = _make_provider("claude-haiku-5-5")
+    for model, effort, thinking in (
+        ("claude-haiku-5-5", None, "adaptive"),
+        ("claude-haiku-5-5", "none", "disabled"),
+        ("claude-sonnet-5-5", "none", "between_tools"),
+        ("claude-opus-5-6", "none", "adaptive"),
+    ):
+        provider = _make_provider(model)
         provider.extra_headers = {"Anthropic-Beta": "existing"}
         messages = [
             {"role": "assistant", "content": "answer", "thinking_blocks": [block]},
@@ -130,14 +150,14 @@ def test_replay_signed_thinking() -> None:
         ]
         kw = _build(provider, effort, messages=messages)
         content = next(m["content"] for m in kw["messages"] if m["role"] == "assistant")
-        if effort is None:
+        if thinking == "adaptive":
             assert content[0] == block
-            assert kw["thinking"]["block_binding"] == {"prefix_mismatch_behavior": "drop_block"}
+            assert kw["thinking"] == {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}}
             assert kw["extra_headers"]["Anthropic-Beta"] == "existing,thinking-binding-controls-2026-08-01"
         else:
             assert content == [{"type": "text", "text": "answer"}]
             assert kw["extra_headers"] == {"Anthropic-Beta": "existing"}
-            assert kw["thinking"] == {"type": "disabled"}
+            assert kw["thinking"] == {"type": thinking}
 
 
 @pytest.mark.parametrize("model", ["MiniMax-M4", "MiniMax-Internal-Model", "MiniMax-M3.1-Flash"])
