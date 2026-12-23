@@ -1,0 +1,78 @@
+name: Candidate PR limit
+
+on:
+  pull_request_target:
+    types: [opened, reopened]
+  workflow_dispatch: {}  # Read-only audit, never close existing PRs.
+
+permissions: {}
+
+jobs:
+  check:
+    if: >-
+      github.repository == 'HKUDS/nanobot' && github.ref == 'refs/heads/main' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment:
+      name: candidate-prs
+      deployment: false
+    concurrency:
+      group: candidate-prs-${{ github.event.pull_request.user.id || 'audit' }}
+      queue: max
+    permissions:
+      pull-requests: write
+    steps:
+      # Use only GitHub metadata. Never check out a PR or run contributor code here.
+      - name: Check open PRs including drafts
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATES: ${{ secrets.NANOBOT_CANDIDATE_IDS }}
+        run: |
+          import json
+          import os
+          import subprocess
+          from collections import defaultdict
+          from pathlib import Path
+
+          limit = 10
+          ids = json.loads(os.environ["CANDIDATES"])
+          if not isinstance(ids, list) or not all(type(i) is int and i > 0 for i in ids):
+              raise ValueError("Invalid candidate configuration")
+          pulls = f"repos/{os.environ['GITHUB_REPOSITORY']}/pulls"
+
+          def open_prs():
+              url = f"{pulls}?state=open&sort=created&direction=asc&per_page=100"
+              pages = json.loads(subprocess.check_output(["gh", "api", "--paginate", "--slurp", url]))
+              numbers = defaultdict(set)
+              for page in pages:
+                  for pr in page:
+                      author = (pr["user"] or {}).get("id")
+                      if author in ids:
+                          numbers[author].add(pr["number"])
+              return numbers
+
+          if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
+              if any(len(items) > limit for items in open_prs().values()):
+                  raise SystemExit("Review the candidate PR counts.")
+              print("No candidate exceeds the open PR limit.")
+              raise SystemExit(0)
+
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+          author = event["pull_request"]["user"]["id"]
+          number = event["pull_request"]["number"]
+          if event["action"] not in ("opened", "reopened") or author not in ids:
+              raise SystemExit(0)
+
+          # Concurrent opens keep the lower numbers. A reopen needs a free slot.
+          current = open_prs()[author]
+          if number not in current or len(current) <= limit:
+              raise SystemExit(0)
+          if event["action"] == "opened" and number in sorted(current)[:limit]:
+              raise SystemExit(0)
+          if open_prs()[author] != current:
+              raise SystemExit("Open PRs changed during the check. Review the count manually.")
+          subprocess.run(["gh", "api", "-X", "PATCH", f"{pulls}/{number}",
+                          "-f", "state=closed", "--silent"], check=True)
+          print("::warning::Ten other PRs are open. Close or merge one before reopening this PR.")

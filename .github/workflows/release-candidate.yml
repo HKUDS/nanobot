@@ -366,3 +366,4 @@ jobs:
         run: |
           printf 'Candidate: `%s`\n\nManifest SHA-256: `%s`\n\nAll five native targets passed installation and update/recovery acceptance. Publication requires separate approval.\n' \
             "$CANDIDATE_COMMIT" "$MANIFEST_SHA256" >> "$GITHUB_STEP_SUMMARY"
+          echo 'Before publishing, attach the verified manifest and all 16 files from the accepted handoff to the draft release. This includes all five TUI archives and their checksums. Verify the draft against the manifest. Published assets cannot be replaced or added.' >> "$GITHUB_STEP_SUMMARY"
