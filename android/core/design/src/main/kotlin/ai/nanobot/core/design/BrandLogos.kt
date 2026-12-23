@@ -48,20 +48,23 @@ fun ChannelLogo(
     modifier: Modifier = Modifier,
 ) {
     val colors = NanobotTheme.colors
+    val showBrandLogos = LocalBrandLogosEnabled.current
     val key = name.lowercase().trim()
 
-    val svgRes: Pair<Int, Boolean>? = when (key) {
-        "discord" -> R.drawable.ic_channel_discord to false
-        "linear" -> R.drawable.ic_channel_linear to false
-        "matrix" -> R.drawable.ic_channel_matrix to true
-        "mattermost" -> R.drawable.ic_channel_mattermost to false
-        "qq" -> R.drawable.ic_channel_qq to false
-        "signal" -> R.drawable.ic_channel_signal to false
-        "telegram" -> R.drawable.ic_channel_telegram to false
-        "wechat", "weixin" -> R.drawable.ic_channel_wechat to false
-        "whatsapp", "whatsapp_agent" -> R.drawable.ic_channel_whatsapp to false
-        else -> null
-    }
+    val svgRes: Pair<Int, Boolean>? = if (showBrandLogos) {
+        when (key) {
+            "discord" -> R.drawable.ic_channel_discord to false
+            "linear" -> R.drawable.ic_channel_linear to false
+            "matrix" -> R.drawable.ic_channel_matrix to true
+            "mattermost" -> R.drawable.ic_channel_mattermost to false
+            "qq" -> R.drawable.ic_channel_qq to false
+            "signal" -> R.drawable.ic_channel_signal to false
+            "telegram" -> R.drawable.ic_channel_telegram to false
+            "wechat", "weixin" -> R.drawable.ic_channel_wechat to false
+            "whatsapp", "whatsapp_agent" -> R.drawable.ic_channel_whatsapp to false
+            else -> null
+        }
+    } else null
 
     when {
         key == "websocket" -> {
@@ -70,7 +73,7 @@ fun ChannelLogo(
             }
         }
         svgRes != null && !svgRes.second -> {
-            val shape = RoundedCornerShape(8.dp)
+            val shape = RoundedCornerShape((size * 0.26f).coerceAtLeast(4.dp))
             Box(
                 modifier = modifier
                     .size(size)
@@ -125,8 +128,109 @@ fun ChannelLogo(
     }
 }
 
+private data class ProviderBrandEntry(
+    val domain: String,
+    val initials: String,
+    val directUrl: String? = null,
+)
+
+private val PROVIDER_ALIASES: Map<String, String> = mapOf(
+    "brave_search" to "brave",
+    "byteplus_coding_plan" to "byteplus",
+    "mimo" to "xiaomi_mimo",
+    "minimaxanthropic" to "minimax",
+    "minimax_anthropic" to "minimax",
+    "openai_codex" to "openai",
+    "opencode_zen" to "opencode",
+    "opencode_go" to "opencode",
+    "xai-grok" to "xai",
+    "xai_grok" to "xai",
+    "xiaomi" to "xiaomi_mimo",
+    "volcengine_coding_plan" to "volcengine",
+)
+
+private val PROVIDER_REGISTRY: Map<String, ProviderBrandEntry> = mapOf(
+    "aihubmix" to ProviderBrandEntry("aihubmix.com", "AH"),
+    "aimlapi_gateway" to ProviderBrandEntry("aimlapi.com", "AM"),
+    "ant_ling" to ProviderBrandEntry("ant-ling.com", "AL"),
+    "anthropic" to ProviderBrandEntry("anthropic.com", "A"),
+    "assemblyai" to ProviderBrandEntry("assemblyai.com", "AA"),
+    "atomic_chat" to ProviderBrandEntry("atomic.chat", "AC"),
+    "azure_openai" to ProviderBrandEntry("azure.microsoft.com", "AZ"),
+    "bedrock" to ProviderBrandEntry("aws.amazon.com", "AWS"),
+    "bocha" to ProviderBrandEntry("bochaai.com", "B"),
+    "brave" to ProviderBrandEntry("brave.com", "B"),
+    "byteplus" to ProviderBrandEntry("byteplus.com", "BP"),
+    "dashscope" to ProviderBrandEntry("dashscope.aliyun.com", "DS"),
+    "deepseek" to ProviderBrandEntry("deepseek.com", "DS"),
+    "duckduckgo" to ProviderBrandEntry("duckduckgo.com", "DDG"),
+    "edenai" to ProviderBrandEntry("edenai.co", "EA"),
+    "exa" to ProviderBrandEntry("exa.ai", "E"),
+    "gemini" to ProviderBrandEntry("gemini.google.com", "G"),
+    "github_copilot" to ProviderBrandEntry("github.com", "GH"),
+    "groq" to ProviderBrandEntry("groq.com", "GQ"),
+    "huggingface" to ProviderBrandEntry("huggingface.co", "HF"),
+    "jina" to ProviderBrandEntry("jina.ai", "J"),
+    "kagi" to ProviderBrandEntry("kagi.com", "K"),
+    "keenable" to ProviderBrandEntry("keenable.ai", "K"),
+    "kimi_coding" to ProviderBrandEntry("kimi.com", "K"),
+    "lm_studio" to ProviderBrandEntry("lmstudio.ai", "LM"),
+    "longcat" to ProviderBrandEntry("longcat.ai", "LC"),
+    "minimax" to ProviderBrandEntry("minimax.io", "MM"),
+    "mistral" to ProviderBrandEntry("mistral.ai", "M"),
+    "modelscope" to ProviderBrandEntry("modelscope.cn", "MS"),
+    "moonshot" to ProviderBrandEntry("moonshot.ai", "MS", "https://statics.kimi.ai/moonshot-ai/favicon.ico"),
+    "novita" to ProviderBrandEntry("novita.ai", "N"),
+    "olostep" to ProviderBrandEntry("olostep.com", "O"),
+    "nvidia" to ProviderBrandEntry("nvidia.com", "NV"),
+    "ollama" to ProviderBrandEntry("ollama.com", "O"),
+    "openai" to ProviderBrandEntry("openai.com", "AI"),
+    "opencode" to ProviderBrandEntry("opencode.ai", "OC", "https://opencode.ai/favicon-96x96-v3.png"),
+    "openrouter" to ProviderBrandEntry("openrouter.ai", "OR"),
+    "orcarouter" to ProviderBrandEntry("orcarouter.ai", "OR"),
+    "ovms" to ProviderBrandEntry("openvino.ai", "OV"),
+    "qianfan" to ProviderBrandEntry("cloud.baidu.com", "QF"),
+    "searxng" to ProviderBrandEntry("searxng.org", "SX"),
+    "shengsuanyun" to ProviderBrandEntry("shengsuanyun.com", "SSY"),
+    "siliconflow" to ProviderBrandEntry("siliconflow.cn", "SF"),
+    "skywork" to ProviderBrandEntry("skywork.ai", "SW"),
+    "stepfun" to ProviderBrandEntry("stepfun.com", "SF"),
+    "tavily" to ProviderBrandEntry("tavily.com", "T"),
+    "volcengine" to ProviderBrandEntry("volcengine.com", "VE"),
+    "vllm" to ProviderBrandEntry("vllm.ai", "VL"),
+    "xiaomi_mimo" to ProviderBrandEntry("mimo.xiaomi.com", "MI", "https://cdn.cnbj1.fds.api.mi-img.com/aife/mimo-blog-fe/doc_build/mimo.ico"),
+    "xai" to ProviderBrandEntry("x.ai", "xAI"),
+    "zhipu" to ProviderBrandEntry("z.ai", "Z"),
+)
+
+fun inferProviderFromModelName(modelName: String?): String? {
+    val normalized = modelName?.trim()?.lowercase().orEmpty()
+    if (normalized.isEmpty()) return null
+    val prefix = normalized.split('/', ':').firstOrNull().orEmpty()
+    val aliasedPrefix = PROVIDER_ALIASES[prefix] ?: prefix
+    if (PROVIDER_REGISTRY.containsKey(aliasedPrefix)) return aliasedPrefix
+    return when {
+        normalized.contains("claude") || normalized.contains("anthropic") -> "anthropic"
+        normalized.contains("gpt-") || normalized.startsWith("o1") || normalized.startsWith("o3") ||
+            normalized.startsWith("o4") || normalized.contains("chatgpt") || normalized.contains("openai") -> "openai"
+        normalized.contains("deepseek") -> "deepseek"
+        normalized.contains("gemini") || normalized.contains("google") -> "gemini"
+        normalized.contains("modelscope") -> "modelscope"
+        normalized.contains("qwen") || normalized.contains("dashscope") -> "dashscope"
+        normalized.contains("kimi") || normalized.contains("moonshot") -> "moonshot"
+        normalized.contains("minimax") -> "minimax"
+        normalized.contains("mistral") || normalized.contains("mixtral") -> "mistral"
+        normalized.contains("grok") -> "xai"
+        normalized.contains("glm") || normalized.contains("zhipu") -> "zhipu"
+        normalized.contains("skywork") || normalized.contains("skyclaw") -> "skywork"
+        normalized.contains("ring-") -> "ant_ling"
+        else -> null
+    }
+}
+
 /**
  * Official LLM Provider logo tile mirroring `webui/src/lib/provider-brand.ts`.
+ * Respects `LocalBrandLogosEnabled` (neutral monochrome monogram when disabled).
  */
 @Composable
 fun ProviderLogo(
@@ -136,16 +240,40 @@ fun ProviderLogo(
     modifier: Modifier = Modifier,
 ) {
     val colors = NanobotTheme.colors
-    val key = providerName.lowercase().trim()
+    val showBrandLogos = LocalBrandLogosEnabled.current
+    val rawKey = providerName.lowercase().trim()
+    val canonical = PROVIDER_ALIASES[rawKey] ?: rawKey
+
+    if (!showBrandLogos) {
+        val label = PROVIDER_REGISTRY[canonical]?.initials ?: monogramLetters(displayName ?: providerName)
+        val shape = RoundedCornerShape((size * 0.28f).coerceAtLeast(4.dp))
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(shape)
+                .background(colors.secondary),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label.take(2),
+                color = colors.ink.copy(alpha = 0.80f),
+                fontSize = (size.value * 0.36f).sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+        return
+    }
+
     val bundled: Pair<Int, Boolean>? = when {
-        key.contains("anthropic") || key.contains("claude") -> R.drawable.ic_provider_anthropic to true
-        key.contains("openai") -> R.drawable.ic_provider_openai to true
-        key.contains("deepseek") -> R.drawable.ic_provider_deepseek to false
-        key.contains("gemini") || key.contains("google") -> R.drawable.ic_provider_gemini to false
+        canonical == "anthropic" || rawKey.contains("anthropic") || rawKey.contains("claude") -> R.drawable.ic_provider_anthropic to true
+        canonical == "openai" || rawKey.contains("openai") -> R.drawable.ic_provider_openai to true
+        canonical == "deepseek" || rawKey.contains("deepseek") -> R.drawable.ic_provider_deepseek to false
+        canonical == "gemini" || rawKey.contains("gemini") || rawKey.contains("google") -> R.drawable.ic_provider_gemini to false
         else -> null
     }
     if (bundled != null) {
-        val shape = RoundedCornerShape(9.dp)
+        val shape = RoundedCornerShape((size * 0.28f).coerceAtLeast(4.dp))
         Box(
             modifier = modifier
                 .size(size)
@@ -158,16 +286,18 @@ fun ProviderLogo(
                 contentDescription = displayName ?: providerName,
                 contentScale = ContentScale.Fit,
                 colorFilter = if (bundled.second) ColorFilter.tint(colors.ink) else null,
-                modifier = Modifier.size(size * 0.60f),
+                modifier = Modifier.size(size * 0.64f),
             )
         }
         return
     }
 
+    val entry = PROVIDER_REGISTRY[canonical]
+    val resolvedUrl = entry?.directUrl ?: entry?.domain?.let { "https://$it/favicon.ico" }
     CatalogLogo(
-        url = null,
+        url = resolvedUrl,
         brandColor = null,
-        name = displayName ?: providerName,
+        name = entry?.initials ?: displayName ?: providerName,
         size = size,
         modifier = modifier,
     )
@@ -177,7 +307,8 @@ fun ProviderLogo(
  * Restrained neutral brand logo tile for CLI Apps and MCP Servers:
  * - Quiet neutral elevated container (`colors.secondary`) with crisp monochrome monogram fallback
  *   (no garish neon candy squares!).
- * - When a real favicon loads cleanly, overlays it inside a crisp white rounded plate.
+ * - When `LocalBrandLogosEnabled.current` is true and a real favicon loads cleanly, overlays it
+ *   inside a crisp white rounded plate.
  */
 @Composable
 fun CatalogLogo(
@@ -188,12 +319,16 @@ fun CatalogLogo(
     modifier: Modifier = Modifier,
 ) {
     val colors = NanobotTheme.colors
-    val urls = remember(url) { buildFaviconFallbackUrls(url) }
-    var candidateIdx by remember(url) { mutableIntStateOf(0) }
-    var loaded by remember(url) { mutableStateOf(false) }
+    val showBrandLogos = LocalBrandLogosEnabled.current
+    val urls = remember(url, showBrandLogos) {
+        if (showBrandLogos) buildFaviconFallbackUrls(url) else emptyList()
+    }
+    var candidateIdx by remember(url, showBrandLogos) { mutableIntStateOf(0) }
+    var loaded by remember(url, showBrandLogos) { mutableStateOf(false) }
 
     val activeUrl = urls.getOrNull(candidateIdx)
-    val shape = RoundedCornerShape(9.dp)
+    val shape = RoundedCornerShape((size * 0.28f).coerceAtLeast(4.dp))
+    val innerPad = (size * 0.16f).coerceIn(2.dp, 6.dp)
 
     Box(
         modifier = modifier
@@ -232,7 +367,7 @@ fun CatalogLogo(
                 },
                 modifier = Modifier
                     .size(size)
-                    .padding(6.dp)
+                    .padding(innerPad)
                     .alpha(if (loaded) 1f else 0f),
             )
         }

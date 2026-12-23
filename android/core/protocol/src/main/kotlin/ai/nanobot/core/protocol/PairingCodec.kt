@@ -11,6 +11,21 @@ import java.util.Base64
 const val PAIRING_CODE_PREFIX = "nbmp1."
 const val PAIRING_URI_PREFIX = "nanobot://pair"
 
+enum class PairingErrorCode {
+    EMPTY_CODE,
+    MISSING_URI_CODE,
+    UNRECOGNIZED_FORMAT,
+    EMPTY_PAYLOAD,
+    MISSING_TOKEN,
+    EXPIRED,
+    NO_REACHABLE_URLS,
+}
+
+class PairingCodecException(
+    val code: PairingErrorCode,
+    message: String = code.name,
+) : IllegalArgumentException(message)
+
 @Serializable
 data class PairingPayload(
     @SerialName("v") val version: Int = 1,
@@ -30,6 +45,12 @@ data class PairingPayload(
     val gatewayId: String get() = compactGatewayId.ifBlank { verboseGatewayId }
     val gatewayName: String get() = compactGatewayName.ifBlank { verboseGatewayName }
     val expiresAt: Long get() = if (compactExpiresAt > 0L) compactExpiresAt else verboseExpiresAt
+
+    fun isExpired(nowEpochSeconds: Long = System.currentTimeMillis() / 1000L): Boolean =
+        expiresAt > 0L && nowEpochSeconds >= expiresAt
+
+    fun remainingSeconds(nowEpochSeconds: Long = System.currentTimeMillis() / 1000L): Long =
+        if (expiresAt <= 0L) 0L else (expiresAt - nowEpochSeconds).coerceAtLeast(0L)
 }
 
 object PairingCodec {
@@ -38,16 +59,21 @@ object PairingCodec {
         isLenient = true
     }
 
+    private val whitespaceRegex = Regex("\\s+")
+
     /**
      * Parses either a `nanobot://pair?code=nbmp1...` URI or a raw `nbmp1.<base64url>` pairing code.
+     * Strips internal whitespace/newlines so wrapped terminal or clipboard copies decode cleanly.
      */
     fun decode(rawInput: String): Result<PairingPayload> = runCatching {
-        val trimmed = rawInput.trim()
-        require(trimmed.isNotEmpty()) { "Pairing code is empty" }
+        val compact = rawInput.replace(whitespaceRegex, "")
+        if (compact.isEmpty()) {
+            throw PairingCodecException(PairingErrorCode.EMPTY_CODE)
+        }
 
         val code = when {
-            trimmed.startsWith(PAIRING_URI_PREFIX, ignoreCase = true) -> {
-                val uri = URI(trimmed)
+            compact.startsWith(PAIRING_URI_PREFIX, ignoreCase = true) -> {
+                val uri = URI(compact)
                 val query = uri.rawQuery.orEmpty()
                 val extracted = query
                     .split("&")
@@ -61,20 +87,24 @@ object PairingCodec {
                     }
                     .firstOrNull { it.first == "code" }
                     ?.second
-                    ?.trim()
-                require(!extracted.isNullOrEmpty()) { "Missing code parameter in pairing URI" }
+                    ?.replace(whitespaceRegex, "")
+                if (extracted.isNullOrEmpty()) {
+                    throw PairingCodecException(PairingErrorCode.MISSING_URI_CODE)
+                }
                 extracted
             }
 
-            else -> trimmed
+            else -> compact
         }
 
-        require(code.startsWith(PAIRING_CODE_PREFIX)) {
-            "Unrecognized pairing code format (expected nbmp1.* or nanobot://pair?code=...)"
+        if (!code.startsWith(PAIRING_CODE_PREFIX)) {
+            throw PairingCodecException(PairingErrorCode.UNRECOGNIZED_FORMAT)
         }
 
         val encoded = code.removePrefix(PAIRING_CODE_PREFIX)
-        require(encoded.isNotEmpty()) { "Pairing payload is empty" }
+        if (encoded.isEmpty()) {
+            throw PairingCodecException(PairingErrorCode.EMPTY_PAYLOAD)
+        }
 
         val padded = when (encoded.length % 4) {
             2 -> "$encoded=="
@@ -83,8 +113,8 @@ object PairingCodec {
         }
         val decodedBytes = Base64.getUrlDecoder().decode(padded)
         val payload = json.decodeFromString<PairingPayload>(decodedBytes.toString(StandardCharsets.UTF_8))
-        require(payload.pairToken.isNotBlank()) {
-            "Pairing payload is missing pair token"
+        if (payload.pairToken.isBlank()) {
+            throw PairingCodecException(PairingErrorCode.MISSING_TOKEN)
         }
         payload
     }

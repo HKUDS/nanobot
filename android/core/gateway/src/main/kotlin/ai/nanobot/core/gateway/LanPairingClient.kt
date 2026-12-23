@@ -4,6 +4,8 @@ import ai.nanobot.core.protocol.*
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
@@ -14,8 +16,18 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class DeviceRevokedException(
-    message: String = "This mobile device has been revoked by the gateway.",
+    message: String = "device_revoked",
 ) : Exception(message)
+
+class GatewayAuthRequiredException(
+    val localhostOnly: Boolean = false,
+    message: String = "auth_required",
+) : Exception(message)
+
+class GatewayReachabilityException(
+    val candidates: List<String>,
+    cause: Throwable? = null,
+) : Exception("unreachable", cause)
 
 class GatewayHttpException(
     val statusCode: Int,
@@ -37,9 +49,12 @@ object LanPairingClient {
         deviceName: String = defaultDeviceName(),
     ): GatewayProfile = withContext(Dispatchers.IO) {
         val payload = PairingCodec.decode(rawCodeOrUri).getOrThrow()
+        if (payload.isExpired()) {
+            throw PairingCodecException(PairingErrorCode.EXPIRED)
+        }
         val candidates = PairingCodec.candidateUrls(payload, overrideHost)
         if (candidates.isEmpty()) {
-            throw IllegalArgumentException("No reachable gateway URLs in pairing code. Provide a LAN host.")
+            throw PairingCodecException(PairingErrorCode.NO_REACHABLE_URLS)
         }
 
         val bodyJson = buildJsonObject {
@@ -60,7 +75,6 @@ object LanPairingClient {
                     val respText = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
                         val msg = extractErrorMessage(respText) ?: "HTTP ${resp.code}"
-                        // Definite rejection from the right host — stop trying other URLs
                         if (resp.code in 400..499) {
                             throw GatewayHttpException(resp.code, msg)
                         }
@@ -86,7 +100,7 @@ object LanPairingClient {
                 lastError = e
             }
         }
-        throw lastError ?: IllegalStateException("Could not reach gateway on LAN (${candidates.joinToString()})")
+        throw GatewayReachabilityException(candidates, lastError)
     }
 
     suspend fun verifyManualProfile(
@@ -95,7 +109,9 @@ object LanPairingClient {
         customName: String? = null,
     ): GatewayProfile = withContext(Dispatchers.IO) {
         val baseUrl = PairingCodec.normalizeBaseUrl(rawUrl)
-        require(baseUrl.isNotEmpty()) { "Gateway URL is required" }
+        if (baseUrl.isEmpty()) {
+            throw PairingCodecException(PairingErrorCode.NO_REACHABLE_URLS)
+        }
         val cleanSecret = secret.trim()
         val reqBuilder = Request.Builder().url("$baseUrl/webui/bootstrap").get()
         if (cleanSecret.isNotEmpty()) {
@@ -105,6 +121,10 @@ object LanPairingClient {
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
                 val msg = extractErrorMessage(body) ?: "HTTP ${resp.code}"
+                if (resp.code == 401 || resp.code == 403) {
+                    val localhostOnly = msg.contains("localhost", ignoreCase = true)
+                    throw GatewayAuthRequiredException(localhostOnly = localhostOnly, message = msg)
+                }
                 throw GatewayHttpException(resp.code, msg)
             }
             val boot = ProtocolJson.decodeFromString(BootstrapResponse.serializer(), body)
@@ -123,9 +143,9 @@ object LanPairingClient {
     private fun extractErrorMessage(body: String): String? {
         if (body.isBlank()) return null
         return runCatching {
-            val obj = ProtocolJson.parseToJsonElement(body) as? kotlinx.serialization.json.JsonObject
+            val obj = ProtocolJson.parseToJsonElement(body) as? JsonObject
             listOf("message", "detail", "error").firstNotNullOfOrNull { key ->
-                (obj?.get(key) as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+                (obj?.get(key) as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
             }
         }.getOrNull() ?: body.take(160)
     }
