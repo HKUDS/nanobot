@@ -13,8 +13,8 @@ Layered to mirror the gateway protocol and `ios/` architecture (each layer depen
 | `:core:protocol` | Wire frames (`InboundEvent`, `ApiModels`, `PairingCodec`); pure JVM module verified against `packages/client-events/fixtures.json` |
 | `:core:model` | `GatewayService` port, `TranscriptState` reducer (`turn_id`/`turn_seq`/`text_from_seq`), `TopicCatalog` overview organizer, `ActivityGraph` parallel batch lane layout |
 | `:core:gateway` | OkHttp REST + WebSocket transport with reconnect & foreground resume, LAN QR pairing client, encrypted `ProfileStore` |
-| `:core:design` | Exact WebUI neutral palette + Plain / Paper / Sunset themes, canonical unclipped `NanobotBrandMark`, `GraphRail` Canvas, `DiffBar`, `RichMarkdown`, `GlassSurface`, `WebSwitch`, bundled Channel & Provider VectorDrawables + Coil favicon fallback |
-| `:app` | Edge-to-edge Jetpack Compose UI, CameraX + ZXing live QR scanner, Topics, Chat, Extensions Hub, Automations, Settings |
+| `:core:design` | Exact WebUI neutral palette, Plain / Paper / Sunset / Custom Background themes, Android 13+ AGSL GPU Liquid Glass (`LiquidBackdropHost` / `LiquidGlassBox`), `StreamingBlurText` (`letter` / `word` / `phrase`), `TrajectoryMiniGraph` & `GraphRail` git-graph Canvas, `DiffBar`, `RichMarkdown`, `NanobotBrandMark`, bundled Channel & Provider icons |
+| `:app` | Edge-to-edge Jetpack Compose UI, single-source-of-truth WebUI 12-locale asset sync (`:app:syncWebuiLocales` reading `webui/src/i18n/locales/*/common.json`), CameraX + ZXing live QR scanner, Topics, Chat, Extensions Hub, Automations, Settings |
 
 ## Build & Test
 
@@ -22,7 +22,7 @@ Requires JDK 21 and Android SDK 36 (`ANDROID_HOME` set or `local.properties`).
 
 ```bash
 cd android
-./gradlew :core:protocol:test :core:model:test :app:testDebugUnitTest
+./gradlew :core:protocol:test :core:model:test :core:design:testDebugUnitTest :app:testDebugUnitTest
 ./gradlew :app:assembleDebug
 ```
 

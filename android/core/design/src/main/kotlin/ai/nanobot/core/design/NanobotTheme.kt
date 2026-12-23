@@ -17,8 +17,34 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
-enum class ThemeStyle { PLAIN, PAPER, SUNSET }
-enum class ReadingSize { SMALL, STANDARD, LARGE }
+enum class ThemeStyle { PLAIN, PAPER, SUNSET, CUSTOM }
+enum class ReadingSize { SMALL, STANDARD, LARGE, CUSTOM }
+
+@Immutable
+data class CustomBackgroundConfig(
+    val mode: String = "wallpaper", // wallpaper | texture
+    val wallpaperPath: String? = null,
+    val textureLightPath: String? = null,
+    val textureDarkPath: String? = null,
+    val blurDp: Int = 5,
+    val fadePercent: Int = 88,
+    val version: Long = 0L,
+) {
+    val isTextureMode: Boolean get() = mode == "texture"
+    val isWallpaperMode: Boolean get() = mode != "texture"
+
+    fun hasAnyImage(): Boolean =
+        !wallpaperPath.isNullOrBlank() || !textureLightPath.isNullOrBlank() || !textureDarkPath.isNullOrBlank()
+
+    fun activePath(isDark: Boolean): String? = when (mode) {
+        "texture" -> if (isDark) textureDarkPath?.takeIf { it.isNotBlank() } ?: textureLightPath?.takeIf { it.isNotBlank() }
+        else textureLightPath?.takeIf { it.isNotBlank() } ?: textureDarkPath?.takeIf { it.isNotBlank() }
+        else -> wallpaperPath?.takeIf { it.isNotBlank() }
+    }
+}
+
+val LocalCustomBackground = staticCompositionLocalOf { CustomBackgroundConfig() }
+val LocalBrandLogosEnabled = staticCompositionLocalOf { true }
 
 /**
  * Exact design tokens ported directly from `webui/src/styles/tokens.css`,
@@ -66,16 +92,25 @@ data class NanobotColors(
     }
 }
 
-private fun buildColors(isDark: Boolean, style: ThemeStyle, readingSize: ReadingSize): NanobotColors {
-    val readingSp = when (readingSize) {
-        ReadingSize.SMALL -> 15.sp
-        ReadingSize.STANDARD -> 16.sp
-        ReadingSize.LARGE -> 18.sp
+private fun buildColors(
+    isDark: Boolean,
+    style: ThemeStyle,
+    readingSize: ReadingSize,
+    customReadingSp: Int? = null,
+    customBackground: CustomBackgroundConfig = CustomBackgroundConfig(),
+): NanobotColors {
+    val readingPx: Float = when {
+        readingSize == ReadingSize.CUSTOM && customReadingSp != null -> customReadingSp.coerceIn(14, 28).toFloat()
+        readingSize == ReadingSize.SMALL -> 15f
+        readingSize == ReadingSize.LARGE -> 18f
+        else -> 16f
     }
-    val codeSp = when (readingSize) {
-        ReadingSize.SMALL -> 12.5.sp
-        ReadingSize.STANDARD -> 13.5.sp
-        ReadingSize.LARGE -> 15.sp
+    val readingSp = readingPx.sp
+    val codeSp = when {
+        readingSize == ReadingSize.CUSTOM && customReadingSp != null -> (readingPx * 0.85f).coerceIn(11.5f, 24f).sp
+        readingSize == ReadingSize.SMALL -> 12.5.sp
+        readingSize == ReadingSize.LARGE -> 15.sp
+        else -> 13.5.sp
     }
 
     val brand = if (isDark) Color(0xFFEF8E30) else Color(0xFFD97724)
@@ -90,20 +125,95 @@ private fun buildColors(isDark: Boolean, style: ThemeStyle, readingSize: Reading
     val dangerContainer = if (isDark) Color(0x1CFDA4AF) else Color(0x17F43F5E)
     val inlineCode = if (isDark) Color(0xFFEF8E30) else Color(0xFFAD450B)
 
-    return when (style) {
-        ThemeStyle.PLAIN -> if (isDark) {
+    val isCustomWallpaper = style == ThemeStyle.CUSTOM &&
+        customBackground.isWallpaperMode &&
+        !customBackground.wallpaperPath.isNullOrBlank()
+    val isCustomTexture = style == ThemeStyle.CUSTOM && customBackground.isTextureMode
+
+    return when {
+        isCustomTexture -> if (isDark) {
+            NanobotColors(
+                isDark = true,
+                style = style,
+                canvas = Color(0xFF1D1E21),
+                surface = Color(0xB827292E),        // 0.72f translucent matching theme-styles.css
+                card = Color(0xFF2B2D32),
+                secondary = Color(0xFF36383E),
+                inset = Color(0xFF23252A),
+                hairline = Color(0xFF3D3F46),
+                ink = Color(0xFFEDE8E1),
+                muted = Color(0xFFA9A29A),
+                userBubble = Color(0xFF39332F),
+                primaryButton = Color(0xFFEF9847),
+                onPrimaryButton = Color(0xFF1D1E21),
+                brand = Color(0xFFEF9847),
+                brandDeep = brandDeep,
+                teal = teal,
+                indigo = indigo,
+                success = success,
+                successContainer = successContainer,
+                warning = warning,
+                warningContainer = warningContainer,
+                danger = danger,
+                dangerContainer = dangerContainer,
+                inlineCode = inlineCode,
+                glassFill = Color(0xE62E3036),
+                glassPopover = Color(0xFA2C2E34),
+                glassBorder = Color(0x18FFFFFF),
+                glassHighlight = Color(0x20FFFFFF),
+                glassActivePill = Color(0xFF3D3F46),
+                readingSp = readingSp,
+                codeSp = codeSp,
+            )
+        } else {
+            NanobotColors(
+                isDark = false,
+                style = style,
+                canvas = Color(0xFFFBF9F5),
+                surface = Color(0xB8F3EDE5),        // 0.72f translucent matching theme-styles.css
+                card = Color(0xFFFFFDFA),
+                secondary = Color(0xFFEBE4D9),
+                inset = Color(0xFFF4EFE7),
+                hairline = Color(0xFFE5DDD0),
+                ink = Color(0xFF2A2520),
+                muted = Color(0xFF6E665D),
+                userBubble = Color(0xFFF8EDE0),
+                primaryButton = Color(0xFFC85214),
+                onPrimaryButton = Color(0xFFFFFCF8),
+                brand = Color(0xFFC85214),
+                brandDeep = brandDeep,
+                teal = teal,
+                indigo = indigo,
+                success = success,
+                successContainer = successContainer,
+                warning = warning,
+                warningContainer = warningContainer,
+                danger = danger,
+                dangerContainer = dangerContainer,
+                inlineCode = inlineCode,
+                glassFill = Color(0xEEFFFDFA),
+                glassPopover = Color(0xFAFFFDFA),
+                glassBorder = Color(0x1C2A2520),
+                glassHighlight = Color(0xE6FFFFFF),
+                glassActivePill = Color(0xFFFFFDFA),
+                readingSp = readingSp,
+                codeSp = codeSp,
+            )
+        }
+
+        style == ThemeStyle.PLAIN || style == ThemeStyle.CUSTOM -> if (isDark) {
             NanobotColors(
                 isDark = true,
                 style = style,
                 canvas = Color(0xFF303030),          // hsl(0 0% 19%) exact WebUI dark canvas
-                surface = Color(0xFF363636),         // calm grouped settings/list surface
-                card = Color(0xFF383838),            // hsl(0 0% 22%) composer & cards
+                surface = if (isCustomWallpaper) Color(0xC7363636) else Color(0xFF363636), // 0.78f on wallpaper
+                card = Color(0xFF323234),
                 secondary = Color(0xFF424242),       // hsl(0 0% 25%) icon tiles / active segments
                 inset = Color(0xFF333333),           // search field & tracks
                 hairline = Color(0xFF474747),        // hsl(0 0% 28%) border
                 ink = Color(0xFFF4F4F6),             // hsl(240 4% 96%)
-                muted = Color(0xFFA8A8AE),           // calm secondary ink
-                userBubble = Color(0xFF3D3D3F),
+                muted = Color(0xFFB8B8B8),           // hsl(0 0% 72%) exact --muted-foreground
+                userBubble = if (isCustomWallpaper) Color(0xC73D3D3F) else Color(0xFF3D3D3F),
                 primaryButton = Color(0xFFFAFAFC),
                 onPrimaryButton = Color(0xFF171717),
                 brand = brand,
@@ -130,14 +240,14 @@ private fun buildColors(isDark: Boolean, style: ThemeStyle, readingSize: Reading
                 isDark = false,
                 style = style,
                 canvas = Color(0xFFFFFFFF),          // hsl(0 0% 100%) pure crisp white
-                surface = Color(0xFFF7F7F5),         // hsl(60 6% 96.7%) exact --settings-surface
-                card = Color(0xFFFFFFFF),            // crisp white elevated cards/composer
+                surface = if (isCustomWallpaper) Color(0xC7F7F7F5) else Color(0xFFF7F7F5), // 0.78f on wallpaper
+                card = Color(0xFFFFFFFF),
                 secondary = Color(0xFFEFEFED),       // calm subtle icon tiles / chips
                 inset = Color(0xFFF5F5F3),
                 hairline = Color(0xFFE9E7E4),        // hsl(40 8% 90.5%) warm subtle hairline
                 ink = Color(0xFF1E1E20),             // hsl(240 3% 12%)
                 muted = Color(0xFF62626B),           // hsl(240 4% 40%)
-                userBubble = Color(0xFFF4F4F2),
+                userBubble = if (isCustomWallpaper) Color(0xC7F4F4F2) else Color(0xFFF4F4F2),
                 primaryButton = Color(0xFF27272A),   // hsl(240 4% 16%)
                 onPrimaryButton = Color(0xFFFAFAFA),
                 brand = brand,
@@ -161,13 +271,13 @@ private fun buildColors(isDark: Boolean, style: ThemeStyle, readingSize: Reading
             )
         }
 
-        ThemeStyle.PAPER -> if (isDark) {
+        style == ThemeStyle.PAPER -> if (isDark) {
             NanobotColors(
                 isDark = true,
                 style = style,
                 canvas = Color(0xFF1E2024),
-                surface = Color(0xCC27292E),
-                card = Color(0xE62B2D32),
+                surface = Color(0xB827292E),
+                card = Color(0xFF2B2D32),
                 secondary = Color(0xFF36383E),
                 inset = Color(0xFF23252A),
                 hairline = Color(0xFF3E4047),
@@ -200,8 +310,8 @@ private fun buildColors(isDark: Boolean, style: ThemeStyle, readingSize: Reading
                 isDark = false,
                 style = style,
                 canvas = Color(0xFFFBF9F5),
-                surface = Color(0xCCF3EDE5),
-                card = Color(0xEBFFFDFA),
+                surface = Color(0xB8F3EDE5),
+                card = Color(0xFFFFFDFA),
                 secondary = Color(0xFFEBE4D9),
                 inset = Color(0xFFF4EFE7),
                 hairline = Color(0xFFE5DDD0),
@@ -231,16 +341,16 @@ private fun buildColors(isDark: Boolean, style: ThemeStyle, readingSize: Reading
             )
         }
 
-        ThemeStyle.SUNSET -> if (isDark) {
+        else -> if (isDark) { // ThemeStyle.SUNSET
             NanobotColors(
                 isDark = true,
                 style = style,
                 canvas = Color(0xFF1D1E21),
-                surface = Color(0xBD2A2B2F),
-                card = Color(0xD9303134),
+                surface = Color(0xB82A2B2F),
+                card = Color(0xFF2C2D31),
                 secondary = Color(0xCC3C3D42),
                 inset = Color(0xB825262A),
-                hairline = Color(0x1AFFFFFF),
+                hairline = Color(0xFF3C3E44),
                 ink = Color(0xFFEDE8E1),
                 muted = Color(0xFFB4ABA2),
                 userBubble = Color(0xFF39332F),
@@ -270,11 +380,11 @@ private fun buildColors(isDark: Boolean, style: ThemeStyle, readingSize: Reading
                 isDark = false,
                 style = style,
                 canvas = Color(0xFFFBF7F2),
-                surface = Color(0xBDF2EBE2),
-                card = Color(0xE6FFFDFA),
+                surface = Color(0xB8F2EBE2),
+                card = Color(0xFFFFFDFA),
                 secondary = Color(0xCCEBE2D8),
                 inset = Color(0xCCF3ECE3),
-                hairline = Color(0x162A2520),
+                hairline = Color(0xFFE4DCD2),
                 ink = Color(0xFF2A2520),
                 muted = Color(0xFF6B6259),
                 userBubble = Color(0xFFF8EDE0),
@@ -317,6 +427,9 @@ fun NanobotTheme(
     mode: ThemeMode = ThemeMode.SYSTEM,
     style: ThemeStyle = ThemeStyle.PLAIN,
     readingSize: ReadingSize = ReadingSize.STANDARD,
+    customBackground: CustomBackgroundConfig = CustomBackgroundConfig(),
+    customReadingSp: Int? = null,
+    brandLogos: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val isDark = when (mode) {
@@ -324,7 +437,13 @@ fun NanobotTheme(
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val colors = buildColors(isDark = isDark, style = style, readingSize = readingSize)
+    val colors = buildColors(
+        isDark = isDark,
+        style = style,
+        readingSize = readingSize,
+        customReadingSp = customReadingSp,
+        customBackground = customBackground,
+    )
     val m3Scheme = if (isDark) {
         darkColorScheme(
             primary = colors.primaryButton,
@@ -356,6 +475,8 @@ fun NanobotTheme(
             error = colors.danger,
         )
     }
+    // Keep reading-size preferences strictly decoupled from Material3 control/navigation typography
+    // (AGENTS.md). Reading surfaces explicitly read `NanobotTheme.colors.readingSp` / `codeSp`.
     val typography = Typography(
         headlineMedium = TextStyle(
             fontFamily = FontFamily.SansSerif,
@@ -380,8 +501,8 @@ fun NanobotTheme(
         bodyLarge = TextStyle(
             fontFamily = FontFamily.SansSerif,
             fontWeight = FontWeight.Normal,
-            fontSize = colors.readingSp,
-            lineHeight = colors.readingSp * 1.6f,
+            fontSize = 16.sp,
+            lineHeight = 24.sp,
         ),
         bodyMedium = TextStyle(
             fontFamily = FontFamily.SansSerif,
@@ -403,7 +524,11 @@ fun NanobotTheme(
         ),
     )
 
-    CompositionLocalProvider(LocalNanobotColors provides colors) {
+    CompositionLocalProvider(
+        LocalNanobotColors provides colors,
+        LocalCustomBackground provides customBackground,
+        LocalBrandLogosEnabled provides brandLogos,
+    ) {
         MaterialTheme(
             colorScheme = m3Scheme,
             typography = typography,

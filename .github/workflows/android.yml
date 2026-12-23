@@ -5,12 +5,16 @@ on:
     paths:
       - "android/**"
       - "packages/client-events/**"
+      - "webui/src/i18n/locales/**"
+      - "nanobot/channels/*/webui/locales/**"
       - ".github/workflows/android.yml"
   push:
     branches: ["main"]
     paths:
       - "android/**"
       - "packages/client-events/**"
+      - "webui/src/i18n/locales/**"
+      - "nanobot/channels/*/webui/locales/**"
       - ".github/workflows/android.yml"
   workflow_dispatch:
 
@@ -28,7 +32,7 @@ jobs:
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
       - name: Run unit & protocol contract tests
-        run: ./gradlew :core:protocol:test :core:model:test :app:testDebugUnitTest --stacktrace
+        run: ./gradlew :core:protocol:test :core:model:test :core:design:testDebugUnitTest :app:testDebugUnitTest --stacktrace
       - name: Assemble debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4

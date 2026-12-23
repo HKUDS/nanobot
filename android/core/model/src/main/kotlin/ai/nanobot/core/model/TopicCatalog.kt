@@ -5,7 +5,19 @@ import ai.nanobot.core.protocol.ChatSummaryWire
 import ai.nanobot.core.protocol.SidebarStatePayload
 import java.time.Instant
 
-enum class TopicAttention { IDLE, RUNNING, RECOVERY }
+enum class TopicAttention { IDLE, UPDATED, RUNNING, RECOVERY }
+
+enum class RelativeTimeUnit { NOW, MINUTES, HOURS, DAYS, WEEKS, MONTHS }
+
+data class RelativeTimeParts(
+    val unit: RelativeTimeUnit,
+    val value: Long = 0L,
+)
+
+data class ElapsedDurationParts(
+    val minutes: Long,
+    val seconds: Long,
+)
 
 sealed interface TopicScope {
     data object All : TopicScope
@@ -15,6 +27,7 @@ sealed interface TopicScope {
 data class TopicProject(
     val id: String,
     val name: String,
+    val rawPath: String? = null,
     val isGeneral: Boolean = false,
     val isChannel: Boolean = false,
 )
@@ -25,14 +38,27 @@ data class TopicItem(
     val project: TopicProject,
     val pinned: Boolean,
     val unread: Boolean,
+    val queued: Boolean = false,
     val attention: TopicAttention,
     val lastActivityMs: Long,
     val runStartedMs: Long?,
+    val automationCount: Int = session.automationCount,
 ) {
     val id: String get() = session.resolvedChatId
     val key: String get() = session.key
-    val isLive: Boolean get() = attention != TopicAttention.IDLE
-    val automationCount: Int get() = session.automationCount
+    val handle: String? get() = session.handle?.name?.takeIf { it.isNotBlank() }
+    val isChannel: Boolean get() = session.isChannelSession
+    val isTemporary: Boolean get() = session.isTemporary
+    val isLive: Boolean get() = attention == TopicAttention.RUNNING || attention == TopicAttention.RECOVERY
+    val canArchive: Boolean get() = !isLive && !isTemporary
+    val canDelete: Boolean get() = !isChannel
+
+    fun isStale(nowMs: Long = System.currentTimeMillis(), staleThresholdMs: Long = STALE_THRESHOLD_MS): Boolean =
+        !pinned && !isLive && !unread && automationCount == 0 && lastActivityMs > 0L && (nowMs - lastActivityMs) >= staleThresholdMs
+
+    companion object {
+        const val STALE_THRESHOLD_MS: Long = 7L * 24L * 60L * 60L * 1000L
+    }
 }
 
 data class TopicSection(
@@ -40,10 +66,56 @@ data class TopicSection(
     val topics: List<TopicItem>,
 )
 
+enum class SearchStatusFilter { ALL, ACTIVE, ARCHIVED, LIVE, RUNNING }
+
+data class ParsedSearchQuery(
+    val statusFilter: SearchStatusFilter = SearchStatusFilter.ACTIVE,
+    val projectFilter: String? = null,
+    val handleFilter: String? = null,
+    val textTerms: List<String> = emptyList(),
+) {
+    val freeText: String get() = textTerms.joinToString(" ")
+    val includeArchived: Boolean get() = statusFilter == SearchStatusFilter.ARCHIVED || statusFilter == SearchStatusFilter.ALL
+
+    companion object {
+        fun parse(raw: String, includeArchivedDefault: Boolean = false): ParsedSearchQuery {
+            var status = if (includeArchivedDefault) SearchStatusFilter.ALL else SearchStatusFilter.ACTIVE
+            var project: String? = null
+            var handle: String? = null
+            val terms = mutableListOf<String>()
+            for (token in raw.trim().split(Regex("\\s+")).filter { it.isNotBlank() }) {
+                val lower = token.lowercase()
+                when {
+                    lower.startsWith("is:") -> {
+                        when (lower.removePrefix("is:")) {
+                            "archived" -> status = SearchStatusFilter.ARCHIVED
+                            "active", "open" -> status = SearchStatusFilter.ACTIVE
+                            "live" -> status = SearchStatusFilter.LIVE
+                            "running" -> status = SearchStatusFilter.RUNNING
+                            "all" -> status = SearchStatusFilter.ALL
+                            else -> terms.add(token)
+                        }
+                    }
+                    lower.startsWith("in:") -> project = token.substring(3).trim().ifBlank { null }
+                    lower.startsWith("project:") -> project = token.substring(8).trim().ifBlank { null }
+                    token.startsWith("@") && token.length > 1 -> handle = token.substring(1).lowercase()
+                    else -> terms.add(token)
+                }
+            }
+            return ParsedSearchQuery(
+                statusFilter = status,
+                projectFilter = project,
+                handleFilter = handle,
+                textTerms = terms,
+            )
+        }
+    }
+}
+
 /**
- * Mirrors WebUI's mobile Overview arrangement (`TopicCatalog`):
- * project tabs, live Active section at top, quiet per-project sections underneath,
- * and Archived list with the same scope filter.
+ * Mirrors WebUI's mobile Overview arrangement (`TopicCatalog` / `session-intelligence.ts`):
+ * project tabs, live Active section at top, 4-state attention (`recovery`, `running`, `updated`, `idle`),
+ * quiet per-project sections underneath, and Archived list with the same scope filter.
  */
 data class TopicCatalog(
     val open: List<TopicItem>,
@@ -90,6 +162,25 @@ data class TopicCatalog(
         }
     }
 
+    fun searchTopics(parsed: ParsedSearchQuery): List<TopicItem> {
+        val pool = when (parsed.statusFilter) {
+            SearchStatusFilter.ARCHIVED -> archived
+            SearchStatusFilter.ALL -> open + archived
+            SearchStatusFilter.LIVE -> open.filter { it.isLive }
+            SearchStatusFilter.RUNNING -> open.filter { it.attention == TopicAttention.RUNNING }
+            SearchStatusFilter.ACTIVE -> open
+        }
+        return pool.filter { item ->
+            val projectOk = parsed.projectFilter == null ||
+                item.project.name.contains(parsed.projectFilter, ignoreCase = true) ||
+                item.project.rawPath.orEmpty().contains(parsed.projectFilter, ignoreCase = true)
+            val handleOk = parsed.handleFilter == null ||
+                item.handle.orEmpty().contains(parsed.handleFilter, ignoreCase = true)
+            val termsOk = parsed.textTerms.all { term -> item.matchesQuery(term.lowercase()) }
+            projectOk && handleOk && termsOk
+        }
+    }
+
     private fun groupByProject(items: List<TopicItem>): List<TopicSection> {
         val buckets = LinkedHashMap<String, MutableList<TopicItem>>()
         val projects = LinkedHashMap<String, TopicProject>()
@@ -124,12 +215,15 @@ data class TopicCatalog(
             archivedSessions: List<ChatSummaryWire>,
             sidebarState: SidebarStatePayload,
             activeDialogues: List<ActiveDialogueWire>,
-            generalLabel: String = "General",
+            generalLabel: String,
+            defaultWorkspacePath: String? = null,
+            automationCounts: Map<String, Int> = emptyMap(),
         ): TopicCatalog {
             val pinned = sidebarState.pinnedKeys.toSet()
             val titles = sidebarState.titleOverrides
             val projectNames = sidebarState.projectNameOverrides
             val dialogues = activeDialogues.associateBy { it.key }
+            val normalizedDefaultPath = normalizePath(defaultWorkspacePath)
 
             fun toTopic(s: ChatSummaryWire): TopicItem {
                 val dlg = dialogues[s.key]
@@ -137,21 +231,27 @@ data class TopicCatalog(
                     ?: s.title?.takeIf { it.isNotBlank() }
                     ?: s.preview?.lineSequence()?.firstOrNull()?.take(60)?.takeIf { it.isNotBlank() }
                     ?: s.resolvedChatId
-                val proj = resolveProject(s, projectNames, generalLabel)
+                val proj = resolveProject(s, projectNames, generalLabel, normalizedDefaultPath)
+                val runStartedMs = s.runStartedAtMs
+                val unread = dlg?.unread == true || s.isUnread
                 val attention = when {
                     s.hasRecovery || dlg?.recovery == true -> TopicAttention.RECOVERY
-                    s.resolvedRunStartedAt != null || dlg?.running == true -> TopicAttention.RUNNING
+                    runStartedMs != null || dlg?.running == true -> TopicAttention.RUNNING
+                    unread -> TopicAttention.UPDATED
                     else -> TopicAttention.IDLE
                 }
+                val count = automationCounts[s.key] ?: automationCounts[s.resolvedChatId] ?: s.automationCount
                 return TopicItem(
                     session = s,
                     title = rawTitle,
                     project = proj,
                     pinned = pinned.contains(s.key) || dlg?.pinned == true,
-                    unread = dlg?.unread == true,
+                    unread = unread,
+                    queued = dlg?.queued == true,
                     attention = attention,
                     lastActivityMs = parseIsoMs(s.resolvedUpdatedAt),
-                    runStartedMs = s.resolvedRunStartedAt?.let(::parseIsoMs)?.takeIf { it > 0L },
+                    runStartedMs = runStartedMs,
+                    automationCount = count,
                 )
             }
 
@@ -161,49 +261,56 @@ data class TopicCatalog(
             )
         }
 
+        private fun normalizePath(path: String?): String? =
+            path?.trim()?.trimEnd('/', '\\')?.takeIf { it.isNotEmpty() }
+
         private fun resolveProject(
             s: ChatSummaryWire,
             overrides: Map<String, String>,
             generalLabel: String,
+            normalizedDefaultPath: String?,
         ): TopicProject {
-            if (s.kind == "channel") {
-                val ch = s.key.substringBefore(':').ifBlank { "channel" }
+            if (s.isChannelSession) {
+                val ch = s.channel.ifBlank { s.key }
                 val label = ch.replaceFirstChar { it.uppercase() }
                 return TopicProject(id = "channel:$ch", name = label, isChannel = true)
             }
-            val rawPath = s.resolvedWorkspaceScope?.projectPath?.trim()?.trimEnd('/', '\\')
-            if (!rawPath.isNullOrBlank()) {
+            val rawPath = normalizePath(s.resolvedWorkspaceScope?.projectPath)
+            if (rawPath != null && rawPath != normalizedDefaultPath) {
                 val custom = overrides[rawPath]?.takeIf { it.isNotBlank() }
                     ?: s.resolvedWorkspaceScope?.projectName?.takeIf { it.isNotBlank() }
                 val leaf = rawPath.substringAfterLast('/').substringAfterLast('\\').ifBlank { rawPath }
-                return TopicProject(id = "project:$rawPath", name = custom ?: leaf)
+                return TopicProject(id = "project:$rawPath", name = custom ?: leaf, rawPath = rawPath)
             }
-            return TopicProject(id = GENERAL_PROJECT_ID, name = generalLabel, isGeneral = true)
+            return TopicProject(id = GENERAL_PROJECT_ID, name = generalLabel, rawPath = normalizedDefaultPath, isGeneral = true)
         }
 
         fun parseIsoMs(iso: String?): Long {
             if (iso.isNullOrBlank()) return 0L
             return runCatching { Instant.parse(iso).toEpochMilli() }.getOrElse {
-                iso.toLongOrNull() ?: 0L
+                iso.toDoubleOrNull()?.let { num ->
+                    if (num <= 0.0) 0L else if (num < 100_000_000_000.0) (num * 1000.0).toLong() else num.toLong()
+                } ?: 0L
             }
         }
 
-        fun formatAge(ms: Long, nowMs: Long = System.currentTimeMillis()): String {
-            if (ms <= 0L) return ""
+        fun relativeTimeParts(ms: Long, nowMs: Long = System.currentTimeMillis()): RelativeTimeParts? {
+            if (ms <= 0L) return null
             val diffSec = ((nowMs - ms).coerceAtLeast(0L)) / 1000L
             return when {
-                diffSec < 60 -> "now"
-                diffSec < 3600 -> "${diffSec / 60}m"
-                diffSec < 86_400 -> "${diffSec / 3600}h"
-                diffSec < 604_800 -> "${diffSec / 86_400}d"
-                else -> "${diffSec / 604_800}w"
+                diffSec < 60L -> RelativeTimeParts(RelativeTimeUnit.NOW, 0L)
+                diffSec < 3600L -> RelativeTimeParts(RelativeTimeUnit.MINUTES, diffSec / 60L)
+                diffSec < 86_400L -> RelativeTimeParts(RelativeTimeUnit.HOURS, diffSec / 3600L)
+                diffSec < 604_800L -> RelativeTimeParts(RelativeTimeUnit.DAYS, diffSec / 86_400L)
+                diffSec < 2_592_000L -> RelativeTimeParts(RelativeTimeUnit.WEEKS, diffSec / 604_800L)
+                else -> RelativeTimeParts(RelativeTimeUnit.MONTHS, diffSec / 2_592_000L)
             }
         }
 
-        fun formatElapsed(startMs: Long?, nowMs: Long = System.currentTimeMillis()): String {
-            if (startMs == null || startMs <= 0L) return "0s"
-            val sec = ((nowMs - startMs).coerceAtLeast(0L)) / 1000L
-            return if (sec < 60) "${sec}s" else "${sec / 60}m ${sec % 60}s"
+        fun elapsedParts(startMs: Long?, nowMs: Long = System.currentTimeMillis()): ElapsedDurationParts {
+            if (startMs == null || startMs <= 0L) return ElapsedDurationParts(0L, 0L)
+            val totalSec = ((nowMs - startMs).coerceAtLeast(0L)) / 1000L
+            return ElapsedDurationParts(minutes = totalSec / 60L, seconds = totalSec % 60L)
         }
     }
 }
@@ -211,4 +318,5 @@ data class TopicCatalog(
 private fun TopicItem.matchesQuery(lowerQuery: String): Boolean =
     title.lowercase().contains(lowerQuery) ||
         project.name.lowercase().contains(lowerQuery) ||
+        handle.orEmpty().lowercase().contains(lowerQuery) ||
         session.preview.orEmpty().lowercase().contains(lowerQuery)
