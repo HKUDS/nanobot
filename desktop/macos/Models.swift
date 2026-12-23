@@ -112,24 +112,10 @@ struct DesktopEndpoints: Equatable, Sendable {
 }
 
 enum WebUIBrowserURL {
-    static func build(
-        baseURL: URL,
-        bootstrapSecret: String,
-        nativeBridge: NativeBridgeEndpoint? = nil
-    ) throws -> URL {
+    static func build(baseURL: URL, bootstrapSecret: String) throws -> URL {
         let secret = bootstrapSecret.trimmingCharacters(in: .whitespacesAndNewlines)
-        var params: [(String, String)] = []
-        if !secret.isEmpty { params.append(("bootstrapSecret", secret)) }
-        if let nativeBridge {
-            params += [
-                ("nativeHostPort", String(nativeBridge.port)),
-                ("nativeHostToken", nativeBridge.token),
-            ]
-        }
-        guard !params.isEmpty else { return baseURL }
-
-        let query = params.map { "\($0.0)=\(percentEncode($0.1))" }.joined(separator: "&")
-        guard let url = URL(string: "\(baseURL.absoluteString)#/?\(query)") else {
+        guard !secret.isEmpty else { return baseURL }
+        guard let url = URL(string: "\(baseURL.absoluteString)#/?bootstrapSecret=\(percentEncode(secret))") else {
             throw DesktopError.invalidConfig("Cannot construct the local WebUI bootstrap URL.")
         }
         return url

@@ -25,7 +25,6 @@ final class DesktopController: ObservableObject {
     private var nextMainCheck = Date.distantPast
 
     private let gateway = GatewayManager()
-    private let nativeBridge = NativeBridge()
     private let terminalAccess = TerminalAccess()
     private let runtime = RuntimeManager()
     private let desktopWindow = DesktopWindowController()
@@ -108,12 +107,10 @@ final class DesktopController: ObservableObject {
     }
 
     func openDesktop() {
-        perform("Opening Nanobot...") { [gateway, nativeBridge, desktopWindow] progress in
+        perform("Opening Nanobot...") { [gateway, desktopWindow] progress in
             let connection = try await gateway.start(progress: progress)
-            let origin = connection.endpoints.webUIOrigin
-            let bridge = try await nativeBridge.start(allowedOrigin: origin)
             try gateway.confirmRunning(connection)
-            try desktopWindow.open(connection.browserURL(nativeBridge: bridge), allowedOrigin: origin)
+            try desktopWindow.open(connection.browserURL(), allowedOrigin: connection.endpoints.webUIOrigin)
         }
     }
 
@@ -133,9 +130,8 @@ final class DesktopController: ObservableObject {
     }
 
     func stop() {
-        perform("Stopping Nanobot...") { [gateway, nativeBridge, desktopWindow] _ in
+        perform("Stopping Nanobot...") { [gateway, desktopWindow] _ in
             desktopWindow.hideToMenuBar()
-            nativeBridge.stop()
             try await gateway.stop()
         }
     }
@@ -253,7 +249,6 @@ final class DesktopController: ObservableObject {
                 return
             }
             terminalAccess.stop()
-            nativeBridge.stop()
             desktopWindow.closeForQuit()
             NSApplication.shared.reply(toApplicationShouldTerminate: true)
         }

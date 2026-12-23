@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import WebKit
 import XCTest
 @testable import NanobotMenuBar
@@ -217,20 +218,6 @@ final class DesktopCoreTests: XCTestCase {
         )
     }
 
-    func testWebUIBrowserURLIncludesNativeBridgeInFragment() throws {
-        let baseURL = URL(string: "http://127.0.0.1:8765/")!
-        let bridge = NativeBridgeEndpoint(port: 43123, token: String(repeating: "a", count: 43))
-
-        XCTAssertEqual(
-            try WebUIBrowserURL.build(
-                baseURL: baseURL,
-                bootstrapSecret: "secret",
-                nativeBridge: bridge
-            ).absoluteString,
-            "http://127.0.0.1:8765/#/?bootstrapSecret=secret&nativeHostPort=43123&nativeHostToken=\(bridge.token)"
-        )
-    }
-
     @MainActor
     func testOpenIsLimitedToOrdinaryDocuments() throws {
         let fm = FileManager.default
@@ -363,83 +350,31 @@ final class DesktopCoreTests: XCTestCase {
         }
     }
 
-    func testNativeBridgeRequestAuthorization() {
-        let token = String(repeating: "t", count: 43)
-        let data = Data("""
-        POST /v1/pick-folder HTTP/1.1\r
-        Origin: http://127.0.0.1:8765\r
-        Authorization: Bearer \(token)\r
-        \r
-
-        """.utf8)
-        let request = NativeBridgeRequest(data)
-
-        XCTAssertEqual(request?.method, "POST")
-        XCTAssertEqual(request?.path, "/v1/pick-folder")
-        XCTAssertTrue(request?.isAuthorized(origin: "http://127.0.0.1:8765", token: token) == true)
-        XCTAssertFalse(request?.isAuthorized(origin: "http://localhost:8765", token: token) == true)
-        XCTAssertFalse(request?.isAuthorized(origin: "http://127.0.0.1:8765", token: "wrong") == true)
-    }
-
     func testWebUIReadinessRejectsLocalHTTPError() async throws {
-        let bridge = NativeBridge { XCTFail("A readiness probe must not open the picker"); return nil }
-        let endpoint = try await bridge.start(allowedOrigin: "http://127.0.0.1:8765")
-        defer { bridge.stop() }
-        let ready = await GatewayManager.isReady(endpoint.folderPickerURL)
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: parameters)
+        defer { listener.cancel() }
+        let listening = expectation(description: "HTTP fixture listening")
+        listener.stateUpdateHandler = { if case .ready = $0 { listening.fulfill() } }
+        let sent = expectation(description: "HTTP 503 sent")
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: .global())
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { _, _, _, _ in
+                let response = Data("HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\n\r\n".utf8)
+                connection.send(content: response, completion: .contentProcessed { error in
+                    XCTAssertNil(error)
+                    sent.fulfill()
+                    connection.cancel()
+                })
+            }
+        }
+        listener.start(queue: .global())
+        await fulfillment(of: [listening], timeout: 5)
+        let port = try XCTUnwrap(listener.port)
+        let ready = await GatewayManager.isReady(URL(string: "http://127.0.0.1:\(port.rawValue)/")!)
+        await fulfillment(of: [sent], timeout: 5)
         XCTAssertFalse(ready)
-    }
-
-    func testNativeBridgeServesAuthorizedFolderPicker() async throws {
-        let origin = "http://127.0.0.1:8765"
-        let bridge = NativeBridge { "/tmp/nanobot-project" }
-        let endpoint = try await bridge.start(allowedOrigin: origin)
-        defer { bridge.stop() }
-
-        var request = URLRequest(url: endpoint.folderPickerURL)
-        request.httpMethod = "POST"
-        request.setValue(origin, forHTTPHeaderField: "Origin")
-        request.setValue("Bearer \(endpoint.token)", forHTTPHeaderField: "Authorization")
-        let (data, response) = try await URLSession.shared.data(for: request)
-
-        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
-        XCTAssertEqual(
-            try JSONSerialization.jsonObject(with: data) as? [String: String],
-            ["path": "/tmp/nanobot-project"]
-        )
-    }
-
-    func testNativeBridgeRejectsUnauthorizedRequests() async throws {
-        let origin = "http://127.0.0.1:8765"
-        let bridge = NativeBridge { XCTFail("Unauthorized request opened the picker"); return nil }
-        let endpoint = try await bridge.start(allowedOrigin: origin)
-        defer { bridge.stop() }
-
-        var request = URLRequest(url: endpoint.folderPickerURL)
-        request.httpMethod = "POST"
-        request.setValue(origin, forHTTPHeaderField: "Origin")
-        request.setValue("Bearer wrong", forHTTPHeaderField: "Authorization")
-        let (_, response) = try await URLSession.shared.data(for: request)
-
-        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 401)
-    }
-
-    func testNativeBridgeReturnsNullWhenFolderPickerIsCancelled() async throws {
-        let origin = "http://127.0.0.1:8765"
-        let bridge = NativeBridge { nil }
-        let endpoint = try await bridge.start(allowedOrigin: origin)
-        defer { bridge.stop() }
-
-        var request = URLRequest(url: endpoint.folderPickerURL)
-        request.httpMethod = "POST"
-        request.setValue(origin, forHTTPHeaderField: "Origin")
-        request.setValue("Bearer \(endpoint.token)", forHTTPHeaderField: "Authorization")
-        let (data, response) = try await URLSession.shared.data(for: request)
-
-        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
-        XCTAssertEqual(
-            try JSONSerialization.jsonObject(with: data) as? [String: NSNull],
-            ["path": NSNull()]
-        )
     }
 
     func testManagedGatewayStatusRequiresExplicitUnambiguousRunningLine() {
@@ -479,11 +414,5 @@ final class DesktopCoreTests: XCTestCase {
         XCTAssertEqual(environment["PYTHONDONTWRITEBYTECODE"], "1")
         XCTAssertEqual(environment["PATH"], "\(layout.bin.path):/usr/bin")
         XCTAssertNil(environment["UV_DEFAULT_INDEX"])
-    }
-}
-
-private extension NativeBridgeEndpoint {
-    var folderPickerURL: URL {
-        URL(string: "http://127.0.0.1:\(port)/v1/pick-folder")!
     }
 }

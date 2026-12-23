@@ -176,7 +176,7 @@ border, and the desktop panel must remain visible. Repeat on X11 and Wayland.
 Only beta offers **Update to main…**. Try reload, restart, and an
 occupied port. Quitting either window must leave the other usable. Verify
 both desktop entries with `desktop-file-validate`. Linux does not yet
-provide a tray, terminal attach or native folder bridge.
+provide a tray or terminal attachment.
 
 For a packaged terminal smoke, provide `NANOBOT_TEST_APP` plus `NANOBOT_SOURCE`
 and `NANOBOT_TEST_PYTHON` to `scripts/macos/test-terminal-interop.sh`. Use a separate

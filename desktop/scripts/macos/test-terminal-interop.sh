@@ -5,7 +5,7 @@ PROJECT_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 : "${NANOBOT_TEST_PYTHON:?Set NANOBOT_TEST_PYTHON to a Python with nanobot test dependencies}"
 TEST_BUILD_DIR="$(mktemp -d /tmp/nb-tui-build.XXXXXX)"
 trap 'rm -f "$TEST_BUILD_DIR/terminal-host"; rmdir "$TEST_BUILD_DIR"' EXIT
-SOURCES=(AppPaths AtomicFile Models NativeBridge AppLog ConfigManager
+SOURCES=(AppPaths AtomicFile Models AppLog ConfigManager
          ProcessRunner RuntimeEnvironment FileLock TerminalAccess TerminalTUIConnection)
 INPUTS=()
 for source in "${SOURCES[@]}"; do INPUTS+=("$PROJECT_ROOT/macos/$source.swift"); done
