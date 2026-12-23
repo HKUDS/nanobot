@@ -6,7 +6,7 @@ Choose **Update to main…** when a different commit has passed CI. The action c
 
 The beta downloads the exact head of the public `HKUDS/nanobot` main branch only after its push CI passes, then builds its core and WebUI on your computer. Install **Bun** first. There is no desktop build server, update feed, developer certificate, or paid CI requirement for testers. GitHub and dependency downloads must be reachable. If you are already on that commit, nothing is built or restarted. Changes to the **desktop shell** still require a new desktop installer.
 
-The current gateway stays up during compilation. Finish any running chat tasks before updating: the beta briefly restarts its own gateway to activate the new runtime and checks both its health endpoint and the WebUI. After that it removes the previous local runtime, source, wheels and temporary caches. The factory runtime stays available for repair.
+The current gateway stays up during compilation. Finish any running chat tasks before updating: the beta briefly restarts its own gateway to activate the new runtime and checks both its health endpoint and the WebUI. On macOS and Windows the visible window reloads after activation. A hidden window reloads when you reopen it. The updater removes the previous local runtime, source, wheels and temporary caches. The factory runtime stays available for repair.
 
 A failed build leaves the old gateway alone; a failed activation restores the previous selection. The next launch rolls back an interrupted switch and retries cleanup. A locked old file can delay the next update, but does not block startup or undo a successful switch.
 

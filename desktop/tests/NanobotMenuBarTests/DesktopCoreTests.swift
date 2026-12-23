@@ -86,6 +86,35 @@ final class DesktopCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testUpdateRefreshesVisiblePageAndDefersHiddenPageUntilReopen() async throws {
+        let app = NSApplication.shared
+        let previousPolicy = app.activationPolicy()
+        let controller = DesktopWindowController()
+        defer {
+            controller.closeForQuit()
+            app.setActivationPolicy(previousPolicy)
+        }
+        let page = try XCTUnwrap(URL(string: "about:blank"))
+        let origin = "http://127.0.0.1"
+        try controller.open(page, allowedOrigin: origin)
+        let (window, view) = controller.makeWindowIfNeeded()
+        for hidden in [false, true] {
+            for _ in 0..<100 where view.isLoading { try await Task.sleep(for: .milliseconds(50)) }
+            _ = try await view.evaluateJavaScript("window.oldBundle = true")
+            if hidden { window.performClose(nil) }
+            controller.reloadAfterUpdate()
+            if hidden {
+                XCTAssertFalse(window.isVisible)
+                XCTAssertFalse(view.isLoading)
+                try controller.open(page, allowedOrigin: origin)
+            }
+            for _ in 0..<100 where view.isLoading { try await Task.sleep(for: .milliseconds(50)) }
+            let replaced = try await view.evaluateJavaScript("window.oldBundle === undefined")
+            XCTAssertEqual(replaced as? Bool, true)
+        }
+    }
+
+    @MainActor
     func testRenderedToolbarControlsReceiveNativeHitsAfterResize() async throws {
         let controller = DesktopWindowController()
         let (window, webView) = controller.makeWindowIfNeeded()

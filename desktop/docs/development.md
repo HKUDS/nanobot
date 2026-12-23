@@ -17,7 +17,7 @@ Run these from `desktop/`. No installer or release credentials are needed.
 | macOS | `swift test` and `scripts/macos/test-independence.sh` |
 | Windows | `dotnet run --project tests/NanobotTrayCoreTests` and repeat with `-p:DesktopChannel=beta` (on macOS, [use a short TMPDIR](terminal-access.md)) |
 
-On Windows, run `dotnet run --project tests/NanobotTraySmoke` in an interactive session to check tray shutdown with a disposable profile.
+On Windows, run `dotnet run --project tests/NanobotTraySmoke` in an interactive session to check tray shutdown and WebView2 refresh with a disposable profile. Use `-- --tray-only` for shutdown checks in a non-interactive session.
 
 For a cross-layer change, also run the affected gateway or WebUI tests.
 Record the host and core commits, channel, OS and architecture in the PR.
