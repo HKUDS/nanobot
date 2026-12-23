@@ -25,6 +25,7 @@ internal sealed partial class DesktopWindow : Form
     private bool _allowClose;
     private bool _configured;
     private bool _navigationFailed;
+    private bool _reloadPending;
     private bool _choosingDocument;
 
     public event EventHandler? HiddenToTray;
@@ -91,11 +92,12 @@ internal sealed partial class DesktopWindow : Form
             || _navigationFailed)
         {
             _bootstrapFragment = address.Fragment;
-            _navigationFailed = false;
+            _navigationFailed = _reloadPending = false;
             _webView.Source = address;
         }
         else
         {
+            if (_reloadPending) ReloadAfterUpdate();
             _status.Visible = false;
             _webView.Visible = true;
         }
@@ -110,6 +112,15 @@ internal sealed partial class DesktopWindow : Form
 
         _allowClose = true;
         Close();
+    }
+
+    public void ReloadAfterUpdate()
+    {
+        _reloadPending = true;
+        if (!Visible || _webView.CoreWebView2 is null) return;
+        // Restoring just the bootstrap fragment can leave the old JS bundle running.
+        _webView.Reload();
+        _reloadPending = false;
     }
 
     public void MarkContentStale()

@@ -180,7 +180,7 @@ final class DesktopController: ObservableObject {
             alert.messageText = "Update to main"
             do {
                 alert.informativeText = try await runtime.localMain(expected: target)
-                desktopWindow.markContentStale()
+                desktopWindow.reloadAfterUpdate()
             } catch {
                 alert.informativeText = error.localizedDescription
                 alert.runModal()

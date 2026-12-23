@@ -114,6 +114,7 @@ final class DesktopWindowController: NSObject,
     private var bootstrapFragment: String?
     private var allowClose = false
     private var navigationFailed = false
+    private var reloadPending = false
 
     func open(_ address: URL, allowedOrigin: String) throws {
         guard let origin = URL(string: allowedOrigin), DesktopNavigationPolicy.allows(address, origin: origin) else {
@@ -128,8 +129,11 @@ final class DesktopWindowController: NSObject,
             || navigationFailed {
             bootstrapFragment = address.fragment
             navigationFailed = false
+            reloadPending = false
             showProgress("Opening Nanobot…")
             webView.load(URLRequest(url: address))
+        } else if reloadPending {
+            reloadPage(webView)
         } else {
             showWebView()
         }
@@ -150,6 +154,17 @@ final class DesktopWindowController: NSObject,
     func closeForQuit() {
         allowClose = true
         window?.close()
+    }
+
+    func reloadAfterUpdate() {
+        guard let webView else { return }
+        reloadPending = true
+        if window?.isVisible == true { reloadPage(webView) }
+    }
+
+    private func reloadPage(_ webView: WKWebView) {
+        reloadPending = false
+        webView.reloadFromOrigin()
     }
 
     func markContentStale() {

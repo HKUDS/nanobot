@@ -299,7 +299,7 @@ internal sealed class TrayAppContext : ApplicationContext
         await RunOperationAsync("Update to main", async () =>
         {
             var result = await UvBootstrapper.LocalMainAsync(expected: target);
-            _desktopWindow.MarkContentStale();
+            _desktopWindow.ReloadAfterUpdate();
             MessageBox.Show(result, DesktopChannel.DisplayName, MessageBoxButtons.OK, MessageBoxIcon.Information);
         });
 #else
