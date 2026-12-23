@@ -1,6 +1,10 @@
-# nanobot README Preview Media
+# nanobot preview media
 
-This orphan branch hosts demo media assets referenced by README.md so large media binaries stay out of the main branch history.
+This orphan branch hosts media for the README and community page.
+
+## WeChat group 2
+
+Replace [wechat-group.png](./images/wechat-group.png) in place before the invite expires. Keep the expiration date visible in the image so the [community page](https://github.com/HKUDS/nanobot/blob/main/COMMUNICATION.md#wechat) needs no edits.
 
 ## V11 · Sunset
 
