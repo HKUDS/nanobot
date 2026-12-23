@@ -309,11 +309,11 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private async Task ReinstallRuntimeAsync(string label)
     {
-        var wasRunning = await _gateway.IsRunningAsync();
         await RunOperationAsync(
             label,
             async () =>
             {
+                var wasRunning = await _gateway.IsRunningAsync();
                 if (wasRunning)
                 {
                     _desktopWindow.MarkContentStale();
@@ -334,7 +334,7 @@ internal sealed class TrayAppContext : ApplicationContext
             });
     }
 
-    private async Task RunOperationAsync(string label, Func<Task> operation)
+    internal async Task RunOperationAsync(string label, Func<Task> operation)
     {
         if (_busy)
         {
@@ -499,9 +499,11 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private async Task ExitAsync()
     {
-        _quitting = true;
+        // Installer requests bypass the disabled menu. Keep the instance lock while a worker owns the runtime.
+        if (_busy) return;
+        _busy = _quitting = true;
         _terminalGeneration++;
-        _terminalAccess.Dispose();
+        SetBusyText("Stopping Nanobot");
         try
         {
             await _gateway.StopAsync();
@@ -509,8 +511,15 @@ internal sealed class TrayAppContext : ApplicationContext
         catch (Exception ex)
         {
             AppLog.Error("Gateway stop during exit failed.", ex);
+            _busy = _quitting = false;
+            _status = TrayStatus.Error;
+            _statusText = "Could not confirm shutdown. Try Quit again.";
+            RefreshMenu();
+            _notifyIcon.ShowBalloonTip(5000, DesktopChannel.DisplayName, _statusText, ToolTipIcon.Error);
+            return;
         }
 
+        _terminalAccess.Dispose();
         _desktopWindow.CloseForExit();
         _notifyIcon.Visible = false;
         ExitThread();

@@ -27,6 +27,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="NanobotTraySmoke" />
     <EmbeddedResource Include="Titlebar.css" LogicalName="Titlebar.css" />
     <PackageReference Include="Microsoft.Web.WebView2"
                       Version="$(WebView2Version)"
