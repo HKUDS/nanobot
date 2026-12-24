@@ -557,6 +557,7 @@ export function WorkspaceTopBar({
   const canDragTitlebar = hostChromeInset || (typeof window !== "undefined" && Boolean(window.webkit?.messageHandlers?.nanobotTitlebarDrag));
   const hasChatBreadcrumb = Boolean(inChat && (activeSession || activeTemporaryTitle));
   const hasSurfaceBreadcrumb = view === "settings" || view === "apps" || view === "automations" || view === "remote";
+  const hasGlobalMenuSurface = view === "settings" || view === "apps" || view === "automations";
   const showBackToChat = hasSurfaceBreadcrumb && Boolean(onBackToChat);
   useLiquidGlass(leftCapsuleRef, { rim: "along", refract: true });
   useLiquidGlass(backCapsuleRef, { rim: "along", refract: true, enabled: showBackToChat });
@@ -1036,11 +1037,11 @@ export function WorkspaceTopBar({
                   onFocus={onSettingsIntent}
                   className={cn(
                     "icon-action host-no-drag relative inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors media-hover:hover:bg-foreground/[0.06] hover:text-foreground aria-expanded:[&:not(:active)]:bg-transparent media-hover:aria-expanded:[&:not(:active)]:bg-foreground/[0.06] aria-expanded:text-foreground dark:media-hover:hover:bg-white/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 md:h-7 md:w-7",
-                    hasSurfaceBreadcrumb ? "text-foreground" : "text-muted-foreground",
+                    hasGlobalMenuSurface ? "text-foreground" : "text-muted-foreground",
                   )}
                 >
                   <MoreHorizontal className="h-4 w-4" aria-hidden />
-                  {hasSurfaceBreadcrumb ? (
+                  {hasGlobalMenuSurface ? (
                     <span
                       aria-hidden
                       className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-foreground/75"

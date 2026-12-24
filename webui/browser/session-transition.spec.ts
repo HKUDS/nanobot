@@ -214,6 +214,8 @@ test("selection quoting, blocked/cancelled/long goals, rapid navigation, and wor
       await installPreview(page);
       await page.goto("/browser/fixture.html?case=session-transition");
       const paragraphs = page.locator("[data-assistant-selectable] p");
+      // The plain-text fallback has no paragraphs until the Markdown renderer loads.
+      await paragraphs.first().waitFor({ state: "attached" });
       const start = paragraphs.nth(20);
       const end = paragraphs.nth(22);
       const add = page.getByRole("button", { name: "Add quote and keep reading" });
@@ -780,7 +782,9 @@ test.describe("touch message actions", () => {
       try {
         await installPreview(page);
         await page.goto("/browser/fixture.html?case=session-transition");
-        const line = page.locator("[data-assistant-selectable] p").nth(20);
+        const paragraphs = page.locator("[data-assistant-selectable] p");
+        await paragraphs.first().waitFor({ state: "attached" });
+        const line = paragraphs.nth(20);
         const input = page.getByLabel("Message input");
         const toolbar = page.locator(".thread-composer-meta");
         const ask = toolbar.getByRole("button", { name: "Ask about selection" });
