@@ -143,6 +143,7 @@ def test_bedrock_registration_sampling_thinking_and_overrides() -> None:
         ("claude-opus-5", "none", {"thinking": {"type": "disabled"}}),
         ("claude-haiku-5-5", "none", {"thinking": {"type": "disabled"}}),
         ("claude-sonnet-5-5", "none", {"thinking": {"type": "between_tools"}}),
+        ("claude-sonnet-5-6", "none", {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}),
         ("claude-opus-5-5", "none", {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}),
         ("claude-fable-5-2", "none", {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}),
     ):

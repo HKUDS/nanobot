@@ -553,6 +553,24 @@ describe("thread-transcript", () => {
       }
     });
 
+    it("adopts the first page cursor without counting buffered prompts twice", () => {
+      const thread = new ThreadTranscript();
+      const previous = input("previous", "Previous question");
+      const current = input("current", "Current question");
+      receive(thread, previous, current);
+      const latest = history([current], {
+        page: { before_cursor: "before-current", has_more_before: true, user_message_offset: 2 },
+      });
+      expect(thread.accept(latest, thread.begin("initial"))).toBe(true);
+      expect(thread.paging).toMatchObject({ beforeCursor: "before-current", hasMoreBefore: true, userMessageOffset: 1 });
+
+      const older = history([input("first", "First question"), previous]);
+      expect(thread.accept(older, thread.begin("older"))).toBe(true);
+      expect(thread.accept(latest, thread.begin("latest"))).toBe(true);
+      expect(thread.paging).toMatchObject({ beforeCursor: null, hasMoreBefore: false, userMessageOffset: 0 });
+      expect(thread.messages.map((row) => row.content)).toEqual(["First question", "Previous question", "Current question"]);
+    });
+
     it("preserves older pagination frontiers, rejects stale reset tickets, reports stalled cursors, and retains post-request tails", () => {
       {
         nextId = 0;

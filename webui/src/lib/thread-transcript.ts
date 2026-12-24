@@ -802,7 +802,10 @@ export class ThreadTranscript {
     this.projection.turnAliases = new Map(Array.from(this.projection.turnAliases).filter(([turn, alias]) =>
       retainedTurns.has(turn) && retainedTurns.has(alias)));
     const page = body?.page;
-    const preserveFrontier = read.kind !== "older" && prefix.length > 0;
+    const preserveFrontier = prefix.length > 0 && this.paging.hasMoreBefore !== null;
+    const userMessageOffset = preserveFrontier ? this.paging.userMessageOffset : Math.max(
+      0, (page?.user_message_offset ?? 0) - prefix.filter((row) => row.role === "user" && row.deliveryStatus !== "failed").length,
+    );
     const boundary = body?.fork_boundary_event_index;
     const forkRows = boundary === undefined ? null : new ThreadTranscript();
     if (forkRows && boundary !== undefined) for (const [index, event] of (body?.events ?? []).slice(0, boundary).entries()) {
@@ -817,7 +820,7 @@ export class ThreadTranscript {
         && (preserveFrontier || this.paging.beforeCursor === page?.before_cursor) ? this.paging.olderError : null,
       beforeCursor: preserveFrontier ? this.paging.beforeCursor : page?.before_cursor ?? null,
       hasMoreBefore: preserveFrontier ? this.paging.hasMoreBefore : page?.has_more_before === true,
-      userMessageOffset: preserveFrontier ? this.paging.userMessageOffset : Math.max(0, page?.user_message_offset ?? 0),
+      userMessageOffset,
       forkBoundaryMessageCount: forkRows ? prefix.length + forkRows.messages.length
         : read.kind === "older" && this.paging.forkBoundaryMessageCount !== null
           ? this.paging.forkBoundaryMessageCount + nextMessages.length - previousCount

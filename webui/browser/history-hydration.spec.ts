@@ -144,12 +144,12 @@ async function openFixture(page: Page, width = 1440, preferences?: Record<string
   return { backend, body: page.getByTestId("thread-message-region") };
 }
 
-async function requestOlder(page: Page, backend: Backend, body: Locator, before: string) {
+async function requestOlder(page: Page, backend: Backend, body: Locator, before: string, chatId = A) {
   await body.hover();
   await page.mouse.wheel(0, -10_000);
   await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeLessThanOrEqual(1);
   await page.mouse.wheel(0, -120);
-  const read = await backend.read(A, before);
+  const read = await backend.read(chatId, before);
   await expect(page.locator('.thread-history-status[data-state="loading"]')).toBeVisible();
   return read;
 }
@@ -334,6 +334,36 @@ test("oversized turn fragments, compaction, and live-first wheel/touch history h
       await expect(body.locator("[data-context-compaction]")).toHaveCount(1);
       await expect(body.locator('[data-context-compaction="succeeded"]')).toHaveCount(1);
       await expectBefore(body, "Context compacted", LIVE);
+      backend.healthy();
+    } finally {
+      await page.close();
+    }
+  }
+
+  // scrolling up recovers the first question when only its reply was buffered
+  {
+    const page = await context.newPage();
+    try {
+      const { backend, body } = await openFixture(page);
+      await backend.release(await backend.read(), history([]));
+      const first = closedTurn("first", "First question", "First answer", B);
+      const second = closedTurn("second", "Second question", "Second answer", B);
+      for (const event of [...first.slice(1), second[0]!]) await backend.send(event);
+
+      await page.getByRole("button", { name: "Conversation B" }).click();
+      const latest = await backend.read(B);
+      await expect(body.getByText("First answer", { exact: true })).toBeVisible();
+      await backend.release(latest, history(second, { chatId: B, before: "before-second", more: true, offset: 1 }));
+      await expect(body.getByText("Second answer", { exact: true })).toBeVisible();
+      const question = body.getByText("First question", { exact: true });
+      await expect(question).toHaveCount(0);
+
+      const older = await requestOlder(page, backend, body, "before-second", B);
+      await backend.release(older, history(first, { chatId: B }));
+      await expect(question).toBeInViewport();
+      await expect(body.getByText("First answer", { exact: true })).toHaveCount(1);
+      await expectBefore(body, "First question", "First answer");
+      await expectBefore(body, "First answer", "Second question");
       backend.healthy();
     } finally {
       await page.close();

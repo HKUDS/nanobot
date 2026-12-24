@@ -918,7 +918,7 @@ export function WorkspaceTopBar({
         <div
           ref={rightCapsuleRef}
           data-testid="topbar-right-capsule"
-          className="liquid-glass-capsule host-no-drag flex h-9 shrink-0 items-center gap-0.5 rounded-full px-1 max-md:min-w-9 max-md:justify-center max-md:px-0.5"
+          className="liquid-glass-capsule host-no-drag flex h-9 shrink-0 items-center gap-0.5 rounded-full px-1 max-md:min-w-9 max-md:justify-center max-md:gap-0 max-md:px-0.5"
         >
         <div className="flex h-7 shrink-0 items-center gap-0.5 [&:not(:has(button))]:hidden">
           {overlayTopBar && <div
@@ -943,7 +943,7 @@ export function WorkspaceTopBar({
             </HoverHint>
           ) : null}
 
-          <span aria-hidden className="mx-1 hidden h-3.5 w-px shrink-0 bg-border/80 sm:inline-block" />
+          <span aria-hidden className="mx-1 hidden h-3.5 w-px shrink-0 bg-border/80 md:inline-block" />
         </div>
 
         <div
@@ -1035,7 +1035,7 @@ export function WorkspaceTopBar({
                   onPointerEnter={onSettingsIntent}
                   onFocus={onSettingsIntent}
                   className={cn(
-                    "icon-action host-no-drag relative inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-foreground/[0.06] hover:text-foreground data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground dark:hover:bg-white/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 md:h-7 md:w-7",
+                    "icon-action host-no-drag relative inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors media-hover:hover:bg-foreground/[0.06] hover:text-foreground aria-expanded:[&:not(:active)]:bg-transparent media-hover:aria-expanded:[&:not(:active)]:bg-foreground/[0.06] aria-expanded:text-foreground dark:media-hover:hover:bg-white/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 md:h-7 md:w-7",
                     hasSurfaceBreadcrumb ? "text-foreground" : "text-muted-foreground",
                   )}
                 >

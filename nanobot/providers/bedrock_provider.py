@@ -21,10 +21,8 @@ from nanobot.providers.base import (
 )
 from nanobot.providers.claude_models import (
     ADAPTIVE_ONLY_MIN_VERSIONS,
-    BETWEEN_TOOLS_MIN_VERSIONS,
-    THINKING_ALWAYS_ON_MIN_VERSIONS,
-    THINKING_DISABLE_MIN_VERSIONS,
     model_version_at_least,
+    resolve_thinking_effort,
 )
 from nanobot.providers.images import prepare_message_images
 from nanobot.providers.request_body import merge_request_body
@@ -362,16 +360,10 @@ class BedrockProvider(LLMProvider):
 
     @staticmethod
     def _adaptive_thinking(model: str, reasoning_effort: str | None) -> dict[str, Any]:
-        if not reasoning_effort:
-            return {}
-        effort = reasoning_effort.lower()
-        if effort == "none":
-            if model_version_at_least(model, THINKING_ALWAYS_ON_MIN_VERSIONS):
-                return {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}
-            if model_version_at_least(model, BETWEEN_TOOLS_MIN_VERSIONS):
-                return {"thinking": {"type": "between_tools"}}
-            if model_version_at_least(model, THINKING_DISABLE_MIN_VERSIONS):
-                return {"thinking": {"type": "disabled"}}
+        effort, off_type = resolve_thinking_effort(model, reasoning_effort)
+        if off_type:
+            return {"thinking": {"type": off_type}}
+        if not effort or effort == "none":
             return {}
         if effort == "adaptive":
             return {"thinking": {"type": "adaptive"}}
