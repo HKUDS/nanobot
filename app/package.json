@@ -12,8 +12,8 @@
     "preview": "vite preview",
     "prepare": "paraglide-js compile && (svelte-kit sync || echo '')",
     "i18n:compile": "paraglide-js compile",
-    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.svelte.json",
-    "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.svelte.json --watch",
+    "check": "paraglide-js compile && svelte-kit sync && svelte-check --tsconfig ./tsconfig.svelte.json",
+    "check:watch": "paraglide-js compile && svelte-kit sync && svelte-check --tsconfig ./tsconfig.svelte.json --watch",
     "lint": "oxlint",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check"
