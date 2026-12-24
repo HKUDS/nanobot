@@ -228,3 +228,20 @@ async def test_source_stop_retires_question_without_reacquiring_work_chat(tmp_pa
         assert len(provider.prompts) == 2
     finally:
         await stop_loop(loop, worker, timeout=5)
+
+
+@pytest.mark.asyncio
+async def test_webui_question_keeps_history_free_of_command_instructions(tmp_path: Path) -> None:
+    loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=_Provider())
+    source = await loop.sessions.state.get_header("websocket:board")
+    await loop.sessions.state.update_metadata(source.key, {"webui": True}, expected_generation=source.generation)
+    worker = asyncio.create_task(loop.run())
+    try:
+        await loop.named_agents.delegate(source, None, agent="default", task="Compare headphones")
+        await _wait_for(loop, source.key, "Raise the budget?")
+        stored = await loop.sessions.state.read(source.key)
+        assert stored
+        reply = stored.messages[-1]["content"]
+        assert "/answer" not in reply and "waiting_user" not in reply
+    finally:
+        await stop_loop(loop, worker, timeout=5)

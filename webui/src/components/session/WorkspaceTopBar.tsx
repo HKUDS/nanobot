@@ -33,6 +33,7 @@ import { LazyHostSwitcher, LazyHostSwitcherMenuItem, LazyHostSwitcherSheet } fro
 import { MutedHandleBadge, SessionStatusDot } from "@/components/session/SessionVisuals";
 import { ActiveDialoguesPanel } from "@/components/session/ActiveDialoguesPanel";
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
+import { PendingWorkButton } from "@/components/agents/WorkSummary";
 import type { SettingsSectionKey } from "@/components/settings/contracts";
 import { currentLocale, setAppLanguage } from "@/i18n";
 import { persistLocale, supportedLocales } from "@/i18n/config";
@@ -912,6 +913,7 @@ export function WorkspaceTopBar({
       })()}
 
       <div className="pointer-events-auto flex h-9 shrink-0 items-center gap-2">
+        {view !== "remote" && <PendingWorkButton />}
         <ActiveDialoguesPanel items={activeDialogues} mobile={mobile}
           allowAutoPin={inChat && !onUnifiedHero && !isSplitChat}
           activeKey={inChat ? (activeKey ?? activeTemporaryKey ?? null) : null}

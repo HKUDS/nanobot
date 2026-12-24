@@ -1,3 +1,4 @@
+import { WorkSummary } from "@/components/agents/WorkSummary";
 import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -845,6 +846,7 @@ export function MissionControlView({
           <Scrollbar />
           {tab === "open" ? (
           <div key="tab-open" className={cn("zen-tab-enter flex flex-col gap-7 sm:gap-8", hasSelection && "pb-16")}>
+            {scope === "all" && !hasSelection && <WorkSummary />}
             {liveNowItems.length > 0 ? (
               <section aria-label={t("missionControl.liveSessions")} className="space-y-1">
                 <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-foreground/[0.08] pb-1.5 dark:border-white/[0.08]">

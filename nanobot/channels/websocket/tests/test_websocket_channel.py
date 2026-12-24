@@ -1111,14 +1111,17 @@ async def test_named_agent_mutations_require_webui_and_preserve_remote_wire(
     forwarded = {"X-Forwarded-For": "192.0.2.1"}
     async with websockets.connect(f"{ws}?token=static") as generic:
         assert (await _webui_mutate(generic, "agents.list")).status_code == 403
+        assert (await _webui_mutate(generic, "agents.work")).status_code == 403
     bootstrap = await _http_get(
         f"{base}/webui/bootstrap", headers={**forwarded, "X-Nanobot-Auth": "static"},
     )
     assert bootstrap.status_code == 200
     data = bootstrap.json()
     assert "webui.agents.v1" in data["terminal"]["webui"]["capabilities"]
+    assert "webui.agent_work.v1" in data["terminal"]["webui"]["capabilities"]
     headers = {"Authorization": f"Bearer {data['api_token']}"}
-    assert (await _http_get(f"{base}/api/webui/agents/list", headers=headers)).status_code == 405
+    for operation in ("list", "work", "answer", "artifact", "cancel", "followup"):
+        assert (await _http_get(f"{base}/api/webui/agents/{operation}", headers=headers)).status_code == 405
     async with websockets.connect(
         f"{ws}?token={data['token']}", additional_headers=forwarded,
     ) as client:
@@ -1139,6 +1142,11 @@ async def test_named_agent_mutations_require_webui_and_preserve_remote_wire(
             ("agents.open", {"agent_id": "a1", "mode": "home"}, {"session_key": key}),
             ("agents.default", {"agent_id": "a1"}, {"default_id": "a1"}),
             ("agents.stop", {"session_key": key}, {"stopped": False}),
+            ("agents.work", {}, {"tasks": []}),
+            ("agents.artifact", {"task_id": "t", "artifact_id": "a"}, {"content": "text"}),
+            ("agents.answer", {"task_id": "t", "question_id": "q", "reply": "#1"}, {"ok": True}),
+            ("agents.cancel", {"task_id": "t", "run_id": "r"}, {"stopped": True}),
+            ("agents.followup", {"task_id": "t", "run_id": "r", "text": "go"}, {"ok": True}),
         ]:
             service.request.return_value = result
             response = await _webui_mutate(client, action, payload)
@@ -1152,8 +1160,11 @@ async def test_named_agent_mutations_require_webui_and_preserve_remote_wire(
 
 
 async def test_named_agent_mutation_without_service(bus) -> None:
-    response = await _basic_handler(bus).http.dispatch_webui_mutation(None, "agents.list", {})
-    assert response.status_code == 503
+    handler = _basic_handler(bus).http
+    assert "webui.agent_work.v1" not in handler.gateway_identity()["webui"]["capabilities"]
+    for action in ("agents.list", "agents.work"):
+        response = await handler.dispatch_webui_mutation(None, action, {})
+        assert response.status_code == 503
 
 
 @pytest.mark.asyncio

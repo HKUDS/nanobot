@@ -305,12 +305,14 @@ class AgentLoop:
         )
         self._preserve_inflight_turns_on_shutdown = False
         self._automation_turns = AutomationTurnCoordinator(enqueue=self._enqueue_session_message)
-        chats = AgentSessions(self.sessions, self.workspace, restrict_to_workspace, self._pending_queues.__contains__)
-        self.agent_management = AgentManagement(registry, chats, self._normalize_model_preset, self._cancel_subagent_session)
+        chats = AgentSessions(self.sessions, self.workspace, restrict_to_workspace, self._pending_queues)
         self.named_agents = NamedAgentService(
             registry=registry, sessions=chats,
             tasks=AgentTasks(self.sessions, registry, self._submit_subagent_turn, self._cancel_subagent_session,
                              limit=settings.max_concurrent_subagents),
+        )
+        self.agent_management = AgentManagement(
+            self.named_agents, self._normalize_model_preset, self._cancel_subagent_session,
         )
         self.subagents = SubagentService(
             bus=bus,
@@ -1585,7 +1587,7 @@ class AgentLoop:
             if session.metadata.get("agent_home"):
                 ctx.tools = coordinator_tools(ctx.tools, self.named_agents)
             elif self.named_agents.tasks.current(msg):
-                ctx.tools = assignment_tools(ctx.tools)
+                ctx.tools = assignment_tools(ctx.tools, partial(self.named_agents.tasks.update, msg))
 
         if ctx.kind is TurnKind.SYSTEM:
             logger.info("Processing system message from {}", msg.sender_id)

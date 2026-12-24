@@ -21,6 +21,7 @@ import type { ComposerDraftStore, DraftQuote } from "@/lib/composer-draft";
 import { SelectionToolbarContext } from "./selection-toolbar-context";
 import { QuoteHighlights, revealQuote } from "./quote-ranges";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
+import { ThreadQuestions } from "@/components/agents/ThreadQuestions";
 import { ShakeBox } from "@/components/ui/motion-primitives";
 import { useGatewayOfflineState } from "@/hooks/useGatewayOfflineState";
 import { ComposerUsagePopover, preloadContextInspector, type ComposerUsageControl } from "@/components/thread/ComposerUsagePopover";
@@ -492,6 +493,7 @@ function ThreadShellContent({
       trigger={restoreRevision}
       className={composerVariant === "hero" ? "thread-composer-stack is-hero" : "thread-composer-stack"}
     >
+      {!temporary && session && <ThreadQuestions source={session.key} />}
       {hasSubagentDockTasks ? (
         <Suspense fallback={null}>
           <SubagentTaskDock inputKey={subagentInputKey} />

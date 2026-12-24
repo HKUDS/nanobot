@@ -828,7 +828,7 @@ class WebSocketChannel(BaseChannel):
                         "client_id": client_id,
                         **({"upload": self._uploads.issue(connection)}
                            if self.is_allowed(client_id) else {}),
-                        **({"terminal": self.gateway.http.gateway_identity()}
+                        **({"terminal": self.gateway.http.gateway_identity(webui=connection in self._webui_connections)}
                            if _query_first(query, "terminal_protocol") == "1" else {}),
                     },
                     ensure_ascii=False,

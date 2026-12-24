@@ -71,7 +71,8 @@ import { useSessionDeletion } from "@/components/shell/useSessionDeletion";
 import { useVisiblePanes } from "@/components/shell/useVisiblePanes";
 import { useShellShortcuts } from "@/components/shell/useShellShortcuts";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
-import { AGENTS_CAPABILITY } from "@/lib/endpoints/agents";
+import { AGENTS_CAPABILITY, AGENT_WORK_CAPABILITY } from "@/lib/endpoints/agents";
+import { AgentWorkProvider } from "@/components/agents/AgentWorkContext";
 import { useChatCreation } from "@/components/shell/useChatCreation";
 import {
   useTemporaryChatState, useTemporaryChatActions, useTemporaryChatDisconnect,
@@ -86,7 +87,7 @@ export const preloadAuthForm = () => AuthForm.preload();
 export const MissionControlView = lazyWithPreload(() =>
   import("@/components/session/MissionControlView").then(({ MissionControlView: component }) => ({ default: component })),
 );
-const AgentsView = lazyWithPreload(() => import("@/components/agents/AgentsView"));
+const AgentWorkspace = lazyWithPreload(() => import("@/components/agents/AgentWorkspace"));
 const SessionSearchDialog = lazyWithPreload(() =>
   import("@/components/SessionSearchDialog").then(({ SessionSearchDialog: component }) => ({ default: component })),
 );
@@ -240,6 +241,7 @@ function Shell({
   }, [reportManagementSurface, theme]);
   const { client, getToken, webuiCapabilities } = useClient();
   const agentsEnabled = webuiCapabilities.includes(AGENTS_CAPABILITY);
+  const [workTarget, setWorkTarget] = useState<{ taskId?: string; artifactId?: string }>();
   useReconnectRuns(client, getToken);
   const initialRouteRef = useRef<ShellRoute | null>(null);
   if (!initialRouteRef.current) initialRouteRef.current = readShellRoute();
@@ -1238,6 +1240,12 @@ function Shell({
   return (
     <ThemeProvider theme={theme}>
       <ChannelPairingProvider>
+      <AgentWorkProvider enabled={agentsEnabled && localActive && webuiCapabilities.includes(AGENT_WORK_CAPABILITY)}
+        openSession={onSelectAgentWork} openWork={(taskId, artifactId) => {
+          setSessionSearchOpen(false);
+          setWorkTarget({ taskId, artifactId });
+          if (view !== "agents") navigate({ view: "agents", activeKey, settingsSection: "overview" });
+        }}>
       <StarPrompt ready={localActive && !managingConnections && !loading && !sidebarStateLoading} />
       <div
         data-workspace-shell=""
@@ -1275,6 +1283,7 @@ function Shell({
           onOpenSearch={onOpenSessionSearch}
           onOpenAgents={agentsEnabled ? () => {
             if (!managingConnections && view === "agents") return onBackToChat();
+            setWorkTarget(undefined);
             setSessionSearchOpen(false);
             navigate({ view: "agents", activeKey, settingsSection: "overview" });
           } : undefined}
@@ -1565,7 +1574,7 @@ function Shell({
                 <div className="absolute inset-0 flex flex-col">
                   {view === "agents" ? (
                     <Suspense fallback={<StartupShell embedded />}>
-                      {agentsEnabled ? <AgentsView onSelectSession={onSelectAgentWork}
+                      {agentsEnabled ? <AgentWorkspace target={workTarget} onSelectSession={onSelectAgentWork}
                         presets={settingsSnapshot?.model_presets.map(preset => preset.name)} />
                         : <Button variant="ghost" onClick={onBackToChat}>{t("settings.backToChat")}</Button>}
                     </Suspense>
@@ -1616,6 +1625,7 @@ function Shell({
         {tabRenameDialog}
         {projectRenameDialog}
       </div>
+      </AgentWorkProvider>
       </ChannelPairingProvider>
     </ThemeProvider>
   );

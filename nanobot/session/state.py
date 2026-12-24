@@ -14,7 +14,7 @@ from typing import Any, Literal, TypeVar, cast
 
 from nanobot.bus.events import INBOUND_META_TURN_ID, InboundMessage
 from nanobot.session import agent_tasks
-from nanobot.session.agent_tasks import AgentTask
+from nanobot.session.agent_tasks import AgentArtifact, AgentTask
 from nanobot.session.display_history import HistoryFact, HistoryKind, HistoryReader
 from nanobot.session.keys import is_dream_session
 from nanobot.session.manager import (
@@ -1037,7 +1037,7 @@ class SessionState:
     async def agent_tasks(
         self, *, source_key: str | None = None, source_generation: str | None = None,
         agent_id: str | None = None, task_id: str | None = None, session_key: str | None = None,
-        status: str | None = None, run_id: str | None = None, limit: int = 100,
+        status: str | None = None, run_id: str | None = None, limit: int | None = 100,
     ) -> list[AgentTask]:
         def read() -> list[AgentTask]:
             with self._store.transaction(write=False) as db:
@@ -1048,12 +1048,32 @@ class SessionState:
 
         return await self._execute(None, read, operation_name="agent_tasks", write=False)
 
+    async def agent_artifacts(
+        self, task_id: str, *, include_content: bool = True, artifact_id: str | None = None,
+    ) -> list[AgentArtifact]:
+        def read() -> list[AgentArtifact]:
+            with self._store.transaction(write=False) as db:
+                return agent_tasks.artifacts(db, [task_id], include_content=include_content, artifact_id=artifact_id)
+
+        return await self._execute(None, read, operation_name="agent_artifacts", write=False)
+
+    async def agent_artifact_summaries(self, task_ids: list[str]) -> dict[str, list[AgentArtifact]]:
+        def read() -> dict[str, list[AgentArtifact]]:
+            summaries: dict[str, list[AgentArtifact]] = {key: [] for key in task_ids}
+            with self._store.transaction(write=False) as db:
+                for artifact in agent_tasks.artifacts(db, task_ids, include_content=False):
+                    summaries[artifact.task_id].append(artifact)
+            return summaries
+
+        return await self._execute(None, read, operation_name="agent_artifact_summaries", write=False)
+
     async def save_agent_task(
         self, task: AgentTask, *, expected_run_id: str | None = None, expected_status: str | None = None,
+        artifact: tuple[str, str] | None = None,
     ) -> bool:
         def save() -> bool:
             with self._store.transaction() as db:
-                return agent_tasks.save(db, task, expected_run_id, expected_status)
+                return agent_tasks.save(db, task, expected_run_id, expected_status, artifact)
 
         return await self._execute((task.source_key, task.session_key), save, operation_name="save_agent_task")
 

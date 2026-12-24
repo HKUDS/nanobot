@@ -18,6 +18,7 @@ from nanobot.triggers.local_session_turns import local_trigger
 from nanobot.utils.cancellation import shield_and_drain
 
 if TYPE_CHECKING:
+    from nanobot.agent.session_inbox import SessionInbox
     from nanobot.agent.tools.context import RequestContext
 
 _ANSWER = re.compile(r"^/answer(?:\s+(\S+)(?:\s+(.+))?)?$", re.DOTALL)
@@ -35,9 +36,14 @@ class NamedAgentService:
         self.registry = registry
         self.sessions = sessions
         self.tasks = tasks
-        self._lock = asyncio.Lock()
+        self.lock = asyncio.Lock()
+        self._continuing: SessionInbox | None = None
 
     def should_defer(self, msg: InboundMessage) -> bool:
+        # The queue may have changed hands during the task write. Only defer a correction
+        # behind the exact assignment queue we checked, never behind a new direct turn.
+        if self.tasks.current(msg) and self.sessions.inbox(msg.session_key) is not self._continuing:
+            raise ValueError("This work chat is in use. Wait for the direct turn to finish.")
         # Assignments, corrections and returns need their own turns, not mid-turn injection.
         return (msg.sender_id in ("agent_result", "agent") or self.tasks.is_active(msg.session_key)
                 or (msg.is_user_input and self.is_direct_request(msg)))
@@ -50,15 +56,15 @@ class NamedAgentService:
     def available(self, source: Session) -> list[AgentProfile]:
         return [p for p in self.registry.list() if not _remote(source) or p.allow_remote]
 
-    def _authorize(self, source: Session, profile: AgentProfile) -> None:
+    def authorize(self, source: Session, profile: AgentProfile, *, owner: AgentProfile | None = None) -> None:
         if source.metadata.get("agent_task_id"):
             raise ValueError("Use subagents for independent parts of this assignment")
         if profile.archived or (_remote(source) and not profile.allow_remote):
             raise ValueError("Agent unavailable for this conversation")
         if not source.policy.persist or not source.policy.log_content:
             raise ValueError("Cannot delegate private chats")
-        owner = self.registry.get(source.metadata.get("agent_id", "default"))
-        if owner.archived or "agents" in owner.disabled_tools:
+        owner = owner or self.registry.get(source.metadata.get("agent_id", "default"))
+        if owner.archived or "agents" in owner.disabled_tools or "agents" in source.policy.disabled_tools:
             raise ValueError("Agent delegation disabled")
         if (not (source.policy.disabled_tools | frozenset(owner.disabled_tools)).issubset(profile.disabled_tools)
                 or not set(owner.disabled_skills).issubset(profile.disabled_skills)):
@@ -71,17 +77,15 @@ class NamedAgentService:
         task = task.strip()
         if not task or task.startswith("/"):
             raise ValueError("Provide a task, not a slash command")
-        async with self._lock:
+        async with self.lock:
             profile = self.registry.resolve(agent)
-            self._authorize(source, profile)
+            self.authorize(source, profile)
             ref = ref[:512] or work_ref(task)
             if not session and ref and not fresh:
                 session = await self.sessions.matching_work(source, profile.id, ref)
             self.tasks.check_capacity(source.key, session)
             if session:
                 target = await self.sessions.target(session, source)
-                if not self.tasks.is_active(session) and self.sessions.busy(session):
-                    raise ValueError("This work chat is in use. Wait for the direct turn to finish.")
                 if target.metadata["agent_id"] != profile.id:
                     raise ValueError("Session belongs to another agent")
                 self.sessions.check_scope(scope, target.metadata.get("workspace_scope", {}))
@@ -90,7 +94,7 @@ class NamedAgentService:
                     profile, source=source, scope=scope, ref=ref, title=f"{profile.name} — {task.splitlines()[0]}",
                 )
                 target = await self.sessions.target(key, source)
-            assignment = await shield_and_drain(self.tasks.start(source, target, task, media))
+            assignment = await self._start(source, target, task, media, assigned=self.tasks.is_active(target.key))
         return {"agent": profile.name, "task_id": assignment.task_id, "session_key": target.key,
                 "session_ref": work_link(target.key), "continued": bool(session)}
 
@@ -99,7 +103,7 @@ class NamedAgentService:
         if (target.generation != task.session_generation or target.metadata.get("agent_task_id") != task.task_id
                 or target.metadata.get("agent_id") != task.agent_id):
             raise ValueError("No matching question")
-        self._authorize(source, self.registry.get(task.agent_id))
+        self.authorize(source, self.registry.get(task.agent_id))
         self.sessions.check_scope(scope, target.metadata.get("workspace_scope", {}))
         return target
 
@@ -108,7 +112,7 @@ class NamedAgentService:
     ) -> str:
         # Only a direct user reply can consume a question. Never let a coordinator guess
         # whether unrelated conversation, a correction or a delayed result was an answer.
-        async with self._lock:
+        async with self.lock:
             pending = await self.tasks.waiting(source, question_id)
             if not question_id:
                 prompts: list[str] = []
@@ -126,17 +130,38 @@ class NamedAgentService:
             assert task.question
             if not reply:
                 return self.tasks.format_question(task)
-            if re.fullmatch(r"#\d+", reply):
-                choices = {f"#{i}": option for i, option in enumerate(task.question.options, 1)}
-                if reply not in choices:
-                    return "Invalid choice. " + self.tasks.format_question(task)
-                reply = choices[reply]
-            if not self.tasks.is_active(target.key) and self.sessions.busy(target.key):
-                raise ValueError("This work chat is in use. Wait for the direct turn to finish.")
-            self.tasks.check_capacity(source.key, target.key)
-            text = f"Clarification only, not approval for actions.\n\nQuestion: {task.question.text}\nAnswer: {reply}"
-            await shield_and_drain(self.tasks.start(source, target, text, None, answer_to=task))
+            await self.resume(source, target, task, reply, answer=True)
             return "Answer sent."
+
+    async def resume(
+        self, source: Session, target: Session, task: AgentTask, text: str, *, answer: bool,
+    ) -> None:
+        """Caller holds the delegation lock and has authorized this exact assignment."""
+        if answer:
+            if not text or task.status != "waiting_user" or not task.question:
+                raise ValueError("No matching question")
+            if re.fullmatch(r"#\d+", text):
+                choices = {f"#{i}": option for i, option in enumerate(task.question.options, 1)}
+                if text not in choices:
+                    raise ValueError("Invalid choice. " + self.tasks.format_question(task))
+                text = choices[text]
+            text = f"Clarification only, not approval for actions.\n\nQuestion: {task.question.text}\nAnswer: {text}"
+        elif not text or text.startswith("/"):
+            raise ValueError("Provide a task, not a slash command")
+        self.tasks.check_capacity(source.key, target.key)
+        await self._start(source, target, text, None, assigned=self.tasks.owns(task), answer_to=task if answer else None)
+
+    async def _start(
+        self, source: Session, target: Session, text: str, media: list[str] | None, *,
+        assigned: bool, answer_to: AgentTask | None = None,
+    ) -> AgentTask:
+        if self.sessions.in_direct_use(target.key, assigned=assigned):
+            raise ValueError("This work chat is in use. Wait for the direct turn to finish.")
+        self._continuing = self.sessions.inbox(target.key)
+        try:
+            return await shield_and_drain(self.tasks.start(source, target, text, media, answer_to=answer_to))
+        finally:
+            self._continuing = None
 
     async def direct_request(
         self, msg: InboundMessage, source: Session, scope: WorkspaceScope,
@@ -192,7 +217,7 @@ class NamedAgentService:
             owner = source.metadata.get("agent_id", "default")
             if owner == "default" or not task.strip() or _remote(source):
                 raise ValueError("Only a local named agent can add a note to its own memory")
-            async with self._lock:
+            async with self.lock:
                 await asyncio.to_thread(self.registry.remember, owner, task)
             return "Saved."
         if action in ("stop", "continue"):
@@ -202,7 +227,7 @@ class NamedAgentService:
             if task_id and target.metadata.get("agent_task_id") != task_id:
                 raise ValueError("Task is no longer linked to this conversation")
             profile = self.registry.get(target.metadata["agent_id"])
-            self._authorize(source, profile)
+            self.authorize(source, profile)
             self.sessions.check_scope(ctx.workspace_scope, target.metadata.get("workspace_scope", {}))
             if action == "stop":
                 return {"stopped": await self.tasks.stop(source, session)}

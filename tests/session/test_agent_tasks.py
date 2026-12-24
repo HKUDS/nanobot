@@ -7,7 +7,7 @@ import pytest
 
 from nanobot.bus.events import INBOUND_META_TURN_ID, InboundMessage
 from nanobot.session import sqlite_store
-from nanobot.session.agent_tasks import AgentTask, UserQuestion
+from nanobot.session.agent_tasks import AgentTask, TaskStep, UserQuestion
 from nanobot.session.display_history import HistoryFact, HistoryKind
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.state import SessionState
@@ -58,6 +58,52 @@ async def test_tasks_survive_reopen_and_recover_independently_of_chat(state, tmp
         await reopened.aclose()
 
 
+async def test_plan_and_artifacts_survive_question_and_reopen(state, tmp_path):
+    task = await _task(state)
+    other = replace(task, task_id="other", run_id="other-run")
+    assert await state.save_agent_task(task)
+    assert await state.save_agent_task(other)
+    plan = (TaskStep("调研", "active"), TaskStep("比较", "pending"))
+    for current, title in ((replace(task, steps=plan), "初稿"), (other, "另一份"), (task, "修改版")):
+        assert await state.save_agent_task(
+            current, expected_run_id=current.run_id, expected_status="active", artifact=(title, title + "全文"),
+        )
+    assert await state.save_agent_task(
+        replace(task, status="waiting_user", question=UserQuestion("预算？")),
+        expected_run_id=task.run_id, expected_status="active",
+    )
+    await state.aclose()
+
+    reopened = SessionManager(tmp_path / "workspace", sessions_root=tmp_path / "sessions").state
+    try:
+        await reopened.interrupt_agent_tasks()
+        waiting, = await reopened.agent_tasks(status="waiting_user")
+        assert waiting.steps == plan and waiting.question == UserQuestion("预算？")
+        latest, first = await reopened.agent_artifacts(task.task_id)
+        assert latest.content == "修改版全文" and first.content == "初稿全文"
+        assert datetime.fromisoformat(latest.created_at) >= datetime.fromisoformat(first.created_at)
+        assert await reopened.agent_artifacts(task.task_id, artifact_id=first.artifact_id) == [first]
+        assert await reopened.agent_artifacts(other.task_id, artifact_id=first.artifact_id) == []
+        summaries = await reopened.agent_artifact_summaries([task.task_id, other.task_id, task.task_id, "empty"])
+        assert summaries[task.task_id] == [replace(a, content="") for a in (latest, first)]
+        assert await reopened.agent_artifacts(task.task_id, include_content=False) == summaries[task.task_id]
+        assert [a.title for a in summaries[other.task_id]] == ["另一份"]
+        assert summaries["empty"] == []
+    finally:
+        await reopened.aclose()
+
+
+async def test_unbounded_query_includes_all_open_tasks(state):
+    task = await _task(state)
+    for i in range(130):
+        current = replace(task, task_id=str(i), run_id=str(i))
+        if i < 101:
+            current = replace(current, status="waiting_user", question=UserQuestion("Which?"))
+        assert await state.save_agent_task(current)
+    assert len(await state.agent_tasks(status="waiting_user", limit=None)) == 101
+    assert len(await state.agent_tasks(status="active", limit=None)) == 29
+
+
 async def test_task_filters_apply_before_limit_and_updates_reorder(state):
     first = await _task(state)
     other = await state.get_header("websocket:other")
@@ -95,6 +141,34 @@ async def test_task_run_compare_and_swap_rejects_duplicates_and_stale_results(st
     assert await state.save_agent_task(replace(current, status="cancelled"), expected_run_id=current.run_id)
     stored, = await state.agent_tasks()
     assert replace(stored, updated_at="") == replace(current, status="cancelled")
+
+
+async def test_plan_and_artifact_require_a_current_active_run(state):
+    task = await _task(state)
+    assert await state.save_agent_task(task)
+    next_run = replace(task, run_id="r2")
+    assert await state.save_agent_task(next_run, expected_run_id=task.run_id)
+
+    async def publish(current: AgentTask) -> bool:
+        return await state.save_agent_task(
+            replace(current, steps=(TaskStep("review", "done"),)), expected_run_id=current.run_id,
+            expected_status="active", artifact=("title", "content"),
+        )
+
+    assert not await publish(task)
+    assert not await publish(replace(next_run, session_generation="stale"))
+    assert not await publish(replace(next_run, source_generation="stale"))
+    assert await state.agent_artifacts(task.task_id) == []
+    assert not (await state.agent_tasks())[0].steps
+    assert await publish(next_run)
+    await state.interrupt_agent_tasks()
+    assert not await publish(next_run)
+    saved, = await state.agent_artifacts(task.task_id)
+    assert saved.run_id == next_run.run_id
+    await state.reset(task.session_key)
+    assert await state.agent_artifacts(task.task_id) == [saved]
+    await state.reset(task.source_key)
+    assert await state.agent_artifacts(task.task_id) == []
 
 
 async def test_question_claim_compares_both_run_and_status(state):
@@ -207,6 +281,25 @@ async def test_work_fork_and_reset_do_not_inherit_task_id(state):
     assert "agent_task_id" not in (await state.read_header(task.session_key)).metadata
     assert await state.agent_tasks(session_key=task.session_key) == []
     assert (await state.agent_tasks(task_id=task.task_id))[0].status == "interrupted"
+
+
+async def test_upgrade_v9_keeps_receipt_without_inventing_full_answer(tmp_path, monkeypatch):
+    store = sqlite_store.SqliteSessionStore(tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlite_store, "_SCHEMA_MIGRATIONS", sqlite_store._SCHEMA_MIGRATIONS[:9])
+        store.initialize()
+        with store.transaction() as db:
+            db.execute("""INSERT INTO agent_tasks VALUES (
+                't1', 'bot', 'source', 's1', 'work', 'w1', 'title', 'completed', 'r1', '', 'preview…', '2026-01-01', NULL
+            )""")
+    store.initialize()
+    state = SessionState(store)
+    try:
+        task, = await state.agent_tasks()
+        assert not task.steps and task.result == "preview…"
+        assert await state.agent_artifacts(task.task_id) == []
+    finally:
+        await state.aclose()
 
 
 async def test_upgrade_and_import_do_not_transfer_tasks_to_remapped_chats(state, tmp_path, monkeypatch):

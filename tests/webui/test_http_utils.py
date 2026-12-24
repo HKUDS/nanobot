@@ -89,6 +89,7 @@ async def test_terminal_probe_is_private_stable_and_does_not_issue_credentials(c
     handler.config = WebSocketConfig(token_issue_secret="fixture-secret")
     handler.tokens = GatewayTokenStore(max_tokens=0)
     handler.request_gateway_stop = (lambda: None) if can_stop else None
+    handler.named_agent_service = None
     connection = SimpleNamespace(remote_address=("127.0.0.1", 10000))
     request = Request("/webui/terminal", Headers({"Host": "127.0.0.1:8765"}))
     denied = await handler._handle_bootstrap(connection, request, terminal_probe=True)

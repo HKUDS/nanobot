@@ -165,7 +165,9 @@ _REMOTE_MUTATION_ACTIONS = frozenset({
     "pair_route", "inspect", "pick_file", "save", "rename",
     "connect", "disconnect", "remove", "fingerprint", "trust",
 })
-_NAMED_AGENT_MUTATION_ACTIONS = frozenset({"list", "save", "open", "default", "stop"})
+_NAMED_AGENT_MUTATION_ACTIONS = frozenset({
+    "list", "save", "open", "default", "stop", "work", "artifact", "answer", "cancel", "followup",
+})
 _AUTOMATION_MUTATION_ACTIONS = frozenset({
     "enable", "disable", "delete", "run", "update", "change_chat",
 })
@@ -451,12 +453,12 @@ class GatewayHTTPHandler:
             mcp_oauth_redirect_uri=self._mcp_oauth_redirect_uri,
         )
 
-    def gateway_identity(self, *, can_import_profile: bool = False) -> dict[str, object]:
+    def gateway_identity(self, *, can_import_profile: bool = False, webui: bool = True) -> dict[str, object]:
         from nanobot.webui.client_contract import gateway_identity
 
         return gateway_identity(
             self.tokens.instance_id, can_stop_gateway=self.request_gateway_stop is not None,
-            can_import_profile=can_import_profile,
+            can_import_profile=can_import_profile, can_manage_work=webui and self.named_agent_service is not None,
         )
 
     def check_api_token(self, request: WsRequest) -> bool:
