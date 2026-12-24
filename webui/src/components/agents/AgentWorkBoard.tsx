@@ -85,7 +85,7 @@ export default function AgentWorkBoard({ taskId, artifactId }: Target) {
   const selectedRow = useRef<HTMLButtonElement>(null);
   const focus = useRef<"list" | "detail">();
   const [compact, setCompact] = useState(false);
-  const [owner, setOwner] = useState("*");
+  const [owner, setOwner] = useState<{ id: string; name?: string }>({ id: "*" });
   const [target, setTarget] = useState<Selection>({ taskId, artifactId, page: taskId || artifactId ? "item" : "list" });
 
   useLayoutEffect(() => {
@@ -98,13 +98,15 @@ export default function AgentWorkBoard({ taskId, artifactId }: Target) {
   }, []);
 
   useEffect(() => {
-    setOwner("*");
+    setOwner({ id: "*" });
     setTarget({ taskId, artifactId, page: taskId || artifactId ? "item" : "list" });
   }, [taskId, artifactId]);
 
   const names = new Map(tasks.map(task => [task.agent_id, task.agent_name]));
-  const filter = names.has(owner) ? owner : "*";
+  if (owner.id !== "*" && !names.has(owner.id)) names.set(owner.id, owner.name ?? owner.id);
+  const filter = owner.id;
   const visible = filter === "*" ? tasks : tasks.filter(task => task.agent_id === filter);
+  const filteredEmpty = filter !== "*" && visible.length === 0 && !loading && !error;
   const groups = groupWork(visible);
   const selected = target.taskId ? visible.find(task => task.task_id === target.taskId)
     : target.artifactId ? groups.artifacts.find(row => row.artifact?.artifact_id === target.artifactId)?.task : undefined;
@@ -142,7 +144,10 @@ export default function AgentWorkBoard({ taskId, artifactId }: Target) {
         className={cn("min-w-0 flex-col", !(compact && showDetail) && "flex",
           compact || !task ? "flex-1" : "w-[32%] min-w-64 max-w-80 border-e border-border/70 bg-muted/30")}>
         <div className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3">
-          <Select value={filter} onValueChange={value => { setOwner(value); setTarget({ page: "list" }); }}>
+          <Select value={filter} onValueChange={value => {
+            setOwner(value === "*" ? { id: "*" } : { id: value, name: names.get(value) });
+            setTarget({ page: "list" });
+          }}>
             <SelectTrigger aria-label={t("namedAgents.allAgents")} className="min-w-0"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="*">{t("namedAgents.allAgents")}</SelectItem>
@@ -163,19 +168,27 @@ export default function AgentWorkBoard({ taskId, artifactId }: Target) {
                 {loading ? <LoadingRing className="size-5" /> : error ? <CircleAlert className="size-5 text-red-600 dark:text-red-400" /> : <Bot className="size-5" />}
               </span>
               <p role="status" className="text-sm font-medium text-foreground">
-                {loading ? t("chat.loading") : error ? t("agentWork.loadError") : t("agentWork.empty")}
+                {loading ? t("chat.loading") : error ? t("agentWork.loadError") : filteredEmpty ? t("namedAgents.noWork") : t("agentWork.empty")}
               </p>
+              {filteredEmpty && (
+                <Button type="button" variant="outline" size="sm" onClick={() => { setOwner({ id: "*" }); setTarget({ page: "list" }); }}>
+                  {t("namedAgents.allAgents")}
+                </Button>
+              )}
             </div>
           )}
           {Object.entries(groups).map(([key, rows]) => rows.length > 0 && (
             <section key={key} aria-label={t(`agentWork.${key}`)} className="space-y-1">
               <h2 className="flex items-center gap-2 px-2.5 pb-1 text-ui-label text-muted-foreground">
                 <span>{t(`agentWork.${key}`)}</span>
-                {key === "pending" && (
-                  <span className="rounded-full bg-orange-500/12 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-orange-700 dark:bg-orange-400/15 dark:text-orange-400">
-                    {rows.length}
-                  </span>
-                )}
+                <span className={cn(
+                  "rounded-full px-1.5 py-0.5 text-[11px] tabular-nums",
+                  key === "pending"
+                    ? "bg-orange-500/12 font-semibold text-orange-700 dark:bg-orange-400/15 dark:text-orange-400"
+                    : "bg-foreground/[0.06] font-medium text-muted-foreground",
+                )}>
+                  {rows.length}
+                </span>
               </h2>
               {rows.map(row => {
                 const { task: item, artifact: file } = row;
@@ -194,26 +207,30 @@ export default function AgentWorkBoard({ taskId, artifactId }: Target) {
                     title={title}
                     ref={current ? selectedRow : undefined}
                     aria-current={activeRow ? "page" : undefined}
+                    data-selected={activeRow ? "true" : undefined}
                     onClick={() => open(row)}
                     className={cn(
-                      "flex w-full items-start gap-2.5 rounded-control border px-2.5 py-2.5 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      isPendingRow
-                        ? activeRow
-                          ? "border-orange-500/50 bg-orange-500/[0.11] dark:border-orange-400/45 dark:bg-orange-400/[0.15]"
-                          : "border-orange-500/30 bg-orange-500/[0.05] hover:bg-orange-500/[0.09] dark:border-orange-400/25 dark:bg-orange-400/[0.07] dark:hover:bg-orange-400/[0.11]"
-                        : activeRow
-                          ? isFailedRow
-                            ? "border-red-500/35 bg-red-500/[0.08] dark:border-red-400/35 dark:bg-red-400/[0.12]"
-                            : "border-border/70 bg-foreground/[0.08]"
+                      "relative flex w-full items-start gap-2.5 rounded-control border pe-2.5 ps-3.5 py-2.5 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      activeRow
+                        ? cn(
+                          "bg-background shadow-sm before:absolute before:inset-y-2 before:start-1 before:w-[3px] before:rounded-full dark:bg-background/95",
+                          isPendingRow
+                            ? "border-orange-500/60 before:bg-orange-500 dark:border-orange-400/55 dark:before:bg-orange-400"
+                            : isFailedRow
+                              ? "border-red-500/55 before:bg-red-500 dark:border-red-400/50 dark:before:bg-red-400"
+                              : "border-foreground/25 before:bg-foreground/80 dark:border-foreground/30 dark:before:bg-foreground/85",
+                        )
+                        : isPendingRow
+                          ? "border-orange-500/20 bg-orange-500/[0.025] hover:border-orange-500/35 hover:bg-orange-500/[0.06] dark:border-orange-400/20 dark:bg-orange-400/[0.035] dark:hover:border-orange-400/30 dark:hover:bg-orange-400/[0.07]"
                           : isFailedRow
-                            ? "border-red-500/20 bg-red-500/[0.03] hover:bg-red-500/[0.06] dark:border-red-400/20 dark:bg-red-400/[0.04] dark:hover:bg-red-400/[0.08]"
+                            ? "border-transparent hover:bg-red-500/[0.05] dark:hover:bg-red-400/[0.07]"
                             : "border-transparent hover:bg-foreground/[0.04]",
                     )}
                   >
                     <span className="mt-0.5 shrink-0"><WorkIcon {...row} /></span>
                     <span className="min-w-0 flex-1 space-y-0.5">
                       <span className="flex items-center gap-1.5 text-ui-body">
-                        <span className={cn("min-w-0 flex-1 truncate", (isPendingRow || activeRow) && "font-medium")}>{title}</span>
+                        <span className={cn("min-w-0 flex-1 truncate", activeRow ? "font-semibold text-foreground" : "text-foreground/90")}>{title}</span>
                         {file && <Unread artifact={file} />}
                         {(isBlockedRow || isFailedRow) && (
                           <span className={cn("shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none", statusPillTone(item))}>
@@ -397,11 +414,17 @@ function ArtifactReader({ task, artifact, onTask }: { task: AgentWorkTask; artif
             <Button type="button" variant="outline" size="sm" onClick={() => setAttempt(n => n + 1)}>{t("agentWork.retry")}</Button>
           </div>
         ) : <MarkdownText>{text}</MarkdownText>}
-        <button type="button" className={linkStyle} onClick={onTask}>
-          <WorkIcon task={task} />
-          <span className="min-w-0 flex-1 truncate">{task.question?.text ?? task.title}</span>
-          <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" />
-        </button>
+        {task.question && (
+          <button
+            type="button"
+            className="flex w-full items-center gap-2.5 rounded-panel border border-orange-500/35 bg-orange-500/[0.05] px-4 py-3 text-start text-ui transition-colors hover:bg-orange-500/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-orange-400/30 dark:bg-orange-400/[0.07] dark:hover:bg-orange-400/[0.11]"
+            onClick={onTask}
+          >
+            <WorkIcon task={task} />
+            <span className="min-w-0 flex-1 truncate font-medium text-foreground">{task.question.text}</span>
+            <ChevronRight className="size-4 shrink-0 text-orange-600 dark:text-orange-400 rtl:rotate-180" />
+          </button>
+        )}
       </article>
     </div>
   );

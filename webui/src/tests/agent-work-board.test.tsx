@@ -52,7 +52,10 @@ it("prioritizes questions, groups failed tasks under finished, and sorts results
   render(board(work));
   expect(detail().getByRole("heading", { name: budget.title })).toBeVisible();
   expect(detail().getByRole("heading", { name: question.text })).toBeVisible();
+  expect(region("Needs my attention").getByRole("heading")).toHaveTextContent("Needs my attention1");
   expect(region("Needs my attention").getAllByRole("button")).toHaveLength(1);
+  expect(region("Needs my attention").getByRole("button")).toHaveAttribute("data-selected", "true");
+  expect(region("Following").getByRole("heading")).toHaveTextContent("Following2");
   const followingRows = region("Following").getAllByRole("button");
   expect(followingRows.map(row => row.textContent)).toEqual([
     expect.stringContaining("Windows build"), expect.stringContaining("Prepare"),
@@ -60,10 +63,12 @@ it("prioritizes questions, groups failed tasks under finished, and sorts results
   expect(followingRows[0]).toHaveTextContent("Blocked");
   expect(followingRows[0]).toHaveTextContent("1/3");
   expect(followingRows[0]).toHaveTextContent("Start CI");
+  expect(region("Finished").getByRole("heading")).toHaveTextContent("Finished2");
   expect(region("Finished").getAllByRole("button").map(row => row.textContent)).toEqual([
     expect.stringContaining("Upload"), expect.stringContaining("Research"),
   ]);
   expect(region("Finished").getByRole("button", { name: /Upload/ })).toHaveTextContent("Failed");
+  expect(region("Recent results").getByRole("heading")).toHaveTextContent("Recent results3");
   const results = region("Recent results").getAllByRole("button");
   expect(results[0]).toHaveTextContent("Price comparison");
   expect(results[0]).toHaveTextContent("New");
@@ -165,6 +170,8 @@ it("opens a requested result with top parent context, retries failures and never
   work.readArtifact.mockReturnValueOnce(new Promise(resolve => { finish = resolve; })).mockResolvedValueOnce(null);
   const { rerender } = render(board(work, build.task_id, log.artifact_id));
   expect(work.readArtifact).toHaveBeenCalledWith(build, log);
+  expect(detail().getByTestId("artifact-parent-bar")).toHaveTextContent(build.title);
+  expect(detail().queryByRole("button", { name: build.title })).toBeNull();
   rerender(board(work, budget.task_id, report.artifact_id));
   const parentBar = detail().getByTestId("artifact-parent-bar");
   expect(parentBar).toHaveTextContent(budget.title);
@@ -275,4 +282,18 @@ it("distinguishes an empty board from a failed request and retries through the p
   rerender(board({ ...work, error: true }));
   fireEvent.click(button("Retry"));
   expect(work.refresh).toHaveBeenCalledTimes(1);
+});
+
+it("offers one-click reset when an active agent filter matches no work", async () => {
+  const user = userEvent.setup();
+  const work = context([build, budget]);
+  const { rerender } = render(board(work));
+  await user.click(screen.getByRole("combobox", { name: "All agents" }));
+  await user.click(screen.getByRole("option", { name: "Lin" }));
+  expect(detail().getByRole("heading", { name: build.title })).toBeVisible();
+
+  rerender(board({ ...work, tasks: [budget] }));
+  expect(screen.getByRole("status")).toHaveTextContent("No matching work");
+  await user.click(button("All agents"));
+  expect(detail().getByRole("heading", { name: budget.title })).toBeVisible();
 });
