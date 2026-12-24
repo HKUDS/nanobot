@@ -12,7 +12,9 @@ import { Gateway } from '#lib/api/gateway.js'
 import { fetchSettings } from '#lib/api/settings.js'
 import { threadPath } from '#lib/api/thread.js'
 import { fetchWorkspaces } from '#lib/api/workspaces.js'
+import type { CliAppsPayload } from '#lib/types/apps.js'
 import type { BootstrapResponse } from '#lib/types/bootstrap.js'
+import type { McpPresetsPayload } from '#lib/types/mcp.js'
 import type {
   RuntimeConfigValue,
   SettingsPayload,
@@ -33,6 +35,13 @@ import { Topics } from './topics.svelte.js'
  * Topics kept ready, so going back to one is immediate.
  */
 const KEPT_THREADS = 10
+
+/**
+ * The gateway may answer calmly that something did not work.
+ */
+function check(result: { ok: boolean; message?: string } | undefined) {
+  if (result && !result.ok) throw new Error(result.message)
+}
 
 /**
  * One gateway as the interface sees it.
@@ -128,6 +137,21 @@ export class Host {
   }) {
     if (!this.settings || needed === undefined) return
     this.settings = { ...this.settings, requires_restart: needed }
+  }
+
+  /**
+   * Keeps what a change to the servers answers with.
+   */
+  takeServers(payload: McpPresetsPayload) {
+    this.catalog.servers.current = payload
+    this.takeRestart(payload)
+    check(payload.last_action)
+    check(payload.hot_reload)
+  }
+
+  takeApps(payload: CliAppsPayload) {
+    this.catalog.apps.current = payload
+    check(payload.last_action)
   }
 
   setRuntime(path: string, value: RuntimeConfigValue): Promise<void> {

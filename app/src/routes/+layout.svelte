@@ -2,7 +2,6 @@
   import '../app.css'
   import { BitsConfig, Tooltip } from 'bits-ui'
 
-  import favicon from '#lib/assets/favicon.svg'
   import Toaster from '#lib/components/ui/toaster.svelte'
   import { getLocale, getTextDirection } from '#lib/paraglide/runtime.js'
 
@@ -19,9 +18,7 @@
   })
 </script>
 
-<svelte:head>
-  <link rel="icon" href={favicon} />
-</svelte:head>
+<svelte:head></svelte:head>
 
 <BitsConfig defaultLocale={locale}>
   <Tooltip.Provider delayDuration={300}>
