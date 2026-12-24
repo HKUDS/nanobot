@@ -177,6 +177,10 @@ def test_exec_format_command_deny_pattern():
         "&format",
         ";format",
         "|format",
+        "Format-Volume -DriveLetter D",
+        "Get-ChildItem | Format-Table; format C:",
+        "Format-TableExtra",
+        'Format-Table"Extra"',
     ]
     for command in blocked_commands:
         result = tool._guard_patterns(command, restricted=True)
@@ -188,6 +192,11 @@ def test_exec_format_command_deny_pattern():
         'curl -s "wttr.in/xxx?format=%l:+%c+%t+%h+%w&1"',
         "echo format",
         "echo reformat",
+        "Get-ChildItem | Format-Table Name",
+        "Get-ChildItem | Format-List",
+        "Get-Process|FORMAT-WIDE|Out-String",
+        "Format-Custom;Get-Date",
+        "(Get-Content data.bin | Format-Hex)",
     ]
     for command in allowed_commands:
         assert tool._guard_patterns(command, restricted=True) is None, f"expected allowed: {command}"
