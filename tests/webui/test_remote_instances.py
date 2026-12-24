@@ -1142,18 +1142,19 @@ async def test_ssh_probe_protocol_banners_retries_and_cancellation(monkeypatch):
 
 def test_ssh_probe_config_parsing_utf8_and_gateway_requirements(tmp_path, monkeypatch):
     batch_driver = (
-        "import io, json, sys\n"
-        "from contextlib import redirect_stdout\n"
+        "import sys\n"
         "code = compile(sys.argv[1], '<probe>', 'exec')\n"
-        "results = []\n"
         "for path in sys.argv[2:]:\n"
-        "    buf = io.StringIO()\n"
         "    sys.argv = ['probe', path]\n"
-        "    with redirect_stdout(buf):\n"
-        "        exec(code, {})\n"
-        "    results.append(json.loads(buf.getvalue().split('NANOBOT_REMOTE:')[1]))\n"
-        "print(json.dumps(results))\n"
+        "    exec(code, {})\n"
     )
+
+    def _parse_probe_batch(stdout: str) -> list[dict]:
+        return [
+            json.loads(part.strip(" \t\r\n\x1e"))
+            for part in stdout.split("NANOBOT_REMOTE:")[1:]
+        ]
+
     req_cases = [
         ({"trustedProxyAuth": {"assertionHeader": "X-User", "trustedPeerCidrs": ["127.0.0.1/32"]}},
          "incompatible_gateway"),
@@ -1190,7 +1191,7 @@ def test_ssh_probe_config_parsing_utf8_and_gateway_requirements(tmp_path, monkey
         [sys.executable, "-c", batch_driver, remote_ssh._PROBE, *paths],
         capture_output=True, text=True, check=True,
     )
-    for actual, (case, exp) in zip(json.loads(result.stdout), expected, strict=True):
+    for actual, (case, exp) in zip(_parse_probe_batch(result.stdout), expected, strict=True):
         assert actual == exp, f"case={case!r}"
 
     utf8_paths: list[tuple[str, Path]] = []
@@ -1211,7 +1212,7 @@ def test_ssh_probe_config_parsing_utf8_and_gateway_requirements(tmp_path, monkey
             [sys.executable, "-c", batch_driver, remote_ssh._PROBE, *(str(p) for _, p in utf8_paths)],
             capture_output=True, text=True, check=True,
         )
-    for actual, (field, path) in zip(json.loads(result.stdout), utf8_paths, strict=True):
+    for actual, (field, path) in zip(_parse_probe_batch(result.stdout), utf8_paths, strict=True):
         assert actual == {
             "port": 8865, "secret": "synthetic-root", "token_issue_path": "/测试",
             "hostname": socket.gethostname(), "config_path": str(path),
