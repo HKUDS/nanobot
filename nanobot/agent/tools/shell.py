@@ -14,7 +14,7 @@ from urllib.parse import unquote
 
 from loguru import logger
 
-from nanobot.agent.tools.base import Tool, ToolResult
+from nanobot.agent.tools.base import Schema, Tool, ToolResult
 from nanobot.agent.tools.context import ToolContext, current_request_session_key
 from nanobot.agent.tools.exec_session import (
     DEFAULT_EXEC_SESSION_MANAGER,
@@ -224,7 +224,13 @@ class ExecTool(Tool):
 
     @property
     def parameters(self) -> dict[str, Any]:
-        return _exec_parameters(self._exec_config)
+        schema = _exec_parameters(self._exec_config)
+        for alias in ("cmd", "workdir", "max_output_tokens"):
+            del schema["properties"][alias]
+        return schema
+
+    def validate_params(self, params: dict[str, Any]) -> list[str]:
+        return Schema.validate_json_schema_value(params, _exec_parameters(self._exec_config))
 
     @property
     def timeout(self) -> int:

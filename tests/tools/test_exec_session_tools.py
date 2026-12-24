@@ -27,7 +27,7 @@ from nanobot.agent.tools.exec_session import (
     _SessionPoll,
     _truncate_output,
 )
-from nanobot.agent.tools.registry import is_tool_error_result
+from nanobot.agent.tools.registry import ToolRegistry, is_tool_error_result
 from nanobot.agent.tools.shell import ExecTool
 from nanobot.bus.queue import MessageBus
 from nanobot.execution import processes
@@ -181,11 +181,19 @@ async def test_exec_short_command_completion_aliases_and_yield_timing(tmp_path):
     alias_dir = tmp_path / "aliases"
     alias_dir.mkdir()
     alias_tool = ExecTool(working_dir="/")
-    alias_result = await alias_tool.execute(
-        cmd=_python_command("import os; print(os.getcwd())"),
-        workdir=str(alias_dir),
-        yield_time_ms=10000,
-    )
+    props = alias_tool.parameters["properties"]
+    assert {"command", "working_dir", "max_output_chars"} <= props.keys()
+    assert not {"cmd", "workdir", "max_output_tokens"} & props.keys()
+    assert alias_tool.validate_params({"max_output_tokens": 999})
+    registry = ToolRegistry()
+    registry.register(alias_tool)
+    alias_result = await registry.execute("exec", {
+        "cmd": _python_command("import os; print(os.getcwd()); print('A' * 2000)"),
+        "workdir": str(alias_dir),
+        "yield_time_ms": 10000,
+        "max_output_tokens": 1000,
+    })
+    assert "chars truncated" in alias_result
     assert str(alias_dir) in alias_result
     assert "Exit code: 0" in alias_result
 
