@@ -212,10 +212,10 @@
     "kind": "Jenis kesalahan pesan"
   },
   "cluster": {
-    "title": "AgentActivityCluster · Aktivitas lengkap",
-    "description": "Lihat penalaran dan catatan alat saat berjalan, selesai, atau gagal.",
-    "options": "messages berisi proyeksi reasoning dan trace. isTurnStreaming mengatur aktivitas; expanded dapat dikontrol pemanggil.",
-    "state": "Status aktivitas",
+    "title": "Lintasan agen",
+    "description": "Jelajahi grafik lintasan bercabang dengan penalaran, cabang dan penggabungan subagen paralel, perintah, dan diff berkas.",
+    "options": "messages menyediakan proyeksi penalaran, peristiwa alat, dan suntingan berkas. isTurnStreaming dan outcome mengatur status aktif atau dihentikan; expanded dapat dikontrol pemanggil.",
+    "state": "Status lintasan",
     "error": "Berkas tidak dapat dibaca."
   },
   "search": {
@@ -331,8 +331,7 @@
   "channelHelp": {
     "title": "LinearHelpContent · Bantuan kanal",
     "description": "Lihat bantuan kanal di dalam menu tarik-turun asli.",
-    "options": "Konten memakai terjemahan kanal yang sudah ada; pemanggil menyediakan kontainer menu.",
-    "open": "Buka bantuan kanal"
+    "options": "Konten memakai terjemahan kanal yang sudah ada; pemanggil menyediakan kontainer menu."
   },
   "channel": {
     "title": "{{channel}} · Pengaturan kanal",

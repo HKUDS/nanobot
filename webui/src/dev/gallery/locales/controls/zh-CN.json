@@ -215,17 +215,6 @@
     "options": "message 为聊天运行时投影的 UIMessage。数据与网络操作不属于渲染器。",
     "state": "消息状态"
   },
-  "activity": {
-    "title": "智能体活动",
-    "description": "组合运行中、已完成或失败的活动序列。",
-    "options": "传入文本、状态及受控的展开值。工具执行由 gateway 负责；这些组件展示其投影状态。",
-    "state": "活动状态",
-    "working": "处理中",
-    "details": "活动详情",
-    "collapse": "收起",
-    "readError": "无法读取文件",
-    "read": "读取源码"
-  },
   "files": {
     "title": "文件修改",
     "description": "文件引用、变更行数与可展开差异。",

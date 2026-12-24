@@ -27,10 +27,6 @@ function getNarrowViewportSnapshot() {
   return window.matchMedia(NARROW_MEDIA_QUERY).matches;
 }
 
-export function useNarrowGoalViewport(): boolean {
-  return useSyncExternalStore(subscribeNarrowViewport, getNarrowViewportSnapshot, () => false);
-}
-
 export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header" }: {
   goal: GoalStateWsPayload;
   cancelDisabled: boolean;

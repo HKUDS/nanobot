@@ -212,10 +212,10 @@
     "kind": "Typ av meddelandefel"
   },
   "cluster": {
-    "title": "AgentActivityCluster – Fullständig aktivitet",
-    "description": "Visa resonemangs- och verktygsposter i pågående, slutfört och misslyckat tillstånd.",
-    "options": "messages innehåller projiceringar av resonemang och spårning. isTurnStreaming styr aktiviteten; expanded kan styras av anroparen.",
-    "state": "Aktivitetstillstånd",
+    "title": "Agentförlopp",
+    "description": "Utforska det förgrenade förloppsdiagrammet med resonemang, parallella underagentgrenar och sammanslagningar, kommandon och fildiffar.",
+    "options": "messages tillhandahåller projiceringar för resonemang, verktygshändelser och filändringar. isTurnStreaming och outcome styr aktivt eller stoppat läge; expanded kan styras av anroparen.",
+    "state": "Förloppstillstånd",
     "error": "Filen kunde inte läsas."
   },
   "search": {
@@ -331,8 +331,7 @@
   "channelHelp": {
     "title": "LinearHelpContent – Kanalhjälp",
     "description": "Visa kanalhjälp i den riktiga rullgardinsmenyn.",
-    "options": "Innehållet använder befintliga kanalöversättningar; anroparen tillhandahåller menybehållaren.",
-    "open": "Öppna kanalhjälp"
+    "options": "Innehållet använder befintliga kanalöversättningar; anroparen tillhandahåller menybehållaren."
   },
   "channel": {
     "title": "{{channel}} – Kanalinställning",

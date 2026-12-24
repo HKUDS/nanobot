@@ -215,17 +215,6 @@
     "options": "message é um UIMessage projetado pelo ambiente de execução do chat. Dados e ações de rede ficam fora do renderizador.",
     "state": "Estado da mensagem"
   },
-  "activity": {
-    "title": "Atividade do agente",
-    "description": "Primitivas de atividade combinadas em uma sequência em andamento, concluída ou com falha.",
-    "options": "Passe texto, estado e expansão controlada. O gateway executa as ferramentas; estes componentes renderizam o estado projetado.",
-    "state": "Estado da atividade",
-    "working": "Processando",
-    "details": "Detalhes da atividade",
-    "collapse": "Recolher",
-    "readError": "Não foi possível ler o arquivo",
-    "read": "Ler código-fonte"
-  },
   "files": {
     "title": "Edições de arquivos",
     "description": "Referências de arquivos, contagem de linhas alteradas e diferenças expansíveis.",

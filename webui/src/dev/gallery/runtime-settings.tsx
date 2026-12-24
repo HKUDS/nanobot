@@ -125,7 +125,11 @@ export const runtimeSettingsExamples: ComponentExample[] = [
     description: "controls.about.description",
     options: "controls.about.options",
     code: '<AboutSettingsView reportIssueUrl={reportIssueUrl} versionCheck={<VersionCheckRowView currentVersion={version} checking={checking} result={result} onCheck={check} />} starLink={<StarLinkView onActivate={star} />} />' },
-  { title: "controls.appearance.title", files: ["webui/src/components/settings/overview/AppearanceSettingsView.tsx"], Preview: AppearancePreview,
+  { title: "controls.appearance.title", files: [
+    "webui/src/components/settings/overview/AppearanceSettingsView.tsx",
+    "webui/src/components/settings/overview/ReadingSettings.tsx",
+    "webui/src/components/settings/overview/BackgroundSettings.tsx",
+  ], Preview: AppearancePreview,
     description: "controls.appearance.description",
     options: "controls.appearance.options",
     code: '<AppearanceSettingsView themePreference={preference} onChangeTheme={setTheme} localPrefs={preferences} onChangeLocalPrefs={setPreferences} />' },

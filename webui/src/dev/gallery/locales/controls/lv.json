@@ -215,17 +215,6 @@
     "options": "message ir UIMessage, ko projicē tērzēšanas izpildvide. Datu un tīkla darbības paliek ārpus renderētāja.",
     "state": "Ziņojuma stāvoklis"
   },
-  "activity": {
-    "title": "Aģenta aktivitāte",
-    "description": "Aktivitātes primitīvi, kas sakomponēti aktīvā, pabeigtā vai neveiksmīgā secībā.",
-    "options": "Nododiet text, status un kontrolētu izvēršanu. Vārteja pārvalda rīku izpildi; šie komponenti attēlo tās projicēto stāvokli.",
-    "state": "Aktivitātes stāvoklis",
-    "working": "Strādā",
-    "details": "Aktivitātes detaļas",
-    "collapse": "Sakļaut",
-    "readError": "Neizdevās nolasīt failu",
-    "read": "Lasīt pirmkodu"
-  },
   "files": {
     "title": "Failu labojumi",
     "description": "Failu atsauces, mainīto rindiņu skaits un izvēršamas atšķirības.",

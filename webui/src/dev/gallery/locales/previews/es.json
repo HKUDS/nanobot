@@ -212,10 +212,10 @@
     "kind": "Tipo de error de mensaje"
   },
   "cluster": {
-    "title": "AgentActivityCluster · Actividad completa",
-    "description": "Consulta razonamiento y registros de herramientas en ejecución, completados o fallidos.",
-    "options": "messages contiene las proyecciones reasoning y trace. isTurnStreaming controla la actividad; expanded puede controlarse desde el componente padre.",
-    "state": "Estado de la actividad",
+    "title": "Trayectoria del agente",
+    "description": "Explora el gráfico de trayectoria ramificado con razonamiento, bifurcaciones y fusiones de subagentes en paralelo, comandos y diffs de archivos.",
+    "options": "messages proporciona proyecciones de razonamiento, eventos de herramientas y ediciones de archivos. isTurnStreaming y outcome controlan los estados activo o detenido; expanded puede controlarse desde el componente padre.",
+    "state": "Estado de la trayectoria",
     "error": "No se pudo leer el archivo."
   },
   "search": {
@@ -331,8 +331,7 @@
   "channelHelp": {
     "title": "LinearHelpContent · Ayuda del canal",
     "description": "Consulta la ayuda del canal dentro del menú desplegable real.",
-    "options": "El contenido usa las traducciones existentes del canal; el componente padre aporta el contenedor del menú.",
-    "open": "Abrir ayuda del canal"
+    "options": "El contenido usa las traducciones existentes del canal; el componente padre aporta el contenedor del menú."
   },
   "channel": {
     "title": "{{channel}} · Configuración del canal",

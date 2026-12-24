@@ -11,10 +11,11 @@ import { ToggleButton } from "@/components/ui/toggle-button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ComboboxOption, useComboboxNavigation } from "@/components/ui/combobox";
-import { ControlChevron } from "@/components/ui/control-chevron";
+import { ControlChevron, HoverChevron } from "@/components/ui/control-chevron";
+import { sidePanelSurfaceClassName } from "@/components/ui/floating-surface";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { HoverHint, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -60,9 +61,10 @@ function Buttons() {
 
 function Inputs() {
   const { t } = useGalleryTranslation();
+  const [search, setSearch] = useState("");
   return <div className="grid gap-5 sm:grid-cols-2">
     <Sample label={t("settings.values.default", { ns: "common" })}><Input aria-label={t("controls.input.name")} placeholder={t("controls.input.projectName")} /></Sample>
-    <Sample label={t("controls.input.search")}><IconSearchField type="search" aria-label={t("controls.input.searchName")} placeholder={t("controls.input.searchProjects")} /></Sample>
+    <Sample label={t("controls.input.search")}><IconSearchField type="search" value={search} onChange={(event) => setSearch(event.target.value)} onClear={() => setSearch("")} aria-label={t("controls.input.searchName")} placeholder={t("controls.input.searchProjects")} /></Sample>
     <Sample label={t("controls.input.invalid")}><Input aria-label={t("controls.input.invalidName")} aria-invalid="true" aria-describedby="gallery-input-error" defaultValue="" />
       <p id="gallery-input-error" className="text-xs text-destructive">{t("controls.input.required")}</p></Sample>
     <Sample label={t("settings.values.disabled", { ns: "common" })}><Input aria-label={t("controls.input.disabledName")} disabled value={t("controls.common.unavailable")} /></Sample>
@@ -207,10 +209,14 @@ function ToastActions() {
 
 function Sheets() {
   const { t } = useGalleryTranslation();
-  return <Sheet><SheetTrigger asChild><Button variant="outline">{t("controls.sheet.open")}</Button></SheetTrigger>
-    <SheetContent><SheetTitle>{t("controls.sheet.panelTitle")}</SheetTitle><SheetDescription>{t("controls.sheet.help")}</SheetDescription>
-      <div className="mt-6"><Input aria-label={t("controls.sheet.notes")} placeholder={t("controls.sheet.placeholder")} /></div></SheetContent>
-  </Sheet>;
+  const [open, setOpen] = useState(false);
+  return <>
+    <Button variant="outline" onClick={() => setOpen(true)}>{t("controls.sheet.open")}</Button>
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetContent><SheetTitle>{t("controls.sheet.panelTitle")}</SheetTitle><SheetDescription>{t("controls.sheet.help")}</SheetDescription>
+        <div className="mt-6"><Input aria-label={t("controls.sheet.notes")} placeholder={t("controls.sheet.placeholder")} /></div></SheetContent>
+    </Sheet>
+  </>;
 }
 
 function Popovers() {
@@ -299,7 +305,7 @@ function StreamingLabels() {
     <div className="flex flex-wrap items-center gap-3 pt-2">
       <Button variant="outline" size="sm" onClick={() => setCopied((v) => !v)} className="gap-2">
         <MorphCopyIcon copied={copied} className="h-3.5 w-3.5" />
-        <BlurMorph contentKey={copied ? "copied" : "copy"}>{copied ? "Copied" : "Copy"}</BlurMorph>
+        <BlurMorph contentKey={copied ? "copied" : "copy"}>{t(copied ? "code.copied" : "code.copy", { ns: "common" })}</BlurMorph>
       </Button>
       <Button variant="outline" size="sm" onClick={() => setCount((v) => v + 7)}>
         <RollingNumber value={count} />
@@ -320,6 +326,21 @@ function ImageViewports() {
   </div>;
 }
 
+function Chevrons() {
+  const { t } = useGalleryTranslation();
+  const [open, setOpen] = useState(false);
+  return <div className="flex flex-wrap items-center gap-4">
+    <Button variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen((value) => !value)} className="gap-2">
+      <span>{t("controls.chevron.title")}</span>
+      <ControlChevron className={open ? "rotate-180" : undefined} />
+    </Button>
+    <button type="button" className="hover-action flex h-9 items-center gap-3 rounded-xl border px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <span>{t("controls.menu.more")}</span>
+      <HoverChevron />
+    </button>
+  </div>;
+}
+
 const base = "webui/src/components/ui/";
 function Sidebars() {
   const { t } = useGalleryTranslation();
@@ -327,7 +348,7 @@ function Sidebars() {
   return <div className="space-y-3">
     <Button onClick={() => setOpen(!open)}>{t("controls.sidebarPanel.toggle")}</Button>
     <div className="thread-preview-layout relative h-64 overflow-hidden rounded-xl border">
-      <SidebarPanel open={open} width={320} header={<span>{t("controls.sidebarPanel.title")}</span>}>
+      <SidebarPanel open={open} width={320} contentClassName={sidePanelSurfaceClassName} header={<span className="px-2 text-sm font-medium">{t("controls.sidebarPanel.title")}</span>}>
         <p className="p-4 text-sm">{t("controls.sidebarPanel.content")}</p>
       </SidebarPanel>
     </div>
@@ -361,8 +382,8 @@ export const foundationExamples: ComponentExample[] = [
   { title: "controls.combobox.title", files: ["combobox"], Preview: Comboboxes,
     description: "controls.combobox.description", options: "controls.combobox.options",
     code: 'const nav = useComboboxNavigation({ open, values, selectedValue, onSelect, onClose });\n<Input {...nav.inputProps} aria-label="Search" />\n<div {...nav.listProps}>\n  {values.map(value => <ComboboxOption key={value} {...nav.getOptionProps(value)}>{value}</ComboboxOption>)}\n</div>' },
-  { title: "controls.chevron.title", files: ["control-chevron"], Preview: () => <ControlChevron />,
-    description: "controls.chevron.description", options: "controls.chevron.options", code: '<ControlChevron />' },
+  { title: "controls.chevron.title", files: ["control-chevron"], Preview: Chevrons,
+    description: "controls.chevron.description", options: "controls.chevron.options", code: '<ControlChevron className={open ? "rotate-180" : undefined} />\n<HoverChevron className="ms-auto" />' },
   { title: "controls.dialog.title", files: ["dialog"], Preview: Dialogs,
     description: "controls.dialog.description", options: "controls.dialog.options",
     code: '<Dialog open={open} onOpenChange={setOpen}>\n  <DialogTrigger asChild><Button>Edit</Button></DialogTrigger>\n  <DialogContent><DialogTitle>Edit item</DialogTitle><DialogDescription>Update this item.</DialogDescription>{editor}</DialogContent>\n</Dialog>' },
@@ -374,7 +395,7 @@ export const foundationExamples: ComponentExample[] = [
     code: '<ToastProvider><ExampleActions /></ToastProvider>\n\n// Inside ExampleActions\nconst show = useToast();\nshow?.({ tone: "pending", message: "Example will be removed.",\n  action: { label: "Undo", run: restoreExample }, onExpire: removeExample });' },
   { title: "controls.sheet.title", files: ["sheet"], Preview: Sheets,
     description: "controls.sheet.description", options: "controls.sheet.options",
-    code: '<Sheet><SheetTrigger asChild><Button>Details</Button></SheetTrigger><SheetContent side="right"><SheetTitle>Details</SheetTitle><SheetDescription>Additional information.</SheetDescription>{content}</SheetContent></Sheet>' },
+    code: '<Button variant="outline" onClick={() => setOpen(true)}>Details</Button>\n<Sheet open={open} onOpenChange={setOpen}><SheetContent side="right"><SheetTitle>Details</SheetTitle><SheetDescription>Additional information.</SheetDescription>{content}</SheetContent></Sheet>' },
   { title: "controls.popover.title", files: ["popover"], Preview: Popovers,
     description: "controls.popover.description", options: "controls.popover.options",
     code: '<Popover><PopoverTrigger asChild><Button>Note</Button></PopoverTrigger><PopoverContent>{editor}</PopoverContent></Popover>' },

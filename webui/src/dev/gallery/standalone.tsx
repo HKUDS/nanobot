@@ -3,15 +3,15 @@ import { useTranslation } from "react-i18next";
 
 import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
-import { HostSwitcherView } from "@/components/remote/HostSwitcherView";
+import { HostSwitcherSheetView, HostSwitcherView } from "@/components/remote/HostSwitcherView";
 import type { HostPicker } from "@/components/remote/host-navigation";
+import { ChannelHelpMenu } from "@/components/settings/channels/ChannelHelpMenu";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { LinearAvatar } from "../../../../nanobot/channels/linear/webui/LinearAvatar";
-import { LinearHelpContent } from "../../../../nanobot/channels/linear/webui/LinearHelpContent";
 import { LinearSecretField } from "../../../../nanobot/channels/linear/webui/LinearSecretField";
 import { WebSocketIcon } from "../../../../nanobot/channels/websocket/webui/WebSocketIcon";
 import type { ConnectionStatus } from "@/lib/types";
+import { channelFeatures } from "./channel-fixtures";
 import { Sample, StatePicker, type ComponentExample } from "./example";
 import { useGalleryTranslation } from "./i18n";
 
@@ -25,24 +25,40 @@ function ConnectionPreview() {
 function HostPickerPreview() {
   const { t } = useTranslation();
   const { t: g } = useGalleryTranslation();
-  const [mode, setMode] = useState<"ready" | "pending" | "offline" | "collapsed">("ready");
+  const [mode, setMode] = useState<"ready" | "pending" | "reconnecting" | "offline" | "searchable" | "collapsed">("ready");
   const [currentId, setCurrentId] = useState<string | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [action, setAction] = useState("");
-  const profiles: HostPicker["profiles"] = [
+  const baseProfiles: HostPicker["profiles"] = [
     { id: "gallery-development", name: "开发主机", host: "developer@dev.example", state: "open" },
     { id: "gallery-build", name: "构建主机", host: "builder@build.example", state: "closed" },
   ];
+  const profiles: HostPicker["profiles"] = mode === "searchable" ? [
+    ...baseProfiles,
+    { id: "gallery-staging", name: "预发布主机", host: "deploy@staging.example", state: "open" },
+    { id: "gallery-gpu", name: "推理节点", host: "ml@gpu.example", state: "connecting" },
+    { id: "gallery-sandbox", name: "沙盒节点", host: "runner@sandbox.example", state: "open" },
+    { id: "gallery-archive", name: "归档主机", host: "ops@archive.example", state: "error" },
+  ] : baseProfiles;
   const selected = profiles.find((profile) => profile.id === currentId);
   const picker: HostPicker = {
     kind: "shell", name: selected?.name ?? t("remote.local"), hostname: selected?.host ?? "gallery", localName: "gallery",
-    currentId, profiles, recentIds: [], pending: mode === "pending" ? { id: profiles[0].id, name: profiles[0].name } : null,
+    currentId, profiles, recentIds: ["gallery-development"], pending: mode === "pending" ? { id: profiles[0].id, name: profiles[0].name } : null,
     error: mode === "offline" ? g("previews.hostPicker.offline") : "", offline: mode === "offline",
-    select: (id) => { setCurrentId(id); setMode("ready"); }, manage: () => setAction("previews.hostPicker.manage"),
+    select: (id) => { setCurrentId(id); if (mode === "pending" || mode === "offline") setMode("ready"); }, manage: () => setAction("previews.hostPicker.manage"),
     cancel: () => { setMode("ready"); setAction("previews.hostPicker.cancelled"); }, clearError: () => setMode("ready"), restoreFocus: () => {},
   };
-  return <><StatePicker label={g("previews.hostPicker.state")} value={mode} options={["ready", "pending", "offline", "collapsed"]} onChange={setMode} />
-    <div className="max-w-sm rounded-panel bg-sidebar p-4"><HostSwitcherView picker={picker} status="open" collapsed={mode === "collapsed"} /></div>
-    <p role="status" className="mt-4 text-sm text-muted-foreground">{action ? g(action) : g("previews.hostPicker.selected", { name: picker.name })}</p></>;
+  return <>
+    <StatePicker label={g("previews.hostPicker.state")} value={mode} options={["ready", "pending", "reconnecting", "offline", "searchable", "collapsed"]} onChange={setMode} />
+    <div className="flex flex-wrap items-center gap-3">
+      <div className="max-w-sm rounded-panel bg-sidebar p-4">
+        <HostSwitcherView key={mode === "searchable" ? "searchable" : "standard"} picker={picker} status={mode === "reconnecting" ? "reconnecting" : "open"} collapsed={mode === "collapsed"} />
+      </div>
+      <Button variant="outline" size="sm" onClick={() => setSheetOpen(true)}>{t("remote.switchHost")}</Button>
+    </div>
+    <HostSwitcherSheetView picker={picker} open={sheetOpen} onOpenChange={setSheetOpen} />
+    <p role="status" className="mt-4 text-sm text-muted-foreground">{action ? g(action) : g("previews.hostPicker.selected", { name: picker.name })}</p>
+  </>;
 }
 
 function ChannelMarksPreview() {
@@ -66,10 +82,7 @@ function SecretPreview() {
 }
 
 function ChannelHelpPreview() {
-  const { t } = useTranslation();
-  const { t: g } = useGalleryTranslation();
-  return <DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline">{g("previews.channelHelp.open")}</Button></DropdownMenuTrigger>
-    <DropdownMenuContent><LinearHelpContent /><DropdownMenuItem>{t("common.close")}</DropdownMenuItem></DropdownMenuContent></DropdownMenu>;
+  return <ChannelHelpMenu feature={channelFeatures.linear} />;
 }
 
 const components = "webui/src/components/";
@@ -91,5 +104,5 @@ export const standaloneExamples: ComponentExample[] = [
     code: '<LinearSecretField field={field} configured={configured} disabled={false} onSave={save} />' },
   { title: "previews.channelHelp.title", files: ["nanobot/channels/linear/webui/LinearHelpContent.tsx"], Preview: ChannelHelpPreview,
     description: "previews.channelHelp.description", options: "previews.channelHelp.options",
-    code: '<DropdownMenuContent><LinearHelpContent /></DropdownMenuContent>' },
+    code: '<ChannelHelpMenu feature={channelFeatures.linear} />' },
 ];

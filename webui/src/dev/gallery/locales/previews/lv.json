@@ -212,10 +212,10 @@
     "kind": "Ziņojuma kļūdas veids"
   },
   "cluster": {
-    "title": "AgentActivityCluster - Pilna aktivitāte",
-    "description": "Skatiet spriešanas un rīku ierakstus darbojošā, pabeigtā un neveiksmīgā stāvoklī.",
-    "options": "messages satur spriešanas un izsekošanas projekcijas. isTurnStreaming kontrolē aktivitāti; expanded var kontrolēt izsaucējs.",
-    "state": "Aktivitātes stāvoklis",
+    "title": "Aģenta trajektorija",
+    "description": "Izpētiet sazaroto trajektorijas grafu ar spriešanu, paralēliem apakšaģentu zariem un sapludināšanām, komandām un failu izmaiņām.",
+    "options": "messages nodrošina spriešanas, rīku notikumu un failu labojumu projekcijas. isTurnStreaming un outcome nosaka aktīvu vai apturētu stāvokli; expanded var kontrolēt izsaucējs.",
+    "state": "Trajektorijas stāvoklis",
     "error": "Failu neizdevās nolasīt."
   },
   "search": {
@@ -331,8 +331,7 @@
   "channelHelp": {
     "title": "LinearHelpContent - Kanāla palīdzība",
     "description": "Skatiet kanāla palīdzību īstajā nolaižamajā izvēlnē.",
-    "options": "Saturs izmanto esošos kanāla tulkojumus; izsaucējs nodrošina izvēlnes konteineru.",
-    "open": "Atvērt kanāla palīdzību"
+    "options": "Saturs izmanto esošos kanāla tulkojumus; izsaucējs nodrošina izvēlnes konteineru."
   },
   "channel": {
     "title": "{{channel}} - Kanāla iestatīšana",

@@ -212,10 +212,10 @@
     "kind": "Tipo de erro de mensagem"
   },
   "cluster": {
-    "title": "AgentActivityCluster · Atividade completa",
-    "description": "Veja raciocínio e registros de ferramentas em execução, concluídos ou com falha.",
-    "options": "messages contém projeções de reasoning e trace. isTurnStreaming controla a atividade; expanded pode ser controlado pelo chamador.",
-    "state": "Estado da atividade",
+    "title": "Trajetória do agente",
+    "description": "Explore o grafo de trajetória ramificado com raciocínio, ramificações e junções de subagentes em paralelo, comandos e diffs de arquivos.",
+    "options": "messages fornece projeções de raciocínio, eventos de ferramentas e edições de arquivos. isTurnStreaming e outcome controlam os estados ativo ou interrompido; expanded pode ser controlado pelo chamador.",
+    "state": "Estado da trajetória",
     "error": "Não foi possível ler o arquivo."
   },
   "search": {
@@ -331,8 +331,7 @@
   "channelHelp": {
     "title": "LinearHelpContent · Ajuda do canal",
     "description": "Veja a ajuda do canal dentro do menu suspenso real.",
-    "options": "O conteúdo usa as traduções existentes do canal; o chamador fornece o contêiner do menu.",
-    "open": "Abrir ajuda do canal"
+    "options": "O conteúdo usa as traduções existentes do canal; o chamador fornece o contêiner do menu."
   },
   "channel": {
     "title": "{{channel}} · Configuração do canal",

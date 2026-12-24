@@ -215,17 +215,6 @@
     "options": "message är en UIMessage projicerad av chattkörtiden. Data- och nätverksåtgärder hålls utanför renderaren.",
     "state": "Meddelandetillstånd"
   },
-  "activity": {
-    "title": "Agentaktivitet",
-    "description": "Aktivitetsprimitiv sammansatta till en pågående, slutförd eller misslyckad sekvens.",
-    "options": "Skicka text, status och kontrollerad utfällning. Gatewayen äger verktygskörningen; dessa komponenter renderar dess projicerade tillstånd.",
-    "state": "Aktivitetstillstånd",
-    "working": "Arbetar",
-    "details": "Aktivitetsdetaljer",
-    "collapse": "Fäll ihop",
-    "readError": "Det gick inte att läsa filen",
-    "read": "Läs källkod"
-  },
   "files": {
     "title": "Filredigeringar",
     "description": "Filreferenser, antal radändringar och utfällbara diffar.",

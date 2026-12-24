@@ -30,19 +30,19 @@ function ChannelFormPreview({ name, mode, locale, t }: {
 }) {
   const { t: g } = useGalleryTranslation();
   const snapshot = channelFeatures[name];
+  const initialSecretKeys = snapshot.setup!.fields.filter((field) => field.kind === "secret").map((field) => field.key);
   const configured = mode !== "setup";
   const [enabled, setEnabled] = useState(mode === "enabled");
-  const feature = { ...snapshot, configured, enabled, ready: configured, status: enabled ? "enabled" : "not_enabled",
-    configured_fields: configured ? snapshot.setup!.fields.filter((field) => field.kind === "secret").map((field) => field.key) : [],
+  const [configuredFields, setConfiguredFields] = useState<Set<string>>(() =>
+    new Set(configured ? initialSecretKeys : []),
+  );
+  const feature = { ...snapshot, configured: configuredFields.size > 0 || configured, enabled, ready: configured, status: enabled ? "enabled" : "not_enabled",
+    configured_fields: [...configuredFields],
     runtime_status: enabled ? "running" : "stopped",
     runtime_error: mode === "error" ? g("previews.channel.credentialsError") : undefined };
   const setup = channelSetup(feature, locale);
   const fields = setup.fields ?? [];
   const requirementKeys = new Set((setup.requirements ?? []).flatMap((item) => item.alternatives.flat()));
-  const primaryFields = fields.filter((field) => !field.optional || requirementKeys.has(field.key));
-  const advancedFields = fields.filter((field) => !primaryFields.includes(field));
-  const configuredFields = new Set(feature.configured_fields);
-  const savedSecretFields = fields.filter((field) => field.secret && configuredFields.has(field.key));
   const [values, setValues] = useState(() => {
     const initial = defaultChannelFieldValues(fields, feature.config_values);
     if (configured) for (const field of fields) {
@@ -53,6 +53,9 @@ function ChannelFormPreview({ name, mode, locale, t }: {
     }
     return initial;
   });
+  const primaryFields = fields.filter((field) => !field.optional || requirementKeys.has(field.key) || Boolean(field.primaryWhen?.(values)));
+  const advancedFields = fields.filter((field) => !primaryFields.includes(field));
+  const savedSecretFields = fields.filter((field) => field.secret && configuredFields.has(field.key));
   const [visibleSecrets, setVisibleSecrets] = useState<Record<string, boolean>>({});
   const [clearedSecrets, setClearedSecrets] = useState<Set<string>>(() => new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -82,7 +85,7 @@ function ChannelFormPreview({ name, mode, locale, t }: {
   return <aside className={CHANNEL_SETUP_PANEL_CLASS_NAME}>
     <ChannelSetupSurfaceView feature={feature} setup={setup}
       header={<div className="flex min-w-0 items-center gap-3"><ChannelLogo feature={feature} showBrandLogos={false} />
-        <h3 className="sr-only">{localizedChannelDisplayName(feature, t)}</h3></div>}
+        <h3 className="text-ui-heading">{localizedChannelDisplayName(feature, t)}</h3></div>}
       primaryFields={primaryFields} advancedFields={advancedFields} savedSecretFields={savedSecretFields}
       availablePresets={configured ? [] : setup.presets ?? []} configuredFields={configuredFields}
       fieldValues={values} visibleSecrets={visibleSecrets} clearedSecrets={clearedSecrets}
@@ -96,6 +99,16 @@ function ChannelFormPreview({ name, mode, locale, t }: {
       onClearSecret={(key, clear) => setClearedSecrets((current) => {
         const next = new Set(current); if (clear) next.add(key); else next.delete(key); return next;
       })}
+      onConfirmClearSecrets={() => {
+        setConfiguredFields((current) => {
+          const next = new Set(current);
+          for (const key of clearedSecrets) next.delete(key);
+          return next;
+        });
+        setClearedSecrets(new Set());
+        setSaved(true);
+        setNotice({ key: "settings.channels.savedSettings" });
+      }}
       onApplyPreset={(preset) => { setValues((current) => ({ ...current, ...preset.values })); setSaved(false); }}
       onSubmit={() => { if (validate()) setEnabled(true); }}
       onCheckConnection={() => { if (validate()) setChecked(true); }}

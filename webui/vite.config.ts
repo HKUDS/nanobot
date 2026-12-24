@@ -155,7 +155,7 @@ function guardWebuiChunkBoundaries(): Plugin {
 
 const PIERRE_WORKER_MODULES = "/node_modules/@pierre/diffs/dist/worker/";
 
-function specializePierreDiffWorker(): Plugin {
+export function specializePierreDiffWorker(): Plugin {
   return {
     name: "nanobot-specialize-pierre-diff-worker",
     enforce: "pre",
@@ -273,7 +273,7 @@ function scanChannelLocaleFiles(repoRoot: string): {
   };
 }
 
-function channelLocaleBundles(repoRoot: string): Plugin {
+export function channelLocaleBundles(repoRoot: string): Plugin {
   return {
     name: "nanobot-channel-locale-bundles",
     resolveId(id) {
@@ -308,7 +308,7 @@ function channelLocaleBundles(repoRoot: string): Plugin {
   };
 }
 
-function commandPaletteLocaleBundles(repoRoot: string): Plugin {
+export function commandPaletteLocaleBundles(repoRoot: string): Plugin {
   const palettePath = path.resolve(repoRoot, "nanobot/command/locales/palette.json");
   const readPalette = (): Record<string, Record<string, string>> =>
     JSON.parse(readFileSync(palettePath, "utf8")) as Record<string, Record<string, string>>;

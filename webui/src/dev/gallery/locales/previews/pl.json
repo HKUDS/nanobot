@@ -212,10 +212,10 @@
     "kind": "Rodzaj błędu wiadomości"
   },
   "cluster": {
-    "title": "AgentActivityCluster: pełny przebieg aktywności",
-    "description": "Przejrzyj zapis rozumowania i użycia narzędzi w trakcie pracy, po jej zakończeniu i w razie błędu.",
-    "options": "Właściwość messages zawiera przygotowane do wyświetlenia dane o rozumowaniu i przebiegu działań. Opcja isTurnStreaming steruje sygnalizacją aktywności. Komponent nadrzędny może sterować wartością expanded.",
-    "state": "Stan aktywności",
+    "title": "Trajektoria agenta",
+    "description": "Przeglądaj rozgałęziony graf trajektorii z rozumowaniem, równoległymi gałęziami i scaleniami podagentów, poleceniami oraz różnicami w plikach.",
+    "options": "Właściwość messages dostarcza projekcje rozumowania, zdarzeń narzędzi i edycji plików. Opcje isTurnStreaming i outcome sterują stanem aktywnym lub zatrzymanym, a komponent nadrzędny może sterować wartością expanded.",
+    "state": "Stan trajektorii",
     "error": "Nie udało się odczytać pliku."
   },
   "search": {
@@ -331,8 +331,7 @@
   "channelHelp": {
     "title": "LinearHelpContent: pomoc dotycząca kanału",
     "description": "Zobacz pomoc dotyczącą kanału w menu rozwijanym używanym w aplikacji.",
-    "options": "Treść korzysta z istniejących tłumaczeń kanału. Komponent nadrzędny udostępnia kontener menu.",
-    "open": "Otwórz pomoc dotyczącą kanału"
+    "options": "Treść korzysta z istniejących tłumaczeń kanału. Komponent nadrzędny udostępnia kontener menu."
   },
   "channel": {
     "title": "{{channel}}: konfiguracja kanału",

@@ -137,6 +137,9 @@ function PanelComposition({ story }: { story: PanelStory }) {
   const [installations, setInstallations] = useState<LinearInstallationSummary[]>(story === "connected" || story === "missing-scopes"
     ? [story === "missing-scopes" ? { ...workspace, authorization_status: "missing_scopes", missing_scopes: ["app:mentionable"] } : workspace] : []);
   const [connectStory, setConnectStory] = useState<ConnectStory>("idle");
+  const [dirtySecrets, setDirtySecrets] = useState<Set<string>>(() => new Set());
+  const [discardPromptOpen, setDiscardPromptOpen] = useState(false);
+  const [connectionGeneration, setConnectionGeneration] = useState(0);
   const [feedback, setFeedback] = useState<{ key: string; name?: string } | null>(null);
   const connecting = connectStory === "pending";
   const credentialsSaved = fields.filter(field => !field.optional).every(field =>
@@ -153,18 +156,41 @@ function PanelComposition({ story }: { story: PanelStory }) {
       onChange: (key, value) => { setValues(current => ({ ...current, [key]: value })); setDirty(true); setSaved(false); setNotice(null); },
       onFieldBlur: () => { void save(); },
     }}
-    state={{ busy: false, dirty, saving: false, saved, connecting, credentialsSaved, connectionGeneration: 0, notice: notice ? g(notice) : null }}
+    state={{ busy: false, dirty, saving: false, saved, connecting, credentialsSaved, connectionGeneration, notice: notice ? g(notice) : null }}
     workspaces={{ installations: loading || inspectionError ? null : installations,
-      logos: {}, loading, inspectionError: inspectionError ? g(inspectionError) : null,
+      logos: {},
+      webhookUrl: credentialsSaved ? "https://nanobot.example/linear/webhook" : undefined,
+      redirectUri: credentialsSaved ? "https://nanobot.example/linear/oauth/callback" : undefined,
+      loading, inspectionError: inspectionError ? g(inspectionError) : null,
       disconnectingId: null, notice: null, error: workspaceError }}
-    onSave={save} onSaveSecret={async (key) => { setConfiguredFields(current => new Set(current).add(key)); setSaved(true); }}
+    onSave={save}
+    onSaveSecret={async (key) => { setConfiguredFields(current => new Set(current).add(key)); setSaved(true); }}
+    onSecretDraftChange={(key, hasDraft) => setDirtySecrets(current => {
+      if (hasDraft === current.has(key)) return current;
+      const next = new Set(current);
+      if (hasDraft) next.add(key);
+      else next.delete(key);
+      return next;
+    })}
+    discardSecretPromptOpen={discardPromptOpen}
+    onResolveDiscardSecretPrompt={(discard) => {
+      setDiscardPromptOpen(false);
+      if (discard) {
+        setDirtySecrets(new Set());
+        setConnectionGeneration(value => value + 1);
+        setFeedback({ key: "previews.linearPanel.mcp" });
+      }
+    }}
     onRefreshWorkspaces={async () => { setLoading(false); setInspectionError(null); setFeedback({ key: "previews.linearPanel.refreshed" }); }}
     onDisconnectWorkspace={async (item, onRemoved) => {
       setInstallations(current => current.filter(entry => entry.organization_id !== item.organization_id));
       setFeature(current => ({ ...current, runtime_status: "stopped", enabled: false }));
       onRemoved(); setFeedback({ key: "previews.linearPanel.removed", name: item.organization_name });
     }} onClearWorkspaceError={() => setWorkspaceError(null)} onRequestConnection={() => setConnectStory("pending")}
-    onConfigureMcp={() => setFeedback({ key: "previews.linearPanel.mcp" })}
+    onConfigureMcp={() => {
+      if (dirtySecrets.size > 0) setDiscardPromptOpen(true);
+      else setFeedback({ key: "previews.linearPanel.mcp" });
+    }}
     renderMemberAccess={(organizationId, disabled) => <MemberList key={organizationId} disabled={disabled} />}
     renderResetConnection={({ disabled, onComplete }) => <ResetAction disabled={disabled} onComplete={() => {
       setInstallations([]); setConfiguredFields(new Set()); setFeature(panelFeature("setup"));

@@ -215,17 +215,6 @@
     "options": "message est un UIMessage projeté par le runtime de chat. Les données et actions réseau restent hors du moteur de rendu.",
     "state": "État du message"
   },
-  "activity": {
-    "title": "Activité de l’agent",
-    "description": "Des primitives d’activité composées en une séquence en cours, terminée ou en échec.",
-    "options": "Transmettez le texte, l’état et l’ouverture contrôlée. La passerelle exécute les outils ; ces composants affichent la projection de leur état.",
-    "state": "État de l’activité",
-    "working": "Traitement en cours",
-    "details": "Détails de l’activité",
-    "collapse": "Replier",
-    "readError": "Lecture du fichier impossible",
-    "read": "Lire le code source"
-  },
   "files": {
     "title": "Modifications de fichiers",
     "description": "Références de fichiers, nombre de lignes modifiées et différences dépliables.",

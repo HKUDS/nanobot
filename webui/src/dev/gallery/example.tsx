@@ -13,8 +13,8 @@ export interface ComponentExample {
 }
 
 export function Sample({ label, children }: { label: string; children: ReactNode }) {
-  return <div className="min-w-0 space-y-2">
-    <p className="text-xs text-muted-foreground">{label}</p>
+  return <div className="min-w-0 space-y-2" data-gallery-harness="sample">
+    <p className="text-xs text-muted-foreground" data-gallery-harness="sample-label">{label}</p>
     {children}
   </div>;
 }
@@ -25,7 +25,7 @@ export function StatePicker<T extends string>({ label, value, options, onChange 
   options: readonly T[];
   onChange: (value: T) => void;
 }) {
-  return <div className="mb-5 flex flex-wrap items-center gap-3 text-sm">
+  return <div className="mb-5 flex flex-wrap items-center gap-3 text-sm" data-gallery-harness="picker">
     <span>{label}</span>
     <Select value={value} onValueChange={(next) => {
       const option = options.find((item) => item === next);

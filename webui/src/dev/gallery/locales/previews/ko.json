@@ -212,10 +212,10 @@
     "kind": "메시지 오류 유형"
   },
   "cluster": {
-    "title": "AgentActivityCluster · 전체 활동",
-    "description": "추론과 도구 기록의 실행 중, 완료, 실패 상태를 살펴봅니다.",
-    "options": "messages에는 reasoning과 trace 투영이 들어갑니다. isTurnStreaming이 활동 상태를 제어하고 expanded는 호출자가 제어할 수 있습니다.",
-    "state": "활동 상태",
+    "title": "에이전트 궤적",
+    "description": "추론, 병렬 서브에이전트 분기 및 병합, 명령 실행, 파일 변경 비교가 담긴 분기형 궤적 그래프를 살펴봅니다.",
+    "options": "messages에는 추론, 도구 이벤트, 파일 편집 투영이 들어갑니다. isTurnStreaming과 outcome이 실행 및 중지 상태를 제어하고 expanded는 호출자가 제어할 수 있습니다.",
+    "state": "궤적 상태",
     "error": "파일을 읽을 수 없습니다."
   },
   "search": {
@@ -331,8 +331,7 @@
   "channelHelp": {
     "title": "LinearHelpContent · 채널 도움말",
     "description": "실제 드롭다운 메뉴에서 채널 도움말을 확인합니다.",
-    "options": "내용은 채널의 기존 번역을 사용하고 호출자가 메뉴 컨테이너를 제공합니다.",
-    "open": "채널 도움말 열기"
+    "options": "내용은 채널의 기존 번역을 사용하고 호출자가 메뉴 컨테이너를 제공합니다."
   },
   "channel": {
     "title": "{{channel}} · 채널 설정",

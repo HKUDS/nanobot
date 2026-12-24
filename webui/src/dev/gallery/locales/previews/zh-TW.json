@@ -212,10 +212,10 @@
     "kind": "訊息錯誤類型"
   },
   "cluster": {
-    "title": "AgentActivityCluster · 完整活動",
-    "description": "查看推理、工具記錄與各執行狀態。",
-    "options": "messages 包含 reasoning 與 trace 投影；isTurnStreaming 控制活動狀態；expanded 可由呼叫端控制。",
-    "state": "活動狀態",
+    "title": "執行軌跡",
+    "description": "查看分支軌跡、並行子代理與檔案變更。",
+    "options": "messages 包含推理、工具事件與檔案編輯投影；isTurnStreaming 與 outcome 控制執行或停止狀態；expanded 可由呼叫端控制。",
+    "state": "軌跡狀態",
     "error": "無法讀取檔案。"
   },
   "search": {
@@ -331,8 +331,7 @@
   "channelHelp": {
     "title": "LinearHelpContent · 頻道說明",
     "description": "在實際下拉選單中查看頻道說明。",
-    "options": "內容使用頻道現有翻譯；呼叫端提供選單容器。",
-    "open": "開啟頻道說明"
+    "options": "內容使用頻道現有翻譯；呼叫端提供選單容器。"
   },
   "channel": {
     "title": "{{channel}} · 頻道設定",

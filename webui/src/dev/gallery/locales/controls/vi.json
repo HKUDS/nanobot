@@ -215,17 +215,6 @@
     "options": "message là UIMessage được môi trường chạy trò chuyện chiếu ra. Dữ liệu và thao tác mạng nằm ngoài trình kết xuất.",
     "state": "Trạng thái tin nhắn"
   },
-  "activity": {
-    "title": "Hoạt động tác tử",
-    "description": "Các thành phần hoạt động cơ bản kết hợp thành chuỗi đang chạy, hoàn tất hoặc thất bại.",
-    "options": "Truyền văn bản, trạng thái và giá trị mở rộng được điều khiển. gateway quản lý thực thi công cụ; các thành phần này hiển thị trạng thái được chiếu ra.",
-    "state": "Trạng thái hoạt động",
-    "working": "Đang xử lý",
-    "details": "Chi tiết hoạt động",
-    "collapse": "Thu gọn",
-    "readError": "Không thể đọc tệp",
-    "read": "Đọc mã nguồn"
-  },
   "files": {
     "title": "Chỉnh sửa tệp",
     "description": "Tham chiếu tệp, số dòng thay đổi và phần khác biệt có thể mở rộng.",

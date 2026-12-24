@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { FallbackResponseSources } from "@/components/ResponseSourceBadge";
@@ -13,6 +13,7 @@ import { ModelPresetBadge, type ModelPresetOption } from "@/components/thread/Mo
 import { PromptNavigator } from "@/components/thread/PromptNavigator";
 import { RecoveryNotice } from "@/components/thread/RecoveryNotice";
 import { StreamErrorNotice } from "@/components/thread/StreamErrorNotice";
+import { SubagentTasksContext, type SubagentTasksContextValue } from "@/components/thread/subagent-tasks-context";
 import type { DraftQuotes } from "@/lib/composer-draft";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { ThreadHeader } from "@/components/thread/ThreadHeader";
@@ -25,8 +26,9 @@ import { WebSearchActionRow } from "@/components/thread/activity/WebSearchRun";
 import { ThreadToastViewport } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import type { StreamError } from "@/lib/nanobot-client";
+import type { ObservedSubagentTask } from "@/lib/subagent-tasks";
 import { formatToolCallTrace } from "@/lib/tool-traces";
-import type { RecoveryState, SkillSummary, SlashCommand, ToolProgressEvent, UIContextCompaction, UIMessage, WorkspaceScopePayload, WorkspacesPayload } from "@/lib/types";
+import type { RecoveryState, SkillSummary, SlashCommand, ToolProgressEvent, UIContextCompaction, UIFileEdit, UIMessage, WorkspaceScopePayload, WorkspacesPayload } from "@/lib/types";
 import { Sample, StatePicker, type ComponentExample } from "./example";
 import { useGalleryTranslation } from "./i18n";
 
@@ -81,7 +83,7 @@ function ComposerPreview() {
   const selected = presets.find((option) => option.name === preset) ?? presets[0];
   return <div className="space-y-4">
     <StatePicker label={t("previews.composer.state")} value={mode} options={["thread", "hero", "streaming", "disabled"]} onChange={setMode} />
-    <Button variant="outline" size="sm" onClick={() => setQuoted("组件接收状态，并把操作交给调用方。")}>{t("previews.composer.addQuote")}</Button>
+    <Button variant="outline" size="sm" data-gallery-harness="picker" onClick={() => setQuoted("组件接收状态，并把操作交给调用方。")}>{t("previews.composer.addQuote")}</Button>
     <ComposerUsagePopover context={{ contextTokens: 18_500, contextWindowTokens: 200_000 }} rounds={rounds}>
       {(renderContextUsage) => <ThreadComposer disabled={mode === "disabled"} isStreaming={mode === "streaming"} variant={mode === "hero" ? "hero" : "thread"}
         inputAriaLabel={t("previews.composer.input")} placeholder={t("previews.composer.placeholder")}
@@ -248,14 +250,27 @@ function HistoryPreview() {
 
 function RecoveryPreview() {
   const { t } = useGalleryTranslation();
-  const [mode, setMode] = useState<"awaiting_user" | "resuming" | "failed" | "unavailable">("awaiting_user");
+  const [mode, setMode] = useState<"awaiting_user" | "model_request_failed" | "failed" | "unavailable">("awaiting_user");
   const [action, setAction] = useState("");
   const [visible, setVisible] = useState(true);
-  const state: RecoveryState = { recovery_id: `gallery-recovery-${mode}`, status: mode === "unavailable" ? "failed" : mode, can_continue: mode !== "unavailable" };
+  const state: RecoveryState = mode === "model_request_failed"
+    ? {
+        recovery_id: "gallery-recovery-model",
+        status: "awaiting_user",
+        reason: "model_request_failed",
+        failure_error_kind: "rate_limit",
+        failure_provider: "openai",
+        failure_model: "gpt-4.1",
+        failure_detail: "429 rate limit exceeded for workspace tier",
+        can_continue: true,
+      }
+    : { recovery_id: `gallery-recovery-${mode}`, status: mode === "unavailable" ? "failed" : mode, can_continue: mode !== "unavailable" };
   return <div className="relative space-y-4 pt-16">
-    <StatePicker label={t("previews.recovery.state")} value={mode} options={["awaiting_user", "resuming", "failed", "unavailable"]}
+    <StatePicker label={t("previews.recovery.state")} value={mode} options={["awaiting_user", "model_request_failed", "failed", "unavailable"]}
       onChange={(value) => { setMode(value); setVisible(true); setAction(""); }} />
-    <ThreadToastViewport>{visible ? <RecoveryNotice state={state} onContinue={() => { setVisible(false); setAction("previews.recovery.continued"); return Promise.resolve(); }}
+    <ThreadToastViewport>{visible ? <RecoveryNotice state={state} providerLabel={mode === "model_request_failed" ? "OpenAI" : undefined}
+      onOpenSettings={mode === "model_request_failed" ? () => setAction("previews.modelPreset.settings") : undefined}
+      onContinue={() => { setVisible(false); setAction("previews.recovery.continued"); return Promise.resolve(); }}
       onDismiss={() => { setVisible(false); setAction("previews.recovery.dismissed"); return Promise.resolve(); }} /> : null}</ThreadToastViewport>
     <Button variant="outline" size="sm" onClick={() => { setVisible(true); setAction(""); }}>{t("previews.recovery.reset")}</Button>
     <p role="status" className="text-sm text-muted-foreground">{t(action || "previews.recovery.hint")}</p>
@@ -333,21 +348,272 @@ function ErrorPreview() {
   </div>;
 }
 
+type ClusterPreviewStatus = "done" | "running" | "stopped" | "error";
+
+const CLUSTER_PREVIEW_DIFF = [
+  "--- a/webui/src/components/thread/activity/TrajectoryGraphRail.tsx",
+  "+++ b/webui/src/components/thread/activity/TrajectoryGraphRail.tsx",
+  "@@ -8,3 +8,6 @@",
+  " export function trajectoryRailWidth(maxLane: number): number {",
+  "-  return Math.max(20, GRAPH_LANE_START_X + maxLane * GRAPH_LANE_STEP + 9);",
+  "+  const clampedLane = Math.max(0, maxLane);",
+  "+  const baseWidth = GRAPH_LANE_START_X + clampedLane * GRAPH_LANE_STEP + 9;",
+  "+  return Math.max(20, baseWidth);",
+  "+  // Keep parallel branch halos clear of adjacent trajectory rows.",
+  " }",
+].join("\n");
+
+function buildClusterSubagentTasks(
+  status: ClusterPreviewStatus,
+  startedAt: number,
+  observedAtMs: number,
+  errorText: string,
+): readonly ObservedSubagentTask[] {
+  const createdSec = Math.floor(startedAt / 1000);
+  return [
+    {
+      task_id: "gallery-task-rail",
+      session_key: "subagent:gallery-task-rail",
+      parent_session_key: "websocket:gallery",
+      title: "Audit graph rail",
+      task_description: "Inspect bezier fork and merge coordinates in TrajectoryGraphRail.tsx",
+      model_preset: "daily",
+      state: "done",
+      promoted: false,
+      revision: 2,
+      origin_turn_id: "gallery-cluster-turn",
+      origin_message_id: "gallery-cluster-trace",
+      created_at: createdSec,
+      completed_at: createdSec + 4,
+      elapsed_seconds: 4,
+      result: "Verified lane geometry and curve anchors.",
+      stop_reason: null,
+      error: null,
+      observedAtMs,
+    },
+    {
+      task_id: "gallery-task-styles",
+      session_key: "subagent:gallery-task-styles",
+      parent_session_key: "websocket:gallery",
+      title: "Verify diff styles",
+      task_description: "Check unified diff token contrast in activity-shell.css",
+      model_preset: "daily",
+      state: status === "running"
+        ? "running"
+        : status === "stopped"
+          ? "cancelled"
+          : status === "error"
+            ? "error"
+            : "done",
+      promoted: false,
+      revision: status === "running" ? 1 : 2,
+      origin_turn_id: "gallery-cluster-turn",
+      origin_message_id: "gallery-cluster-trace",
+      created_at: createdSec + 1,
+      completed_at: status === "running" ? null : createdSec + 4,
+      elapsed_seconds: status === "running" ? 2 : 3,
+      result: status === "done" ? "Confirmed light and dark contrast tokens." : null,
+      stop_reason: status === "stopped" ? "user_cancelled" : null,
+      error: status === "error" ? errorText : null,
+      observedAtMs,
+    },
+  ];
+}
+
 function ClusterPreview() {
   const { t } = useGalleryTranslation();
-  const [status, setStatus] = useState<"running" | "done" | "error">("done");
+  const [status, setStatus] = useState<ClusterPreviewStatus>("done");
   const [expanded, setExpanded] = useState(true);
-  const [startedAt] = useState(Date.now);
-  const event: ToolProgressEvent = { call_id: "gallery-read", name: "read_file", arguments: { path: "webui/src/components/thread/ThreadComposer.tsx" },
-    phase: status === "running" ? "start" : status === "error" ? "error" : "end", error: status === "error" ? t("previews.cluster.error") : undefined };
-  const trace = formatToolCallTrace(event) ?? "read_file()";
-  const messages: UIMessage[] = [
-    { id: "gallery-reasoning", role: "assistant", content: "", reasoning: "先核对组件接口，再查看消息和模型控件的组合方式。", reasoningStreaming: status === "running", isStreaming: status === "running", createdAt: startedAt },
-    { id: "gallery-tool", role: "tool", kind: "trace", content: trace, traces: [trace], toolEvents: [event], createdAt: startedAt + 1_000 },
-  ];
-  return <><StatePicker label={t("previews.cluster.state")} value={status} options={["running", "done", "error"]} onChange={setStatus} />
-    <AgentActivityCluster messages={messages} isTurnStreaming={status === "running"} hasBodyBelow={false}
-      startedAtMs={startedAt} turnLatencyMs={4_800} expanded={expanded} onExpandedChange={setExpanded} /></>;
+  const [openedFile, setOpenedFile] = useState("");
+  const [startedAt] = useState(() => Date.now() - 8_000);
+  const [observedAtMs] = useState(() => performance.now());
+  const errorText = t("previews.cluster.error");
+
+  const tasks = useMemo(
+    () => buildClusterSubagentTasks(status, startedAt, observedAtMs, errorText),
+    [errorText, observedAtMs, startedAt, status],
+  );
+  const subagentContext = useMemo<SubagentTasksContextValue>(() => ({
+    sessionKey: "websocket:gallery",
+    available: true,
+    detailOpen: false,
+    tasks,
+    stoppingId: null,
+    open: () => {},
+    stop: async () => {
+      setStatus("stopped");
+    },
+    register: () => {},
+  }), [tasks]);
+
+  const messages = useMemo<UIMessage[]>(() => {
+    const events: ToolProgressEvent[] = [
+      {
+        call_id: "gallery-sub-rail",
+        name: "subagent",
+        arguments: {
+          action: "create",
+          label: "Audit graph rail",
+          task: "Inspect bezier fork and merge coordinates in TrajectoryGraphRail.tsx",
+        },
+        phase: "end",
+        result: "Subagent [Audit graph rail] started (id: gallery-task-rail, session_key: subagent:gallery-task-rail).",
+      },
+      {
+        call_id: "gallery-sub-styles",
+        name: "subagent",
+        arguments: {
+          action: "create",
+          label: "Verify diff styles",
+          task: "Check unified diff token contrast in activity-shell.css",
+        },
+        phase: "end",
+        result: "Subagent [Verify diff styles] started (id: gallery-task-styles, session_key: subagent:gallery-task-styles).",
+      },
+      {
+        call_id: "gallery-read-rail",
+        name: "read_file",
+        arguments: { path: "webui/src/components/thread/activity/TrajectoryGraphRail.tsx" },
+        phase: "end",
+      },
+      {
+        call_id: "gallery-read-css",
+        name: "read_file",
+        arguments: { path: "webui/src/components/thread/activity/activity-shell.css" },
+        phase: "end",
+      },
+      {
+        call_id: "gallery-grep",
+        name: "grep",
+        arguments: { pattern: "trajectoryRailWidth" },
+        phase: "end",
+      },
+      {
+        call_id: "gallery-merge-rail",
+        name: "read_session",
+        arguments: { session_key: "subagent:gallery-task-rail" },
+        phase: "end",
+        result: JSON.stringify({ task_state: "done" }),
+      },
+    ];
+
+    if (status === "done") {
+      events.push(
+        {
+          call_id: "gallery-merge-styles",
+          name: "read_session",
+          arguments: { session_key: "subagent:gallery-task-styles" },
+          phase: "end",
+          result: JSON.stringify({ task_state: "done" }),
+        },
+        {
+          call_id: "gallery-exec",
+          name: "exec",
+          arguments: { command: "bun run typecheck" },
+          phase: "end",
+          result: "Exit code: 0\nElapsed: 1.4s\npackages/client-events: ok\npackages/client-core: ok\nwebui: 0 errors",
+        },
+      );
+    } else if (status === "running") {
+      events.push({
+        call_id: "gallery-exec",
+        name: "exec",
+        arguments: { command: "bun run typecheck" },
+        phase: "end",
+        result: "Exit code: 0\nElapsed: 1.4s\nAll TypeScript projects compiled cleanly.",
+      });
+    } else if (status === "error") {
+      events.push(
+        {
+          call_id: "gallery-merge-styles",
+          name: "read_session",
+          arguments: { session_key: "subagent:gallery-task-styles" },
+          phase: "error",
+          error: errorText,
+        },
+        {
+          call_id: "gallery-exec",
+          name: "exec",
+          arguments: { command: "bun run typecheck" },
+          phase: "error",
+          error: errorText,
+          result: "Exit code: 1\nElapsed: 1.8s\nTrajectoryGraphRail.tsx:11:10 - error TS2322: Type 'string' is not assignable to type 'number'.",
+        },
+      );
+    }
+
+    const traces = events
+      .map((event) => formatToolCallTrace(event))
+      .filter((line): line is string => Boolean(line));
+
+    const fileEdits: UIFileEdit[] = status === "stopped"
+      ? []
+      : [{
+          call_id: "gallery-edit-rail",
+          tool: "edit_file",
+          path: "webui/src/components/thread/activity/TrajectoryGraphRail.tsx",
+          operation: "edit",
+          status: status === "running" ? "editing" : status === "error" ? "error" : "done",
+          added: status === "error" ? 0 : 4,
+          deleted: status === "error" ? 0 : 1,
+          approximate: status === "running",
+          error: status === "error" ? errorText : undefined,
+          diff: { format: "unified", text: CLUSTER_PREVIEW_DIFF },
+        }];
+
+    return [
+      {
+        id: "gallery-cluster-reasoning",
+        role: "assistant",
+        content: "",
+        reasoning: "Plan parallel checks for the trajectory rail and diff styles, then verify types and commit the layout guard.",
+        reasoningStreaming: false,
+        isStreaming: false,
+        turnId: "gallery-cluster-turn",
+        createdAt: startedAt,
+      },
+      {
+        id: "gallery-cluster-trace",
+        role: "tool",
+        kind: "trace",
+        content: traces.at(-1) ?? "",
+        traces,
+        toolEvents: events,
+        fileEdits,
+        turnId: "gallery-cluster-turn",
+        createdAt: startedAt + 1_200,
+      },
+    ];
+  }, [errorText, startedAt, status]);
+
+  return (
+    <div className="space-y-4">
+      <StatePicker
+        label={t("previews.cluster.state")}
+        value={status}
+        options={["done", "running", "stopped", "error"]}
+        onChange={setStatus}
+      />
+      <SubagentTasksContext.Provider value={subagentContext}>
+        <AgentActivityCluster
+          messages={messages}
+          isTurnStreaming={status === "running"}
+          outcome={status === "stopped" ? "stopped" : undefined}
+          hasBodyBelow={false}
+          startedAtMs={startedAt}
+          turnLatencyMs={status === "stopped" ? 6_200 : status === "error" ? 8_500 : 12_400}
+          expanded={expanded}
+          onExpandedChange={setExpanded}
+          onOpenFilePreview={setOpenedFile}
+        />
+      </SubagentTasksContext.Provider>
+      {openedFile ? (
+        <p role="status" className="text-xs text-muted-foreground">
+          {t("controls.files.selected", { path: openedFile })}
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 function SearchActivityPreview() {
@@ -385,7 +651,7 @@ export const conversationExamples: ComponentExample[] = [
   { title: "previews.modelPreset.title", files: ["thread/ModelPresetBadge"], Preview: ModelPresetPreview,
     description: "previews.modelPreset.description", options: "previews.modelPreset.options",
     code: '<ModelPresetBadge label={preset} modelPreset={preset} modelPresets={presets} onPresetChange={setPreset} isHero={false} />' },
-  { title: "previews.usage.title", files: ["thread/ComposerUsagePopover"], Preview: UsagePreview,
+  { title: "previews.usage.title", files: ["thread/ComposerUsagePopover", "thread/ContextInspector", "thread/ContextGraphScene", "thread/ContextReplayButton"], Preview: UsagePreview,
     description: "previews.usage.description", options: "previews.usage.options",
     code: '<ComposerUsagePopover context={{ contextTokens: 18500, contextWindowTokens: 200000 }} rounds={rounds} showLabel />' },
   { title: "previews.workspace.title", files: ["thread/WorkspaceControls"], Preview: WorkspacePreview,
@@ -421,9 +687,17 @@ export const conversationExamples: ComponentExample[] = [
   { title: "previews.streamError.title", files: ["thread/StreamErrorNotice"], Preview: ErrorPreview,
     description: "previews.streamError.description", options: "previews.streamError.options",
     code: '<ThreadToastViewport><StreamErrorNotice error={{ kind: "message_too_big" }} onDismiss={dismiss} /></ThreadToastViewport>' },
-  { title: "previews.cluster.title", files: ["thread/AgentActivityCluster"], Preview: ClusterPreview,
+  { title: "previews.cluster.title", files: [
+      "thread/AgentActivityCluster",
+      "thread/activity/TrajectoryTimeline",
+      "thread/activity/TrajectoryGraphRail",
+      "thread/activity/TrajectoryMiniGraph",
+      "thread/activity/TrajectoryScrollRail",
+      "thread/activity/ThinkingReasoningShell",
+      "thread/activity/GenericToolRun",
+    ], Preview: ClusterPreview,
     description: "previews.cluster.description", options: "previews.cluster.options",
-    code: '<AgentActivityCluster messages={activityMessages} isTurnStreaming={running} hasBodyBelow={false} expanded={expanded} onExpandedChange={setExpanded} />' },
+    code: '<AgentActivityCluster messages={activityMessages} isTurnStreaming={running} outcome={stopped ? "stopped" : undefined} hasBodyBelow={false} turnLatencyMs={12400} expanded={expanded} onExpandedChange={setExpanded} />' },
   { title: "previews.search.title", files: ["thread/activity/WebSearchRun", "thread/activity/WebActivityRow"], Preview: SearchActivityPreview,
     description: "previews.search.description", options: "previews.search.options",
     code: '<WebSearchActionRow run={searchRun} turnActive={running} />\n<WebActivityRow title={source.title} href={source.href} host={source.host} displayUrl={source.displayUrl} />' },
