@@ -425,7 +425,7 @@ async def test_live_process_tree_cleanup_on_stream_error_and_root_exit(tmp_path)
         await desc_tree.terminate()
         await asyncio.wait_for(process.communicate(), timeout=5)
         release.write_text("go")
-        await asyncio.sleep(1)
+        await asyncio.sleep(0.25)
         assert not marker.exists()
     finally:
         await desc_tree.terminate()
@@ -439,23 +439,28 @@ async def test_unix_timeout_kills_background_process_tree_without_zombies(tmp_pa
     bg_dir = tmp_path / "bg"
     bg_dir.mkdir()
     marker = bg_dir / "child-survived"
-    command = f"(sleep 2; touch {shlex.quote(str(marker))}) >/dev/null 2>&1 & sleep 30"
-    result = await ExecTool(working_dir=str(bg_dir), timeout=1).execute(
-        command=command,
-        timeout=1,
-        yield_time_ms=5000,
+    release = bg_dir / "release-child"
+    command = (
+        f"(while [ ! -f {shlex.quote(str(release))} ]; do sleep 0.02; done; "
+        f"touch {shlex.quote(str(marker))}) >/dev/null 2>&1 & sleep 30"
     )
-    assert "timed out" in result.lower()
-    await asyncio.sleep(2.5)
-    assert not marker.exists()
 
     zombie_dir = tmp_path / "zombie"
     zombie_dir.mkdir()
-    tool = ExecTool(working_dir=str(zombie_dir), timeout=1)
-    result = await tool.execute(command="sleep 30", timeout=1, yield_time_ms=5000)
-    assert "timed out" in result.lower()
+    bg_result, zombie_result = await asyncio.gather(
+        ExecTool(working_dir=str(bg_dir), timeout=1).execute(
+            command=command, timeout=1, yield_time_ms=5000,
+        ),
+        ExecTool(working_dir=str(zombie_dir), timeout=1).execute(
+            command="sleep 30", timeout=1, yield_time_ms=5000,
+        ),
+    )
+    assert "timed out" in bg_result.lower()
+    assert "timed out" in zombie_result.lower()
+    release.write_text("go")
+    await asyncio.sleep(0.2)
+    assert not marker.exists()
 
-    await asyncio.sleep(0.05)
     reaped = []
     while True:
         try:

@@ -961,7 +961,7 @@ async def test_astra_persistent_reasoning_wire_request(stream, opt_in):
 
     async def async_handler(request):
         if opt_in and stream:
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(0.025)
         return handler(request)
 
     reasoning = {"experimental": {"persistent": {"deadline": "24h"}}}
@@ -977,7 +977,7 @@ async def test_astra_persistent_reasoning_wire_request(stream, opt_in):
     })
     provider = make_provider(config, preset=config.model_presets["astra"])
     assert isinstance(provider, OpenAICompatProvider)
-    with patch.dict("os.environ", {"NANOBOT_STREAM_IDLE_TIMEOUT_S": "0.02"} if opt_in and stream else {}):
+    with patch.dict("os.environ", {"NANOBOT_STREAM_IDLE_TIMEOUT_S": "0.01"} if opt_in and stream else {}):
         async with AsyncOpenAI(api_key="fixture", base_url="https://api.openai.com/v1",
                                http_client=httpx.AsyncClient(transport=httpx.MockTransport(async_handler))) as client:
             provider._client = client

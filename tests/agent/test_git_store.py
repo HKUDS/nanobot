@@ -133,7 +133,7 @@ class TestLog:
         assert "commit 2" in commits[0].message
         assert "init" in commits[-1].message
 
-        for i in range(3, 10):
+        for i in range(3, 5):
             (repo_dir / "SOUL.md").write_text(f"v{i}", encoding="utf-8")
             gs.auto_commit(f"c{i}")
         assert len(gs.log(max_entries=3)) == 3

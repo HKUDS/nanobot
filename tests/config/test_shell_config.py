@@ -1,5 +1,5 @@
 import json
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from agent.session_helpers import make_agent_loop
@@ -182,19 +182,22 @@ async def test_runtime_inspection_reports_configured_shell_timing(tmp_path) -> N
     config = Config.model_validate({"tools": {"exec": {
         "timeout": 172800, "idleTimeout": 0, "idleAction": "terminate",
     }}})
-    provider = MagicMock()
+    provider = MagicMock(aclose=AsyncMock())
     provider.get_default_model.return_value = "test-model"
     loop = make_agent_loop(
         bus=MessageBus(), provider=provider, workspace=tmp_path,
         tools_config=config.tools, model="test-model",
     )
-    tool = loop.tools.get("learn_about_runtime")
-    assert isinstance(tool, LearnAboutRuntimeTool)
+    try:
+        tool = loop.tools.get("learn_about_runtime")
+        assert isinstance(tool, LearnAboutRuntimeTool)
 
-    expected = {
-        "max_runtime": 172800, "max_runtime_limit": 86400,
-        "idle_timeout": 0, "idle_action": "terminate", "timeout": 172800,
-    }
-    for key, value in expected.items():
-        result = await tool.execute(key=f"exec_config.{key}")
-        assert result == f"exec_config.{key}: {value!r}"
+        expected = {
+            "max_runtime": 172800, "max_runtime_limit": 86400,
+            "idle_timeout": 0, "idle_action": "terminate", "timeout": 172800,
+        }
+        for key, value in expected.items():
+            result = await tool.execute(key=f"exec_config.{key}")
+            assert result == f"exec_config.{key}: {value!r}"
+    finally:
+        await loop.aclose()

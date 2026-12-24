@@ -1,5 +1,14 @@
+import asyncio
+import json
+from collections.abc import Coroutine
+from pathlib import Path
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
 
+from agent.session_helpers import make_agent_loop
+from nanobot.providers.base import ProviderConversationState
 from nanobot.runtime_context import (
     RUNTIME_CONTEXT_HISTORY_META,
     RuntimeContextBlock,
@@ -8,6 +17,9 @@ from nanobot.runtime_context import (
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.summary import SUMMARY_CONTINUATION_TEXT
+from nanobot.utils.prompt_templates import render_template
+
+_ARCHIVE_PROMPT = render_template("agent/consolidator_archive.md", strip=True)
 
 
 def _assert_no_orphans(history: list[dict]) -> None:
@@ -616,3 +628,286 @@ async def test_fork_session_runtime_context_and_archive_checkpoints(tmp_path):
     assert [m["content"] for m in inside_forked.messages] == ["round1", "answer1"]
     assert inside_forked.last_archived == 0
     assert "_last_summary" not in inside_forked.metadata
+
+
+def test_provider_state_round_trips_in_private_record_only(tmp_path: Path):
+    mgr = SessionManager(tmp_path)
+    secret = "encrypted-reasoning-blob"
+    session = Session(
+        key="test:provider-state",
+        provider_state=ProviderConversationState(
+            kind="openai_responses",
+            provider="openai:https://api.openai.com/v1",
+            model="gpt-5.6",
+            version=1,
+            payload={
+                "items": [
+                    {
+                        "type": "reasoning",
+                        "encrypted_content": secret,
+                    }
+                ]
+            },
+            pending_messages=[{"role": "user", "content": "continue"}],
+        ),
+    )
+    session.add_message("user", "hello")
+    mgr.save(session)
+
+    mgr.state.forget_transient(session.key)
+    loaded = mgr.get_or_create(session.key)
+    assert loaded.provider_state is not None
+    assert loaded.provider_state.to_private_record() == session.provider_state.to_private_record()
+
+    public_payload = mgr.read_session_file(session.key)
+    assert public_payload is not None
+    assert public_payload["messages"] == [session.messages[0]]
+    assert secret not in json.dumps(public_payload)
+    assert secret not in json.dumps(mgr.list_sessions())
+
+
+def test_provider_state_does_not_consume_list_preview_budget(tmp_path: Path):
+    mgr = SessionManager(tmp_path)
+    session = Session(
+        key="test:provider-state-preview",
+        provider_state=ProviderConversationState(
+            kind="openai_responses",
+            provider="openai:test",
+            model="test-model",
+            version=1,
+            payload={"items": [{"encrypted_content": "x" * 200}]},
+        ),
+    )
+    session.add_message("user", "visible preview")
+    mgr.save(session)
+
+    assert mgr.list_sessions()[0]["preview"] == "visible preview"
+
+
+@pytest.mark.asyncio
+async def test_clear_and_fork_discard_provider_state(tmp_path: Path):
+    mgr = SessionManager(tmp_path)
+    state = ProviderConversationState(
+        kind="openai_responses",
+        provider="openai:test",
+        model="gpt-5.6",
+        version=1,
+        payload={"items": []},
+    )
+    source = Session(key="test:state-source", provider_state=state)
+    source.add_message("user", "hello")
+    mgr.save(source)
+
+    try:
+        fork = await mgr.state.fork(source.key, "test:state-fork", 1)
+    finally:
+        await mgr.state.aclose()
+    assert fork is not None
+    assert fork.provider_state is None
+
+    source.clear()
+    assert source.provider_state is None
+
+
+def test_distinct_keys_roundtrip_independently(tmp_path):
+    manager = SessionManager(tmp_path)
+    keys = ("telegram:a_b", "telegram:a:b", "telegram:a/b", "telegram:你好")
+    for key in keys:
+        session = Session(key=key)
+        session.add_message("user", key)
+        manager.save(session)
+    assert len(manager.list_sessions()) == len(keys)
+    for key in keys:
+        assert manager.read_session_file(key)["messages"][0]["content"] == key
+    manager._store.delete(keys[0])
+    assert manager.read_session_snapshot(keys[1]) is not None
+
+
+def _seed_read_session(workspace: Path, key: str = "telegram:abc") -> SessionManager:
+    sm = SessionManager(workspace)
+    session = Session(key=key)
+    session.add_message("user", "hello")
+    session.add_message("assistant", "hi back")
+    sm.save(session)
+    return sm
+
+
+def test_read_session_file_metadata_cache_and_missing(tmp_path: Path) -> None:
+    sm = _seed_read_session(tmp_path, "telegram:abc")
+    data = sm.read_session_file("telegram:abc")
+    assert data is not None
+    assert data["key"] == "telegram:abc"
+    assert isinstance(data["messages"], list)
+    assert [m["role"] for m in data["messages"]] == ["user", "assistant"]
+    assert data["created_at"]
+    assert data["updated_at"]
+
+    sm.state.forget_transient("telegram:abc")
+    assert sm.state.peek_header("telegram:abc") is None
+    sm.read_session_file("telegram:abc")
+    assert sm.state.peek_header("telegram:abc") is None
+
+    assert sm.read_session_file("nope:none") is None
+
+
+class TestNewCommandArchival:
+    @staticmethod
+    def _make_loop(tmp_path: Path, *, context_window_tokens: int = 1):
+        from nanobot.bus.queue import MessageBus
+        from nanobot.providers.base import GenerationSettings, LLMResponse
+
+        bus = MessageBus()
+        provider = MagicMock(aclose=AsyncMock())
+        provider.get_default_model.return_value = "test-model"
+        provider.estimate_prompt_tokens.return_value = (10_000, "test")
+        provider.generation = GenerationSettings(max_tokens=100)
+        loop = make_agent_loop(
+            bus=bus,
+            provider=provider,
+            workspace=tmp_path,
+            model="test-model",
+            context_window_tokens=context_window_tokens,
+        )
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(
+            return_value=LLMResponse(content="ok", tool_calls=[])
+        )
+        loop.tools.get_definitions = MagicMock(return_value=[])
+        return loop
+
+    @pytest.mark.asyncio
+    async def test_new_clears_session_immediately_even_if_archive_fails(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        from nanobot.bus.events import InboundMessage
+
+        loop = self._make_loop(tmp_path)
+        session = loop.sessions.get_or_create("cli:test")
+        for i in range(5):
+            session.add_message("user", f"msg{i}")
+            session.add_message("assistant", f"resp{i}")
+        loop.sessions.save(session)
+
+        call_count = 0
+        expected_runtime = loop.llm_runtime()
+
+        async def _failing_summarize(session, *, archive_end, runtime) -> None:
+            nonlocal call_count
+            assert runtime is expected_runtime
+            assert session.key == "cli:test"
+            assert archive_end == len(session.messages)
+            call_count += 1
+
+        loop.consolidator.archive_session = _failing_summarize  # type: ignore[method-assign]
+
+        new_msg = InboundMessage(channel="cli", sender_id="user", chat_id="test", content="/new")
+        response = await loop._process_message(new_msg, runtime=expected_runtime)
+
+        assert response is not None
+        assert response.event.outcome == "session_reset"
+
+        session_after = loop.sessions.get_or_create("cli:test")
+        assert len(session_after.messages) == 0
+
+        await loop.aclose()
+        assert call_count == 1
+
+    @pytest.mark.asyncio
+    async def test_new_reuses_replay_prefix_and_archives_only_unarchived_messages(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        from nanobot.bus.events import InboundMessage
+
+        loop = self._make_loop(tmp_path, context_window_tokens=128_000)
+        session = loop.sessions.get_or_create("cli:test")
+        for i in range(5):
+            session.add_message("user", f"msg{i}")
+            session.add_message("assistant", f"resp{i}")
+        session.last_archived = len(session.messages) - 2
+        ordinary_history = session.get_history()
+        assert [message["content"] for message in ordinary_history] == [
+            "msg4",
+            "resp4",
+        ]
+        loop.sessions.save(session)
+
+        expected_runtime = loop.llm_runtime()
+        scheduled: list[Coroutine[Any, Any, object]] = []
+        loop.schedule_background = scheduled.append  # type: ignore[method-assign]
+
+        new_msg = InboundMessage(channel="cli", sender_id="user", chat_id="test", content="/new")
+        response = await loop._process_message(new_msg, runtime=expected_runtime)
+
+        assert response is not None
+        assert response.event.parts[0]["key"] == "new.done"
+
+        assert len(scheduled) == 1
+        await scheduled[0]
+        await loop.aclose()
+        sent = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.call_args.kwargs["messages"]
+        assert sent[1:-1] == ordinary_history
+        assert sent[-1]["content"] == _ARCHIVE_PROMPT
+
+    @pytest.mark.asyncio
+    async def test_new_clears_session_and_responds(self, tmp_path: Path) -> None:
+        from nanobot.bus.events import InboundMessage
+
+        loop = self._make_loop(tmp_path)
+        session = loop.sessions.get_or_create("cli:test")
+        for i in range(3):
+            session.add_message("user", f"msg{i}")
+            session.add_message("assistant", f"resp{i}")
+        loop.sessions.save(session)
+        expected_runtime = loop.llm_runtime()
+
+        async def _ok_summarize(session, *, archive_end, runtime) -> str:
+            assert runtime is expected_runtime
+            assert session.key == "cli:test"
+            assert archive_end == len(session.messages)
+            return "Summary."
+
+        loop.consolidator.archive_session = _ok_summarize  # type: ignore[method-assign]
+
+        new_msg = InboundMessage(channel="cli", sender_id="user", chat_id="test", content="/new")
+        try:
+            response = await loop._process_message(new_msg, runtime=expected_runtime)
+
+            assert response is not None
+            assert response.event.parts[0]["key"] == "new.done"
+            assert loop.sessions.get_or_create("cli:test").messages == []
+        finally:
+            await loop.aclose()
+
+    @pytest.mark.asyncio
+    async def test_aclose_drains_background_tasks(self, tmp_path: Path) -> None:
+        from nanobot.bus.events import InboundMessage
+
+        loop = self._make_loop(tmp_path)
+        session = loop.sessions.get_or_create("cli:test")
+        for i in range(3):
+            session.add_message("user", f"msg{i}")
+            session.add_message("assistant", f"resp{i}")
+        loop.sessions.save(session)
+
+        archived = asyncio.Event()
+        release_archive = asyncio.Event()
+        expected_runtime = loop.llm_runtime()
+
+        async def _slow_summarize(session, *, archive_end, runtime) -> str:
+            assert runtime is expected_runtime
+            assert session.key == "cli:test"
+            assert archive_end == len(session.messages)
+            await release_archive.wait()
+            archived.set()
+            return "Summary."
+
+        loop.consolidator.archive_session = _slow_summarize  # type: ignore[method-assign]
+
+        new_msg = InboundMessage(channel="cli", sender_id="user", chat_id="test", content="/new")
+        await loop._process_message(new_msg, runtime=expected_runtime)
+
+        assert not archived.is_set()
+        release_archive.set()
+        await loop.aclose()
+        assert archived.is_set()

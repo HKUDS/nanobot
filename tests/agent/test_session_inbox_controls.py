@@ -110,8 +110,7 @@ async def test_new_command_resets_idle_queued_and_active_sessions(tmp_path):
             assert reply.content == "fresh reply"
             assert "old message" not in str((await loop.sessions.state.read(key)).messages)
         finally:
-            loop.stop()
-            await asyncio.wait_for(worker, timeout=15)
+            await stop_loop(loop, worker, timeout=15)
 
     async with _open_loop(tmp_path / "queued_new") as loop:
         key = "websocket:queued-new"
@@ -139,7 +138,7 @@ async def test_new_command_resets_idle_queued_and_active_sessions(tmp_path):
             ))
             async with asyncio.timeout(15):
                 while loop._pending_queues[key].empty():
-                    await asyncio.sleep(0.01)
+                    await asyncio.sleep(0)
             release.set()
             replies = []
             async with asyncio.timeout(15):
@@ -154,8 +153,7 @@ async def test_new_command_resets_idle_queued_and_active_sessions(tmp_path):
             assert any(str(message.get("content", "")).startswith("hello") for message in session.messages)
         finally:
             release.set()
-            loop.stop()
-            await asyncio.wait_for(worker, timeout=15)
+            await stop_loop(loop, worker, timeout=15)
 
     async with _open_loop(tmp_path / "busy_new") as loop:
         key = "websocket:busy-new"
@@ -188,8 +186,7 @@ async def test_new_command_resets_idle_queued_and_active_sessions(tmp_path):
             assert cancelled.is_set()
             assert (await loop.sessions.state.read(key)).messages == []
         finally:
-            loop.stop()
-            await asyncio.wait_for(worker, timeout=15)
+            await stop_loop(loop, worker, timeout=15)
 
 
 async def test_followup_workspace_authority_and_rejected_input_isolation(tmp_path, monkeypatch):
@@ -228,12 +225,11 @@ async def test_followup_workspace_authority_and_rejected_input_isolation(tmp_pat
                 ))
                 async with asyncio.timeout(15):
                     while not observed or "websocket:initial" in loop._pending_queues:
-                        await asyncio.sleep(0.01)
+                        await asyncio.sleep(0)
                 assert observed == [initial_scope, next_scope], followup_scope
                 assert loop.runner.run.await_count == (1 if followup_scope == "same" else 2), followup_scope
             finally:
-                loop.stop()
-                await asyncio.wait_for(worker, timeout=15)
+                await stop_loop(loop, worker, timeout=15)
 
     for rejection in ("stop", "followup", "replaced-followup", "idle"):
         case_dir = tmp_path / f"reject_{rejection}"
@@ -1034,7 +1030,7 @@ async def test_active_goal_followup_priority_origin_tracking_and_obsolete_genera
                 ))
                 async with asyncio.timeout(15):
                     while not requests or "cli:test" in loop._pending_queues:
-                        await asyncio.sleep(0.01)
+                        await asyncio.sleep(0)
                 assert len(requests) == (2 if complete_on_followup else 3)
                 assert visible_message(requests[1][-1])["content"] == "Inspect file B first"
                 if not complete_on_followup:
@@ -1103,7 +1099,7 @@ async def test_active_goal_followup_priority_origin_tracking_and_obsolete_genera
             ))
             async with asyncio.timeout(15):
                 while not requests or key in loop._pending_queues:
-                    await asyncio.sleep(0.01)
+                    await asyncio.sleep(0)
             assert [request[:2] for request in requests] == [("chat-a", "message-a")] * 3
             assert len({request[2] for request in requests}) == 1
             loop.runner.run.assert_awaited_once()
