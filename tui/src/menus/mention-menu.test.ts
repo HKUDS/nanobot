@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
+import { createTestRenderer } from "@opentui/core/testing"
 
-import { agentMentions, insertMention, mentionOptions, mentionQuery } from "./mention-menu"
+import { MentionMenu, agentMentions, insertMention, mentionOptions, mentionQuery } from "./mention-menu"
 import type { MentionCandidate } from "../client"
 
 const candidates: MentionCandidate[] = [
@@ -29,7 +30,27 @@ describe("mention projection", () => {
     expect(mentionOptions("@luma review", [...candidates, ...agents]).sessionMentions).toEqual([candidates[2]!.session!])
     const bracketed = agentMentions(profiles, candidates, true)
     expect(insertMention("@[小", bracketed[0]!, mentionQuery("@[小", 3)!).value).toBe("@[小明] ")
+    expect(insertMention("@[lu] ask", bracketed[1]!, mentionQuery("@[lu] ask", 4)!).value).toBe("@[LuMa] ask")
     expect(mentionQuery("ask @[小", 7)).toBeNull()
+  })
+
+  test("renders agent mention rows cleanly with or without a description", async () => {
+    const setup = await createTestRenderer({ width: 60, height: 10, screenMode: "alternate-screen" })
+    try {
+      const menu = new MentionMenu(setup.renderer, { text: "#FFFFFF", muted: "#999999", border: "#555555" })
+      setup.renderer.root.add(menu.root)
+      menu.show([
+        { kind: "agent", name: "luma", displayName: "luma", description: "  Review\ncode  " },
+        { kind: "agent", name: "nanobot", displayName: "nanobot", description: "   " },
+      ], "", 4)
+      await setup.renderOnce()
+      const frame = setup.captureCharFrame()
+      expect(frame).toContain("› @luma  agent  Review code")
+      expect(frame).toContain("  @nanobot  agent")
+      expect(frame).not.toContain("@nanobot  agent  │")
+    } finally {
+      if (!setup.renderer.isDestroyed) setup.renderer.destroy()
+    }
   })
 
   test("queries, inserts, disambiguates aliases, and projects mentions onto gateway metadata lanes", () => {

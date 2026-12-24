@@ -10,13 +10,17 @@ export interface MentionQuery {
 }
 
 export function mentionQuery(value: string, cursor: number): MentionQuery | null {
-  const end = Math.min(Math.max(cursor, 0), value.length)
-  const prefix = value.slice(0, end)
-  const match = /^\s*@(\[[^\s@\]]*)$/u.exec(prefix) ?? /(?:^|[\s([{])@([\p{L}\p{N}_-]*)$/u.exec(prefix)
+  const cursorAt = Math.min(Math.max(cursor, 0), value.length)
+  const prefix = value.slice(0, cursorAt)
+  const bracketMatch = /^\s*@(\[[^\s@\]]*)$/u.exec(prefix)
+  const match = bracketMatch ?? /(?:^|[\s([{])@([\p{L}\p{N}_-]*)$/u.exec(prefix)
   if (!match) return null
   const valueQuery = match[1] ?? ""
-  const start = end - valueQuery.length - 1
-  return { query: valueQuery.toLocaleLowerCase(), start, end }
+  const start = cursorAt - valueQuery.length - 1
+  const remainder = bracketMatch
+    ? /^[^\s@\]]*\]?/u.exec(value.slice(cursorAt))?.[0] || ""
+    : ""
+  return { query: valueQuery.toLocaleLowerCase(), start, end: cursorAt + remainder.length }
 }
 
 // Agents are routed by the gateway from the leading text, never via session_mentions.
@@ -75,9 +79,13 @@ export class MentionMenu {
       id: "nanobot-tui-mention-menu",
       key: (item) => `${item.kind}:${item.name}`,
       searchText: (item) => `${item.name} ${item.displayName} ${item.description}`,
-      render: (item) => item.kind === "agent"
-        ? `@${item.name}  agent  ${item.description.replace(/\s+/gu, " ")}`
-        : `${item.displayName}  @${item.name}  ${item.kind}`,
+      render: (item) => {
+        if (item.kind === "agent") {
+          const description = item.description.replace(/\s+/gu, " ").trim()
+          return description ? `@${item.name}  agent  ${description}` : `@${item.name}  agent`
+        }
+        return `${item.displayName}  @${item.name}  ${item.kind}`
+      },
       emptyText: "No matching mentions",
     })
     this.root = this.picker.root

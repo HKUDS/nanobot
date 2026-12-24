@@ -2,8 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test"
 import type { TextareaRenderable } from "@opentui/core"
 import { MockTreeSitterClient, createTestRenderer, type TestRendererSetup } from "@opentui/core/testing"
 
+import type { AgentWorkTask } from "../../../packages/client-events/agents"
 import type { AgentDirectory, AgentProfile, MentionCandidate, MessageOptions } from "../client"
 import type { AgentMenu } from "../menus/agent-menu"
+import { COMPOSER_PLACEHOLDER } from "./layout"
 import { NanobotTui } from "./app"
 import { client, options, waitUntil } from "./test-support"
 
@@ -101,20 +103,26 @@ describe("TUI named agents", () => {
     expect(app).toMatchObject({ activeTurn: false })
   })
 
-  test("creates and edits using partial saves, sets the default and confirms stop and archive", async () => {
+  test("creates and edits using partial saves, validates names inline, sets the default and confirms stop and archive", async () => {
     const { s, ui, calls, sent, submit } = await mount((action, payload) => {
       if (action === "agents.stop") return { stopped: true }
       if (action === "agents.default") return { default_id: "writer" }
       if (action === "agents.save") {
-        if ((payload.agent as Partial<AgentProfile>).name === "bad name") throw new Error("Invalid name")
+        if ((payload.agent as Partial<AgentProfile>).name === "taken") throw new Error("Name already in use")
         return { agent: profile }
       }
       return catalog
     })
     await submit("/agents")
     await submit("Create agent")
+    expect(await submit("")).toContain("Enter an agent name")
     expect(await submit("bad name")).toContain("Invalid name")
     expect(ui.composer.plainText).toBe("bad name")
+    expect(await submit("@luma")).toContain("Invalid name")
+    expect(await submit("lu[ma]")).toContain("Invalid name")
+    expect(calls.some(([action]) => action === "agents.save")).toBeFalse()
+    expect(await submit("taken")).toContain("Name already in use")
+    expect(ui.composer.plainText).toBe("taken")
     await submit("luma")
     await submit("Manage")
     await submit("instructions")
@@ -132,7 +140,7 @@ describe("TUI named agents", () => {
     await submit("Archive")
     await submit()
     expect(calls.filter(([action]) => action !== "agents.list")).toEqual([
-      ["agents.save", { agent: { name: "bad name" } }],
+      ["agents.save", { agent: { name: "taken" } }],
       ["agents.save", { agent: { name: "luma" } }],
       ["agents.save", { agent: { id: "writer", instructions: "@luma\n/check files" } }],
       ["agents.default", { agent_id: "writer" }],
@@ -222,5 +230,298 @@ describe("TUI named agents", () => {
     await submit()
     expect(sent).toEqual(["@luma read", "@[luma] review"])
     expect(sentOptions[1]?.sessionMentions).toEqual([])
+  })
+
+  test("clears agent placeholder on /sessions, /new-chat and external attach, and restores it when returning", async () => {
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = ((input: string | URL | Request) => {
+      const url = String(input)
+      if (url.endsWith("/api/sessions")) {
+        return Promise.resolve(new Response(JSON.stringify({
+          sessions: [
+            { key: "websocket:chat", title: "Regular chat" },
+            { key: "websocket:other", title: "Planning chat" },
+            { key: "websocket:chosen", title: "luma" },
+          ],
+        })))
+      }
+      if (url.endsWith("/api/webui/sidebar-state")) {
+        return Promise.resolve(new Response(JSON.stringify({})))
+      }
+      return Promise.resolve(new Response(JSON.stringify({
+        schemaVersion: 3, projection: "events", events: [], page: { has_more_before: false },
+      })))
+    }) as typeof fetch
+
+    const s = await createTestRenderer({ width: 90, height: 24, screenMode: "alternate-screen" })
+    setup = s
+    const attached: string[] = []
+    const newChats: string[] = []
+    let activeChatId = "chat"
+    const base = client([], attached, newChats)
+    const app = NanobotTui.mount(s.renderer, { ...options, apiUrl: "http://nanobot.test", apiToken: "secret" }, {
+      ...base,
+      get activeChatId() { return activeChatId },
+      attach(chatId: string) {
+        attached.push(chatId)
+        activeChatId = chatId
+      },
+      async requestMutation<T>(action: string): Promise<T> {
+        return (action === "agents.open" ? { session_key: "websocket:chosen" } : catalog) as T
+      },
+    }, new MockTreeSitterClient({ autoResolveTimeout: 0 }))
+    const ui = app as unknown as {
+      ready: boolean
+      submitPending: boolean
+      composer: TextareaRenderable
+      sessionMenu: { visible: boolean }
+    }
+    const submit = async (value?: string) => {
+      if (value !== undefined) ui.composer.setText(value)
+      ui.composer.submit()
+      await waitUntil(() => !ui.submitPending)
+      await s.renderOnce()
+      return s.captureCharFrame()
+    }
+
+    try {
+      app.accept({ event: "attached", chat_id: "chat" })
+      await waitUntil(() => ui.ready)
+
+      await submit("/agents")
+      await submit("luma")
+      await submit()
+      expect(ui.composer.placeholder).toBe("Ask luma anything")
+      app.accept({ event: "attached", chat_id: "chosen" })
+      await waitUntil(() => ui.ready)
+      expect(ui.composer.placeholder).toBe("Ask luma anything")
+
+      await submit("/sessions")
+      await waitUntil(() => ui.sessionMenu.visible)
+      await submit("Planning")
+      expect(attached.at(-1)).toBe("other")
+      expect(ui.composer.placeholder).toBe(COMPOSER_PLACEHOLDER)
+      app.accept({ event: "attached", chat_id: "other" })
+      await waitUntil(() => ui.ready)
+      expect(ui.composer.placeholder).toBe(COMPOSER_PLACEHOLDER)
+
+      await submit("/sessions")
+      await waitUntil(() => ui.sessionMenu.visible)
+      await submit("luma")
+      expect(attached.at(-1)).toBe("chosen")
+      expect(ui.composer.placeholder).toBe("Ask luma anything")
+      app.accept({ event: "attached", chat_id: "chosen" })
+      await waitUntil(() => ui.ready)
+      expect(ui.composer.placeholder).toBe("Ask luma anything")
+
+      await submit("/new-chat")
+      expect(newChats).toEqual(["new"])
+      expect(ui.composer.placeholder).toBe(COMPOSER_PLACEHOLDER)
+      app.accept({ event: "attached", chat_id: "fresh-chat" })
+      await waitUntil(() => ui.ready)
+      expect(ui.composer.placeholder).toBe(COMPOSER_PLACEHOLDER)
+
+      app.accept({ event: "attached", chat_id: "work:123" })
+      await waitUntil(() => ui.ready)
+      expect(ui.composer.placeholder).toBe("Ask luma anything")
+      app.accept({ event: "attached", chat_id: "chat" })
+      await waitUntil(() => ui.ready)
+      expect(ui.composer.placeholder).toBe(COMPOSER_PLACEHOLDER)
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  test("orders active before archived agents, refreshes, shows explicit On/Off states and validates name edits", async () => {
+    const scrambled: AgentDirectory = {
+      default_id: "default",
+      agents: [
+        { ...profile, id: "old", name: "past", archived: true },
+        { ...profile, id: "z", name: "zeta", description: "Later" },
+        { ...profile, id: "default", name: "nanobot", description: "" },
+        { ...profile, id: "a", name: "alpha", allow_remote: true, share_user: true },
+      ],
+      sessions: [],
+    }
+    const { s, ui, calls, submit } = await mount((action) => action === "agents.save" ? { agent: scrambled.agents[3]! } : scrambled)
+    const directory = await submit("/agents")
+    expect(directory.indexOf("nanobot  (default)")).toBeLessThan(directory.indexOf("alpha"))
+    expect(directory.indexOf("alpha")).toBeLessThan(directory.indexOf("zeta"))
+    expect(directory.indexOf("zeta")).toBeLessThan(directory.indexOf("past  (archived)"))
+    expect(directory).toContain("Refresh")
+
+    await submit("Refresh")
+    expect(calls.filter(([action]) => action === "agents.list")).toHaveLength(2)
+
+    await submit("alpha")
+    const manage = await submit("Manage")
+    expect(manage).toContain("IM access: On  (Disable IM access)")
+    await s.mockInput.typeText("On")
+    await s.flush()
+    const onRows = s.captureCharFrame()
+    expect(onRows).toContain("IM access: On  (Disable IM access)")
+    expect(onRows).toContain("User profile: On  (Stop sharing user profile)")
+    ui.composer.setText("Status")
+    await s.flush()
+    expect(s.captureCharFrame()).toContain("Status: Active  (Archive agent)")
+    ui.composer.setText("")
+
+    await submit("Name")
+    expect(await submit("bad name")).toContain("Invalid name")
+    expect(ui.composer.plainText).toBe("bad name")
+    expect(calls.some(([action]) => action === "agents.save")).toBeFalse()
+    await submit("alpha2")
+    expect(calls.filter(([action]) => action === "agents.save")).toEqual([
+      ["agents.save", { agent: { id: "a", name: "alpha2" } }],
+    ])
+
+    s.mockInput.pressEscape()
+    await waitUntil(() => Boolean(ui.agentMenu.root.title?.includes("Agents")))
+    await submit("past")
+    await submit("Manage")
+    await s.mockInput.typeText("Off")
+    await s.flush()
+    const offRows = s.captureCharFrame()
+    expect(offRows).toContain("IM access: Off  (Enable IM access)")
+    expect(offRows).toContain("User profile: Off  (Share user profile)")
+    ui.composer.setText("Status")
+    await s.flush()
+    expect(s.captureCharFrame()).toContain("Status: Archived  (Restore agent)")
+  })
+
+  test("manages delegated work, pending questions, artifacts, follow-ups, cancel and graceful fallback", async () => {
+    const waitingCatalog: AgentDirectory = {
+      ...catalog,
+      sessions: [{
+        ...catalog.sessions[0]!,
+        status: "waiting_user",
+      }],
+    }
+    const tasks: AgentWorkTask[] = [
+      {
+        task_id: "task-active",
+        agent_id: profile.id,
+        agent_name: "luma",
+        source_key: "websocket:plan",
+        session_key: "websocket:work:active",
+        title: "Windows build",
+        status: "active",
+        run_id: "run-active",
+        updated_at: "2026-08-11T12:05:00Z",
+        result: "",
+        question: null,
+        steps: [{ text: "Compile bundle", status: "active" }],
+        artifacts: [],
+      },
+      {
+        task_id: "task-q",
+        agent_id: profile.id,
+        agent_name: "luma",
+        source_key: "websocket:plan",
+        session_key: "websocket:work:123",
+        title: "Release checklist",
+        status: "waiting_user",
+        run_id: "run-q",
+        updated_at: "2026-08-11T12:00:00Z",
+        result: "Checked smoke tests and changelog.",
+        question: { id: "q-1", text: "Ship RC1 now?", options: ["Ship RC1", "Wait for QA"] },
+        steps: [
+          { text: "Verify changelog", status: "done" },
+          { text: "Await release decision", status: "active" },
+        ],
+        artifacts: [{ artifact_id: "art-1", title: "Release notes", created_at: "2026-08-11T11:59:00Z" }],
+      },
+    ]
+
+    const { s, ui, calls, attached, submit } = await mount((action) => {
+      if (action === "agents.work") return { tasks }
+      if (action === "agents.artifact") return { content: "# Release RC1\nAll checks passed on Windows and Linux." }
+      if (action === "agents.answer" || action === "agents.followup") return { ok: true }
+      if (action === "agents.cancel") return { stopped: true }
+      return waitingCatalog
+    })
+
+    const directory = await submit("/agents")
+    expect(directory).toContain("Work & questions  (1 awaiting reply)")
+    const workList = await submit("Work & questions")
+    expect(workList).toContain("1 awaiting reply")
+    expect(workList.indexOf("[question]")).toBeLessThan(workList.indexOf("[active]"))
+
+    const detail = await submit("Release checklist")
+    expect(detail).toContain("Question: Ship RC1 now?")
+    expect(detail).toContain("Reply #1: Ship RC1")
+    expect(detail).toContain("Reply #2: Wait for QA")
+    expect(detail).toContain("Artifact: Release notes")
+
+    const artifactView = await submit("Artifact: Release notes")
+    expect(artifactView).toContain("# Release RC1")
+    expect(artifactView).toContain("All checks passed")
+    s.mockInput.pressEscape()
+    await waitUntil(() => Boolean(ui.agentMenu.root.title?.includes("Release checklist")))
+
+    const replyPrompt = await submit("Reply with custom answer")
+    expect(replyPrompt).toContain("Ship RC1 now?")
+    expect(replyPrompt).toContain("enter send")
+    expect(ui.composer.placeholder).toBe("Type your answer")
+    expect(await submit("   ")).toContain("Enter a reply")
+    expect(await submit("Ship after smoke test")).toContain("Answer sent")
+
+    await submit("Release checklist")
+    expect(await submit("Reply #1")).toContain("Answer sent")
+
+    await submit("Windows build")
+    await submit("Send follow-up")
+    expect(await submit("/status")).toContain("cannot start with /")
+    expect(await submit("Run installer smoke tests")).toContain("Follow-up sent")
+
+    await submit("Windows build")
+    await submit("Cancel task")
+    s.mockInput.pressEscape()
+    await waitUntil(() => Boolean(ui.agentMenu.root.title?.includes("Windows build")))
+    expect(calls.some(([action]) => action === "agents.cancel")).toBeFalse()
+    await submit("Cancel task")
+    expect(await submit()).toContain("Task cancelled")
+
+    await submit("Release checklist")
+    await submit("Open source chat")
+    expect(attached).toEqual(["plan"])
+    expect(ui.composer.placeholder).toBe(COMPOSER_PLACEHOLDER)
+
+    expect(calls.filter(([action]) => !["agents.list", "agents.work"].includes(action))).toEqual([
+      ["agents.artifact", { task_id: "task-q", artifact_id: "art-1" }],
+      ["agents.answer", { task_id: "task-q", question_id: "q-1", reply: "Ship after smoke test" }],
+      ["agents.answer", { task_id: "task-q", question_id: "q-1", reply: "#1" }],
+      ["agents.followup", { task_id: "task-active", run_id: "run-active", text: "Run installer smoke tests" }],
+      ["agents.cancel", { task_id: "task-active", run_id: "run-active" }],
+    ])
+
+    // Gateways/mocks that only stub agents.list degrade gracefully on Work & questions.
+    const fallback = await mount(() => catalog)
+    await fallback.submit("/agents")
+    expect(await fallback.submit("Work & questions")).toContain("unavailable on this gateway")
+
+    // Narrow terminal wraps long saved artifacts cleanly instead of clipping text off-screen.
+    const narrow = await mount((action) => {
+      if (action === "agents.work") return { tasks }
+      if (action === "agents.artifact") {
+        return { content: "Detailed verification summary covering Windows and Linux smoke checks." }
+      }
+      return waitingCatalog
+    }, 38)
+    await narrow.submit("/agents")
+    await narrow.submit("Work & questions")
+    await narrow.submit("Release checklist")
+    const narrowArtifact = await narrow.submit("Artifact: Release notes")
+    expect(narrowArtifact).toContain("Detailed verification")
+    expect(narrowArtifact).toContain("smoke checks.")
+  })
+
+  test("sends unmatched leading @mentions on Enter instead of swallowing input", async () => {
+    const { s, sent, submit } = await mount()
+    await s.mockInput.typeText("@unknown")
+    await s.flush()
+    expect(s.captureCharFrame()).toContain("No matching mentions")
+    await submit()
+    expect(sent).toEqual(["@unknown"])
   })
 })

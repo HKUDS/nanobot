@@ -214,6 +214,8 @@ export class NanobotTui {
   private sessionModelPreset: string | null | undefined
   private sessionTitle = ""
   private agentChat?: { chatId: string; name: string }
+  private readonly knownAgentChats = new Map<string, string>()
+  private pendingForkAgent?: string
   private sessionMetadataId = 0
   private contextTokens: number | null = null
   private contextWindowTokens: number | null = null
@@ -331,6 +333,7 @@ export class NanobotTui {
         this.syncComposerPlaceholder()
         this.updateMeta()
       },
+      onDirectory: (catalog) => this.recordAgentDirectory(catalog),
       onClose: () => this.closeAgents(),
       onSession: (chatId, name) => this.switchSession({ chatId, name }),
     })
@@ -648,8 +651,12 @@ export class NanobotTui {
     }
     if (this.mentionMenu.visible && this.activeMentionQuery) {
       const candidate = this.mentionMenu.choose()
-      if (candidate) this.chooseMention(candidate, this.activeMentionQuery)
-      return
+      if (candidate) {
+        this.chooseMention(candidate, this.activeMentionQuery)
+        return
+      }
+      this.mentionMenu.hide()
+      this.activeMentionQuery = null
     }
     if (this.skillMenu.visible && this.activeSkillQuery) {
       const candidate = this.skillMenu.choose()
@@ -810,8 +817,20 @@ export class NanobotTui {
       this.historyEditor.disarm()
       this.currentChatId = event.chat_id
       this.host.reportSession(event.chat_id)
-      if (this.agentChat?.chatId === event.chat_id) void this.refreshSessionMetadata(event.chat_id)
-      else this.agentChat = undefined
+      const knownAgent = this.knownAgentChats.get(event.chat_id)
+      if (this.agentChat?.chatId === event.chat_id) {
+        this.knownAgentChats.set(event.chat_id, this.agentChat.name)
+        void this.refreshSessionMetadata(event.chat_id)
+      } else if (knownAgent) {
+        this.agentChat = { chatId: event.chat_id, name: knownAgent }
+        void this.refreshSessionMetadata(event.chat_id)
+      } else if (this.pendingForkAgent && switchedSession) {
+        this.knownAgentChats.set(event.chat_id, this.pendingForkAgent)
+        this.agentChat = { chatId: event.chat_id, name: this.pendingForkAgent }
+      } else {
+        this.agentChat = undefined
+      }
+      this.pendingForkAgent = undefined
       this.syncComposerPlaceholder()
       this.closeUsage()
       if (event.usage) this.lastUsage = event.usage
@@ -1666,7 +1685,14 @@ export class NanobotTui {
       }
       if (!key.ctrl && !key.meta && key.name === "tab" && this.activeMentionQuery) {
         const candidate = this.mentionMenu.choose()
-        if (candidate) this.chooseMention(candidate, this.activeMentionQuery)
+        if (candidate) {
+          this.chooseMention(candidate, this.activeMentionQuery)
+          key.preventDefault()
+          return
+        }
+        this.mentionMenu.hide()
+        this.activeMentionQuery = null
+        this.updateMeta()
         key.preventDefault()
         return
       }
@@ -1932,7 +1958,7 @@ export class NanobotTui {
       return
     }
     const mode: FooterMode = this.runtimeControls.visible ? "runtime"
-      : this.agentMenu.visible ? (this.agentMenu.editing ? "agent-edit" : "agent")
+      : this.agentMenu.visible ? this.agentMenu.footerMode
       : this.mentionMenu.visible ? "mention"
       : this.skillMenu.visible ? "skill"
       : this.usagePanel.visible ? "usage"
@@ -2039,7 +2065,7 @@ export class NanobotTui {
       ? null
       : this.historyEditor.phase === "select" ? "Select a message to edit"
       : this.historyEditor.phase ? "Edit message"
-      : this.agentMenu.visible ? (this.agentMenu.editing ? "Enter a value" : "Filter agents and work")
+      : this.agentMenu.visible ? this.agentMenu.placeholder
       : this.sessionMenu.visible
         ? "Search sessions"
         : this.branchMenu.visible
@@ -2072,7 +2098,7 @@ export class NanobotTui {
         if (previous?.start !== start) void this.loadAgentMentions()
         candidates.push(...agentMentions(this.mentionAgents, this.mentionCandidates, bracketed))
       }
-      if (candidates.length || (leading && this.agentMentionRequest)) {
+      if (candidates.length) {
         this.commandMenu.hide()
         this.skillMenu.hide()
         this.mentionMenu.show(candidates, query, this.renderer.height >= 20 ? 7 : 4)
@@ -2369,12 +2395,32 @@ export class NanobotTui {
     }
   }
 
+  private recordAgentDirectory(catalog: AgentDirectory): void {
+    const names = new Map(catalog.agents.map((agent) => [agent.id, agent.name]))
+    const latest = new Map<string, string>()
+    for (const session of catalog.sessions) {
+      const chatId = /^websocket:([A-Za-z0-9_:-]{1,64})$/u.exec(session.session_key)?.[1]
+      const name = chatId ? names.get(session.agent_id) : undefined
+      if (chatId && name) latest.set(chatId, name)
+    }
+    for (const [chatId, name] of latest) {
+      this.knownAgentChats.set(chatId, name)
+    }
+    const activeId = this.currentChatId || this.client.activeChatId
+    const refreshedName = activeId ? latest.get(activeId) : undefined
+    if (this.ready && refreshedName && (this.agentChat?.chatId !== activeId || this.agentChat.name !== refreshedName)) {
+      this.agentChat = { chatId: activeId, name: refreshedName }
+      this.syncComposerPlaceholder()
+    }
+  }
+
   private async loadAgentMentions(): Promise<void> {
     if (!this.ready || !this.client.requestMutation || this.agentMentionRequest) return
     this.agentMentionRequest = this.requestMutation<AgentDirectory>("agents.list")
     try {
-      const { agents } = await this.agentMentionRequest
-      this.mentionAgents = agents.map(({ name, description, archived }) => ({ name, description, archived }))
+      const directory = await this.agentMentionRequest
+      this.recordAgentDirectory(directory)
+      this.mentionAgents = directory.agents.map(({ name, description, archived }) => ({ name, description, archived }))
     } catch {
       // Session and tool mentions stay available if the agent directory is unavailable.
       this.mentionAgents = []
@@ -2454,6 +2500,7 @@ export class NanobotTui {
     try {
       if (!this.client.forkChat) throw new Error("branching is unavailable")
       this.ready = false
+      this.pendingForkAgent = this.agentChat?.name
       this.clearPromptQueue()
       this.sessionMetadataId += 1
       this.sessionTitle = `Fork: ${preview.slice(0, 48)}`
@@ -2469,6 +2516,7 @@ export class NanobotTui {
         this.sessionTitle,
       )
     } catch (error) {
+      this.pendingForkAgent = undefined
       this.ready = true
       this.status.content = error instanceof Error ? error.message : String(error)
     }
@@ -2546,7 +2594,7 @@ export class NanobotTui {
     }
   }
 
-  private switchSession(target: SessionSummary | { chatId: string; name: string }): void {
+  private switchSession(target: SessionSummary | { chatId: string; name: string | undefined }): void {
     const { chatId } = target
     const current = chatId === this.client.activeChatId
     if (!current && !this.ready) {
@@ -2554,12 +2602,22 @@ export class NanobotTui {
       return
     }
     this.sessionMenu.markRead(chatId)
+    const previousAgentChat = this.agentChat
+    this.pendingForkAgent = undefined
     let session: SessionSummary | undefined
     if ("name" in target) {
-      this.agentChat = target
+      if (target.name) {
+        this.knownAgentChats.set(chatId, target.name)
+        this.agentChat = { chatId, name: target.name }
+      } else {
+        const knownName = this.knownAgentChats.get(chatId)
+        this.agentChat = knownName ? { chatId, name: knownName } : undefined
+      }
       this.closeAgents()
     } else {
       session = target
+      const knownName = this.knownAgentChats.get(chatId)
+      this.agentChat = knownName ? { chatId, name: knownName } : undefined
       if (current) {
         this.sessionTitle = sessionLabel(session)
         this.applySessionModel(session)
@@ -2588,6 +2646,8 @@ export class NanobotTui {
       this.status.content = "Opening session…"
       this.client.attach(chatId)
     } catch (error) {
+      this.agentChat = previousAgentChat
+      this.syncComposerPlaceholder()
       this.status.content = error instanceof Error ? error.message : String(error)
     }
   }
@@ -2602,6 +2662,9 @@ export class NanobotTui {
       this.status.content = "Preparing chat…"
       return
     }
+    const previousAgentChat = this.agentChat
+    this.pendingForkAgent = undefined
+    this.agentChat = undefined
     this.commandMenu.hide()
     this.hideSessionMenu()
     this.mentionMenu.hide()
@@ -2609,6 +2672,7 @@ export class NanobotTui {
     this.branchMenu.hide()
     this.contextPanel.hide()
     this.clearComposer()
+    this.syncComposerPlaceholder()
     try {
       this.ready = false
       this.clearRecoveryState()
@@ -2626,6 +2690,8 @@ export class NanobotTui {
       this.status.content = "Starting a new chat…"
       this.client.newChat(this.runtimeControls.workspaceScope)
     } catch (error) {
+      this.agentChat = previousAgentChat
+      this.syncComposerPlaceholder()
       this.status.content = error instanceof Error ? error.message : String(error)
     }
   }

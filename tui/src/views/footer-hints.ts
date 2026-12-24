@@ -23,6 +23,7 @@ export type FooterMode =
   | "session"
   | "agent"
   | "agent-edit"
+  | "agent-reply"
   | "context"
   | "usage"
   | "history"
@@ -87,6 +88,7 @@ function hintsFor(
     ]
   }
   if (mode === "agent-edit") return [hint("enter", "save"), hint("esc", "cancel")]
+  if (mode === "agent-reply") return [hint("enter", "send"), hint("esc", "cancel")]
   if (mode === "agent") return width >= 64
     ? [hint("type", "filter"), hint("↑↓", "choose"), hint("enter", "select"), hint("esc", "back")]
     : [hint("enter", "select"), hint("esc", "back")]
