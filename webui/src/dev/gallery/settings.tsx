@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { AdvancedSettings, networkSafetyFormFromPayload } from "@/components/settings/capabilities/SecuritySettings";
 import { ImageGenerationSettings, imageGenerationFormFromPayload } from "@/components/settings/capabilities/ImageGenerationSettings";
@@ -19,6 +20,7 @@ import { ProviderSearchList } from "@/components/settings/models/ProviderSearchL
 import { ReasoningEffortPicker } from "@/components/settings/models/ReasoningEffortPicker";
 import { OverviewSettings } from "@/components/settings/overview/OverviewSettings";
 import { SettingsSidebar } from "@/components/settings/SettingsSidebar";
+import { buildSettingsSearchItems } from "@/components/settings/settings-search-index";
 import { CatalogSkeleton } from "@/components/settings/shared/CatalogSkeleton";
 import { ModelIdPicker, ProviderPicker, ProviderPickerIcon } from "@/components/settings/shared/ModelControls";
 import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
@@ -100,7 +102,7 @@ function ModelPickerPreview() {
       <SettingsRow title={t("settings.models.reasoningEffort", { ns: "common" })}><ReasoningEffortPicker token="" provider={undefined} model={model}
         savedValues={["low", "medium", "high"]} value={effort} onChange={setEffort} /></SettingsRow>
     </SettingsGroup>
-    <p role="status" className="text-xs text-muted-foreground">{provider} / {model} / {effort || t("settings.values.default", { ns: "common" })}{action ? ` · ${action.kind === "add" ? t("settings.providers.addProvider", { ns: "common" }) : t("controls.modelPickers.configure", { provider: action.provider })}` : ""}</p>
+    <p role="status" className="text-xs text-muted-foreground">{provider} / {model} / {effort || t("settings.values.default", { ns: "common" })}{action ? `, ${action.kind === "add" ? t("settings.providers.addProvider", { ns: "common" }) : t("controls.modelPickers.configure", { provider: action.provider })}` : ""}</p>
   </div>;
 }
 
@@ -122,7 +124,7 @@ function TimezonePreview() {
   return <div className="max-w-sm space-y-4"><TimezonePicker value={value} onChange={setValue} aria-label={t("settings.timezone.select", { ns: "common" })} />
     <p role="status" className="text-sm text-muted-foreground">{new Intl.DateTimeFormat(i18n.language, {
       timeZone: value, dateStyle: "medium", timeStyle: "short",
-    }).format(Date.UTC(2026, 0, 1, 12))} · {value}</p></div>;
+    }).format(Date.UTC(2026, 0, 1, 12))} ({value})</p></div>;
 }
 
 function TextEditorPreview() {
@@ -156,19 +158,23 @@ function LoadingPreview() {
   const { t } = useGalleryTranslation();
   const [layout, setLayout] = useState<"apps" | "channels" | "skills">("apps");
   return <><StatePicker label={t("controls.loading.layout")} value={layout} options={["apps", "channels", "skills"]} onChange={setLayout} />
-    <Sample label="CatalogSkeleton"><CatalogSkeleton label={t("controls.loading.catalog")} layout={layout} /></Sample>
+    <Sample label="CatalogSkeleton"><SettingsGroup><CatalogSkeleton label={t("controls.loading.catalog")} layout={layout} /></SettingsGroup></Sample>
     <div className="mt-6"><Sample label="SkeletonStatus"><SkeletonStatus label={t("settings.status.loading", { ns: "common" })} className="space-y-3">
       <div className="h-4 w-1/3 rounded bg-muted" /><div className="h-9 rounded-control bg-muted" />
     </SkeletonStatus></Sample></div></>;
 }
 
 function SidebarPreview() {
+  const { t: commonT } = useTranslation();
   const { t } = useGalleryTranslation();
   const [section, setSection] = useState<SettingsSectionKey>("models");
   const [pending, setPending] = useState(true);
   const [action, setAction] = useState<"back" | "logout" | "restart" | null>(null);
+  const searchItems = useMemo(() => buildSettingsSearchItems({ t: commonT, settings }), [commonT]);
   return <div className="flex min-h-96 flex-col gap-6 lg:flex-row">
     <SettingsSidebar activeSection={section} onSelectSection={setSection} restartPending={pending}
+      searchItems={searchItems}
+      onSelectSearchDestination={(destination) => setSection(destination.section)}
       onBackToChat={() => setAction("back")}
       onLogout={() => setAction("logout")}
       onRestart={() => { setPending(false); setAction("restart"); }} />
@@ -461,9 +467,9 @@ export const settingsExamples: ComponentExample[] = [
   { title: "controls.loading.title", files: ["shared/CatalogSkeleton", "shared/SkeletonStatus"], Preview: LoadingPreview,
     description: "controls.loading.description", options: "controls.loading.options",
     code: '<CatalogSkeleton label="正在加载目录" layout="channels" />\n<SkeletonStatus label="正在加载设置" className="space-y-3">{skeletons}</SkeletonStatus>' },
-  { title: "controls.sidebar.title", files: ["SettingsSidebar"], Preview: SidebarPreview,
+  { title: "controls.sidebar.title", files: ["SettingsSidebar", "SettingsSidebarSearch"], Preview: SidebarPreview,
     description: "controls.sidebar.description", options: "controls.sidebar.options",
-    code: '<SettingsSidebar activeSection={section} onSelectSection={setSection} onBackToChat={back} onRestart={restart} restartPending />' },
+    code: '<SettingsSidebar activeSection={section} onSelectSection={setSection} searchItems={searchItems} onSelectSearchDestination={reveal} onBackToChat={back} onRestart={restart} restartPending />' },
   { title: "controls.providerSearch.title", files: ["models/ProviderSearchList"], Preview: ProviderSearchPreview,
     description: "controls.providerSearch.description", options: "controls.providerSearch.options",
     code: '<ProviderSearchList providers={providers} query={query} onQueryChange={setQuery} showBrandLogos={false} onSelect={select} onCustom={custom} onClose={close} />' },
@@ -473,7 +479,7 @@ export const settingsExamples: ComponentExample[] = [
   { title: "controls.requestAPI.title", files: ["models/ProviderAPIControl", "models/ModelAPIControl"], Preview: RequestAPIPreview,
     description: "controls.requestAPI.description", options: "controls.requestAPI.options",
     code: '<ProviderAPIControl value={api} onChange={setAPI} />\n<ModelAPIControl provider={provider} automaticAPI="responses" value={modelAPI} onChange={setModelAPI} />' },
-  { title: "controls.usage.title", files: ["TokenUsageCard", "TokenUsageDetails", "TokenUsageModelTrend", "TokenUsageSkeleton"], Preview: UsagePreview,
+  { title: "controls.usage.title", files: ["TokenUsageCard", "TokenUsageDetails", "TokenUsageDailyComposition", "TokenUsageModelTrend", "TokenUsageSkeleton", "usage-chart"], Preview: UsagePreview,
     description: "controls.usage.description", options: "controls.usage.options",
     code: '<TokenUsageCard usage={usage} timeZone="UTC" />' },
   { title: "controls.overview.title", files: ["overview/OverviewSettings"], Preview: OverviewPreview,

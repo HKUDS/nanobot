@@ -88,7 +88,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["webui/vite.config.ts", "webui/playwright.config.ts"],
+    files: ["webui/vite.config.ts", "webui/vite.gallery.config.ts", "webui/playwright.config.ts"],
     languageOptions: {
       globals: { ...globals.node },
     },

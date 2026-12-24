@@ -215,17 +215,6 @@
     "options": "message es un UIMessage proyectado por el entorno de ejecución del chat. Los datos y las acciones de red quedan fuera del renderizador.",
     "state": "Estado del mensaje"
   },
-  "activity": {
-    "title": "Actividad del agente",
-    "description": "Primitivas de actividad combinadas en una secuencia en curso, terminada o fallida.",
-    "options": "Pasa texto, estado y expansión controlada. La pasarela ejecuta las herramientas; estos componentes renderizan su estado proyectado.",
-    "state": "Estado de actividad",
-    "working": "Procesando",
-    "details": "Detalles de actividad",
-    "collapse": "Plegar",
-    "readError": "No se pudo leer el archivo",
-    "read": "Leer código fuente"
-  },
   "files": {
     "title": "Cambios en archivos",
     "description": "Referencias de archivos, recuentos de líneas modificadas y diferencias desplegables.",

@@ -215,17 +215,6 @@
     "options": "message adalah UIMessage yang diproyeksikan oleh runtime obrolan. Data dan tindakan jaringan tetap berada di luar perender.",
     "state": "Status pesan"
   },
-  "activity": {
-    "title": "Aktivitas agen",
-    "description": "Primitif aktivitas digabung menjadi urutan yang sedang berjalan, selesai, atau gagal.",
-    "options": "Berikan teks, status, dan perluasan terkontrol. gateway mengelola eksekusi alat; komponen ini merender proyeksi statusnya.",
-    "state": "Status aktivitas",
-    "working": "Memproses",
-    "details": "Detail aktivitas",
-    "collapse": "Lipat",
-    "readError": "Tidak dapat membaca berkas",
-    "read": "Baca sumber"
-  },
   "files": {
     "title": "Perubahan berkas",
     "description": "Referensi berkas, jumlah baris berubah, dan perbedaan yang dapat diperluas.",

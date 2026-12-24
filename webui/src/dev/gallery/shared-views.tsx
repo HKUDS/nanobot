@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Check, CircleAlert } from "@/icons";
 
 import { AttachmentTile } from "@/components/AttachmentTile";
 import { CodeBlock } from "@/components/CodeBlock";
@@ -11,12 +10,8 @@ import { ImageGallery } from "@/components/ImageGallery";
 import { MarkdownText } from "@/components/MarkdownText";
 import { MessageBubble } from "@/components/MessageBubble";
 import { FileReferenceChip } from "@/components/FileReferenceChip";
-import { ActivityStep } from "@/components/thread/activity/ActivityStep";
-import { ReasoningRow } from "@/components/thread/activity/ReasoningRow";
-import { ThinkingReasoningShell } from "@/components/thread/activity/ThinkingReasoningShell";
 import type { FileEditSummary } from "@/components/thread/activity/FileEditRow";
 import { TrajectoryFileEditRow } from "@/components/thread/activity/TrajectoryTimeline";
-import { GenericToolRun } from "@/components/thread/activity/GenericToolRun";
 import { SettingsGroup, SettingsRow, SettingsSectionTitle } from "@/components/settings/shared/SettingsControls";
 import { SettingsFeature } from "@/components/settings/shared/SettingsFeature";
 import { Input } from "@/components/ui/input";
@@ -45,7 +40,7 @@ function CodePreview() {
 
 function MessagePreview() {
   const { t } = useGalleryTranslation();
-  const [state, setState] = useState<"answer" | "thinking" | "streaming" | "sending" | "failed">("answer");
+  const [state, setState] = useState<"answer" | "reasoning" | "thinking" | "streaming" | "sending" | "failed">("answer");
   const user: UIMessage = {
     id: "gallery-user", role: "user", content: "Show me how this component works.", createdAt: Date.UTC(2026, 0, 1, 12),
     deliveryStatus: state === "sending" ? "sending" : state === "failed" ? "failed" : "accepted",
@@ -54,27 +49,13 @@ function MessagePreview() {
   const assistant: UIMessage = {
     id: "gallery-assistant", role: "assistant", createdAt: user.createdAt + 1000,
     content: state === "thinking" ? "" : "Here is a **reusable message** with the same typography and actions as the chat.",
+    reasoning: state === "reasoning" ? "Checking the component inputs, inline reasoning row, and shared message styles." : undefined,
+    reasoningStreaming: false,
     isStreaming: state === "thinking" || state === "streaming",
   };
-  return <><StatePicker label={t("controls.message.state")} value={state} options={["answer", "thinking", "streaming", "sending", "failed"]} onChange={setState} />
+  return <><StatePicker label={t("controls.message.state")} value={state} options={["answer", "reasoning", "thinking", "streaming", "sending", "failed"]} onChange={setState} />
     <div className="space-y-6"><MessageBubble message={user} />
       {state !== "sending" && state !== "failed" ? <MessageBubble message={assistant} /> : null}</div></>;
-}
-
-function ActivityPreview() {
-  const { t } = useGalleryTranslation();
-  const [state, setState] = useState<"running" | "done" | "error">("running");
-  const [expanded, setExpanded] = useState(true);
-  return <><StatePicker label={t("controls.activity.state")} value={state} options={["running", "done", "error"]} onChange={setState} />
-    <ThinkingReasoningShell active={state === "running"} expanded={expanded} label={t(state === "running" ? "controls.activity.working" : "controls.activity.details")}
-      collapseLabel={t("controls.activity.collapse")} onToggle={() => setExpanded((value) => !value)}>
-      <ReasoningRow text="Checking the component's inputs and shared styles." streaming={state === "running"} />
-      <ActivityStep icon={state === "error" ? CircleAlert : Check} active={state === "running"}
-        tone={state === "error" ? "error" : "success"} label={t(state === "error" ? "controls.activity.readError" : "controls.activity.read")} detail="components/ui/button.tsx" />
-      <GenericToolRun items={[{ status: state, trace: {
-        name: "read_file", family: "read", groupKey: "read", fields: [{ key: "path", value: "webui/src/components/ui/button.tsx" }], collectedSource: false,
-      } }]} />
-    </ThinkingReasoningShell></>;
 }
 
 function FilesPreview() {
@@ -188,13 +169,10 @@ export const sharedExamples: ComponentExample[] = [
     code: '<CodeBlock language="python" code={source} showLineNumbers />' },
   { title: "controls.math.title", files: ["DisplayMath"], Preview: () => <MarkdownText>{"$$\nE = mc^2\n$$"}</MarkdownText>,
     description: "controls.math.description", options: "controls.math.options", code: '<MarkdownText>{"$$\\nE = mc^2\\n$$"}</MarkdownText>' },
-  { title: "controls.message.title", files: ["MessageBubble"], Preview: MessagePreview,
+  { title: "controls.message.title", files: ["MessageBubble", "thread/activity/ReasoningRow"], Preview: MessagePreview,
     description: "controls.message.description", options: "controls.message.options",
-    code: '<MessageBubble message={{ id: "example", role: "assistant", content: "Hello", createdAt: Date.now() }} />' },
-  { title: "controls.activity.title", files: ["thread/activity/ActivityStep", "thread/activity/ReasoningRow", "thread/activity/ThinkingReasoningShell", "thread/activity/GenericToolRun"], Preview: ActivityPreview,
-    description: "controls.activity.description", options: "controls.activity.options",
-    code: '<ReasoningRow text={reasoning} streaming={running} />\n<ActivityStep label="Read source" detail="button.tsx" active={running} />' },
-  { title: "controls.files.title", files: ["thread/activity/FileEditRow", "thread/activity/FileDiffDisclosure", "thread/activity/DiffPair", "thread/activity/DiffSyntaxHighlight"], Preview: FilesPreview,
+    code: '<MessageBubble message={{ id: "example", role: "assistant", content: "Hello", reasoning: "Checked inputs.", createdAt: Date.now() }} />' },
+  { title: "controls.files.title", files: ["thread/activity/FileEditRow", "thread/activity/FileDiffDisclosure", "thread/activity/DiffPair", "thread/activity/DiffSyntaxHighlight", "thread/activity/PierreFileDiff"], Preview: FilesPreview,
     description: "controls.files.description", options: "controls.files.options",
     code: '<TrajectoryFileEditRow edit={edit} displayMode="diff" onOpenFilePreview={openFile} />' },
   { title: "controls.imageGallery.title", files: ["ImageGallery"], Preview: ImageGalleryPreview,

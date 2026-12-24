@@ -212,10 +212,10 @@
     "kind": "Loại lỗi tin nhắn"
   },
   "cluster": {
-    "title": "AgentActivityCluster · Hoạt động đầy đủ",
-    "description": "Xem suy luận và bản ghi công cụ khi đang chạy, hoàn tất hoặc thất bại.",
-    "options": "messages chứa phần chiếu reasoning và trace. isTurnStreaming điều khiển hoạt động; bên gọi có thể điều khiển expanded.",
-    "state": "Trạng thái hoạt động",
+    "title": "Lộ trình tác nhân",
+    "description": "Khám phá đồ thị lộ trình phân nhánh gồm suy luận, tách và hợp nhất tác nhân con song song, lệnh thực thi và diff tệp.",
+    "options": "messages cung cấp phần chiếu suy luận, sự kiện công cụ và chỉnh sửa tệp. isTurnStreaming và outcome điều khiển trạng thái đang chạy hoặc đã dừng; bên gọi có thể điều khiển expanded.",
+    "state": "Trạng thái lộ trình",
     "error": "Không thể đọc tệp."
   },
   "search": {
@@ -331,8 +331,7 @@
   "channelHelp": {
     "title": "LinearHelpContent · Trợ giúp kênh",
     "description": "Xem trợ giúp kênh trong menu thả xuống thực.",
-    "options": "Nội dung dùng bản dịch sẵn có của kênh; bên gọi cung cấp thành phần bao menu.",
-    "open": "Mở trợ giúp kênh"
+    "options": "Nội dung dùng bản dịch sẵn có của kênh; bên gọi cung cấp thành phần bao menu."
   },
   "channel": {
     "title": "{{channel}} · Thiết lập kênh",

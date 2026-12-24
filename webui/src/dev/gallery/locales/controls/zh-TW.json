@@ -215,17 +215,6 @@
     "options": "message 為聊天執行環境投影的 UIMessage。資料與網路操作不屬於渲染器。",
     "state": "訊息狀態"
   },
-  "activity": {
-    "title": "代理活動",
-    "description": "組合執行中、已完成或失敗的活動序列。",
-    "options": "傳入文字、狀態及受控的展開值。工具執行由 gateway 負責；這些元件顯示其投影狀態。",
-    "state": "活動狀態",
-    "working": "處理中",
-    "details": "活動詳情",
-    "collapse": "收合",
-    "readError": "無法讀取檔案",
-    "read": "讀取原始碼"
-  },
   "files": {
     "title": "檔案修改",
     "description": "檔案參照、變更行數與可展開差異。",

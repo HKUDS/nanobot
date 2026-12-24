@@ -215,17 +215,6 @@
     "options": "message는 채팅 런타임이 투영한 UIMessage입니다. 데이터와 네트워크 작업은 렌더러 밖에서 처리합니다.",
     "state": "메시지 상태"
   },
-  "activity": {
-    "title": "에이전트 활동",
-    "description": "활동 기본 요소를 진행 중, 완료, 실패 시퀀스로 조합합니다.",
-    "options": "텍스트, 상태, 제어되는 확장 값을 전달합니다. 도구 실행은 gateway가 관리하며 이 컴포넌트는 투영된 상태를 렌더링합니다.",
-    "state": "활동 상태",
-    "working": "처리 중",
-    "details": "활동 세부 정보",
-    "collapse": "접기",
-    "readError": "파일을 읽을 수 없습니다",
-    "read": "소스 읽기"
-  },
   "files": {
     "title": "파일 편집",
     "description": "파일 참조, 변경된 줄 수, 펼칠 수 있는 차이입니다.",

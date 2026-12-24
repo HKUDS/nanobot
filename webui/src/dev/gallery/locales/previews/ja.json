@@ -212,10 +212,10 @@
     "kind": "メッセージエラーの種類"
   },
   "cluster": {
-    "title": "AgentActivityCluster · アクティビティ全体",
-    "description": "推論とツールの記録を実行中、完了、失敗の状態で確認できます。",
-    "options": "messages は reasoning と trace の投影を含みます。isTurnStreaming が活動状態を制御し、expanded は呼び出し元で制御できます。",
-    "state": "アクティビティの状態",
+    "title": "エージェント軌跡",
+    "description": "推論、並列サブエージェントの分岐と合流、コマンド、ファイル差分を含む分岐型トラジェクトリグラフを確認できます。",
+    "options": "messages は推論、ツールイベント、ファイル編集の投影を含みます。isTurnStreaming と outcome が実行や停止の状態を制御し、expanded は呼び出し元で制御できます。",
+    "state": "軌跡の状態",
     "error": "ファイルを読み取れませんでした。"
   },
   "search": {
@@ -331,8 +331,7 @@
   "channelHelp": {
     "title": "LinearHelpContent · チャンネルヘルプ",
     "description": "実際のドロップダウン内でチャンネルのヘルプを表示します。",
-    "options": "内容はチャンネルの既存翻訳を使い、呼び出し元がメニューのコンテナを提供します。",
-    "open": "チャンネルヘルプを開く"
+    "options": "内容はチャンネルの既存翻訳を使い、呼び出し元がメニューのコンテナを提供します。"
   },
   "channel": {
     "title": "{{channel}} · チャンネル設定",

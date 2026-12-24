@@ -12,14 +12,14 @@ import { useGalleryTranslation } from "./i18n";
 type ProviderRow = SettingsPayload["providers"][number];
 
 const previewProviders: ProviderRow[] = [
-  { name: "custom", label: "Custom", configured: true, auth_type: "api_key", api_key_hint: "••••••••", api_base: "https://api.example.com/v1" },
-  { name: "anthropic", label: "Anthropic", configured: true, auth_type: "api_key", api_key_hint: "••••••••", api_base: "https://api.anthropic.com", request_apis: ["anthropic_messages"] },
+  { name: "custom", label: "Custom", configured: true, auth_type: "api_key", api_key_hint: "••••••••", api_base: "https://api.example.com/v1", connection_test_supported: true },
+  { name: "anthropic", label: "Anthropic", configured: true, auth_type: "api_key", api_key_hint: "••••••••", api_base: "https://api.anthropic.com", request_apis: ["anthropic_messages"], connection_test_supported: true },
   { name: "openai_codex", label: "OpenAI Codex", configured: true, auth_type: "oauth", api_key_required: false, oauth_login_supported: true, advanced_fields: ["use_proxy", "extra_body"] },
   { name: "xai_grok", label: "xAI Grok", configured: true, auth_type: "oauth", api_key_required: false, oauth_login_supported: true, advanced_fields: ["use_proxy", "extra_body"] },
-  { name: "deepseek", label: "DeepSeek", configured: true, auth_type: "api_key", api_key_hint: "••••••••", api_base: "https://api.deepseek.com" },
-  { name: "zhipu", label: "Zhipu AI", configured: true, auth_type: "api_key", api_key_hint: "••••••••", api_base: "https://open.bigmodel.cn/api/paas/v4" },
+  { name: "deepseek", label: "DeepSeek", configured: true, auth_type: "api_key", api_key_hint: "••••••••", api_base: "https://api.deepseek.com", connection_test_supported: true },
+  { name: "zhipu", label: "Zhipu AI", configured: true, auth_type: "api_key", api_key_hint: "••••••••", api_base: "https://open.bigmodel.cn/api/paas/v4", connection_test_supported: true },
   {
-    name: "minimax", label: "MiniMax (OpenAI)", configured: false, auth_type: "api_key",
+    name: "minimax", label: "MiniMax (OpenAI)", configured: false, auth_type: "api_key", connection_test_supported: true,
     endpoint_presets: {
       family: "MiniMax", protocol: "OpenAI", recommended: false,
       require_selection: true,
@@ -30,7 +30,7 @@ const previewProviders: ProviderRow[] = [
     },
   },
   {
-    name: "minimax_anthropic", label: "MiniMax (Anthropic)", configured: false, auth_type: "api_key",
+    name: "minimax_anthropic", label: "MiniMax (Anthropic)", configured: false, auth_type: "api_key", connection_test_supported: true,
     endpoint_presets: {
       family: "MiniMax", protocol: "Anthropic", recommended: true,
       require_selection: true,
@@ -40,9 +40,9 @@ const previewProviders: ProviderRow[] = [
       ],
     },
   },
-  { name: "groq", label: "Groq", configured: false, auth_type: "api_key", is_inference_platform: true, default_api_base: "https://api.groq.com/openai/v1" },
-  { name: "openai", label: "OpenAI", configured: false, auth_type: "api_key", default_api_base: "https://api.openai.com/v1", request_apis: ["responses", "chat_completions"], provider_api_configurable: true },
-  { name: "ollama", label: "Ollama", configured: false, auth_type: "api_key", api_key_required: false, default_api_base: "http://localhost:11434/v1", model_catalog: "local" },
+  { name: "groq", label: "Groq", configured: false, auth_type: "api_key", is_inference_platform: true, default_api_base: "https://api.groq.com/openai/v1", connection_test_supported: true },
+  { name: "openai", label: "OpenAI", configured: false, auth_type: "api_key", default_api_base: "https://api.openai.com/v1", request_apis: ["responses", "chat_completions"], provider_api_configurable: true, connection_test_supported: true },
+  { name: "ollama", label: "Ollama", configured: false, auth_type: "api_key", api_key_required: false, default_api_base: "http://localhost:11434/v1", model_catalog: "local", connection_test_supported: true },
 ];
 
 function stringParameters(value: string): Record<string, string> | null {
@@ -162,12 +162,22 @@ function ProvidersPreview() {
       onToggleProviderKeyEditing={(name) => setEditingKeys((current) => ({ ...current, [name]: !current[name] }))}
       onChangeProviderForm={(name, values) => setDrafts((current) => ({ ...current, [name]: { ...current[name], ...values } }))}
       onSaveProvider={saveProvider} onCreateCustomProvider={createCustomProvider}
+      onTestProvider={async (params) => ({
+        ok: true,
+        status: "ok",
+        verification: "verified",
+        provider: params.provider,
+        model_count: 12,
+      })}
       onProviderOAuthLogin={(name) => changeOAuth(name, true)} onProviderOAuthLogout={(name) => changeOAuth(name, false)} /> : null}
   </div>;
 }
 
 export const providerExamples: ComponentExample[] = [
-  { title: "controls.providers.title", files: ["webui/src/components/settings/models/ProviderSettings.tsx"], Preview: ProvidersPreview,
+  { title: "controls.providers.title", files: [
+    "webui/src/components/settings/models/ProviderSettings.tsx",
+    "webui/src/components/settings/models/ProviderEndpointPicker.tsx",
+  ], Preview: ProvidersPreview,
     description: "controls.providers.description",
     options: "controls.providers.options",
     code: '<ProvidersSettings entry={{ kind: "manage" }} settings={settings} providerForms={drafts} showBrandLogos={true} onSaveProvider={save} onCreateCustomProvider={create} {...callbacks} />' },

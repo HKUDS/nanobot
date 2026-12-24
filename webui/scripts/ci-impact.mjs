@@ -17,6 +17,7 @@ const GLOBAL_WEBUI_FILES = new Set([
   "webui/package.json",
   "webui/bun.lock",
   "webui/vite.config.ts",
+  "webui/vite.gallery.config.ts",
   "webui/playwright.config.ts",
   "webui/tsconfig.json",
   "webui/tsconfig.build.json",

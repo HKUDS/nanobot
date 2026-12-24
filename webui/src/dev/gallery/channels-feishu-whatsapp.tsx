@@ -74,11 +74,13 @@ function assistantSnapshots(state: AssistantState): NanobotChannelInstanceInfo[]
   }] : [first];
 }
 
-function AssistantAuthorizationPreview({ idleLabel }: FeishuConnectOptions) {
+function AssistantAuthorizationPreview({ idleLabel, scanAgainLabel, renderActions }: FeishuConnectOptions) {
   const [state, setState] = useState<ConnectState>("idle");
   const connect = connectSnapshot(state);
   return <FeishuConnectFlowView
     idleLabel={idleLabel}
+    scanAgainLabel={scanAgainLabel}
+    renderActions={renderActions}
     connect={connect}
     busy={false}
     error={null}
@@ -122,6 +124,14 @@ function FeishuAssistantsPreview() {
           configured_fields: [...new Set([...item.configured_fields, ...Object.keys(values)])],
         } : item));
         setAction({ kind: "saved", name: instance.display_name?.trim() || instance.name.trim() || instance.id, amount: Object.keys(values).length });
+      }}
+      onRemoveInstance={(instance) => {
+        setInstances((current) => current.length > 1
+          ? current.filter((item) => item.id !== instance.id)
+          : current.map((item) => item.id === instance.id ? {
+              ...item, enabled: false, configured: false, runtime_status: "stopped", configured_fields: [],
+            } : item));
+        setAction({ kind: "off", name: instance.display_name?.trim() || instance.name.trim() || instance.id });
       }}
       renderConnectFlow={(options) => <AssistantAuthorizationPreview {...options} />}
     />

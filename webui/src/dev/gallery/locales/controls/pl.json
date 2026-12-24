@@ -215,17 +215,6 @@
     "options": "Właściwość message zawiera obiekt UIMessage przygotowany przez środowisko wykonawcze czatu. Za obsługę danych i komunikację sieciową odpowiada kod poza komponentem wyświetlającym wiadomość.",
     "state": "Stan wiadomości"
   },
-  "activity": {
-    "title": "Aktywność agenta",
-    "description": "Widok kolejnych kroków agenta w trakcie pracy, po jej pomyślnym zakończeniu i w razie błędu.",
-    "options": "Przekaż tekst, stan i informację o rozwinięciu sekcji. Brama uruchamia narzędzia, a komponenty wyświetlają przekazany przez nią stan.",
-    "state": "Stan aktywności",
-    "working": "W toku",
-    "details": "Szczegóły aktywności",
-    "collapse": "Zwiń",
-    "readError": "Nie udało się odczytać pliku",
-    "read": "Odczytano kod źródłowy"
-  },
   "files": {
     "title": "Zmiany w plikach",
     "description": "Odwołania do plików, liczba zmienionych wierszy i rozwijane porównania wersji.",

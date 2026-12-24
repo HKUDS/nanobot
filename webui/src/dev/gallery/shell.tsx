@@ -10,8 +10,10 @@ import { RenameDialog } from "@/components/RenameDialog";
 import { SessionHandleLabel } from "@/components/SessionHandleLabel";
 import { SlashCommandText } from "@/components/SlashCommandText";
 import { StartupShell } from "@/components/StartupShell";
+import type { StartupSurface } from "@/components/StartupSkeleton";
 import "@/components/startup-skeleton.css";
 import "@/components/startup-conversation.css";
+import "@/components/startup-management.css";
 import { UserMessageText } from "@/components/UserMessageText";
 import * as NanobotIcons from "@/icons";
 import { HostCompatibilityDialog } from "@/components/remote/HostCompatibilityDialog";
@@ -134,8 +136,25 @@ function ProductIconsPreview() {
   </>;
 }
 
+const startupSurfaces: readonly StartupSurface[] = [
+  "overview",
+  "chat",
+  "settings",
+  "apps",
+  "channels",
+  "automations",
+  "remote",
+];
+
 function StartupPreview() {
-  return <div className="gallery-startup-preview h-80 overflow-hidden rounded-panel border"><StartupShell embedded surface="overview" /></div>;
+  const { t } = useGalleryTranslation();
+  const [surface, setSurface] = useState<StartupSurface>("overview");
+  return <div className="space-y-4">
+    <StatePicker label={t("previews.viewport.state")} value={surface} options={startupSurfaces} onChange={setSurface} />
+    <div className="gallery-startup-preview h-96 overflow-hidden rounded-panel border">
+      <StartupShell embedded surface={surface} existingChat={surface === "chat"} />
+    </div>
+  </div>;
 }
 
 function FileActionsPreview() {
@@ -153,12 +172,17 @@ function FileActionsPreview() {
 }
 
 const initialPanes: WorkbenchPane[] = [
-  { key: "pane-1", title: "组件设计" }, { key: "pane-2", title: "实现" }, { key: "pane-3", title: "验证" },
+  { key: "pane-1", title: "组件设计", handle: { id: "gallery-pane-1", name: "design" } },
+  { key: "pane-2", title: "实现", handle: { id: "gallery-pane-2", name: "build" } },
+  { key: "pane-3", title: "验证", handle: { id: "gallery-pane-3", name: "verify" } },
 ];
 
 function WorkbenchPreview() {
   const { t } = useGalleryTranslation();
   const [panes, setPanes] = useState(initialPanes);
+  const [detached, setDetached] = useState<WorkbenchPane[]>([
+    { key: "pane-review", title: "代码评审", handle: { id: "gallery-pane-review", name: "review" } },
+  ]);
   const [active, setActive] = useState("pane-1");
   const [layout, setLayout] = useState<WorkbenchLayout>("columns");
   const [ratios, setRatios] = useState<number[]>([]);
@@ -168,19 +192,54 @@ function WorkbenchPreview() {
     <div className="h-[28rem] overflow-hidden rounded-panel border">
       <PaneWorkbench panes={panes} activePaneKey={active} layout={layout} showLayoutControl
         addPaneDisabled={panes.length >= 4} addPaneDisabledLabel={t("previews.workbench.limit")}
+        attachableTopics={detached.map((pane) => ({ key: pane.key, title: pane.title, handle: pane.handle }))}
         onActivatePane={setActive} onLayoutChange={(next) => { setLayout(next); setRatios([]); }}
         onAddPane={() => {
-          const next = { key: `pane-${panes.length + 1}`, title: "补充笔记" };
+          const index = panes.length + detached.length + 1;
+          const next: WorkbenchPane = { key: `pane-${index}`, title: "补充笔记", handle: { id: `gallery-pane-${index}`, name: `notes-${index}` } };
           setPanes([...panes, next]); setActive(next.key);
         }}
+        onAttachPane={(key) => {
+          const topic = detached.find((pane) => pane.key === key);
+          if (!topic || panes.length >= 4) return;
+          setDetached((current) => current.filter((pane) => pane.key !== key));
+          setPanes((current) => [...current, topic]);
+          setActive(topic.key);
+          setRatios([]);
+        }}
+        onDetachPane={panes.length > 1 ? (key) => {
+          const target = panes.find((pane) => pane.key === key);
+          const remaining = panes.filter((pane) => pane.key !== key);
+          if (!target || !remaining.length) return;
+          setPanes(remaining);
+          setDetached((current) => [...current, target]);
+          if (active === key) setActive(remaining[0].key);
+          setRatios([]);
+        } : undefined}
         onPaneOrderChange={(keys) => setPanes(keys.flatMap((key) => panes.filter((pane) => pane.key === key)))}
         splitRatios={ratios} onSplitRatiosChange={setRatios}
         renderPane={(pane, context) => {
           const header = <div className="pointer-events-auto flex h-10 items-center justify-between gap-2 px-3 text-xs">
-            <span>{pane.title}</span>{context.headerActions}
+            <span className="flex items-center gap-2">
+              {pane.handle ? <SessionHandleLabel id={pane.handle.id}>@{pane.handle.name}</SessionHandleLabel> : null}
+              <span>{pane.title}</span>
+            </span>
+            {context.headerActions}
           </div>;
+          const composerTarget = context.active && context.composerPortalTarget && context.composerTargetControl
+            ? createPortal(
+                <div className="flex items-center justify-between rounded-2xl border bg-background/90 px-3 py-1.5 shadow-sm backdrop-blur-sm">
+                  {context.composerTargetControl}
+                </div>,
+                context.composerPortalTarget,
+              )
+            : null;
           return <div className="flex min-w-0 flex-1 flex-col gap-3 p-3 pb-8">
-            {context.active && context.headerPortalTarget ? createPortal(header, context.headerPortalTarget) : context.active ? header : <p className="h-10 content-center text-xs text-muted-foreground">{pane.title}</p>}
+            {context.active && context.headerPortalTarget ? createPortal(header, context.headerPortalTarget) : context.active ? header : <p className="flex h-10 items-center gap-2 text-xs text-muted-foreground">
+              {pane.handle ? <SessionHandleLabel id={pane.handle.id}>@{pane.handle.name}</SessionHandleLabel> : null}
+              <span>{pane.title}</span>
+            </p>}
+            {composerTarget}
             <label className="grid gap-2 text-xs text-muted-foreground">{t("previews.workbench.notes", { title: pane.title })}
               <Textarea defaultValue={`在${pane.title}窗格中编辑笔记。`} /></label>
             <p className="text-xs text-muted-foreground">{t(context.active ? "previews.workbench.active" : "previews.workbench.activate")}</p>
@@ -227,7 +286,7 @@ export const shellExamples: ComponentExample[] = [
   { title: "previews.inlineTokens.title", files: ["SlashCommandText", "InlineTokenHighlight", "SessionHandleLabel"], Preview: InlineTokensPreview,
     description: "previews.inlineTokens.description", options: "previews.inlineTokens.options",
     code: '<SlashCommandText command="/status" />\n<SessionHandleLabel id={session.id}>@design</SessionHandleLabel>\n<InlineTokenHighlight color="var(--inline-token-highlight)">review</InlineTokenHighlight>' },
-  { title: "previews.userText.title", files: ["UserMessageText"], Preview: UserTextPreview,
+  { title: "previews.userText.title", files: ["UserMessageText", "SkillReferenceText"], Preview: UserTextPreview,
     description: "previews.userText.description", options: "previews.userText.options",
     code: '<UserMessageText text={text} cliApps={apps} mcpPresets={presets} sessionMentions={sessions} />' },
   { title: "previews.capabilityTokens.title", files: ["CliAppMentionText"], Preview: CapabilityTokensPreview,
@@ -236,9 +295,9 @@ export const shellExamples: ComponentExample[] = [
   { title: "previews.productIcons.title", files: ["../icons/index"], Preview: ProductIconsPreview,
     description: "previews.productIcons.description", options: "previews.productIcons.options",
     code: '<ConversationIcon className="h-4 w-4" />\n<SettingsIcon className="h-4 w-4 text-muted-foreground" />' },
-  { title: "previews.startup.title", files: ["StartupShell"], Preview: StartupPreview,
+  { title: "previews.startup.title", files: ["StartupShell", "StartupSkeleton", "StartupConversation", "StartupManagement"], Preview: StartupPreview,
     description: "previews.startup.description", options: "previews.startup.options",
-    code: '<StartupShell embedded surface="overview" />' },
+    code: '<StartupShell embedded surface={surface} existingChat={surface === "chat"} />' },
   { title: "previews.fileActions.title", files: ["FileActions"], Preview: FileActionsPreview,
     description: "previews.fileActions.description", options: "previews.fileActions.options",
     code: '<FileActions path="src/app.tsx" metadata={{ path: "D:/workspace/src/app.tsx", relative_path: "src/app.tsx" }}><Button>app.tsx</Button></FileActions>' },

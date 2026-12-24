@@ -27,7 +27,8 @@ function FilePreview() {
       onChange={(next) => { setMode(next); setImageOpen(false); }} />
     <div className="flex h-[32rem] flex-col overflow-hidden rounded-control border">
       <FilePreviewPanelView key={path} path={path} state={state} imageOpen={imageOpen} onImageOpenChange={setImageOpen}
-        onImageError={() => { setMode("error"); setImageOpen(false); }} />
+        onImageError={() => { setMode("error"); setImageOpen(false); }}
+        onRetry={() => setMode("markdown")} />
     </div>
   </div>;
 }

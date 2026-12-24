@@ -1,0 +1,132 @@
+name: Deploy Component Gallery
+
+on:
+  schedule:
+    # 19:23 UTC = 03:23 UTC+8 (off-hour minute avoids GitHub Actions top-of-hour queue spikes).
+    - cron: "23 19 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    name: Build static gallery
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.repository == 'HKUDS/nanobot' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      should_deploy: ${{ steps.check_changes.outputs.should_deploy }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ github.event_name == 'schedule' && 0 || 1 }}
+
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Check for WebUI changes since last deployment
+        id: check_changes
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PAGES_BASE_URL: ${{ steps.pages.outputs.base_url }}
+          CURRENT_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "schedule" ]; then
+            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+            echo "Manual dispatch: forcing gallery deployment for $CURRENT_SHA."
+            exit 0
+          fi
+
+          DEPLOYED_SHA="$(curl -fsSL --max-time 10 "${PAGES_BASE_URL%/}/deployed-sha.txt" 2>/dev/null | tr -d '[:space:]' || true)"
+          if ! [[ "$DEPLOYED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+            echo "No valid deployed-sha.txt found at ${PAGES_BASE_URL%/}/deployed-sha.txt; deploying $CURRENT_SHA."
+            exit 0
+          fi
+
+          if [ "$DEPLOYED_SHA" = "$CURRENT_SHA" ]; then
+            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+            echo "Already deployed current commit $CURRENT_SHA; skipping."
+            exit 0
+          fi
+
+          if ! git cat-file -e "${DEPLOYED_SHA}^{commit}" 2>/dev/null; then
+            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+            echo "Previous commit $DEPLOYED_SHA is not in local history; deploying $CURRENT_SHA."
+            exit 0
+          fi
+
+          if git diff --quiet "$DEPLOYED_SHA" "$CURRENT_SHA" -- \
+            .github/workflows/pages.yml \
+            webui \
+            packages/client-events \
+            packages/client-core \
+            'nanobot/channels/*/webui' \
+            nanobot/command/locales/palette.json; then
+            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+            echo "No gallery or WebUI changes between $DEPLOYED_SHA and $CURRENT_SHA; skipping."
+          else
+            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+            echo "Detected gallery or WebUI changes between $DEPLOYED_SHA and $CURRENT_SHA; deploying."
+          fi
+
+      - name: Set up Bun
+        if: steps.check_changes.outputs.should_deploy == 'true'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+
+      - name: Cache Bun packages
+        if: steps.check_changes.outputs.should_deploy == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-webui-${{ hashFiles('webui/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-webui-
+
+      - name: Install WebUI dependencies
+        if: steps.check_changes.outputs.should_deploy == 'true'
+        working-directory: webui
+        run: bun install --frozen-lockfile
+
+      - name: Build static component gallery
+        if: steps.check_changes.outputs.should_deploy == 'true'
+        working-directory: webui
+        env:
+          VITE_GALLERY_BASE: ${{ steps.pages.outputs.base_path }}/
+          GALLERY_DEPLOY_SHA: ${{ github.sha }}
+        run: bun run build:gallery
+
+      - name: Upload Pages artifact
+        if: steps.check_changes.outputs.should_deploy == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: webui/dist/gallery
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    if: needs.build.outputs.should_deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

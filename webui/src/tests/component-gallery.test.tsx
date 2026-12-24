@@ -8,8 +8,9 @@ import type { ViteDevServer } from "vite";
 import { afterEach, beforeAll, beforeEach, expect, it, vi, describe } from "vitest";
 import { Gallery, examples } from "@/dev/gallery/Gallery";
 import { componentGallery, componentInventory } from "@/dev/gallery/inventory-plugin";
-import { foundationPath } from "@/dev/gallery/inventory";
+import { foundationPath, galleryInventoryUrl, normalizeGalleryBasePath } from "@/dev/gallery/inventory";
 import { initializeGalleryI18n } from "@/dev/gallery/i18n";
+import { DOMAIN_ORDER, DOMAIN_SUBCATEGORIES, classifyComponent, formatModuleLeafName } from "@/dev/gallery/taxonomy";
 import { registeredChannelUiContributions } from "@/channel-plugins/registry";
 import i18n, { setAppLanguage } from "@/i18n";
 import { supportedLocales } from "@/i18n/config";
@@ -63,6 +64,7 @@ describe("component-gallery", () => {
   }
 
   it("filters gallery links while keeping the current preview interactive", async () => {
+    window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: `${foundationPath}button.tsx` })}`);
     renderGallery();
     await screen.findByRole("heading", { name: "Buttons" });
     await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).type(screen.getByRole("searchbox", { name: "Search components" }), "toggle-button");
@@ -234,6 +236,161 @@ describe("component-gallery", () => {
       expect(fetch).toHaveBeenCalledTimes(1);
       expect(fetch.mock.calls[0][0]).toBe("/__nanobot_components");
     }
+  });
+
+  it("renders the library bento grid by default and navigates to detail view and back", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    renderGallery();
+    expect(await screen.findByRole("heading", { name: "Open-source UI components for AI agents, channels, and workbenches." })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^Category:/ }));
+    await user.click(await screen.findByRole("menuitemradio", { name: /^Foundations/ }));
+    expect(screen.getByRole("button", { name: "Category: Foundations" })).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Buttons" }));
+    expect(window.location.hash).toContain("button.tsx");
+    expect(await screen.findByRole("heading", { name: "Buttons", level: 2 })).toBeVisible();
+
+    const breadcrumbs = screen.getAllByRole("navigation", { name: "Component navigation" })[0];
+    await user.click(within(breadcrumbs).getByRole("button", { name: "Library" }));
+    expect(await screen.findByRole("heading", { name: "Open-source UI components for AI agents, channels, and workbenches." })).toBeVisible();
+  });
+
+  it("switches between preview and code tabs, resets preview state, and applies living visual styles", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: `${foundationPath}button.tsx` })}`);
+    renderGallery();
+    await screen.findByRole("heading", { name: "Buttons", level: 2 });
+
+    await user.click(screen.getByRole("button", { name: "destructive" }));
+    expect(screen.getByText("Button clicks: 1")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Reset preview" }));
+    expect(screen.getByText("Button clicks: 0")).toBeVisible();
+
+    await user.click(screen.getByRole("tab", { name: "Code" }));
+    expect(screen.getByRole("region", { name: "Source code" })).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "Previews" }));
+    expect(screen.getByRole("region", { name: "Component preview" })).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: /Style:/ }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Paper" }));
+    expect(document.documentElement.dataset.themeStyle).toBe("paper");
+
+    await user.click(screen.getByRole("button", { name: /Style:/ }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Clean" }));
+    expect(document.documentElement.dataset.themeStyle).toBeUndefined();
+  });
+
+  it("classifies every module into 2-level taxonomy, labels channel indices cleanly, and filters from the sidebar tree", async () => {
+    for (const item of inventory) {
+      const { domain, subcategory } = classifyComponent(item);
+      expect(DOMAIN_ORDER).toContain(domain);
+      expect(DOMAIN_SUBCATEGORIES[domain]).toContain(subcategory);
+      expect(formatModuleLeafName(item)).not.toBe("index");
+    }
+
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    renderGallery();
+    await screen.findByRole("heading", { name: "Open-source UI components for AI agents, channels, and workbenches." });
+
+    // Collapse all domains into a 7-item outline and expand again.
+    await user.click(screen.getByRole("button", { name: "Collapse all" }));
+    expect(screen.queryByRole("link", { name: /toggle-button/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Expand all" }));
+    expect(screen.getByRole("link", { name: /toggle-button/ })).toBeVisible();
+
+    // Filter the Library Bento Grid directly by clicking a subcategory in the sidebar tree.
+    await user.click(screen.getByRole("button", { name: "Diffs & Trajectory" }));
+    expect(screen.getByRole("button", { name: "Category: Diffs & Trajectory" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "File edits" })).toBeVisible();
+
+    // Searching by subcategory keyword expands matching branches even when collapsed.
+    await user.click(screen.getByRole("button", { name: "Collapse all" }));
+    const searchbox = screen.getByRole("searchbox", { name: "Search components" });
+    await user.type(searchbox, "telegram");
+    expect(screen.getByRole("link", { name: /^telegram\b/ })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(searchbox).toHaveValue("");
+  });
+
+  it("enforces gallery cleanliness invariants: only component modules and zero orphan components", () => {
+    expect(inventory.length).toBeGreaterThan(0);
+
+    for (const item of inventory) {
+      const hasComponentExport = item.exports.some((name) => name === "default" || /^[A-Z]/.test(name));
+      expect(
+        hasComponentExport,
+        `Non-component module indexed in gallery: ${item.path} (exports: ${item.exports.join(", ")})`,
+      ).toBe(true);
+      expect(
+        item.usedBy.length,
+        `Orphan component unused by production: ${item.path}`,
+      ).toBeGreaterThan(0);
+    }
+
+    const indexedPaths = new Set(inventory.map((item) => item.path));
+    for (const excluded of [
+      "webui/src/components/thread/useThreadGoal.tsx",
+      "webui/src/components/thread/useComposerPalette.tsx",
+      "webui/src/components/SelectionInk.tsx",
+      "webui/src/icons/factory.tsx",
+    ]) {
+      expect(indexedPaths.has(excluded), `Excluded helper should not be indexed: ${excluded}`).toBe(false);
+    }
+  });
+
+  it("replaces the obsolete flat Agent activity preview with the git-graph Agent trajectory preview", async () => {
+    expect(examples.some((example) => example.title === "controls.activity.title")).toBe(false);
+    expect(i18n.getResource("en", "gallery", "controls.activity")).toBeUndefined();
+    expect(i18n.getResource("en", "gallery", "previews.channelHelp.open")).toBeUndefined();
+
+    const clusterExample = examples.find((example) => example.title === "previews.cluster.title");
+    expect(clusterExample?.files).toEqual(expect.arrayContaining([
+      "webui/src/components/thread/AgentActivityCluster.tsx",
+      "webui/src/components/thread/activity/TrajectoryTimeline.tsx",
+      "webui/src/components/thread/activity/TrajectoryGraphRail.tsx",
+      "webui/src/components/thread/activity/TrajectoryMiniGraph.tsx",
+      "webui/src/components/thread/activity/TrajectoryScrollRail.tsx",
+    ]));
+
+    const source = "webui/src/components/thread/AgentActivityCluster.tsx";
+    window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
+    renderGallery();
+
+    expect(await screen.findByRole("heading", { name: "Agent trajectory", level: 2 })).toBeVisible();
+    const previewRegion = screen.getByRole("region", { name: "Component preview" });
+    const preview = within(previewRegion);
+    const miniGraph = previewRegion.querySelector('svg[data-icon="trajectory-mini-graph"]');
+    expect(miniGraph).not.toBeNull();
+    expect(miniGraph?.querySelector('path[stroke="var(--traj-branch-1)"]')).not.toBeNull();
+    const activityContent = preview.getByTestId("agent-activity-content");
+    expect(activityContent).toBeVisible();
+    expect(activityContent.querySelectorAll("[data-trajectory-anchor]").length).toBeGreaterThanOrEqual(4);
+    expect(preview.getByTestId("trajectory-reasoning-row")).toBeVisible();
+    expect(preview.getAllByTestId("trajectory-subagent-row").length).toBeGreaterThanOrEqual(2);
+    expect(preview.getByTestId("trajectory-terminal-toggle")).toBeVisible();
+    expect(preview.getByTestId("activity-file-reference")).toHaveTextContent("TrajectoryGraphRail.tsx");
+    expect(preview.getByTestId("activity-diff-pair")).toBeVisible();
+
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    await user.click(preview.getByRole("combobox", { name: "Trajectory state" }));
+    await user.click(await screen.findByRole("option", { name: "running" }));
+    expect(preview.getByTestId("agent-activity-content")).toBeVisible();
+    expect(previewRegion.querySelector('svg[data-icon="trajectory-mini-graph"]')).not.toBeNull();
+  });
+
+  it("resolves dev middleware and static GitHub Pages inventory URLs cleanly", () => {
+    expect(normalizeGalleryBasePath(undefined)).toBe("/");
+    expect(normalizeGalleryBasePath("/")).toBe("/");
+    expect(normalizeGalleryBasePath("///")).toBe("/");
+    expect(normalizeGalleryBasePath("nanobot")).toBe("/nanobot/");
+    expect(normalizeGalleryBasePath("/nanobot")).toBe("/nanobot/");
+    expect(normalizeGalleryBasePath("/nanobot/")).toBe("/nanobot/");
+
+    expect(galleryInventoryUrl(true, "/")).toBe("/__nanobot_components");
+    expect(galleryInventoryUrl(true, "/nanobot/")).toBe("/__nanobot_components");
+    expect(galleryInventoryUrl(false, "/")).toBe("/components-inventory.json");
+    expect(galleryInventoryUrl(false, "/nanobot/")).toBe("/nanobot/components-inventory.json");
   });
 
   it("caches the dev gallery inventory until watched source files change", () => {

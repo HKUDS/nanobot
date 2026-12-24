@@ -212,10 +212,10 @@
     "kind": "Message error type"
   },
   "cluster": {
-    "title": "AgentActivityCluster · Full activity",
-    "description": "View reasoning and tool records in running, completed and failed states.",
-    "options": "messages contains reasoning and trace projections. isTurnStreaming controls activity; expanded can be caller-controlled.",
-    "state": "Activity state",
+    "title": "Agent trajectory",
+    "description": "Explore the branching trajectory graph with reasoning, parallel subagent forks and merges, commands, and file diffs.",
+    "options": "messages supplies reasoning, tool events, and file edit projections. isTurnStreaming and outcome control active or stopped states; expanded can be caller-controlled.",
+    "state": "Trajectory state",
     "error": "The file could not be read."
   },
   "search": {
@@ -331,8 +331,7 @@
   "channelHelp": {
     "title": "LinearHelpContent · Channel help",
     "description": "View channel help inside the real dropdown menu.",
-    "options": "Content uses existing channel translations; the caller supplies the menu container.",
-    "open": "Open channel help"
+    "options": "Content uses existing channel translations; the caller supplies the menu container."
   },
   "channel": {
     "title": "{{channel}} · Channel setup",

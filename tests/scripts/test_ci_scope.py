@@ -93,6 +93,7 @@ def test_path_classification_policy_union_fixtures_and_worker_archive(tmp_path):
         ("scripts/check_client_import_boundaries.mjs", {"webui", "tui"}),
         (".github/workflows/release-candidate.yml", {"python", "native"}),
         (".github/workflows/release-approve.yml", {"python", "native"}),
+        (".github/workflows/pages.yml", {"webui"}),
         ("pyproject.toml", {"python", "webui", "tui", "docker", "native"}),
         ("hatch_build.py", {"python", "webui", "tui", "docker", "native"}),
         ("scripts/install_channel_dependencies.py", {"python", "webui", "tui", "docker", "native"}),

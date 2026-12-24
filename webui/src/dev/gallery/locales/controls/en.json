@@ -215,17 +215,6 @@
     "options": "message is a UIMessage projected by the chat runtime. Data and network actions remain outside the renderer.",
     "state": "Message state"
   },
-  "activity": {
-    "title": "Agent activity",
-    "description": "Activity primitives composed into a working, completed or failed sequence.",
-    "options": "Pass text, status and controlled expansion. The gateway owns tool execution; these components render its projected state.",
-    "state": "Activity state",
-    "working": "Working",
-    "details": "Activity details",
-    "collapse": "Collapse",
-    "readError": "Could not read file",
-    "read": "Read source"
-  },
   "files": {
     "title": "File edits",
     "description": "File references, line-change counts and expandable diffs.",
