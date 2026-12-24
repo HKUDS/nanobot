@@ -176,12 +176,14 @@ test("timezone picker policies, tooltips, form highlights, dialog alignment, she
       await page.setViewportSize({ width: 910, height: 730 });
       await expectCentered();
       await expect.poll(() => advDialog.evaluate(n => n.contains(document.activeElement))).toBe(true);
+      await expect(advDialog).toHaveCSS("pointer-events", "auto");
       await page.keyboard.press("Escape");
       await expect(advDialog).toBeHidden();
       await page.setViewportSize({ width: 1170, height: 800 });
       await advancedButton.click();
       await expectCentered();
       await expect.poll(() => advDialog.evaluate(n => n.contains(document.activeElement))).toBe(true);
+      await expect(advDialog).toHaveCSS("pointer-events", "auto");
       await page.keyboard.press("Escape");
       await expect(advDialog).toBeHidden();
 
