@@ -431,7 +431,7 @@ def test_onboard_refresh_materializes_manual_timezone_mode(tmp_path, monkeypatch
         lambda _workspace=None: workspace,
     )
     monkeypatch.setattr("nanobot.cli.commands._onboard_plugins", lambda _path: None)
-    monkeypatch.setattr("nanobot.utils.helpers.sync_workspace_templates", lambda _path: None)
+    monkeypatch.setattr("nanobot.cli.commands.sync_workspace_templates", lambda _path: None)
 
     from typer.testing import CliRunner
 

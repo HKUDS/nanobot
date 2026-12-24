@@ -104,7 +104,7 @@ def test_onboard_backfill_workspace_restriction_and_env_only_runtime(tmp_path, m
                 mp.setenv("NANOBOT_TOOLS__RESTRICT_TO_WORKSPACE", json.dumps(override))
             mp.setattr("nanobot.config.loader.get_config_path", lambda p=path: p)
             mp.setattr("nanobot.cli.commands._onboard_plugins", lambda _path: None)
-            mp.setattr("nanobot.utils.helpers.sync_workspace_templates", lambda _path: None)
+            mp.setattr("nanobot.cli.commands.sync_workspace_templates", lambda _path: None)
             result = CliRunner().invoke(app, ["onboard", "--refresh", "--workspace", str(case_dir / "workspace")])
             ctx = f"case={i}, existing={existing}, override={override}"
             assert result.exit_code == 0, f"{ctx}: {result.output}"
@@ -308,7 +308,7 @@ def test_plugins_provider_and_onboard_respect_remembered_home_selectors(tmp_path
     monkeypatch.setattr("nanobot.channels.registry.discover_plugins", lambda: {"example": plugin})
     monkeypatch.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
     monkeypatch.setattr("nanobot.channels.registry.discover_all", lambda: {})
-    monkeypatch.setattr("nanobot.utils.helpers.sync_workspace_templates", lambda _path: None)
+    monkeypatch.setattr("nanobot.cli.commands.sync_workspace_templates", lambda _path: None)
 
     plugins_result = _invoke(selected, "plugins", "list")
     assert plugins_result.exit_code == 0, plugins_result.output
