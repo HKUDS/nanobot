@@ -42,7 +42,20 @@
   const dry = $derived(text.slice(0, fresh[0]?.at ?? text.length))
 </script>
 
-<!-- Each new piece comes into focus where it stands, then becomes text. -->
-{dry}{#each fresh as drop (drop.at)}
-  <span class="ink">{drop.text}</span>
-{/each}
+<!--
+  Each new piece comes into focus where it stands, then becomes text. The
+  gateway ends lines without the two spaces Markdown asks for.
+-->
+<span class="lines">
+  {dry}{#each fresh as drop (drop.at)}
+    <span class="ink">{drop.text}</span>
+  {/each}
+</span>
+
+<style>
+  @layer components {
+    .lines {
+      white-space: pre-line;
+    }
+  }
+</style>

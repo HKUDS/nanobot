@@ -137,6 +137,28 @@ def test_video_staging_keeps_rotated_display_size_on_replay(bus: MagicMock, tmp_
             assert channel.gateway.media.sign_or_stage_media_path(path) == first
 
 
+def test_uploaded_file_is_shown_under_the_name_the_user_gave_it(
+    bus: MagicMock,
+    tmp_path: Path,
+) -> None:
+    media = tmp_path / "media"
+    media.mkdir()
+    uploaded = media / "c3a3e5c166a5_table.csv"
+    uploaded.write_text("a,b", encoding="utf-8")
+    nameless = media / "c3a3e5c166a5.png"
+    nameless.write_bytes(_PNG_BYTES)
+    channel = _ch(bus, workspace_path=tmp_path, port=0)
+    with patch("nanobot.webui.media_api.get_media_dir", return_value=media):
+        signed = channel.gateway.media.sign_or_stage_media_path(uploaded)
+        other = channel.gateway.media.sign_or_stage_media_path(nameless)
+        sent = channel.gateway.media.augment_transcript_user_media(
+            [str(uploaded)], [], session_key="websocket:one",
+        )
+    assert signed and signed["name"] == "table.csv"
+    assert [item["name"] for item in sent] == ["table.csv"]
+    assert other and other["name"] == "c3a3e5c166a5.png"
+
+
 def test_local_markdown_media_staging_rewriting_and_escape_guard(
     bus: MagicMock,
     tmp_path: Path,
