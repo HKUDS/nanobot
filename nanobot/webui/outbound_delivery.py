@@ -144,7 +144,7 @@ class WebUIOutboundDelivery:
         transport: WebUIOutboundTransport,
         *,
         media: WebUIMediaGateway,
-        scope_for_session: Callable[[str], WorkspaceScope],
+        resolve_session_workspace_scope: Callable[[str], WorkspaceScope],
         transcripts: WebUITranscriptRecorder,
         temporary_chats: WebUITemporaryChats,
         session_projection: WebUISessionProjection,
@@ -154,7 +154,7 @@ class WebUIOutboundDelivery:
         self._transport = transport
         self._history_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
         self._media = media
-        self._scope_for_session = scope_for_session
+        self._resolve_session_workspace_scope = resolve_session_workspace_scope
         self._transcripts = transcripts
         self._temporary_chats = temporary_chats
         self._session_projection = session_projection
@@ -601,7 +601,7 @@ class WebUIOutboundDelivery:
             return text
 
         def rewrite() -> str:
-            scope = self._scope_for_session(webui_display_session_key(chat_id))
+            scope = self._resolve_session_workspace_scope(webui_display_session_key(chat_id))
             return self._media.rewrite_local_markdown_images(text, workspace_path=scope.project_path)
 
         return await asyncio.to_thread(rewrite)
