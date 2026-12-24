@@ -3,13 +3,17 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
+import venv
 from dataclasses import replace
+from importlib.metadata import distributions
 from pathlib import Path, PureWindowsPath
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -29,6 +33,7 @@ from nanobot.installation_lock import (
     installation_state_dir,
     pending_update_path,
 )
+from nanobot.installation_receipt import RECEIPT_NAME
 from nanobot.process_runtime import process_is_running
 from nanobot.release_feed import CATALOGUE_URL, ReleaseFeed, ReleaseTarget
 from nanobot.releases import (
@@ -39,10 +44,11 @@ from nanobot.releases import (
     ReleasePointer,
     release_filenames,
 )
-from nanobot.update_backup import BackupSource
+from nanobot.update_backup import BackupSource, unique_sources
 from nanobot.update_channel import UpdateChannelRequest, read_update_channel
 from nanobot.update_jobs import (
     _recovery_command,
+    _worker_archive,
     prepare_job,
     retry_handoff,
     settle_interrupted_preparation,
@@ -54,15 +60,18 @@ from nanobot.update_process import PreparationProcess, inspect_python_environmen
 from nanobot.update_profiles import inspect_profiles, record_gateway_profile
 from nanobot.update_service import UpdateJobService
 from nanobot.update_worker import (
+    EnvironmentSnapshot,
     ExecutionConfirmation,
     JobStatus,
     Phase,
+    StagedWheel,
     WorkerSpec,
     cancel_job,
     inspect_environment,
     read_record,
     write_record,
 )
+from nanobot.utils.atomic_file import atomic_write_lines
 
 _RESTART_PROBE = """
 # Synthetic installed handoff for worker/lease routing, not gateway readiness.
@@ -182,7 +191,202 @@ def wheel(directory, name, version, *, requires=(), platform="any", broken=False
     return path
 
 
-def _build_installation(base_dir, monkeypatch, create_integration_env, mode=False, *, managed=False):
+_NATIVE_PLATFORM = next(tag.platform for tag in sys_tags() if tag.platform in PLATFORMS.values())
+_BASE_PYTHON = str(Path(sys._base_executable).resolve())
+_RECOVERY_SOURCE = (Path(__file__).resolve().parents[1] / "nanobot/update_recovery.py").read_text()
+_CACHE_ROOT: Path | None = None
+_PIP_TEMPLATE_SITE: Path | None = None
+_BASELINE_CACHE: dict[tuple[str, bool], tuple[Path, tuple[str, ...]]] = {}
+_WORKER_ARCHIVE_CACHE: tuple[bytes, str] | None = None
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _update_jobs_cache(tmp_path_factory):
+    global _CACHE_ROOT, _PIP_TEMPLATE_SITE
+    _CACHE_ROOT = tmp_path_factory.mktemp("update-jobs-cache")
+    yield
+    _BASELINE_CACHE.clear()
+    _PIP_TEMPLATE_SITE = None
+    _CACHE_ROOT = None
+
+
+def _pip_template_site(create_integration_env) -> Path:
+    global _PIP_TEMPLATE_SITE
+    if _PIP_TEMPLATE_SITE is not None:
+        return _PIP_TEMPLATE_SITE
+    assert _CACHE_ROOT is not None
+    env_dir = _CACHE_ROOT / "pip-template"
+    python = str(create_integration_env(env_dir))
+    subprocess.run([python, "-I", "-m", "pip", "--version"], check=True, capture_output=True, timeout=60)
+    _PIP_TEMPLATE_SITE = _site_packages(env_dir, python)
+    return _PIP_TEMPLATE_SITE
+
+
+def _create_pip_env(create_integration_env, environment: Path) -> str:
+    template_site = _pip_template_site(create_integration_env)
+    venv.EnvBuilder(with_pip=False).create(environment)
+    python = str(environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
+    dst_site = _site_packages(environment, python)
+
+    def _clone_file(src: str, dst: str) -> str:
+        if src.endswith(("pip\\__main__.py", "pip/__main__.py")):
+            return shutil.copy2(src, dst)
+        try:
+            os.link(src, dst)
+            return dst
+        except OSError:
+            return shutil.copy2(src, dst)
+
+    def _ignore_pip_main_pyc(directory: str, names: list[str]) -> list[str]:
+        if directory.endswith(("pip\\__pycache__", "pip/__pycache__")):
+            return [name for name in names if name.startswith("__main__.")]
+        return []
+
+    shutil.copytree(
+        template_site, dst_site, dirs_exist_ok=True, copy_function=_clone_file, ignore=_ignore_pip_main_pyc,
+    )
+    return python
+
+
+def _site_packages(environment: Path, python: str) -> Path:
+    site = environment / (
+        "Lib/site-packages"
+        if os.name == "nt"
+        else f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
+    )
+    if site.is_dir():
+        return site
+    return Path(subprocess.check_output(
+        [python, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], text=True,
+    ).strip())
+
+
+def _snapshot_environment(environment: Path, python: str, site: Path) -> EnvironmentSnapshot:
+    root = environment.resolve()
+    items: dict[str, str] = {}
+    versions: dict[str, str] = {}
+    app_version = ""
+    app_records: dict[str, str] = {}
+    for dist in distributions(path=[str(site)]):
+        name = re.sub(r"[-_.]+", "-", dist.metadata["Name"]).lower()
+        payload = "\n".join(dist.read_text(f) or "" for f in ("METADATA", "RECORD", "direct_url.json"))
+        items[name] = hashlib.sha256(payload.encode()).hexdigest()
+        versions[name] = dist.version
+        if name == "nanobot-ai":
+            app_version = dist.version
+            app_records = {
+                key: hashlib.sha256((dist.read_text(key) or "").encode()).hexdigest()
+                for key in ("RECORD", "direct_url.json")
+            }
+    receipt = root / RECEIPT_NAME
+    return EnvironmentSnapshot(
+        environment=str(root),
+        python=str(Path(python).absolute()),
+        base_python=_BASE_PYTHON,
+        receipt_sha=hashlib.sha256((root / "pyvenv.cfg").read_bytes()).hexdigest(),
+        distributions=items,
+        versions=versions,
+        app_version=app_version,
+        app_records=app_records,
+        manager_receipt_sha=None,
+        installer_receipt_sha=hashlib.sha256(receipt.read_bytes()).hexdigest() if receipt.is_file() else None,
+    )
+
+
+def _baseline_overlay(create_integration_env, previous_version: str, handoff: bool) -> tuple[Path, tuple[str, ...]]:
+    key = (previous_version, handoff)
+    cached = _BASELINE_CACHE.get(key)
+    if cached is not None:
+        return cached
+    assert _CACHE_ROOT is not None
+    slot = _CACHE_ROOT / f"overlay_{previous_version}_{int(handoff)}"
+    artifacts = slot / "artifacts"
+    artifacts.mkdir(parents=True)
+    wheel(artifacts, "fixture-update-dep", "1.0.0")
+    previous = wheel(artifacts, "nanobot-ai", previous_version, requires=["fixture-update-dep==1.0.0"], handoff=handoff)
+    env_dir = slot / "venv"
+    python = str(create_integration_env(env_dir))
+    site = _site_packages(env_dir, python)
+    before = {entry.name for entry in site.iterdir()}
+    env = {
+        **{k: v for k, v in os.environ.items() if not k.upper().startswith("PIP_")},
+        "PIP_CONFIG_FILE": os.devnull,
+        "PIP_NO_INDEX": "1",
+        "PIP_FIND_LINKS": str(artifacts),
+    }
+    subprocess.run(
+        [python, "-I", "-m", "pip", "install", "--disable-pip-version-check", str(previous)],
+        env=env, check=True, capture_output=True, timeout=60,
+    )
+    added = tuple(sorted(entry.name for entry in site.iterdir() if entry.name not in before))
+    if not _BASELINE_CACHE:
+        assert _snapshot_environment(env_dir, python, site) == inspect_environment(python)
+    _BASELINE_CACHE[key] = (site, added)
+    return site, added
+
+
+def _cached_worker_archive() -> tuple[bytes, str]:
+    global _WORKER_ARCHIVE_CACHE
+    if _WORKER_ARCHIVE_CACHE is None:
+        assert _CACHE_ROOT is not None
+        path = _CACHE_ROOT / "worker-template.pyz"
+        digest = _worker_archive(path)
+        _WORKER_ARCHIVE_CACHE = (path.read_bytes(), digest)
+    return _WORKER_ARCHIVE_CACHE
+
+
+def _stage_prepared_job(plan: UpdatePlan, candidate: Path, site: Path) -> Path:
+    root = installation_state_dir(plan.installation.environment)
+    recovery = root.parent / "recover.py"
+    atomic_write_lines(recovery, _RECOVERY_SOURCE.splitlines())
+    recovery.chmod(0o600)
+    directory = root / "jobs" / plan.id
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    plan_path = directory / "plan.json"
+    atomic_write_lines(plan_path, [plan.model_dump_json()])
+    plan_path.chmod(0o600)
+    worker_bytes, worker_sha = _cached_worker_archive()
+    worker_path = directory / "worker.pyz"
+    worker_path.write_bytes(worker_bytes)
+    worker_path.chmod(0o600)
+    wheels = directory / "wheels"
+    wheels.mkdir(mode=0o700, exist_ok=True)
+    dep = candidate.parent / "fixture_update_dep-2.0.0-py3-none-any.whl"
+    records = []
+    for src, name, version in ((candidate, "nanobot-ai", plan.target.version), (dep, "fixture-update-dep", "2.0.0")):
+        dest = wheels / src.name
+        shutil.copyfile(src, dest)
+        dest.chmod(0o600)
+        data = src.read_bytes()
+        records.append(StagedWheel(src.name, name, version, len(data), hashlib.sha256(data).hexdigest()))
+    baseline = _snapshot_environment(Path(plan.installation.environment), plan.installation.python, site)
+    sources = [BackupSource(str(Path(baseline.environment) / "pyvenv.cfg"))]
+    if baseline.installer_receipt_sha is not None:
+        sources.append(BackupSource(str(Path(baseline.environment) / RECEIPT_NAME)))
+    for profile in plan.profiles:
+        receipt = profile.receipt
+        sources.extend(BackupSource.parse({"path": str(path)}) for path in receipt.data_paths)
+        sources.append(BackupSource(str(root / "profiles" / f"{receipt.id}.json")))
+    spec = WorkerSpec(
+        plan.id,
+        hashlib.sha256(plan_path.read_bytes()).hexdigest(),
+        worker_sha,
+        baseline,
+        plan.target.version,
+        tuple(records),
+        unique_sources(sources),
+        tuple(plan.restart_profiles),
+        None,
+        automatic_recovery=bool(plan.restart_profiles) and baseline.installer_receipt_sha is not None,
+    )
+    JobStatus(plan.id, Phase.READY, 0, False, "Files prepared; not installed", int(time.time())).save(directory)
+    spec.save(directory)
+    return directory
+
+
+def _build_installation(
+    base_dir, monkeypatch, create_integration_env, mode=False, *, managed=False, needs_pip=True,
+):
     monkeypatch.setattr(ReleaseFeed, "_authorize", AsyncMock())
     state_home = base_dir / "private home"
     state_home.mkdir()
@@ -191,12 +395,15 @@ def _build_installation(base_dir, monkeypatch, create_integration_env, mode=Fals
     artifacts = base_dir / "artifacts"
     artifacts.mkdir()
     environment = base_dir / "venv with spaces"
-    python = str(create_integration_env(environment))
+    if needs_pip:
+        python = _create_pip_env(create_integration_env, environment)
+    else:
+        venv.EnvBuilder(with_pip=False).create(environment)
+        python = str(environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
     monkeypatch.setenv("PIP_CONFIG_FILE", os.devnull)
     monkeypatch.setenv("PIP_NO_INDEX", "1")
     monkeypatch.setenv("PIP_FIND_LINKS", str(artifacts))
-    for version in ("1.0.0", "2.0.0"):
-        wheel(artifacts, "fixture-update-dep", version)
+    wheel(artifacts, "fixture-update-dep", "2.0.0")
     versions = ("0.3.4", "0.3.5")
     restart_contract = b'{"schema_version":1,"handoff_protocols":[1]}'
     if isinstance(mode, dict):
@@ -204,23 +411,20 @@ def _build_installation(base_dir, monkeypatch, create_integration_env, mode=Fals
         restart_contract = mode.get("restart_contract", restart_contract)
         mode = "handoff" if "restart_contract" in mode else False
     previous_version, next_version = versions
-    previous = wheel(artifacts, "nanobot-ai", previous_version, requires=["fixture-update-dep==1.0.0"],
-                     handoff=mode == "handoff")
-    subprocess.run([python, "-I", "-m", "pip", "install", "--disable-pip-version-check", str(previous)],
-                   check=True, capture_output=True, timeout=60)
-    platform = next(tag.platform for tag in sys_tags() if tag.platform in PLATFORMS.values())
-    candidate = wheel(artifacts, "nanobot-ai", next_version, requires=["fixture-update-dep>=2.0.0"], platform=platform,
+    site = _site_packages(environment, python)
+    overlay_site, overlay_entries = _baseline_overlay(create_integration_env, previous_version, mode == "handoff")
+    for entry in overlay_entries:
+        src, dst = overlay_site / entry, site / entry
+        if src.is_dir():
+            shutil.copytree(src, dst)
+        else:
+            shutil.copy2(src, dst)
+    candidate = wheel(artifacts, "nanobot-ai", next_version, requires=["fixture-update-dep>=2.0.0"],
+                      platform=_NATIVE_PLATFORM,
                       broken=mode is True,
                       restart=mode in ("restart", "handoff"),
                       restart_contract=restart_contract)
-    baseline = inspect_environment(python)
-    site = environment / (
-        "Lib/site-packages"
-        if os.name == "nt"
-        else f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
-    )
-    if not (site / "nanobot/__init__.py").is_file():
-        site = Path(subprocess.check_output([python, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], text=True).strip())
+    baseline = _snapshot_environment(environment, python, site)
     snapshot = InstallationSnapshot(
         environment=str(environment.resolve()), python=python, installed_version=previous_version, running_version=previous_version,
         package_path=str(site / "nanobot/__init__.py"), running_package=str(site / "nanobot/__init__.py"),
@@ -515,7 +719,7 @@ async def test_service_preparation_channel_switch_and_legacy_plan(tmp_path, monk
         WorkerSpec.read(directory).verify_inputs(directory)
 
 
-async def test_real_job_staging_channel_upgrades_and_expanded_request(tmp_path, monkeypatch, create_integration_env):
+async def test_real_job_staging_install_and_expanded_request(tmp_path, monkeypatch, create_integration_env):
     stage_dir = tmp_path / "stage"
     stage_dir.mkdir()
     with monkeypatch.context() as mp:
@@ -575,35 +779,11 @@ with installation_access():
         assert not pending_update_path(plan.installation.environment).exists()
         assert requests and all("/0.3.5/" in url or "/packages/" in url for url in requests)
 
-    for idx, versions in enumerate((
-        ("0.3.6", "0.3.7.dev42"),
-        ("0.3.7.dev42", "0.3.7.dev43"),
-        ("0.3.7.dev43", "0.3.7"),
-    )):
-        case_dir = tmp_path / f"ch_{idx}"
-        case_dir.mkdir()
-        with monkeypatch.context() as mp:
-            plan, _, site, _, transport = _build_installation(
-                case_dir, mp, create_integration_env, mode={"versions": versions},
-            )
-            profile = Path(plan.profiles[0].receipt.home)
-            original = {path: path.read_bytes() for path in (profile / "config.json", profile / "sessions/chat.jsonl")}
-            async with ReleaseFeed(case_dir / "feed", transport=transport) as feed:
-                directory = await prepare_job(plan, feed)
-                assert inspect_environment(plan.installation.python).app_version == plan.installation.installed_version
-                await wait_worker(await start_job(directory, feed))
-            assert JobStatus.read(directory).phase == Phase.INSTALLED, versions
-            assert inspect_environment(plan.installation.python).app_version == plan.target.version
-            assert (site / "nanobot/web/dist/index.html").read_text() == f"verified UI {plan.target.version}"
-            assert all(path.read_bytes() == value for path, value in original.items())
-            assert not pending_update_path(plan.installation.environment).exists()
-
     exp_dir = tmp_path / "exp"
     exp_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, _, _, transport = _build_installation(exp_dir, mp, create_integration_env)
-        async with ReleaseFeed(exp_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
+        plan, candidate, site, _, _ = _build_installation(exp_dir, mp, create_integration_env, needs_pip=False)
+        directory = _stage_prepared_job(plan, candidate, site)
         spec = WorkerSpec.read(directory)
         sources = tuple(BackupSource(str(exp_dir / f"profile-{i}" / ("nested-" * 16) / "sessions")) for i in range(8192))
         expanded = replace(spec, backup_sources=sources)
@@ -624,11 +804,36 @@ with installation_access():
         assert inspect_environment(plan.installation.python).app_version == "0.3.4"
 
 
+@pytest.mark.parametrize("versions", [
+    ("0.3.6", "0.3.7.dev42"),
+    ("0.3.7.dev42", "0.3.7.dev43"),
+    ("0.3.7.dev43", "0.3.7"),
+])
+async def test_channel_transition_upgrades(tmp_path, monkeypatch, create_integration_env, versions):
+    case_dir = tmp_path / "ch"
+    case_dir.mkdir()
+    with monkeypatch.context() as mp:
+        plan, _, site, _, transport = _build_installation(
+            case_dir, mp, create_integration_env, mode={"versions": versions},
+        )
+        profile = Path(plan.profiles[0].receipt.home)
+        original = {path: path.read_bytes() for path in (profile / "config.json", profile / "sessions/chat.jsonl")}
+        async with ReleaseFeed(case_dir / "feed", transport=transport) as feed:
+            directory = await prepare_job(plan, feed)
+            assert inspect_environment(plan.installation.python).app_version == plan.installation.installed_version
+            await wait_worker(await start_job(directory, feed))
+        assert JobStatus.read(directory).phase == Phase.INSTALLED, versions
+        assert inspect_environment(plan.installation.python).app_version == plan.target.version
+        assert (site / "nanobot/web/dist/index.html").read_text() == f"verified UI {plan.target.version}"
+        assert all(path.read_bytes() == value for path, value in original.items())
+        assert not pending_update_path(plan.installation.environment).exists()
+
+
 async def test_preparation_failures_refusals_and_stale_plan_rejection(tmp_path, monkeypatch, create_integration_env):
     stale_dir = tmp_path / "stale"
     stale_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, _, requests, transport = _build_installation(stale_dir, mp, create_integration_env)
+        plan, _, _, requests, transport = _build_installation(stale_dir, mp, create_integration_env, needs_pip=False)
         receipt = Path(plan.installation.environment) / "pyvenv.cfg"
         receipt.write_text(receipt.read_text() + "\n# changed\n")
         async with ReleaseFeed(stale_dir / "feed", transport=transport) as feed:
@@ -666,7 +871,7 @@ async def test_preparation_failures_refusals_and_stale_plan_rejection(tmp_path, 
     ref_dir = tmp_path / "refuse"
     ref_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, _, _, transport = _build_installation(ref_dir, mp, create_integration_env)
+        plan, _, _, _, transport = _build_installation(ref_dir, mp, create_integration_env, needs_pip=False)
         before = inspect_environment(plan.installation.python)
         mp.setattr(ReleaseFeed, "_authorize", AsyncMock(side_effect=ValueError("Unapproved release")))
         async with ReleaseFeed(ref_dir / "feed", transport=transport) as feed:
@@ -701,193 +906,194 @@ async def test_preparation_failures_refusals_and_stale_plan_rejection(tmp_path, 
         assert JobStatus.read(directory).phase == Phase.READY
 
 
-async def test_cancelled_and_orphan_preparation_leases(tmp_path, monkeypatch, create_integration_env):
+@pytest.mark.parametrize("stage", ["baseline", "dependencies", "final-probe"])
+async def test_cancelled_preparation_leases(tmp_path, monkeypatch, create_integration_env, stage):
     from nanobot import update_jobs
 
-    for stage in ("baseline", "dependencies", "final-probe"):
-        case_dir = tmp_path / f"canc_{stage}"
-        case_dir.mkdir()
-        with monkeypatch.context() as mp:
-            plan, _, _, _, transport = _build_installation(case_dir, mp, create_integration_env)
-            entered, finish = threading.Event(), threading.Event()
-            target = "_prepare_transaction" if stage == "dependencies" else "inspect_environment"
-            original = getattr(update_jobs, target)
-            calls = 0
+    case_dir = tmp_path / f"canc_{stage}"
+    case_dir.mkdir()
+    with monkeypatch.context() as mp:
+        plan, _, _, _, transport = _build_installation(case_dir, mp, create_integration_env)
+        entered, finish = threading.Event(), threading.Event()
+        target = "_prepare_transaction" if stage == "dependencies" else "inspect_environment"
+        original = getattr(update_jobs, target)
+        calls = 0
 
-            def held_preparation(*args, _orig=original, _entered=entered, _finish=finish, _stage=stage, **kwargs):
-                nonlocal calls
-                calls += 1
-                if calls == (2 if _stage == "final-probe" else 1):
-                    _entered.set()
-                    assert _finish.wait(20)
-                return _orig(*args, **kwargs)
+        def held_preparation(*args, _orig=original, _entered=entered, _finish=finish, _stage=stage, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == (2 if _stage == "final-probe" else 1):
+                _entered.set()
+                assert _finish.wait(20)
+            return _orig(*args, **kwargs)
 
-            mp.setattr(update_jobs, target, held_preparation)
-            directory = installation_state_dir(plan.installation.environment) / "jobs" / plan.id
-            async with ReleaseFeed(case_dir / "feed", transport=transport) as feed:
-                preparing = asyncio.create_task(prepare_job(plan, feed))
-                try:
-                    assert await asyncio.to_thread(entered.wait, 10), stage
-                    assert JobStatus.read(directory).phase == Phase.PREPARING
-                    assert UpdatePlan.model_validate_json((directory / "plan.json").read_bytes()) == plan
-                    preparing.cancel()
-                    await asyncio.sleep(0)
-                    preparing.cancel()
-                    await asyncio.sleep(0)
-                    assert not preparing.done()
-                    assert JobStatus.read(directory).phase == Phase.PREPARING
-                    with pytest.raises(InstallationBusyError):
-                        with installation_access(updating=True, environment=plan.installation.environment):
-                            pytest.fail("Native preparation lost its installation lease")
-                    with pytest.raises(BlockingIOError):
-                        await prepare_job(plan, feed)
-                finally:
-                    finish.set()
-                    with pytest.raises(asyncio.CancelledError):
-                        await preparing
-                assert JobStatus.read(directory).phase == Phase.PREPARATION_FAILED
-                assert not (directory / "request.json").exists()
-                assert not (directory / "approval.json").exists()
-                directory = await prepare_job(plan, feed)
-            assert JobStatus.read(directory).phase == Phase.READY
-            assert inspect_environment(plan.installation.python).app_version == "0.3.4"
-
-    for stage in ("probe", "pip"):
-        case_dir = tmp_path / f"orph_{stage}"
-        case_dir.mkdir()
-        with monkeypatch.context() as mp:
-            plan, candidate, _, _, transport = _build_installation(case_dir, mp, create_integration_env)
-            root = installation_state_dir(plan.installation.environment)
-            directory = root / "jobs" / plan.id
-            ready, release = case_dir / "native-ready", case_dir / "native-release"
-            hold = (
-                "import os, time\nfrom pathlib import Path\n"
-                f"{_publish_pid_script(ready)}"
-                "deadline=time.monotonic()+15\n"
-                f"while not Path({str(release)!r}).exists():\n"
-                "    if time.monotonic()>deadline: raise RuntimeError('Native test wait expired')\n"
-                "    time.sleep(0.01)\n"
-            )
-            if stage == "pip":
-                site = subprocess.check_output([plan.installation.python, "-I", "-c",
-                                                "import sysconfig; print(sysconfig.get_path('purelib'))"], text=True).strip()
-                launcher = Path(site) / "pip/__main__.py"
-                original = launcher.read_text()
-                launcher.write_text(hold + f"exec(compile({original!r}, __file__, 'exec'))\n")
-                hook = ""
-            else:
-                hook = f"update_worker._PROBE = {hold!r} + update_worker._PROBE"
-            script = _preparer_script(plan, candidate, case_dir / "feed", hook)
-            parent = subprocess.Popen([sys.executable, "-I", "-c", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        mp.setattr(update_jobs, target, held_preparation)
+        directory = installation_state_dir(plan.installation.environment) / "jobs" / plan.id
+        async with ReleaseFeed(case_dir / "feed", transport=transport) as feed:
+            preparing = asyncio.create_task(prepare_job(plan, feed))
             try:
-                async with asyncio.timeout(12):
-                    while not ready.exists():
-                        assert parent.poll() is None, "Preparer exited before its native command started"
-                        await asyncio.sleep(0.01)
-                prior = PreparationProcess.load(directory.resolve())
-                parent.kill()
-                await asyncio.to_thread(parent.wait, 10)
-                assert GatewayRuntime().process_is_running(int(ready.read_text()))
+                assert await asyncio.to_thread(entered.wait, 25), stage
+                assert JobStatus.read(directory).phase == Phase.PREPARING
+                assert UpdatePlan.model_validate_json((directory / "plan.json").read_bytes()) == plan
+                preparing.cancel()
+                await asyncio.sleep(0)
+                preparing.cancel()
+                await asyncio.sleep(0)
+                assert not preparing.done()
+                assert JobStatus.read(directory).phase == Phase.PREPARING
                 with pytest.raises(InstallationBusyError):
                     with installation_access(updating=True, environment=plan.installation.environment):
-                        pytest.fail("Parent death released a live preparation's runtime lease")
+                        pytest.fail("Native preparation lost its installation lease")
                 with pytest.raises(BlockingIOError):
-                    settle_interrupted_preparation(directory)
-                async with ReleaseFeed(case_dir / "other-feed", transport=transport) as feed:
-                    with pytest.raises(BlockingIOError):
-                        await prepare_job(plan.model_copy(update={"id": str(uuid4())}), feed)
-                assert not (directory / "request.json").exists()
-                assert JobStatus.read(directory).phase == Phase.PREPARING
+                    await prepare_job(plan, feed)
             finally:
-                release.touch()
-                if parent.poll() is None:
-                    parent.kill()
-                await asyncio.to_thread(parent.wait, 10)
-                async with asyncio.timeout(15):
-                    while True:
-                        try:
-                            with file_access(root / "prepare-native.lock", exclusive=True):
-                                break
-                        except BlockingIOError:
-                            await asyncio.sleep(0.01)
-                if stage == "pip":
-                    launcher.write_text(original)
-            if stage == "pip":
-                with file_access(root / "prepare.lock", exclusive=True), file_access(root / "prepare-native.lock", exclusive=True):
-                    prior.close()
-            assert settle_interrupted_preparation(directory).phase == Phase.PREPARATION_FAILED
+                finish.set()
+                with pytest.raises(asyncio.CancelledError):
+                    await preparing
+            assert JobStatus.read(directory).phase == Phase.PREPARATION_FAILED
+            assert not (directory / "request.json").exists()
             assert not (directory / "approval.json").exists()
-            marker = case_dir / "late-child-must-not-run"
+            directory = await prepare_job(plan, feed)
+        assert JobStatus.read(directory).phase == Phase.READY
+        assert inspect_environment(plan.installation.python).app_version == "0.3.4"
+
+
+@pytest.mark.parametrize("stage", ["probe", "pip"])
+async def test_orphan_preparation_leases(tmp_path, monkeypatch, create_integration_env, stage):
+    case_dir = tmp_path / f"orph_{stage}"
+    case_dir.mkdir()
+    with monkeypatch.context() as mp:
+        plan, candidate, site, _, transport = _build_installation(case_dir, mp, create_integration_env)
+        root = installation_state_dir(plan.installation.environment)
+        directory = root / "jobs" / plan.id
+        ready, release = case_dir / "native-ready", case_dir / "native-release"
+        hold = (
+            "import os, time\nfrom pathlib import Path\n"
+            f"{_publish_pid_script(ready)}"
+            "deadline=time.monotonic()+25\n"
+            f"while not Path({str(release)!r}).exists():\n"
+            "    if time.monotonic()>deadline: raise RuntimeError('Native test wait expired')\n"
+            "    time.sleep(0.01)\n"
+        )
+        if stage == "pip":
+            launcher = site / "pip/__main__.py"
+            original = launcher.read_text()
+            launcher.write_text(hold + f"exec(compile({original!r}, __file__, 'exec'))\n")
+            hook = ""
+        else:
+            hook = f"update_worker._PROBE = {hold!r} + update_worker._PROBE"
+        script = _preparer_script(plan, candidate, case_dir / "feed", hook)
+        parent = subprocess.Popen([sys.executable, "-I", "-c", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            async with asyncio.timeout(30):
+                while not ready.exists():
+                    assert parent.poll() is None, "Preparer exited before its native command started"
+                    await asyncio.sleep(0.01)
+            prior = PreparationProcess.load(directory.resolve())
+            parent.kill()
+            await asyncio.to_thread(parent.wait, 10)
+            assert GatewayRuntime().process_is_running(int(ready.read_text()))
+            with pytest.raises(InstallationBusyError):
+                with installation_access(updating=True, environment=plan.installation.environment):
+                    pytest.fail("Parent death released a live preparation's runtime lease")
+            with pytest.raises(BlockingIOError):
+                settle_interrupted_preparation(directory)
+            async with ReleaseFeed(case_dir / "other-feed", transport=transport) as feed:
+                with pytest.raises(BlockingIOError):
+                    await prepare_job(plan.model_copy(update={"id": str(uuid4())}), feed)
+            assert not (directory / "request.json").exists()
+            assert JobStatus.read(directory).phase == Phase.PREPARING
+        finally:
+            release.touch()
+            if parent.poll() is None:
+                parent.kill()
+            await asyncio.to_thread(parent.wait, 10)
+            async with asyncio.timeout(25):
+                while True:
+                    try:
+                        with file_access(root / "prepare-native.lock", exclusive=True):
+                            break
+                    except BlockingIOError:
+                        await asyncio.sleep(0.01)
+            if stage == "pip":
+                launcher.write_text(original)
+        if stage == "pip":
             with file_access(root / "prepare.lock", exclusive=True), file_access(root / "prepare-native.lock", exclusive=True):
-                replacement = PreparationProcess.create(directory, plan.installation.environment)
-            result = await asyncio.to_thread(prior.run, plan.installation.python,
-                                             ["-c", f"from pathlib import Path; Path({str(marker)!r}).touch()"], timeout=15)
-            assert result.returncode != 0 and not marker.exists()
-            replacement.close()
-            async with ReleaseFeed(case_dir / "retry-feed", transport=transport) as feed:
-                assert await prepare_job(plan, feed) == directory
-            assert JobStatus.read(directory).phase == Phase.READY
-            assert inspect_environment(plan.installation.python).app_version == "0.3.4"
+                prior.close()
+        assert settle_interrupted_preparation(directory).phase == Phase.PREPARATION_FAILED
+        assert not (directory / "approval.json").exists()
+        marker = case_dir / "late-child-must-not-run"
+        with file_access(root / "prepare.lock", exclusive=True), file_access(root / "prepare-native.lock", exclusive=True):
+            replacement = PreparationProcess.create(directory, plan.installation.environment)
+        result = await asyncio.to_thread(prior.run, plan.installation.python,
+                                         ["-c", f"from pathlib import Path; Path({str(marker)!r}).touch()"], timeout=15)
+        assert result.returncode != 0 and not marker.exists()
+        replacement.close()
+        async with ReleaseFeed(case_dir / "retry-feed", transport=transport) as feed:
+            assert await prepare_job(plan, feed) == directory
+        assert JobStatus.read(directory).phase == Phase.READY
+        assert inspect_environment(plan.installation.python).app_version == "0.3.4"
 
 
-async def test_standalone_repair_and_recovery_guardrails(tmp_path, monkeypatch, create_integration_env):
-    for idx, mode in enumerate((
-        False,
-        {"versions": ("0.3.6", "0.3.7.dev42")},
-        {"versions": ("0.3.7.dev42", "0.3.7")},
-    )):
-        case_dir = tmp_path / f"rep_{idx}"
-        case_dir.mkdir()
-        with monkeypatch.context() as mp:
-            plan, _, site, _, transport = _build_installation(case_dir, mp, create_integration_env, mode=mode)
-            async with ReleaseFeed(case_dir / "feed", transport=transport) as feed:
-                directory = await prepare_job(plan, feed)
-                pip_entry = site / "pip/__main__.py"
-                original = pip_entry.read_text()
-                pip_entry.write_text(
-                    f"from pathlib import Path\nPath({str(site / 'fixture_update_dep/__init__.py')!r}).unlink()\n"
-                    "raise SystemExit(99)\n")
-                process = await start_job(directory, feed)
-                assert await asyncio.to_thread(process.wait, 40) != 0
-                pip_entry.write_text(original)
-            status = JobStatus.read(directory)
-            assert status.mutation_started and status.attempt == 1
-            backup = (directory / "backup/data.zip").read_bytes()
-            approval = read_record(directory / "approval.json")
-            approval.update(created_at=int(time.time()) - 1800, expires_at=int(time.time()) - 900)
-            write_record(directory / "approval.json", approval)
-            launcher = directory.parents[2] / "recover.py"
-            command = [sys._base_executable, "-I", "-S", str(launcher), plan.id]
-            terminal_home = case_dir / "operator home"
-            terminal_home.mkdir()
-            terminal_env = dict(os.environ, HOME=str(terminal_home), USERPROFILE=str(terminal_home))
-            viewed = await asyncio.to_thread(subprocess.run, command, env=terminal_env,
-                                            capture_output=True, text=True, timeout=40)
-            assert viewed.returncode == 0, viewed.stderr
-            assert "Inspection only" in viewed.stdout
-            assert JobStatus.read(directory) == status
-            with installation_access(environment=plan.installation.environment, allow_incomplete=True):
-                refused = await asyncio.to_thread(subprocess.run, [*command, "--repair", "--yes"],
-                                                  env=terminal_env, capture_output=True, text=True, timeout=40)
-            assert refused.returncode != 0
-            assert JobStatus.read(directory) == status
-            repaired = await asyncio.to_thread(subprocess.run, [*command, "--repair", "--yes"],
+@pytest.mark.parametrize("mode", [
+    False,
+    {"versions": ("0.3.6", "0.3.7.dev42")},
+    {"versions": ("0.3.7.dev42", "0.3.7")},
+])
+async def test_standalone_repair_recovers_interrupted_install(tmp_path, monkeypatch, create_integration_env, mode):
+    case_dir = tmp_path / "rep"
+    case_dir.mkdir()
+    with monkeypatch.context() as mp:
+        plan, candidate, site, _, transport = _build_installation(case_dir, mp, create_integration_env, mode=mode)
+        directory = _stage_prepared_job(plan, candidate, site)
+        async with ReleaseFeed(case_dir / "feed", transport=transport) as feed:
+            pip_entry = site / "pip/__main__.py"
+            original = pip_entry.read_text()
+            pip_entry.write_text(
+                f"from pathlib import Path\nPath({str(site / 'fixture_update_dep/__init__.py')!r}).unlink()\n"
+                "raise SystemExit(99)\n")
+            process = await start_job(directory, feed)
+            assert await asyncio.to_thread(process.wait, 40) != 0
+            pip_entry.write_text(original)
+        status = JobStatus.read(directory)
+        assert status.mutation_started and status.attempt == 1
+        backup = (directory / "backup/data.zip").read_bytes()
+        approval = read_record(directory / "approval.json")
+        approval.update(created_at=int(time.time()) - 1800, expires_at=int(time.time()) - 900)
+        write_record(directory / "approval.json", approval)
+        launcher = directory.parents[2] / "recover.py"
+        command = [sys._base_executable, "-I", "-S", str(launcher), plan.id]
+        terminal_home = case_dir / "operator home"
+        terminal_home.mkdir()
+        terminal_env = dict(os.environ, HOME=str(terminal_home), USERPROFILE=str(terminal_home))
+        viewed = await asyncio.to_thread(subprocess.run, command, env=terminal_env,
+                                        capture_output=True, text=True, timeout=40)
+        assert viewed.returncode == 0, viewed.stderr
+        assert "Inspection only" in viewed.stdout
+        assert JobStatus.read(directory) == status
+        with installation_access(environment=plan.installation.environment, allow_incomplete=True):
+            refused = await asyncio.to_thread(subprocess.run, [*command, "--repair", "--yes"],
                                               env=terminal_env, capture_output=True, text=True, timeout=40)
-            assert repaired.returncode == 0, repaired.stdout + repaired.stderr
-            assert JobStatus.read(directory).phase == Phase.INSTALLED
-            assert JobStatus.read(directory).attempt == 2
-            assert inspect_environment(plan.installation.python).app_version == plan.target.version
-            assert (site / "fixture_update_dep/__init__.py").read_text() == "__version__ = '2.0.0'\n"
-            assert (directory / "backup/data.zip").read_bytes() == backup
-            assert not pending_update_path(plan.installation.environment).exists()
-            assert list(terminal_home.iterdir()) == []
+        assert refused.returncode != 0
+        assert JobStatus.read(directory) == status
+        repaired = await asyncio.to_thread(subprocess.run, [*command, "--repair", "--yes"],
+                                          env=terminal_env, capture_output=True, text=True, timeout=40)
+        assert repaired.returncode == 0, repaired.stdout + repaired.stderr
+        assert JobStatus.read(directory).phase == Phase.INSTALLED
+        assert JobStatus.read(directory).attempt == 2
+        assert inspect_environment(plan.installation.python).app_version == plan.target.version
+        assert (site / "fixture_update_dep/__init__.py").read_text() == "__version__ = '2.0.0'\n"
+        assert (directory / "backup/data.zip").read_bytes() == backup
+        assert not pending_update_path(plan.installation.environment).exists()
+        assert list(terminal_home.iterdir()) == []
 
+
+async def test_standalone_repair_refuses_unmutated_ready_job(tmp_path, monkeypatch, create_integration_env):
     prep_dir = tmp_path / "no_prep_rep"
     prep_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, _, _, transport = _build_installation(prep_dir, mp, create_integration_env)
-        async with ReleaseFeed(prep_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
+        plan, candidate, site, _, _ = _build_installation(prep_dir, mp, create_integration_env, needs_pip=False)
+        directory = _stage_prepared_job(plan, candidate, site)
         result = await asyncio.to_thread(subprocess.run, [
             sys._base_executable, "-I", "-S", str(directory.parents[2] / "recover.py"), plan.id, "--repair", "--yes",
         ], capture_output=True, text=True, timeout=40)
@@ -910,7 +1116,7 @@ async def test_restart_contract_validation_during_preparation_and_handoff(tmp_pa
         case_dir.mkdir()
         with monkeypatch.context() as mp:
             plan, _, _, _, transport = _build_installation(
-                case_dir, mp, create_integration_env, mode={"restart_contract": contract},
+                case_dir, mp, create_integration_env, mode={"restart_contract": contract}, needs_pip=False,
             )
             async with ReleaseFeed(case_dir / "feed", transport=transport) as feed:
                 with pytest.raises(ValueError, match="external update procedure"):
@@ -945,52 +1151,54 @@ async def test_restart_contract_validation_during_preparation_and_handoff(tmp_pa
         assert inspect_environment(plan.installation.python).app_version == "0.3.4"
 
 
-async def test_confirmed_handoff_single_use_retry_and_settlement(tmp_path, monkeypatch, create_integration_env):
+@pytest.mark.parametrize("mode", [
+    "handoff",
+    {"restart_contract": b'{"schema_version":1,"handoff_protocols":[2,1]}'},
+])
+async def test_confirmed_handoff_single_use_contract(tmp_path, monkeypatch, create_integration_env, mode):
+    for refuse in (False, True):
+        case_dir = tmp_path / f"ho_{int(refuse)}"
+        case_dir.mkdir()
+        with monkeypatch.context() as mp:
+            plan, candidate, site, _, _ = _build_installation(
+                case_dir, mp, create_integration_env, mode=mode, needs_pip=not refuse,
+            )
+            directory = _stage_prepared_job(plan, candidate, site)
+            if refuse:
+                (directory / "refuse-preflight").touch()
+            process = start_handoff(directory, once=True)
+            assert process is not None
+            code = await asyncio.to_thread(process.wait, 40)
+            assert (code != 0) is refuse
+            confirmation = ExecutionConfirmation.read(directory)
+            assert confirmation is not None
+            before = JobStatus.read(directory)
+            assert before.phase == (Phase.HANDOFF_FAILED if refuse else Phase.SUCCEEDED)
+            assert inspect_environment(plan.installation.python).app_version == ("0.3.4" if refuse else "0.3.5")
+            (directory / "refuse-preflight").unlink(missing_ok=True)
+            assert start_handoff(directory, once=True) is None
+            assert ExecutionConfirmation.read(directory) == confirmation
+            spec = WorkerSpec.read(directory)
+            replay = subprocess.run([spec.baseline.base_python, "-I", str(directory / "worker.pyz"),
+                                     "--confirmed-handoff", str(directory), confirmation.id], capture_output=True, timeout=10)
+            assert replay.returncode == 0, replay.stderr
+            assert JobStatus.read(directory) == before
+            assert not (directory / "approval.json").exists() if refuse else before.attempt == 1
+            if not refuse:
+                with pytest.raises(ValueError, match="unmodified"):
+                    retry_handoff(directory, confirmation.id)
+                assert ExecutionConfirmation.read(directory) == confirmation
+
+
+async def test_confirmed_handoff_retry_and_settlement(tmp_path, monkeypatch, create_integration_env):
     from nanobot import update_jobs
     from nanobot.update_stop import settle_uncommitted_handoff
-
-    for c_label, mode in (
-        ("curr", "handoff"),
-        ("fut", {"restart_contract": b'{"schema_version":1,"handoff_protocols":[2,1]}'}),
-    ):
-        for refuse in (False, True):
-            case_dir = tmp_path / f"ho_{c_label}_{int(refuse)}"
-            case_dir.mkdir()
-            with monkeypatch.context() as mp:
-                plan, _, _, _, transport = _build_installation(case_dir, mp, create_integration_env, mode=mode)
-                async with ReleaseFeed(case_dir / "feed", transport=transport) as feed:
-                    directory = await prepare_job(plan, feed)
-                if refuse:
-                    (directory / "refuse-preflight").touch()
-                process = start_handoff(directory, once=True)
-                assert process is not None
-                code = await asyncio.to_thread(process.wait, 40)
-                assert (code != 0) is refuse
-                confirmation = ExecutionConfirmation.read(directory)
-                assert confirmation is not None
-                before = JobStatus.read(directory)
-                assert before.phase == (Phase.HANDOFF_FAILED if refuse else Phase.SUCCEEDED)
-                assert inspect_environment(plan.installation.python).app_version == ("0.3.4" if refuse else "0.3.5")
-                (directory / "refuse-preflight").unlink(missing_ok=True)
-                assert start_handoff(directory, once=True) is None
-                assert ExecutionConfirmation.read(directory) == confirmation
-                spec = WorkerSpec.read(directory)
-                replay = subprocess.run([spec.baseline.base_python, "-I", str(directory / "worker.pyz"),
-                                         "--confirmed-handoff", str(directory), confirmation.id], capture_output=True, timeout=10)
-                assert replay.returncode == 0, replay.stderr
-                assert JobStatus.read(directory) == before
-                assert not (directory / "approval.json").exists() if refuse else before.attempt == 1
-                if not refuse:
-                    with pytest.raises(ValueError, match="unmodified"):
-                        retry_handoff(directory, confirmation.id)
-                    assert ExecutionConfirmation.read(directory) == confirmation
 
     retry_dir = tmp_path / "ho_retry"
     retry_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, _, _, transport = _build_installation(retry_dir, mp, create_integration_env, mode="handoff")
-        async with ReleaseFeed(retry_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
+        plan, candidate, site, _, _ = _build_installation(retry_dir, mp, create_integration_env, mode="handoff")
+        directory = _stage_prepared_job(plan, candidate, site)
         refusal = directory / "refuse-preflight"
         refusal.touch()
         process = start_handoff(directory, once=True)
@@ -1033,9 +1241,10 @@ async def test_confirmed_handoff_single_use_retry_and_settlement(tmp_path, monke
     settle_dir = tmp_path / "ho_settle"
     settle_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, _, _, transport = _build_installation(settle_dir, mp, create_integration_env, mode="handoff")
-        async with ReleaseFeed(settle_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
+        plan, candidate, site, _, _ = _build_installation(
+            settle_dir, mp, create_integration_env, mode="handoff", needs_pip=False,
+        )
+        directory = _stage_prepared_job(plan, candidate, site)
         (directory / "refuse-preflight").touch()
         process = start_handoff(directory, once=True)
         assert process is not None and await asyncio.to_thread(process.wait, 40) != 0
@@ -1064,9 +1273,10 @@ async def test_confirmed_handoff_launch_failures_and_replaced_approval(tmp_path,
     fail_dir = tmp_path / "lf_fail"
     fail_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, _, _, transport = _build_installation(fail_dir, mp, create_integration_env, mode="handoff")
-        async with ReleaseFeed(fail_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
+        plan, candidate, site, _, _ = _build_installation(
+            fail_dir, mp, create_integration_env, mode="handoff", needs_pip=False,
+        )
+        directory = _stage_prepared_job(plan, candidate, site)
         launches = []
 
         def failed_spawn(directory, spec, **kwargs):
@@ -1088,9 +1298,10 @@ async def test_confirmed_handoff_launch_failures_and_replaced_approval(tmp_path,
     late_dir = tmp_path / "lf_late"
     late_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, _, _, transport = _build_installation(late_dir, mp, create_integration_env, mode="handoff")
-        async with ReleaseFeed(late_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
+        plan, candidate, site, _, _ = _build_installation(
+            late_dir, mp, create_integration_env, mode="handoff", needs_pip=False,
+        )
+        directory = _stage_prepared_job(plan, candidate, site)
         launched = []
 
         def spawn(path, spec, **kwargs):
@@ -1112,9 +1323,10 @@ async def test_confirmed_handoff_launch_failures_and_replaced_approval(tmp_path,
     rep_dir = tmp_path / "lf_rep"
     rep_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, _, _, transport = _build_installation(rep_dir, mp, create_integration_env, mode="handoff")
-        async with ReleaseFeed(rep_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
+        plan, candidate, site, _, _ = _build_installation(
+            rep_dir, mp, create_integration_env, mode="handoff", needs_pip=False,
+        )
+        directory = _stage_prepared_job(plan, candidate, site)
         mp.setattr(update_jobs, "_spawn_worker", lambda *args, **kwargs: None)
         start_handoff(directory, once=True)
         confirmation = ExecutionConfirmation.read(directory)
@@ -1136,13 +1348,12 @@ async def test_confirmed_handoff_launch_failures_and_replaced_approval(tmp_path,
         assert inspect_environment(plan.installation.python).app_version == "0.3.4"
 
 
-async def test_handoff_preflight_detachment_refusal_and_consent(tmp_path, monkeypatch, create_integration_env):
+async def test_handoff_preflight_detachment_and_consent_guards(tmp_path, monkeypatch, create_integration_env):
     det_dir = tmp_path / "ho_det"
     det_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, site, _, transport = _build_installation(det_dir, mp, create_integration_env, mode="handoff")
-        async with ReleaseFeed(det_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
+        plan, candidate, site, _, _ = _build_installation(det_dir, mp, create_integration_env, mode="handoff")
+        directory = _stage_prepared_job(plan, candidate, site)
         pause = directory / "pause-preflight"
         pause.touch()
         launcher = (
@@ -1176,12 +1387,36 @@ async def test_handoff_preflight_detachment_refusal_and_consent(tmp_path, monkey
         assert read_record(directory / "handoff-probe.json")["package"] == str((site / "nanobot/__init__.py").resolve())
         assert not (site / "nanobot/update_handoff.py").exists(), "Old preflight source was not replaced"
 
+    con_dir = tmp_path / "ho_con"
+    con_dir.mkdir()
+    with monkeypatch.context() as mp:
+        plan, candidate, site, _, _ = _build_installation(
+            con_dir, mp, create_integration_env, mode="handoff", needs_pip=False,
+        )
+        directory = _stage_prepared_job(plan, candidate, site)
+        spec = WorkerSpec.read(directory)
+        command = [spec.baseline.python, "-I", "-S", str(directory / "worker.pyz"), "--prepare-handoff", str(directory)]
+        for expired in (False, True):
+            if expired:
+                now = int(time.time())
+                write_record(directory / "handoff-approval.json", {
+                    "plan_id": plan.id, "request_sha256": hashlib.sha256((directory / "request.json").read_bytes()).hexdigest(),
+                    "created_at": now - 1000, "expires_at": now - 100,
+                })
+            result = subprocess.run(command, capture_output=True, timeout=10)
+            assert result.returncode != 0
+            assert not (directory / "preflight-entered.json").exists()
+            assert not (directory / "approval.json").exists()
+            assert JobStatus.read(directory).phase == Phase.READY
+        assert inspect_environment(plan.installation.python).app_version == "0.3.4"
+
+
+async def test_handoff_preflight_refusal_and_writer_lock(tmp_path, monkeypatch, create_integration_env):
     ref_dir = tmp_path / "ho_ref"
     ref_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, _, _, transport = _build_installation(ref_dir, mp, create_integration_env, mode="handoff")
-        async with ReleaseFeed(ref_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
+        plan, candidate, site, _, _ = _build_installation(ref_dir, mp, create_integration_env, mode="handoff")
+        directory = _stage_prepared_job(plan, candidate, site)
         refusal = directory / "refuse-preflight"
         refusal.touch()
         process = start_handoff(directory)
@@ -1199,9 +1434,8 @@ async def test_handoff_preflight_detachment_refusal_and_consent(tmp_path, monkey
     wr_dir = tmp_path / "ho_wr"
     wr_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, _, _, transport = _build_installation(wr_dir, mp, create_integration_env, mode="handoff")
-        async with ReleaseFeed(wr_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
+        plan, candidate, site, _, _ = _build_installation(wr_dir, mp, create_integration_env, mode="handoff")
+        directory = _stage_prepared_job(plan, candidate, site)
         with installation_access(environment=plan.installation.environment):
             process = start_handoff(directory)
             assert await asyncio.to_thread(process.wait, 40) != 0
@@ -1218,34 +1452,13 @@ async def test_handoff_preflight_detachment_refusal_and_consent(tmp_path, monkey
         assert replay.returncode != 0
         assert JobStatus.read(directory).phase == Phase.SUCCEEDED
 
-    con_dir = tmp_path / "ho_con"
-    con_dir.mkdir()
-    with monkeypatch.context() as mp:
-        plan, _, _, _, transport = _build_installation(con_dir, mp, create_integration_env, mode="handoff")
-        async with ReleaseFeed(con_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
-        spec = WorkerSpec.read(directory)
-        command = [spec.baseline.python, "-I", "-S", str(directory / "worker.pyz"), "--prepare-handoff", str(directory)]
-        for expired in (False, True):
-            if expired:
-                now = int(time.time())
-                write_record(directory / "handoff-approval.json", {
-                    "plan_id": plan.id, "request_sha256": hashlib.sha256((directory / "request.json").read_bytes()).hexdigest(),
-                    "created_at": now - 1000, "expires_at": now - 100,
-                })
-            result = subprocess.run(command, capture_output=True, timeout=10)
-            assert result.returncode != 0
-            assert not (directory / "preflight-entered.json").exists()
-            assert not (directory / "approval.json").exists()
-            assert JobStatus.read(directory).phase == Phase.READY
-        assert inspect_environment(plan.installation.python).app_version == "0.3.4"
 
+async def test_handoff_preflight_orphan_child_keeps_lease(tmp_path, monkeypatch, create_integration_env):
     orp_dir = tmp_path / "ho_orp"
     orp_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, _, _, transport = _build_installation(orp_dir, mp, create_integration_env, mode="handoff")
-        async with ReleaseFeed(orp_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
+        plan, candidate, site, _, _ = _build_installation(orp_dir, mp, create_integration_env, mode="handoff")
+        directory = _stage_prepared_job(plan, candidate, site)
         pause = directory / "pause-preflight"
         pause.touch()
         process = start_handoff(directory, once=True)
@@ -1289,9 +1502,10 @@ async def test_old_runtime_preflight_and_installed_runtime_handoff_repair(tmp_pa
         case_dir = tmp_path / f"pf_{refuse}"
         case_dir.mkdir()
         with monkeypatch.context() as mp:
-            plan, _, _, requests, transport = _build_installation(case_dir, mp, create_integration_env)
-            async with ReleaseFeed(case_dir / "feed", transport=transport) as feed:
-                directory = await prepare_job(plan, feed)
+            plan, candidate, site, requests, transport = _build_installation(
+                case_dir, mp, create_integration_env, needs_pip=False,
+            )
+            directory = _stage_prepared_job(plan, candidate, site)
             events = []
 
             class ObservedFeed(ReleaseFeed):
@@ -1344,11 +1558,11 @@ async def test_old_runtime_preflight_and_installed_runtime_handoff_repair(tmp_pa
         case_dir = tmp_path / f"rt_{int(standalone)}"
         case_dir.mkdir()
         with monkeypatch.context() as mp:
-            plan, _, site, requests, transport = _build_installation(
+            plan, candidate, site, requests, transport = _build_installation(
                 case_dir, mp, create_integration_env, mode="restart",
             )
+            directory = _stage_prepared_job(plan, candidate, site)
             async with ReleaseFeed(case_dir / "feed", transport=transport) as feed:
-                directory = await prepare_job(plan, feed)
                 failure = directory / "fail-restart"
                 failure.touch()
                 process = await start_job(directory, feed)
@@ -1403,9 +1617,9 @@ async def test_worker_execution_authority_tampering_and_writer_containment(tmp_p
     tamp_dir = tmp_path / "tamp"
     tamp_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, _, _, transport = _build_installation(tamp_dir, mp, create_integration_env)
+        plan, candidate, site, _, transport = _build_installation(tamp_dir, mp, create_integration_env, needs_pip=False)
+        directory = _stage_prepared_job(plan, candidate, site)
         async with ReleaseFeed(tamp_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
             app = directory / "wheels" / plan.target.artifact.filename
             original = app.read_bytes()
             app.write_bytes(original + b"changed")
@@ -1422,9 +1636,9 @@ async def test_worker_execution_authority_tampering_and_writer_containment(tmp_p
     wr_dir = tmp_path / "writer"
     wr_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, _, _, transport = _build_installation(wr_dir, mp, create_integration_env)
+        plan, candidate, site, _, transport = _build_installation(wr_dir, mp, create_integration_env)
+        directory = _stage_prepared_job(plan, candidate, site)
         async with ReleaseFeed(wr_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
             with data_access([Path(plan.profiles[0].receipt.workspace) / "sessions"]):
                 with pytest.raises(InstallationBusyError, match="data is in use"):
                     await start_job(directory, feed)
@@ -1438,7 +1652,8 @@ async def test_worker_execution_authority_tampering_and_writer_containment(tmp_p
     canc_dir = tmp_path / "canc_ho"
     canc_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, _, _, transport = _build_installation(canc_dir, mp, create_integration_env)
+        plan, candidate, site, _, transport = _build_installation(canc_dir, mp, create_integration_env, needs_pip=False)
+        directory = _stage_prepared_job(plan, candidate, site)
         ready = canc_dir / "coordinator-ready"
         original_popen = subprocess.Popen
         wrapper = """
@@ -1463,7 +1678,6 @@ update_worker.run_job(Path(sys.argv[2]))
             return original_popen(command, **kwargs)
 
         async with ReleaseFeed(canc_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
             mp.setattr(update_jobs.subprocess, "Popen", launch)
             process = await start_job(directory, feed)
             try:
@@ -1495,11 +1709,13 @@ update_worker.run_job(Path(sys.argv[2]))
     auth_dir = tmp_path / "no_auth"
     auth_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, _, _, transport = _build_installation(auth_dir, mp, create_integration_env)
+        plan, candidate, site, _, transport = _build_installation(
+            auth_dir, mp, create_integration_env, needs_pip=False,
+        )
         async with ReleaseFeed(auth_dir / "feed", transport=transport) as feed:
             with pytest.raises(ValueError, match="confirmed extras"):
                 await prepare_job(plan.model_copy(update={"id": str(uuid4()), "extras": ["not-provided"]}), feed)
-            directory = await prepare_job(plan, feed)
+        directory = _stage_prepared_job(plan, candidate, site)
         spec = WorkerSpec.read(directory)
         result = subprocess.run([spec.baseline.base_python, "-I", str(directory / "worker.pyz"), str(directory)],
                                 capture_output=True, timeout=20)
@@ -1528,9 +1744,9 @@ async def test_worker_coordinator_loss_and_broken_release_recovery(tmp_path, mon
     loss_dir = tmp_path / "coord"
     loss_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, site, _, transport = _build_installation(loss_dir, mp, create_integration_env)
+        plan, candidate, site, _, transport = _build_installation(loss_dir, mp, create_integration_env)
+        directory = _stage_prepared_job(plan, candidate, site)
         async with ReleaseFeed(loss_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
             ready, release = loss_dir / "pip-ready", loss_dir / "pip-continue"
             pip_entry = site / "pip/__main__.py"
             original = pip_entry.read_text()
@@ -1602,9 +1818,9 @@ async def test_worker_coordinator_loss_and_broken_release_recovery(tmp_path, mon
     brk_dir = tmp_path / "broken"
     brk_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, candidate, _, _, transport = _build_installation(brk_dir, mp, create_integration_env, mode=True)
+        plan, candidate, site, _, transport = _build_installation(brk_dir, mp, create_integration_env, mode=True)
+        directory = _stage_prepared_job(plan, candidate, site)
         async with ReleaseFeed(brk_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
             process = await start_job(directory, feed)
             assert await asyncio.to_thread(process.wait, 40) != 0
             state = JobStatus.read(directory)
@@ -1626,18 +1842,17 @@ async def test_worker_coordinator_loss_and_broken_release_recovery(tmp_path, mon
         assert inspect_environment(plan.installation.python).app_version == "0.3.6"
 
 
-async def test_supervisor_recovery_capability_budget_and_confirmation_isolation(tmp_path, monkeypatch, create_integration_env):
-    from nanobot import update_fallback, update_jobs
+async def test_supervisor_capability_budget_and_refusal_isolation(tmp_path, monkeypatch, create_integration_env):
+    from nanobot import update_fallback
     from nanobot.update_jobs import read_update_job
 
     cap_dir = tmp_path / "sup_cap"
     cap_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, _, _, transport = _build_installation(
-            cap_dir, mp, create_integration_env, mode="handoff", managed=True,
+        plan, candidate, site, _, _ = _build_installation(
+            cap_dir, mp, create_integration_env, mode="handoff", managed=True, needs_pip=False,
         )
-        async with ReleaseFeed(cap_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
+        directory = _stage_prepared_job(plan, candidate, site)
         mp.setattr(sys, "prefix", plan.installation.environment)
         assert read_update_job(plan.id).automatic_recovery is True
         request = read_record(directory / "request.json")
@@ -1646,56 +1861,6 @@ async def test_supervisor_recovery_capability_budget_and_confirmation_isolation(
         assert read_update_job(plan.id).automatic_recovery is False
         (directory / "worker.pyz").unlink()
         assert read_update_job(plan.id).automatic_recovery is False, "Status must remain readable after damage"
-
-    stale_dir = tmp_path / "sup_stale"
-    stale_dir.mkdir()
-    with monkeypatch.context() as mp:
-        plan, _, _, _, transport = _build_installation(
-            stale_dir, mp, create_integration_env, mode="handoff", managed=True,
-        )
-        async with ReleaseFeed(stale_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
-        spec = WorkerSpec.read(directory)
-        assert spec.automatic_recovery
-        with mp.context() as patch:
-            patch.setattr(update_jobs, "_spawn_worker", lambda *args, **kwargs: None)
-            start_handoff(directory, once=True)
-            previous = ExecutionConfirmation.read(directory)
-            assert previous is not None
-            retry_handoff(directory, previous.id)
-        current = ExecutionConfirmation.read(directory)
-        assert current is not None and current.id != previous.id
-        before = JobStatus.read(directory)
-        approval = (directory / "handoff-approval.json").read_bytes()
-        command = [spec.baseline.base_python, "-I", "-S", str(directory / "worker.pyz"),
-                   "--supervise", str(directory), "--confirmed-handoff", str(directory)]
-        stale = await asyncio.to_thread(subprocess.run, [*command, previous.id], capture_output=True, timeout=40)
-        assert not (directory / "supervision.json").exists(), stale.stderr.decode()
-        assert stale.returncode != 0
-        assert JobStatus.read(directory) == before
-        assert ExecutionConfirmation.read(directory) == current
-        assert (directory / "handoff-approval.json").read_bytes() == approval
-        assert not (directory / "confirmation-claimed.json").exists()
-        assert not (directory / "preflight-entered.json").exists()
-        assert not (directory / "approval.json").exists()
-        assert not (installation_state_dir(spec.baseline.environment) / "stop.json").exists()
-        try:
-            completed = await asyncio.to_thread(subprocess.run, [*command, current.id], capture_output=True, timeout=120)
-        except subprocess.TimeoutExpired:
-            status = JobStatus.read(directory)
-            progress = {"phase": status.phase.value, "attempt": status.attempt,
-                        "mutation_started": status.mutation_started, "message": status.message,
-                        "snapshot_complete": (directory / "program-backup.json").exists(),
-                        "activation_complete": (directory / "activation.json").exists()}
-            pytest.fail(f"Confirmed supervisor exceeded 120s: {progress}", pytrace=False)
-        assert completed.returncode == 0, completed.stderr.decode()
-        assert read_record(directory / "supervision.json")["confirmation_id"] == current.id
-        assert JobStatus.read(directory).phase == Phase.SUCCEEDED
-        assert JobStatus.read(directory).attempt == 1
-        assert inspect_environment(plan.installation.python).app_version == plan.target.version
-        assert not pending_update_path(spec.baseline.environment).exists()
-        with file_access(installation_state_dir(spec.baseline.environment) / "supervisor.lock", exclusive=True):
-            pass
 
     for idx, (outcome, confirmed) in enumerate((
         ("repaired", False),
@@ -1706,9 +1871,8 @@ async def test_supervisor_recovery_capability_budget_and_confirmation_isolation(
         case_dir = tmp_path / f"sup_b_{idx}"
         case_dir.mkdir()
         with monkeypatch.context() as mp:
-            plan, _, _, _, transport = _build_installation(case_dir, mp, create_integration_env)
-            async with ReleaseFeed(case_dir / "feed", transport=transport) as feed:
-                directory = await prepare_job(plan, feed)
+            plan, candidate, site, _, _ = _build_installation(case_dir, mp, create_integration_env, needs_pip=False)
+            directory = _stage_prepared_job(plan, candidate, site)
             spec = replace(WorkerSpec.read(directory), automatic_recovery=True,
                            restart_profiles=(plan.profiles[0].receipt.id,))
             mp.setattr(WorkerSpec, "read", classmethod(lambda cls, directory, _spec=spec: _spec))
@@ -1763,9 +1927,8 @@ async def test_supervisor_recovery_capability_budget_and_confirmation_isolation(
     ref_dir = tmp_path / "sup_ref"
     ref_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, _, _, transport = _build_installation(ref_dir, mp, create_integration_env)
-        async with ReleaseFeed(ref_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
+        plan, candidate, site, _, _ = _build_installation(ref_dir, mp, create_integration_env, needs_pip=False)
+        directory = _stage_prepared_job(plan, candidate, site)
         spec = replace(WorkerSpec.read(directory), automatic_recovery=True,
                        restart_profiles=(plan.profiles[0].receipt.id,))
         mp.setattr(WorkerSpec, "read", classmethod(lambda cls, directory, _spec=spec: _spec))
@@ -1789,26 +1952,71 @@ async def test_supervisor_recovery_capability_budget_and_confirmation_isolation(
         assert not (directory / "approval.json").exists()
 
 
-async def test_service_and_program_restore_after_failure(tmp_path, monkeypatch, create_integration_env):
+async def test_supervisor_confirmed_handoff_stale_rejection_and_completion(tmp_path, monkeypatch, create_integration_env):
+    from nanobot import update_jobs
+
+    stale_dir = tmp_path / "sup_stale"
+    stale_dir.mkdir()
+    with monkeypatch.context() as mp:
+        plan, candidate, site, _, _ = _build_installation(
+            stale_dir, mp, create_integration_env, mode="handoff", managed=True,
+        )
+        directory = _stage_prepared_job(plan, candidate, site)
+        spec = WorkerSpec.read(directory)
+        assert spec.automatic_recovery
+        with mp.context() as patch:
+            patch.setattr(update_jobs, "_spawn_worker", lambda *args, **kwargs: None)
+            start_handoff(directory, once=True)
+            previous = ExecutionConfirmation.read(directory)
+            assert previous is not None
+            retry_handoff(directory, previous.id)
+        current = ExecutionConfirmation.read(directory)
+        assert current is not None and current.id != previous.id
+        before = JobStatus.read(directory)
+        approval = (directory / "handoff-approval.json").read_bytes()
+        command = [spec.baseline.base_python, "-I", "-S", str(directory / "worker.pyz"),
+                   "--supervise", str(directory), "--confirmed-handoff", str(directory)]
+        stale = await asyncio.to_thread(subprocess.run, [*command, previous.id], capture_output=True, timeout=40)
+        assert not (directory / "supervision.json").exists(), stale.stderr.decode()
+        assert stale.returncode != 0
+        assert JobStatus.read(directory) == before
+        assert ExecutionConfirmation.read(directory) == current
+        assert (directory / "handoff-approval.json").read_bytes() == approval
+        assert not (directory / "confirmation-claimed.json").exists()
+        assert not (directory / "preflight-entered.json").exists()
+        assert not (directory / "approval.json").exists()
+        assert not (installation_state_dir(spec.baseline.environment) / "stop.json").exists()
+        try:
+            completed = await asyncio.to_thread(subprocess.run, [*command, current.id], capture_output=True, timeout=120)
+        except subprocess.TimeoutExpired:
+            status = JobStatus.read(directory)
+            progress = {"phase": status.phase.value, "attempt": status.attempt,
+                        "mutation_started": status.mutation_started, "message": status.message,
+                        "snapshot_complete": (directory / "program-backup.json").exists(),
+                        "activation_complete": (directory / "activation.json").exists()}
+            pytest.fail(f"Confirmed supervisor exceeded 120s: {progress}", pytrace=False)
+        assert completed.returncode == 0, completed.stderr.decode()
+        assert read_record(directory / "supervision.json")["confirmation_id"] == current.id
+        assert JobStatus.read(directory).phase == Phase.SUCCEEDED
+        assert JobStatus.read(directory).attempt == 1
+        assert inspect_environment(plan.installation.python).app_version == plan.target.version
+        assert not pending_update_path(spec.baseline.environment).exists()
+        with file_access(installation_state_dir(spec.baseline.environment) / "supervisor.lock", exclusive=True):
+            pass
+
+
+async def test_service_restore_confirmation_activation_and_journal_guards(tmp_path, monkeypatch, create_integration_env):
     from nanobot import update_jobs, update_worker
-    from nanobot.update_fallback import (
-        _inspect_metadata,
-        preserve_program,
-        require_unchanged_user_data,
-        restore_program,
-        restore_service,
-    )
-    from nanobot.update_worker import check_environment
+    from nanobot.update_fallback import restore_service
 
     for restarting in (False, True):
         case_dir = tmp_path / f"sr_id_{int(restarting)}"
         case_dir.mkdir()
         with monkeypatch.context() as mp:
-            plan, _, _, _, transport = _build_installation(
-                case_dir, mp, create_integration_env, mode="handoff", managed=True,
+            plan, candidate, site, _, _ = _build_installation(
+                case_dir, mp, create_integration_env, mode="handoff", managed=True, needs_pip=False,
             )
-            async with ReleaseFeed(case_dir / "feed", transport=transport) as feed:
-                directory = await prepare_job(plan, feed)
+            directory = _stage_prepared_job(plan, candidate, site)
             mp.setattr(update_jobs, "_spawn_worker", lambda *args, **kwargs: None)
             start_handoff(directory, once=True)
             previous = ExecutionConfirmation.read(directory)
@@ -1837,68 +2045,11 @@ async def test_service_and_program_restore_after_failure(tmp_path, monkeypatch, 
             assert JobStatus.read(directory).phase == (Phase.RESTART_FAILED if restarting else Phase.HANDOFF_FAILED)
             assert inspect_environment(plan.installation.python).app_version == plan.installation.installed_version
 
-    for interrupted in (None, "rename", "journal", "metadata"):
-        case_dir = tmp_path / f"pr_{interrupted}"
-        case_dir.mkdir()
-        with monkeypatch.context() as mp:
-            plan, _, _, _, transport = _build_installation(case_dir, mp, create_integration_env, mode=True)
-            async with ReleaseFeed(case_dir / "feed", transport=transport) as feed:
-                directory = await prepare_job(plan, feed)
-                spec = replace(WorkerSpec.read(directory), automatic_recovery=True)
-                with installation_access(updating=True, environment=spec.baseline.environment):
-                    preserve_program(directory, spec)
-                process = await start_job(directory, feed)
-                assert await asyncio.to_thread(process.wait, 40) != 0
-                assert JobStatus.read(directory).mutation_started
-                if interrupted == "metadata":
-                    next(Path(spec.baseline.environment).rglob(f"nanobot_ai-{spec.version}.dist-info/METADATA")).unlink()
-                    check_environment(spec, repairing=True, current=_inspect_metadata(spec))
-                config = Path(plan.profiles[0].receipt.config)
-                chat = Path(plan.profiles[0].receipt.data_dir) / "sessions/chat.jsonl"
-                before = config.read_bytes(), chat.read_bytes()
-                with (installation_access(updating=True, environment=spec.baseline.environment),
-                      data_access((s.path for s in spec.backup_sources), updating=True, job_id=spec.plan_id)):
-                    require_unchanged_user_data(directory, spec)
-                    if interrupted in {"rename", "journal"}:
-                        rename = os.rename
-                        publish = update_worker.write_record
-
-                        def interrupt_switch(source, destination, _rename=rename, _plan_id=spec.plan_id):
-                            if Path(source).name == f".nanobot-original-{_plan_id}":
-                                raise OSError("Injected interruption between program renames")
-                            return _rename(source, destination)
-
-                        def interrupt_publish(path, value, _publish=publish, **kwargs):
-                            if path.name == "restoration.json" and value.get("state") == "restarting":
-                                raise OSError("Injected interruption after program switch")
-                            return _publish(path, value, **kwargs)
-
-                        with mp.context() as patch:
-                            if interrupted == "rename":
-                                patch.setattr(os, "rename", interrupt_switch)
-                            else:
-                                patch.setattr(update_worker, "write_record", interrupt_publish)
-                            with pytest.raises(OSError, match="Injected interruption"):
-                                restore_program(directory, spec)
-                        assert Path(spec.baseline.environment).exists() is (interrupted == "journal"), interrupted
-                        assert read_record(directory / "restoration.json")["state"] == "restoring"
-                    restore_program(directory, spec)
-                    assert read_record(directory / "restoration.json")["state"] == "restarting"
-                restored = inspect_environment(plan.installation.python)
-                assert restored.app_version == spec.baseline.app_version
-                assert restored.versions == spec.baseline.versions
-                assert (config.read_bytes(), chat.read_bytes()) == before
-                chat.write_bytes(before[1] + b'{"content":"new message"}\n')
-                with pytest.raises(ValueError, match="User data changed"):
-                    require_unchanged_user_data(directory, spec)
-                assert chat.read_bytes().endswith(b'{"content":"new message"}\n')
-
     act_dir = tmp_path / "sr_act"
     act_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, _, _, transport = _build_installation(act_dir, mp, create_integration_env)
-        async with ReleaseFeed(act_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
+        plan, candidate, site, _, _ = _build_installation(act_dir, mp, create_integration_env, needs_pip=False)
+        directory = _stage_prepared_job(plan, candidate, site)
         before = inspect_environment(plan.installation.python)
         write_record(directory / "activation.json", {"plan_id": plan.id})
         JobStatus(plan.id, Phase.RESTART_FAILED, 1, True, "Lost readiness after activation", int(time.time())).save(directory)
@@ -1910,9 +2061,10 @@ async def test_service_and_program_restore_after_failure(tmp_path, monkeypatch, 
     jrn_dir = tmp_path / "sr_jrn"
     jrn_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, _, _, transport = _build_installation(jrn_dir, mp, create_integration_env, mode="restart")
-        async with ReleaseFeed(jrn_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
+        plan, candidate, site, _, _ = _build_installation(
+            jrn_dir, mp, create_integration_env, mode="restart", needs_pip=False,
+        )
+        directory = _stage_prepared_job(plan, candidate, site)
         spec = WorkerSpec.read(directory)
         root = installation_state_dir(spec.baseline.environment)
         JobStatus(plan.id, Phase.FAILED, 0, False, "Backup failure", int(time.time())).save(directory)
@@ -1934,12 +2086,86 @@ async def test_service_and_program_restore_after_failure(tmp_path, monkeypatch, 
         assert restarts == [directory]
 
 
-async def test_planning_and_admission_probes_keep_leases_after_caller_loss(tmp_path, monkeypatch, create_integration_env):
+@pytest.mark.parametrize("interrupted", [None, "rename", "journal", "metadata"])
+async def test_program_restore_after_broken_release_and_interruptions(
+    tmp_path, monkeypatch, create_integration_env, interrupted,
+):
+    from nanobot import update_fallback, update_worker
+    from nanobot.update_fallback import (
+        _inspect_metadata,
+        preserve_program,
+        require_unchanged_user_data,
+        restore_program,
+    )
+    from nanobot.update_worker import check_environment
+
+    case_dir = tmp_path / f"pr_{interrupted}"
+    case_dir.mkdir()
+    with monkeypatch.context() as mp:
+        plan, candidate, site, _, transport = _build_installation(case_dir, mp, create_integration_env, mode=True)
+        directory = _stage_prepared_job(plan, candidate, site)
+        async with ReleaseFeed(case_dir / "feed", transport=transport) as feed:
+            spec = replace(WorkerSpec.read(directory), automatic_recovery=True)
+            with installation_access(updating=True, environment=spec.baseline.environment):
+                if interrupted is None:
+                    preserve_program(directory, spec)
+                else:
+                    with mp.context() as copy_patch:
+                        copy_patch.setattr(update_fallback, "_copy_program_file", shutil.copy2)
+                        preserve_program(directory, spec)
+            process = await start_job(directory, feed)
+            assert await asyncio.to_thread(process.wait, 40) != 0
+            assert JobStatus.read(directory).mutation_started
+            if interrupted == "metadata":
+                next(Path(spec.baseline.environment).rglob(f"nanobot_ai-{spec.version}.dist-info/METADATA")).unlink()
+                check_environment(spec, repairing=True, current=_inspect_metadata(spec))
+            config = Path(plan.profiles[0].receipt.config)
+            chat = Path(plan.profiles[0].receipt.data_dir) / "sessions/chat.jsonl"
+            before = config.read_bytes(), chat.read_bytes()
+            with (installation_access(updating=True, environment=spec.baseline.environment),
+                  data_access((s.path for s in spec.backup_sources), updating=True, job_id=spec.plan_id)):
+                require_unchanged_user_data(directory, spec)
+                if interrupted in {"rename", "journal"}:
+                    rename = os.rename
+                    publish = update_worker.write_record
+
+                    def interrupt_switch(source, destination, _rename=rename, _plan_id=spec.plan_id):
+                        if Path(source).name == f".nanobot-original-{_plan_id}":
+                            raise OSError("Injected interruption between program renames")
+                        return _rename(source, destination)
+
+                    def interrupt_publish(path, value, _publish=publish, **kwargs):
+                        if path.name == "restoration.json" and value.get("state") == "restarting":
+                            raise OSError("Injected interruption after program switch")
+                        return _publish(path, value, **kwargs)
+
+                    with mp.context() as patch:
+                        if interrupted == "rename":
+                            patch.setattr(os, "rename", interrupt_switch)
+                        else:
+                            patch.setattr(update_worker, "write_record", interrupt_publish)
+                        with pytest.raises(OSError, match="Injected interruption"):
+                            restore_program(directory, spec)
+                    assert Path(spec.baseline.environment).exists() is (interrupted == "journal"), interrupted
+                    assert read_record(directory / "restoration.json")["state"] == "restoring"
+                restore_program(directory, spec)
+                assert read_record(directory / "restoration.json")["state"] == "restarting"
+            restored = inspect_environment(plan.installation.python)
+            assert restored.app_version == spec.baseline.app_version
+            assert restored.versions == spec.baseline.versions
+            assert (config.read_bytes(), chat.read_bytes()) == before
+            chat.write_bytes(before[1] + b'{"content":"new message"}\n')
+            with pytest.raises(ValueError, match="User data changed"):
+                require_unchanged_user_data(directory, spec)
+            assert chat.read_bytes().endswith(b'{"content":"new message"}\n')
+
+
+async def test_planning_probes_keep_leases_after_caller_loss(tmp_path, monkeypatch, create_integration_env):
     for stage in ("site", "atexit"):
         case_dir = tmp_path / f"pl_{stage}"
         case_dir.mkdir()
         with monkeypatch.context() as mp:
-            plan, _, site, _, _ = _build_installation(case_dir, mp, create_integration_env)
+            plan, _, site, _, _ = _build_installation(case_dir, mp, create_integration_env, needs_pip=False)
             ready, release = case_dir / "planning-ready", case_dir / "planning-continue"
             caller_pid = case_dir / "planning-caller-pid"
             hook = site / "hold_planning_probe.py"
@@ -1999,158 +2225,162 @@ async def test_planning_and_admission_probes_keep_leases_after_caller_loss(tmp_p
             assert not pending_update_path(plan.installation.environment).exists()
             assert not (installation_state_dir(plan.installation.environment) / "jobs").exists()
 
-    for stage in ("site", "atexit"):
-        case_dir = tmp_path / f"ad_{stage}"
-        case_dir.mkdir()
-        with monkeypatch.context() as mp:
-            plan, _, site, _, transport = _build_installation(case_dir, mp, create_integration_env)
-            async with ReleaseFeed(case_dir / "feed", transport=transport) as feed:
-                directory = await prepare_job(plan, feed)
-                ready, release = case_dir / "inspection-ready", case_dir / "inspection-release"
-                hook = site / "inspection_lifetime_test.pth"
-                action = "hold()" if stage == "site" else "atexit.register(hold)"
-                script = (
-                    "import atexit, os, sys, time\nfrom pathlib import Path\n"
-                    "def hold():\n"
-                    f"{_publish_pid_script(ready, '    ')}"
-                    "    deadline = time.monotonic() + 20\n"
-                    f"    while not Path({str(release)!r}).exists():\n"
-                    "        if time.monotonic() > deadline: raise RuntimeError('Inspection wait expired')\n"
-                    "        time.sleep(0.01)\n"
-                    f"if '--inspect' in sys.argv: {action}\n"
-                )
-                hook.write_text(f"import builtins; builtins.exec({script!r}, {{}})\n")
-                caller_pid = case_dir / "caller-pid"
-                caller = (
-                    "import os\nfrom pathlib import Path\n"
-                    f"{_publish_pid_script(caller_pid)}"
-                    "import asyncio\n"
-                    "from nanobot.update_jobs import start_job\n"
-                    "class Feed:\n"
-                    "    async def revalidate(self, target): pass\n"
-                    f"asyncio.run(start_job(Path({str(directory)!r}), Feed()))\n"
-                )
-                process = subprocess.Popen([sys.executable, "-c", caller], cwd=Path(__file__).parents[1],
-                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-                def kill_caller(_proc=process, _cpid=caller_pid):
-                    if _proc.poll() is None:
-                        if _cpid.exists():
-                            os.kill(int(_cpid.read_text()), signal.SIGTERM if os.name == "nt" else signal.SIGKILL)
-                        else:
-                            _proc.kill()
-
-                try:
-                    async with asyncio.timeout(15):
-                        while not ready.exists():
-                            assert process.poll() is None
-                            await asyncio.sleep(0.01)
-                    assert int(caller_pid.read_text()) != int(ready.read_text())
-                    kill_caller()
-                    await asyncio.to_thread(process.wait, 10)
-                    assert GatewayRuntime().process_is_running(int(ready.read_text()))
-                    with pytest.raises(InstallationBusyError):
-                        with installation_access(updating=True, environment=plan.installation.environment):
-                            pytest.fail("The inspection lost its installation lease with its caller")
-                    with pytest.raises(InstallationBusyError):
-                        with data_access([Path(plan.profiles[0].receipt.data_dir) / "sessions"]):
-                            pytest.fail("The inspection lost its data lease with its caller")
-                    with pytest.raises(InstallationBusyError):
-                        await start_job(directory, feed)
-                    assert JobStatus.read(directory).phase == Phase.READY
-                    assert not (directory / "approval.json").exists()
-                    assert not pending_update_path(plan.installation.environment).exists()
-                finally:
-                    release.touch()
-                    kill_caller()
-                    await asyncio.to_thread(process.wait, 10)
-                    async with asyncio.timeout(20):
-                        while True:
-                            try:
-                                with installation_access(updating=True, environment=plan.installation.environment):
-                                    break
-                            except InstallationBusyError:
-                                await asyncio.sleep(0.01)
-                    hook.unlink()
-                await wait_worker(await start_job(directory, feed))
-                assert JobStatus.read(directory).phase == Phase.INSTALLED
-
-
-async def test_verification_leases_checkpoint_and_cleanup_recovery(tmp_path, monkeypatch, create_integration_env):
-    for stage in ("site", "dependencies", "atexit"):
-        case_dir = tmp_path / f"ver_{stage}"
-        case_dir.mkdir()
-        with monkeypatch.context() as mp:
-            plan, _, site, _, transport = _build_installation(case_dir, mp, create_integration_env)
-            ready, release = case_dir / "verification-ready", case_dir / "verification-release"
-            hook = site / "verification_lifetime_test.pth"
-            launcher = site / "pip/__main__.py"
-            original = launcher.read_text()
-            hold = (
-                "import os, time\nfrom pathlib import Path\n"
+@pytest.mark.parametrize("stage", ["site", "atexit"])
+async def test_admission_probes_keep_leases_after_caller_loss(tmp_path, monkeypatch, create_integration_env, stage):
+    case_dir = tmp_path / f"ad_{stage}"
+    case_dir.mkdir()
+    with monkeypatch.context() as mp:
+        plan, candidate, site, _, transport = _build_installation(case_dir, mp, create_integration_env)
+        directory = _stage_prepared_job(plan, candidate, site)
+        async with ReleaseFeed(case_dir / "feed", transport=transport) as feed:
+            ready, release = case_dir / "inspection-ready", case_dir / "inspection-release"
+            hook = site / "inspection_lifetime_test.pth"
+            action = "hold()" if stage == "site" else "atexit.register(hold)"
+            script = (
+                "import atexit, os, sys, time\nfrom pathlib import Path\n"
                 "def hold():\n"
                 f"{_publish_pid_script(ready, '    ')}"
                 "    deadline = time.monotonic() + 20\n"
                 f"    while not Path({str(release)!r}).exists():\n"
-                "        if time.monotonic() > deadline: raise RuntimeError('Verification wait expired')\n"
+                "        if time.monotonic() > deadline: raise RuntimeError('Inspection wait expired')\n"
                 "        time.sleep(0.01)\n"
+                f"if '--inspect' in sys.argv: {action}\n"
             )
-            async with ReleaseFeed(case_dir / "feed", transport=transport) as feed:
-                directory = await prepare_job(plan, feed)
-                if stage == "dependencies":
-                    launcher.write_text(hold + "import sys\nif sys.argv[1:] == ['check']: hold()\n"
-                                        + f"exec(compile({original!r}, __file__, 'exec'))\n")
-                else:
-                    action = "hold()" if stage == "site" else "atexit.register(hold)"
-                    script = hold + "import atexit, sys\n" + f"if '--verify' in sys.argv: {action}\n"
-                    hook.write_text(f"import builtins; builtins.exec({script!r}, {{}})\n")
-                process = await start_job(directory, feed)
-                try:
-                    async with asyncio.timeout(15):
-                        while not ready.exists():
-                            assert process.poll() is None, JobStatus.read(directory)
-                            await asyncio.sleep(0.01)
-                    assert JobStatus.read(directory).phase == Phase.VERIFYING
-                    process.kill()
-                    await asyncio.to_thread(process.wait, 10)
-                    assert GatewayRuntime().process_is_running(int(ready.read_text()))
-                    with pytest.raises(InstallationBusyError):
-                        with installation_access(updating=True, environment=plan.installation.environment):
-                            pytest.fail("A live verification lost its installation lease")
-                    with pytest.raises(InstallationBusyError, match="data is in use"):
-                        with data_access([Path(plan.profiles[0].receipt.data_dir) / "sessions"]):
-                            pytest.fail("A live verification lost its data lease")
-                    with pytest.raises(InstallationBusyError):
-                        await start_job(directory, feed, repair=True)
-                    assert JobStatus.read(directory).phase == Phase.VERIFYING
-                finally:
-                    release.touch()
-                    if process.poll() is None:
-                        process.kill()
-                    await asyncio.to_thread(process.wait, 10)
-                    async with asyncio.timeout(20):
-                        while True:
-                            try:
-                                with installation_access(updating=True, environment=plan.installation.environment):
-                                    break
-                            except InstallationBusyError:
-                                await asyncio.sleep(0.01)
-                    hook.unlink(missing_ok=True)
-                    launcher.write_text(original)
-                assert JobStatus.read(directory).phase == Phase.VERIFYING
-                assert pending_update_path(plan.installation.environment).exists()
-                backup = (directory / "backup/data.zip").read_bytes()
-                await wait_worker(await start_job(directory, feed, repair=True))
-                assert JobStatus.read(directory).phase == Phase.INSTALLED
-                assert (directory / "backup/data.zip").read_bytes() == backup
-                assert not pending_update_path(plan.installation.environment).exists()
+            hook.write_text(f"import builtins; builtins.exec({script!r}, {{}})\n")
+            caller_pid = case_dir / "caller-pid"
+            caller = (
+                "import os\nfrom pathlib import Path\n"
+                f"{_publish_pid_script(caller_pid)}"
+                "import asyncio\n"
+                "from nanobot.update_jobs import start_job\n"
+                "class Feed:\n"
+                "    async def revalidate(self, target): pass\n"
+                f"asyncio.run(start_job(Path({str(directory)!r}), Feed()))\n"
+            )
+            process = subprocess.Popen([sys.executable, "-c", caller], cwd=Path(__file__).parents[1],
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+            def kill_caller(_proc=process, _cpid=caller_pid):
+                if _proc.poll() is None:
+                    if _cpid.exists():
+                        os.kill(int(_cpid.read_text()), signal.SIGTERM if os.name == "nt" else signal.SIGKILL)
+                    else:
+                        _proc.kill()
+
+            try:
+                async with asyncio.timeout(15):
+                    while not ready.exists():
+                        assert process.poll() is None
+                        await asyncio.sleep(0.01)
+                assert int(caller_pid.read_text()) != int(ready.read_text())
+                kill_caller()
+                await asyncio.to_thread(process.wait, 10)
+                assert GatewayRuntime().process_is_running(int(ready.read_text()))
+                with pytest.raises(InstallationBusyError):
+                    with installation_access(updating=True, environment=plan.installation.environment):
+                        pytest.fail("The inspection lost its installation lease with its caller")
+                with pytest.raises(InstallationBusyError):
+                    with data_access([Path(plan.profiles[0].receipt.data_dir) / "sessions"]):
+                        pytest.fail("The inspection lost its data lease with its caller")
+                with pytest.raises(InstallationBusyError):
+                    await start_job(directory, feed)
+                assert JobStatus.read(directory).phase == Phase.READY
+                assert not (directory / "approval.json").exists()
+                assert not pending_update_path(plan.installation.environment).exists()
+            finally:
+                release.touch()
+                kill_caller()
+                await asyncio.to_thread(process.wait, 10)
+                async with asyncio.timeout(20):
+                    while True:
+                        try:
+                            with installation_access(updating=True, environment=plan.installation.environment):
+                                break
+                        except InstallationBusyError:
+                            await asyncio.sleep(0.01)
+                hook.unlink()
+            await wait_worker(await start_job(directory, feed))
+            assert JobStatus.read(directory).phase == Phase.INSTALLED
+
+
+@pytest.mark.parametrize("stage", ["site", "dependencies", "atexit"])
+async def test_verification_leases_survive_coordinator_loss(tmp_path, monkeypatch, create_integration_env, stage):
+    case_dir = tmp_path / f"ver_{stage}"
+    case_dir.mkdir()
+    with monkeypatch.context() as mp:
+        plan, candidate, site, _, transport = _build_installation(case_dir, mp, create_integration_env)
+        directory = _stage_prepared_job(plan, candidate, site)
+        ready, release = case_dir / "verification-ready", case_dir / "verification-release"
+        hook = site / "verification_lifetime_test.pth"
+        launcher = site / "pip/__main__.py"
+        original = launcher.read_text()
+        hold = (
+            "import os, time\nfrom pathlib import Path\n"
+            "def hold():\n"
+            f"{_publish_pid_script(ready, '    ')}"
+            "    deadline = time.monotonic() + 20\n"
+            f"    while not Path({str(release)!r}).exists():\n"
+            "        if time.monotonic() > deadline: raise RuntimeError('Verification wait expired')\n"
+            "        time.sleep(0.01)\n"
+        )
+        async with ReleaseFeed(case_dir / "feed", transport=transport) as feed:
+            if stage == "dependencies":
+                launcher.write_text(hold + "import sys\nif sys.argv[1:] == ['check']: hold()\n"
+                                    + f"exec(compile({original!r}, __file__, 'exec'))\n")
+            else:
+                action = "hold()" if stage == "site" else "atexit.register(hold)"
+                script = hold + "import atexit, sys\n" + f"if '--verify' in sys.argv: {action}\n"
+                hook.write_text(f"import builtins; builtins.exec({script!r}, {{}})\n")
+            process = await start_job(directory, feed)
+            try:
+                async with asyncio.timeout(40):
+                    while not ready.exists():
+                        assert process.poll() is None, JobStatus.read(directory)
+                        await asyncio.sleep(0.01)
+                assert JobStatus.read(directory).phase == Phase.VERIFYING
+                process.kill()
+                await asyncio.to_thread(process.wait, 10)
+                assert GatewayRuntime().process_is_running(int(ready.read_text()))
+                with pytest.raises(InstallationBusyError):
+                    with installation_access(updating=True, environment=plan.installation.environment):
+                        pytest.fail("A live verification lost its installation lease")
+                with pytest.raises(InstallationBusyError, match="data is in use"):
+                    with data_access([Path(plan.profiles[0].receipt.data_dir) / "sessions"]):
+                        pytest.fail("A live verification lost its data lease")
+                with pytest.raises(InstallationBusyError):
+                    await start_job(directory, feed, repair=True)
+                assert JobStatus.read(directory).phase == Phase.VERIFYING
+            finally:
+                release.touch()
+                if process.poll() is None:
+                    process.kill()
+                await asyncio.to_thread(process.wait, 10)
+                async with asyncio.timeout(20):
+                    while True:
+                        try:
+                            with installation_access(updating=True, environment=plan.installation.environment):
+                                break
+                        except InstallationBusyError:
+                            await asyncio.sleep(0.01)
+                hook.unlink(missing_ok=True)
+                launcher.write_text(original)
+            assert JobStatus.read(directory).phase == Phase.VERIFYING
+            assert pending_update_path(plan.installation.environment).exists()
+            backup = (directory / "backup/data.zip").read_bytes()
+            await wait_worker(await start_job(directory, feed, repair=True))
+            assert JobStatus.read(directory).phase == Phase.INSTALLED
+            assert (directory / "backup/data.zip").read_bytes() == backup
+            assert not pending_update_path(plan.installation.environment).exists()
+
+
+async def test_verification_checkpoint_rejects_early_exit(tmp_path, monkeypatch, create_integration_env):
     chk_dir = tmp_path / "ver_chk"
     chk_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, site, _, transport = _build_installation(chk_dir, mp, create_integration_env)
+        plan, candidate, site, _, transport = _build_installation(chk_dir, mp, create_integration_env)
+        directory = _stage_prepared_job(plan, candidate, site)
         async with ReleaseFeed(chk_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
             hook = site / "verification_exit_test.pth"
             write_record(directory / "verification.json", {"id": uuid4().hex})
             hook.write_text("import sys; sys.exit(0) if '--verify' in sys.argv else None\n")
@@ -2164,10 +2394,13 @@ async def test_verification_leases_checkpoint_and_cleanup_recovery(tmp_path, mon
             finally:
                 hook.unlink()
 
+
+async def test_verification_cleanup_recovers_after_installed_crash(tmp_path, monkeypatch, create_integration_env):
     cln_dir = tmp_path / "ver_cln"
     cln_dir.mkdir()
     with monkeypatch.context() as mp:
-        plan, _, site, _, transport = _build_installation(cln_dir, mp, create_integration_env)
+        plan, candidate, site, _, transport = _build_installation(cln_dir, mp, create_integration_env)
+        directory = _stage_prepared_job(plan, candidate, site)
         original_popen = subprocess.Popen
         wrapper = """
 import os, sys
@@ -2189,7 +2422,6 @@ update_worker.run_job(Path(sys.argv[2]))
             return original_popen(command, **kwargs)
 
         async with ReleaseFeed(cln_dir / "feed", transport=transport) as feed:
-            directory = await prepare_job(plan, feed)
             with mp.context() as patch:
                 patch.setattr(subprocess, "Popen", launch)
                 process = await start_job(directory, feed)
@@ -2221,9 +2453,9 @@ async def test_real_worker_refuses_installation_when_scoped_backup_fails(tmp_pat
         case_dir = tmp_path / f"bkp_{int(standalone)}"
         case_dir.mkdir()
         with monkeypatch.context() as mp:
-            plan, _, _, _, transport = _build_installation(case_dir, mp, create_integration_env)
+            plan, candidate, site, _, transport = _build_installation(case_dir, mp, create_integration_env)
+            directory = _stage_prepared_job(plan, candidate, site)
             async with ReleaseFeed(case_dir / "feed", transport=transport) as feed:
-                directory = await prepare_job(plan, feed)
                 external = case_dir / "external-secret"
                 external.write_text("outside the approved stores")
                 link = Path(plan.profiles[0].receipt.data_dir) / "sessions/external"

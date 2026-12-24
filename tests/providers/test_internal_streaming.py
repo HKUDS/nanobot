@@ -7,7 +7,7 @@ import sys
 import textwrap
 import weakref
 from collections.abc import AsyncIterator, Awaitable, Callable
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import httpx
 import openai
@@ -51,7 +51,7 @@ class _EventStream(httpx.AsyncByteStream):
         self.closed = True
 
 
-def _events(api: str, kind: str) -> list[dict]:
+def _events(api: str, kind: str, *, count: int = 8) -> list[dict]:
     if api == "chat":
         deltas = {
             "content": {"content": "a"},
@@ -61,7 +61,7 @@ def _events(api: str, kind: str) -> list[dict]:
         }
         return [
             {"choices": [{"index": 0, "delta": deltas[kind], "finish_reason": None}]}
-            for _ in range(8)
+            for _ in range(count)
         ] + [{"choices": [{"index": 0, "delta": {"content": "done"}, "finish_reason": "stop"}]}]
     event_types = {
         "content": "response.output_text.delta",
@@ -71,7 +71,7 @@ def _events(api: str, kind: str) -> list[dict]:
     }
     return [
         {"type": event_types[kind], "delta": " ", "item_id": "item", "output_index": 0}
-        for _ in range(8)
+        for _ in range(count)
     ] + [{"type": "response.output_text.delta", "delta": "done"}, {
         "type": "response.completed",
         "response": {
@@ -92,10 +92,10 @@ async def make_provider(monkeypatch):
 
     async def make(
         api: str, kind: str, *, stall_at: int | None = None,
-        event_delay: float = 0, idle_timeout: float = 5,
+        event_delay: float = 0, idle_timeout: float = 5, event_count: int = 8,
     ):
         monkeypatch.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", str(idle_timeout))
-        stream = _EventStream(_events(api, kind), stall_at=stall_at, event_delay=event_delay)
+        stream = _EventStream(_events(api, kind, count=event_count), stall_at=stall_at, event_delay=event_delay)
 
         def handler(request: httpx.Request) -> httpx.Response:
             assert json.loads(request.content)["stream"] is True
@@ -108,8 +108,8 @@ async def make_provider(monkeypatch):
         )
         clients.append(client)
         if api == "azure":
-            provider = AzureOpenAIProvider(api_key="test", api_base="https://example.com")
-            await provider._client.close()
+            with patch("nanobot.providers.azure_openai_provider.AsyncOpenAI", return_value=client):
+                provider = AzureOpenAIProvider(api_key="test", api_base="https://example.com")
         else:
             provider = OpenAICompatProvider(
                 api_key="test", default_model="gpt-5.2",
@@ -250,7 +250,7 @@ async def test_silent_stream_idle_timeout_and_eof_handling(make_provider, monkey
 
     for api in apis:
         for stall_at in (0, 2):
-            provider, stream = await make_provider(api, "reasoning", stall_at=stall_at, idle_timeout=0.3)
+            provider, stream = await make_provider(api, "reasoning", stall_at=stall_at, idle_timeout=0.04)
             response = await asyncio.wait_for(
                 provider.chat_stream_with_retry([{"role": "user", "content": "work"}]),
                 timeout=2,
@@ -328,7 +328,7 @@ async def test_runner_streaming_and_chat_only_timeouts(make_provider, monkeypatc
     for show_deltas in (False, True):
         with monkeypatch.context() as mp:
             mp.setenv("NANOBOT_LLM_TIMEOUT_S", "0.01")
-            provider, _ = await make_provider("chat", "reasoning", event_delay=0.05)
+            provider, _ = await make_provider("chat", "reasoning", event_delay=0.015, event_count=3)
             content_deltas: list[str] = []
 
             class Hook(AgentHook):
@@ -351,7 +351,7 @@ async def test_runner_streaming_and_chat_only_timeouts(make_provider, monkeypatc
 
     for finalize in (False, True):
         with monkeypatch.context() as mp:
-            mp.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", "0.05")
+            mp.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", "0.02")
 
             class ChatOnlyProvider(LLMProvider):
                 _CHAT_RETRY_DELAYS = ()
@@ -743,7 +743,7 @@ async def test_chat_stream_failure_and_cancellation_close_stream(chat_sdk, monke
                     await asyncio.gather(task, return_exceptions=True)
 
     with monkeypatch.context() as mp:
-        mp.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", "0.05")
+        mp.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", "0.02")
         stream = _ControlledChatStream([
             _bad_chat_event("usage"), _chat_event({}, finish="stop"),
         ], pause_at=1)

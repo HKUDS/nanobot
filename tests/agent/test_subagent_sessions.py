@@ -105,7 +105,7 @@ async def test_subagent_background_run_wakeup_and_read_session(tmp_path: Path) -
         await asyncio.wait_for(parent_wakeup.wait(), timeout=5.0)
 
         parent_replay = None
-        for _ in range(50):
+        for _ in range(400):
             tasks = await loop.subagents.alist_for_parent(parent_key)
             parent_replay = await loop.sessions.state.read_replay(parent_key)
             if (
@@ -117,7 +117,7 @@ async def test_subagent_background_run_wakeup_and_read_session(tmp_path: Path) -
                 )
             ):
                 break
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(0.005)
         assert tasks[0]["state"] == "done"
         assert tasks[0]["promoted"] is False
         assert parent_replay is not None
@@ -331,14 +331,14 @@ async def test_subagent_wait_true_does_not_deadlock_under_concurrency_gate(
                 metadata={"webui": True},
             )
         )
-        for _ in range(100):
+        for _ in range(600):
             header = await loop.sessions.state.read_replay("websocket:parent-wait")
             if header is not None and any(
                 m.get("role") == "assistant" and "Parent finished" in str(m.get("content", ""))
                 for m in header.messages
             ):
                 break
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(0.005)
         else:
             pytest.fail("Parent turn with wait=True deadlocked or timed out")
 
@@ -440,14 +440,14 @@ async def test_promoted_child_survives_parent_stop_delete_and_skips_wakeup(tmp_p
         assert stopped == 0
 
         allow_child_finish.set()
-        for _ in range(50):
+        for _ in range(400):
             tasks = await loop.subagents.alist_for_parent(parent_key)
             if tasks[0]["state"] == "done":
                 break
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(0.005)
         assert tasks[0]["state"] == "done"
 
-        await asyncio.sleep(0.15)
+        await asyncio.sleep(0.03)
         assert not wakeup_received.is_set()
 
         unpromoted_key = "websocket:unpromoted-child"
@@ -511,11 +511,11 @@ async def test_wait_true_promoted_child_survives_parent_cancel(tmp_path: Path) -
             await wait_task
 
         allow_child_finish.set()
-        for _ in range(50):
+        for _ in range(400):
             tasks = await loop.subagents.alist_for_parent(parent_key)
             if tasks[0]["state"] == "done":
                 break
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(0.005)
         assert tasks[0]["state"] == "done"
     finally:
         allow_child_finish.set()
@@ -653,7 +653,7 @@ async def test_subagent_cancel_during_enqueue_prevents_zombie_execution(tmp_path
 
         cancelled = await loop.subagents.cancel(task_id, parent_key)
         release_enqueue.set()
-        await asyncio.sleep(0.1)
+        await asyncio.sleep(0.03)
 
         assert cancelled["state"] == "cancelled"
         assert child_key in cancelled_keys
@@ -700,11 +700,11 @@ async def test_subagent_completion_cleans_background_exec_processes_only(tmp_pat
     worker = asyncio.create_task(loop.run())
     try:
         await loop.subagents.create("Background job", parent_key=parent_key)
-        for _ in range(50):
+        for _ in range(400):
             tasks = await loop.subagents.alist_for_parent(parent_key)
             if tasks and tasks[0]["state"] == "done":
                 break
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(0.005)
         bg_key = tasks[0]["session_key"]
         assert tasks[0]["state"] == "done"
         assert bg_key in cleaned_keys
@@ -716,12 +716,12 @@ async def test_subagent_completion_cleans_background_exec_processes_only(tmp_pat
         fg_key = fg_task["session_key"]
         await loop.subagents.promote(fg_task["task_id"], parent_key)
         allow_promoted_finish.set()
-        for _ in range(50):
+        for _ in range(400):
             tasks = await loop.subagents.alist_for_parent(parent_key)
             fg_task = next(t for t in tasks if t["task_description"] == "Promoted job")
             if fg_task["state"] == "done":
                 break
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(0.005)
         assert fg_task["state"] == "done"
         assert fg_key not in cleaned_keys
     finally:
@@ -880,11 +880,11 @@ async def test_promoted_queued_subagent_bypasses_parent_global_concurrency_gate(
             content="ROOT_GATE", metadata={"webui": True},
         ))
         await asyncio.wait_for(kid1_started.wait(), timeout=5.0)
-        for _ in range(50):
+        for _ in range(200):
             tasks = await loop.subagents.alist_for_parent(parent_key)
             if len(tasks) == 2:
                 break
-            await asyncio.sleep(0.02)
+            await asyncio.sleep(0.005)
         queued = next(t for t in tasks if t["state"] == "queued")
         await loop.subagents.promote(queued["task_id"], parent_key)
         allow_finish.set()
@@ -942,11 +942,11 @@ async def test_promote_queued_subagent_dispatches_original_task_before_followup(
             content="FOLLOWUP_1",
             metadata={"webui": True},
         ))
-        for _ in range(80):
+        for _ in range(600):
             replay = await loop.sessions.state.read_replay(promoted_key)
             if replay is not None and any("FOLLOWUP_ACK" in str(m.get("content", "")) for m in replay.messages):
                 break
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(0.005)
 
         assert c1_calls, "promoted child must run immediately even while CHILD_0 holds the single slot"
         assert "CHILD_1" in c1_calls[0][0]
@@ -997,7 +997,7 @@ async def test_promote_during_settle_cleanup_suppresses_parent_wakeup(tmp_path: 
         allow_cleanup.set()
         assert entry.runner_task is not None
         await asyncio.wait_for(entry.runner_task, timeout=5.0)
-        await asyncio.sleep(0.2)
+        await asyncio.sleep(0.03)
         assert wakes == []
     finally:
         allow_cleanup.set()

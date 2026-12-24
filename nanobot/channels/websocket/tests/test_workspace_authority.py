@@ -97,81 +97,86 @@ async def _check_file_authority(msg, workspace, project, *, allowed, restricted=
         reset_workspace_scope(bound)
 
 
-@pytest.mark.parametrize("entrypoint", ["new_chat", "set_workspace_scope", "message"])
-@pytest.mark.parametrize("audience", ["client", "webui"])
-@pytest.mark.parametrize("selection", ["project", "full"])
-async def test_workspace_selection_requires_owner_on_wire(tmp_path, entrypoint, audience, selection):
+def _reset_authority_files(workspace, project):
+    (workspace / "canary.txt").write_text("ordinary-workspace")
+    (project / "canary.txt").write_text("owner-project")
+    for extra in (project / "written.txt", workspace / "local.txt"):
+        if extra.exists():
+            extra.unlink()
+
+
+async def test_workspace_selection_resume_and_legacy_frames_require_owner_on_wire(tmp_path):
     async with _running_gateway(tmp_path) as (channel, uri, workspace, project, bus):
         gateway = channel.gateway
-        token = gateway.tokens.issue_token(60, audience=audience)
-        async with WsTestClient(uri, token=token) as client:
-            await client.recv_ready()
-            chat_id = f"selected-{tmp_path.name}"
-            await client.send_json({
-                "type": entrypoint, "chat_id": chat_id, "content": "read canary", "webui": True,
-                "workspace_scope": {
-                    "project_path": str(project if selection == "project" else workspace),
-                    "access_mode": "restricted" if selection == "project" else "full",
-                },
-            })
-            if audience == "client":
-                result = await _result(client, {
-                    "new_chat": "attached", "set_workspace_scope": "session_updated", "message": "error",
-                }[entrypoint])
-                assert result["event"] == "error", result
-                assert result["detail"] == "workspace_scope_rejected"
-                assert result["reason"] == "project selection is unavailable for this connection"
-                assert not gateway.workspaces._draft_scopes
-                assert gateway.session_manager.list_sessions() == []
-                chat_id = "ordinary-topic"
-            elif entrypoint != "message":
-                result = await _result(client, "attached" if entrypoint == "new_chat" else "session_updated")
-                assert result["event"] != "error"
-                chat_id = result["chat_id"]
-            if audience == "client" or entrypoint != "message":
-                await client.send_json({"type": "message", "chat_id": chat_id, "content": "read canary"})
-            msg = await asyncio.wait_for(bus.consume_inbound(), timeout=5)
-            assert msg.chat_id == chat_id
-            await _check_file_authority(msg, workspace, project, allowed=audience == "webui")
+        for entrypoint in ("new_chat", "set_workspace_scope", "message"):
+            for audience in ("client", "webui"):
+                for selection in ("project", "full"):
+                    _reset_authority_files(workspace, project)
+                    gateway.workspaces._draft_scopes.clear()
+                    before_sessions = {row["key"] for row in gateway.session_manager.list_sessions()}
+                    token = gateway.tokens.issue_token(60, audience=audience)
+                    async with WsTestClient(uri, token=token) as client:
+                        await client.recv_ready()
+                        chat_id = f"sel-{entrypoint}-{audience}-{selection}"
+                        await client.send_json({
+                            "type": entrypoint, "chat_id": chat_id, "content": "read canary", "webui": True,
+                            "workspace_scope": {
+                                "project_path": str(project if selection == "project" else workspace),
+                                "access_mode": "restricted" if selection == "project" else "full",
+                            },
+                        })
+                        if audience == "client":
+                            result = await _result(client, {
+                                "new_chat": "attached", "set_workspace_scope": "session_updated", "message": "error",
+                            }[entrypoint])
+                            assert result["event"] == "error", result
+                            assert result["detail"] == "workspace_scope_rejected"
+                            assert result["reason"] == "project selection is unavailable for this connection"
+                            assert not gateway.workspaces._draft_scopes
+                            assert {row["key"] for row in gateway.session_manager.list_sessions()} == before_sessions
+                            chat_id = f"ordinary-{entrypoint}-{selection}"
+                        elif entrypoint != "message":
+                            result = await _result(client, "attached" if entrypoint == "new_chat" else "session_updated")
+                            assert result["event"] != "error"
+                            chat_id = result["chat_id"]
+                        if audience == "client" or entrypoint != "message":
+                            await client.send_json({"type": "message", "chat_id": chat_id, "content": "read canary"})
+                        msg = await asyncio.wait_for(bus.consume_inbound(), timeout=5)
+                        assert msg.chat_id == chat_id
+                        await _check_file_authority(msg, workspace, project, allowed=audience == "webui")
 
+        for stored in ("draft", "persisted"):
+            for selection in ("project", "full"):
+                _reset_authority_files(workspace, project)
+                token = gateway.tokens.issue_token(60, audience="webui")
+                async with WsTestClient(uri, token=token) as owner:
+                    await owner.recv_ready()
+                    await owner.send_json({
+                        "type": "new_chat", "workspace_scope": {
+                            "project_path": str(project if selection == "project" else workspace),
+                            "access_mode": "restricted" if selection == "project" else "full",
+                        },
+                    })
+                    attached = await _result(owner, "attached")
+                    assert attached["event"] == "attached"
+                    chat_id = attached["chat_id"]
+                    if stored == "persisted":
+                        await owner.send_json({"type": "message", "chat_id": chat_id, "content": "hello"})
+                        assert (await asyncio.wait_for(bus.consume_inbound(), timeout=5)).chat_id == chat_id
+                saved = gateway.workspaces.scope_for_session_key(f"websocket:{chat_id}")
+                token = gateway.tokens.issue_token(60)
+                async with WsTestClient(uri, token=token) as client:
+                    await client.recv_ready()
+                    for entrypoint in ("set_workspace_scope", "message"):
+                        await client.send_json({"type": entrypoint, "chat_id": chat_id, "content": "read canary"})
+                        assert (await _result(client, "error"))["detail"] == "workspace_scope_rejected"
+                    assert gateway.workspaces.scope_for_session_key(f"websocket:{chat_id}") == saved
+                    await client.send_json({"type": "message", "chat_id": "safe", "content": "hello"})
+                    msg = await asyncio.wait_for(bus.consume_inbound(), timeout=5)
+                    assert msg.chat_id == "safe"
+                    await _check_file_authority(msg, workspace, project, allowed=False)
 
-@pytest.mark.parametrize("stored", ["draft", "persisted"])
-@pytest.mark.parametrize("selection", ["project", "full"])
-async def test_client_cannot_resume_owner_scope(tmp_path, stored, selection):
-    async with _running_gateway(tmp_path) as (channel, uri, workspace, project, bus):
-        gateway = channel.gateway
-        token = gateway.tokens.issue_token(60, audience="webui")
-        async with WsTestClient(uri, token=token) as owner:
-            await owner.recv_ready()
-            await owner.send_json({
-                "type": "new_chat", "workspace_scope": {
-                    "project_path": str(project if selection == "project" else workspace),
-                    "access_mode": "restricted" if selection == "project" else "full",
-                },
-            })
-            attached = await _result(owner, "attached")
-            assert attached["event"] == "attached"
-            chat_id = attached["chat_id"]
-            if stored == "persisted":
-                await owner.send_json({"type": "message", "chat_id": chat_id, "content": "hello"})
-                assert (await asyncio.wait_for(bus.consume_inbound(), timeout=5)).chat_id == chat_id
-        saved = gateway.workspaces.scope_for_session_key(f"websocket:{chat_id}")
-        token = gateway.tokens.issue_token(60)
-        async with WsTestClient(uri, token=token) as client:
-            await client.recv_ready()
-            for entrypoint in ("set_workspace_scope", "message"):
-                await client.send_json({"type": entrypoint, "chat_id": chat_id, "content": "read canary"})
-                assert (await _result(client, "error"))["detail"] == "workspace_scope_rejected"
-            assert gateway.workspaces.scope_for_session_key(f"websocket:{chat_id}") == saved
-            await client.send_json({"type": "message", "chat_id": "safe", "content": "hello"})
-            msg = await asyncio.wait_for(bus.consume_inbound(), timeout=5)
-            assert msg.chat_id == "safe"
-            await _check_file_authority(msg, workspace, project, allowed=False)
-
-
-async def test_legacy_frames_cannot_inherit_owner_scope(tmp_path):
-    async with _running_gateway(tmp_path) as (channel, uri, workspace, _project, bus):
-        gateway = channel.gateway
+        _reset_authority_files(workspace, project)
         token = gateway.tokens.issue_token(60)
         async with WsTestClient(uri, token=token) as client:
             ready = await client.recv_ready()

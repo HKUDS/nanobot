@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from agent.session_helpers import make_agent_loop, run_session
+from agent.session_helpers import make_agent_loop, mock_session_manager, run_session
 from nanobot.agent.automation_turns import AutomationTurnCoordinator
 from nanobot.agent.loop import AgentLoop
 from nanobot.agent.session_inbox import SessionInboxes
@@ -17,7 +19,7 @@ from nanobot.bus.queue import MessageBus
 from nanobot.providers.base import GenerationSettings, LLMProvider, LLMResponse, ToolCallRequest
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
 from nanobot.runtime_context import public_history_message
-from nanobot.session.manager import SessionManager
+from nanobot.session.manager import Session, SessionManager
 from nanobot.session.recovery import (
     PENDING_USER_TURN_KEY,
     RECOVERY_METADATA_KEY,
@@ -552,3 +554,226 @@ def test_persisted_automation_input_blocks_prior_prompt_attribution(tmp_path: Pa
     assert all("_hidden_history" not in row for row in public)
     wire = OpenAICompatProvider._sanitize_messages(OpenAICompatProvider(api_key="test"), replay, model="test-model")
     assert all("_hidden_history" not in row and AUTOMATION_HISTORY_META not in row for row in wire)
+
+
+def _make_stop_preserve_loop(tmp_path: Path) -> AgentLoop:
+    provider = MagicMock()
+    provider.get_default_model.return_value = "test-model"
+    provider.generation = SimpleNamespace(max_tokens=4096, temperature=0.1, reasoning_effort=None)
+    provider.estimate_prompt_tokens.return_value = (10_000, "test")
+    return make_agent_loop(
+        bus=MessageBus(), provider=provider, workspace=tmp_path,
+        context_builder=MagicMock(workspace=tmp_path), session_manager=mock_session_manager(),
+    )
+
+
+@pytest.mark.asyncio
+async def test_dispatch_cancellation_restores_checkpoint():
+    bus = MessageBus()
+    provider = MagicMock()
+    provider.get_default_model.return_value = "test-model"
+    workspace = MagicMock()
+    workspace.__truediv__ = MagicMock(return_value=MagicMock())
+
+    loop = make_agent_loop(
+        bus=bus, provider=provider, workspace=workspace,
+        context_builder=MagicMock(workspace=workspace), session_manager=mock_session_manager(),
+    )
+
+    checkpoint_key = RUNTIME_CHECKPOINT_KEY
+    session = SimpleNamespace(
+        key="test:c1",
+        metadata={
+            checkpoint_key: {
+                "phase": "awaiting_tools",
+                "iteration": 0,
+                "assistant_message": {
+                    "role": "assistant",
+                    "content": "Let me search.",
+                    "tool_calls": [
+                        {
+                            "id": "tc_1",
+                            "type": "function",
+                            "function": {"name": "web_search", "arguments": "{}"},
+                        }
+                    ],
+                },
+                "completed_tool_results": [
+                    {"role": "tool", "tool_call_id": "tc_1", "content": "Search hit."},
+                ],
+                "pending_tool_calls": [],
+            }
+        },
+        messages=[{"role": "user", "content": "Search for something"}],
+    )
+
+    loop.sessions.get_or_create = MagicMock(return_value=session)
+    loop.sessions.state.read = AsyncMock(return_value=session)
+    loop.sessions.state.read_replay = AsyncMock(return_value=session)
+    loop.sessions.save = MagicMock()
+
+    async def _cancel(*_args, **_kwargs):
+        raise asyncio.CancelledError()
+
+    loop._process_message = _cancel
+
+    msg = InboundMessage(channel="test", sender_id="u1", chat_id="c1", content="work")
+
+    with pytest.raises(asyncio.CancelledError):
+        await run_session(loop, msg)
+
+    roles = [m.get("role") for m in session.messages]
+    assert roles == ["user", "assistant", "tool"], (
+        "Expected the assistant message and completed tool result from the "
+        f"interrupted turn to be materialized into session.messages; got {roles}"
+    )
+    assert checkpoint_key not in session.metadata, \
+        "Checkpoint metadata should be cleared after restore"
+    assert loop.sessions.state.finish_turn.await_count == 1, \
+        "Session should be persisted so the restored state survives process restart"
+
+
+@pytest.mark.asyncio
+async def test_dispatch_cancellation_keeps_checkpoint_for_gateway_shutdown(tmp_path: Path) -> None:
+    loop = _make_stop_preserve_loop(tmp_path)
+    loop.preserve_inflight_turns_on_shutdown()
+    checkpoint_key = RUNTIME_CHECKPOINT_KEY
+    checkpoint = {
+        "phase": "final_response",
+        "assistant_message": {"role": "assistant", "content": "finished"},
+        "completed_tool_results": [],
+        "pending_tool_calls": [],
+    }
+    session = SimpleNamespace(
+        metadata={checkpoint_key: checkpoint},
+        messages=[],
+        provider_state=None,
+    )
+    loop.sessions.get_or_create.return_value = session
+
+    async def _cancel(*_args: object, **_kwargs: object) -> None:
+        raise asyncio.CancelledError()
+
+    loop._process_message = _cancel  # type: ignore[method-assign]
+
+    with pytest.raises(asyncio.CancelledError):
+        await run_session(
+            loop,
+            InboundMessage(channel="test", sender_id="u1", chat_id="c1", content="work"),
+        )
+
+    assert session.metadata[checkpoint_key] == checkpoint
+    assert session.messages == []
+
+
+def _make_replay_loop(tmp_path: Path, context_window_tokens: int = 200_000) -> AgentLoop:
+    provider = MagicMock()
+    provider.get_default_model.return_value = "test-model"
+    provider.generation.max_tokens = 4096
+    return make_agent_loop(
+        bus=MessageBus(),
+        provider=provider,
+        workspace=tmp_path,
+        model="test-model",
+        context_window_tokens=context_window_tokens,
+    )
+
+
+def _populated_replay_session(turns: int) -> Session:
+    session = Session(key="test:populated")
+    for index in range(turns):
+        session.add_message("user", f"msg-{index}")
+        session.add_message("assistant", f"reply-{index}")
+    return session
+
+
+def _replay_tool_round(call_id: str) -> list[dict]:
+    return [
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {"id": call_id, "type": "function", "function": {"name": "x", "arguments": "{}"}}
+            ],
+        },
+        {"role": "tool", "tool_call_id": call_id, "name": "x", "content": "ok"},
+    ]
+
+
+def test_default_history_has_no_message_count_limit() -> None:
+    session = _populated_replay_session(1_001)
+
+    history = session.get_history()
+
+    assert len(history) == 2_002
+    assert history[0]["content"] == "msg-0"
+    assert history[-1]["content"] == "reply-1000"
+
+
+def test_explicit_message_limit_still_starts_at_user_turn() -> None:
+    history = _populated_replay_session(30).get_history(max_messages=25)
+
+    assert len(history) <= 25
+    assert history[0]["role"] == "user"
+
+
+@pytest.mark.asyncio
+async def test_process_message_hands_complete_replay_to_runner(tmp_path: Path) -> None:
+    loop = _make_replay_loop(tmp_path, context_window_tokens=32_768)
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(
+        return_value=LLMResponse(content="ok", tool_calls=[], usage=None)
+    )
+    loop.tools.get_definitions = MagicMock(return_value=[])
+
+    session = await loop.sessions.state.import_messages("cli:test", _populated_replay_session(30).messages)
+    expected_history = session.get_history()
+    loop.runtime_resolver.runtime.provider.aclose = AsyncMock()
+    result = await loop.process_direct("hello", session_key="cli:test")
+
+    assert result is not None
+    sent = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args.kwargs["messages"]
+    assert sent[1:-1] == expected_history
+    assert sent[-1]["content"].startswith("hello\n\n")
+    await loop.aclose()
+
+
+@pytest.mark.asyncio
+async def test_runner_checkpoint_keeps_current_user_as_replay_boundary(tmp_path: Path) -> None:
+    loop = _make_replay_loop(tmp_path, context_window_tokens=8_000)
+    loop.runtime_resolver.runtime.provider.estimate_prompt_tokens.side_effect = (
+        lambda messages, tools, model: (100 * len(messages), "test")
+    )
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(
+        return_value=LLMResponse(content="ok", tool_calls=[], usage=None)
+    )
+    loop.runtime_resolver.runtime.provider.aclose = AsyncMock()
+    loop.tools.get_definitions = MagicMock(return_value=[])
+
+    session = loop.sessions.get_or_create("cli:test")
+    session.add_message("user", "old")
+    session.add_message("assistant", "old answer")
+    session.add_message("user", "long older turn")
+    for index in range(70):
+        session.messages.extend(_replay_tool_round(f"older-{index}"))
+    session.add_message("assistant", "older final")
+
+    try:
+        result = await loop._process_message(
+            InboundMessage(
+                channel="cli",
+                sender_id="user",
+                chat_id="test",
+                content="new question",
+            )
+        )
+
+        assert result is not None
+        sent_messages = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args.kwargs["messages"]
+        sent_text = "\n".join(str(message.get("content")) for message in sent_messages)
+        assert "new question" in sent_text
+        assert [message["role"] for message in sent_messages] == ["system", "user"]
+        assert sent_messages[1]["content"].startswith("new question\n\n")
+        assert f"Current project (JSON path): {json.dumps(str(tmp_path.resolve()), ensure_ascii=False)}" in sent_messages[1]["content"]
+        assert any(message.get("content") == "long older turn" for message in session.messages)
+    finally:
+        await loop.aclose()

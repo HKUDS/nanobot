@@ -1,15 +1,28 @@
 from __future__ import annotations
 
+import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from ddgs.ddgs import DDGS
+from ddgs.engines.wikipedia import Wikipedia
+from ddgs.exceptions import TimeoutException
+from ddgs.http_client import HttpClient
 
-from agent.runner_helpers import make_run_spec
+from agent.runner_helpers import failed_test_consolidator, make_run_spec
 from nanobot.agent.context import TranscriptInput
 from nanobot.agent.context_governance import ContextWindowExceededError
+from nanobot.agent.runner import AgentRunner, AgentRunSpec
+from nanobot.agent.tools import ToolResult
+from nanobot.agent.tools.execution import is_ssrf_violation
+from nanobot.agent.tools.registry import ToolRegistry
+from nanobot.agent.tools.web import WebSearchTool
+from nanobot.agent.tools.web_config import WebSearchConfig
 from nanobot.config.schema import AgentDefaults
 from nanobot.events import EventSink, ModelRequestEvent, RetryWaitEvent
 from nanobot.providers.base import (
+    GenerationSettings,
     LLMProvider,
     LLMResponse,
     LLMUsage,
@@ -17,6 +30,7 @@ from nanobot.providers.base import (
     ProviderConversationState,
     ToolCallRequest,
 )
+from nanobot.utils.llm_runtime import LLMRuntime
 
 _MAX_TOOL_RESULT_CHARS = AgentDefaults().max_tool_result_chars
 
@@ -839,3 +853,342 @@ async def test_runner_request_and_interrupted_output_ownership(tmp_path):
         assert persisted_interrupted == persisted_message(interrupted)
         assert persisted_interrupted["response_input_ids"] == ([] if automated else ["input-1"])
         assert any(interrupted in cp["preceding_messages"] for cp in checkpoints)
+
+
+@pytest.mark.asyncio
+async def test_active_run_keeps_provider_captured_at_admission() -> None:
+    first_provider = MagicMock(spec=LLMProvider)
+    second_provider = MagicMock(spec=LLMProvider)
+    first_provider.generation = GenerationSettings(temperature=0.2, max_tokens=2048)
+    second_provider.generation = GenerationSettings(temperature=0.9, max_tokens=512)
+    first_calls = 0
+    second_calls = 0
+    request_temperatures: list[float] = []
+    request_session_ids: list[str | None] = []
+    selected_runtime = LLMRuntime.capture(
+        first_provider,
+        "captured-model",
+        context_window_tokens=16_384,
+    )
+    runner = AgentRunner()
+
+    async def first_chat(**kwargs):
+        nonlocal first_calls, selected_runtime
+        first_calls += 1
+        request_temperatures.append(kwargs["temperature"])
+        provider_context = kwargs["provider_context"]
+        assert isinstance(provider_context, ProviderCallContext)
+        request_session_ids.append(provider_context.session_id)
+        selected_runtime = LLMRuntime.capture(
+            second_provider,
+            "future-model",
+            context_window_tokens=8192,
+        )
+        first_provider.generation = GenerationSettings(temperature=0.7, max_tokens=128)
+        if first_calls > 1:
+            return LLMResponse(content="done")
+        return LLMResponse(
+            content="working",
+            tool_calls=[ToolCallRequest(id="call-1", name="read_file", arguments={})],
+        )
+
+    async def second_chat(**_kwargs):
+        nonlocal second_calls
+        second_calls += 1
+        return LLMResponse(content="done")
+
+    first_provider.chat_stream_with_retry = first_chat
+    second_provider.chat_stream_with_retry = second_chat
+    tools = MagicMock()
+    tools.get_definitions.return_value = []
+    tools.execute = AsyncMock(return_value="contents")
+
+    await runner.run(AgentRunSpec(
+        initial_messages=[{"role": "user", "content": "read it"}],
+        tools=tools,
+        runtime=selected_runtime,
+        max_iterations=2,
+        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+        consolidate_history=failed_test_consolidator,
+        session_key="webui:cache-test",
+    ))
+
+    assert first_calls == 2
+    assert second_calls == 0
+    assert request_temperatures == [0.2, 0.2]
+    assert request_session_ids == ["webui:cache-test", "webui:cache-test"]
+    assert selected_runtime.provider is second_provider
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("outcome", "expected_header"),
+    [
+        pytest.param("empty", "Error: Web search unavailable (ddgs; cause unknown).", id="empty-parsing"),
+        pytest.param("forbidden", "Error: Web search unavailable (ddgs; cause unknown).", id="http-403"),
+        pytest.param("rate_limited", "Error: Web search unavailable (ddgs; cause unknown).", id="http-429"),
+        pytest.param("timeout", "Error: Web search unavailable (ddgs reported a timeout).", id="library-timeout"),
+    ],
+)
+async def test_ddgs_failure_reaches_model_with_observable_cause(monkeypatch, outcome, expected_header):
+    engine = Wikipedia(timeout=1)
+    monkeypatch.setattr(DDGS, "_get_engines", lambda *_args: [engine])
+    requests: list[str] = []
+
+    def request(_self, method, url, **_kwargs):
+        requests.append(url)
+        if outcome == "timeout":
+            raise TimeoutException("request timed out")
+        status = {"empty": 200, "forbidden": 403, "rate_limited": 429}[outcome]
+        return SimpleNamespace(status_code=status, text=json.dumps(["nanobot", [], [], []]))
+
+    monkeypatch.setattr(HttpClient, "request", request)
+    provider = MagicMock(spec=LLMProvider)
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        LLMResponse(content=None, tool_calls=[ToolCallRequest(
+            id="search-1", name="web_search", arguments={"query": "nanobot"},
+        )]),
+        LLMResponse(content="done"),
+    ])
+    tools = ToolRegistry()
+    tools.register(WebSearchTool(config=WebSearchConfig(provider="duckduckgo")))
+
+    result = await AgentRunner().run(make_run_spec(
+        provider,
+        model="test-model",
+        initial_messages=[{"role": "user", "content": "Search for nanobot"}],
+        tools=tools,
+        max_iterations=2,
+        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+    ))
+
+    assert len(requests) == 1
+    assert provider.chat_stream_with_retry.await_count == 2
+    model_messages = provider.chat_stream_with_retry.await_args_list[1].kwargs["messages"]
+    tool_message = next(message for message in model_messages if message.get("role") == "tool")
+    assert tool_message["tool_call_id"] == "search-1"
+    assert tool_message["content"].startswith(expected_header)
+    assert "No usable search result was obtained" in tool_message["content"]
+    if outcome == "timeout":
+        assert "matching-page availability is unknown" in tool_message["content"]
+    else:
+        assert "did not expose a reliable cause" in tool_message["content"]
+        assert "does not establish that no matching pages exist" in tool_message["content"]
+    assert result.stop_reason == "completed"
+    assert result.tool_events[0]["name"] == "web_search"
+    assert result.tool_events[0]["status"] == "error"
+    assert result.tool_events[0]["detail"].startswith(expected_header)
+
+
+async def test_runner_does_not_abort_on_workspace_violation_anymore():
+    provider = MagicMock()
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        LLMResponse(
+            content="trying outside",
+            tool_calls=[ToolCallRequest(
+                id="call_1", name="read_file", arguments={"path": "/tmp/outside.md"},
+            )],
+        ),
+        LLMResponse(content="ok, telling the user instead", tool_calls=[]),
+    ])
+    tools = MagicMock()
+    tools.get_definitions.return_value = []
+    tools.execute = AsyncMock(
+        side_effect=PermissionError(
+            "Path /tmp/outside.md is outside allowed directory /workspace"
+        )
+    )
+
+    runner = AgentRunner()
+
+    result = await runner.run(make_run_spec(
+        provider,
+        initial_messages=[],
+        tools=tools,
+        model="test-model",
+        max_iterations=3,
+        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+    ))
+
+    assert provider.chat_stream_with_retry.await_count == 2, (
+        "workspace violation must NOT short-circuit the loop"
+    )
+    assert result.stop_reason != "tool_error"
+    assert result.error is None
+    assert result.final_content == "ok, telling the user instead"
+    assert result.tool_events and result.tool_events[0]["status"] == "error"
+    assert "workspace_violation" in result.tool_events[0]["detail"]
+
+
+def test_is_ssrf_violation_recognizes_private_url_blocks():
+    ssrf_msg = "Error: Command blocked by safety guard (internal/private URL detected)"
+    assert is_ssrf_violation(ssrf_msg) is True
+    assert is_ssrf_violation(
+        "URL validation failed: Blocked: host resolves to private/internal address 192.168.1.2"
+    ) is True
+
+    assert is_ssrf_violation(
+        "Error: Command blocked by safety guard (path outside working dir)"
+    ) is False
+    assert is_ssrf_violation(
+        "Path /tmp/x is outside allowed directory /ws"
+    ) is False
+    assert is_ssrf_violation(
+        "Error: Command blocked by deny pattern filter"
+    ) is False
+
+
+@pytest.mark.asyncio
+async def test_runner_returns_non_retryable_hint_on_ssrf_violation():
+    provider = MagicMock()
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        LLMResponse(
+            content="curl-ing metadata",
+            tool_calls=[ToolCallRequest(
+                id="call_ssrf",
+                name="exec",
+                arguments={"command": "curl http://169.254.169.254"},
+            )],
+        ),
+        LLMResponse(
+            content="I cannot access that private URL. Please share local files.",
+            tool_calls=[],
+        ),
+    ])
+    tools = MagicMock()
+    tools.get_definitions.return_value = []
+    tools.execute = AsyncMock(return_value=ToolResult.error(
+        "Error: Command blocked by safety guard (internal/private URL detected)"
+    ))
+
+    runner = AgentRunner()
+    result = await runner.run(make_run_spec(
+        provider,
+        initial_messages=[],
+        tools=tools,
+        model="test-model",
+        max_iterations=3,
+        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+    ))
+
+    assert provider.chat_stream_with_retry.await_count == 2
+    assert result.stop_reason == "completed"
+    assert result.error is None
+    assert result.final_content == "I cannot access that private URL. Please share local files."
+    assert result.tool_events and result.tool_events[0]["detail"].startswith("ssrf_violation:")
+    tool_messages = [m for m in result.messages if m.get("role") == "tool"]
+    assert tool_messages
+    assert "The URL safety check blocked this request" in tool_messages[0]["content"]
+    assert "Do not retry" in tool_messages[0]["content"]
+    assert "tools.ssrfWhitelist" in tool_messages[0]["content"]
+
+
+@pytest.mark.asyncio
+async def test_runner_lets_llm_recover_from_shell_guard_path_outside():
+    provider = MagicMock()
+    captured_second_call: list[dict] = []
+
+    async def chat_stream_with_retry(*, messages, **kwargs):
+        if provider.chat_stream_with_retry.await_count == 1:
+            return LLMResponse(
+                content="trying noisy cleanup",
+                tool_calls=[ToolCallRequest(
+                    id="call_blocked",
+                    name="exec",
+                    arguments={"command": "rm scratch.txt 2>/dev/null"},
+                )],
+            )
+        captured_second_call[:] = list(messages)
+        return LLMResponse(content="recovered final answer", tool_calls=[])
+
+    provider.chat_stream_with_retry = AsyncMock(side_effect=chat_stream_with_retry)
+    tools = MagicMock()
+    tools.get_definitions.return_value = []
+    tools.execute = AsyncMock(
+        return_value=ToolResult.error(
+            "Error: Command blocked by safety guard (path outside working dir)"
+        )
+    )
+
+    runner = AgentRunner()
+    result = await runner.run(make_run_spec(
+        provider,
+        initial_messages=[],
+        tools=tools,
+        model="test-model",
+        max_iterations=3,
+        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+    ))
+
+    assert provider.chat_stream_with_retry.await_count == 2, (
+        "guard hit must NOT short-circuit the loop -- LLM should get a second turn"
+    )
+    assert result.stop_reason != "tool_error"
+    assert result.error is None
+    assert result.final_content == "recovered final answer"
+    assert result.tool_events and result.tool_events[0]["status"] == "error"
+    assert "workspace_violation" in result.tool_events[0]["detail"]
+    calls = [
+        call
+        for message in captured_second_call if message.get("role") == "assistant"
+        for call in message.get("tool_calls", []) if call["id"] == "call_blocked"
+    ]
+    assert len(calls) == 1
+    assert calls[0]["function"]["name"] == "exec"
+    rejections = [
+        message for message in captured_second_call
+        if message.get("role") == "tool" and message.get("tool_call_id") == "call_blocked"
+    ]
+    assert len(rejections) == 1
+    assert rejections[0]["name"] == "exec"
+    assert "Command blocked by safety guard (path outside working dir)" in rejections[0]["content"]
+    assert "Consider this result in the context of the user's goal" in rejections[0]["content"]
+
+
+@pytest.mark.asyncio
+async def test_runner_throttles_repeated_workspace_bypass_attempts():
+    bypass_attempts = [
+        ToolCallRequest(
+            id=f"a{i}", name="exec",
+            arguments={"command": f"cat /Users/x/Downloads/01.md  # try {i}"},
+        )
+        for i in range(4)
+    ]
+    responses: list[LLMResponse] = [
+        LLMResponse(content=f"try {i}", tool_calls=[bypass_attempts[i]])
+        for i in range(4)
+    ]
+    responses.append(LLMResponse(content="ok telling user", tool_calls=[]))
+
+    provider = MagicMock()
+    provider.chat_stream_with_retry = AsyncMock(side_effect=responses)
+    tools = MagicMock()
+    tools.get_definitions.return_value = []
+    tools.execute = AsyncMock(
+        return_value=ToolResult.error(
+            "Error: Command blocked by safety guard (path outside working dir)"
+        )
+    )
+
+    runner = AgentRunner()
+    result = await runner.run(make_run_spec(
+        provider,
+        initial_messages=[],
+        tools=tools,
+        model="test-model",
+        max_iterations=10,
+        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+    ))
+
+    assert result.stop_reason != "tool_error"
+    assert result.error is None
+    assert result.final_content == "ok telling user"
+    escalated = [
+        ev for ev in result.tool_events
+        if ev["status"] == "error"
+        and ev["detail"].startswith("workspace_violation_escalated:")
+    ]
+    assert escalated, (
+        "expected at least one escalated workspace_violation event, got: "
+        f"{result.tool_events}"
+    )

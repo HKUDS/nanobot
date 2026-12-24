@@ -45,8 +45,22 @@ def _ch(bus: Any, port: int, **kw: Any) -> WebSocketChannel:
 @pytest.fixture()
 def bus() -> MagicMock:
     b = MagicMock()
-    b.publish_inbound = AsyncMock()
+    published: asyncio.Queue[Any] = asyncio.Queue()
+
+    async def _publish(msg: Any) -> None:
+        published.put_nowait(msg)
+
+    b.publish_inbound = AsyncMock(side_effect=_publish)
+    b._published = published
     return b
+
+
+async def _wait_inbound(bus: MagicMock, count: int = 1) -> list[Any]:
+    items = []
+    async with asyncio.timeout(3):
+        for _ in range(count):
+            items.append(await bus._published.get())
+    return items
 
 
 @pytest.mark.asyncio
@@ -69,39 +83,34 @@ async def test_handshake_inbound_payloads_and_ordering(bus: MagicMock) -> None:
             await c.recv_ready()
 
             await c.send_text("hello world")
-            await asyncio.sleep(0.1)
-            inbound = bus.publish_inbound.call_args[0][0]
+            (inbound,) = await _wait_inbound(bus)
             assert inbound.content == "hello world"
             assert inbound.sender_id == "p"
 
             await c.send_json({"content": "structured"})
-            await asyncio.sleep(0.1)
-            assert bus.publish_inbound.call_args[0][0].content == "structured"
+            assert (await _wait_inbound(bus))[0].content == "structured"
 
             await c.send_json({"text": "via text"})
-            await asyncio.sleep(0.1)
-            assert bus.publish_inbound.call_args[0][0].content == "via text"
+            assert (await _wait_inbound(bus))[0].content == "via text"
 
             await c.send_json({"message": "via message"})
-            await asyncio.sleep(0.1)
-            assert bus.publish_inbound.call_args[0][0].content == "via message"
+            assert (await _wait_inbound(bus))[0].content == "via message"
 
             await c.send_text("{broken json")
-            await asyncio.sleep(0.1)
-            assert bus.publish_inbound.call_args[0][0].content == "{broken json"
+            assert (await _wait_inbound(bus))[0].content == "{broken json"
 
             bus.publish_inbound.reset_mock()
             await c.send_text("   ")
             await c.send_json({})
-            await asyncio.sleep(0.1)
-            bus.publish_inbound.assert_not_awaited()
+            await c.send_text("sentinel-after-empty")
+            assert (await _wait_inbound(bus))[0].content == "sentinel-after-empty"
+            assert bus.publish_inbound.await_count == 1
 
             bus.publish_inbound.reset_mock()
             for i in range(5):
                 await c.send_text(f"msg-{i}")
-            await asyncio.sleep(0.2)
-            contents = [call[0][0].content for call in bus.publish_inbound.call_args_list]
-            assert contents == [f"msg-{i}" for i in range(5)]
+            msgs = await _wait_inbound(bus, 5)
+            assert [m.content for m in msgs] == [f"msg-{i}" for i in range(5)]
     finally:
         await ch.stop()
         await t
@@ -182,7 +191,9 @@ async def test_outbound_messages_tool_hints_media_sessions_and_cleanup(bus: Magi
 
         async with WsTestClient("ws://127.0.0.1:29909/", client_id="tmp") as c_tmp:
             orphan_chat_id = (await c_tmp.recv_ready()).chat_id
-        await asyncio.sleep(0.1)
+        async with asyncio.timeout(2):
+            while orphan_chat_id in ch._subs:
+                await asyncio.sleep(0.005)
         await ch.send(OutboundMessage(channel="websocket", chat_id=orphan_chat_id, content="orphan"))
         assert orphan_chat_id not in ch._subs
     finally:
@@ -349,20 +360,18 @@ async def test_large_unicode_and_rapid_fire_throughput(bus: MagicMock) -> None:
 
             big = "x" * 100_000
             await c.send_text(big)
-            await asyncio.sleep(0.2)
-            assert bus.publish_inbound.call_args[0][0].content == big
+            assert (await _wait_inbound(bus))[0].content == big
 
             text = "你好世界 🌍 日本語テスト"
             await c.send_text(text)
-            await asyncio.sleep(0.1)
-            assert bus.publish_inbound.call_args[0][0].content == text
+            assert (await _wait_inbound(bus))[0].content == text
             await ch.send(OutboundMessage(channel="websocket", chat_id=ready.chat_id, content=text))
             assert (await c.recv_message()).text == text
 
             bus.publish_inbound.reset_mock()
             for i in range(50):
                 await c.send_text(f"in-{i}")
-            await asyncio.sleep(0.5)
+            await _wait_inbound(bus, 50)
             assert bus.publish_inbound.await_count == 50
             for i in range(50):
                 await ch.send(OutboundMessage(

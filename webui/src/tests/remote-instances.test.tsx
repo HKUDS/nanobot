@@ -1,9 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RemoteInstances } from "@/components/remote/RemoteInstances";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { preloadHostCompatibilityDialog, RemoteInstances } from "@/components/remote/RemoteInstances";
 import { useRemoteConnections } from "@/components/remote/remote-context";
-import { LazyRemoteConnectionsPage } from "@/components/remote/LazyRemoteConnectionsPage";
+import { LazyRemoteConnectionsPage, preloadRemoteConnectionsPage } from "@/components/remote/LazyRemoteConnectionsPage";
+import { preloadHostSwitcherViews } from "@/components/remote/LazyHostSwitcher";
 import { PairingCodePopup } from "@/components/pairing/PairingCodePopup";
 import { ToastProvider } from "@/components/ui/toast";
 import { WorkspaceTopBar } from "@/components/session/WorkspaceTopBar";
@@ -61,7 +62,7 @@ async function resetScenario() {
   vi.unstubAllGlobals();
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
   document.documentElement.classList.remove("dark");
-  await i18n.changeLanguage("en");
+  if (i18n.language !== "en") await i18n.changeLanguage("en");
   window.sessionStorage.clear(); window.localStorage.clear();
   window.history.replaceState(null, "", "#/new");
   mocks.onStatus.mockReset().mockImplementation((handler) => { handler("open"); return () => {}; });
@@ -81,6 +82,13 @@ async function resetScenario() {
   });
 }
 
+beforeAll(async () => {
+  await Promise.all([
+    preloadRemoteConnectionsPage(),
+    preloadHostSwitcherViews(),
+    preloadHostCompatibilityDialog(),
+  ]);
+});
 beforeEach(resetScenario);
 afterEach(() => { cleanup(); clearPairReturn(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 

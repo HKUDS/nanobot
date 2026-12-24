@@ -473,6 +473,7 @@ def test_install_pip_preinstalled_metadata_and_atomic_state(
 
         mp.setattr(manager, "_run_argv", fake_run)
         mp.setattr(manager, "_pip_available", staticmethod(lambda: True))
+        mp.setattr("nanobot.apps.cli.service.importlib_metadata.distributions", lambda: ())
         mp.setattr(
             manager,
             "_fetch_skill_content",
@@ -636,6 +637,7 @@ def test_install_npm_recovery_and_unsupported_rejections(
             raise AssertionError(f"unexpected command: {argv}")
 
         mp.setattr(manager, "_run_argv", fake_run)
+        mp.setattr(manager, "_fetch_skill_content", lambda app: None)
         mp.setattr(
             "nanobot.apps.cli.service.shutil.which",
             lambda command: npm if command == "npm" else None,
@@ -815,6 +817,7 @@ def test_uninstall_flows_and_post_removal_verification(
 
         mp.setattr(manager, "_run_argv", fake_run)
         mp.setattr(manager, "_pip_available", staticmethod(lambda: True))
+        mp.setattr("nanobot.apps.cli.service.importlib_metadata.distributions", lambda: ())
         payload = manager.uninstall("suno")
         assert calls == [[sys.executable, "-m", "pip", "uninstall", "-y", "suno-cli"]]
         assert payload["last_action"]["ok"] is True

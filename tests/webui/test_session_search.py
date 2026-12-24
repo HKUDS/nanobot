@@ -394,8 +394,9 @@ async def test_search_requires_auth_checks_catalog_scope_before_body_reads(searc
 async def test_search_order_result_bound_and_early_exit(search_api, monkeypatch):
     manager, post = search_api
     ids = [f'scope-{i}' for i in range(111)]
-    for chat in reversed(ids):
-        append_session_history(manager, 'websocket:' + chat, [fact_from_record({'event': 'user', 'text': 'x' * 800 + 'NEEDLE' + 'z' * 800})])
+    with manager._store.transaction(write=True):
+        for chat in reversed(ids):
+            append_session_history(manager, 'websocket:' + chat, [fact_from_record({'event': 'user', 'text': 'x' * 800 + 'NEEDLE' + 'z' * 800})])
     original = HistoryReader.message_bodies
 
     def bounded(self, *args):
