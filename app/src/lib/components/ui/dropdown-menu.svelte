@@ -36,43 +36,39 @@
 
   <DropdownMenu.Portal>
     <DropdownMenu.Content {align} {side} sideOffset={6}>
-      {#snippet child({ props })}
-        <div {...props} class="content {className}">
-          {#each items as entry (entry.id)}
-            {#if entry.type === 'separator'}
-              <DropdownMenu.Separator>
-                {#snippet child({ props: sepProps })}
-                  <div {...sepProps} class="separator"></div>
-                {/snippet}
-              </DropdownMenu.Separator>
-            {:else if entry.type === 'label'}
-              <DropdownMenu.GroupHeading>
-                {#snippet child({ props: headingProps })}
-                  <div {...headingProps} class="heading">
-                    {entry.label}
-                  </div>
-                {/snippet}
-              </DropdownMenu.GroupHeading>
-            {:else}
-              <DropdownMenu.Item
-                disabled={entry.disabled}
-                onSelect={entry.onSelect}
-              >
-                {#snippet child({ props: itemProps })}
-                  <div
-                    {...itemProps}
-                    class="item"
-                    data-tone={entry.tone ?? 'default'}
-                  >
-                    <span>{entry.label}</span>
-                    {#if entry.shortcut}
-                      <kbd class="shortcut">{entry.shortcut}</kbd>
-                    {/if}
-                  </div>
-                {/snippet}
-              </DropdownMenu.Item>
-            {/if}
-          {/each}
+      {#snippet child({ props, wrapperProps })}
+        <div {...wrapperProps} class="popper">
+          <div {...props} class="content {className}">
+            {#each items as entry (entry.id)}
+              {#if entry.type === 'separator'}
+                <DropdownMenu.Separator>
+                  {#snippet child({ props: sepProps })}
+                    <div {...sepProps} class="separator"></div>
+                  {/snippet}
+                </DropdownMenu.Separator>
+              {:else if entry.type === 'label'}
+                <div class="heading" role="presentation">{entry.label}</div>
+              {:else}
+                <DropdownMenu.Item
+                  disabled={entry.disabled}
+                  onSelect={entry.onSelect}
+                >
+                  {#snippet child({ props: itemProps })}
+                    <div
+                      {...itemProps}
+                      class="item"
+                      data-tone={entry.tone ?? 'default'}
+                    >
+                      <span>{entry.label}</span>
+                      {#if entry.shortcut}
+                        <kbd class="shortcut">{entry.shortcut}</kbd>
+                      {/if}
+                    </div>
+                  {/snippet}
+                </DropdownMenu.Item>
+              {/if}
+            {/each}
+          </div>
         </div>
       {/snippet}
     </DropdownMenu.Content>
@@ -85,8 +81,11 @@
       display: inline-flex;
     }
 
-    .content {
+    .popper {
       z-index: var(--z-popover);
+    }
+
+    .content {
       min-width: 11.5rem;
       padding: var(--space-1);
       border-radius: var(--radius-lg);

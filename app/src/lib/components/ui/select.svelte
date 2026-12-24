@@ -51,30 +51,32 @@
 
   <Select.Portal>
     <Select.Content sideOffset={6}>
-      {#snippet child({ props })}
-        <div {...props} class="content">
-          <Select.Viewport>
-            {#snippet child({ props: viewportProps })}
-              <div {...viewportProps} class="viewport">
-                {#each options as option (option.value)}
-                  <Select.Item
-                    value={option.value}
-                    label={option.label}
-                    disabled={option.disabled}
-                  >
-                    {#snippet child({ props: itemProps, selected })}
-                      <div {...itemProps} class="item">
-                        <span class="item-text">{option.label}</span>
-                        {#if selected}
-                          <Check size={14} aria-hidden="true" />
-                        {/if}
-                      </div>
-                    {/snippet}
-                  </Select.Item>
-                {/each}
-              </div>
-            {/snippet}
-          </Select.Viewport>
+      {#snippet child({ props, wrapperProps })}
+        <div {...wrapperProps} class="popper">
+          <div {...props} class="content">
+            <Select.Viewport>
+              {#snippet child({ props: viewportProps })}
+                <div {...viewportProps} class="viewport">
+                  {#each options as option (option.value)}
+                    <Select.Item
+                      value={option.value}
+                      label={option.label}
+                      disabled={option.disabled}
+                    >
+                      {#snippet child({ props: itemProps, selected })}
+                        <div {...itemProps} class="item">
+                          <span class="item-text">{option.label}</span>
+                          {#if selected}
+                            <Check size={14} aria-hidden="true" />
+                          {/if}
+                        </div>
+                      {/snippet}
+                    </Select.Item>
+                  {/each}
+                </div>
+              {/snippet}
+            </Select.Viewport>
+          </div>
         </div>
       {/snippet}
     </Select.Content>
@@ -125,8 +127,11 @@
       color: var(--ink-muted);
     }
 
-    .content {
+    .popper {
       z-index: var(--z-popover);
+    }
+
+    .content {
       min-width: var(--bits-select-anchor-width);
       max-height: 18rem;
       overflow: hidden;

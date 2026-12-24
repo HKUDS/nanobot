@@ -72,34 +72,36 @@
 
   <Combobox.Portal>
     <Combobox.Content sideOffset={6}>
-      {#snippet child({ props })}
-        <div {...props} class="content">
-          <Combobox.Viewport>
-            {#snippet child({ props: viewportProps })}
-              <div {...viewportProps} class="viewport">
-                {#each filtered as option (option.value)}
-                  <Combobox.Item
-                    value={option.value}
-                    label={option.label}
-                    disabled={option.disabled}
-                  >
-                    {#snippet child({ props: itemProps, selected })}
-                      <div {...itemProps} class="item">
-                        <span class="item-text">{option.label}</span>
-                        {#if selected}
-                          <Check size={14} aria-hidden="true" />
-                        {/if}
-                      </div>
-                    {/snippet}
-                  </Combobox.Item>
-                {:else}
-                  <div class="empty">
-                    {emptyText ?? m.ui_no_results()}
-                  </div>
-                {/each}
-              </div>
-            {/snippet}
-          </Combobox.Viewport>
+      {#snippet child({ props, wrapperProps })}
+        <div {...wrapperProps} class="popper">
+          <div {...props} class="content">
+            <Combobox.Viewport>
+              {#snippet child({ props: viewportProps })}
+                <div {...viewportProps} class="viewport">
+                  {#each filtered as option (option.value)}
+                    <Combobox.Item
+                      value={option.value}
+                      label={option.label}
+                      disabled={option.disabled}
+                    >
+                      {#snippet child({ props: itemProps, selected })}
+                        <div {...itemProps} class="item">
+                          <span class="item-text">{option.label}</span>
+                          {#if selected}
+                            <Check size={14} aria-hidden="true" />
+                          {/if}
+                        </div>
+                      {/snippet}
+                    </Combobox.Item>
+                  {:else}
+                    <div class="empty">
+                      {emptyText ?? m.ui_no_results()}
+                    </div>
+                  {/each}
+                </div>
+              {/snippet}
+            </Combobox.Viewport>
+          </div>
         </div>
       {/snippet}
     </Combobox.Content>
@@ -165,8 +167,11 @@
       }
     }
 
-    .content {
+    .popper {
       z-index: var(--z-popover);
+    }
+
+    .content {
       min-width: var(--bits-combobox-anchor-width);
       max-height: 18rem;
       overflow: hidden;

@@ -36,9 +36,11 @@
 
   <Popover.Portal>
     <Popover.Content {side} {align} sideOffset={6}>
-      {#snippet child({ props })}
-        <div {...props} class="content {className}">
-          {@render children?.()}
+      {#snippet child({ props, wrapperProps })}
+        <div {...wrapperProps} class="popper">
+          <div {...props} class="content {className}">
+            {@render children?.()}
+          </div>
         </div>
       {/snippet}
     </Popover.Content>
@@ -51,8 +53,11 @@
       display: inline-flex;
     }
 
-    .content {
+    .popper {
       z-index: var(--z-popover);
+    }
+
+    .content {
       min-width: 14rem;
       max-width: calc(100vw - var(--space-8));
       padding: var(--space-3);

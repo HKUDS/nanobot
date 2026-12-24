@@ -24,9 +24,11 @@
 
   <Tooltip.Portal>
     <Tooltip.Content {side} sideOffset={6}>
-      {#snippet child({ props })}
-        <div {...props} class="content">
-          {text}
+      {#snippet child({ props, wrapperProps })}
+        <div {...wrapperProps} class="popper">
+          <div {...props} class="content">
+            {text}
+          </div>
         </div>
       {/snippet}
     </Tooltip.Content>
@@ -39,8 +41,11 @@
       display: inline-flex;
     }
 
-    .content {
+    .popper {
       z-index: var(--z-tooltip);
+    }
+
+    .content {
       max-width: 18rem;
       padding: var(--space-1) var(--space-2);
       border-radius: var(--radius-sm);
