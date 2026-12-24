@@ -8,6 +8,8 @@ node_modules
 .cloudflare
 /.svelte-kit
 /build
+/src/lib/paraglide
+/project.inlang/cache
 
 # OS
 .DS_Store

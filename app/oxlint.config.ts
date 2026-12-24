@@ -1,6 +1,7 @@
 import { defineConfig } from 'oxlint'
 
 export default defineConfig({
+  ignorePatterns: ['src/lib/paraglide/**', 'project.inlang/cache/**'],
   plugins: [
     'eslint',
     'import',

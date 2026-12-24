@@ -1,0 +1,6 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "app_name": "nanobot",
+  "app_tagline": "轻量个人 AI 工作台",
+  "status_ready": "就绪"
+}
