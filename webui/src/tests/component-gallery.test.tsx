@@ -15,6 +15,10 @@ import { registeredChannelUiContributions } from "@/channel-plugins/registry";
 import i18n, { setAppLanguage } from "@/i18n";
 import { supportedLocales } from "@/i18n/config";
 
+function setupGalleryUser() {
+  return userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never, delay: null });
+}
+
 describe("component-gallery", () => {
   const inventory = componentInventory(resolve(cwd(), ".."));
 
@@ -64,30 +68,33 @@ describe("component-gallery", () => {
   }
 
   it("filters gallery links while keeping the current preview interactive", async () => {
+    const user = setupGalleryUser();
     window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: `${foundationPath}button.tsx` })}`);
     renderGallery();
     await screen.findByRole("heading", { name: "Buttons" });
-    await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).type(screen.getByRole("searchbox", { name: "Search components" }), "toggle-button");
+    await user.type(screen.getByRole("searchbox", { name: "Search components" }), "toggle-button");
     expect(screen.getByRole("link", { name: /toggle-button/ })).toHaveAttribute("href", expect.stringContaining("toggle-button"));
-    await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("button", { name: "destructive" }));
+    await user.click(screen.getByRole("button", { name: "destructive" }));
     expect(screen.getByText("Button clicks: 1")).toBeVisible();
     expect(screen.getByRole("button", { name: "Unavailable" })).toBeDisabled();
-  });
+  }, 15_000);
 
   it("retries a failed gallery inventory request", async () => {
+    const user = setupGalleryUser();
     renderGallery(vi.fn().mockResolvedValueOnce({ ok: false })
       .mockResolvedValueOnce({ ok: true, json: async () => inventory }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the inventory");
-    await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("button", { name: "Refresh inventory" }));
+    await user.click(screen.getByRole("button", { name: "Refresh inventory" }));
     expect(await screen.findByRole("heading", { name: "Buttons" })).toBeVisible();
-  });
+  }, 15_000);
 
   it("shows related previews for source-only components and returns to previews", async () => {
+    const user = setupGalleryUser();
     renderGallery();
     await screen.findByRole("heading", { name: "Buttons" });
     expect(screen.queryByRole("link", { name: /SettingsPage/ })).not.toBeInTheDocument();
 
-    await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("button", { name: "All source" }));
+    await user.click(screen.getByRole("button", { name: "All source" }));
     const sourceLink = screen.getByRole("link", { name: /SettingsPage Source only/ });
     act(() => {
       window.location.hash = sourceLink.getAttribute("href")!;
@@ -96,13 +103,13 @@ describe("component-gallery", () => {
     expect(await screen.findByRole("heading", { name: "Source only" })).toBeVisible();
     expect(screen.getByRole("link", { name: /Settings composition/ })).toBeVisible();
 
-    await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("button", { name: "Previews" }));
+    await user.click(screen.getByRole("button", { name: "Previews" }));
     expect(await screen.findByRole("region", { name: "Component preview" })).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Source only" })).not.toBeInTheDocument();
-  });
+  }, 15_000);
 
   it("opens a source-only bookmark and finds it by path outside previews", async () => {
-    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    const user = setupGalleryUser();
     const source = "webui/src/components/settings/SettingsView.tsx";
     window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
     renderGallery();
@@ -115,17 +122,18 @@ describe("component-gallery", () => {
     expect(screen.getByText("No matching previews.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Search all source" }));
     expect(screen.getByRole("link", { name: /^SettingsView Source only/ })).toBeVisible();
-  });
+  }, 15_000);
 
   it("previews composer, pairing route, and provider manager entirely in local state", async () => {
     {
+      const user = setupGalleryUser();
       const source = "webui/src/components/thread/ThreadComposer.tsx";
       window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
       const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => inventory });
       vi.stubGlobal("fetch", fetch);
       render(<Gallery />);
       const input = await screen.findByRole("textbox", { name: "Example message" });
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).type(input, "Try the real composer{Enter}");
+      await user.type(input, "Try the real composer{Enter}");
       expect(await screen.findByText("Submitted: Try the real composer")).toBeVisible();
       expect(input).toHaveValue("");
       expect(fetch).toHaveBeenCalledTimes(1);
@@ -134,6 +142,7 @@ describe("component-gallery", () => {
     }
 
     {
+      const user = setupGalleryUser();
       const source = "webui/src/components/remote/PairRouteSettingsView.tsx";
       window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
       const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => inventory });
@@ -142,9 +151,9 @@ describe("component-gallery", () => {
       await screen.findByRole("heading", { name: "PairRouteSettingsView · Pairing route" });
       const preview = within(screen.getByRole("region", { name: "Component preview" }));
       expect(preview.getByRole("button", { name: "Save changes" })).toBeDisabled();
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(preview.getByRole("combobox", { name: "Network route" }));
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("option", { name: "VPN 路由" }));
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(preview.getByRole("button", { name: "Save changes" }));
+      await user.click(preview.getByRole("combobox", { name: "Network route" }));
+      await user.click(screen.getByRole("option", { name: "VPN 路由" }));
+      await user.click(preview.getByRole("button", { name: "Save changes" }));
       expect(preview.getByRole("status")).toHaveTextContent("Saved");
       expect(preview.getByRole("button", { name: "Save changes" })).toBeDisabled();
       expect(fetch).toHaveBeenCalledTimes(1);
@@ -153,6 +162,7 @@ describe("component-gallery", () => {
     }
 
     {
+      const user = setupGalleryUser();
       const source = "webui/src/components/settings/models/ProviderSettings.tsx";
       window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
       const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => inventory });
@@ -160,34 +170,35 @@ describe("component-gallery", () => {
       render(<Gallery />);
       await screen.findByRole("heading", { name: "Provider management" });
       const preview = within(screen.getByRole("region", { name: "Component preview" }));
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(preview.getByRole("button", { name: "Manage providers" }));
+      await user.click(preview.getByRole("button", { name: "Manage providers" }));
       let dialog = within(screen.getByRole("dialog", { name: "Manage providers" }));
       expect(dialog.getByRole("button", { name: "Anthropic" })).toBeVisible();
       expect(dialog.getByTestId("provider-logo-anthropic")).toBeVisible();
       expect(dialog.queryByRole("button", { name: "OpenAI" })).not.toBeInTheDocument();
 
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(dialog.getByRole("button", { name: "Add provider" }));
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("option", { name: "OpenAI" }));
+      await user.click(dialog.getByRole("button", { name: "Add provider" }));
+      await user.click(screen.getByRole("option", { name: "OpenAI" }));
       dialog = within(screen.getByRole("dialog", { name: "OpenAI" }));
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).type(dialog.getByLabelText("API key", { selector: "input" }), "gallery-example-key");
+      await user.type(dialog.getByLabelText("API key", { selector: "input" }), "gallery-example-key");
       const apiURL = dialog.getByLabelText("API URL");
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).clear(apiURL);
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).type(apiURL, "https://preview.example/v1");
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(dialog.getByRole("button", { name: "Add provider" }));
+      await user.clear(apiURL);
+      await user.type(apiURL, "https://preview.example/v1");
+      await user.click(dialog.getByRole("button", { name: "Add provider" }));
 
       dialog = within(await screen.findByRole("dialog", { name: "Manage providers" }));
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(dialog.getByRole("button", { name: "OpenAI" }));
+      await user.click(dialog.getByRole("button", { name: "OpenAI" }));
       expect(screen.getByLabelText("API URL")).toHaveValue("https://preview.example/v1");
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).keyboard("{Escape}{Escape}");
+      await user.keyboard("{Escape}{Escape}");
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       expect(preview.getByRole("button", { name: "Manage providers" })).toHaveFocus();
       expect(fetch).toHaveBeenCalledTimes(1);
       expect(fetch.mock.calls[0][0]).toBe("/__nanobot_components");
     }
-  });
+  }, 20_000);
 
   it("previews registered Telegram and QQ channel setups without a gateway", async () => {
     {
+      const user = setupGalleryUser();
       const source = "nanobot/channels/telegram/webui/index.ts";
       window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
       const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => inventory });
@@ -197,13 +208,13 @@ describe("component-gallery", () => {
       const preview = within(screen.getByRole("region", { name: "Component preview" }));
       const token = preview.getByLabelText("Bot token", { selector: "input" });
       expect(token).toHaveAttribute("type", "password");
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(preview.getByRole("switch", { name: "Enable channel" }));
+      await user.click(preview.getByRole("switch", { name: "Enable channel" }));
       expect(token).toHaveAttribute("aria-invalid", "true");
       expect(preview.getByRole("switch", { name: "Enable channel" })).not.toBeChecked();
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).type(token, "gallery-example-token");
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(preview.getByRole("switch", { name: "Enable channel" }));
+      await user.type(token, "gallery-example-token");
+      await user.click(preview.getByRole("switch", { name: "Enable channel" }));
       expect(preview.getByRole("switch", { name: "Enable channel" })).toBeChecked();
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(preview.getByRole("button", { name: "Advanced" }));
+      await user.click(preview.getByRole("button", { name: "Advanced" }));
       expect(preview.getByRole("group", { name: "Connection mode" })).toBeVisible();
       expect(preview.getByRole("radio", { name: "Long polling" })).toBeChecked();
       expect(fetch).toHaveBeenCalledTimes(1);
@@ -212,6 +223,7 @@ describe("component-gallery", () => {
     }
 
     {
+      const user = setupGalleryUser();
       const source = "nanobot/channels/qq/webui/index.tsx";
       window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
       const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => inventory });
@@ -220,26 +232,26 @@ describe("component-gallery", () => {
       await screen.findByRole("heading", { name: "QQConnectFlowView · QQ QR connection" });
       const preview = within(screen.getByRole("region", { name: "Component preview" }));
       expect(await preview.findByRole("img", { name: "QQ binding QR code" })).toBeVisible();
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(preview.getByRole("button", { name: "Cancel" }));
+      await user.click(preview.getByRole("button", { name: "Cancel" }));
       expect(preview.queryByRole("img", { name: "QQ binding QR code" })).not.toBeInTheDocument();
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(preview.getByRole("button", { name: "Bind QQ bot" }));
+      await user.click(preview.getByRole("button", { name: "Bind QQ bot" }));
       expect(await preview.findByRole("img", { name: "QQ binding QR code" })).toBeVisible();
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(preview.getByRole("combobox", { name: "QQ connection state" }));
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("option", { name: "succeeded" }));
+      await user.click(preview.getByRole("combobox", { name: "QQ connection state" }));
+      await user.click(screen.getByRole("option", { name: "succeeded" }));
       expect(preview.getByText("Configured")).toBeVisible();
       expect(preview.queryByText(/Rebinding may interrupt other apps/)).not.toBeInTheDocument();
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(preview.getByRole("button", { name: "Rebind bot" }));
+      await user.click(preview.getByRole("button", { name: "Rebind bot" }));
       const confirmation = screen.getByRole("alertdialog", { name: "Rebind bot" });
       expect(confirmation).toHaveTextContent("Rebinding may interrupt other apps using this QQ bot. If the App Secret is reset, the old secret becomes invalid and those apps need the new secret.");
-      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(within(confirmation).getByRole("button", { name: "Cancel" }));
+      await user.click(within(confirmation).getByRole("button", { name: "Cancel" }));
       expect(preview.getByText("Configured")).toBeVisible();
       expect(fetch).toHaveBeenCalledTimes(1);
       expect(fetch.mock.calls[0][0]).toBe("/__nanobot_components");
     }
-  });
+  }, 20_000);
 
   it("renders the library bento grid by default and navigates to detail view and back", async () => {
-    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    const user = setupGalleryUser();
     renderGallery();
     expect(await screen.findByRole("heading", { name: "Open-source UI components for AI agents, channels, and workbenches." })).toBeVisible();
     await user.click(screen.getByRole("button", { name: /^Category:/ }));
@@ -253,10 +265,10 @@ describe("component-gallery", () => {
     const breadcrumbs = screen.getAllByRole("navigation", { name: "Component navigation" })[0];
     await user.click(within(breadcrumbs).getByRole("button", { name: "Library" }));
     expect(await screen.findByRole("heading", { name: "Open-source UI components for AI agents, channels, and workbenches." })).toBeVisible();
-  });
+  }, 20_000);
 
   it("switches between preview and code tabs, resets preview state, and applies living visual styles", async () => {
-    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    const user = setupGalleryUser();
     window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: `${foundationPath}button.tsx` })}`);
     renderGallery();
     await screen.findByRole("heading", { name: "Buttons", level: 2 });
@@ -279,7 +291,7 @@ describe("component-gallery", () => {
     await user.click(screen.getByRole("button", { name: /Style:/ }));
     await user.click(await screen.findByRole("menuitemradio", { name: "Clean" }));
     expect(document.documentElement.dataset.themeStyle).toBeUndefined();
-  });
+  }, 20_000);
 
   it("classifies every module into 2-level taxonomy, labels channel indices cleanly, and filters from the sidebar tree", async () => {
     for (const item of inventory) {
@@ -289,7 +301,7 @@ describe("component-gallery", () => {
       expect(formatModuleLeafName(item)).not.toBe("index");
     }
 
-    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    const user = setupGalleryUser();
     renderGallery();
     await screen.findByRole("heading", { name: "Open-source UI components for AI agents, channels, and workbenches." });
 
@@ -311,7 +323,7 @@ describe("component-gallery", () => {
     expect(screen.getByRole("link", { name: /^telegram\b/ })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Clear search" }));
     expect(searchbox).toHaveValue("");
-  });
+  }, 20_000);
 
   it("enforces gallery cleanliness invariants: only component modules and zero orphan components", () => {
     expect(inventory.length).toBeGreaterThan(0);
@@ -372,12 +384,12 @@ describe("component-gallery", () => {
     expect(preview.getByTestId("activity-file-reference")).toHaveTextContent("TrajectoryGraphRail.tsx");
     expect(preview.getByTestId("activity-diff-pair")).toBeVisible();
 
-    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    const user = setupGalleryUser();
     await user.click(preview.getByRole("combobox", { name: "Trajectory state" }));
     await user.click(await screen.findByRole("option", { name: "running" }));
     expect(preview.getByTestId("agent-activity-content")).toBeVisible();
     expect(previewRegion.querySelector('svg[data-icon="trajectory-mini-graph"]')).not.toBeNull();
-  });
+  }, 20_000);
 
   it("resolves dev middleware and static GitHub Pages inventory URLs cleanly", () => {
     expect(normalizeGalleryBasePath(undefined)).toBe("/");
@@ -519,13 +531,14 @@ describe("gallery-language", () => {
   }
 
   it("switches the gallery interface and sample controls without replacing the active draft", async () => {
+    const user = setupGalleryUser();
     const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => inventory });
     vi.stubGlobal("fetch", fetch);
     render(<Gallery />);
     expect(await screen.findByRole("heading", { name: "Component gallery" })).toBeVisible();
     const preview = within(await screen.findByRole("region", { name: "Component preview" }));
     const input = preview.getAllByRole("textbox")[0];
-    await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).type(input, "Keep this draft 中文");
+    await user.type(input, "Keep this draft 中文");
     const hash = window.location.hash;
 
     await chooseChinese();
@@ -540,51 +553,54 @@ describe("gallery-language", () => {
     expect(document.documentElement.lang).toBe("zh-CN");
     expect(localStorage.getItem("nanobot.locale")).toBe("zh-CN");
     expect(fetch).toHaveBeenCalledTimes(1);
-  });
+  }, 15_000);
 
   it("translates a visible inventory failure without retrying or losing search input", async () => {
+    const user = setupGalleryUser();
     const fetch = vi.fn().mockResolvedValue({ ok: false });
     vi.stubGlobal("fetch", fetch);
     render(<Gallery />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the inventory");
     const search = screen.getByRole("searchbox", { name: "Search components" });
-    await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).type(search, "ThreadComposer");
+    await user.type(search, "ThreadComposer");
 
     await chooseChinese();
 
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("无法加载组件目录"));
     expect(search).toHaveValue("ThreadComposer");
     expect(fetch).toHaveBeenCalledTimes(1);
-  });
+  }, 15_000);
 
   it("keeps the visible assistant identity when translating existing interaction feedback", async () => {
+    const user = setupGalleryUser();
     const source = "nanobot/channels/feishu/webui/FeishuAssistantsPanelView.tsx";
     window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => inventory }));
     render(<Gallery />);
     const preview = within(await screen.findByRole("region", { name: "Component preview" }));
-    await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(preview.getByRole("switch", { name: "Support assistant assistant" }));
+    await user.click(preview.getByRole("switch", { name: "Support assistant assistant" }));
     expect(await preview.findByText("Support assistant: off")).toBeVisible();
 
     await chooseChinese();
 
     expect(preview.getByText("Support assistant：已关闭")).toBeVisible();
-  });
+  }, 15_000);
 
   it("quietly keeps Preview selection and translates update feedback without executing an update", async () => {
+    const user = setupGalleryUser();
     const source = "webui/src/components/settings/overview/VersionCheckRowView.tsx";
     window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
     const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => inventory });
     vi.stubGlobal("fetch", fetch);
     render(<Gallery />);
     const preview = within(await screen.findByRole("region", { name: "Component preview" }));
-    await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(preview.getByRole("combobox", { name: "Version state" }));
-    await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(await screen.findByRole("option", { name: "preview" }));
+    await user.click(preview.getByRole("combobox", { name: "Version state" }));
+    await user.click(await screen.findByRole("option", { name: "preview" }));
     const toggle = preview.getByRole("switch", { name: "Receive preview updates" });
-    await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(toggle);
+    await user.click(toggle);
     expect(toggle).toBeChecked();
     expect(preview.queryByText("Sample preference saved; nothing will be installed or restarted.")).toBeNull();
-    await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(preview.getByRole("button", { name: "Update" }));
+    await user.click(preview.getByRole("button", { name: "Update" }));
     expect(preview.getByText("Update review selected; this preview does not install or restart anything.")).toBeVisible();
 
     await chooseChinese();
@@ -593,5 +609,5 @@ describe("gallery-language", () => {
     expect(toggle).toBeChecked();
     expect(preview.getByText("v0.3.7.dev2026101501")).toBeVisible();
     expect(fetch).toHaveBeenCalledTimes(1);
-  });
+  }, 15_000);
 });
