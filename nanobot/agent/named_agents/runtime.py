@@ -167,6 +167,8 @@ def record_outcome(
         return
     if failed:
         status = "failed"
+    elif stop_reason == "ask_user":
+        status = "waiting_user"
     elif stop_reason in ("iteration_limit", "max_iterations") or (
         msg.sender_id == "agent" and (result or "").lstrip().startswith("BLOCKED:")
     ):

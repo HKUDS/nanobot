@@ -2009,6 +2009,7 @@
     "status": {
       "active": "Izpildē",
       "idle": "Dīkstāvē",
+      "waiting_user": "Gaida atbildi",
       "blocked": "Bloķēti",
       "completed": "Pabeigti",
       "failed": "Neizdevās",

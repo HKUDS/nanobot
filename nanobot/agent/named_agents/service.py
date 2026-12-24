@@ -9,14 +9,18 @@ from typing import TYPE_CHECKING, Any
 from nanobot.agent.named_agents.profiles import AgentProfile, AgentRegistry
 from nanobot.agent.named_agents.sessions import AgentSessions, is_remote, work_link, work_ref
 from nanobot.agent.named_agents.tasks import AgentTasks
+from nanobot.bus.delivery import DELIVERY_RUN_META
 from nanobot.bus.events import InboundMessage
 from nanobot.security.workspace_access import WorkspaceScope, WorkspaceScopeError
+from nanobot.session.agent_tasks import AgentTask
 from nanobot.session.manager import Session
+from nanobot.triggers.local_session_turns import local_trigger
 from nanobot.utils.cancellation import shield_and_drain
 
 if TYPE_CHECKING:
     from nanobot.agent.tools.context import RequestContext
 
+_ANSWER = re.compile(r"^/answer(?:\s+(\S+)(?:\s+(.+))?)?$", re.DOTALL)
 _MENTION = re.compile(r"^@(?:\[([^\]\s]+)\]|([^\s@]+))\s+(.+)$", re.DOTALL)
 
 
@@ -36,11 +40,12 @@ class NamedAgentService:
     def should_defer(self, msg: InboundMessage) -> bool:
         # Assignments, corrections and returns need their own turns, not mid-turn injection.
         return (msg.sender_id in ("agent_result", "agent") or self.tasks.is_active(msg.session_key)
-                or (msg.is_user_input and self.is_mention(msg)))
+                or (msg.is_user_input and self.is_direct_request(msg)))
 
     @staticmethod
-    def is_mention(msg: InboundMessage) -> bool:
-        return _MENTION.match(msg.content.strip()) is not None
+    def is_direct_request(msg: InboundMessage) -> bool:
+        text = msg.content.strip()
+        return bool(_MENTION.match(text) or _ANSWER.match(text))
 
     def available(self, source: Session) -> list[AgentProfile]:
         return [p for p in self.registry.list() if not _remote(source) or p.allow_remote]
@@ -89,11 +94,64 @@ class NamedAgentService:
         return {"agent": profile.name, "task_id": assignment.task_id, "session_key": target.key,
                 "session_ref": work_link(target.key), "continued": bool(session)}
 
-    async def mention(
+    async def _question_target(self, source: Session, scope: WorkspaceScope, task: AgentTask) -> Session:
+        target = await self.sessions.target(task.session_key, source)
+        if (target.generation != task.session_generation or target.metadata.get("agent_task_id") != task.task_id
+                or target.metadata.get("agent_id") != task.agent_id):
+            raise ValueError("No matching question")
+        self._authorize(source, self.registry.get(task.agent_id))
+        self.sessions.check_scope(scope, target.metadata.get("workspace_scope", {}))
+        return target
+
+    async def _answer(
+        self, source: Session, scope: WorkspaceScope, question_id: str, reply: str,
+    ) -> str:
+        # Only a direct user reply can consume a question. Never let a coordinator guess
+        # whether unrelated conversation, a correction or a delayed result was an answer.
+        async with self._lock:
+            pending = await self.tasks.waiting(source, question_id)
+            if not question_id:
+                prompts: list[str] = []
+                for task in pending:
+                    try:
+                        await self._question_target(source, scope, task)
+                    except (ValueError, WorkspaceScopeError):
+                        continue
+                    prompts.append(f"{task.title}\n{self.tasks.format_question(task)}")
+                return "\n\n".join(prompts) or "No pending questions"
+            if len(pending) != 1:
+                return "No matching question"
+            task = pending[0]
+            target = await self._question_target(source, scope, task)
+            assert task.question
+            if not reply:
+                return self.tasks.format_question(task)
+            if re.fullmatch(r"#\d+", reply):
+                choices = {f"#{i}": option for i, option in enumerate(task.question.options, 1)}
+                if reply not in choices:
+                    return "Invalid choice. " + self.tasks.format_question(task)
+                reply = choices[reply]
+            if not self.tasks.is_active(target.key) and self.sessions.busy(target.key):
+                raise ValueError("This work chat is in use. Wait for the direct turn to finish.")
+            self.tasks.check_capacity(source.key, target.key)
+            text = f"Clarification only, not approval for actions.\n\nQuestion: {task.question.text}\nAnswer: {reply}"
+            await shield_and_drain(self.tasks.start(source, target, text, None, answer_to=task))
+            return "Answer sent."
+
+    async def direct_request(
         self, msg: InboundMessage, source: Session, scope: WorkspaceScope,
     ) -> str | None:
+        if msg.sender_id == "agent" or not msg.is_user_input:
+            return None
+        if answer := _ANSWER.match(msg.content.strip()):
+            if msg.channel == "system" or local_trigger(msg.metadata) or DELIVERY_RUN_META in msg.metadata:
+                return None
+            try:
+                return await self._answer(source, scope, *answer.groups(""))
+            except (ValueError, WorkspaceScopeError) as exc:
+                return str(exc)
         match = _MENTION.match(msg.content.strip())
-        if not match or msg.sender_id == "agent" or not msg.is_user_input:
+        if not match:
             return None
         explicit, plain, text = match.groups()
         name = explicit or plain

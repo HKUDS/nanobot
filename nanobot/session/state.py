@@ -1037,23 +1037,32 @@ class SessionState:
     async def agent_tasks(
         self, *, source_key: str | None = None, source_generation: str | None = None,
         agent_id: str | None = None, task_id: str | None = None, session_key: str | None = None,
-        status: str | None = None, limit: int = 100,
+        status: str | None = None, run_id: str | None = None, limit: int = 100,
     ) -> list[AgentTask]:
         def read() -> list[AgentTask]:
             with self._store.transaction(write=False) as db:
                 return agent_tasks.query(
                     db, source_key=source_key, source_generation=source_generation,
-                    agent_id=agent_id, task_id=task_id, session_key=session_key, status=status, limit=limit,
+                    agent_id=agent_id, task_id=task_id, session_key=session_key, status=status, run_id=run_id, limit=limit,
                 )
 
         return await self._execute(None, read, operation_name="agent_tasks", write=False)
 
-    async def save_agent_task(self, task: AgentTask, *, expected_run_id: str | None = None) -> bool:
+    async def save_agent_task(
+        self, task: AgentTask, *, expected_run_id: str | None = None, expected_status: str | None = None,
+    ) -> bool:
         def save() -> bool:
             with self._store.transaction() as db:
-                return agent_tasks.save(db, task, expected_run_id)
+                return agent_tasks.save(db, task, expected_run_id, expected_status)
 
         return await self._execute((task.source_key, task.session_key), save, operation_name="save_agent_task")
+
+    async def cancel_agent_questions(self, key: str, generation: str) -> int:
+        def cancel() -> int:
+            with self._store.transaction() as db:
+                return agent_tasks.cancel_questions(db, key, generation)
+
+        return await self._execute(key, cancel, operation_name="cancel_agent_questions")
 
     async def interrupt_agent_tasks(self) -> None:
         def interrupt() -> None:

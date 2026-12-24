@@ -2008,6 +2008,7 @@
     "status": {
       "active": "En curso",
       "idle": "Inactivas",
+      "waiting_user": "Esperando respuesta",
       "blocked": "Bloqueadas",
       "completed": "Completadas",
       "failed": "Fallidas",

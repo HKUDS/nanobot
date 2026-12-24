@@ -30,6 +30,7 @@ from nanobot.agent.hook import AgentHook, AgentHookContext, AgentRunHookContext
 from nanobot.agent.tools.context import tool_log_content_allowed
 from nanobot.agent.tools.execution import ToolCallResult, execute_tool_calls
 from nanobot.agent.tools.message import capture_message_reply
+from nanobot.agent.tools.question import QuestionResult
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.events import NO_EVENTS, EventSink, ModelRequestEvent, ResponseInputsEvent
 from nanobot.llm_usage.context import (
@@ -48,6 +49,7 @@ from nanobot.providers.base import (
 from nanobot.providers.codex_persistent import TurnClock
 from nanobot.providers.compaction import ProviderStateCommitError
 from nanobot.providers.conversation_state import ProviderConversationStateController
+from nanobot.session.agent_tasks import UserQuestion
 from nanobot.session.history_visibility import (
     HIDDEN_HISTORY_META,
     internal_continuation_meta,
@@ -196,6 +198,7 @@ class AgentRunResult:
     provider_compaction_applied: bool = field(default=False, repr=False)
     archive_input_digest: str | None = field(default=None, repr=False)
     terminal_failure: str | None = None
+    question: UserQuestion | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -500,7 +503,9 @@ class _AgentRunSession:
             )
             await self.hook.on_stream_end(segment.context, resuming=True)
 
-    async def build_result(self, finish_reason: str | None = None) -> AgentRunResult:
+    async def build_result(
+        self, finish_reason: str | None = None, *, question: UserQuestion | None = None,
+    ) -> AgentRunResult:
         digest = None
         if self.stop_reason == "completed" and self.spec.checkpoint_callback is not None:
             if (prefix := self.request_state.measured_prefix()) is not None:
@@ -509,6 +514,7 @@ class _AgentRunSession:
         failure = self.stop_reason if self.error else None
         return AgentRunResult(
             archive_input_digest=digest,
+            question=question,
             terminal_failure=finish_reason if finish_reason in _NON_NORMAL_FINISH_REASONS else failure,
             final_content=self.final_content,
             messages=self.messages,
@@ -666,6 +672,15 @@ class AgentRunner:
 
             if response.should_execute_tools:
                 await self._execute_tool_round(session, context, response, messages_for_model)
+                if len(context.tool_results) == 1 and isinstance(context.tool_results[0], QuestionResult):
+                    question = context.tool_results[0].question
+                    session.stop_reason = context.stop_reason = "ask_user"
+                    session.final_content = context.final_content = question.render()
+                    session.pending_stream_content = session.final_content
+                    self._append_final_message(messages, session.final_content, session.response_input_ids)
+                    await hook.after_iteration(context)
+                    return await session.build_result(question=question)
+                await hook.after_iteration(context)
                 continue
 
             if response.has_tool_calls:
@@ -1380,7 +1395,6 @@ class AgentRunner:
         session.sent_texts.update(receipt.sent_texts)
         session.empty_content_retries = 0
         session.length_recovery.reset()
-        await session.hook.after_iteration(context)
 
     async def _settle_tool_results(
         self,

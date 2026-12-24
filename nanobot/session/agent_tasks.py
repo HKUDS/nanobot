@@ -1,8 +1,18 @@
 """SQLite records for delegated assignments, keyed by task and pinned to both session generations."""
 
+import json
 import sqlite3
 from dataclasses import asdict, dataclass, fields
 from datetime import UTC, datetime
+
+
+@dataclass(frozen=True, slots=True)
+class UserQuestion:
+    text: str
+    options: tuple[str, ...] = ()
+
+    def render(self) -> str:
+        return "\n".join([self.text, *(f"#{i} {option}" for i, option in enumerate(self.options, 1))])
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,11 +29,17 @@ class AgentTask:
     ref: str = ""
     result: str = ""
     updated_at: str = ""
+    question: UserQuestion | None = None
+
+    @property
+    def question_id(self) -> str:
+        # A run can end with at most one question. Never reuse the stable task ID for replies.
+        return self.run_id.removeprefix("agent:")
 
 
 _COLUMNS = ", ".join(field.name for field in fields(AgentTask))
 _VALUES = ", ".join(f":{field.name}" for field in fields(AgentTask))
-_FILTERS = ("source_key", "source_generation", "agent_id", "task_id", "session_key", "status")
+_FILTERS = ("source_key", "source_generation", "agent_id", "task_id", "session_key", "status", "run_id")
 
 
 def migrate_v8(db: sqlite3.Connection) -> None:
@@ -37,6 +53,10 @@ def migrate_v8(db: sqlite3.Connection) -> None:
     db.execute("CREATE INDEX agent_tasks_updated ON agent_tasks(updated_at DESC)")
     for column in ("source_key", "session_key", "agent_id"):
         db.execute(f"CREATE INDEX agent_tasks_{column} ON agent_tasks({column}, updated_at DESC)")
+
+
+def migrate_v9(db: sqlite3.Connection) -> None:
+    db.execute("ALTER TABLE agent_tasks ADD COLUMN question TEXT")
 
 
 def statuses(db: sqlite3.Connection) -> dict[str, str]:
@@ -53,16 +73,29 @@ def query(db: sqlite3.Connection, *, limit: int, **filters: str | None) -> list[
         f"SELECT {_COLUMNS} FROM agent_tasks{where} ORDER BY updated_at DESC, rowid DESC LIMIT :limit",
         {**filters, "limit": max(0, limit)},
     )
-    return [AgentTask(*row) for row in rows]
+    tasks: list[AgentTask] = []
+    for *values, raw_question in rows:
+        question = None
+        if raw_question is not None:
+            payload = json.loads(raw_question)
+            question = UserQuestion(payload["text"], tuple(payload["options"]))
+        tasks.append(AgentTask(*values, question=question))
+    return tasks
 
 
-def save(db: sqlite3.Connection, task: AgentTask, expected_run_id: str | None) -> bool:
-    if task.status not in ("active", "completed", "blocked", "failed", "cancelled", "interrupted"):
+def save(
+    db: sqlite3.Connection, task: AgentTask, expected_run_id: str | None, expected_status: str | None,
+) -> bool:
+    if task.status not in ("active", "completed", "blocked", "failed", "cancelled", "interrupted", "waiting_user"):
+        return False
+    if (task.status == "waiting_user") != (task.question is not None):
         return False
     for key, generation in ((task.source_key, task.source_generation), (task.session_key, task.session_generation)):
         if not db.execute("SELECT 1 FROM sessions WHERE key=? AND generation=?", (key, generation)).fetchone():
             return False
     values = asdict(task)
+    if task.question:
+        values["question"] = json.dumps(values["question"], ensure_ascii=False)
     values["updated_at"] = datetime.now(UTC).isoformat()
     if expected_run_id is None:
         return db.execute(
@@ -71,17 +104,29 @@ def save(db: sqlite3.Connection, task: AgentTask, expected_run_id: str | None) -
         ).rowcount == 1
     return db.execute("""
         UPDATE agent_tasks SET title=:title, status=:status, run_id=:run_id, ref=:ref,
-            result=:result, updated_at=:updated_at
+            result=:result, updated_at=:updated_at, question=:question
         WHERE task_id=:task_id AND run_id=:expected AND agent_id=:agent_id
+            AND (status=:expected_status OR (:expected_status IS NULL AND status<>'waiting_user'))
             AND source_key=:source_key AND source_generation=:source_generation
             AND session_key=:session_key AND session_generation=:session_generation
-    """, {**values, "expected": expected_run_id}).rowcount == 1
+    """, {**values, "expected": expected_run_id, "expected_status": expected_status}).rowcount == 1
+
+
+def cancel_questions(db: sqlite3.Connection, key: str, generation: str) -> int:
+    return db.execute("""
+        UPDATE agent_tasks SET status='cancelled', question=NULL, updated_at=:now
+        WHERE status='waiting_user' AND (
+            (source_key=:key AND source_generation=:generation) OR
+            (session_key=:key AND session_generation=:generation)
+        )
+    """, {"now": datetime.now(UTC).isoformat(), "key": key, "generation": generation}).rowcount
 
 
 def interrupt(db: sqlite3.Connection, *, session_key: str | None = None) -> None:
-    condition = " AND session_key=:key" if session_key is not None else ""
+    # Restart interrupts live runs only. Retiring the work context also invalidates its question.
+    condition = "status='active'" if session_key is None else "status IN ('active','waiting_user') AND session_key=:key"
     db.execute(
-        "UPDATE agent_tasks SET status='interrupted', updated_at=:now WHERE status='active'" + condition,
+        "UPDATE agent_tasks SET status='interrupted', question=NULL, updated_at=:now WHERE " + condition,
         {"now": datetime.now(UTC).isoformat(), "key": session_key},
     )
 

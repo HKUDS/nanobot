@@ -15,7 +15,7 @@ export interface AgentProfile {
   share_user: boolean;
 }
 
-export const agentStatuses = ["active", "blocked", "idle", "completed", "failed", "cancelled"] as const;
+export const agentStatuses = ["active", "waiting_user", "blocked", "idle", "completed", "failed", "cancelled"] as const;
 
 export interface AgentSession {
   session_key: string;

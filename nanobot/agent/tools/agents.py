@@ -64,7 +64,8 @@ class NamedAgentsTool(Tool):
         if ctx.metadata.get("agent_task_id"):
             return RuntimeContextBlock(source="agents", content=(
                 "Deliver one final answer for this assignment. Do not delegate to other named agents. "
-                "If you need user input or approval, start your final answer with BLOCKED: and ask one clear question."
+                "Use ask_user if available for missing user input only. For other blockers, including approvals, "
+                "start your final answer with BLOCKED: and explain the blocker."
             ))
         agents = await asyncio.to_thread(self.service.registry.list)
         if len(agents) == 1 and not ctx.metadata.get("agent_home"):
@@ -116,7 +117,8 @@ class CoordinatorTool(NamedAgentsTool):
             "You are in your home chat. Answer conversation and status questions directly. Delegate work requiring "
             "tools or research, normally to yourself. Make ONE assignment per intended outcome, even for multiple "
             "parallel parts; tell the worker to use parallel subagents and synthesize one answer. Use continue for "
-            "corrections or answers to blocked work. Acknowledge briefly and end your turn; results return here."
+            "corrections. For waiting_user, tell the user to use /answer; never answer on their behalf. "
+            "Acknowledge briefly and end your turn; results return here."
         )
 
 
