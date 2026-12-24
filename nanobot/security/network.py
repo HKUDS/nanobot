@@ -10,6 +10,7 @@ from urllib.parse import urlparse, urlsplit
 from urllib.request import getproxies
 
 import httpx
+import httpx2
 
 _BLOCKED_NETWORKS = [
     ipaddress.ip_network("0.0.0.0/8"),
@@ -220,6 +221,15 @@ class ProxyRoutes:
         }
         return _RoutedTransport(self, direct, proxies)
 
+    def httpx2_transport(self, direct: httpx2.AsyncBaseTransport) -> httpx2.AsyncBaseTransport:
+        if not self._proxies:
+            return direct
+        proxies = {
+            url: httpx2.AsyncHTTPTransport(proxy=httpx2.Proxy(url))
+            for url in set(self._proxies.values())
+        }
+        return _Httpx2RoutedTransport(self, direct, proxies)
+
 
 class _RoutedTransport(httpx.AsyncBaseTransport):
     def __init__(
@@ -231,6 +241,26 @@ class _RoutedTransport(httpx.AsyncBaseTransport):
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         proxy = self._routes.proxy_for(request.url)
+        transport = self._proxies[proxy] if proxy else self._direct
+        return await transport.handle_async_request(request)
+
+    async def aclose(self) -> None:
+        async with AsyncExitStack() as stack:
+            stack.push_async_callback(self._direct.aclose)
+            for transport in self._proxies.values():
+                stack.push_async_callback(transport.aclose)
+
+
+class _Httpx2RoutedTransport(httpx2.AsyncBaseTransport):
+    def __init__(
+        self, routes: ProxyRoutes, direct: httpx2.AsyncBaseTransport, proxies: dict[str, httpx2.AsyncHTTPTransport],
+    ) -> None:
+        self._routes = routes
+        self._direct = direct
+        self._proxies = proxies
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        proxy = self._routes.proxy_for(str(request.url))
         transport = self._proxies[proxy] if proxy else self._direct
         return await transport.handle_async_request(request)
 
@@ -316,8 +346,12 @@ class PublicProxyTransport(httpx.AsyncHTTPTransport):
         return await super().handle_async_request(request)
 
 
+# pin_resolved_url_dns patches socket.getaddrinfo process-wide, across both clients.
+_DNS_PIN_RESOLVER_LOCK = asyncio.Lock()
+
+
 class PinnedDNSAsyncTransport(httpx.AsyncBaseTransport):
-    _resolver_lock = asyncio.Lock()
+    _resolver_lock = _DNS_PIN_RESOLVER_LOCK
 
     def __init__(
         self,
@@ -338,6 +372,29 @@ class PinnedDNSAsyncTransport(httpx.AsyncBaseTransport):
             ok, error, resolved_ips = await asyncio.to_thread(resolve_url_target, url, allow_loopback=self._allow_loopback)
             if not ok:
                 raise UnsafeURLRequestError(error, request=request)
+        async with self._resolver_lock:
+            with pin_resolved_url_dns(url, resolved_ips):
+                return await self._inner.handle_async_request(request)
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()
+
+
+class Httpx2UnsafeURLRequestError(httpx2.RequestError):
+    pass
+
+
+class Httpx2PinnedDNSAsyncTransport(httpx2.AsyncBaseTransport):
+    _resolver_lock = _DNS_PIN_RESOLVER_LOCK
+
+    def __init__(self, *, inner: httpx2.AsyncBaseTransport | None = None) -> None:
+        self._inner = inner or httpx2.AsyncHTTPTransport()
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        url = str(request.url)
+        ok, error, resolved_ips = await asyncio.to_thread(resolve_url_target, url)
+        if not ok:
+            raise Httpx2UnsafeURLRequestError(error, request=request)
         async with self._resolver_lock:
             with pin_resolved_url_dns(url, resolved_ips):
                 return await self._inner.handle_async_request(request)

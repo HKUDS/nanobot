@@ -4,9 +4,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from loguru import logger
+from mcp import MCPError
 from mcp import types as mcp_types
-from mcp.shared.exceptions import McpError
-from mcp.types import ErrorData
 
 from agent.runner_helpers import make_run_spec
 from nanobot.agent.hook import AgentHook, AgentHookContext
@@ -47,20 +46,20 @@ class _FakeEndOfStreamError(Exception):
 _FakeEndOfStreamError.__name__ = "EndOfStream"
 
 
-def _session_terminated_error() -> McpError:
-    return McpError(ErrorData(code=-32000, message="Session terminated"))
+def _session_terminated_error() -> MCPError:
+    return MCPError(-32000, "Session terminated")
 
 
-def _connection_closed_error() -> McpError:
-    return McpError(ErrorData(code=-32000, message="Connection closed"))
+def _connection_closed_error() -> MCPError:
+    return MCPError(-32000, "Connection closed")
 
 
 def _make_tool_def(name="test_tool"):
     return SimpleNamespace(
         name=name,
         description="A read-only test tool",
-        inputSchema={"type": "object", "properties": {}},
-        annotations=mcp_types.ToolAnnotations(readOnlyHint=True),
+        input_schema={"type": "object", "properties": {}},
+        annotations=mcp_types.ToolAnnotations(read_only_hint=True),
     )
 
 
@@ -145,7 +144,7 @@ def test_error_classification_transient_and_session_terminated():
     for exc in non_transient_errors:
         assert not _is_transient(exc), f"expected non-transient: {exc!r}"
 
-    for mcp_err in (_session_terminated_error(), _connection_closed_error()):
+    for mcp_err in (_session_terminated_error(), _connection_closed_error(), MCPError(-32600, "Session not found")):
         assert _is_session_terminated(mcp_err), f"expected session terminated: {mcp_err!r}"
 
 
@@ -229,9 +228,9 @@ async def test_tool_reconnect_and_refresh_replay_contract():
     mock_sleep.assert_not_called()
 
     annotation_cases = (
-        ("still-idempotent", mcp_types.ToolAnnotations(idempotentHint=True)),
+        ("still-idempotent", mcp_types.ToolAnnotations(idempotent_hint=True)),
         ("unknown", None),
-        ("non-idempotent", mcp_types.ToolAnnotations(readOnlyHint=False, idempotentHint=False)),
+        ("non-idempotent", mcp_types.ToolAnnotations(read_only_hint=False, idempotent_hint=False)),
     )
     for label, fresh_annotations in annotation_cases:
         old, fresh = AsyncMock(), AsyncMock()
@@ -246,8 +245,8 @@ async def test_tool_reconnect_and_refresh_replay_contract():
 
         fresh.call_tool.side_effect = submit_then_lose_response
         definition = mcp_types.Tool(
-            name="test_tool", inputSchema={"type": "object"},
-            annotations=mcp_types.ToolAnnotations(idempotentHint=True),
+            name="test_tool", input_schema={"type": "object"},
+            annotations=mcp_types.ToolAnnotations(idempotent_hint=True),
         )
         stale = MCPToolWrapper(old, "srv", definition, server_info=_SRV)
         refreshed = MCPToolWrapper(
@@ -258,7 +257,7 @@ async def test_tool_reconnect_and_refresh_replay_contract():
 
         with patch("nanobot.agent.tools.mcp.asyncio.sleep", new_callable=AsyncMock) as sleep:
             output = await stale.execute(value="unchanged")
-            if fresh_annotations is not None and fresh_annotations.idempotentHint:
+            if fresh_annotations is not None and fresh_annotations.idempotent_hint:
                 assert output == "ok", label
                 assert effects == [("test_tool", {"value": "unchanged"})] * 2, label
                 sleep.assert_awaited_once_with(1)
@@ -417,7 +416,7 @@ async def test_prompt_retry_and_reconnect():
     assert exhausted_session.get_prompt.call_count == 2
 
     for non_retry_exc, expected_substr in (
-        (McpError(ErrorData(code=-1, message="not found")), "not found"),
+        (MCPError(-1, "not found"), "not found"),
         (RuntimeError("bad"), "RuntimeError"),
     ):
         session = AsyncMock()
@@ -450,7 +449,7 @@ async def test_request_error_logs_hide_content_and_prompt_retains_error_detail()
     for kind in ("tool", "prompt"):
         session = AsyncMock()
         if kind == "prompt":
-            session.get_prompt.side_effect = McpError(ErrorData(code=-32602, message="private-request-content"))
+            session.get_prompt.side_effect = MCPError(-32602, "private-request-content")
             wrapper = MCPPromptWrapper(session, "srv", _make_prompt_def())
             old = AsyncMock()
             old.get_prompt.side_effect = _session_terminated_error()
@@ -481,7 +480,7 @@ async def test_submitted_tool_transport_loss_and_idempotent_recovery():
     non_replayable_cases = (
         ("unknown", None),
         ("non-idempotent-additive", mcp_types.ToolAnnotations(
-            readOnlyHint=False, idempotentHint=False, destructiveHint=False,
+            read_only_hint=False, idempotent_hint=False, destructive_hint=False,
         )),
     )
     for label, annotations in non_replayable_cases:
@@ -497,7 +496,7 @@ async def test_submitted_tool_transport_loss_and_idempotent_recovery():
             nonlocal disconnected
             _effects.append((name, arguments))
             disconnected = True
-            raise McpError(ErrorData(code=-32000, message="Connection closed: private-submission"))
+            raise MCPError(-32000, "Connection closed: private-submission")
 
         async def submit(name, arguments, _effects=effects):
             _effects.append((name, arguments))
@@ -506,7 +505,7 @@ async def test_submitted_tool_transport_loss_and_idempotent_recovery():
         old.send_ping.side_effect = ping
         old.call_tool.side_effect = submit_then_lose_response
         fresh.call_tool.side_effect = submit
-        definition = mcp_types.Tool(name="create", inputSchema={"type": "object"}, annotations=annotations)
+        definition = mcp_types.Tool(name="create", input_schema={"type": "object"}, annotations=annotations)
         wrapper = MCPToolWrapper(old, "srv", definition, server_info=_SRV)
         replacement = MCPToolWrapper(fresh, "srv", definition, server_info=_SRV)
         reconnect = AsyncMock(return_value=replacement)
@@ -552,7 +551,7 @@ async def test_submitted_tool_transport_loss_and_idempotent_recovery():
     no_rc_session = AsyncMock()
     no_rc_session.call_tool.side_effect = submit_then_disconnect
     no_rc_wrapper = MCPToolWrapper(
-        no_rc_session, "srv", mcp_types.Tool(name="send", inputSchema={"type": "object"}), server_info=_SRV,
+        no_rc_session, "srv", mcp_types.Tool(name="send", input_schema={"type": "object"}), server_info=_SRV,
     )
     no_rc_registry = ToolRegistry()
     no_rc_registry.register(no_rc_wrapper)
@@ -576,8 +575,8 @@ async def test_submitted_tool_transport_loss_and_idempotent_recovery():
     idem_session = AsyncMock()
     idem_session.call_tool.side_effect = set_record
     idem_def = mcp_types.Tool(
-        name="set_record", inputSchema={"type": "object"},
-        annotations=mcp_types.ToolAnnotations(readOnlyHint=False, idempotentHint=True),
+        name="set_record", input_schema={"type": "object"},
+        annotations=mcp_types.ToolAnnotations(read_only_hint=False, idempotent_hint=True),
     )
     idem_wrapper = MCPToolWrapper(idem_session, "srv", idem_def, server_info=_SRV)
     idem_registry = ToolRegistry()
@@ -610,7 +609,7 @@ async def test_resource_prompt_results_keep_runtime_classification():
             request.side_effect = asyncio.TimeoutError()
             expected = "(MCP resource read timed out after 5s)"
         elif case.endswith("mcp_error"):
-            request.side_effect = McpError(ErrorData(code=-32602, message="prompt missing"))
+            request.side_effect = MCPError(-32602, "prompt missing")
             expected = "(MCP prompt call failed: prompt missing [code -32602])"
         elif case.endswith("exhausted"):
             request.side_effect = ConnectionResetError("lost")
@@ -711,7 +710,7 @@ async def test_non_replayable_tool_timeout_and_cancellation_do_not_repeat():
             else:
                 session.send_ping.side_effect = block
             wrapper = MCPToolWrapper(
-                session, "srv", mcp_types.Tool(name="send", inputSchema={"type": "object"}),
+                session, "srv", mcp_types.Tool(name="send", input_schema={"type": "object"}),
                 tool_timeout=5 if cancel else 0.01,
                 server_info=_SRV,
             )

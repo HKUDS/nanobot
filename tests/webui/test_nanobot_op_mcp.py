@@ -67,17 +67,17 @@ async def test_mcp_discovery_and_concurrent_dispatch_use_each_originating_chat(g
 
 
 async def test_registered_schema_matches_mcp_server_definition(gateway):
-    from mcp.shared.memory import create_connected_server_and_client_session
+    from mcp import Client
 
     registry, sessions = gateway
     registered = registry.get(_RENAME)
     assert registered is not None
     server = create_nanobot_op_server(sessions, MessageBus())
-    async with create_connected_server_and_client_session(server) as client:
+    async with Client(server) as client:
         tool, = (await client.list_tools()).tools
     assert f"mcp_{server.name}_{tool.name}" == registered.name
     assert tool.description == registered.description
-    assert tool.inputSchema == registered.parameters
+    assert tool.input_schema == registered.parameters
 
 
 async def test_sidebar_override_and_disabled_discovery_suppress_title_hint(gateway):

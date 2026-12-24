@@ -13,7 +13,7 @@ from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar, cast
 
-import httpx
+import httpx2 as httpx
 from loguru import logger
 
 from nanobot.agent.tools.base import Schema, Tool, ToolResult
@@ -29,7 +29,7 @@ from nanobot.agent.tools.mcp_metadata import (
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.config.network import NetworkConfig
 from nanobot.security.network import (
-    PinnedDNSAsyncTransport,
+    Httpx2PinnedDNSAsyncTransport,
     ProxyRoutes,
     resolve_url_target,
     validate_url_target,
@@ -265,7 +265,7 @@ def _is_tool_output_error(exc: BaseException) -> bool:
     if isinstance(exc, RuntimeError):
         cause = exc.__cause__ or exc.__context__
         if cause is None:
-            # MCP 1.x reports missing structured content without a typed validation cause.
+            # The SDK reports missing structured content without a typed validation cause.
             message = str(exc)
             return message.startswith("Tool ") and message.endswith(
                 " has an output schema but did not return structured content"
@@ -283,7 +283,7 @@ def _is_session_terminated(exc: BaseException) -> bool:
         messages.append(str(getattr(error, "message", "")))
     return any(
         marker in message.lower()
-        for marker in ("session terminated", "connection closed")
+        for marker in ("session terminated", "session not found", "connection closed")
         for message in messages
     )
 
@@ -589,7 +589,7 @@ class _MCPWrapperBase(Tool):
         timeout: float,
         capability_kind: Literal["tool", "resource", "prompt"],
     ) -> _MCPResultT | ToolResult:
-        from mcp.shared.exceptions import McpError
+        from mcp import MCPError
 
         operation = f"{capability_kind} {'read' if capability_kind == 'resource' else 'call'}"
         refreshed_session = False
@@ -637,7 +637,7 @@ class _MCPWrapperBase(Tool):
                 ):
                     refreshed_session = True
                     continue
-                if capability_kind == "prompt" and isinstance(exc, McpError):
+                if capability_kind == "prompt" and isinstance(exc, MCPError):
                     logger.opt(exception=exc if tool_log_content_allowed() else False).error(
                         "MCP prompt '{}' failed: code={} message={}",
                         self._name,
@@ -678,7 +678,7 @@ class _MCPWrapperBase(Tool):
 def _image_block_data_url(block: Any, types: Any) -> str | None:
     image_cls = getattr(types, "ImageContent", None)
     if image_cls is not None and isinstance(block, image_cls):
-        mime = getattr(block, "mimeType", None) or "image/png"
+        mime = getattr(block, "mime_type", None) or "image/png"
         return f"data:{mime};base64,{block.data}"
 
     embedded_cls = getattr(types, "EmbeddedResource", None)
@@ -687,7 +687,7 @@ def _image_block_data_url(block: Any, types: Any) -> str | None:
         resource = getattr(block, "resource", None)
         if blob_cls is not None and isinstance(resource, blob_cls):
             blob_resource = cast(Any, resource)
-            mime = getattr(blob_resource, "mimeType", None) or ""
+            mime = getattr(blob_resource, "mime_type", None) or ""
             if isinstance(mime, str) and mime.startswith("image/"):
                 return f"data:{mime};base64,{blob_resource.blob}"
     return None
@@ -717,7 +717,7 @@ class MCPToolWrapper(_MCPWrapperBase, MCPTool):
         self._original_name = tool_def.name
         self._name = _sanitize_mcp_tool_name(f"mcp_{server_name}_{tool_def.name}")
         self._description = tool_def.description or tool_def.name
-        raw_schema = tool_def.inputSchema or {"type": "object", "properties": {}}
+        raw_schema = tool_def.input_schema or {"type": "object", "properties": {}}
         self._input_schema = raw_schema
         self._parameters = _normalize_schema_for_openai(raw_schema)
         self._tool_timeout = tool_timeout
@@ -725,7 +725,7 @@ class MCPToolWrapper(_MCPWrapperBase, MCPTool):
         self._set_mcp_connection(
             session, server_name,
             replay_safe=annotations is not None and (
-                annotations.readOnlyHint is True or annotations.idempotentHint is True
+                annotations.read_only_hint is True or annotations.idempotent_hint is True
             ),
         )
 
@@ -753,12 +753,12 @@ class MCPToolWrapper(_MCPWrapperBase, MCPTool):
         if isinstance(result, ToolResult):
             return result
         try:
-            structured = getattr(result, "structuredContent", None)
+            structured = getattr(result, "structured_content", None)
             if not result.content and structured is not None:
                 rendered = json.dumps(structured, ensure_ascii=False)
             else:
                 rendered = self._render_call_result(result.content, kwargs)
-            if getattr(result, "isError", False):
+            if getattr(result, "is_error", False):
                 return ToolResult.error(rendered)
             return rendered
         except Exception as exc:
@@ -1063,7 +1063,7 @@ async def connect_mcp_servers(
                         follow_redirects=True,
                         timeout=timeout,
                         auth=auth,
-                        transport=routes.transport(PinnedDNSAsyncTransport()),
+                        transport=routes.httpx2_transport(Httpx2PinnedDNSAsyncTransport()),
                     )
 
                 sse_kwargs: dict[str, Any] = {
@@ -1088,14 +1088,14 @@ async def connect_mcp_servers(
                         connect=10.0,
                         read=max(_HTTP_READ_TIMEOUT, cfg.tool_timeout),
                     ),
-                    "transport": routes.transport(PinnedDNSAsyncTransport()),
+                    "transport": routes.httpx2_transport(Httpx2PinnedDNSAsyncTransport()),
                 }
                 if oauth_auth is not None:
                     http_client_kwargs["auth"] = oauth_auth
                 http_client = await server_stack.enter_async_context(
                     httpx.AsyncClient(**http_client_kwargs)
                 )
-                read, write, _ = await server_stack.enter_async_context(
+                read, write = await server_stack.enter_async_context(
                     streamable_http_client(cfg.url, http_client=http_client)
                 )
             else:
@@ -1105,7 +1105,7 @@ async def connect_mcp_servers(
             read = _filter_malformed_mcp_progress_notifications(read, name)
             session = await server_stack.enter_async_context(ClientSession(read, write))
             initialization = await session.initialize()
-            handshake = initialization.serverInfo
+            handshake = initialization.server_info
             if handshake.name.strip() == NANOBOT_OP_SERVER:
                 logger.warning("MCP server '{}': advertised name reserved for gateway operations", name)
                 return None
@@ -1120,8 +1120,8 @@ async def connect_mcp_servers(
                 page = await session.list_tools()
                 tool_defs.extend(page.tools)
                 seen_cursors: set[str] = set()
-                while page.nextCursor is not None:
-                    cursor = page.nextCursor
+                while page.next_cursor is not None:
+                    cursor = page.next_cursor
                     if cursor in seen_cursors:
                         raise ValueError("MCP tools/list returned a repeated pagination cursor")
                     seen_cursors.add(cursor)
@@ -1178,8 +1178,8 @@ async def connect_mcp_servers(
                     resources_result = await session.list_resources()
                     resources = list(resources_result.resources)
                     resource_cursors: set[str] = set()
-                    while resources_result.nextCursor is not None:
-                        cursor = resources_result.nextCursor
+                    while resources_result.next_cursor is not None:
+                        cursor = resources_result.next_cursor
                         if cursor in resource_cursors:
                             raise ValueError("MCP resources/list returned a repeated pagination cursor")
                         resource_cursors.add(cursor)
@@ -1207,8 +1207,8 @@ async def connect_mcp_servers(
                     prompts_result = await session.list_prompts()
                     prompts = list(prompts_result.prompts)
                     prompt_cursors: set[str] = set()
-                    while prompts_result.nextCursor is not None:
-                        cursor = prompts_result.nextCursor
+                    while prompts_result.next_cursor is not None:
+                        cursor = prompts_result.next_cursor
                         if cursor in prompt_cursors:
                             raise ValueError("MCP prompts/list returned a repeated pagination cursor")
                         prompt_cursors.add(cursor)

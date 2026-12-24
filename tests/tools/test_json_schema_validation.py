@@ -28,7 +28,7 @@ class CountingTool(Tool):
 def make_mcp_registry(schema):
     session = SimpleNamespace(call_tool=AsyncMock(return_value=SimpleNamespace(content=[])))
     wrapper = MCPToolWrapper(session, "schema", SimpleNamespace(
-        name="check", description="Check arguments", inputSchema=schema,
+        name="check", description="Check arguments", input_schema=schema,
     ), server_info=MCPServerInfo("schema"))
     registry = ToolRegistry()
     registry.register(wrapper)

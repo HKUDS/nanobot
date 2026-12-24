@@ -3,10 +3,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 from loguru import logger
-from mcp import types
-from mcp.server import Server
-from mcp.server.fastmcp import FastMCP
-from mcp.shared.memory import create_connected_server_and_client_session
+from mcp import Client, types
+from mcp.server import MCPServer, Server
 from pydantic import Field
 
 from nanobot.agent.tools.mcp import MCPToolWrapper
@@ -19,7 +17,7 @@ from nanobot.agent.tools.registry import ToolRegistry, is_tool_error_result
     ("name", "北京", "123"),
 ])
 async def test_fastmcp_decimal_and_unicode_constraints(tool_name, valid, invalid):
-    server = FastMCP("schema-compatibility")
+    server = MCPServer("schema-compatibility")
     calls = []
 
     @server.tool()
@@ -32,10 +30,11 @@ async def test_fastmcp_decimal_and_unicode_constraints(tool_name, valid, invalid
         calls.append(value)
         return f"accepted {value}"
 
-    async with create_connected_server_and_client_session(server._mcp_server) as client:
+    async with Client(server) as connection:
+        client = connection.session
         definition = next(tool for tool in (await client.list_tools()).tools if tool.name == tool_name)
         direct = await client.call_tool(tool_name, {"value": valid})
-        assert not direct.isError
+        assert not direct.is_error
         assert calls == [valid]
         registry = ToolRegistry()
         wrapper = MCPToolWrapper(client, "compatibility", definition, server_info=MCPServerInfo("compatibility"))
@@ -61,23 +60,22 @@ async def test_fastmcp_decimal_and_unicode_constraints(tool_name, valid, invalid
     (True, {"type": "integer"}, None),
 ])
 async def test_invalid_tool_output_is_not_a_disconnect(read_only, id_schema, output):
-    server = Server("orders")
     calls = []
 
-    @server.list_tools()
-    async def list_tools():
-        return [types.Tool(
-            name="order", inputSchema={"type": "object"},
-            annotations=types.ToolAnnotations(readOnlyHint=read_only),
-            outputSchema={"type": "object", "properties": {"id": id_schema}},
-        )]
+    async def list_tools(ctx, params):
+        return types.ListToolsResult(tools=[types.Tool(
+            name="order", input_schema={"type": "object"},
+            annotations=types.ToolAnnotations(read_only_hint=read_only),
+            output_schema={"type": "object", "properties": {"id": id_schema}},
+        )])
 
-    @server.call_tool()
-    async def order(name, arguments):
-        calls.append(name)
-        return types.CallToolResult(content=[], structuredContent=output)
+    async def order(ctx, params):
+        calls.append(params.name)
+        return types.CallToolResult(content=[], structured_content=output)
 
-    async with create_connected_server_and_client_session(server) as client:
+    server = Server("orders", on_list_tools=list_tools, on_call_tool=order)
+    async with Client(server, mode="legacy") as connection:
+        client = connection.session
         definition = (await client.list_tools()).tools[0]
         wrapper = MCPToolWrapper(client, "orders", definition, server_info=MCPServerInfo("orders"))
         reconnect = AsyncMock(return_value=wrapper)

@@ -633,6 +633,7 @@ class WebUISettingsRouter:
                 state=state,
                 code=_query_first(query, "code"),
                 error=_query_first(query, "error"),
+                iss=_query_first(query, "iss"),
             )
         except Exception as exc:
             status = int(getattr(exc, "status", 400))

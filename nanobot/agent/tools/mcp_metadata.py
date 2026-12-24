@@ -111,9 +111,9 @@ def server_icons(icons: list[Icon] | None, *, remote_url: str | None) -> list[MC
     result: list[MCPIcon] = []
     for icon in (icons or [])[:_MAX_ICONS]:
         src = icon.src
-        if icon.mimeType and len(icon.mimeType) > 64:
+        if icon.mime_type and len(icon.mime_type) > 64:
             continue
-        mime = _image_type(icon.mimeType) if icon.mimeType else None
+        mime = _image_type(icon.mime_type) if icon.mime_type else None
         if mime is not None and mime not in _URL_TYPES:
             continue
         if src.startswith("data:"):

@@ -210,10 +210,8 @@ async def test_other_status_checks_leave_the_tool_result_last(name, arguments, o
 
 @pytest.mark.asyncio
 async def test_mcp_arguments_can_be_corrected_without_rewriting_model_history():
-    from mcp.server.lowlevel import Server
-    from mcp.shared.memory import create_connected_server_and_client_session
-    from mcp.types import TextContent
-    from mcp.types import Tool as MCPTool
+    from mcp import Client, types
+    from mcp.server import Server
 
     from nanobot.agent.loop import AgentLoop
     from nanobot.agent.tools.mcp import MCPToolWrapper
@@ -235,21 +233,20 @@ async def test_mcp_arguments_can_be_corrected_without_rewriting_model_history():
     ]
 
     for idx, (schema, emitted, expected) in enumerate(cases):
-        server = Server(f"nested-arguments-test-{idx}")
         received: list[tuple[str, dict]] = []
 
-        @server.list_tools()
-        async def list_tools(current_schema=schema):
-            return [MCPTool(name="echo", inputSchema={
+        async def list_tools(ctx, params, current_schema=schema):
+            return types.ListToolsResult(tools=[types.Tool(name="echo", input_schema={
                 "type": "object", "properties": {"value": current_schema}, "required": ["value"],
-            })]
+            })])
 
-        @server.call_tool()
-        async def call_tool(name, arguments, target=received):
-            target.append((name, arguments))
-            return [TextContent(type="text", text="accepted")]
+        async def call_tool(ctx, params, target=received):
+            target.append((params.name, params.arguments))
+            return types.CallToolResult(content=[types.TextContent(type="text", text="accepted")])
 
-        async with create_connected_server_and_client_session(server) as client:
+        server = Server(f"nested-arguments-test-{idx}", on_list_tools=list_tools, on_call_tool=call_tool)
+        async with Client(server) as connection:
+            client = connection.session
             definition = (await client.list_tools()).tools[0]
             registry = ToolRegistry()
             tool = MCPToolWrapper(client, "test", definition, server_info=MCPServerInfo("test"))

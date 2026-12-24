@@ -454,7 +454,7 @@ async def test_mcp_oauth_flow_callback_completion_proxy_flag_and_shutdown(
     submit_cb = MagicMock(return_value="xmind")
     cb_router._mcp_oauth = SimpleNamespace(submit_callback=submit_cb)
     cb_request = SimpleNamespace(
-        path="/auth/mcp/callback?code=oauth-code&state=state-123",
+        path="/auth/mcp/callback?code=oauth-code&state=state-123&iss=https%3A%2F%2Fissuer.example",
         headers=Headers(),
     )
     cb_response = await cb_router.dispatch(None, cb_request, "/auth/mcp/callback")
@@ -467,7 +467,7 @@ async def test_mcp_oauth_flow_callback_completion_proxy_flag_and_shutdown(
     assert b'<html lang="en">' in cb_response.body
     assert b"Authorization received" in cb_response.body
     assert b"oauth-code" not in cb_response.body
-    submit_cb.assert_called_once_with(state="state-123", code="oauth-code", error=None)
+    submit_cb.assert_called_once_with(state="state-123", code="oauth-code", error=None, iss="https://issuer.example")
 
     callback_url = "http://127.0.0.1:8765/auth/mcp/callback?code=oauth-code&state=state-123"
     manual_router = _router()

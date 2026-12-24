@@ -36,7 +36,7 @@ class _Hygrometer(Tool):
 
 def _sensor(client, name, *, server_info=MCPServerInfo("lab")):
     return MCPToolWrapper(client, "lab", types.Tool(
-        name=name, description=f"Read the {name} measurement at a weather station.", inputSchema=_STATION,
+        name=name, description=f"Read the {name} measurement at a weather station.", input_schema=_STATION,
     ), server_info=server_info)
 
 

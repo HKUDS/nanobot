@@ -8,10 +8,9 @@ from unittest.mock import AsyncMock
 
 import anyio
 import pytest
+from mcp import MCPError
 from mcp import types as mcp_types
-from mcp.shared.exceptions import McpError
 from mcp.shared.message import SessionMessage
-from mcp.types import ErrorData
 
 from nanobot.agent.tools import mcp as mcp_runtime
 from nanobot.agent.tools.base import Tool
@@ -25,12 +24,10 @@ from nanobot.config.schema import Config, MCPServerConfig
 
 def _mcp_notification(method: str, params: dict[str, Any] | None = None) -> SessionMessage:
     return SessionMessage(
-        message=mcp_types.JSONRPCMessage(
-            mcp_types.JSONRPCNotification(
-                jsonrpc="2.0",
-                method=method,
-                params=params,
-            )
+        message=mcp_types.JSONRPCNotification(
+            jsonrpc="2.0",
+            method=method,
+            params=params,
         )
     )
 
@@ -491,7 +488,7 @@ async def test_mcp_reconnect_on_session_terminated_and_concurrency(
 
                 async def send_ping(self) -> None:
                     if self.index == 1:
-                        raise McpError(ErrorData(code=-32000, message="Session terminated"))
+                        raise MCPError(-32000, "Session terminated")
 
                 async def call_tool(self, _name: str, arguments: dict[str, Any]) -> Any:
                     self.call_count += 1
@@ -510,7 +507,7 @@ async def test_mcp_reconnect_on_session_terminated_and_concurrency(
                     tool_def = SimpleNamespace(
                         name="quote",
                         description="quote tool",
-                        inputSchema={"type": "object", "properties": {}},
+                        input_schema={"type": "object", "properties": {}},
                     )
                     reg.register(
                         MCPToolWrapper(
@@ -548,7 +545,7 @@ async def test_mcp_reconnect_on_session_terminated_and_concurrency(
 
         class _DeadSession:
             async def read_resource(self, _uri: str) -> Any:
-                raise McpError(ErrorData(code=-32000, message="Session terminated"))
+                raise MCPError(-32000, "Session terminated")
 
         class _LiveSession:
             async def read_resource(self, uri: str) -> Any:
@@ -617,7 +614,7 @@ async def test_shared_proxy_snapshot_survives_reconnect_and_reloads_only_opted_i
 
         async def send_ping(self) -> None:
             if self.expired:
-                raise McpError(ErrorData(code=-32000, message="Session terminated"))
+                raise MCPError(-32000, "Session terminated")
 
         async def call_tool(self, _name: str, arguments: dict[str, Any]) -> Any:
             return SimpleNamespace(content=[mcp_types.TextContent(type="text", text="ok")])
@@ -635,7 +632,7 @@ async def test_shared_proxy_snapshot_survives_reconnect_and_reloads_only_opted_i
                     sessions[name],
                     name,
                     SimpleNamespace(
-                        name="echo", description="echo", inputSchema={"type": "object"}
+                        name="echo", description="echo", input_schema={"type": "object"}
                     ),
                     server_info=MCPServerInfo(name),
                 )
