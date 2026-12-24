@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 import tomllib
 from types import SimpleNamespace
@@ -21,9 +22,9 @@ def git(root, *args):
                           text=True).stdout.strip()
 
 
-@pytest.fixture
-def source(tmp_path):
-    root = tmp_path / "source"
+@pytest.fixture(scope="module")
+def _source_template(tmp_path_factory):
+    root = tmp_path_factory.mktemp("release-candidate-src") / "source"
     root.mkdir()
     (root / "nanobot").mkdir()
     (root / "pyproject.toml").write_text(
@@ -38,6 +39,14 @@ def source(tmp_path):
     git(root, "-c", "user.name=Test", "-c", "user.email=test@example.test",
         "-c", "commit.gpgsign=false", "commit", "-qm", "source")
     return root, git(root, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def source(tmp_path, _source_template):
+    template_root, commit = _source_template
+    root = tmp_path / "source"
+    shutil.copytree(template_root, root)
+    return root, commit
 
 
 def test_same_source_and_sequence_produce_same_candidate_without_mutating_source(tmp_path, source):

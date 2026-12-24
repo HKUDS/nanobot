@@ -247,3 +247,39 @@ async def test_async_context_observer_queued_skills_and_read_file_links(tmp_path
     assert "[Invalid](foo%00.md)" in str(result)
     source = read_source({"name": "read_file", "phase": "end", "arguments": {"path": str(path)}, "result": result})
     assert source["links"] == [str(c3 / "valid.md")]
+
+
+def test_build_user_content_with_no_media_returns_string(tmp_path: Path) -> None:
+    from nanobot.agent.context import ContextBuilder
+
+    builder = ContextBuilder(workspace=tmp_path, timezone="UTC")
+    result = builder.build_user_content("hello", None)
+    assert result == "hello"
+
+
+def test_build_user_content_ignores_non_image_files(tmp_path: Path) -> None:
+    from nanobot.agent.context import ContextBuilder
+
+    builder = ContextBuilder(workspace=tmp_path, timezone="UTC")
+    txt = tmp_path / "notes.txt"
+    txt.write_text("some text", encoding="utf-8")
+    result = builder.build_user_content("summarize", [str(txt)])
+    assert result == "summarize"
+
+
+def test_build_user_content_mixed_image_and_non_image(tmp_path: Path) -> None:
+    from nanobot.agent.context import ContextBuilder
+
+    builder = ContextBuilder(workspace=tmp_path, timezone="UTC")
+    png = tmp_path / "chart.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 100)
+    txt = tmp_path / "report.txt"
+    txt.write_text("report text", encoding="utf-8")
+
+    result = builder.build_user_content("analyze", [str(png), str(txt)])
+    assert isinstance(result, list)
+    source, image, caption = result
+    assert source["type"] == "text" and source["text"] == f"[image: {png}]"
+    assert image["type"] == "image_url"
+    assert image["image_url"]["url"].startswith("data:image/png;base64,")
+    assert caption == {"type": "text", "text": "analyze"}
