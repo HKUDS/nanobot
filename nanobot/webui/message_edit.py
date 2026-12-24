@@ -13,7 +13,11 @@ from nanobot.runtime_context import (
     public_history_message,
 )
 from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY
-from nanobot.session.display_history import HistoryFact, HistoryReader
+from nanobot.session.display_history import (
+    HISTORY_GENERATION_METADATA_KEY,
+    HistoryFact,
+    HistoryReader,
+)
 from nanobot.session.history_visibility import is_hidden_history_message
 from nanobot.session.manager import Session, history_prefix_boundary
 from nanobot.session.state import EditError
@@ -195,6 +199,7 @@ async def edit_webui_message(
         if session is None:
             return False
         message.session_generation = session.generation
+        message.metadata[HISTORY_GENERATION_METADATA_KEY] = session.generation
         committed = True
         try:
             await channel.invalidate_history(chat_id)

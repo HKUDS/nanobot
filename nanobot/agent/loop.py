@@ -610,7 +610,10 @@ class AgentLoop:
                         logger.warning("Session input rejected for {}: {}", key, exc)
                         if msg.is_user_input:
                             delivery = self.turn_delivery_factory.unrouted(msg, key)
-                            await delivery.fail(exc, publish_completion=key not in self._pending_queues)
+                            try:
+                                await delivery.fail(exc, publish_completion=key not in self._pending_queues)
+                            finally:
+                                await delivery.idle()
         finally:
             await self.aclose()
 
@@ -624,6 +627,8 @@ class AgentLoop:
             msg.require_existing_session
             and await self.sessions.state.read_metadata(key) is None
         ):
+            if msg.is_user_input:
+                await self.turn_delivery_factory.unrouted(msg, key).idle()
             return
         if msg.is_user_input:
             await self.runtime_event_publisher.user_input_accepted(msg, key)
@@ -692,7 +697,10 @@ class AgentLoop:
                     ctx.after_reply()
 
         if msg.metadata.get(INBOUND_META_USER_SHELL) is True:
-            self.schedule_background(dispatch_and_publish())
+            self.bus.admission.check()
+            task = asyncio.create_task(dispatch_and_publish(), name=f"user-shell:{msg.session_key}")
+            self._track_active_task(msg.session_key, task)
+            task.add_done_callback(self._log_active_task_exception)
             return
         await dispatch_and_publish()
 
@@ -846,6 +854,8 @@ class AgentLoop:
             if item.channel != "system" and self.commands.requires_session_queue(command_text(item)):
                 delivery = self.turn_delivery_factory.unrouted(item, session_key)
                 await delivery.complete(None, publish_completion=True)
+            elif item.channel not in {"system", "subagent"} and not self._automation_turns.owns_turn(item):
+                await self.turn_delivery_factory.unrouted(item, session_key).idle()
 
     def _notify_turn_rejected(self, msg: InboundMessage, reason: str) -> None:
         self._automation_turns.complete(msg, error=AutomationTurnError(reason))
@@ -856,12 +866,9 @@ class AgentLoop:
         generation = delivery.session_generation
         return session is None or (generation is not None and session.generation != generation)
 
-    async def _clear_if_stale_generation(self, session_key: str, delivery: TurnDelivery) -> bool:
+    async def _has_stale_generation(self, session_key: str, delivery: TurnDelivery) -> bool:
         current = await self.sessions.state.read_header(session_key)
-        if self._is_stale_generation(current, delivery):
-            delivery.clear()
-            return True
-        return False
+        return self._is_stale_generation(current, delivery)
 
     async def _handle_cancelled_turn(
         self,
@@ -872,16 +879,15 @@ class AgentLoop:
         *,
         processing: bool,
         silent_route: bool,
-        skip_idle: bool,
         log_content: bool,
-    ) -> bool:
+    ) -> None:
         logger.info("Task cancelled for session {}", session_key)
         if not processing:
             if self.commands.requires_session_queue(command_text(msg)):
                 await delivery.complete(None, publish_completion=True)
-            return skip_idle
+            return
         if delivery.completed:
-            return skip_idle
+            return
         try:
             await delivery.abort_stream()
         except Exception:
@@ -893,19 +899,18 @@ class AgentLoop:
             self._pending_queues.is_discarding(session_key)
             or self._preserve_inflight_turns_on_shutdown
         ):
-            return skip_idle
+            return
         try:
             session = await self.sessions.state.read_replay(session_key)
             if self._is_stale_generation(session, delivery):
-                delivery.clear()
-                return True
+                return
             assert session is not None
             restore_runtime_checkpoint(session)
             await self.sessions.state.finish_turn(session)
             logger.info("Saved cancelled turn for session {}", session_key)
         except SessionConflictError:
-            if await self._clear_if_stale_generation(session_key, delivery):
-                return True
+            if await self._has_stale_generation(session_key, delivery):
+                return
             logger.opt(exception=log_content).debug(
                 "Could not finalize cancelled turn for session {}", session_key,
             )
@@ -917,7 +922,6 @@ class AgentLoop:
         if not silent_route:
             await delivery.cancelled()
         self.subagents.complete_turn(msg, error=exc)
-        return skip_idle
 
     async def _handle_failed_turn(
         self,
@@ -927,20 +931,18 @@ class AgentLoop:
         exc: Exception,
         *,
         silent_route: bool,
-        skip_idle: bool,
         log_content: bool,
-    ) -> bool:
+    ) -> None:
         try:
-            if isinstance(exc, SessionConflictError) and await self._clear_if_stale_generation(
+            if isinstance(exc, SessionConflictError) and await self._has_stale_generation(
                 session_key, delivery,
             ):
-                return True
+                return
             logger.opt(exception=log_content).error(
                 "Error processing message for session {}", session_key,
             )
             if not silent_route:
                 await delivery.fail(exc, publish_completion=True)
-            return skip_idle
         finally:
             self._automation_turns.complete(msg, error=exc)
             self.subagents.complete_turn(msg, error=exc)
@@ -977,7 +979,6 @@ class AgentLoop:
         delivery = self.turn_delivery_factory.unrouted(msg, session_key)
         silent_route = delivery.is_silent_route
         processing = False
-        skip_idle = silent_route
         try:
             async with AsyncExitStack() as execution:
                 try:
@@ -993,7 +994,6 @@ class AgentLoop:
                     if msg.session_generation is not None and (
                         session is None or session.generation != msg.session_generation
                     ):
-                        skip_idle = True
                         self._notify_turn_rejected(msg, "required session generation was replaced")
                         return
                     processing = True
@@ -1001,8 +1001,6 @@ class AgentLoop:
                         msg, session_key, enable_stream=True,
                     )
                     silent_route = delivery.is_silent_route
-                    if silent_route:
-                        skip_idle = True
                     response = await self._process_message(
                         msg, pending_queue=pending, delivery=delivery, session=session,
                     )
@@ -1013,19 +1011,22 @@ class AgentLoop:
                         msg, response=response, error=AutomationTurnError(failure) if failure else None,
                     )
                 except asyncio.CancelledError as exc:
-                    skip_idle = await self._handle_cancelled_turn(
+                    await self._handle_cancelled_turn(
                         msg, session_key, delivery, exc,
-                        processing=processing, silent_route=silent_route,
-                        skip_idle=skip_idle, log_content=log_content,
+                        processing=processing, silent_route=silent_route, log_content=log_content,
                     )
                     raise
                 except Exception as exc:
-                    skip_idle = await self._handle_failed_turn(
+                    await self._handle_failed_turn(
                         msg, session_key, delivery, exc,
-                        silent_route=silent_route, skip_idle=skip_idle, log_content=log_content,
+                        silent_route=silent_route, log_content=log_content,
                     )
                 finally:
-                    if (processing or delivery.completed) and not skip_idle:
+                    if silent_route:
+                        delivery.clear()
+                    elif processing or delivery.completed or (
+                        msg.channel != "system" and not self._automation_turns.owns_turn(msg)
+                    ):
                         await delivery.idle()
         finally:
             if registered_task is not None and recovery_admission is not None:
@@ -1045,6 +1046,17 @@ class AgentLoop:
         tasks.discard(task)
         if not tasks and self._active_tasks.get(key) is tasks:
             self._active_tasks.pop(key, None)
+
+    @staticmethod
+    def _log_active_task_exception(task: asyncio.Task[Any]) -> None:
+        if task.cancelled():
+            return
+        exception = task.exception()
+        if exception is not None:
+            logger.opt(exception=exception).error(
+                "Active task '{}' failed",
+                task.get_name(),
+            )
 
     @staticmethod
     def _request_worker_cancellation(tasks: Iterable[asyncio.Task[Any]]) -> int:
@@ -1133,6 +1145,13 @@ class AgentLoop:
                 self._background_tasks.difference_update(tasks)
         except BaseException as exc:
             errors.append(exc)
+            remaining = tuple(task for task in self._background_tasks if not task.done())
+            if remaining:
+                self._request_worker_cancellation(remaining)
+                try:
+                    await asyncio.gather(*remaining, return_exceptions=True)
+                except BaseException as cancel_exc:
+                    errors.append(cancel_exc)
         finally:
             self._background_tasks.clear()
 
