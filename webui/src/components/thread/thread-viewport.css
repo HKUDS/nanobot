@@ -222,8 +222,40 @@
   }
 }
 
-.thread-message-row[data-search-hit-id] {
-  outline: 2px solid hsl(var(--ring));
+.search-hit-content {
+  margin-inline: -12px;
+  padding-inline: 12px;
+  border-radius: var(--radius-control);
+  background-color: hsl(var(--ring) / 0.08);
+  animation: search-hit-fade 2.5s ease-out forwards;
+}
+
+:where(:root:not([data-focus-modality="pointer"])) .thread-message-row[data-search-hit-id]:focus-visible {
+  outline: none;
+}
+
+:where(:root:not([data-focus-modality="pointer"])) .thread-message-row:focus-visible > .search-hit-content {
+  outline: 2px solid hsl(var(--ring) / 0.5);
   outline-offset: 2px;
-  border-radius: var(--radius);
+}
+
+@keyframes search-hit-fade {
+  from {
+    background-color: hsl(var(--ring) / 0.08);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-hit-content {
+    animation: none;
+  }
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  .thread-message-row:focus-visible > .search-hit-content {
+    outline-color: Highlight;
+  }
 }
