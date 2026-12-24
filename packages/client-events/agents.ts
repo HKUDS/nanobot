@@ -34,8 +34,6 @@ export interface AgentDirectory {
   sessions: AgentSession[];
 }
 
-export const AGENT_WORK_CAPABILITY = "webui.agent_work.v1";
-
 export interface AgentArtifact {
   artifact_id: string;
   title: string;

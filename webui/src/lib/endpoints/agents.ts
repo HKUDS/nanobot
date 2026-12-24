@@ -1,7 +1,7 @@
 import type { AgentDirectory, AgentProfile, AgentWorkTask } from "../../../../packages/client-events/agents";
 import { mutation, type WebUIMutationTransport } from "./transport";
 
-export { AGENTS_CAPABILITY, AGENT_WORK_CAPABILITY, agentStatuses, type AgentDirectory, type AgentProfile,
+export { AGENTS_CAPABILITY, agentStatuses, type AgentDirectory, type AgentProfile,
   type AgentSession, type AgentWorkTask, type AgentArtifact }
   from "../../../../packages/client-events/agents";
 

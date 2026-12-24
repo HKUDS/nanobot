@@ -1118,7 +1118,7 @@ async def test_named_agent_mutations_require_webui_and_preserve_remote_wire(
     assert bootstrap.status_code == 200
     data = bootstrap.json()
     assert "webui.agents.v1" in data["terminal"]["webui"]["capabilities"]
-    assert "webui.agent_work.v1" in data["terminal"]["webui"]["capabilities"]
+    assert "webui.agents.v1" not in channel.gateway.http.gateway_identity(webui=False)["webui"]["capabilities"]
     headers = {"Authorization": f"Bearer {data['api_token']}"}
     for operation in ("list", "work", "answer", "artifact", "cancel", "followup"):
         assert (await _http_get(f"{base}/api/webui/agents/{operation}", headers=headers)).status_code == 405
@@ -1161,7 +1161,7 @@ async def test_named_agent_mutations_require_webui_and_preserve_remote_wire(
 
 async def test_named_agent_mutation_without_service(bus) -> None:
     handler = _basic_handler(bus).http
-    assert "webui.agent_work.v1" not in handler.gateway_identity()["webui"]["capabilities"]
+    assert "webui.agents.v1" not in handler.gateway_identity()["webui"]["capabilities"]
     for action in ("agents.list", "agents.work"):
         response = await handler.dispatch_webui_mutation(None, action, {})
         assert response.status_code == 503

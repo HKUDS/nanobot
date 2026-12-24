@@ -7,7 +7,9 @@ from typing import Any
 import pytest
 
 from agent.session_helpers import make_agent_loop, stop_loop
+from nanobot.agent.tools.agents import NamedAgentsTool
 from nanobot.agent.tools.context import RequestContext
+from nanobot.agent.tools.loader import ToolLoader
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
 from nanobot.providers.base import LLMProvider, LLMResponse
@@ -43,6 +45,10 @@ class _Provider(LLMProvider):
             return LLMResponse(content="BLOCKED: Which project?")
         self.answered.set()
         return LLMResponse(content="Answered")
+
+
+def test_only_the_general_agents_tool_is_discoverable() -> None:
+    assert [cls for cls in ToolLoader().discover() if issubclass(cls, NamedAgentsTool)] == [NamedAgentsTool]
 
 
 @pytest.mark.asyncio
@@ -94,6 +100,10 @@ async def test_task_identity_followup_and_manual_takeover(tmp_path: Path) -> Non
             while (first := (await state.agent_tasks(task_id=task_id))[0]).status == "active":
                 await asyncio.sleep(0.02)
         assert first.status == "completed" and first.result == "Answered"
+        assert "session" not in NamedAgentsTool(service).parameters["properties"]
+        for action in ("continue", "stop"):
+            with pytest.raises(ValueError, match="task_id"):
+                await service.action(ctx, action, task="Missing ID")
         other = await state.get_header("websocket:other")
         with pytest.raises(ValueError, match="accessible"):
             await service.action(RequestContext("websocket", "other", session_key=other.key), "stop", task_id=task_id)

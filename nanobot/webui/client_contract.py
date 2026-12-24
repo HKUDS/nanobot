@@ -22,7 +22,6 @@ PROMPT_NAVIGATION_CAPABILITY = "webui.prompt-navigation.v1"
 SANDBOX_SETTINGS_CAPABILITY = "webui.sandbox-settings.v1"
 MODEL_OPTIONS_CAPABILITY = "webui.model-options.v1"
 AGENTS_CAPABILITY = "webui.agents.v1"
-AGENT_WORK_CAPABILITY = "webui.agent_work.v1"
 SUBAGENT_CAPABILITY = "webui.subagents.v1"
 SUBAGENT_HISTORY_CAPABILITY = "webui.subagents.history.v1"
 
@@ -34,7 +33,7 @@ class Compatibility(TypedDict):
 
 
 def webui_contract(
-    *, can_stop_gateway: bool = False, can_import_profile: bool = False, can_manage_work: bool = False,
+    *, can_stop_gateway: bool = False, can_import_profile: bool = False, can_manage_agents: bool = False,
 ) -> dict[str, object]:
     return {
         "version": __version__,
@@ -47,8 +46,8 @@ def webui_contract(
             UPDATE_RETRY_CAPABILITY, UPDATE_SETTLE_HANDOFF_CAPABILITY, UPDATE_FLOW_CAPABILITY, UPDATE_CHANNEL_CAPABILITY,
             PROMPT_NAVIGATION_CAPABILITY,
             SANDBOX_SETTINGS_CAPABILITY, MODEL_OPTIONS_CAPABILITY,
-            AGENTS_CAPABILITY, SUBAGENT_CAPABILITY, SUBAGENT_HISTORY_CAPABILITY,
-            *([AGENT_WORK_CAPABILITY] if can_manage_work else []),
+            SUBAGENT_CAPABILITY, SUBAGENT_HISTORY_CAPABILITY,
+            *([AGENTS_CAPABILITY] if can_manage_agents else []),
             *([GATEWAY_STOP_CAPABILITY] if can_stop_gateway else []),
             *([PROFILE_IMPORT_CAPABILITY] if can_import_profile else []),
         ],
@@ -57,12 +56,12 @@ def webui_contract(
 
 def gateway_identity(
     gateway_id: str, *, can_stop_gateway: bool = False, can_import_profile: bool = False,
-    can_manage_work: bool = False,
+    can_manage_agents: bool = False,
 ) -> dict[str, object]:
     return {
         "protocolVersion": 1, "gatewayId": gateway_id,
         "webui": webui_contract(
-            can_stop_gateway=can_stop_gateway, can_import_profile=can_import_profile, can_manage_work=can_manage_work,
+            can_stop_gateway=can_stop_gateway, can_import_profile=can_import_profile, can_manage_agents=can_manage_agents,
         ),
     }
 

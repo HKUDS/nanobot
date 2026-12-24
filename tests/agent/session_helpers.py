@@ -134,8 +134,10 @@ def mock_session_manager(*_args, **_kwargs):
 
     from nanobot.session.manager import Session, SessionManager
     from nanobot.session.state import SessionState
+    from nanobot.session.types import SessionTypes
 
     manager = MagicMock(spec=SessionManager)
+    manager.types = SessionTypes()
     manager.get_or_create.side_effect = lambda key: Session(key=key)
     manager.state = MagicMock(spec=SessionState)
     manager.state.get = AsyncMock(side_effect=lambda key: manager.get_or_create(key))

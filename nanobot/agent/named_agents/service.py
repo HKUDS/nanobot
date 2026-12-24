@@ -29,6 +29,11 @@ def _remote(source: Session) -> bool:
     return is_remote(source.key, source.metadata)
 
 
+def _receipt(name: str, task: AgentTask, *, continued: bool) -> dict[str, Any]:
+    return {"agent": name, "task_id": task.task_id, "session_key": task.session_key,
+            "session_ref": work_link(task.session_key), "continued": continued}
+
+
 class NamedAgentService:
     def __init__(
         self, *, registry: AgentRegistry, sessions: AgentSessions, tasks: AgentTasks,
@@ -72,7 +77,7 @@ class NamedAgentService:
 
     async def delegate(
         self, source: Session, scope: WorkspaceScope | None, *, agent: str, task: str,
-        session: str = "", ref: str = "", fresh: bool = False, media: list[str] | None = None,
+        ref: str = "", fresh: bool = False, media: list[str] | None = None,
     ) -> dict[str, Any]:
         task = task.strip()
         if not task or task.startswith("/"):
@@ -81,8 +86,7 @@ class NamedAgentService:
             profile = self.registry.resolve(agent)
             self.authorize(source, profile)
             ref = ref[:512] or work_ref(task)
-            if not session and ref and not fresh:
-                session = await self.sessions.matching_work(source, profile.id, ref)
+            session = await self.sessions.matching_work(source, profile.id, ref) if ref and not fresh else ""
             self.tasks.check_capacity(source.key, session)
             if session:
                 target = await self.sessions.target(session, source)
@@ -95,14 +99,13 @@ class NamedAgentService:
                 )
                 target = await self.sessions.target(key, source)
             assignment = await self._start(source, target, task, media, assigned=self.tasks.is_active(target.key))
-        return {"agent": profile.name, "task_id": assignment.task_id, "session_key": target.key,
-                "session_ref": work_link(target.key), "continued": bool(session)}
+        return _receipt(profile.name, assignment, continued=bool(session))
 
-    async def _question_target(self, source: Session, scope: WorkspaceScope, task: AgentTask) -> Session:
+    async def _task_target(self, source: Session, scope: WorkspaceScope | None, task: AgentTask) -> Session:
         target = await self.sessions.target(task.session_key, source)
         if (target.generation != task.session_generation or target.metadata.get("agent_task_id") != task.task_id
                 or target.metadata.get("agent_id") != task.agent_id):
-            raise ValueError("No matching question")
+            raise ValueError("No accessible task matches this request")
         self.authorize(source, self.registry.get(task.agent_id))
         self.sessions.check_scope(scope, target.metadata.get("workspace_scope", {}))
         return target
@@ -118,7 +121,7 @@ class NamedAgentService:
                 prompts: list[str] = []
                 for task in pending:
                     try:
-                        await self._question_target(source, scope, task)
+                        await self._task_target(source, scope, task)
                     except (ValueError, WorkspaceScopeError):
                         continue
                     prompts.append(f"{task.title}\n{self.tasks.format_question(task)}")
@@ -126,7 +129,7 @@ class NamedAgentService:
             if len(pending) != 1:
                 return "No matching question"
             task = pending[0]
-            target = await self._question_target(source, scope, task)
+            target = await self._task_target(source, scope, task)
             assert task.question
             if not reply:
                 return self.tasks.format_question(task)
@@ -135,7 +138,7 @@ class NamedAgentService:
 
     async def resume(
         self, source: Session, target: Session, task: AgentTask, text: str, *, answer: bool,
-    ) -> None:
+    ) -> AgentTask:
         """Caller holds the delegation lock and has authorized this exact assignment."""
         if answer:
             if not text or task.status != "waiting_user" or not task.question:
@@ -149,7 +152,9 @@ class NamedAgentService:
         elif not text or text.startswith("/"):
             raise ValueError("Provide a task, not a slash command")
         self.tasks.check_capacity(source.key, target.key)
-        await self._start(source, target, text, None, assigned=self.tasks.owns(task), answer_to=task if answer else None)
+        return await self._start(
+            source, target, text, None, assigned=self.tasks.owns(task), answer_to=task if answer else None,
+        )
 
     async def _start(
         self, source: Session, target: Session, text: str, media: list[str] | None, *,
@@ -194,7 +199,7 @@ class NamedAgentService:
         return f"[@{receipt['agent']}]({receipt['session_ref']}) …"
 
     async def action(
-        self, ctx: RequestContext, action: str, *, agent: str = "", session: str = "", task: str = "",
+        self, ctx: RequestContext, action: str, *, agent: str = "", task: str = "",
         ref: str = "", fresh: bool = False, task_id: str = "",
     ) -> object:
         if not ctx.session_key or not ctx.persist_session or not ctx.log_content:
@@ -221,23 +226,23 @@ class NamedAgentService:
                 await asyncio.to_thread(self.registry.remember, owner, task)
             return "Saved."
         if action in ("stop", "continue"):
-            if task_id:
-                session = (await self.tasks.lookup(source, task_id)).session_key
-            target = await self.sessions.target(session, source)
-            if task_id and target.metadata.get("agent_task_id") != task_id:
-                raise ValueError("Task is no longer linked to this conversation")
-            profile = self.registry.get(target.metadata["agent_id"])
-            self.authorize(source, profile)
-            self.sessions.check_scope(ctx.workspace_scope, target.metadata.get("workspace_scope", {}))
-            if action == "stop":
-                return {"stopped": await self.tasks.stop(source, session)}
-            agent = profile.id
-        elif action != "delegate":
+            if not task_id:
+                raise ValueError("A task_id is required to continue or stop work")
+            async with self.lock:
+                current = await self.tasks.lookup(source, task_id)
+                target = await self._task_target(source, ctx.workspace_scope, current)
+                if action == "stop":
+                    return {"stopped": await self.tasks.stop(source, target.key)}
+                if not ctx.can_receive_background_results:
+                    raise ValueError("Background delegation requires a running gateway")
+                assignment = await self.resume(source, target, current, task.strip(), answer=False)
+                receipt = _receipt(self.registry.get(current.agent_id).name, assignment, continued=True)
+        elif action == "delegate":
+            if not ctx.can_receive_background_results:
+                raise ValueError("Background delegation requires a running gateway")
+            receipt = await self.delegate(source, ctx.workspace_scope, agent=agent, task=task, ref=ref, fresh=fresh)
+        else:
             raise ValueError("Unknown agent action")
-        if not ctx.can_receive_background_results:
-            raise ValueError("Background delegation requires a running gateway")
-        receipt = await self.delegate(source, ctx.workspace_scope, agent=agent, task=task, session=session,
-                                      ref=ref, fresh=fresh)
         # Results are queued behind the originating turn, never injected into a waiting tool call.
         return {**receipt, "delivery": (
             "Accepted. The reply will appear here automatically after you end this turn. "

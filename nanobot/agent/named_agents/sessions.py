@@ -175,7 +175,7 @@ class AgentSessions:
     async def matching_work(self, source: Session, agent_id: str, ref: str) -> str:
         matches = [row["session_key"] for row in await self.rows(source, agent_id) if row["agent_ref"] == ref]
         if len(matches) > 1:
-            raise ValueError("Multiple matching conversations. Select a specific one to continue.")
+            raise ValueError("Multiple matching assignments. Use continue with a specific task_id.")
         return matches[0] if matches else ""
 
     async def open(

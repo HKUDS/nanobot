@@ -71,7 +71,7 @@ import { useSessionDeletion } from "@/components/shell/useSessionDeletion";
 import { useVisiblePanes } from "@/components/shell/useVisiblePanes";
 import { useShellShortcuts } from "@/components/shell/useShellShortcuts";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
-import { AGENTS_CAPABILITY, AGENT_WORK_CAPABILITY } from "@/lib/endpoints/agents";
+import { AGENTS_CAPABILITY } from "@/lib/endpoints/agents";
 import { AgentWorkProvider } from "@/components/agents/AgentWorkContext";
 import { useChatCreation } from "@/components/shell/useChatCreation";
 import {
@@ -240,7 +240,7 @@ function Shell({
     return () => { observer.disconnect(); window.removeEventListener("resize", report); };
   }, [reportManagementSurface, theme]);
   const { client, getToken, webuiCapabilities } = useClient();
-  const agentsEnabled = webuiCapabilities.includes(AGENTS_CAPABILITY);
+  const agentsEnabled = localActive && webuiCapabilities.includes(AGENTS_CAPABILITY);
   const [workTarget, setWorkTarget] = useState<{ taskId?: string; artifactId?: string }>();
   useReconnectRuns(client, getToken);
   const initialRouteRef = useRef<ShellRoute | null>(null);
@@ -1240,7 +1240,7 @@ function Shell({
   return (
     <ThemeProvider theme={theme}>
       <ChannelPairingProvider>
-      <AgentWorkProvider enabled={agentsEnabled && localActive && webuiCapabilities.includes(AGENT_WORK_CAPABILITY)}
+      <AgentWorkProvider enabled={agentsEnabled}
         openSession={onSelectAgentWork} openWork={(taskId, artifactId) => {
           setSessionSearchOpen(false);
           setWorkTarget({ taskId, artifactId });

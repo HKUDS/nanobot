@@ -78,11 +78,8 @@ class AgentTasks:
     ) -> AgentTask:
         meta = target.metadata
         task_id = meta.get("agent_task_id")
-        if not task_id:  # A work chat created before task records were introduced.
-            task_id = uuid4().hex
-            await self._state.update_metadata(
-                target.key, {"agent_task_id": task_id}, expected_generation=target.generation,
-            )
+        if not isinstance(task_id, str) or not task_id:
+            raise ValueError("No task is linked to this conversation")
         previous = [answer_to] if answer_to else await self._state.agent_tasks(task_id=task_id)
         if not answer_to and previous and previous[0].status == "waiting_user":
             raise ValueError("Use /answer in the assigning chat to reply to the current question.")

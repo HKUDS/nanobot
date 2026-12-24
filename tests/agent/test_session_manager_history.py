@@ -550,7 +550,7 @@ async def test_named_agent_fork_and_reset_keep_restrictions_without_replaying_de
     }
     delegation = {
         "agent_ref": "#123", "delegated_from": "telegram:parent", "delegated_generation": "original",
-        "agent_chain": ["default"], "agent_status": "completed", "agent_origin": {"turn_id": "old"},
+        "agent_chain": ["default"], "agent_status": "completed", "agent_task_id": "assignment",
     }
     try:
         source = await manager.state.import_messages(

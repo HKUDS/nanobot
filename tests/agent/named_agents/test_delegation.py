@@ -115,17 +115,34 @@ async def test_agent_access_and_stop(tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="expand"):
             await service.delegate(source, build_workspace_scope(tmp_path / "other", "restricted"), agent="QA", task="test")
         receipt = await service.delegate(source, None, agent=profile.name, task="WAIT_FOR_CANCEL")
-        key = receipt["session_key"]
+        task_id = receipt["task_id"]
         await asyncio.wait_for(provider.working.wait(), timeout=5)
         ctx = RequestContext("websocket", "source", session_key=source.key)
         assert (await service.sessions.rows())[0]["status"] == "active"
-        assert await service.action(ctx, "stop", session=key) == {"stopped": True}
+        assert await service.action(ctx, "stop", task_id=task_id) == {"stopped": True}
         assert (await service.sessions.rows())[0]["status"] == "cancelled"
         await state.reset(source.key)
         with pytest.raises(ValueError, match="accessible"):
-            await service.action(ctx, "continue", session=key, task="go")
+            await service.action(ctx, "continue", task_id=task_id, task="go")
     finally:
         await stop_loop(loop, worker, timeout=5)
+
+
+@pytest.mark.asyncio
+async def test_continuation_requires_the_original_task_id(tmp_path: Path) -> None:
+    loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=_Provider())
+    try:
+        service = loop.named_agents
+        state = loop.sessions.state
+        source = await state.get_header("websocket:original")
+        profile = service.registry.save({"name": "QA"})
+        key, _ = await service.sessions.open(profile, source=source, ref="#123")
+        await state.update_metadata(key, {"agent_task_id": ""})
+        with pytest.raises(ValueError, match="task"):
+            await service.delegate(source, None, agent=profile.id, task="Continue #123")
+        assert await state.agent_tasks() == []
+    finally:
+        await loop.aclose()
 
 
 @pytest.mark.asyncio
@@ -135,7 +152,7 @@ async def test_other_chat_cannot_discover_redirect_or_stop_an_assignment(tmp_pat
         service = loop.named_agents
         profile = service.registry.save({"name": "QA"})
         origin = await loop.sessions.state.get_header("websocket:original")
-        key, _ = await service.sessions.open(profile, source=origin, title="Private issue")
+        receipt = await service.delegate(origin, None, agent=profile.id, task="Private issue")
         other, _ = await service.sessions.open(profile, home=True)
         for source in [await loop.sessions.state.get_header("websocket:another"),
                        await loop.sessions.state.get_header(other)]:
@@ -143,7 +160,7 @@ async def test_other_chat_cannot_discover_redirect_or_stop_an_assignment(tmp_pat
             assert await service.action(ctx, "work") == []
             for action in ("continue", "stop"):
                 with pytest.raises(ValueError, match="accessible"):
-                    await service.action(ctx, action, session=key, task="redirect")
+                    await service.action(ctx, action, task_id=receipt["task_id"], task="redirect")
     finally:
         await loop.aclose()
 

@@ -45,8 +45,7 @@ EDIT_RECEIPT_KEY = "history_edit_receipt"
 GENERATION_HISTORY_KEYS = frozenset({
     "_last_usage", "_archive_input_digest", "_stopped_at_iteration_limit", "webui_recovery",
     "pending_user_turn", "pending_user_followups", "runtime_checkpoint", EDIT_RECEIPT_KEY,
-    "agent_ref", "delegated_from", "delegated_generation", "agent_chain", "agent_status", "agent_origin",
-    "agent_task_id",
+    "agent_ref", "delegated_from", "delegated_generation", "agent_chain", "agent_status", "agent_task_id",
 })
 _FORK_IDENTITY_KEYS = {
     PARENT_SESSION_KEY, SESSION_TYPE_KEY, "session_handle", "title", "_compaction_route", "subagent_task",

@@ -21,8 +21,7 @@ if TYPE_CHECKING:
     action=StringSchema("Operation", enum=("list", "work", "delegate", "continue", "stop", "remember")),
     agent=StringSchema("Name or ID of a named agent. Required for delegate."),
     task=StringSchema("Self-contained instructions for delegate/continue or a short private note for remember."),
-    task_id=StringSchema("Assignment to continue or stop."),
-    session=StringSchema("Exact session_key from work or a receipt, instead of task_id."),
+    task_id=StringSchema("Exact assignment ID from work or a receipt. Required for continue and stop."),
     ref=StringSchema("Stable work reference, e.g. owner/repo#123. Reuses a matching assignment from here."),
     fresh=BooleanSchema(description="Start independent work even for the same reference.", default=False),
     required=["action"],
@@ -49,7 +48,7 @@ class NamedAgentsTool(Tool):
     def description(self) -> str:
         return (
             "Find named teammates (list), check their sessions/status (work), delegate new work in their project, "
-            "continue a specific session or stop it. When asked to have a named agent do something, use this, "
+            "continue or stop a specific task. When asked to have a named agent do something, use this, "
             "not subagent. Include relevant context. Results return automatically; don't poll. "
             "Use Markdown [@name](session_ref) with the exact returned session_ref for links. "
             "A named agent may remember a durable note for itself across chats."
@@ -83,7 +82,7 @@ class NamedAgentsTool(Tool):
         return RuntimeContextBlock(source="agents", content=content)
 
     async def execute(
-        self, action: str, agent: str = "", task: str = "", session: str = "", ref: str = "",
+        self, action: str, agent: str = "", task: str = "", ref: str = "",
         fresh: bool = False, task_id: str = "", **kwargs: Any,
     ) -> str:
         ctx = current_request_context()
@@ -91,7 +90,7 @@ class NamedAgentsTool(Tool):
             return ToolResult.error("No active conversation")
         try:
             result = await self.service.action(
-                ctx, action, agent=agent, session=session, task=task, ref=ref, fresh=fresh, task_id=task_id,
+                ctx, action, agent=agent, task=task, ref=ref, fresh=fresh, task_id=task_id,
             )
         except (ValueError, WorkspaceScopeError) as exc:
             return ToolResult.error(str(exc))
@@ -99,6 +98,8 @@ class NamedAgentsTool(Tool):
 
 
 class CoordinatorTool(NamedAgentsTool):
+    _plugin_discoverable = False
+
     @property
     def parameters(self) -> dict[str, Any]:
         return tool_parameters_schema(

@@ -283,26 +283,7 @@ async def test_work_fork_and_reset_do_not_inherit_task_id(state):
     assert (await state.agent_tasks(task_id=task.task_id))[0].status == "interrupted"
 
 
-async def test_upgrade_v9_keeps_receipt_without_inventing_full_answer(tmp_path, monkeypatch):
-    store = sqlite_store.SqliteSessionStore(tmp_path)
-    with monkeypatch.context() as patch:
-        patch.setattr(sqlite_store, "_SCHEMA_MIGRATIONS", sqlite_store._SCHEMA_MIGRATIONS[:9])
-        store.initialize()
-        with store.transaction() as db:
-            db.execute("""INSERT INTO agent_tasks VALUES (
-                't1', 'bot', 'source', 's1', 'work', 'w1', 'title', 'completed', 'r1', '', 'preview…', '2026-01-01', NULL
-            )""")
-    store.initialize()
-    state = SessionState(store)
-    try:
-        task, = await state.agent_tasks()
-        assert not task.steps and task.result == "preview…"
-        assert await state.agent_artifacts(task.task_id) == []
-    finally:
-        await state.aclose()
-
-
-async def test_upgrade_and_import_do_not_transfer_tasks_to_remapped_chats(state, tmp_path, monkeypatch):
+async def test_upgrade_v7_and_import_do_not_transfer_tasks_to_remapped_chats(state, tmp_path, monkeypatch):
     source = sqlite_store.SqliteSessionStore(tmp_path)
     with monkeypatch.context() as patch:
         patch.setattr(sqlite_store, "_SCHEMA_MIGRATIONS", sqlite_store._SCHEMA_MIGRATIONS[:7])
@@ -316,6 +297,18 @@ async def test_upgrade_and_import_do_not_transfer_tasks_to_remapped_chats(state,
         task = await _task(upgraded)
         assert task.source_generation == original.generation
         assert await upgraded.save_agent_task(task)
+        steps = (TaskStep("Compare", "done"),)
+        assert await upgraded.save_agent_task(
+            replace(task, steps=steps), expected_run_id=task.run_id, expected_status="active", artifact=("Draft", "A"),
+        )
+        question = UserQuestion("Which?")
+        assert await upgraded.save_agent_task(
+            replace(task, status="waiting_user", question=question), expected_run_id=task.run_id, expected_status="active",
+        )
+        saved, = await upgraded.agent_tasks()
+        assert (saved.question, saved.steps) == (question, steps)
+        report, = await upgraded.agent_artifacts(task.task_id)
+        assert report.content == "A"
     finally:
         await upgraded.aclose()
     assert len(source.inspect_import()) == 2
@@ -323,3 +316,4 @@ async def test_upgrade_and_import_do_not_transfer_tasks_to_remapped_chats(state,
     imported = await state.read("websocket:import")
     assert imported.generation != original.generation and imported.messages == original.messages
     assert await state.agent_tasks() == []
+    assert await state.agent_artifacts(task.task_id) == []

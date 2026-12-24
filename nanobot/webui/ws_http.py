@@ -458,7 +458,7 @@ class GatewayHTTPHandler:
 
         return gateway_identity(
             self.tokens.instance_id, can_stop_gateway=self.request_gateway_stop is not None,
-            can_import_profile=can_import_profile, can_manage_work=webui and self.named_agent_service is not None,
+            can_import_profile=can_import_profile, can_manage_agents=webui and self.named_agent_service is not None,
         )
 
     def check_api_token(self, request: WsRequest) -> bool:

@@ -68,19 +68,13 @@ def migrate_v8(db: sqlite3.Connection) -> None:
         source_key TEXT NOT NULL, source_generation TEXT NOT NULL,
         session_key TEXT NOT NULL, session_generation TEXT NOT NULL,
         title TEXT NOT NULL, status TEXT NOT NULL, run_id TEXT NOT NULL,
-        ref TEXT NOT NULL, result TEXT NOT NULL, updated_at TEXT NOT NULL
+        ref TEXT NOT NULL, result TEXT NOT NULL, updated_at TEXT NOT NULL,
+        question TEXT, steps TEXT
     )""")
     db.execute("CREATE INDEX agent_tasks_updated ON agent_tasks(updated_at DESC)")
     for column in ("source_key", "session_key", "agent_id"):
         db.execute(f"CREATE INDEX agent_tasks_{column} ON agent_tasks({column}, updated_at DESC)")
 
-
-def migrate_v9(db: sqlite3.Connection) -> None:
-    db.execute("ALTER TABLE agent_tasks ADD COLUMN question TEXT")
-
-
-def migrate_v10(db: sqlite3.Connection) -> None:
-    db.execute("ALTER TABLE agent_tasks ADD COLUMN steps TEXT")
     db.execute("""CREATE TABLE agent_artifacts (
         artifact_id TEXT NOT NULL PRIMARY KEY,
         task_id TEXT NOT NULL REFERENCES agent_tasks(task_id) ON DELETE CASCADE,
