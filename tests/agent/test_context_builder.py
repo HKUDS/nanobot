@@ -159,9 +159,9 @@ class TestBundledToolContract:
         assert "# Tool Usage Notes" in prompt
         assert "Wait for tool results before writing the final answer" not in prompt
         assert "clear user request as authorization" not in prompt
-        assert "describe the steps without running them" in prompt
-        assert "complete and verify only the requested work" in prompt
-        assert "irreversible action" in prompt
+        assert "For advice, analysis, or planning alone, stay read-only" in prompt
+        assert "follow through within the authorized scope, and verify the outcome" in prompt
+        assert "Ask only for essential information, decisions, or permissions you still need" in prompt
 
 
 class TestBuildUserContent:
@@ -464,8 +464,8 @@ def test_workspace_templates_execution_rules_and_memory_injection(tmp_path, monk
     sync_workspace_templates(fresh, silent=True)
     prompt = ContextBuilder(fresh).build_system_prompt()
 
-    assert "complete and verify only the requested work" in prompt
-    assert "Ask for confirmation when an irreversible action requires it" in prompt
+    assert "When asked to act, take ownership" in prompt
+    assert "Respect the user's time and attention" in prompt
     assert "## AGENTS.md" not in prompt
     assert "## USER.md" not in prompt
     assert "8281248569" not in prompt
@@ -483,7 +483,7 @@ def test_workspace_templates_execution_rules_and_memory_injection(tmp_path, monk
 
     prompt = ContextBuilder(legacy_ws).build_system_prompt()
     assert legacy_rule not in prompt
-    assert "complete and verify only the requested work" in prompt
+    assert "When asked to act, take ownership" in prompt
     assert soul_path.read_text(encoding="utf-8") == legacy_soul
 
     custom_ws = _subdir(tmp_path, "custom_mem")
