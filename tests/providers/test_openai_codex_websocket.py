@@ -282,12 +282,15 @@ async def test_gateway_image_and_pdf_attachments_and_batch_budget(monkeypatch, t
     batch_dir = tmp_path / "batch"
     batch_dir.mkdir()
     async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
-        random_bytes = random.Random(234).randbytes(900 * 1800)
-        image = Image.frombytes("L", (900, 1800), random_bytes).point(lambda x: 240 + x // 16)
+        random_bytes = random.Random(234).randbytes(700 * 1100)
+        image = Image.frombytes("L", (700, 1100), random_bytes).point(lambda x: 240 + x // 16)
+        encoded = io.BytesIO()
+        image.save(encoded, "JPEG", quality=95)
+        screenshot_bytes = encoded.getvalue()
         paths = [batch_dir / f"screenshot-{number}.jpg" for number in range(3)]
         for path in paths:
-            image.save(path, "JPEG", quality=95)
-        originals = [path.read_bytes() for path in paths]
+            path.write_bytes(screenshot_bytes)
+        originals = [screenshot_bytes] * len(paths)
         original_sizes = [4 * ((len(raw) + 2) // 3) for raw in originals]
         assert max(original_sizes) < 1_000_000 < sum(original_sizes)
         small = batch_dir / "thumbnail.jpg"
@@ -314,7 +317,7 @@ async def test_gateway_image_and_pdf_attachments_and_batch_budget(monkeypatch, t
             assert sum(map(len, urls)) <= 1_000_000
             for url in urls[:3]:
                 with Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1]))) as sent:
-                    assert sent.size == (900, 1800)
+                    assert sent.size == (700, 1100)
             assert base64.b64decode(urls[3].split(",", 1)[1]) == small_bytes
             assert [path.read_bytes() for path in paths] == originals
 
@@ -336,7 +339,7 @@ async def test_codex_image_preparation_and_downscaling_budget(monkeypatch):
         image = Image.frombytes("L", (1080, 2376), random_bytes).point(lambda x: 240 + x // 16)
         image_data = io.BytesIO()
         image.save(image_data, "JPEG", quality=98)
-        transparent = Image.new("RGBA", (700, 700), (20, 60, 100, 80))
+        transparent = Image.new("RGBA", (460, 460), (20, 60, 100, 80))
         png_data = io.BytesIO()
         transparent.save(png_data, "PNG", compress_level=0)
         images = [
@@ -670,7 +673,7 @@ async def test_codex_http_fallback_and_retry_budgets(monkeypatch):
 
     async with _open_codex_peer(monkeypatch) as (provider, server, _, mp):
         mp.setattr(provider, "_CHAT_RETRY_DELAYS", (0, 0, 0))
-        mp.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", "0.05")
+        mp.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", "0.02")
 
         async def silent(_peer, _body):
             pass
@@ -769,7 +772,7 @@ async def test_codex_websocket_errors_redaction_and_interrupted_stream(monkeypat
 async def test_optional_compaction_reconnects_after_first_event(monkeypatch, failure):
     async with _open_codex_peer(monkeypatch) as (provider, server, _, mp):
         mp.setattr(provider, "_CHAT_RETRY_DELAYS", (0,))
-        mp.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", "0.2")
+        mp.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", "0.04")
         first = await provider.chat(_messages(), provider_context=_context())
 
         async def respond(peer, body):
