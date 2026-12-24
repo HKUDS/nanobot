@@ -169,6 +169,7 @@ FallbackCandidate = str | InlineFallbackConfig
 
 class ModelPresetConfig(RequestOverrides):
     model: str
+    description: str = ""
     provider: str = "auto"
     supports_images: bool = True
     max_tokens: int | Literal["auto"] = "auto"

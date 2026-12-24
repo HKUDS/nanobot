@@ -88,6 +88,7 @@ function compactModelName(model?: string | null): string | null {
 
 export interface ModelPresetOption {
   name: string;
+  description?: string;
   contextWindowTokens?: number;
   reasoningEffort?: string | null;
   model?: string | null;
@@ -594,6 +595,9 @@ function PresetOption({
 }) {
   const detail = compactModelName(preset.model);
   const summaryId = useId();
+  const descriptionId = useId();
+  const hasDescription = Boolean(preset.description?.trim());
+  const describedBy = [hasDescription && descriptionId, effort && summaryId].filter(Boolean).join(" ");
   const row = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const button = row.current;
@@ -613,7 +617,7 @@ function PresetOption({
       aria-selected={selected}
       aria-busy={effort?.pending || undefined}
       aria-haspopup={effort?.editable ? "menu" : undefined}
-      aria-describedby={effort ? summaryId : undefined}
+      aria-describedby={describedBy || undefined}
       onKeyDown={(event) => {
         if (!effort?.editable) return;
         const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
@@ -635,10 +639,17 @@ function PresetOption({
         provider={preset.provider}
         isHero={false}
       />
-      <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden whitespace-nowrap max-sm:flex-col max-sm:items-start max-sm:gap-0.5 max-sm:whitespace-normal">
-        <span className="shrink-0 text-[13px] font-medium text-foreground max-sm:max-w-full max-sm:break-words">{label}</span>
-        {detail && detail !== label ? (
-          <span className="truncate text-[12px] text-muted-foreground">{detail}</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex min-w-0 items-baseline gap-1.5 overflow-hidden whitespace-nowrap max-sm:flex-col max-sm:items-start max-sm:gap-0.5 max-sm:whitespace-normal">
+          <span className="shrink-0 text-[13px] font-medium text-foreground max-sm:max-w-full max-sm:break-words">{label}</span>
+          {detail && detail !== label ? (
+            <span className="truncate text-[12px] text-muted-foreground">{detail}</span>
+          ) : null}
+        </span>
+        {hasDescription ? (
+          <span id={descriptionId} className="mt-0.5 line-clamp-2 whitespace-pre-wrap break-words text-[12px] leading-4 text-muted-foreground">
+            {preset.description}
+          </span>
         ) : null}
       </span>
       {effort ? <span id={summaryId} className="min-w-0"><ThinkingSummary options={effort} /></span>

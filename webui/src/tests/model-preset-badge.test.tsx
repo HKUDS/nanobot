@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -66,6 +66,31 @@ describe("ModelPresetBadge setup tooltip", () => {
 });
 
 describe("ModelPresetBadge selected preset tooltip", () => {
+  it("shows usage notes as secondary text without replacing preset names or model details", async () => {
+    for (const isHero of [true, false]) {
+      cleanup();
+      const onPresetChange = vi.fn();
+      render(<ModelPresetBadge label="zhipu" modelPreset="zhipu"
+        modelPresets={[
+          { ...presets[0], description: "Long drafts & careful review" },
+          { ...presets[1], description: "" },
+        ]} onPresetChange={onPresetChange} isHero={isHero} />);
+      const trigger = screen.getByRole("button", { name: "zhipu" });
+      expect(trigger, `hero=${isHero}`).not.toHaveTextContent("Long drafts & careful review");
+      fireEvent.click(trigger);
+      const selected = await screen.findByRole("option", { name: "zhipu" });
+      expect(selected, `hero=${isHero}`).toHaveAccessibleDescription("Long drafts & careful review");
+      expect(within(selected).getByText("Long drafts & careful review")).toHaveClass("text-muted-foreground");
+      expect(selected, `hero=${isHero}`).toHaveTextContent("glm-5");
+      const other = screen.getByRole("option", { name: "codex" });
+      expect(other, `hero=${isHero}`).toHaveTextContent("gpt-5.5");
+      expect(other, `hero=${isHero}`).not.toHaveAttribute("aria-describedby");
+      fireEvent.click(other);
+      expect(onPresetChange, `hero=${isHero}`).toHaveBeenCalledTimes(1);
+      expect(onPresetChange, `hero=${isHero}`).toHaveBeenCalledWith("codex");
+    }
+  });
+
   it("keeps single-preset and implicit-default menus reachable without starting drag switching", async () => {
     for (const isHero of [true, false]) {
       cleanup();

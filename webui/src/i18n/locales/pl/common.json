@@ -803,6 +803,8 @@
       "newPresetHelp": "Zapisz model i ustawienia do ponownego użycia.",
       "presets": "Profile modeli",
       "presetName": "Nazwa profilu",
+      "presetDescription": "Opis",
+      "presetDescriptionHelp": "Opcjonalne uwagi o tym, kiedy używać tego profilu.",
       "presetNameHelp": "Nazwy muszą być unikalne. Korzysta z nich też polecenie /model.",
       "presetNameDuplicate": "Profil o tej nazwie już istnieje.",
       "presetNamePlaceholder": "Np. Szybkie pisanie",

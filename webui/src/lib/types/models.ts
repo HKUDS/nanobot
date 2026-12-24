@@ -119,6 +119,7 @@ export interface ModelGenerationSettings {
 
 export interface ModelConfigurationCreate extends ModelGenerationSettings {
   name: string;
+  description?: string;
   provider: string;
   model: string;
 }
@@ -126,6 +127,7 @@ export interface ModelConfigurationCreate extends ModelGenerationSettings {
 export interface ModelConfigurationUpdate extends ModelGenerationSettings {
   name: string;
   newName?: string;
+  description?: string;
   provider?: string;
   model?: string;
 }

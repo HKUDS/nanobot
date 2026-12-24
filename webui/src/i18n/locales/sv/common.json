@@ -803,6 +803,8 @@
       "newPresetHelp": "Spara en modell och inställningar för återanvändning.",
       "presets": "Modellförinställningar",
       "presetName": "Namn på förinställning",
+      "presetDescription": "Beskrivning",
+      "presetDescriptionHelp": "Valfria anteckningar om när förinställningen ska användas.",
       "presetNameHelp": "Namn måste vara unika; används även av /model.",
       "presetNameDuplicate": "Det finns redan en förinställning med det här namnet.",
       "presetNamePlaceholder": "t.ex. Snabbt skrivande",

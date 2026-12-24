@@ -88,6 +88,7 @@ export interface SettingsPayload extends RestartState {
   };
   model_presets: Array<{
     name: string;
+    description?: string;
     active: boolean;
     is_default: boolean;
     model: string;

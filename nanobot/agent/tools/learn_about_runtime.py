@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
 
@@ -59,6 +60,7 @@ class LearnAboutRuntimeTool(Tool):
     def description(self) -> str:
         return (
             "Inspect runtime state: omit key for an overview or use a dot-path. "
+            "model_presets lists configured models and their usage descriptions. "
             "workspace_sandbox shows the current project and file access restriction; "
             "exec_config shows shell sandbox settings and binds. Shell binds do not grant "
             "file-tool access; OS permissions still apply. workspace is the agent directory, "
@@ -83,6 +85,8 @@ class LearnAboutRuntimeTool(Tool):
     @staticmethod
     def _format_value(key: str, value: object) -> str:
         if isinstance(value, Mapping):
+            if key == "model_presets":
+                return f"{key}: {json.dumps(value, ensure_ascii=False, indent=2)}"
             mapping = cast(Mapping[str, object], value)
             if key != "workspace_sandbox" and (len(mapping) > 5 or len(repr(mapping)) > 200):
                 keys = list(mapping)
