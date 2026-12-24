@@ -35,5 +35,4 @@ PLUGIN = ChannelPlugin(
     display_name="Mattermost",
     runtime=f"{__package__}.runtime:MattermostChannel",
     setup=SETUP_SPEC,
-    webui="webui/index.ts",
 )
