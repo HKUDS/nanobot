@@ -439,7 +439,11 @@ async def test_unix_timeout_kills_background_process_tree_without_zombies(tmp_pa
     bg_dir = tmp_path / "bg"
     bg_dir.mkdir()
     marker = bg_dir / "child-survived"
-    command = f"(sleep 1.2; touch {shlex.quote(str(marker))}) >/dev/null 2>&1 & sleep 30"
+    release = bg_dir / "release-child"
+    command = (
+        f"(while [ ! -f {shlex.quote(str(release))} ]; do sleep 0.02; done; "
+        f"touch {shlex.quote(str(marker))}) >/dev/null 2>&1 & sleep 30"
+    )
 
     zombie_dir = tmp_path / "zombie"
     zombie_dir.mkdir()
@@ -453,7 +457,8 @@ async def test_unix_timeout_kills_background_process_tree_without_zombies(tmp_pa
     )
     assert "timed out" in bg_result.lower()
     assert "timed out" in zombie_result.lower()
-    await asyncio.sleep(0.4)
+    release.write_text("go")
+    await asyncio.sleep(0.2)
     assert not marker.exists()
 
     reaped = []

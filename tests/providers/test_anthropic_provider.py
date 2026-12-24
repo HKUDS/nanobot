@@ -292,7 +292,7 @@ class TestMergeConsecutive:
 
 @pytest.mark.asyncio
 async def test_chat_stream_without_callback_survives_long_active_stream(monkeypatch) -> None:
-    monkeypatch.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", "0.045")
+    monkeypatch.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", "0.09")
     provider = _make_mock_provider()
 
     chunks = [
@@ -302,7 +302,7 @@ async def test_chat_stream_without_callback_survives_long_active_stream(monkeypa
         )
         for _ in range(4)
     ]
-    fake = _ConsumingFakeAsyncStream(chunks, per_chunk_delay=0.015)
+    fake = _ConsumingFakeAsyncStream(chunks, per_chunk_delay=0.03)
     stream_cm = MagicMock()
     stream_cm.__aenter__ = AsyncMock(return_value=fake)
     stream_cm.__aexit__ = AsyncMock(return_value=None)
