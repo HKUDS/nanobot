@@ -245,11 +245,11 @@ async def test_import_does_not_overwrite_existing_job_or_chat(workspace, conflic
     assert cron.list_jobs() == [existing]
 
 
-async def test_restricted_workspace_rejects_external_symlink(workspace, tmp_path):
+async def test_restricted_workspace_rejects_external_symlink(workspace, tmp_path, create_symlink):
     config, path, sessions = workspace
     outside = tmp_path / "outside.md"
     outside.write_text("outside", encoding="utf-8")
-    (config.workspace_path / "HEARTBEAT.md").symlink_to(outside)
+    create_symlink(config.workspace_path / "HEARTBEAT.md", outside)
     cron = service(config)
     with pytest.raises(ValueError, match="outside the restricted workspace"):
         await import_heartbeat_task(config, path, cron, sessions)
@@ -332,10 +332,10 @@ async def test_import_preserves_nested_environment_opt_out(workspace, monkeypatc
     assert not job.enabled
 
 
-async def test_import_retries_unavailable_link_target(workspace):
+async def test_import_retries_unavailable_link_target(workspace, create_symlink):
     config, path, sessions = workspace
     target = config.workspace_path / "checks.md"
-    (config.workspace_path / "HEARTBEAT.md").symlink_to(target)
+    create_symlink(config.workspace_path / "HEARTBEAT.md", target)
     with pytest.raises(FileNotFoundError):
         await import_heartbeat_task(config, path, service(config), sessions)
     target.write_text("Check CI", encoding="utf-8")

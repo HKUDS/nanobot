@@ -1,17 +1,21 @@
 import hashlib
 import json
+from urllib.error import HTTPError
 
 import pytest
 from packaging.tags import Tag, mac_platforms
 from pydantic import ValidationError
 
 from nanobot.releases import (
+    PLATFORMS,
     ReleaseArtifact,
     ReleaseCatalogue,
     ReleaseManifest,
     ReleasePointer,
     release_filenames,
 )
+from scripts import prepare_pypi_release
+from scripts import reconcile_pypi_release as reconcile
 
 
 def manifest(version="0.3.6.dev42"):
@@ -108,3 +112,131 @@ def test_manifest_verification_and_upload_integrity():
             doc["artifacts"][0]["url"] = "https://untrusted.example/installer.sh"
         with pytest.raises(ValidationError):
             ReleaseManifest.model_validate_json(json.dumps(doc))
+
+
+@pytest.fixture
+def accepted_release(tmp_path):
+    source = tmp_path / "release"
+    source.mkdir()
+    artifacts = []
+    for filename in sorted(release_filenames("1.2.3")):
+        data = filename.encode()
+        (source / filename).write_bytes(data)
+        artifacts.append(ReleaseArtifact(filename=filename, size=len(data), sha256=hashlib.sha256(data).hexdigest()))
+    manifest_obj = ReleaseManifest(version="1.2.3", source_commit="b" * 40, candidate_commit="b" * 40,
+                                   requires_python=">=3.11", artifacts=artifacts)
+    payload = manifest_obj.model_dump_json()
+    (source / "release-manifest.json").write_text(payload)
+    accepted = tmp_path / "accepted-manifest.json"
+    accepted.write_text(payload)
+    return source, tmp_path / "output", accepted
+
+
+def test_stages_only_matching_pypi_distributions(accepted_release):
+    source, output, accepted = accepted_release
+    prepare_pypi_release.stage_release(source, output, accepted_manifest=accepted, version="1.2.3", tag_commit="b" * 40)
+    assert {path.name for path in output.iterdir()} == {
+        name for name in release_filenames("1.2.3") if name.endswith((".whl", ".tar.gz"))
+    }
+    assert all(path.read_bytes() == (source / path.name).read_bytes() for path in output.iterdir())
+
+
+@pytest.mark.parametrize("failure", ["changed", "missing_archive", "wrong_tag", "different_manifest", "preview"])
+def test_refuses_unaccepted_or_incomplete_release(accepted_release, failure):
+    source, output, accepted = accepted_release
+    version, commit = "1.2.3", "b" * 40
+    archive = next(source.glob("nanobot-tui-*.zip"))
+    if failure == "changed":
+        data = archive.read_bytes()
+        archive.write_bytes(b"x" * len(data))
+    elif failure == "missing_archive":
+        archive.unlink()
+    elif failure == "wrong_tag":
+        commit = "c" * 40
+    elif failure == "different_manifest":
+        (source / "release-manifest.json").write_bytes(accepted.read_bytes() + b"\n")
+    else:
+        version = "1.2.3.dev1"
+    with pytest.raises(ValueError):
+        prepare_pypi_release.stage_release(source, output, accepted_manifest=accepted, version=version, tag_commit=commit)
+    assert not output.exists()
+
+
+@pytest.fixture
+def staged_pypi_release(tmp_path):
+    names = {f"nanobot_ai-1.2.3-py3-none-{platform}.whl" for platform in PLATFORMS.values()}
+    names.add("nanobot_ai-1.2.3.tar.gz")
+    for name in names:
+        (tmp_path / name).write_bytes(name.encode())
+    return tmp_path
+
+
+def _reconcile_index_entry(path):
+    content = path.read_bytes()
+    return {"filename": path.name, "size": len(content), "yanked": False,
+            "digests": {"sha256": hashlib.sha256(content).hexdigest()}}
+
+
+def _serve_reconcile_index(monkeypatch, entries):
+    payload = json.dumps({"info": {"name": "nanobot-ai", "version": "1.2.3"}, "urls": entries}).encode()
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def read(self, size):
+            return payload[:size]
+
+    monkeypatch.setattr(reconcile, "urlopen", lambda url, timeout: Response())
+
+
+def test_new_release_uploads_all_files(staged_pypi_release, monkeypatch):
+    def missing(url, timeout):
+        raise HTTPError(url, 404, "Not Found", {}, None)
+    monkeypatch.setattr(reconcile, "urlopen", missing)
+    assert reconcile.remove_uploaded_files(staged_pypi_release, version="1.2.3", destination="pypi") == 6
+    assert len(list(staged_pypi_release.iterdir())) == 6
+
+
+def test_index_failure_never_becomes_a_new_release(staged_pypi_release, monkeypatch):
+    def unavailable(url, timeout):
+        raise HTTPError(url, 503, "Unavailable", {}, None)
+    monkeypatch.setattr(reconcile, "urlopen", unavailable)
+    with pytest.raises(HTTPError):
+        reconcile.remove_uploaded_files(staged_pypi_release, version="1.2.3", destination="pypi")
+    assert len(list(staged_pypi_release.iterdir())) == 6
+
+
+def test_retry_uploads_only_missing_files(staged_pypi_release, monkeypatch):
+    already_uploaded = sorted(staged_pypi_release.iterdir())[:2]
+    _serve_reconcile_index(monkeypatch, [_reconcile_index_entry(path) for path in already_uploaded])
+    assert reconcile.remove_uploaded_files(staged_pypi_release, version="1.2.3", destination="testpypi") == 4
+    assert all(not path.exists() for path in already_uploaded)
+    assert len(list(staged_pypi_release.iterdir())) == 4
+
+
+def test_complete_release_requires_no_upload(staged_pypi_release, monkeypatch):
+    _serve_reconcile_index(monkeypatch, [_reconcile_index_entry(path) for path in staged_pypi_release.iterdir()])
+    assert reconcile.remove_uploaded_files(staged_pypi_release, version="1.2.3", destination="pypi") == 0
+    assert not list(staged_pypi_release.iterdir())
+
+
+@pytest.mark.parametrize("change", ["digest", "unexpected", "yanked", "duplicate"])
+def test_refuses_inconsistent_index_without_removing_files(staged_pypi_release, monkeypatch, change):
+    paths = sorted(staged_pypi_release.iterdir())
+    entries = [_reconcile_index_entry(path) for path in paths[:2]]
+    if change == "digest":
+        entries[1]["digests"]["sha256"] = "0" * 64
+    elif change == "unexpected":
+        entries[1]["filename"] = "other.whl"
+    elif change == "yanked":
+        entries[1]["yanked"] = True
+    else:
+        entries[1] = entries[0]
+    _serve_reconcile_index(monkeypatch, entries)
+    with pytest.raises(ValueError):
+        reconcile.remove_uploaded_files(staged_pypi_release, version="1.2.3", destination="pypi")
+    assert len(list(staged_pypi_release.iterdir())) == 6

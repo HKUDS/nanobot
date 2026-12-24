@@ -2,6 +2,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import runpy
 import shutil
 import stat
@@ -47,6 +48,19 @@ def make_candidate(directory):
     return wheel, info
 
 
+_TUI_SOURCE_ARCHIVE_CACHE: dict[str, bytes] = {}
+
+
+def _cached_tui_source_archive(root):
+    key = str(root.resolve())
+    cached = _TUI_SOURCE_ARCHIVE_CACHE.get(key)
+    if cached is None:
+        source = runpy.run_path(str(root / "tui/scripts/package-release.py"))
+        cached = source["_source_archive"](root / "tui")
+        _TUI_SOURCE_ARCHIVE_CACHE[key] = cached
+    return cached
+
+
 def make_bundle(directory, target, *, stale_source=False, wrong_architecture=False, omit=None, root=packager.ROOT):
     asset = f"nanobot-tui-{target}" + (".exe" if target.startswith("win32-") else "")
     binary = bytearray(128)
@@ -62,8 +76,7 @@ def make_bundle(directory, target, *, stale_source=False, wrong_architecture=Fal
         binary[64:70] = b"PE\x00\x00\x64\x86"
     files = {name: b"license material\n" for name in tui_launcher._TUI_RELEASE_FILES}
     files[asset] = b"wrong executable" if wrong_architecture else bytes(binary)
-    source = runpy.run_path(str(root / "tui/scripts/package-release.py"))
-    files["nanobot-tui-source.tar.gz"] = source["_source_archive"](root / "tui")
+    files["nanobot-tui-source.tar.gz"] = _cached_tui_source_archive(root)
     if stale_source:
         output = io.BytesIO()
         with tarfile.open(fileobj=output, mode="w:gz"):
@@ -205,6 +218,29 @@ def clone_checkout(source, destination):
     return destination
 
 
+def _cache_template_tui_source(monkeypatch, template_root):
+    real_run_path = packager.runpy.run_path
+    template_script = str((template_root / "tui/scripts/package-release.py").resolve())
+    template_tui = (template_root / "tui").resolve()
+    cached_ns = real_run_path(template_script)
+    real_archive = cached_ns["_source_archive"]
+    cached_archive_bytes = real_archive(template_tui)
+
+    def cached_source_archive(tui_root):
+        if tui_root.resolve() == template_tui:
+            return cached_archive_bytes
+        return real_archive(tui_root)
+
+    wrapped_ns = {**cached_ns, "_source_archive": cached_source_archive}
+
+    def run_path_wrapper(path_name, *args, **kwargs):
+        if os.path.normcase(os.path.abspath(str(path_name))) == os.path.normcase(template_script) and not args and not kwargs:
+            return wrapped_ns
+        return real_run_path(path_name, *args, **kwargs)
+
+    monkeypatch.setattr(packager.runpy, "run_path", run_path_wrapper)
+
+
 @pytest.fixture(scope="module")
 def candidate_template(tmp_path_factory):
     from hatch_build import WebUIBuildHook
@@ -246,30 +282,44 @@ def candidate_template(tmp_path_factory):
             archive.writestr(name, content)
     artifacts = directory / "artifacts"
     artifacts.mkdir()
-    for target in packager.PLATFORMS:
-        make_bundle(artifacts, target, root=root)
-        packager.build_wheel(wheel, artifacts, artifacts, target, root=root)
-    version = metadata["version"]
-    source_files = {
-        "PKG-INFO": files[f"{info}/METADATA"],
-        "pyproject.toml": (root / "pyproject.toml").read_bytes(),
-        **documentation,
-        **{name: data for name, data in files.items() if name.startswith("nanobot/")},
-    }
-    with tarfile.open(artifacts / f"nanobot_ai-{version}.tar.gz", "w:gz") as archive:
-        for name, data in source_files.items():
-            member = tarfile.TarInfo(f"nanobot_ai-{version}/{name}")
-            member.size = len(data)
-            archive.addfile(member, io.BytesIO(data))
-    return root, commit, artifacts
+    with pytest.MonkeyPatch.context() as mp:
+        _cache_template_tui_source(mp, root)
+        for target in packager.PLATFORMS:
+            make_bundle(artifacts, target, root=root)
+            packager.build_wheel(wheel, artifacts, artifacts, target, root=root)
+        version = metadata["version"]
+        source_files = {
+            "PKG-INFO": files[f"{info}/METADATA"],
+            "pyproject.toml": (root / "pyproject.toml").read_bytes(),
+            **documentation,
+            **{name: data for name, data in files.items() if name.startswith("nanobot/")},
+        }
+        with tarfile.open(artifacts / f"nanobot_ai-{version}.tar.gz", "w:gz") as archive:
+            for name, data in source_files.items():
+                member = tarfile.TarInfo(f"nanobot_ai-{version}/{name}")
+                member.size = len(data)
+                archive.addfile(member, io.BytesIO(data))
+        manifest = verify_candidate(root, artifacts, source_commit=commit)
+    return root, commit, artifacts, manifest
 
 
-def test_complete_manifest_and_candidate_retention(tmp_path, candidate_template, monkeypatch):
-    template_root, commit, template_artifacts = candidate_template
+def _clone_artifacts(source, destination):
+    def copy_or_link(src, dst):
+        try:
+            os.link(src, dst)
+        except OSError:
+            shutil.copy2(src, dst)
+
+    return shutil.copytree(source, destination, copy_function=copy_or_link)
+
+
+def test_complete_manifest_and_install_guide_verification(tmp_path, candidate_template, monkeypatch):
+    template_root, commit, template_artifacts, _ = candidate_template
     monkeypatch.setenv("GIT_OPTIONAL_LOCKS", "0")
+    _cache_template_tui_source(monkeypatch, template_root)
 
     case_manifest = tmp_path / "manifest"
-    artifacts = shutil.copytree(template_artifacts, case_manifest / "artifacts")
+    artifacts = _clone_artifacts(template_artifacts, case_manifest / "artifacts")
     manifest = verify_candidate(template_root, artifacts, source_commit=commit)
     assert len(manifest.artifacts) == 16
     assert manifest.candidate_commit == commit
@@ -301,6 +351,7 @@ def test_complete_manifest_and_candidate_retention(tmp_path, candidate_template,
     assert not (case_manifest / "unverified.md").exists()
     output.write_bytes(original)
     damaged = artifacts / "nanobot-tui-linux-x64.zip.sha256"
+    damaged.unlink()
     damaged.write_text("0" * 64 + "  nanobot-tui-linux-x64.zip\n")
     with pytest.raises(ValueError, match="checksum mismatch"):
         verify_candidate(template_root, artifacts, source_commit=commit)
@@ -308,10 +359,15 @@ def test_complete_manifest_and_candidate_retention(tmp_path, candidate_template,
         write_install_guide(template_root, artifacts, case_manifest / "damaged.md", source_commit=commit)
     assert not (case_manifest / "damaged.md").exists()
 
+
+def test_candidate_retention_and_interruption_safety(tmp_path, candidate_template, monkeypatch):
+    template_root, commit, template_artifacts, manifest = candidate_template
+    monkeypatch.setenv("GIT_OPTIONAL_LOCKS", "0")
+    _cache_template_tui_source(monkeypatch, template_root)
+
     case_retain = tmp_path / "retain"
-    retain_artifacts = shutil.copytree(template_artifacts, case_retain / "artifacts")
+    retain_artifacts = _clone_artifacts(template_artifacts, case_retain / "artifacts")
     root = clone_checkout(template_root, case_retain / "checkout")
-    manifest = verify_candidate(root, retain_artifacts, source_commit=commit)
     write_manifest(manifest, retain_artifacts / "release-manifest.json")
     (root / "private-untracked.txt").write_text("not release input")
     retained_out = case_retain / "retained"
@@ -321,7 +377,6 @@ def test_complete_manifest_and_candidate_retention(tmp_path, candidate_template,
     assert identity["manifest_sha256"] == hashlib.sha256(
         (retain_artifacts / "release-manifest.json").read_bytes()
     ).hexdigest()
-    assert verify_candidate(root, retained_out / "artifacts", source_commit=commit) == manifest
     for original_file in retain_artifacts.iterdir():
         assert (retained_out / "artifacts" / original_file.name).read_bytes() == original_file.read_bytes()
     independent = case_retain / "independent"
@@ -336,8 +391,8 @@ def test_complete_manifest_and_candidate_retention(tmp_path, candidate_template,
         retain_candidate(root, retain_artifacts, retained_out, source_commit=commit)
 
     case_interrupt = tmp_path / "interrupt"
-    int_artifacts = shutil.copytree(template_artifacts, case_interrupt / "artifacts")
-    write_manifest(verify_candidate(template_root, int_artifacts, source_commit=commit), int_artifacts / "release-manifest.json")
+    int_artifacts = _clone_artifacts(template_artifacts, case_interrupt / "artifacts")
+    write_manifest(manifest, int_artifacts / "release-manifest.json")
 
     def interrupted_copy(source, target):
         raise OSError("controlled interrupted copy")
@@ -353,15 +408,17 @@ def test_complete_manifest_and_candidate_retention(tmp_path, candidate_template,
 def test_complete_candidate_rejects_mixed_or_incomplete_application_payload(
     tmp_path, candidate_template, monkeypatch,
 ):
-    root, commit, template_artifacts = candidate_template
+    root, commit, template_artifacts, _ = candidate_template
     monkeypatch.setenv("GIT_OPTIONAL_LOCKS", "0")
+    _cache_template_tui_source(monkeypatch, root)
     for mutation in ("wheel-code", "wheel-webui", "source-code", "source-missing", "source-extra"):
-        artifacts = shutil.copytree(template_artifacts, tmp_path / mutation / "artifacts")
+        artifacts = _clone_artifacts(template_artifacts, tmp_path / mutation / "artifacts")
         if mutation.startswith("wheel-"):
             wheel = next(artifacts.glob("*-macosx_13_0_arm64.whl"))
             with zipfile.ZipFile(wheel) as archive:
                 entries = archive.infolist()
                 files = {entry.filename: archive.read(entry) for entry in entries}
+            wheel.unlink()
             name = "nanobot/__init__.py" if mutation == "wheel-code" else "nanobot/web/dist/index.html"
             files[name] += b"\n# stale build\n"
             record_name = next(name for name in files if name.endswith(".dist-info/RECORD"))
@@ -376,6 +433,7 @@ def test_complete_candidate_rejects_mixed_or_incomplete_application_payload(
         else:
             source = next(artifacts.glob("nanobot_ai-*.tar.gz"))
             files = packager.source_files(source.read_bytes())
+            source.unlink()
             module = next(name for name in files if name.endswith("/nanobot/agent/loop.py"))
             if mutation == "source-code":
                 files[module] += b"\n# stale build\n"

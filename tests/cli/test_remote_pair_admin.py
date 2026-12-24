@@ -1,3 +1,4 @@
+import http.client
 import json
 import subprocess
 from pathlib import Path
@@ -324,3 +325,185 @@ def test_root_console_with_two_accounts_goes_straight_to_device_consent(tmp_path
     assert "SSH login account" not in result.output
     assert "Choose an account" not in result.output
     protected.authorize.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("uid", "sudo_user", "expected"),
+    [(1001, "other", "ubuntu"), (0, "ubuntu", "ubuntu"),
+     (0, "missing", None), (0, "nanobot", None), (0, "root", None)],
+)
+def test_pair_suggests_existing_login_account(monkeypatch, uid, sudo_user, expected):
+    pwd = pytest.importorskip("pwd")
+    monkeypatch.setattr(remote, "_cloud_ssh_user", lambda: None)
+    users = [SimpleNamespace(pw_name=name, pw_uid=user_uid, pw_shell=shell) for name, user_uid, shell in
+             [("root", 0, "/bin/bash"), ("ubuntu", 1001, "/bin/bash"),
+              ("other", 1002, "/bin/bash"), ("nanobot", 1003, "/usr/sbin/nologin")]]
+    monkeypatch.setattr(remote.os, "getuid", lambda: uid)
+    monkeypatch.setattr(pwd, "getpwuid", lambda _: users[1] if uid else users[0])
+    monkeypatch.setattr(pwd, "getpwall", lambda: users)
+    monkeypatch.setenv("SUDO_USER", sudo_user)
+    assert remote._default_ssh_user() == expected
+
+
+@pytest.mark.parametrize("configured, expected", [
+    ("ubuntu", "ubuntu"), ("lighthouse", "lighthouse"), ("root", None),
+    ("nanobot", None), ("missing", None), ("ubuntu\nlighthouse", None), (None, None),
+])
+def test_root_cloud_console_uses_only_an_existing_regular_cloud_account(monkeypatch, configured, expected):
+    pwd = pytest.importorskip("pwd")
+    monkeypatch.setattr(remote.os, "getuid", lambda: 0)
+    monkeypatch.setattr(pwd, "getpwuid", lambda _: SimpleNamespace(pw_uid=0, pw_name="root"))
+    monkeypatch.delenv("SUDO_USER", raising=False)
+    monkeypatch.setattr(remote, "_ssh_login_users", lambda: ["lighthouse", "ubuntu"])
+    monkeypatch.setattr(remote, "_cloud_ssh_user", lambda: configured)
+    assert remote._default_ssh_user() == expected
+
+
+@pytest.mark.parametrize("uid,sudo_user,users,expected", [
+    (1001, "", ["deploy", "ubuntu"], "deploy"),
+    (0, "deploy", ["deploy", "ubuntu"], "deploy"),
+    (0, "", ["deploy"], "deploy"), (0, "", [], None),
+])
+def test_known_login_and_single_account_do_not_need_cloud_lookup(monkeypatch, uid, sudo_user, users, expected):
+    pwd = pytest.importorskip("pwd")
+    monkeypatch.setattr(remote.os, "getuid", lambda: uid)
+    monkeypatch.setattr(pwd, "getpwuid", lambda _: SimpleNamespace(pw_uid=uid, pw_name="deploy" if uid else "root"))
+    monkeypatch.setenv("SUDO_USER", sudo_user)
+    monkeypatch.setattr(remote, "_ssh_login_users", lambda: users)
+    lookup = Mock(side_effect=AssertionError("unnecessary cloud lookup"))
+    monkeypatch.setattr(remote, "_cloud_ssh_user", lookup)
+    assert remote._default_ssh_user() == expected
+    lookup.assert_not_called()
+
+
+def test_cloud_lookup_reads_only_the_configured_username_with_a_timeout(monkeypatch):
+    monkeypatch.setattr(remote.shutil, "which", lambda _: "/usr/bin/cloud-init")
+    run = Mock(return_value=SimpleNamespace(returncode=0, stdout="ubuntu\n"))
+    monkeypatch.setattr(remote.subprocess, "run", run)
+    assert remote._cloud_ssh_user() == "ubuntu"
+    run.assert_called_once_with(["/usr/bin/cloud-init", "query", "system_info.default_user.name"],
+                                capture_output=True, text=True, timeout=2, check=False)
+
+
+@pytest.mark.parametrize("failure", [OSError(), UnicodeError(), subprocess.TimeoutExpired("cloud-init", 2)])
+def test_unavailable_cloud_data_keeps_the_account_picker(monkeypatch, failure):
+    monkeypatch.setattr(remote.shutil, "which", lambda _: "/usr/bin/cloud-init")
+    monkeypatch.setattr(remote.subprocess, "run", Mock(side_effect=failure))
+    assert remote._cloud_ssh_user() is None
+
+
+def test_failed_cloud_query_does_not_use_error_output_as_an_account(monkeypatch):
+    monkeypatch.setattr(remote.shutil, "which", lambda _: "/usr/bin/cloud-init")
+    monkeypatch.setattr(remote.subprocess, "run", Mock(return_value=SimpleNamespace(returncode=1, stdout="ubuntu")))
+    assert remote._cloud_ssh_user() is None
+
+
+def test_missing_cloud_init_does_not_run_an_external_command(monkeypatch):
+    monkeypatch.setattr(remote.shutil, "which", lambda _: None)
+    run = Mock()
+    monkeypatch.setattr(remote.subprocess, "run", run)
+    assert remote._cloud_ssh_user() is None
+    run.assert_not_called()
+
+
+@pytest.mark.parametrize(("connection", "expected"), [
+    ("1.1.1.1 50000 8.8.8.8 22", "8.8.8.8"),
+    ("1.1.1.1 50000 10.0.0.8 22", ""),
+    ("1.1.1.1 50000 127.0.0.1 22", ""),
+    ("1.1.1.1 50000 not-an-ip 22", ""), ("", ""),
+])
+def test_only_global_ssh_server_address_can_be_suggested(monkeypatch, connection, expected):
+    monkeypatch.setenv("SSH_CONNECTION", connection)
+    monkeypatch.setattr(remote, "_tencent_public_host", lambda: "")
+    assert remote._default_host() == expected
+
+
+@pytest.fixture
+def metadata(monkeypatch):
+    monkeypatch.setattr(remote.sys, "platform", "linux")
+    monkeypatch.setattr(Path, "read_text", lambda _: "Tencent Cloud\n")
+    response = Mock(status=200)
+    response.read.return_value = b"43.156.243.141\n"
+    connection = Mock()
+    connection.getresponse.return_value = response
+    factory = Mock(return_value=connection)
+    monkeypatch.setattr(remote.http.client, "HTTPConnection", factory)
+    return factory, connection, response
+
+
+def test_tencent_uses_only_fixed_public_address_field(metadata, monkeypatch):
+    factory, connection, response = metadata
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.invalid:8888")
+    assert remote._tencent_public_host() == "43.156.243.141"
+    factory.assert_called_once_with("169.254.0.23", timeout=1)
+    connection.request.assert_called_once_with("GET", "/latest/meta-data/public-ipv4",
+                                              headers={"Host": "metadata.tencentyun.com"})
+    response.read.assert_called_once_with(64)
+    connection.close.assert_called_once()
+
+
+@pytest.mark.parametrize("vendor", ["Amazon EC2", "Google", "QEMU", "", "Tencent Cloud impostor"])
+def test_other_machines_do_not_probe_metadata(metadata, monkeypatch, vendor):
+    factory, _, _ = metadata
+    monkeypatch.setattr(Path, "read_text", lambda _: vendor)
+    assert remote._tencent_public_host() == ""
+    factory.assert_not_called()
+
+
+@pytest.mark.parametrize("platform", ["darwin", "win32"])
+def test_non_linux_never_probes(metadata, monkeypatch, platform):
+    factory, _, _ = metadata
+    monkeypatch.setattr(remote.sys, "platform", platform)
+    assert remote._tencent_public_host() == ""
+    factory.assert_not_called()
+
+
+@pytest.mark.parametrize("error", [PermissionError(), FileNotFoundError(), UnicodeError()])
+def test_unreadable_machine_identity_falls_back(metadata, monkeypatch, error):
+    factory, _, _ = metadata
+    monkeypatch.setattr(Path, "read_text", Mock(side_effect=error))
+    assert remote._tencent_public_host() == ""
+    factory.assert_not_called()
+
+
+@pytest.mark.parametrize("value", [b"10.0.0.8", b"127.0.0.1", b"169.254.0.23", b"100.64.0.1",
+    b"0.0.0.0", b"224.0.0.1", b"255.255.255.255", b"::1", b"2606:4700::1111",
+    b"8.8.8.8\n1.1.1.1", b"host.example", b"", b"\xff", b"x" * 64,
+    b"8.8.8.8" + b" " * 57, b"{\"credentials\":\"never-used\"}"])
+def test_only_one_bounded_global_ipv4_is_accepted(metadata, value):
+    _, connection, response = metadata
+    response.read.return_value = value
+    assert remote._tencent_public_host() == ""
+    connection.close.assert_called_once()
+
+
+@pytest.mark.parametrize("status", [301, 302, 401, 403, 404, 500])
+def test_redirects_and_errors_are_not_followed(metadata, status):
+    _, connection, response = metadata
+    response.status = status
+    assert remote._tencent_public_host() == ""
+    response.read.assert_not_called()
+    assert connection.request.call_count == 1
+    connection.close.assert_called_once()
+
+
+@pytest.mark.parametrize("error", [TimeoutError(), ConnectionRefusedError(), http.client.HTTPException()])
+def test_failed_lookup_falls_back_and_closes_connection(metadata, error):
+    _, connection, _ = metadata
+    connection.getresponse.side_effect = error
+    assert remote._tencent_public_host() == ""
+    connection.close.assert_called_once()
+
+
+@pytest.mark.parametrize("ssh_connection", ["", "proxy 50000 10.0.0.8 22", "invalid",
+                                           "proxy 50000 224.0.0.1 22"])
+def test_cloud_console_without_public_ssh_address_uses_instance_metadata(metadata, monkeypatch, ssh_connection):
+    monkeypatch.setenv("SSH_CONNECTION", ssh_connection)
+    assert remote._default_host() == "43.156.243.141"
+
+
+def test_public_ssh_address_takes_precedence(metadata, monkeypatch):
+    factory, _, _ = metadata
+    monkeypatch.setenv("SSH_CONNECTION", "1.1.1.1 50000 8.8.8.8 22")
+    assert remote._default_host() == "8.8.8.8"
+    factory.assert_not_called()

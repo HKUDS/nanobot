@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -24,8 +26,14 @@ def git(root: Path, *args: str) -> str:
     ).stdout.strip()
 
 
-def _create_checkout(base_dir: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
-    upstream = base_dir / "upstream"
+_CHECKOUT_TEMPLATE: tuple[Path, Path] | None = None
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _checkout_template_fixture(tmp_path_factory: pytest.TempPathFactory):
+    global _CHECKOUT_TEMPLATE
+    base = tmp_path_factory.mktemp("update-git-template")
+    upstream = base / "upstream"
     upstream.mkdir()
     git(upstream, "init", "--initial-branch=main")
     git(upstream, "config", "user.name", "Update test")
@@ -33,8 +41,29 @@ def _create_checkout(base_dir: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[P
     (upstream / "file").write_text("first", encoding="utf-8")
     git(upstream, "add", ".")
     git(upstream, "commit", "-m", "first")
+    checkout = base / "checkout"
+    git(base, "clone", str(upstream), str(checkout))
+    _CHECKOUT_TEMPLATE = (checkout, upstream)
+    yield
+    _CHECKOUT_TEMPLATE = None
+
+
+def _create_checkout(base_dir: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    assert _CHECKOUT_TEMPLATE is not None
+    template_checkout, template_upstream = _CHECKOUT_TEMPLATE
+    upstream = base_dir / "upstream"
     root = base_dir / "checkout"
-    git(base_dir, "clone", str(upstream), str(root))
+    shutil.copytree(template_upstream, upstream)
+    shutil.copytree(template_checkout, root)
+    config_file = root / ".git" / "config"
+    config_text = config_file.read_text(encoding="utf-8")
+    updated = re.sub(
+        r"(?m)^(\s*url\s*=\s*).*$",
+        lambda match: match.group(1) + upstream.as_posix(),
+        config_text,
+    )
+    assert updated != config_text
+    config_file.write_text(updated, encoding="utf-8")
     monkeypatch.setattr(update, "source_checkout", lambda: root)
     return root, upstream
 
