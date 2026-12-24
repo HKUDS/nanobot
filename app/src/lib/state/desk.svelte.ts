@@ -16,9 +16,13 @@ export class Desk {
   drawer = $state(false)
   question = $state.raw<TopicQuestion>()
   /**
-   * The topic being dragged, so panes know what would be dropped on them.
+   * The topic being dragged, so the page knows what would be dropped on it.
    */
   dragged = $state<string>()
+  /**
+   * Opens a topic beside the one on screen, while there is one.
+   */
+  openBeside = $state.raw<(chatId: string) => void>()
 }
 
 export const [getDesk, setDesk] = createContext<Desk>()

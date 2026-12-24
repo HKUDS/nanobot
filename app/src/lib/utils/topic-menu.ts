@@ -1,5 +1,6 @@
 import Archive from '@lucide/svelte/icons/archive'
 import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
+import Columns2 from '@lucide/svelte/icons/columns-2'
 import Link from '@lucide/svelte/icons/link'
 import Pencil from '@lucide/svelte/icons/pencil'
 import Pin from '@lucide/svelte/icons/pin'
@@ -16,6 +17,20 @@ import type { MenuEntry } from '#lib/types/ui.js'
 import { attempt } from './attempt.js'
 import { copyText } from './clipboard.js'
 
+function besideEntry(chatId: string, { openBeside }: Desk): MenuEntry[] {
+  if (!openBeside) return []
+  return [
+    {
+      id: 'beside',
+      label: m.pane_drop(),
+      icon: Columns2,
+      onSelect: () => {
+        openBeside(chatId)
+      },
+    },
+  ]
+}
+
 /**
  * Everything that can be done to a topic from the outside. The same in the
  * list, in the overview and in the topic itself.
@@ -25,7 +40,7 @@ export function topicMenu(
   topics: Topics,
   desk: Desk,
 ): MenuEntry[] {
-  const { key, pinned, archived } = topic
+  const { key, chatId, pinned, archived } = topic
   return [
     {
       id: 'pin',
@@ -49,12 +64,13 @@ export function topicMenu(
         desk.question = { type: 'tags', topic }
       },
     },
+    ...besideEntry(chatId, desk),
     {
       id: 'link',
       label: m.topic_copy_link(),
       icon: Link,
       onSelect: () => {
-        const link = `/t/${encodeURIComponent(topic.chatId)}`
+        const link = `/t/${encodeURIComponent(chatId)}`
         void copyText(new URL(link, location.origin).href)
       },
     },

@@ -85,7 +85,7 @@
         <button
           type="button"
           class="ui-margin"
-          onclick={() => room().show({ type: 'changes', turnId: turn.id })}
+          onclick={() => room().show({ type: 'files', turnId: turn.id })}
         >
           <span class="ui-fact">
             <FileDiff size={12} aria-hidden="true" />

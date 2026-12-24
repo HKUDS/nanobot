@@ -31,7 +31,7 @@
     .meter {
       display: inline-block;
       flex-shrink: 0;
-      width: 3rem;
+      width: var(--meter-width, 3rem);
       height: 4px;
       overflow: hidden;
       border-radius: 2px;

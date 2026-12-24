@@ -18,7 +18,9 @@ import type { WorkspacesPayload } from '#lib/types/workspaces.js'
 import { messageOf } from '#lib/utils/guard.js'
 
 import type { RunState } from '../../../../packages/client-core/client-run-ledger'
+import type { ClientSubagentTasks } from '../../../../packages/client-core/client-subagent-tasks'
 import { Catalog } from './catalog.svelte.js'
+import { createCrews } from './crew.svelte.js'
 import { Post } from './post.svelte.js'
 import { Thread } from './thread.svelte.js'
 import { Topics } from './topics.svelte.js'
@@ -36,6 +38,7 @@ export class Host {
   readonly topics: Topics
   readonly catalog: Catalog
   readonly post: Post
+  readonly crews: ClientSubagentTasks
   status = $state('idle')
   bootstrap = $state.raw<BootstrapResponse>()
   settings = $state.raw<SettingsPayload>()
@@ -48,6 +51,7 @@ export class Host {
     this.gateway = new Gateway(base, secret, bootstrap)
     this.topics = new Topics(this.gateway)
     this.catalog = new Catalog(this.gateway.http)
+    this.crews = createCrews(this.gateway)
     this.bootstrap = bootstrap
     this.gateway.status.on((status) => {
       this.status = status

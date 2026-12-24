@@ -12,10 +12,14 @@
      * Leave it out where a task can no longer be stopped.
      */
     onStop?: (task: Subtask) => void
+    /**
+     * Shows what one of them does.
+     */
+    onOpen?: (task: Subtask) => void
     class?: string
   }
 
-  let { tasks, onStop, class: className = '' }: Props = $props()
+  let { tasks, onStop, onOpen, class: className = '' }: Props = $props()
 
   const stateNames: Record<SubtaskState, () => string> = {
     queued: m.agent_task_queued,
@@ -45,7 +49,18 @@
       </span>
       <div class="what">
         <p class="head">
-          <span class="title">{task.title}</span>
+          {#if onOpen}
+            <button
+              type="button"
+              class="title"
+              aria-label={m.task_open({ title: task.title })}
+              onclick={() => onOpen(task)}
+            >
+              {task.title}
+            </button>
+          {:else}
+            <span class="title">{task.title}</span>
+          {/if}
           <span class="state">{stateNames[task.state]()}</span>
         </p>
         {#if task.note}<p class="note">{task.note}</p>{/if}
@@ -79,10 +94,12 @@
     }
 
     .task {
+      position: relative;
       grid-template-columns: var(--margin) minmax(0, 1fr) var(--control-sm);
       align-items: baseline;
 
       & > :global(.stop) {
+        z-index: 1;
         align-self: center;
         color: var(--ink-3);
       }
@@ -95,6 +112,22 @@
     }
 
     .title {
+      &:is(button) {
+        cursor: default;
+
+        /* All of the row answers, with one name. */
+        &::after {
+          content: '';
+          position: absolute;
+          inset: -0.375rem 0;
+          border-radius: var(--radius-md);
+        }
+
+        &:hover::after {
+          background: var(--hover);
+        }
+      }
+
       min-width: 0;
       overflow: hidden;
       font-weight: 600;

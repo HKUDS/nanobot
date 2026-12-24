@@ -1,5 +1,6 @@
 import { createContext } from 'svelte'
 
+import { Crew } from './crew.svelte.js'
 import type { Host } from './host.svelte.js'
 import type { Thread } from './thread.svelte.js'
 import type { Turn } from './turn.svelte.js'
@@ -9,8 +10,7 @@ import type { Turn } from './turn.svelte.js'
  */
 export type Sight =
   | { type: 'file'; path: string; line?: number }
-  | { type: 'files' }
-  | { type: 'changes'; turnId?: string }
+  | { type: 'files'; turnId?: string }
   | { type: 'context'; requestId?: string }
   | { type: 'task'; taskId: string }
   | { type: 'tasks' }
@@ -30,16 +30,31 @@ export class Room {
    * The message being rewritten.
    */
   editing = $state<string>()
+  /**
+   * Closing keeps what was open, to come back to.
+   */
+  aside = $state(false)
+  readonly crew: Crew
 
   constructor(
     readonly host: Host,
     readonly chatId: string,
     readonly thread: Thread,
     /**
-     * Nothing can be written here, only read.
+     * Where this one is looked at from: a subagent at work is a room inside
+     * a room, in which nothing can be written.
      */
-    readonly quiet = false,
-  ) {}
+    readonly outer?: Room,
+  ) {
+    const key = this.topic?.key ?? `websocket:${chatId}`
+    this.crew =
+      outer?.crew ??
+      new Crew(host.crews, key, !host.gateway.isTemporary(chatId))
+  }
+
+  get quiet(): boolean {
+    return this.outer !== undefined
+  }
 
   readonly sight = $derived(this.sights.at(-1))
 
@@ -68,6 +83,11 @@ export class Room {
   )
 
   show(sight: Sight) {
+    if (this.outer) {
+      this.outer.show(sight)
+      return
+    }
+    this.aside = true
     this.sights = [
       ...this.sights.filter((old) => !sameSight(old, sight)),
       sight,
@@ -75,12 +95,24 @@ export class Room {
   }
 
   /**
+   * Starts afresh from here, with nothing to go back to.
+   */
+  turnTo(sight: Sight) {
+    this.aside = true
+    this.sights = [sight]
+  }
+
+  /**
    * Shows it, or puts it away if it is already on top.
    */
   toggle(sight: Sight) {
-    const top = this.sight
-    if (top && top.type === sight.type) this.sights = []
-    else this.sights = [sight]
+    if (this.aside && this.sight?.type === sight.type) this.aside = false
+    else this.turnTo(sight)
+  }
+
+  toggleAside() {
+    if (this.sights.length === 0) this.sights = [{ type: 'files' }]
+    this.aside = !this.aside
   }
 
   back() {
@@ -88,7 +120,7 @@ export class Room {
   }
 
   closeAside() {
-    this.sights = []
+    this.aside = false
   }
 
   readonly openFile = (path: string, line?: number) => {

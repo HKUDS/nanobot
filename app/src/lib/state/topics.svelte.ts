@@ -17,7 +17,10 @@ import type {
   TopicGroup,
   TopicState,
 } from '#lib/types/topic.js'
-import type { SidebarStatePayload } from '#lib/types/workspaces.js'
+import type {
+  SidebarStatePayload,
+  WorkbenchTabState,
+} from '#lib/types/workspaces.js'
 import { messageOf } from '#lib/utils/guard.js'
 import { fileName, samePath } from '#lib/utils/path.js'
 import { timeOf } from '#lib/utils/time.js'
@@ -46,6 +49,14 @@ const RANK: Record<TopicState, number> = {
   running: 2,
   queued: 3,
   idle: 4,
+}
+
+export interface PaneSet {
+  others: readonly string[]
+  /**
+   * The part of the width each has, but for the last.
+   */
+  shares: readonly number[]
 }
 
 type SortMode = SidebarStatePayload['view']['sort']
@@ -291,6 +302,50 @@ export class Topics {
     return this.save({
       session_order: order,
       view: { ...this.sidebar.view, sort: 'manual' },
+    })
+  }
+
+  /**
+   * The topics kept beside this one, and how the width is shared.
+   */
+  beside(chatId: string): PaneSet {
+    const { paneKeys = [], splitRatios = [] } = this.#tabOf(chatId) ?? {}
+    const others = paneKeys
+      .slice(1)
+      .flatMap((key) => this.byKey.get(key)?.chatId ?? [])
+    return { others, shares: splitRatios }
+  }
+
+  #tabOf(chatId: string): Partial<WorkbenchTabState> | undefined {
+    const topic = this.byChat.get(chatId)
+    return Object.values(this.sidebar.workbench.tabs).find(
+      ({ paneKeys }) => topic && paneKeys[0] === topic.key,
+    )
+  }
+
+  setBeside(chatId: string, others: readonly string[], shares?: number[]) {
+    const keyOf = (id: string) => this.byChat.get(id)?.key ?? []
+    const [key, ...rest] = [chatId, ...others].flatMap(keyOf)
+    if (!key) return Promise.resolve()
+    const { tabs } = this.sidebar.workbench
+    const kept = Object.entries(tabs).filter(
+      ([, { paneKeys }]) => paneKeys[0] !== key,
+    )
+    const paneKeys = [key, ...rest]
+    const tab: WorkbenchTabState = {
+      explicit: true,
+      title: null,
+      paneKeys,
+      layoutPaneKeys: paneKeys,
+      layout: 'columns',
+      splitRatios: shares ?? [],
+    }
+    const own = rest.length > 0 ? [[`tab:${key}`, tab] as const] : []
+    return this.save({
+      workbench: {
+        version: 1,
+        tabs: Object.fromEntries([...kept, ...own]),
+      },
     })
   }
 

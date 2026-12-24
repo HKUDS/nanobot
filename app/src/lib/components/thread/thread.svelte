@@ -104,7 +104,9 @@
       {/if}
       {#each thread.turns as turn, index (turn.id)}
         {#if days[index]}<p class="day">{days[index]}</p>{/if}
-        <TurnView {turn} last={index === thread.turns.length - 1} />
+        {const last = $derived(index === thread.turns.length - 1)}
+        <!-- The gateway may begin one and then go on in another. -->
+        {#if last || turn.blocks.length > 0}<TurnView {turn} {last} />{/if}
       {/each}
       {#if thread.problem}
         <div class="problem">

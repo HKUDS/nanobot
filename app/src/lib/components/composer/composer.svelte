@@ -52,6 +52,10 @@
      * Beside the button that sends.
      */
     actions?: Snippet
+    /**
+     * On top of everything the console holds.
+     */
+    top?: Snippet
     onSent?: () => void
   }
 
@@ -62,6 +66,7 @@
     placeholder = m.compose_placeholder(),
     high = false,
     actions: extra,
+    top: above,
     onSent,
   }: Props = $props()
 
@@ -333,6 +338,7 @@
     onStop={() => chatId && post.stop(chatId)}
   >
     {#snippet top()}
+      {@render above?.()}
       {#if goal?.active}<GoalStrip {goal} onCancel={cancelGoal} />{/if}
       {#if chatId}
         <Queue

@@ -1,5 +1,6 @@
 <script lang="ts">
   import Composer from '#lib/components/composer/composer.svelte'
+  import CrewStrip from '#lib/components/composer/crew-strip.svelte'
   import Button from '#lib/components/ui/button.svelte'
   import Tooltip from '#lib/components/ui/tooltip.svelte'
   import { m } from '#lib/paraglide/messages.js'
@@ -80,6 +81,14 @@
         }
         onSent={() => thread?.toEnd()}
       >
+        {#snippet top()}
+          {#if room().crew.working.length > 0}
+            <CrewStrip
+              tasks={room().crew.working}
+              onOpen={() => room().toggle({ type: 'tasks' })}
+            />
+          {/if}
+        {/snippet}
         {#snippet actions()}
           {const filled = $derived(room().filled)}
           {#if filled !== undefined}

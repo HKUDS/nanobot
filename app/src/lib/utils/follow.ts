@@ -2,6 +2,7 @@ import type { Attachment } from 'svelte/attachments'
 
 const WATCHED = [
   'aria-current',
+  'aria-selected',
   'data-state',
   'data-highlighted',
   'data-selected',
