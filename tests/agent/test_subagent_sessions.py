@@ -59,6 +59,33 @@ class _ScriptedProvider(LLMProvider):
 
 
 @pytest.mark.asyncio
+async def test_subagent_prompt_omits_manual_only_skills(tmp_path: Path) -> None:
+    for name, manual in (("deploy", "true"), ("inspect", "false")):
+        skill = tmp_path / "skills" / name
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text(
+            f"---\nname: {name}\ndescription: {name} the current project.\n"
+            f"disable-model-invocation: {manual}\n---\n\nPrivate {name} checklist.\n",
+            encoding="utf-8",
+        )
+    provider = _ScriptedProvider(lambda _: LLMResponse(content="Checked."))
+    loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=provider)
+    parent_key = "websocket:parent-skills"
+    await loop.sessions.state.get_header(parent_key)
+    worker = asyncio.create_task(loop.run())
+    try:
+        await asyncio.wait_for(
+            loop.subagents.create("Check readiness", parent_key=parent_key, wait=True), 5,
+        )
+        prompt = provider.calls[0]["messages"][0]["content"]
+        assert "inspect the current project." in prompt
+        assert "deploy the current project." not in prompt
+        assert "Private deploy checklist." not in prompt
+    finally:
+        await stop_loop(loop, worker, timeout=5.0)
+
+
+@pytest.mark.asyncio
 async def test_subagent_background_run_wakeup_and_read_session(tmp_path: Path) -> None:
     bus = MessageBus()
     child_done = asyncio.Event()
