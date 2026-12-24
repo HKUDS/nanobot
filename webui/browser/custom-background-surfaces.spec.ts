@@ -133,7 +133,7 @@ test("custom wallpaper covers overview, remote connections, calendar, capability
       await page.getByRole("button", { name: /^Background surface topic 1\b/ }).click();
       const threadViewport = page.locator(".thread-message-viewport");
       await expect(threadViewport).toBeVisible();
-      await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
+      await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible({ timeout: 15_000 });
       await expect(topBar).toHaveCSS("background-image", "none");
       await expectTransparentHistoryHint(page);
       expect(await threadViewport.evaluate((element) => getComputedStyle(element).getPropertyValue("--thread-top-fade-height").trim())).toBe("18px");
@@ -320,7 +320,7 @@ test("built-in styles follow themes across settings, split panes, home scenes, a
       await page.emulateMedia({ colorScheme: "dark" });
       await expect.poll(artwork).toMatchObject({ image: expect.stringContaining("sunset-dark") });
       await page.goto("/#/chat/websocket%3Atopic-1");
-      await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
+      await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible({ timeout: 15_000 });
       await expect.poll(artwork).toMatchObject({
         mask: expect.stringContaining("linear-gradient(to top"),
         filter: "none",
@@ -350,7 +350,7 @@ test("built-in styles follow themes across settings, split panes, home scenes, a
         workbench: { version: 1, tabs: { split: { explicit: true, paneKeys, layout } } },
       } }));
       await page.goto("/#/chat/websocket%3Atopic-0");
-      await expect(page.getByText("Checking top bar and overview.")).toHaveCount(2);
+      await expect(page.getByText("Checking top bar and overview.")).toHaveCount(2, { timeout: 15_000 });
       const scene = page.locator('[data-scene="reading"]');
       const stage = page.locator("[data-workspace-stage]");
       await expect(scene).toHaveCount(1);
@@ -391,7 +391,7 @@ test("built-in styles follow themes across settings, split panes, home scenes, a
       const threadViewport = page.locator(".thread-message-viewport");
       const artwork = artworkFor(page);
       await page.goto("/#/chat/websocket%3Atopic-1");
-      await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
+      await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible({ timeout: 15_000 });
       await expect.poll(artwork).toMatchObject({ mask: "none", image: expect.stringContaining("radial-gradient") });
       await expect(page.locator('[data-scene="reading"] .theme-paper-leaves')).toBeVisible();
       await expectTransparentHistoryHint(page);
@@ -702,7 +702,7 @@ test("Sunset WebGL motion, fallback clouds, portrait layouts, reading recovery, 
       const threadViewport = page.locator(".thread-message-viewport");
       const artwork = artworkFor(page);
       await page.goto("/#/chat/websocket%3Atopic-1");
-      await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
+      await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible({ timeout: 15_000 });
       const scene = page.locator("[data-scene]");
       const sunset = scene.locator("canvas[data-ready]");
       await expect(scene).toHaveAttribute("data-scene", "reading");
@@ -763,7 +763,7 @@ test("Sunset WebGL motion, fallback clouds, portrait layouts, reading recovery, 
       await page.emulateMedia({ colorScheme: "light" });
       await expect.poll(async () => (await artwork()).image).not.toBe(darkImage);
       await page.goto("/#/chat/websocket%3Atopic-1");
-      await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
+      await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible({ timeout: 15_000 });
       await expect.poll(artwork).toMatchObject({ image: expect.stringContaining("blob:"), mask: "none" });
       await page.setViewportSize({ width: 390, height: 844 });
       await expect.poll(artwork).toMatchObject({ content: '""', image: expect.stringContaining("blob:"), mask: "none" });

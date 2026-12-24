@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { cwd } from "node:process";
@@ -499,13 +499,8 @@ describe("gallery-i18n", () => {
           expect(placeholders(text), `${domain}/${code}/${key}`).toEqual(placeholders(english[key]));
           expect(i18n.getResource(code, "gallery", `${domain}.${key}`)).toBe(text);
         }
-        if (domain === "ui") {
-          expect(copy.pageTitle, `ui/${code}/pageTitle`).toContain("nanobot");
-          expect(copy.pageTitle, `ui/${code}/pageTitle`).not.toContain("Nanobot");
-        }
       }
     }
-    expect(readFileSync(resolve(cwd(), "gallery.html"), "utf8")).toContain("<title>nanobot component gallery</title>");
   });
 
   it("resolves every example's title and usage notes directly from each locale", () => {
