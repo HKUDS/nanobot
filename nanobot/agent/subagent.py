@@ -694,6 +694,9 @@ class SubagentService:
                 )
             return result_text
 
+        if entry.suppress_notice and state == "incomplete":
+            return f"[Subagent {state} ({stop_reason})]\n{result_text}"[:max_chars]
+
         if not entry.suppress_notice and not self._closed:
             await self._announce_result(
                 entry,
