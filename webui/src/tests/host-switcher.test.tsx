@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { HostNavigationContext, HostSwitcher, RemoteHostMenu, type HostPicker } from "@/components/remote/HostSwitcher";
 import { ToastProvider } from "@/components/ui/toast";
 import { readRecentRemotes, rememberRecentRemote } from "@/lib/remote-instances";
@@ -305,6 +306,42 @@ describe("host switcher", () => {
     expect(alert).toHaveTextContent("Server 1");
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(value.select).toHaveBeenCalledWith(value.profiles[0].id);
+  });
+
+  it("keeps the fallback ConnectionBadge dot status colors independent of caller text and hover classes", () => {
+    const callerClassName = "text-muted-foreground hover:text-foreground";
+    {
+      render(
+        <HostNavigationContext.Provider value={null}>
+          <HostSwitcher className={callerClassName} />
+        </HostNavigationContext.Provider>,
+      );
+      const badge = screen.getByRole("status");
+      const dot = badge.querySelector("[aria-hidden]");
+      expect(dot).not.toBeNull();
+      expect(dot?.className).toContain("text-emerald-700");
+      expect(dot?.className).toContain("dark:text-emerald-400");
+      expect(dot?.className).not.toMatch(/\btext-muted-foreground\b/);
+      expect(dot?.className).not.toMatch(/\bhover:text-foreground\b/);
+      cleanup();
+    }
+
+    for (const [status, expectedClasses] of [
+      ["open", ["text-emerald-700", "dark:text-emerald-400"]],
+      ["connecting", ["text-amber-700", "dark:text-amber-300"]],
+      ["reconnecting", ["text-amber-700", "dark:text-amber-300"]],
+      ["error", ["text-destructive"]],
+    ] as const) {
+      render(<ConnectionBadge status={status} className={callerClassName} />);
+      const dot = screen.getByRole("status").querySelector("[aria-hidden]");
+      expect(dot, `status=${status}`).not.toBeNull();
+      for (const expectedClass of expectedClasses) {
+        expect(dot?.className, `status=${status}`).toContain(expectedClass);
+      }
+      expect(dot?.className, `status=${status}`).not.toMatch(/\btext-muted-foreground\b/);
+      expect(dot?.className, `status=${status}`).not.toMatch(/\bhover:text-foreground\b/);
+      cleanup();
+    }
   });
 });
 
