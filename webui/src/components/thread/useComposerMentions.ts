@@ -17,6 +17,7 @@ interface CliAppMentionQuery {
   query: string;
   start: number;
   end: number;
+  atStart: boolean;
 }
 
 export function mentionInsertion(draft: AnchoredDraft, name: string, start: number, end: number) {
@@ -77,20 +78,31 @@ export function useComposerMentionQuery(
     if (interactionDisabled || isUserShell || cliAppMenuDismissed) return null;
     const caret = Math.min(Math.max(cursorPosition, 0), value.length);
     const beforeCaret = value.slice(0, caret);
-    const match = /^@(\[?[^\s@[\]]*)$/u.exec(beforeCaret) ?? /@([\p{L}\p{N}_-]*)$/iu.exec(beforeCaret);
+    const startMatch = /^(\s*)@(\[?[^\s@[\]]*)$/u.exec(beforeCaret);
+    if (startMatch) {
+      return {
+        query: startMatch[2].toLowerCase(),
+        start: startMatch[1].length,
+        end: caret,
+        atStart: true,
+      };
+    }
+    const match = /@([\p{L}\p{N}_-]*)$/iu.exec(beforeCaret);
     if (!match || !isCapabilityMentionStart(value, match.index)) return null;
     const query = match[1].toLowerCase();
     return {
       query,
       start: match.index,
       end: caret,
+      atStart: false,
     };
   }, [cliAppMenuDismissed, cursorPosition, interactionDisabled, isUserShell, value]);
 
   const start = cliAppMention?.start;
+  const atStart = cliAppMention?.atStart;
   useEffect(() => {
-    if (start !== undefined) onMentionSearch?.(start === 0);
-  }, [start, onMentionSearch]);
+    if (start !== undefined) onMentionSearch?.(Boolean(atStart));
+  }, [atStart, start, onMentionSearch]);
   return cliAppMention;
 }
 
@@ -225,9 +237,17 @@ export function useComposerMentionCandidates(
       }));
     // The current and archived chats may have handles absent from the local catalog.
     // Explicit syntax always dispatches to the agent, without binding a session mention.
-    const agentCandidates: MentionCandidate[] = cliAppMention.start === 0 ? agents
+    const agentCandidates: MentionCandidate[] = cliAppMention.atStart ? agents
       .filter(agent => `[${agent.name}] ${agent.description}`.toLowerCase().includes(cliAppMention.query))
-      .map(agent => ({ kind: "agent", name: `[${agent.name}]`, displayName: agent.description })) : [];
+      .map(agent => {
+        const description = agent.description.trim();
+        return {
+          kind: "agent",
+          name: `[${agent.name}]`,
+          displayName: agent.name,
+          ...(description ? { description } : {}),
+        };
+      }) : [];
     const groups = [
       { candidates: sessionCandidates, reserved: agentCandidates.length ? 2 : 4 },
       { candidates: agentCandidates, reserved: 2 },

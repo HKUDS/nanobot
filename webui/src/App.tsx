@@ -1574,7 +1574,7 @@ function Shell({
                 <div className="absolute inset-0 flex flex-col">
                   {view === "agents" ? (
                     <Suspense fallback={<StartupShell embedded />}>
-                      {agentsEnabled ? <AgentWorkspace target={workTarget} onSelectSession={onSelectAgentWork}
+                      {agentsEnabled ? <AgentWorkspace target={workTarget} hostChromeInset={showHostChrome} onSelectSession={onSelectAgentWork}
                         presets={settingsSnapshot?.model_presets.map(preset => preset.name)} />
                         : <Button variant="ghost" onClick={onBackToChat}>{t("settings.backToChat")}</Button>}
                     </Suspense>

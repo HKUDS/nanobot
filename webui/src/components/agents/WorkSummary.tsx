@@ -1,19 +1,45 @@
 import { useContext } from "react";
 import { useTranslation } from "react-i18next";
-import { Activity, ChevronRight, CircleHelp, FileText } from "@/icons";
+import { Activity, ChevronRight, CircleAlert, CircleHelp, Clock, FileText } from "@/icons";
+import type { AgentWorkTask } from "@/lib/endpoints/agents";
+import { cn } from "@/lib/utils";
 import { AgentWorkContext } from "./AgentWorkContext";
+
+const FOLLOWING_PRIORITY: Record<AgentWorkTask["status"], number> = {
+  failed: 0,
+  blocked: 1,
+  waiting_user: 2,
+  active: 3,
+  completed: 4,
+  cancelled: 5,
+};
+
+function WorkRowIcon({ task, fileId }: { task: AgentWorkTask; fileId: string }) {
+  if (fileId) return <FileText aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />;
+  if (task.question) return <CircleHelp aria-hidden className="size-3.5 shrink-0 text-orange-600 dark:text-orange-400" />;
+  if (task.status === "failed") return <CircleAlert aria-hidden className="size-3.5 shrink-0 text-red-600 dark:text-red-400" />;
+  if (task.status === "blocked") return <Clock aria-hidden className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />;
+  if (task.status === "waiting_user") return <Clock aria-hidden className="size-3.5 shrink-0 text-orange-600 dark:text-orange-400" />;
+  return <Activity aria-hidden className="size-3.5 shrink-0 text-teal-700 dark:text-teal-400" />;
+}
 
 export function PendingWorkButton() {
   const work = useContext(AgentWorkContext);
   const { t } = useTranslation();
   const pending = work?.tasks.filter(task => task.question);
   if (!work || !pending?.length) return null;
+  const label = `${t("agentWork.pending")} (${pending.length})`;
   return (
-    <button type="button" onClick={() => work.openWork(pending[0].task_id)}
-      className="host-no-drag liquid-glass-capsule inline-flex h-9 items-center gap-1.5 rounded-full px-2 text-xs sm:px-3">
-      <CircleHelp className="size-3.5 shrink-0 text-orange-600 dark:text-orange-400" />
-      <span className="max-md:sr-only">{t("agentWork.pending")}</span>
-      <span className="tabular-nums">{pending.length}</span>
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      onClick={() => work.openWork(pending[0].task_id)}
+      className="host-no-drag liquid-glass-capsule inline-flex h-9 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-foreground/85 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-3"
+    >
+      <CircleHelp aria-hidden className="size-3.5 shrink-0 text-orange-600 dark:text-orange-400" />
+      <span aria-hidden className="max-md:hidden">{t("agentWork.pending")}</span>
+      <span aria-hidden className="tabular-nums text-orange-700 dark:text-orange-400">{pending.length}</span>
     </button>
   );
 }
@@ -24,37 +50,97 @@ export function WorkSummary() {
   if (!work?.tasks.length) return null;
   const { tasks, openWork, hasRead } = work;
   const pending = tasks.filter(task => task.question);
-  const active = tasks.filter(task => task.status === "active");
-  const files = tasks.flatMap(task => task.artifacts.map(file => ({ task, file })))
-    .sort((a, b) => b.file.created_at.localeCompare(a.file.created_at));
+  const following = tasks
+    .filter(task => !task.question && task.status !== "completed" && task.status !== "cancelled")
+    .sort((a, b) => FOLLOWING_PRIORITY[a.status] - FOLLOWING_PRIORITY[b.status]);
+  const files = tasks
+    .flatMap(task => task.artifacts.map(file => ({ task, file })))
+    .sort((a, b) => Date.parse(b.file.created_at) - Date.parse(a.file.created_at));
   const groups = [
-    { label: t("agentWork.pending"), Icon: CircleHelp, rows: pending.map(task => ({ task, title: task.question!.text, fileId: "" })) },
-    { label: t("agentWork.following"), Icon: Activity, rows: active.map(task => ({ task, title: task.title, fileId: "" })) },
-    { label: t("agentWork.artifacts"), Icon: FileText, rows: files.map(({ task, file }) => ({ task, title: file.title, fileId: file.artifact_id })) },
-  ];
-  if (!groups.some(group => group.rows.length)) return null;
+    { key: "pending", label: t("agentWork.pending"), rows: pending.map(task => ({ task, title: task.question!.text, fileId: "" })) },
+    { key: "following", label: t("agentWork.following"), rows: following.map(task => ({ task, title: task.title, fileId: "" })) },
+    { key: "artifacts", label: t("agentWork.artifacts"), rows: files.map(({ task, file }) => ({ task, title: file.title, fileId: file.artifact_id })) },
+  ].filter(group => group.rows.length > 0);
+  if (!groups.length) return null;
+
+  const gridCols = groups.length >= 3
+    ? "md:grid-cols-3"
+    : groups.length === 2
+      ? "md:grid-cols-2"
+      : "md:grid-cols-1";
+
   return (
-    <section aria-label={t("agentWork.work")} className="space-y-3" data-testid="agent-work-summary">
-      {groups.map(({ label, Icon, rows }) => rows.length > 0 && (
-        <div key={label}>
-          <button type="button" onClick={() => openWork(rows[0].task.task_id, rows[0].fileId || undefined)}
-            className="flex w-full items-center gap-1 py-1 text-xs font-medium text-muted-foreground hover:text-foreground">
-            {label} <span className="tabular-nums">{rows.length}</span><ChevronRight className="size-3" />
-          </button>
-          {rows.slice(0, 2).map(({ task, title, fileId }) => (
-            <button type="button" key={fileId || task.task_id} onClick={() => openWork(task.task_id, fileId || undefined)}
-              className="-mx-2 flex min-h-10 w-[calc(100%+1rem)] items-center gap-2 rounded-lg px-2 text-start text-sm hover:bg-muted">
-              <Icon className={`size-4 shrink-0 ${!fileId && task.question ? "text-orange-600 dark:text-orange-400" : "text-muted-foreground"}`} />
-              <span className="min-w-0 flex-1 truncate">{title}</span>
-              {!!fileId && !hasRead(fileId) && <span className="text-xs text-primary">{t("agentWork.new")}</span>}
-              <span className="max-w-[28%] truncate text-xs text-muted-foreground">{task.agent_name}</span>
+    <section
+      aria-label={t("agentWork.work")}
+      data-testid="agent-work-summary"
+      className="space-y-2 border-b border-foreground/[0.08] pb-4 dark:border-white/[0.08]"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[12px] font-medium tracking-[0.02em] text-muted-foreground/80">
+          {t("agentWork.work")}
+        </span>
+        <button
+          type="button"
+          className="inline-flex items-center gap-0.5 rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => openWork()}
+        >
+          <span>{t("agentWork.all")}</span>
+          <ChevronRight aria-hidden className="size-3 rtl:rotate-180" />
+        </button>
+      </div>
+      <div className={cn("grid grid-cols-1 gap-2.5 md:gap-4", gridCols)}>
+        {groups.map(({ key, label, rows }) => (
+          <div key={key} className="min-w-0 space-y-0.5">
+            <button
+              type="button"
+              onClick={() => openWork(rows[0].task.task_id, rows[0].fileId || undefined)}
+              className="flex w-full items-center gap-1 rounded-md py-0.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span className="truncate">{label}</span>
+              <span className={cn("tabular-nums", key === "pending" && "text-orange-700 dark:text-orange-400")}>
+                {rows.length}
+              </span>
+              <ChevronRight aria-hidden className="size-3 shrink-0 rtl:rotate-180" />
             </button>
-          ))}
-        </div>
-      ))}
-      <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => openWork()}>
-        {t("agentWork.all")}
-      </button>
+            {rows.slice(0, 2).map(({ task, title, fileId }) => {
+              const showStatus = !fileId && !task.question && (task.status === "failed" || task.status === "blocked");
+              const isUnread = Boolean(fileId && !hasRead(fileId));
+              return (
+                <button
+                  type="button"
+                  key={fileId || task.task_id}
+                  title={title}
+                  onClick={() => openWork(task.task_id, fileId || undefined)}
+                  className="-mx-1.5 flex min-h-8 w-[calc(100%+0.75rem)] items-center gap-2 rounded-lg px-1.5 py-1 text-start text-[13px] transition-colors hover:bg-foreground/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-white/[0.05]"
+                >
+                  <WorkRowIcon task={task} fileId={fileId} />
+                  <span className="min-w-0 flex-1 truncate text-foreground/90">{title}</span>
+                  {showStatus && (
+                    <span
+                      className={cn(
+                        "shrink-0 text-[11px] font-medium",
+                        task.status === "failed"
+                          ? "text-red-600 dark:text-red-400"
+                          : "text-amber-700 dark:text-amber-400",
+                      )}
+                    >
+                      {t(`namedAgents.status.${task.status}`)}
+                    </span>
+                  )}
+                  {isUnread && (
+                    <span className="shrink-0 text-[11px] font-medium text-teal-700 dark:text-teal-400">
+                      {t("agentWork.new")}
+                    </span>
+                  )}
+                  <span className="max-w-[30%] shrink-0 truncate text-[11.5px] text-muted-foreground">
+                    {task.agent_name}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
     </section>
   );
 }

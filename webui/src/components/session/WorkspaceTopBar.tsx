@@ -1123,7 +1123,11 @@ export function WorkspaceTopBar({
               ) : null}
 
               {onOpenAgents && (
-                <DropdownMenuItem onSelect={onOpenAgents} aria-current={view === "agents" ? "page" : undefined}>
+                <DropdownMenuItem
+                  onSelect={onOpenAgents}
+                  aria-current={view === "agents" ? "page" : undefined}
+                  className={cn(view === "agents" && "font-medium text-foreground")}
+                >
                   <Bot className="h-3.5 w-3.5" />
                   <span className="min-w-0 flex-1 truncate">{t("namedAgents.title")}</span>
                   {view === "agents" && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />}

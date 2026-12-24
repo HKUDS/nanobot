@@ -83,14 +83,19 @@ export function useThreadMentionCatalogs(temporary: boolean, channelSession: boo
   const [agents, setAgents] = useState<Pick<AgentProfile, "name" | "description">[]>([]);
   const agentRequest = useRef(0);
   const agentsEnabled = !temporary && webuiCapabilities.includes(AGENTS_CAPABILITY);
+  useEffect(() => {
+    agentRequest.current += 1;
+    setAgents([]);
+  }, [agentsEnabled, channelSession, client]);
   const requestMentionCatalogs = useCallback((atStart = false) => {
     setMentionCatalogRequestCount(count => count + 1);
     if (!atStart || !agentsEnabled) return;
     const request = ++agentRequest.current;
-    setAgents([]);
-    void listAgents(client).then(({ agents }) => {
+    void listAgents(client).then(({ agents, default_id }) => {
       if (request !== agentRequest.current) return;
-      setAgents(agents.filter(agent => !agent.archived && (!channelSession || agent.allow_remote))
+      setAgents(agents
+        .filter(agent => !agent.archived && (!channelSession || agent.allow_remote))
+        .sort((a, b) => Number(b.id === default_id) - Number(a.id === default_id))
         .map(({ name, description }) => ({ name, description })));
     }).catch(() => { /* Session and app mentions remain available. */ });
   }, [agentsEnabled, channelSession, client]);

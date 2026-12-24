@@ -9,11 +9,13 @@ vi.mock("@/components/remote/LazyHostSwitcher", () => ({
 }));
 
 vi.mock("@/components/thread/lazy-thread-shell", () => ({ preloadThreadShellOnIntent: vi.fn() }));
+import { AgentWorkContext } from "@/components/agents/AgentWorkContext";
 import { preloadThreadShellOnIntent } from "@/components/thread/lazy-thread-shell";
 import { MissionControlView, type MissionControlViewProps } from "@/components/session/MissionControlView";
 import { WorkspaceTopBar, type WorkspaceTopBarProps } from "@/components/session/WorkspaceTopBar";
 import { ToastProvider } from "@/components/ui/toast";
 import i18n from "@/i18n";
+import type { AgentWorkTask } from "@/lib/endpoints/agents";
 import { buildSessionIntelligence, type SessionIntelligenceOptions } from "@/lib/session-intelligence";
 import type { ChatSummary } from "@/lib/types";
 
@@ -744,5 +746,66 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       expect(globalMenu.className, `view=${view}`).toMatch(/(^|\s)text-muted-foreground(\s|$)/);
       cleanup();
     }
+  });
+
+  it("exposes accessible PendingWorkButton tooltips and surfaces blocked and failed assignments in WorkSummary", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    const openWork = vi.fn();
+    const baseTask: AgentWorkTask = {
+      task_id: "t-pending",
+      agent_id: "rev",
+      agent_name: "reviewer",
+      source_key: "websocket:alpha-ready",
+      session_key: "websocket:work-1",
+      title: "Release audit",
+      status: "waiting_user",
+      run_id: "r1",
+      updated_at: "2026-11-23T11:50:00Z",
+      result: "",
+      question: { id: "q1", text: "Ship preview build?", options: ["Yes", "No"] },
+      steps: [],
+      artifacts: [],
+    };
+    const tasks: AgentWorkTask[] = [
+      baseTask,
+      { ...baseTask, task_id: "t-active", status: "active", title: "Benchmark bundle", question: null },
+      { ...baseTask, task_id: "t-blocked", status: "blocked", title: "Staging deploy", question: null },
+      { ...baseTask, task_id: "t-failed", status: "failed", title: "Installer smoke test", question: null },
+    ];
+    const work = {
+      tasks,
+      busy: false,
+      loading: false,
+      error: false,
+      refresh: vi.fn(),
+      answer: vi.fn(async () => true),
+      followUp: vi.fn(async () => true),
+      stop: vi.fn(async () => true),
+      openSession: vi.fn(),
+      openWork,
+      readArtifact: vi.fn(async () => null),
+      hasRead: () => false,
+    };
+
+    render(
+      <AgentWorkContext.Provider value={work}>
+        {topBar({ mobile: true })}
+        <MissionControlView {...missionProps()} />
+      </AgentWorkContext.Provider>,
+    );
+
+    const pendingBtn = screen.getByRole("button", { name: "Needs my attention (1)" });
+    expect(pendingBtn).toHaveAttribute("title", "Needs my attention (1)");
+    await user.click(pendingBtn);
+    expect(openWork).toHaveBeenCalledWith("t-pending");
+
+    const summary = within(screen.getByTestId("agent-work-summary"));
+    // Failed and blocked tasks are prioritized and explicitly labeled rather than silently dropped.
+    const failedRow = summary.getByRole("button", { name: /Installer smoke test/ });
+    const blockedRow = summary.getByRole("button", { name: /Staging deploy/ });
+    expect(failedRow).toHaveTextContent("Failed");
+    expect(blockedRow).toHaveTextContent("Blocked");
+    await user.click(failedRow);
+    expect(openWork).toHaveBeenCalledWith("t-failed", undefined);
   });
 });

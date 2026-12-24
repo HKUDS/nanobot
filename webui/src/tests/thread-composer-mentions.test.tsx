@@ -321,6 +321,45 @@ describe("ThreadComposer", () => {
     expect(onSend).toHaveBeenCalledWith("@[bime] review", undefined, undefined);
   });
 
+  it("renders non-blank agent rows with Agent badges and supports leading whitespace before @", () => {
+    const onSend = vi.fn();
+    const onMentionSearch = vi.fn();
+    render(
+      <ThreadComposer
+        onSend={onSend}
+        onMentionSearch={onMentionSearch}
+        agents={[
+          { name: "quick-bot", description: "" },
+          { name: "reviewer", description: "Audits pull requests" },
+        ]}
+      />,
+    );
+    const input = screen.getByLabelText("Message input");
+
+    // Leading whitespace still opens the Agents group and notifies atStart=true.
+    fireEvent.change(input, { target: { value: "  @", selectionStart: 3 } });
+    expect(onMentionSearch).toHaveBeenLastCalledWith(true);
+    const agentsGroup = screen.getByRole("group", { name: "Agents" });
+
+    const quickOption = within(agentsGroup).getByRole("option", { name: "@[quick-bot] quick-bot Agent" });
+    expect(quickOption).toHaveTextContent("@[quick-bot]");
+    expect(quickOption).toHaveTextContent("quick-bot");
+    expect(within(quickOption).getByText("Agent")).toBeInTheDocument();
+
+    const reviewerOption = within(agentsGroup).getByRole("option", { name: "@[reviewer] reviewer Audits pull requests Agent" });
+    expect(reviewerOption).toHaveTextContent("reviewer");
+    expect(reviewerOption).toHaveTextContent("Audits pull requests");
+    expect(within(reviewerOption).getByText("Agent")).toBeInTheDocument();
+
+    // Typing leading whitespace + @[ also matches and completes cleanly, trimming on submit.
+    fireEvent.change(input, { target: { value: "  @[qu", selectionStart: 6 } });
+    fireEvent.click(screen.getByRole("option", { name: /@\[quick-bot\]/ }));
+    expect(input).toHaveValue("  @[quick-bot] ");
+    fireEvent.change(input, { target: { value: "  @[quick-bot] check status" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith("@[quick-bot] check status", undefined, undefined);
+  });
+
   it("recognizes typed, pasted, punctuated, and palette-completed session handles while ignoring invalid handles", async () => {
     const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     for (const entry of ["typed", "pasted"] as const) {

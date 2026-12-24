@@ -85,7 +85,7 @@ export interface SkillPaletteItem {
 }
 
 export type MentionCandidate = { name: string; displayName: string } & (
-  | { kind: "agent" }
+  | { kind: "agent"; description?: string }
   | { kind: "session"; mention: SessionMention }
   | { kind: "cli" | "mcp"; brandColor: string | null; logoUrl: string | null; initials: string }
 );
@@ -601,8 +601,17 @@ export function CliAppMentionPalette({
             const handleColor = kind === "session"
               ? candidate.mention.id ? sessionHandleColor(candidate.mention.id) : INLINE_TOKEN_HIGHLIGHT_COLOR
               : undefined;
+            const labelQuery = kind === "agent" && query.startsWith("[") ? query.slice(1) : query;
             const typeLabel = kind === "agent" ? t("namedAgents.agent") : t(`thread.composer.mentions.${kind}Badge`);
-            const ariaDescription = kind === "agent" ? "" : t(`thread.composer.mentions.${kind}Description`, { name });
+            const ariaDescription = kind === "agent"
+              ? (candidate.description || typeLabel)
+              : t(`thread.composer.mentions.${kind}Description`, { name });
+            const optionAriaLabel = [
+              `@${name}`,
+              candidate.displayName,
+              ariaDescription,
+              ariaDescription === typeLabel ? "" : typeLabel,
+            ].filter(Boolean).join(" ");
 
             return (
               <PaletteOption
@@ -610,7 +619,7 @@ export function CliAppMentionPalette({
                 id={listboxId ? `${listboxId}-option-${index}` : undefined}
                 index={index}
                 selected={selected}
-                ariaLabel={`@${name} ${candidate.displayName} ${ariaDescription} ${typeLabel}`}
+                ariaLabel={optionAriaLabel}
                 onHover={onHover}
                 onChoose={() => onChoose(candidate)}
                 className="touch-target min-h-10 flex-wrap items-center gap-x-2.5 gap-y-1 py-1.5"
@@ -619,13 +628,31 @@ export function CliAppMentionPalette({
                   @<HighlightedText text={name} query={query} />
                 </span>
                 <span className={cn("flex max-w-full flex-1 flex-wrap items-center gap-x-2 gap-y-1", kind === "session" ? "min-w-[min(4rem,100%)]" : "min-w-[min(8rem,100%)]")}>
-                  {kind === "agent" && <Bot className="size-4 shrink-0" />}
+                  {kind === "agent" && <Bot className="size-4 shrink-0 text-muted-foreground" />}
                   {kind === "cli" || kind === "mcp" ? <MentionCandidateLogo candidate={candidate} selected={selected} /> : null}
-                  <span className="min-w-[min(4rem,100%)] flex-1 truncate text-[13.5px] font-medium tracking-normal text-foreground">
-                    <HighlightedText text={candidate.displayName} query={query} />
-                  </span>
-                  {kind === "cli" || kind === "mcp" ? (
-                    <span className={cn("ml-auto shrink-0 rounded-full px-2 py-0.5 text-ui-label font-semibold leading-none tracking-normal", kind === "cli" ? "bg-orange-500/10 text-orange-600 dark:text-orange-300" : "bg-[var(--mcp-badge-bg)] text-[color:var(--mcp-badge-fg)]")}>
+                  {kind === "agent" && candidate.description ? (
+                    <span className="flex min-w-[min(4rem,100%)] flex-1 items-baseline gap-2 overflow-hidden">
+                      <span className="max-w-[50%] shrink-0 truncate text-[13.5px] font-medium tracking-normal text-foreground">
+                        <HighlightedText text={candidate.displayName} query={labelQuery} />
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-xs font-normal text-muted-foreground">
+                        <HighlightedText text={candidate.description} query={labelQuery} />
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="min-w-[min(4rem,100%)] flex-1 truncate text-[13.5px] font-medium tracking-normal text-foreground">
+                      <HighlightedText text={candidate.displayName} query={labelQuery} />
+                    </span>
+                  )}
+                  {kind === "agent" || kind === "cli" || kind === "mcp" ? (
+                    <span className={cn(
+                      "ml-auto shrink-0 rounded-full px-2 py-0.5 text-ui-label font-semibold leading-none tracking-normal",
+                      kind === "agent"
+                        ? "bg-teal-500/10 text-teal-700 dark:bg-teal-400/15 dark:text-teal-300"
+                        : kind === "cli"
+                          ? "bg-orange-500/10 text-orange-600 dark:text-orange-300"
+                          : "bg-[var(--mcp-badge-bg)] text-[color:var(--mcp-badge-fg)]",
+                    )}>
                       {typeLabel}
                     </span>
                   ) : null}
