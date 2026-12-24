@@ -1,6 +1,6 @@
 import { useSettledSearch } from "@/components/ui/search";
 import { ChevronLeft, RestartIcon } from "@/icons";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogLayoutContext, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useAutomationDeletion } from "@/components/AutomationDeletion";
@@ -10,7 +10,7 @@ import { isAppsSection, isCapabilitySection, type AppsSectionKey, type SettingsS
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { SettingsFeature } from "@/components/settings/shared/SettingsFeature";
 import type { EditCompletion } from "@/components/settings/shared/useEditCompletion";
-import { SharedProxySetupDialog } from "@/components/settings/shared/SharedProxySetupDialog";
+import { CatalogSkeleton } from "@/components/settings/shared/CatalogSkeleton";
 import { SettingsSectionSkeleton } from "@/components/settings/shared/SettingsSectionSkeleton";
 
 import { SkillsCatalogPage, useSkillsCatalogSearch } from "@/components/settings/SkillsCatalogSettings";
@@ -31,7 +31,6 @@ import {
 import { providerFormFromRow } from "@/components/settings/models/providerForm";
 import { AboutSettings, AppearanceSettings, OverviewSettings } from "@/components/settings/overview/OverviewSettings";
 import { TokenUsageOverview } from "@/components/settings/TokenUsageOverview";
-import { TokenUsagePage } from "@/components/settings/TokenUsagePage";
 import { NotificationSettings } from "@/components/settings/notifications/NotificationSettings";
 import { standaloneSectionTitle } from "@/components/settings/SettingsSidebar";
 import { GatewaySettingsSidebar } from "@/components/settings/GatewaySettingsSidebar";
@@ -53,20 +52,40 @@ import {
   AutomationEditDialog,
   AutomationsSettings,
 } from "@/components/settings/system/AutomationsSettings";
-import { ChannelsSettings } from "@/components/settings/system/ChannelsSettings";
 import { RUNTIME_CONFIG_FIELDS, type RuntimeConfigPage } from "@/components/settings/system/runtime-config-fields";
 import { RuntimeConfigSettings } from "@/components/settings/system/RuntimeConfigSettings";
 import { isManagedDesktopWindow } from "@/lib/runtime";
 import { useClient } from "@/providers/ClientProvider";
-import { ProfileImport } from "@/components/settings/system/ProfileImport";
 import { RuntimeSettings } from "@/components/settings/system/RuntimeSettings";
 import type { SettingsController } from "@/components/settings/useSettingsController";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import type { ThemePreference } from "@/hooks/useTheme";
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import type { ChatSummary, SessionAutomationJob, SkillSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Scrollbar } from "@/components/ui/scrollbar";
+
+const LazyTokenUsagePage = lazyWithPreload(() =>
+  import("@/components/settings/TokenUsagePage").then((module) => ({
+    default: module.TokenUsagePage,
+  })),
+);
+const LazyChannelsSettings = lazyWithPreload(() =>
+  import("@/components/settings/system/ChannelsSettings").then((module) => ({
+    default: module.ChannelsSettings,
+  })),
+);
+const LazyProfileImport = lazyWithPreload(() =>
+  import("@/components/settings/system/ProfileImport").then((module) => ({
+    default: module.ProfileImport,
+  })),
+);
+const LazySharedProxySetupDialog = lazyWithPreload(() =>
+  import("@/components/settings/shared/SharedProxySetupDialog").then((module) => ({
+    default: module.SharedProxySetupDialog,
+  })),
+);
 
 interface SettingsPageProps {
   registerExitGuard?: (guard: SettingsExitGuard | null) => void;
@@ -286,6 +305,13 @@ export function SettingsPage({
   }, [activeSection]);
 
   const sandboxSupported = webuiCapabilities.includes("webui.sandbox-settings.v1");
+  useEffect(() => {
+    if (activeSection === "channels") {
+      void LazyChannelsSettings.preload().catch(() => {});
+    } else if (activeSection === "usage") {
+      void LazyTokenUsagePage.preload().catch(() => {});
+    }
+  }, [activeSection]);
   const activeLocale = i18n.resolvedLanguage ?? i18n.language ?? "en";
   const hasEnglishBundle = i18n.hasResourceBundle("en", "common");
   const searchItems = useMemo(() => {
@@ -462,7 +488,19 @@ export function SettingsPage({
           />
         );
       case "usage":
-        return <TokenUsagePage initialUsage={settings.usage} timeZone={settings.agent.timezone} />;
+        return (
+          <Suspense
+            fallback={
+              <SettingsSectionSkeleton
+                section="usage"
+                showRestart={!showSidebar}
+                sandboxSupported={sandboxSupported}
+              />
+            }
+          >
+            <LazyTokenUsagePage initialUsage={settings.usage} timeZone={settings.agent.timezone} />
+          </Suspense>
+        );
       case "about":
         return <AboutSettings settings={settings} />;
       case "models":
@@ -659,7 +697,9 @@ export function SettingsPage({
             {isManagedDesktopWindow() && webuiCapabilities.includes("webui.profile-import.v1") && (
               <section aria-label={t("profileImport.section")}>
                 <SettingsSectionTitle>{t("profileImport.section")}</SettingsSectionTitle>
-                <ProfileImport onModelsImported={retryLoadSettings} />
+                <Suspense fallback={null}>
+                  <LazyProfileImport onModelsImported={retryLoadSettings} />
+                </Suspense>
               </section>
             )}
             {runtimeConfiguration("runtime")}
@@ -694,33 +734,48 @@ export function SettingsPage({
           localPrefs={localPrefs} onChangeLocalPrefs={setLocalPrefs} />;
       case "notifications":
         return <NotificationSettings localPrefs={localPrefs} onChangeLocalPrefs={setLocalPrefs} />;
-      case "channels":
-        return (
-          <ChannelsSettings
-            query={channelSearch.query} searchPending={channelSearch.pending}
-            onBeforeCloseChange={registerChannelCompletion}
-            onConfigureMcp={(name) => {
-              setMcpSetupName(name);
-              systemState.setAppsQuery(name);
-              selectSection("apps");
-            }}
-            token={token}
-            nanobotFeatures={systemState.nanobotFeatures}
-            loading={systemState.nanobotFeaturesLoading}
-            actionKey={systemState.nanobotFeatureAction}
-            chatAppsDocsUrl={settings?.docs?.chat_apps_url}
-            showBrandLogos={localPrefs.brandLogos}
-            error={systemState.nanobotFeaturesError}
-            restartReasons={settings?.restart_required_reasons ?? []}
-            onAction={systemActions.handleNanobotFeatureAction}
-            onFeaturesUpdate={systemActions.applyFeatureAction}
-            onDismissStatus={() => {
-              systemState.setNanobotFeaturesError(null);
-            }}
-            onRestart={restartViaSettingsSurface}
-            isRestarting={restartInProgress}
-          />
+      case "channels": {
+        const channelsFallback = (
+          <SettingsGroup>
+            <CatalogSkeleton label={t("settings.channels.loading")} layout="channels" />
+          </SettingsGroup>
         );
+        if (
+          systemState.nanobotFeaturesLoading
+          && !systemState.nanobotFeatures
+          && !systemState.nanobotFeaturesError
+        ) {
+          return channelsFallback;
+        }
+        return (
+          <Suspense fallback={channelsFallback}>
+            <LazyChannelsSettings
+              query={channelSearch.query} searchPending={channelSearch.pending}
+              onBeforeCloseChange={registerChannelCompletion}
+              onConfigureMcp={(name) => {
+                setMcpSetupName(name);
+                systemState.setAppsQuery(name);
+                selectSection("apps");
+              }}
+              token={token}
+              nanobotFeatures={systemState.nanobotFeatures}
+              loading={systemState.nanobotFeaturesLoading}
+              actionKey={systemState.nanobotFeatureAction}
+              chatAppsDocsUrl={settings?.docs?.chat_apps_url}
+              showBrandLogos={localPrefs.brandLogos}
+              error={systemState.nanobotFeaturesError}
+              restartReasons={settings?.restart_required_reasons ?? []}
+              onAction={systemActions.handleNanobotFeatureAction}
+              onFeaturesUpdate={systemActions.applyFeatureAction}
+              onDismissStatus={() => {
+                systemState.setNanobotFeaturesError(null);
+              }}
+              onRestart={restartViaSettingsSurface}
+              isRestarting={restartInProgress}
+            />
+          </Suspense>
+        );
+      }
       case "apps":
         return (
             <AppsCatalogPage
@@ -1147,11 +1202,15 @@ export function SettingsPage({
         </div>
       </div>
     </div>
-    {proxySetupOpen ? <SharedProxySetupDialog
-      busy={controller.runtimeConfigState.saving !== null}
-      onClose={() => setProxySetupOpen(false)}
-      onSave={controller.runtimeConfigState.saveProxy}
-    /> : null}
+    {proxySetupOpen ? (
+      <Suspense fallback={null}>
+        <LazySharedProxySetupDialog
+          busy={controller.runtimeConfigState.saving !== null}
+          onClose={() => setProxySetupOpen(false)}
+          onSave={controller.runtimeConfigState.saveProxy}
+        />
+      </Suspense>
+    ) : null}
     </DialogLayoutContext.Provider>
   );
 }

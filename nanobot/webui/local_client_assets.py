@@ -7,9 +7,13 @@ from aiohttp import web
 
 from nanobot.webui.build import default_webui_dist_dir
 
-_HASHED_ASSET = re.compile(r"assets/[^/]+-[A-Za-z0-9_-]{8,}\.(?:js|css|woff2?|ttf|svg|png|webp|ico)$")
+_HASHED_ASSET = re.compile(r"assets/[^/]+-[A-Za-z0-9_-]{8,}\.(?:js|css|mjs|wasm|woff2?|ttf|svg|png|webp|ico)$")
 _ROOT_FILES = {"index.html", "manifest.json", "asset-manifest.json", "sw.js",
                "notification.wav", "favicon.ico", "robots.txt"}
+
+
+def is_hashed_webui_asset(relative_posix_path: str) -> bool:
+    return _HASHED_ASSET.fullmatch(relative_posix_path) is not None
 
 
 class LocalClientAssets:
@@ -33,7 +37,7 @@ class LocalClientAssets:
         for suffix in (".br", ".gz"):
             if not candidate.with_name(candidate.name + suffix).resolve().is_relative_to(self.directory):
                 raise web.HTTPNotFound()
-        cache = "private, max-age=31536000, immutable" if _HASHED_ASSET.fullmatch(relative) else "no-cache"
+        cache = "private, max-age=31536000, immutable" if is_hashed_webui_asset(relative) else "no-cache"
         return web.FileResponse(candidate, headers={
             "Cache-Control": cache, "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer", "X-Nanobot-UI": "local",

@@ -94,6 +94,7 @@ from nanobot.webui.http_utils import (
     safe_host_header as _safe_host_header,
 )
 from nanobot.webui.ingress_policy import WebUIIngressPolicy
+from nanobot.webui.local_client_assets import is_hashed_webui_asset
 from nanobot.webui.media_gateway import WebUIMediaGateway
 from nanobot.webui.mutation import MutationResult
 from nanobot.webui.recovery import RecoveryActionError
@@ -1939,15 +1940,17 @@ class GatewayHTTPHandler:
             rel = "index.html"
         if ".." in rel.split("/") or rel.startswith("/"):
             return _http_error(403, "Forbidden")
-        candidate = (self.static_dist_path / rel).resolve()
+        dist_root = self.static_dist_path.resolve()
+        candidate = (dist_root / rel).resolve()
         try:
-            candidate.relative_to(self.static_dist_path)
+            rel_posix = candidate.relative_to(dist_root).as_posix()
         except ValueError:
             return _http_error(403, "Forbidden")
+        index = dist_root / "index.html"
         if not candidate.is_file():
-            index = self.static_dist_path / "index.html"
             if index.is_file():
                 candidate = index
+                rel_posix = "index.html"
             else:
                 return None
         ctype, _ = mimetypes.guess_type(candidate.name)
@@ -1969,10 +1972,10 @@ class GatewayHTTPHandler:
         try:
             stat = response_path.stat()
             etag = f'W/"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
-            if candidate.name == "index.html":
-                cache = "no-cache"
-            else:
+            if candidate != index and is_hashed_webui_asset(rel_posix):
                 cache = "public, max-age=31536000, immutable"
+            else:
+                cache = "no-cache"
             extra_headers.append(("ETag", etag))
             if if_none_match and _etag_matches(if_none_match, etag):
                 return _http_response(
