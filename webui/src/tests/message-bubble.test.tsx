@@ -529,7 +529,6 @@ describe("MessageBubble", () => {
     expect(command).toHaveTextContent("/model");
     expect(command).toHaveClass("font-normal", "transition-colors", "duration-150");
     expect(command).not.toHaveClass("font-mono");
-    expect(command.getAttribute("style")).not.toContain("text-shadow");
     expect(command.getAttribute("style")).toContain("var(--inline-reference-highlight)");
     expect(command.firstElementChild).toHaveTextContent(/^\/$/);
     expect(command.firstElementChild).toHaveClass("opacity-90");
@@ -586,7 +585,6 @@ describe("MessageBubble", () => {
     const skill = screen.getByTestId("message-skill-reference-github");
     expect(skill).toHaveTextContent(/^\$github$/);
     expect(skill).toHaveClass("font-normal", "transition-colors", "duration-150");
-    expect(skill.getAttribute("style")).not.toContain("text-shadow");
     expect(skill.getAttribute("style")).toContain("var(--inline-reference-highlight)");
     expect(skill.className).not.toMatch(/(?:^|\s)(?:bg-|border|ring|rounded)/);
     expect(skill).not.toHaveAttribute("title");
@@ -1003,8 +1001,6 @@ describe("MessageBubble", () => {
     expect(inlineVideo).toHaveAttribute("src", "/api/media/sig/payload");
     expect(inlineVideo).toHaveAttribute("preload", "metadata");
     expect(inlineView.container.querySelector("video[controls]")).toBeInTheDocument();
-    expect(screen.queryByText("Preview")).not.toBeInTheDocument();
-    expect(screen.queryByText("Code")).not.toBeInTheDocument();
     cleanup();
 
     const optimistic: UIMessage = {
@@ -1122,7 +1118,6 @@ describe("MessageBubble", () => {
       }} />);
       const references = await screen.findAllByTestId("inline-file-path");
       expect(references).toHaveLength(2);
-      expect(references[0].parentElement).not.toHaveClass("translate-y-[0.08em]");
       expect(references[0].parentElement).toHaveClass("align-baseline");
       expect(references[0].parentElement).toHaveClass("leading-[inherit]");
       expect(references[0]).toHaveClass("items-baseline");

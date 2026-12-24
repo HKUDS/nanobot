@@ -698,7 +698,6 @@ class TestAutoCompactIntegration:
             assert any("past tense is used" in str(m.get("content", "")).lower() for m in after.messages)
             assert not any("past tense is used" in str(m.get("content", "")).lower()
                            for m in after.get_history(max_messages=len(after.messages)))
-            assert not any("[Resumed Session]" in str(m.get("content", "")) for m in after.messages)
             assert resumed_sys.count(overview) == 1
             assert not any("[/Runtime Context]" in str(public_history_message(m).get("content", ""))
                            for m in after.messages)

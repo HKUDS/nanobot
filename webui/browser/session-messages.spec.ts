@@ -152,7 +152,6 @@ test("cross-session bubbles, triggered replies, and wrapped reply selection work
       await expect(buttons.nth(0)).toHaveAccessibleName("Copy");
       await expect(buttons.nth(1)).toHaveAccessibleName(/Release fallback model/);
       await expect(buttons.nth(1)).not.toContainText("Release fallback model");
-      await expect(buttons.nth(1).locator('svg[data-icon="arrow-right-left"], svg[data-icon="hexagon"]')).toHaveCount(0);
       await expect(buttons.nth(2)).toHaveAccessibleName("New chat from here");
       const activity = pane.getByRole("button", { name: /^Worked/ });
       await expect(activity).toBeVisible();

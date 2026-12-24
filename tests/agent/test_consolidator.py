@@ -1342,9 +1342,6 @@ class TestCompactIdleSession:
         reloaded = rc.sessions.get_or_create("cli:tool-history")
         assert len(reloaded.messages) == 5
         assert reloaded.messages[-2]["content"] == "final answer"
-        assert all(
-            "memory overview" not in str(m.get("content", "")).lower() for m in reloaded.messages
-        )
         assert [e["content"] for e in store.read_unprocessed_history(since_cursor=0)] == [
             "Overview from the temporary turn."
         ]

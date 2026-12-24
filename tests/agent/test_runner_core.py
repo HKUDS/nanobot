@@ -1013,7 +1013,7 @@ async def test_runner_does_not_abort_on_workspace_violation_anymore():
     assert provider.chat_stream_with_retry.await_count == 2, (
         "workspace violation must NOT short-circuit the loop"
     )
-    assert result.stop_reason != "tool_error"
+    assert result.stop_reason == "completed"
     assert result.error is None
     assert result.final_content == "ok, telling the user instead"
     assert result.tool_events and result.tool_events[0]["status"] == "error"
@@ -1123,7 +1123,7 @@ async def test_runner_lets_llm_recover_from_shell_guard_path_outside():
     assert provider.chat_stream_with_retry.await_count == 2, (
         "guard hit must NOT short-circuit the loop -- LLM should get a second turn"
     )
-    assert result.stop_reason != "tool_error"
+    assert result.stop_reason == "completed"
     assert result.error is None
     assert result.final_content == "recovered final answer"
     assert result.tool_events and result.tool_events[0]["status"] == "error"
@@ -1180,7 +1180,7 @@ async def test_runner_throttles_repeated_workspace_bypass_attempts():
         max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
     ))
 
-    assert result.stop_reason != "tool_error"
+    assert result.stop_reason == "completed"
     assert result.error is None
     assert result.final_content == "ok telling user"
     escalated = [

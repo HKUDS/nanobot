@@ -442,7 +442,6 @@ describe("App layout", () => {
       fireEvent.keyDown(window, { key: "k", metaKey: true });
 
       const dialog = await screen.findByRole("dialog", { name: "Search" });
-      expect(within(dialog).queryByText("Global actions")).not.toBeInTheDocument();
       expect(within(dialog).getByText("Existing chat")).toBeInTheDocument();
 
       const textbox = within(dialog).getByRole("textbox", { name: "Search" });

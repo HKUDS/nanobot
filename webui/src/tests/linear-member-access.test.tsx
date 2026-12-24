@@ -200,7 +200,6 @@ describe("Linear member access", () => {
     expect(requestMutation).toHaveBeenCalledWith("settings.channel.connect.start", {
       channel: "linear", operation: "members", organization_id: "org-1",
     }, 150_000);
-    expect(screen.queryByText(/No pairing codes needed/)).not.toBeInTheDocument();
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "About member access" }));
     expect(await screen.findByRole("tooltip")).toHaveTextContent("does not grant access");

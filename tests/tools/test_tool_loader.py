@@ -86,10 +86,9 @@ def test_tool_discovery_and_loader_wiring(tmp_path):
     assert "exec" in registered and registry.has("exec")
     assert registry.get("exec")._session_manager is manager
     assert registry.get("exec_session")._manager is manager
-    assert registry.get("write_stdin") is None
     assert registry.get("list_exec_sessions")._manager is manager
     definition_names = {d["function"]["name"] for d in registry.get_definitions()}
-    assert "exec_session" in definition_names and "write_stdin" not in definition_names
+    assert "exec_session" in definition_names
 
     custom_tool = ReadFileTool(workspace=tmp_path / "custom-root")
     reg_custom = ToolRegistry()

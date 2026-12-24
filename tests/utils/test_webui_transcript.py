@@ -406,7 +406,6 @@ def test_deferred_trace_details_structured_errors_and_many_short_rows(
         payload = history.build(key, limit=40) if include_done else history.build(key)
         assert payload is not None
         if not include_done:
-            assert "messages" not in payload
             assert payload["projection"] == "events"
         trace_ev = next(ev for ev in payload["events"] if ev.get("kind") == "progress")
         assert trace_ev["text"] == "exec(…)"

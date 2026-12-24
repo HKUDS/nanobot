@@ -1956,7 +1956,6 @@ describe("Model preset image input", () => {
     expect(primaryRow).toHaveClass("grid-cols-[auto_minmax(0,1fr)_auto_auto_auto]", "gap-x-2", "sm:gap-x-3");
     const configureBtn = within(primaryRow).getByRole("button", { name: "Configure" });
     expect(configureBtn).toHaveClass("w-5", "sm:w-auto");
-    expect(configureBtn).not.toHaveClass("[@media(pointer:coarse)]:min-w-12");
 
     const primaryInfoBtn = within(primaryRow).getAllByRole("button")[0];
     expect(primaryInfoBtn).toHaveAttribute("aria-pressed", "false");

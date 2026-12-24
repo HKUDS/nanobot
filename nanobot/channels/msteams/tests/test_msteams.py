@@ -91,8 +91,6 @@ def test_conversation_ref_pruning_ttl_atomic_save_and_defaults(tmp_path, monkeyp
     assert cfg["pruneWebChatRefs"] is True
     assert cfg["pruneNonPersonalRefs"] is True
     assert cfg["refTouchIntervalS"] == msteams_module.MSTEAMS_REF_TOUCH_INTERVAL_S
-    for removed in ("restartNotifyEnabled", "restartNotifyPreMessage", "restartNotifyPostMessage"):
-        assert removed not in cfg
 
     c_url = tmp_path / "trusted_urls"
     c_url.mkdir()

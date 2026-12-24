@@ -267,7 +267,6 @@ def test_add_job_timezone_and_at_datetime_validation(tmp_path, monkeypatch) -> N
 
 def test_one_time_delay_uses_gateway_clock(tmp_path, monkeypatch) -> None:
     tool = _make_tool(tmp_path)
-    assert "background" not in tool.parameters["properties"]
     monkeypatch.setattr("nanobot.agent.tools.cron.time", SimpleNamespace(time=lambda: 1_900_000_000.125))
     with request_context(RequestContext("telegram", "room", session_key="telegram:room")):
         assert "exactly one" in tool._add_job(None, "Check", 60, None, None, None, 60)

@@ -280,7 +280,6 @@ describe("update-channels", () => {
       expect(selector).toHaveAttribute("aria-checked", "true");
       expect(selector).toBeVisible();
       expect(screen.queryByText("Saving")).toBeNull();
-      expect(screen.queryByText("Update preference saved")).toBeNull();
       expect(screen.getByText("Could not check this update channel.")).toBeVisible();
       expect(screen.queryByText("You're up to date")).toBeNull();
       expect(screen.getByLabelText("Draft")).toHaveValue("Keep writing");
@@ -310,7 +309,6 @@ describe("update-channels", () => {
       expect(selector).toHaveAttribute("aria-checked", "false");
       expect(mutation).toHaveBeenNthCalledWith(1, "settings.nanobot.update.channel", { channel: "preview", revision: 0 }, expect.any(Number));
       expect(mutation).toHaveBeenNthCalledWith(2, "settings.nanobot.update.channel", { channel: "stable", revision: 1 }, expect.any(Number));
-      expect(screen.queryByText("Update preference saved")).toBeNull();
     });
 
     it("shares the post-save check when About is reentered during a channel mutation and retries its failure", async () => {

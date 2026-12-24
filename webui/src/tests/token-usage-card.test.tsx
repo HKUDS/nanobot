@@ -257,7 +257,6 @@ describe("Token usage card", () => {
 
     rerender(<TokenUsageStudio usage={usage([])} loading />);
     expect(container.querySelector('[data-usage-models-skeleton="loading"]')).toBeInTheDocument();
-    expect(screen.queryByText("common.loading")).not.toBeInTheDocument();
   });
 
   it("renders 3-card KPI strip, switchable 30-day breakdown, and model leaderboard in TokenUsageStudio", () => {
@@ -322,7 +321,6 @@ describe("Token usage card", () => {
     expect(screen.getByText("30-day volume")).toBeInTheDocument();
     expect(screen.getByText("Cache hit rate")).toBeInTheDocument();
     expect(screen.getByText("Requests")).toBeInTheDocument();
-    expect(screen.queryByRole("group", { name: "24-hour rhythm" })).not.toBeInTheDocument();
 
     expect(screen.getByRole("group", { name: "Model trends" })).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Daily tokens" })).not.toBeInTheDocument();

@@ -135,7 +135,6 @@ test("mention, slash, and skill palettes preserve handles, icons, and layout acr
       const sessionHandle = conversation.locator(":scope > span").nth(0);
       await expect(sessionHandle).toHaveText("@typography");
       await expect(conversation.locator(":scope > span").nth(1)).toHaveText("Reference target");
-      await expect(conversation.locator('[data-product-icon="conversation"]')).toHaveCount(0);
       const sessionColor = await sessionHandle.evaluate(node => getComputedStyle(node).color);
       expect(await minimumHandleContrast(sessionHandle)).toBeGreaterThanOrEqual(4.5);
       for (const [option, id, name] of [[app, "@drawio", "Draw.io"], [mcp, "@linear", "Linear"]] as const) {

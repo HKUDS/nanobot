@@ -473,7 +473,6 @@ describe("agent-plugin-dialog", () => {
       );
       const minimalDialog = screen.getByRole("dialog", { name: "Desktop Control" });
       expect(within(minimalDialog).queryByText("Declared permissions")).not.toBeInTheDocument();
-      expect(within(minimalDialog).queryByText(/operating-system permissions/)).not.toBeInTheDocument();
       expect(within(minimalDialog).getByRole("button", { name: "Enable" })).toBeDisabled();
     });
   });

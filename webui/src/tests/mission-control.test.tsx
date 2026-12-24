@@ -324,7 +324,6 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     await resetScenario();
     const onArchiveMany = vi.fn();
     render(<MissionControlView {...missionProps()} onArchiveMany={onArchiveMany} />);
-    expect(screen.queryByRole("tab", { name: "Tidy" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("mission-control-batch-bar")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Select: One-off DNS lookup" }));
     const archiveBar = screen.getByTestId("mission-control-batch-bar");

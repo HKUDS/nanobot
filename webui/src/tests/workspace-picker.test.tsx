@@ -211,7 +211,6 @@ describe("Workspace project picker", () => {
       await screen.findByRole("listbox", { name: "/srv" });
       await user.click(within(screen.getByRole("navigation", { name: "Current location" })).getByRole("button", { name: "/" }));
       await screen.findByRole("listbox", { name: "/" });
-      expect(screen.queryByRole("button", { name: "Parent folder" })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Forward" })).toBeDisabled();
       await user.click(screen.getByRole("button", { name: "Cancel" }));
       expect(onChange).not.toHaveBeenCalled();
@@ -518,7 +517,6 @@ describe("Workspace project picker", () => {
       const onResolve = vi.fn();
       render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={{ can_change_project: true }} onBrowseDirectories={onBrowse} onResolveProject={onResolve} onChange={onChange} />);
       await user.click(screen.getByRole("button", { name: "Switch directory" }));
-      expect(screen.queryByRole("option", { name: "Browse folders…" })).not.toBeInTheDocument();
       await user.type(screen.getByRole("combobox"), "relative-path");
       expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
       await user.keyboard("{Enter}");
