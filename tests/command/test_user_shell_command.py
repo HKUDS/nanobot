@@ -100,7 +100,7 @@ async def test_user_command_keeps_waiting_for_full_result_while_model_observatio
 
     manager = ExecSessionManager()
     tool = ExecTool(working_dir=str(tmp_path), session_manager=manager)
-    snippet = 'import time; print("first", flush=True); time.sleep(.15); print("last")'
+    snippet = 'import time; print("first", flush=True); time.sleep(.08); print("last")'
     command = f"{shlex.quote(sys.executable)} -I -c {shlex.quote(snippet)}"
     provider = MagicMock(aclose=AsyncMock())
     provider.get_default_model.return_value = "unused-model"
