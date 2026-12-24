@@ -1,0 +1,199 @@
+import { createContext } from 'svelte'
+import { SvelteMap } from 'svelte/reactivity'
+
+import {
+  fetchBootstrap,
+  needsSecret,
+  savedSecret,
+  saveSecret,
+  takeSecretFromLink,
+} from '#lib/api/bootstrap.js'
+import { Gateway } from '#lib/api/gateway.js'
+import { fetchSettings } from '#lib/api/settings.js'
+import { threadPath } from '#lib/api/thread.js'
+import { fetchWorkspaces } from '#lib/api/workspaces.js'
+import type { BootstrapResponse } from '#lib/types/bootstrap.js'
+import type { SettingsPayload } from '#lib/types/settings.js'
+import type { WorkspacesPayload } from '#lib/types/workspaces.js'
+import { messageOf } from '#lib/utils/guard.js'
+
+import type { RunState } from '../../../../packages/client-core/client-run-ledger'
+import { Thread } from './thread.svelte.js'
+import { Topics } from './topics.svelte.js'
+
+/**
+ * Topics kept ready, so going back to one is immediate.
+ */
+const KEPT_THREADS = 10
+
+/**
+ * One gateway as the interface sees it.
+ */
+export class Host {
+  readonly gateway: Gateway
+  readonly topics: Topics
+  status = $state('idle')
+  bootstrap = $state.raw<BootstrapResponse>()
+  settings = $state.raw<SettingsPayload>()
+  workspaces = $state.raw<WorkspacesPayload>()
+  readonly #runs = new SvelteMap<string, RunState>()
+  readonly #threads = new Map<string, Thread>()
+  #renewal: ReturnType<typeof setTimeout> | undefined
+
+  constructor(base: string, secret: string, bootstrap: BootstrapResponse) {
+    this.gateway = new Gateway(base, secret, bootstrap)
+    this.topics = new Topics(this.gateway)
+    this.bootstrap = bootstrap
+    this.gateway.status.on((status) => {
+      this.status = status
+    })
+    this.gateway.running.on((chatId) => {
+      this.#runs.set(chatId, this.gateway.runs.getSnapshot(chatId))
+    })
+    this.gateway.renewed.on((body) => {
+      this.bootstrap = body
+      this.#renewLater()
+    })
+    this.gateway.news.on((event) => {
+      if (event.event === 'runtime_model_updated') void this.loadSettings()
+    })
+  }
+
+  readonly online = $derived(this.status === 'open')
+
+  readonly capabilities = $derived(
+    new Set(this.bootstrap?.terminal?.webui?.capabilities),
+  )
+
+  readonly models = $derived(this.settings?.model_presets ?? [])
+
+  start() {
+    this.gateway.connect()
+    this.#renewLater()
+    void this.topics.load()
+    void this.loadSettings()
+    void this.loadWorkspaces()
+  }
+
+  stop() {
+    clearTimeout(this.#renewal)
+    for (const thread of this.#threads.values()) thread.dispose()
+    this.gateway.close()
+  }
+
+  async loadSettings() {
+    this.settings = await fetchSettings(this.gateway.http)
+  }
+
+  async loadWorkspaces() {
+    this.workspaces = await fetchWorkspaces(this.gateway.http)
+    this.topics.home = this.workspaces.default_scope.project_path
+  }
+
+  run(chatId: string): RunState {
+    return this.#runs.get(chatId) ?? this.gateway.runs.getSnapshot(chatId)
+  }
+
+  /**
+   * The conversation of a topic, read again only if it was not kept.
+   */
+  thread(chatId: string): Thread {
+    const known = this.#threads.get(chatId)
+    const thread = known ?? this.#openThread(chatId)
+    // The one used last is the last to be dropped.
+    this.#threads.delete(chatId)
+    this.#threads.set(chatId, thread)
+    this.#dropOld()
+    return thread
+  }
+
+  forget(chatId: string) {
+    this.#threads.get(chatId)?.dispose()
+    this.#threads.delete(chatId)
+  }
+
+  #openThread(chatId: string): Thread {
+    const key = this.topics.byChat.get(chatId)?.key ?? `websocket:${chatId}`
+    const thread = new Thread(this.gateway, chatId, threadPath(key))
+    thread.open()
+    return thread
+  }
+
+  #dropOld() {
+    for (const [chatId, thread] of this.#threads) {
+      if (this.#threads.size <= KEPT_THREADS) return
+      if (this.run(chatId).active) continue
+      thread.dispose()
+      this.#threads.delete(chatId)
+    }
+  }
+
+  #renewLater() {
+    clearTimeout(this.#renewal)
+    const seconds = this.gateway.bootstrap.expires_in ?? 300
+    this.#renewal = setTimeout(
+      () => {
+        this.gateway.renew().catch(() => {
+          this.#renewLater()
+        })
+      },
+      Math.max(20, seconds * 0.7) * 1000,
+    )
+  }
+}
+
+export type Entrance = 'starting' | 'locked' | 'unreachable' | 'open'
+
+/**
+ * The way in: finds the gateway, asks for the secret if it wants one, and
+ * opens a host.
+ */
+export class Door {
+  entrance = $state<Entrance>('starting')
+  problem = $state<string>()
+  refused = $state(false)
+  host = $state.raw<Host>()
+
+  constructor(readonly base = '') {}
+
+  async open(typed?: string) {
+    const linked = this.base ? '' : takeSecretFromLink()
+    const secret = [typed, linked, savedSecret()].find(Boolean) ?? ''
+    try {
+      const body = await fetchBootstrap(this.base, secret)
+      if (!this.base) saveSecret(secret)
+      this.#enter(new Host(this.base, secret, body))
+    } catch (error) {
+      this.#refuse(error, typed !== undefined)
+    }
+  }
+
+  #refuse(error: unknown, typed: boolean) {
+    const locked = needsSecret(error)
+    this.refused = locked && typed
+    this.entrance = locked ? 'locked' : 'unreachable'
+    this.problem = messageOf(error)
+  }
+
+  signOut() {
+    saveSecret('')
+    this.leave()
+    this.entrance = 'locked'
+  }
+
+  leave() {
+    this.host?.stop()
+    this.host = undefined
+  }
+
+  #enter(host: Host) {
+    this.leave()
+    this.host = host
+    this.entrance = 'open'
+    this.refused = false
+    host.start()
+  }
+}
+
+export const [getHost, setHost] = createContext<() => Host>()
+export const [getDoor, setDoor] = createContext<Door>()

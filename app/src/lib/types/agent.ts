@@ -60,3 +60,5 @@ export interface Picture {
   width: number
   height: number
 }
+
+export type WaitingState = 'waiting' | 'exhausted'

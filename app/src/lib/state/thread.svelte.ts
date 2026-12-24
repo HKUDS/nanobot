@@ -1,0 +1,354 @@
+import type { Gateway } from '#lib/api/gateway.js'
+import {
+  fetchThread,
+  fetchWithheld,
+  type PageRequest,
+} from '#lib/api/thread.js'
+import type { WebuiThreadPersistedPayload } from '#lib/types/history.js'
+import type { Input } from '#lib/types/thread.js'
+import { messageOf } from '#lib/utils/guard.js'
+
+import type { RecoveryState } from '../../../../packages/client-events/notifications'
+import { type ThreadEvent, Turn } from './turn.svelte.js'
+
+interface Heard {
+  event: ThreadEvent
+  at: number
+}
+
+/**
+ * A message written here, until the stored topic has it too.
+ */
+interface Local {
+  turnId: string
+  /**
+   * The turn it belongs to, which is its own unless it joined another.
+   */
+  owner: string
+  input: Input
+}
+
+function seqOf({ event }: Heard): number {
+  return event.turn_seq ?? 0
+}
+
+function turnOf(event: ThreadEvent): string | undefined {
+  return 'turn_id' in event ? event.turn_id : undefined
+}
+
+const IGNORED = new Set([
+  'attached',
+  'goal_state',
+  'goal_status',
+  'session_updated',
+  'message_accepted',
+  'error',
+  'recovery_state',
+])
+
+/**
+ * A topic as it is shown: what the gateway has stored, and after it what
+ * was heard since. Reading it again replaces the first part and keeps from
+ * the second only what the first does not say yet.
+ */
+export class Thread {
+  turns = $state.raw<readonly Turn[]>([])
+  loading = $state(true)
+  loadingEarlier = $state(false)
+  problem = $state<string>()
+  recovery = $state.raw<RecoveryState>()
+  hasEarlier = $state(false)
+  /**
+   * How many messages the user sent before the first one shown.
+   */
+  offset = $state(0)
+
+  #stored: ThreadEvent[] = []
+  #heard: Heard[] = []
+  #locals: Local[] = []
+  #revision: string | undefined
+  #generation: string | null | undefined
+  #before: string | null | undefined
+  #reading: AbortController | undefined
+  readonly #off: (() => void)[]
+
+  constructor(
+    readonly gateway: Gateway,
+    readonly chatId: string | null,
+    readonly path: string,
+  ) {
+    this.#off = [
+      gateway.thread.on(({ chatId: id, event }) => {
+        if (id === this.chatId) this.#hear(event)
+      }),
+      gateway.rejected.on(({ turnId, reason, detail }) => {
+        if (turnId) this.fail(turnId, reason ?? detail)
+      }),
+    ]
+  }
+
+  readonly last = $derived(this.turns.at(-1))
+
+  readonly empty = $derived(!this.loading && this.turns.length === 0)
+
+  open() {
+    if (this.chatId) this.gateway.attach(this.chatId)
+    if (this.chatId && this.gateway.isTemporary(this.chatId)) {
+      this.loading = false
+    } else {
+      void this.read()
+    }
+  }
+
+  /**
+   * Stops reading. What was read stays.
+   */
+  close() {
+    this.#reading?.abort()
+  }
+
+  dispose() {
+    this.close()
+    for (const off of this.#off) off()
+  }
+
+  /**
+   * Reads the end of the topic again.
+   */
+  async read() {
+    this.close()
+    const reading = new AbortController()
+    this.#reading = reading
+    const { signal } = reading
+    try {
+      const page = await this.#fetch({ revision: this.#revision, signal })
+      if (!signal.aborted) this.#take(page)
+    } catch (error) {
+      if (!signal.aborted) this.problem = messageOf(error)
+    } finally {
+      if (this.#reading === reading) this.loading = false
+    }
+  }
+
+  #take(page: WebuiThreadPersistedPayload | null | undefined) {
+    this.problem = undefined
+    if (page) this.#install(page)
+  }
+
+  async earlier() {
+    if (this.loadingEarlier || !this.#before) return
+    this.loadingEarlier = true
+    try {
+      const page = await this.#fetch({ before: this.#before })
+      if (page) this.#prepend(page)
+    } catch {
+      // The place to go on from is gone, so begin again from the end.
+      this.#revision = undefined
+      await this.read()
+    } finally {
+      this.loadingEarlier = false
+    }
+  }
+
+  #prepend(page: WebuiThreadPersistedPayload) {
+    this.#stored = [...page.events, ...this.#stored]
+    this.#turnPage(page)
+    this.#build()
+  }
+
+  async reveal(turn: Turn, stepId: string, ref: string) {
+    const { events } = await fetchWithheld(
+      this.gateway.http,
+      this.path,
+      ref,
+    )
+    turn.reveal(stepId, events)
+  }
+
+  /**
+   * Shows a message at once, before the gateway has answered.
+   */
+  write(turnId: string, input: Input, joins: boolean) {
+    const running = joins
+      ? this.turns.findLast((turn) => !turn.ended)
+      : null
+    const local: Local = { turnId, owner: running?.id ?? turnId, input }
+    this.#locals.push(local)
+    this.#place(local)
+  }
+
+  fail(turnId: string, problem: string) {
+    this.#deliver(turnId, 'failed', problem)
+    this.#turn(turnId)?.settle('failed')
+  }
+
+  /**
+   * Takes back a message that never arrived, and gives it to whoever wants
+   * to try again.
+   */
+  withdraw(turnId: string): Input | undefined {
+    const local = this.#locals.find((item) => item.turnId === turnId)
+    if (!local) return undefined
+    this.#locals = this.#locals.filter((item) => item !== local)
+    this.turns = this.turns.flatMap((turn) => {
+      turn.blocks = turn.blocks.filter(({ id }) => id !== local.input.id)
+      return turn.blocks.length > 0 ? [turn] : []
+    })
+    return local.input
+  }
+
+  #fetch(request: PageRequest) {
+    return fetchThread(this.gateway.http, this.path, request)
+  }
+
+  #turnPage({ page = {} }: WebuiThreadPersistedPayload) {
+    this.#before = page.before_cursor
+    this.hasEarlier = page.has_more_before === true
+    this.offset = page.user_message_offset ?? 0
+  }
+
+  #install(page: WebuiThreadPersistedPayload) {
+    const kept = this.#overlap(page)
+    this.#stored = [...kept, ...page.events]
+    this.#revision = page.revision
+    this.#generation = page.page?.history_generation
+    // Pages already read further back stay, and so does their beginning.
+    if (kept.length === 0) this.#turnPage(page)
+    this.#build()
+    this.#settle(new Set(page.completed_turn_ids))
+  }
+
+  #settle(done: ReadonlySet<string>) {
+    for (const turn of this.turns) {
+      if (done.has(turn.id) && !turn.ended) turn.settle('done')
+    }
+  }
+
+  /**
+   * What was read before the new page begins, if the two still meet.
+   */
+  #overlap({ events, page }: WebuiThreadPersistedPayload): ThreadEvent[] {
+    if (page?.history_generation !== this.#generation) return []
+    const first = events.at(0)?.projection_id
+    const index = this.#stored.findIndex(
+      ({ projection_id: id }) => id !== undefined && id === first,
+    )
+    return this.#stored.slice(0, Math.max(0, index))
+  }
+
+  #build() {
+    const turns = new Map<string, Turn>()
+    const at = Date.now()
+    for (const event of this.#stored) this.#tell(turns, event, at)
+    this.#forgetStored(turns)
+    for (const { event, at: when } of this.#heard) {
+      this.#tell(turns, event, when)
+    }
+    this.turns = [...turns.values()]
+    for (const local of this.#locals) this.#place(local)
+  }
+
+  /**
+   * Drops what was heard live and is stored by now.
+   */
+  #forgetStored(turns: ReadonlyMap<string, Turn>) {
+    this.#heard = this.#heard.filter((heard) => {
+      const turn = turns.get(turnOf(heard.event) ?? '')
+      return seqOf(heard) > (turn?.through ?? 0)
+    })
+    const stored = new Set(
+      [...turns.values()].flatMap(({ inputs }) =>
+        inputs.map(({ id }) => id),
+      ),
+    )
+    this.#locals = this.#locals.filter(({ input }) => !stored.has(input.id))
+  }
+
+  #tell(turns: Map<string, Turn>, event: ThreadEvent, at: number): boolean {
+    const id = turnOf(event) ?? event.projection_id ?? `loose:${at}`
+    const known = turns.get(id)
+    const turn = known ?? new Turn(id)
+    turn.apply(event, at)
+    if (known) return false
+    turns.set(id, turn)
+    return true
+  }
+
+  #turn(id: string): Turn | undefined {
+    return this.turns.findLast((turn) => turn.id === id)
+  }
+
+  #hear(event: ThreadEvent) {
+    if (event.event === 'message_accepted') this.#accept(event)
+    if (event.event === 'attached') this.recovery = event.recovery_state
+    if (event.event === 'recovery_state') this.recovery = event
+    if (event.event === 'session_updated') this.#refresh(event.scope)
+    this.#listen(event)
+  }
+
+  #listen(event: ThreadEvent) {
+    if (event.event === 'history_invalidated') this.#startOver()
+    else if (!IGNORED.has(event.event)) this.#follow(event)
+  }
+
+  #refresh(scope: string | undefined) {
+    if (scope === 'thread') void this.read()
+  }
+
+  #startOver() {
+    this.#heard = []
+    this.#locals = []
+    this.#stored = []
+    this.#revision = undefined
+    void this.read()
+  }
+
+  #follow(event: ThreadEvent) {
+    const at = Date.now()
+    this.#heard.push({ event, at })
+    const turns = new Map(this.turns.map((turn) => [turn.id, turn]))
+    if (this.#tell(turns, event, at)) this.turns = [...turns.values()]
+    if (event.event === 'turn_end') this.recovery = undefined
+  }
+
+  #accept(event: Extract<ThreadEvent, { event: 'message_accepted' }>) {
+    const { turn_id: id, active_turn_id: active } = event
+    const local = this.#locals.find(({ turnId }) => turnId === id)
+    if (!local) return
+    if (active && active !== local.owner) this.#move(local, active)
+    this.#deliver(id, event.waiting_for_model ? 'waiting' : 'sent')
+  }
+
+  #move(local: Local, owner: string) {
+    this.withdraw(local.turnId)
+    const moved = { ...local, owner }
+    this.#locals.push(moved)
+    this.#place(moved)
+  }
+
+  #deliver(turnId: string, delivery: Input['delivery'], problem?: string) {
+    const local = this.#locals.find((item) => item.turnId === turnId)
+    if (!local) return
+    local.input = { ...local.input, delivery, problem }
+    this.#turn(local.owner)?.replace<Input>(
+      local.input.id,
+      () => local.input,
+    )
+  }
+
+  #place({ owner, input }: Local) {
+    const known = this.#turn(owner)
+    if (known?.blocks.some(({ id }) => id === input.id)) return
+    if (known) {
+      const first = known.id === input.id.slice('user:'.length)
+      known.blocks = first
+        ? [input, ...known.blocks]
+        : [...known.blocks, input]
+      return
+    }
+    const turn = new Turn(owner)
+    turn.startedAt = input.at
+    turn.add(input)
+    this.turns = [...this.turns, turn]
+  }
+}
