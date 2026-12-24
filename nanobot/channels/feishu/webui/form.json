@@ -1,0 +1,13 @@
+{
+  "guide": "feishu",
+  "connect": "code",
+  "sections": {
+    "advanced": [
+      "appId",
+      "appSecret",
+      "domain",
+      "groupPolicy",
+      "allowFrom"
+    ]
+  }
+}

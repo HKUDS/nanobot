@@ -46,4 +46,5 @@ PLUGIN = ChannelPlugin(
     setup=SETUP_SPEC,
     management=FEISHU_MANAGEMENT,
     dependencies=("lark-oapi>=1.5.0,<2.0.0",),
+    webui="webui/form.json",
 )

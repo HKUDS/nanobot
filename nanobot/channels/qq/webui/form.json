@@ -1,0 +1,24 @@
+{
+  "guide": "qq",
+  "connect": "code",
+  "sections": {
+    "credentials": [
+      "appId",
+      "secret"
+    ],
+    "access": [
+      "allowFrom"
+    ],
+    "behavior": [
+      "msgFormat",
+      "streaming",
+      "ackMessage",
+      "showCompactionNotices"
+    ],
+    "advanced": [
+      "mediaDir",
+      "downloadChunkSize",
+      "downloadMaxBytes"
+    ]
+  }
+}

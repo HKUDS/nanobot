@@ -1,0 +1,16 @@
+{
+  "guide": "signal",
+  "sections": {
+    "account": [
+      "phoneNumber"
+    ],
+    "connection": [
+      "daemonHost",
+      "daemonPort"
+    ],
+    "access": [
+      "dm.allowFrom",
+      "group.allowFrom"
+    ]
+  }
+}

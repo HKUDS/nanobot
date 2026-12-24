@@ -23,6 +23,7 @@ import { messageOf } from '#lib/utils/guard.js'
 import type { RunState } from '../../../../packages/client-core/client-run-ledger'
 import type { ClientSubagentTasks } from '../../../../packages/client-core/client-subagent-tasks'
 import { Catalog } from './catalog.svelte.js'
+import { Channels } from './channels.svelte.js'
 import { createCrews } from './crew.svelte.js'
 import { Post } from './post.svelte.js'
 import { Thread } from './thread.svelte.js'
@@ -40,6 +41,7 @@ export class Host {
   readonly gateway: Gateway
   readonly topics: Topics
   readonly catalog: Catalog
+  readonly channels: Channels
   readonly post: Post
   readonly crews: ClientSubagentTasks
   status = $state('idle')
@@ -55,6 +57,9 @@ export class Host {
     this.gateway = new Gateway(base, secret, bootstrap)
     this.topics = new Topics(this.gateway)
     this.catalog = new Catalog(this.gateway.http)
+    this.channels = new Channels(this.gateway, (news) => {
+      this.takeRestart(news)
+    })
     this.crews = createCrews(this.gateway)
     this.bootstrap = bootstrap
     this.gateway.status.on((status) => {
@@ -111,6 +116,18 @@ export class Host {
       payload,
     )
     this.settings = { ...this.settings, ...next }
+  }
+
+  /**
+   * Things kept outside the settings may need a restart too.
+   */
+  takeRestart({
+    requires_restart: needed,
+  }: {
+    requires_restart?: boolean
+  }) {
+    if (!this.settings || needed === undefined) return
+    this.settings = { ...this.settings, requires_restart: needed }
   }
 
   setRuntime(path: string, value: RuntimeConfigValue): Promise<void> {

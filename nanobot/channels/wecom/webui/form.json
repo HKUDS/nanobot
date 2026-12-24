@@ -1,0 +1,12 @@
+{
+  "guide": "wecom",
+  "sections": {
+    "credentials": [
+      "botId",
+      "secret"
+    ],
+    "access": [
+      "allowFrom"
+    ]
+  }
+}

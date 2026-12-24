@@ -39,4 +39,5 @@ PLUGIN = ChannelPlugin(
         "qrcode[pil]>=8.0",
         "pycryptodome>=3.20.0",
     ),
+    webui="webui/form.json",
 )

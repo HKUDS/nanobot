@@ -161,19 +161,19 @@ def test_channel_packages_manifests_and_default_enabled() -> None:
     assert feishu.dependencies == ("lark-oapi>=1.5.0,<2.0.0",)
     assert feishu.connector == "nanobot.channels.feishu.connect:FeishuConnectStore"
     assert feishu.management.multi_instance is True
-    assert feishu.webui == "webui/index.tsx"
+    assert feishu.webui == "webui/form.json"
 
     weixin = load_channel_package("weixin")
     assert weixin is not None
     assert weixin.runtime == "nanobot.channels.weixin.runtime:WeixinChannel"
     assert weixin.dependencies == ("qrcode[pil]>=8.0", "pycryptodome>=3.20.0")
     assert weixin.connector == "nanobot.channels.weixin.connect:WeixinConnectStore"
-    assert weixin.webui == "webui/index.tsx"
+    assert weixin.webui == "webui/form.json"
 
     whatsapp = load_channel_package("whatsapp")
     assert whatsapp is not None
     assert whatsapp.connector == "nanobot.channels.whatsapp.connect:WhatsAppConnectStore"
-    assert whatsapp.webui == "webui/index.tsx"
+    assert whatsapp.webui == "webui/form.json"
 
     enabled = {
         name

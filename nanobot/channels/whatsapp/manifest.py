@@ -36,4 +36,5 @@ PLUGIN = ChannelPlugin(
         "python-magic-bin>=0.4.14; sys_platform == 'win32'",
         "segno>=1.6.1,<2.0.0",
     ),
+    webui="webui/form.json",
 )

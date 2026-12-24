@@ -166,6 +166,12 @@ export interface ChannelConnectPayload {
   interval_ms?: number
   expires_at_ms?: number
   retrying?: boolean
+  authorization_url?: string
+  /**
+   * The phone shows a number that has to be entered here.
+   */
+  challenge?: string
+  verification_failed?: boolean
   nanobot_features?: NanobotFeaturesPayload
 }
 
@@ -174,4 +180,35 @@ export interface ChannelConfigurePayload {
   saved: boolean
   saved_keys?: string[]
   nanobot_features?: NanobotFeaturesPayload
+}
+
+/**
+ * A place a channel is connected to, such as a workspace.
+ */
+export interface ChannelAccount {
+  organization_id: string
+  organization_name: string
+  authorization_status:
+    | 'authorized'
+    | 'missing_scopes'
+    | 'refresh_required'
+    | (string & {})
+}
+
+export interface ChannelAccounts {
+  installations: ChannelAccount[]
+  webhook_url?: string
+  redirect_uri?: string
+}
+
+export interface ChannelMember {
+  id: string
+  name: string
+  teams: string[]
+  allowed: boolean
+}
+
+export interface ChannelMembers {
+  members: ChannelMember[]
+  legacy_allow_all?: boolean
 }

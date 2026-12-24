@@ -31,4 +31,5 @@ PLUGIN = ChannelPlugin(
     runtime=f"{__package__}.runtime:DiscordChannel",
     setup=SETUP_SPEC,
     dependencies=("discord.py>=2.5.2,<3.0.0",),
+    webui="webui/form.json",
 )

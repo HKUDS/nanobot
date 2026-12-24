@@ -20,6 +20,18 @@ body {
   letter-spacing: 0;
 }
 
+a {
+  text-decoration-color: var(--faint);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  color: inherit;
+  transition: text-decoration-color var(--time-tint) linear;
+
+  &:hover {
+    text-decoration-color: currentcolor;
+  }
+}
+
 /* Everything the page stacks stays below everything that floats over it. */
 #app {
   min-height: 100%;
