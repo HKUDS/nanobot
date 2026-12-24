@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { cwd } from "node:process";
@@ -499,8 +499,13 @@ describe("gallery-i18n", () => {
           expect(placeholders(text), `${domain}/${code}/${key}`).toEqual(placeholders(english[key]));
           expect(i18n.getResource(code, "gallery", `${domain}.${key}`)).toBe(text);
         }
+        if (domain === "ui") {
+          expect(copy.pageTitle, `ui/${code}/pageTitle`).toContain("nanobot");
+          expect(copy.pageTitle, `ui/${code}/pageTitle`).not.toContain("Nanobot");
+        }
       }
     }
+    expect(readFileSync(resolve(cwd(), "gallery.html"), "utf8")).toContain("<title>nanobot component gallery</title>");
   });
 
   it("resolves every example's title and usage notes directly from each locale", () => {
@@ -536,6 +541,7 @@ describe("gallery-language", () => {
     vi.stubGlobal("fetch", fetch);
     render(<Gallery />);
     expect(await screen.findByRole("heading", { name: "Component gallery" })).toBeVisible();
+    expect(document.title).toBe("nanobot component gallery");
     const preview = within(await screen.findByRole("region", { name: "Component preview" }));
     const input = preview.getAllByRole("textbox")[0];
     await user.type(input, "Keep this draft 中文");
@@ -544,6 +550,7 @@ describe("gallery-language", () => {
     await chooseChinese();
 
     expect(await screen.findByRole("heading", { name: "组件图鉴" })).toBeVisible();
+    expect(document.title).toBe("nanobot 组件图鉴");
     expect(screen.getByRole("searchbox", { name: "搜索组件" })).toBeVisible();
     expect(screen.getByRole("button", { name: "刷新目录" })).toBeVisible();
     expect(input).toBeInTheDocument();
