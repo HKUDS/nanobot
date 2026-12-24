@@ -9,7 +9,7 @@ from nanobot.config.paths import get_data_dir
 from nanobot.providers.image_input import REPLAYED_IMAGE_META
 from nanobot.session.message_content import IMAGE_ATTACHMENT_TYPE
 from nanobot.utils.atomic_file import atomic_write_text, io_path, read_atomic_bytes
-from nanobot.utils.helpers import image_placeholder_text
+from nanobot.utils.helpers import image_placeholder_text, media_placeholder
 
 _IMAGE_ID = re.compile(r"[0-9a-f]{64}")
 IMAGE_UNAVAILABLE = "[Previous image unavailable]"
@@ -36,6 +36,9 @@ def persist_user_image_blocks(content: Sequence[object], *, store_images: bool =
     for value in content:
         block = cast(dict[str, object], value) if isinstance(value, dict) else {}
         if block.get("_meta") == {"image_source": True}:
+            continue
+        if block.get("type") in ("input_audio", "video_url"):
+            stored.append(media_placeholder(block))
             continue
         image = block.get("image_url") if store_images else None
         url = cast(dict[str, object], image).get("url") if isinstance(image, dict) else None

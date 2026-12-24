@@ -4,6 +4,7 @@ import json
 from typing import Any, cast
 
 from nanobot.providers.base import tool_arguments_json_for_replay
+from nanobot.utils.helpers import media_placeholder
 
 
 def _as_json_object(value: object) -> dict[str, Any] | None:
@@ -88,6 +89,13 @@ def convert_user_message(content: Any) -> dict[str, Any]:
                 audio_url = item.get("audio_url")
                 if isinstance(audio_url, str) and audio_url.startswith("data:audio/"):
                     converted.append({"type": "input_audio", "audio_url": audio_url})
+                elif (audio := _as_json_object(item.get("input_audio"))) and audio.get("data"):
+                    converted.append({
+                        "type": "input_audio",
+                        "input_audio": {"data": audio["data"], "format": audio.get("format", "wav")},
+                    })
+            elif item.get("type") == "video_url":
+                converted.append({"type": "input_text", "text": media_placeholder(item)["text"]})
         if converted:
             return {"role": "user", "content": converted}
     return {"role": "user", "content": [{"type": "input_text", "text": ""}]}

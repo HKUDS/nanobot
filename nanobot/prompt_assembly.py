@@ -8,4 +8,5 @@ def build_context_builder(config: Config, **local_formats: str) -> ContextBuilde
     return ContextBuilder(
         config.workspace_path, timezone=defaults.timezone, disabled_skills=defaults.disabled_skills,
         reply_format_for=make_reply_format_resolver(**local_formats),
+        input_limits=config.tools.input_limits,
     )

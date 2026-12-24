@@ -17,7 +17,7 @@ from nanobot.session.recovery import (
     RUNTIME_CHECKPOINT_KEY,
 )
 from nanobot.session.summary import SessionSummaryCheckpoint
-from nanobot.utils.helpers import image_placeholder_text
+from nanobot.utils.helpers import image_placeholder_text, media_placeholder
 
 
 def mark_pending_user_turn(session: Session) -> None:
@@ -60,6 +60,9 @@ def redact_persisted_tool_images(content: list[object]) -> list[object]:
             continue
 
         block_data = cast(dict[str, Any], block)
+        if block_data.get("type") in ("input_audio", "video_url"):
+            filtered.append(media_placeholder(block_data))
+            continue
         image_url = cast(dict[str, Any], block_data.get("image_url", {}))
         if block_data.get("type") == "image_url" and str(
             image_url.get("url", "")

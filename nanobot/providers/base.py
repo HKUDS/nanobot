@@ -37,7 +37,7 @@ from nanobot.providers.generation import GenerationSettings as GenerationSetting
 from nanobot.providers.image_input import replace_replayed_images
 from nanobot.providers.model_options import ModelOptions
 from nanobot.utils.cancellation import shield_and_drain
-from nanobot.utils.helpers import sanitize_surrogates_deep
+from nanobot.utils.helpers import media_placeholder, sanitize_surrogates_deep
 
 if TYPE_CHECKING:
     from nanobot.llm_usage.models import LLMCallRecord
@@ -170,6 +170,33 @@ def tool_arguments_json_for_replay(arguments: Any) -> str:
     return json.dumps(tool_arguments_object_for_replay(arguments), ensure_ascii=False)
 
 
+def _strip_media_content(
+    messages: list[dict[str, Any]], *, responses: bool = False,
+) -> list[dict[str, Any]] | None:
+    """Downgrade native audio/video without changing images or the caller's transcript."""
+    result: list[dict[str, Any]] = []
+    found = False
+    for message in messages:
+        content = message.get("content")
+        if message.get("role") == "user" and isinstance(content, list):
+            blocks = list(cast(list[object], content))
+            for index, value in enumerate(blocks):
+                if not isinstance(value, dict):
+                    continue
+                block = cast(dict[str, Any], value)
+                if block.get("type") == "video_url" or (
+                    block.get("type") == "input_audio" and "input_audio" in block
+                ):
+                    placeholder = media_placeholder(block)
+                    if responses:
+                        placeholder["type"] = "input_text"
+                    blocks[index] = placeholder
+                    found = True
+            message = {**message, "content": blocks}
+        result.append(message)
+    return result if found else None
+
+
 @dataclass
 class ProviderConversationState:
     kind: str
@@ -193,13 +220,19 @@ class ProviderConversationState:
         )
 
     def to_private_record(self) -> dict[str, Any]:
+        payload = deepcopy(self.payload)
+        items = payload.get("items")
+        if self.kind == "openai_responses" and isinstance(items, list):
+            stripped = _strip_media_content(cast(list[dict[str, Any]], items), responses=True)
+            if stripped is not None:
+                payload["items"] = stripped
         return {
             "kind": self.kind,
             "provider": self.provider,
             "model": self.model,
             "version": self.version,
-            "payload": deepcopy(self.payload),
-            "pending_messages": deepcopy(self.pending_messages),
+            "payload": payload,
+            "pending_messages": deepcopy(_strip_media_content(self.pending_messages) or self.pending_messages),
         }
 
     @classmethod
@@ -1265,6 +1298,7 @@ class LLMProvider(ABC):
                 attributed_call,
                 kw,
                 retry_mode=retry_mode,
+                allow_media_retry=True,
                 on_retry_wait=on_retry_wait,
                 on_retry_exhausted=on_retry_exhausted,
                 on_retry_status=on_retry_status,
@@ -1440,6 +1474,7 @@ class LLMProvider(ABC):
         on_retry_status: RetryStatusCallback | None,
         should_retry_guard: Callable[[], bool] | None = None,
         on_stream_recover: Callable[[], Awaitable[None]] | None = None,
+        allow_media_retry: bool = False,
     ) -> LLMResponse:
         attempt = 1
         delays = self._CHAT_RETRY_DELAYS
@@ -1513,6 +1548,25 @@ class LLMProvider(ABC):
                 identical_error_count = 1 if error_key else 0
 
             if not self.is_transient_response(response):
+                if (
+                    allow_media_retry and _has_retry_budget(identical_error_count)
+                    and response.error_should_retry is not False
+                    and response.error_status_code in (None, 400, 422)
+                    and self.public_error_kind(response) == "unknown"
+                    and not (isinstance(context, ProviderCallContext) and context.accepted_compaction)
+                ):
+                    state = context.conversation_state if isinstance(context, ProviderCallContext) else None
+                    stripped = _strip_media_content(state.pending_messages if state else kw["messages"])
+                    if stripped is not None:
+                        if isinstance(retry_mode, RetryBudget):
+                            retry_mode.take()
+                        if isinstance(context, ProviderCallContext) and state is not None:
+                            context = replace(context, conversation_state=state.with_pending_messages(stripped))
+                        else:
+                            kw = {**kw, "messages": stripped}
+                        allow_media_retry = False
+                        attempt += 1
+                        continue
                 await _finish_retry_status("cleared", response)
                 return response
 

@@ -1,5 +1,4 @@
 import base64
-import mimetypes
 import platform
 from collections.abc import Callable
 from contextlib import AbstractContextManager
@@ -13,6 +12,7 @@ from nanobot.agent.tools import mcp as mcp_tools
 from nanobot.agent.tools import sessions as session_tools
 from nanobot.agent.tools.mcp_metadata import MCPServerInfo
 from nanobot.apps.cli import utils as cli_app_utils
+from nanobot.config.schema import InputLimitsConfig
 from nanobot.context_sources import record_source, system_source_scope
 from nanobot.runtime_context import (
     RUNTIME_CONTEXT_MESSAGE_META,
@@ -23,7 +23,13 @@ from nanobot.security.workspace_access import WorkspaceScopeResolver
 from nanobot.session.image_attachments import image_source_block
 from nanobot.session.manager import Session
 from nanobot.session.summary import RecoveredToolBatch, SessionSummary, is_empty_summary
-from nanobot.utils.helpers import detect_image_mime, load_bundled_template
+from nanobot.utils.document import media_file_mime
+from nanobot.utils.helpers import (
+    audio_format_for_api,
+    audio_mime_compat,
+    load_bundled_template,
+    video_mime_compat,
+)
 from nanobot.utils.prompt_templates import render_template
 
 
@@ -61,6 +67,9 @@ class TranscriptInput:
     expand_explicit_skills: bool = True
     recovered_batch: RecoveredToolBatch | None = None
     history_positions: tuple[int, ...] = ()
+    supports_vision: bool | None = None
+    supports_audio: bool | None = None
+    supports_video: bool | None = None
 
     @property
     def message_count(self) -> int:
@@ -74,8 +83,10 @@ class ContextBuilder:
     def __init__(
         self, workspace: Path, timezone: str | None = None, disabled_skills: list[str] | None = None,
         *, reply_format_for: Callable[[str], str] | None = None,
+        input_limits: InputLimitsConfig | None = None,
     ):
         self.workspace = workspace
+        self.input_limits = input_limits or InputLimitsConfig()
         self.timezone = timezone
         self._reply_format_for = reply_format_for
         self.memory = MemoryStore(workspace)
@@ -238,6 +249,9 @@ class ContextBuilder:
                 include_memory=include_memory,
                 has_cron=has_cron,
                 expand_explicit_skills=transcript.expand_explicit_skills,
+                supports_vision=transcript.supports_vision,
+                supports_audio=transcript.supports_audio,
+                supports_video=transcript.supports_video,
             )
             if transcript.input_metadata:
                 current["_meta"] = {**current.get("_meta", {}), **transcript.input_metadata}
@@ -268,8 +282,14 @@ class ContextBuilder:
         include_memory: bool = True,
         has_cron: bool = True,
         expand_explicit_skills: bool = True,
+        supports_vision: bool | None = None,
+        supports_audio: bool | None = None,
+        supports_video: bool | None = None,
     ) -> dict[str, Any]:
-        content = self.build_user_content(current_message, image_paths=media)
+        content = self.build_user_content(
+            current_message, image_paths=media,
+            supports_vision=supports_vision, supports_audio=supports_audio, supports_video=supports_video,
+        )
         blocks: list[RuntimeContextBlock] = []
         if current_role == "user":
             blocks.extend(runtime_context_blocks or ())
@@ -291,26 +311,78 @@ class ContextBuilder:
         self,
         text: str,
         image_paths: list[str] | None,
+        *,
+        supports_vision: bool | None = None,
+        supports_audio: bool | None = None,
+        supports_video: bool | None = None,
     ) -> str | list[dict[str, Any]]:
         media_blocks: list[dict[str, Any]] = []
         slots: list[tuple[str, bool]] = []
         has_references = "[Image #" in text
+        limits = self.input_limits
+        notes: list[str] = []
+        counts = {"image": 0, "audio": 0, "video": 0}
         for index, path in enumerate(image_paths or ()):
             p = Path(path)
+            mime = media_file_mime(path)
+            kind = mime.partition("/")[0]
+            if kind == "image" and mime != "image/svg+xml":
+                max_count, max_bytes = limits.max_input_images, limits.max_input_image_bytes
+                supported = supports_vision is not False
+                if has_references:
+                    slots.append((f"[Image #{len(slots) + 1}: {p.name}]", False))
+            elif kind == "audio":
+                max_count, max_bytes = limits.max_input_audios, limits.max_input_audio_bytes
+                supported = supports_audio is True and audio_mime_compat(mime)
+            elif kind == "video":
+                max_count, max_bytes = limits.max_input_videos, limits.max_input_video_bytes
+                supported = supports_video is True and video_mime_compat(mime)
+            else:
+                continue
+            if not p.is_file():
+                continue
+            if not supported:
+                media_blocks.append({"type": "text", "text": f"[{kind}: {p}]"})
+                continue
+            counts[kind] += 1
+            if counts[kind] > max_count:
+                if counts[kind] == max_count + 1:
+                    if kind == "image":
+                        notes.append(f"[Skipped images: only the first {max_count} images are included]")
+                    else:
+                        notes.append(f"[Skipped {kind}: only {max_count} {kind} file(s) allowed]")
+                continue
             try:
-                raw = p.read_bytes() if p.is_file() else b""
+                if p.stat().st_size > max_bytes:
+                    notes.append(f"[Skipped {kind}: file too large ({p.name}, limit {max_bytes} bytes)]")
+                    continue
+                with p.open("rb") as f:
+                    raw = f.read(max_bytes + 1)
             except OSError:
-                raw = b""
-            if not raw and not has_references:
+                notes.append(f"[Skipped {kind}: unable to read ({p.name})]")
                 continue
-            mime = detect_image_mime(raw) or mimetypes.guess_type(path)[0]
-            if not mime or not mime.startswith("image/") or mime == "image/svg+xml":
+            if len(raw) > max_bytes:
+                notes.append(f"[Skipped {kind}: file too large ({p.name}, limit {max_bytes} bytes)]")
                 continue
-            if has_references:
-                slots.append((f"[Image #{len(slots) + 1}: {p.name}]", bool(raw)))
             if not raw:
                 continue
             b64 = base64.b64encode(raw).decode()
+            if kind == "audio":
+                media_blocks.append({
+                    "type": "input_audio",
+                    "input_audio": {"data": b64, "format": audio_format_for_api(mime)},
+                    "_meta": {"path": str(p)},
+                })
+                continue
+            if kind == "video":
+                media_blocks.append({
+                    "type": "video_url",
+                    "video_url": {"url": f"data:{mime};base64,{b64}"},
+                    "_meta": {"path": str(p)},
+                })
+                continue
+            if has_references:
+                slots[-1] = (slots[-1][0], True)
             media_blocks.append(image_source_block(str(p)))
             media_blocks.append({
                 "type": "image_url",
@@ -318,6 +390,8 @@ class ContextBuilder:
                 "_meta": {"media_index": index},
             })
 
+        if notes:
+            text = "\n".join(notes) + (f"\n\n{text}" if text else "")
         if any(not present for _, present in slots) and any(label in text for label, _ in slots):
             missing = ", ".join(label for label, present in slots if not present)
             remaining = ", ".join(label for label, present in slots if present)

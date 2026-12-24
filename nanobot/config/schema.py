@@ -243,7 +243,26 @@ class AgentDefaults(Base):
         default=60,
         ge=0,
     )
+    vision_models: list[str] = Field(default_factory=list)
+    audio_models: list[str] = Field(default_factory=list)
+    video_models: list[str] = Field(default_factory=list)
     dream: DreamConfig = Field(default_factory=DreamConfig)
+
+    @staticmethod
+    def _supports_capability(model: str, patterns: list[str]) -> bool | None:
+        if not patterns:
+            return None
+        bare = model.split("/", 1)[-1].lower()
+        return any(pattern.lower() in bare for pattern in patterns)
+
+    def supports_vision(self, model: str) -> bool | None:
+        return self._supports_capability(model, self.vision_models)
+
+    def supports_audio(self, model: str) -> bool | None:
+        return self._supports_capability(model, self.audio_models)
+
+    def supports_video(self, model: str) -> bool | None:
+        return self._supports_capability(model, self.video_models)
 
     @model_validator(mode="before")
     @classmethod
@@ -455,6 +474,17 @@ class MCPServerConfig(Base):
         return value
 
 
+class InputLimitsConfig(Base):
+    """Limits for user-provided multimodal inputs."""
+
+    max_input_images: int = Field(default=3, ge=0)
+    max_input_image_bytes: int = Field(default=10 * 1024 * 1024, ge=0)
+    max_input_audios: int = Field(default=1, ge=0)
+    max_input_audio_bytes: int = Field(default=10 * 1024 * 1024, ge=0)
+    max_input_videos: int = Field(default=1, ge=0)
+    max_input_video_bytes: int = Field(default=20 * 1024 * 1024, ge=0)
+
+
 class ToolsConfig(Base):
     """Root settings assembled from tool-owned configuration models."""
 
@@ -465,6 +495,7 @@ class ToolsConfig(Base):
     image_generation: ImageGenerationToolConfig = Field(
         default_factory=ImageGenerationToolConfig,
     )
+    input_limits: InputLimitsConfig = Field(default_factory=InputLimitsConfig)
     max_session_messages_per_minute: int = Field(default=6, ge=1)
     restrict_to_workspace: bool = False
     webui_allow_local_service_access: bool = Field(

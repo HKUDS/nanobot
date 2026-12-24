@@ -256,6 +256,7 @@ class AgentLoop:
             self.turn_delivery_factory = TurnDeliveryFactory(bus)
         self.runtime_event_publisher = self.turn_delivery_factory.runtime_event_publisher
         self.settings_store = SettingsStore.from_defaults(settings, restart_mode=restart_mode)
+        self._media_defaults = settings
         self.context = context_builder
         self.workspace = context_builder.workspace
         self.runtime_resolver = runtime_resolver
@@ -1652,6 +1653,9 @@ class AgentLoop:
                 include_memory=session.policy.persist,
                 has_cron=self._session_tools(ctx.tools, session).has("cron"),
                 expand_explicit_skills=False,
+                supports_vision=self._media_defaults.supports_vision(runtime.model),
+                supports_audio=self._media_defaults.supports_audio(runtime.model),
+                supports_video=self._media_defaults.supports_video(runtime.model),
             )
             ctx.provider_state = stored_state.with_pending_messages([
                 *stored_state.pending_messages,
@@ -1672,6 +1676,7 @@ class AgentLoop:
                 ctx.msg,
                 session,
                 runtime_context_blocks=ctx.runtime_context_blocks,
+                supports_vision=self._media_defaults.supports_vision(runtime.model),
             )
             if staged_provider_state and not ctx.input_persisted_early:
                 session.provider_state = stored_state
@@ -2091,6 +2096,7 @@ class AgentLoop:
 
     def _build_transcript_input(self, ctx: TurnContext) -> TranscriptInput:
         is_internal_continuation = turn_continuation.internal_continuation_inbound(ctx.msg.metadata)
+        model = ctx.require_runtime().model
         return TranscriptInput(
             history=ctx.history,
             history_positions=ctx.history_positions,
@@ -2101,6 +2107,9 @@ class AgentLoop:
             runtime_context_blocks=ctx.runtime_context_blocks,
             input_metadata=None if is_internal_continuation else input_history_metadata(ctx.msg),
             expand_explicit_skills=ctx.original_user_text is not None,
+            supports_vision=self._media_defaults.supports_vision(model),
+            supports_audio=self._media_defaults.supports_audio(model),
+            supports_video=self._media_defaults.supports_video(model),
         )
 
     async def _request_context_for_turn(self, ctx: TurnContext, scope: WorkspaceScope) -> RequestContext:
@@ -2279,6 +2288,9 @@ class AgentLoop:
             image_paths = image_paths or None
         user_content = await self.runner.prepare_prompt(
             self.context.build_user_content, content, image_paths=image_paths,
+            supports_vision=self._media_defaults.supports_vision(runtime.model),
+            supports_audio=self._media_defaults.supports_audio(runtime.model),
+            supports_video=self._media_defaults.supports_video(runtime.model),
         ) if image_paths else content
         row: dict[str, Any] = {
             "role": "user", "content": user_content,
@@ -2311,6 +2323,7 @@ class AgentLoop:
         msg: InboundMessage,
         session: Session,
         runtime_context_blocks: list[RuntimeContextBlock] | None = None,
+        supports_vision: bool | None = None,
         **kwargs: Any,
     ) -> bool:
         if not turn_continuation.should_persist_user_message(msg.metadata):
@@ -2333,7 +2346,7 @@ class AgentLoop:
             text, trigger_extra = local_trigger_history(trigger)
             extra.update(trigger_extra)
         user_content = await self.runner.prepare_prompt(
-            self.context.build_user_content, text, image_paths=media_paths,
+            self.context.build_user_content, text, image_paths=media_paths, supports_vision=supports_vision,
         ) if media_paths else text
         if isinstance(user_content, list):
             user_content = await shield_and_drain(asyncio.to_thread(
