@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
 import pytest
-from agent.session_helpers import append_transcript_object
+from agent.session_helpers import append_session_history, append_transcript_object
 from websockets.datastructures import Headers
 from websockets.http11 import Request
 
@@ -16,6 +16,7 @@ from nanobot.session.message_metadata import input_history_metadata
 from nanobot.webui import transcript
 from nanobot.webui.client_contract import webui_contract
 from nanobot.webui.gateway_services import build_gateway_services
+from nanobot.webui.history import fact_from_record
 
 
 @asynccontextmanager
@@ -49,12 +50,16 @@ def test_prompt_index_navigation_oversized_turns_and_summary_deltas(history, tmp
         transcript._PROMPT_SNAPSHOTS.clear()
         chat_id = f"navigation-{identified}"
         key = f"websocket:{chat_id}"
+        records = []
         for i in range(120):
             input_identity = {"input_id": f"user:t{i}"} if identified else {}
             response_identity = {"response_input_ids": [f"user:t{i}"]} if identified else {}
-            history.append(key, {"event": "user", "chat_id": chat_id, "text": f"question {i}", "turn_id": f"t{i}", **input_identity})
-            history.append(key, {"event": "message", "chat_id": chat_id, "text": "answer " + "x" * 200, "turn_id": f"t{i}", **response_identity})
-            history.append(key, {"event": "turn_end", "chat_id": chat_id, "turn_id": f"t{i}"})
+            records.extend([
+                {"event": "user", "chat_id": chat_id, "text": f"question {i}", "turn_id": f"t{i}", **input_identity},
+                {"event": "message", "chat_id": chat_id, "text": "answer " + "x" * 200, "turn_id": f"t{i}", **response_identity},
+                {"event": "turn_end", "chat_id": chat_id, "turn_id": f"t{i}"},
+            ])
+        append_session_history(history.sessions, key, [fact_from_record(row) for row in records])
         with monkeypatch.context() as patch:
             patch.setattr(
                 "nanobot.session.display_history.HistoryReader.navigation",
@@ -88,11 +93,13 @@ def test_prompt_index_navigation_oversized_turns_and_summary_deltas(history, tmp
     with monkeypatch.context() as patch:
         patch.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 6)
         key = "websocket:large-turn"
-        history.append(key, {"event": "user", "chat_id": "large-turn", "text": "target"})
-        for i in range(20):
-            history.append(key, {"event": "message", "chat_id": "large-turn", "kind": "tool_hint", "text": str(i)})
-        history.append(key, {"event": "message", "chat_id": "large-turn", "text": "done"})
-        history.append(key, {"event": "turn_end", "chat_id": "large-turn"})
+        large_records = [
+            {"event": "user", "chat_id": "large-turn", "text": "target"},
+            *[{"event": "message", "chat_id": "large-turn", "kind": "tool_hint", "text": str(i)} for i in range(20)],
+            {"event": "message", "chat_id": "large-turn", "text": "done"},
+            {"event": "turn_end", "chat_id": "large-turn"},
+        ]
+        append_session_history(history.sessions, key, [fact_from_record(row) for row in large_records])
         target = history.prompts(key)[0]
         page = history.build(key, after=target["cursor"], limit=40)
         assert page["page"]["truncated_oversized_turn"]
@@ -101,9 +108,15 @@ def test_prompt_index_navigation_oversized_turns_and_summary_deltas(history, tmp
 
     transcript._PROMPT_SNAPSHOTS.clear()
     key = "websocket:index-delta"
-    for i in range(100):
-        history.append(key, {"event": "user", "text": f"question {i}", "turn_id": f"t{i}"})
-        history.append(key, {"event": "turn_end", "turn_id": f"t{i}"})
+    delta_records = [
+        row
+        for i in range(100)
+        for row in (
+            {"event": "user", "text": f"question {i}", "turn_id": f"t{i}"},
+            {"event": "turn_end", "turn_id": f"t{i}"},
+        )
+    ]
+    append_session_history(history.sessions, key, [fact_from_record(row) for row in delta_records])
     initial = history.prompt_response(key, None)
     assert len(initial["prompts"]) == 100
     history.append(key, {"event": "user", "text": "next", "turn_id": "next"})

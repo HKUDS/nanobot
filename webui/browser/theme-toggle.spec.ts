@@ -7,14 +7,323 @@ async function workspaceThemeAction(page: Page) {
   return page.getByRole("menuitem", { name: themeActionName });
 }
 
-test("standalone toggle morphs, handles reduced motion, and preserves settings selection highlight", async ({ browser, baseURL }) => {
+function modalBackground(page: Page) {
+  return page.evaluate(() => {
+    const probe = document.createElement("span");
+    probe.style.backgroundColor = "var(--liquid-glass-modal-bg)";
+    document.body.append(probe);
+    const color = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return color;
+  });
+}
+
+test("standalone toggle, settings highlight, home mark, star invitation, and fallback transitions work cleanly", async ({ context }) => {
+  test.setTimeout(120_000);
+
+  // Standalone toggle reduced motion
   {
-    const context = await browser.newContext({ baseURL });
+    const page = await context.newPage();
     try {
-      const page = await context.newPage();
+      await page.emulateMedia({ reducedMotion: "reduce" });
       await page.addInitScript(() => {
         localStorage.setItem("nanobot.locale", "en");
-        if (!localStorage.getItem("nanobot-webui.theme")) localStorage.setItem("nanobot-webui.theme", "light");
+        localStorage.setItem("nanobot-webui.theme", "dark");
+      });
+      await page.goto("/browser/fixture.html?case=theme-toggle&standalone");
+      const toggle = page.getByRole("button", { name: themeActionName });
+      const icon = toggle.locator("svg");
+      const moon = icon.locator(".theme-toggle-moon");
+      const sun = icon.locator(".theme-toggle-sun");
+      await expect(sun).toHaveCSS("opacity", "1");
+      await expect(moon).toHaveCSS("opacity", "0");
+      const capture = await page.locator(".workbench-pane").evaluateHandle(node => {
+        const sample = { transitions: 0, middle: "" };
+        const observer = new MutationObserver(() => {
+          if (document.documentElement.classList.contains("dark")) return;
+          observer.disconnect();
+          const transitions = node.getAnimations().filter(animation => animation instanceof CSSTransition
+            && animation.transitionProperty === "background-color");
+          sample.transitions = transitions.length;
+          for (const transition of transitions) {
+            transition.pause();
+            transition.currentTime = 140;
+          }
+          sample.middle = getComputedStyle(node).backgroundColor;
+          for (const transition of transitions) transition.play();
+        });
+        observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+        return sample;
+      });
+      await toggle.click();
+      await expect(page.locator("html")).not.toHaveClass(/dark/);
+      await expect(sun).toHaveCSS("opacity", "0");
+      await expect(moon).toHaveCSS("opacity", "1");
+      expect(await icon.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
+      const sample = await capture.jsonValue();
+      await capture.dispose();
+      expect(sample.transitions).toBe(1);
+      const red = Number(sample.middle.match(/[\d.]+/)![0]);
+      expect(red).toBeGreaterThan(48);
+      expect(red).toBeLessThan(255);
+      await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
+      await toggle.click();
+      await expect(sun).toHaveCSS("opacity", "1");
+      await expect(moon).toHaveCSS("opacity", "0");
+      expect(await icon.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }
+
+  // Settings selection highlight preserves transition & paint across theme change
+  {
+    const page = await context.newPage();
+    try {
+      await page.setViewportSize({ width: 1440, height: 844 });
+      await page.addInitScript(() => {
+        if (!sessionStorage.getItem("__seeded_settings_hl")) {
+          sessionStorage.setItem("__seeded_settings_hl", "1");
+          localStorage.setItem("nanobot.locale", "en");
+          localStorage.setItem("nanobot-webui.theme", "light");
+        }
+      });
+      await page.route("**/webui/bootstrap*", route => route.fulfill({ json: {
+        token: "fixture", api_token: "fixture", ws_path: "/theme-events",
+      } }));
+      await page.routeWebSocket("**/theme-events*", () => {});
+      await page.route("**/api/**", route => route.fulfill({ status: 404, json: {} }));
+      await page.goto("/#/settings?section=appearance");
+      const highlight = page.getByTestId("settings-selection-highlight");
+      await expect(highlight).toHaveAttribute("data-active-id", "appearance");
+      await expect(highlight).toHaveCSS("transition-property", "transform, background-color");
+      await expect(highlight).toHaveCSS("transition-duration", "0.3s, 0s");
+      await expect(highlight).toHaveCSS("transition-timing-function", "ease-out, ease");
+
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await expect(highlight).toHaveCSS("transition-property", "none");
+      const lightPaint = await highlight.evaluate(node => getComputedStyle(node).backgroundColor);
+      const sample = await highlight.evaluateHandle(node => {
+        const paint = { property: "", duration: "" };
+        const observer = new MutationObserver(() => {
+          if (!document.documentElement.classList.contains("dark")) return;
+          observer.disconnect();
+          const style = getComputedStyle(node);
+          paint.property = style.transitionProperty;
+          paint.duration = style.transitionDuration;
+        });
+        observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+        return paint;
+      });
+      await page.getByRole("radio", { name: "Dark", exact: true }).click();
+      await expect(page.locator("html")).toHaveClass(/dark/);
+      expect(await sample.jsonValue()).toEqual({
+        property: "background-color, border-color, box-shadow",
+        duration: "0.28s, 0.28s, 0.28s",
+      });
+      await sample.dispose();
+      await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
+      await expect(highlight).toHaveCSS("transition-property", "none");
+      await expect(highlight).not.toHaveCSS("background-color", lightPaint);
+
+      const notifications = page.getByRole("navigation").getByRole("button", { name: "Notifications" });
+      await notifications.hover();
+      await expect(notifications).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(notifications.locator('[data-icon="chevron-right"]')).toHaveCSS("opacity", "1");
+      await expect(highlight).toHaveAttribute("data-active-id", "appearance");
+      await expect(highlight).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(highlight).toHaveCSS("box-shadow", "none");
+      await expect(highlight).not.toHaveCSS("clip-path", "none");
+    } finally {
+      await page.close();
+    }
+  }
+
+  // Home brand mark stays visible and aligned when switching themes (merged from sidebar-brand-theme.spec.ts)
+  {
+    const page = await context.newPage();
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.addInitScript(() => {
+        localStorage.setItem("nanobot.locale", "en");
+        localStorage.setItem("nanobot-webui.theme", "light");
+      });
+      await page.goto("/browser/fixture.html?case=theme-toggle");
+      const logo = page.getByRole("button", { name: "Home", exact: true }).locator("img");
+      await expect(logo).toBeVisible();
+      const before = await logo.boundingBox();
+      await page.getByTestId("topbar-global-menu").click();
+      await page.getByRole("menuitem", { name: "Switch to dark mode" }).click();
+      await expect(page.locator("html")).toHaveClass(/dark/);
+      await expect(logo).toHaveAttribute("src", "/brand/nanobot_mark.svg");
+      await expect(logo).toHaveCSS("opacity", "1");
+      await expect.poll(() => logo.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBe(759);
+      expect(await logo.boundingBox()).toEqual(before);
+
+      const [stripe, face] = await logo.evaluate((image) => {
+        const img = image as HTMLImageElement;
+        const ctx = document.createElement("canvas").getContext("2d")!;
+        return [200, 350].map((y) => {
+          ctx.drawImage(img, img.naturalWidth / 2 - 4, y, 8, 1, 0, 0, 64, 8);
+          const row = ctx.getImageData(0, 4, 64, 1).data;
+          const midpoint = (row[0] + row[63 * 4]) / 2;
+          return row.findIndex((red, i) => i % 4 === 0 && red < midpoint) / 4;
+        });
+      });
+      expect(face).toBeGreaterThan(0);
+      expect(Math.abs(stripe - face)).toBeLessThanOrEqual(1);
+    } finally {
+      await page.close();
+    }
+  }
+
+  // Star invitation follows app theme across widths without losing artwork or layout (merged from theme-invitation.spec.ts)
+  {
+    const page = await context.newPage();
+    try {
+      await page.addInitScript(() => {
+        localStorage.removeItem("nanobot-webui.theme");
+        localStorage.setItem("nanobot.locale", "en");
+      });
+      await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.goto("/browser/fixture.html?case=theme-toggle&star");
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme: "light" });
+        await page.evaluate(() => {
+          localStorage.removeItem("nanobot-webui.theme");
+          document.documentElement.classList.remove("dark");
+        });
+        await page.goto("/browser/fixture.html?case=theme-toggle&star");
+        await page.getByRole("button", { name: "Open invitation", exact: true }).click();
+        const dialog = page.getByRole("dialog");
+        const images = dialog.locator(".star-prompt-art img");
+        await expect(images).toHaveCount(2);
+        await expect.poll(() => images.evaluateAll(elements => elements.every(element => {
+          const image = element as HTMLImageElement;
+          return image.complete && image.naturalWidth === 1672 && image.naturalHeight === 941;
+        }))).toBe(true);
+        await expect(images.nth(0)).toHaveCSS("opacity", "1");
+        await expect(images.nth(1)).toHaveCSS("opacity", "0");
+        await expect(dialog).toHaveCSS("animation-name", "none");
+        const dayColor = await modalBackground(page);
+        await expect(dialog).toHaveCSS("background-color", dayColor);
+        const initial = (await dialog.boundingBox())!;
+
+        await page.emulateMedia({ colorScheme: "dark" });
+        await expect(images.nth(0)).toHaveCSS("opacity", "0");
+        await expect(images.nth(1)).toHaveCSS("opacity", "1");
+        const nightColor = await modalBackground(page);
+        expect(nightColor).not.toBe(dayColor);
+        await expect(dialog).toHaveCSS("background-color", nightColor);
+        const night = (await dialog.boundingBox())!;
+        expect(Math.abs(night.height - initial.height)).toBeLessThanOrEqual(1);
+        expect(night.x).toBeGreaterThanOrEqual(0);
+        expect(night.x + night.width).toBeLessThanOrEqual(width);
+        await expect(dialog.getByRole("button", { name: "Maybe later" })).toBeInViewport();
+
+        await page.keyboard.press("Escape");
+        await expect(dialog).toBeHidden();
+        await page.getByRole("button", { name: "Toggle theme", exact: true }).click();
+        await page.getByRole("button", { name: "Open invitation", exact: true }).click();
+        await expect(images.nth(0)).toHaveCSS("opacity", "1");
+        await expect(images.nth(1)).toHaveCSS("opacity", "0");
+        await expect(dialog).toHaveCSS("background-color", dayColor);
+        await dialog.getByRole("button", { name: "Maybe later" }).click();
+        await expect(dialog).toBeHidden();
+      }
+    } finally {
+      await page.close();
+    }
+  }
+
+  // Fallback fade without View Transitions and skipped transitions
+  {
+    const page = await context.newPage();
+    try {
+      await page.addInitScript(() => {
+        localStorage.setItem("nanobot-webui.theme", "light");
+        Object.defineProperty(document, "startViewTransition", { value: undefined });
+      });
+      await page.goto("/browser/fixture.html?case=theme-toggle");
+      const pane = page.locator(".workbench-pane");
+      const sampleHandle = await pane.evaluateHandle(node => {
+        const sample: { before: string; midpoint: string | null; transitions: number; duration: number | null } = {
+          before: getComputedStyle(node).backgroundColor, midpoint: null, transitions: 0, duration: null,
+        };
+        const observer = new MutationObserver(() => {
+          if (!document.documentElement.classList.contains("dark")) return;
+          observer.disconnect();
+          const paint = node.getAnimations().filter(animation => animation instanceof CSSTransition
+            && animation.transitionProperty === "background-color");
+          sample.transitions = paint.length;
+          const duration = paint[0]?.effect?.getTiming().duration;
+          sample.duration = typeof duration === "number" ? duration : null;
+          if (sample.duration !== null) {
+            paint.forEach(animation => { animation.pause(); animation.currentTime = sample.duration! / 2; });
+          }
+          sample.midpoint = getComputedStyle(node).backgroundColor;
+          paint.forEach(animation => animation.finish());
+        });
+        observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+        return sample;
+      });
+      await (await workspaceThemeAction(page)).click();
+      await expect(page.locator("html")).toHaveClass(/dark/);
+      const sample = await sampleHandle.jsonValue();
+      await sampleHandle.dispose();
+      expect(sample.transitions).toBe(1);
+      expect(sample.duration).toBeGreaterThan(0);
+      expect(sample.before).toBe("rgb(255, 255, 255)");
+      expect(sample.midpoint).not.toBeNull();
+      expect(sample.midpoint).not.toBe("rgb(48, 48, 48)");
+      expect(sample.midpoint).not.toBe(sample.before);
+      await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
+      await expect(pane).toHaveCSS("background-color", "rgb(48, 48, 48)");
+      const input = page.getByRole("textbox");
+      await expect(input).toBeEditable();
+      await input.fill("Editing remains available after the fallback fade");
+      await expect(input).toHaveValue("Editing remains available after the fallback fade");
+    } finally {
+      await page.close();
+    }
+  }
+  {
+    const page = await context.newPage();
+    try {
+      await page.addInitScript(() => {
+        localStorage.setItem("nanobot-webui.theme", "light");
+        const start = document.startViewTransition.bind(document);
+        document.startViewTransition = (...args) => {
+          const transition = start(...args);
+          transition.skipTransition();
+          return transition;
+        };
+      });
+      await page.goto("/browser/fixture.html?case=theme-toggle");
+      await (await workspaceThemeAction(page)).click();
+      await expect(page.locator("html")).toHaveClass(/dark/);
+      await expect.poll(() => page.locator("html").getAttribute("data-theme-snapshot")).toBeNull();
+      await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
+      await (await workspaceThemeAction(page)).click();
+      await expect(page.locator("html")).not.toHaveClass(/dark/);
+    } finally {
+      await page.close();
+    }
+  }
+
+  // Standalone toggle morphs and respects click guard (uses context clock, run last)
+  {
+    const page = await context.newPage();
+    try {
+      await page.addInitScript(() => {
+        if (!sessionStorage.getItem("__seeded_theme")) {
+          sessionStorage.setItem("__seeded_theme", "1");
+          localStorage.setItem("nanobot.locale", "en");
+          localStorage.setItem("nanobot-webui.theme", "light");
+        }
       });
       await page.clock.install();
       await page.goto("/browser/fixture.html?case=theme-toggle&standalone");
@@ -24,7 +333,6 @@ test("standalone toggle morphs, handles reduced motion, and preserves settings s
       expect(await icon.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
       const initialBox = await toggle.boundingBox();
 
-      // Keep the second click inside the guard even if the runner stalls between actions.
       await page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000));
       const intermediate = await icon.evaluate(async node => {
         const changed = new Promise<void>(resolve => {
@@ -83,130 +391,22 @@ test("standalone toggle morphs, handles reduced motion, and preserves settings s
       await expect(icon).toHaveAttribute("data-theme", "light");
       expect(await icon.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
     } finally {
-      await context.close();
-    }
-  }
-
-  {
-    const context = await browser.newContext({ baseURL, reducedMotion: "reduce" });
-    try {
-      const page = await context.newPage();
-      await page.addInitScript(() => {
-        localStorage.setItem("nanobot.locale", "en");
-        localStorage.setItem("nanobot-webui.theme", "dark");
-      });
-      await page.goto("/browser/fixture.html?case=theme-toggle&standalone");
-      const toggle = page.getByRole("button", { name: themeActionName });
-      const icon = toggle.locator("svg");
-      const moon = icon.locator(".theme-toggle-moon");
-      const sun = icon.locator(".theme-toggle-sun");
-      await expect(sun).toHaveCSS("opacity", "1");
-      await expect(moon).toHaveCSS("opacity", "0");
-      const capture = await page.locator(".workbench-pane").evaluateHandle(node => {
-        const sample = { transitions: 0, middle: "" };
-        const observer = new MutationObserver(() => {
-          if (document.documentElement.classList.contains("dark")) return;
-          observer.disconnect();
-          const transitions = node.getAnimations().filter(animation => animation instanceof CSSTransition
-            && animation.transitionProperty === "background-color");
-          sample.transitions = transitions.length;
-          for (const transition of transitions) {
-            transition.pause();
-            transition.currentTime = 140;
-          }
-          sample.middle = getComputedStyle(node).backgroundColor;
-          for (const transition of transitions) transition.play();
-        });
-        observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-        return sample;
-      });
-      await toggle.click();
-      await expect(page.locator("html")).not.toHaveClass(/dark/);
-      await expect(sun).toHaveCSS("opacity", "0");
-      await expect(moon).toHaveCSS("opacity", "1");
-      expect(await icon.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
-      const sample = await capture.jsonValue();
-      await capture.dispose();
-      expect(sample.transitions).toBe(1);
-      const red = Number(sample.middle.match(/[\d.]+/)![0]);
-      expect(red).toBeGreaterThan(48);
-      expect(red).toBeLessThan(255);
-      await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
-      await toggle.click();
-      await expect(sun).toHaveCSS("opacity", "1");
-      await expect(moon).toHaveCSS("opacity", "0");
-      expect(await icon.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
-    } finally {
-      await context.close();
-    }
-  }
-
-  {
-    const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 844 } });
-    try {
-      const page = await context.newPage();
-      await page.addInitScript(() => {
-        localStorage.setItem("nanobot.locale", "en");
-        if (!localStorage.getItem("nanobot-webui.theme")) localStorage.setItem("nanobot-webui.theme", "light");
-      });
-      await page.route("**/webui/bootstrap*", route => route.fulfill({ json: {
-        token: "fixture", api_token: "fixture", ws_path: "/theme-events",
-      } }));
-      await page.routeWebSocket("**/theme-events*", () => {});
-      await page.route("**/api/**", route => route.fulfill({ status: 404, json: {} }));
-      await page.goto("/#/settings?section=appearance");
-      const highlight = page.getByTestId("settings-selection-highlight");
-      await expect(highlight).toHaveAttribute("data-active-id", "appearance");
-      await expect(highlight).toHaveCSS("transition-property", "transform, background-color");
-      await expect(highlight).toHaveCSS("transition-duration", "0.3s, 0s");
-      await expect(highlight).toHaveCSS("transition-timing-function", "ease-out, ease");
-
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await expect(highlight).toHaveCSS("transition-property", "none");
-      const lightPaint = await highlight.evaluate(node => getComputedStyle(node).backgroundColor);
-      const sample = await highlight.evaluateHandle(node => {
-        const paint = { property: "", duration: "" };
-        const observer = new MutationObserver(() => {
-          if (!document.documentElement.classList.contains("dark")) return;
-          observer.disconnect();
-          const style = getComputedStyle(node);
-          paint.property = style.transitionProperty;
-          paint.duration = style.transitionDuration;
-        });
-        observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-        return paint;
-      });
-      await page.getByRole("radio", { name: "Dark", exact: true }).click();
-      await expect(page.locator("html")).toHaveClass(/dark/);
-      expect(await sample.jsonValue()).toEqual({
-        property: "background-color, border-color, box-shadow",
-        duration: "0.28s, 0.28s, 0.28s",
-      });
-      await sample.dispose();
-      await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
-      await expect(highlight).toHaveCSS("transition-property", "none");
-      await expect(highlight).not.toHaveCSS("background-color", lightPaint);
-
-      const notifications = page.getByRole("navigation").getByRole("button", { name: "Notifications" });
-      await notifications.hover();
-      await expect(notifications).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      await expect(notifications.locator('[data-icon="chevron-right"]')).toHaveCSS("opacity", "1");
-      await expect(highlight).toHaveAttribute("data-active-id", "appearance");
-      await expect(highlight).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      await expect(highlight).toHaveCSS("box-shadow", "none");
-      await expect(highlight).not.toHaveCSS("clip-path", "none");
-    } finally {
-      await context.close();
+      await page.clock.resume();
+      await page.close();
     }
   }
 });
 
-test("reduced motion fades shared-composer chat surfaces together across widths and initial themes", async ({ browser, baseURL }) => {
+test("reduced-motion surface fade and View Transition crossfades work across widths and initial themes", async ({ context }) => {
+  test.setTimeout(120_000);
+
+  // Reduced motion fades shared-composer chat surfaces together across widths and initial themes
   for (const width of [1440, 390]) {
     for (const initial of ["light", "dark"] as const) {
-      const context = await browser.newContext({ baseURL, viewport: { width, height: 844 }, reducedMotion: "reduce" });
+      const page = await context.newPage();
       try {
-        const page = await context.newPage();
+        await page.setViewportSize({ width, height: 844 });
+        await page.emulateMedia({ reducedMotion: "reduce" });
         await page.addInitScript((theme) => {
           localStorage.setItem("nanobot.locale", "en");
           localStorage.setItem("nanobot-webui.theme", theme);
@@ -264,22 +464,23 @@ test("reduced motion fades shared-composer chat surfaces together across widths 
         await expect(input).toHaveValue("Keep this draft while changing theme");
         expect(await input.boundingBox()).toEqual(inputBox);
       } finally {
-        await context.close();
+        await page.close();
       }
     }
   }
-});
 
-test("crossfades the whole palette without a blank stage across widths and initial themes", async ({ browser, baseURL }) => {
-  test.setTimeout(120_000);
+  // Whole-palette View Transition crossfade across widths and initial themes
   for (const width of [1440, 390]) {
     for (const initial of ["light", "dark"] as const) {
-      const context = await browser.newContext({ baseURL, viewport: { width, height: 844 } });
+      const page = await context.newPage();
       try {
-        const page = await context.newPage();
+        await page.setViewportSize({ width, height: 844 });
         await page.addInitScript((theme) => {
-          localStorage.setItem("nanobot.locale", "en");
-          if (!localStorage.getItem("nanobot-webui.theme")) localStorage.setItem("nanobot-webui.theme", theme);
+          if (!sessionStorage.getItem("__seeded_crossfade")) {
+            sessionStorage.setItem("__seeded_crossfade", "1");
+            localStorage.setItem("nanobot.locale", "en");
+            localStorage.setItem("nanobot-webui.theme", theme);
+          }
         }, initial);
         await page.goto("/browser/fixture.html?case=theme-toggle");
         const input = page.getByRole("textbox");
@@ -313,7 +514,7 @@ test("crossfades the whole palette without a blank stage across widths and initi
         await page.keyboard.press("Space");
         expect(await capture.evaluate(sample => sample.ready)).toBeNull();
         await capture.dispose();
-        await page.waitForTimeout(350);
+        await page.waitForTimeout(250);
         await expect.poll(() => page.evaluate(() => document.getAnimations().filter(animation => animation instanceof CSSAnimation
           && animation.animationName.startsWith("theme-crossfade-")).length)).toBe(2);
         const middle = await page.evaluate(() => {
@@ -348,12 +549,10 @@ test("crossfades the whole palette without a blank stage across widths and initi
         await expect(attach).toHaveCSS("transition-duration", "0s");
         await expect(page.getByTestId("topbar-global-menu")).toBeFocused();
         expect(await input.boundingBox()).toEqual(box);
-        await page.screenshot({ path: test.info().outputPath(`crossfade-${width}-${initial}-mid.png`), animations: "allow" });
         for (let step = 0; step < 20 && !await input.evaluate(node => node === document.activeElement); step++) {
           await page.keyboard.press("Tab");
         }
         await expect(input).toBeFocused();
-        // WebKit can restore the caret at the start on keyboard focus.
         await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End");
         await page.keyboard.type(" — typed during the crossfade");
         await expect(input).toHaveValue("Crossfade keeps the draft and layout — typed during the crossfade");
@@ -368,86 +567,8 @@ test("crossfades the whole palette without a blank stage across widths and initi
         expect(await page.evaluate(() => document.getAnimations().some(animation => animation instanceof CSSAnimation
           && animation.animationName.startsWith("theme-crossfade-")))).toBe(false);
       } finally {
-        await context.close();
+        await page.close();
       }
-    }
-  }
-});
-
-test("fallback fade without View Transitions and skipped transitions still apply theme cleanly", async ({ browser, baseURL }) => {
-  {
-    const context = await browser.newContext({ baseURL });
-    try {
-      const page = await context.newPage();
-      await page.addInitScript(() => {
-        localStorage.setItem("nanobot-webui.theme", "light");
-        Object.defineProperty(document, "startViewTransition", { value: undefined });
-      });
-      await page.goto("/browser/fixture.html?case=theme-toggle");
-      const pane = page.locator(".workbench-pane");
-      const sampleHandle = await pane.evaluateHandle(node => {
-        const sample: { before: string; midpoint: string | null; transitions: number; duration: number | null } = {
-          before: getComputedStyle(node).backgroundColor, midpoint: null, transitions: 0, duration: null,
-        };
-        const observer = new MutationObserver(() => {
-          if (!document.documentElement.classList.contains("dark")) return;
-          observer.disconnect();
-          const paint = node.getAnimations().filter(animation => animation instanceof CSSTransition
-            && animation.transitionProperty === "background-color");
-          sample.transitions = paint.length;
-          const duration = paint[0]?.effect?.getTiming().duration;
-          sample.duration = typeof duration === "number" ? duration : null;
-          if (sample.duration !== null) {
-            paint.forEach(animation => { animation.pause(); animation.currentTime = sample.duration! / 2; });
-          }
-          sample.midpoint = getComputedStyle(node).backgroundColor;
-          paint.forEach(animation => animation.finish());
-        });
-        observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-        return sample;
-      });
-      await (await workspaceThemeAction(page)).click();
-      await expect(page.locator("html")).toHaveClass(/dark/);
-      const sample = await sampleHandle.jsonValue();
-      await sampleHandle.dispose();
-      expect(sample.transitions).toBe(1);
-      expect(sample.duration).toBeGreaterThan(0);
-      expect(sample.before).toBe("rgb(255, 255, 255)");
-      expect(sample.midpoint).not.toBeNull();
-      expect(sample.midpoint).not.toBe("rgb(48, 48, 48)");
-      expect(sample.midpoint).not.toBe(sample.before);
-      await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
-      await expect(pane).toHaveCSS("background-color", "rgb(48, 48, 48)");
-      const input = page.getByRole("textbox");
-      await expect(input).toBeEditable();
-      await input.fill("Editing remains available after the fallback fade");
-      await expect(input).toHaveValue("Editing remains available after the fallback fade");
-    } finally {
-      await context.close();
-    }
-  }
-  {
-    const context = await browser.newContext({ baseURL });
-    try {
-      const page = await context.newPage();
-      await page.addInitScript(() => {
-        localStorage.setItem("nanobot-webui.theme", "light");
-        const start = document.startViewTransition.bind(document);
-        document.startViewTransition = (...args) => {
-          const transition = start(...args);
-          transition.skipTransition();
-          return transition;
-        };
-      });
-      await page.goto("/browser/fixture.html?case=theme-toggle");
-      await (await workspaceThemeAction(page)).click();
-      await expect(page.locator("html")).toHaveClass(/dark/);
-      await expect.poll(() => page.locator("html").getAttribute("data-theme-snapshot")).toBeNull();
-      await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
-      await (await workspaceThemeAction(page)).click();
-      await expect(page.locator("html")).not.toHaveClass(/dark/);
-    } finally {
-      await context.close();
     }
   }
 });

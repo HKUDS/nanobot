@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import imaplib
 import threading
 from email import policy
@@ -1581,3 +1582,184 @@ async def test_imap_thread_cancellation_and_pairing_revocation_guard(monkeypatch
         assert not channel._pending_seen, mark_seen
         assert not channel._deferred_post_actions, mark_seen
         assert not any(call[0] in {"STORE", "MOVE", "COPY"} for call in fake.uid_calls), mark_seen
+
+
+def test_attached_email_is_not_included_in_message_body():
+    message = EmailMessage()
+    message.set_content("Please review the attached email.")
+    attachment = EmailMessage()
+    attachment["Subject"] = "Forwarded conversation"
+    attachment.set_content("This belongs to the attached conversation.")
+    message.add_attachment(attachment, filename="forwarded.eml")
+    parsed = BytesParser(policy=policy.default).parsebytes(message.as_bytes())
+
+    assert EmailChannel._extract_text_body(parsed) == "Please review the attached email."
+
+
+def test_multipart_alternative_still_prefers_plain_text():
+    message = EmailMessage()
+    message.set_content("Plain body.")
+    message.add_alternative("<p>HTML body.</p>", subtype="html")
+    parsed = BytesParser(policy=policy.default).parsebytes(message.as_bytes())
+
+    assert EmailChannel._extract_text_body(parsed) == "Plain body."
+
+
+@pytest.mark.parametrize(
+    "filenames",
+    [
+        ("report.txt", "report.txt"),
+        ("report:2026.txt", "report?2026.txt"),
+        ("report.txt", "report.txt", "report_1.txt"),
+        ("report.txt", "REPORT.txt"),
+    ],
+)
+def test_extract_attachments_preserves_colliding_filenames(tmp_path, monkeypatch, filenames):
+    monkeypatch.setattr("nanobot.channels.email.runtime.get_media_dir", lambda _channel: tmp_path)
+    message = EmailMessage()
+    message.set_content("Both reports are attached.")
+    contents = [f"report {index}".encode() for index in range(len(filenames))]
+    for filename, content in zip(filenames, contents):
+        message.add_attachment(content, maintype="text", subtype="plain", filename=filename)
+
+    paths = EmailChannel._extract_attachments(
+        message, "500", allowed_types=["text/plain"], max_size=100, max_count=len(filenames),
+    )
+
+    assert len(paths) == len(set(paths)) == len(filenames)
+    assert [path.read_bytes() for path in paths] == contents
+
+
+_AUTH_PASS = "mx.receiver.example; spf=pass smtp.mailfrom=alice@example.com; dkim=pass header.d=example.com"
+
+
+def _auth_channel(monkeypatch, headers: list[str], *, extra_headers: bytes = b"", **config):
+    raw = b"".join(b"Authentication-Results: " + value.encode() + b"\r\n" for value in headers)
+    raw += extra_headers + _make_raw_email()
+    fake = _make_fake_imap(raw, uid=b"1")
+    monkeypatch.setattr("nanobot.channels.email.runtime.imaplib.IMAP4_SSL", lambda *_: fake)
+    values = dict(
+        allow_from=["alice@example.com"], verify_spf=True, verify_dkim=True,
+        trusted_authserv_ids=["mx.receiver.example"],
+    )
+    values.update(config)
+    return EmailChannel(_make_config(**values), MessageBus()), fake
+
+
+@pytest.mark.parametrize("headers", [
+    [_AUTH_PASS.replace("mx.receiver.example", "mx.attacker.example")],
+    ["mx.receiver.example; none", _AUTH_PASS],
+    [_AUTH_PASS, "mx.receiver.example; none"],
+    [_AUTH_PASS, "mx.receiver.example; spf=fail (unterminated"],
+    ["mx.receiver.example; dkim=fail reason=\"unterminated", _AUTH_PASS],
+    ["mx.receiver.example; malformed", _AUTH_PASS],
+    ["mx.receiver.example", _AUTH_PASS],
+    [_AUTH_PASS.replace("smtp.mailfrom=alice@example.com", "smtp.mailfrom=attacker.example smtp.mailfrom=example.com")],
+    [_AUTH_PASS + " header.d=attacker.example"],
+    ["=?utf-8?b?" + base64.b64encode(_AUTH_PASS.encode()).decode() + "?="],
+    [_AUTH_PASS.replace("mx.receiver.example", "=?utf-8?q?mx.receiver.example?=")],
+    ["mx.receiver.example; spf=fail (spf=pass); dkim=fail reason=\"dkim=pass\""],
+    [_AUTH_PASS.replace("spf=pass", "spf=pass reason=\"comment\"smtp.mailfrom=attacker.example")],
+    [_AUTH_PASS.replace("header.d=example.com", "header.d=attacker.example header.i=@example.com")],
+    [_AUTH_PASS.replace("header.d=example.com", "header.d=attacker@example.com")],
+])
+def test_untrusted_or_ambiguous_results_never_fetch_body(monkeypatch, headers):
+    channel, fake = _auth_channel(monkeypatch, headers)
+    items, skipped = channel._fetch_new_messages()
+    assert skipped == {"1"}
+    assert items == []
+    assert [call for call in fake.uid_calls if call[0] == "FETCH"] == [
+        ("FETCH", "1", "(BODY.PEEK[HEADER])"),
+    ]
+    assert not any(call[0] == "STORE" for call in fake.uid_calls)
+
+
+@pytest.mark.parametrize("extra_headers", [
+    b"From: alice@example.com\r\n",
+    b"From: Mallory <mallory@attacker.example>\r\n",
+])
+def test_repeated_from_identity_is_not_authenticated(monkeypatch, extra_headers):
+    channel, fake = _auth_channel(monkeypatch, [_AUTH_PASS], extra_headers=extra_headers)
+    items, _ = channel._fetch_new_messages()
+    assert items == []
+    assert not any("(BODY.PEEK[])" in call for call in fake.uid_calls)
+
+
+@pytest.mark.parametrize("header", [
+    _AUTH_PASS,
+    _AUTH_PASS.replace("header.d=example.com", "header.i=@example.com header.s=selector header.b=abc"),
+    _AUTH_PASS.replace("mx.receiver.example", '"MX.Receiver.Example." 1'),
+    _AUTH_PASS.replace("; ", ";\r\n\t"),
+    _AUTH_PASS.replace("spf=pass", 'spf/1 = PASS reason="" (nested (comment))'),
+    _AUTH_PASS.replace("header.d=example.com", 'header (comment) . d = "EXAMPLE.COM."'),
+    _AUTH_PASS + "; dkim=fail header.d=attacker.example",
+    _AUTH_PASS.replace("smtp.mailfrom=alice@example.com", 'smtp.mailfrom="bounce token"@example.com'),
+    _AUTH_PASS.replace("header.d=example.com", 'header.i="alice smith"@example.com'),
+])
+def test_legitimate_receiver_results_remain_accepted(monkeypatch, header):
+    channel, fake = _auth_channel(monkeypatch, [header])
+    items, skipped = channel._fetch_new_messages()
+    assert len(items) == 1
+    assert items[0]["sender"] == "alice@example.com"
+    assert skipped == set()
+    assert any("(BODY.PEEK[])" in call for call in fake.uid_calls)
+
+
+@pytest.mark.parametrize(("spf", "dkim", "headers"), [
+    (False, False, []),
+    (True, False, ["mx.receiver.example; spf=pass smtp.mailfrom=example.com"]),
+    (False, True, ["mx.receiver.example; dkim=pass header.i=@example.com"]),
+])
+def test_explicit_verification_modes_preserved(monkeypatch, spf, dkim, headers):
+    channel, _ = _auth_channel(monkeypatch, headers, verify_spf=spf, verify_dkim=dkim)
+    items, _ = channel._fetch_new_messages()
+    assert len(items) == 1
+
+
+def test_fetch_fails_closed_without_trust_anchor(monkeypatch):
+    channel, fake = _auth_channel(monkeypatch, [_AUTH_PASS], trusted_authserv_ids=[])
+    items, skipped = channel._fetch_new_messages()
+    assert items == []
+    assert skipped == {"1"}
+    assert not any("(BODY.PEEK[])" in call for call in fake.uid_calls)
+
+
+@pytest.mark.parametrize("sender", [
+    "José <alice@example.com>",
+    '"张三" <alice@example.com>',
+    "=?utf-8?b?5byg5LiJ?= <alice@example.com>",
+])
+def test_international_display_name_remains_accepted(monkeypatch, sender):
+    raw = ("From: " + sender + "\r\nAuthentication-Results: " + _AUTH_PASS + "\r\n\r\nHello").encode()
+    fake = _make_fake_imap(raw)
+    monkeypatch.setattr("nanobot.channels.email.runtime.imaplib.IMAP4_SSL", lambda *_: fake)
+    channel = EmailChannel(_make_config(
+        allow_from=["alice@example.com"], verify_spf=True, verify_dkim=True,
+        trusted_authserv_ids=["mx.receiver.example"],
+    ), MessageBus())
+    items, _ = channel._fetch_new_messages()
+    assert len(items) == 1
+    assert items[0]["sender"] == "alice@example.com"
+
+
+@pytest.mark.parametrize("sender", [
+    "alice@example.com, mallory@attacker.example",
+    "alice@example.com <mallory@attacker.example>",
+])
+def test_malformed_or_multiple_visible_mailboxes_are_rejected(monkeypatch, sender):
+    raw = ("From: " + sender + "\r\nAuthentication-Results: " + _AUTH_PASS + "\r\n\r\nHello").encode()
+    fake = _make_fake_imap(raw)
+    monkeypatch.setattr("nanobot.channels.email.runtime.imaplib.IMAP4_SSL", lambda *_: fake)
+    channel = EmailChannel(_make_config(
+        allow_from=["alice@example.com"], verify_spf=True, verify_dkim=True,
+        trusted_authserv_ids=["mx.receiver.example"],
+    ), MessageBus())
+    items, _ = channel._fetch_new_messages()
+    assert items == []
+    assert not any("(BODY.PEEK[])" in call for call in fake.uid_calls)
+
+
+def test_international_domain_normalization_does_not_merge_distinct_domains():
+    assert EmailChannel._address_domain("alice@faß.de") == ""
+    assert EmailChannel._address_domain("alice@xn--fa-hia.de") == "xn--fa-hia.de"
+    assert EmailChannel._address_domain("alice@bücher.example") == "xn--bcher-kva.example"

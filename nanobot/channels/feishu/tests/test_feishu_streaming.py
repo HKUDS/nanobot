@@ -3,7 +3,7 @@
 import json
 import time
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -549,3 +549,311 @@ class TestSendMessageReturnsId:
         ch = _make_channel()
         ch._client.im.v1.message.create.return_value = _mock_failure_response(with_log_id=True)
         assert ch._send_message_sync("chat_id", "oc_chat1", "text", '{"text":"hi"}') is None
+
+
+@pytest.fixture
+def mock_feishu_channel():
+    config = MagicMock()
+    config.app_id = "test_app_id"
+    config.app_secret = "test_app_secret"
+    config.encrypt_key = None
+    config.verification_token = None
+    config.tool_hint_prefix = "\U0001f527"
+    bus = MagicMock()
+    channel = FeishuChannel(config, bus)
+    channel._client = MagicMock()
+    return channel
+
+
+def _get_tool_hint_card(mock_send):
+    call_args = mock_send.call_args[0]
+    _, _, msg_type, content = call_args
+    assert msg_type == "interactive"
+    return json.loads(content)
+
+
+@pytest.mark.asyncio
+async def test_tool_hint_sends_interactive_card(mock_feishu_channel):
+    msg = OutboundMessage(
+        channel="feishu",
+        chat_id="oc_123456",
+        content='web_search("test query")',
+        event=ProgressEvent(tool_hint=True),
+    )
+
+    with patch.object(mock_feishu_channel, "_send_message_sync") as mock_send:
+        await mock_feishu_channel.send(msg)
+
+        assert mock_send.call_count == 1
+        card = _get_tool_hint_card(mock_send)
+        assert card["config"]["wide_screen_mode"] is True
+        md = card["elements"][0]["content"]
+        assert "\U0001f527" in md
+        assert "web_search" in md
+
+
+@pytest.mark.asyncio
+async def test_tool_hint_empty_content_does_not_send(mock_feishu_channel):
+    msg = OutboundMessage(
+        channel="feishu",
+        chat_id="oc_123456",
+        content="   ",
+        event=ProgressEvent(tool_hint=True),
+    )
+
+    with patch.object(mock_feishu_channel, "_send_message_sync") as mock_send:
+        await mock_feishu_channel.send(msg)
+        mock_send.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_tool_hint_without_metadata_sends_as_normal(mock_feishu_channel):
+    msg = OutboundMessage(
+        channel="feishu",
+        chat_id="oc_123456",
+        content="Hello, world!",
+        metadata={},
+    )
+
+    with patch.object(mock_feishu_channel, "_send_message_sync") as mock_send:
+        await mock_feishu_channel.send(msg)
+
+        assert mock_send.call_count == 1
+        call_args = mock_send.call_args[0]
+        _, _, msg_type, content = call_args
+        assert msg_type == "text"
+        assert json.loads(content) == {"text": "Hello, world!"}
+
+
+@pytest.mark.asyncio
+async def test_tool_hint_multiple_tools_in_one_message(mock_feishu_channel):
+    msg = OutboundMessage(
+        channel="feishu",
+        chat_id="oc_123456",
+        content='web_search("query"), read_file("/path/to/file")',
+        event=ProgressEvent(tool_hint=True),
+    )
+
+    with patch.object(mock_feishu_channel, "_send_message_sync") as mock_send:
+        await mock_feishu_channel.send(msg)
+
+        card = _get_tool_hint_card(mock_send)
+        md = card["elements"][0]["content"]
+        assert "web_search" in md
+        assert "read_file" in md
+        assert "\U0001f527" in md
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "content, first_hint, second_hint",
+    [
+        pytest.param(
+            'read src/main.py, grep "TODO"',
+            "read src/main.py",
+            'grep "TODO"',
+            id="new_format_basic",
+        ),
+        pytest.param(
+            'grep "hello, world", $ echo test',
+            'grep "hello, world"',
+            "$ echo test",
+            id="new_format_with_comma_in_quotes",
+        ),
+        pytest.param(
+            'read path × 3, grep "pattern"',
+            "× 3",
+            'grep "pattern"',
+            id="new_format_with_folding",
+        ),
+        pytest.param(
+            'web_search("foo, bar"), read_file("/path/to/file")',
+            'web_search("foo, bar")',
+            'read_file("/path/to/file")',
+            id="keeps_commas_inside_arguments",
+        ),
+    ],
+)
+async def test_tool_hint_preserves_arguments(mock_feishu_channel, content, first_hint, second_hint):
+    msg = OutboundMessage(
+        channel="feishu",
+        chat_id="oc_123456",
+        content=content,
+        event=ProgressEvent(tool_hint=True),
+    )
+
+    with patch.object(mock_feishu_channel, "_send_message_sync") as mock_send:
+        await mock_feishu_channel.send(msg)
+
+        card = _get_tool_hint_card(mock_send)
+        md = card["elements"][0]["content"]
+        assert first_hint in md
+        assert second_hint in md
+
+
+@pytest.mark.asyncio
+async def test_tool_hint_new_format_mcp(mock_feishu_channel):
+    msg = OutboundMessage(
+        channel="feishu",
+        chat_id="oc_123456",
+        content='4_5v::analyze_image("photo.jpg")',
+        event=ProgressEvent(tool_hint=True),
+    )
+
+    with patch.object(mock_feishu_channel, "_send_message_sync") as mock_send:
+        await mock_feishu_channel.send(msg)
+
+        card = _get_tool_hint_card(mock_send)
+        md = card["elements"][0]["content"]
+        assert "4_5v::analyze_image" in md
+
+
+def _mock_reaction_create_response(reaction_id: str = "reaction_001", success: bool = True):
+    resp = MagicMock()
+    resp.success.return_value = success
+    resp.code = 0 if success else 99999
+    resp.msg = "ok" if success else "error"
+    if success:
+        resp.data = SimpleNamespace(reaction_id=reaction_id)
+    else:
+        resp.data = None
+    return resp
+
+
+class TestReactionOperations:
+    def test_add_reaction_sync_outcomes(self):
+        ch = _make_channel()
+        ch._client.im.v1.message_reaction.create.return_value = _mock_reaction_create_response("rx_42")
+        assert ch._add_reaction_sync("om_001", "THUMBSUP") == "rx_42"
+
+        ch = _make_channel()
+        ch._client.im.v1.message_reaction.create.return_value = _mock_reaction_create_response(success=False)
+        assert ch._add_reaction_sync("om_001", "THUMBSUP") is None
+
+        ch = _make_channel()
+        resp = MagicMock()
+        resp.success.return_value = True
+        resp.data = None
+        ch._client.im.v1.message_reaction.create.return_value = resp
+        assert ch._add_reaction_sync("om_001", "THUMBSUP") is None
+
+        ch = _make_channel()
+        ch._client.im.v1.message_reaction.create.side_effect = RuntimeError("network error")
+        assert ch._add_reaction_sync("om_001", "THUMBSUP") is None
+
+    @pytest.mark.asyncio
+    async def test_add_reaction_async_outcomes(self):
+        ch = _make_channel()
+        ch._add_reaction_sync = MagicMock(return_value="rx_99")
+        assert await ch._add_reaction("om_001", "EYES") == "rx_99"
+
+        ch = _make_channel()
+        ch._client = None
+        assert await ch._add_reaction("om_001", "THUMBSUP") is None
+
+    def test_remove_reaction_sync_outcomes(self):
+        ch = _make_channel()
+        resp = MagicMock()
+        resp.success.return_value = True
+        ch._client.im.v1.message_reaction.delete.return_value = resp
+        ch._remove_reaction_sync("om_001", "rx_42")
+        ch._client.im.v1.message_reaction.delete.assert_called_once()
+
+        ch = _make_channel()
+        resp = MagicMock()
+        resp.success.return_value = False
+        resp.code = 99999
+        resp.msg = "not found"
+        ch._client.im.v1.message_reaction.delete.return_value = resp
+        ch._remove_reaction_sync("om_001", "rx_42")
+        ch._client.im.v1.message_reaction.delete.assert_called_once()
+
+        ch = _make_channel()
+        ch._client.im.v1.message_reaction.delete.side_effect = RuntimeError("network error")
+        ch._remove_reaction_sync("om_001", "rx_42")
+        ch._client.im.v1.message_reaction.delete.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_remove_reaction_async_outcomes(self):
+        ch = _make_channel()
+        ch._remove_reaction_sync = MagicMock()
+        await ch._remove_reaction("om_001", "rx_42")
+        ch._remove_reaction_sync.assert_called_once_with("om_001", "rx_42")
+
+        ch = _make_channel()
+        ch._client = None
+        ch._remove_reaction_sync = MagicMock()
+        await ch._remove_reaction("om_001", "rx_42")
+        ch._remove_reaction_sync.assert_not_called()
+
+
+class TestStreamEndReactionCleanup:
+    @pytest.mark.asyncio
+    async def test_stream_buffers_and_non_final_delta_preserve_reactions(self):
+        ch = _make_channel()
+        ch._create_streaming_card_sync = MagicMock(return_value=None)
+        await ch.send_delta("oc_chat1", "first", metadata={"message_id": "om_first"})
+        await ch.send_delta("oc_chat1", "second", metadata={"message_id": "om_second"})
+        assert ch._stream_bufs["om_first"].text == "first"
+        assert ch._stream_bufs["om_second"].text == "second"
+        assert "oc_chat1" not in ch._stream_bufs
+
+        ch = _make_channel()
+        ch._reaction_ids["om_001"] = "rx_42"
+        ch._create_streaming_card_sync = MagicMock(return_value=None)
+        ch._remove_reaction = AsyncMock()
+        ch._add_reaction = AsyncMock()
+        ch.config.done_emoji = "DONE"
+        await ch.send_delta("oc_chat1", "more text", metadata={"message_id": "om_001"})
+        ch._remove_reaction.assert_not_awaited()
+        ch._add_reaction.assert_not_awaited()
+        assert ch._reaction_ids == {"om_001": "rx_42"}
+        assert ch._stream_bufs["om_001"].text == "more text"
+        assert "oc_chat1" not in ch._stream_bufs
+
+        ch = _make_channel()
+        ch._reaction_ids["om_001"] = "rx_42"
+        ch._remove_reaction = AsyncMock()
+        await ch.send_delta("oc_chat1", "", stream_end=True)
+        ch._remove_reaction.assert_not_awaited()
+        assert ch._reaction_ids == {"om_001": "rx_42"}
+
+        ch = _make_channel()
+        ch._remove_reaction = AsyncMock()
+        await ch.send_delta("oc_chat1", "", metadata={"message_id": "om_001"}, stream_end=True)
+        ch._remove_reaction.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_stream_end_and_resuming_reaction_lifecycle(self):
+        ch = _make_channel()
+        ch._reaction_ids.update({"om_001": "rx_42", "om_other": "rx_other"})
+        ch._remove_reaction = AsyncMock()
+        await ch.send_delta("oc_chat1", "", metadata={"message_id": "om_001"}, stream_end=True)
+        ch._remove_reaction.assert_awaited_once_with("om_001", "rx_42")
+        assert ch._reaction_ids == {"om_other": "rx_other"}
+
+        ch = _make_channel()
+        ch.config.done_emoji = "DONE"
+        ch._reaction_ids.update({"om_001": "rx_42", "om_other": "rx_other"})
+        ch._remove_reaction = AsyncMock()
+        ch._add_reaction = AsyncMock()
+
+        await ch.send_delta(
+            "oc_chat1", "",
+            metadata={"message_id": "om_001"},
+            stream_end=True,
+            resuming=True,
+        )
+        ch._remove_reaction.assert_not_called()
+        ch._add_reaction.assert_not_called()
+        assert ch._reaction_ids == {"om_001": "rx_42", "om_other": "rx_other"}
+
+        await ch.send_delta(
+            "oc_chat1", "",
+            metadata={"message_id": "om_001"},
+            stream_end=True,
+            resuming=False,
+        )
+        ch._remove_reaction.assert_awaited_once_with("om_001", "rx_42")
+        ch._add_reaction.assert_awaited_once_with("om_001", "DONE")
+        assert ch._reaction_ids == {"om_other": "rx_other"}

@@ -3,6 +3,8 @@ import json
 import socket
 import uuid
 from dataclasses import asdict
+from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
@@ -10,6 +12,7 @@ import pytest
 import websockets
 from agent.session_helpers import make_agent_loop, run_cron_job
 
+from nanobot.agent.subagent import ScheduledTaskResult
 from nanobot.agent.turn_delivery import TurnDeliveryFactory
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
@@ -18,11 +21,15 @@ from nanobot.config.schema import Config
 from nanobot.cron.binding import CronBinding, binding_revision
 from nanobot.cron.bound_runner import run_bound_cron_job
 from nanobot.cron.service import CronService
-from nanobot.cron.types import CronRunRecord, CronSchedule
+from nanobot.cron.types import CronJob, CronPayload, CronRunRecord, CronRunResult, CronSchedule
 from nanobot.providers.base import GenerationSettings, LLMResponse
+from nanobot.session.display_history import HistoryFact, HistoryKind
 from nanobot.session.manager import SessionManager
+from nanobot.triggers.local_store import LocalTriggerStore
+from nanobot.triggers.local_types import LocalTrigger, TriggerRunRecord
+from nanobot.utils.run_records import write_run_record
 from nanobot.webui.automation_chats import automation_chats
-from nanobot.webui.automation_results import cron_run_response
+from nanobot.webui.automation_results import cron_run_response, trigger_run_response
 from nanobot.webui.automation_routes import WebUIAutomationRoutes
 from nanobot.webui.gateway_services import build_gateway_services
 from nanobot.webui.session_automations import serialize_automation_jobs
@@ -425,3 +432,212 @@ async def test_move_to_linear_keeps_only_the_destination_across_restart(tmp_path
         await cron.aclose()
     saved = CronService(cron.store_path).get_job(job.id)
     assert saved.payload.origin_metadata == {"linear": address}
+
+
+@pytest.mark.parametrize(
+    ("metadata", "title"),
+    [
+        ({"title": "推特大战场"}, "推特大战场"),
+        ({"title": "<think>internal</think>Release planning"}, "Release planning"),
+        ({"title": 42}, ""),
+        ({}, ""),
+    ],
+)
+def test_linked_chat_title_reads_current_session_metadata(
+    tmp_path: Path, metadata: dict[str, Any], title: str,
+) -> None:
+    manager = SessionManager(tmp_path)
+    key = "websocket:linked-chat"
+    session = manager.get_or_create(key)
+    session.metadata.update(metadata)
+    session.add_message("user", "Original message preview")
+    manager.save(session)
+    cron = CronJob(
+        id="reminder", name="Drink water",
+        payload=CronPayload(
+            message="Take a break", session_key=key,
+            origin_channel="websocket", origin_chat_id="linked-chat",
+        ),
+    )
+    trigger = LocalTrigger(
+        id="trigger", name="Build finished", enabled=True,
+        channel="websocket", chat_id="linked-chat", session_key=key,
+    )
+
+    for expected in (title, "Updated title"):
+        rows = serialize_automation_jobs(
+            [cron, trigger], local_trigger_store=LocalTriggerStore(tmp_path), include_details=True, session_manager=manager,
+        )
+        for row in rows:
+            assert row["origin"] == {
+                "session_key": key,
+                "channel": "websocket",
+                "chat_id": "linked-chat",
+                "title": expected,
+                "preview": "Original message preview",
+            }
+        manager.update_session_metadata(key, {"title": "Updated title"})
+
+    assert cron.payload.session_key == key
+    assert cron.payload.message == "Take a break"
+    assert trigger.session_key == key
+
+
+def test_origin_preview_finds_user_prompt_after_201_tool_messages(tmp_path: Path) -> None:
+    manager = SessionManager(tmp_path)
+    key = "websocket:tool-heavy-chat"
+    session = manager.get_or_create(key)
+    for i in range(201):
+        session.messages.append({"role": "tool", "content": f"tool output {i}", "tool_call_id": f"call_{i}"})
+    session.add_message("user", "User prompt after 201 tools")
+    manager.save(session)
+
+    cron = CronJob(
+        id="after-tools",
+        name="Check build",
+        payload=CronPayload(
+            message="Check status",
+            session_key=key,
+            origin_channel="websocket",
+            origin_chat_id="tool-heavy-chat",
+        ),
+    )
+    rows = serialize_automation_jobs([cron], include_details=True, session_manager=manager)
+    assert rows[0]["origin"]["preview"] == "User prompt after 201 tools"
+
+
+def test_origin_preview_prefers_canonical_model_prompt_over_display_history(tmp_path: Path) -> None:
+    manager = SessionManager(tmp_path)
+    key = "websocket:divergent-preview-chat"
+    session = manager.get_or_create(key)
+    session.add_message("user", "Canonical model prompt")
+    manager.save(session)
+    from agent.session_helpers import append_session_history
+
+    append_session_history(
+        manager,
+        key,
+        [
+            HistoryFact(
+                kind=HistoryKind.INPUT,
+                content={"text": "Different display prompt", "input_id": "in-1"},
+                turn_id="turn-1",
+            )
+        ],
+    )
+
+    cron = CronJob(
+        id="divergent",
+        name="Check status",
+        payload=CronPayload(
+            message="Ping",
+            session_key=key,
+            origin_channel="websocket",
+            origin_chat_id="divergent-preview-chat",
+        ),
+    )
+    rows = serialize_automation_jobs([cron], include_details=True, session_manager=manager)
+    assert rows[0]["origin"]["preview"] == "Canonical model prompt"
+
+
+def _job_with_run(run: CronRunRecord) -> CronJob:
+    job = CronJob(id="job-1", name="Reminder", schedule=CronSchedule(kind="every", every_ms=60000),
+                  payload=CronPayload(message="private prompt", session_key="websocket:one"))
+    job.state.run_history = [run]
+    return job
+
+
+def _write_result(path: Path, run_id: str, **changes: object) -> None:
+    write_run_record(path, run_id, {
+        "job_id": "job-1", "session_key": "websocket:one", "status": "ok",
+        "response": "The selected response", "rendered_prompt": "private prompt", **changes,
+    })
+
+
+def test_reads_explicit_identity_not_the_latest_run(tmp_path: Path) -> None:
+    run = CronRunRecord(run_at_ms=1000, status="ok", duration_ms=100, run_id="job-1:1001:one")
+    job = _job_with_run(run)
+    _write_result(tmp_path, run.run_id)
+    _write_result(tmp_path, "job-1:2001:two", response="The latest response")
+    assert cron_run_response(tmp_path, job, run) == "The selected response"
+
+
+@pytest.mark.parametrize("changes", [
+    {"job_id": "other"}, {"session_key": "websocket:other"}, {"status": "error"},
+    {"response": {"secret": "not text"}},
+])
+def test_validates_result_identity_and_response(tmp_path: Path, changes: dict[str, object]) -> None:
+    run = CronRunRecord(1000, "ok", 100, run_id="job-1:1001:one")
+    _write_result(tmp_path, "job-1:1001:one", **changes)
+    assert cron_run_response(tmp_path, _job_with_run(run), run) is None
+
+
+def test_legacy_lookup_is_unique_and_confined_to_the_execution_interval(tmp_path: Path) -> None:
+    run = CronRunRecord(1000, "ok", 100)
+    job = _job_with_run(run)
+    _write_result(tmp_path, "job-1:900:old", response="old")
+    _write_result(tmp_path, "job-1:1002:one")
+    _write_result(tmp_path, "job-1:1200:later", response="later")
+    assert cron_run_response(tmp_path, job, run) == "The selected response"
+    _write_result(tmp_path, "job-1:1003:ambiguous", response="different")
+    assert cron_run_response(tmp_path, job, run) is None
+
+
+def test_overlapping_history_does_not_borrow_another_runs_output(tmp_path: Path) -> None:
+    run = CronRunRecord(1000, "ok", 100)
+    job = _job_with_run(run)
+    job.state.run_history.append(CronRunRecord(1001, "ok", 99))
+    _write_result(tmp_path, "job-1:1002:other")
+    assert cron_run_response(tmp_path, job, run) is None
+
+
+def test_missing_record_is_distinct_from_empty_response(tmp_path: Path) -> None:
+    run = CronRunRecord(1000, "ok", 100, run_id="job-1:1001:one")
+    job = _job_with_run(run)
+    assert cron_run_response(tmp_path, job, run) is None
+    _write_result(tmp_path, "job-1:1001:one", response="")
+    assert cron_run_response(tmp_path, job, run) == ""
+
+
+def test_result_path_cannot_escape_the_runs_directory(tmp_path: Path) -> None:
+    run = CronRunRecord(1000, "ok", 100, run_id="../private")
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    _write_result(tmp_path, "private", response="outside")
+    assert cron_run_response(runs, _job_with_run(run), run) is None
+    (runs / "broken.json").write_text("{", encoding="utf-8")
+    run.run_id = "broken"
+    assert cron_run_response(runs, _job_with_run(run), run) is None
+
+
+def test_local_trigger_uses_exact_delivery_time_and_session(tmp_path: Path) -> None:
+    trigger = LocalTrigger("trg_one", "Reminder", True, "websocket", "one", "websocket:one")
+    run = TriggerRunRecord(1000, "ok")
+    for run_id, created, response in [("delivery-one", 1000, "first"), ("delivery-two", 2000, "latest")]:
+        write_run_record(tmp_path, run_id, {
+            "trigger_id": trigger.id, "session_key": trigger.session_key,
+            "created_at_ms": created, "status": "ok", "response": response,
+        })
+    assert trigger_run_response(tmp_path, trigger, run) == "first"
+    trigger.session_key = "websocket:other"
+    assert trigger_run_response(tmp_path, trigger, run) is None
+
+
+async def test_new_cron_run_identity_survives_reload(tmp_path: Path) -> None:
+    agent = MagicMock()
+    agent.subagents.run_scheduled_task = AsyncMock(return_value=ScheduledTaskResult("child", "reply"))
+
+    async def execute(job: CronJob) -> CronRunResult:
+        return await run_bound_cron_job(job, agent=agent, cron=service)
+
+    service = CronService(tmp_path / "jobs.json", on_job=execute)
+    job = service.add_job(name="Reminder", schedule=CronSchedule(kind="every", every_ms=60000),
+                          message="hi", session_key="websocket:one", origin_channel="websocket",
+                          origin_chat_id="one")
+    assert await run_cron_job(service, job.id, force=True)
+    reloaded = CronService(tmp_path / "jobs.json").get_job(job.id)
+    assert reloaded is not None
+    record = reloaded.state.run_history[-1]
+    assert record.run_id is not None
+    assert cron_run_response(tmp_path / "runs", reloaded, record) == "reply"
+    assert CronRunRecord.from_store_dict({"runAtMs": 1000, "status": "ok", "runId": 42}).run_id is None

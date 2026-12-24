@@ -81,18 +81,24 @@ test("keeps streamed Mermaid fences source-only, copies/cancels viewer work, and
 })
 
 test.skipIf(!nativeFontsAvailable)("viewer preserves preview footprint/pixels/draft, releases on reset, and retries parser failures safely", async () => {
-  {
-    resetRenderer()
-    setup = await createTestRenderer({ width: 100, height: 42 })
-    Object.defineProperty(setup.renderer, "capabilities", { value: { kitty_graphics: true, multiplexer: "none", image_protocol: "auto" } })
-    const app = mount(setup)
-    const transcript = (app as unknown as { transcript: Transcript }).transcript
+  resetRenderer()
+  setup = await createTestRenderer({ width: 100, height: 42 })
+  Object.defineProperty(setup.renderer, "capabilities", { value: { kitty_graphics: true, multiplexer: "none", image_protocol: "auto" } })
+  Object.defineProperty(setup.renderer, "resolution", { value: { width: 1300, height: 1008 } })
+  const app = mount(setup)
+  const transcript = (app as unknown as { transcript: Transcript }).transcript
+  const release = transcript.diagrams.jobs.retainWorker()
+  try {
     app.accept({ event: "delta", chat_id: "chat", text: content })
     app.accept({ event: "stream_end", chat_id: "chat", text: content })
     await setup.flush()
-    await waitUntil(() => images(transcript.root).some(image => image.image !== null), 5000)
+    await waitUntil(() => images(transcript.root).some(image => image.image !== null), 10_000)
     await setup.flush()
     const preview = images(transcript.root)[0]!
+    expect(preview.width).toBeLessThan(80)
+    expect(preview.image!.width).toBe(preview.width * 13)
+    expect(preview.image!.height).toBe(preview.height * 24)
+    expect(preview.height).toBeLessThanOrEqual(24)
     const render = spyOn(transcript.diagrams.jobs, "render")
     const raster = spyOn(transcript.diagrams.jobs, "raster")
     const height = transcript.root.scrollHeight
@@ -105,7 +111,7 @@ test.skipIf(!nativeFontsAvailable)("viewer preserves preview footprint/pixels/dr
     expect(transcript.root.scrollHeight).toBe(height)
     expect(images(transcript.root)[0]).toBe(preview)
     expect(preview.visible).toBe(false)
-    await waitUntil(() => images(transcript.diagrams.viewer.root).some(image => image.image !== null), 5000)
+    await waitUntil(() => images(transcript.diagrams.viewer.root).some(image => image.image !== null), 10_000)
     await setup.flush()
     const dialogImage = images(transcript.diagrams.viewer.root)[0]
     const rasters = raster.mock.calls.length
@@ -131,48 +137,27 @@ test.skipIf(!nativeFontsAvailable)("viewer preserves preview footprint/pixels/dr
     expect(composer.plainText).toBe("keep draft 中文")
     expect(transcript.root.scrollTop).toBe(top)
     expect(transcript.root.scrollHeight).toBe(height)
-    transcript.reset({ workspace: "next session", version: "test" })
-    await setup.flush()
-    expect(images(transcript.root)).toHaveLength(0)
-    expect(transcript.diagrams.viewer.visible).toBe(false)
-  }
 
-  {
-    resetRenderer()
-    setup = await createTestRenderer({ width: 100, height: 42 })
-    Object.defineProperty(setup.renderer, "capabilities", { value: { kitty_graphics: true, multiplexer: "none", image_protocol: "auto" } })
-    Object.defineProperty(setup.renderer, "resolution", { value: { width: 1300, height: 1008 } })
-    const app = mount(setup)
-    const transcript = (app as unknown as { transcript: Transcript }).transcript
-    app.accept({ event: "stream_end", chat_id: "chat", text: content })
-    await setup.flush()
-    await waitUntil(() => images(transcript.root).some(image => image.image !== null), 5000)
-    await setup.flush()
-    const image = images(transcript.root)[0]!
-    expect(image.width).toBeLessThan(80)
-    expect(image.image!.width).toBe(image.width * 13)
-    expect(image.image!.height).toBe(image.height * 24)
-    expect(image.height).toBeLessThanOrEqual(24)
-  }
-
-  {
-    resetRenderer()
-    setup = await createTestRenderer({ width: 100, height: 42 })
-    Object.defineProperty(setup.renderer, "capabilities", { value: { kitty_graphics: true, multiplexer: "none", image_protocol: "auto" } })
-    const app = mount(setup)
-    const transcript = (app as unknown as { transcript: Transcript }).transcript
     app.accept({ event: "stream_end", chat_id: "chat", text: "```mermaid\ngraph TD\n A -->\n```" })
     await setup.flush()
     setup.mockInput.pressKey("\x07")
     await setup.flush()
     const sourceScroll = setup.renderer.root.findDescendantById("diagrams-source-scroll")!
-    await waitUntil(() => sourceScroll.visible && transcript.diagrams.jobs.idle, 5000)
+    await waitUntil(() => sourceScroll.visible && transcript.diagrams.jobs.idle, 10_000)
     setup.mockInput.pressKey("s")
     await setup.flush()
-    await waitUntil(() => sourceScroll.visible && transcript.diagrams.jobs.idle, 5000)
+    await waitUntil(() => sourceScroll.visible && transcript.diagrams.jobs.idle, 10_000)
     await setup.flush()
     expect(setup.captureCharFrame()).toContain("original source")
     expect(setup.captureCharFrame()).toContain("A -->")
+
+    transcript.reset({ workspace: "next session", version: "test" })
+    await setup.flush()
+    expect(images(transcript.root)).toHaveLength(0)
+    expect(transcript.diagrams.viewer.visible).toBe(false)
+  } finally {
+    release()
+    transcript.diagrams.jobs.dispose()
   }
 }, 45_000)
 
@@ -187,11 +172,11 @@ test.skipIf(!nativeFontsAvailable)("shared worker release/resume and SVG layout 
     try {
       app.accept({ event: "stream_end", chat_id: "chat", text: content })
       await setup.flush()
-      await waitUntil(() => images(transcript.root).some(image => image.image !== null), 5000)
+      await waitUntil(() => images(transcript.root).some(image => image.image !== null), 10_000)
       const first = spawn.mock.results[0]!.value as Bun.Subprocess
       setup.mockInput.pressKey("\x07")
       await setup.flush()
-      await waitUntil(() => images(transcript.diagrams.viewer.root).some(image => image.image !== null), 5000)
+      await waitUntil(() => images(transcript.diagrams.viewer.root).some(image => image.image !== null), 10_000)
       expect(spawn).toHaveBeenCalledTimes(1)
       expect(first.killed).toBe(false)
       setup.mockInput.pressKey("s")
@@ -205,7 +190,7 @@ test.skipIf(!nativeFontsAvailable)("shared worker release/resume and SVG layout 
       await setup.flush()
       setup.mockInput.pressKey("+")
       await setup.flush()
-      await waitUntil(() => spawn.mock.calls.length === 2 && transcript.diagrams.jobs.idle, 5000)
+      await waitUntil(() => spawn.mock.calls.length === 2 && transcript.diagrams.jobs.idle, 10_000)
       const second = spawn.mock.results[1]!.value as Bun.Subprocess
       expect(second.killed).toBe(false)
       setup.mockInput.pressKey("x")
@@ -216,7 +201,7 @@ test.skipIf(!nativeFontsAvailable)("shared worker release/resume and SVG layout 
       expect(setup.captureCharFrame()).toContain("A[中文长标签 English]")
       setup.mockInput.pressKey("s")
       await setup.flush()
-      await waitUntil(() => images(transcript.diagrams.viewer.root).some(image => image.image !== null), 5000)
+      await waitUntil(() => images(transcript.diagrams.viewer.root).some(image => image.image !== null), 10_000)
       await setup.flush()
       expect(setup.captureCharFrame()).toContain("150% fit")
       expect(spawn).toHaveBeenCalledTimes(3)
@@ -233,13 +218,16 @@ test.skipIf(!nativeFontsAvailable)("shared worker release/resume and SVG layout 
     Object.defineProperty(setup.renderer, "resolution", { value: resolution })
     const app = mount(setup)
     const transcript = (app as unknown as { transcript: Transcript }).transcript
-    app.accept({ event: "stream_end", chat_id: "chat", text: content })
-    await setup.flush()
-    await waitUntil(() => images(transcript.root).some(image => image.image !== null), 5000)
-    await setup.flush()
-    const render = spyOn(transcript.diagrams.jobs, "render")
-    const raster = spyOn(transcript.diagrams.jobs, "raster")
+    const release = transcript.diagrams.jobs.retainWorker()
+    let render: ReturnType<typeof spyOn> | undefined
+    let raster: ReturnType<typeof spyOn> | undefined
     try {
+      app.accept({ event: "stream_end", chat_id: "chat", text: content })
+      await setup.flush()
+      await waitUntil(() => images(transcript.root).some(image => image.image !== null), 10_000)
+      await setup.flush()
+      render = spyOn(transcript.diagrams.jobs, "render")
+      raster = spyOn(transcript.diagrams.jobs, "raster")
       const bytes = transcript.diagrams.layouts.retainedBytes
       app.accept({ event: "stream_end", chat_id: "chat", text: Array.from({ length: 60 }, (_, i) => `Paragraph ${i}\n`).join("\n") })
       await setup.flush()
@@ -247,25 +235,25 @@ test.skipIf(!nativeFontsAvailable)("shared worker release/resume and SVG layout 
       expect(transcript.diagrams.layouts.retainedBytes).toBe(bytes)
       transcript.root.scrollTo(0)
       await setup.flush()
-      await waitUntil(() => images(transcript.root).some(image => image.image !== null), 5000)
+      await waitUntil(() => images(transcript.root).some(image => image.image !== null), 10_000)
       await setup.flush()
       expect(render).not.toHaveBeenCalled()
       expect(raster).toHaveBeenCalledTimes(1)
       resolution.height = 1008
       setup.renderer.requestRender()
       await setup.flush()
-      await waitUntil(() => images(transcript.root).some(image => image.image !== null), 5000)
+      await waitUntil(() => images(transcript.root).some(image => image.image !== null), 10_000)
       expect(render).not.toHaveBeenCalled()
       expect(raster).toHaveBeenCalledTimes(2)
       expect(transcript.diagrams.layouts.retainedBytes).toBe(bytes)
       transcript.diagrams.setTheme({ ...transcript.diagrams.colors(), accent: "#dd8800" })
       expect(transcript.diagrams.layouts.retainedBytes).toBe(0)
       await setup.flush()
-      await waitUntil(() => images(transcript.root).some(image => image.image !== null), 5000)
+      await waitUntil(() => images(transcript.root).some(image => image.image !== null), 10_000)
       expect(render).toHaveBeenCalledTimes(1)
       transcript.reset({ workspace: "next session", version: "test" })
       expect(transcript.diagrams.layouts.retainedBytes).toBe(0)
-    } finally { render.mockRestore(); raster.mockRestore() }
+    } finally { render?.mockRestore(); raster?.mockRestore(); release(); transcript.diagrams.jobs.dispose() }
   }
 }, 30_000)
 

@@ -792,105 +792,119 @@ class TestCompactIdleSession:
     async def test_idle_compaction_lifecycle_and_noop_guards(
         self, tmp_path, mock_provider, runtime,
     ):
-        rc, store = _make_real_consolidator(tmp_path / "full_tail")
-        mock_provider.chat_stream_with_retry.return_value = MagicMock(
-            content="Summary of old conversation.", finish_reason="stop"
-        )
-        session = rc.sessions.get_or_create("cli:test")
-        session.provider_state = _provider_state()
-        old_ts = session.updated_at
-        for i in range(20):
-            session.add_message("user", f"user msg {i}")
-            session.add_message("assistant", f"assistant msg {i}")
-        session.updated_at = old_ts
-        rc.sessions.save(session)
+        rc, _ = _make_real_consolidator(tmp_path / "lifecycle")
+        try:
+            with rc.sessions._store.transaction():
+                s_full = rc.sessions.get_or_create("cli:test")
+                s_full.provider_state = _provider_state()
+                old_ts = s_full.updated_at
+                for i in range(20):
+                    s_full.add_message("user", f"user msg {i}")
+                    s_full.add_message("assistant", f"assistant msg {i}")
+                s_full.updated_at = old_ts
+                rc.sessions.save(s_full)
 
-        result = await rc.compact_idle_session("cli:test", runtime=runtime)
-        assert result == "Summary of old conversation."
-        rc.sessions.state.forget_transient("cli:test")
-        reloaded = rc.sessions.get_or_create("cli:test")
-        assert len(reloaded.messages) == 41
-        assert reloaded.messages[0]["content"] == "user msg 0"
-        assert reloaded.last_archived == 40
-        assert reloaded.provider_state is None
-        assert reloaded.get_history(max_messages=40) == []
-        meta = reloaded.metadata.get("_last_summary")
-        assert meta is not None
-        assert meta["text"] == "Summary of old conversation."
-        assert "last_active" in meta
-        assert reloaded.updated_at == old_ts
-        assert store.read_unprocessed_history(since_cursor=0)[0]["session_key"] == "cli:test"
+                s_short = rc.sessions.get_or_create("cli:short")
+                s_short.add_message("user", "hello")
+                s_short.add_message("assistant", "hi")
+                rc.sessions.save(s_short)
 
-        rc, store = _make_real_consolidator(tmp_path / "short")
-        mock_provider.chat_stream_with_retry.reset_mock()
-        mock_provider.chat_stream_with_retry.return_value = MagicMock(
-            content="Short summary.", finish_reason="stop"
-        )
-        session = rc.sessions.get_or_create("cli:short")
-        session.add_message("user", "hello")
-        session.add_message("assistant", "hi")
-        rc.sessions.save(session)
+                s_arch = rc.sessions.get_or_create("cli:archived-idle")
+                s_arch.provider_state = _provider_state()
+                s_arch.add_message("user", "already archived")
+                s_arch.add_message("assistant", "old answer")
+                s_arch.last_archived = 2
+                rc.sessions.save(s_arch)
 
-        first = await rc.compact_idle_session("cli:short", runtime=runtime)
-        second = await rc.compact_idle_session("cli:short", runtime=runtime)
-        assert first == "Short summary."
-        assert second == ""
-        mock_provider.chat_stream_with_retry.assert_awaited_once()
-        assert len(store.read_unprocessed_history(since_cursor=0)) == 1
-        reloaded = rc.sessions.get_or_create("cli:short")
-        assert reloaded.last_archived == 2
-        assert reloaded.get_history() == []
+                s_empty = rc.sessions.get_or_create("cli:empty")
+                empty_ts = datetime.now() - timedelta(hours=2)
+                s_empty.updated_at = empty_ts
+                rc.sessions.save(s_empty)
 
-        rc, store = _make_real_consolidator(tmp_path / "archived_noop")
-        mock_provider.chat_stream_with_retry.reset_mock()
-        session = rc.sessions.get_or_create("cli:archived-idle")
-        session.provider_state = _provider_state()
-        session.add_message("user", "already archived")
-        session.add_message("assistant", "old answer")
-        session.last_archived = 2
-        rc.sessions.save(session)
-        rc.sessions.state.forget_transient("cli:archived-idle")
+                s_nothing = rc.sessions.get_or_create("cli:nothing")
+                for i in range(10):
+                    s_nothing.add_message("user", f"u{i}")
+                    s_nothing.add_message("assistant", f"a{i}")
+                rc.sessions.save(s_nothing)
 
-        noop = await rc.compact_idle_session("cli:archived-idle", runtime=runtime)
-        assert noop == ""
-        mock_provider.chat_stream_with_retry.assert_not_awaited()
-        reloaded = rc.sessions.get_or_create("cli:archived-idle")
-        assert reloaded.last_archived == 2
-        assert "_last_summary" not in reloaded.metadata
-        assert reloaded.provider_state == _provider_state()
-        assert store.read_unprocessed_history(since_cursor=0) == []
+            def _fresh_store(name: str) -> MemoryStore:
+                d = tmp_path / name
+                d.mkdir(parents=True, exist_ok=True)
+                s = MemoryStore(d)
+                rc.store = s
+                rc.archiver._store = s
+                return s
 
-        rc, _ = _make_real_consolidator(tmp_path / "empty_ts")
-        session = rc.sessions.get_or_create("cli:empty")
-        empty_ts = datetime.now() - timedelta(hours=2)
-        session.updated_at = empty_ts
-        rc.sessions.save(session)
-        assert await rc.compact_idle_session("cli:empty", runtime=runtime) == ""
-        reloaded = rc.sessions.get_or_create("cli:empty")
-        assert reloaded.updated_at == empty_ts
-        assert reloaded.metadata == {}
+            store = _fresh_store("full_tail")
+            mock_provider.chat_stream_with_retry.return_value = MagicMock(
+                content="Summary of old conversation.", finish_reason="stop",
+            )
+            result = await rc.compact_idle_session("cli:test", runtime=runtime)
+            assert result == "Summary of old conversation."
+            rc.sessions.state.forget_transient("cli:test")
+            reloaded = rc.sessions.get_or_create("cli:test")
+            assert len(reloaded.messages) == 41
+            assert reloaded.messages[0]["content"] == "user msg 0"
+            assert reloaded.last_archived == 40
+            assert reloaded.provider_state is None
+            assert reloaded.get_history(max_messages=40) == []
+            meta = reloaded.metadata.get("_last_summary")
+            assert meta is not None
+            assert meta["text"] == "Summary of old conversation."
+            assert "last_active" in meta
+            assert reloaded.updated_at == old_ts
+            assert store.read_unprocessed_history(since_cursor=0)[0]["session_key"] == "cli:test"
 
-        rc, store = _make_real_consolidator(tmp_path / "nothing")
-        mock_provider.chat_stream_with_retry.reset_mock()
-        mock_provider.chat_stream_with_retry.return_value = MagicMock(
-            content="(nothing)", finish_reason="stop"
-        )
-        session = rc.sessions.get_or_create("cli:nothing")
-        for i in range(10):
-            session.add_message("user", f"u{i}")
-            session.add_message("assistant", f"a{i}")
-        rc.sessions.save(session)
+            store = _fresh_store("short")
+            mock_provider.chat_stream_with_retry.reset_mock()
+            mock_provider.chat_stream_with_retry.return_value = MagicMock(
+                content="Short summary.", finish_reason="stop",
+            )
+            first = await rc.compact_idle_session("cli:short", runtime=runtime)
+            second = await rc.compact_idle_session("cli:short", runtime=runtime)
+            assert first == "Short summary."
+            assert second == ""
+            mock_provider.chat_stream_with_retry.assert_awaited_once()
+            assert len(store.read_unprocessed_history(since_cursor=0)) == 1
+            reloaded = rc.sessions.get_or_create("cli:short")
+            assert reloaded.last_archived == 2
+            assert reloaded.get_history() == []
 
-        first_nothing = await rc.compact_idle_session("cli:nothing", runtime=runtime)
-        second_nothing = await rc.compact_idle_session("cli:nothing", runtime=runtime)
-        assert first_nothing == "(nothing)"
-        assert second_nothing == ""
-        reloaded = rc.sessions.get_or_create("cli:nothing")
-        assert reloaded.metadata["_last_summary"]["text"] == "(nothing)"
-        assert store.read_unprocessed_history(0) == []
-        assert reloaded.last_archived == 20
-        assert reloaded.get_history() == []
-        mock_provider.chat_stream_with_retry.assert_awaited_once()
+            store = _fresh_store("archived_noop")
+            mock_provider.chat_stream_with_retry.reset_mock()
+            rc.sessions.state.forget_transient("cli:archived-idle")
+            noop = await rc.compact_idle_session("cli:archived-idle", runtime=runtime)
+            assert noop == ""
+            mock_provider.chat_stream_with_retry.assert_not_awaited()
+            reloaded = rc.sessions.get_or_create("cli:archived-idle")
+            assert reloaded.last_archived == 2
+            assert "_last_summary" not in reloaded.metadata
+            assert reloaded.provider_state == _provider_state()
+            assert store.read_unprocessed_history(since_cursor=0) == []
+
+            _fresh_store("empty_ts")
+            assert await rc.compact_idle_session("cli:empty", runtime=runtime) == ""
+            reloaded = rc.sessions.get_or_create("cli:empty")
+            assert reloaded.updated_at == empty_ts
+            assert reloaded.metadata == {}
+
+            store = _fresh_store("nothing")
+            mock_provider.chat_stream_with_retry.reset_mock()
+            mock_provider.chat_stream_with_retry.return_value = MagicMock(
+                content="(nothing)", finish_reason="stop",
+            )
+            first_nothing = await rc.compact_idle_session("cli:nothing", runtime=runtime)
+            second_nothing = await rc.compact_idle_session("cli:nothing", runtime=runtime)
+            assert first_nothing == "(nothing)"
+            assert second_nothing == ""
+            reloaded = rc.sessions.get_or_create("cli:nothing")
+            assert reloaded.metadata["_last_summary"]["text"] == "(nothing)"
+            assert store.read_unprocessed_history(0) == []
+            assert reloaded.last_archived == 20
+            assert reloaded.get_history() == []
+            mock_provider.chat_stream_with_retry.assert_awaited_once()
+        finally:
+            await rc.sessions.state.aclose()
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("legacy", [False, True])
@@ -1058,77 +1072,83 @@ class TestCompactIdleSession:
     async def test_idle_compaction_events_and_failure_preservation(
         self, tmp_path, mock_provider, runtime,
     ):
-        rc, _ = _make_real_consolidator(tmp_path / "events")
-        mock_provider.chat_stream_with_retry.return_value = MagicMock(
-            content="Summary.", finish_reason="stop"
-        )
-        session = rc.sessions.get_or_create("cli:events")
-        session.add_message("user", "question")
-        session.add_message("assistant", "answer")
-        rc.sessions.save(session)
-        events: list[ContextCompactionEvent] = []
+        rc, _ = _make_real_consolidator(tmp_path / "events_and_failures")
+        try:
+            with rc.sessions._store.transaction():
+                s_ev = rc.sessions.get_or_create("cli:events")
+                s_ev.add_message("user", "question")
+                s_ev.add_message("assistant", "answer")
+                rc.sessions.save(s_ev)
 
-        async def observe(event: AgentEvent) -> None:
-            if isinstance(event, ContextCompactionEvent):
-                events.append(event)
+                s_fail_ev = rc.sessions.get_or_create("cli:event-callback-failure")
+                s_fail_ev.add_message("user", "question")
+                rc.sessions.save(s_fail_ev)
 
-        result = await rc.compact_idle_session(
-            "cli:events", runtime=runtime, events=EventSink(observe), notify=True,
-        )
-        assert result == "Summary."
-        assert [event.phase for event in events] == ["started", "succeeded"]
-        assert events[0].compaction_id == events[1].compaction_id
-        assert all(event.notify for event in events)
+                s_fail_arch = rc.sessions.get_or_create("cli:failed-archive")
+                s_fail_arch.add_message("user", "Keep this context")
+                s_fail_arch.provider_state = _provider_state()
+                rc.sessions.save(s_fail_arch)
 
-        rc, _ = _make_real_consolidator(tmp_path / "event_fail")
-        session = rc.sessions.get_or_create("cli:event-callback-failure")
-        session.add_message("user", "question")
-        rc.sessions.save(session)
+                for index in range(2):
+                    s_miss = rc.sessions.get_or_create(f"cli:missing-summary-{index}")
+                    s_miss.add_message("user", "Keep this context")
+                    s_miss.provider_state = _provider_state()
+                    rc.sessions.save(s_miss)
 
-        async def fail_observer(_event: AgentEvent) -> None:
-            raise RuntimeError("channel unavailable")
-
-        assert await rc.compact_idle_session(
-            "cli:event-callback-failure", runtime=runtime, events=EventSink(fail_observer),
-        ) == "Summary."
-        assert rc.sessions.get_or_create("cli:event-callback-failure").last_archived == 1
-
-        rc, _ = _make_real_consolidator(tmp_path / "archive_fail")
-        session = rc.sessions.get_or_create("cli:failed-archive")
-        session.add_message("user", "Keep this context")
-        session.provider_state = _provider_state()
-        rc.sessions.save(session)
-        rc.archive_session = AsyncMock(side_effect=OSError("disk full"))
-        with pytest.raises(OSError, match="disk full"):
-            await rc.compact_idle_session(session.key, runtime=runtime)
-        rc.sessions.state.forget_transient(session.key)
-        reloaded = rc.sessions.get_or_create(session.key)
-        assert reloaded.provider_state == _provider_state()
-        assert reloaded.last_archived == 0
-        assert "_last_summary" not in reloaded.metadata
-
-        for index, missing_summary in enumerate((None, "")):
-            rc, _ = _make_real_consolidator(tmp_path / f"missing_summary_{index}")
-            session = rc.sessions.get_or_create("cli:missing-summary")
-            session.add_message("user", "Keep this context")
-            session.provider_state = _provider_state()
-            rc.sessions.save(session)
-            rc.archive_session = AsyncMock(return_value=missing_summary)
-            observed = []
-
-            async def observe_missing(event, bucket=observed):
-                bucket.append(event)
-
-            res = await rc.compact_idle_session(
-                session.key, runtime=runtime, events=EventSink(observe_missing),
+            mock_provider.chat_stream_with_retry.return_value = MagicMock(
+                content="Summary.", finish_reason="stop",
             )
-            assert res is None, repr(missing_summary)
-            assert [event.phase for event in observed] == ["started", "failed"]
-            rc.sessions.state.forget_transient(session.key)
-            reloaded = rc.sessions.get_or_create(session.key)
+            events: list[ContextCompactionEvent] = []
+
+            async def observe(event: AgentEvent) -> None:
+                if isinstance(event, ContextCompactionEvent):
+                    events.append(event)
+
+            result = await rc.compact_idle_session(
+                "cli:events", runtime=runtime, events=EventSink(observe), notify=True,
+            )
+            assert result == "Summary."
+            assert [event.phase for event in events] == ["started", "succeeded"]
+            assert events[0].compaction_id == events[1].compaction_id
+            assert all(event.notify for event in events)
+
+            async def fail_observer(_event: AgentEvent) -> None:
+                raise RuntimeError("channel unavailable")
+
+            assert await rc.compact_idle_session(
+                "cli:event-callback-failure", runtime=runtime, events=EventSink(fail_observer),
+            ) == "Summary."
+            assert rc.sessions.get_or_create("cli:event-callback-failure").last_archived == 1
+
+            rc.archive_session = AsyncMock(side_effect=OSError("disk full"))
+            with pytest.raises(OSError, match="disk full"):
+                await rc.compact_idle_session("cli:failed-archive", runtime=runtime)
+            rc.sessions.state.forget_transient("cli:failed-archive")
+            reloaded = rc.sessions.get_or_create("cli:failed-archive")
             assert reloaded.provider_state == _provider_state()
             assert reloaded.last_archived == 0
-            assert reloaded.get_history() == [{"role": "user", "content": "Keep this context"}]
+            assert "_last_summary" not in reloaded.metadata
+
+            for index, missing_summary in enumerate((None, "")):
+                key = f"cli:missing-summary-{index}"
+                rc.archive_session = AsyncMock(return_value=missing_summary)
+                observed = []
+
+                async def observe_missing(event, bucket=observed):
+                    bucket.append(event)
+
+                res = await rc.compact_idle_session(
+                    key, runtime=runtime, events=EventSink(observe_missing),
+                )
+                assert res is None, repr(missing_summary)
+                assert [event.phase for event in observed] == ["started", "failed"]
+                rc.sessions.state.forget_transient(key)
+                reloaded = rc.sessions.get_or_create(key)
+                assert reloaded.provider_state == _provider_state()
+                assert reloaded.last_archived == 0
+                assert reloaded.get_history() == [{"role": "user", "content": "Keep this context"}]
+        finally:
+            await rc.sessions.state.aclose()
 
     @pytest.mark.asyncio
     async def test_idle_compaction_incremental_history_boundaries_and_images(
@@ -1136,158 +1156,161 @@ class TestCompactIdleSession:
     ):
         from nanobot.session.image_attachments import persist_user_image_blocks
 
-        rc, _ = _make_real_consolidator(tmp_path / "images")
-        img_session = Session(key="cli:archive-images")
-        img_session.add_message("user", persist_user_image_blocks([
-            {"type": "image_url", "image_url": {"url": "data:image/png;base64,YQ=="}},
-            {"type": "text", "text": "compare"},
-            {"type": "image_url", "image_url": {"url": "data:image/png;base64,Yg=="}},
-        ]))
-        mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Compared two images.")
-        with monkeypatch.context() as mp:
-            mp.setattr(
-                "nanobot.session.image_attachments.read_atomic_bytes",
-                lambda *_: pytest.fail("text history opened an image"),
+        rc, _ = _make_real_consolidator(tmp_path / "incremental_shared")
+        try:
+            with rc.sessions._store.transaction():
+                s_inc = rc.sessions.get_or_create("cli:incremental")
+                s_inc.add_message("user", "first user")
+                s_inc.add_message("assistant", "first assistant")
+                rc.sessions.save(s_inc)
+
+                s_noth = rc.sessions.get_or_create("cli:nothing-after-summary")
+                s_noth.add_message("user", "important first turn")
+                s_noth.add_message("assistant", "important result")
+                rc.sessions.save(s_noth)
+
+                s_corr = rc.sessions.get_or_create("cli:correction")
+                for i in range(18):
+                    s_corr.add_message("user", f"user msg {i}")
+                    s_corr.add_message("assistant", f"assistant msg {i}")
+                s_corr.add_message("user", "no, that's wrong, use approach B")
+                s_corr.add_message("assistant", "CORRECTED_FINAL_RESULT_alpha")
+                rc.sessions.save(s_corr)
+
+                s_off = rc.sessions.get_or_create("cli:offset")
+                for i in range(30):
+                    s_off.add_message("user", f"u{i}")
+                    s_off.add_message("assistant", f"a{i}")
+                s_off.last_archived = 50
+                rc.sessions.save(s_off)
+
+                s_nc = rc.sessions.get_or_create("cli:noncontiguous")
+                for i in range(15):
+                    s_nc.add_message("user", f"user-{i:02d}")
+                for i in range(10):
+                    s_nc.add_message("assistant", f"assistant-{i:02d}")
+                rc.sessions.save(s_nc)
+
+                cmd_session = rc.sessions.get_or_create("cli:commands")
+                cmd_session.add_message("user", "already archived user")
+                cmd_session.add_message("assistant", "already archived answer")
+                cmd_session.last_archived = 2
+                cmd_session.add_message("user", "/status", _command=True)
+                cmd_session.add_message("assistant", "status output", _command=True)
+                cmd_session.add_message("user", "new user")
+                cmd_session.add_message("assistant", "new answer")
+                rc.sessions.save(cmd_session)
+
+            img_session = Session(key="cli:archive-images")
+            img_session.add_message("user", persist_user_image_blocks([
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,YQ=="}},
+                {"type": "text", "text": "compare"},
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,Yg=="}},
+            ]))
+            mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Compared two images.")
+            with monkeypatch.context() as mp:
+                mp.setattr(
+                    "nanobot.session.image_attachments.read_atomic_bytes",
+                    lambda *_: pytest.fail("text history opened an image"),
+                )
+                rc.estimate_session_prompt_tokens(img_session, runtime=runtime)
+                img_summary = await rc.archive_session(img_session, archive_end=1, runtime=runtime)
+            assert img_summary == "Compared two images."
+            assert mock_provider.chat_stream_with_retry.await_args.kwargs["messages"][1]["content"] == [
+                {"type": "text", "text": "[image]"},
+                {"type": "text", "text": "compare"},
+                {"type": "text", "text": "[image]"},
+            ]
+
+            mock_provider.chat_stream_with_retry.reset_mock()
+            mock_provider.chat_stream_with_retry.side_effect = [
+                MagicMock(content="First replacement checkpoint.", finish_reason="stop"),
+                MagicMock(content="Second replacement checkpoint.", finish_reason="stop"),
+            ]
+            first = await rc.compact_idle_session("cli:incremental", runtime=runtime)
+            current = await rc.sessions.state.get("cli:incremental")
+            current.add_message("user", "second user")
+            current.add_message("assistant", "second assistant")
+            await rc.sessions.state.finish_turn(current)
+            second = await rc.compact_idle_session("cli:incremental", runtime=runtime)
+            assert first == "First replacement checkpoint."
+            assert second == "Second replacement checkpoint."
+            assert mock_provider.chat_stream_with_retry.await_count == 2
+            latest_build = rc._build_messages.call_args_list[-2].kwargs
+            assert latest_build["session_summary"]["text"] == "First replacement checkpoint."
+            latest_messages = mock_provider.chat_stream_with_retry.await_args_list[-1].kwargs["messages"]
+            assert [m["content"] for m in latest_messages[1:-1]] == ["second user", "second assistant"]
+            assert latest_messages[-1]["content"] == _ARCHIVE_PROMPT
+            rc.sessions.state.forget_transient("cli:incremental")
+            reloaded = rc.sessions.get_or_create("cli:incremental")
+            assert reloaded.last_archived == 5
+            assert reloaded.metadata["_last_summary"]["text"] == second
+
+            mock_provider.chat_stream_with_retry.reset_mock()
+            mock_provider.chat_stream_with_retry.side_effect = [
+                LLMResponse(content="Existing checkpoint.", finish_reason="stop"),
+                LLMResponse(content="(nothing)", finish_reason="stop"),
+            ]
+            await rc.compact_idle_session("cli:nothing-after-summary", runtime=runtime)
+            current = await rc.sessions.state.get("cli:nothing-after-summary")
+            current.add_message("user", "thanks")
+            current.add_message("assistant", "you're welcome")
+            await rc.sessions.state.finish_turn(current)
+            nothing_res = await rc.compact_idle_session("cli:nothing-after-summary", runtime=runtime)
+            assert nothing_res == "(nothing)"
+            rc.sessions.state.forget_transient("cli:nothing-after-summary")
+            reloaded = rc.sessions.get_or_create("cli:nothing-after-summary")
+            assert reloaded.last_archived == 5
+            assert reloaded.metadata["_last_summary"]["text"] == "(nothing)"
+
+            mock_provider.chat_stream_with_retry.reset_mock()
+            mock_provider.chat_stream_with_retry.side_effect = None
+            mock_provider.chat_stream_with_retry.return_value = MagicMock(
+                content="Summary.", finish_reason="stop",
             )
-            rc.estimate_session_prompt_tokens(img_session, runtime=runtime)
-            img_summary = await rc.archive_session(img_session, archive_end=1, runtime=runtime)
-        assert img_summary == "Compared two images."
-        assert mock_provider.chat_stream_with_retry.await_args.kwargs["messages"][1]["content"] == [
-            {"type": "text", "text": "[image]"},
-            {"type": "text", "text": "compare"},
-            {"type": "text", "text": "[image]"},
-        ]
+            await rc.compact_idle_session("cli:correction", runtime=runtime)
+            sent_messages = mock_provider.chat_stream_with_retry.call_args.kwargs["messages"]
+            assert any(m.get("content") == "CORRECTED_FINAL_RESULT_alpha" for m in sent_messages)
 
-        rc, _ = _make_real_consolidator(tmp_path / "incremental")
-        mock_provider.chat_stream_with_retry.reset_mock()
-        mock_provider.chat_stream_with_retry.side_effect = [
-            MagicMock(content="First replacement checkpoint.", finish_reason="stop"),
-            MagicMock(content="Second replacement checkpoint.", finish_reason="stop"),
-        ]
-        session = rc.sessions.get_or_create("cli:incremental")
-        session.add_message("user", "first user")
-        session.add_message("assistant", "first assistant")
-        rc.sessions.save(session)
+            mock_provider.chat_stream_with_retry.reset_mock()
+            mock_provider.chat_stream_with_retry.return_value = MagicMock(
+                content="Tail summary.", finish_reason="stop",
+            )
+            assert await rc.compact_idle_session("cli:offset", runtime=runtime) == "Tail summary."
+            reloaded = rc.sessions.get_or_create("cli:offset")
+            assert len(reloaded.messages) == 61
+            assert reloaded.last_archived == 60
+            sent_messages = mock_provider.chat_stream_with_retry.call_args.kwargs["messages"]
+            sent_content = [m.get("content") for m in sent_messages]
+            assert "u0" not in sent_content
+            assert "u26" in sent_content
+            assert sent_messages[-1]["content"] == _ARCHIVE_PROMPT
 
-        first = await rc.compact_idle_session("cli:incremental", runtime=runtime)
-        current = await rc.sessions.state.get("cli:incremental")
-        current.add_message("user", "second user")
-        current.add_message("assistant", "second assistant")
-        await rc.sessions.state.finish_turn(current)
-        second = await rc.compact_idle_session("cli:incremental", runtime=runtime)
-        assert first == "First replacement checkpoint."
-        assert second == "Second replacement checkpoint."
-        assert mock_provider.chat_stream_with_retry.await_count == 2
-        latest_build = rc._build_messages.call_args_list[-2].kwargs
-        assert latest_build["session_summary"]["text"] == "First replacement checkpoint."
-        latest_messages = mock_provider.chat_stream_with_retry.await_args_list[-1].kwargs["messages"]
-        assert [m["content"] for m in latest_messages[1:-1]] == ["second user", "second assistant"]
-        assert latest_messages[-1]["content"] == _ARCHIVE_PROMPT
-        rc.sessions.state.forget_transient("cli:incremental")
-        reloaded = rc.sessions.get_or_create("cli:incremental")
-        assert reloaded.last_archived == 5
-        assert reloaded.metadata["_last_summary"]["text"] == second
+            mock_provider.chat_stream_with_retry.reset_mock()
+            mock_provider.chat_stream_with_retry.return_value = MagicMock(
+                content="Tail summary.", finish_reason="stop",
+            )
+            assert await rc.compact_idle_session("cli:noncontiguous", runtime=runtime) == "Tail summary."
+            reloaded = rc.sessions.get_or_create("cli:noncontiguous")
+            assert len(reloaded.messages) == 26
+            assert reloaded.last_archived == 25
+            assert reloaded.get_history(max_messages=25) == []
+            sent_content = [
+                m.get("content") for m in mock_provider.chat_stream_with_retry.call_args.kwargs["messages"]
+            ]
+            assert sent_content[1] == "\n\n".join(f"user-{i:02d}" for i in range(15))
+            assert "assistant-09" in sent_content
 
-        rc, _ = _make_real_consolidator(tmp_path / "nothing_replaces")
-        mock_provider.chat_stream_with_retry.reset_mock()
-        mock_provider.chat_stream_with_retry.side_effect = [
-            LLMResponse(content="Existing checkpoint.", finish_reason="stop"),
-            LLMResponse(content="(nothing)", finish_reason="stop"),
-        ]
-        session = rc.sessions.get_or_create("cli:nothing-after-summary")
-        session.add_message("user", "important first turn")
-        session.add_message("assistant", "important result")
-        rc.sessions.save(session)
-        await rc.compact_idle_session("cli:nothing-after-summary", runtime=runtime)
-        current = await rc.sessions.state.get("cli:nothing-after-summary")
-        current.add_message("user", "thanks")
-        current.add_message("assistant", "you're welcome")
-        await rc.sessions.state.finish_turn(current)
-        nothing_res = await rc.compact_idle_session("cli:nothing-after-summary", runtime=runtime)
-        assert nothing_res == "(nothing)"
-        rc.sessions.state.forget_transient("cli:nothing-after-summary")
-        reloaded = rc.sessions.get_or_create("cli:nothing-after-summary")
-        assert reloaded.last_archived == 5
-        assert reloaded.metadata["_last_summary"]["text"] == "(nothing)"
-
-        rc, _ = _make_real_consolidator(tmp_path / "correction")
-        mock_provider.chat_stream_with_retry.reset_mock()
-        mock_provider.chat_stream_with_retry.side_effect = None
-        mock_provider.chat_stream_with_retry.return_value = MagicMock(
-            content="Summary.", finish_reason="stop"
-        )
-        session = rc.sessions.get_or_create("cli:correction")
-        for i in range(18):
-            session.add_message("user", f"user msg {i}")
-            session.add_message("assistant", f"assistant msg {i}")
-        session.add_message("user", "no, that's wrong, use approach B")
-        session.add_message("assistant", "CORRECTED_FINAL_RESULT_alpha")
-        rc.sessions.save(session)
-        await rc.compact_idle_session("cli:correction", runtime=runtime)
-        sent_messages = mock_provider.chat_stream_with_retry.call_args.kwargs["messages"]
-        assert any(m.get("content") == "CORRECTED_FINAL_RESULT_alpha" for m in sent_messages)
-
-        rc, _ = _make_real_consolidator(tmp_path / "offset")
-        mock_provider.chat_stream_with_retry.reset_mock()
-        mock_provider.chat_stream_with_retry.return_value = MagicMock(
-            content="Tail summary.", finish_reason="stop"
-        )
-        session = rc.sessions.get_or_create("cli:offset")
-        for i in range(30):
-            session.add_message("user", f"u{i}")
-            session.add_message("assistant", f"a{i}")
-        session.last_archived = 50
-        rc.sessions.save(session)
-        assert await rc.compact_idle_session("cli:offset", runtime=runtime) == "Tail summary."
-        reloaded = rc.sessions.get_or_create("cli:offset")
-        assert len(reloaded.messages) == 61
-        assert reloaded.last_archived == 60
-        sent_messages = mock_provider.chat_stream_with_retry.call_args.kwargs["messages"]
-        sent_content = [m.get("content") for m in sent_messages]
-        assert "u0" not in sent_content
-        assert "u26" in sent_content
-        assert sent_messages[-1]["content"] == _ARCHIVE_PROMPT
-
-        rc, _ = _make_real_consolidator(tmp_path / "noncontiguous")
-        mock_provider.chat_stream_with_retry.reset_mock()
-        mock_provider.chat_stream_with_retry.return_value = MagicMock(
-            content="Tail summary.", finish_reason="stop"
-        )
-        session = rc.sessions.get_or_create("cli:noncontiguous")
-        for i in range(15):
-            session.add_message("user", f"user-{i:02d}")
-        for i in range(10):
-            session.add_message("assistant", f"assistant-{i:02d}")
-        rc.sessions.save(session)
-        assert await rc.compact_idle_session("cli:noncontiguous", runtime=runtime) == "Tail summary."
-        reloaded = rc.sessions.get_or_create("cli:noncontiguous")
-        assert len(reloaded.messages) == 26
-        assert reloaded.last_archived == 25
-        assert reloaded.get_history(max_messages=25) == []
-        sent_content = [
-            m.get("content") for m in mock_provider.chat_stream_with_retry.call_args.kwargs["messages"]
-        ]
-        assert sent_content[1] == "\n\n".join(f"user-{i:02d}" for i in range(15))
-        assert "assistant-09" in sent_content
-
-        rc, _ = _make_real_consolidator(tmp_path / "commands")
-        mock_provider.chat_stream_with_retry.reset_mock()
-        mock_provider.chat_stream_with_retry.return_value = LLMResponse(
-            content="Summary.", finish_reason="stop",
-        )
-        cmd_session = rc.sessions.get_or_create("cli:commands")
-        cmd_session.add_message("user", "already archived user")
-        cmd_session.add_message("assistant", "already archived answer")
-        cmd_session.last_archived = 2
-        cmd_session.add_message("user", "/status", _command=True)
-        cmd_session.add_message("assistant", "status output", _command=True)
-        cmd_session.add_message("user", "new user")
-        cmd_session.add_message("assistant", "new answer")
-        rc.sessions.save(cmd_session)
-        await rc.compact_idle_session("cli:commands", runtime=runtime)
-        cmd_sent = mock_provider.chat_stream_with_retry.call_args.kwargs["messages"]
-        assert [m.get("content") for m in cmd_sent[1:-1]] == ["new user", "new answer"]
-        assert cmd_sent[-1]["content"] == _ARCHIVE_PROMPT
+            mock_provider.chat_stream_with_retry.reset_mock()
+            mock_provider.chat_stream_with_retry.return_value = LLMResponse(
+                content="Summary.", finish_reason="stop",
+            )
+            await rc.compact_idle_session("cli:commands", runtime=runtime)
+            cmd_sent = mock_provider.chat_stream_with_retry.call_args.kwargs["messages"]
+            assert [m.get("content") for m in cmd_sent[1:-1]] == ["new user", "new answer"]
+            assert cmd_sent[-1]["content"] == _ARCHIVE_PROMPT
+        finally:
+            await rc.sessions.state.aclose()
 
     @pytest.mark.asyncio
     async def test_idle_compaction_tool_history_recovery_and_budget(

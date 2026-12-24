@@ -109,7 +109,7 @@ async function installBackend(page: Page) {
       await expect(page.getByLabel("Synthetic frame receipt")).toHaveText(`${"chat_id" in event ? event.chat_id : "-"}/${turn}/${event.event}/${sequence}`);
     },
     refreshThread() {
-      expect(socket, "The fixture must establish its WebSocket before refresh").toBeDefined();
+      expect(socket, "The fixture must establish its genuine WebSocket before refresh").toBeDefined();
       socket!.send(JSON.stringify({ event: "session_updated", chat_id: A, scope: "thread" }));
     },
     async ready() {
@@ -125,13 +125,18 @@ async function installBackend(page: Page) {
 
 type Backend = Awaited<ReturnType<typeof installBackend>>;
 
-async function openFixture(page: Page, width = 1440) {
+async function openFixture(page: Page, width = 1440, preferences?: Record<string, unknown>) {
   await page.setViewportSize({ width, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.addInitScript(() => {
-    localStorage.setItem("nanobot.locale", "en");
-    localStorage.setItem("nanobot_debug_ws", "0");
-  });
+  await page.addInitScript((prefs) => {
+    if (!sessionStorage.getItem("__seeded_hydration")) {
+      sessionStorage.setItem("__seeded_hydration", "1");
+      localStorage.clear();
+      localStorage.setItem("nanobot.locale", "en");
+      localStorage.setItem("nanobot_debug_ws", "0");
+      if (prefs) localStorage.setItem("nanobot-webui.settings-preferences", JSON.stringify(prefs));
+    }
+  }, preferences ?? null);
   const backend = await installBackend(page);
   await page.goto("/browser/fixture.html?case=history-hydration");
   await expect(page.getByText("Synthetic NAN-311 history hydration fixture — not a user recording.", { exact: true })).toBeVisible();
@@ -155,7 +160,7 @@ async function expectBefore(body: Locator, first: string, second: string) {
   expect(text.indexOf(second), `${second} must follow ${first}`).toBeGreaterThan(text.indexOf(first));
 }
 
-test("oversized turn fragments restore, recover canonically, and preserve reading position on prepend", async ({ context }) => {
+test("oversized turn fragments, compaction, and live-first wheel/touch history hydrate cleanly", async ({ browser, baseURL, context }) => {
   test.setTimeout(120_000);
   {
     const page = await context.newPage();
@@ -261,9 +266,6 @@ test("oversized turn fragments restore, recover canonically, and preserve readin
       await page.close();
     }
   }
-});
-
-test("idle and pre-request compaction stay singular and ordered through retries, refresh, and cold replay", async ({ context }) => {
   {
     const page = await context.newPage();
     try {
@@ -337,38 +339,41 @@ test("idle and pre-request compaction stay singular and ordered through retries,
       await page.close();
     }
   }
-});
 
-test("scrolling up recovers the first question when only its reply was buffered", async ({ page }) => {
-  const { backend, body } = await openFixture(page);
-  await backend.release(await backend.read(), history([]));
-  const first = closedTurn("first", "First question", "First answer", B);
-  const second = closedTurn("second", "Second question", "Second answer", B);
-  for (const event of [...first.slice(1), second[0]!]) await backend.send(event);
-
-  await page.getByRole("button", { name: "Conversation B" }).click();
-  const latest = await backend.read(B);
-  await expect(body.getByText("First answer", { exact: true })).toBeVisible();
-  await backend.release(latest, history(second, { chatId: B, before: "before-second", more: true, offset: 1 }));
-  await expect(body.getByText("Second answer", { exact: true })).toBeVisible();
-  const question = body.getByText("First question", { exact: true });
-  await expect(question).toHaveCount(0);
-
-  const older = await requestOlder(page, backend, body, "before-second", B);
-  await backend.release(older, history(first, { chatId: B }));
-  await expect(question).toBeInViewport();
-  await expect(body.getByText("First answer", { exact: true })).toHaveCount(1);
-  await expectBefore(body, "First question", "First answer");
-  await expectBefore(body, "First answer", "Second question");
-  backend.healthy();
-});
-
-test("live-first history stays retryable across wheel/touch and admits prefixes and cursor pages across widths", async ({ browser, baseURL }) => {
-  test.setTimeout(120_000);
-  for (const inputMethod of ["wheel", "touch"] as const) {
-    const context = await browser.newContext({ baseURL });
+  // scrolling up recovers the first question when only its reply was buffered
+  {
+    const page = await context.newPage();
     try {
-      const page = await context.newPage();
+      const { backend, body } = await openFixture(page);
+      await backend.release(await backend.read(), history([]));
+      const first = closedTurn("first", "First question", "First answer", B);
+      const second = closedTurn("second", "Second question", "Second answer", B);
+      for (const event of [...first.slice(1), second[0]!]) await backend.send(event);
+
+      await page.getByRole("button", { name: "Conversation B" }).click();
+      const latest = await backend.read(B);
+      await expect(body.getByText("First answer", { exact: true })).toBeVisible();
+      await backend.release(latest, history(second, { chatId: B, before: "before-second", more: true, offset: 1 }));
+      await expect(body.getByText("Second answer", { exact: true })).toBeVisible();
+      const question = body.getByText("First question", { exact: true });
+      await expect(question).toHaveCount(0);
+
+      const older = await requestOlder(page, backend, body, "before-second", B);
+      await backend.release(older, history(first, { chatId: B }));
+      await expect(question).toBeInViewport();
+      await expect(body.getByText("First answer", { exact: true })).toHaveCount(1);
+      await expectBefore(body, "First question", "First answer");
+      await expectBefore(body, "First answer", "Second question");
+      backend.healthy();
+    } finally {
+      await page.close();
+    }
+  }
+
+  for (const inputMethod of ["wheel", "touch"] as const) {
+    const isolatedContext = inputMethod === "touch" ? await browser.newContext({ baseURL }) : null;
+    const page = await (isolatedContext ?? context).newPage();
+    try {
       const { backend, body } = await openFixture(page, inputMethod === "touch" ? 390 : 1440);
       const initial = await backend.read();
       await backend.send(delta(5, LIVE));
@@ -412,19 +417,36 @@ test("live-first history stays retryable across wheel/touch and admits prefixes 
       await expect(body.getByText("First question", { exact: true })).toBeAttached();
       await body.hover();
       await page.mouse.wheel(0, -10_000);
+      if (inputMethod === "touch") {
+        await page.waitForTimeout(150);
+        const topAfterWheel = await body.evaluate((node) => node.scrollTop);
+        if (topAfterWheel > 1) {
+          const cdp2 = await page.context().newCDPSession(page);
+          await cdp2.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+          const bounds = (await body.boundingBox())!;
+          const x = bounds.x + bounds.width / 2;
+          const y = bounds.y + 80;
+          await cdp2.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+          for (const travel of [60, 140, 240, 360]) {
+            await cdp2.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y + travel }] });
+          }
+          await cdp2.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+          await cdp2.detach();
+        }
+      }
       await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeLessThanOrEqual(1);
       await page.mouse.wheel(0, -120);
       await expect(page.getByText("No earlier messages", { exact: true })).toBeVisible();
       backend.healthy();
     } finally {
-      await context.close();
+      if (isolatedContext) await isolatedContext.close();
+      else await page.close();
     }
   }
 
   for (const width of [1440, 390]) {
-    const context = await browser.newContext({ baseURL });
+    const page = await context.newPage();
     try {
-      const page = await context.newPage();
       const { backend, body } = await openFixture(page, width);
       const latest = await backend.read();
       await backend.send(input(TURN, "Active synthetic question"));
@@ -464,12 +486,12 @@ test("live-first history stays retryable across wheel/touch and admits prefixes 
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       backend.healthy();
     } finally {
-      await context.close();
+      await page.close();
     }
   }
 });
 
-test("HTTP-first cumulative text, same-text segments, and cached return retain wire continuations", async ({ context }) => {
+test("HTTP-first continuations, context graph compaction, sidebar slot, file edits, and fork activity survive switches", async ({ context }) => {
   test.setTimeout(120_000);
   {
     const page = await context.newPage();
@@ -571,14 +593,9 @@ test("HTTP-first cumulative text, same-text segments, and cached return retain w
       await page.close();
     }
   }
-});
-
-test("context graph compaction, sidebar slot, file edits, and fork activity disclosures survive switches", async ({ browser, baseURL }) => {
-  test.setTimeout(120_000);
   {
-    const context = await browser.newContext({ baseURL });
+    const page = await context.newPage();
     try {
-      const page = await context.newPage();
       const { backend } = await openFixture(page);
       const base = closedTurn("before-graph", "Previous question", "Previous answer.");
       await backend.release(await backend.read(), history(base));
@@ -616,13 +633,12 @@ test("context graph compaction, sidebar slot, file edits, and fork activity disc
       await expect(sidebar.getByRole("button", { name: "before.py", exact: true })).toHaveCount(0);
       backend.healthy();
     } finally {
-      await context.close();
+      await page.close();
     }
   }
   {
-    const context = await browser.newContext({ baseURL });
+    const page = await context.newPage();
     try {
-      const page = await context.newPage();
       const { backend } = await openFixture(page);
       await page.emulateMedia({ reducedMotion: "no-preference" });
       const contextHistory = (chatId: string, name: string, tokens: number) => {
@@ -673,19 +689,13 @@ test("context graph compaction, sidebar slot, file edits, and fork activity disc
       await expectSlot();
       backend.healthy();
     } finally {
-      await context.close();
+      await page.close();
     }
   }
   {
-    const context = await browser.newContext({ baseURL });
+    const page = await context.newPage();
     try {
-      const page = await context.newPage();
-      await page.addInitScript(() => {
-        localStorage.setItem("nanobot-webui.settings-preferences", JSON.stringify({
-          activityMode: "expanded", fileEditDisplayMode: "diff",
-        }));
-      });
-      const { backend, body } = await openFixture(page);
+      const { backend, body } = await openFixture(page, 1440, { activityMode: "expanded", fileEditDisplayMode: "diff" });
       const edited = history([
         input("edited-turn", "Review these synthetic edits"),
         { ...at("edited-turn", 1, "activity"), event: "file_edit", edits: [
@@ -727,13 +737,12 @@ test("context graph compaction, sidebar slot, file edits, and fork activity disc
       await expect(body.getByText("Synthetic edits complete.", { exact: true })).toBeVisible();
       backend.healthy();
     } finally {
-      await context.close();
+      await page.close();
     }
   }
   {
-    const context = await browser.newContext({ baseURL });
+    const page = await context.newPage();
     try {
-      const page = await context.newPage();
       const { backend, body } = await openFixture(page);
       const prefix: ThreadProjectionEvent[] = [
         input("shared-turn", "Shared question"),
@@ -771,7 +780,7 @@ test("context graph compaction, sidebar slot, file edits, and fork activity disc
       await expect(activity).toHaveAttribute("aria-expanded", "false");
       backend.healthy();
     } finally {
-      await context.close();
+      await page.close();
     }
   }
 });

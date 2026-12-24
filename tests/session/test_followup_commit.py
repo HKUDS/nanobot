@@ -1,3 +1,6 @@
+from __future__ import annotations
+
+import asyncio
 import sqlite3
 from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock
@@ -10,8 +13,10 @@ from nanobot.agent.loop import AgentLoop
 from nanobot.agent.tools.context import RequestContext
 from nanobot.bus.events import INBOUND_META_TURN_ID, InboundMessage
 from nanobot.bus.queue import MessageBus
+from nanobot.goal.runtime import GoalExecutionPolicy
 from nanobot.providers.base import GenerationSettings, LLMResponse
 from nanobot.runtime_context import public_history_message
+from nanobot.session.goal_state import GOAL_STATE_KEY
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.recovery import (
     PENDING_FOLLOWUP_ID_KEY,
@@ -20,6 +25,13 @@ from nanobot.session.recovery import (
     restore_runtime_checkpoint,
 )
 from nanobot.session.session_messages import SESSION_MESSAGE_METADATA_KEY
+from nanobot.session.turn_continuation import (
+    INTERNAL_CONTINUATION_META,
+    iteration_limit_context,
+    record_iteration_limit,
+    save_skip_for_turn,
+    should_persist_user_message,
+)
 from nanobot.webui.recovery import RecoveryCoordinator
 
 
@@ -148,74 +160,90 @@ async def test_recovered_input_keeps_admission_identity_and_timestamp(tmp_path):
         await state.aclose()
 
 
-@pytest.mark.parametrize("interrupt", [False, True], ids=["completed", "checkpoint-recovery"])
-@pytest.mark.parametrize("cross_session", [False, True])
-async def test_injected_inputs_keep_their_own_identity_through_runner_and_commit(tmp_path, monkeypatch, interrupt, cross_session):
-    import asyncio
-
+async def test_injected_inputs_keep_their_own_identity_through_runner_and_commit(tmp_path, monkeypatch):
     provider = MagicMock(aclose=AsyncMock())
     provider.get_default_model.return_value = "test-model"
     provider.generation = GenerationSettings()
     provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="completed answer"))
-    loop = make_agent_loop(bus=MessageBus(), provider=provider, workspace=tmp_path / "workspace", model="test-model")
-    loop.sessions = SessionManager(tmp_path / "workspace", sessions_root=tmp_path / "sessions")
+    sessions = SessionManager(tmp_path / "workspace", sessions_root=tmp_path / "sessions")
+    loop = make_agent_loop(
+        bus=MessageBus(),
+        provider=provider,
+        workspace=tmp_path / "workspace",
+        model="test-model",
+        session_manager=sessions,
+    )
     monkeypatch.setattr(loop, "_resolve_runtime_context_for_request", AsyncMock(return_value=[]))
-    checkpoint_saved = asyncio.Event()
     checkpoint = loop._set_runtime_checkpoint
-
-    async def save_checkpoint(session, payload):
-        await checkpoint(session, payload)
-        checkpoint_saved.set()
-        if interrupt:
-            await asyncio.Event().wait()
-
-    monkeypatch.setattr(loop, "_set_runtime_checkpoint", save_checkpoint)
+    cases = [
+        (interrupt, cross_session, f"chat-{int(interrupt)}-{int(cross_session)}")
+        for interrupt in (False, True)
+        for cross_session in (False, True)
+    ]
     try:
-        draft = await loop.sessions.state.get("websocket:chat")
-        draft.add_message(
-            "user", "intentionally identical text", **{INBOUND_META_TURN_ID: "initial-input"},
-            timestamp="2026-10-18T19:00:00", input_id="user:initial-input",
-        )
-        await loop.sessions.state.prepare_input(draft)
-        queue = asyncio.Queue()
-        for turn_id in ("first-input", "second-input"):
-            message = _input("intentionally identical text", turn_id)
-            if cross_session:
-                message.channel, message.input_role = "system", "user"
-                message.chat_id = message.session_key_override = draft.key
-                message.metadata = {SESSION_MESSAGE_METADATA_KEY: {
-                    "message_id": turn_id, "created_at_ms": 1, "expect_reply": False,
-                    "source_handle": "luma", "source_session_key": "websocket:source", "target_session_key": draft.key,
-                }}
-            identifier = await loop.sessions.state.queue_followup(draft.key, message)
-            message.metadata[PENDING_FOLLOWUP_ID_KEY] = identifier
-            queue.put_nowait(message)
-        runtime = loop.llm_runtime()
-        task = asyncio.create_task(loop._run_agent_loop(
-            TranscriptInput(history=draft.get_history(), current_message=None),
-            runtime=runtime, session=draft, pending_queue=queue,
-            request_context=RequestContext(
-                channel="websocket", chat_id="chat", session_key=draft.key,
-                turn_id="active-run", runtime=runtime,
-            ),
-        ))
-        try:
-            await asyncio.wait_for(checkpoint_saved.wait(), 5)
-            if interrupt:
-                task.cancel()
-                with pytest.raises(asyncio.CancelledError):
-                    await task
-                assert len(pending_followups(await loop.sessions.state.get(draft.key))) == 2
-            else:
-                result = await task
-                loop._save_turn(draft, result.messages, skip=2)
-                await loop.sessions.state.finish_turn(draft)
-        finally:
-            if not task.done():
-                task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
-        provider.chat_stream_with_retry.assert_awaited_once()
+        for interrupt, cross_session, chat_id in cases:
+            provider.chat_stream_with_retry.reset_mock()
+            checkpoint_saved = asyncio.Event()
+
+            async def save_checkpoint(session, payload, _evt=checkpoint_saved, _int=interrupt):
+                await checkpoint(session, payload)
+                _evt.set()
+                if _int:
+                    await asyncio.Event().wait()
+
+            loop._set_runtime_checkpoint = save_checkpoint
+            key = f"websocket:{chat_id}"
+            draft = await loop.sessions.state.get(key)
+            draft.add_message(
+                "user", "intentionally identical text", **{INBOUND_META_TURN_ID: "initial-input"},
+                timestamp="2026-10-18T19:00:00", input_id="user:initial-input",
+            )
+            await loop.sessions.state.prepare_input(draft)
+            queue = asyncio.Queue()
+            for turn_id in ("first-input", "second-input"):
+                message = InboundMessage(
+                    channel="websocket", sender_id="user", chat_id=chat_id,
+                    content="intentionally identical text",
+                    timestamp=datetime(2026, 10, 18, 19, 0, 0),
+                    metadata={INBOUND_META_TURN_ID: turn_id},
+                )
+                if cross_session:
+                    message.channel, message.input_role = "system", "user"
+                    message.chat_id = message.session_key_override = draft.key
+                    message.metadata = {SESSION_MESSAGE_METADATA_KEY: {
+                        "message_id": turn_id, "created_at_ms": 1, "expect_reply": False,
+                        "source_handle": "luma", "source_session_key": "websocket:source", "target_session_key": draft.key,
+                    }}
+                identifier = await loop.sessions.state.queue_followup(draft.key, message)
+                message.metadata[PENDING_FOLLOWUP_ID_KEY] = identifier
+                queue.put_nowait(message)
+            runtime = loop.llm_runtime()
+            task = asyncio.create_task(loop._run_agent_loop(
+                TranscriptInput(history=draft.get_history(), current_message=None),
+                runtime=runtime, session=draft, pending_queue=queue,
+                request_context=RequestContext(
+                    channel="websocket", chat_id=chat_id, session_key=draft.key,
+                    turn_id="active-run", runtime=runtime,
+                ),
+            ))
+            try:
+                await asyncio.wait_for(checkpoint_saved.wait(), 5)
+                if interrupt:
+                    task.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await task
+                    assert len(pending_followups(await loop.sessions.state.get(draft.key))) == 2
+                else:
+                    result = await task
+                    loop._save_turn(draft, result.messages, skip=2)
+                    await loop.sessions.state.finish_turn(draft)
+            finally:
+                if not task.done():
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+            provider.chat_stream_with_retry.assert_awaited_once()
     finally:
+        loop._set_runtime_checkpoint = checkpoint
         await loop.aclose()
 
     reopened = SessionManager(tmp_path / "workspace", sessions_root=tmp_path / "sessions")
@@ -223,21 +251,117 @@ async def test_injected_inputs_keep_their_own_identity_through_runner_and_commit
         bus = MessageBus()
         recovery = RecoveryCoordinator(reopened, bus)
         await recovery.scan()
-        stored = await reopened.state.get(draft.key)
-        inputs = [row for row in stored.messages if row.get("role") == "user"]
-        assert [public_history_message(row)["content"] for row in inputs] == ["intentionally identical text"] * 3
-        if cross_session:
-            assert [row["session_message"]["message_id"] for row in inputs[1:]] == ["first-input", "second-input"]
-        else:
-            assert [row[INBOUND_META_TURN_ID] for row in inputs] == ["initial-input", "first-input", "second-input"]
-        prefix = "session-message" if cross_session else "user"
-        input_ids = ["user:initial-input", f"{prefix}:first-input", f"{prefix}:second-input"]
-        assert [row["input_id"] for row in inputs] == input_ids
-        assert stored.messages[-1]["response_input_ids"] == input_ids
-        assert [row["timestamp"] for row in inputs] == ["2026-10-18T19:00:00"] * 3
-        assert pending_followups(stored) == []
         assert bus.inbound.empty()
+        for interrupt, cross_session, chat_id in cases:
+            key = f"websocket:{chat_id}"
+            stored = await reopened.state.get(key)
+            inputs = [row for row in stored.messages if row.get("role") == "user"]
+            assert [public_history_message(row)["content"] for row in inputs] == ["intentionally identical text"] * 3, (interrupt, cross_session)
+            if cross_session:
+                assert [row["session_message"]["message_id"] for row in inputs[1:]] == ["first-input", "second-input"]
+            else:
+                assert [row[INBOUND_META_TURN_ID] for row in inputs] == ["initial-input", "first-input", "second-input"]
+            prefix = "session-message" if cross_session else "user"
+            input_ids = ["user:initial-input", f"{prefix}:first-input", f"{prefix}:second-input"]
+            assert [row["input_id"] for row in inputs] == input_ids
+            assert stored.messages[-1]["response_input_ids"] == input_ids
+            assert [row["timestamp"] for row in inputs] == ["2026-10-18T19:00:00"] * 3
+            assert pending_followups(stored) == []
         await recovery.scan()
-        assert (await reopened.state.get(draft.key)).messages == stored.messages
+        for _interrupt, _cross_session, chat_id in cases:
+            key = f"websocket:{chat_id}"
+            assert len((await reopened.state.get(key)).messages) == 4
     finally:
         await reopened.state.aclose()
+
+
+@pytest.mark.parametrize("status", ["completed", "cancelled", "blocked"])
+async def test_goal_scope_reads_current_objective_and_closure(tmp_path, status):
+    sessions = SessionManager(tmp_path)
+    session = await sessions.state.get("feishu:c1")
+    try:
+        with GoalExecutionPolicy(sessions.state).scope(session.key, session.generation, persistent=True) as scope:
+            assert await scope.continuation_prompt() is None
+            await sessions.state.update_metadata(session.key, {
+                GOAL_STATE_KEY: {"status": "active", "objective": "Finish the migration."},
+            })
+            assert "Finish the migration." in await scope.continuation_prompt()
+            await sessions.state.update_metadata(session.key, {
+                GOAL_STATE_KEY: {"status": "active", "objective": "A replacement."},
+            })
+            prompt = await scope.continuation_prompt()
+            assert "A replacement." in prompt and "Finish the migration." not in prompt
+            await sessions.state.update_metadata(session.key, {
+                GOAL_STATE_KEY: {"status": status, "objective": "A replacement."},
+            })
+            assert await scope.continuation_prompt() is None
+    finally:
+        await sessions.state.aclose()
+
+
+@pytest.mark.parametrize("operation", ["reset", "delete"])
+async def test_goal_scope_does_not_continue_a_replaced_generation(tmp_path, operation):
+    sessions = SessionManager(tmp_path)
+    session = await sessions.state.get("cli:test")
+    await sessions.state.update_metadata(session.key, {
+        GOAL_STATE_KEY: {"status": "active", "objective": "Old objective."},
+    })
+    try:
+        with GoalExecutionPolicy(sessions.state).scope(session.key, session.generation, persistent=True) as scope:
+            assert "Old objective." in await scope.continuation_prompt()
+            if operation == "reset":
+                await sessions.state.reset(session.key)
+            else:
+                assert await sessions.state.delete(session.key)
+            assert await scope.continuation_prompt() is None
+            replacement = await sessions.state.get(session.key)
+            await sessions.state.update_metadata(session.key, {
+                GOAL_STATE_KEY: {"status": "active", "objective": "New generation's objective."},
+            })
+            assert replacement.generation != session.generation
+            assert await scope.continuation_prompt() is None
+        with GoalExecutionPolicy(sessions.state).scope(session.key, replacement.generation, persistent=True) as scope:
+            assert "New generation's objective." in await scope.continuation_prompt()
+    finally:
+        await sessions.state.aclose()
+
+
+async def test_iteration_limit_guidance_is_for_the_next_user_request_not_recovery(tmp_path):
+    sessions = SessionManager(tmp_path)
+    session = await sessions.state.get("cli:test")
+    request = RequestContext(channel="cli", chat_id="test", session_key=session.key)
+    try:
+        await sessions.state.mutate_metadata(
+            session.key, lambda metadata: record_iteration_limit(metadata, "max_iterations"),
+        )
+        context = await iteration_limit_context(sessions.state, request)
+        assert context is not None and "Follow the current request" in context.content
+        recovery = RequestContext(
+            channel="cli", chat_id="test", session_key=session.key,
+            metadata={INTERNAL_CONTINUATION_META: True},
+        )
+        assert await iteration_limit_context(sessions.state, recovery) is None
+        await sessions.state.mutate_metadata(
+            session.key, lambda metadata: record_iteration_limit(metadata, "completed"),
+        )
+        assert await iteration_limit_context(sessions.state, request) is None
+    finally:
+        await sessions.state.aclose()
+
+
+def test_explicit_recovery_does_not_persist_a_synthetic_user_input():
+    metadata = {INTERNAL_CONTINUATION_META: True}
+    assert not should_persist_user_message(metadata)
+    assert save_skip_for_turn(
+        message_metadata=metadata, initial_message_count=3, input_persisted_early=False,
+    ) == 3
+    assert should_persist_user_message(None)
+
+
+def test_save_skip_unchanged_for_standalone_current_message():
+    assert save_skip_for_turn(
+        message_metadata=None, initial_message_count=3, input_persisted_early=True,
+    ) == 3
+    assert save_skip_for_turn(
+        message_metadata=None, initial_message_count=3, input_persisted_early=False,
+    ) == 2

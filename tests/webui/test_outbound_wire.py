@@ -1,5 +1,13 @@
 from __future__ import annotations
 
+import importlib.util
+import io
+import json
+import posixpath
+import shlex
+import tarfile
+from pathlib import Path
+
 import pytest
 
 from nanobot.bus.outbound_events import (
@@ -10,13 +18,17 @@ from nanobot.bus.outbound_events import (
 )
 from nanobot.events import CompactionReason
 from nanobot.providers.base import LLMUsage
+from nanobot.webui.client_contract import assess_webui_contract, compatibility_error, webui_contract
 from nanobot.webui.metadata import WEBUI_TURN_METADATA_KEY
 from nanobot.webui.outbound_wire import (
     encode_context_compaction,
     encode_recovery_state,
     encode_retry_status,
     encode_turn_end,
+    project_notification,
 )
+
+_ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.mark.parametrize("reason", [None, "idle", "context_pressure", "manual", "provider_native"])
@@ -203,3 +215,96 @@ def test_encode_recovery_state_includes_failure_context_when_present() -> None:
         "failure_model": "openai/gpt-4o",
         "failure_detail": "401 Incorrect API key provided",
     }
+
+
+def test_wire_fixtures_are_real_python_projections(monkeypatch):
+    monkeypatch.setattr("nanobot.webui.outbound_wire.time.time", lambda: 100.0)
+    fixtures = json.loads((_ROOT / "packages/client-events/fixtures.json").read_text())
+    for expected in fixtures:
+        fields = {key: value for key, value in expected.items() if key not in {"event", "chat_id"}}
+        event_type = {
+            "context_compaction": ContextCompactionEvent,
+            "recovery_state": RecoveryStateEvent,
+            "retry_status": RetryStatusEvent,
+        }[expected["event"]]
+        if "retry_after_s" in fields:
+            fields["next_retry_at"] = 100.0 + fields.pop("retry_after_s")
+        projection = project_notification(expected["chat_id"], event_type(**fields))
+        assert projection is not None
+        assert projection.payload == expected
+
+
+def test_tui_source_archive_preserves_shared_module_import_path():
+    spec = importlib.util.spec_from_file_location("package_release", _ROOT / "tui/scripts/package-release.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with tarfile.open(fileobj=io.BytesIO(module._source_archive(_ROOT / "tui"))) as archive:
+        names = set(archive.getnames())
+        assert "nanobot-tui-source/tui/src/client/validation.ts" in names
+        assert "nanobot-tui-source/packages/client-events/notifications.ts" in names
+        assert "nanobot-tui-source/nanobot/command/locales/palette.json" in names
+        assert "nanobot-tui-source/tui/bun.lock" in names
+        assert "nanobot-tui-source/LICENSE" in names
+        package = archive.extractfile("nanobot-tui-source/tui/package.json")
+        assert package is not None
+        scripts = json.load(package)["scripts"]
+        for command in ("check:imports", "test:imports"):
+            entrypoint = next(arg for arg in shlex.split(scripts[command]) if arg.endswith(".mjs"))
+            archived_path = posixpath.normpath(f"nanobot-tui-source/tui/{entrypoint}")
+            assert archived_path in names
+
+
+def test_initial_host_declaration_is_an_independent_wire_fixture():
+    initial_host = {
+        "version": "0.3.5",
+        "min_protocol": 1,
+        "max_protocol": 1,
+        "capabilities": ["webui.core.v1"],
+    }
+    assert assess_webui_contract(initial_host)["status"] == "compatible"
+
+
+def test_current_producer_remains_acceptable_to_initial_client():
+    contract = webui_contract()
+    assert contract["min_protocol"] <= 1 <= contract["max_protocol"]
+    assert "webui.core.v1" in contract["capabilities"]
+    assert "webui.attachments.binary.v1" in contract["capabilities"]
+    assert "webui.link-preview.v1" in contract["capabilities"]
+
+
+@pytest.mark.parametrize("version", ["0.0.1", "9.99.0", "0.3.5.dev17", "custom-build"])
+def test_independently_released_hosts_share_a_protocol(version):
+    report = assess_webui_contract({**webui_contract(), "version": version})
+    assert report["status"] == "compatible"
+    assert report["host_version"] == version
+    assert compatibility_error(report) == ""
+
+
+@pytest.mark.parametrize("value", [None, {}, "1",
+    {"min_protocol": True, "max_protocol": 1, "capabilities": ["webui.core.v1"]},
+    {"min_protocol": 1, "max_protocol": True, "capabilities": ["webui.core.v1"]},
+    {"min_protocol": 2, "max_protocol": 1, "capabilities": []},
+    {"min_protocol": 1, "max_protocol": 1, "capabilities": "webui.core.v1"},
+    {"min_protocol": 1, "max_protocol": 1, "capabilities": [123]},
+])
+def test_missing_or_malformed_metadata_is_unknown_not_outdated(value):
+    report = assess_webui_contract(value)
+    assert report["status"] == "unknown"
+    assert compatibility_error(report) == "webui_compatibility_unknown"
+
+
+def test_new_host_can_explicitly_retain_old_protocol_support():
+    assert assess_webui_contract({**webui_contract(), "max_protocol": 2})["status"] == "compatible"
+
+
+def test_recovery_targets_the_correct_machine():
+    future = {**webui_contract(), "min_protocol": 2, "max_protocol": 2}
+    assert compatibility_error(assess_webui_contract(future)) == "client_update_required"
+    missing = {**webui_contract(), "capabilities": []}
+    assert compatibility_error(assess_webui_contract(missing)) == "host_update_required"
+
+
+def test_unknown_optional_capabilities_do_not_break_connection():
+    value = webui_contract()
+    value["capabilities"] = ["webui.core.v1", "a-future-optional-feature"]
+    assert assess_webui_contract(value)["status"] == "compatible"

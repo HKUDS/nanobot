@@ -1,19 +1,26 @@
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
 import httpx
 import pytest
 
-from nanobot.config.schema import Config
+from nanobot.config.schema import Config, ModelPresetConfig
+from nanobot.providers.base import LLMResponse
 from nanobot.providers.oauth_model_catalog import OAuthModelCatalogSnapshot
 from nanobot.providers.registry import find_by_name
 from nanobot.webui.settings_contracts import MutationParams
 from nanobot.webui.settings_models import (
     WebUISettingsError,
+    complete_oauth_provider,
     create_model_configuration,
+    login_oauth_provider,
+    logout_oauth_provider,
     model_settings_payload,
     provider_connection_test_payload,
     provider_models_payload,
@@ -22,6 +29,8 @@ from nanobot.webui.settings_models import (
     update_model_configuration,
     update_provider_settings,
 )
+from nanobot.webui.settings_probe import probe_model_reply
+from nanobot.webui.settings_services import WebUIOAuthFlowRegistry
 
 
 def _oauth_status(_spec: Any) -> dict[str, Any]:
@@ -474,3 +483,171 @@ def test_provider_connection_probe_supports_drafts_saved_keys_anthropic_local_an
     assert unsupported["status"] == "unsupported"
 
     assert config.model_dump() == before
+
+
+class _StubProbeProvider:
+    def __init__(self, response: LLMResponse | None = None, error: Exception | None = None) -> None:
+        self._response = response
+        self._error = error
+        self.calls: list[dict[str, object]] = []
+        self.closed = False
+
+    async def chat(self, messages: list[dict[str, object]], **kwargs: object) -> LLMResponse:
+        self.calls.append({"messages": messages, **kwargs})
+        if self._error is not None:
+            raise self._error
+        assert self._response is not None
+        return self._response
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+@pytest.mark.asyncio
+async def test_probe_model_reply_caps_tokens_clears_fallbacks_and_redacts_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cfg = Config()
+    cfg.agents.defaults.fallback_models = ["backup"]
+    cfg.model_presets["fast"] = ModelPresetConfig(
+        provider="openai",
+        model="gpt-5",
+        max_tokens=8192,
+        temperature=0.3,
+        reasoning_effort="low",
+    )
+
+    seen_configs: list[Config] = []
+    stub = _StubProbeProvider(LLMResponse(content="Hello back!", finish_reason="stop"))
+
+    def fake_make_provider(resolved_cfg: Config, *, preset: ModelPresetConfig) -> _StubProbeProvider:
+        seen_configs.append(resolved_cfg)
+        return stub
+
+    monkeypatch.setattr("nanobot.webui.settings_probe.make_provider", fake_make_provider)
+
+    result = await probe_model_reply(cfg, {"preset_name": "fast"})
+    assert result["status"] == "ok"
+    assert result["message"] == "Hello back!"
+    assert stub.closed is True
+    assert stub.calls[0]["max_tokens"] == 256
+    assert stub.calls[0]["reasoning_effort"] == "low"
+    assert seen_configs[0].agents.defaults.fallback_models == []
+
+    req = httpx.Request("POST", "https://api.openai.com/v1/responses")
+    resp = httpx.Response(401, request=req, text="invalid api key sk-secret-leak")
+    err_stub = _StubProbeProvider(error=httpx.HTTPStatusError("401", request=req, response=resp))
+    monkeypatch.setattr("nanobot.webui.settings_probe.make_provider", lambda *_a, **_kw: err_stub)
+
+    denied = await probe_model_reply(cfg, {"preset_name": "fast"})
+    assert denied["status"] == "error"
+    assert "Access denied" in denied["message"]
+    assert "sk-secret-leak" not in denied["message"]
+    assert err_stub.closed is True
+
+    missing_preset = await probe_model_reply(cfg, {"preset_name": "nonexistent"})
+    assert missing_preset["status"] == "error"
+
+
+def test_copilot_prompt_poll_and_owned_cancellation(monkeypatch):
+    stopped = threading.Event()
+
+    def login(*, on_authorization, cancelled, persist, **_kwargs):
+        assert persist is False
+        on_authorization("https://github.com/login/device", "ABCD-EFGH", 60)
+        cancelled.wait(2)
+        stopped.set()
+        raise RuntimeError("cancelled")
+
+    monkeypatch.setattr("nanobot.providers.github_copilot_oauth.login_github_copilot", login)
+    registry = WebUIOAuthFlowRegistry()
+    payload = login_oauth_provider(
+        Config(), {"provider": ["github_copilot"]}, oauth_flows=registry,
+        config_path=None,
+    )
+    assert set(payload) == {
+        "status", "provider", "flow_id", "authorization_url", "user_code",
+        "expires_in", "completion_input",
+    }
+    assert payload["user_code"] == "ABCD-EFGH"
+    assert payload["completion_input"] == "device_code"
+    query = {"provider": ["github_copilot"], "flow_id": [payload["flow_id"]]}
+    kwargs = dict(oauth_flows=registry, config_path=None, settings_payload=lambda **_: {})
+    try:
+        assert complete_oauth_provider(query, **kwargs)["status"] == "pending"
+        with pytest.raises(ValueError, match="expired"):
+            complete_oauth_provider({**query, "provider": ["openai_codex"], "cancel": ["true"]}, **kwargs)
+        assert registry.get("github_copilot", payload["flow_id"]) is not None
+        result = complete_oauth_provider({**query, "cancel": ["true"]}, **kwargs)
+        assert result["status"] == "cancelled"
+        assert registry.get("github_copilot", payload["flow_id"]) is None
+        assert stopped.wait(1)
+    finally:
+        registry.clear("github_copilot")
+
+
+@pytest.mark.parametrize("action", ["logout", "replacement"])
+def test_cancels_copilot_login_while_device_prompt_is_loading(monkeypatch, tmp_path, action):
+    entered = threading.Event()
+    release_prompt = threading.Event()
+    finished = threading.Event()
+    saved = []
+
+    def login(*, on_authorization, **_kwargs):
+        if not entered.is_set():
+            entered.set()
+            assert release_prompt.wait(3)
+            finished.set()
+        on_authorization("https://github.com/login/device", "ABCD-EFGH", 60)
+        return SimpleNamespace(access="late-account-secret")
+
+    monkeypatch.setattr("nanobot.providers.github_copilot_oauth.login_github_copilot", login)
+    monkeypatch.setattr("nanobot.providers.github_copilot_provider.get_storage", lambda: SimpleNamespace(
+        get_token_path=lambda: tmp_path / "copilot.json", save=saved.append,
+    ))
+    registry = WebUIOAuthFlowRegistry()
+    kwargs = dict(oauth_flows=registry, config_path=None)
+    query = {"provider": ["github_copilot"]}
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        started = pool.submit(login_oauth_provider, Config(), query, **kwargs)
+        try:
+            assert entered.wait(2)
+            if action == "logout":
+                logout_oauth_provider(query, **kwargs, settings_payload=lambda **_: {})
+            else:
+                replacement = login_oauth_provider(Config(), query, **kwargs)
+                assert registry.get("github_copilot", replacement["flow_id"]) is not None
+            with pytest.raises(WebUISettingsError, match="GitHub sign-in failed"):
+                started.result(timeout=1)
+            assert saved == []
+        finally:
+            release_prompt.set()
+            assert finished.wait(1)
+            registry.clear("github_copilot")
+
+
+def test_failed_copilot_start_removes_registered_flow(monkeypatch):
+    from nanobot.providers.github_copilot_oauth import GitHubCopilotOAuthFlow
+
+    registered = []
+    registry = WebUIOAuthFlowRegistry()
+    register = registry.register
+
+    def capture(provider, flow_id, flow):
+        registered.append((provider, flow_id, flow))
+        register(provider, flow_id, flow)
+
+    def fail_start(_self):
+        raise RuntimeError("upstream failure")
+
+    monkeypatch.setattr(registry, "register", capture)
+    monkeypatch.setattr(GitHubCopilotOAuthFlow, "start", fail_start)
+    with pytest.raises(WebUISettingsError, match="GitHub sign-in failed"):
+        login_oauth_provider(
+            Config(), {"provider": ["github_copilot"]}, oauth_flows=registry,
+            config_path=None,
+        )
+    assert len(registered) == 1
+    provider, flow_id, flow = registered[0]
+    assert registry.get(provider, flow_id) is None
+    assert flow.expired

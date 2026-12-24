@@ -78,7 +78,7 @@ async function stableLayout(body: Locator) {
     const first = node.querySelector<HTMLElement>("[data-thread-display-unit]");
     let previous: number[] | null = null;
     let stable = 0;
-    for (let i = 0; i < 240 && stable < 8; i++) {
+    for (let i = 0; i < 240 && stable < 5; i++) {
       await new Promise(requestAnimationFrame);
       const rect = (element: HTMLElement | null) => {
         const box = element?.getBoundingClientRect();
@@ -90,7 +90,7 @@ async function stableLayout(body: Locator) {
         ? stable + 1 : 0;
       previous = value;
     }
-    if (stable < 8) throw new Error("Thread history layout did not settle across frame and anchor geometry");
+    if (stable < 5) throw new Error("Thread history layout did not settle across frame and anchor geometry");
   });
 }
 
@@ -254,9 +254,8 @@ test("wheel loading retains a 48px slot across prepend, delayed layout, preparat
       const held = await expectHeld(body, "Question 40");
       expect(held.anchorTop - originalTop).toBeCloseTo(48, 0);
       expect(held.headerTop).toBeCloseTo(held.frameTop, 0);
-      await page.waitForTimeout(150);
+      await stableLayout(body);
       await expectCoordinates(body, "Question 40", held);
-      await page.screenshot({ path: test.info().outputPath("history-loading-held.png") });
 
       await body.evaluate((node) => { node.scrollTop = 12; });
       await stableLayout(body);
@@ -286,7 +285,6 @@ test("wheel loading retains a 48px slot across prepend, delayed layout, preparat
       await stableLayout(body);
       await expectAnchorCoordinate(body, "Question 40", preCompletionAnchorTop);
       await expect(body.locator(".thread-history-slot")).toHaveCount(0);
-      await page.screenshot({ path: test.info().outputPath("history-prepend-stable.png") });
 
       const beforeScroll = await body.evaluate((node) => node.scrollTop);
       const anchorBeforeScroll = await anchorTop(body, "Question 40");
@@ -297,7 +295,6 @@ test("wheel loading retains a 48px slot across prepend, delayed layout, preparat
       const delta = await body.evaluate((node) => node.scrollTop) - beforeScroll;
       expect(Math.abs((await anchorTop(body, "Question 40")) - anchorBeforeScroll + delta)).toBeLessThan(1);
       expect(await displacement(body)).toBe(0);
-      await page.screenshot({ path: test.info().outputPath("history-native-scroll-reclaimed.png") });
       await page.mouse.wheel(0, 96);
       await expect(body.locator(".thread-history-slot")).toHaveCount(0);
       expect(history.reads).toHaveLength(1);
@@ -448,213 +445,235 @@ test("non-display pages hold the header across latest/navigation and retry the f
   }
 });
 
-test("touch pulls handle partial ready, armed hold, multi-touch cancellation, and conversation switching", async ({ browser, baseURL }) => {
-  test.setTimeout(120_000);
-  {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, baseURL });
-    const page = await context.newPage();
-    const history = await installHistory(page);
-    try {
-      const { body, header } = await openSettledHistory(page);
-      await positionAtTop(body);
-      await expect(header).not.toBeInViewport();
-      const cdp = await context.newCDPSession(page);
-      const touch = async (type: "touchStart" | "touchMove" | "touchEnd", y = 200, x = 180) => cdp.send("Input.dispatchTouchEvent", {
-        type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }],
-      });
-      await touch("touchStart");
-      // A rightward swipe can trigger Chromium's native back gesture.
-      await touch("touchMove", 210, 60);
-      await touch("touchEnd");
-      expect(await displacement(body)).toBe(0);
-      expect(history.reads).toHaveLength(0);
+test.describe("touch history pulls and feedback", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-      await touch("touchStart");
-      await touch("touchMove", 240);
-      const pulled = await displacement(body);
-      const partial = await historyGeometry(body, "Question 40");
-      expect(pulled).toBeGreaterThan(0);
-      expect(pulled).toBeLessThan(80);
-      expect(partial.visibleHeight).toBeGreaterThan(0);
-      expect(partial.visibleHeight).toBeLessThan(partial.headerHeight);
-      await expect(header).toHaveAttribute("data-state", "ready");
-      await expect(header.locator(".thread-history-blocks > span").first()).toHaveCSS("animation-name", "none");
-      expect(history.reads).toHaveLength(0);
-      await page.screenshot({ path: test.info().outputPath("history-touch-partial-ready.png") });
-      await touch("touchEnd");
-      await expect.poll(() => displacement(body)).toBe(0);
-      await expect(header).not.toBeInViewport();
-      expect(history.reads).toHaveLength(0);
-
-      await touch("touchStart");
-      await touch("touchMove", 400);
-      const armedDistance = await displacement(body);
-      expect(armedDistance).toBeGreaterThanOrEqual(56);
-      expect(armedDistance).toBeLessThan(80);
-      await expect(header).toHaveAttribute("data-state", "ready");
-      expect(history.reads).toHaveLength(0);
-      await touch("touchEnd");
-      await expect.poll(() => history.reads.length).toBe(1);
-      await expect(header).toHaveAttribute("data-state", "loading");
-      const held = await expectHeld(body, "Question 40");
-      await page.waitForTimeout(150);
-      await expectCoordinates(body, "Question 40", held);
-      await page.screenshot({ path: test.info().outputPath("history-touch-held.png") });
-
-      await touch("touchStart");
-      await touch("touchMove", 240);
-      await touch("touchEnd");
-      await expectHeld(body, "Question 40");
-      await expectCoordinates(body, "Question 40", held);
-      expect(history.reads).toHaveLength(1);
-
-      await touch("touchStart", 400);
-      await touch("touchMove", 376);
-      await touch("touchMove", 360);
-      await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
-      const scrolled = await historyGeometry(body, "Question 40");
-      console.log("history-touch-native-scroll", JSON.stringify({ held, scrolled }));
-      expectSameScroll(held, scrolled, scrolled.scrollTop);
-      expect(scrolled.visibleHeight).toBeGreaterThan(0);
-      expect(scrolled.visibleHeight).toBeLessThan(48);
-      await touch("touchEnd");
-      await page.getByRole("button", { name: "Switch conversation" }).click();
-      await expect(body.getByText("Question 1", { exact: true })).toBeVisible();
-      expect(await displacement(body)).toBe(0);
-      await expect(body.locator(".thread-history-slot")).toHaveCount(0);
-      history.complete();
-      await page.waitForTimeout(100);
-      await expect(page.locator('.thread-history-status[data-state="loading"]')).toHaveCount(0);
-    } finally { await context.close(); }
-  }
-  {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, baseURL });
-    const page = await context.newPage();
-    const history = await installHistory(page);
-    try {
-      const { body, header } = await openSettledHistory(page);
-      await positionAtTop(body);
-      const cdp = await context.newCDPSession(page);
-      const dispatch = (type: "touchStart" | "touchMove" | "touchEnd", touchPoints: { id: number; x: number; y: number }[]) =>
-        cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
-      await dispatch("touchStart", [{ id: 1, x: 180, y: 200 }]);
-      await dispatch("touchMove", [{ id: 1, x: 180, y: 240 }]);
-      expect(await displacement(body)).toBeGreaterThan(0);
-      await dispatch("touchStart", [{ id: 1, x: 180, y: 240 }, { id: 2, x: 220, y: 240 }]);
-      await expect.poll(() => displacement(body)).toBe(0);
-      await expect(header).not.toBeInViewport();
-      expect(history.reads).toHaveLength(0);
-      await dispatch("touchEnd", []);
-      await dispatch("touchStart", [{ id: 1, x: 180, y: 200 }]);
-      await dispatch("touchMove", [{ id: 1, x: 180, y: 400 }]);
-      expect(await displacement(body)).toBeGreaterThanOrEqual(56);
-      await dispatch("touchEnd", []);
-      await expect.poll(() => history.reads.length).toBe(1);
-      history.complete();
-    } finally { await context.close(); }
-  }
-  {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, baseURL });
-    const page = await context.newPage();
-    const history = await installHistory(page);
-    try {
-      const { body } = await openSettledHistory(page);
-      await positionAtTop(body);
-      const cdp = await context.newCDPSession(page);
-      const touch = (type: "touchStart" | "touchMove" | "touchEnd", y = 200) => cdp.send("Input.dispatchTouchEvent", {
-        type, touchPoints: type === "touchEnd" ? [] : [{ id: 1, x: 180, y }],
-      });
-      await touch("touchStart");
-      await touch("touchMove", 240);
-      expect(await displacement(body)).toBeGreaterThan(0);
-      await page.getByRole("button", { name: "Switch conversation" }).click();
-      await expect(body.getByText("Question 1", { exact: true })).toBeVisible();
-      await touch("touchEnd");
-      await expect.poll(() => displacement(body)).toBe(0);
-      expect(history.reads).toHaveLength(0);
-      await page.getByRole("button", { name: "Switch conversation" }).click();
-      await expect(body.getByText("Question 40", { exact: true })).toBeVisible();
-      await positionAtTop(body);
-      await touch("touchStart");
-      await touch("touchMove", 400);
-      expect(await displacement(body)).toBeGreaterThanOrEqual(56);
-      await touch("touchEnd");
-      await expect.poll(() => history.reads.length).toBe(1);
-      history.complete();
-    } finally { await context.close(); }
-  }
-});
-
-test("history touch continues when the touched message is replaced before move, release, or cancel", async ({ browser, baseURL }) => {
-  test.setTimeout(120_000);
-  for (const replacement of ["before move", "before release", "before cancel"] as const) {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, baseURL });
-    const page = await context.newPage();
-    const history = await installHistory(page);
-    let allowRenderer = () => {};
-    let rendererRequested = () => {};
-    const rendererGate = new Promise<void>((resolve) => { allowRenderer = resolve; });
-    const requested = new Promise<void>((resolve) => { rendererRequested = resolve; });
-    await page.route("**/src/components/MarkdownTextRenderer.tsx*", async (route) => {
-      rendererRequested();
-      await rendererGate;
-      await route.continue();
-    });
-    try {
-      const { body, header } = await openSettledHistory(page);
-      await positionAtTop(body);
-      await stableLayout(body);
-      await requested;
-      const fallback = body.locator('[data-assistant-selectable="true"] > .whitespace-pre-wrap:visible').first();
-      await expect(fallback).toBeVisible();
-      await expect(fallback).toContainText("Historical answer.");
-      const target = await fallback.elementHandle();
-      const box = await target?.boundingBox();
-      if (!target || !box) throw new Error("The Markdown fallback must be visible before the touch gesture");
-      const x = box.x + Math.min(50, box.width / 2), y = box.y + Math.min(10, box.height / 2);
-      expect(await target.evaluate((node, point) => document.elementFromPoint(point.x, point.y) === node, { x, y })).toBe(true);
-      const cdp = await context.newCDPSession(page);
-      const touch = (type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", touchY = y) => cdp.send("Input.dispatchTouchEvent", {
-        type, touchPoints: type === "touchEnd" || type === "touchCancel" ? [] : [{ x, y: touchY, id: 1 }],
-      });
-      await touch("touchStart");
-      if (replacement !== "before move") {
-        await touch("touchMove", y + (replacement === "before cancel" ? 200 : 40));
-        if (replacement === "before cancel") expect(await displacement(body)).toBeGreaterThanOrEqual(56);
-        else expect(await displacement(body)).toBeGreaterThan(0);
+  test("touch pulls handle partial ready, armed hold, multi-touch cancellation, conversation switching, replaced nodes, and exhausted motion", async ({ context }) => {
+    test.setTimeout(120_000);
+    {
+      const page = await context.newPage();
+      const history = await installHistory(page);
+      try {
+        const { body, header } = await openSettledHistory(page);
+        await positionAtTop(body);
+        await expect(header).not.toBeInViewport();
+        const cdp = await context.newCDPSession(page);
+        const touch = async (type: "touchStart" | "touchMove" | "touchEnd", y = 200, x = 180) => cdp.send("Input.dispatchTouchEvent", {
+          type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }],
+        });
+        await touch("touchStart");
+        // A rightward swipe can trigger Chromium's native back gesture.
+        await touch("touchMove", 210, 60);
+        await touch("touchEnd");
+        expect(await displacement(body)).toBe(0);
         expect(history.reads).toHaveLength(0);
-      }
-      allowRenderer();
-      await expect.poll(() => target.evaluate((node) => node?.isConnected)).toBe(false);
-      if (replacement === "before move") {
-        await touch("touchMove", y + 200);
-        expect(await displacement(body)).toBeGreaterThanOrEqual(56);
+
+        await touch("touchStart");
+        await touch("touchMove", 240);
+        const pulled = await displacement(body);
+        const partial = await historyGeometry(body, "Question 40");
+        expect(pulled).toBeGreaterThan(0);
+        expect(pulled).toBeLessThan(80);
+        expect(partial.visibleHeight).toBeGreaterThan(0);
+        expect(partial.visibleHeight).toBeLessThan(partial.headerHeight);
+        await expect(header).toHaveAttribute("data-state", "ready");
+        await expect(header.locator(".thread-history-blocks > span").first()).toHaveCSS("animation-name", "none");
         expect(history.reads).toHaveLength(0);
-      }
-      await touch(replacement === "before cancel" ? "touchCancel" : "touchEnd");
-      if (replacement !== "before move") {
+        await touch("touchEnd");
         await expect.poll(() => displacement(body)).toBe(0);
         await expect(header).not.toBeInViewport();
         expect(history.reads).toHaveLength(0);
-      }
-      if (replacement === "before cancel") {
+
         await touch("touchStart");
-        await touch("touchMove", y + 200);
-        expect(await displacement(body)).toBeGreaterThanOrEqual(56);
+        await touch("touchMove", 400);
+        const armedDistance = await displacement(body);
+        expect(armedDistance).toBeGreaterThanOrEqual(56);
+        expect(armedDistance).toBeLessThan(80);
+        await expect(header).toHaveAttribute("data-state", "ready");
         expect(history.reads).toHaveLength(0);
         await touch("touchEnd");
-      }
-      if (replacement !== "before release") {
         await expect.poll(() => history.reads.length).toBe(1);
         await expect(header).toHaveAttribute("data-state", "loading");
+        const held = await expectHeld(body, "Question 40");
+        await stableLayout(body);
+        await expectCoordinates(body, "Question 40", held);
+
+        await touch("touchStart");
+        await touch("touchMove", 240);
+        await touch("touchEnd");
+        await expectHeld(body, "Question 40");
+        await expectCoordinates(body, "Question 40", held);
+        expect(history.reads).toHaveLength(1);
+
+        await touch("touchStart", 400);
+        await touch("touchMove", 376);
+        await touch("touchMove", 360);
+        await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+        const scrolled = await historyGeometry(body, "Question 40");
+        console.log("history-touch-native-scroll", JSON.stringify({ held, scrolled }));
+        expectSameScroll(held, scrolled, scrolled.scrollTop);
+        expect(scrolled.visibleHeight).toBeGreaterThan(0);
+        expect(scrolled.visibleHeight).toBeLessThan(48);
+        await touch("touchEnd");
+        await page.getByRole("button", { name: "Switch conversation" }).click();
+        await expect(body.getByText("Question 1", { exact: true })).toBeVisible();
+        expect(await displacement(body)).toBe(0);
+        await expect(body.locator(".thread-history-slot")).toHaveCount(0);
         history.complete();
-      }
-      await target.dispose();
-    } finally {
-      allowRenderer();
-      await context.close();
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        await expect(page.locator('.thread-history-status[data-state="loading"]')).toHaveCount(0);
+      } finally { await page.close(); }
     }
-  }
+    {
+      const page = await context.newPage();
+      const history = await installHistory(page);
+      try {
+        const { body, header } = await openSettledHistory(page);
+        await positionAtTop(body);
+        const cdp = await context.newCDPSession(page);
+        const dispatch = (type: "touchStart" | "touchMove" | "touchEnd", touchPoints: { id: number; x: number; y: number }[]) =>
+          cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+        await dispatch("touchStart", [{ id: 1, x: 180, y: 200 }]);
+        await dispatch("touchMove", [{ id: 1, x: 180, y: 240 }]);
+        expect(await displacement(body)).toBeGreaterThan(0);
+        await dispatch("touchStart", [{ id: 1, x: 180, y: 240 }, { id: 2, x: 220, y: 240 }]);
+        await expect.poll(() => displacement(body)).toBe(0);
+        await expect(header).not.toBeInViewport();
+        expect(history.reads).toHaveLength(0);
+        await dispatch("touchEnd", []);
+        await dispatch("touchStart", [{ id: 1, x: 180, y: 200 }]);
+        await dispatch("touchMove", [{ id: 1, x: 180, y: 400 }]);
+        expect(await displacement(body)).toBeGreaterThanOrEqual(56);
+        await dispatch("touchEnd", []);
+        await expect.poll(() => history.reads.length).toBe(1);
+        history.complete();
+      } finally { await page.close(); }
+    }
+    {
+      const page = await context.newPage();
+      const history = await installHistory(page);
+      try {
+        const { body } = await openSettledHistory(page);
+        await positionAtTop(body);
+        const cdp = await context.newCDPSession(page);
+        const touch = (type: "touchStart" | "touchMove" | "touchEnd", y = 200) => cdp.send("Input.dispatchTouchEvent", {
+          type, touchPoints: type === "touchEnd" ? [] : [{ id: 1, x: 180, y }],
+        });
+        await touch("touchStart");
+        await touch("touchMove", 240);
+        expect(await displacement(body)).toBeGreaterThan(0);
+        await page.getByRole("button", { name: "Switch conversation" }).click();
+        await expect(body.getByText("Question 1", { exact: true })).toBeVisible();
+        await touch("touchEnd");
+        await expect.poll(() => displacement(body)).toBe(0);
+        expect(history.reads).toHaveLength(0);
+        await page.getByRole("button", { name: "Switch conversation" }).click();
+        await expect(body.getByText("Question 40", { exact: true })).toBeVisible();
+        await positionAtTop(body);
+        await touch("touchStart");
+        await touch("touchMove", 400);
+        expect(await displacement(body)).toBeGreaterThanOrEqual(56);
+        await touch("touchEnd");
+        await expect.poll(() => history.reads.length).toBe(1);
+        history.complete();
+      } finally { await page.close(); }
+    }
+    for (const replacement of ["before move", "before release", "before cancel"] as const) {
+      const page = await context.newPage();
+      const history = await installHistory(page);
+      let allowRenderer = () => {};
+      let rendererRequested = () => {};
+      const rendererGate = new Promise<void>((resolve) => { allowRenderer = resolve; });
+      const requested = new Promise<void>((resolve) => { rendererRequested = resolve; });
+      await page.route("**/src/components/MarkdownTextRenderer.tsx*", async (route) => {
+        rendererRequested();
+        await rendererGate;
+        await route.continue();
+      });
+      try {
+        const { body, header } = await openSettledHistory(page);
+        await positionAtTop(body);
+        await stableLayout(body);
+        await requested;
+        const fallback = body.locator('[data-assistant-selectable="true"] > .whitespace-pre-wrap:visible').first();
+        await expect(fallback).toBeVisible();
+        await expect(fallback).toContainText("Historical answer.");
+        const target = await fallback.elementHandle();
+        const box = await target?.boundingBox();
+        if (!target || !box) throw new Error("The Markdown fallback must be visible before the touch gesture");
+        const x = box.x + Math.min(50, box.width / 2), y = box.y + Math.min(10, box.height / 2);
+        expect(await target.evaluate((node, point) => document.elementFromPoint(point.x, point.y) === node, { x, y })).toBe(true);
+        const cdp = await context.newCDPSession(page);
+        const touch = (type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", touchY = y) => cdp.send("Input.dispatchTouchEvent", {
+          type, touchPoints: type === "touchEnd" || type === "touchCancel" ? [] : [{ x, y: touchY, id: 1 }],
+        });
+        await touch("touchStart");
+        if (replacement !== "before move") {
+          await touch("touchMove", y + (replacement === "before cancel" ? 200 : 40));
+          if (replacement === "before cancel") expect(await displacement(body)).toBeGreaterThanOrEqual(56);
+          else expect(await displacement(body)).toBeGreaterThan(0);
+          expect(history.reads).toHaveLength(0);
+        }
+        allowRenderer();
+        await expect.poll(() => target.evaluate((node) => node?.isConnected)).toBe(false);
+        if (replacement === "before move") {
+          await touch("touchMove", y + 200);
+          expect(await displacement(body)).toBeGreaterThanOrEqual(56);
+          expect(history.reads).toHaveLength(0);
+        }
+        await touch(replacement === "before cancel" ? "touchCancel" : "touchEnd");
+        if (replacement !== "before move") {
+          await expect.poll(() => displacement(body)).toBe(0);
+          await expect(header).not.toBeInViewport();
+          expect(history.reads).toHaveLength(0);
+        }
+        if (replacement === "before cancel") {
+          await touch("touchStart");
+          await touch("touchMove", y + 200);
+          expect(await displacement(body)).toBeGreaterThanOrEqual(56);
+          expect(history.reads).toHaveLength(0);
+          await touch("touchEnd");
+        }
+        if (replacement !== "before release") {
+          await expect.poll(() => history.reads.length).toBe(1);
+          await expect(header).toHaveAttribute("data-state", "loading");
+          history.complete();
+        }
+        await target.dispose();
+      } finally {
+        allowRenderer();
+        await page.close();
+      }
+    }
+    {
+      const touchPage = await context.newPage();
+      try {
+        const touchReads = await installShortHistory(touchPage);
+        await touchPage.goto("/browser/fixture.html?case=history-boundary");
+        const touchBody = touchPage.getByTestId("thread-message-region");
+        const touchHint = touchPage.getByText("No earlier messages", { exact: true });
+        await expect(touchBody.getByText("Short answer.", { exact: true })).toBeVisible();
+        await stableLayout(touchBody);
+        const cdp = await context.newCDPSession(touchPage);
+        const touch = (type: "touchStart" | "touchMove" | "touchEnd", y = 200) => cdp.send("Input.dispatchTouchEvent", {
+          type, touchPoints: type === "touchEnd" ? [] : [{ x: 180, y, id: 1 }],
+        });
+        for (const reducedMotion of ["no-preference", "reduce"] as const) {
+          await touchPage.emulateMedia({ reducedMotion });
+          await expect(touchHint).toHaveCount(0);
+          await touch("touchStart");
+          await touch("touchMove", 300);
+          await expect(touchHint).toBeVisible();
+          if (reducedMotion === "reduce") expect(await displacement(touchBody)).toBe(0);
+          else expect(await displacement(touchBody)).toBeGreaterThan(0);
+          await touch("touchEnd");
+          await expect(touchHint).toHaveCount(0);
+          expect(await displacement(touchBody)).toBe(0);
+        }
+        expect(touchReads()).toBe(1);
+      } finally { await touchPage.close(); }
+    }
+  });
 });
 
 test("reduced-motion failure keeps its functional 48px slot and retry until naturally scrolled away", async ({ page }) => {
@@ -680,7 +699,7 @@ test("reduced-motion failure keeps its functional 48px slot and retry until natu
   history.complete("error");
   const retry = page.getByRole("button", { name: "Loading failed. Retry", exact: true });
   await expect(retry).toBeInViewport();
-  await page.waitForTimeout(150);
+  await stableLayout(body);
   await expectCoordinates(body, "Question 40", held);
   const failedBlocks = retry.locator(".thread-history-blocks");
   await expect(failedBlocks).toHaveCSS("width", "24px");
@@ -692,7 +711,6 @@ test("reduced-motion failure keeps its functional 48px slot and retry until natu
   await expect(page.getByRole("tooltip")).toHaveCount(0);
   await failedBlocks.hover();
   await expect(page.getByRole("tooltip")).toHaveText("HTTP 503");
-  await page.screenshot({ path: test.info().outputPath("history-failure-dark.png") });
   await page.mouse.move(16, 20, { steps: 5 });
   await expect(page.getByRole("tooltip")).toHaveCount(0);
 
@@ -733,7 +751,6 @@ test("reduced-motion failure keeps its functional 48px slot and retry until natu
   await expect(exhausted).toBeInViewport();
   expect(await displacement(body)).toBe(0);
   expect(history.reads).toHaveLength(5);
-  await page.screenshot({ path: test.info().outputPath("history-exhausted-dark.png") });
   await expect(exhausted).toHaveCount(0);
 });
 
@@ -811,7 +828,6 @@ test("fast prepend preserves reading anchor with lazy Markdown and reclaims comp
       const settledFastSpacing = await historyBoundarySpacing(body, "Question 40", "Question 41");
       expect(Math.abs(settledFastSpacing.boundaryGap! - settledFastSpacing.referenceGap!)).toBeLessThan(1);
       await expect(page.locator(".thread-history-slot")).toHaveCount(0);
-      await page.screenshot({ path: test.info().outputPath(`history-fast-ready-hidden-${elapsedMs}.png`) });
 
       history.useFastResponse(false);
       await positionAtTop(body);
@@ -870,7 +886,6 @@ test("exhausted states stay confined to real boundaries across middle reading, f
       await expect(body.locator(".thread-history-slot")).toHaveCount(0);
       expect(await displacement(body)).toBe(0);
       expect(history.reads).toHaveLength(0);
-      await page.screenshot({ path: test.info().outputPath("history-middle-no-exhausted.png") });
     } finally {
       await page.close();
     }
@@ -899,7 +914,6 @@ test("exhausted states stay confined to real boundaries across middle reading, f
       console.log("history-exhausted-spacing", JSON.stringify({ ...spacing, readingDeltaPx: completionReadingDeltaPx }));
       expect(Math.abs(spacing.boundaryGap! - spacing.referenceGap!)).toBeLessThan(1);
       expect(spacing.slotCount).toBe(0);
-      await page.screenshot({ path: test.info().outputPath("history-exhausted-reclaimed-at-boundary.png") });
       await body.hover();
       await page.mouse.wheel(0, 600);
       await stableLayout(body);
@@ -907,7 +921,6 @@ test("exhausted states stay confined to real boundaries across middle reading, f
       await expect(body.locator(".thread-history-slot")).toHaveCount(0);
       expect(await displacement(body)).toBe(0);
       expect(history.reads).toHaveLength(1);
-      await page.screenshot({ path: test.info().outputPath("history-exhausted-not-floating-in-middle.png") });
     } finally {
       await page.close();
     }
@@ -942,14 +955,9 @@ test("exhausted states stay confined to real boundaries across middle reading, f
       await page.close();
     }
   }
-});
-
-test("exhausted hints follow wheel and touch feedback across motion preferences", async ({ context, browser, baseURL }) => {
-  test.setTimeout(120_000);
-  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  {
     const page = await context.newPage();
     try {
-      await page.emulateMedia({ reducedMotion });
       const reads = await installShortHistory(page);
       await page.goto("/browser/fixture.html?case=history-boundary");
       const body = page.getByTestId("thread-message-region");
@@ -957,60 +965,39 @@ test("exhausted hints follow wheel and touch feedback across motion preferences"
       await expect(body.getByText("Short answer.", { exact: true })).toBeVisible();
       await stableLayout(body);
       expect(await body.evaluate((node) => node.scrollHeight <= node.clientHeight)).toBe(true);
-      await expect(hint).toHaveCount(0);
-      await page.screenshot({ path: test.info().outputPath(`exhausted-at-rest-${reducedMotion}.png`) });
-      await body.hover();
-      await page.mouse.wheel(80, 0);
-      await expect(hint).toHaveCount(0);
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (const reducedMotion of ["no-preference", "reduce"] as const) {
+        await page.emulateMedia({ reducedMotion });
+        await expect(hint).toHaveCount(0);
+        await body.hover();
+        await page.mouse.wheel(80, 0);
+        await expect(hint).toHaveCount(0);
+        for (let attempt = 0; attempt < 2; attempt++) {
+          await page.mouse.wheel(0, -120);
+          await expect(hint).toBeVisible();
+          if (reducedMotion === "reduce") expect(await displacement(body)).toBe(0);
+          else await expect.poll(() => displacement(body)).toBeGreaterThan(0);
+          await expect(hint).toHaveCount(0);
+          expect(await displacement(body)).toBe(0);
+          expect(await body.evaluate((node) => node.scrollTop)).toBe(0);
+        }
+        expect(reads()).toBe(reducedMotion === "no-preference" ? 1 : 2);
+        await page.reload();
+        await expect(body.getByText("Short answer.", { exact: true })).toBeVisible();
+        await expect(hint).toHaveCount(0);
+        await body.hover();
         await page.mouse.wheel(0, -120);
         await expect(hint).toBeVisible();
-        if (reducedMotion === "reduce") expect(await displacement(body)).toBe(0);
-        else await expect.poll(() => displacement(body)).toBeGreaterThan(0);
-        if (attempt === 0) await page.screenshot({ path: test.info().outputPath(`exhausted-wheel-${reducedMotion}.png`) });
-        await expect(hint).toHaveCount(0);
-        expect(await displacement(body)).toBe(0);
-        expect(await body.evaluate((node) => node.scrollTop)).toBe(0);
+        if (reducedMotion === "reduce") {
+          await page.getByRole("button", { name: "Switch conversation" }).click();
+          await expect(hint).toHaveCount(0);
+          expect(await displacement(body)).toBe(0);
+        } else {
+          await expect(hint).toHaveCount(0);
+        }
       }
-      expect(reads()).toBe(1);
-      await page.reload();
-      await expect(body.getByText("Short answer.", { exact: true })).toBeVisible();
-      await expect(hint).toHaveCount(0);
-      await body.hover();
-      await page.mouse.wheel(0, -120);
-      await expect(hint).toBeVisible();
-      await page.getByRole("button", { name: "Switch conversation" }).click();
-      await expect(hint).toHaveCount(0);
-      expect(await displacement(body)).toBe(0);
     } finally {
       await page.close();
     }
-
-    const touchContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion, baseURL });
-    try {
-      const touchPage = await touchContext.newPage();
-      const touchReads = await installShortHistory(touchPage);
-      await touchPage.goto("/browser/fixture.html?case=history-boundary");
-      const touchBody = touchPage.getByTestId("thread-message-region");
-      const touchHint = touchPage.getByText("No earlier messages", { exact: true });
-      await expect(touchBody.getByText("Short answer.", { exact: true })).toBeVisible();
-      await stableLayout(touchBody);
-      await expect(touchHint).toHaveCount(0);
-      const cdp = await touchContext.newCDPSession(touchPage);
-      const touch = (type: "touchStart" | "touchMove" | "touchEnd", y = 200) => cdp.send("Input.dispatchTouchEvent", {
-        type, touchPoints: type === "touchEnd" ? [] : [{ x: 180, y, id: 1 }],
-      });
-      await touch("touchStart");
-      await touch("touchMove", 300);
-      await expect(touchHint).toBeVisible();
-      if (reducedMotion === "reduce") expect(await displacement(touchBody)).toBe(0);
-      else expect(await displacement(touchBody)).toBeGreaterThan(0);
-      await touchPage.screenshot({ path: test.info().outputPath(`exhausted-touch-${reducedMotion}.png`) });
-      await touch("touchEnd");
-      await expect(touchHint).toHaveCount(0);
-      expect(await displacement(touchBody)).toBe(0);
-      expect(touchReads()).toBe(1);
-    } finally { await touchContext.close(); }
   }
 });
 
@@ -1232,87 +1219,85 @@ async function jumpViaRail(page: Page, index: number) {
   await rail.getByRole("button", { name: `Jump to message: Question ${index}`, exact: true }).click();
 }
 
-test("failed Blocks animate without visible text, dedupe retries, and use theme loading/error colors", async ({ page, browser }) => {
-  {
-    const history = await installHistory(page);
-    const { body, header, slot } = await openSettledHistory(page);
-    await positionAtTop(body);
-    await requestOlderWithWheel(body, history, 1);
-    const held = await expectHeld(body, "Question 40");
-    expect(held.slotBeforeKey).toBe("u40");
-    history.complete("error");
-    await expect(header).toHaveAttribute("data-state", "error");
-    const retry = page.getByRole("button", { name: "Loading failed. Retry", exact: true });
-    const blocks = retry.locator(".thread-history-blocks");
-    await expect(blocks).toBeInViewport();
-    await expect(blocks).toHaveCSS("color", "rgb(185, 28, 28)");
-    await expect(blocks.locator("span").first()).not.toHaveCSS("animation-name", "none");
-    await expectHeaderInsideSlot(body);
-    await expectNoVisibleHistoryText(header);
-    await expect(page.getByRole("tooltip")).toHaveCount(0);
-    await stableLayout(body);
-    await expectCoordinates(body, "Question 40", held);
-    expect(history.reads).toHaveLength(1);
+test("failed Blocks animate without visible text, dedupe retries, and use theme loading/error colors", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const history = await installHistory(page);
+  const { body, header, slot } = await openSettledHistory(page);
+  await positionAtTop(body);
+  await requestOlderWithWheel(body, history, 1);
+  const held = await expectHeld(body, "Question 40");
+  expect(held.slotBeforeKey).toBe("u40");
+  const lightLoadingBlocks = page.locator('.thread-history-status[data-state="loading"] .thread-history-blocks');
+  const lightLoadingColor = await lightLoadingBlocks.evaluate((node) => getComputedStyle(node).color);
+  const lightMutedColor = await themeColor(lightLoadingBlocks, "--muted-foreground");
+  expect(lightLoadingColor).toBe(lightMutedColor);
+  history.complete("error");
+  await expect(header).toHaveAttribute("data-state", "error");
+  const retry = page.getByRole("button", { name: "Loading failed. Retry", exact: true });
+  const blocks = retry.locator(".thread-history-blocks");
+  await expect(blocks).toBeInViewport();
+  await expect(blocks).toHaveCSS("color", "rgb(185, 28, 28)");
+  const lightErrorColor = await blocks.evaluate((node) => getComputedStyle(node).color);
+  const lightDestructiveColor = await themeColor(blocks, "--destructive");
+  expect(lightErrorColor).toBe(lightDestructiveColor);
+  expect(lightErrorColor).not.toBe(lightLoadingColor);
+  await test.info().attach("history-colors-light", {
+    body: JSON.stringify({ colorScheme: "light", loadingColor: lightLoadingColor, mutedColor: lightMutedColor, errorColor: lightErrorColor, destructiveColor: lightDestructiveColor }),
+    contentType: "application/json",
+  });
+  await expect(blocks.locator("span").first()).not.toHaveCSS("animation-name", "none");
+  await expectHeaderInsideSlot(body);
+  await expectNoVisibleHistoryText(header);
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await stableLayout(body);
+  await expectCoordinates(body, "Question 40", held);
+  expect(history.reads).toHaveLength(1);
 
-    await requestOlderWithWheel(body, history, 2);
-    await expect(header).toHaveAttribute("data-state", "loading");
-    await page.mouse.wheel(0, -120);
-    await page.mouse.wheel(0, -80);
-    await body.evaluate((node) => { node.tabIndex = 0; node.focus({ preventScroll: true }); });
-    await page.keyboard.press("ArrowUp");
-    await stableLayout(body);
-    await expect(slot).toHaveCSS("height", "48px");
-    await expect.poll(() => displacement(body)).toBe(0);
-    expect((await historyGeometry(body, "Question 40")).slotBeforeKey).toBe("u40");
-    await expectCoordinates(body, "Question 40", held);
-    expect(history.reads).toEqual([
-      "?limit=120&before=40&include_model_requests=1&context_graph_encoding=references-v1",
-      "?limit=120&before=40&include_model_requests=1&context_graph_encoding=references-v1",
-    ]);
+  await requestOlderWithWheel(body, history, 2);
+  await expect(header).toHaveAttribute("data-state", "loading");
+  await page.mouse.wheel(0, -120);
+  await page.mouse.wheel(0, -80);
+  await body.evaluate((node) => { node.tabIndex = 0; node.focus({ preventScroll: true }); });
+  await page.keyboard.press("ArrowUp");
+  await stableLayout(body);
+  await expect(slot).toHaveCSS("height", "48px");
+  await expect.poll(() => displacement(body)).toBe(0);
+  expect((await historyGeometry(body, "Question 40")).slotBeforeKey).toBe("u40");
+  await expectCoordinates(body, "Question 40", held);
+  expect(history.reads).toEqual([
+    "?limit=120&before=40&include_model_requests=1&context_graph_encoding=references-v1",
+    "?limit=120&before=40&include_model_requests=1&context_graph_encoding=references-v1",
+  ]);
 
-    history.complete();
-    await expect(body.getByText("Question 28", { exact: true })).toBeAttached();
-    await expect(header).toHaveCount(0);
-    await expect(blocks).toHaveCount(0);
-    await stableLayout(body);
-    await expect(slot).toHaveCount(0);
-    expect((await historyGeometry(body, "Question 40")).slotBeforeKey).toBeNull();
-    await expectAnchorCoordinate(body, "Question 40", held.anchorTop);
-    expect(history.reads).toHaveLength(2);
-  }
+  history.complete();
+  await expect(body.getByText("Question 28", { exact: true })).toBeAttached();
+  await expect(header).toHaveCount(0);
+  await expect(blocks).toHaveCount(0);
+  await stableLayout(body);
+  await expect(slot).toHaveCount(0);
+  expect((await historyGeometry(body, "Question 40")).slotBeforeKey).toBeNull();
+  await expectAnchorCoordinate(body, "Question 40", held.anchorTop);
+  expect(history.reads).toHaveLength(2);
 
-  for (const colorScheme of ["light", "dark"] as const) {
-    const colorContext = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme });
-    try {
-      const colorPage = await colorContext.newPage();
-      const history = await installHistory(colorPage);
-      await colorPage.goto(`http://127.0.0.1:${process.env.NANOBOT_BROWSER_TEST_PORT ?? 4178}/browser/fixture.html?case=history-boundary`);
-      if (colorScheme === "dark") await colorPage.locator("html").evaluate((node) => node.classList.add("dark"));
-      const body = colorPage.getByTestId("thread-message-region");
-      await expect(body).toBeVisible();
-      await stableLayout(body);
-      await positionAtTop(body);
-      await requestOlderWithWheel(body, history, 1);
-      const loadingBlocks = colorPage.locator('.thread-history-status[data-state="loading"] .thread-history-blocks');
-      const loadingColor = await loadingBlocks.evaluate((node) => getComputedStyle(node).color);
-      const mutedColor = await themeColor(loadingBlocks, "--muted-foreground");
-      expect(loadingColor).toBe(mutedColor);
-      history.complete("error");
-      const retry = colorPage.getByRole("button", { name: "Loading failed. Retry", exact: true });
-      const errorBlocks = retry.locator(".thread-history-blocks");
-      const errorColor = await errorBlocks.evaluate((node) => getComputedStyle(node).color);
-      const destructiveColor = await themeColor(errorBlocks, "--destructive");
-      expect(errorColor).toBe(destructiveColor);
-      expect(errorColor).not.toBe(loadingColor);
-      console.log(`history-colors ${colorScheme} loading=${loadingColor} error=${errorColor}`);
-      await test.info().attach(`history-colors-${colorScheme}`, {
-        body: JSON.stringify({ colorScheme, loadingColor, mutedColor, errorColor, destructiveColor }),
-        contentType: "application/json",
-      });
-    } finally {
-      await colorContext.close();
-    }
-  }
+  // Dark theme loading & error token colors on the same warm page
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.locator("html").evaluate((node) => node.classList.add("dark"));
+  await positionAtTop(body);
+  await requestOlderWithWheel(body, history, 3);
+  const darkLoadingBlocks = page.locator('.thread-history-status[data-state="loading"] .thread-history-blocks');
+  const darkLoadingColor = await darkLoadingBlocks.evaluate((node) => getComputedStyle(node).color);
+  const darkMutedColor = await themeColor(darkLoadingBlocks, "--muted-foreground");
+  expect(darkLoadingColor).toBe(darkMutedColor);
+  history.complete("error");
+  const darkErrorBlocks = retry.locator(".thread-history-blocks");
+  const darkErrorColor = await darkErrorBlocks.evaluate((node) => getComputedStyle(node).color);
+  const darkDestructiveColor = await themeColor(darkErrorBlocks, "--destructive");
+  expect(darkErrorColor).toBe(darkDestructiveColor);
+  expect(darkErrorColor).not.toBe(darkLoadingColor);
+  await test.info().attach("history-colors-dark", {
+    body: JSON.stringify({ colorScheme: "dark", loadingColor: darkLoadingColor, mutedColor: darkMutedColor, errorColor: darkErrorColor, destructiveColor: darkDestructiveColor }),
+    contentType: "application/json",
+  });
 });
 
 

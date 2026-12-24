@@ -59,14 +59,63 @@ async function sampleWhileTyping(page: Page) {
   });
 }
 
-test("typing and IME composition preserve every rendered transcript position across widths and scroll states", async ({ context }) => {
+async function verifyExpandCollapse(page: Page, input: ReturnType<Page["getByRole"]>, viewport: { width: number; height: number }) {
+  await page.setViewportSize(viewport);
+  const expand = page.getByRole("button", { name: "Expand editor" });
+  const collapse = page.getByRole("button", { name: "Collapse editor" });
+  const footer = page.locator(".thread-composer-footer");
+  const selection = () => input.evaluate(node => {
+    const { selectionStart, selectionEnd } = node as HTMLTextAreaElement;
+    return [selectionStart, selectionEnd];
+  });
+  await input.fill("Short draft");
+  await expect(expand).not.toBeVisible();
+  const draft = ["Which warnings should I fix?", ...Array.from({ length: 11 }, (_, i) => `Line ${i + 1}: build output`)].join("\n");
+  await input.fill(draft);
+  await expect(expand).toBeVisible();
+  const smallHeight = await input.evaluate(node => node.clientHeight);
+  const footerBounds = await footer.boundingBox();
+  await input.press(draftStart);
+  await input.press(draftEnd);
+  await expect.poll(() => input.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  expect(await footer.boundingBox()).toEqual(footerBounds);
+
+  await expand.click();
+  await expect(collapse).toHaveAttribute("aria-expanded", "true");
+  await expect(input).toBeFocused();
+  await expect.poll(() => input.evaluate(node => node.clientHeight)).toBeGreaterThan(smallHeight + 24);
+  expect(await selection()).toEqual([draft.length, draft.length]);
+  const expandedFooter = (await footer.boundingBox())!;
+  expect(expandedFooter.y + expandedFooter.height).toBeLessThanOrEqual(viewport.height);
+  expect(await input.evaluate(node => node.scrollHeight)).toBe(await input.evaluate(node => node.clientHeight));
+  await collapse.click();
+  await expect(expand).toBeVisible();
+  await expect.poll(() => input.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
+
+  await expand.click();
+  await input.press(draftStart);
+  await input.press(process.platform === "darwin" ? "Meta+Shift+ArrowRight" : "Shift+End");
+  const firstLine = [0, draft.indexOf("\n")];
+  expect(await selection()).toEqual(firstLine);
+  await collapse.press("Enter");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(draft);
+  expect(await selection()).toEqual(firstLine);
+  await expect.poll(() => input.evaluate(node => node.clientHeight)).toBe(smallHeight);
+}
+
+test("typing, IME composition, autosizing, typography resize, and expand/collapse preserve transcript and composer layout", async ({ context }) => {
   test.setTimeout(120_000);
-  for (const width of [1500, 390]) {
-    for (const readingHistory of [false, true]) {
-      const page = await context.newPage();
-      try {
-        await page.setViewportSize({ width, height: 940 });
-        const { input, scroller } = await openThread(page);
+
+  // Desktop page: typing at bottom & scrolled history, IME composition, autosize grow/cap/shrink, desktop expand/collapse
+  {
+    const page = await context.newPage();
+    try {
+      await page.setViewportSize({ width: 1500, height: 940 });
+      const { input, scroller } = await openThread(page);
+      for (const readingHistory of [false, true]) {
+        await input.fill("Next steps:\n1. Check layout\n2. ");
+        await input.focus();
         if (readingHistory) {
           const box = (await scroller.boundingBox())!;
           await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -74,21 +123,19 @@ test("typing and IME composition preserve every rendered transcript position acr
           await expect.poll(() => scroller.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeGreaterThan(300);
         }
         const sampling = sampleWhileTyping(page);
-        await input.pressSequentially("abcdefghijklmnopqrstuvwxyz", { delay: 75 });
+        await input.pressSequentially("abcdefghijklmnopqrstuvwxyz", { delay: 25 });
         await page.evaluate(() => document.dispatchEvent(new Event("typing-sample-end")));
         const { baseline, samples } = await sampling;
         expect(samples.length).toBeGreaterThan(10);
         expect(Math.max(...samples.map(sample => Math.abs(sample.top - baseline.top)))).toBeLessThanOrEqual(1);
         expect(samples.every(sample => sample.inputHeight === baseline.inputHeight && sample.viewportHeight === baseline.viewportHeight)).toBe(true);
-      } finally {
-        await page.close();
       }
-    }
-  }
-  {
-    const page = await context.newPage();
-    try {
-      const { input } = await openThread(page);
+
+      // Return to bottom for IME composition and autosizing
+      await scroller.evaluate(node => { node.scrollTop = node.scrollHeight; });
+      await expect.poll(() => scroller.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
+      await input.fill("Next steps:\n1. Check layout\n2. ");
+      await input.focus();
       const original = await input.inputValue();
       const cdp = await context.newCDPSession(page);
       try {
@@ -108,17 +155,8 @@ test("typing and IME composition preserve every rendered transcript position acr
       } finally {
         await cdp.detach();
       }
-    } finally {
-      await page.close();
-    }
-  }
-});
 
-test("autosizing grows, caps, shrinks, and resizes multiline drafts on typography changes", async ({ context }) => {
-  {
-    const page = await context.newPage();
-    try {
-      const { input, scroller } = await openThread(page);
+      // Autosizing grow, cap at 260px with rail, and shrink back
       const initialHeight = await input.evaluate(node => node.clientHeight);
       const rail = input.locator("..").locator('[data-scrollbar="y"]');
       await expect(rail).toBeHidden();
@@ -138,10 +176,45 @@ test("autosizing grows, caps, shrinks, and resizes multiline drafts on typograph
       await expect.poll(() => input.evaluate(node => node.clientHeight)).toBeLessThan(initialHeight);
       expect(await input.evaluate(node => node.scrollHeight <= node.clientHeight + 1)).toBe(true);
       await expect.poll(() => scroller.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
+
+      // Desktop expand/collapse
+      await verifyExpandCollapse(page, input, { width: 1440, height: 900 });
     } finally {
       await page.close();
     }
   }
+
+  // Mobile 390px page: typing at bottom & scrolled history, plus compact 390x500 expand/collapse
+  {
+    const page = await context.newPage();
+    try {
+      await page.setViewportSize({ width: 390, height: 940 });
+      const { input, scroller } = await openThread(page);
+      for (const readingHistory of [false, true]) {
+        await input.fill("Next steps:\n1. Check layout\n2. ");
+        await input.focus();
+        if (readingHistory) {
+          const box = (await scroller.boundingBox())!;
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+          await page.mouse.wheel(0, -350);
+          await expect.poll(() => scroller.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeGreaterThan(300);
+        }
+        const sampling = sampleWhileTyping(page);
+        await input.pressSequentially("abcdefghijklmnopqrstuvwxyz", { delay: 25 });
+        await page.evaluate(() => document.dispatchEvent(new Event("typing-sample-end")));
+        const { baseline, samples } = await sampling;
+        expect(samples.length).toBeGreaterThan(10);
+        expect(Math.max(...samples.map(sample => Math.abs(sample.top - baseline.top)))).toBeLessThanOrEqual(1);
+        expect(samples.every(sample => sample.inputHeight === baseline.inputHeight && sample.viewportHeight === baseline.viewportHeight)).toBe(true);
+      }
+
+      await verifyExpandCollapse(page, input, { width: 390, height: 500 });
+    } finally {
+      await page.close();
+    }
+  }
+
+  // Typography reading-size resize
   {
     const page = await context.newPage();
     try {
@@ -165,58 +238,7 @@ test("autosizing grows, caps, shrinks, and resizes multiline drafts on typograph
         if (size === "large") expect(height).toBeGreaterThan(standardHeight);
         else expect(height).toBe(standardHeight);
       }
-    } finally {
-      await page.close();
-    }
-  }
-});
-
-test("overflowing drafts expand and collapse in place across desktop and compact viewports", async ({ context }) => {
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 500 }]) {
-    const page = await context.newPage();
-    try {
-      await page.setViewportSize(viewport);
-      const { input } = await openThread(page);
-      const expand = page.getByRole("button", { name: "Expand editor" });
-      const collapse = page.getByRole("button", { name: "Collapse editor" });
-      const footer = page.locator(".thread-composer-footer");
-      const selection = () => input.evaluate(node => {
-        const { selectionStart, selectionEnd } = node as HTMLTextAreaElement;
-        return [selectionStart, selectionEnd];
-      });
-      await expect(expand).not.toBeVisible();
-      const draft = ["Which warnings should I fix?", ...Array.from({ length: 11 }, (_, i) => `Line ${i + 1}: build output`)].join("\n");
-      await input.fill(draft);
-      await expect(expand).toBeVisible();
-      const smallHeight = await input.evaluate(node => node.clientHeight);
-      const footerBounds = await footer.boundingBox();
-      await input.press(draftStart);
-      await input.press(draftEnd);
-      await expect.poll(() => input.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
-      expect(await footer.boundingBox()).toEqual(footerBounds);
-
-      await expand.click();
-      await expect(collapse).toHaveAttribute("aria-expanded", "true");
-      await expect(input).toBeFocused();
-      await expect.poll(() => input.evaluate(node => node.clientHeight)).toBeGreaterThan(smallHeight + 24);
-      expect(await selection()).toEqual([draft.length, draft.length]);
-      const expandedFooter = (await footer.boundingBox())!;
-      expect(expandedFooter.y + expandedFooter.height).toBeLessThanOrEqual(viewport.height);
-      expect(await input.evaluate(node => node.scrollHeight)).toBe(await input.evaluate(node => node.clientHeight));
-      await collapse.click();
-      await expect(expand).toBeVisible();
-      await expect.poll(() => input.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
-
-      await expand.click();
-      await input.press(draftStart);
-      await input.press(process.platform === "darwin" ? "Meta+Shift+ArrowRight" : "Shift+End");
-      const firstLine = [0, draft.indexOf("\n")];
-      expect(await selection()).toEqual(firstLine);
-      await collapse.press("Enter");
-      await expect(input).toBeFocused();
-      await expect(input).toHaveValue(draft);
-      expect(await selection()).toEqual(firstLine);
-      await expect.poll(() => input.evaluate(node => node.clientHeight)).toBe(smallHeight);
+      await page.evaluate(() => localStorage.removeItem("nanobot-webui.settings-preferences"));
     } finally {
       await page.close();
     }

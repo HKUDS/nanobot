@@ -4,25 +4,13 @@ from importlib import import_module
 
 import pytest
 
-
-def test_config_base_import_does_not_load_config_schema():
-    code = """
+_BOUNDARY_SCRIPTS = {
+    "config_base": """
 import sys
 from nanobot.config_base import Base
 print("nanobot.config.schema" in sys.modules)
-"""
-    result = subprocess.run(
-        [sys.executable, "-c", code],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-
-    assert result.stdout.strip() == "False"
-
-
-def test_config_validation_and_schema_generation_do_not_import_runtime_implementations():
-    code = """
+""",
+    "config_validation": """
 import importlib.abc
 import sys
 
@@ -67,13 +55,8 @@ assert restored.tools.image_generation.extra_body == {
 }
 assert Config.model_json_schema()['properties']['tools']
 assert ModelPresetConfig(model='example').to_generation_settings().max_tokens == 8192
-"""
-    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
-
-
-def test_public_tool_contracts_can_be_imported_without_agent_execution():
-    code = """
+""",
+    "public_tool_contracts": """
 import sys
 from nanobot.agent.tools import Tool, ToolResult, tool_parameters
 from nanobot.agent.tools.base import Tool as BaseTool
@@ -84,9 +67,50 @@ assert ToolResult
 assert 'nanobot.agent.loop' not in sys.modules
 assert 'nanobot.agent.runner' not in sys.modules
 assert 'nanobot.agent.tools.shell' not in sys.modules
-"""
-    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
+""",
+}
+
+
+@pytest.fixture(scope="module")
+def boundary_subprocesses() -> dict[str, tuple[int, str, str]]:
+    procs = {
+        name: subprocess.Popen(
+            [sys.executable, "-c", code],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for name, code in _BOUNDARY_SCRIPTS.items()
+    }
+    results: dict[str, tuple[int, str, str]] = {}
+    try:
+        for name, proc in procs.items():
+            stdout, stderr = proc.communicate(timeout=30)
+            results[name] = (proc.returncode, stdout, stderr)
+    finally:
+        for proc in procs.values():
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+    return results
+
+
+def test_config_base_import_does_not_load_config_schema(boundary_subprocesses):
+    returncode, stdout, stderr = boundary_subprocesses["config_base"]
+    assert returncode == 0, stderr
+    assert stdout.strip() == "False"
+
+
+def test_config_validation_and_schema_generation_do_not_import_runtime_implementations(
+    boundary_subprocesses,
+):
+    returncode, _, stderr = boundary_subprocesses["config_validation"]
+    assert returncode == 0, stderr
+
+
+def test_public_tool_contracts_can_be_imported_without_agent_execution(boundary_subprocesses):
+    returncode, _, stderr = boundary_subprocesses["public_tool_contracts"]
+    assert returncode == 0, stderr
 
 
 @pytest.mark.parametrize(

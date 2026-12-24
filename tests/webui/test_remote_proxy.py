@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
+from aiohttp.test_utils import make_mocked_request
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.asyncio.server import serve
 from websockets.datastructures import Headers
@@ -25,99 +26,117 @@ from nanobot.webui.client_contract import webui_contract
 from nanobot.webui.gateway_services import build_gateway_services
 from nanobot.webui.local_client_assets import LocalClientAssets
 from nanobot.webui.remote_proxy import RemoteProxy
-from nanobot.webui.remote_ssh import RemoteProfile, open_tunnel
+from nanobot.webui.remote_ssh import RemoteProfile, Tunnel, open_tunnel
 
 ROOT = "synthetic-remote-root"
 MEDIA = "/api/media/AAAAAAAAAAAAAAAAAAAAAA/remoteFilePayload"
 SIZED_MEDIA = MEDIA + "#nb-size=13x7"
 
 
-@pytest.fixture
-async def remote(tmp_path, monkeypatch):
-    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
-    assets = tmp_path / "local-dist"
-    assets.mkdir()
-    (assets / "index.html").write_text("<!doctype html><title>Local nanobot</title>", encoding="utf-8")
-    (assets / "assets").mkdir()
-    for name in ["index-AbcD1234.js", "index-AbcD1234.css", "index.js"]:
-        (assets / "assets" / name).write_text("local client asset", encoding="utf-8")
-    monkeypatch.setattr("nanobot.webui.remote_proxy.LocalClientAssets", lambda: LocalClientAssets(assets))
-    config = WebSocketConfig(host="127.0.0.1", token_issue_secret=ROOT, path="/custom/ws")
-    services = build_gateway_services(
-        config=config, bus=MagicMock(), session_manager=None, static_dist_path=None,
-        workspace_path=tmp_path, config_path=tmp_path / "config.json",
-        default_restrict_to_workspace=False, runtime_model_name=None,
-        runtime_surface="browser", runtime_capabilities_overrides=None,
-    )
-    seen, children = [], []
-    state = SimpleNamespace(block=asyncio.Event(), entered=asyncio.Event(), ws_redirect=False,
-                            binary_upload=False,
-                            contract={"version": "0.3.5", "min_protocol": 1, "max_protocol": 1,
-                                      "capabilities": ["webui.core.v1"]})
+class _DirectTunnel:
+    def __init__(self, port: int) -> None:
+        self.port = port
+        self.active = True
 
-    async def process(connection, request):
-        seen.append(request)
-        path = urlsplit(request.path).path
-        if path.startswith("/assets/"):
-            response = connection.respond(200, "fixture asset")
-            response.headers["Content-Type"] = "application/javascript"
-            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-            if "private" in request.path:
-                response.headers["Cache-Control"] = "private, no-store"
-            if "cookie" in request.path:
-                response.headers["Set-Cookie"] = "session=private"
-            return response
-        if path == "/redirect" or (state.ws_redirect and path == config.path):
-            response = connection.respond(302, "redirect")
-            response.headers["Location"] = "http://127.0.0.1:1/?token=" + ROOT
-            response.headers["Set-Cookie"] = "credential=" + ROOT
-            return response
-        if path == "/api/fixture" or path == "/api/block":
-            if not services.tokens.check_api_token(request):
-                return connection.respond(401, "Unauthorized")
-            if path == "/api/block":
-                state.entered.set()
-                await state.block.wait()
-            response = connection.respond(200, json.dumps({"text": f"![image]({SIZED_MEDIA})"}))
-            response.headers["Content-Type"] = "application/json"
-            response.headers["Set-Cookie"] = "credential=" + ROOT
-            return response
-        if path == MEDIA:
-            assert request.headers.get("Authorization") is None
-            response = connection.respond(206, "bytes")
-            response.headers["Content-Type"] = "image/png"
-            response.headers["Content-Range"] = "bytes 0-4/10"
-            return response
-        response = await services.endpoint.process_request(connection, request, is_allowed=lambda _: True)
-        if path == "/webui/bootstrap" and response.status_code == 200:
-            payload = json.loads(response.body)
-            payload["terminal"]["webui"] = state.contract
-            response.body = json.dumps(payload).encode()
-            del response.headers["Content-Length"]
-            response.headers["Content-Length"] = str(len(response.body))
-        return response
+    async def pause(self) -> None:
+        self.active = False
 
-    async def messages(ws):
-        assert ws in services.endpoint.webui_connections
-        assert ws.request.headers.get("X-Nanobot-Auth") is None
-        try:
-            await ws.send(json.dumps({"ready": True, "media": SIZED_MEDIA,
-                                      "query": parse_qs(urlsplit(ws.request.path).query).get("client_id"),
-                                      **({"event": "ready", "upload": services.uploads.issue(ws)}
-                                         if state.binary_upload else {})}))
-            async for message in ws:
-                await ws.send(message)
-        finally:
-            services.uploads.revoke(ws)
+    def resume(self, *_args, **_kwargs) -> None:
+        self.active = True
 
-    real_spawn = asyncio.create_subprocess_exec
-    monkeypatch.setattr(remote_ssh.shutil, "which", lambda _: "fixture-ssh")
-    monkeypatch.setattr(remote_ssh.SSHMaster, "arguments", AsyncMock(side_effect=lambda channel: channel))
-    bridge = BinaryHTTPBridge(services.handle_body_request)
-    async with serve(messages, "127.0.0.1", 0, process_request=process,
-                     create_connection=bridge.connection_factory, max_size=64 * 1024 * 1024) as server:
-        port = server.sockets[0].getsockname()[1]
-        pipe = f"""
+    async def close(self) -> None:
+        self.active = False
+
+
+def _remote_fixture(*, use_real_tunnel: bool):
+    @pytest.fixture
+    async def _fixture(tmp_path, monkeypatch):
+        monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
+        assets = tmp_path / "local-dist"
+        assets.mkdir()
+        (assets / "index.html").write_text("<!doctype html><title>Local nanobot</title>", encoding="utf-8")
+        (assets / "assets").mkdir()
+        for name in ["index-AbcD1234.js", "index-AbcD1234.css", "index.js"]:
+            (assets / "assets" / name).write_text("local client asset", encoding="utf-8")
+        monkeypatch.setattr("nanobot.webui.remote_proxy.LocalClientAssets", lambda: LocalClientAssets(assets))
+        config = WebSocketConfig(host="127.0.0.1", token_issue_secret=ROOT, path="/custom/ws")
+        services = build_gateway_services(
+            config=config, bus=MagicMock(), session_manager=None, static_dist_path=None,
+            workspace_path=tmp_path, config_path=tmp_path / "config.json",
+            default_restrict_to_workspace=False, runtime_model_name=None,
+            runtime_surface="browser", runtime_capabilities_overrides=None,
+        )
+        seen, children = [], []
+        state = SimpleNamespace(block=asyncio.Event(), entered=asyncio.Event(), ws_redirect=False,
+                                binary_upload=False,
+                                contract={"version": "0.3.5", "min_protocol": 1, "max_protocol": 1,
+                                          "capabilities": ["webui.core.v1"]})
+
+        async def process(connection, request):
+            seen.append(request)
+            path = urlsplit(request.path).path
+            if path.startswith("/assets/"):
+                response = connection.respond(200, "fixture asset")
+                response.headers["Content-Type"] = "application/javascript"
+                response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+                if "private" in request.path:
+                    response.headers["Cache-Control"] = "private, no-store"
+                if "cookie" in request.path:
+                    response.headers["Set-Cookie"] = "session=private"
+                return response
+            if path == "/redirect" or (state.ws_redirect and path == config.path):
+                response = connection.respond(302, "redirect")
+                response.headers["Location"] = "http://127.0.0.1:1/?token=" + ROOT
+                response.headers["Set-Cookie"] = "credential=" + ROOT
+                return response
+            if path == "/api/fixture" or path == "/api/block":
+                if not services.tokens.check_api_token(request):
+                    return connection.respond(401, "Unauthorized")
+                if path == "/api/block":
+                    state.entered.set()
+                    await state.block.wait()
+                response = connection.respond(200, json.dumps({"text": f"![image]({SIZED_MEDIA})"}))
+                response.headers["Content-Type"] = "application/json"
+                response.headers["Set-Cookie"] = "credential=" + ROOT
+                return response
+            if path == MEDIA:
+                assert request.headers.get("Authorization") is None
+                response = connection.respond(206, "bytes")
+                response.headers["Content-Type"] = "image/png"
+                response.headers["Content-Range"] = "bytes 0-4/10"
+                return response
+            response = await services.endpoint.process_request(connection, request, is_allowed=lambda _: True)
+            if path == "/webui/bootstrap" and response.status_code == 200:
+                payload = json.loads(response.body)
+                payload["terminal"]["webui"] = state.contract
+                response.body = json.dumps(payload).encode()
+                del response.headers["Content-Length"]
+                response.headers["Content-Length"] = str(len(response.body))
+            return response
+
+        async def messages(ws):
+            assert ws in services.endpoint.webui_connections
+            assert ws.request.headers.get("X-Nanobot-Auth") is None
+            try:
+                await ws.send(json.dumps({"ready": True, "media": SIZED_MEDIA,
+                                          "query": parse_qs(urlsplit(ws.request.path).query).get("client_id"),
+                                          **({"event": "ready", "upload": services.uploads.issue(ws)}
+                                             if state.binary_upload else {})}))
+                async for message in ws:
+                    await ws.send(message)
+            finally:
+                services.uploads.revoke(ws)
+
+        bridge = BinaryHTTPBridge(services.handle_body_request)
+        async with serve(messages, "127.0.0.1", 0, process_request=process,
+                         create_connection=bridge.connection_factory, max_size=64 * 1024 * 1024) as server:
+            port = server.sockets[0].getsockname()[1]
+            profile = RemoteProfile(name="Test", host="fixture.test")
+            if use_real_tunnel:
+                real_spawn = asyncio.create_subprocess_exec
+                monkeypatch.setattr(remote_ssh.shutil, "which", lambda _: "fixture-ssh")
+                monkeypatch.setattr(remote_ssh.SSHMaster, "arguments", AsyncMock(side_effect=lambda channel: channel))
+                pipe = f"""
 import os, socket, threading
 upstream = socket.create_connection(('127.0.0.1', {port}))
 def upload():
@@ -129,25 +148,32 @@ while data := upstream.recv(65536):
     os.write(1, data)
 """
 
-        async def spawn(*args, **kwargs):
-            child = await real_spawn(sys.executable, "-u", "-c", pipe, **kwargs)
-            children.append(child)
-            return child
+                async def spawn(*args, **kwargs):
+                    child = await real_spawn(sys.executable, "-u", "-c", pipe, **kwargs)
+                    children.append(child)
+                    return child
 
-        monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
-        profile = RemoteProfile(name="Test", host="fixture.test")
-        tunnel = await open_tunnel(profile, port)
-        proxy = await RemoteProxy.open(tunnel, ROOT, services.tokens.instance_id)
-        try:
-            async with httpx.AsyncClient(trust_env=False) as client:
-                yield SimpleNamespace(proxy=proxy, tunnel=tunnel, client=client, services=services,
-                                      seen=seen, state=state, profile=profile, port=port)
-        finally:
-            state.block.set()
-            await proxy.close()
-            await bridge.shutdown()
-            services.uploads.store.clear()
-            assert all(child.returncode is not None for child in children)
+                monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+                tunnel = await open_tunnel(profile, port)
+            else:
+                tunnel = _DirectTunnel(port)
+            proxy = await RemoteProxy.open(tunnel, ROOT, services.tokens.instance_id)
+            try:
+                async with httpx.AsyncClient(trust_env=False) as client:
+                    yield SimpleNamespace(proxy=proxy, tunnel=tunnel, client=client, services=services,
+                                          seen=seen, state=state, profile=profile, port=port)
+            finally:
+                state.block.set()
+                await proxy.close()
+                await bridge.shutdown()
+                services.uploads.store.clear()
+                assert all(child.returncode is not None for child in children)
+
+    return _fixture
+
+
+remote = _remote_fixture(use_real_tunnel=False)
+real_tunnel_remote = _remote_fixture(use_real_tunnel=True)
 
 
 async def bootstrap(remote, headers=None):
@@ -579,7 +605,7 @@ async def test_token_expiry_pause_resume_and_restarts_lifecycle(remote):
 
     secret, port = remote.proxy.secret, remote.proxy.port
     await remote.proxy.close()
-    tunnel = await open_tunnel(remote.profile, remote.port)
+    tunnel = _DirectTunnel(remote.port)
     remote.proxy = await RemoteProxy.open(tunnel, ROOT, remote.services.tokens.instance_id,
                                           excluded_ports={port})
     try:
@@ -618,7 +644,8 @@ async def test_disconnect_during_websocket_close_releases_transport_before_recon
     await bootstrap(remote)
 
 
-async def test_shutdown_cancels_inflight_proxy_requests_before_closing_private_origin(remote):
+async def test_shutdown_cancels_inflight_proxy_requests_before_closing_private_origin(real_tunnel_remote):
+    remote = real_tunnel_remote
     issued = await bootstrap(remote)
     pending = asyncio.create_task(remote.client.get(remote.proxy.origin + "/api/block", headers={
         "Authorization": "Bearer " + issued["api_token"],
@@ -633,6 +660,51 @@ async def test_shutdown_cancels_inflight_proxy_requests_before_closing_private_o
     remote.tunnel.close = guarded_close
     await asyncio.wait_for(remote.proxy.close(), 5)
     await asyncio.gather(pending, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("capabilities", [
+    ["webui.core.v1"],
+    ["webui.core.v1", "webui.prompt-navigation.v1"],
+    ["webui.core.v1", "webui.prompt-navigation.v1", "webui.link-preview.v1"],
+])
+async def test_proxy_preserves_independently_declared_host_capabilities(monkeypatch, capabilities):
+    tunnel = MagicMock(spec=Tunnel)
+    tunnel.active = True
+    tunnel.port = 18791
+    proxy = RemoteProxy(tunnel, "private-upstream-secret", "gateway-test", "")
+    declaration = {
+        "version": "custom-host", "min_protocol": 1, "max_protocol": 1,
+        "capabilities": capabilities,
+    }
+
+    def upstream(request):
+        assert request.url.path == "/webui/bootstrap"
+        assert request.headers["X-Nanobot-Auth"] == "private-upstream-secret"
+        return httpx.Response(200, json={
+            "terminal": {"protocolVersion": 1, "gatewayId": "gateway-test", "webui": declaration},
+            "token": "upstream-ws-token", "api_token": "upstream-api-token",
+            "expires_in": 300, "ws_path": "/custom/ws",
+        })
+
+    client_type = httpx.AsyncClient
+    monkeypatch.setattr("nanobot.webui.remote_proxy.httpx.AsyncClient", lambda **kwargs: (
+        client_type(transport=httpx.MockTransport(upstream), **kwargs)
+    ))
+    request = make_mocked_request("GET", "/webui/bootstrap", headers={
+        "Host": "127.0.0.1:0", "X-Nanobot-Auth": proxy.secret,
+    })
+    try:
+        response = await proxy._handle(request)
+        assert response.status == 200
+        payload = json.loads(response.text)
+        assert payload["terminal"]["webui"] == declaration
+        assert payload["host_compatibility"]["status"] == "compatible"
+        assert payload["token"] != "upstream-ws-token"
+        assert payload["api_token"] != "upstream-api-token"
+        assert "private-upstream-secret" not in response.text
+    finally:
+        await proxy.close()
 
 
 @pytest.mark.skipif(hasattr(socket, "SO_EXCLUSIVEADDRUSE"), reason="Unix immediate port takeover; Windows keeps exclusive ownership until release")

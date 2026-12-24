@@ -10,13 +10,19 @@ async function queue(page: Page, text = "Confirm this instruction") {
   await expect(page.getByRole("group", { name: "Waiting to send" })).toContainText(text);
 }
 
-test("queued drafts follow persistence, keyboard, topic-switch, history, and legacy delivery rules", async ({ browser, baseURL }) => {
+test("queued drafts follow persistence, keyboard, topic-switch, history, and legacy delivery rules", async ({ context }) => {
   const withFreshPage = async (fn: (page: Page) => Promise<void>) => {
-    const context = await browser.newContext({ baseURL });
+    const page = await context.newPage();
     try {
-      await fn(await context.newPage());
+      await page.addInitScript(() => {
+        if (!sessionStorage.getItem("__queuedSeed")) {
+          sessionStorage.setItem("__queuedSeed", "1");
+          localStorage.clear();
+        }
+      });
+      await fn(page);
     } finally {
-      await context.close();
+      await page.close();
     }
   };
 
@@ -118,10 +124,10 @@ test("queued drafts follow persistence, keyboard, topic-switch, history, and leg
   });
 });
 
-test("touch Enter keeps a restored message waiting until Send now is clicked", async ({ browser, baseURL }) => {
-  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  try {
-    const page = await context.newPage();
+test.describe("touch queued guidance", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("touch Enter keeps a restored message waiting until Send now is clicked", async ({ page }) => {
     await page.goto(fixture);
     await page.evaluate((key) => localStorage.setItem(key, JSON.stringify([
       { id: "touch-draft", text: "Confirm this instruction", autoPaused: true },
@@ -134,7 +140,5 @@ test("touch Enter keeps a restored message waiting until Send now is clicked", a
     await expect(page.getByRole("group", { name: "Waiting to send" })).toContainText("Confirm this instruction");
     await page.getByRole("button", { name: "Send now", exact: true }).click();
     await expect(page.getByLabel("Submitted messages")).toHaveText('[{"text":"Confirm this instruction","options":{"continueActiveTurn":true}}]');
-  } finally {
-    await context.close();
-  }
+  });
 });

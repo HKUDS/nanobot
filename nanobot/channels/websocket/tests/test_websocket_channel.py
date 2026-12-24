@@ -3478,6 +3478,12 @@ async def test_outbound_hydrate_goal_states_and_active_turns() -> None:
 
 @pytest.mark.asyncio
 async def test_end_to_end_handshake_inbound_streaming_and_frame_guards(bus: MagicMock, start_listener) -> None:
+    inbound_q: asyncio.Queue[Any] = asyncio.Queue()
+
+    async def _capture(msg: Any) -> None:
+        inbound_q.put_nowait(msg)
+
+    bus.publish_inbound.side_effect = _capture
     channel = _ch(bus, port=0, streaming=True)
     port, server_task = await start_listener(channel)
 
@@ -3494,18 +3500,16 @@ async def test_end_to_end_handshake_inbound_streaming_and_frame_guards(bus: Magi
             chat_id = ready["chat_id"]
 
             await client.send(json.dumps({"content": "ping from client"}))
-            await asyncio.sleep(0.08)
+            inbound = await asyncio.wait_for(inbound_q.get(), timeout=3)
             bus.publish_inbound.assert_awaited()
-            inbound = bus.publish_inbound.call_args[0][0]
             assert inbound.channel == "websocket"
             assert inbound.sender_id == "tester"
             assert inbound.chat_id == chat_id
             assert inbound.content == "ping from client"
 
             await client.send("plain text frame")
-            await asyncio.sleep(0.08)
+            second = await asyncio.wait_for(inbound_q.get(), timeout=3)
             assert bus.publish_inbound.await_count >= 2
-            second = [c[0][0] for c in bus.publish_inbound.call_args_list][-1]
             assert second.content == "plain text frame"
 
             await channel.send_delta(chat_id, "Hello ", stream_id="s1")
@@ -3535,8 +3539,10 @@ async def test_end_to_end_handshake_inbound_streaming_and_frame_guards(bus: Magi
         async with websockets.connect(f"ws://127.0.0.1:{port}/ws?client_id=bin-test") as client:
             await client.recv()
             await client.send(b"\xff\xfe\xfd")
-            await asyncio.sleep(0.05)
-            bus.publish_inbound.assert_not_awaited()
+            await client.send("sentinel-after-binary")
+            sentinel = await asyncio.wait_for(inbound_q.get(), timeout=3)
+            assert sentinel.content == "sentinel-after-binary"
+            assert bus.publish_inbound.await_count == 1
     finally:
         await channel.stop()
         await server_task
@@ -4491,6 +4497,12 @@ async def test_user_messages_fan_out_to_other_clients_on_the_same_chat(
 async def test_multiplex_legacy_new_chat_isolation_errors_and_cleanup(
     bus: MagicMock, start_listener,
 ) -> None:
+    inbound_q: asyncio.Queue[Any] = asyncio.Queue()
+
+    async def _capture(msg: Any) -> None:
+        inbound_q.put_nowait(msg)
+
+    bus.publish_inbound.side_effect = _capture
     channel = _ch(bus, port=0)
     port, server_task = await start_listener(channel)
 
@@ -4500,15 +4512,14 @@ async def test_multiplex_legacy_new_chat_isolation_errors_and_cleanup(
             default_chat = ready["chat_id"]
 
             await client.send("hello from legacy")
-            await asyncio.sleep(0.1)
-            inbound = bus.publish_inbound.call_args[0][0]
+            inbound = await asyncio.wait_for(inbound_q.get(), timeout=3)
             assert inbound.chat_id == default_chat
             assert inbound.content == "hello from legacy"
 
             await client.send(json.dumps({"content": "structured legacy"}))
-            await asyncio.sleep(0.1)
-            assert bus.publish_inbound.call_args[0][0].chat_id == default_chat
-            assert bus.publish_inbound.call_args[0][0].content == "structured legacy"
+            inbound = await asyncio.wait_for(inbound_q.get(), timeout=3)
+            assert inbound.chat_id == default_chat
+            assert inbound.content == "structured legacy"
 
             await channel.send(OutboundMessage(channel="websocket", chat_id=default_chat, content="reply"))
             reply = json.loads(await client.recv())
@@ -4526,8 +4537,7 @@ async def test_multiplex_legacy_new_chat_isolation_errors_and_cleanup(
             assert chat_a and chat_a != default_chat
 
             await client.send(json.dumps({"type": "message", "chat_id": chat_a, "content": "hi on new"}))
-            await asyncio.sleep(0.1)
-            inbound = bus.publish_inbound.call_args[0][0]
+            inbound = await asyncio.wait_for(inbound_q.get(), timeout=3)
             assert inbound.chat_id == chat_a and inbound.content == "hi on new"
 
             await client.send(json.dumps({"type": "new_chat"}))
@@ -4543,7 +4553,9 @@ async def test_multiplex_legacy_new_chat_isolation_errors_and_cleanup(
             msg_b = await _recv_ws_event(client, "message")
             assert msg_b["chat_id"] == chat_b and msg_b["text"] == "for-B"
 
-        await asyncio.sleep(0.2)
+        async with asyncio.timeout(2):
+            while channel._subs or channel._conn_chats or channel._conn_default:
+                await asyncio.sleep(0.005)
         assert default_chat not in channel._subs
         assert chat_a not in channel._subs
         assert chat_b not in channel._subs
@@ -4562,9 +4574,9 @@ async def test_multiplex_legacy_new_chat_isolation_errors_and_cleanup(
                 assert err["event"] == "error", bad_frame
 
             await client.send("still-alive")
-            await asyncio.sleep(0.1)
+            alive = await asyncio.wait_for(inbound_q.get(), timeout=3)
             bus.publish_inbound.assert_awaited()
-            assert bus.publish_inbound.call_args[0][0].content == "still-alive"
+            assert alive.content == "still-alive"
     finally:
         await channel.stop()
         await server_task
@@ -4910,16 +4922,22 @@ async def test_webui_thread_http_replay_pagination_canonical_events_and_diagnost
         gateway.tokens.api_tokens["tok"] = time.monotonic() + 300.0
         enc_off = quote(key_off, safe="")
         req_off = Request(f"/api/sessions/{enc_off}/webui-thread", Headers([("Authorization", "Bearer tok")]))
+        import threading
+        entered, release = threading.Event(), threading.Event()
         original = gateway.http._handle_webui_thread_get
 
         def slow_replay(*args: Any, **kwargs: Any):
-            time.sleep(0.15)
+            entered.set()
+            assert release.wait(timeout=5)
             return original(*args, **kwargs)
 
         mp.setattr(gateway.http, "_handle_webui_thread_get", slow_replay)
         request_task = asyncio.create_task(gateway.http._dispatch_session_routes(req_off, req_off.path))
-        await asyncio.sleep(0.03)
-        assert request_task.done() is False
+        try:
+            assert await asyncio.to_thread(entered.wait, 2)
+            assert request_task.done() is False
+        finally:
+            release.set()
         off_resp = await request_task
         assert off_resp is not None and off_resp.status_code == 200
 

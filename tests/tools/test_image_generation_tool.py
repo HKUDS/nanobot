@@ -142,52 +142,59 @@ async def test_generate_image_tool_stores_artifact_and_source_images(
     assert fake.calls[0]["image_size"] == "2K"
 
 
-@pytest.mark.parametrize("streaming", [False, True])
-@pytest.mark.parametrize("target", [None, "123", "456"])
-async def test_generation_leaves_delivery_to_the_reply_or_explicit_send(tmp_path, monkeypatch, streaming, target):
+async def test_generation_leaves_delivery_to_the_reply_or_explicit_send(tmp_path, monkeypatch):
     set_config_path(tmp_path / "config.json")
     monkeypatch.setattr("nanobot.agent.tools.image_generation.get_image_gen_provider", lambda *_: FakeImageClient)
     bus = MessageBus()
     provider = MagicMock()
+    provider.aclose = MagicMock(side_effect=lambda: asyncio.sleep(0))
     loop = make_agent_loop(bus=bus, provider=provider, workspace=tmp_path, model="test-model")
     loop.tools.register(ImageGenerationTool(workspace=tmp_path, config=ImageGenerationToolConfig(enabled=True)))
-    calls = []
-    paths = []
+    try:
+        for idx, (streaming, target) in enumerate(
+            (s, t) for s in (False, True) for t in (None, "same", "456")
+        ):
+            chat_id = f"chat-{idx}"
+            target_chat = chat_id if target == "same" else target
+            calls: list[str | None] = []
+            paths: list[str] = []
 
-    async def reply(*, messages, on_content_delta=None, **kwargs):
-        last = messages[-1]
-        calls.append(last.get("name"))
-        if last["role"] == "user":
-            return LLMResponse(content=None, tool_calls=[ToolCallRequest(
-                id="img", name="generate_image", arguments={"prompt": "cat", "count": 2},
-            )])
-        if last.get("name") == "generate_image":
-            result = json.loads(last["content"])
-            paths.extend(a["path"] for a in result["artifacts"])
-            if target:
-                return LLMResponse(content=None, tool_calls=[ToolCallRequest(
-                    id="send", name="message", arguments={"content": "Cat", "media": paths[1:], "chat_id": target},
-                )])
-        chunks = ["Cat"] if target else ["Cat", "\n!", "[second](", paths[1], ")"]
-        if on_content_delta:
-            for chunk in chunks:
-                await on_content_delta(chunk)
-        return LLMResponse(content="".join(chunks))
+            async def reply(*, messages, on_content_delta=None, _calls=calls, _paths=paths, _target=target_chat, **kwargs):
+                last = messages[-1]
+                _calls.append(last.get("name"))
+                if last["role"] == "user":
+                    return LLMResponse(content=None, tool_calls=[ToolCallRequest(
+                        id="img", name="generate_image", arguments={"prompt": "cat", "count": 2},
+                    )])
+                if last.get("name") == "generate_image":
+                    result = json.loads(last["content"])
+                    _paths.extend(a["path"] for a in result["artifacts"])
+                    if _target:
+                        return LLMResponse(content=None, tool_calls=[ToolCallRequest(
+                            id="send", name="message", arguments={"content": "Cat", "media": _paths[1:], "chat_id": _target},
+                        )])
+                chunks = ["Cat"] if _target else ["Cat", "\n!", "[second](", _paths[1], ")"]
+                if on_content_delta:
+                    for chunk in chunks:
+                        await on_content_delta(chunk)
+                return LLMResponse(content="".join(chunks))
 
-    provider.chat_stream_with_retry = reply
-    msg = InboundMessage("telegram", "user", "123", "Draw a cat", metadata={"_wants_stream": streaming})
-    await loop._dispatch_one(msg, asyncio.Queue())
-    out = [bus.outbound.get_nowait() for _ in range(bus.outbound_size)]
-    assert len(paths) == 2
-    assert [(m.chat_id, m.media) for m in out if m.media] == ([(target, paths[1:])] if target else [])
-    answer = "Cat" if target else f"Cat\n![second]({paths[1]})"
-    assert "".join(m.content for m in out if m.chat_id == "123" and (
-        m.event is None or isinstance(m.event, StreamDeltaEvent)
-    )) == answer
-    if not target:
-        assert calls == [None, "generate_image"]
-        saved = await loop.sessions.state.read(msg.session_key)
-        assert saved.messages[-1]["content"] == answer
+            provider.chat_stream_with_retry = reply
+            msg = InboundMessage("telegram", "user", chat_id, "Draw a cat", metadata={"_wants_stream": streaming})
+            await loop._dispatch_one(msg, asyncio.Queue())
+            out = [bus.outbound.get_nowait() for _ in range(bus.outbound_size)]
+            assert len(paths) == 2, (streaming, target)
+            assert [(m.chat_id, m.media) for m in out if m.media] == ([(target_chat, paths[1:])] if target_chat else [])
+            answer = "Cat" if target_chat else f"Cat\n![second]({paths[1]})"
+            assert "".join(m.content for m in out if m.chat_id == chat_id and (
+                m.event is None or isinstance(m.event, StreamDeltaEvent)
+            )) == answer, (streaming, target)
+            if not target_chat:
+                assert calls == [None, "generate_image"]
+                saved = await loop.sessions.state.read(msg.session_key)
+                assert saved.messages[-1]["content"] == answer
+    finally:
+        await loop.aclose()
 
 
 @pytest.mark.asyncio

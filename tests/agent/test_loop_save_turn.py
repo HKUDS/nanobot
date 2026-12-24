@@ -11,6 +11,7 @@ from loguru import logger
 from agent.session_helpers import (
     make_agent_loop,
     run_session,
+    stop_loop,
     visible_message,
 )
 from nanobot.agent.context import ContextBuilder, TranscriptInput
@@ -233,53 +234,48 @@ async def test_slash_commands_dream_dispatch_and_absolute_paths(tmp_path: Path, 
             finally:
                 await loop.aclose()
 
-    loop_new = _make_full_loop(tmp_path / "new_bot")
+    loop_cmd = _make_full_loop(tmp_path / "slash_and_paths")
     try:
-        resp = await loop_new._process_message(
-            InboundMessage(channel="websocket", sender_id="user", chat_id="chat-1", content="/new@nanobot_bot")
+        resp = await loop_cmd._process_message(
+            InboundMessage(channel="websocket", sender_id="user", chat_id="chat-new", content="/new@nanobot_bot")
         )
         assert resp is not None and message_text(resp) == "New session started."
-        assert loop_new.sessions.get_or_create("websocket:chat-1").messages == []
-    finally:
-        await loop_new.aclose()
+        assert loop_cmd.sessions.get_or_create("websocket:chat-new").messages == []
 
-    for idx, (content, expected) in enumerate([
-        ("/stop now", 'Command "/stop" does not accept arguments. Did you mean "/stop"?'),
-        ("/status now", 'Command "/status" does not accept arguments. Did you mean "/status"?'),
-    ]):
-        loop_inv = _make_full_loop(tmp_path / f"invalid_cmd_{idx}")
-        try:
-            resp = await loop_inv._process_message(
-                InboundMessage(channel="websocket", sender_id="user", chat_id="chat-1", content=content)
+        for idx, (content, expected) in enumerate([
+            ("/stop now", 'Command "/stop" does not accept arguments. Did you mean "/stop"?'),
+            ("/status now", 'Command "/status" does not accept arguments. Did you mean "/status"?'),
+        ]):
+            loop_cmd.runtime_resolver.runtime.provider.chat_stream_with_retry.reset_mock()
+            chat_id = f"chat-inv-{idx}"
+            resp = await loop_cmd._process_message(
+                InboundMessage(channel="websocket", sender_id="user", chat_id=chat_id, content=content)
             )
             assert resp is not None and message_text(resp) == expected
-            loop_inv.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_not_awaited()
+            loop_cmd.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_not_awaited()
             persisted = [
                 (m["role"], m["content"], m.get("_command"))
-                for m in loop_inv.sessions.get_or_create("websocket:chat-1").messages
+                for m in loop_cmd.sessions.get_or_create(f"websocket:{chat_id}").messages
             ]
             assert persisted == [("user", content, True), ("assistant", expected, True)]
-        finally:
-            await loop_inv.aclose()
 
-    for idx, (channel, content) in enumerate([
-        ("websocket", "/tmp 看看这个目录"),
-        ("weixin", "/home/user/project"),
-        ("cli", "/new/file.txt"),
-    ]):
-        loop_path = _make_full_loop(tmp_path / f"abs_path_{idx}")
-        try:
-            resp = await loop_path._process_message(
-                InboundMessage(channel=channel, sender_id="user", chat_id="path", content=content)
+        for idx, (channel, content) in enumerate([
+            ("websocket", "/tmp 看看这个目录"),
+            ("weixin", "/home/user/project"),
+            ("cli", "/new/file.txt"),
+        ]):
+            chat_id = f"path-{idx}"
+            resp = await loop_cmd._process_message(
+                InboundMessage(channel=channel, sender_id="user", chat_id=chat_id, content=content)
             )
             assert resp is not None and resp.content == "Test title"
-            req = loop_path.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args.kwargs
+            req = loop_cmd.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args.kwargs
             assert any(m["role"] == "user" and content in m["content"] for m in req["messages"])
-            session = loop_path.sessions.get_or_create(f"{channel}:path")
+            session = loop_cmd.sessions.get_or_create(f"{channel}:{chat_id}")
             assert session.get_history(include_runtime_context=False)[0]["content"] == content
             assert not session.messages[0].get("_command")
-        finally:
-            await loop_path.aclose()
+    finally:
+        await loop_cmd.aclose()
 
 
 @pytest.mark.asyncio
@@ -1360,9 +1356,7 @@ async def test_stop_during_committed_goal_checkpoint_settles_queued_command(
         loop.consolidator.compact_idle_session.assert_not_awaited()
     finally:
         release.set()
-        loop.stop()
-        await asyncio.wait_for(asyncio.gather(bus_task, return_exceptions=True), 5)
-        await loop.aclose()
+        await stop_loop(loop, bus_task, timeout=5)
 
 
 @pytest.mark.asyncio

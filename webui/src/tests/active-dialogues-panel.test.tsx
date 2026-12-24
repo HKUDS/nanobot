@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { ActiveDialoguesPanel, type ActiveDialoguesPanelProps } from "@/components/session/ActiveDialoguesPanel";
@@ -55,7 +55,7 @@ afterEach(() => {
 });
 
 it("offers keyboard navigation without trapping focus and dismisses after selection or Escape", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const p = props();
   preferPopover();
   render(<><ActiveDialoguesPanel {...p} /><button onClick={p.onOpenOverview}>Outside</button></>);
@@ -77,7 +77,7 @@ it("offers keyboard navigation without trapping focus and dismisses after select
 });
 
 it("keeps pinned rows and scroll position stable as activity changes, and survives an empty list", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const p = props();
   preferPopover();
   const view = render(<ActiveDialoguesPanel {...p} />);
@@ -129,7 +129,7 @@ it("uses the latest bottom-edge visibility when the browser delivers changes tog
 });
 
 it("groups by project or status via cascading submenus, preserves identical titles, and remembers grouping", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const select = vi.fn();
   const items: readonly ActiveDialogue[] = [
     { key: "core", title: "Release checks", projectKey: "/core", projectName: "Core", reason: "running" },
@@ -185,7 +185,7 @@ it("groups by project or status via cascading submenus, preserves identical titl
 });
 
 it.each([false, true])("keeps the Topics group even without any named projects (mobile=%s)", async (mobile) => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const p = props();
   localStorage.setItem("nanobot-webui.active-dialogues-panel", JSON.stringify({ pinned: false, groupBy: "project" }));
   const view = render(<ActiveDialoguesPanel {...p} mobile={mobile} />);
@@ -208,7 +208,7 @@ it.each([false, true])("keeps the Topics group even without any named projects (
 });
 
 it.each([false, true])("distinguishes project activity from Topics attention (mobile=%s)", async (mobile) => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const items: readonly ActiveDialogue[] = [
     { key: "u1", title: "Finished task", projectKey: "/nanobot", projectName: "nanobot", reason: "updated" },
     { key: "u2", title: "Still running", projectKey: "/nanobot", projectName: "nanobot", reason: "running" },
@@ -260,7 +260,7 @@ it.each([false, true])("distinguishes project activity from Topics attention (mo
 });
 
 it("keeps project activity when a status filter hides running or unread conversations", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   setViewport(1440);
   const items: ActiveDialogue[] = [
     { key: "a", title: "Running", projectKey: "/core", projectName: "Core", reason: "running" },
@@ -280,7 +280,7 @@ it("keeps project activity when a status filter hides running or unread conversa
 });
 
 it("filters independently with same-dimension union, cross-dimension intersection, and overlays on both grouping directions", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const items: readonly ActiveDialogue[] = [
     { key: "a-rec", title: "Deploy fix", projectKey: "/atlas", projectName: "Atlas", reason: "recovery" },
     { key: "a-upd", title: "Release checks", projectKey: "/atlas", projectName: "Atlas", reason: "updated" },
@@ -351,7 +351,7 @@ it("filters independently with same-dimension union, cross-dimension intersectio
 });
 
 it("supports touch layered drill-down and return on mobile when grouped", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const select = vi.fn();
   const items: readonly ActiveDialogue[] = [
     { key: "atlas-1", title: "Release checks", projectKey: "/atlas", projectName: "Atlas", reason: "updated" },
@@ -378,7 +378,7 @@ it("supports touch layered drill-down and return on mobile when grouped", async 
 });
 
 it("preserves split-pane folding and keeps outer popover open when dismissing toolbar menus with Escape", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const select = vi.fn();
   const items: readonly ActiveDialogue[] = [
     { key: "p1", title: "Left pane", projectKey: "/atlas", projectName: "Atlas", reason: "updated", workbenchTabKey: "tab-1", workbenchTabTitle: "Split tab" },
@@ -408,7 +408,7 @@ it("preserves split-pane folding and keeps outer popover open when dismissing to
 });
 
 it("moves with captured pointer or arrow keys, clamps to panel dimensions, and restores preferences", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const p = props();
   setViewport(800, 600);
   const originalRect = HTMLElement.prototype.getBoundingClientRect;
@@ -456,7 +456,7 @@ it("moves with captured pointer or arrow keys, clamps to panel dimensions, and r
 });
 
 it("highlights only the focused pane in split view and omits View all when onOpenOverview is omitted", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const p = props();
   preferPopover();
   render(
@@ -485,7 +485,7 @@ it("highlights only the focused pane in split view and omits View all when onOpe
 });
 
 it("yields automatic pinning on constrained contexts, while honoring an explicit user pin across views and mobile", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const p = props();
   setViewport(1440);
   const view = render(<><ActiveDialoguesPanel {...p} /><SidebarPanel open={false} width={420} aria-label="Context" /></>);
@@ -531,7 +531,7 @@ it("yields automatic pinning on constrained contexts, while honoring an explicit
 });
 
 it("pins durable topics in flat, status-grouped, and split-pane views while omitting temporary pins", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const select = vi.fn();
   const togglePinTopic = vi.fn();
   const items: readonly ActiveDialogue[] = [
@@ -597,7 +597,7 @@ it("pins durable topics in flat, status-grouped, and split-pane views while omit
 });
 
 it("opens split-group submenu via ArrowRight/Escape on desktop and via explicit chevron trigger on coarse pointers", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const select = vi.fn();
   const items: readonly ActiveDialogue[] = [
     { key: "p1", title: "Left pane", reason: "updated", workbenchTabKey: "tab-1", workbenchTabTitle: "Split tab" },

@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from agent.session_helpers import make_agent_loop, set_session_policy
+from agent.session_helpers import make_agent_loop, set_session_policy, stop_loop
 from nanobot.agent.loop import AgentLoop
 from nanobot.agent.tools.context import RequestContext, request_context
 from nanobot.agent.tools.session_messages import SendSessionMessageTool
@@ -149,8 +149,7 @@ async def test_path_followup_reaches_running_turn(loop: AgentLoop) -> None:
         assert not any(row.get("_command") for row in session.messages)
     finally:
         release.set()
-        loop.stop()
-        await asyncio.wait_for(run, 5)
+        await stop_loop(loop, run, timeout=5)
 
 
 @pytest.mark.asyncio
