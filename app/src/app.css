@@ -1,0 +1,211 @@
+@layer reset, tokens, base, components;
+
+@layer reset {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  * {
+    margin: 0;
+  }
+
+  html,
+  body {
+    height: 100%;
+  }
+
+  img,
+  picture,
+  svg,
+  video,
+  canvas {
+    display: block;
+    max-width: 100%;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+}
+
+@layer tokens {
+  :root {
+    color-scheme: light dark;
+
+    /* Surfaces */
+    --surface-base: light-dark(#fafaf9, #111112);
+    --surface-subtle: light-dark(#f4f4f2, #18181a);
+    --surface-elevated: light-dark(#ffffff, #1d1d20);
+    --surface-overlay: light-dark(#ffffff, #222226);
+    --surface-hover: light-dark(
+      color-mix(in oklab, #18181b 5%, transparent),
+      color-mix(in oklab, #ffffff 7%, transparent)
+    );
+    --surface-active: light-dark(
+      color-mix(in oklab, #18181b 9%, transparent),
+      color-mix(in oklab, #ffffff 12%, transparent)
+    );
+    --surface-backdrop: light-dark(rgb(17 17 19 / 0.36), rgb(0 0 0 / 0.6));
+
+    /* Inks */
+    --ink-primary: light-dark(#18181b, #f4f4f5);
+    --ink-secondary: light-dark(#52525b, #a1a1aa);
+    --ink-muted: light-dark(#71717a, #71717a);
+    --ink-inverse: light-dark(#fafafa, #18181b);
+
+    /* Borders */
+    --border-subtle: light-dark(
+      color-mix(in oklab, #18181b 8%, transparent),
+      color-mix(in oklab, #ffffff 9%, transparent)
+    );
+    --border-default: light-dark(
+      color-mix(in oklab, #18181b 14%, transparent),
+      color-mix(in oklab, #ffffff 15%, transparent)
+    );
+    --border-strong: light-dark(
+      color-mix(in oklab, #18181b 24%, transparent),
+      color-mix(in oklab, #ffffff 26%, transparent)
+    );
+    --border-focus: light-dark(#18181b, #e4e4e7);
+
+    /* Accent (neutral ink default; easy to re-theme) */
+    --accent-solid: light-dark(#18181b, #f4f4f5);
+    --accent-solid-hover: light-dark(#27272a, #e4e4e7);
+    --accent-ink: light-dark(#fafafa, #111112);
+    --accent-soft: light-dark(
+      color-mix(in oklab, #18181b 8%, transparent),
+      color-mix(in oklab, #ffffff 12%, transparent)
+    );
+
+    /* Semantic statuses */
+    --status-success: light-dark(#15803d, #4ade80);
+    --status-success-soft: light-dark(#dcfce7, rgb(34 197 94 / 0.16));
+    --status-warning: light-dark(#b45309, #fbbf24);
+    --status-warning-soft: light-dark(#fef3c7, rgb(245 158 11 / 0.16));
+    --status-danger: light-dark(#b91c1c, #f87171);
+    --status-danger-hover: light-dark(#991b1b, #ef4444);
+    --status-danger-ink: #ffffff;
+    --status-danger-soft: light-dark(#fee2e2, rgb(239 68 68 / 0.18));
+    --status-info: light-dark(#1d4ed8, #60a5fa);
+    --status-info-soft: light-dark(#dbeafe, rgb(59 130 246 / 0.16));
+
+    /* Typography */
+    --font-sans:
+      ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+      'Segoe UI', sans-serif;
+    --font-mono:
+      ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+
+    /* Control / navigation type scale (independent of reading size) */
+    --text-xs: 0.75rem;
+    --text-sm: 0.8125rem;
+    --text-md: 0.875rem;
+    --text-lg: 1rem;
+    --leading-tight: 1.25;
+    --leading-normal: 1.5;
+
+    /* Reading surface typography (adjustable independently) */
+    --reading-size: 0.9375rem;
+    --reading-leading: 1.65;
+
+    /* Spacing */
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.25rem;
+    --space-6: 1.5rem;
+    --space-8: 2rem;
+
+    /* Control heights */
+    --control-sm: 1.75rem;
+    --control-md: 2.125rem;
+    --control-lg: 2.5rem;
+
+    /* Radii */
+    --radius-xs: 0.25rem;
+    --radius-sm: 0.375rem;
+    --radius-md: 0.5rem;
+    --radius-lg: 0.75rem;
+    --radius-xl: 1rem;
+    --radius-full: 9999px;
+
+    /* Elevation */
+    --shadow-sm: light-dark(
+      0 1px 2px rgb(0 0 0 / 0.06),
+      0 1px 2px rgb(0 0 0 / 0.35)
+    );
+    --shadow-md: light-dark(
+      0 6px 20px -4px rgb(0 0 0 / 0.12),
+      0 8px 24px -4px rgb(0 0 0 / 0.5)
+    );
+    --shadow-lg: light-dark(
+      0 18px 42px -10px rgb(0 0 0 / 0.18),
+      0 20px 48px -10px rgb(0 0 0 / 0.65)
+    );
+
+    /* Focus ring */
+    --ring-width: 2px;
+    --ring-offset: 2px;
+
+    /* Layering */
+    --z-sticky: 20;
+    --z-overlay: 40;
+    --z-modal: 50;
+    --z-popover: 60;
+    --z-tooltip: 70;
+    --z-toast: 80;
+
+    /* Motion */
+    --duration-fast: 120ms;
+    --duration-normal: 180ms;
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+    /* Native desktop host window-control insets */
+    --window-controls-top: 0px;
+    --window-controls-left: 0px;
+    --window-controls-right: 0px;
+  }
+
+  :root[data-theme='light'] {
+    color-scheme: light;
+  }
+
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root {
+      --duration-fast: 1ms;
+      --duration-normal: 1ms;
+    }
+  }
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    font-size: var(--text-md);
+    line-height: var(--leading-normal);
+    color: var(--ink-primary);
+    background-color: var(--surface-base);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  :focus-visible {
+    outline: var(--ring-width) solid var(--border-focus);
+    outline-offset: var(--ring-offset);
+  }
+
+  ::selection {
+    background-color: var(--accent-soft);
+  }
+}
