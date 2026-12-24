@@ -60,6 +60,12 @@ const IGNORED = new Set([
 ])
 
 /**
+ * When something is looked for, more is read at once, and not without end.
+ */
+const BIG_PAGE = 200
+const MOST_PAGES = 40
+
+/**
  * A topic as it is shown: what the gateway has stored, and after it what
  * was heard since. Reading it again replaces the first part and keeps from
  * the second only what the first does not say yet.
@@ -83,6 +89,7 @@ export class Thread {
   #generation: string | null | undefined
   #before: string | null | undefined
   #reading: AbortController | undefined
+  #going: Promise<void> | undefined
   readonly #off: (() => void)[]
 
   constructor(
@@ -148,11 +155,16 @@ export class Thread {
     if (page) this.#install(page)
   }
 
-  async earlier() {
-    if (this.loadingEarlier || !this.#before) return
+  earlier(limit?: number): Promise<void> {
+    if (!this.#before) return Promise.resolve()
+    this.#going ??= this.#goBack(this.#before, limit)
+    return this.#going
+  }
+
+  async #goBack(before: string, limit?: number) {
     this.loadingEarlier = true
     try {
-      const page = await this.#fetch({ before: this.#before })
+      const page = await this.#fetch({ before, limit })
       if (page) this.#prepend(page)
     } catch {
       // The place to go on from is gone, so begin again from the end.
@@ -160,7 +172,38 @@ export class Thread {
       await this.read()
     } finally {
       this.loadingEarlier = false
+      this.#going = undefined
     }
+  }
+
+  /**
+   * Goes back until the turn with this message is there.
+   */
+  async find(messageId: string): Promise<Turn | undefined> {
+    if (this.loading) await this.read()
+    for (let page = 0; page < MOST_PAGES; page += 1) {
+      const turn = this.#holding(messageId)
+      if (turn || !this.hasEarlier) return turn
+      // Each page begins where the one before it ended.
+      // oxlint-disable-next-line no-await-in-loop
+      await this.earlier(BIG_PAGE)
+    }
+    return undefined
+  }
+
+  /**
+   * An answer is known by its place in the history, and a message by who
+   * wrote it.
+   */
+  #holding(messageId: string): Turn | undefined {
+    const stored = this.#stored.find(
+      (event) => event.projection_id === messageId,
+    )
+    const owner = stored && 'turn_id' in stored ? stored.turn_id : undefined
+    return this.turns.find(
+      ({ id, blocks }) =>
+        id === owner || blocks.some((b) => b.id === messageId),
+    )
   }
 
   #prepend(page: WebuiThreadPersistedPayload) {

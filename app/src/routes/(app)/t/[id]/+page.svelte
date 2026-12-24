@@ -8,6 +8,7 @@
   const host = getHost()
 
   const chatId = $derived(page.params.id ?? '')
+  const at = $derived(page.url.searchParams.get('at') ?? undefined)
   const topic = $derived(host().topics.byChat.get(chatId))
 </script>
 
@@ -15,7 +16,7 @@
   <title>{topic?.title ?? m.topic_untitled()} · {m.app_name()}</title>
 </svelte:head>
 
-<main><Panes {chatId} /></main>
+<main><Panes {chatId} {at} /></main>
 
 <style>
   main {

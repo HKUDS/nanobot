@@ -34,6 +34,10 @@ export class Room {
    * Closing keeps what was open, to come back to.
    */
   aside = $state(false)
+  /**
+   * The message to go to, until it is on screen.
+   */
+  place = $state<string>()
   readonly crew: Crew
 
   constructor(

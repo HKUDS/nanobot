@@ -1,13 +1,15 @@
 <script lang="ts">
   import ArrowDown from '@lucide/svelte/icons/arrow-down'
+  import { tick, untrack } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
 
   import NanobotMark from '#lib/components/brand/nanobot-mark.svelte'
   import Button from '#lib/components/ui/button.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getRoom } from '#lib/state/room.svelte.js'
+  import { toastStore } from '#lib/state/toast.svelte.js'
   import { followEnd } from '#lib/utils/follow-end.js'
-  import { shortDate, startOfDay, weekday } from '#lib/utils/time.js'
+  import { dayName, startOfDay } from '#lib/utils/time.js'
 
   import TurnView from './turn.svelte'
 
@@ -27,7 +29,10 @@
   const room = getRoom()
   const thread = $derived(room().thread)
 
-  const DAY = 86_400_000
+  const FOUND = [
+    { background: 'var(--well)', boxShadow: '0 0 0 0.5rem var(--well)' },
+    { background: 'transparent', boxShadow: '0 0 0 0.5rem transparent' },
+  ]
 
   let view = $state<HTMLElement>()
 
@@ -35,13 +40,6 @@
 
   export function toEnd() {
     end.toEnd()
-  }
-
-  function dayName(at: number): string {
-    const days = Math.round((startOfDay(Date.now()) - startOfDay(at)) / DAY)
-    if (days === 0) return m.day_today()
-    if (days === 1) return m.day_yesterday()
-    return days < 7 ? weekday(at) : shortDate(at)
   }
 
   /**
@@ -69,6 +67,36 @@
     watch.observe(node)
     return () => watch.disconnect()
   }
+
+  async function goTo(messageId: string) {
+    const turn = await thread.find(messageId)
+    if (room().place === messageId) room().place = undefined
+    if (!turn) {
+      toastStore.push({ title: m.thread_not_found() })
+      return
+    }
+    end.letGo()
+    await tick()
+    const node = view?.querySelector<HTMLElement>(
+      `[data-turn='${CSS.escape(turn.id)}']`,
+    )
+    if (node) settle(node, 12)
+  }
+
+  /**
+   * What lies between is measured only once it comes near, so the place
+   * moves a few times on the way there.
+   */
+  function settle(node: HTMLElement, frames: number) {
+    node.scrollIntoView({ block: 'start' })
+    if (frames > 0) requestAnimationFrame(() => settle(node, frames - 1))
+    else node.animate(FOUND, { duration: 1600, easing: 'ease-out' })
+  }
+
+  $effect(() => {
+    const { place } = room()
+    if (place) untrack(() => void goTo(place))
+  })
 
   async function readEarlier() {
     if (!view) return

@@ -2,11 +2,11 @@
   import { goto } from '$app/navigation'
   import { page } from '$app/state'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
-  import Search from '@lucide/svelte/icons/search'
   import type { Snippet } from 'svelte'
 
   import Button from '#lib/components/ui/button.svelte'
   import Glider from '#lib/components/ui/glider.svelte'
+  import SearchField from '#lib/components/ui/search-field.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import type { DirectoryGroup } from '#lib/types/directory.js'
 
@@ -75,16 +75,11 @@
 <div class="directory" data-chosen={chosen ? '' : undefined}>
   <div class="list">
     <div class="head">
-      <label class="search">
-        <Search size={15} aria-hidden="true" />
-        <input
-          bind:value={search}
-          type="search"
-          placeholder={m.tools_find()}
-          aria-label={m.tools_find()}
-          onkeydown={handleKeydown}
-        />
-      </label>
+      <SearchField
+        bind:value={search}
+        label={m.tools_find()}
+        onkeydown={handleKeydown}
+      />
       {@render tools?.()}
     </div>
     <div class="items" aria-busy={loading}>
@@ -154,44 +149,6 @@
       display: flex;
       gap: 0.5rem;
       padding: 0.25rem 0.75rem 0.5rem;
-    }
-
-    .search {
-      display: flex;
-      flex: 1;
-      gap: 0.5rem;
-      align-items: center;
-      height: var(--control-md);
-      min-width: 0;
-      padding-inline: 0.625rem;
-      border-radius: var(--radius-md);
-      color: var(--ink-3);
-      background: var(--well);
-
-      &:focus-within {
-        outline: 2px solid var(--focus);
-        outline-offset: -1px;
-      }
-
-      & input {
-        flex: 1;
-        min-width: 0;
-        padding: 0;
-        border: 0;
-        font-size: var(--text-sm);
-        color: var(--ink);
-        outline: none;
-        background: none;
-        appearance: none;
-
-        &::placeholder {
-          color: var(--ink-3);
-        }
-
-        &::-webkit-search-cancel-button {
-          display: none;
-        }
-      }
     }
 
     .items {

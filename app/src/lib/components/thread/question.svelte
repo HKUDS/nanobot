@@ -59,6 +59,10 @@
       input.text.length > 0,
   )
 
+  const lost = $derived(
+    input.delivery === 'failed' && room().host.post.canRetry(input.id),
+  )
+
   const notes: Partial<Record<Delivery, () => string>> = {
     sending: m.input_sending,
     waiting: m.input_waiting,
@@ -163,6 +167,14 @@
         data-failed={input.delivery === 'failed' || undefined}
       >
         {notes[input.delivery]?.()}
+        {#if lost}
+          <button
+            type="button"
+            onclick={() => room().host.post.retry(room().chatId, input.id)}
+          >
+            {m.ui_try_again()}
+          </button>
+        {/if}
       </p>
     {/if}
   </div>
@@ -256,6 +268,14 @@
       &:hover {
         color: var(--ink);
       }
+    }
+
+    .note button {
+      margin-inline-start: 0.5rem;
+      font-weight: 550;
+      color: var(--ink);
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
     }
 
     .note[data-failed] {

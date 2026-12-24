@@ -29,6 +29,8 @@ const ASIDE = new Set<SlashCommandLifecycle>([
   'finalize_active_turn',
 ])
 
+const KEPT = 20
+
 export function isShell(text: string): boolean {
   return text.startsWith('!')
 }
@@ -63,6 +65,11 @@ function written(message: Message, turnId: string): Input {
  */
 export class Post {
   readonly #drafts = new Map<string, Draft>()
+  /**
+   * The latest messages as they were sent, to send one again that never
+   * arrived.
+   */
+  readonly #sent = new Map<string, Message>()
 
   constructor(private readonly host: Host) {
     host.gateway.running.on((chatId) => {
@@ -132,6 +139,7 @@ export class Post {
   async send(chatId: string, message: Message, manner: Manner) {
     const turnId = crypto.randomUUID()
     const thread = this.host.thread(chatId)
+    this.#remember(turnId, message)
     thread.write(turnId, written(message, turnId), manner === 'join')
     try {
       await this.host.gateway.send(chatId, message.text, {
@@ -145,6 +153,25 @@ export class Post {
     } catch (error) {
       thread.fail(turnId, messageOf(error))
     }
+  }
+
+  #remember(turnId: string, message: Message) {
+    this.#sent.set(`user:${turnId}`, message)
+    const [oldest] = this.#sent.keys()
+    if (oldest && this.#sent.size > KEPT) this.#sent.delete(oldest)
+  }
+
+  canRetry(inputId: string): boolean {
+    return this.#sent.has(inputId)
+  }
+
+  retry(chatId: string, inputId: string) {
+    const message = this.#sent.get(inputId)
+    if (!message) return
+    this.#sent.delete(inputId)
+    this.host.thread(chatId).withdraw(inputId.slice('user:'.length))
+    const { active } = this.host.run(chatId)
+    void this.send(chatId, message, this.mannerOf(message.text, active))
   }
 
   #extras({ files, apps, servers, topics, ...message }: Message) {

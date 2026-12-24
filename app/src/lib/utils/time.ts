@@ -44,6 +44,16 @@ export function startOfDay(at: number): number {
   return new Date(at).setHours(0, 0, 0, 0)
 }
 
+/**
+ * The day as people call it: today, yesterday, Monday, 3 May.
+ */
+export function dayName(at: number): string {
+  const days = Math.round((startOfDay(Date.now()) - startOfDay(at)) / DAY)
+  if (days === 0) return m.day_today()
+  if (days === 1) return m.day_yesterday()
+  return days < 7 ? weekday(at) : shortDate(at)
+}
+
 function unit(value: number, name: string): string {
   return new Intl.NumberFormat(getLocale(), {
     style: 'unit',

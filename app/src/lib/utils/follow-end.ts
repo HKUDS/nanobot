@@ -23,6 +23,10 @@ function canGlide(way: number): boolean {
 export interface EndFollower {
   attach: Attachment<HTMLElement>
   toEnd: (jump?: boolean) => void
+  /**
+   * Stops following, to look at something else.
+   */
+  letGo: () => void
 }
 
 /**
@@ -100,6 +104,9 @@ export function followEnd(onChange: (atEnd: boolean) => void): EndFollower {
         for (const hand of HANDS) node.removeEventListener(hand, touch)
         view = undefined
       }
+    },
+    letGo: () => {
+      hold(false)
     },
     toEnd: (jump = false) => {
       hold(true)

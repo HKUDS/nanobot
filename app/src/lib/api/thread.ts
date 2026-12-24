@@ -13,6 +13,7 @@ export interface PageRequest {
   before?: string | null
   after?: string | null
   revision?: string
+  limit?: number
   signal?: AbortSignal
 }
 
@@ -82,10 +83,10 @@ async function readPage(response: Response) {
 export async function fetchThread(
   http: Http,
   path: string,
-  { before, after, revision, signal }: PageRequest,
+  { before, after, revision, limit, signal }: PageRequest,
 ): Promise<WebuiThreadPersistedPayload | null | undefined> {
   const query = {
-    limit: PAGE_SIZE,
+    limit: limit ?? PAGE_SIZE,
     before,
     after,
     include_model_requests: 1,

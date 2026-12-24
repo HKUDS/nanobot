@@ -11,9 +11,13 @@
 
   interface Props {
     chatId: string
+    /**
+     * The message to begin at.
+     */
+    at?: string
   }
 
-  let { chatId }: Props = $props()
+  let { chatId, at }: Props = $props()
 
   const MAX_PANES = 3
   const LEAST = 0.18
@@ -114,6 +118,7 @@
       {/if}
       <Pane
         chatId={id}
+        at={index === 0 ? at : undefined}
         onClose={
           index > 0
             ? () => save(set.others.filter((other) => other !== id))

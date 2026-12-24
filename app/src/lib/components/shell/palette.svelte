@@ -146,8 +146,8 @@
     ]
   })
 
-  function openHit({ chatId, messageId, cursor }: Hit) {
-    const place = new URLSearchParams({ at: messageId, cursor })
+  function openHit({ chatId, messageId }: Hit) {
+    const place = new URLSearchParams({ at: messageId })
     leave(`${topicLink(chatId)}?${place}`)
   }
 

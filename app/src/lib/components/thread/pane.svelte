@@ -18,16 +18,18 @@
   import { topicMenu } from '#lib/utils/topic-menu.js'
 
   import Conversation from './conversation.svelte'
+  import Questions from './questions.svelte'
 
   interface Props {
     chatId: string
+    at?: string
     /**
      * Puts it away. Only what stands beside the topic of the page can go.
      */
     onClose?: () => void
   }
 
-  let { chatId, onClose }: Props = $props()
+  let { chatId, at, onClose }: Props = $props()
 
   const host = getHost()
   const desk = getDesk()
@@ -42,6 +44,23 @@
   const topic = $derived(room.topic)
   const title = $derived(topic?.title ?? m.topic_untitled())
 
+  $effect(() => {
+    if (at) room.place = at
+  })
+
+  /**
+   * Being on screen is what makes a reply read.
+   */
+  let visibility = $state<DocumentVisibilityState>('visible')
+  const unread = $derived(
+    topic?.state === 'unread' && visibility === 'visible'
+      ? topic.key
+      : undefined,
+  )
+  $effect(() => {
+    if (unread) host().topics.view(unread)
+  })
+
   function resize(x: number) {
     const right = area?.getBoundingClientRect().right ?? 0
     const width = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, right - x))
@@ -54,7 +73,10 @@
   }
 </script>
 
+<svelte:document bind:visibilityState={visibility} />
+
 {#snippet tools()}
+  {#if topic}<Questions {room} />{/if}
   {#if topic}
     <DropdownMenu items={topicMenu(topic, host().topics, desk)} align="end">
       {#snippet trigger(props)}
