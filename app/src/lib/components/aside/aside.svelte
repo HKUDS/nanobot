@@ -9,6 +9,7 @@
   import { fileName } from '#lib/utils/path.js'
   import { taskTitle } from '#lib/utils/subtasks.js'
 
+  import AutomationsView from './automations-view.svelte'
   import ContextView from './context-view.svelte'
   import FileView from './file-view.svelte'
   import FilesView from './files-view.svelte'
@@ -19,11 +20,15 @@
   const sight = $derived(room().sight)
   const working = $derived(room().crew.working.length)
 
-  type Tab = Extract<Sight['type'], 'files' | 'tasks' | 'context'>
+  type Tab = Extract<
+    Sight['type'],
+    'files' | 'tasks' | 'automations' | 'context'
+  >
 
   const tabs: { type: Tab; label: () => string }[] = [
     { type: 'files', label: m.aside_files },
     { type: 'tasks', label: m.aside_tasks },
+    { type: 'automations', label: m.aside_automations },
     { type: 'context', label: m.aside_context },
   ]
 
@@ -97,6 +102,8 @@
         <TasksView />
       {:else if sight?.type === 'task'}
         {#key sight.taskId}<TaskView taskId={sight.taskId} />{/key}
+      {:else if sight?.type === 'automations'}
+        <AutomationsView />
       {:else if sight?.type === 'context'}
         <ContextView requestId={sight.requestId} />
       {/if}

@@ -38,6 +38,7 @@
   afterNavigate(() => {
     const asked = page.url.searchParams
     const project = asked.get('project')
+    if (asked.has('automation')) draft.automation = true
     draft.setting = {
       ...draft.setting,
       private: asked.has('private'),

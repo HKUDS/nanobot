@@ -133,6 +133,10 @@ export class Turn {
   requests = $state.raw<readonly ModelRequest[]>([])
   waiting = $state.raw<Waiting>()
   ended = $state(false)
+  /**
+   * Not a turn at all, but what the gateway tidied after one.
+   */
+  resting = $state(false)
   outcome = $state<Outcome>()
   failure = $state.raw<TurnFailure>()
   usage = $state.raw<TurnUsage>()
@@ -524,11 +528,15 @@ export class Turn {
   #compact(event: EventOf<'context_compaction'>) {
     const id = `compaction:${event.compaction_id}`
     const { phase, reason } = event
-    if (this.blocks.some((block) => block.id === id)) {
-      this.replace(id, () => ({ type: 'compaction', id, phase, reason }))
-    } else {
-      this.add({ type: 'compaction', id, phase, reason })
-    }
+    const known = this.blocks.find((block) => block.id === id)
+    // One right after another says nothing new.
+    const old = known ?? this.blocks.at(-1)
+    const block: Block = { type: 'compaction', id, phase, reason }
+    if (old?.type === 'compaction') this.replace(old.id, () => block)
+    else this.add(block)
+    if (event.turn_id) return
+    this.resting = true
+    this.ended = true
   }
 
   #request(event: EventOf<'model_request'>, now: number) {

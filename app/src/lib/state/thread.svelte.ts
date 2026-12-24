@@ -36,6 +36,19 @@ function turnOf(event: ThreadEvent): string | undefined {
   return 'turn_id' in event ? event.turn_id : undefined
 }
 
+/**
+ * What the gateway tidies while nobody asks belongs after the last turn. It
+ * can happen again and again, and is one thing.
+ */
+function restOf(
+  turns: ReadonlyMap<string, Turn>,
+  { event, projection_id: id }: ThreadEvent,
+): string | undefined {
+  if (event !== 'context_compaction') return id
+  const last = [...turns.keys()].at(-1)
+  return last?.startsWith('rest:') ? last : `rest:${last}`
+}
+
 const IGNORED = new Set([
   'attached',
   'goal_state',
@@ -87,7 +100,7 @@ export class Thread {
     ]
   }
 
-  readonly last = $derived(this.turns.at(-1))
+  readonly last = $derived(this.turns.findLast(({ resting }) => !resting))
 
   readonly empty = $derived(!this.loading && this.turns.length === 0)
 
@@ -280,7 +293,7 @@ export class Thread {
   }
 
   #tell(turns: Map<string, Turn>, event: ThreadEvent, at: number): boolean {
-    const id = turnOf(event) ?? event.projection_id ?? `loose:${at}`
+    const id = turnOf(event) ?? restOf(turns, event) ?? `loose:${at}`
     const known = turns.get(id)
     const turn = known ?? new Turn(id)
     turn.apply(event, at)

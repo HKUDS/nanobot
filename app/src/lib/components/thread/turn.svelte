@@ -3,7 +3,7 @@
   import { isShell } from '#lib/state/post.svelte.js'
   import { preferences } from '#lib/state/preferences.svelte.js'
   import type { Turn } from '#lib/state/turn.svelte.js'
-  import type { Block } from '#lib/types/thread.js'
+  import type { Block, Compaction } from '#lib/types/thread.js'
 
   import AnswerView from './answer.svelte'
   import Question from './question.svelte'
@@ -17,6 +17,14 @@
   }
 
   let { turn, last }: Props = $props()
+
+  /**
+   * One that failed changed nothing.
+   */
+  const COMPACTIONS: Partial<Record<Compaction['phase'], () => string>> = {
+    started: m.turn_compacting,
+    succeeded: m.turn_compacted,
+  }
 
   let chosen = $state<boolean>()
 
@@ -47,48 +55,58 @@
   }
 </script>
 
-<article
-  class="turn"
-  data-live={!turn.ended || undefined}
-  data-turn={turn.id}
->
-  {#if first}<Question input={first} />{/if}
-  {#if worked}
-    <TurnBar {turn} {open} onToggle={() => (chosen = !open)} />
+{#snippet compaction(phase: Compaction['phase'])}
+  {#if phase in COMPACTIONS}
+    <p class="compaction">{COMPACTIONS[phase]?.()}</p>
   {/if}
-  {#each rest as block (block.id)}
-    {const shown = $derived(open || !folds(block))}
-    <!-- Each stays where it is mounted: it folds, but is never drawn anew. -->
-    <div class="ui-reveal" data-open={shown || undefined} inert={!shown}>
-      <div class="block">
-        {#if block.type === 'work'}
-          <ol>
-            {#each block.steps as step (step.id)}
-              <Step {step} {turn} />
-            {/each}
-          </ol>
-        {:else if block.type === 'answer'}
-          <AnswerView
-            answer={block}
-            passing={turn.ended && folds(block)}
-            code={shell}
-          />
-        {:else if block.type === 'input'}
-          <Question input={block} joined />
-        {:else}
-          <p class="compaction">
-            {block.phase === 'started'
-              ? m.turn_compacting()
-              : m.turn_compacted()}
-          </p>
-        {/if}
-      </div>
-    </div>
+{/snippet}
+
+{#if turn.resting}
+  {#each turn.blocks as block (block.id)}
+    {#if block.type === 'compaction'}
+      {@render compaction(block.phase)}
+    {/if}
   {/each}
-  {#if turn.ended}
-    <div class="end"><TurnEnd {turn} {last} /></div>
-  {/if}
-</article>
+{:else}
+  <article
+    class="turn"
+    data-live={!turn.ended || undefined}
+    data-turn={turn.id}
+  >
+    {#if first}<Question input={first} />{/if}
+    {#if worked}
+      <TurnBar {turn} {open} onToggle={() => (chosen = !open)} />
+    {/if}
+    {#each rest as block (block.id)}
+      {const shown = $derived(open || !folds(block))}
+      <!-- Each stays where it is mounted: it folds, but is never drawn anew. -->
+      <div class="ui-reveal" data-open={shown || undefined} inert={!shown}>
+        <div class="block">
+          {#if block.type === 'work'}
+            <ol>
+              {#each block.steps as step (step.id)}
+                <Step {step} {turn} />
+              {/each}
+            </ol>
+          {:else if block.type === 'answer'}
+            <AnswerView
+              answer={block}
+              passing={turn.ended && folds(block)}
+              code={shell}
+            />
+          {:else if block.type === 'input'}
+            <Question input={block} joined />
+          {:else}
+            {@render compaction(block.phase)}
+          {/if}
+        </div>
+      </div>
+    {/each}
+    {#if turn.ended}
+      <div class="end"><TurnEnd {turn} {last} /></div>
+    {/if}
+  </article>
+{/if}
 
 <style>
   @layer components {

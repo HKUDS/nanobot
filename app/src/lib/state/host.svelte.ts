@@ -24,6 +24,7 @@ import { messageOf } from '#lib/utils/guard.js'
 
 import type { RunState } from '../../../../packages/client-core/client-run-ledger'
 import type { ClientSubagentTasks } from '../../../../packages/client-core/client-subagent-tasks'
+import { Automations } from './automations.svelte.js'
 import { Catalog } from './catalog.svelte.js'
 import { Channels } from './channels.svelte.js'
 import { createCrews } from './crew.svelte.js'
@@ -53,6 +54,7 @@ export class Host {
   readonly channels: Channels
   readonly post: Post
   readonly crews: ClientSubagentTasks
+  readonly automations: Automations
   status = $state('idle')
   bootstrap = $state.raw<BootstrapResponse>()
   settings = $state.raw<SettingsPayload>()
@@ -70,6 +72,7 @@ export class Host {
       this.takeRestart(news)
     })
     this.crews = createCrews(this.gateway)
+    this.automations = new Automations(this.gateway)
     this.bootstrap = bootstrap
     this.gateway.status.on((status) => {
       this.status = status
