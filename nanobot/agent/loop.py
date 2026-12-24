@@ -91,6 +91,7 @@ from nanobot.runtime_context import (
     resolve_runtime_context,
     runtime_context_blocks_from_metadata,
 )
+from nanobot.security.network import configure_ssrf_whitelist
 from nanobot.security.workspace_access import (
     WORKSPACE_SCOPE_METADATA_KEY,
     WorkspaceScope,
@@ -369,6 +370,7 @@ class AgentLoop:
             network_config=config.network,
             provider_snapshot_loader=provider_snapshot_loader,
         )
+        configure_ssrf_whitelist(config.tools.ssrf_whitelist)
         return loop
 
     def register_runtime_context_provider(

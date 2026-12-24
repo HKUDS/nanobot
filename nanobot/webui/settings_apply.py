@@ -7,7 +7,9 @@ from typing import Any
 
 from loguru import logger
 
+from nanobot.config.loader import resolve_ssrf_whitelist
 from nanobot.config.schema import Config, ProviderConfig
+from nanobot.security.network import configure_ssrf_whitelist
 from nanobot.webui.settings_contracts import SettingsRouteResult
 from nanobot.webui.settings_runtime import runtime_config_payload
 
@@ -16,7 +18,7 @@ ReloadImage = Callable[[], Awaitable[dict[str, Any]]]
 
 IMAGE_PREFIX = "tools.image_generation."
 JINA_READER = "tools.web.fetch.use_jina_reader"
-READ_THROUGH = frozenset({"tools.ssrf_whitelist", "tools.webui_allow_remote_package_install"})
+READ_THROUGH = frozenset({"tools.webui_allow_remote_package_install"})
 
 
 def tracked_values(config: Config) -> dict[str, object]:
@@ -72,8 +74,11 @@ class SettingsApplyState:
         assert self._active is not None
         pending = {key: value for key, value in tracked_values(config).items() if self._active[key] != value}
         image = _image_fields(pending)
-        paths = frozenset(pending).difference(image, READ_THROUGH)
         applied = set(READ_THROUGH)
+        if "tools.ssrf_whitelist" in pending:
+            configure_ssrf_whitelist(resolve_ssrf_whitelist(config))
+            applied.add("tools.ssrf_whitelist")
+        paths = frozenset(pending).difference(image, applied)
         if paths:
             for apply in self._apply_fields:
                 try:

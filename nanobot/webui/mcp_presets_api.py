@@ -830,6 +830,9 @@ async def mcp_presets_test_action(
     stacks: dict[str, Any] = {}
     discovered_descriptions: dict[str, str] = {}
     inspection_cfg = cfg.model_copy(update={"enabled_tools": ["*"]})
+    from nanobot.security.network import configure_ssrf_whitelist
+
+    configure_ssrf_whitelist(config.tools.ssrf_whitelist)
     try:
         stacks = await asyncio.wait_for(
             connect_mcp_servers({name: inspection_cfg}, registry, network=config.network),

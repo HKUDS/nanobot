@@ -16,6 +16,7 @@ from nanobot.agent.tools.mcp_oauth_contract import MCP_OAUTH_CALLBACK_PATH
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.registry import load_channel_plugin
 from nanobot.channels.validation import validate_channel_config
+from nanobot.config.loader import resolve_ssrf_whitelist
 from nanobot.pairing import approve_code, deny_code, list_pending
 from nanobot.pairing.events import PairingChanged
 from nanobot.utils.oauth_page import oauth_result_page
@@ -568,6 +569,7 @@ class WebUISettingsRouter:
             )
             redirect_uri = self._mcp_oauth_redirect_uri(headers)
             reset = contracts.flag_param(query, "reset")
+            config = self.settings.config.load()
             payload = await self._mcp_oauth.start(
                 name,
                 cfg,
@@ -575,6 +577,7 @@ class WebUISettingsRouter:
                 reload_mcp=self._reload_mcp_runtime,
                 network=network,
                 reset_credentials=reset,
+                ssrf_whitelist=resolve_ssrf_whitelist(config, config_path=self.settings.config.path),
             )
         except Exception as exc:
             return self._mcp_oauth_failure(exc, action="start")
