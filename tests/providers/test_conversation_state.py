@@ -278,6 +278,33 @@ def test_non_retryable_response_discards_saved_state() -> None:
     assert controller.finish(messages) is None
 
 
+def test_explicit_http_400_with_transient_substring_discards_saved_state() -> None:
+    provider = _provider()
+    messages = [{"role": "user", "content": "continue"}]
+    controller = ProviderConversationStateController(
+        provider=provider,
+        model="gpt-5.6",
+        messages=messages,
+        state=_state("saved"),
+    )
+
+    controller.prepare_request(messages, context_window_tokens=200_000)
+    controller.observe_response(
+        LLMResponse(
+            content=(
+                "Error: maximum context length is 128000 tokens. "
+                "However, your messages resulted in 150023 tokens"
+            ),
+            finish_reason="error",
+            error_status_code=400,
+            error_should_retry=None,
+        ),
+        messages,
+    )
+
+    assert controller.finish(messages) is None
+
+
 @pytest.mark.parametrize(
     ("finish_reason", "exposes_tool_call"),
     [
