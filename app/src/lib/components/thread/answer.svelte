@@ -1,0 +1,78 @@
+<script lang="ts">
+  import Markdown from '#lib/components/markdown/markdown.svelte'
+  import { m } from '#lib/paraglide/messages.js'
+  import { getRoom } from '#lib/state/room.svelte.js'
+  import type { Answer } from '#lib/types/thread.js'
+
+  import Media from './media.svelte'
+
+  interface Props {
+    answer: Answer
+    /**
+     * Said on the way, before the answer proper.
+     */
+    passing?: boolean
+  }
+
+  let { answer, passing = false }: Props = $props()
+
+  const room = getRoom()
+
+  function mediaUrl(src: string): string {
+    return src.startsWith('/api/')
+      ? room().host.gateway.http.media(src)
+      : src
+  }
+</script>
+
+<div class="answer" data-aside={answer.aside || passing || undefined}>
+  {#if answer.source}
+    <p class="source">
+      {m.answer_from({ name: answer.source.label ?? m.nav_automations() })}
+    </p>
+  {/if}
+  {#if answer.plain}
+    <p class="plain">{answer.text}</p>
+  {:else}
+    <Markdown
+      text={answer.text}
+      live={answer.live}
+      openFile={room().openFile}
+      {mediaUrl}
+    />
+  {/if}
+  {#if answer.media.length > 0}
+    <div class="media"><Media media={answer.media} /></div>
+  {/if}
+</div>
+
+<style>
+  @layer components {
+    .answer {
+      padding-block: 0.375rem 0.625rem;
+      transition: color 300ms linear;
+
+      &[data-aside] {
+        color: var(--ink-2);
+      }
+    }
+
+    .source {
+      margin-inline-start: var(--margin);
+      font-size: var(--text-xs);
+      color: var(--ink-3);
+    }
+
+    .plain {
+      margin-inline-start: var(--margin);
+      font-size: var(--reading-size);
+      line-height: var(--reading-leading);
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+
+    .media {
+      margin-inline-start: var(--margin);
+    }
+  }
+</style>

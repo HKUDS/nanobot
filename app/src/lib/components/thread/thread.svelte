@@ -1,0 +1,192 @@
+<script lang="ts">
+  import ArrowDown from '@lucide/svelte/icons/arrow-down'
+  import type { Attachment } from 'svelte/attachments'
+
+  import NanobotMark from '#lib/components/brand/nanobot-mark.svelte'
+  import Button from '#lib/components/ui/button.svelte'
+  import { m } from '#lib/paraglide/messages.js'
+  import { getRoom } from '#lib/state/room.svelte.js'
+  import { followEnd } from '#lib/utils/follow-end.js'
+  import { shortDate, startOfDay, weekday } from '#lib/utils/time.js'
+
+  import TurnView from './turn.svelte'
+
+  interface Props {
+    /**
+     * Space at the end that something else covers.
+     */
+    inset?: number
+  }
+
+  let { inset = 0 }: Props = $props()
+
+  const room = getRoom()
+  const thread = $derived(room().thread)
+
+  const DAY = 86_400_000
+
+  let atEnd = $state(true)
+  let view = $state<HTMLElement>()
+
+  const end = followEnd((next) => (atEnd = next))
+
+  export function toEnd() {
+    end.toEnd()
+  }
+
+  function dayName(at: number): string {
+    const days = Math.round((startOfDay(Date.now()) - startOfDay(at)) / DAY)
+    if (days === 0) return m.day_today()
+    if (days === 1) return m.day_yesterday()
+    return days < 7 ? weekday(at) : shortDate(at)
+  }
+
+  /**
+   * The day, where it is not the same as before.
+   */
+  const days = $derived(
+    thread.turns.map(({ startedAt }, index) => {
+      const before = thread.turns[index - 1]?.startedAt ?? Date.now()
+      return startOfDay(startedAt) === startOfDay(before)
+        ? undefined
+        : dayName(startedAt)
+    }),
+  )
+
+  /**
+   * Reads what came before as soon as the beginning comes near.
+   */
+  const earlier: Attachment<HTMLElement> = (node) => {
+    const watch = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) void readEarlier()
+      },
+      { root: view, rootMargin: '600px 0px 0px' },
+    )
+    watch.observe(node)
+    return () => watch.disconnect()
+  }
+
+  async function readEarlier() {
+    if (!view) return
+    const { scrollHeight, scrollTop } = view
+    await thread.earlier()
+    // Not every browser keeps the place by itself.
+    requestAnimationFrame(() => {
+      if (view && view.scrollTop === scrollTop) {
+        view.scrollTop += view.scrollHeight - scrollHeight
+      }
+    })
+  }
+</script>
+
+<div class="view">
+  <div
+    class="scroll"
+    bind:this={view}
+    style:--inset="{inset}px"
+    {@attach end.attach}
+  >
+    <div class="turns">
+      {#if thread.hasEarlier}
+        {#key thread.turns.length}
+          <div class="earlier" {@attach earlier}>
+            <NanobotMark
+              size={16}
+              activity="thinking"
+              label={m.thread_loading()}
+            />
+          </div>
+        {/key}
+      {/if}
+      {#each thread.turns as turn, index (turn.id)}
+        {#if days[index]}<p class="day">{days[index]}</p>{/if}
+        <TurnView {turn} last={index === thread.turns.length - 1} />
+      {/each}
+      {#if thread.problem}
+        <div class="problem">
+          <p>{m.thread_failed()}</p>
+          <p class="ui-fact">{thread.problem}</p>
+          <Button onclick={() => void thread.read()}>
+            {m.ui_try_again()}
+          </Button>
+        </div>
+      {/if}
+    </div>
+  </div>
+  <div class="jump" data-shown={!atEnd || undefined} inert={atEnd}>
+    <Button icon aria-label={m.thread_to_end()} onclick={() => end.toEnd()}>
+      <ArrowDown size={16} aria-hidden="true" />
+    </Button>
+  </div>
+</div>
+
+<style>
+  @layer components {
+    .view {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .scroll {
+      height: 100%;
+      overflow: hidden auto;
+      overscroll-behavior: contain;
+      scrollbar-gutter: stable both-edges;
+      scrollbar-width: thin;
+      scrollbar-color: var(--faint) transparent;
+    }
+
+    .turns {
+      width: min(100%, 50rem);
+      padding: 0 1rem calc(var(--inset) + 1.5rem) 0;
+      margin-inline: auto;
+
+      /* What is far away is not laid out until it comes near. */
+      & > :global(.turn:not([data-live], :nth-last-child(-n + 3))) {
+        content-visibility: auto;
+        contain-intrinsic-block-size: auto 24rem;
+      }
+    }
+
+    .day {
+      margin-inline-start: var(--margin);
+      padding-block: var(--space-6) 0;
+      font-size: var(--text-xs);
+      font-weight: 500;
+      color: var(--ink-3);
+    }
+
+    .earlier {
+      display: grid;
+      place-items: center;
+      padding-block: var(--space-6);
+    }
+
+    .problem {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+      align-items: start;
+      padding: var(--space-8) 0 0 var(--margin);
+    }
+
+    .jump {
+      position: absolute;
+      inset-block-end: calc(var(--dock, 0px) + 0.75rem);
+      inset-inline-start: 50%;
+      z-index: 2;
+      translate: -50% 0.25rem;
+      opacity: 0;
+      transition:
+        opacity 160ms linear,
+        translate var(--time-move) var(--glide);
+
+      &[data-shown] {
+        translate: -50% 0;
+        opacity: 1;
+      }
+    }
+  }
+</style>

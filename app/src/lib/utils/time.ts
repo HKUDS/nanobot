@@ -1,3 +1,4 @@
+import { m } from '#lib/paraglide/messages.js'
 import { getLocale } from '#lib/paraglide/runtime.js'
 
 const MINUTE = 60_000
@@ -19,7 +20,12 @@ function format(
 }
 
 export function clockTime(at: number): string {
-  return format(at, 'clock', { hour: '2-digit', minute: '2-digit' })
+  return format(at, 'clock', {
+    hour: '2-digit',
+    minute: '2-digit',
+    // AM and PM do not fit in the margin.
+    hourCycle: 'h23',
+  })
 }
 
 export function fullTime(at: number): string {
@@ -52,6 +58,7 @@ function unit(value: number, name: string): string {
  */
 export function agoShort(at: number, now: number): string {
   const ms = Math.max(0, now - at)
+  if (ms < MINUTE) return m.time_now()
   if (ms < HOUR) return unit(Math.floor(ms / MINUTE), 'minute')
   if (ms < DAY) return unit(Math.floor(ms / HOUR), 'hour')
   if (ms < 7 * DAY) return unit(Math.floor(ms / DAY), 'day')

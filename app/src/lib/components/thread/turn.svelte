@@ -1,0 +1,111 @@
+<script lang="ts">
+  import { m } from '#lib/paraglide/messages.js'
+  import { preferences } from '#lib/state/preferences.svelte.js'
+  import type { Turn } from '#lib/state/turn.svelte.js'
+  import type { Block } from '#lib/types/thread.js'
+
+  import AnswerView from './answer.svelte'
+  import Question from './question.svelte'
+  import Step from './step.svelte'
+  import TurnBar from './turn-bar.svelte'
+  import TurnEnd from './turn-end.svelte'
+
+  interface Props {
+    turn: Turn
+    last: boolean
+  }
+
+  let { turn, last }: Props = $props()
+
+  let chosen = $state<boolean>()
+
+  /**
+   * Open while there is something to watch, folded once it is done.
+   */
+  const open = $derived(
+    chosen ?? (!turn.ended || preferences.all.steps === 'expanded'),
+  )
+  const first = $derived(
+    turn.blocks[0]?.type === 'input' ? turn.blocks[0] : undefined,
+  )
+  const rest = $derived(first ? turn.blocks.slice(1) : turn.blocks)
+  const worked = $derived(!turn.ended || rest.some(folds))
+
+  /**
+   * Everything on the way to the answer can be put away.
+   */
+  function folds(block: Block): boolean {
+    if (block.type === 'answer') {
+      return block !== turn.answer && !block.aside
+    }
+    return block.type !== 'input'
+  }
+</script>
+
+<article
+  class="turn"
+  data-live={!turn.ended || undefined}
+  data-turn={turn.id}
+>
+  {#if first}<Question input={first} />{/if}
+  {#if worked}
+    <TurnBar {turn} {open} onToggle={() => (chosen = !open)} />
+  {/if}
+  {#each rest as block (block.id)}
+    {const shown = $derived(open || !folds(block))}
+    <!-- Each stays where it is mounted: it folds, but is never drawn anew. -->
+    <div class="ui-reveal" data-open={shown || undefined} inert={!shown}>
+      <div class="block">
+        {#if block.type === 'work'}
+          <ol>
+            {#each block.steps as step (step.id)}
+              <Step {step} {turn} />
+            {/each}
+          </ol>
+        {:else if block.type === 'answer'}
+          <AnswerView answer={block} passing={turn.ended && folds(block)} />
+        {:else if block.type === 'input'}
+          <Question input={block} joined />
+        {:else}
+          <p class="compaction">
+            {block.phase === 'started'
+              ? m.turn_compacting()
+              : m.turn_compacted()}
+          </p>
+        {/if}
+      </div>
+    </div>
+  {/each}
+  {#if turn.ended}<TurnEnd {turn} {last} />{/if}
+</article>
+
+<style>
+  @layer components {
+    .turn {
+      padding-block-end: var(--space-4);
+    }
+
+    ol {
+      margin: 0;
+      padding: 0 0 0.375rem;
+      list-style: none;
+    }
+
+    .compaction {
+      display: flex;
+      gap: var(--space-3);
+      align-items: center;
+      margin-inline-start: var(--margin);
+      padding-block: 0.5rem;
+      font-size: var(--text-xs);
+      color: var(--ink-3);
+
+      &::after {
+        content: '';
+        flex: 1;
+        height: 1px;
+        background: var(--line);
+      }
+    }
+  }
+</style>
