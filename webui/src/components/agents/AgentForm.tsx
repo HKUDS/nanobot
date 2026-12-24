@@ -81,21 +81,21 @@ export function AgentForm({ target, agents, presets, busy, offline, onClose, onS
       <DialogContent
         aria-describedby={undefined}
         padding="none"
-        className={cn("flex max-h-[85dvh] flex-col overflow-hidden", work ? "max-w-md" : "max-w-xl")}
+        className={cn("flex max-h-[90dvh] flex-col overflow-hidden", work ? "max-w-md" : "max-w-xl")}
       >
         <DialogHeader chrome>
           <DialogTitle className="break-words">{t(`namedAgents.${kind}`)}{work && ` (${agent.name})`}</DialogTitle>
         </DialogHeader>
         <form className="flex min-h-0 flex-1 flex-col overflow-hidden text-sm" onSubmit={submit}>
-          <div className="relative min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-6 pb-5 pt-1">
+          <div className="relative min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-6 pb-4 pt-1">
             <Scrollbar />
             {work ? (
-              <div className="grid grid-cols-1 gap-4">
-                <label className="grid grid-cols-1 gap-1.5 font-medium">
+              <div className="grid grid-cols-1 gap-3">
+                <label className="grid grid-cols-1 gap-1 font-medium">
                   {t("namedAgents.workTitle")}
-                  <Input name="title" disabled={busy} className="font-normal" />
+                  <Input name="title" disabled={busy} className="h-9 font-normal" />
                 </label>
-                <label className="grid grid-cols-1 gap-1.5 font-medium">
+                <label className="grid grid-cols-1 gap-1 font-medium">
                   {t("namedAgents.workspace")}
                   <Input
                     name="workspace"
@@ -103,14 +103,14 @@ export function AgentForm({ target, agents, presets, busy, offline, onClose, onS
                     disabled={busy}
                     defaultValue=""
                     placeholder={agent.workspace || t("namedAgents.inherit")}
-                    className="font-normal"
+                    className="h-9 font-normal"
                   />
                 </label>
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-1 gap-4">
-                  <div className="grid grid-cols-1 gap-1.5">
+                <div className="grid grid-cols-1 gap-3">
+                  <div className="grid grid-cols-1 gap-1">
                     <div className="flex items-center justify-between gap-2">
                       <label htmlFor={nameId} className="font-medium">{t("namedAgents.name")}</label>
                       {name && !invalid && (
@@ -133,7 +133,7 @@ export function AgentForm({ target, agents, presets, busy, offline, onClose, onS
                       aria-invalid={invalid}
                       aria-describedby={invalid ? nameErrorId : undefined}
                       placeholder={t("namedAgents.nameHint")}
-                      className={cn(invalid && "border-destructive")}
+                      className={cn("h-9", invalid && "border-destructive")}
                     />
                     {invalid && (
                       <p id={nameErrorId} role="alert" className="text-xs text-destructive">
@@ -141,18 +141,18 @@ export function AgentForm({ target, agents, presets, busy, offline, onClose, onS
                       </p>
                     )}
                   </div>
-                  <label className="grid grid-cols-1 gap-1.5 font-medium">
+                  <label className="grid grid-cols-1 gap-1 font-medium">
                     {t("namedAgents.description")}
-                    <Input name="description" maxLength={2048} disabled={busy} defaultValue={agent?.description} className="font-normal" />
+                    <Input name="description" maxLength={2048} disabled={busy} defaultValue={agent?.description} className="h-9 font-normal" />
                   </label>
-                  <label className="grid grid-cols-1 gap-1.5 font-medium">
+                  <label className="grid grid-cols-1 gap-1 font-medium">
                     {t("namedAgents.instructions")}
-                    <Textarea name="instructions" rows={4} maxLength={32768} disabled={busy} defaultValue={agent?.instructions} className="font-normal" />
+                    <Textarea name="instructions" rows={3} maxLength={32768} disabled={busy} defaultValue={agent?.instructions} className="font-normal" />
                   </label>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 border-t border-border/55 pt-4 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
-                  <div className="grid grid-cols-1 gap-1.5">
+                <div className="grid grid-cols-1 gap-3 border-t border-border/55 pt-3 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
+                  <div className="grid grid-cols-1 gap-1">
                     <label htmlFor={presetId} className="font-medium">{t("namedAgents.preset")}</label>
                     {presetOptions.length > 0 ? (
                       <Select
@@ -160,7 +160,7 @@ export function AgentForm({ target, agents, presets, busy, offline, onClose, onS
                         onValueChange={value => setModelPreset(value === INHERIT_PRESET ? "" : value)}
                         disabled={busy}
                       >
-                        <SelectTrigger id={presetId} aria-label={t("namedAgents.preset")} className="h-10 w-full rounded-full px-4">
+                        <SelectTrigger id={presetId} aria-label={t("namedAgents.preset")} className="h-9 w-full rounded-full px-4">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -177,10 +177,11 @@ export function AgentForm({ target, agents, presets, busy, offline, onClose, onS
                         value={modelPreset}
                         onChange={e => setModelPreset(e.target.value)}
                         placeholder={t("namedAgents.inherit")}
+                        className="h-9"
                       />
                     )}
                   </div>
-                  <label className="grid grid-cols-1 gap-1.5 font-medium">
+                  <label className="grid grid-cols-1 gap-1 font-medium">
                     {t("namedAgents.workspace")}
                     <Input
                       name="workspace"
@@ -188,43 +189,43 @@ export function AgentForm({ target, agents, presets, busy, offline, onClose, onS
                       disabled={busy}
                       defaultValue={agent?.workspace ?? ""}
                       placeholder={t("namedAgents.inherit")}
-                      className="font-normal"
+                      className="h-9 font-normal"
                     />
                   </label>
                 </div>
 
-                <div className="space-y-4 border-t border-border/55 pt-4">
-                  <div className="grid grid-cols-1 gap-4">
-                    <label className="grid grid-cols-1 gap-1.5 font-medium">
+                <div className="space-y-3 border-t border-border/55 pt-3">
+                  <div className="grid grid-cols-1 gap-3">
+                    <label className="grid grid-cols-1 gap-1 font-medium">
                       {t("namedAgents.disabledTools")}
                       <Input
                         name="disabled_tools"
                         disabled={busy}
                         defaultValue={agent?.disabled_tools.join(", ")}
                         placeholder={t("namedAgents.listHint")}
-                        className="font-normal"
+                        className="h-9 font-normal"
                       />
                     </label>
-                    <label className="grid grid-cols-1 gap-1.5 font-medium">
+                    <label className="grid grid-cols-1 gap-1 font-medium">
                       {t("namedAgents.disabledSkills")}
                       <Input
                         name="disabled_skills"
                         disabled={busy}
                         defaultValue={agent?.disabled_skills.join(", ")}
                         placeholder={t("namedAgents.listHint")}
-                        className="font-normal"
+                        className="h-9 font-normal"
                       />
                     </label>
                   </div>
 
-                  <div className="space-y-2">
+                  <div className="space-y-1.5">
                     <div
                       onClick={event => {
                         if (busy || (event.target as HTMLElement).closest("button, label")) return;
                         setAllowRemote(value => !value);
                       }}
                       className={cn(
-                        "flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border/65 bg-background/60 px-3.5 py-2.5 transition-colors",
+                        "flex min-h-10 items-center justify-between gap-3 rounded-xl border border-border/65 bg-background/60 px-3.5 py-2 transition-colors",
                         busy ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-muted/40",
                       )}
                     >
@@ -245,7 +246,7 @@ export function AgentForm({ target, agents, presets, busy, offline, onClose, onS
                         setShareUser(value => !value);
                       }}
                       className={cn(
-                        "flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border/65 bg-background/60 px-3.5 py-2.5 transition-colors",
+                        "flex min-h-10 items-center justify-between gap-3 rounded-xl border border-border/65 bg-background/60 px-3.5 py-2 transition-colors",
                         busy ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-muted/40",
                       )}
                     >

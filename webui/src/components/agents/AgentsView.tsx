@@ -1,6 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -37,6 +47,7 @@ import { formatCompactRelativeTime } from "@/lib/session-intelligence";
 import { cn } from "@/lib/utils";
 import { useClient } from "@/providers/ClientProvider";
 import { AgentForm, type AgentFormTarget } from "./AgentForm";
+import { AgentWorkContext } from "./AgentWorkContext";
 
 type SessionStatus = AgentSession["status"];
 
@@ -117,6 +128,7 @@ export default function AgentsView({ onSelectSession, presets }: {
   const { t } = useTranslation();
   const { client } = useClient();
   const { status } = useGatewayOfflineState(client);
+  const work = useContext(AgentWorkContext);
   const toast = useToast();
   const [directory, setDirectory] = useState<AgentDirectory>();
   const [form, setForm] = useState<AgentFormTarget>();
@@ -148,12 +160,15 @@ export default function AgentsView({ onSelectSession, presets }: {
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [busy, client, revision, status]);
 
-  async function run(action: () => Promise<unknown>) {
+  async function run(action: () => Promise<unknown>, notice?: { message: string; detail?: string }) {
     if (busy) return;
     setBusy(true);
     try {
       await action();
       setForm(undefined);
+      if (mounted.current && notice) {
+        toast?.({ tone: "success", message: notice.message, detail: notice.detail });
+      }
     } catch (error) {
       if (mounted.current) report(error);
     } finally {
@@ -181,6 +196,14 @@ export default function AgentsView({ onSelectSession, presets }: {
     }
     return map;
   }, [directory]);
+
+  const pendingTaskByAgent = useMemo(() => {
+    const map = new Map<string, NonNullable<typeof work>["tasks"][number]>();
+    for (const task of work?.tasks ?? []) {
+      if (task.question && !map.has(task.agent_id)) map.set(task.agent_id, task);
+    }
+    return map;
+  }, [work]);
 
   return (
     <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -225,7 +248,8 @@ export default function AgentsView({ onSelectSession, presets }: {
               <div className="grid min-w-0 grid-cols-1 gap-3">
                 {activeAgents.map(agent => {
                   const isDefault = agent.id === directory.default_id;
-                  const liveStatus = highestLiveStatus(sessionsByAgent.get(agent.id) ?? []);
+                  const pendingTask = pendingTaskByAgent.get(agent.id);
+                  const liveStatus = pendingTask ? "waiting_user" : highestLiveStatus(sessionsByAgent.get(agent.id) ?? []);
                   const hasMeta = Boolean(agent.model_preset || agent.workspace || agent.allow_remote);
                   return (
                     <article
@@ -267,12 +291,26 @@ export default function AgentsView({ onSelectSession, presets }: {
                                 {t("namedAgents.default")}
                               </span>
                             )}
-                            {liveStatus && (
+                            {liveStatus === "waiting_user" && pendingTask && work ? (
+                              <button
+                                type="button"
+                                title={pendingTask.question?.text}
+                                onClick={() => work.openWork(pendingTask.task_id)}
+                                className={cn(
+                                  "inline-flex shrink-0 items-center gap-1 rounded-full bg-orange-500/12 px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-orange-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-orange-400/15 dark:hover:bg-orange-400/25",
+                                  STATUS_TEXT_CLASS.waiting_user,
+                                )}
+                              >
+                                <span aria-hidden className={cn("size-1.5 rounded-full", STATUS_DOT_CLASS.waiting_user)} />
+                                <span>{t("namedAgents.status.waiting_user")}</span>
+                                <ChevronRight aria-hidden className="size-3 rtl:rotate-180" />
+                              </button>
+                            ) : liveStatus ? (
                               <span className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full bg-muted/70 px-2 py-0.5 text-[11px] font-medium", STATUS_TEXT_CLASS[liveStatus])}>
                                 <span aria-hidden className={cn("size-1.5 rounded-full", STATUS_DOT_CLASS[liveStatus])} />
                                 {t(`namedAgents.status.${liveStatus}`)}
                               </span>
-                            )}
+                            ) : null}
                           </div>
                           {agent.description && (
                             <p className="line-clamp-3 break-words text-sm leading-relaxed text-muted-foreground">
@@ -294,12 +332,22 @@ export default function AgentsView({ onSelectSession, presets }: {
                                 </DropdownMenuItem>
                               )}
                               {!isDefault && (
-                                <DropdownMenuItem onSelect={() => void run(() => setDefaultAgent(client, agent.id))}>
+                                <DropdownMenuItem
+                                  onSelect={() => void run(
+                                    () => setDefaultAgent(client, agent.id),
+                                    { message: t("namedAgents.default"), detail: agent.name },
+                                  )}
+                                >
                                   {t("namedAgents.makeDefault")}
                                 </DropdownMenuItem>
                               )}
                               {agent.id !== "default" && (
-                                <DropdownMenuItem onSelect={() => void run(() => saveAgent(client, { id: agent.id, archived: true }))}>
+                                <DropdownMenuItem
+                                  onSelect={() => void run(
+                                    () => saveAgent(client, { id: agent.id, archived: true }),
+                                    { message: t("namedAgents.archived"), detail: agent.name },
+                                  )}
+                                >
                                   {t("namedAgents.archive")}
                                 </DropdownMenuItem>
                               )}
@@ -393,7 +441,10 @@ export default function AgentsView({ onSelectSession, presets }: {
                               variant="outline"
                               size="sm"
                               disabled={disabled}
-                              onClick={() => run(() => saveAgent(client, { id: agent.id, archived: false }))}
+                              onClick={() => run(
+                                () => saveAgent(client, { id: agent.id, archived: false }),
+                                { message: t("namedAgents.restore"), detail: agent.name },
+                              )}
                             >
                               {t("namedAgents.restore")}
                             </Button>
@@ -457,7 +508,16 @@ function ConversationsPanel({
   const { t, i18n } = useTranslation();
   const [owner, setOwner] = useState("all");
   const [status, setStatus] = useState("all");
+  const [confirmStop, setConfirmStop] = useState<AgentSession | null>(null);
   const names = useMemo(() => new Map(agents.map(agent => [agent.id, agent.name])), [agents]);
+
+  useEffect(() => {
+    if (!confirmStop) return;
+    const stillActive = sessions.some(
+      row => row.session_key === confirmStop.session_key && row.status === "active",
+    );
+    if (!stillActive) setConfirmStop(null);
+  }, [confirmStop, sessions]);
 
   const filtered = useMemo(
     () => sessions.filter(row => (owner === "all" || owner === row.agent_id)
@@ -551,8 +611,9 @@ function ConversationsPanel({
                           disabled={disabled}
                           size="sm"
                           variant="ghost"
+                          aria-haspopup="dialog"
                           className="shrink-0 gap-1.5"
-                          onClick={() => onStop(row.session_key)}
+                          onClick={() => setConfirmStop(row)}
                         >
                           <StopIcon className="size-3.5" />
                           {t("namedAgents.stop")}
@@ -566,6 +627,31 @@ function ConversationsPanel({
           ))}
         </div>
       )}
+
+      <AlertDialog open={Boolean(confirmStop)} onOpenChange={open => { if (!open) setConfirmStop(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("agentWork.stopConfirm")}</AlertDialogTitle>
+            <AlertDialogDescription className="[overflow-wrap:anywhere]">
+              {confirmStop?.title || t("chat.newChat")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={disabled}
+              onClick={() => {
+                if (!confirmStop) return;
+                const key = confirmStop.session_key;
+                setConfirmStop(null);
+                onStop(key);
+              }}
+            >
+              {t("namedAgents.stop")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }

@@ -5,6 +5,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import AgentsView from "@/components/agents/AgentsView";
 import AgentWorkspace from "@/components/agents/AgentWorkspace";
 import { AgentWorkContext } from "@/components/agents/AgentWorkContext";
+import { ToastProvider } from "@/components/ui/toast";
 import type { AgentDirectory, AgentProfile, AgentWorkTask } from "@/lib/endpoints/agents";
 
 const client = vi.hoisted(() => ({ status: "open", onStatus: () => () => {}, requestMutation: vi.fn() }));
@@ -89,12 +90,17 @@ it("creates with only a name and edits restrictions without replacing the agent 
   }, expect.any(Number));
 });
 
-it("navigates by session key and stops only the selected work", async () => {
+it("navigates by session key and confirms before stopping only the selected work", async () => {
   const onSelect = vi.fn();
   render(<AgentsView onSelectSession={onSelect} />);
   fireEvent.click(await screen.findByRole("button", { name: /Review/ }));
   expect(onSelect).toHaveBeenCalledWith("websocket:review");
   fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  const confirmDialog = screen.getByRole("alertdialog");
+  expect(confirmDialog).toHaveTextContent("Stop this work?");
+  expect(confirmDialog).toHaveTextContent("Review");
+  expect(client.requestMutation).not.toHaveBeenCalledWith("agents.stop", expect.anything(), expect.anything());
+  fireEvent.click(within(confirmDialog).getByRole("button", { name: "Stop" }));
   expect(client.requestMutation).toHaveBeenCalledWith("agents.stop", { session_key: "websocket:review" }, expect.any(Number));
   const home = screen.getByRole("button", { name: agent.name });
   await waitFor(() => expect(home).toBeEnabled());
@@ -111,7 +117,7 @@ it("navigates by session key and stops only the selected work", async () => {
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
-it("avoids tab-flip flash during initial work load, latches settled tab, and shows live attention badges", async () => {
+it("avoids tab-flip flash during initial work load, latches settled tab, and shows uncluttered attention badges", async () => {
   const { rerender, container } = render(
     <AgentWorkContext.Provider value={workContext({ loading: true, tasks: [] })}>
       <AgentWorkspace hostChromeInset onSelectSession={vi.fn()} />
@@ -140,7 +146,8 @@ it("avoids tab-flip flash during initial work load, latches settled tab, and sho
   );
   expect(screen.getByRole("heading", { name: "Agents" })).toBeVisible();
 
-  // Pending questions and unread artifacts surface live badges directly on the Work tab.
+  // When both pending questions and unread artifacts exist, show only the pending count pill (no mystery dot)
+  // while describing both signals in the Work tab's accessible label.
   const pendingTask = makeTask({
     status: "waiting_user",
     question: { id: "q1", text: "Ship preview?", options: ["Yes", "No"] },
@@ -152,7 +159,22 @@ it("avoids tab-flip flash during initial work load, latches settled tab, and sho
     </AgentWorkContext.Provider>,
   );
   expect(screen.getByTestId("agent-work-pending-badge")).toHaveTextContent("1");
+  expect(screen.queryByTestId("agent-work-unread-dot")).toBeNull();
+  expect(screen.getByRole("tab", { name: "Work: Needs my attention (1), New results (1)" })).toBeInTheDocument();
+
+  // When only unread completed results exist, display the teal unread dot.
+  rerender(
+    <AgentWorkContext.Provider
+      value={workContext({
+        loading: false,
+        tasks: [makeTask({ status: "completed", artifacts: [{ artifact_id: "art-2", title: "Summary", created_at: "2026-06-01T12:00:00Z" }] })],
+      })}
+    >
+      <AgentWorkspace hostChromeInset onSelectSession={vi.fn()} />
+    </AgentWorkContext.Provider>,
+  );
   expect(screen.getByTestId("agent-work-unread-dot")).toBeInTheDocument();
+  expect(screen.queryByTestId("agent-work-pending-badge")).toBeNull();
 
   // Failed/blocked tasks without pending questions still surface an issue badge.
   rerender(
@@ -163,8 +185,9 @@ it("avoids tab-flip flash during initial work load, latches settled tab, and sho
   expect(screen.getByTestId("agent-work-issue-badge")).toHaveTextContent("1");
 });
 
-it("sorts default active agent first, displays metadata/live status, collapses archived agents, and separates home vs work sessions", async () => {
+it("sorts default active agent first, makes Awaiting reply clickable, collapses archived agents with toast feedback, and separates home vs work sessions", async () => {
   const user = userEvent.setup();
+  const openWork = vi.fn();
   const richDirectory: AgentDirectory = {
     default_id: "default",
     agents: [
@@ -197,7 +220,7 @@ it("sorts default active agent first, displays metadata/live status, collapses a
         title: "PR #7508 review",
         session_key: "websocket:work-pr",
         agent_home: false,
-        status: "active",
+        status: "waiting_user",
         delegated_from: "websocket:home-default",
         agent_ref: "#1",
         updated_at: "2026-06-01T09:00:00Z",
@@ -209,7 +232,21 @@ it("sorts default active agent first, displays metadata/live status, collapses a
     return { agent: richDirectory.agents[0] };
   });
 
-  render(<AgentsView onSelectSession={vi.fn()} />);
+  const pendingTask = makeTask({
+    task_id: "task-review",
+    agent_id: "reviewer",
+    agent_name: "reviewer",
+    status: "waiting_user",
+    question: { id: "q-review", text: "Ship preview build?", options: ["Yes", "No"] },
+  });
+
+  render(
+    <ToastProvider>
+      <AgentWorkContext.Provider value={workContext({ tasks: [pendingTask], openWork })}>
+        <AgentsView onSelectSession={vi.fn()} />
+      </AgentWorkContext.Provider>
+    </ToastProvider>,
+  );
 
   // Active cards appear with Default first; archived card starts collapsed inside Disclosure.
   const activeArticles = await screen.findAllByRole("article");
@@ -219,7 +256,12 @@ it("sorts default active agent first, displays metadata/live status, collapses a
   expect(within(reviewerCard).getByText("reasoning")).toBeVisible();
   expect(within(reviewerCard).getByText("/code/nanobot")).toBeVisible();
   expect(within(reviewerCard).getByText("Channels")).toBeVisible();
-  expect(within(reviewerCard).getByText("Running")).toBeVisible();
+
+  // Clicking the Awaiting reply pill jumps directly into that pending question in Work.
+  const awaitingButton = within(reviewerCard).getByRole("button", { name: "Awaiting reply" });
+  expect(awaitingButton).toHaveAttribute("title", "Ship preview build?");
+  await user.click(awaitingButton);
+  expect(openWork).toHaveBeenCalledWith("task-review");
 
   // Topics panel separates direct Ongoing chats from delegated Work sessions.
   const topics = screen.getByRole("region", { name: "Topics" });
@@ -228,7 +270,7 @@ it("sorts default active agent first, displays metadata/live status, collapses a
   expect(within(topics).getByRole("button", { name: /Daily coordination/ })).toBeVisible();
   expect(within(topics).getByRole("button", { name: /PR #7508 review/ })).toBeVisible();
 
-  // Expanding Archived reveals the muted archived card and Restore action.
+  // Expanding Archived reveals the muted archived card and Restore action with toast feedback.
   const archivedToggle = screen.getByRole("button", { name: /Archived/ });
   expect(archivedToggle).toHaveAttribute("aria-expanded", "false");
   await user.click(archivedToggle);
@@ -240,6 +282,7 @@ it("sorts default active agent first, displays metadata/live status, collapses a
     { agent: { id: "legacy", archived: false } },
     expect.any(Number),
   );
+  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Restore"));
 });
 
 it("supports live mention preview, duplicate/invalid name alerts, preset Select, and whole-row toggle switches in AgentForm", async () => {

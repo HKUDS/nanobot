@@ -39,46 +39,48 @@ export default function AgentWorkspace({
     0,
   );
 
+  const summaryParts = [
+    pendingCount > 0 ? `${t("agentWork.pending")} (${pendingCount})` : null,
+    issueCount > 0 ? `${t("namedAgents.status.failed")} (${issueCount})` : null,
+    activeCount > 0 ? `${t("agentWork.active")} (${activeCount})` : null,
+    unreadCount > 0 ? `${t("agentWork.unread")} (${unreadCount})` : null,
+  ].filter((part): part is string => Boolean(part));
+  const workSummary = summaryParts.length > 0 ? summaryParts.join(", ") : undefined;
+
   const workTabLabel = (
     <span className="inline-flex items-center gap-1.5">
       <span>{t("agentWork.work")}</span>
       {pendingCount > 0 ? (
         <span
           data-testid="agent-work-pending-badge"
-          title={t("agentWork.pending")}
+          aria-hidden
           className="inline-flex min-w-[1.125rem] items-center justify-center rounded-full bg-orange-500/15 px-1.5 py-0.5 text-[11px] font-semibold leading-none tabular-nums text-orange-700 dark:bg-orange-400/20 dark:text-orange-300"
         >
           {pendingCount}
-          <span className="sr-only"> {t("agentWork.pending")}</span>
         </span>
       ) : issueCount > 0 ? (
         <span
           data-testid="agent-work-issue-badge"
-          title={t("namedAgents.status.failed")}
+          aria-hidden
           className="inline-flex min-w-[1.125rem] items-center justify-center rounded-full bg-red-500/15 px-1.5 py-0.5 text-[11px] font-semibold leading-none tabular-nums text-red-700 dark:bg-red-400/20 dark:text-red-300"
         >
           {issueCount}
-          <span className="sr-only"> {t("namedAgents.status.failed")}</span>
         </span>
       ) : activeCount > 0 ? (
         <span
           data-testid="agent-work-active-badge"
-          title={t("agentWork.active")}
+          aria-hidden
           className="inline-flex min-w-[1.125rem] items-center justify-center rounded-full bg-teal-500/15 px-1.5 py-0.5 text-[11px] font-semibold leading-none tabular-nums text-teal-700 dark:bg-teal-400/20 dark:text-teal-300"
         >
           {activeCount}
-          <span className="sr-only"> {t("agentWork.active")}</span>
         </span>
-      ) : null}
-      {unreadCount > 0 && (
+      ) : unreadCount > 0 ? (
         <span
           data-testid="agent-work-unread-dot"
-          title={t("agentWork.unread")}
+          aria-hidden
           className="size-1.5 shrink-0 rounded-full bg-teal-600 dark:bg-teal-400"
-        >
-          <span className="sr-only">{t("agentWork.unread")}</span>
-        </span>
-      )}
+        />
+      ) : null}
     </span>
   );
 
@@ -96,7 +98,12 @@ export default function AgentWorkspace({
           value={resolving ? ("" as WorkspaceTab) : activeTab}
           onChange={value => setTabChoice({ target, value })}
           options={[
-            { value: "work", label: workTabLabel },
+            {
+              value: "work",
+              label: workTabLabel,
+              tooltip: workSummary,
+              ariaLabel: workSummary ? `${t("agentWork.work")}: ${workSummary}` : undefined,
+            },
             { value: "agents", label: t("agentWork.agents") },
           ]}
         />

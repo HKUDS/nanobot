@@ -800,11 +800,17 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(openWork).toHaveBeenCalledWith("t-pending");
 
     const summary = within(screen.getByTestId("agent-work-summary"));
-    // Failed and blocked tasks are prioritized and explicitly labeled rather than silently dropped.
-    const failedRow = summary.getByRole("button", { name: /Installer smoke test/ });
-    const blockedRow = summary.getByRole("button", { name: /Staging deploy/ });
-    expect(failedRow).toHaveTextContent("Failed");
+    // Following keeps active work ahead of blocked without misgrouping failed tasks under Following.
+    const followingGroup = within(summary.getByTestId("work-summary-group-following"));
+    expect(followingGroup.getByRole("button", { name: /Benchmark bundle/ })).toBeVisible();
+    const blockedRow = followingGroup.getByRole("button", { name: /Staging deploy/ });
     expect(blockedRow).toHaveTextContent("Blocked");
+    expect(followingGroup.queryByRole("button", { name: /Installer smoke test/ })).toBeNull();
+
+    // Failed tasks render in their own Failed group so neither active nor failed work vanishes.
+    const failedGroup = within(summary.getByTestId("work-summary-group-failed"));
+    expect(failedGroup.getByRole("button", { name: /Failed/ })).toHaveTextContent("1");
+    const failedRow = failedGroup.getByRole("button", { name: /Installer smoke test/ });
     await user.click(failedRow);
     expect(openWork).toHaveBeenCalledWith("t-failed", undefined);
   });
