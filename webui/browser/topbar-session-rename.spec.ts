@@ -244,8 +244,16 @@ test.describe("mobile overflow menu", () => {
     await expect(page.locator("[data-session-info-trigger]")).toBeHidden();
 
     const more = page.getByTestId("topbar-global-menu");
-    await more.click();
+    const capsule = page.getByTestId("topbar-right-capsule");
+    for (const width of [700, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const [pill, button] = await Promise.all([capsule.boundingBox(), more.boundingBox()]);
+      expect.soft(button!.x + button!.width / 2).toBeCloseTo(pill!.x + pill!.width / 2, 1);
+    }
+    await more.tap();
     await expect(page.getByRole("menuitem", { name: "Message navigation" })).toBeVisible();
+    await expect.poll(() => more.evaluate(button => button.getAnimations().length)).toBe(0);
+    await expect(more).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(page.getByRole("menuitem", { name: "Automations for this chat" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Automations", exact: true })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Search" })).toBeVisible();
