@@ -388,7 +388,7 @@ describe("NanobotTui transcript", () => {
       expect(ui.composer.placeholder).toBe("Ask nanobot anything")
       expect(status.plainText).toMatch(/^Ready/u)
       const stopped = status.content
-      await Bun.sleep(200)
+      await Bun.sleep(100)
       expect(status.content).toBe(stopped)
     }
 

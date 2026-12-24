@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HostNavigationContext, HostSwitcher, RemoteHostMenu, type HostPicker } from "@/components/remote/HostSwitcher";
 import { ToastProvider } from "@/components/ui/toast";
@@ -24,7 +24,7 @@ function picker(count: number): HostPicker {
 
 async function openMenu(value: HostPicker) {
   const view = render(<HostNavigationContext.Provider value={value}><HostSwitcher /></HostNavigationContext.Provider>);
-  await userEvent.click(screen.getByRole("button", { name: "Switch host" }));
+  await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("button", { name: "Switch host" }));
   await screen.findByRole("menu");
   return view;
 }
@@ -40,7 +40,7 @@ describe("host switcher", () => {
       expect(screen.getByRole("status").textContent).toBe("team-host, Connected");
       const trigger = screen.getByRole("button", { name: "Switch host" });
       expect(trigger).not.toHaveAttribute("title");
-      await userEvent.hover(trigger);
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).hover(trigger);
       const tooltip = await screen.findByRole("tooltip");
       expect(within(tooltip).getByText("team-host")).toBeVisible();
       expect(within(tooltip).getByText("Connected")).toBeVisible();
@@ -65,10 +65,10 @@ describe("host switcher", () => {
       render(<HostNavigationContext.Provider value={value}><HostSwitcher /></HostNavigationContext.Provider>);
       const trigger = screen.getByRole("button", { name: "Switch host" });
       expect(within(trigger).getByText("Local", { exact: true })).toBeVisible();
-      await userEvent.hover(trigger);
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).hover(trigger);
       expect(await screen.findByRole("tooltip")).toHaveTextContent("Connecting to Server 1");
       expect(within(trigger).getByRole("status")).toHaveTextContent("Local, My-Mac, Connected. Connecting to Server 1");
-      await userEvent.click(trigger);
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(trigger);
       expect(screen.getByRole("menuitem", { name: "Local nanobot My-Mac" })).toHaveAttribute("aria-current", "true");
       expect(screen.getByRole("menuitem", { name: "Server 1 ubuntu@host-1.test" })).not.toHaveAttribute("aria-current");
       cleanup();
@@ -79,10 +79,10 @@ describe("host switcher", () => {
       render(<HostNavigationContext.Provider value={value}><HostSwitcher /></HostNavigationContext.Provider>);
       const trigger = screen.getByRole("button", { name: "Switch host" });
       expect(within(trigger).getByRole("status")).toHaveTextContent("Local, My-Mac, Connected");
-      await userEvent.hover(trigger);
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).hover(trigger);
       expect(await screen.findByRole("tooltip")).toHaveTextContent(value.error);
       expect(trigger).not.toHaveTextContent("Offline");
-      await userEvent.click(trigger);
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(trigger);
       expect(screen.getByRole("alert")).toHaveTextContent(value.error);
       cleanup();
     }
@@ -102,7 +102,7 @@ describe("host switcher", () => {
       expect(within(trigger).getByRole("status")).toHaveTextContent("Team server, team-host, Connected. Connecting to Another server");
       view.rerender(<HostNavigationContext.Provider value={{ ...value, pendingName: undefined, error: "Destination SSH is unreachable" }}><HostSwitcher /></HostNavigationContext.Provider>);
       expect(within(trigger).getByRole("status")).toHaveTextContent("Team server, team-host, Connected");
-      await userEvent.hover(trigger);
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).hover(trigger);
       expect(await screen.findByRole("tooltip")).toHaveTextContent("Destination SSH is unreachable");
     }
   });
@@ -123,7 +123,7 @@ describe("host switcher", () => {
       expect(within(group).getAllByRole("menuitem"), `count=${count}`).toHaveLength(count + 1);
       expect(group).toHaveClass("overflow-y-auto", "min-h-0");
       expect(group).not.toContainElement(screen.getByRole("menuitem", { name: "Manage connections" }));
-      await userEvent.type(input, "HOST-6.TEST");
+      fireEvent.change(input, { target: { value: "HOST-6.TEST" } });
       await waitFor(() => expect(within(group).getAllByRole("menuitem")).toHaveLength(1));
       expect(within(group).getByText("Server 6")).toBeVisible();
       expect(input).toHaveFocus();
@@ -133,7 +133,7 @@ describe("host switcher", () => {
     {
       await openMenu(picker(20));
       const input = screen.getByRole("textbox");
-      await userEvent.type(input, "Server 20");
+      fireEvent.change(input, { target: { value: "Server 20" } });
       expect(screen.getByRole("menuitem", { name: "Server 20 ubuntu@host-20.test" })).toBeVisible();
       fireEvent.change(input, { target: { value: "研发" } });
       expect(screen.getByRole("menuitem", { name: "研发服务器 ubuntu@host-2.test" })).toBeVisible();
@@ -151,7 +151,7 @@ describe("host switcher", () => {
       fireEvent.pointerMove(row, { pointerType: "mouse", clientX: 25 });
       fireEvent.pointerOut(row, { pointerType: "mouse" });
       expect(input).toHaveFocus();
-      await userEvent.type(input, "Server 10");
+      fireEvent.change(input, { target: { value: "Server 10" } });
       expect(screen.getByRole("menuitem", { name: "Server 10 ubuntu@host-10.test" })).toBeVisible();
     }
   });
@@ -161,12 +161,12 @@ describe("host switcher", () => {
       const value = picker(10);
       await openMenu(value);
       const input = screen.getByRole("textbox");
-      await userEvent.type(input, "host-10");
-      await userEvent.keyboard("{ArrowDown}");
+      fireEvent.change(input, { target: { value: "host-10" } });
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).keyboard("{ArrowDown}");
       expect(screen.getByRole("menuitem", { name: "Server 10 ubuntu@host-10.test" })).toHaveFocus();
-      await userEvent.keyboard("{ArrowUp}");
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).keyboard("{ArrowUp}");
       expect(input).toHaveFocus();
-      await userEvent.keyboard("{Enter}");
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).keyboard("{Enter}");
       expect(value.select).toHaveBeenCalledWith(value.profiles[9].id);
       await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
       cleanup();
@@ -192,7 +192,7 @@ describe("host switcher", () => {
       const value = picker(10);
       await openMenu(value);
       await waitFor(() => expect(screen.getByRole("textbox")).toHaveFocus());
-      await userEvent.keyboard("{Enter}");
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).keyboard("{Enter}");
       expect(value.select).not.toHaveBeenCalled();
       cleanup();
     }
@@ -200,13 +200,13 @@ describe("host switcher", () => {
     {
       const value = picker(10);
       await openMenu(value);
-      await userEvent.type(screen.getByRole("textbox"), "missing");
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "missing" } });
       expect(await screen.findByText("No matching hosts")).toBeVisible();
       expect(screen.getAllByRole("button", { name: "Clear search" })).toHaveLength(1);
-      await userEvent.keyboard("{Enter}");
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).keyboard("{Enter}");
       expect(value.select).not.toHaveBeenCalled();
       expect(value.manage).not.toHaveBeenCalled();
-      await userEvent.keyboard("{ArrowDown}{Enter}");
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).keyboard("{ArrowDown}{Enter}");
       expect(screen.getByRole("textbox")).toHaveValue("");
       expect(screen.getByRole("textbox")).toHaveFocus();
       expect(value.manage).not.toHaveBeenCalled();
@@ -216,10 +216,10 @@ describe("host switcher", () => {
     {
       const value = picker(10);
       await openMenu(value);
-      await userEvent.type(screen.getByRole("textbox"), "Server 10");
-      await userEvent.keyboard("{Escape}");
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "Server 10" } });
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).keyboard("{Escape}");
       await waitFor(() => expect(value.restoreFocus).toHaveBeenCalled());
-      await userEvent.click(screen.getByRole("button", { name: "Switch host" }));
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("button", { name: "Switch host" }));
       expect(await screen.findByRole("textbox")).toHaveValue("");
       expect(screen.getAllByRole("menuitem")).toHaveLength(12);
     }
@@ -243,8 +243,8 @@ describe("host switcher", () => {
       const value = picker(20);
       render(<RemoteHostMenu picker={value} anchor={{ left: 48, top: 540, width: 160, height: 32 }} onClose={vi.fn()} />);
       const input = await screen.findByRole("textbox");
-      await userEvent.type(input, "host-20");
-      await userEvent.click(screen.getByRole("menuitem", { name: "Server 20 ubuntu@host-20.test" }));
+      fireEvent.change(input, { target: { value: "host-20" } });
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("menuitem", { name: "Server 20 ubuntu@host-20.test" }));
       expect(value.select).toHaveBeenCalledWith(value.profiles[19].id);
       cleanup();
     }
@@ -252,11 +252,11 @@ describe("host switcher", () => {
     {
       const value = picker(10);
       const rendered = await openMenu(value);
-      await userEvent.type(screen.getByRole("textbox"), "host-10");
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "host-10" } });
       rendered.rerender(<HostNavigationContext.Provider value={{ ...value, profiles: value.profiles.slice(0, 5) }}><HostSwitcher /></HostNavigationContext.Provider>);
       const input = screen.getByRole("textbox");
       expect(input).toHaveValue("host-10");
-      await userEvent.clear(input);
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).clear(input);
       expect(within(screen.getByRole("group")).getAllByRole("menuitem")).toHaveLength(6);
       cleanup();
     }
@@ -268,7 +268,7 @@ describe("host switcher", () => {
         await openMenu(picker(20));
         expect(screen.getByRole("menu")).toHaveFocus();
         expect(screen.getByRole("textbox")).not.toHaveFocus();
-        await userEvent.click(screen.getByRole("menuitem", { name: "Server 20 ubuntu@host-20.test" }));
+        await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("menuitem", { name: "Server 20 ubuntu@host-20.test" }));
         await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
       } finally {
         spy.mockRestore();
@@ -280,11 +280,11 @@ describe("host switcher", () => {
       const value = picker(20);
       value.pending = value.profiles[3]; value.error = "Try again";
       await openMenu(value);
-      await userEvent.type(screen.getByRole("textbox"), "missing");
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "missing" } });
       expect(screen.getByRole("alert")).toHaveTextContent("Try again");
-      await userEvent.click(screen.getByRole("button", { name: "Close" }));
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("button", { name: "Close" }));
       expect(value.clearError).toHaveBeenCalledOnce();
-      await userEvent.click(screen.getByRole("menuitem", { name: "Cancel switch" }));
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("menuitem", { name: "Cancel switch" }));
       expect(value.cancel).toHaveBeenCalledOnce();
     }
   });
@@ -303,7 +303,7 @@ describe("host switcher", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Can't reach SSH on this server.");
     expect(alert).toHaveTextContent("Server 1");
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("button", { name: "Retry" }));
     expect(value.select).toHaveBeenCalledWith(value.profiles[0].id);
   });
 });

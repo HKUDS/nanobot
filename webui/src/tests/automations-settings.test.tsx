@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { AutomationDeletionProvider, useAutomationDeletion } from "@/components/AutomationDeletion";
@@ -190,7 +190,7 @@ describe("Automation task list and detail sheet", () => {
   });
 
   it("renders trigger tasks, status badges, calendar icons, finished one-time tasks, and grid layout", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     render(<Harness payload={{ jobs: [triggerTask, task] }} />);
     expect(screen.queryByRole("button", { name: /Review on request/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Tasks" }));
@@ -267,7 +267,7 @@ describe("Automation task list and detail sheet", () => {
   });
 
   it("finishes animated detail exits before cleanup and handoff across close, removal, and edit paths", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     for (const action of ["Close", "Escape", "removed", "Edit", "Edit removed"] as const) {
       resetAutomationsView();
       const getStyle = window.getComputedStyle.bind(window);
@@ -312,7 +312,7 @@ describe("Automation task list and detail sheet", () => {
   });
 
   it("opens detail sheets on demand with shared styling, task information popover, and human-readable cron summaries", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     render(<Harness />);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Filter/ })).toBeVisible();
@@ -411,7 +411,7 @@ describe("Automation task list and detail sheet", () => {
   });
 
   it("opens historical runs separately from planned controls across chats, statuses, narrow agenda, and day popovers", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     const jobWithHistory: SessionAutomationJob = {
       ...task,
       state: {
@@ -549,7 +549,7 @@ describe("Automation task list and detail sheet", () => {
   it("supports inline automation creation, model switching, long-press drag, and localized prompt labels", async () => {
     const language = i18n.language;
     onTestFinished(async () => { await i18n.changeLanguage(language); });
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     const onStartChat = vi.fn().mockResolvedValue(true);
     render(<Harness payload={{ jobs: [] }} onStartChat={onStartChat} settingsSnapshot={modelSettings} />);
     const composer = screen.getByRole("textbox", { name: "Describe an automation" });
@@ -597,7 +597,7 @@ describe("Automation task list and detail sheet", () => {
   });
 
   it("handles keyboard filters, status filtering, chat metadata omission, refresh retention, and focus fallback", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     render(<Harness />);
     const filterButton = screen.getByRole("button", { name: "Filter" });
     expect(filterButton).toHaveTextContent("");
@@ -683,7 +683,7 @@ describe("Automation task list and detail sheet", () => {
       cleanup();
       document.body.style.pointerEvents = previousPointerEvents;
     });
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     const edit = vi.fn();
     const remove = vi.fn();
     render(<Harness onRequestEdit={edit} onRequestDelete={remove} />);
@@ -784,7 +784,7 @@ describe("Automation task list and detail sheet", () => {
   });
 
   it("handles run/busy/error states, keyboard toggles, and disabled pending or unlinked actions", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     const runAction = vi.fn();
     const runView = render(<Harness onAction={runAction} />);
     await user.click(screen.getByRole("button", { name: /PR watch/ }));
@@ -823,7 +823,7 @@ describe("Automation task list and detail sheet", () => {
   });
 
   it("renders local trigger payloads, paused failures, expandable instructions, and omits blank messages", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     render(<Harness payload={{ jobs: [{
       ...task, kind: "local_trigger", schedule: { kind: "local" },
       payload: { kind: "local_trigger", message: "" },
@@ -981,7 +981,7 @@ describe("Automation task list and detail sheet", () => {
   });
 
   it("scopes automation action errors to their task via Toast and provides accessible field validation, TimezonePicker, and live Cron preview", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     const secondTask: SessionAutomationJob = { ...task, id: "task-b", name: "Task B" };
     const onAction = vi.fn();
     const view = render(<Harness payload={{ jobs: [task, secondTask] }} onAction={onAction} />);

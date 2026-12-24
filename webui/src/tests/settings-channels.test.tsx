@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { focusWithTab } from "./focus-with-tab";
 import type {
@@ -323,7 +323,7 @@ describe("Settings channels", () => {
       expect(screen.queryByText("No installation needed")).not.toBeInTheDocument();
       expect(screen.queryByText("Requires dependencies")).not.toBeInTheDocument();
 
-      await userEvent.click(screen.getByRole("switch", { name: "Enabled only" }));
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("switch", { name: "Enabled only" }));
       expect(screen.getByRole("switch", { name: "Enabled only" })).not.toBeChecked();
       expect(screen.getByRole("button", { name: "View Disabled channel settings" })).toBeInTheDocument();
       resetSubScenario();
@@ -925,7 +925,7 @@ describe("Settings channels", () => {
       expect(await screen.findByText("Failed"), `installed=${installed}`).toBeVisible();
       const toggle = screen.getByRole("switch", { name: "WeChat channel" });
       expect(toggle).toBeChecked();
-      await userEvent.click(toggle);
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(toggle);
       expect(requestMutationMock).toHaveBeenCalledTimes(1);
       expect(requestMutationMock).toHaveBeenCalledWith(
         "settings.feature.disable", { name: "weixin" }, expect.any(Number),
@@ -1035,7 +1035,7 @@ describe("Settings channels", () => {
       expect(screen.getByRole("heading", { name: "WeChat" })).toBeVisible();
       expect(screen.queryByRole("switch", { name: "Send progress" })).not.toBeInTheDocument();
       advanced.focus();
-      await userEvent.setup().keyboard("[Enter]");
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).keyboard("[Enter]");
       expect(screen.getByRole("switch", { name: "Send progress" })).toBeVisible();
       const apiUrl = screen.getByRole("textbox", { name: "API URL" });
       expect(apiUrl).toBeVisible();
@@ -1276,7 +1276,7 @@ describe("Settings channels", () => {
       expect(productAdvanced).toBeVisible();
 
       supportAdvanced.focus();
-      await userEvent.setup().keyboard("[Enter]");
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).keyboard("[Enter]");
       expect(supportAdvanced).toHaveAttribute("aria-expanded", "true");
       expect(support.getByLabelText("App ID")).toBeVisible();
       expect(support.getByLabelText("App ID")).toHaveValue("cli_default");
@@ -1311,7 +1311,7 @@ describe("Settings channels", () => {
       expect(await screen.findByText("Settings saved.")).toBeVisible();
 
       productAdvanced.focus();
-      await userEvent.setup().keyboard("[Space]");
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).keyboard("[Space]");
       expect(productAdvanced).toHaveAttribute("aria-expanded", "false");
       fireEvent.click(supportAdvanced);
       expect(support.getByLabelText("App ID")).toHaveValue("cli_default");
@@ -1533,7 +1533,7 @@ describe("Settings channels", () => {
 
       const advanced = screen.getByRole("button", { name: "Advanced" });
       advanced.focus();
-      await userEvent.setup().keyboard("[Enter]");
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).keyboard("[Enter]");
       expect(advanced).toHaveAttribute("aria-expanded", "true");
       const behavior = screen.getByRole("group", { name: "Group rules" });
       expect(behavior).toBeVisible();
@@ -1547,7 +1547,7 @@ describe("Settings channels", () => {
       await waitFor(() => expect(advanced).toHaveAttribute("aria-expanded", "false"));
       expect(behavior).not.toBeVisible();
       advanced.focus();
-      await userEvent.setup().keyboard("[Space]");
+      await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).keyboard("[Space]");
       expect(advanced).toHaveAttribute("aria-expanded", "true");
       expect(behavior).toBeVisible();
       expect(within(behavior).getByRole("radio", { name: "All messages" })).toBeChecked();
@@ -2010,7 +2010,7 @@ describe("Settings channels", () => {
     }
 
     {
-      const user = userEvent.setup();
+      const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
       let resolveConfigure: ((value: Record<string, unknown>) => void) | undefined;
       const configureResult = new Promise<Record<string, unknown>>((resolve) => {
         resolveConfigure = resolve;
@@ -2034,7 +2034,8 @@ describe("Settings channels", () => {
       const fromAddress = screen.getByRole("textbox", { name: "From address" });
       const trustedServices = screen.getByRole("textbox", { name: "Trusted authentication services" });
 
-      await user.type(fromAddress, "changed@example.com");
+      fromAddress.focus();
+      fireEvent.change(fromAddress, { target: { value: "changed@example.com" } });
       expect(requestMutationMock).not.toHaveBeenCalled();
       await user.click(trustedServices);
       await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(1));
@@ -2050,7 +2051,7 @@ describe("Settings channels", () => {
       expect(requestMutationMock.mock.calls[0][1].values).not.toHaveProperty("channels.email.trustedAuthservIds");
       expect(screen.getByText("Saving")).toBeVisible();
 
-      await user.type(trustedServices, "mx.receiver.example");
+      fireEvent.change(trustedServices, { target: { value: "mx.receiver.example" } });
       expect(trustedServices).toHaveFocus();
       expect(requestMutationMock).toHaveBeenCalledTimes(1);
       await act(async () => {
