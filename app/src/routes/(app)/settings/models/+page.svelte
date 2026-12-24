@@ -1,6 +1,9 @@
 <script lang="ts">
-  import Page from '#lib/components/shell/page.svelte'
-  import { m } from '#lib/paraglide/messages.js'
+  import { page } from '$app/state'
+
+  import ModelList from '#lib/components/models/model-list.svelte'
+  import ProviderList from '#lib/components/models/provider-list.svelte'
 </script>
 
-<Page title={m.settings_models()}>{m.app_tagline()}</Page>
+<ModelList />
+<ProviderList asked={page.url.searchParams.get('provider')} />

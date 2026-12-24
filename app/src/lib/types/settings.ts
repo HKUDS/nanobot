@@ -374,3 +374,9 @@ export interface TranscriptionSettingsUpdate {
   maxDurationSec: number
   maxUploadMb: number
 }
+
+export type ModelPreset = SettingsPayload['model_presets'][number]
+export type ProviderRow = SettingsPayload['providers'][number]
+export type ProviderEndpoint = NonNullable<
+  ProviderRow['endpoint_presets']
+>['choices'][number]

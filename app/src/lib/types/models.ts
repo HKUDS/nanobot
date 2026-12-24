@@ -177,3 +177,5 @@ export interface ProviderCreationUpdate {
   extraQuery?: string
   thinkingStyle?: string
 }
+
+export type ProviderModel = ProviderModelsPayload['models'][number]
