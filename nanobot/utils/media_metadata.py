@@ -5,8 +5,9 @@ import io
 import os
 import sqlite3
 import stat
+import threading
+from collections import OrderedDict
 from contextlib import closing
-from functools import lru_cache
 from pathlib import Path
 from typing import BinaryIO
 
@@ -19,6 +20,11 @@ _MAX_CHUNKS = 256
 _MAX_PIXELS = 32_000_000
 _MAX_SIDE = 65_535
 _MAX_RECORDS = 16_384
+_CACHE_MAX_ENTRIES = 2048
+
+_CACHE_LOCK = threading.Lock()
+_DIMENSION_CACHE: OrderedDict[tuple[Path, bytes], tuple[int, int]] = OrderedDict()
+_INDEX_IDENTITY: dict[Path, tuple[int, int]] = {}
 
 
 def _index_path() -> Path:
@@ -37,12 +43,53 @@ def _valid_size(width: int, height: int) -> bool:
     return 0 < width <= _MAX_SIDE and 0 < height <= _MAX_SIDE and width * height <= _MAX_PIXELS
 
 
-@lru_cache(maxsize=2048)
-def _lookup(index: Path, revision: int, key: bytes) -> tuple[int, int] | None:
+def _evict_index_locked(index: Path) -> None:
+    if _INDEX_IDENTITY.pop(index, None) is None:
+        return
+    for cache_key in [entry for entry in _DIMENSION_CACHE if entry[0] == index]:
+        del _DIMENSION_CACHE[cache_key]
+
+
+def _evict_index(index: Path) -> None:
+    with _CACHE_LOCK:
+        _evict_index_locked(index)
+
+
+def _cache_put(index: Path, db_identity: tuple[int, int], key: bytes, size: tuple[int, int]) -> None:
+    cache_key = (index, key)
+    with _CACHE_LOCK:
+        previous = _INDEX_IDENTITY.get(index)
+        if previous is not None and previous != db_identity:
+            _evict_index_locked(index)
+        _INDEX_IDENTITY[index] = db_identity
+        _DIMENSION_CACHE[cache_key] = size
+        _DIMENSION_CACHE.move_to_end(cache_key)
+        while len(_DIMENSION_CACHE) > _CACHE_MAX_ENTRIES:
+            _DIMENSION_CACHE.popitem(last=False)
+        if len(_INDEX_IDENTITY) > _CACHE_MAX_ENTRIES:
+            active_indices = {cached_index for cached_index, _ in _DIMENSION_CACHE}
+            for stale_index in [candidate for candidate in _INDEX_IDENTITY if candidate not in active_indices]:
+                del _INDEX_IDENTITY[stale_index]
+
+
+def _lookup(index: Path, db_identity: tuple[int, int], key: bytes) -> tuple[int, int] | None:
+    cache_key = (index, key)
+    with _CACHE_LOCK:
+        previous = _INDEX_IDENTITY.get(index)
+        if previous is not None and previous != db_identity:
+            _evict_index_locked(index)
+            _INDEX_IDENTITY[index] = db_identity
+        else:
+            cached = _DIMENSION_CACHE.get(cache_key)
+            if cached is not None:
+                _DIMENSION_CACHE.move_to_end(cache_key)
+                return cached
     with closing(sqlite3.connect(index.as_uri() + "?mode=ro", uri=True, timeout=0)) as db:
         row = db.execute("SELECT width, height FROM dimensions WHERE key = ?", (key,)).fetchone()
     if row and type(row[0]) is int and type(row[1]) is int and _valid_size(row[0], row[1]):
-        return row[0], row[1]
+        size = (int(row[0]), int(row[1]))
+        _cache_put(index, db_identity, key, size)
+        return size
     return None
 
 
@@ -53,9 +100,15 @@ def read_media_dimensions(path: Path) -> tuple[int, int] | None:
         info = path.lstat()
         if stat.S_ISREG(info.st_mode):
             index = _index_path()
-            db_info = index.lstat()
-            if stat.S_ISREG(db_info.st_mode):
-                return _lookup(index, db_info.st_mtime_ns, media_file_key(path, info))
+            try:
+                db_info = index.lstat()
+            except OSError:
+                _evict_index(index)
+                return None
+            if not stat.S_ISREG(db_info.st_mode):
+                _evict_index(index)
+                return None
+            return _lookup(index, (db_info.st_dev, db_info.st_ino), media_file_key(path, info))
     except (OSError, ValueError, sqlite3.Error):
         pass
     return None
@@ -148,6 +201,8 @@ def record_media_dimensions(path: Path) -> None:
             inserted = db.execute("INSERT OR REPLACE INTO dimensions VALUES (?, ?, ?)", (key, *size)).lastrowid
             if inserted is not None and inserted > _MAX_RECORDS:
                 db.execute("DELETE FROM dimensions WHERE rowid <= ?", (inserted - _MAX_RECORDS,))
-        _lookup.cache_clear()
+        db_info = index.lstat()
+        if stat.S_ISREG(db_info.st_mode):
+            _cache_put(index, (db_info.st_dev, db_info.st_ino), key, size)
     except (OSError, ValueError, sqlite3.Error):
         pass

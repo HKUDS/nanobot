@@ -2,6 +2,10 @@ from __future__ import annotations
 
 import io
 import os
+import shutil
+import sqlite3
+from collections import OrderedDict
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -119,3 +123,103 @@ def test_video_probe_has_one_header_budget_for_all_tracks():
     stream = io.BytesIO(raw)
     assert video_dimensions(stream, len(raw)) is None
     assert stream.tell() <= 256 * 8
+
+
+def test_recording_new_media_retains_cached_dimension_hits(tmp_path, monkeypatch):
+    initial = []
+    for index in range(5):
+        path = tmp_path / f"initial_{index}.png"
+        expected = (20 + index, 10 + index)
+        Image.new("RGB", expected).save(path)
+        record_media_dimensions(path)
+        initial.append((path, expected))
+
+    for path, expected in initial:
+        assert read_media_dimensions(path) == expected
+
+    original_connect = sqlite3.connect
+    read_connects = 0
+    write_connects = 0
+
+    def counting_connect(*args, **kwargs):
+        nonlocal read_connects, write_connects
+        if kwargs.get("uri"):
+            read_connects += 1
+        else:
+            write_connects += 1
+        return original_connect(*args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", counting_connect)
+
+    for step in range(3):
+        added = tmp_path / f"added_{step}.png"
+        added_size = (50 + step, 40 + step)
+        Image.new("RGB", added_size).save(added)
+        record_media_dimensions(added)
+        assert read_media_dimensions(added) == added_size
+        for path, expected in initial:
+            assert read_media_dimensions(path) == expected
+
+    assert read_connects == 0
+    assert write_connects == 3
+
+
+def test_missing_or_replaced_index_invalidates_cached_dimensions(tmp_path, create_symlink):
+    first = tmp_path / "first.png"
+    Image.new("RGB", (23, 17)).save(first)
+    record_media_dimensions(first)
+    assert read_media_dimensions(first) == (23, 17)
+
+    # Negative misses are not cached, so recording later becomes visible immediately.
+    later = tmp_path / "later.png"
+    Image.new("RGB", (19, 11)).save(later)
+    assert read_media_dimensions(later) is None
+    record_media_dimensions(later)
+    assert read_media_dimensions(later) == (19, 11)
+
+    index = dimensions._index_path()
+    backup = tmp_path / "backup.sqlite3"
+    shutil.copy2(index, backup)
+
+    # Deleting the database prevents returning stale cached hits.
+    index.unlink()
+    assert read_media_dimensions(first) is None
+
+    # A newly created database only exposes records present in that database.
+    record_media_dimensions(later)
+    assert read_media_dimensions(later) == (19, 11)
+    assert read_media_dimensions(first) is None
+
+    # Atomically replacing the database file with a different empty DB evicts stale hits.
+    empty_db = tmp_path / "empty.sqlite3"
+    with closing(sqlite3.connect(empty_db)) as db, db:
+        db.execute("CREATE TABLE dimensions (key BLOB UNIQUE, width INTEGER, height INTEGER)")
+    empty_db.replace(index)
+    assert read_media_dimensions(later) is None
+
+    # Replacing a warm index with a symlink is rejected by S_ISREG.
+    record_media_dimensions(first)
+    assert read_media_dimensions(first) == (23, 17)
+    index.unlink()
+    create_symlink(index, backup)
+    assert read_media_dimensions(first) is None
+
+
+def test_dimension_cache_respects_max_entries_bound(tmp_path, monkeypatch):
+    monkeypatch.setattr(dimensions, "_CACHE_MAX_ENTRIES", 4)
+    monkeypatch.setattr(dimensions, "_DIMENSION_CACHE", OrderedDict())
+    monkeypatch.setattr(dimensions, "_INDEX_IDENTITY", {})
+
+    images = []
+    for idx in range(6):
+        path = tmp_path / f"bounded_{idx}.png"
+        size = (12 + idx, 8 + idx)
+        Image.new("RGB", size).save(path)
+        record_media_dimensions(path)
+        images.append((path, size))
+
+    assert len(dimensions._DIMENSION_CACHE) == 4
+    # Evicted entries still fall back to SQLite cleanly.
+    for path, size in images:
+        assert read_media_dimensions(path) == size
+    assert len(dimensions._DIMENSION_CACHE) == 4
