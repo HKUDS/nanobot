@@ -77,6 +77,21 @@ Its [Update to main](beta-main-updates.md) builds the **core and WebUI**, not th
 host. The ordinary app does not ship the update worker. Neither channel shares
 or migrates chats automatically.
 
+## Desktop candidates
+
+Run **Build desktop candidates** manually on a reviewed branch. The workflow
+uses the commit selected at dispatch for the hosts, gateway and WebUI. It builds
+one wheel and dependency lock for all targets, even when you select **both**.
+Use the same run's `desktop-inputs` artifact to inspect the lock, not to install
+nanobot. The workflow never creates a tag, publishes a release or changes an update feed.
+
+After all jobs pass, download `desktop-<channel>-<target>-<attempt>` from the
+run summary. Each archive contains an installer and its SHA-256 file. The
+macOS DMGs (Apple silicon and Intel) use ad hoc signatures without notarization.
+The Windows x64 EXE is unsigned. Linux builds produce amd64 and arm64 DEBs.
+Artifacts are available for **one day** to anyone with repository read access.
+For private testing, build locally instead.
+
 ## Distribution checks
 
 Desktop and Python packages have separate release decisions. A local build,
