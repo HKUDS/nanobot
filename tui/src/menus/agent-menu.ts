@@ -55,14 +55,63 @@ function websocketChatId(key: string): string | null {
   return WEBSOCKET_CHAT_ID.exec(key)?.[1] ?? null
 }
 
+function codePointWidth(code: number): number {
+  if (
+    code <= 0x1f
+    || (code >= 0x7f && code <= 0x9f)
+    || (code >= 0x0300 && code <= 0x036f)
+    || (code >= 0x200b && code <= 0x200d)
+    || (code >= 0xfe00 && code <= 0xfe0f)
+    || code === 0xfeff
+  ) return 0
+  if (
+    code >= 0x1100 && (
+      code <= 0x115f
+      || code === 0x2329 || code === 0x232a
+      || (code >= 0x2e80 && code <= 0xa4cf && code !== 0x303f)
+      || (code >= 0xac00 && code <= 0xd7a3)
+      || (code >= 0xf900 && code <= 0xfaff)
+      || (code >= 0xfe10 && code <= 0xfe19)
+      || (code >= 0xfe30 && code <= 0xfe6f)
+      || (code >= 0xff00 && code <= 0xff60)
+      || (code >= 0xffe0 && code <= 0xffe6)
+      || (code >= 0x1f300 && code <= 0x1faff)
+      || (code >= 0x20000 && code <= 0x3fffd)
+    )
+  ) return 2
+  return 1
+}
+
+function stringWidth(text: string): number {
+  let width = 0
+  for (const ch of text) width += codePointWidth(ch.codePointAt(0) ?? 0)
+  return width
+}
+
 function flatten(text: string): string {
   return text.replace(/[\r\n\t]+/gu, " ").replace(/\s{2,}/gu, " ").trim()
 }
 
-function previewText(text: string, maxLength: number): string {
+function previewText(text: string, maxWidth: number): string {
   const flat = flatten(text)
-  if (flat.length <= maxLength) return flat
-  return `${flat.slice(0, Math.max(1, maxLength - 1)).trimEnd()}…`
+  const budget = Math.max(4, maxWidth)
+  if (stringWidth(flat) <= budget) return flat
+  let out = ""
+  let used = 0
+  for (const ch of flat) {
+    const w = codePointWidth(ch.codePointAt(0) ?? 0)
+    if (used + w > budget - 1) break
+    out += ch
+    used += w
+  }
+  return `${out.trimEnd()}…`
+}
+
+function compactTitle(prefix: string, suffix: string, maxWidth: number): string {
+  const budget = Math.max(16, maxWidth)
+  const suffixWidth = stringWidth(suffix)
+  if (stringWidth(prefix) + suffixWidth <= budget) return `${prefix}${suffix}`
+  return `${previewText(prefix, Math.max(8, budget - suffixWidth))}${suffix}`
 }
 
 function wrapLines(text: string, maxWidth: number): string[] {
@@ -71,23 +120,51 @@ function wrapLines(text: string, maxWidth: number): string[] {
   for (const rawLine of text.replace(/\r\n?/gu, "\n").split("\n")) {
     const line = rawLine.replace(/\t/gu, "  ").trimEnd()
     if (!line) {
-      lines.push("")
+      if (lines.length && lines.at(-1) !== "") lines.push("")
       continue
     }
-    let remaining = line
-    while (remaining.length > width) {
-      const slice = remaining.slice(0, width + 1)
-      const breakAt = slice.lastIndexOf(" ")
-      if (breakAt > Math.floor(width / 3)) {
-        lines.push(remaining.slice(0, breakAt).trimEnd())
-        remaining = remaining.slice(breakAt + 1).trimStart()
-      } else {
-        lines.push(remaining.slice(0, width))
-        remaining = remaining.slice(width)
+    const chars = Array.from(line)
+    let buf: string[] = []
+    let col = 0
+    let lastSpaceIdx = -1
+    let lastSpaceCol = 0
+
+    const flush = (end: number) => {
+      lines.push(buf.slice(0, end).join("").trimEnd())
+      const rest = buf.slice(end).join("").trimStart()
+      buf = Array.from(rest)
+      col = 0
+      lastSpaceIdx = -1
+      lastSpaceCol = 0
+      for (let i = 0; i < buf.length; i += 1) {
+        const ch = buf[i]!
+        if (ch === " ") {
+          lastSpaceIdx = i
+          lastSpaceCol = col
+        }
+        col += codePointWidth(ch.codePointAt(0) ?? 0)
       }
     }
-    if (remaining) lines.push(remaining)
+
+    for (const ch of chars) {
+      const w = codePointWidth(ch.codePointAt(0) ?? 0)
+      if (col + w > width && buf.length > 0) {
+        if (lastSpaceIdx >= 0 && lastSpaceCol > Math.floor(width / 3)) {
+          flush(lastSpaceIdx)
+        } else {
+          flush(buf.length)
+        }
+      }
+      if (ch === " ") {
+        lastSpaceIdx = buf.length
+        lastSpaceCol = col
+      }
+      buf.push(ch)
+      col += w
+    }
+    if (buf.length > 0) lines.push(buf.join("").trimEnd())
   }
+  while (lines.length && lines.at(-1) === "") lines.pop()
   return lines
 }
 
@@ -147,7 +224,7 @@ function loadingHint(action: string): string {
   if (action === "agents.list") return "Loading agents…"
   if (action === "agents.work") return "Loading work…"
   if (action === "agents.artifact") return "Loading artifact…"
-  if (action === "agents.answer") return "Sending answer…"
+  if (action === "agents.answer") return "Sending reply…"
   if (action === "agents.followup") return "Sending follow-up…"
   if (action === "agents.cancel" || action === "agents.stop") return "Stopping…"
   return "Working…"
@@ -160,12 +237,6 @@ function workLabel(session: AgentSession, name = ""): string {
   ].filter(Boolean).join("  ")
 }
 
-function workEntryLabel(waitingCount: number): string {
-  return waitingCount > 0
-    ? `Work & questions  (${waitingCount} awaiting reply)`
-    : "Work & questions"
-}
-
 export class AgentMenu {
   readonly root: BoxRenderable
   private readonly picker: PickerMenu<Row>
@@ -175,6 +246,8 @@ export class AgentMenu {
   private input = ""
   private generation = 0
   private busy = false
+  private currentRows: Row[] = []
+  private cachedWork: AgentWorkTask[] | null = null
 
   constructor(
     private readonly renderer: CliRenderer,
@@ -198,7 +271,7 @@ export class AgentMenu {
   }
   get placeholder(): string { return this.placeholderText }
   private get limit(): number { return this.renderer.height >= 20 ? 8 : 4 }
-  private get contentWidth(): number { return Math.max(24, this.renderer.width - 8) }
+  private get contentWidth(): number { return Math.max(16, this.renderer.width - 7) }
   setTheme(theme: PickerMenuTheme): void { this.picker.setTheme(theme) }
 
   hide(): void {
@@ -208,16 +281,19 @@ export class AgentMenu {
     this.inputMode = "list"
     this.placeholderText = "Filter agents and work"
     this.input = ""
+    this.currentRows = []
+    this.cachedWork = null
     this.picker.hide()
   }
 
-  open(agentId?: string): void {
+  open(agentId?: string, notice?: string): void {
+    this.cachedWork = null
     this.show("Agents", [{ label: "Refresh agents", select: () => this.open(agentId) }])
     this.request<AgentDirectory>("agents.list", {}, (catalog) => {
       this.options.onDirectory?.(catalog)
       const agent = catalog.agents.find((item) => item.id === agentId)
-      if (agent) this.profile(catalog, agent)
-      else this.directory(catalog)
+      if (agent) this.profile(catalog, agent, notice)
+      else this.directory(catalog, notice)
     })
   }
 
@@ -240,8 +316,34 @@ export class AgentMenu {
       this.options.onClose()
     } else if (!this.busy && !this.editing && (key.name === "up" || key.name === "down")) {
       this.picker.move(key.name === "up" ? -1 : 1)
+    } else if (!this.busy && !this.editing && (key.name === "pageup" || key.name === "pagedown")) {
+      this.page(key.name === "pageup" ? -1 : 1)
     } else if (!this.busy && key.name !== "tab") return
     key.preventDefault()
+  }
+
+  private filteredRows(): Row[] {
+    if (this.editing) return this.currentRows
+    const words = this.input.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean)
+    if (!words.length) return this.currentRows
+    return this.currentRows.filter((row) => {
+      const haystack = `${row.label} ${row.keywords || ""}`.toLocaleLowerCase()
+      return words.every((word) => haystack.includes(word))
+    })
+  }
+
+  private page(direction: -1 | 1): void {
+    const current = this.picker.current()
+    if (!current) return
+    const matches = this.filteredRows()
+    const index = matches.indexOf(current)
+    if (index < 0 || matches.length < 2) return
+    const step = Math.max(1, this.limit - 1)
+    const target = direction < 0
+      ? Math.max(0, index - step)
+      : Math.min(matches.length - 1, index + step)
+    const count = Math.abs(target - index)
+    for (let i = 0; i < count; i += 1) this.picker.move(direction)
   }
 
   private show(title: string, rows: Row[], options: ShowOptions = {}): void {
@@ -258,6 +360,7 @@ export class AgentMenu {
       mode === "reply" ? "Type your reply" : mode === "edit" ? "Enter a value" : "Filter agents and work"
     )
     this.input = input ?? ""
+    this.currentRows = rows
     this.root.title = ` ${title} `
     this.root.bottomTitle = notice ? ` ${notice} ` : undefined
     this.picker.hide()
@@ -295,11 +398,52 @@ export class AgentMenu {
     }
   }
 
-  private directory(catalog: AgentDirectory): void {
+  private workCounts(catalog: AgentDirectory, agent?: AgentProfile): {
+    waiting: number
+    active: number
+    total: number
+    live: boolean
+  } {
+    if (this.cachedWork) {
+      const tasks = agent ? this.cachedWork.filter((task) => task.agent_id === agent.id) : this.cachedWork
+      return {
+        waiting: tasks.filter((task) => Boolean(task.question) || task.status === "waiting_user").length,
+        active: tasks.filter((task) => task.status === "active").length,
+        total: tasks.length,
+        live: true,
+      }
+    }
+    const sessions = agent
+      ? catalog.sessions.filter((session) => session.agent_id === agent.id)
+      : catalog.sessions
+    return {
+      waiting: sessions.filter((session) => session.status === "waiting_user").length,
+      active: sessions.filter((session) => session.status === "active").length,
+      total: 0,
+      live: false,
+    }
+  }
+
+  private workEntryRow(catalog: AgentDirectory, agent?: AgentProfile): Row {
+    const { waiting, active, total, live } = this.workCounts(catalog, agent)
+    const compact = this.renderer.width < 48
+    let detail = ""
+    if (waiting > 0) detail = compact ? `(${waiting} waiting)` : `(${waiting} awaiting reply)`
+    else if (live && active > 0) detail = compact ? `(${active} active)` : `(${active} active · ${total} total)`
+    else if (live && total > 0) detail = `(${total} ${total === 1 ? "task" : "tasks"})`
+    else if (this.renderer.width >= 56) detail = "Reply to questions, view reports"
+    return {
+      label: detail ? `Work & questions  ${detail}` : "Work & questions",
+      keywords: "tasks pending questions answers artifacts reports delegated waiting_user",
+      select: () => this.openWork(catalog, agent),
+    }
+  }
+
+  private directory(catalog: AgentDirectory, notice?: string): void {
     const orderedAgents = sortAgents(catalog.agents, catalog.default_id)
     const orderedSessions = sortSessions(catalog.sessions)
     const names = new Map(catalog.agents.map((agent) => [agent.id, agent.name]))
-    const waitingCount = orderedSessions.filter((session) => session.status === "waiting_user").length
+    const { waiting } = this.workCounts(catalog)
     const rows: Row[] = orderedAgents.map((agent) => ({
       label: [agent.name, agent.id === catalog.default_id ? "(default)" : "",
         agent.archived ? "(archived)" : "", agent.description].filter(Boolean).join("  "),
@@ -317,7 +461,7 @@ export class AgentMenu {
             this.root.bottomTitle = ` ${error} `
             return
           }
-          this.save({ name: this.input.trim() })
+          this.save({ name: this.input.trim() }, "Agent created")
         },
       }], {
         back: () => this.directory(catalog),
@@ -325,11 +469,7 @@ export class AgentMenu {
         placeholder: "Agent name (no spaces, @, or [ ])",
       }),
     })
-    rows.push({
-      label: workEntryLabel(waitingCount),
-      keywords: "tasks pending questions answers artifacts delegated waiting_user",
-      select: () => this.openWork(catalog),
-    })
+    rows.push(this.workEntryRow(catalog))
     for (const session of orderedSessions) {
       rows.push(this.workRow(session, names.get(session.agent_id) ?? "", true))
     }
@@ -338,15 +478,14 @@ export class AgentMenu {
       keywords: "reload agents",
       select: () => this.open(),
     })
-    const title = waitingCount > 0
-      ? `Agents · ${waitingCount} awaiting reply`
+    const title = waiting > 0
+      ? (this.renderer.width < 44 ? `Agents · ${waiting} waiting` : `Agents · ${waiting} awaiting reply`)
       : `Agents · Chats (${orderedSessions.length})`
-    this.show(title, rows)
+    this.show(title, rows, { notice })
   }
 
-  private profile(catalog: AgentDirectory, agent: AgentProfile): void {
+  private profile(catalog: AgentDirectory, agent: AgentProfile, notice?: string): void {
     const sessions = sortSessions(catalog.sessions.filter((item) => item.agent_id === agent.id))
-    const waitingCount = sessions.filter((item) => item.status === "waiting_user").length
     const rows: Row[] = []
     const back = () => this.profile(catalog, agent)
     if (!agent.archived) {
@@ -359,18 +498,18 @@ export class AgentMenu {
         { label: "New chat", select: () => open("new") },
       )
     }
-    rows.push({
-      label: workEntryLabel(waitingCount),
-      keywords: "tasks pending questions answers artifacts delegated waiting_user",
-      select: () => this.openWork(catalog, agent),
-    })
+    rows.push(this.workEntryRow(catalog, agent))
     if (agent.id !== "default") {
       rows.push({ label: "Manage agent", select: () => this.manage(agent, back) })
     }
     if (!agent.archived && agent.id !== catalog.default_id) {
       rows.push({
         label: "Set as default",
-        select: () => this.request("agents.default", { agent_id: agent.id }, () => this.open()),
+        select: () => this.request(
+          "agents.default",
+          { agent_id: agent.id },
+          () => this.open(undefined, `${agent.name} set as default`),
+        ),
       })
     }
     for (const session of sessions) {
@@ -382,7 +521,7 @@ export class AgentMenu {
       const stop = () => this.request<{ stopped: boolean }>(
         "agents.stop", { session_key: session.session_key }, (result) => {
           if (!result.stopped) throw new Error("Work was not stopped")
-          this.open(agent.id)
+          this.open(agent.id, "Work stopped")
         },
       )
       rows.push({ label, select: () => this.confirm(label, back, stop) })
@@ -392,7 +531,7 @@ export class AgentMenu {
       keywords: "reload",
       select: () => this.open(agent.id),
     })
-    this.show(agent.name, rows, { back: () => this.directory(catalog) })
+    this.show(agent.name, rows, { back: () => this.directory(catalog), notice })
   }
 
   private openWork(catalog: AgentDirectory, agent?: AgentProfile, focusTaskId?: string, notice?: string): void {
@@ -407,9 +546,10 @@ export class AgentMenu {
         this.show(title, [
           { label: "Delegated work is unavailable on this gateway", select: back },
           { label: "Refresh", keywords: "reload", select: () => this.openWork(catalog, agent, focusTaskId) },
-        ], { back })
+        ], { back, notice })
         return
       }
+      this.cachedWork = raw
       const filtered = agent ? raw.filter((item) => item.agent_id === agent.id) : raw
       const tasks = sortWorkTasks(filtered)
       const focused = focusTaskId ? tasks.find((item) => item.task_id === focusTaskId) : undefined
@@ -421,12 +561,13 @@ export class AgentMenu {
   private workList(catalog: AgentDirectory, tasks: AgentWorkTask[], agent?: AgentProfile, notice?: string): void {
     const back = agent ? () => this.profile(catalog, agent) : () => this.directory(catalog)
     const pendingCount = tasks.filter((task) => Boolean(task.question) || task.status === "waiting_user").length
+    const compact = this.renderer.width < 48
     const rows: Row[] = tasks.length
       ? tasks.map((task) => {
           const badge = task.question ? "[question]" : `[${statusLabel(task.status)}]`
           const doneSteps = task.steps.filter((step) => step.status === "done").length
           const meta = task.question
-            ? previewText(task.question.text, 56)
+            ? previewText(task.question.text, Math.max(16, this.contentWidth - 24))
             : [
                 task.steps.length ? `${doneSteps}/${task.steps.length} steps` : "",
                 task.artifacts.length
@@ -452,8 +593,12 @@ export class AgentMenu {
       select: () => this.openWork(catalog, agent),
     })
     const title = agent
-      ? pendingCount > 0 ? `${agent.name} · ${pendingCount} awaiting reply` : `${agent.name} · Work (${tasks.length})`
-      : pendingCount > 0 ? `Work · ${pendingCount} awaiting reply` : `Work & questions (${tasks.length})`
+      ? pendingCount > 0
+        ? compactTitle(agent.name, compact ? ` · ${pendingCount} waiting` : ` · ${pendingCount} awaiting reply`, this.renderer.width - 6)
+        : compactTitle(agent.name, ` · Work (${tasks.length})`, this.renderer.width - 6)
+      : pendingCount > 0
+        ? (compact ? `Work · ${pendingCount} waiting` : `Work · ${pendingCount} awaiting reply`)
+        : `Work & questions (${tasks.length})`
     this.show(title, rows, { back, notice, placeholder: "Filter work and questions" })
   }
 
@@ -473,7 +618,7 @@ export class AgentMenu {
       const sendAnswer = (reply: string) => this.request<{ ok?: boolean }>(
         "agents.answer",
         { task_id: task.task_id, question_id: question.id, reply },
-        () => this.openWork(catalog, agent, undefined, "Answer sent"),
+        () => this.openWork(catalog, agent, undefined, "Reply sent"),
       )
       const openCustomReply = () => {
         const submitReply = () => {
@@ -485,8 +630,8 @@ export class AgentMenu {
           sendAnswer(reply)
         }
         const questionLines = wrapLines(question.text, this.contentWidth).slice(0, Math.max(1, this.limit - 1))
-        this.show(`Answer · ${task.agent_name}`, [
-          { label: "Send answer", select: submitReply },
+        this.show(compactTitle("Answer · ", task.agent_name, this.renderer.width - 6), [
+          { label: "Send reply", select: submitReply },
           ...questionLines.map((line) => ({ label: line || " ", select: submitReply })),
         ], {
           back: here,
@@ -496,12 +641,13 @@ export class AgentMenu {
         })
       }
       if (question.options.length > 0) {
-        const needsReader = question.text.includes("\n") || question.text.length > this.contentWidth - 12
+        const previewBudget = Math.max(12, this.contentWidth - 10)
+        const needsReader = question.text.includes("\n") || stringWidth(flatten(question.text)) > previewBudget
         rows.push({
-          label: `Question: ${previewText(question.text, Math.max(24, this.contentWidth - 12))}`,
+          label: `Question: ${previewText(question.text, previewBudget)}`,
           keywords: `question prompt ${question.text}`,
           select: needsReader
-            ? () => this.readText(`Question · ${task.agent_name}`, question.text, here)
+            ? () => this.readText(compactTitle("Question · ", task.agent_name, this.renderer.width - 6), question.text, here)
             : openCustomReply,
         })
         question.options.forEach((option, index) => {
@@ -518,8 +664,9 @@ export class AgentMenu {
           select: openCustomReply,
         })
       } else {
+        const previewBudget = Math.max(12, this.contentWidth - 17)
         rows.push({
-          label: `Answer question: ${previewText(question.text, Math.max(24, this.contentWidth - 18))}`,
+          label: `Answer question: ${previewText(question.text, previewBudget)}`,
           keywords: `reply answer write ${question.text}`,
           select: openCustomReply,
         })
@@ -528,9 +675,9 @@ export class AgentMenu {
 
     if (task.result.trim()) {
       rows.push({
-        label: `Result: ${previewText(task.result, Math.max(24, this.contentWidth - 10))}`,
+        label: `Result: ${previewText(task.result, Math.max(12, this.contentWidth - 8))}`,
         keywords: "output summary read",
-        select: () => this.readText(`${task.title} · Result`, task.result, here),
+        select: () => this.readText(compactTitle(task.title, " · Result", this.renderer.width - 6), task.result, here),
       })
     }
 
@@ -539,7 +686,7 @@ export class AgentMenu {
       rows.push({
         label: `Progress (${done}/${task.steps.length} steps)`,
         keywords: "steps status",
-        select: () => this.show(`${task.title} · Progress`, [
+        select: () => this.show(compactTitle(task.title, " · Progress", this.renderer.width - 6), [
           ...task.steps.map((step) => ({
             label: `[${step.status}]  ${flatten(step.text)}`,
             select: () => {},
@@ -552,12 +699,12 @@ export class AgentMenu {
     for (const artifact of task.artifacts) {
       rows.push({
         label: `Artifact: ${artifact.title}`,
-        keywords: `saved file result ${artifact.artifact_id}`,
+        keywords: `saved file result report ${artifact.artifact_id}`,
         select: () => this.request<{ content?: string }>(
           "agents.artifact",
           { task_id: task.task_id, artifact_id: artifact.artifact_id },
           (result) => this.readText(
-            `${task.agent_name} · ${artifact.title}`,
+            compactTitle(`${task.agent_name} · `, artifact.title, this.renderer.width - 6),
             typeof result?.content === "string" ? result.content : "",
             here,
           ),
@@ -586,7 +733,7 @@ export class AgentMenu {
               () => this.openWork(catalog, agent, undefined, "Follow-up sent"),
             )
           }
-          this.show(`Follow-up · ${task.agent_name}`, [
+          this.show(compactTitle("Follow-up · ", task.agent_name, this.renderer.width - 6), [
             { label: `Send follow-up to ${task.title}`, select: submitFollowUp },
           ], {
             back: here,
@@ -608,7 +755,7 @@ export class AgentMenu {
           { task_id: task.task_id, run_id: task.run_id },
           (result) => {
             if (!result.stopped) throw new Error("Work was not stopped")
-            this.openWork(catalog, agent, undefined, "Task cancelled")
+            this.openWork(catalog, agent, undefined, "Work stopped")
           },
         )),
       })
@@ -634,7 +781,12 @@ export class AgentMenu {
       select: () => this.openWork(catalog, agent, task.task_id),
     })
 
-    this.show(`${task.agent_name} · ${task.title} [${statusLabel(task.status)}]`, rows, {
+    const title = compactTitle(
+      `${task.agent_name} · ${task.title}`,
+      ` [${statusLabel(task.status)}]`,
+      this.renderer.width - 6,
+    )
+    this.show(title, rows, {
       back,
       notice,
       placeholder: "Filter actions",
@@ -648,11 +800,14 @@ export class AgentMenu {
       ...lines.map((line) => ({ label: line || " ", select: () => {} })),
       { label: "← Back", keywords: "back close", select: back },
     ]
-    this.show(title, rows, { back, placeholder: "Filter lines or use ↑↓ to scroll" })
+    const placeholder = this.renderer.width >= 48
+      ? "Filter lines · ↑↓/PgUp/PgDn scroll"
+      : "Filter lines · ↑↓ scroll"
+    this.show(title, rows, { back, placeholder })
   }
 
-  private save(agent: Partial<AgentProfile>): void {
-    this.request<{ agent: AgentProfile }>("agents.save", { agent }, (result) => this.open(result.agent.id))
+  private save(agent: Partial<AgentProfile>, notice = "Saved"): void {
+    this.request<{ agent: AgentProfile }>("agents.save", { agent }, (result) => this.open(result.agent.id, notice))
   }
 
   private confirm(label: string, back: () => void, select: () => void): void {
@@ -685,11 +840,11 @@ export class AgentMenu {
                 this.root.bottomTitle = ` ${error} `
                 return
               }
-              this.save({ id, name: this.input.trim() })
+              this.save({ id, name: this.input.trim() }, "Name updated")
               return
             }
             const next = list ? this.input.split("\n").map((item) => item.trim()).filter(Boolean) : this.input
-            this.save({ id, [field]: next })
+            this.save({ id, [field]: next }, `${label} saved`)
           },
         }], {
           back: cancel,
@@ -700,26 +855,33 @@ export class AgentMenu {
         }),
       }
     })
-    for (const [field, rowLabel, confirmLabel] of [
+    for (const [field, rowLabel, confirmLabel, doneNotice] of [
       [
         "allow_remote",
         agent.allow_remote ? "IM access: On  (Disable IM access)" : "IM access: Off  (Enable IM access)",
         agent.allow_remote ? "Disable IM access" : "Enable IM access",
+        agent.allow_remote ? "IM access disabled" : "IM access enabled",
       ],
       [
         "share_user",
         agent.share_user ? "User profile: On  (Stop sharing user profile)" : "User profile: Off  (Share user profile)",
         agent.share_user ? "Stop sharing user profile" : "Share user profile",
+        agent.share_user ? "User profile hidden" : "User profile shared",
       ],
       [
         "archived",
         agent.archived ? "Status: Archived  (Restore agent)" : "Status: Active  (Archive agent)",
         agent.archived ? "Restore agent" : "Archive agent",
+        agent.archived ? "Agent restored" : "Agent archived",
       ],
     ] as const) {
       rows.push({
         label: rowLabel,
-        select: () => this.confirm(`${confirmLabel} · ${name}`, cancel, () => this.save({ id, [field]: !agent[field] })),
+        select: () => this.confirm(
+          `${confirmLabel} · ${name}`,
+          cancel,
+          () => this.save({ id, [field]: !agent[field] }, doneNotice),
+        ),
       })
     }
     this.show(`Manage ${name}`, rows, { back, placeholder: "Filter settings" })

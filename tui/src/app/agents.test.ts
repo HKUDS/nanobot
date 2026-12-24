@@ -345,6 +345,7 @@ describe("TUI named agents", () => {
     }
     const { s, ui, calls, submit } = await mount((action) => action === "agents.save" ? { agent: scrambled.agents[3]! } : scrambled)
     const directory = await submit("/agents")
+    expect(directory).toContain("Work & questions  Reply to questions, view reports")
     expect(directory.indexOf("nanobot  (default)")).toBeLessThan(directory.indexOf("alpha"))
     expect(directory.indexOf("alpha")).toBeLessThan(directory.indexOf("zeta"))
     expect(directory.indexOf("zeta")).toBeLessThan(directory.indexOf("past  (archived)"))
@@ -464,10 +465,10 @@ describe("TUI named agents", () => {
     expect(replyPrompt).toContain("enter send")
     expect(ui.composer.placeholder).toBe("Type your answer")
     expect(await submit("   ")).toContain("Enter a reply")
-    expect(await submit("Ship after smoke test")).toContain("Answer sent")
+    expect(await submit("Ship after smoke test")).toContain("Reply sent")
 
     await submit("Release checklist")
-    expect(await submit("Reply #1")).toContain("Answer sent")
+    expect(await submit("Reply #1")).toContain("Reply sent")
 
     await submit("Windows build")
     await submit("Send follow-up")
@@ -480,7 +481,7 @@ describe("TUI named agents", () => {
     await waitUntil(() => Boolean(ui.agentMenu.root.title?.includes("Windows build")))
     expect(calls.some(([action]) => action === "agents.cancel")).toBeFalse()
     await submit("Cancel task")
-    expect(await submit()).toContain("Task cancelled")
+    expect(await submit()).toContain("Work stopped")
 
     await submit("Release checklist")
     await submit("Open source chat")
@@ -500,20 +501,86 @@ describe("TUI named agents", () => {
     await fallback.submit("/agents")
     expect(await fallback.submit("Work & questions")).toContain("unavailable on this gateway")
 
-    // Narrow terminal wraps long saved artifacts cleanly instead of clipping text off-screen.
+    // Narrow terminal (width=38): wraps long multi-paragraph ASCII + CJK artifacts, supports PgDn/PgUp,
+    // keeps Escape navigation consistent across nested views, updates live pending count on Esc, and closes cleanly on Ctrl+C.
+    let answered = false
+    const longReport = [
+      "Paragraph one covers the Windows installer verification across clean environments.",
+      "",
+      "",
+      "第二段说明中文报告在窄终端下也能按显示宽度自动换行，不会被截断。",
+      "",
+      "Paragraph three confirms final release artifacts, checksums, and rollout readiness.",
+      "Line seven detail alpha",
+      "Line eight detail beta",
+      "Line nine detail gamma",
+      "FINAL_MARKER_BOTTOM",
+    ].join("\n")
     const narrow = await mount((action) => {
-      if (action === "agents.work") return { tasks }
-      if (action === "agents.artifact") {
-        return { content: "Detailed verification summary covering Windows and Linux smoke checks." }
+      if (action === "agents.answer") {
+        answered = true
+        return { ok: true }
       }
+      if (action === "agents.work") {
+        return {
+          tasks: answered
+            ? [{ ...tasks[1]!, status: "active" as const, question: null }, tasks[0]!]
+            : tasks,
+        }
+      }
+      if (action === "agents.artifact") return { content: longReport }
       return waitingCatalog
     }, 38)
-    await narrow.submit("/agents")
+    const narrowDir = await narrow.submit("/agents")
+    expect(narrowDir).toContain("Work & questions  (1 waiting)")
     await narrow.submit("Work & questions")
     await narrow.submit("Release checklist")
     const narrowArtifact = await narrow.submit("Artifact: Release notes")
-    expect(narrowArtifact).toContain("Detailed verification")
-    expect(narrowArtifact).toContain("smoke checks.")
+    expect(narrowArtifact).toContain("Paragraph one covers")
+    expect(narrowArtifact.replace(/[│\s]+/gu, "")).toContain("第二段说明中文报告在窄终端下也能按显示宽度自动换行，不会被截断。")
+    expect(narrowArtifact).toContain("1–8 of")
+    expect(narrowArtifact).not.toContain("FINAL_MARKER_BOTTOM")
+    narrow.s.mockInput.pressKey("\u001B[6~")
+    narrow.s.mockInput.pressKey("\u001B[6~")
+    narrow.s.mockInput.pressKey("\u001B[6~")
+    narrow.s.mockInput.pressKey("\u001B[6~")
+    await narrow.s.flush()
+    const scrolledArtifact = narrow.s.captureCharFrame()
+    expect(scrolledArtifact).toContain("FINAL_MARKER_BOTTOM")
+    expect(scrolledArtifact).toContain("› ← Back")
+    narrow.s.mockInput.pressKey("\u001B[5~")
+    narrow.s.mockInput.pressKey("\u001B[5~")
+    narrow.s.mockInput.pressKey("\u001B[5~")
+    narrow.s.mockInput.pressKey("\u001B[5~")
+    await narrow.s.flush()
+    expect(narrow.s.captureCharFrame()).toContain("› Paragraph one covers")
+
+    // Nested Escape navigation: artifact -> task -> custom reply -> task -> answer #1 -> work -> directory (live updated count!)
+    narrow.s.mockInput.pressEscape()
+    await waitUntil(() => Boolean(narrow.ui.agentMenu.root.title?.includes("[awaiting reply]")))
+    await narrow.submit("Reply with custom answer")
+    await waitUntil(() => Boolean(narrow.ui.agentMenu.root.title?.includes("Answer")))
+    narrow.ui.composer.setText("draft reply")
+    narrow.s.mockInput.pressEscape()
+    await waitUntil(() => Boolean(narrow.ui.agentMenu.root.title?.includes("[awaiting reply]")))
+    expect(narrow.ui.composer.plainText).toBe("")
+    expect(await narrow.submit("Reply #1")).toContain("Reply sent")
+    narrow.s.mockInput.pressEscape()
+    await waitUntil(() => Boolean(narrow.ui.agentMenu.root.title?.includes("Agents")))
+    await narrow.s.renderOnce()
+    const refreshedDir = narrow.s.captureCharFrame()
+    expect(refreshedDir).toContain("Work & questions  (2 active)")
+    expect(refreshedDir).not.toContain("(1 waiting)")
+
+    // Ctrl+C from deep inside a reply screen closes cleanly without leaking draft text.
+    await narrow.submit("Work & questions")
+    await narrow.submit("Windows build")
+    await narrow.submit("Send follow-up")
+    await waitUntil(() => Boolean(narrow.ui.agentMenu.root.title?.includes("Follow-up")))
+    narrow.ui.composer.setText("abandoned follow-up")
+    narrow.s.mockInput.pressCtrlC()
+    await waitUntil(() => !narrow.ui.agentMenu.visible)
+    expect(narrow.ui.composer.plainText).toBe("")
   })
 
   test("sends unmatched leading @mentions on Enter instead of swallowing input", async () => {
