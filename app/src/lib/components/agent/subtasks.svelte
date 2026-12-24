@@ -1,0 +1,131 @@
+<script lang="ts">
+  import Square from '@lucide/svelte/icons/square'
+
+  import Button from '#lib/components/ui/button.svelte'
+  import { m } from '#lib/paraglide/messages.js'
+  import type { Subtask, SubtaskState } from '#lib/types/agent.js'
+  import { formatDuration } from '#lib/utils/duration.js'
+
+  interface Props {
+    tasks: readonly Subtask[]
+    /**
+     * Leave it out where a task can no longer be stopped.
+     */
+    onStop?: (task: Subtask) => void
+    class?: string
+  }
+
+  let { tasks, onStop, class: className = '' }: Props = $props()
+
+  const stateNames: Record<SubtaskState, () => string> = {
+    queued: m.agent_task_queued,
+    running: m.agent_task_running,
+    stopping: m.agent_task_stopping,
+    done: m.agent_task_done,
+    incomplete: m.agent_task_incomplete,
+    error: m.agent_task_error,
+    cancelled: m.agent_task_cancelled,
+    interrupted: m.agent_task_interrupted,
+  }
+
+  function canStop(task: Subtask): boolean {
+    return task.state === 'queued' || task.state === 'running'
+  }
+</script>
+
+<!--
+  Work handed to subagents, side by side. Each keeps its own time in the
+  margin, says what it is doing, and can be stopped alone.
+-->
+<ul class="subtasks {className}">
+  {#each tasks as task (task.id)}
+    <li class="task ui-margin" data-state={task.state}>
+      <span class="ui-fact">
+        {task.state === 'queued' ? '' : formatDuration(task.ms)}
+      </span>
+      <div class="what">
+        <p class="head">
+          <span class="title">{task.title}</span>
+          <span class="state">{stateNames[task.state]()}</span>
+        </p>
+        {#if task.note}<p class="note">{task.note}</p>{/if}
+      </div>
+      {#if onStop && canStop(task)}
+        <Button
+          variant="ghost"
+          size="sm"
+          icon
+          class="stop"
+          aria-label={m.agent_task_stop({ title: task.title })}
+          onclick={() => onStop(task)}
+        >
+          <Square size={10} fill="currentColor" aria-hidden="true" />
+        </Button>
+      {/if}
+    </li>
+  {/each}
+</ul>
+
+<style>
+  @layer components {
+    .subtasks {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      margin: 0;
+      padding: 0;
+      font-size: var(--text-sm);
+      list-style: none;
+    }
+
+    .task {
+      grid-template-columns: var(--margin) minmax(0, 1fr) var(--control-sm);
+      align-items: baseline;
+
+      & > :global(.stop) {
+        align-self: center;
+        color: var(--ink-3);
+      }
+    }
+
+    .head {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-2);
+    }
+
+    .title {
+      min-width: 0;
+      overflow: hidden;
+      font-weight: 600;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+
+      .task[data-state='queued'] & {
+        color: var(--ink-2);
+      }
+    }
+
+    .state {
+      flex-shrink: 0;
+      color: var(--ink-3);
+
+      .task:is([data-state='running'], [data-state='stopping']) & {
+        color: var(--ember-text);
+      }
+
+      .task[data-state='error'] & {
+        color: var(--danger);
+      }
+
+      .task:is([data-state='incomplete'], [data-state='interrupted']) & {
+        color: var(--warning);
+      }
+    }
+
+    .note {
+      text-wrap: pretty;
+      color: var(--ink-2);
+    }
+  }
+</style>

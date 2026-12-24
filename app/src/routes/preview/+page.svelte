@@ -14,7 +14,12 @@
   import Sun from '@lucide/svelte/icons/sun'
   import Trash2 from '@lucide/svelte/icons/trash-2'
 
+  import Failure from '#lib/components/agent/failure.svelte'
+  import Picture from '#lib/components/agent/picture.svelte'
+  import Subtasks from '#lib/components/agent/subtasks.svelte'
+  import Trace from '#lib/components/agent/trace.svelte'
   import NanobotLogo from '#lib/components/brand/nanobot-logo.svelte'
+  import NanobotMark from '#lib/components/brand/nanobot-mark.svelte'
   import Accordion from '#lib/components/ui/accordion.svelte'
   import AlertDialog from '#lib/components/ui/alert-dialog.svelte'
   import Button from '#lib/components/ui/button.svelte'
@@ -50,6 +55,11 @@
   } from '#lib/paraglide/runtime.js'
   import { toastStore, type ToastTone } from '#lib/state/toast.svelte.js'
   import type {
+    Picture as PictureData,
+    Subtask,
+    TraceStep,
+  } from '#lib/types/agent.js'
+  import type {
     DisclosureItem,
     MenuEntry,
     OptionItem,
@@ -57,6 +67,121 @@
   } from '#lib/types/ui.js'
   import { applyTheme, type ThemePreference } from '#lib/utils/theme.js'
 
+  import Scene from './scene.svelte'
+  import { scenarios } from './script.js'
+
+  const quickTrace: readonly TraceStep[] = [
+    { id: 'a', state: 'done', verb: 'Thought', ms: 1300 },
+  ]
+  const longTrace: readonly TraceStep[] = [
+    { id: 'a', state: 'done', verb: 'Thought', ms: 6000 },
+    {
+      id: 'b',
+      state: 'done',
+      verb: 'Listed',
+      subject: 'docs/',
+      ms: 9000,
+    },
+    {
+      id: 'c',
+      state: 'done',
+      verb: 'Ran',
+      subject: 'make index',
+      ms: 48_000,
+    },
+    {
+      id: 'd',
+      state: 'done',
+      verb: 'Read',
+      subject: 'docs/index.json',
+      ms: 7000,
+    },
+    {
+      id: 'e',
+      state: 'done',
+      verb: 'Edited',
+      subject: 'docs/README.md',
+      ms: 16_000,
+    },
+  ]
+  const failedTrace: readonly TraceStep[] = [
+    {
+      id: 'a',
+      state: 'done',
+      verb: 'Read',
+      subject: 'package.json',
+      ms: 900,
+    },
+    {
+      id: 'b',
+      state: 'failed',
+      verb: 'Ran',
+      subject: 'bun run build',
+      ms: 2400,
+    },
+  ]
+
+  const scenarioOptions = scenarios.map(({ id, label }) => ({
+    value: id,
+    label,
+  }))
+  const allTasks: readonly Subtask[] = [
+    { id: 'a', title: 'Queued', state: 'queued', ms: 0 },
+    {
+      id: 'b',
+      title: 'Running',
+      state: 'running',
+      ms: 8200,
+      note: 'Reading docs/index.md',
+    },
+    { id: 'c', title: 'Being stopped', state: 'stopping', ms: 9100 },
+    {
+      id: 'd',
+      title: 'Finished',
+      state: 'done',
+      ms: 14_000,
+      note: 'Found two broken links.',
+    },
+    {
+      id: 'e',
+      title: 'Ran out of turns',
+      state: 'incomplete',
+      ms: 61_000,
+      note: 'Checked 40 of 52 pages.',
+    },
+    {
+      id: 'f',
+      title: 'Failed',
+      state: 'error',
+      ms: 3000,
+      note: 'No answer from nas.local.',
+    },
+    { id: 'g', title: 'Stopped by you', state: 'cancelled', ms: 2100 },
+    {
+      id: 'h',
+      title: 'Cut off by a restart',
+      state: 'interrupted',
+      ms: 5400,
+    },
+  ]
+  const makingPicture: PictureData = {
+    name: 'new.png',
+    alt: 'An image being made',
+    width: 1200,
+    height: 750,
+  }
+  const brokenPicture: PictureData = {
+    ...makingPicture,
+    name: 'gone.png',
+    alt: 'A chart of backup sizes',
+    src: 'data:image/png;base64,',
+  }
+
+  let scenarioId = $state(scenarios[0].id)
+  let changed = $state(false)
+  const scenario = $derived(
+    scenarios.find(({ id }) => id === scenarioId) ?? scenarios[0],
+  )
   let theme = $state('system')
   let activeLocale = $state<string>(getLocale())
 
@@ -380,6 +505,18 @@
     </div>
   </header>
 
+  <div class="scenarios">
+    <ToggleGroup
+      bind:value={scenarioId}
+      options={scenarioOptions}
+      onValueChange={() => (changed = true)}
+      aria-label="Scenario"
+    />
+  </div>
+  {#key scenario}
+    <Scene {scenario} autoplay={changed} />
+  {/key}
+
   <main class="specimens">
     <section>
       <h2>Actions</h2>
@@ -409,8 +546,42 @@
     </section>
 
     <section>
-      <h2>Measures</h2>
-      <Meter value={0.38} label="Context used" />
+      <h2>Agent</h2>
+      <div class="stack">
+        <div class="row wide">
+          <span class="check"><NanobotMark size={20} /> Idle</span>
+          <span class="check">
+            <NanobotMark size={20} activity="thinking" /> Thinking
+          </span>
+          <span class="check">
+            <NanobotMark size={20} activity="working" /> Working
+          </span>
+          <span class="check">
+            <NanobotMark size={20} activity="waiting" /> Waiting
+          </span>
+          <span class="check">
+            <Meter value={0.38} label="Context used" /> Context
+          </span>
+        </div>
+        <div class="traces">
+          <Trace steps={quickTrace} summary="Answered from memory" />
+          <Trace steps={longTrace} summary="Rebuilt the index" />
+          <Trace steps={failedTrace} summary="The build failed" failed />
+          <Failure
+            title="The model could not be reached"
+            note="Nothing was changed. The answer so far is kept."
+            detail="connection · 4 attempts"
+          />
+          <Subtasks
+            tasks={allTasks}
+            onStop={(task) => notify(`Stop: ${task.title}`, 'info')}
+          />
+        </div>
+        <div class="two">
+          <Picture picture={makingPicture} />
+          <Picture picture={brokenPicture} />
+        </div>
+      </div>
     </section>
 
     <section>
@@ -731,6 +902,18 @@
     &.wide {
       gap: var(--space-3) var(--space-6);
     }
+  }
+
+  .traces {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .scenarios {
+    margin-block-end: var(--space-3);
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 
   .stack {
