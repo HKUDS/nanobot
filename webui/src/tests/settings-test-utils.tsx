@@ -87,6 +87,7 @@ export function settingsPayload(): SettingsPayload {
       gateway_port: 18790,
       dream: {
         schedule: "every 2h",
+        dream_edit_user_skills: false,
       },
     },
     advanced: {

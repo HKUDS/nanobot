@@ -156,6 +156,7 @@ def system_settings_payload(
             "gateway_port": config.gateway.port,
             "dream": {
                 "schedule": defaults.dream.describe_schedule(),
+                "dream_edit_user_skills": defaults.dream.dream_edit_user_skills,
             },
         },
         "advanced": {

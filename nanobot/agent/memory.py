@@ -96,6 +96,7 @@ class MemoryStore:
         self._malformed_entry_logged = False
         self._oversize_logged = False
         self._dream_prompt_oversize_logged = False
+        self.dream_edit_user_skills = False
         self._append_lock = threading.Lock()
         self.dream_lock = asyncio.Lock()
         self._git = GitStore.for_memory(workspace)
@@ -471,6 +472,37 @@ class MemoryStore:
             return text
         return self.default_dream_prompt()
 
+    def _list_existing_skills(self) -> list[str]:
+        from nanobot.agent.skill_metadata import BUILTIN_SKILLS_DIR
+        from nanobot.agent.skill_sources import SkillSource, read_document
+        from nanobot.security.workspace_policy import is_path_within
+
+        entries: dict[str, str] = {}
+        for source in (
+            SkillSource("workspace", "Workspace skills", self.workspace / "skills"),
+            SkillSource("builtin", "Built-in skills", BUILTIN_SKILLS_DIR),
+        ):
+            if source.key == "workspace" and not is_path_within(source.root, self.workspace):
+                continue
+            for skill in source.candidates(skip=entries):
+                if not is_path_within(skill.path, source.root):
+                    continue
+                try:
+                    _, metadata = read_document(skill.path)
+                except (OSError, UnicodeError):
+                    continue
+                meta = metadata or {}
+                origin = "builtin"
+                if source.key == "workspace":
+                    origin = "dream" if meta.get("dream_managed") is True else "user"
+                description = meta.get("description")
+                desc = (
+                    " ".join(description.split())[:500]
+                    if isinstance(description, str) else "(no description)"
+                )
+                entries[skill.name] = f"{skill.name} — {desc} [{origin}]"
+        return [entries[name] for name in sorted(entries)]
+
     def build_dream_prompt(self) -> tuple[str, int] | None:
         since_cursor = self.get_last_dream_cursor()
         with self._append_lock:
@@ -488,6 +520,8 @@ class MemoryStore:
             path=str(self.history_file.resolve()),
             start_line=pending[0][0].start, end_line=pending[-1][0].stop - 1,
             count=len(pending), since_cursor=since_cursor, last_cursor=last_cursor,
+            existing_skills=self._list_existing_skills(),
+            dream_edit_user_skills=self.dream_edit_user_skills,
         )
         return f"{self._dream_template()}\n\n{history_prompt}", last_cursor
 

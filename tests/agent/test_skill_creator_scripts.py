@@ -80,6 +80,7 @@ def test_package_skill_creates_archive(tmp_path: Path) -> None:
         "---\n"
         "name: package-me\n"
         "description: Package this skill.\n"
+        "dream_managed: true\n"
         "---\n"
         "# Skill\n",
         encoding="utf-8",

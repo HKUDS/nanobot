@@ -16,6 +16,7 @@ ALLOWED_FRONTMATTER_KEYS = {
     "description",
     "metadata",
     "always",
+    "dream_managed",
     "license",
     "homepage",
     "allowed-tools",
