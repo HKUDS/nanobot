@@ -212,6 +212,7 @@
   h2 {
     margin-inline-start: var(--margin);
     margin-block-end: 0.25rem;
+    padding-inline: 0;
   }
 
   .none,
@@ -226,7 +227,16 @@
 
   @media (width < 48rem) {
     .filters {
-      flex-wrap: wrap;
+      display: grid;
+      grid-template-columns: 1fr auto;
+
+      & > :global(:first-child) {
+        grid-column: 1 / -1;
+      }
+    }
+
+    .where {
+      width: auto;
     }
   }
 </style>

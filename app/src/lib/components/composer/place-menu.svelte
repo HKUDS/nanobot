@@ -133,7 +133,7 @@
       text-overflow: ellipsis;
       white-space: nowrap;
 
-      @media (width < 40rem) {
+      @container composer (width < 26rem) {
         display: none;
       }
     }

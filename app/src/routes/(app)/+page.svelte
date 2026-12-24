@@ -3,6 +3,7 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import EyeOff from '@lucide/svelte/icons/eye-off'
+  import { onMount } from 'svelte'
 
   import Composer from '#lib/components/composer/composer.svelte'
   import Page from '#lib/components/shell/page.svelte'
@@ -37,7 +38,7 @@
   /**
    * Links to here can say what the topic is to be about.
    */
-  afterNavigate(() => {
+  function arrive() {
     if (takeReturned(page.url)) {
       // Another computer lets this one in.
       void goto(`${resolve('/(app)/settings/hosts')}${page.url.hash}`, {
@@ -55,7 +56,12 @@
         ? { scope: { project_path: project, access_mode: 'restricted' } }
         : {}),
     }
-  })
+  }
+
+  // On the first visit the page only comes up once the gateway is reached,
+  // long after the navigation.
+  onMount(arrive)
+  afterNavigate(arrive)
 </script>
 
 <Page title={m.nav_new()} bare>

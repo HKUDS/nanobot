@@ -27,6 +27,10 @@ export interface EndFollower {
    * Stops following, to look at something else.
    */
   letGo: () => void
+  /**
+   * Goes on following if that place turned out to be the end.
+   */
+  settle: () => void
 }
 
 /**
@@ -104,6 +108,9 @@ export function followEnd(onChange: (atEnd: boolean) => void): EndFollower {
         for (const hand of HANDS) node.removeEventListener(hand, touch)
         view = undefined
       }
+    },
+    settle: () => {
+      if (view && left(view) < NEAR) hold(true)
     },
     letGo: () => {
       hold(false)

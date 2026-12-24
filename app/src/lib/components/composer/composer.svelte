@@ -409,6 +409,7 @@
   @layer components {
     .composer {
       position: relative;
+      container: composer / inline-size;
       width: 100%;
     }
 

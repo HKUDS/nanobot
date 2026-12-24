@@ -32,7 +32,15 @@
       <Glider target="[aria-current='page']" />
       {#each places as { id, label, href } (id)}
         <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-        <a {href} aria-current={place?.id === id ? 'page' : undefined}>
+        <a
+          {href}
+          aria-current={place?.id === id ? 'page' : undefined}
+          {@attach (node) => {
+            if (place?.id === id) {
+              node.scrollIntoView({ block: 'nearest', inline: 'center' })
+            }
+          }}
+        >
           {label}
         </a>
       {/each}

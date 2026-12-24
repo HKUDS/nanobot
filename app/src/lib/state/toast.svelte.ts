@@ -1,3 +1,5 @@
+import { untrack } from 'svelte'
+
 export type ToastTone =
   | 'neutral'
   | 'info'
@@ -36,8 +38,12 @@ export interface ToastRecord {
 
 const DEFAULT_DURATION_MS = 4500
 
+/**
+ * Whoever tells of something from an effect must not run again because of
+ * what else is being told, so only reading `items` is tracked.
+ */
 class ToastStore {
-  items = $state<ToastRecord[]>([])
+  items = $state.raw<readonly ToastRecord[]>([])
   private timers = new Map<string, ReturnType<typeof setTimeout>>()
   private sequence = 0
 
@@ -67,7 +73,7 @@ class ToastStore {
 
   dismiss(id: string): void {
     this.clearTimer(id)
-    this.items = this.items.filter((item) => item.id !== id)
+    this.items = untrack(() => this.items).filter((item) => item.id !== id)
   }
 
   clear(): void {
@@ -78,12 +84,9 @@ class ToastStore {
 
   private upsert(record: ToastRecord): void {
     this.clearTimer(record.id)
-    const index = this.items.findIndex((item) => item.id === record.id)
-    if (index >= 0) {
-      this.items[index] = record
-      return
-    }
-    this.items.push(record)
+    const items = untrack(() => this.items)
+    const index = items.findIndex(({ id }) => id === record.id)
+    this.items = index < 0 ? [...items, record] : items.with(index, record)
   }
 
   private scheduleDismiss(id: string, delay: number): void {

@@ -39,7 +39,7 @@ export function fileSize(bytes: number): string {
   return new Intl.NumberFormat(getLocale(), {
     style: 'unit',
     unit: units[power],
-    unitDisplay: 'short',
+    unitDisplay: 'narrow',
     maximumFractionDigits: 1,
   }).format(bytes / 1000 ** power)
 }

@@ -115,12 +115,14 @@
           {#if line.kind === 'add' || line.kind === 'remove'}
             <span class="ui-spoken">{spoken[line.kind]}:</span>
           {/if}
-          <!-- Escaped where it is painted. -->
-          {#if painted?.[index]}
-            {@html painted[index]}
-          {:else}
-            {line.text || ' '}
-          {/if}
+          <!-- Escaped where it is painted. Every space in here is shown. -->
+          <span class="code">
+            {#if painted?.[index]}
+              {@html painted[index]}
+            {:else}
+              {line.text || ' '}
+            {/if}
+          </span>
         </span>
       </div>
     {/each}
@@ -234,6 +236,10 @@
       position: relative;
       min-height: var(--line-sm);
       padding-inline: var(--hang) 0.75rem;
+      white-space: normal;
+    }
+
+    .code {
       white-space: pre;
 
       .listing[data-wrap] & {

@@ -54,6 +54,10 @@
     aside,
     class: className = '',
   }: Props = $props()
+
+  const answered = $derived(
+    groups.some(({ found, items }) => found && items.length > 0),
+  )
 </script>
 
 <Command.Root bind:value>
@@ -66,7 +70,7 @@
           placeholder={placeholder ?? m.ui_command_placeholder()}
         >
           {#snippet child({ props: inputProps })}
-            <input {...inputProps} class="input" />
+            <input {...inputProps} bind:value={search} class="input" />
           {/snippet}
         </Command.Input>
         {@render aside?.()}
@@ -79,13 +83,15 @@
               {#snippet child({ props: viewportProps })}
                 <div {...viewportProps} class="ui-list">
                   <Glider target="[data-command-item][data-selected]" />
-                  <Command.Empty>
-                    {#snippet child({ props: emptyProps })}
-                      <div {...emptyProps} class="ui-empty">
-                        {emptyText ?? m.ui_no_results()}
-                      </div>
-                    {/snippet}
-                  </Command.Empty>
+                  {#if !answered}
+                    <Command.Empty>
+                      {#snippet child({ props: emptyProps })}
+                        <div {...emptyProps} class="ui-empty">
+                          {emptyText ?? m.ui_no_results()}
+                        </div>
+                      {/snippet}
+                    </Command.Empty>
+                  {/if}
 
                   {#each groups as group (group.id)}
                     <Command.Group
@@ -154,6 +160,13 @@
       border-radius: var(--radius-xl);
       background: var(--float);
       box-shadow: var(--lift-2);
+
+      /* A panel that already floats is the surface. */
+      :global(.ui-float) & {
+        border-radius: inherit;
+        background: none;
+        box-shadow: none;
+      }
     }
 
     .search {

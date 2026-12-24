@@ -10,6 +10,10 @@
 
   interface Props {
     open?: boolean
+    /**
+     * What is inside reaches the edges.
+     */
+    flush?: boolean
     side?: OverlaySide
     align?: OverlayAlign
     onOpenChange?: (open: boolean) => void
@@ -20,6 +24,7 @@
 
   let {
     open = $bindable(false),
+    flush,
     side = 'bottom',
     align = 'center',
     onOpenChange,
@@ -40,7 +45,11 @@
     <Popover.Content {side} {align} sideOffset={6} collisionPadding={12}>
       {#snippet child({ props, wrapperProps })}
         <div {...wrapperProps}>
-          <div {...props} class="popover ui-float {className}">
+          <div
+            {...props}
+            class="popover ui-float {className}"
+            data-flush={flush || undefined}
+          >
             {@render children?.()}
           </div>
         </div>
@@ -57,6 +66,11 @@
       max-width: min(22rem, var(--bits-floating-available-width));
       padding: var(--space-4);
       font-size: var(--text-sm);
+
+      &[data-flush] {
+        padding: 0;
+        overflow: hidden;
+      }
     }
   }
 </style>

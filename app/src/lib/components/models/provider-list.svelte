@@ -106,7 +106,7 @@
 
 <Section title={m.providers_title()} note={m.providers_note()}>
   {#snippet tools()}
-    <Popover bind:open={adding} align="end">
+    <Popover bind:open={adding} align="end" flush>
       {#snippet trigger(props)}
         <Button {...props}>{m.providers_add()}</Button>
       {/snippet}

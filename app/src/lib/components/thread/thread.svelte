@@ -89,8 +89,12 @@
    */
   function settle(node: HTMLElement, frames: number) {
     node.scrollIntoView({ block: 'start' })
-    if (frames > 0) requestAnimationFrame(() => settle(node, frames - 1))
-    else node.animate(FOUND, { duration: 1600, easing: 'ease-out' })
+    if (frames > 0) {
+      requestAnimationFrame(() => settle(node, frames - 1))
+      return
+    }
+    node.animate(FOUND, { duration: 1600, easing: 'ease-out' })
+    end.settle()
   }
 
   $effect(() => {

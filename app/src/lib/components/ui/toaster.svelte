@@ -44,7 +44,7 @@
       duration: moveMs,
       easing: expoOut,
       css: (t, u) =>
-        `opacity: ${Math.min(1, t * 1.6)}; translate: 0 ${u * 1}rem; scale: ${0.98 + t * 0.02}`,
+        `opacity: ${Math.min(1, t * 1.6)}; translate: 0 ${u * -1}rem; scale: ${0.98 + t * 0.02}`,
     }
   }
 
@@ -113,7 +113,8 @@
   @layer components {
     .toaster {
       position: fixed;
-      inset-block-end: var(--space-4);
+      /* Below the bar. The other end is where one writes. */
+      inset-block-start: 3.25rem;
       inset-inline-end: var(--space-4);
       z-index: var(--z-toast);
       display: flex;
