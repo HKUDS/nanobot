@@ -1,108 +1,161 @@
 import { expect, test } from "@playwright/test";
 
-test("custom backgrounds keep theme surfaces translucent in light and dark mode", async ({ page }) => {
-  await page.route("**/api/**", (route) => route.abort());
-  await page.emulateMedia({ colorScheme: "light" });
-  await page.goto("/browser/fixture.html?case=appearance");
-  const card = page.locator(".appearance-reading-card");
-  const preview = page.locator(".appearance-reading-preview");
-  const theme = page.locator(".appearance-theme-card").first();
-  const canvas = page.locator("[data-appearance-fixture]");
-  await canvas.evaluate(element => element.setAttribute("data-theme-surface", ""));
-  await expect(preview).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  await expect(preview).toHaveCSS("border-top-width", "1px");
-  await expect(canvas).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  await page.evaluate(() => { document.documentElement.dataset.customBackground = ""; });
-  await expect(canvas).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  for (const surface of [card, preview, theme]) {
-    expect(await surface.evaluate(node => getComputedStyle(node).backgroundColor)).toMatch(/^rgba\(/);
-  }
-  await page.getByRole("radio", { name: "Dark", exact: true }).click();
-  await expect(page.locator("html")).toHaveClass(/dark/);
-  for (const surface of [card, preview, theme]) {
-    expect(await surface.evaluate(node => getComputedStyle(node).backgroundColor)).toMatch(/^rgba\(/);
-  }
-  await page.evaluate(() => { delete document.documentElement.dataset.customBackground; });
-  await expect(canvas).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  expect(await card.evaluate(node => getComputedStyle(node).backgroundColor)).toMatch(/^rgb\(/);
-});
-
-test("theme follows the system and syncs explicit choices across reloads and tabs", async ({ page, context }) => {
+test("appearance covers theme sync, translucency, tooltips, streaming/code-wrap prefs, custom reading size validation, and localized narrow layouts", async ({ context }) => {
+  test.setTimeout(120_000);
   await context.route("**/api/**", (route) => route.abort());
-  await page.emulateMedia({ colorScheme: "light" });
-  await page.goto("/browser/fixture.html?case=appearance");
-  await expect(page.getByRole("radio", { name: "System", exact: true })).toBeChecked();
-  await page.emulateMedia({ colorScheme: "dark" });
-  await expect(page.locator("html")).toHaveClass(/dark/);
-  await page.getByRole("radio", { name: "Light", exact: true }).click();
-  await expect(page.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
-  await expect(page.locator("html")).not.toHaveClass(/dark/);
-  await page.reload();
-  await expect(page.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
-  await expect(page.locator("html")).not.toHaveClass(/dark/);
-  await page.getByRole("radio", { name: "System", exact: true }).click();
-  await expect(page.getByRole("radio", { name: "System", exact: true })).toBeChecked();
-  await expect(page.locator("html")).toHaveClass(/dark/);
-  const other = await context.newPage();
-  await other.goto("/browser/fixture.html?case=appearance");
-  await expect(other.getByRole("radio", { name: "System", exact: true })).toBeChecked();
-  await other.getByRole("radio", { name: "Light", exact: true }).click();
-  await expect(other.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
-  await expect(page.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
-  await expect(page.locator("html")).not.toHaveClass(/dark/);
-});
 
-test("appearance tooltips explain the selected activity and edit display settings", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 1640 });
-  await page.route("**/api/**", (route) => route.abort());
-  await page.goto("/browser/fixture.html?case=appearance");
-  await expect(page.locator(".appearance-page > section > h2")).toHaveText([
-    "Theme", "Style", "Reading", "Interface", "Activity display",
-  ]);
-  const explanations = [
-    ["Reading text size", "Resize text in messages, code and the composer. Navigation stays the same."],
-    ["Activity display", "Choose how much detail appears as nanobot works."],
-    ["Activity details", "Keep details collapsed by default. Show the latest activity while working."],
-    ["Edit preview", "Show changed files and line counts."],
-  ];
-  for (const [label, description] of explanations) {
-    await expect(page.getByText(description, { exact: true })).toBeHidden();
-    await page.getByRole("button", { name: label, exact: true }).hover();
-    await expect(page.getByRole("tooltip")).toHaveText(description);
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("tooltip")).toBeHidden();
+  // Translucency with custom backgrounds + streaming text & code wrapping preferences (merged from streaming-blur-in.spec.ts)
+  {
+    const page = await context.newPage();
+    try {
+      await page.setViewportSize({ width: 1280, height: 1440 });
+      await page.emulateMedia({ colorScheme: "light" });
+      await page.goto("/browser/fixture.html?case=appearance");
+      const card = page.locator(".appearance-reading-card");
+      const preview = page.locator(".appearance-reading-preview");
+      const theme = page.locator(".appearance-theme-card").first();
+      const canvas = page.locator("[data-appearance-fixture]");
+      await canvas.evaluate(element => element.setAttribute("data-theme-surface", ""));
+      await expect(preview).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(preview).toHaveCSS("border-top-width", "1px");
+      await expect(canvas).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await page.evaluate(() => { document.documentElement.dataset.customBackground = ""; });
+      await expect(canvas).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      for (const surface of [card, preview, theme]) {
+        expect(await surface.evaluate(node => getComputedStyle(node).backgroundColor)).toMatch(/^rgba\(/);
+      }
+      await page.getByRole("radio", { name: "Dark", exact: true }).click();
+      await expect(page.locator("html")).toHaveClass(/dark/);
+      for (const surface of [card, preview, theme]) {
+        expect(await surface.evaluate(node => getComputedStyle(node).backgroundColor)).toMatch(/^rgba\(/);
+      }
+      await page.evaluate(() => { delete document.documentElement.dataset.customBackground; });
+      await expect(canvas).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      expect(await card.evaluate(node => getComputedStyle(node).backgroundColor)).toMatch(/^rgb\(/);
+
+      // Streaming text unit & code wrapping persistence (merged from streaming-blur-in.spec.ts)
+      const streamRow = card.locator('[data-settings-target="appearance:streaming-text"]');
+      await expect(streamRow).toBeVisible();
+      await expect(streamRow.getByRole("button", { name: "Letter", exact: true })).toHaveAttribute("aria-pressed", "true");
+      await streamRow.getByRole("button", { name: "Word", exact: true }).click();
+      await expect(streamRow.getByRole("button", { name: "Word", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+      const codeWrapRow = card.locator('[data-settings-target="appearance:code-wrap"]');
+      const codeWrapSwitch = codeWrapRow.getByRole("switch", { name: "Code wrapping" });
+      await expect(codeWrapSwitch).toHaveAttribute("aria-checked", "true");
+      const previewPre = card.getByTestId("highlighted-code");
+      await expect(previewPre).toBeVisible();
+      await expect(previewPre).toHaveCSS("white-space", "pre-wrap");
+      const wrappedHeight = (await previewPre.boundingBox())!.height;
+
+      await codeWrapSwitch.click();
+      await expect(codeWrapSwitch).toHaveAttribute("aria-checked", "false");
+      await expect(previewPre).toHaveCSS("white-space", "pre");
+      const unwrappedHeight = (await previewPre.boundingBox())!.height;
+      expect(unwrappedHeight).toBeLessThan(wrappedHeight);
+      expect(await previewPre.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+
+      await page.reload();
+      const reloadedCard = page.locator(".appearance-reading-card");
+      await expect(reloadedCard.locator('[data-settings-target="appearance:streaming-text"]').getByRole("button", { name: "Word", exact: true })).toHaveAttribute("aria-pressed", "true");
+      await expect(reloadedCard.getByRole("switch", { name: "Code wrapping" })).toHaveAttribute("aria-checked", "false");
+      await page.evaluate(() => localStorage.clear());
+    } finally {
+      await page.close();
+    }
   }
 
-  const collapsed = page.getByRole("button", { name: "Collapsed", exact: true });
-  const expanded = page.getByRole("button", { name: "Expanded", exact: true });
-  await expect(collapsed).toHaveAttribute("aria-pressed", "true");
-  await expanded.click();
-  await page.reload();
-  await expect(expanded).toHaveAttribute("aria-pressed", "true");
-  const activity = page.getByRole("button", { name: "Activity details", exact: true });
-  await expect(activity).toBeInViewport({ ratio: 1 });
-  await activity.focus();
-  await expect(page.getByRole("tooltip")).toHaveText("Keep activity details expanded by default.");
-  await activity.press("Escape");
-  await expect(page.getByRole("tooltip")).toBeHidden();
-  await collapsed.click();
-  await page.reload();
-  await expect(collapsed).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Diff", exact: true }).click();
-  const edits = page.getByRole("button", { name: "Edit preview", exact: true });
-  await expect(edits).toBeInViewport({ ratio: 1 });
-  await edits.focus();
-  await expect(page.getByRole("tooltip")).toHaveText("Show code changes directly in the conversation.");
-});
-
-test("custom reading size previews, persists, validates, and reflows composer across presets and keyboard edits", async ({ browser, baseURL }) => {
+  // Theme follows system and syncs explicit choices across reloads and tabs
   {
-    const context = await browser.newContext({ baseURL });
+    const page = await context.newPage();
     try {
-      const page = await context.newPage();
-      await page.route("**/api/**", (route) => route.abort());
+      await page.emulateMedia({ colorScheme: "light" });
+      await page.goto("/browser/fixture.html?case=appearance");
+      await expect(page.getByRole("radio", { name: "System", exact: true })).toBeChecked();
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect(page.locator("html")).toHaveClass(/dark/);
+      await page.getByRole("radio", { name: "Light", exact: true }).click();
+      await expect(page.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
+      await expect(page.locator("html")).not.toHaveClass(/dark/);
+      await page.reload();
+      await expect(page.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
+      await expect(page.locator("html")).not.toHaveClass(/dark/);
+      await page.getByRole("radio", { name: "System", exact: true }).click();
+      await expect(page.getByRole("radio", { name: "System", exact: true })).toBeChecked();
+      await expect(page.locator("html")).toHaveClass(/dark/);
+      const other = await context.newPage();
+      try {
+        await other.goto("/browser/fixture.html?case=appearance");
+        await expect(other.getByRole("radio", { name: "System", exact: true })).toBeChecked();
+        await other.getByRole("radio", { name: "Light", exact: true }).click();
+        await expect(other.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
+        await expect(page.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
+        await expect(page.locator("html")).not.toHaveClass(/dark/);
+      } finally {
+        await other.close();
+      }
+      await page.evaluate(() => localStorage.clear());
+    } finally {
+      await page.close();
+    }
+  }
+
+  // Appearance tooltips explain activity and edit display settings
+  {
+    const page = await context.newPage();
+    try {
+      await page.setViewportSize({ width: 1280, height: 1640 });
+      await page.goto("/browser/fixture.html?case=appearance");
+      await expect(page.locator(".appearance-page > section > h2")).toHaveText([
+        "Theme", "Style", "Reading", "Interface", "Activity display",
+      ]);
+      const explanations = [
+        ["Reading text size", "Resize text in messages, code and the composer. Navigation stays the same."],
+        ["Activity display", "Choose how much detail appears as nanobot works."],
+        ["Activity details", "Keep details collapsed by default. Show the latest activity while working."],
+        ["Edit preview", "Show changed files and line counts."],
+      ];
+      for (const [label, description] of explanations) {
+        await expect(page.getByText(description, { exact: true })).toBeHidden();
+        await page.getByRole("button", { name: label, exact: true }).hover();
+        await expect(page.getByRole("tooltip")).toHaveText(description);
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("tooltip")).toBeHidden();
+      }
+
+      const collapsed = page.getByRole("button", { name: "Collapsed", exact: true });
+      const expanded = page.getByRole("button", { name: "Expanded", exact: true });
+      await expect(collapsed).toHaveAttribute("aria-pressed", "true");
+      await expanded.click();
+      await page.reload();
+      await expect(expanded).toHaveAttribute("aria-pressed", "true");
+      const activity = page.getByRole("button", { name: "Activity details", exact: true });
+      await expect(activity).toBeInViewport({ ratio: 1 });
+      await activity.focus();
+      await expect(page.getByRole("tooltip")).toHaveText("Keep activity details expanded by default.");
+      await activity.press("Escape");
+      await expect(page.getByRole("tooltip")).toBeHidden();
+      await collapsed.click();
+      await page.reload();
+      await expect(collapsed).toHaveAttribute("aria-pressed", "true");
+      await page.getByRole("button", { name: "Diff", exact: true }).click();
+      const edits = page.getByRole("button", { name: "Edit preview", exact: true });
+      await expect(edits).toBeInViewport({ ratio: 1 });
+      await edits.focus();
+      await expect(page.getByRole("tooltip")).toHaveText("Show code changes directly in the conversation.");
+      await page.evaluate(() => localStorage.clear());
+    } finally {
+      await page.close();
+    }
+  }
+
+  // Custom reading size preview, persistence, sibling preference preservation
+  {
+    const page = await context.newPage();
+    try {
       await page.addInitScript(() => {
-        if (!localStorage.getItem("nanobot-webui.settings-preferences")) {
+        if (!sessionStorage.getItem("__seeded_reading")) {
+          sessionStorage.setItem("__seeded_reading", "1");
           localStorage.setItem("nanobot-webui.settings-preferences", JSON.stringify({
             schemaVersion: 1, notificationSound: true, browserNotifications: true, brandLogos: false,
           }));
@@ -132,16 +185,17 @@ test("custom reading size previews, persists, validates, and reflows composer ac
       expect(await page.evaluate(() => JSON.parse(localStorage.getItem("nanobot-webui.settings-preferences")!))).toMatchObject({
         readingTextSize: "custom", customReadingTextSize: 24, notificationSound: true, browserNotifications: true, brandLogos: false,
       });
+      await page.evaluate(() => localStorage.clear());
     } finally {
-      await context.close();
+      await page.close();
     }
   }
 
+  // Custom reading size composer reflow on narrow viewport
   {
-    const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
+    const page = await context.newPage();
     try {
-      const page = await context.newPage();
-      await page.route("**/api/**", (route) => route.abort());
+      await page.setViewportSize({ width: 390, height: 844 });
       await page.goto("/browser/fixture.html?case=typography");
       await page.getByRole("spinbutton", { name: "Custom text size", exact: true }).click();
       await page.getByRole("spinbutton", { name: "Custom text size" }).fill("14");
@@ -159,16 +213,16 @@ test("custom reading size previews, persists, validates, and reflows composer ac
       await expect(mentions).toHaveCSS("font-size", "28px");
       await expect(mentions).toHaveCSS("line-height", lineHeight);
       await expect(composer).toHaveValue("Hello @typography\nKeep reading\nAnother thought");
+      await page.evaluate(() => localStorage.clear());
     } finally {
-      await context.close();
+      await page.close();
     }
   }
 
+  // Preset alignment + Tab into custom input + keyboard validation
   {
-    const context = await browser.newContext({ baseURL });
+    const page = await context.newPage();
     try {
-      const page = await context.newPage();
-      await page.route("**/api/**", (route) => route.abort());
       await page.goto("/browser/fixture.html?case=appearance");
       const preset = page.getByRole("radio", { name: "Large reading text", exact: true });
       await preset.click();
@@ -194,16 +248,16 @@ test("custom reading size previews, persists, validates, and reflows composer ac
       await input.fill("");
       await input.press("Enter");
       await expect(input).toHaveValue("22");
+      await page.evaluate(() => localStorage.clear());
     } finally {
-      await context.close();
+      await page.close();
     }
   }
 
+  // Out-of-range and bad-input validation on custom reading size
   {
-    const context = await browser.newContext({ baseURL });
+    const page = await context.newPage();
     try {
-      const page = await context.newPage();
-      await page.route("**/api/**", (route) => route.abort());
       await page.goto("/browser/fixture.html?case=appearance");
       const input = page.getByRole("spinbutton", { name: "Custom text size", exact: true });
       await input.hover();
@@ -226,18 +280,9 @@ test("custom reading size previews, persists, validates, and reflows composer ac
       await expect(hint).toBeHidden();
       await page.reload();
       await expect(input).toHaveValue("22");
-    } finally {
-      await context.close();
-    }
-  }
+      await page.evaluate(() => localStorage.clear());
 
-  {
-    const context = await browser.newContext({ baseURL });
-    try {
-      const page = await context.newPage();
-      await page.route("**/api/**", (route) => route.abort());
-      await page.goto("/browser/fixture.html?case=appearance");
-      const input = page.getByRole("spinbutton", { name: "Custom text size", exact: true });
+      await page.reload();
       const paragraph = page.locator("[data-reading-preview-content] .markdown-content p").first();
       for (const text of ["-", "1e"]) {
         await input.click();
@@ -262,18 +307,17 @@ test("custom reading size previews, persists, validates, and reflows composer ac
       await input.press("Enter");
       await expect(input).toHaveValue("22");
       await expect(input).not.toHaveAttribute("aria-invalid", "true");
+      await page.evaluate(() => localStorage.clear());
     } finally {
-      await context.close();
+      await page.close();
     }
   }
-});
 
-test("appearance remains usable at maximum size and with long localized labels on narrow viewports", async ({ browser, baseURL }, info) => {
+  // Maximum size with zh-CN labels across desktop light and narrow dark viewports
   for (const narrow of [false, true]) {
-    const context = await browser.newContext({ baseURL, viewport: narrow ? { width: 390, height: 844 } : { width: 1280, height: 1000 } });
+    const page = await context.newPage();
     try {
-      const page = await context.newPage();
-      await page.route("**/api/**", (route) => route.abort());
+      await page.setViewportSize(narrow ? { width: 390, height: 844 } : { width: 1280, height: 1000 });
       await page.addInitScript((dark) => {
         localStorage.setItem("nanobot.locale", "zh-CN");
         localStorage.setItem("nanobot-webui.theme", dark ? "dark" : "light");
@@ -294,39 +338,36 @@ test("appearance remains usable at maximum size and with long localized labels o
       await page.getByRole("button", { name: "修改预览", exact: true }).click();
       await expect(page.getByRole("tooltip")).toHaveText("默认收起代码差异，需要时点开。");
       await page.keyboard.press("Escape");
-      await page.locator("main").evaluate((element) => element.scrollTo(0, 0));
-      await page.screenshot({ path: info.outputPath(`appearance-${narrow ? "narrow-dark" : "desktop-light"}.png`) });
+      await page.evaluate(() => localStorage.clear());
     } finally {
-      await context.close();
+      await page.close();
     }
   }
+});
 
-  {
-    const context = await browser.newContext({ baseURL, viewport: { width: 320, height: 800 }, hasTouch: true, isMobile: true });
-    try {
-      const page = await context.newPage();
-      await page.route("**/api/**", (route) => route.abort());
-      await page.goto("/browser/fixture.html?case=appearance&lang=fr");
-      const custom = page.locator(".appearance-size-options").getByRole("spinbutton");
-      await page.locator(".appearance-custom-label").tap();
-      await expect(custom).toBeFocused();
-      await expect(custom).toHaveCSS("font-size", "16px");
-      const hint = page.getByRole("tooltip");
-      await expect(hint).toBeVisible();
-      const hintSurface = page.locator("[data-radix-popper-content-wrapper]").filter({ has: hint });
-      const hintBox = (await hintSurface.boundingBox())!;
-      expect(hintBox.x).toBeGreaterThanOrEqual(0);
-      expect(hintBox.x + hintBox.width).toBeLessThanOrEqual(320);
-      expect(await page.locator(".appearance-theme-label, .appearance-size-options, .appearance-custom-label, .appearance-size-options button").evaluateAll(
-        (elements) => elements.every((element) => element.scrollWidth <= element.clientWidth + 1 && element.scrollHeight <= element.clientHeight + 1),
-      )).toBe(true);
-      const labelBox = (await page.locator(".appearance-custom-label").boundingBox())!;
-      const fieldBox = (await page.locator(".appearance-custom-option").boundingBox())!;
-      expect(fieldBox.height).toBeGreaterThanOrEqual(44);
-      expect(labelBox.y).toBeGreaterThan(fieldBox.y);
-      expect(labelBox.y + labelBox.height).toBeLessThan((await custom.boundingBox())!.y + 1);
-    } finally {
-      await context.close();
-    }
-  }
+test.describe("touch localized appearance", () => {
+  test.use({ viewport: { width: 320, height: 800 }, hasTouch: true, isMobile: true });
+
+  test("French narrow touch appearance keeps custom size input, tooltip, and buttons within bounds", async ({ page }) => {
+    await page.route("**/api/**", (route) => route.abort());
+    await page.goto("/browser/fixture.html?case=appearance&lang=fr");
+    const custom = page.locator(".appearance-size-options").getByRole("spinbutton");
+    await page.locator(".appearance-custom-label").tap();
+    await expect(custom).toBeFocused();
+    await expect(custom).toHaveCSS("font-size", "16px");
+    const hint = page.getByRole("tooltip");
+    await expect(hint).toBeVisible();
+    const hintSurface = page.locator("[data-radix-popper-content-wrapper]").filter({ has: hint });
+    const hintBox = (await hintSurface.boundingBox())!;
+    expect(hintBox.x).toBeGreaterThanOrEqual(0);
+    expect(hintBox.x + hintBox.width).toBeLessThanOrEqual(320);
+    expect(await page.locator(".appearance-theme-label, .appearance-size-options, .appearance-custom-label, .appearance-size-options button").evaluateAll(
+      (elements) => elements.every((element) => element.scrollWidth <= element.clientWidth + 1 && element.scrollHeight <= element.clientHeight + 1),
+    )).toBe(true);
+    const labelBox = (await page.locator(".appearance-custom-label").boundingBox())!;
+    const fieldBox = (await page.locator(".appearance-custom-option").boundingBox())!;
+    expect(fieldBox.height).toBeGreaterThanOrEqual(44);
+    expect(labelBox.y).toBeGreaterThan(fieldBox.y);
+    expect(labelBox.y + labelBox.height).toBeLessThan((await custom.boundingBox())!.y + 1);
+  });
 });

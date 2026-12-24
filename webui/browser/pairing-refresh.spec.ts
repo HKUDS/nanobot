@@ -1,76 +1,129 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
 
-for (const width of [1440, 390]) {
-  test(`pairing appears on the real client's event 1s after an empty read at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
-    await page.clock.install();
-    const errors: string[] = [];
-    page.on("pageerror", error => errors.push(error.message));
-    const sockets: WebSocketRoute[] = [];
-    let reads = 0;
-    let requests: Record<string, unknown>[] = [];
-    await page.route("**/webui/bootstrap*", route => route.fulfill({ json: {
-      token: "fixture-token", api_token: "fixture-api-token", ws_path: "/pairing-events-fixture", expires_in: 300,
-      terminal: { webui: { capabilities: ["webui.core.v1"] } },
-    } }));
-    await page.route("**/api/**", route => {
-      const path = new URL(route.request().url()).pathname;
-      if (path === "/api/settings/pairing") {
-        expect(route.request().headers().authorization).toBe("Bearer fixture-api-token");
-        reads += 1;
-        return route.fulfill({ json: { requests } });
-      }
-      if (path === "/api/sessions") return route.fulfill({ json: { sessions: [] } });
-      if (path === "/api/skills") return route.fulfill({ json: { skills: [] } });
-      if (path === "/api/webui/sidebar-state") return route.fulfill({ json: {} });
-      if (path === "/api/remote-instances") return route.fulfill({ status: 403, json: {} });
-      return route.fulfill({ status: 404, json: {} });
-    });
-    await page.routeWebSocket("**/pairing-events-fixture*", ws => {
-      expect(new URL(ws.url()).searchParams.get("token")).toBe("fixture-token");
-      sockets.push(ws);
-    });
-    await page.goto("/");
-    const composer = page.getByRole("textbox", { name: "Message input" });
-    await expect(composer).toBeVisible();
-    await expect.poll(() => reads).toBe(1);
-    await expect.poll(() => sockets.length).toBe(1);
-    sockets[0].send(JSON.stringify({ event: "ready", chat_id: "fixture-chat" }));
-    await expect.poll(() => reads).toBe(2);
-    await composer.fill("Keep this draft during pairing and reconnect");
-    await page.clock.fastForward(1_000);
-    expect(reads).toBe(2);
-    requests = [{ code: "ABCD-EFGH", channel: "feishu", sender_id: "fixture-user", delivery_status: "sent" }];
-    expect(sockets).toHaveLength(1);
-    sockets[0].send(JSON.stringify({ event: "pairing_changed" }));
-    const popup = page.getByRole("dialog", { name: "Pair account" });
-    await expect(popup).toBeVisible();
-    await expect(popup.getByText("Feishu: fixture-user")).toBeVisible();
-    await expect(popup.getByRole("button", { name: "Deny" })).toBeVisible();
-    const popupBox = await popup.boundingBox();
-    const topBarBox = await page.locator("header").first().boundingBox();
-    expect(popupBox).not.toBeNull();
-    expect(topBarBox).not.toBeNull();
-    expect(popupBox!.y).toBeGreaterThanOrEqual(topBarBox!.y + topBarBox!.height);
-    await expect(popup.getByRole("textbox", { name: "Pairing code" })).toBeEnabled();
-    await expect.poll(() => reads).toBe(3);
-    requests = [];
-    sockets[0].close({ code: 1012, reason: "pairing fixture reconnect" });
-    await page.clock.fastForward(1_000);
-    await expect.poll(() => sockets.length).toBe(2);
-    sockets[1].send(JSON.stringify({ event: "ready", chat_id: "fixture-chat" }));
-    await expect.poll(() => reads).toBe(4);
-    await expect(popup).toBeHidden();
-    requests = [{ code: "IJKL-MNOP", channel: "feishu", sender_id: "fixture-user", delivery_status: "sent" }];
-    await page.clock.runFor(15_000);
-    await expect(popup).toBeVisible();
-    await expect.poll(() => reads).toBe(5);
-    requests = [];
-    await page.clock.runFor(5_000);
-    await expect(popup).toBeHidden();
-    await expect.poll(() => reads).toBe(6);
-    await expect(composer).toHaveValue("Keep this draft during pairing and reconnect");
-    expect(errors).toEqual([]);
-  });
-}
+test.use({ serviceWorkers: "block" });
+
+test("pairing appears on real client events across widths and remote pair menu keeps every option reachable", async ({ context }) => {
+  for (const width of [1440, 390]) {
+    const page = await context.newPage();
+    try {
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
+      await page.clock.install();
+      const errors: string[] = [];
+      page.on("pageerror", error => errors.push(error.message));
+      const sockets: WebSocketRoute[] = [];
+      let reads = 0;
+      let requests: Record<string, unknown>[] = [];
+      await page.route("**/webui/bootstrap*", route => route.fulfill({ json: {
+        token: "fixture-token", api_token: "fixture-api-token", ws_path: "/pairing-events-fixture", expires_in: 300,
+        terminal: { webui: { capabilities: ["webui.core.v1"] } },
+      } }));
+      await page.route("**/api/**", route => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === "/api/settings/pairing") {
+          expect(route.request().headers().authorization).toBe("Bearer fixture-api-token");
+          reads += 1;
+          return route.fulfill({ json: { requests } });
+        }
+        if (path === "/api/sessions") return route.fulfill({ json: { sessions: [] } });
+        if (path === "/api/skills") return route.fulfill({ json: { skills: [] } });
+        if (path === "/api/webui/sidebar-state") return route.fulfill({ json: {} });
+        if (path === "/api/remote-instances") return route.fulfill({ status: 403, json: {} });
+        return route.fulfill({ status: 404, json: {} });
+      });
+      await page.routeWebSocket("**/pairing-events-fixture*", ws => {
+        expect(new URL(ws.url()).searchParams.get("token")).toBe("fixture-token");
+        sockets.push(ws);
+      });
+      await page.goto("/");
+      const composer = page.getByRole("textbox", { name: "Message input" });
+      await expect(composer).toBeVisible();
+      await expect.poll(() => reads).toBe(1);
+      await expect.poll(() => sockets.length).toBe(1);
+      sockets[0].send(JSON.stringify({ event: "ready", chat_id: "fixture-chat" }));
+      await expect.poll(() => reads).toBe(2);
+      await composer.fill("Keep this draft during pairing and reconnect");
+      await page.clock.fastForward(1_000);
+      expect(reads).toBe(2);
+      requests = [{ code: "ABCD-EFGH", channel: "feishu", sender_id: "fixture-user", delivery_status: "sent" }];
+      expect(sockets).toHaveLength(1);
+      sockets[0].send(JSON.stringify({ event: "pairing_changed" }));
+      const popup = page.getByRole("dialog", { name: "Pair account" });
+      await expect(popup).toBeVisible();
+      await expect(popup.getByText("Feishu: fixture-user")).toBeVisible();
+      await expect(popup.getByRole("button", { name: "Deny" })).toBeVisible();
+      const popupBox = await popup.boundingBox();
+      const topBarBox = await page.locator("header").first().boundingBox();
+      expect(popupBox).not.toBeNull();
+      expect(topBarBox).not.toBeNull();
+      expect(popupBox!.y).toBeGreaterThanOrEqual(topBarBox!.y + topBarBox!.height);
+      await expect(popup.getByRole("textbox", { name: "Pairing code" })).toBeEnabled();
+      await expect.poll(() => reads).toBe(3);
+      requests = [];
+      sockets[0].close({ code: 1012, reason: "pairing fixture reconnect" });
+      await page.clock.fastForward(1_000);
+      await expect.poll(() => sockets.length).toBe(2);
+      sockets[1].send(JSON.stringify({ event: "ready", chat_id: "fixture-chat" }));
+      await expect.poll(() => reads).toBe(4);
+      await expect(popup).toBeHidden();
+      requests = [{ code: "IJKL-MNOP", channel: "feishu", sender_id: "fixture-user", delivery_status: "sent" }];
+      await page.clock.runFor(15_000);
+      await expect(popup).toBeVisible();
+      await expect.poll(() => reads).toBe(5);
+      requests = [];
+      await page.clock.runFor(5_000);
+      await expect(popup).toBeHidden();
+      await expect.poll(() => reads).toBe(6);
+      await expect(composer).toHaveValue("Keep this draft during pairing and reconnect");
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }
+
+  // Other ways opens with every pairing option reachable before the pointer moves (merged from remote-pair-menu.spec.ts)
+  {
+    const page = await context.newPage();
+    try {
+      await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
+      await page.route("**/webui/bootstrap*", route => route.fulfill({ json: {
+        token: "fixture", api_token: "fixture", ws_path: "/pair-events", expires_in: 300,
+        terminal: { webui: { capabilities: ["webui.core.v1"] } },
+      } }));
+      await page.route("**/api/**", route => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === "/api/remote-instances") return route.fulfill({ json: { available: true, profiles: [] } });
+        if (path === "/api/sessions") return route.fulfill({ json: { sessions: [] } });
+        return route.fulfill({ status: 404, json: {} });
+      });
+
+      await page.routeWebSocket("**/pair-events*", ws => ws.onMessage(raw => {
+        const frame = JSON.parse(String(raw));
+        if (frame.action === "remote.pair_start") ws.send(JSON.stringify({ event: "webui_response", request_id: frame.request_id, ok: true,
+          result: { id: "fixture", command: "nanobot remote pair fixture", expires: Date.now() / 1000 + 600 } }));
+      }));
+      await page.goto("/#/remote");
+      await page.getByRole("button", { name: "Connect to remote nanobot" }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.getByRole("button", { name: "View command" })).toBeVisible();
+      await dialog.evaluate(async el => { await Promise.all(el.getAnimations().map(animation => animation.finished)); });
+      await dialog.getByRole("button", { name: "Other ways" }).click();
+      const options = page.getByRole("menuitem");
+      await expect(options).toHaveCount(3);
+      // Clipped items still have boxes, and a Playwright click can scroll them into view.
+      await expect.poll(() => options.evaluateAll(items => items.map(item => {
+        const rect = item.getBoundingClientRect();
+        return item.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+      }))).toEqual([true, true, true]);
+      const bounds = (await dialog.boundingBox())!;
+      const scrollTop = await dialog.evaluate(el => el.scrollTop);
+      await options.first().hover();
+      await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height + 4, { steps: 8 });
+      expect(await dialog.evaluate(el => el.scrollTop)).toBe(scrollTop);
+      await page.getByRole("menuitem", { name: "Connection code" }).click();
+      await expect(dialog.getByRole("textbox", { name: "Connection code" })).toBeFocused();
+    } finally {
+      await page.close();
+    }
+  }
+});

@@ -92,157 +92,129 @@ async function minimumHandleContrast(handle: Locator): Promise<number> {
   });
 }
 
-test("mention choices show colored session handles and retain app icons across widths and themes", async ({ context }, info) => {
+test("mention, slash, and skill palettes preserve handles, icons, and layout across widths and themes", async ({ page }) => {
   test.setTimeout(120_000);
-  {
-    const page = await context.newPage();
-    try {
-      await page.setViewportSize({ width: 200, height: 844 });
-      await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
-      await page.goto("/browser/fixture.html?case=inline-references");
-      const input = page.getByRole("textbox", { name: "Message input", exact: true });
+  await page.setViewportSize({ width: 200, height: 844 });
+  await page.addInitScript(() => {
+    localStorage.setItem("nanobot.locale", "en");
+    localStorage.setItem("nanobot-webui.theme", "light");
+  });
+  await page.goto("/browser/fixture.html?case=inline-references");
+  const input = page.getByRole("textbox", { name: "Message input", exact: true });
+  const surface = page.locator(".thread-composer-surface");
+  const settledBox = async (locator: Locator) => {
+    await locator.evaluate(async (node) => {
+      await Promise.all(node.getAnimations().map((animation) => animation.finished.catch(() => {})));
+    });
+    return (await locator.boundingBox())!;
+  };
+
+  await input.fill("@adobe");
+  const ultraNarrowOption = page.getByRole("option", { name: /@adobe-express-docs Adobe Express Developer/i });
+  const ultraNarrowLabel = ultraNarrowOption.getByText("Adobe Express Developer", { exact: true });
+  await expect(ultraNarrowLabel).toBeVisible();
+  expect(await ultraNarrowLabel.evaluate(node => node.clientWidth)).toBeGreaterThanOrEqual(64);
+  expect(await ultraNarrowOption.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await expect(ultraNarrowOption.locator("img")).toBeVisible();
+  await expect(ultraNarrowOption.getByText("MCP", { exact: true })).toBeVisible();
+  await input.fill("");
+
+  for (const narrow of [false, true]) {
+    await page.setViewportSize(narrow ? { width: 320, height: 844 } : { width: 1440, height: 1000 });
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate((dark) => {
+        document.documentElement.classList.toggle("dark", dark);
+        localStorage.setItem("nanobot-webui.theme", dark ? "dark" : "light");
+      }, theme === "dark");
+      await page.mouse.move(0, 0);
+
+      await input.fill("@");
+      const conversation = page.getByRole("option", { name: /@typography Reference target/i });
+      const app = page.getByRole("option", { name: /@drawio Draw.io/i });
+      const mcp = page.getByRole("option", { name: /@linear Linear/i });
+      const sessionHandle = conversation.locator(":scope > span").nth(0);
+      await expect(sessionHandle).toHaveText("@typography");
+      await expect(conversation.locator(":scope > span").nth(1)).toHaveText("Reference target");
+      await expect(conversation.locator('[data-product-icon="conversation"]')).toHaveCount(0);
+      const sessionColor = await sessionHandle.evaluate(node => getComputedStyle(node).color);
+      expect(await minimumHandleContrast(sessionHandle)).toBeGreaterThanOrEqual(4.5);
+      for (const [option, id, name] of [[app, "@drawio", "Draw.io"], [mcp, "@linear", "Linear"]] as const) {
+        await expect(option.locator(":scope > span").nth(0)).toHaveText(id);
+        await expect(option.locator(":scope > span").nth(1).locator("img, svg")).toBeVisible();
+        await expect(option.getByText(name, { exact: true })).toBeVisible();
+      }
+      const longHandle = page.getByRole("option", { name: /@mimamimamimamima/i }).getByText("@mimamimamimamima", { exact: true });
+      await expect(longHandle).toBeVisible();
+      expect(await longHandle.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      const palette = page.getByRole("listbox", { name: "Mentions" });
+      expect(await palette.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+
       await input.fill("@adobe");
-      const option = page.getByRole("option", { name: /@adobe-express-docs Adobe Express Developer/i });
-      const label = option.getByText("Adobe Express Developer", { exact: true });
-      await expect(label).toBeVisible();
-      expect(await label.evaluate(node => node.clientWidth)).toBeGreaterThanOrEqual(64);
-      expect(await option.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-      await expect(option.locator("img")).toBeVisible();
-      await expect(option.getByText("MCP", { exact: true })).toBeVisible();
-    } finally {
-      await page.close();
-    }
-  }
+      const longApp = page.getByRole("option", { name: /@adobe-express-docs Adobe Express Developer/i });
+      const longAppHandle = longApp.getByText("@adobe-express-docs", { exact: true });
+      const longAppName = longApp.getByText("Adobe Express Developer", { exact: true });
+      await expect(longAppHandle).toBeVisible();
+      await expect(longAppName).toBeVisible();
+      expect(await longAppHandle.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      expect(await longAppName.evaluate(node => node.clientWidth)).toBeGreaterThanOrEqual(64);
+      expect(await longApp.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
 
-  for (const narrow of [false, true]) {
-    for (const theme of ["light", "dark"]) {
-      const page = await context.newPage();
-      try {
-        await page.setViewportSize(narrow ? { width: 320, height: 844 } : { width: 1440, height: 1000 });
-        await page.addInitScript(theme => {
-          localStorage.setItem("nanobot.locale", "en");
-          localStorage.setItem("nanobot-webui.theme", theme);
-        }, theme);
-        await page.goto("/browser/fixture.html?case=inline-references");
-        const input = page.getByRole("textbox", { name: "Message input", exact: true });
-        await input.fill("@");
-        const conversation = page.getByRole("option", { name: /@typography Reference target/i });
-        const app = page.getByRole("option", { name: /@drawio Draw.io/i });
-        const mcp = page.getByRole("option", { name: /@linear Linear/i });
-        const sessionHandle = conversation.locator(":scope > span").nth(0);
-        await expect(sessionHandle).toHaveText("@typography");
-        await expect(conversation.locator(":scope > span").nth(1)).toHaveText("Reference target");
-        await expect(conversation.locator('[data-product-icon="conversation"]')).toHaveCount(0);
-        const sessionColor = await sessionHandle.evaluate(node => getComputedStyle(node).color);
-        expect(await minimumHandleContrast(sessionHandle)).toBeGreaterThanOrEqual(4.5);
-        for (const [option, id, name] of [[app, "@drawio", "Draw.io"], [mcp, "@linear", "Linear"]] as const) {
-          await expect(option.locator(":scope > span").nth(0)).toHaveText(id);
-          await expect(option.locator(":scope > span").nth(1).locator("img, svg")).toBeVisible();
-          await expect(option.getByText(name, { exact: true })).toBeVisible();
-        }
-        const longHandle = page.getByRole("option", { name: /@mimamimamimamima/i }).getByText("@mimamimamimamima", { exact: true });
-        await expect(longHandle).toBeVisible();
-        expect(await longHandle.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-        const palette = page.getByRole("listbox", { name: "Mentions" });
-        expect(await palette.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-        await page.screenshot({ path: info.outputPath(`mention-order-${narrow ? "narrow" : "desktop"}-${theme}.png`) });
-        await input.fill("@adobe");
-        const longApp = page.getByRole("option", { name: /@adobe-express-docs Adobe Express Developer/i });
-        const longAppHandle = longApp.getByText("@adobe-express-docs", { exact: true });
-        const longAppName = longApp.getByText("Adobe Express Developer", { exact: true });
-        await expect(longAppHandle).toBeVisible();
-        await expect(longAppName).toBeVisible();
-        expect(await longAppHandle.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-        expect(await longAppName.evaluate(node => node.clientWidth)).toBeGreaterThanOrEqual(64);
-        expect(await longApp.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-        await page.screenshot({ path: info.outputPath(`long-mention-${narrow ? "narrow" : "desktop"}-${theme}.png`) });
-        await input.fill("@typography ");
-        await expect(page.getByTestId("composer-session-mention-typography")).toHaveCSS("color", sessionColor);
-        await input.fill("@draw");
-        await input.press("Tab");
-        await expect(page.getByTestId("composer-cli-mention-drawio")).toHaveText("@\u00a0Draw.io");
-        await expect(page.getByTestId("composer-cli-mention-logo-drawio")).toBeVisible();
-        await expectMatchingInputLayers(input);
-      } finally {
-        await page.close();
+      await input.fill("@typography ");
+      await expect(page.getByTestId("composer-session-mention-typography")).toHaveCSS("color", sessionColor);
+      await input.fill("@draw");
+      await input.press("Tab");
+      await expect(page.getByTestId("composer-cli-mention-drawio")).toHaveText("@\u00a0Draw.io");
+      await expect(page.getByTestId("composer-cli-mention-logo-drawio")).toBeVisible();
+      await expectMatchingInputLayers(input);
+
+      await input.fill("/");
+      const slashPalette = page.getByRole("listbox", { name: "Slash commands" });
+      await expect(slashPalette).toBeVisible();
+      const slashBox = await settledBox(slashPalette);
+      const options = slashPalette.getByRole("option");
+      await options.nth(1).hover();
+      await expect(options.nth(1).getByText("↵")).toBeVisible();
+      await input.press("ArrowUp");
+      const current = options.first();
+      await expect(current).toHaveAttribute("aria-selected", "true");
+      await expect(input).toBeFocused();
+      await expect(input).toHaveAttribute("aria-activedescendant", (await current.getAttribute("id"))!);
+      await expect(current.getByText("↵")).toBeVisible();
+      await expect(options.nth(1).getByText("↵")).toBeHidden();
+      for (const option of [options.nth(1), current]) {
+        await expect(option).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       }
+      const surfaceBox = (await surface.boundingBox())!;
+      expect(Math.abs(slashBox.x - surfaceBox.x)).toBeLessThanOrEqual(2);
+      expect(Math.abs(slashBox.width - surfaceBox.width)).toBeLessThanOrEqual(2);
+      const slashPreview = slashPalette.locator("[data-palette-preview]");
+      if (narrow) await expect(slashPreview).toBeHidden();
+      else await expect(slashPreview).toBeVisible();
+      expect(await slashPalette.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      expect(await slashPalette.locator(":scope > div").first().evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+
+      const command = (await current.getAttribute("aria-label"))!.split(" ")[0];
+      await input.press("Enter");
+      expect((await input.inputValue()).trim()).toBe(command);
+      await input.fill("$");
+      const skillPalette = page.getByRole("listbox", { name: "Skills" });
+      await expect(skillPalette).toBeVisible();
+      await expect(skillPalette.getByRole("group", { name: "Custom" })).toBeVisible();
+      await expect(skillPalette.getByRole("group", { name: "Built-in" })).toBeVisible();
+      const skillBox = await settledBox(skillPalette);
+      expect(Math.abs(skillBox.x - surfaceBox.x)).toBeLessThanOrEqual(2);
+      expect(Math.abs(skillBox.width - surfaceBox.width)).toBeLessThanOrEqual(2);
+      const skillPreview = skillPalette.locator("[data-palette-preview]");
+      if (narrow) await expect(skillPreview).toBeHidden();
+      else await expect(skillPreview).toBeVisible();
+      expect(await skillPalette.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      expect(await skillPalette.locator(":scope > div").first().evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await input.fill("");
     }
   }
 });
 
-test("slash and skill palettes match composer width with split preview on desktop across widths and themes", async ({ context }, info) => {
-  test.setTimeout(120_000);
-  for (const narrow of [false, true]) {
-    for (const theme of ["light", "dark"]) {
-      const page = await context.newPage();
-      try {
-        await page.setViewportSize(narrow ? { width: 320, height: 844 } : { width: 1440, height: 1000 });
-        await page.addInitScript(theme => {
-          localStorage.setItem("nanobot.locale", "en");
-          localStorage.setItem("nanobot-webui.theme", theme);
-        }, theme);
-        await page.goto("/browser/fixture.html?case=inline-references");
-        const input = page.getByRole("textbox", { name: "Message input", exact: true });
-        const surface = page.locator(".thread-composer-surface");
-        const settledBox = async (locator: Locator) => {
-          await locator.evaluate(async (node) => {
-            await Promise.all(node.getAnimations().map((animation) => animation.finished.catch(() => {})));
-          });
-          return (await locator.boundingBox())!;
-        };
-
-        await input.fill("/");
-        const slashPalette = page.getByRole("listbox", { name: "Slash commands" });
-        await expect(slashPalette).toBeVisible();
-        const slashBox = await settledBox(slashPalette);
-        const options = slashPalette.getByRole("option");
-        await options.nth(1).hover();
-        await expect(options.nth(1).getByText("↵")).toBeVisible();
-        await input.press("ArrowUp");
-        const current = options.first();
-        await expect(current).toHaveAttribute("aria-selected", "true");
-        await expect(input).toBeFocused();
-        await expect(input).toHaveAttribute("aria-activedescendant", (await current.getAttribute("id"))!);
-        await expect(current.getByText("↵")).toBeVisible();
-        await expect(options.nth(1).getByText("↵")).toBeHidden();
-        for (const option of [options.nth(1), current]) {
-          await expect(option).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-        }
-        const surfaceBox = (await surface.boundingBox())!;
-        expect(Math.abs(slashBox.x - surfaceBox.x)).toBeLessThanOrEqual(2);
-        expect(Math.abs(slashBox.width - surfaceBox.width)).toBeLessThanOrEqual(2);
-        const slashPreview = slashPalette.locator("[data-palette-preview]");
-        if (narrow) await expect(slashPreview).toBeHidden();
-        else await expect(slashPreview).toBeVisible();
-        expect(await slashPalette.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-        expect(await slashPalette.locator(":scope > div").first().evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-        await page.screenshot({ path: info.outputPath(`slash-palette-${narrow ? "narrow" : "desktop"}-${theme}.png`) });
-
-        const command = (await current.getAttribute("aria-label"))!.split(" ")[0];
-        await input.press("Enter");
-        expect((await input.inputValue()).trim()).toBe(command);
-        await input.fill("$");
-        const skillPalette = page.getByRole("listbox", { name: "Skills" });
-        await expect(skillPalette).toBeVisible();
-        await expect(skillPalette.getByRole("group", { name: "Custom" })).toBeVisible();
-        await expect(skillPalette.getByRole("group", { name: "Built-in" })).toBeVisible();
-        const skillBox = await settledBox(skillPalette);
-        expect(Math.abs(skillBox.x - surfaceBox.x)).toBeLessThanOrEqual(2);
-        expect(Math.abs(skillBox.width - surfaceBox.width)).toBeLessThanOrEqual(2);
-        const skillPreview = skillPalette.locator("[data-palette-preview]");
-        if (narrow) await expect(skillPreview).toBeHidden();
-        else await expect(skillPreview).toBeVisible();
-        expect(await skillPalette.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-        expect(await skillPalette.locator(":scope > div").first().evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-        await page.screenshot({ path: info.outputPath(`skill-palette-${narrow ? "narrow" : "desktop"}-${theme}.png`) });
-      } finally {
-        await page.close();
-      }
-    }
-  }
-});
-
-test("inline references preserve native editing across widths and themes", async ({ context }, info) => {
+test("inline references preserve native editing across widths and themes", async ({ context }) => {
   test.setTimeout(120_000);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   for (const narrow of [false, true]) {
@@ -251,8 +223,12 @@ test("inline references preserve native editing across widths and themes", async
       try {
         await page.setViewportSize(narrow ? { width: 390, height: 844 } : { width: 1440, height: 1000 });
         await page.addInitScript(theme => {
-          localStorage.setItem("nanobot.locale", "en");
-          localStorage.setItem("nanobot-webui.theme", theme);
+          if (!sessionStorage.getItem("__inlineRefSeed")) {
+            sessionStorage.setItem("__inlineRefSeed", "1");
+            localStorage.clear();
+            localStorage.setItem("nanobot.locale", "en");
+            localStorage.setItem("nanobot-webui.theme", theme);
+          }
         }, theme);
         const errors: string[] = [];
         page.on("pageerror", error => errors.push(error.message));
@@ -315,8 +291,6 @@ test("inline references preserve native editing across widths and themes", async
         await expectMatchingInputLayers(input);
         await input.fill(text);
         await input.press("End");
-        const suffix = `${narrow ? "narrow" : "desktop"}-${theme}`;
-        await page.screenshot({ path: info.outputPath(`composer-skills-${suffix}.png`) });
         await page.getByRole("button", { name: "Send message", exact: true }).click();
         await expect(page.getByTestId("message-skill-reference-workflow")).toHaveText("$workflow");
         await expect(page.getByTestId("message-skill-reference-workflow")).toHaveCSS("color", referenceInk);
@@ -328,7 +302,6 @@ test("inline references preserve native editing across widths and themes", async
         await expect(command.locator("span")).toHaveText("/");
         await expect(command.locator("span")).toHaveCSS("opacity", "0.9");
         await expect(page.locator("[data-user-message-body]").last()).toHaveText(text);
-        await page.screenshot({ path: info.outputPath(`slash-command-and-skill-${suffix}.png`) });
 
         const shellCommand = '  !echo "hello! $workflow @typography"\nWrite-Output "命令输出"';
         await input.fill(shellCommand);
@@ -341,7 +314,6 @@ test("inline references preserve native editing across widths and themes", async
         await input.press("ControlOrMeta+c");
         expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(shellCommand);
         await input.press("ArrowRight");
-        await page.screenshot({ path: info.outputPath(`composer-bang-${suffix}.png`) });
         const prefixColor = await bang.evaluate(node => getComputedStyle(node).color);
         await page.getByRole("button", { name: "Run Shell command", exact: true }).click();
         const sentPrefix = page.getByTestId("message-shell-prefix");
@@ -361,7 +333,6 @@ test("inline references preserve native editing across widths and themes", async
         await page.keyboard.press("ControlOrMeta+c");
         expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(shellCommand.trim().replaceAll("\n", EOL));
         await page.evaluate(() => window.getSelection()?.removeAllRanges());
-        await page.screenshot({ path: info.outputPath(`sent-bang-${suffix}.png`) });
 
         const output = page.getByTestId("plain-code-fallback");
         const literal = "  __pycache__\n```mermaid\nflowchart LR\n```\n![preview](local.png)\n<b>raw</b>\n";
@@ -373,6 +344,126 @@ test("inline references preserve native editing across widths and themes", async
       } finally {
         await page.close();
       }
+    }
+  }
+});
+
+test("inferred file references wrap cleanly and narrow preview copies tab paths", async ({ context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  {
+    const page = await context.newPage();
+    try {
+      await page.addInitScript(() => {
+        if (!sessionStorage.getItem("__inlineFileSeed")) {
+          sessionStorage.setItem("__inlineFileSeed", "1");
+          localStorage.clear();
+          localStorage.setItem("nanobot.locale", "en");
+        }
+      });
+      await page.goto("/browser/fixture.html?case=inline-file-reference");
+      const files = page.getByRole("region", { name: "File references" }).getByTestId("inline-file-path");
+      await expect(files).toHaveCount(9);
+
+      for (const state of ["streaming", "complete"]) {
+        if (state === "complete") await page.getByRole("button", { name: "Complete message" }).click();
+        for (const width of [390, 1024]) {
+          await page.setViewportSize({ width, height: 1000 });
+          for (const index of [1, 7]) {
+            const metrics = await files.nth(index).locator("code").evaluate(node => {
+              const bounds = node.closest("p")!.getBoundingClientRect();
+              return {
+                lines: node.getClientRects().length,
+                contained: [...node.getClientRects()].every(rect => rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1),
+              };
+            });
+            expect(metrics.lines).toBeGreaterThan(1);
+            expect(metrics.contained).toBe(true);
+          }
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        }
+      }
+
+      for (const [index, text] of [
+        [1, `notes/${"long directory/".repeat(16)}report.md`],
+        [2, String.raw`C:\Users\reader\My Docs\report.md`],
+        [4, "cat  \t~/My Docs/report.md"],
+      ] as const) {
+        const selected = await files.nth(index).locator("code").evaluate(node => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const selection = window.getSelection()!;
+          selection.removeAllRanges();
+          selection.addRange(range);
+          return selection.toString();
+        });
+        expect(selected).toBe(text);
+        await page.keyboard.press("ControlOrMeta+c");
+        expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+      }
+      await page.evaluate(() => window.getSelection()?.removeAllRanges());
+      await expect(files.last()).toHaveText("Short report");
+
+      await files.nth(1).click();
+      await expect(page.getByLabel("Opened file")).toHaveText(`notes/${"long directory/".repeat(16)}report.md`);
+      const first = files.first();
+      await first.press("Enter");
+      await expect(page.getByLabel("Opened file")).toHaveText("notes/ready.md");
+      await first.click();
+      await expect(first).toHaveCSS("box-shadow", "none");
+      await page.keyboard.press("Shift+F10");
+      const copyMenu = page.getByRole("menu");
+      await expect(copyMenu).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(first).toBeFocused();
+      await expect(first).not.toHaveCSS("box-shadow", "none");
+
+      await page.keyboard.press("Shift+F10");
+      await page.getByRole("menuitem", { name: "Copy absolute path", exact: true }).click();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("notes/ready.md");
+      await files.nth(6).hover();
+      await expect(page.getByTestId("file-image-quick-look").locator("img")).toBeVisible();
+    } finally {
+      await page.close();
+    }
+  }
+
+  for (const copied of [true, false]) {
+    const page = await context.newPage();
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.addInitScript((success) => {
+        if (!sessionStorage.getItem("__previewCopySeed")) {
+          sessionStorage.setItem("__previewCopySeed", "1");
+          localStorage.clear();
+          localStorage.setItem("nanobot.locale", "en");
+        }
+        if (!success) {
+          navigator.clipboard.writeText = async () => { throw new Error("Clipboard denied"); };
+          document.execCommand = () => false;
+        }
+      }, copied);
+      await page.route("**/api/commands", route => route.fulfill({ json: { commands: [] } }));
+      await page.route("**/api/sessions/*/webui-thread?*", route => route.fulfill({ json: {
+        schemaVersion: 3, projection: "events", events: [{ event: "message", projection_id: "file", chat_id: "loading-preview", text: "See [notes.txt](notes.txt)." }],
+      } }));
+      await page.route("**/file-preview?*", route => {
+        const query = new URL(route.request().url()).searchParams;
+        return route.fulfill({ json: query.has("probe") ? { available: true } : query.has("metadata")
+          ? { path: "/workspace/notes.txt", relative_path: "notes.txt" }
+          : { path: "/workspace/notes.txt", display_path: "notes.txt", project_path: "/workspace", kind: "text", language: "text", content: "File contents", size: 13, truncated: false } });
+      });
+      await page.goto("/browser/fixture.html?case=thread-loading");
+      await page.getByRole("button", { name: "notes.txt" }).click();
+      const preview = page.getByTestId("preview-pane");
+      await expect(page.locator(".thread-conversation")).toBeHidden();
+      await preview.getByRole("tab", { name: "notes.txt" }).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Copy absolute path" }).click();
+      const feedback = page.locator('[data-toast-viewport="preview"]').getByRole(copied ? "status" : "alert").filter({ hasText: copied ? "Copied" : "Could not copy" });
+      await expect(feedback).toBeVisible();
+      await expect(feedback).toBeInViewport();
+      if (copied) expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("/workspace/notes.txt");
+    } finally {
+      await page.close();
     }
   }
 });

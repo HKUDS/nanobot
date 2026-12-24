@@ -5,8 +5,8 @@ async function loadedImage(image: Locator) {
   await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth > 0)).toBe(true);
 }
 
-test("streaming fence, viewer camera, and Chinese/mixed styles render cleanly with Pele", async ({ context }) => {
-  test.setTimeout(120_000);
+test("streaming fence, viewer camera, mixed styles, multi-diagrams, limits, sanitization, and blocked Worker", async ({ context }) => {
+  test.setTimeout(180_000);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   {
     const page = await context.newPage();
@@ -55,7 +55,6 @@ test("streaming fence, viewer camera, and Chinese/mixed styles render cleanly wi
       await page.keyboard.press("Escape");
       await expect(dialog).not.toBeVisible();
       await expect(opener).toBeFocused();
-      await page.screenshot({ path: test.info().outputPath("flowchart-light.png"), fullPage: true });
     } finally {
       await page.close();
     }
@@ -99,13 +98,13 @@ test("streaming fence, viewer camera, and Chinese/mixed styles render cleanly wi
       await page.getByRole("textbox", { name: "Diagram source" }).fill(source);
       const image = page.getByTestId("mermaid-block").locator("img");
       await loadedImage(image);
-      for (const width of [1280, 390]) {
+      for (const [width, themes] of [[1280, ["light", "dark"]], [390, ["dark", "light"]]] as const) {
         if (width === 390) {
           const previous = await image.getAttribute("src");
           await page.setViewportSize({ width, height: 844 });
           await expect(image).not.toHaveAttribute("src", previous!);
         }
-        for (const theme of ["light", "dark"]) {
+        for (const theme of themes) {
           if (await page.evaluate(() => document.documentElement.classList.contains("dark")) !== (theme === "dark")) {
             await expect(page.locator("html")).not.toHaveAttribute("data-theme-transition");
             const previous = await image.getAttribute("src");
@@ -132,32 +131,12 @@ test("streaming fence, viewer camera, and Chinese/mixed styles render cleanly wi
           expect(rendered.lines.length).toBeGreaterThan(1);
           expect(rendered.lines.join("")).toBe(chinese);
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-          await page.screenshot({ path: test.info().outputPath(`chinese-mixed-${theme}-${width}.png`), fullPage: true });
         }
       }
     } finally {
       await page.close();
     }
   }
-});
-
-test.describe("touch diagram viewer", () => {
-  test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
-
-  test("the close button stays in the top right with an expanded tap target", async ({ page }) => {
-    await page.goto("/browser/fixture.html?case=diagrams");
-    await page.getByRole("button", { name: "Enlarge diagram" }).tap();
-    const dialog = page.getByRole("dialog");
-    const frame = (await dialog.boundingBox())!;
-    const close = (await dialog.getByRole("button", { name: "Close", exact: true }).boundingBox())!;
-    expect(close.y - frame.y).toBeLessThan(20);
-    expect(frame.x + frame.width - close.x - close.width).toBeLessThan(20);
-    await page.touchscreen.tap(close.x + close.width / 2 - 20, close.y + close.height / 2);
-    await expect(dialog).toBeHidden();
-  });
-});
-
-test("multiple and twelve visible diagrams stay readable and recolor across theme and width changes", async ({ context }) => {
   {
     const page = await context.newPage();
     try {
@@ -170,11 +149,9 @@ test("multiple and twelve visible diagrams stay readable and recolor across them
       const before = await images.evaluateAll((elements) => elements.map((element) => (element as HTMLImageElement).src));
       await page.getByRole("button", { name: "Toggle theme" }).click();
       await expect.poll(() => images.evaluateAll((elements) => elements.map((element) => (element as HTMLImageElement).src))).not.toEqual(before);
-      await page.screenshot({ path: test.info().outputPath("multiple-dark-desktop.png"), fullPage: true });
       await page.setViewportSize({ width: 390, height: 844 });
       for (const block of await blocks.all()) { await block.scrollIntoViewIfNeeded(); await loadedImage(block.locator("img")); }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await page.screenshot({ path: test.info().outputPath("multiple-dark-mobile.png"), fullPage: true });
     } finally {
       await page.close();
     }
@@ -198,7 +175,6 @@ test("multiple and twelve visible diagrams stay readable and recolor across them
           return image.src !== previous[index] && image.complete && image.naturalWidth > 0;
         }), before)).toBe(true);
       await expect(blocks.getByRole("status")).toHaveCount(0);
-      await page.screenshot({ path: test.info().outputPath("twelve-diagrams-dark.png"), fullPage: true });
       await blocks.first().getByRole("button", { name: "Source", exact: true }).click();
       await expect(images).toHaveCount(11);
       await blocks.first().getByRole("button", { name: "Diagram", exact: true }).click();
@@ -208,9 +184,6 @@ test("multiple and twelve visible diagrams stay readable and recolor across them
       await page.close();
     }
   }
-});
-
-test("syntax/source limits, sanitization security, and renderer load retry work cleanly", async ({ context }) => {
   {
     const page = await context.newPage();
     try {
@@ -291,30 +264,50 @@ test("syntax/source limits, sanitization security, and renderer load retry work 
       await page.close();
     }
   }
+  {
+    const page = await context.newPage();
+    try {
+      await page.setViewportSize({ width: 1280, height: 1400 });
+      let held = false;
+      await page.route("**/pele.worker.ts?*", async (route) => {
+        if (held) { await route.continue(); return; }
+        held = true;
+        await route.fulfill({ contentType: "application/javascript", body: `
+          self.onmessage = () => {
+            postMessage({ kind: "started" });
+            console.debug("blocking diagram worker");
+            while (true) {}
+          };` });
+      });
+      await Promise.all([
+        page.waitForEvent("console", (message) => message.text() === "blocking diagram worker"),
+        page.goto("/browser/fixture.html?case=diagrams&multiple"),
+      ]);
+      const blocks = page.getByTestId("mermaid-block");
+      await expect(page.getByText("The diagram took too long", { exact: false })).toBeVisible();
+      await expect(blocks.locator("img")).toHaveCount(2);
+      for (const image of await blocks.locator("img").all()) await loadedImage(image);
+      await page.getByRole("button", { name: "Retry", exact: true }).click();
+      await expect(blocks.locator("img")).toHaveCount(3);
+      for (const image of await blocks.locator("img").all()) await loadedImage(image);
+    } finally {
+      await page.close();
+    }
+  }
 });
 
-test("a real blocked Worker hits its deadline while sibling diagrams finish", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 1400 });
-  let held = false;
-  await page.route("**/pele.worker.ts?*", async (route) => {
-    if (held) { await route.continue(); return; }
-    held = true;
-    await route.fulfill({ contentType: "application/javascript", body: `
-      self.onmessage = () => {
-        postMessage({ kind: "started" });
-        console.debug("blocking diagram worker");
-        while (true) {}
-      };` });
+test.describe("touch diagram viewer", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+
+  test("the close button stays in the top right with an expanded tap target", async ({ page }) => {
+    await page.goto("/browser/fixture.html?case=diagrams");
+    await page.getByRole("button", { name: "Enlarge diagram" }).tap();
+    const dialog = page.getByRole("dialog");
+    const frame = (await dialog.boundingBox())!;
+    const close = (await dialog.getByRole("button", { name: "Close", exact: true }).boundingBox())!;
+    expect(close.y - frame.y).toBeLessThan(20);
+    expect(frame.x + frame.width - close.x - close.width).toBeLessThan(20);
+    await page.touchscreen.tap(close.x + close.width / 2 - 20, close.y + close.height / 2);
+    await expect(dialog).toBeHidden();
   });
-  await Promise.all([
-    page.waitForEvent("console", (message) => message.text() === "blocking diagram worker"),
-    page.goto("/browser/fixture.html?case=diagrams&multiple"),
-  ]);
-  const blocks = page.getByTestId("mermaid-block");
-  await expect(page.getByText("The diagram took too long", { exact: false })).toBeVisible();
-  await expect(blocks.locator("img")).toHaveCount(2);
-  for (const image of await blocks.locator("img").all()) await loadedImage(image);
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(blocks.locator("img")).toHaveCount(3);
-  for (const image of await blocks.locator("img").all()) await loadedImage(image);
 });
