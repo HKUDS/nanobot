@@ -63,7 +63,7 @@
 
   const places = [
     to('new', m.nav_new(), SquarePen, resolve('/(app)'), 'mod+shift+O'),
-    to('private', m.nav_private(), EyeOff, `${resolve('/(app)')}?private`),
+    to('private', m.home_private(), EyeOff, `${resolve('/(app)')}?private`),
     to(
       'topics',
       m.nav_topics(),

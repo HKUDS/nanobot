@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { resolve } from '$app/paths'
+
   import Composer from '#lib/components/composer/composer.svelte'
   import CrewStrip from '#lib/components/composer/crew-strip.svelte'
   import Button from '#lib/components/ui/button.svelte'
@@ -24,6 +26,9 @@
   let atEnd = $state(true)
   let dragging = $state(false)
 
+  const gone = $derived(
+    room().thread.missing && room().thread.empty && !room().topic,
+  )
   const last = $derived(room().thread.last)
   const activity = $derived(room().running ? activityOf(last) : 'idle')
   const draft = $derived(room().host.post.draft(room().chatId))
@@ -67,7 +72,14 @@
 >
   <Thread bind:this={thread} bind:atEnd inset={dock} />
 
-  {#if !room().quiet}
+  {#if gone}
+    <!-- Writing here would quietly keep what follows a private topic. -->
+    <div class="gone ui-enter">
+      <h2>{m.topic_gone()}</h2>
+      <p>{m.topic_gone_note()}</p>
+      <Button href={resolve('/(app)')}>{m.nav_new()}</Button>
+    </div>
+  {:else if !room().quiet}
     <div class="dock" bind:clientHeight={dock}>
       <Composer
         bind:this={composer}
@@ -154,6 +166,27 @@
         inset: auto 0 0;
         height: 2.5rem;
         background: var(--plane);
+      }
+    }
+
+    .gone {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-content: center;
+      justify-items: center;
+      gap: var(--space-2);
+      padding: var(--space-4);
+      text-align: center;
+
+      & > h2 {
+        font-size: var(--text-lg);
+        font-weight: 600;
+      }
+
+      & > p {
+        margin-block-end: var(--space-3);
+        color: var(--ink-3);
       }
     }
 

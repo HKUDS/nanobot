@@ -21,6 +21,7 @@ import { isRecord, isString, update } from '#lib/utils/guard.js'
 
 export type ThreadEvent = InboundEvent & {
   projection_id?: string
+  turn_id?: string
   created_at_ms?: number
   turn_seq?: number
   text_from_seq?: number

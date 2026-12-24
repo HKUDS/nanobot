@@ -75,6 +75,11 @@ export class Thread {
   loading = $state(true)
   loadingEarlier = $state(false)
   problem = $state<string>()
+  /**
+   * The gateway has nothing under this name. A new topic is not there
+   * either until its first message arrives.
+   */
+  missing = $state(false)
   recovery = $state.raw<RecoveryState>()
   hasEarlier = $state(false)
   /**
@@ -109,11 +114,18 @@ export class Thread {
 
   readonly last = $derived(this.turns.findLast(({ resting }) => !resting))
 
+  /**
+   * Nothing of it is stored, so there is nothing to read.
+   */
+  get temporary(): boolean {
+    return this.chatId !== null && this.gateway.isTemporary(this.chatId)
+  }
+
   readonly empty = $derived(!this.loading && this.turns.length === 0)
 
   open() {
     if (this.chatId) this.gateway.attach(this.chatId)
-    if (this.chatId && this.gateway.isTemporary(this.chatId)) {
+    if (this.temporary) {
       this.loading = false
     } else {
       void this.read()
@@ -153,6 +165,7 @@ export class Thread {
   #take(page: WebuiThreadPersistedPayload | null | undefined) {
     this.problem = undefined
     if (page) this.#install(page)
+    this.missing = page === null
   }
 
   earlier(limit?: number): Promise<void> {
@@ -364,7 +377,7 @@ export class Thread {
   }
 
   #refresh(scope: string | undefined) {
-    if (scope === 'thread') void this.read()
+    if (scope === 'thread' && !this.temporary) void this.read()
   }
 
   #startOver() {
@@ -375,7 +388,18 @@ export class Thread {
     void this.read()
   }
 
-  #follow(event: ThreadEvent) {
+  /**
+   * Which model answers is told without saying in which turn.
+   */
+  #placed(event: ThreadEvent): ThreadEvent | undefined {
+    if (event.event !== 'turn_model_updated') return event
+    const running = this.turns.findLast(({ ended }) => !ended)
+    return running && { ...event, turn_id: running.id }
+  }
+
+  #follow(heard: ThreadEvent) {
+    const event = this.#placed(heard)
+    if (!event) return
     const at = Date.now()
     this.#heard.push({ event, at })
     const turns = new Map(this.turns.map((turn) => [turn.id, turn]))

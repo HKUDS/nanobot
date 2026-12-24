@@ -42,7 +42,11 @@
   let area = $state<HTMLElement>()
 
   const topic = $derived(room.topic)
-  const title = $derived(topic?.title ?? m.topic_untitled())
+  const title = $derived(
+    room.thread.temporary
+      ? m.home_private()
+      : (topic?.title ?? m.topic_untitled()),
+  )
 
   $effect(() => {
     if (at) room.place = at

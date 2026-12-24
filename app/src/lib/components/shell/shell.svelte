@@ -19,6 +19,7 @@
   import Palette from './palette.svelte'
   import RestartNotice from './restart-notice.svelte'
   import Sidebar from './sidebar.svelte'
+  import SignInNotice from './sign-in-notice.svelte'
   import StarPrompt from './star-prompt.svelte'
   import TopicQuestions from './topic-questions.svelte'
 
@@ -131,6 +132,7 @@
 <Announcer />
 <ConnectionNotice />
 <RestartNotice />
+<SignInNotice />
 <StarPrompt />
 <UpdateDialog />
 
