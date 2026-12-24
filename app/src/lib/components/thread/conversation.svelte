@@ -30,7 +30,8 @@
     room().thread.missing && room().thread.empty && !room().topic,
   )
   const last = $derived(room().thread.last)
-  const activity = $derived(room().running ? activityOf(last) : 'idle')
+  const working = $derived(room().running && !last?.unsent)
+  const activity = $derived(working ? activityOf(last) : 'idle')
   const draft = $derived(room().host.post.draft(room().chatId))
 
   function activityOf(turn: Turn | undefined): Activity {

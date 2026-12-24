@@ -42,7 +42,7 @@
    */
   const shell = $derived(first ? isShell(first.text) : false)
   const rest = $derived(first ? turn.blocks.slice(1) : turn.blocks)
-  const worked = $derived(!turn.ended || rest.some(folds))
+  const worked = $derived((!turn.ended && !turn.unsent) || rest.some(folds))
 
   /**
    * Everything on the way to the answer can be put away.

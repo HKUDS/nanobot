@@ -232,6 +232,18 @@ export class Turn {
     return files
   })
 
+  /**
+   * Its message has not left this computer, so nobody works on it.
+   */
+  get unsent(): boolean {
+    return (
+      this.blocks.length > 0 &&
+      this.blocks.every(
+        (block) => block.type === 'input' && block.delivery === 'sending',
+      )
+    )
+  }
+
   beginAfter(before: Turn | undefined) {
     if (!before || before.ended) return
     this.host = { turn: before, at: before.blocks.length }
