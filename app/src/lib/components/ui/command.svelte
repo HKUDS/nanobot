@@ -2,6 +2,8 @@
   import Search from '@lucide/svelte/icons/search'
   import { Command } from 'bits-ui'
 
+  import { m } from '#lib/paraglide/messages.js'
+
   export interface CommandOption {
     id: string
     label: string
@@ -27,8 +29,8 @@
 
   let {
     groups,
-    placeholder = 'Type a command or search…',
-    emptyText = 'No results found',
+    placeholder,
+    emptyText,
     value = $bindable(''),
     class: className = '',
   }: Props = $props()
@@ -41,7 +43,9 @@
         <span class="icon" aria-hidden="true">
           <Search size={14} />
         </span>
-        <Command.Input {placeholder}>
+        <Command.Input
+          placeholder={placeholder ?? m.ui_command_placeholder()}
+        >
           {#snippet child({ props: inputProps })}
             <input {...inputProps} class="input" />
           {/snippet}
@@ -54,7 +58,9 @@
             <Command.Viewport>
               <Command.Empty>
                 {#snippet child({ props: emptyProps })}
-                  <div {...emptyProps} class="empty">{emptyText}</div>
+                  <div {...emptyProps} class="empty">
+                    {emptyText ?? m.ui_no_results()}
+                  </div>
                 {/snippet}
               </Command.Empty>
 

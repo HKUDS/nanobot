@@ -2,5 +2,14 @@
   "$schema": "https://inlang.com/schema/inlang-message-format",
   "app_name": "nanobot",
   "app_tagline": "轻量个人 AI 工作台",
-  "status_ready": "就绪"
+  "status_ready": "就绪",
+  "ui_cancel": "取消",
+  "ui_close": "关闭",
+  "ui_command_placeholder": "输入命令或搜索…",
+  "ui_confirm": "确认",
+  "ui_dismiss": "忽略",
+  "ui_no_results": "无结果",
+  "ui_search_placeholder": "搜索…",
+  "ui_select_placeholder": "请选择…",
+  "ui_toggle_options": "展开选项"
 }

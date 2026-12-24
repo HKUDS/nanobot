@@ -3,6 +3,8 @@
   import { Dialog } from 'bits-ui'
   import type { Snippet } from 'svelte'
 
+  import { m } from '#lib/paraglide/messages.js'
+
   type DialogSize = 'sm' | 'md' | 'lg'
 
   interface Props {
@@ -68,7 +70,7 @@
                 </Dialog.Description>
               {/if}
             </div>
-            <Dialog.Close aria-label="Close">
+            <Dialog.Close aria-label={m.ui_close()}>
               {#snippet child({ props: closeProps })}
                 <button {...closeProps} class="close">
                   <X size={16} aria-hidden="true" />

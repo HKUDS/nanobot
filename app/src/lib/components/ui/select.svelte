@@ -3,6 +3,7 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down'
   import { Select } from 'bits-ui'
 
+  import { m } from '#lib/paraglide/messages.js'
   import type { OptionItem } from '#lib/types/ui.js'
 
   interface Props {
@@ -17,7 +18,7 @@
   let {
     value = $bindable(''),
     options,
-    placeholder = 'Select…',
+    placeholder,
     disabled = false,
     onValueChange,
     class: className = '',
@@ -39,7 +40,7 @@
     {#snippet child({ props })}
       <button {...props} class="trigger {className}">
         <span class="label" data-placeholder={!selectedLabel}>
-          {selectedLabel ?? placeholder}
+          {selectedLabel ?? placeholder ?? m.ui_select_placeholder()}
         </span>
         <span class="chevron" aria-hidden="true">
           <ChevronDown size={14} />

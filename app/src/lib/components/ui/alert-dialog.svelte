@@ -2,6 +2,8 @@
   import { AlertDialog } from 'bits-ui'
   import type { Snippet } from 'svelte'
 
+  import { m } from '#lib/paraglide/messages.js'
+
   interface Props {
     open?: boolean
     title: string
@@ -18,8 +20,8 @@
     open = $bindable(false),
     title,
     description,
-    cancelLabel = 'Cancel',
-    confirmLabel = 'Confirm',
+    cancelLabel,
+    confirmLabel,
     tone = 'default',
     onConfirm,
     trigger,
@@ -78,14 +80,14 @@
             <AlertDialog.Cancel>
               {#snippet child({ props: cancelProps })}
                 <button {...cancelProps} class="cancel">
-                  {cancelLabel}
+                  {cancelLabel ?? m.ui_cancel()}
                 </button>
               {/snippet}
             </AlertDialog.Cancel>
             <AlertDialog.Action onclick={handleConfirm}>
               {#snippet child({ props: actionProps })}
                 <button {...actionProps} class="confirm" data-tone={tone}>
-                  {confirmLabel}
+                  {confirmLabel ?? m.ui_confirm()}
                 </button>
               {/snippet}
             </AlertDialog.Action>

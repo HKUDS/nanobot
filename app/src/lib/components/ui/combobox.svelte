@@ -3,6 +3,7 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down'
   import { Combobox } from 'bits-ui'
 
+  import { m } from '#lib/paraglide/messages.js'
   import type { OptionItem } from '#lib/types/ui.js'
 
   interface Props {
@@ -18,8 +19,8 @@
   let {
     value = $bindable(''),
     options,
-    placeholder = 'Search…',
-    emptyText = 'No matches',
+    placeholder,
+    emptyText,
     disabled = false,
     onValueChange,
     class: className = '',
@@ -50,7 +51,7 @@
 >
   <div class="field {className}">
     <Combobox.Input
-      {placeholder}
+      placeholder={placeholder ?? m.ui_search_placeholder()}
       oninput={(event) => {
         query = event.currentTarget.value
       }}
@@ -60,7 +61,7 @@
       {/snippet}
     </Combobox.Input>
 
-    <Combobox.Trigger aria-label="Toggle list">
+    <Combobox.Trigger aria-label={m.ui_toggle_options()}>
       {#snippet child({ props })}
         <button {...props} class="trigger">
           <ChevronDown size={14} aria-hidden="true" />
@@ -92,7 +93,9 @@
                     {/snippet}
                   </Combobox.Item>
                 {:else}
-                  <div class="empty">{emptyText}</div>
+                  <div class="empty">
+                    {emptyText ?? m.ui_no_results()}
+                  </div>
                 {/each}
               </div>
             {/snippet}

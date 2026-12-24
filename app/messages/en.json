@@ -2,5 +2,14 @@
   "$schema": "https://inlang.com/schema/inlang-message-format",
   "app_name": "nanobot",
   "app_tagline": "Personal AI workspace",
-  "status_ready": "Ready"
+  "status_ready": "Ready",
+  "ui_cancel": "Cancel",
+  "ui_close": "Close",
+  "ui_command_placeholder": "Type a command or search…",
+  "ui_confirm": "Confirm",
+  "ui_dismiss": "Dismiss",
+  "ui_no_results": "No results",
+  "ui_search_placeholder": "Search…",
+  "ui_select_placeholder": "Select…",
+  "ui_toggle_options": "Toggle options"
 }

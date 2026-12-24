@@ -2,6 +2,7 @@
   import X from '@lucide/svelte/icons/x'
   import { Portal } from 'bits-ui'
 
+  import { m } from '#lib/paraglide/messages.js'
   import { toastStore, type ToastRecord } from '#lib/state/toast.svelte.js'
 
   function handleAction(item: ToastRecord) {
@@ -44,7 +45,7 @@
               <button
                 type="button"
                 class="close"
-                aria-label="Dismiss"
+                aria-label={m.ui_dismiss()}
                 onclick={() => toastStore.dismiss(item.id)}
               >
                 <X size={14} aria-hidden="true" />
