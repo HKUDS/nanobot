@@ -171,6 +171,7 @@ async def test_background_checks_overlap_without_reentering_or_losing_results(tm
             await release.wait()
 
     service = CronService(tmp_path / "cron/jobs.json", on_job=on_job)
+    service._SAVE_COALESCE_SECONDS = 0.02  # type: ignore[misc]
     await service.start()
     try:
         for name in entered:
@@ -220,6 +221,7 @@ async def test_detached_check_blocks_maintenance_until_stopped(tmp_path):
             stopped.set()
 
     service = CronService(tmp_path / "cron/jobs.json", on_job=on_job)
+    service._SAVE_COALESCE_SECONDS = 0.02  # type: ignore[misc]
     await service.start()
     try:
         job = service.add_job("check", CronSchedule(kind="every", every_ms=3600000), "Check",
@@ -251,6 +253,7 @@ async def test_system_job_cannot_reenter_from_a_forced_run(tmp_path):
             await release.wait()
 
     service = CronService(tmp_path / "cron/jobs.json", on_job=on_job)
+    service._SAVE_COALESCE_SECONDS = 0.02  # type: ignore[misc]
     await service.start()
     try:
         job = service.register_system_job(CronJob(
