@@ -37,14 +37,13 @@ export function ConnectionBadge({ status, className }: { status: ConnectionStatu
       <span
         className={cn(
           "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors duration-200",
-          "text-muted-foreground/70 hover:bg-sidebar-accent/65",
-          meta.color,
+          "hover:bg-sidebar-accent/65",
           className,
         )}
         aria-live="polite"
         role="status"
       >
-        <span className="relative flex h-2 w-2" aria-hidden>
+        <span className={cn("relative flex h-2 w-2", meta.color)} aria-hidden>
           {pulsing && (
             <span className="absolute inline-flex h-full w-full motion-safe:animate-ping rounded-full bg-current opacity-75" />
           )}

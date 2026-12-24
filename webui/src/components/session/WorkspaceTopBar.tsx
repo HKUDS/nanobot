@@ -557,6 +557,7 @@ export function WorkspaceTopBar({
   const canDragTitlebar = hostChromeInset || (typeof window !== "undefined" && Boolean(window.webkit?.messageHandlers?.nanobotTitlebarDrag));
   const hasChatBreadcrumb = Boolean(inChat && (activeSession || activeTemporaryTitle));
   const hasSurfaceBreadcrumb = view === "settings" || view === "apps" || view === "automations" || view === "remote";
+  const hasGlobalMenuSurface = view === "settings" || view === "apps" || view === "automations";
   const showBackToChat = hasSurfaceBreadcrumb && Boolean(onBackToChat);
   useLiquidGlass(leftCapsuleRef, { rim: "along", refract: true });
   useLiquidGlass(backCapsuleRef, { rim: "along", refract: true, enabled: showBackToChat });
@@ -918,7 +919,7 @@ export function WorkspaceTopBar({
         <div
           ref={rightCapsuleRef}
           data-testid="topbar-right-capsule"
-          className="liquid-glass-capsule host-no-drag flex h-9 shrink-0 items-center gap-0.5 rounded-full px-1 max-md:min-w-9 max-md:justify-center max-md:px-0.5"
+          className="liquid-glass-capsule host-no-drag flex h-9 shrink-0 items-center gap-0.5 rounded-full px-1 max-md:min-w-9 max-md:justify-center max-md:gap-0 max-md:px-0.5"
         >
         <div className="flex h-7 shrink-0 items-center gap-0.5 [&:not(:has(button))]:hidden">
           {overlayTopBar && <div
@@ -943,7 +944,7 @@ export function WorkspaceTopBar({
             </HoverHint>
           ) : null}
 
-          <span aria-hidden className="mx-1 hidden h-3.5 w-px shrink-0 bg-border/80 sm:inline-block" />
+          <span aria-hidden className="mx-1 hidden h-3.5 w-px shrink-0 bg-border/80 md:inline-block" />
         </div>
 
         <div
@@ -1035,12 +1036,12 @@ export function WorkspaceTopBar({
                   onPointerEnter={onSettingsIntent}
                   onFocus={onSettingsIntent}
                   className={cn(
-                    "icon-action host-no-drag relative inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-foreground/[0.06] hover:text-foreground data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground dark:hover:bg-white/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 md:h-7 md:w-7",
-                    hasSurfaceBreadcrumb ? "text-foreground" : "text-muted-foreground",
+                    "icon-action host-no-drag relative inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors media-hover:hover:bg-foreground/[0.06] hover:text-foreground aria-expanded:[&:not(:active)]:bg-transparent media-hover:aria-expanded:[&:not(:active)]:bg-foreground/[0.06] aria-expanded:text-foreground dark:media-hover:hover:bg-white/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 md:h-7 md:w-7",
+                    hasGlobalMenuSurface ? "text-foreground" : "text-muted-foreground",
                   )}
                 >
                   <MoreHorizontal className="h-4 w-4" aria-hidden />
-                  {hasSurfaceBreadcrumb ? (
+                  {hasGlobalMenuSurface ? (
                     <span
                       aria-hidden
                       className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-foreground/75"

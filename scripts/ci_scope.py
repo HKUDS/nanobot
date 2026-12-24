@@ -34,7 +34,6 @@ RULES = (
      ALL, "CI selector or execution contract"),
     ((".github/workflows/release-candidate.yml", ".github/workflows/release-approve.yml"),
      PYTHON | NATIVE, "release workflow (including Python parse/collection validation)"),
-    ((".github/workflows/tui-release.yml",), PYTHON | TUI | NATIVE, "native TUI publication workflow"),
     ((".github/workflows/*",), ALL, "unknown workflow"),
     (("pyproject.toml", "uv.lock", "hatch_build.py", "nanobot/webui/build.py", "scripts/install*",
       "scripts/build*"), ALL, "cross-domain dependency, build or installation contract"),

@@ -692,4 +692,42 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(textarea).toHaveValue("jke");
     expect(props.onArchiveMany).not.toHaveBeenCalled();
   });
+
+  it("shows the global menu active dot only for views represented in the More menu, not remote connections", async () => {
+    const user = userEvent.setup();
+
+    {
+      render(topBar({ view: "remote", onBackToChat: vi.fn() }));
+      expect(screen.getByRole("button", { name: "Back to chat" })).toBeVisible();
+      const globalMenu = screen.getByTestId("topbar-global-menu");
+      expect(globalMenu.querySelector("span")).toBeNull();
+      expect(globalMenu.className).toMatch(/(^|\s)text-muted-foreground(\s|$)/);
+      expect(globalMenu.className).not.toMatch(/(^|\s)text-foreground(\s|$)/);
+      await user.click(globalMenu);
+      expect(screen.getAllByRole("menuitem").some(item => item.getAttribute("aria-current") === "page")).toBe(false);
+      cleanup();
+    }
+
+    for (const [view, activeSettingsSection] of [
+      ["settings", undefined],
+      ["apps", undefined],
+      ["apps", "skills"],
+      ["apps", "channels"],
+      ["automations", undefined],
+    ] as const) {
+      render(topBar({ view, activeSettingsSection }));
+      const globalMenu = screen.getByTestId("topbar-global-menu");
+      expect(globalMenu.querySelector("span"), `view=${view}`).not.toBeNull();
+      expect(globalMenu.className, `view=${view}`).toMatch(/(^|\s)text-foreground(\s|$)/);
+      cleanup();
+    }
+
+    for (const view of ["chat", "overview"] as const) {
+      render(topBar({ view }));
+      const globalMenu = screen.getByTestId("topbar-global-menu");
+      expect(globalMenu.querySelector("span"), `view=${view}`).toBeNull();
+      expect(globalMenu.className, `view=${view}`).toMatch(/(^|\s)text-muted-foreground(\s|$)/);
+      cleanup();
+    }
+  });
 });
