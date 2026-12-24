@@ -1,7 +1,12 @@
 import { defineConfig } from 'oxlint'
 
 export default defineConfig({
-  ignorePatterns: ['src/lib/paraglide/**', 'project.inlang/cache/**'],
+  ignorePatterns: [
+    'src/lib/paraglide/**',
+    'project.inlang/cache/**',
+    // Runs in Bun alone, whose types are not here.
+    'bun-build.js',
+  ],
   plugins: [
     'eslint',
     'import',

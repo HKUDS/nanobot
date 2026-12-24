@@ -29,7 +29,7 @@ def launcher(stage: Path, out: Path, beta: bool) -> None:
 
     # The ordinary mark has transparent padding; beta's existing ICO is opaque.
     icon = (ROOT / "resources/beta/nanobot.ico" if beta
-            else CORE / "webui/public/brand/nanobot_icon_maskable.png")
+            else CORE / "app/static/brand/nanobot_icon_maskable.png")
     subprocess.run([stage / "venv/bin/python", "-I", "-c",
                     ("from PIL import Image; import sys; im = Image.open(sys.argv[1]).convert('RGBA'); "
                      "Image.alpha_composite(Image.new('RGBA', im.size, 'white'), im).save(sys.argv[2])"),

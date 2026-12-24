@@ -22,6 +22,7 @@ export default defineConfig({
         pages: '../nanobot/web/dist',
         assets: '../nanobot/web/dist',
         fallback: 'index.html',
+        precompress: true,
       }),
     }),
   ],

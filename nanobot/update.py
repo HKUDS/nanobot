@@ -267,7 +267,7 @@ def update_installation(
                 from nanobot.webui.build import build_webui_bundle
 
                 build_webui_bundle(
-                    source_dir=root / "webui", dist_dir=root / "nanobot/web/dist",
+                    source_dir=root / "app", dist_dir=root / "nanobot/web/dist",
                     runner=bun, output=output,
                 )
                 output("Synchronizing Python dependencies…")

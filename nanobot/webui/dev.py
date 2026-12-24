@@ -100,7 +100,7 @@ def _ensure_vite_cli(
 
     if not vite_cli.is_file():
         raise WebUIDevError(
-            f"Vite was not installed under {source_dir}; run `cd webui && {runner} install`"
+            f"Vite was not installed under {source_dir}; run `cd app && {runner} install`"
         )
     return vite_cli
 
@@ -130,7 +130,7 @@ def start_webui_dev_server(
     resolved_source = source_dir or default_webui_source_dir()
     if not (resolved_source / "package.json").is_file():
         raise WebUIDevError(
-            "`nanobot webui --dev` requires a source checkout containing webui/package.json"
+            "`nanobot webui --dev` requires a source checkout containing app/package.json"
         )
     if endpoint_reachable(WEBUI_DEV_HOST, port):
         raise WebUIDevError(

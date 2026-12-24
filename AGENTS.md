@@ -15,8 +15,8 @@ Avoid unrelated formatting churn. Do not run `ruff format`.
 
 - Support same-version hosts. Do not reject a connection or add a legacy fallback solely because package versions differ. Check the protocol and required capabilities.
 - Keep shared client contracts independent of UI code. Remote hosts supply data, never replacement HTML, JavaScript or CSS for the local client.
-- Use the [shared Toast primitives](webui/src/components/ui/toast.tsx) (`useToast`, `useToastAttempt`, `PersistentToast`) for transient, blocking, disconnection or recoverable errors and action notices. No custom banners or floating bars. Keep single-field validation beside the input and multi-step guidance in `Dialog`.
-- Copy-only changes replace existing strings. Do not add keys, reveal hidden help or rewrite model prompts. Unless explicitly scoped to fewer languages, cover all [supported locales](webui/src/i18n/config.ts), including channel-owned translations. English fallback does not count.
+- Use the [shared toasts](app/src/lib/state/toast.svelte.ts) (`toastStore`, and [`attempt`](app/src/lib/utils/attempt.ts) around an action) for transient, blocking, disconnection or recoverable errors and action notices. No custom banners or floating bars. Keep single-field validation beside the input and multi-step guidance in `Dialog`.
+- Copy-only changes replace existing strings. Do not add keys, reveal hidden help or rewrite model prompts. Unless explicitly scoped to fewer languages, cover all [supported locales](app/project.inlang/settings.json), including channel-owned translations. English fallback does not count.
 - In Chinese, aim for 2–4 characters for feature names and at most 20 for introductory descriptions. Preserve technical names, units and limits. Do not apply these targets to other languages.
 - Follow the [product icon rules](ICONS.md). Keep reading-size preferences independent of navigation and control sizes.
 

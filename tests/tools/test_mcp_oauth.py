@@ -184,7 +184,7 @@ async def test_mcp_oauth_auth_creation_and_background_authorization_guards(
         assert str(auth.context.client_metadata.client_uri) == "https://github.com/HKUDS/nanobot"
         assert str(auth.context.client_metadata.logo_uri) == (
             "https://raw.githubusercontent.com/HKUDS/nanobot/main/"
-            "webui/public/brand/nanobot_apple_touch.png"
+            "app/static/brand/nanobot_apple_touch.png"
         )
         assert auth.context.redirect_handler is redirect
         assert auth.context.callback_handler is callback
@@ -788,7 +788,7 @@ async def test_full_sdk_oauth_flow(
                 assert registration["redirect_uris"] == [redirect_uri]
                 assert registration["client_uri"] == "https://github.com/HKUDS/nanobot"
                 assert registration["logo_uri"].endswith(
-                    "/webui/public/brand/nanobot_apple_touch.png"
+                    "/app/static/brand/nanobot_apple_touch.png"
                 )
                 return httpx.Response(201, json={
                     "client_id": "nanobot-client",

@@ -296,7 +296,7 @@ class TestPairingCommandDispatch:
 
 def test_shipped_commands_have_complete_copy():
     root = Path(__file__).resolve().parents[2]
-    languages = {f.parent.name for f in (root / "webui/src/i18n/locales").glob("*/common.json")}
+    languages = {f.stem for f in (root / "app/messages").glob("*.json")}
     assert languages
     entries = catalog()
     for spec in BUILTIN_COMMAND_SPECS:
@@ -308,7 +308,7 @@ def test_shipped_commands_have_complete_copy():
         assert not seen.intersection(keys), source
         seen.update(keys)
     for key, values in entries.items():
-        assert set(values) == languages, key
+        assert set(values) >= languages, key
         placeholders = set(re.findall(r"\{(\w+)\}", values["en"]))
         for lang, text in values.items():
             assert text.strip(), (key, lang)

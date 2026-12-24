@@ -55,9 +55,9 @@ def _remote_fixture(*, use_real_tunnel: bool):
         assets = tmp_path / "local-dist"
         assets.mkdir()
         (assets / "index.html").write_text("<!doctype html><title>Local nanobot</title>", encoding="utf-8")
-        (assets / "assets").mkdir()
-        for name in ["index-AbcD1234.js", "index-AbcD1234.css", "index.js"]:
-            (assets / "assets" / name).write_text("local client asset", encoding="utf-8")
+        (assets / "_app" / "immutable").mkdir(parents=True)
+        for name in ["immutable/index-AbcD1234.js", "immutable/index-AbcD1234.css", "index.js"]:
+            (assets / "_app" / name).write_text("local client asset", encoding="utf-8")
         monkeypatch.setattr("nanobot.webui.remote_proxy.LocalClientAssets", lambda: LocalClientAssets(assets))
         config = WebSocketConfig(host="127.0.0.1", token_issue_secret=ROOT, path="/custom/ws")
         services = build_gateway_services(
@@ -75,7 +75,7 @@ def _remote_fixture(*, use_real_tunnel: bool):
         async def process(connection, request):
             seen.append(request)
             path = urlsplit(request.path).path
-            if path.startswith("/assets/"):
+            if path.startswith("/_app/"):
                 response = connection.respond(200, "fixture asset")
                 response.headers["Content-Type"] = "application/javascript"
                 response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
@@ -186,9 +186,9 @@ async def bootstrap(remote, headers=None):
 
 async def test_local_assets_serving_and_missing_paths_never_reach_remote(remote):
     for path, cacheable in (
-        ("/assets/index-AbcD1234.js", True),
-        ("/assets/index-AbcD1234.css", True),
-        ("/assets/index.js", False),
+        ("/_app/immutable/index-AbcD1234.js", True),
+        ("/_app/immutable/index-AbcD1234.css", True),
+        ("/_app/index.js", False),
         ("/", False),
     ):
         response = await remote.client.get(remote.proxy.origin + path)
@@ -201,13 +201,21 @@ async def test_local_assets_serving_and_missing_paths_never_reach_remote(remote)
         assert remote.seen == [], path
         assert "local" in response.text.lower(), path
 
+    for page in ("/t/some-topic", "/settings/hosts"):
+        response = await remote.client.get(remote.proxy.origin + page, headers={"Accept": "text/html"})
+        assert response.status_code == 200 and "Local nanobot" in response.text, page
+        assert response.headers["cache-control"] == "no-cache", page
+    for path in ("/auth/callback", "/webui/anything", "/missing.js"):
+        response = await remote.client.get(remote.proxy.origin + path, headers={"Accept": "text/html"})
+        assert response.status_code == 404, path
+
     for missing_path in (
-        "/assets/remote-only-AbcD1234.js",
+        "/_app/remote-only-AbcD1234.js",
         "/auth/callback",
         "/missing",
-        "/assets/%2e%2e/config.json",
-        "/assets/%2e%2e/%2e%2e/config.json",
-        "/assets/foo%5cbar.js",
+        "/_app/%2e%2e/config.json",
+        "/_app/%2e%2e/%2e%2e/config.json",
+        "/_app/foo%5cbar.js",
     ):
         assert (await remote.client.get(remote.proxy.origin + missing_path)).status_code == 404, missing_path
         assert remote.seen == [], missing_path
@@ -216,11 +224,11 @@ async def test_local_assets_serving_and_missing_paths_never_reach_remote(remote)
 async def test_static_and_compressed_symlinks_cannot_escape_local_bundle(remote, tmp_path):
     outside_js = tmp_path / "private.js"
     outside_js.write_text("not a UI asset", encoding="utf-8")
-    escape_link = remote.proxy.assets.directory / "assets" / "escape.js"
+    escape_link = remote.proxy.assets.directory / "_app" / "escape.js"
 
     outside_gz = tmp_path / "private.gz"
     outside_gz.write_bytes(b"not a UI asset")
-    gz_link = remote.proxy.assets.directory / "assets" / "index.js.gz"
+    gz_link = remote.proxy.assets.directory / "_app" / "index.js.gz"
 
     try:
         escape_link.symlink_to(outside_js)
@@ -228,10 +236,10 @@ async def test_static_and_compressed_symlinks_cannot_escape_local_bundle(remote,
     except OSError:
         pytest.skip("This platform does not permit unprivileged symlinks")
 
-    assert (await remote.client.get(remote.proxy.origin + "/assets/escape.js")).status_code == 404
+    assert (await remote.client.get(remote.proxy.origin + "/_app/escape.js")).status_code == 404
     assert remote.seen == []
 
-    response = await remote.client.get(remote.proxy.origin + "/assets/index.js", headers={
+    response = await remote.client.get(remote.proxy.origin + "/_app/index.js", headers={
         "Accept-Encoding": "gzip",
     })
     assert response.status_code == 404
@@ -265,10 +273,10 @@ async def test_bootstrap_origin_contract_and_token_issuer_guards(remote):
         assert not remote.proxy._api and not remote.proxy._ws
     remote.state.contract = original_contract
 
-    remote.services.http.config.token_issue_path = "/assets/token"
-    remote.proxy.resume(ROOT, remote.services.tokens.instance_id, "/assets/token")
+    remote.services.http.config.token_issue_path = "/_app/token"
+    remote.proxy.resume(ROOT, remote.services.tokens.instance_id, "/_app/token")
     issued = await bootstrap(remote)
-    for path in ("/assets/token", "/assets/token/", "/assets/token?token=" + issued["api_token"]):
+    for path in ("/_app/token", "/_app/token/", "/_app/token?token=" + issued["api_token"]):
         response = await remote.client.get(remote.proxy.origin + path, headers={"X-Nanobot-Auth": remote.proxy.secret})
         assert response.status_code == 403, path
     remote.services.http.config.token_issue_path = "/webui/bootstrap"

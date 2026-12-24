@@ -94,6 +94,7 @@ from nanobot.webui.http_utils import (
     safe_host_header as _safe_host_header,
 )
 from nanobot.webui.ingress_policy import WebUIIngressPolicy
+from nanobot.webui.local_client_assets import HASHED_ASSET
 from nanobot.webui.media_gateway import WebUIMediaGateway
 from nanobot.webui.mutation import MutationResult
 from nanobot.webui.recovery import RecoveryActionError
@@ -1946,7 +1947,8 @@ class GatewayHTTPHandler:
             return _http_error(403, "Forbidden")
         if not candidate.is_file():
             index = self.static_dist_path / "index.html"
-            if index.is_file():
+            # An older page must notice that its files are gone.
+            if index.is_file() and not rel.startswith("_app/"):
                 candidate = index
             else:
                 return None
@@ -1969,10 +1971,10 @@ class GatewayHTTPHandler:
         try:
             stat = response_path.stat()
             etag = f'W/"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
-            if candidate.name == "index.html":
-                cache = "no-cache"
-            else:
+            if HASHED_ASSET.fullmatch(candidate.relative_to(self.static_dist_path).as_posix()):
                 cache = "public, max-age=31536000, immutable"
+            else:
+                cache = "no-cache"
             extra_headers.append(("ETag", etag))
             if if_none_match and _etag_matches(if_none_match, etag):
                 return _http_response(

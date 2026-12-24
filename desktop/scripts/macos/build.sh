@@ -48,7 +48,7 @@ sed -e "s/__DESKTOP_VERSION__/$DESKTOP_VERSION/g" \
 
 ICONSET="$ROOT/artifacts/macos/$TARGET/Nanobot.iconset"
 swift "$ROOT/scripts/macos/create-icons.swift" \
-  "$ROOT/artifacts/nanobot/webui/public/brand/nanobot_icon_512.png" "$ICONSET" "$CONTENTS/Resources/NanobotMenuIcon.png"
+  "$ROOT/artifacts/nanobot/app/static/brand/nanobot_icon_512.png" "$ICONSET" "$CONTENTS/Resources/NanobotMenuIcon.png"
 if [[ "$CHANNEL" == beta ]]; then
   plutil -replace CFBundleIdentifier -string "$APP_ID" "$CONTENTS/Info.plist"
   plutil -replace CFBundleDisplayName -string "$APP_NAME" "$CONTENTS/Info.plist"

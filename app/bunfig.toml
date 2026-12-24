@@ -1,0 +1,2 @@
+# Only read when Bun itself runs the build, as it does where there is no Node.
+preload = ["./bun-build.js"]
