@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { AgentWorkProvider } from "@/components/agents/AgentWorkContext";
 import { PendingWorkButton, WorkSummary } from "@/components/agents/WorkSummary";
 import { ThreadQuestions } from "@/components/agents/ThreadQuestions";
+import { ToastProvider } from "@/components/ui/toast";
 import type { AgentWorkTask } from "@/lib/endpoints/agents";
 
 const client = vi.hoisted(() => ({ status: "open", onStatus: () => () => {}, requestMutation: vi.fn(),
@@ -17,11 +18,18 @@ const pending: AgentWorkTask = {
   steps: [], question: { id: "question", text: "Change the budget?", options: ["Keep 300", "Raise to 329"] },
   artifacts: [{ artifact_id: "report", title: "Price comparison", created_at: "2026-01-01" }],
 };
+const secondPending: AgentWorkTask = {
+  ...pending, task_id: "task-2", agent_name: "Lin", title: "Shipping", run_id: "agent:question-2",
+  question: { id: "question-2", text: "Use express delivery?", options: ["Standard", "Express"] },
+  artifacts: [],
+};
 const openWork = vi.fn();
 function view(enabled = true) {
-  return <AgentWorkProvider enabled={enabled} openWork={openWork} openSession={vi.fn()}>
-    <PendingWorkButton /><WorkSummary /><ThreadQuestions source="websocket:source" /><ThreadQuestions source="websocket:other" />
-  </AgentWorkProvider>;
+  return <ToastProvider>
+    <AgentWorkProvider enabled={enabled} openWork={openWork} openSession={vi.fn()}>
+      <PendingWorkButton /><WorkSummary /><ThreadQuestions source="websocket:source" /><ThreadQuestions source="websocket:other" />
+    </AgentWorkProvider>
+  </ToastProvider>;
 }
 
 beforeEach(() => { client.requestMutation.mockReset(); openWork.mockReset(); });
@@ -65,4 +73,81 @@ it("picks up a new question on a session event even when no worker was running o
   render(view());
   await act(async () => { changed(); });
   await screen.findByTestId("thread-questions");
+});
+
+it("renders collapsible multi-question disclosures with previews and count header, and toggles smoothly", async () => {
+  const user = userEvent.setup();
+  client.requestMutation.mockResolvedValue({ tasks: [pending, secondPending] });
+  render(view());
+  const thread = within(await screen.findByTestId("thread-questions"));
+  expect(thread.getByText("Needs my attention")).toBeVisible();
+  expect(thread.getByText("2")).toBeVisible();
+  const firstToggle = thread.getByRole("button", { name: /Compare/ });
+  const secondToggle = thread.getByRole("button", { name: /Shipping/ });
+  expect(firstToggle).toHaveAttribute("aria-expanded", "false");
+  expect(secondToggle).toHaveAttribute("aria-expanded", "false");
+  expect(firstToggle).toHaveTextContent("Change the budget?");
+  expect(secondToggle).toHaveTextContent("Use express delivery?");
+  await user.click(firstToggle);
+  expect(firstToggle).toHaveAttribute("aria-expanded", "true");
+  expect(secondToggle).toHaveAttribute("aria-expanded", "false");
+  expect(thread.getByRole("button", { name: "Keep 300" })).toBeVisible();
+});
+
+it("deduplicates stale-work error toasts and distinguishes real gateway errors", async () => {
+  const user = userEvent.setup();
+  client.requestMutation
+    .mockResolvedValueOnce({ tasks: [pending] })
+    .mockResolvedValueOnce({ ok: false })
+    .mockResolvedValueOnce({ tasks: [pending] })
+    .mockRejectedValueOnce(new Error("Gateway timeout"))
+    .mockResolvedValueOnce({ tasks: [pending] })
+    .mockRejectedValueOnce(new Error("Agent request failed"))
+    .mockResolvedValue({ tasks: [pending] });
+  render(view());
+  const thread = within(await screen.findByTestId("thread-questions"));
+
+  await user.click(thread.getByRole("button", { name: "Keep 300" }));
+  await waitFor(() => {
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts[alerts.length - 1]).toHaveTextContent(/^Work updated\. Try again$/);
+  });
+
+  await user.click(thread.getByRole("button", { name: "Raise to 329" }));
+  await waitFor(() => {
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts[alerts.length - 1]).toHaveTextContent("Agent request failed");
+    expect(alerts[alerts.length - 1]).toHaveTextContent("Gateway timeout");
+    expect(alerts[alerts.length - 1]).not.toHaveTextContent("Work updated. Try again");
+  });
+
+  await user.click(thread.getByRole("button", { name: "Keep 300" }));
+  await waitFor(() => {
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts[alerts.length - 1]).toHaveTextContent(/^Agent request failed$/);
+  });
+});
+
+it("highlights only the clicked option pill while an answer request is in flight", async () => {
+  const user = userEvent.setup();
+  let finish!: (value: { ok: boolean }) => void;
+  client.requestMutation
+    .mockResolvedValueOnce({ tasks: [pending] })
+    .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValue({ tasks: [{ ...pending, status: "active", question: null }] });
+  render(view());
+  const thread = within(await screen.findByTestId("thread-questions"));
+  const chosen = thread.getByRole("button", { name: "Raise to 329" });
+  const other = thread.getByRole("button", { name: "Keep 300" });
+
+  await user.click(chosen);
+  expect(chosen).toBeDisabled();
+  expect(chosen).toHaveAttribute("aria-busy", "true");
+  expect(chosen).toHaveAttribute("data-pending", "true");
+  expect(other).toBeDisabled();
+  expect(other).not.toHaveAttribute("aria-busy");
+  expect(other).not.toHaveAttribute("data-pending");
+
+  await act(async () => finish({ ok: true }));
+  await waitFor(() => expect(screen.queryByTestId("thread-questions")).toBeNull());
 });

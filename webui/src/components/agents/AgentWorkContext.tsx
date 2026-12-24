@@ -54,7 +54,10 @@ export function AgentWorkProvider({ enabled, openSession, openWork, children }: 
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
   const [revision, setRevision] = useState(0);
-  const refresh = useCallback(() => setRevision(n => n + 1), []);
+  const refresh = useCallback(() => {
+    setError(false);
+    setRevision(n => n + 1);
+  }, []);
   const online = enabled && status === "open";
 
   useEffect(() => {
@@ -77,7 +80,11 @@ export function AgentWorkProvider({ enabled, openSession, openWork, children }: 
   }, [client, online, refresh]);
 
   useEffect(() => {
-    if (!online) { setTasks(undefined); return; }
+    if (!online) {
+      setTasks(undefined);
+      setError(false);
+      return;
+    }
     let cancelled = false;
     let timer: number | undefined;
     listAgentWork(client).then(data => {
@@ -95,11 +102,17 @@ export function AgentWorkProvider({ enabled, openSession, openWork, children }: 
     writing.current = true;
     setBusy(true);
     try {
-      if (!await action()) throw new Error(t("agentWork.changed"));
+      if (!await action()) {
+        toast?.({ tone: "error", message: t("agentWork.changed") });
+        return false;
+      }
       toast?.({ tone: "success", message: t(`agentWork.${notice}`) });
       return true;
     } catch (cause) {
-      toast?.({ tone: "error", message: t("agentWork.changed"), detail: cause instanceof Error ? cause.message : undefined });
+      const message = t("namedAgents.error");
+      const rawDetail = cause instanceof Error ? cause.message.trim() : "";
+      const detail = rawDetail && rawDetail !== message ? rawDetail : undefined;
+      toast?.({ tone: "error", message, detail });
       return false;
     } finally {
       writing.current = false;

@@ -41,7 +41,7 @@ const detail = () => region("Work details");
 const button = (name: string) => screen.getByRole("button", { name });
 afterEach(() => { vi.restoreAllMocks(); });
 
-it("prioritizes questions and groups results by creation time independently of task status and agent", async () => {
+it("prioritizes questions, groups failed tasks under finished, and sorts results by creation time", async () => {
   const user = userEvent.setup();
   const work = context([build, budget,
     { ...build, task_id: "failure", status: "failed", title: "Upload", artifacts: [] },
@@ -50,12 +50,20 @@ it("prioritizes questions and groups results by creation time independently of t
       artifacts: [{ artifact_id: "notes", title: "Notes", created_at: "2026-04-02T08:30:00+01:00" }] },
   ]);
   render(board(work));
+  expect(detail().getByRole("heading", { name: budget.title })).toBeVisible();
   expect(detail().getByRole("heading", { name: question.text })).toBeVisible();
   expect(region("Needs my attention").getAllByRole("button")).toHaveLength(1);
-  expect(region("Following").getAllByRole("button").map(row => row.textContent)).toEqual([
-    expect.stringContaining("Windows build"), expect.stringContaining("Upload"), expect.stringContaining("Prepare"),
+  const followingRows = region("Following").getAllByRole("button");
+  expect(followingRows.map(row => row.textContent)).toEqual([
+    expect.stringContaining("Windows build"), expect.stringContaining("Prepare"),
   ]);
-  expect(region("Finished").getByRole("button", { name: /Research/ })).toBeVisible();
+  expect(followingRows[0]).toHaveTextContent("Blocked");
+  expect(followingRows[0]).toHaveTextContent("1/3");
+  expect(followingRows[0]).toHaveTextContent("Start CI");
+  expect(region("Finished").getAllByRole("button").map(row => row.textContent)).toEqual([
+    expect.stringContaining("Upload"), expect.stringContaining("Research"),
+  ]);
+  expect(region("Finished").getByRole("button", { name: /Upload/ })).toHaveTextContent("Failed");
   const results = region("Recent results").getAllByRole("button");
   expect(results[0]).toHaveTextContent("Price comparison");
   expect(results[0]).toHaveTextContent("New");
@@ -70,7 +78,7 @@ it("prioritizes questions and groups results by creation time independently of t
   expect(work.readArtifact).not.toHaveBeenCalled();
 });
 
-it("reuses the inline question to send indexed choices or actual text and isolates successive questions", async () => {
+it("reuses the inline question to send indexed choices or actual text, supports shortcuts and marks pending option", async () => {
   const work = context();
   const inline = (task: AgentWorkTask, busy = false) => (
     <AgentWorkContext.Provider value={{ ...work, busy }}><AgentWorkQuestion task={task} /></AgentWorkContext.Provider>
@@ -79,6 +87,13 @@ it("reuses the inline question to send indexed choices or actual text and isolat
   expect(screen.getByText("For clarification only, not authorization")).toBeVisible();
   fireEvent.click(button("Raise to 329"));
   expect(work.answer).toHaveBeenCalledWith(budget, "#2");
+  rerender(inline(budget, true));
+  expect(button("Raise to 329")).toHaveAttribute("aria-busy", "true");
+  expect(button("Raise to 329")).toHaveAttribute("data-pending", "true");
+  expect(button("Keep 300")).not.toHaveAttribute("aria-busy");
+  expect(button("Keep 300")).toBeDisabled();
+  rerender(inline(budget, false));
+  expect(button("Raise to 329")).not.toHaveAttribute("aria-busy");
   fireEvent.click(button("Custom reply"));
   expect(button("Send")).toBeDisabled();
   const text = screen.getByRole("textbox", { name: "Reply" });
@@ -91,8 +106,25 @@ it("reuses the inline question to send indexed choices or actual text and isolat
   await userEvent.click(button("Send"));
   expect(work.answer).toHaveBeenLastCalledWith(budget, "Try 310");
   expect(text).toHaveValue("  Try 310  ");
+  fireEvent.keyDown(text, { key: "Escape" });
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(button("Custom reply")).toHaveFocus();
+  fireEvent.click(button("Custom reply"));
+  const reopened = screen.getByRole("textbox", { name: "Reply" });
+  fireEvent.change(reopened, { target: { value: "Use 320" } });
+  await act(async () => {
+    fireEvent.keyDown(reopened, { key: "Enter", ctrlKey: true });
+  });
+  expect(work.answer).toHaveBeenLastCalledWith(budget, "Use 320");
+  expect(screen.queryByRole("textbox")).toBeNull();
   rerender(inline({ ...budget, question: { id: "next", text: "Which color?", options: [] } }));
-  expect(screen.getByRole("textbox")).toHaveValue("");
+  const openText = screen.getByRole("textbox");
+  expect(openText).toHaveValue("");
+  fireEvent.change(openText, { target: { value: "Silver" } });
+  await act(async () => {
+    fireEvent.keyDown(openText, { key: "Enter", metaKey: true });
+  });
+  expect(work.answer).toHaveBeenLastCalledWith(expect.objectContaining({ task_id: "budget" }), "Silver");
   expect(work.followUp).not.toHaveBeenCalled();
   rerender(inline(build));
   expect(screen.queryByRole("textbox")).toBeNull();
@@ -120,23 +152,32 @@ it("keeps the selected task when another question arrives and never invents plan
   const { rerender } = render(board(work));
   const next = { ...budget, task_id: "color", title: "Colors", artifacts: [], question: { ...question, id: "second", text: "Which color?" } };
   rerender(board({ ...work, tasks: [next, { ...budget }] }));
+  expect(detail().getByRole("heading", { name: budget.title })).toBeVisible();
   expect(detail().getByRole("heading", { name: question.text })).toBeVisible();
   expect(detail().queryByRole("list")).toBeNull();
   fireEvent.click(button("Keep 300"));
   expect(work.answer).toHaveBeenCalledWith(budget, "#1");
 });
 
-it("opens a requested result, retries failures and never paints another task's late response", async () => {
+it("opens a requested result with top parent context, retries failures and never paints a late response", async () => {
   const work = context();
   let finish!: (text: string) => void;
   work.readArtifact.mockReturnValueOnce(new Promise(resolve => { finish = resolve; })).mockResolvedValueOnce(null);
   const { rerender } = render(board(work, build.task_id, log.artifact_id));
   expect(work.readArtifact).toHaveBeenCalledWith(build, log);
   rerender(board(work, budget.task_id, report.artifact_id));
+  const parentBar = detail().getByTestId("artifact-parent-bar");
+  expect(parentBar).toHaveTextContent(budget.title);
+  expect(parentBar).toHaveTextContent("Awaiting my reply");
+  expect(await detail().findByText("Can’t load work right now")).toBeVisible();
   fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
   expect(await screen.findByText("Report body")).toBeVisible();
   await act(async () => finish("Old content"));
   expect(screen.queryByText("Old content")).toBeNull();
+  fireEvent.click(parentBar);
+  expect(button("Keep 300")).toBeVisible();
+  fireEvent.click(detail().getByRole("button", { name: /Price comparison/ }));
+  expect(await screen.findByText("Report body")).toBeVisible();
   fireEvent.click(detail().getByRole("button", { name: question.text }));
   expect(button("Keep 300")).toBeVisible();
 });
@@ -144,11 +185,12 @@ it("opens a requested result, retries failures and never paints another task's l
 it("shows actual status and steps, directs follow-up to that task and distinguishes both sessions", async () => {
   const work = context();
   const { rerender } = render(board(work, build.task_id));
-  expect(detail().getByText("Blocked")).toBeVisible();
+  expect(detail().getAllByText("Blocked")[0]).toBeVisible();
   expect(detail().getByText(build.result)).toBeVisible();
   const steps = detail().getAllByRole("listitem");
   expect(steps[0]).toHaveTextContent("Completed");
   expect(steps[1]).toHaveAttribute("aria-current", "step");
+  expect(steps[1]).toHaveTextContent("Blocked");
   expect(steps[2]).toHaveTextContent("Waiting");
   expect(screen.queryByRole("button", { name: "Stop following" })).toBeNull();
   fireEvent.click(button("Original topic"));
@@ -156,13 +198,37 @@ it("shows actual status and steps, directs follow-up to that task and distinguis
   expect(work.openSession.mock.calls).toEqual([[build.source_key], [build.session_key]]);
   fireEvent.click(button("Continue chat"));
   const text = screen.getByRole("textbox", { name: "Add instructions" });
-  fireEvent.change(text, { target: { value: "Use Linux" } });
+  fireEvent.keyDown(text, { key: "Escape" });
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(button("Continue chat")).toHaveFocus();
+  fireEvent.click(button("Continue chat"));
+  const reopened = screen.getByRole("textbox", { name: "Add instructions" });
+  fireEvent.change(reopened, { target: { value: "Use Linux" } });
   rerender(board({ ...work, tasks: [budget, { ...build }] }, build.task_id));
   await userEvent.click(button("Send"));
   expect(work.followUp).toHaveBeenCalledWith(build, "Use Linux");
   expect(work.answer).not.toHaveBeenCalled();
   expect(screen.queryByRole("textbox")).toBeNull();
-  expect(detail().getByText("Blocked")).toBeVisible();
+  expect(detail().getAllByText("Blocked")[0]).toBeVisible();
+});
+
+it("does not display unfinished steps as running on failed or cancelled tasks", () => {
+  const failed: AgentWorkTask = {
+    ...build, task_id: "failed", status: "failed", title: "Deploy",
+    steps: [{ text: "Build", status: "done" }, { text: "Publish", status: "active" }, { text: "Verify", status: "pending" }],
+  };
+  const { rerender } = render(board(context([failed]), failed.task_id));
+  const failedSteps = detail().getAllByRole("listitem");
+  expect(failedSteps[1]).not.toHaveAttribute("aria-current");
+  expect(failedSteps[1]).toHaveTextContent("Failed");
+  expect(failedSteps[1]).not.toHaveTextContent("In progress");
+
+  const cancelled: AgentWorkTask = { ...failed, status: "cancelled" };
+  rerender(board(context([cancelled]), cancelled.task_id));
+  const cancelledSteps = detail().getAllByRole("listitem");
+  expect(cancelledSteps[1]).not.toHaveAttribute("aria-current");
+  expect(cancelledSteps[1]).toHaveTextContent("Cancelled");
+  expect(cancelledSteps[1]).not.toHaveTextContent("In progress");
 });
 
 it("confirms before stopping and never confirms a new run in place of an earlier one", async () => {
@@ -182,15 +248,19 @@ it("confirms before stopping and never confirms a new run in place of an earlier
   expect(detail().getByText("Running")).toBeVisible();
 });
 
-it("starts with just the list in a narrow panel and returns to the selected row after reading", async () => {
+it("starts with just the list in a narrow panel, keeps task title visible and returns focus to the selected row", async () => {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(390);
   render(board(context()));
   expect(screen.queryByRole("region", { name: "Work details" })).toBeNull();
   const row = region("Needs my attention").getByRole("button");
   fireEvent.click(row);
   expect(screen.queryByRole("complementary")).toBeNull();
+  expect(detail().getByRole("heading", { name: budget.title })).toBeVisible();
+  expect(detail().getByRole("heading", { name: question.text })).toBeVisible();
+  expect(detail().getByTitle(`${budget.agent_name} / ${budget.title}`)).toBeVisible();
   fireEvent.click(detail().getByRole("button", { name: /Price comparison/ }));
   expect(await screen.findByText("Report body")).toBeVisible();
+  expect(detail().getByTestId("artifact-parent-bar")).toHaveTextContent(budget.title);
   fireEvent.click(button("Back"));
   expect(button("Keep 300")).toBeVisible();
   fireEvent.click(button("Back"));

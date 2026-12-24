@@ -3,10 +3,12 @@ import { useTranslation } from "react-i18next";
 
 import { MarkdownText } from "@/components/MarkdownText";
 import { Button } from "@/components/ui/button";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Activity, Bot, CancelledTaskIcon, Check, ChevronLeft, ChevronRight, CircleAlert, CircleHelp, Clock,
-  ConversationIcon, FileText, RefreshCw,
+  ConversationIcon, FileText, RefreshCw, TriangleAlert,
 } from "@/icons";
 import type { AgentArtifact, AgentWorkTask } from "@/lib/endpoints/agents";
 import { formatCompactRelativeTime } from "@/lib/session-intelligence";
@@ -26,7 +28,7 @@ function groupWork(tasks: AgentWorkTask[]) {
   };
   for (const task of tasks) {
     if (task.question) groups.pending.push({ task });
-    else if (task.status === "completed" || task.status === "cancelled") groups.finished.push({ task });
+    else if (task.status === "completed" || task.status === "failed" || task.status === "cancelled") groups.finished.push({ task });
     else groups.following.push({ task });
     for (const artifact of task.artifacts) artifacts.push({ task, artifact });
   }
@@ -34,13 +36,30 @@ function groupWork(tasks: AgentWorkTask[]) {
   return groups;
 }
 
+function statusTone(task: AgentWorkTask) {
+  if (task.question) return "text-orange-700 dark:text-orange-400";
+  if (task.status === "failed") return "text-red-600 dark:text-red-400";
+  if (task.status === "blocked") return "text-amber-700 dark:text-amber-400";
+  if (task.status === "active" || task.status === "completed") return "text-teal-700 dark:text-teal-400";
+  return "text-muted-foreground";
+}
+
+function statusPillTone(task: AgentWorkTask) {
+  if (task.question) return "bg-orange-500/12 text-orange-700 dark:bg-orange-400/15 dark:text-orange-400";
+  if (task.status === "failed") return "bg-red-500/12 text-red-700 dark:bg-red-400/15 dark:text-red-400";
+  if (task.status === "blocked") return "bg-amber-500/12 text-amber-700 dark:bg-amber-400/15 dark:text-amber-400";
+  if (task.status === "active" || task.status === "completed") return "bg-teal-500/12 text-teal-700 dark:bg-teal-400/15 dark:text-teal-400";
+  return "bg-muted text-muted-foreground";
+}
+
 function WorkIcon({ task, artifact }: Entry) {
   if (artifact) return <FileText className="size-4 text-muted-foreground" />;
-  if (task.question) return <CircleHelp className="size-4 text-orange-700 dark:text-orange-400" />;
-  const Icon = { active: Activity, blocked: Clock, failed: CircleAlert, completed: Check,
-    waiting_user: Clock, cancelled: CancelledTaskIcon }[task.status];
-  return <Icon className={cn("size-4", task.status === "active" || task.status === "completed"
-    ? "text-teal-700 dark:text-teal-400" : task.status === "failed" ? "text-red-600 dark:text-red-400" : "text-muted-foreground")} />;
+  if (task.question) return <CircleHelp className="size-4 text-orange-600 dark:text-orange-400" />;
+  const Icon = {
+    active: Activity, blocked: TriangleAlert, failed: CircleAlert, completed: Check,
+    waiting_user: Clock, cancelled: CancelledTaskIcon,
+  }[task.status];
+  return <Icon className={cn("size-4", statusTone(task))} />;
 }
 
 function WorkTime({ date }: { date: string }) {
@@ -121,7 +140,7 @@ export default function AgentWorkBoard({ taskId, artifactId }: Target) {
     <div ref={board} className="flex h-full min-h-0 min-w-0 overflow-hidden">
       <aside aria-label={t("agentWork.work")} hidden={compact && showDetail}
         className={cn("min-w-0 flex-col", !(compact && showDetail) && "flex",
-          compact || !task ? "flex-1" : "w-[31%] min-w-60 max-w-80 border-e border-border/70 bg-muted/30")}>
+          compact || !task ? "flex-1" : "w-[32%] min-w-64 max-w-80 border-e border-border/70 bg-muted/30")}>
         <div className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3">
           <Select value={filter} onValueChange={value => { setOwner(value); setTarget({ page: "list" }); }}>
             <SelectTrigger aria-label={t("namedAgents.allAgents")} className="min-w-0"><SelectValue /></SelectTrigger>
@@ -132,34 +151,98 @@ export default function AgentWorkBoard({ taskId, artifactId }: Target) {
           </Select>
           <Button type="button" size={error ? "sm" : "icon"} variant="ghost" className="shrink-0 gap-1.5 text-muted-foreground"
             aria-label={error ? t("agentWork.retry") : t("common.refresh")} disabled={loading} onClick={refresh}>
-            <RefreshCw className="size-4" />{error && t("agentWork.retry")}
+            {loading ? <LoadingRing className="size-4" /> : <RefreshCw className="size-4" />}
+            {error && t("agentWork.retry")}
           </Button>
         </div>
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-2 pb-8 pt-4">
-          {!task && <div className="space-y-3 py-8 text-center text-sm text-muted-foreground">
-            <p role="status">{loading ? t("chat.loading") : error ? t("agentWork.loadError") : t("agentWork.empty")}</p>
-          </div>}
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-2.5 pb-8 pt-4">
+          <Scrollbar compact />
+          {!task && (
+            <div className="mx-auto my-8 flex max-w-xs flex-col items-center gap-3 rounded-panel border border-border/60 bg-background/80 px-6 py-8 text-center">
+              <span className="flex size-11 items-center justify-center rounded-2xl border border-border/70 bg-muted/50 text-muted-foreground">
+                {loading ? <LoadingRing className="size-5" /> : error ? <CircleAlert className="size-5 text-red-600 dark:text-red-400" /> : <Bot className="size-5" />}
+              </span>
+              <p role="status" className="text-sm font-medium text-foreground">
+                {loading ? t("chat.loading") : error ? t("agentWork.loadError") : t("agentWork.empty")}
+              </p>
+            </div>
+          )}
           {Object.entries(groups).map(([key, rows]) => rows.length > 0 && (
-            <section key={key} aria-label={t(`agentWork.${key}`)}>
-              <h2 className="px-3 pb-1 text-ui-label text-muted-foreground">
-                {t(`agentWork.${key}`)}{key === "pending" && <span className="ms-2 text-orange-700 dark:text-orange-400">{rows.length}</span>}
+            <section key={key} aria-label={t(`agentWork.${key}`)} className="space-y-1">
+              <h2 className="flex items-center gap-2 px-2.5 pb-1 text-ui-label text-muted-foreground">
+                <span>{t(`agentWork.${key}`)}</span>
+                {key === "pending" && (
+                  <span className="rounded-full bg-orange-500/12 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-orange-700 dark:bg-orange-400/15 dark:text-orange-400">
+                    {rows.length}
+                  </span>
+                )}
               </h2>
               {rows.map(row => {
                 const { task: item, artifact: file } = row;
                 const current = item === task && file === artifact;
+                const activeRow = current && showDetail;
                 const title = file?.title ?? item.question?.text ?? item.title;
+                const doneSteps = !file ? item.steps.filter(step => step.status === "done").length : 0;
+                const activeStep = !file && key === "following" ? item.steps.find(step => step.status === "active") : undefined;
+                const isPendingRow = key === "pending";
+                const isFailedRow = !file && item.status === "failed";
+                const isBlockedRow = !file && item.status === "blocked";
                 return (
-                  <button key={file?.artifact_id ?? item.task_id} type="button" title={title}
-                    ref={current ? selectedRow : undefined} aria-current={current && showDetail ? "page" : undefined}
-                    onClick={() => open(row)} className={cn("flex w-full items-start gap-2.5 rounded-control px-3 py-2.5 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      current && showDetail ? "bg-foreground/[0.08]" : "hover:bg-foreground/[0.04]")}>
+                  <button
+                    key={file?.artifact_id ?? item.task_id}
+                    type="button"
+                    title={title}
+                    ref={current ? selectedRow : undefined}
+                    aria-current={activeRow ? "page" : undefined}
+                    onClick={() => open(row)}
+                    className={cn(
+                      "flex w-full items-start gap-2.5 rounded-control border px-2.5 py-2.5 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      isPendingRow
+                        ? activeRow
+                          ? "border-orange-500/50 bg-orange-500/[0.11] dark:border-orange-400/45 dark:bg-orange-400/[0.15]"
+                          : "border-orange-500/30 bg-orange-500/[0.05] hover:bg-orange-500/[0.09] dark:border-orange-400/25 dark:bg-orange-400/[0.07] dark:hover:bg-orange-400/[0.11]"
+                        : activeRow
+                          ? isFailedRow
+                            ? "border-red-500/35 bg-red-500/[0.08] dark:border-red-400/35 dark:bg-red-400/[0.12]"
+                            : "border-border/70 bg-foreground/[0.08]"
+                          : isFailedRow
+                            ? "border-red-500/20 bg-red-500/[0.03] hover:bg-red-500/[0.06] dark:border-red-400/20 dark:bg-red-400/[0.04] dark:hover:bg-red-400/[0.08]"
+                            : "border-transparent hover:bg-foreground/[0.04]",
+                    )}
+                  >
                     <span className="mt-0.5 shrink-0"><WorkIcon {...row} /></span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-2 text-ui-body"><span className="truncate">{title}</span>{file && <Unread artifact={file} />}</span>
-                      <span className="mt-0.5 flex gap-2 text-caption text-muted-foreground">
-                        <span className="max-w-[55%] truncate">{item.agent_name}</span>
-                        <span className="truncate">{file ? <WorkTime date={file.created_at} /> : item.question ? item.title : t(`namedAgents.status.${item.status}`)}</span>
+                    <span className="min-w-0 flex-1 space-y-0.5">
+                      <span className="flex items-center gap-1.5 text-ui-body">
+                        <span className={cn("min-w-0 flex-1 truncate", (isPendingRow || activeRow) && "font-medium")}>{title}</span>
+                        {file && <Unread artifact={file} />}
+                        {(isBlockedRow || isFailedRow) && (
+                          <span className={cn("shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none", statusPillTone(item))}>
+                            {t(`namedAgents.status.${item.status}`)}
+                          </span>
+                        )}
                       </span>
+                      <span className="flex items-center gap-2 text-caption text-muted-foreground">
+                        <span className="max-w-[55%] truncate">{item.agent_name}</span>
+                        {file ? (
+                          <span className="truncate"><WorkTime date={file.created_at} /></span>
+                        ) : item.question ? (
+                          <span className="truncate">{item.title}</span>
+                        ) : !isBlockedRow && !isFailedRow ? (
+                          <span className={cn("truncate", item.status === "active" && statusTone(item))}>
+                            {t(`namedAgents.status.${item.status}`)}
+                          </span>
+                        ) : null}
+                        {!file && key === "following" && item.steps.length > 0 && (
+                          <span className="ms-auto shrink-0 tabular-nums text-muted-foreground">
+                            {doneSteps}/{item.steps.length}
+                          </span>
+                        )}
+                      </span>
+                      {activeStep && (
+                        <span className="block truncate text-caption text-muted-foreground">
+                          {activeStep.text}
+                        </span>
+                      )}
                     </span>
                   </button>
                 );
@@ -171,8 +254,9 @@ export default function AgentWorkBoard({ taskId, artifactId }: Target) {
       {task && showDetail && (
         <section key={task.task_id} ref={detail} tabIndex={-1} aria-label={t("agentWork.detail")}
           className="flex min-w-0 flex-1 flex-col outline-none">
-          <WorkHeader task={task} onBack={compact || artifact ? back : undefined} />
+          <WorkHeader task={task} compact={compact} onBack={compact || artifact ? back : undefined} />
           <div hidden={!!artifact} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <Scrollbar />
             <TaskDetail task={task} onRead={file => open({ task, artifact: file }, true)} />
           </div>
           {artifact && <ArtifactReader key={artifact.artifact_id} task={task} artifact={artifact} onTask={() => open({ task })} />}
@@ -182,19 +266,29 @@ export default function AgentWorkBoard({ taskId, artifactId }: Target) {
   );
 }
 
-function WorkHeader({ task, onBack }: { task: AgentWorkTask; onBack?: () => void }) {
+function WorkHeader({ task, compact, onBack }: { task: AgentWorkTask; compact: boolean; onBack?: () => void }) {
   const { t } = useTranslation();
   const { openSession } = useAgentWork();
-  return (
-    <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-1 border-b border-border/70 px-3 py-1 text-muted-foreground">
-      {onBack ? <Button type="button" size="sm" variant="ghost" className="me-auto gap-1 px-2 text-caption" onClick={onBack}>
-        <ChevronLeft className="size-4 rtl:rotate-180" />{t("agentWork.back")}
-      </Button> : (
-        <div className="me-auto flex min-w-0 flex-1 items-center gap-2 px-2 text-caption">
-          <Bot className="size-4 shrink-0" /><span className="max-w-[45%] truncate">{task.agent_name}</span>
-          <ChevronRight className="size-3 shrink-0 rtl:rotate-180" /><span className="truncate">{task.title}</span>
-        </div>
+  const nav = (
+    <div className="flex min-w-0 flex-1 items-center gap-1.5">
+      {onBack && (
+        <>
+          <Button type="button" size="sm" variant="ghost" className="shrink-0 gap-1 px-2 text-caption" onClick={onBack}>
+            <ChevronLeft className="size-4 rtl:rotate-180" />{t("agentWork.back")}
+          </Button>
+          <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border/70" />
+        </>
       )}
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 px-1 text-caption" title={`${task.agent_name} / ${task.title}`}>
+        <Bot className="size-4 shrink-0" />
+        <span className="max-w-[40%] shrink-0 truncate">{task.agent_name}</span>
+        <ChevronRight className="size-3 shrink-0 rtl:rotate-180" />
+        <span className="min-w-0 truncate font-medium text-foreground/85">{task.title}</span>
+      </div>
+    </div>
+  );
+  const actions = (
+    <div className="flex shrink-0 items-center gap-1">
       <Button type="button" variant="ghost" size="sm" className="gap-1.5 px-2 text-caption" onClick={() => openSession(task.source_key)}>
         <ConversationIcon className="size-4" />{t("agentWork.source")}
       </Button>
@@ -203,10 +297,24 @@ function WorkHeader({ task, onBack }: { task: AgentWorkTask; onBack?: () => void
       </Button>
     </div>
   );
+  if (compact) {
+    return (
+      <div className="flex shrink-0 flex-col gap-0.5 border-b border-border/70 px-2.5 py-1.5 text-muted-foreground">
+        <div className="flex min-h-9 min-w-0 items-center">{nav}</div>
+        <div className="flex items-center justify-end">{actions}</div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex min-h-14 shrink-0 items-center gap-2 border-b border-border/70 px-3 py-1.5 text-muted-foreground">
+      {nav}
+      {actions}
+    </div>
+  );
 }
 
 const readingColumn = "mx-auto max-w-2xl space-y-5 px-5 pb-12 pt-7 sm:px-10 sm:pt-12 [overflow-wrap:anywhere]";
-const linkStyle = "flex w-full items-center gap-2.5 rounded-panel border border-border/70 px-4 py-3 text-start text-ui hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const linkStyle = "flex w-full items-center gap-2.5 rounded-panel border border-border/70 bg-background/80 px-4 py-3 text-start text-ui transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 function TaskDetail({ task, onRead }: { task: AgentWorkTask; onRead: (file: AgentArtifact) => void }) {
   const { t } = useTranslation();
@@ -222,16 +330,20 @@ function TaskDetail({ task, onRead }: { task: AgentWorkTask; onRead: (file: Agen
     ))}
   </>;
   return (
-    <article className={cn(readingColumn, "[&>div>h3]:text-title")}>
+    <article className={readingColumn}>
       <div className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
-        <WorkIcon task={task} />
-        <span className={cn(task.question && "text-orange-700 dark:text-orange-400")}>
-          {task.question ? t("agentWork.question") : t(`namedAgents.status.${task.status}`)}
+        <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium", statusPillTone(task))}>
+          <WorkIcon task={task} />
+          <span>{task.question ? t("agentWork.question") : t(`namedAgents.status.${task.status}`)}</span>
         </span>
-        <span>{task.agent_name}</span><WorkTime date={task.updated_at} />
+        <span className="inline-flex items-center gap-1">
+          <Bot className="size-3.5 shrink-0" />
+          <span>{task.agent_name}</span>
+        </span>
+        <WorkTime date={task.updated_at} />
       </div>
-      {task.question ? <AgentWorkQuestion task={task}>{context}</AgentWorkQuestion>
-        : <><h2 className="text-title">{task.title}</h2>{context}</>}
+      <h2 className="text-title">{task.title}</h2>
+      {task.question ? <AgentWorkQuestion task={task} surface="card">{context}</AgentWorkQuestion> : context}
       <AgentWorkSteps task={task} />
       <AgentWorkActions key={task.run_id} task={task} />
     </article>
@@ -252,14 +364,39 @@ function ArtifactReader({ task, artifact, onTask }: { task: AgentWorkTask; artif
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <Scrollbar />
       <article className={readingColumn}>
+        <button
+          type="button"
+          data-testid="artifact-parent-bar"
+          onClick={onTask}
+          className="flex w-full items-center gap-2.5 rounded-panel border border-border/70 bg-muted/35 px-3.5 py-2.5 text-start text-caption transition-colors hover:bg-muted/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <WorkIcon task={task} />
+          <span className="min-w-0 flex-1 truncate font-medium text-foreground">{task.title}</span>
+          <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium leading-none", statusPillTone(task))}>
+            {task.question ? t("agentWork.question") : t(`namedAgents.status.${task.status}`)}
+          </span>
+          <ChevronRight className="size-3.5 shrink-0 text-muted-foreground rtl:rotate-180" />
+        </button>
         <div className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
-          <FileText className="size-4" />{t("agentWork.artifact")}<span>{task.agent_name}</span><WorkTime date={artifact.created_at} />
+          <FileText className="size-4 shrink-0" />
+          <span>{t("agentWork.artifact")}</span>
+          <span>{task.agent_name}</span>
+          <WorkTime date={artifact.created_at} />
         </div>
         <h2 className="text-title">{artifact.title}</h2>
-        {text === undefined ? <p role="status" className="text-sm text-muted-foreground">{t("chat.loading")}</p>
-          : text === null ? <Button type="button" variant="outline" onClick={() => setAttempt(n => n + 1)}>{t("agentWork.retry")}</Button>
-          : <MarkdownText>{text}</MarkdownText>}
+        {text === undefined ? (
+          <p role="status" className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+            <LoadingRing className="size-4 shrink-0" />
+            <span>{t("chat.loading")}</span>
+          </p>
+        ) : text === null ? (
+          <div className="space-y-3">
+            <p role="status" className="text-sm text-muted-foreground">{t("agentWork.loadError")}</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => setAttempt(n => n + 1)}>{t("agentWork.retry")}</Button>
+          </div>
+        ) : <MarkdownText>{text}</MarkdownText>}
         <button type="button" className={linkStyle} onClick={onTask}>
           <WorkIcon task={task} />
           <span className="min-w-0 flex-1 truncate">{task.question?.text ?? task.title}</span>
