@@ -108,8 +108,19 @@ async def run_session(loop: AgentLoop, msg: InboundMessage) -> None:
 
 async def stop_loop(loop: AgentLoop, worker: asyncio.Task[None], *, timeout: float) -> None:
     loop.stop()
+    if not worker.done():
+        # Wake consume_inbound() immediately instead of waiting up to 1.0s for its poll timeout,
+        # without cancelling worker if it is dispatching a message or already inside aclose().
+        for getter in tuple(getattr(loop.bus.inbound, "_getters", ())):
+            if not getter.done():
+                getter.cancel()
     try:
-        await asyncio.wait_for(worker, timeout=timeout)
+        try:
+            await asyncio.wait_for(worker, timeout=timeout)
+        except asyncio.CancelledError:
+            current = asyncio.current_task()
+            if current is not None and current.cancelling():
+                raise
     except TimeoutError:
         close_task = loop.sessions.state._close_task
         if close_task is not None:

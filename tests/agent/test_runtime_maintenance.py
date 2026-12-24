@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent.session_helpers import run_cron_job
+from agent.session_helpers import run_cron_job, stop_loop
 from nanobot.agent.tools.context import current_request_context
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import TurnFailureNotice
@@ -392,8 +392,7 @@ async def test_idle_storage_scan_maintenance_and_single_flight(loop_factory, mon
                         pytest.fail("pending idle scan was mistaken for an idle runtime")
             finally:
                 release_scan.set()
-                agent.stop()
-                await asyncio.wait_for(consumer, timeout=5)
+                await stop_loop(agent, consumer, timeout=5)
 
     async with _make_agent(loop_factory) as agent:
         agent.settings_store.update(session_ttl_minutes=15)
@@ -442,7 +441,7 @@ async def test_idle_storage_scan_maintenance_and_single_flight(loop_factory, mon
                     assert not closing.done()
                     release.set()
                     await asyncio.wait_for(child_started.wait(), timeout=3)
-                    done, _ = await asyncio.wait((closing,), timeout=0.05)
+                    done, _ = await asyncio.wait((closing,), timeout=0.02)
                     assert not done
                     assert not agent._idle_compact_check_running
                 finally:
@@ -498,7 +497,7 @@ async def test_exec_session_startup_detached_and_cleanup_ownership(loop_factory,
         session_id, result = await manager.start(
             command=[sys.executable, "-I", "-c", "import sys; print('ready', flush=True); sys.stdin.readline()"],
             cwd=str(tmp_path), env=dict(os.environ), timeout=10, shell_program=None,
-            login=False, yield_time_ms=100, max_output_chars=1000, owner_session_key="cli:direct",
+            login=False, yield_time_ms=50, max_output_chars=1000, owner_session_key="cli:direct",
         )
         assert not result.done
         with pytest.raises(RuntimeBusyError):
