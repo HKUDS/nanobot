@@ -13,6 +13,7 @@ import { useFloatingPortal } from "@/components/ui/floating-portal";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { isAnswerClosed, leadingDisplayNoopCount, projectActivityTimeline, type TurnUnit } from "@/lib/activity-timeline";
 import { formatMessageHoverTime } from "@/lib/format-time";
+import { hasKeyboardFocusIntent } from "@/lib/focus-modality";
 import { cn } from "@/lib/utils";
 import type { CliAppInfo, McpPresetInfo, RetryStatus, SlashCommand, UIMessage } from "@/lib/types";
 
@@ -21,6 +22,7 @@ interface ThreadMessagesProps {
   historyComplete?: boolean;
   historyRows?: WeakMap<HTMLElement, HistoryRowIdentity>;
   searchHitId?: string;
+  searchHitSequence?: number;
   messages: UIMessage[];
   beforeUnit?: { key: string; content: ReactNode };
   topInset?: boolean;
@@ -169,6 +171,7 @@ export function ThreadMessages({
   historyComplete = false,
   historyRows,
   searchHitId,
+  searchHitSequence,
   messages,
   beforeUnit,
   topInset = false,
@@ -513,6 +516,9 @@ export function ThreadMessages({
           unit.type === "message" && unit.message.role === "user"
             ? unit.message.id
             : undefined;
+        const unitSearchHitId = searchHitId && unit.type === "message"
+          && (unit.message.id === searchHitId || unit.answerIds?.includes(searchHitId))
+          ? searchHitId : undefined;
         const isEditing = !!selected && unit.type === "message" && !!userPromptId
           && editSourceId(unit.message) === editSourceId(selected);
         if (isEditing) editSourceVisible = true;
@@ -546,8 +552,8 @@ export function ThreadMessages({
             mobileActions={mobileActions}
             marginTop={prelude ? "" : marginTop}
             userPromptId={userPromptId}
-            searchHitId={searchHitId && unit.type === "message" && (unit.message.id === searchHitId || unit.answerIds?.includes(searchHitId))
-              ? searchHitId : undefined}
+            searchHitId={unitSearchHitId}
+            searchHitSequence={unitSearchHitId ? searchHitSequence : undefined}
             editing={editing}
             isEditing={isEditing}
             hasBodyBelow={hasBodyBelow}
@@ -658,6 +664,7 @@ interface ThreadDisplayUnitProps {
   marginTop: string;
   userPromptId?: string;
   searchHitId?: string;
+  searchHitSequence?: number;
   editing: ReturnType<typeof useMessageEditing>;
   isEditing: boolean;
   hasBodyBelow: boolean;
@@ -770,6 +777,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
   marginTop,
   userPromptId,
   searchHitId,
+  searchHitSequence,
   editing,
   isEditing,
   hasBodyBelow,
@@ -801,6 +809,19 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
   onContextBlockMenuOpenChange,
 }: ThreadDisplayUnitProps) {
   const elementRef = useRef<HTMLDivElement>(null);
+  const searchHitContentRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!searchHitId) return;
+    const row = elementRef.current;
+    const content = searchHitContentRef.current;
+    if (!row || !content) return;
+    if (hasKeyboardFocusIntent(row.ownerDocument)) {
+      row.focus({ preventScroll: true });
+    }
+    content.style.animation = "none";
+    void content.offsetWidth;
+    content.style.animation = "";
+  }, [searchHitId, searchHitSequence]);
   useLayoutEffect(() => {
     const element = elementRef.current;
     if (!element || !historyRows) return;
@@ -885,6 +906,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
         data-thread-editing={isEditing || undefined}
         data-user-prompt-id={userPromptId}
         data-search-hit-id={searchHitId}
+        tabIndex={searchHitId ? -1 : undefined}
         data-message-context-block={contextBlockKey}
         onPointerEnter={(event) => {
           if (event.pointerType === "touch") return;
@@ -918,7 +940,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
             onOpenFilePreview={onOpenFilePreview}
           />
         ) : (
-          <div>
+          <div ref={searchHitContentRef} className={searchHitId ? "search-hit-content" : undefined}>
             <MessageBubble
               message={unit.message}
               editor={isEditing ? messageEditorSlots() : undefined}
@@ -958,6 +980,7 @@ function threadDisplayUnitPropsEqual(
     && previous.marginTop === next.marginTop
     && previous.userPromptId === next.userPromptId
     && previous.searchHitId === next.searchHitId
+    && previous.searchHitSequence === next.searchHitSequence
     && previous.editing === next.editing
     && previous.isEditing === next.isEditing
     && previous.hasBodyBelow === next.hasBodyBelow

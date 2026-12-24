@@ -8,7 +8,7 @@ const routes = [
   ["automations", "automations"], ["remote", "remote"],
 ] as const;
 
-async function selectColdResult(page: Page) {
+async function selectColdResult(page: Page, { keyboard = false } = {}) {
   const sibling = "websocket:other";
   let release!: () => void;
   const latestPage = new Promise<void>(resolve => { release = resolve; });
@@ -52,7 +52,12 @@ async function selectColdResult(page: Page) {
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("textbox").fill("needle");
-  await dialog.getByRole("button", { name: /Earlier conversation/ }).click();
+  const result = dialog.getByRole("button", { name: /Earlier conversation/ });
+  await expect(result).toBeVisible();
+  await expect(result).toBeEnabled();
+  await expect(dialog.getByTestId("session-search-scroll")).toHaveAttribute("aria-busy", "false");
+  if (keyboard) await result.press("Enter");
+  else await result.click();
   await expect(page).toHaveURL(/#\/chat\/websocket%3Aarchive$/);
   await expect.poll(() => reads).toEqual([null]);
   const pane = page.getByTestId(`workbench-pane-${key}`);
@@ -217,6 +222,85 @@ test("chat boot, overview geometry handoff, and deep-link/cold search hydration 
       await expect(region.getByText("Current tail")).toHaveCount(0);
       await expect(page.getByTestId("active-pane-composer").getByRole("textbox")).not.toBeFocused();
       expect(reads).toEqual([null, selection.cursor]);
+    } finally {
+      await page.close();
+    }
+  }
+  {
+    const page = await context.newPage();
+    try {
+      await page.setViewportSize({ width: 1600, height: 900 });
+      const { region, release, selection } = await selectColdResult(page);
+      release();
+      const row = region.locator('[data-search-hit-id="answer13"]');
+      await expect(row).toContainText(selection.preview);
+      const content = row.locator(":scope > div");
+      await expect(content).toHaveCSS("animation-duration", "2.5s");
+      const visual = await row.evaluate((element) => {
+        const rowStyle = getComputedStyle(element);
+        const contentElement = element.firstElementChild!;
+        const contentStyle = getComputedStyle(contentElement);
+        return {
+          rowOutline: rowStyle.outlineStyle,
+          contentWidth: element.clientWidth - parseFloat(rowStyle.paddingLeft) - parseFloat(rowStyle.paddingRight),
+          indicatorWidth: contentElement.getBoundingClientRect().width,
+          background: contentStyle.backgroundColor,
+        };
+      });
+      expect(visual.rowOutline).toBe("none");
+      expect(visual.indicatorWidth).toBeLessThanOrEqual(visual.contentWidth + 24.5);
+      expect(visual.background).not.toBe("rgba(0, 0, 0, 0)");
+      await expect.poll(() => content.evaluate(element => getComputedStyle(element).backgroundColor), { timeout: 4000 })
+        .toBe("rgba(0, 0, 0, 0)");
+    } finally {
+      await page.close();
+    }
+  }
+  for (const dark of [false, true]) {
+    const page = await context.newPage();
+    try {
+      const { pane, region, release, selection } = await selectColdResult(page, { keyboard: true });
+      await page.locator("html").evaluate((html, dark) => html.classList.toggle("dark", dark), dark);
+      release();
+      await expect(pane).toHaveAttribute("data-active", "true");
+      const row = region.locator('[data-search-hit-id="answer13"]');
+      await expect(row).toContainText(selection.preview);
+      await expect(row).toHaveCSS("outline-style", "none");
+      await expect(row).toBeFocused();
+      const content = row.locator(":scope > div");
+      await expect(content).toHaveCSS("outline-style", "solid");
+      await expect(content).toHaveCSS("outline-width", "2px");
+      const alpha = await content.evaluate(element => {
+        const match = getComputedStyle(element).outlineColor.match(/^rgba\((?:\s*[\d.]+,){3}\s*([\d.]+)\)$/);
+        return match ? Number(match[1]) : 1;
+      });
+      expect(alpha).toBeLessThan(1);
+      await page.emulateMedia({ contrast: "more" });
+      const colors = await content.evaluate(element => {
+        const probe = element.ownerDocument.createElement("span");
+        probe.style.color = "Highlight";
+        element.ownerDocument.body.append(probe);
+        const highlight = getComputedStyle(probe).color;
+        probe.remove();
+        return { outline: getComputedStyle(element).outlineColor, highlight };
+      });
+      expect(colors.outline).toBe(colors.highlight);
+    } finally {
+      await page.close();
+    }
+  }
+  {
+    const page = await context.newPage();
+    try {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const { region, release, selection } = await selectColdResult(page);
+      release();
+      const row = region.locator('[data-search-hit-id="answer13"]');
+      await expect(row).toContainText(selection.preview);
+      const content = row.locator(":scope > div");
+      await expect(content).toHaveCSS("animation-name", "none");
+      const background = await content.evaluate(element => getComputedStyle(element).backgroundColor);
+      expect(background).not.toBe("rgba(0, 0, 0, 0)");
     } finally {
       await page.close();
     }
