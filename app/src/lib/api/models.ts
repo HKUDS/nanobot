@@ -1,4 +1,5 @@
 import type {
+  ModelTrial,
   ProviderConnectionTestPayload,
   ProviderModelsPayload,
 } from '#lib/types/models.js'
@@ -22,6 +23,20 @@ export function testProvider(
   payload: Record<string, unknown>,
 ): Promise<ProviderConnectionTestPayload> {
   return gateway.mutate('settings.provider.test', payload, 60_000)
+}
+
+/**
+ * Asks a saved model for a short hello.
+ */
+export function tryModel(
+  gateway: Gateway,
+  name: string,
+): Promise<ModelTrial> {
+  return gateway.mutate(
+    'settings.model.probe',
+    { preset_name: name },
+    30_000,
+  )
 }
 
 export function startSignIn(

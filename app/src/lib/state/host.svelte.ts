@@ -29,6 +29,7 @@ import { Catalog } from './catalog.svelte.js'
 import { Channels } from './channels.svelte.js'
 import { createCrews } from './crew.svelte.js'
 import { Hosts } from './hosts.svelte.js'
+import { LinkIndex } from './link-facts.js'
 import { Post } from './post.svelte.js'
 import { Thread } from './thread.svelte.js'
 import { Topics } from './topics.svelte.js'
@@ -52,6 +53,7 @@ function check(result: { ok: boolean; message?: string } | undefined) {
 export class Host {
   readonly gateway: Gateway
   readonly topics: Topics
+  readonly links: LinkIndex
   readonly catalog: Catalog
   readonly channels: Channels
   readonly post: Post
@@ -71,6 +73,7 @@ export class Host {
   constructor(base: string, secret: string, bootstrap: BootstrapResponse) {
     this.gateway = new Gateway(base, secret, bootstrap)
     this.topics = new Topics(this.gateway)
+    this.links = new LinkIndex(this.gateway.http)
     this.catalog = new Catalog(this.gateway.http)
     this.channels = new Channels(this.gateway, (news) => {
       this.takeRestart(news)
@@ -102,6 +105,15 @@ export class Host {
 
   readonly capabilities = $derived(
     new Set(this.bootstrap?.terminal?.webui?.capabilities),
+  )
+
+  /**
+   * Left out by a gateway that cannot look links up.
+   */
+  readonly lookAt = $derived(
+    this.capabilities.has('webui.link-preview.v1')
+      ? (url: string) => this.links.look(url)
+      : undefined,
   )
 
   readonly models = $derived(this.settings?.model_presets ?? [])

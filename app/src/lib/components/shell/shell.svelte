@@ -16,6 +16,7 @@
 
   import Announcer from './announcer.svelte'
   import ConnectionNotice from './connection-notice.svelte'
+  import PairingNotice from './pairing-notice.svelte'
   import Palette from './palette.svelte'
   import RestartNotice from './restart-notice.svelte'
   import Sidebar from './sidebar.svelte'
@@ -131,6 +132,7 @@
 <TopicQuestions />
 <Announcer />
 <ConnectionNotice />
+<PairingNotice />
 <RestartNotice />
 <SignInNotice />
 <StarPrompt />

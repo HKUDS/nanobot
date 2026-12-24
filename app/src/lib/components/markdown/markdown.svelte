@@ -32,6 +32,7 @@
     live = false,
     openFile,
     mediaUrl,
+    lookAt,
     class: className = '',
   }: Props = $props()
 
@@ -46,6 +47,9 @@
   setMarkdownContext({
     get live() {
       return !pacer.done
+    },
+    get lookAt() {
+      return lookAt
     },
     openFile: (path, line) => openFile?.(path, line),
     mediaUrl: (src) => mediaUrl?.(src) ?? src,

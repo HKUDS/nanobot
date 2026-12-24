@@ -179,3 +179,12 @@ export interface ProviderCreationUpdate {
 }
 
 export type ProviderModel = ProviderModelsPayload['models'][number]
+
+export interface ModelTrial {
+  status: 'ok' | 'error'
+  /**
+   * What the model said, or what went wrong.
+   */
+  message: string
+  elapsed_seconds?: number
+}

@@ -50,6 +50,7 @@
       live={answer.live}
       openFile={room().openFile}
       {mediaUrl}
+      lookAt={room().host.lookAt}
     />
   {/if}
   {#if answer.media.length > 0}

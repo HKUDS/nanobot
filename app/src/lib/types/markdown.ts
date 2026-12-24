@@ -85,4 +85,15 @@ export interface MarkdownHost {
    * Turns an address in the text into one an image can be loaded from.
    */
   mediaUrl?: (src: string) => string
+  /**
+   * Finds out about the page behind a link.
+   */
+  lookAt?: (url: string) => Promise<LinkFacts | undefined>
+}
+
+export interface LinkFacts {
+  title: string
+  description: string
+  domain: string
+  image: string | null
 }

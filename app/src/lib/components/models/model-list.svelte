@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Activity from '@lucide/svelte/icons/activity'
   import ArrowDown from '@lucide/svelte/icons/arrow-down'
   import ArrowUp from '@lucide/svelte/icons/arrow-up'
   import ArrowUpToLine from '@lucide/svelte/icons/arrow-up-to-line'
@@ -8,6 +9,7 @@
   import Trash2 from '@lucide/svelte/icons/trash-2'
   import { flip } from 'svelte/animate'
 
+  import { tryModel } from '#lib/api/models.js'
   import Entry from '#lib/components/settings/entry.svelte'
   import Section from '#lib/components/settings/section.svelte'
   import AlertDialog from '#lib/components/ui/alert-dialog.svelte'
@@ -15,6 +17,7 @@
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
   import { ModelForm } from '#lib/state/model-form.svelte.js'
+  import { toastStore } from '#lib/state/toast.svelte.js'
   import type { ModelPreset } from '#lib/types/settings.js'
   import type { MenuEntry } from '#lib/types/ui.js'
   import { attempt } from '#lib/utils/attempt.js'
@@ -83,6 +86,29 @@
     form.rename(`${preset.name}-2`)
   }
 
+  async function test(name: string) {
+    const id = `model:${name}`
+    toastStore.push({
+      id,
+      title: m.model_testing({ name }),
+      persistent: true,
+    })
+    const trial = await tryModel(host().gateway, name).catch((error) => {
+      toastStore.dismiss(id)
+      throw error
+    })
+    const ok = trial.status === 'ok'
+    const seconds = trial.elapsed_seconds ?? 0
+    toastStore.push({
+      id,
+      title: ok
+        ? m.model_test_ok({ name, seconds })
+        : m.model_test_failed({ name }),
+      description: trial.message,
+      tone: ok ? 'success' : 'warning',
+    })
+  }
+
   function remove() {
     const name = doomed?.name
     void attempt(() =>
@@ -138,6 +164,12 @@
     return [
       ...placing(preset.name),
       { type: 'separator', id: 'rule' },
+      {
+        id: 'test',
+        label: m.model_test(),
+        icon: Activity,
+        onSelect: () => void attempt(() => test(preset.name)),
+      },
       {
         id: 'copy',
         label: m.model_copy(),

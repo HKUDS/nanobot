@@ -20,6 +20,15 @@
 
   import Button from './button.svelte'
 
+  interface Props {
+    /**
+     * Something stands at the bottom of the page.
+     */
+    raised?: boolean
+  }
+
+  let { raised = false }: Props = $props()
+
   const icons: Record<Exclude<ToastTone, 'neutral'>, IconComponent> = {
     info: Info,
     success: CircleCheck,
@@ -44,7 +53,7 @@
       duration: moveMs,
       easing: expoOut,
       css: (t, u) =>
-        `opacity: ${Math.min(1, t * 1.6)}; translate: 0 ${u * -1}rem; scale: ${0.98 + t * 0.02}`,
+        `opacity: ${Math.min(1, t * 1.6)}; translate: 0 ${u}rem; scale: ${0.98 + t * 0.02}`,
     }
   }
 
@@ -64,6 +73,7 @@
 <Portal>
   <section
     class="toaster"
+    data-raised={raised || undefined}
     aria-live="polite"
     aria-relevant="additions text"
   >
@@ -93,7 +103,7 @@
             {item.action.label}
           </Button>
         {/if}
-        {#if !item.persistent}
+        {#if !item.persistent || item.action}
           <Button
             variant="ghost"
             size="sm"
@@ -113,8 +123,7 @@
   @layer components {
     .toaster {
       position: fixed;
-      /* Below the bar. The other end is where one writes. */
-      inset-block-start: 3.25rem;
+      inset-block-end: var(--space-4);
       inset-inline-end: var(--space-4);
       z-index: var(--z-toast);
       display: flex;
@@ -122,6 +131,11 @@
       gap: var(--space-2);
       width: min(22rem, calc(100vw - var(--space-8)));
       pointer-events: none;
+
+      /* Clear of where one writes. */
+      &[data-raised] {
+        inset-block-end: 7.25rem;
+      }
     }
 
     .toast {
@@ -172,6 +186,12 @@
     }
 
     .desc {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 4;
+      line-clamp: 4;
+      overflow-wrap: anywhere;
       color: var(--ink-2);
     }
   }

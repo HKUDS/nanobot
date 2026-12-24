@@ -3,6 +3,7 @@
 
   import { filePlace, isWebLink } from '#lib/utils/markdown.js'
 
+  import LinkCard from './link-card.svelte'
   import { getMarkdownContext } from './markdown.svelte'
   import Nodes from './nodes.svelte'
 
@@ -12,7 +13,7 @@
 
   let { node }: Props = $props()
 
-  const { openFile } = getMarkdownContext()
+  const context = getMarkdownContext()
 
   const href = $derived(node.href.replace(/^file:\/\//u, ''))
   const place = $derived(
@@ -20,17 +21,20 @@
   )
 </script>
 
+{#snippet web(props: Record<string, unknown> = {})}
+  <a {...props} {href} target="_blank" rel="noreferrer">
+    <Nodes nodes={node.children} />
+  </a>
+{/snippet}
+
 {#if node.loading}
   <Nodes nodes={node.children} />
 {:else if isWebLink(href)}
-  <a
-    {href}
-    title={node.title ?? undefined}
-    target="_blank"
-    rel="noreferrer"
-  >
-    <Nodes nodes={node.children} />
-  </a>
+  {#if context.lookAt && /^https?:/u.test(href)}
+    <LinkCard {href} look={context.lookAt} children={web} />
+  {:else}
+    {@render web({ title: node.title ?? undefined })}
+  {/if}
 {:else if href.startsWith('#')}
   <a {href}><Nodes nodes={node.children} /></a>
 {:else}
@@ -38,7 +42,7 @@
     type="button"
     class="link"
     title={place.path}
-    onclick={() => openFile?.(place.path, place.line)}
+    onclick={() => context.openFile?.(place.path, place.line)}
   >
     <Nodes nodes={node.children} />
   </button>

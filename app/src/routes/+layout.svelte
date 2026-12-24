@@ -1,5 +1,6 @@
 <script lang="ts">
   import '../app.css'
+  import { page } from '$app/state'
   import { BitsConfig, Tooltip } from 'bits-ui'
 
   import Toaster from '#lib/components/ui/toaster.svelte'
@@ -23,6 +24,6 @@
 <BitsConfig defaultLocale={locale}>
   <Tooltip.Provider delayDuration={300}>
     {@render children()}
-    <Toaster />
+    <Toaster raised={page.route.id === '/(app)/t/[id]'} />
   </Tooltip.Provider>
 </BitsConfig>
