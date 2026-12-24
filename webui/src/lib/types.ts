@@ -1,3 +1,4 @@
+export type { SessionReadState, SessionReadObservation } from "../../../packages/client-events/read-state";
 export type { RecoveryState } from "../../../packages/client-events/notifications";
 export type {
   ChatSummary, CodexFastMode, SessionHandle, SessionModelOptions, WorkspaceAccessMode, WorkspaceScopePayload,

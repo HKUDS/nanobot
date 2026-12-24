@@ -136,8 +136,6 @@ describe("App layout", () => {
         return Response.json({}, { status: 404 });
       }));
 
-      const markersKey = "nanobot-webui.sidebar.session-updates.v1";
-      localStorage.setItem(markersKey, JSON.stringify(["chat-b", "deleted"]));
       render(<App />);
       await screen.findByTestId("workspace-top-bar");
       act(() => statusHandlers.forEach((handler) => handler("open")));
@@ -147,7 +145,6 @@ describe("App layout", () => {
       await act(async () => {});
       expect(within(drawer).queryByText("Loading")).not.toBeInTheDocument();
       expect(setSidebarStateSpy).not.toHaveBeenCalled();
-      expect(JSON.parse(localStorage.getItem(markersKey)!)).toEqual(["chat-b", "deleted"]);
 
       sessionsFail = false;
       act(() => sessionUpdateHandlers.forEach((handler) => handler("chat-a")));
@@ -172,7 +169,6 @@ describe("App layout", () => {
         },
       }));
 
-      expect(JSON.parse(localStorage.getItem(markersKey)!)).toEqual(["chat-b"]);
       serverSessions = [];
       act(() => sessionUpdateHandlers.forEach((handler) => handler("chat-a")));
       await waitFor(() => expect(setSidebarStateSpy).toHaveBeenLastCalledWith({
@@ -180,7 +176,6 @@ describe("App layout", () => {
         pinned_keys: [], session_order: [],
         title_overrides: {}, tags_by_key: {}, workbench: { version: 1, tabs: {} },
       }));
-      expect(JSON.parse(localStorage.getItem(markersKey)!)).toEqual([]);
     }
 
     await resetAppScenario();

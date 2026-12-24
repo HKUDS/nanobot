@@ -52,6 +52,7 @@ def list_webui_sessions(
         }
         if is_webui_session_key(row["key"]):
             item["preview"] = row["preview"] or row["history_preview"]
+            item["read_state"] = row["read_state"]
             item.update(_indexed_workspace_scope_fields(metadata))
             if (recovery := recovery_state_from_metadata(metadata)) is not None:
                 item["recovery_state"] = recovery

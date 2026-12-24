@@ -185,7 +185,7 @@ describe("durable run recovery", () => {
       expect(ctx.client.getRunState("inactive"), page).toMatchObject({
         active: true, unsettled: false, latestTurnId: "turn-old", startedAt: null, generation,
       });
-      expect(ctx.client.threadCache.get("websocket:inactive"), page).toEqual(body);
+      expect(ctx.client.threadCache.get("websocket:inactive"), page).toEqual({ ...body, read_cursor: 0 });
       act(() => ctx.sockets.at(-1)!.receive({ event: "recovery_state", chat_id: "inactive", status: "recovered", recovery_id: "new-recovery", attempts: 1 }));
       expect(ctx.client.getRunState("inactive"), page).toMatchObject({ active: false, unsettled: false });
       ctx.close();
@@ -218,7 +218,7 @@ describe("durable run recovery", () => {
     await first.reopen();
     expect(first.client.getRunState(chatId)).toMatchObject({ active: false, unsettled: false, startedAt: null });
     expect(first.client.isRunCompleted(chatId, turnId)).toBe(true);
-    expect(first.client.threadCache.get(`websocket:${chatId}`)).toEqual(bufferedBody);
+    expect(first.client.threadCache.get(`websocket:${chatId}`)).toEqual({ ...bufferedBody, read_cursor: 0 });
     act(() => {
       first.sockets.at(-1)!.receive(late);
       first.sockets.at(-1)!.receive(activity);
@@ -357,7 +357,7 @@ describe("durable run recovery", () => {
     await act(async () => {});
     await first.reopen();
     await act(async () => { finishLatest(response(latest)); });
-    expect(first.client.threadCache.get(`websocket:${chatId}`)).toEqual(latest);
+    expect(first.client.threadCache.get(`websocket:${chatId}`)).toEqual({ ...latest, read_cursor: 0 });
     expect(firstMounted.result.current.messages.map((message) => message.content)).toContain("Answer");
     expect(first.client.getRunState(chatId).active).toBe(false);
     expect(firstMounted.result.current.isStreaming).toBe(false);
@@ -485,7 +485,7 @@ describe("durable run recovery", () => {
       if (trigger === "reconnect") await reopen();
       else await act(async () => { mounted.result.current.refreshHistory(); });
       await act(async () => { finishLatest(response(latest)); });
-      expect(client.threadCache.get(`websocket:${chatId}`), trigger).toEqual(latest);
+      expect(client.threadCache.get(`websocket:${chatId}`), trigger).toEqual({ ...latest, read_cursor: 0 });
       expect(mounted.result.current.history.error, trigger).toBeNull();
       expect(mounted.result.current.history.loadingOlder, trigger).toBe(true);
       expect(finishMiddle, trigger).toBeTypeOf("function");
@@ -753,7 +753,7 @@ describe("durable run recovery", () => {
     );
     expect(first.client.getRunState("inactive").startedAt).toBeNull();
     expect(first.client.hasUnsettledRun("inactive")).toBe(false);
-    expect(cachedAtCompletion).toEqual([body]);
+    expect(cachedAtCompletion).toEqual([{ ...body, read_cursor: 0 }]);
     expect(projectThreadEvents(cachedAtCompletion[0].events).at(-1)?.content).toBe("The complete answer");
     const delayed = vi.fn();
     first.client.onTranscript("inactive", delayed);

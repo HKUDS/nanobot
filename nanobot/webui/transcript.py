@@ -50,7 +50,11 @@ from nanobot.webui.history import (
     record_from_fact,
     turn_record_page,
 )
-from nanobot.webui.metadata import WEBUI_MESSAGE_SOURCE_METADATA_KEY, WEBUI_TURN_METADATA_KEY
+from nanobot.webui.metadata import (
+    WEBUI_MESSAGE_SOURCE_METADATA_KEY,
+    WEBUI_SYSTEM_COMMAND_TURN_PREFIX,
+    WEBUI_TURN_METADATA_KEY,
+)
 from nanobot.webui.session_identity import webui_session_key
 from nanobot.webui.transcript_replay import (
     WEBUI_REPLAY_IDENTITY_KEY,
@@ -272,7 +276,11 @@ class WebUITranscriptRecorder:
     ) -> bool:
         self.prepare_event(chat_id, event, metadata=metadata, phase=phase, include_source=include_source)
         record = {**event, **(transcript_overrides or {})}
-        return await self.append(chat_id, record, metadata=metadata)
+        persisted = await self.append(chat_id, record, metadata=metadata)
+        if persisted and "read_state" in record:
+            event["read_state"] = record["read_state"]
+            event["read_cursor"] = record["read_cursor"]
+        return persisted
 
     async def prepare_and_append_stream_event(
         self, chat_id: str, event: dict[str, Any], *, completed_text: str | None,
@@ -341,9 +349,15 @@ class WebUITranscriptRecorder:
         if not facts:
             return False
         try:
-            errors = await self.sessions.state.append_history(webui_session_key(chat_id), facts,
-                                                              expected_generation=generation,
-                                                              skip_invalid=len(events) > 1)
+            errors, read_state = await self.sessions.state.append_history(
+                webui_session_key(chat_id), facts, expected_generation=generation, skip_invalid=len(events) > 1,
+                notify_completion=not (facts[-1].turn_id or "").startswith(WEBUI_SYSTEM_COMMAND_TURN_PREFIX),
+            )
+            if read_state is not None:
+                events[-1]["read_state"] = read_state
+                events[-1]["read_cursor"] = (
+                    read_state["latest"] if events[-1].get(WEBUI_TRANSCRIPT_INCOMPLETE_KEY) is not True else 0
+                )
             for error in errors:
                 self._log.warning("history append failed for {}: {}", chat_id, error)
             valid = valid and not errors
@@ -1366,9 +1380,24 @@ def build_webui_thread_response(
             for record in lines
         ]
     lines = ensure_replay_identities(lines)
+    read_state = history.read_state
+    read_cursor = 0
+    if read_state is not None:
+        for record in lines:
+            if (record.get("event") != "turn_end"
+                    or record.get(WEBUI_TRANSCRIPT_INCOMPLETE_KEY) is True
+                    or str(record.get("turn_id") or "").startswith(WEBUI_SYSTEM_COMMAND_TURN_PREFIX)):
+                continue
+            identity = parse_replay_identity(record.get(WEBUI_REPLAY_IDENTITY_KEY))
+            if identity is not None:
+                cursor = identity[0] + 1
+                if cursor <= read_state["latest"]:
+                    read_cursor = max(read_cursor, cursor)
     payload: dict[str, Any] = {
         "schemaVersion": WEBUI_TRANSCRIPT_SCHEMA_VERSION,
         "sessionKey": session_key,
+        "read_state": read_state,
+        "read_cursor": read_cursor,
         "completed_turn_ids": completed_turn_ids(lines),
         "has_pending_tool_calls": has_pending_tool_calls(
             lines,

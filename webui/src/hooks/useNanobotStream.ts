@@ -2,6 +2,7 @@ import { acceptsCompactionPhase } from "../../../packages/client-events/notifica
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useStreamBatch } from "@/hooks/useStreamBatch";
 
+import { sessionReadObservation, type SessionReadObservation } from "../../../packages/client-events/read-state";
 import { useClient } from "@/providers/ClientProvider";
 import { hasPendingAgentActivity } from "@/lib/activity-timeline";
 import { ApiError, fetchWebuiThread, fetchWebuiThreadTraceDetail } from "@/lib/api";
@@ -193,6 +194,7 @@ export function useNanobotStream(
   execSourceMessages: UIMessage[];
   modelRequests: ReadonlyMap<string, UIModelRequestSnapshot>;
   messagesKey: string | null;
+  readObservation: SessionReadObservation | null;
   messagesReady: boolean;
   isStreaming: boolean;
   stopPending: boolean;
@@ -230,6 +232,17 @@ export function useNanobotStream(
     messageCacheKey ? messageCache?.get(messageCacheKey) : undefined, historyKey, temporary));
   const transcriptRef = useRef(initialTranscript);
   const [historyState, setHistoryState] = useState(initialTranscript.paging);
+  const [readObservation, setReadObservation] = useState<SessionReadObservation | null>(null);
+  const readObservationRef = useRef<SessionReadObservation | null>(null);
+  const readRecoveryRef = useRef<SessionReadObservation | null>(null);
+  // Delivery evidence belongs only to the turn whose start this connection saw.
+  const liveReadTurnRef = useRef<{ turnId: string; body?: { id: string; seq: number } } | null>(null);
+  const observeRead = useCallback((incoming: SessionReadObservation | null) => {
+    const previous = readObservationRef.current;
+    if (!incoming || (previous?.generation === incoming.generation && previous.cursor >= incoming.cursor)) return;
+    readObservationRef.current = incoming;
+    setReadObservation(incoming);
+  }, []);
   const publishHistory = useCallback(() => setHistoryState(transcriptRef.current.paging), []);
   const [refreshSeq, setRefreshSeq] = useState(0);
   const refreshHistory = useCallback(() => setRefreshSeq((value) => value + 1), []);
@@ -277,6 +290,20 @@ export function useNanobotStream(
     setClosedAssistantIds(transcriptRef.current.projection.closedAssistantIds);
     setModelRequests(transcriptRef.current.modelRequests);
     setHistoryState(transcriptRef.current.paging);
+  }, []);
+  const rememberReadBody = useCallback((event: Extract<InboundEvent, { event: "message" | "stream_end" }>) => {
+    const delivery = liveReadTurnRef.current;
+    const seq = event.turn_seq;
+    if (!delivery || delivery.turnId !== event.turn_id || seq === undefined
+      || (event.event === "message" ? event.kind !== undefined : event.resuming)) return;
+    const body = messagesRef.current.find((message) => (
+      message.role === "assistant" && !message.kind && message.turnId === delivery.turnId
+      && (message.content.length > 0 || !!message.media?.length || !!message.images?.length)
+      && (message.turnSeq === seq || (event.event === "stream_end" && message.turnSeq === seq - 1))
+      && (event.event !== "stream_end" || (transcriptRef.current.projection.closedAssistantIds.has(message.id)
+        && (!event.stream_id || message.streamId === event.stream_id)))
+    ));
+    if (body) delivery.body = { id: body.id, seq };
   }, []);
   const [messageScope, setMessageScope] = useState({ chatId, historyKey, client });
   const initialStreaming = useMemo(() => {
@@ -519,6 +546,10 @@ export function useNanobotStream(
     );
     setMessages(transcriptRef.current.messages);
     setExecSourceMessages(transcriptRef.current.messages);
+    setReadObservation(null);
+    readObservationRef.current = null;
+    readRecoveryRef.current = null;
+    liveReadTurnRef.current = null;
     setMessageScope({ chatId, historyKey, client });
     setStreamError(null);
     setRetryStatus(null);
@@ -630,6 +661,7 @@ export function useNanobotStream(
       }
       setMessages(owner.messages);
       setExecSourceMessages(owner.messages);
+      if (accepted && body) observeRead(sessionReadObservation(body.read_state, body.read_cursor));
       if (accepted) messageCache?.set(historyKey, owner.save());
       if (ownRead) {
         publishing = true;
@@ -665,7 +697,7 @@ export function useNanobotStream(
         else { readOwner.finishRead(read, (error as Error).message); publishHistory(); }
       });
     return () => { disposed = true; controller.abort(); cancelOlderRead(); unsubscribe(); };
-  }, [cancelOlderRead, chatId, client, flushPendingStreamEvents, getToken, historyKey, messageCache, publishHistory, reconcileCanonical, refreshSeq, resetHistory, setMessages, settleFragment]);
+  }, [cancelOlderRead, chatId, client, flushPendingStreamEvents, getToken, historyKey, messageCache, observeRead, publishHistory, reconcileCanonical, refreshSeq, resetHistory, setMessages, settleFragment]);
 
   const loadOlder = useCallback(async () => {
     const owner = transcriptRef.current;
@@ -820,6 +852,9 @@ export function useNanobotStream(
         return;
       }
       if (ev.event === "user_message") {
+        if (ev.starts_turn && turnId && client.status === "open" && liveReadTurnRef.current?.turnId !== turnId) {
+          liveReadTurnRef.current = { turnId };
+        }
         flushPendingStreamEvents();
         applyProjectionEvent(ev);
         return;
@@ -892,6 +927,7 @@ export function useNanobotStream(
       if (ev.event === "stream_end") {
         if (transcriptRef.current.represented(ev)) return;
         flushPendingStreamEvents(ev);
+        rememberReadBody(ev);
         if (ev.resuming) {
           return;
         }
@@ -967,7 +1003,26 @@ export function useNanobotStream(
             }
           : null;
         if (modelFailure && !isImageRequestFailure(modelFailure.errorKind)) setStreamError(modelFailure);
+        const delivery = liveReadTurnRef.current;
+        const body = delivery?.body;
+        const delivered = delivery?.turnId === turnId && body !== undefined
+          && ev.turn_seq !== undefined && body.seq === ev.turn_seq - 1
+          && messagesRef.current.some((message) => message.id === body.id);
         applyProjectionEvent(ev, { sideChannel: sideChannelEvent });
+        const observation = sessionReadObservation(ev.read_state, ev.read_cursor);
+        if (observation) {
+          if (delivered) observeRead(observation);
+          else if (historyKey) {
+            const observed = readObservationRef.current;
+            const recovery = readRecoveryRef.current;
+            if (!(observed?.generation === observation.generation && observed.cursor >= observation.cursor)
+              && !(recovery?.generation === observation.generation && recovery.cursor >= observation.cursor)) {
+              readRecoveryRef.current = observation;
+              refreshHistory();
+            }
+          }
+        }
+        if (delivery?.turnId === turnId) liveReadTurnRef.current = null;
         playTurnCompleteSound();
         onTurnEnd?.();
         return;
@@ -1039,6 +1094,7 @@ export function useNanobotStream(
 
       if (ev.event === "message") {
         applyProjectionEvent(ev, { sideChannel: sideChannelEvent });
+        if (!sideChannelEvent) rememberReadBody(ev);
         if (sideChannelEvent && typeof ev.turn_id === "string") {
           transcriptRef.current.sideChannelTurnIds.delete(ev.turn_id);
         }
@@ -1061,6 +1117,7 @@ export function useNanobotStream(
     };
     const unsubStatus = client.onStatus((status) => {
       if (status !== "open") {
+        liveReadTurnRef.current = null;
         lastReply = undefined;
         setLiveInputs(null);
         flushPendingStreamEvents();
@@ -1110,6 +1167,10 @@ export function useNanobotStream(
     clearActivitySegment,
     drainStreamEvents,
     flushPendingStreamEvents,
+    historyKey,
+    rememberReadBody,
+    observeRead,
+    refreshHistory,
     isSideChannelEvent,
     i18n,
     showToast,
@@ -1139,6 +1200,7 @@ export function useNanobotStream(
         client.finishRunLocally(chatId);
         setRetryStatus(null);
       }
+      if (!sideChannel && !continueActiveTurn && client.status === "open") liveReadTurnRef.current = { turnId };
       if (sideChannel) transcriptRef.current.sideChannelTurnIds.add(turnId);
       setMessages((prev) => {
         let projection = { ...transcriptRef.current.projection, messages: prev };
@@ -1221,6 +1283,7 @@ export function useNanobotStream(
     execSourceMessages,
     modelRequests,
     messagesKey: messageScope.historyKey ?? messageScope.chatId,
+    readObservation,
     messagesReady: messageScope.chatId === chatId && messageScope.historyKey === historyKey && messageScope.client === client,
     isStreaming,
     stopPending,

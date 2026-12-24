@@ -6,7 +6,7 @@ import { switchModelPreset } from "./switch-model-preset";
 
 const CHAT_CREATE_TIMEOUT_MS = 60_000;
 
-type Client = Pick<NanobotClient, "status" | "onStatus" | "onSessionUpdate" | "onSessionsChanged"
+type Client = Pick<NanobotClient, "status" | "onStatus" | "onSessionUpdate" | "onSessionsChanged" | "onSessionReadState" | "onReady"
   | "requestMutation" | "newChat" | "forkChat" | "sendSystemCommand" | "threadCache">;
 
 export function createSessionCatalog(client: Client, cache?: ReloadCache) {
@@ -19,19 +19,15 @@ export function createSessionCatalog(client: Client, cache?: ReloadCache) {
         throw error;
       }
     },
-    watch(invalidate) {
+    watch(invalidate, observe) {
+      const read = client.onSessionReadState(observe);
       const update = client.onSessionUpdate((_chatId, scope) => {
         if (scope === "subagents") return;
         invalidate();
       });
       const archive = client.onSessionsChanged(invalidate);
-      let opened = false;
-      const status = client.onStatus(value => {
-        if (value !== "open") return;
-        if (opened) invalidate();
-        opened = true;
-      });
-      return () => { status(); archive(); update(); };
+      const ready = client.onReady(invalidate);
+      return () => { ready(); read(); archive(); update(); };
     },
     schedule(refresh) {
       const timer = setTimeout(refresh, 250);

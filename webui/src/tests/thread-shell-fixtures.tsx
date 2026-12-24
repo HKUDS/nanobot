@@ -49,6 +49,7 @@ export function makeClient() {
     },
     defaultChatId: null as string | null,
     preferenceScope: lifecycle.preferenceScope,
+    markRead: vi.fn(),
     threadCache: lifecycle.threadCache,
     onStatus: (handler: (nextStatus: ConnectionStatus) => void) => {
       statusHandlers.add(handler);
@@ -86,6 +87,8 @@ export function makeClient() {
     },
     requestMutation: vi.fn(),
     onSessionsChanged: () => () => {},
+    onReady: () => () => {},
+    onSessionReadState: () => () => {},
     onSessionUpdate: (handler: (chatId: string, scope?: string) => void) => {
       sessionUpdateHandlers.add(handler);
       return () => {

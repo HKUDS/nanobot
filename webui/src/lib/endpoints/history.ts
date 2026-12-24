@@ -1,4 +1,5 @@
 import { isContextGraph, isContextInspection } from "@/lib/context-graph";
+import { isReadPosition, parseSessionReadState } from "../../../../packages/client-events/read-state";
 import { isCompactionPhase, isCompactionReason } from "../../../../packages/client-events/notifications";
 import type {
   ContextGraph, PromptIndex, ThreadProjectionEvent, WebuiThreadPersistedPayload,
@@ -269,7 +270,11 @@ export function parseWebuiThreadPayload(value: unknown): WebuiThreadPersistedPay
     }
     return parseThreadProjectionEvent(event, validatedGraphs);
   });
-  const body: Record<string, unknown> = { ...value, projection: "events", events };
+  const body: Record<string, unknown> = {
+    ...value, projection: "events", events,
+    read_state: parseSessionReadState(value.read_state) ?? undefined,
+    read_cursor: isReadPosition(value.read_cursor) ? value.read_cursor : 0,
+  };
   delete body.context_graphs;
   delete body.context_graph_nodes;
   delete body.context_graph_edges;

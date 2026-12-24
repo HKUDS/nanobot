@@ -94,7 +94,7 @@ function readSessionUpdateChatIds(): Set<string> {
     const raw = window.localStorage.getItem(SESSION_UPDATES_STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(parsed)) return new Set();
-    return new Set(parsed.filter((item): item is string => typeof item === "string"));
+    return new Set(parsed.filter((item): item is string => typeof item === "string" && isChannelChatAlias(item)));
   } catch {
     return new Set();
   }
@@ -287,7 +287,12 @@ function Shell({
     .map((session) => session.key)), [sessions]);
   const { runStore } = client;
   const runningChatIdList = useSyncExternalStore(runStore.subscribeActive, runStore.getActiveSnapshot);
-  const [updatedChatIds, setUpdatedChatIds] = useState<Set<string>>(readSessionUpdateChatIds);
+  // Channel mirrors have no WebUI history cursor. Keep their existing device-local indicators.
+  const [channelUpdates, setChannelUpdates] = useState<Set<string>>(readSessionUpdateChatIds);
+  const updatedChatIds = useMemo(() => new Set([
+    ...channelUpdates,
+    ...sessions.filter(row => row.readState && row.readState.latest > row.readState.read).map(row => row.chatId),
+  ]), [channelUpdates, sessions]);
   const [workspaces, setWorkspaces] = useState<WorkspacesPayload | null>(null);
   const { skills, loading: skillsLoading, error: skillsError } = useSkills(getToken);
   const [workspaceOverrides, setWorkspaceOverrides] =
@@ -356,8 +361,8 @@ function Shell({
   const showHostChrome = isNativeRuntime(effectiveRuntimeSurface);
 
   useEffect(() => {
-    writeSessionUpdateChatIds(updatedChatIds);
-  }, [updatedChatIds]);
+    writeSessionUpdateChatIds(channelUpdates);
+  }, [channelUpdates]);
 
   useEffect(() => client.onReady(() => {
     invalidateToolsCatalog(client);
@@ -411,7 +416,7 @@ function Shell({
       return session ? [session.chatId] : [];
     }));
     visibleChatIdsRef.current = ids;
-    setUpdatedChatIds(current => {
+    setChannelUpdates(current => {
       if (![...ids].some(id => current.has(id))) return current;
       const next = new Set(current);
       for (const id of ids) next.delete(id);
@@ -452,7 +457,7 @@ function Shell({
   useEffect(() => {
     if (!catalogLoaded) return;
     const knownChatIds = new Set(sessions.map((session) => session.chatId));
-    setUpdatedChatIds((current) => {
+    setChannelUpdates((current) => {
       const next = new Set(
         Array.from(current).filter((chatId) => knownChatIds.has(chatId)),
       );
@@ -520,9 +525,9 @@ function Shell({
   }, [activeKey, catalogLoaded, loading, navigate, sessions, temporarySessions, topicSessions]);
 
   const recordThreadUpdate = useCallback((chatId: string) => {
-    if (temporarySessionsRef.current[`websocket:${chatId}`]) return;
+    if (!isChannelChatAlias(chatId)) return;
     const unread = !visibleChatIdsRef.current.has(chatId);
-    setUpdatedChatIds(current => {
+    setChannelUpdates(current => {
       if (current.has(chatId) === unread) return current;
       const next = new Set(current);
       if (unread) next.add(chatId); else next.delete(chatId);
@@ -945,7 +950,7 @@ function Shell({
   }, [client, onModelNameChange]);
 
   useEffect(() => {
-    const clearUpdate = (chatId: string) => setUpdatedChatIds((current) => {
+    const clearUpdate = (chatId: string) => setChannelUpdates((current) => {
       if (!current.has(chatId)) return current;
       const next = new Set(current);
       next.delete(chatId);

@@ -13,7 +13,12 @@ from datetime import datetime
 from typing import Any, Literal, TypeVar, cast
 
 from nanobot.bus.events import INBOUND_META_TURN_ID, InboundMessage
-from nanobot.session.display_history import HistoryFact, HistoryKind, HistoryReader
+from nanobot.session.display_history import (
+    HistoryFact,
+    HistoryKind,
+    HistoryReader,
+    SessionReadState,
+)
 from nanobot.session.keys import is_dream_session
 from nanobot.session.manager import (
     EDIT_RECEIPT_KEY,
@@ -820,14 +825,19 @@ class SessionState:
 
     async def append_history(
         self, key: str, facts: Sequence[HistoryFact], *, expected_generation: str | None,
-        skip_invalid: bool = False,
-    ) -> list[str]:
+        skip_invalid: bool = False, notify_completion: bool = True,
+    ) -> tuple[list[str], SessionReadState | None]:
         records = list(facts)
         return await self._execute(
             key,
             lambda: self._store.append_history(key, records, expected_generation=expected_generation,
-                                               skip_invalid=skip_invalid),
+                                               skip_invalid=skip_invalid, notify_completion=notify_completion),
             operation_name="append_history",
+        )
+
+    async def mark_read(self, key: str, generation: str, cursor: int) -> tuple[SessionReadState, bool]:
+        return await self._execute(
+            key, lambda: self._store.mark_read(key, generation, cursor), operation_name="mark_read",
         )
 
     async def record_delivery(
@@ -998,6 +1008,7 @@ class SessionState:
                 facts = source.project_history(old, HistoryReader.all_facts) or history_projection(target)
                 if facts:
                     self._store.append_history(new, facts, expected_generation=target.generation)
+                    self._store.baseline_history_read(new)
                 if old in archived:
                     self._store.set_archived([new], True)
                 added += 1
@@ -1240,6 +1251,7 @@ class SessionState:
                     facts = history_projection(target)
                     facts.append(HistoryFact(HistoryKind.FORK_BOUNDARY, created_at_ms=int(target.created_at.timestamp() * 1000)))
                     self._store.append_history(target.key, facts, expected_generation=target.generation)
+                    self._store.baseline_history_read(target.key)
                 return target
 
             target = self._store.run_write(write)

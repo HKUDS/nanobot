@@ -1,12 +1,23 @@
 import {
-  scenario, connectSpy, attachSpy, statusHandlers, activeDialogueHandlers,
-  updateActiveDialogueSpy, setRunning, sessionUpdateHandlers, clickTopBarMenuItem,
+  scenario, connectSpy, attachSpy, statusHandlers, activeDialogueHandlers, mockFetchRoutes,
+  updateActiveDialogueSpy, setRunning, readStateHandlers, clickTopBarMenuItem,
   queryDrawerButton, getDrawerButton, findDrawerButton, resetAppScenario,
 } from "./app-layout-fixture";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import App from "@/App";
+import { useSessions } from "@/hooks/useSessions";
 import { openOverview } from "./open-overview";
+
+async function useServerSessionRows() {
+  const actual = await vi.importActual<typeof import("@/hooks/useSessions")>("@/hooks/useSessions");
+  vi.mocked(useSessions).mockImplementation(actual.useSessions);
+  const list = () => ({ sessions: scenario.mockSessions.map(row => ({
+    key: row.key, created_at: row.createdAt, updated_at: row.updatedAt, title: row.title,
+    preview: row.preview, run_started_at: row.runStartedAt, read_state: row.readState,
+  })) });
+  mockFetchRoutes({ "/api/sessions": list, "/api/sessions?archived=false": list });
+}
 
 describe("App layout", () => {
   it("tracks session activity indicators, Active topics panel pinning, lifecycle replay, and hash restore", async () => {
@@ -19,6 +30,7 @@ describe("App layout", () => {
           createdAt: "2026-04-16T10:00:00Z",
           updatedAt: "2026-04-16T10:00:00Z",
           preview: "Working chat",
+          readState: { generation: "g", latest: 1, read: 1 },
         },
         {
           key: "websocket:chat-b",
@@ -30,6 +42,7 @@ describe("App layout", () => {
         },
       ];
 
+      await useServerSessionRows();
       render(<App />);
 
       await waitFor(() => expect(connectSpy).toHaveBeenCalled());
@@ -39,7 +52,10 @@ describe("App layout", () => {
       act(() => setRunning(true));
       expect(within(drawer).getByRole("img", { name: "Agent running" })).toBeInTheDocument();
 
-      act(() => setRunning(false));
+      act(() => {
+        setRunning(false);
+        readStateHandlers.forEach(handler => handler("chat-a", { generation: "g", latest: 2, read: 1 }));
+      });
       expect(within(drawer).queryByRole("img", { name: "Agent running" }))
         .not.toBeInTheDocument();
       expect(within(drawer).getByRole("img", { name: "New activity" })).toBeInTheDocument();
@@ -47,7 +63,10 @@ describe("App layout", () => {
       await act(async () => {
         fireEvent.click(getDrawerButton(drawer, "Working chat"));
       });
-      expect(within(await openOverview()).queryByRole("img", { name: "New activity" }))
+      const afterSelection = await openOverview();
+      expect(within(afterSelection).getByRole("img", { name: "New activity" })).toBeInTheDocument();
+      act(() => readStateHandlers.forEach(handler => handler("chat-a", { generation: "g", latest: 2, read: 2 })));
+      expect(within(afterSelection).queryByRole("img", { name: "New activity" }))
         .not.toBeInTheDocument();
     }
 
@@ -61,6 +80,7 @@ describe("App layout", () => {
           createdAt: "2026-04-16T10:00:00Z",
           updatedAt: "2026-04-16T10:00:00Z",
           preview: "Active work",
+          readState: { generation: "g", latest: 2, read: 2 },
         },
         {
           key: "websocket:chat-b",
@@ -72,6 +92,7 @@ describe("App layout", () => {
         },
       ];
 
+      await useServerSessionRows();
       render(<App />);
 
       await waitFor(() => expect(connectSpy).toHaveBeenCalled());
@@ -87,7 +108,10 @@ describe("App layout", () => {
       act(() => setRunning(true));
       expect(within(open).getByRole("img", { name: "Agent running" })).toBeInTheDocument();
 
-      act(() => setRunning(false));
+      act(() => {
+        setRunning(false);
+        readStateHandlers.forEach(handler => handler("chat-a", { generation: "g", latest: 3, read: 2 }));
+      });
       expect(within(open).queryByRole("img", { name: "Agent running" }))
         .not.toBeInTheDocument();
       expect(within(open).getByRole("img", { name: "New activity" })).toBeInTheDocument();
@@ -95,6 +119,7 @@ describe("App layout", () => {
       await act(async () => {
         fireEvent.click(getDrawerButton(open, "Active work"));
       });
+      act(() => readStateHandlers.forEach(handler => handler("chat-a", { generation: "g", latest: 3, read: 3 })));
       expect(within(await openOverview()).queryByRole("img", { name: "New activity" }))
         .not.toBeInTheDocument();
     }
@@ -117,9 +142,11 @@ describe("App layout", () => {
           createdAt: "2026-04-16T11:00:00Z",
           updatedAt: "2026-04-16T11:00:00Z",
           preview: "Scheduled update target",
+          readState: { generation: "g", latest: 0, read: 0 },
         },
       ];
 
+      await useServerSessionRows();
       render(<App />);
 
       await waitFor(() => expect(connectSpy).toHaveBeenCalled());
@@ -129,8 +156,8 @@ describe("App layout", () => {
       });
 
       act(() => { statusHandlers.forEach(handler => handler("open")); });
-      act(() => { sessionUpdateHandlers.forEach(handler => handler("chat-b", "thread")); });
-      act(() => { sessionUpdateHandlers.forEach(handler => handler("chat-b", "thread")); });
+      act(() => readStateHandlers.forEach(handler => handler("chat-b", { generation: "g", latest: 1, read: 0 })));
+      act(() => readStateHandlers.forEach(handler => handler("chat-b", { generation: "g", latest: 1, read: 0 })));
 
       const reopened = await openOverview();
       expect(within(reopened).getByRole("img", { name: "New activity" })).toBeInTheDocument();
@@ -139,6 +166,7 @@ describe("App layout", () => {
         fireEvent.click(getDrawerButton(reopened, "Scheduled update target"));
       });
 
+      act(() => readStateHandlers.forEach(handler => handler("chat-b", { generation: "g", latest: 1, read: 1 })));
       const afterReading = await openOverview();
       expect(within(afterReading).queryByRole("img", { name: "New activity" })).not.toBeInTheDocument();
       await act(async () => { fireEvent.click(getDrawerButton(afterReading, "Open chat")); });
@@ -238,12 +266,9 @@ describe("App layout", () => {
           createdAt: "2026-04-16T11:00:00Z",
           updatedAt: "2026-04-16T11:00:00Z",
           preview: "Completed after reload",
+          readState: { generation: "g", latest: 1, read: 0 },
         },
       ];
-      localStorage.setItem(
-        "nanobot-webui.sidebar.session-updates.v1",
-        JSON.stringify(["chat-b"]),
-      );
 
       const { rerender } = render(<App />);
 

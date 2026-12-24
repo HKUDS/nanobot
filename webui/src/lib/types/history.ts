@@ -1,4 +1,5 @@
 import type { WorkspaceScopePayload } from "../../../../packages/client-core/sessions";
+import type { SessionReadState } from "../../../../packages/client-events/read-state";
 import type { ThreadProjectionEvent } from "./events";
 
 interface WebuiThreadRecordRange {
@@ -41,6 +42,8 @@ export interface WebuiThreadPersistedPayload {
   events: ThreadProjectionEvent[];
   projection: "events";
   fork_boundary_event_index?: number;
+  read_state?: SessionReadState;
+  read_cursor?: number;
   completed_turn_ids?: string[];
   has_pending_tool_calls?: boolean;
   active_turn_id?: string | null;

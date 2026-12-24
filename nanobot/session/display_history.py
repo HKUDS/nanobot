@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import cached_property
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, TypedDict, cast
 
 from nanobot.session.history_graph import encode_graph_fields, graph_size_adjustment
 from nanobot.session.sqlite_archive import decode_object
@@ -85,12 +85,29 @@ class HistoryEntryPage:
     source_bytes: int
 
 
+class SessionReadState(TypedDict):
+    generation: str
+    latest: int
+    read: int
+
+
 class HistoryReader:
     def __init__(self, db: sqlite3.Connection, key: str, storage_path: Path) -> None:
         self._db = db
         self.key = key
         self.storage_path = storage_path
 
+
+    @property
+    def read_state(self) -> SessionReadState | None:
+        row = self._db.execute(
+            """SELECT sessions.generation, coalesce(history_heads.latest_result, 0),
+                      coalesce(history_heads.read_result, 0)
+               FROM sessions LEFT JOIN history_heads ON history_heads.session_key=sessions.key
+               WHERE sessions.key=?""",
+            (self.key,),
+        ).fetchone()
+        return {"generation": str(row[0]), "latest": int(row[1]), "read": int(row[2])} if row is not None else None
     @cached_property
     def _versions(self) -> tuple[str, int, int] | None:
         row = self._db.execute(

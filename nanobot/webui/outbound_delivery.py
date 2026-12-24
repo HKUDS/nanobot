@@ -541,6 +541,9 @@ class WebUIOutboundDelivery:
         if deferred_receipt:
             return await self._transcripts.append_many(chat_id, [record], metadata=metadata, raise_storage_errors=True)
         persisted = await self._transcripts.append(chat_id, record, metadata=metadata)
+        if persisted and "read_state" in record:
+            event["read_state"] = record["read_state"]
+            event["read_cursor"] = record["read_cursor"]
         return self._retain_turn_on_transcript_failure(
             chat_id, persisted=persisted, metadata=metadata, phase=phase,
         )
@@ -774,6 +777,12 @@ class WebUIOutboundDelivery:
             )
             clear_websocket_turn_if_current(chat_id, turn_owner, preserve_persistence_failure=not persisted)
             self.discard(chat_id, complete=True)
+            if persisted and "read_state" in body and not await self._is_private_chat(chat_id):
+                await self._fanout(
+                    self._transport.webui_recipients("authenticated_webui"),
+                    {"event": "session_read_state", "chat_id": chat_id, "state": body["read_state"]},
+                    label=" session_read_state ",
+                )
             recipients = self._transport.webui_recipients(audience)
         await self._fanout(recipients, body, label=f" {body['event']} ")
 

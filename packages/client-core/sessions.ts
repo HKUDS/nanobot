@@ -1,3 +1,4 @@
+import type { SessionReadState } from "../client-events/read-state";
 import type { RecoveryState } from "../client-events/notifications";
 
 export interface SessionHandle {
@@ -45,6 +46,7 @@ export interface ChatSummary {
   modelOptions?: SessionModelOptions;
   runStartedAt?: number | null;
   recoveryState?: RecoveryState | null;
+  readState?: SessionReadState;
   workspaceScope?: WorkspaceScopePayload | null;
   projectLocked?: boolean;
   handle?: SessionHandle | null;

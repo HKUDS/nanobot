@@ -1,3 +1,4 @@
+import type { SessionReadState } from "../../../../packages/client-events/read-state";
 import type { NotificationEvent, RecoveryState } from "../../../../packages/client-events/notifications";
 import type { SessionModelOptions, WorkspaceScopePayload } from "../../../../packages/client-core/sessions";
 import type {
@@ -164,6 +165,8 @@ export type InboundEvent =
   | ({
       event: "turn_end";
       chat_id: string;
+      read_state?: SessionReadState;
+      read_cursor?: number;
       latency_ms?: number;
       usage?: TurnUsage;
       round_usages?: RoundUsage[];
@@ -185,6 +188,11 @@ export type InboundEvent =
       event: "goal_state";
       chat_id: string;
       goal_state: GoalStateWsPayload;
+    }
+  | {
+      event: "session_read_state";
+      chat_id: string;
+      state: SessionReadState;
     }
   | {
       event: "session_updated";

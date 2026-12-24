@@ -30,6 +30,7 @@ from nanobot.session.session_handles import (
     SessionHandle,
     SessionHandleResolver,
 )
+from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.utils.cancellation import shield_and_drain
 from nanobot.utils.network_address import local_url_authority
 from nanobot.webui.automation_routes import WebUIAutomationRoutes
@@ -939,6 +940,24 @@ class GatewayHTTPHandler:
         await ensure_webui_archives_imported(manager.state)
         await manager.state.set_archived(keys, archived)
         return MutationResult.success({"ok": True})
+
+    async def _handle_session_mark_read(self, payload: dict[str, Any]) -> MutationResult:
+        if self.session_manager is None:
+            return MutationResult.failure(503, "session manager unavailable")
+        key, generation, cursor = payload.get("session_key"), payload.get("generation"), payload.get("cursor")
+        if not isinstance(key, str) or not is_webui_session_key(key) or len(key) > 512 or self._is_private_session(key):
+            return MutationResult.failure(400, "invalid session key")
+        if not isinstance(generation, str) or not generation or len(generation) > 128:
+            return MutationResult.failure(400, "invalid session generation")
+        if isinstance(cursor, bool) or not isinstance(cursor, int) or not 0 <= cursor <= 2**53 - 1:
+            return MutationResult.failure(400, "invalid read cursor")
+        try:
+            state, changed = await self.session_manager.state.mark_read(key, generation, cursor)
+        except SessionConflictError as exc:
+            return MutationResult.failure(409, str(exc))
+        except ValueError as exc:
+            return MutationResult.failure(400, str(exc))
+        return MutationResult.success({"state": state, "changed": changed})
 
     async def _handle_sessions_list(self, request: WsRequest) -> Response:
         if not self.check_api_token(request):
@@ -2022,6 +2041,10 @@ class GatewayHTTPHandler:
         "skill.delete": _WebUIDirectMutation(
             "/api/webui/skills/delete",
             lambda self, conn, hdrs, _payload, params: self._handle_webui_skill_delete(conn, hdrs, params),
+        ),
+        "session.mark_read": _WebUIDirectMutation(
+            "/api/webui/sessions/mark-read",
+            lambda self, _conn, _hdrs, payload, _params: self._handle_session_mark_read(payload),
         ),
         "sidebar.update": _WebUIDirectMutation(
             "/api/webui/sidebar-state/update",

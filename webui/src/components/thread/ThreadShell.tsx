@@ -29,6 +29,8 @@ import { ThreadHeader, ThreadHeaderActions } from "@/components/thread/ThreadHea
 import { ThreadLoadingSkeleton } from "@/components/thread/ThreadLoadingSkeleton";
 import { PersistentToast, ThreadToastViewport, ToastProvider, useToast } from "@/components/ui/toast";
 import { modelFailureLine } from "@/lib/model-request-failure";
+import { usePageVisibility } from "@/hooks/usePageVisibility";
+import { useThreadVisibility } from "@/hooks/useThreadVisibility";
 import type { ThreadViewportHandle } from "@/components/thread/ThreadViewport";
 import { ThreadThemeScene } from "@/components/thread/ThreadThemeScene";
 import { WelcomeThreadViewport } from "@/components/thread/WelcomeThreadViewport";
@@ -295,6 +297,7 @@ function ThreadShellContent({
   const { displayMessages, initialHistoryLoading, promptNavigation, sessionCommands, loadTraceDetails } = thread.history;
   const {
     messages,
+    readObservation,
     messagesKey,
     messagesReady,
     stopPending,
@@ -328,6 +331,15 @@ function ThreadShellContent({
     if (hasAppMentions) requestMentionCatalogs();
   }, [hasAppMentions, requestMentionCatalogs]);
   const { composerContextUsage, composerRoundUsage, contextGraphSnapshots, hasHistory } = useThreadUsage(stream);
+  const pageVisible = usePageVisibility();
+  const threadVisible = useThreadVisibility();
+  const readState = session?.readState;
+  const handleLatestVisible = useCallback((visible: boolean) => {
+    if (!visible || !pageVisible || !threadVisible || !messagesReady || !historyKey
+      || !readObservation || !readState || readState.generation !== readObservation.generation
+      || readObservation.cursor <= readState.read) return;
+    client.markRead(historyKey, readObservation.generation, readObservation.cursor);
+  }, [client, historyKey, messagesReady, pageVisible, readObservation, readState, threadVisible]);
   const currentGoalState = session && messagesReady ? goalState : undefined;
   const recoveryNeedsDecision = !channelSession && (recoveryState?.status === "awaiting_user"
     || recoveryState?.status === "failed");
@@ -800,6 +812,8 @@ function ThreadShellContent({
                 activeTurnId={firstPrompt?.turnId ?? viewportTurnId}
                 submittedPromptTurnId={firstPrompt?.turnId ?? submittedViewportTurnId}
                 conversationKey={historyKey}
+                onLatestVisible={handleLatestVisible}
+                previewOpen={previewOpen}
                 conversationReady={messagesReady}
                 showScrollToBottomButton={!!session}
                 cliApps={cliApps}
