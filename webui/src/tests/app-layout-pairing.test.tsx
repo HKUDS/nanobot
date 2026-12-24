@@ -1,10 +1,12 @@
-import {
-  requestMutationSpy, pairingChangeHandlers, readyHandlers, jsonResponse, mockFetchRoutes,
-  baseSettingsPayload, resetAppScenario,
-} from "./app-layout-fixture";
+import { requestMutationSpy, pairingChangeHandlers, readyHandlers, jsonResponse, mockFetchRoutes, baseSettingsPayload, resetAppScenario, connectSpy, getTopBar, clickTopBarMenuItem, scenario, sidebarStateUpdateHandlers, findDrawerButton, currentMonthTimestamp } from "./app-layout-fixture";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import App from "@/App";
+import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
+import { fetchBootstrap } from "@/lib/bootstrap";
+import i18n from "@/i18n";
+import type { SidebarStatePayload } from "@/lib/types";
+import { openOverview } from "./open-overview";
 
 describe("App layout", () => {
   it("handles pairing notices, visibility gating, cross-process polling, and coalescing", async () => {
@@ -365,4 +367,597 @@ describe("App layout", () => {
       }
     }
   }, 30_000);
+});
+
+describe("App layout", () => {
+  it("manages remote connections, deep links, top-bar exit, and mobile host switching", async () => {
+    {
+      requestMutationSpy.mockResolvedValue({ hosts: [], files: [], incomplete: false });
+      mockFetchRoutes({
+        "/api/settings": baseSettingsPayload(),
+        "/api/remote-instances": { available: true, profiles: [] },
+      });
+      render(<App />);
+      await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+      const topBar = getTopBar();
+      const originalHash = window.location.hash;
+      const originalTitle = document.title;
+      expect(within(topBar).queryByRole("button", { name: "Remote connections" })).not.toBeInTheDocument();
+      fireEvent.pointerDown(await within(topBar).findByRole("button", { name: "Switch host" }), { button: 0, ctrlKey: false });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Manage connections" }));
+      expect(await screen.findByRole("heading", { name: "Remote connections" })).toBeVisible();
+      expect(screen.getByRole("main")).toContainElement(screen.getByRole("region", { name: "Remote connections" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(topBar).toBeVisible();
+      fireEvent.click(await screen.findByRole("button", { name: "Connect to remote nanobot" }));
+      fireEvent.pointerDown(screen.getByRole("button", { name: "Other ways" }), { button: 0, ctrlKey: false });
+      fireEvent.click(screen.getByRole("menuitem", { name: "SSH connection" }));
+      const host = await screen.findByRole("textbox", { name: "SSH address" });
+      expect(screen.getByRole("dialog", { name: "Add connection" })).toContainElement(host);
+      expect(window.location.hash).toBe(originalHash);
+      expect(document.title).toBe(originalTitle);
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
+      expect(window.location.hash).toBe("#/new");
+      expect(screen.queryByRole("textbox", { name: "SSH address" })).not.toBeInTheDocument();
+      act(() => {
+        window.history.replaceState(null, "", "#/remote");
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      expect(await screen.findByRole("button", { name: "Connect to remote nanobot" })).toBeVisible();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(within(topBar).queryByRole("button", { name: "Remote connections" })).not.toBeInTheDocument();
+    }
+
+    await resetAppScenario();
+    {
+      mockFetchRoutes({
+        "/api/settings": baseSettingsPayload(),
+        "/api/remote-instances": { available: true, profiles: [] },
+      });
+      render(<App />);
+      const topBar = await screen.findByTestId("workspace-top-bar");
+      await clickTopBarMenuItem(/^Settings/, topBar);
+      const switchView = await within(topBar).findByRole("button", { name: "Switch view" });
+      fireEvent.pointerDown(switchView, { button: 0, ctrlKey: false });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Remote connections" }));
+      expect(await screen.findByRole("region", { name: "Remote connections" })).toBeVisible();
+      expect(within(topBar).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Remote connections");
+      fireEvent.pointerDown(switchView, { button: 0, ctrlKey: false });
+      expect(screen.getByRole("menuitem", { name: "Remote connections" })).toHaveAttribute("aria-current", "page");
+      fireEvent.click(screen.getByRole("menuitem", { name: "Apps" }));
+      expect(await screen.findByRole("heading", { name: "Apps" }, { timeout: 4000 })).toBeInTheDocument();
+      expect(within(topBar).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Apps");
+      expect(screen.queryByRole("region", { name: "Remote connections" })).not.toBeInTheDocument();
+      expect(window.location.hash).toBe("#/apps");
+    }
+
+    await resetAppScenario();
+    {
+      const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+      requestMutationSpy.mockResolvedValue({ hosts: [], files: [], incomplete: false });
+      vi.stubGlobal("matchMedia", vi.fn().mockImplementation((query: string) => ({
+        matches: !query.includes("1024px"), media: query, onchange: null,
+        addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(),
+        removeEventListener: vi.fn(), dispatchEvent: vi.fn(),
+      })));
+      mockFetchRoutes({
+        "/api/settings": baseSettingsPayload(),
+        "/api/remote-instances": { available: true, profiles: [] },
+      });
+      render(<App />);
+      await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+      const topBar = getTopBar();
+      fireEvent.pointerDown(within(topBar).getAllByRole("button", { name: "Switch host" })[0], { button: 0, ctrlKey: false });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Manage connections" }));
+      expect(screen.getByRole("main")).toContainElement(screen.getByRole("region", { name: "Remote connections" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(await screen.findByRole("heading", { name: "Remote connections" })).toBeVisible();
+      expect(window.location.hash).not.toBe("#/remote");
+      expect(screen.queryByRole("button", { name: "Remote connections" })).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Connect to remote nanobot" }));
+      expect(await screen.findByRole("dialog", { name: "Connect to remote nanobot" })).toBeVisible();
+    }
+
+    await resetAppScenario();
+    {
+      const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+      vi.stubGlobal("matchMedia", vi.fn().mockImplementation((query: string) => ({
+        matches: !query.includes("1024px"), media: query, onchange: null,
+        addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(),
+        removeEventListener: vi.fn(), dispatchEvent: vi.fn(),
+      })));
+      const profile = { id: "3b968d52-081d-4898-9970-ff0a1fc93817", name: "Team server",
+        host: "team", port: null, ssh_config: "", identity_file: "",
+        config_path: "~/.nanobot/config.json", runtime_user: "", connected: false };
+      requestMutationSpy.mockResolvedValue({ ...profile, hostname: "team-host", gateway_id: "remote-gateway",
+        url: "http://127.0.0.1:23456/#/?bootstrapSecret=test-only" });
+      mockFetchRoutes({
+        "/api/settings": baseSettingsPayload(),
+        "/api/remote-instances": { available: true, profiles: [profile] },
+      });
+      render(<App />);
+      await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+      const topBar = getTopBar();
+      await user.click(within(topBar).getAllByRole("button", { name: "Switch host" })[0]);
+      await user.click(await screen.findByRole("menuitem", { name: "Team server team" }));
+      const frame = await screen.findByTitle("nanobot on Team server");
+      fireEvent.load(frame);
+      await waitFor(() => expect(document.body.style.pointerEvents).not.toBe("none"));
+      expect(frame).toBeVisible();
+    }
+
+    await resetAppScenario();
+    {
+      requestMutationSpy.mockResolvedValue({ hosts: [], files: [], incomplete: false });
+      window.history.replaceState(null, "", "#/remote");
+      mockFetchRoutes({
+        "/api/settings": baseSettingsPayload(),
+        "/api/remote-instances": { available: true, profiles: [] },
+      });
+      render(<App />);
+      expect(await screen.findByRole("button", { name: "Connect to remote nanobot" })).toBeVisible();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(getTopBar()).toBeVisible();
+      expect(screen.queryByRole("navigation", { name: "Settings sections" })).not.toBeInTheDocument();
+      expect(window.location.hash).toBe("#/remote");
+    }
+  }, 25_000);
+
+  it("applies native host chrome from bootstrap or host bridge overrides", async () => {
+    {
+      vi.mocked(fetchBootstrap).mockResolvedValue({
+        token: "tok",
+        api_token: "api-tok",
+        ws_path: "/",
+        expires_in: 300,
+        runtime_surface: "native",
+      });
+      mockFetchRoutes({ "/api/settings": baseSettingsPayload() });
+
+      render(<App />);
+
+      await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+      const topBar = getTopBar();
+      expect(topBar).toHaveClass("host-drag-region");
+      expect(document.documentElement).toHaveClass("native-host");
+
+      await clickTopBarMenuItem(/^Settings/, topBar);
+      const settingsNav = await screen.findByRole("navigation", { name: "Settings sections" });
+      expect(settingsNav.closest("aside")).not.toHaveClass("pt-[4.25rem]");
+    }
+
+    await resetAppScenario();
+    {
+      Reflect.set(window, "nanobotHost", { getRuntimeInfo: vi.fn() });
+      vi.mocked(fetchBootstrap).mockResolvedValue({
+        token: "tok",
+        api_token: "api-tok",
+        ws_path: "/",
+        expires_in: 300,
+        runtime_surface: "browser",
+      });
+      mockFetchRoutes({
+        "/api/settings": {
+          ...baseSettingsPayload(),
+          surface: "browser",
+          runtime_surface: "browser",
+        },
+      });
+
+      render(<App />);
+
+      await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+      await waitFor(() => {
+        expect(getTopBar()).toHaveClass("host-drag-region");
+      });
+      expect(document.documentElement).toHaveClass("native-host");
+    }
+  });
+});
+
+describe("App layout", () => {
+  it("renders Automations surface, stable chat links, one-shot editing, expandable details, and zh-CN localization", async () => {
+    {
+      mockFetchRoutes({
+        "/api/settings": baseSettingsPayload(),
+        "/api/webui/automations": {
+          jobs: [
+            {
+              id: "job-1",
+              name: "Daily repo check",
+              enabled: true,
+              protected: false,
+              delete_after_run: false,
+              schedule: { kind: "every", every_ms: 86_400_000 },
+              payload: {
+                message: "Check the repo status",
+                kind: "agent_turn",
+              },
+              state: {
+                next_run_at_ms: currentMonthTimestamp(17),
+                last_status: "ok",
+                pending: false,
+                run_history: [],
+              },
+              origin: {
+                session_key: "websocket:chat-a",
+                channel: "websocket",
+                chat_id: "chat-a",
+                title: "Release prep",
+                preview: "Check release blockers",
+              },
+            },
+            {
+              id: "external-quiz",
+              name: "WeChat quiz",
+              enabled: true,
+              protected: false,
+              delete_after_run: false,
+              schedule: { kind: "cron", expr: "30 9-23 * * *", tz: "Asia/Shanghai" },
+              payload: {
+                message: "Send a quiz",
+                kind: "agent_turn",
+              },
+              state: {
+                next_run_at_ms: currentMonthTimestamp(17, 11, 30),
+                last_status: "ok",
+                pending: false,
+                run_history: [],
+              },
+              origin: {
+                channel: "weixin",
+                title: "",
+                preview: "",
+              },
+            },
+            {
+              id: "dream",
+              name: "dream",
+              enabled: true,
+              protected: true,
+              schedule: { kind: "every", every_ms: 60_000 },
+              payload: { message: "", kind: "system_event" },
+              state: { next_run_at_ms: null, pending: false, run_history: [] },
+              origin: null,
+            },
+          ],
+        },
+      });
+
+      render(<App />);
+
+      await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+      const topBar = getTopBar();
+      await clickTopBarMenuItem(/^Automations/, topBar);
+
+      const heading = await screen.findByRole(
+        "heading",
+        { name: "Automations" },
+        { timeout: 5_000 },
+      );
+      expect(heading).toBeInTheDocument();
+      const automationsMain = heading.closest("main");
+      expect(automationsMain).not.toBeNull();
+      expect(within(automationsMain as HTMLElement).queryByText("Settings")).not.toBeInTheDocument();
+      expect((await screen.findAllByText(
+        "Daily repo check",
+        {},
+        { timeout: 5_000 },
+      )).length).toBeGreaterThanOrEqual(1);
+      expect(screen.queryByText("Check the repo status")).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /Daily repo check/ }));
+      expect(within(screen.getByRole("dialog", { name: "Daily repo check" })).getByText("Check the repo status")).toBeVisible();
+      const detail = within(screen.getByRole("dialog", { name: "Daily repo check" }));
+      expect(detail.queryByText("Release prep")).not.toBeInTheDocument();
+      const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+      await user.click(detail.getByRole("button", { name: "More actions" }));
+      expect(screen.getByRole("menuitem", { name: "Open a chat" })).toHaveAttribute(
+        "href", "#/chat/websocket%3Achat-a",
+      );
+      await user.keyboard("{Escape}");
+      expect(detail.getByRole("button", { name: "More actions" })).toHaveFocus();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(screen.getByText("WeChat quiz")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /WeChat quiz/ }));
+      expect(screen.getByText("WeChat")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(screen.queryByText("weixin:wx-chat")).not.toBeInTheDocument();
+      expect(screen.queryByText("memory with dream state")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /dream/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "System tasks 1" })).not.toBeInTheDocument();
+      expect(screen.queryByText("dream")).not.toBeInTheDocument();
+      expect(within(topBar).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Automations");
+      expect(document.title).toBe("Automations");
+    }
+
+    await resetAppScenario();
+    {
+      const key = "websocket:linked-chat";
+      scenario.mockSessions = [{
+        key, channel: "websocket", chatId: "linked-chat", createdAt: null, updatedAt: null,
+        title: "Stored title", preview: "Original preview",
+      }];
+      const sidebarState: SidebarStatePayload = {
+        schema_version: 1, pinned_keys: [], session_order: [],
+        title_overrides: { [key]: "推特大战场" }, project_name_overrides: {},
+        tags_by_key: {}, collapsed_groups: {}, workbench: { version: 1, tabs: {} },
+        view: { density: "comfortable", show_archived: false, sort: "updated_desc" },
+      };
+      mockFetchRoutes({
+        "/api/settings": baseSettingsPayload(),
+        "/api/webui/sidebar-state": sidebarState,
+        "/api/webui/automations": { jobs: [{
+          id: "reminder", name: "Drink water", enabled: true,
+          schedule: { kind: "every", every_ms: 60_000 },
+          payload: { message: "Take a break" },
+          state: { next_run_at_ms: currentMonthTimestamp(17) },
+          origin: { session_key: key, channel: "websocket", chat_id: "linked-chat",
+            title: "Stored title", preview: "Original preview" },
+        }] },
+      });
+      render(<App />);
+      const topBar = await screen.findByTestId("workspace-top-bar");
+      const drawer = await openOverview();
+      await findDrawerButton(drawer, "推特大战场");
+      await clickTopBarMenuItem(/^Automations/, topBar);
+      fireEvent.click(await screen.findByRole("button", { name: /Drink water/ }));
+      const dialog = screen.getByRole("dialog", { name: "Drink water" });
+      expect(within(dialog).queryByText("推特大战场")).not.toBeInTheDocument();
+      expect(within(dialog).queryByText("Stored title")).not.toBeInTheDocument();
+      const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+      await user.click(within(dialog).getByRole("button", { name: "More actions" }));
+      expect(screen.getByRole("menuitem", { name: "Open a chat" })).toHaveAttribute(
+        "href", "#/chat/websocket%3Alinked-chat",
+      );
+      for (const title of ["新会话名称", ""]) {
+        act(() => {
+          sidebarStateUpdateHandlers.forEach((handler) => handler({
+            ...sidebarState, title_overrides: title ? { [key]: title } : {},
+          }));
+        });
+        const expected = title || "Stored title";
+        expect(within(dialog).queryByText(expected)).not.toBeInTheDocument();
+        expect(screen.getByRole("menuitem", { name: "Open a chat" })).toHaveAttribute(
+          "href", "#/chat/websocket%3Alinked-chat",
+        );
+      }
+      await user.keyboard("{Escape}");
+      expect(within(dialog).getByRole("button", { name: "More actions" })).toHaveFocus();
+      expect(requestMutationSpy).not.toHaveBeenCalled();
+    }
+
+    await resetAppScenario();
+    {
+      const pastOneShot = {
+        id: "past-one-shot",
+        name: "Past one-shot",
+        enabled: true,
+        protected: false,
+        delete_after_run: true,
+        schedule: { kind: "at", at_ms: 1 },
+        payload: {
+          message: "Old one-shot message",
+          kind: "agent_turn",
+        },
+        state: {
+          next_run_at_ms: null,
+          last_run_at_ms: currentMonthTimestamp(12),
+          last_status: "ok",
+          pending: false,
+          run_history: [],
+        },
+        origin: {
+          session_key: "websocket:chat-a",
+          channel: "websocket",
+          chat_id: "chat-a",
+          title: "Release prep",
+          preview: "Check release blockers",
+        },
+      };
+      mockFetchRoutes({
+        "/api/settings": baseSettingsPayload(),
+        "/api/webui/automations": { jobs: [pastOneShot] },
+      });
+      requestMutationSpy.mockResolvedValueOnce({
+        jobs: [{
+          ...pastOneShot,
+          payload: { ...pastOneShot.payload, message: "Updated one-shot message" },
+        }],
+      });
+
+      render(<App />);
+
+      await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+      await clickTopBarMenuItem(/^Automations/);
+
+      expect((await screen.findAllByText("Past one-shot")).length).toBeGreaterThanOrEqual(1);
+      fireEvent.click(screen.getByRole("button", { name: /Past one-shot/ }));
+      const runDetail = within(screen.getByRole("dialog", { name: "Past one-shot" }));
+      expect(runDetail.getByText("Completed")).toBeVisible();
+      expect(runDetail.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+      fireEvent.click(runDetail.getByRole("button", { name: "Close" }));
+      fireEvent.click(screen.getByRole("button", { name: "Tasks" }));
+      fireEvent.click(screen.getByRole("button", { name: /Past one-shot/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+      await screen.findByRole("dialog", { name: "Edit task" });
+      expect(screen.queryByText("Run time must be in the future.")).not.toBeInTheDocument();
+      expect(
+        screen.queryByText("Update the prompt and schedule. The linked chat stays unchanged."),
+      ).not.toBeInTheDocument();
+      expect(screen.getByDisplayValue("Old one-shot message")).toHaveClass(
+        "min-h-[160px]",
+        "resize-none",
+      );
+
+      fireEvent.change(screen.getByDisplayValue("Old one-shot message"), {
+        target: { value: "Updated one-shot message" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() => {
+        expect(requestMutationSpy).toHaveBeenCalledWith(
+          "automation.update",
+          {
+            id: "past-one-shot",
+            values: {
+              name: "Past one-shot",
+              message: "Updated one-shot message",
+            },
+          },
+          20_000,
+        );
+      });
+    }
+
+    await resetAppScenario();
+    {
+      const longMessage = [
+        "Review the release plan and prepare a concise status update for the channel.",
+        "Include blockers, owners, follow-up dates, and any risky assumptions that changed since yesterday.",
+        "Keep the output actionable and avoid repeating context that the team already confirmed in the thread.",
+        "If a dependency looks stale, call it out explicitly and ask for a fresh owner update.",
+        "This message is intentionally long enough to require progressive disclosure in the automation details panel.",
+        "The full content should remain available without forcing the user into a small nested scroll area.",
+      ].join("\n");
+      const history = [
+        { run_at_ms: currentMonthTimestamp(12), status: "error", duration_ms: 900, error: "oldest failure" },
+        { run_at_ms: currentMonthTimestamp(13), status: "error", duration_ms: 800, error: "second oldest failure" },
+        { run_at_ms: currentMonthTimestamp(14), status: "ok", duration_ms: 700 },
+        { run_at_ms: currentMonthTimestamp(15), status: "ok", duration_ms: 600 },
+        { run_at_ms: currentMonthTimestamp(16), status: "ok", duration_ms: 500 },
+        { run_at_ms: currentMonthTimestamp(17), status: "ok", duration_ms: 400 },
+      ];
+      mockFetchRoutes({
+        "/api/settings": baseSettingsPayload(),
+        "/api/webui/automations": {
+          jobs: [
+            {
+              id: "long-details",
+              name: "Long detail automation",
+              enabled: true,
+              protected: false,
+              delete_after_run: false,
+              schedule: { kind: "every", every_ms: 3_600_000 },
+              payload: {
+                message: longMessage,
+                kind: "agent_turn",
+              },
+              state: {
+                next_run_at_ms: currentMonthTimestamp(18),
+                last_status: "ok",
+                pending: false,
+                run_history: history,
+              },
+              origin: {
+                session_key: "websocket:chat-a",
+                channel: "websocket",
+                chat_id: "chat-a",
+                title: "Release prep",
+                preview: "Check release blockers",
+              },
+            },
+          ],
+        },
+      });
+
+      render(<App />);
+
+      await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+      await clickTopBarMenuItem(/^Automations/);
+
+      fireEvent.click(await screen.findByRole(
+        "button",
+        { name: /Long detail automation.*Planned/ },
+        { timeout: 5_000 },
+      ));
+      const detailPanel = await screen.findByRole("dialog", { name: "Long detail automation" });
+      const message = Array.from(detailPanel.querySelectorAll("section p")).find(
+        (node) => node.textContent === longMessage,
+      ) as HTMLElement | undefined;
+      expect(message).toBeTruthy();
+      const preview = message!.closest(".expandable-text")!;
+      expect(preview).toHaveAttribute("data-state", "closed");
+
+      fireEvent.click(within(detailPanel).getByRole("button", { name: "Show more" }));
+      expect(within(detailPanel).getByRole("button", { name: "Show less" })).toBeInTheDocument();
+      expect(preview).toHaveAttribute("data-state", "open");
+      expect(preview).toContainElement(message!);
+
+      expect(within(detailPanel).queryByText("Recent health")).not.toBeInTheDocument();
+      expect(within(detailPanel).queryByRole("button", { name: /Run history/ })).not.toBeInTheDocument();
+      expect(within(detailPanel).queryByText(/oldest failure/)).not.toBeInTheDocument();
+      expect(within(detailPanel).queryByText("No error recorded")).not.toBeInTheDocument();
+    }
+
+    await resetAppScenario();
+    {
+      await i18n.changeLanguage("zh-CN");
+      mockFetchRoutes({
+        "/api/settings": baseSettingsPayload(),
+        "/api/webui/automations": {
+          jobs: [
+            {
+              id: "job-zh",
+              name: "每日检查",
+              enabled: true,
+              protected: false,
+              delete_after_run: false,
+              schedule: { kind: "every", every_ms: 86_400_000 },
+              payload: {
+                message: "检查仓库状态",
+                kind: "agent_turn",
+              },
+              state: {
+                next_run_at_ms: currentMonthTimestamp(17),
+                last_run_at_ms: currentMonthTimestamp(16),
+                last_status: "ok",
+                pending: false,
+                run_history: [
+                  {
+                    run_at_ms: currentMonthTimestamp(16),
+                    status: "ok",
+                    duration_ms: 500,
+                  },
+                ],
+              },
+              origin: {
+                session_key: "websocket:chat-a",
+                channel: "websocket",
+                chat_id: "chat-a",
+                title: "发布准备",
+                preview: "检查发布阻塞项",
+              },
+            },
+          ],
+        },
+      });
+
+      render(<App />);
+
+      await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+      await clickTopBarMenuItem(/^任务/);
+
+      const heading = await screen.findByRole("heading", { name: "任务" });
+      expect(heading).toBeInTheDocument();
+      const automationsMain = heading.closest("main");
+      expect(automationsMain).not.toBeNull();
+      expect(within(automationsMain as HTMLElement).queryByText("设置")).not.toBeInTheDocument();
+      expect(screen.queryByText("任务队列")).not.toBeInTheDocument();
+      expect(screen.getAllByText("每日检查").length).toBeGreaterThanOrEqual(1);
+      expect(screen.queryByText("检查仓库状态")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /每日检查.*计划运行/ }));
+      const detail = within(screen.getByRole("dialog", { name: "每日检查" }));
+      expect(detail.getByText("检查仓库状态")).toBeVisible();
+      expect(detail.queryByText(/每 1天/)).not.toBeInTheDocument();
+      fireEvent.click(detail.getByRole("button", { name: "任务信息" }));
+      expect(within(screen.getByRole("dialog", { name: "任务信息" })).getByText(/每 1天/)).toBeVisible();
+      expect(screen.queryByText("最近健康状态")).not.toBeInTheDocument();
+      expect(screen.queryByText("近期无问题")).not.toBeInTheDocument();
+      expect(screen.queryByText("Workspace automations")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "刷新" })).not.toBeInTheDocument();
+      expect(document.title).toBe("任务");
+    }
+  }, 25_000);
 });

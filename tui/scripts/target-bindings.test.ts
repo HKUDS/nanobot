@@ -33,8 +33,9 @@ module.exports = { Resvg, renderAsync: async (svg, options) => ({ svg, options: 
   return root
 }
 
-async function bundle(root: string, target?: string, libc?: "gnu" | "musl") {
-  const entry = join(root, "entry.js")
+async function bundle(root: string, tag: string, target?: string, libc?: "gnu" | "musl", execute = true) {
+  const entry = join(root, `entry-${tag}.js`)
+  const outdir = join(root, `out-${tag}`)
   await writeFile(entry, `
 ${libc ? `process.report.getReport = () => ({ header: { glibcVersionRuntime: ${libc === "gnu" ? '"2.34"' : "undefined"} } });` : ""}
 const { Resvg, renderAsync } = require("@resvg/resvg-js");
@@ -43,22 +44,28 @@ console.log(JSON.stringify({ image: new Resvg("<svg/>", options), asyncImage: aw
 `)
   const result = await Bun.build({
     entrypoints: [entry],
-    outdir: join(root, "out"),
+    outdir,
     target: "bun",
     metafile: true,
     plugins: target ? [await targetBindings(targetPlan(target), root)] : [],
   })
   if (!result.success) throw new Error(result.logs.map(String).join("\n"))
-  const run = Bun.spawn([process.execPath, join(root, "out", "entry.js")], { stdout: "pipe", stderr: "pipe" })
+  const inputs = Object.keys(result.metafile?.inputs ?? {}).map((path) => path.replaceAll("\\", "/"))
+  if (!execute) return { value: undefined, inputs }
+  const run = Bun.spawn([process.execPath, join(outdir, `entry-${tag}.js`)], { stdout: "pipe", stderr: "pipe" })
   const [stdout, stderr, code] = await Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text(), run.exited])
   expect(code, stderr).toBe(0)
-  return { value: JSON.parse(stdout), inputs: Object.keys(result.metafile?.inputs ?? {}).map((path) => path.replaceAll("\\", "/")) }
+  return { value: JSON.parse(stdout), inputs }
 }
 
 test("cross-target binding selection excludes host payloads, preserves public wrapper, and handles Linux libc variants", async () => {
   const root = await fixture()
-  const original = await bundle(root)
-  const selected = await bundle(root, "win32-x64")
+  const [original, selected, gnu, musl] = await Promise.all([
+    bundle(root, "orig", undefined, undefined, false),
+    bundle(root, "win", "win32-x64"),
+    bundle(root, "gnu", "linux-x64", "gnu"),
+    bundle(root, "musl", "linux-x64", "musl"),
+  ])
   expect(original.inputs.filter((path) => /resvg-js-linux-x64-.*\/index\.js$/.test(path))).toHaveLength(2)
   expect(selected.inputs.filter((path) => /resvg-js-.*\/index\.js$/.test(path))).toHaveLength(1)
   expect(selected.value).toEqual({
@@ -66,9 +73,7 @@ test("cross-target binding selection excludes host payloads, preserves public wr
     asyncImage: { svg: "<svg/>", options: { fitTo: { mode: "width", value: 321 } } },
   })
 
-  for (const libc of ["gnu", "musl"] as const) {
-    const linuxRoot = await fixture()
-    const result = await bundle(linuxRoot, "linux-x64", libc)
+  for (const [libc, result] of [["gnu", gnu], ["musl", musl]] as const) {
     expect(result.value.image.binding).toBe(`resvg-js-linux-x64-${libc}`)
     expect(result.inputs.filter((path) => /resvg-js-linux-x64-.*\/index\.js$/.test(path))).toHaveLength(2)
     expect(nativePackages(targetPlan("linux-x64"))).toEqual([

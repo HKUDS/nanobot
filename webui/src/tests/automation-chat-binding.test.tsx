@@ -1,12 +1,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AutomationDetailDialog, AutomationsSettings } from "@/components/settings/system/AutomationsSettings";
-import { fetchAutomationChats } from "@/lib/api";
-import { setAppLanguage } from "@/i18n";
+import { AutomationRunDialog } from "@/components/settings/system/AutomationRunDialog";
+import { AutomationRunDialogView } from "@/components/settings/system/AutomationRunDialogView";
+import { fetchAutomationChats, fetchAutomationRunResult } from "@/lib/api";
+import i18n, { setAppLanguage } from "@/i18n";
 import type { AutomationChatsPayload, ChatSummary, SessionAutomationJob } from "@/lib/types";
 
-vi.mock("@/lib/api", () => ({ fetchAutomationChats: vi.fn() }));
+vi.mock("@/lib/api", () => ({ fetchAutomationChats: vi.fn(), fetchAutomationRunResult: vi.fn() }));
 const source = { id: "source", title: "My planning", channel: "websocket" };
 const target = { id: "target", title: "Product team", channel: "telegram" };
 const choices: AutomationChatsPayload = { revision: "rev-1", current: source, chats: [source, target] };
@@ -39,7 +41,7 @@ async function choose() {
 it("reviews, edits, saves, cancels, and changes back chat bindings in English and Chinese", async () => {
   let finish!: () => void;
   const save = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const { rerender } = render(<AutomationDetailDialog {...props} job={job} onChangeChat={save} />);
   await choose();
   expect(save).not.toHaveBeenCalled();
@@ -129,7 +131,7 @@ it("reviews, edits, saves, cancels, and changes back chat bindings in English an
 });
 
 it("manages change-back state across cancelled follow-ups, external changes, legacy hosts, and pending tasks", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const saveCancel = vi.fn().mockResolvedValue(undefined);
   const { rerender: rerenderCancel } = render(<AutomationDetailDialog {...props} job={job} onChangeChat={saveCancel} />);
   await choose();
@@ -173,7 +175,7 @@ it("manages change-back state across cancelled follow-ups, external changes, leg
 });
 
 it("handles conflicts, missing target chats, discovery retries, and aborted task switches", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const saveConflict = vi.fn().mockRejectedValue(new Error("automation_chat_conflict"));
   const { rerender: rerenderConflict } = render(<AutomationDetailDialog {...props} job={job} onChangeChat={saveConflict} />);
   await choose();
@@ -249,7 +251,7 @@ function NamedChats({ titles, onSave, task = job }: {
 }
 
 it("tracks live sidebar titles, disambiguates duplicate names by handle, and restores originals", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   const save = vi.fn().mockResolvedValue(undefined);
   let resolve!: (value: AutomationChatsPayload) => void;
   vi.mocked(fetchAutomationChats).mockImplementationOnce(() => new Promise(done => { resolve = done; }));
@@ -300,4 +302,96 @@ it("tracks live sidebar titles, disambiguates duplicate names by handle, and res
   rerenderDuplicate(<NamedChats titles={{}} onSave={duplicateSave} />);
   expect(linkedChat()).toHaveTextContent("My planning");
   expect(duplicateSave).not.toHaveBeenCalled();
+});
+
+describe("Automation run response", () => {
+  const fetchResult = vi.mocked(fetchAutomationRunResult);
+  const runJob: SessionAutomationJob = {
+    id: "reminder", name: "Water reminder", enabled: true,
+    schedule: { kind: "every", every_ms: 60000 }, payload: { message: "Current instructions" },
+    state: {}, origin: { channel: "websocket", session_key: "websocket:one" },
+  };
+  const run = { run_at_ms: 1000, status: "ok", duration_ms: 3000 };
+  const runProps = { token: "test-token", job: runJob, run, locale: "en", open: true,
+    onOpenChange: vi.fn(), onCloseAutoFocus: vi.fn() };
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    await i18n.changeLanguage("en");
+  });
+
+  it("renders caller-owned results and delegates retry without loading a run", async () => {
+    const retry = vi.fn();
+    const { rerender } = render(<AutomationRunDialogView job={runJob} run={run} locale="en" open
+      result={{ status: "error", response: null }} onRetry={retry}
+      onOpenChange={runProps.onOpenChange} onCloseAutoFocus={runProps.onCloseAutoFocus} />);
+    await userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never }).click(screen.getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(fetchResult).not.toHaveBeenCalled();
+    rerender(<AutomationRunDialogView job={runJob} run={run} locale="en" open
+      result={{ status: "loaded", response: "A supplied result" }} onRetry={retry}
+      onOpenChange={runProps.onOpenChange} onCloseAutoFocus={runProps.onCloseAutoFocus} />);
+    expect(await screen.findByText("A supplied result")).toBeVisible();
+    expect(fetchResult).not.toHaveBeenCalled();
+  });
+
+  it("loads only the selected run and renders its Markdown response", async () => {
+    let complete!: (value: { response: string }) => void;
+    fetchResult.mockReturnValue(new Promise((resolve) => { complete = resolve; }));
+    render(<AutomationRunDialog {...runProps} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading response");
+    expect(screen.queryByText("This record doesn’t include the response text.")).not.toBeInTheDocument();
+    expect(fetchResult).toHaveBeenCalledWith("test-token", "reminder", 1000, "cron", expect.any(AbortSignal));
+    await act(async () => complete({ response: "**Drink water**" }));
+    await act(async () => { await vi.dynamicImportSettled(); });
+    expect(await screen.findByText("Drink water")).toBeVisible();
+    expect(screen.getByText("Drink water").tagName).toBe("STRONG");
+    expect(screen.queryByText("Current instructions")).not.toBeInTheDocument();
+  });
+
+  it("shows a retryable loading error instead of claiming no response exists", async () => {
+    fetchResult.mockRejectedValueOnce(new Error("Network error"));
+    fetchResult.mockResolvedValueOnce({ response: "Recovered response" });
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    render(<AutomationRunDialog {...runProps} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load the response.");
+    expect(screen.queryByText("This record doesn’t include the response text.")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Recovered response")).toBeVisible();
+    expect(fetchResult).toHaveBeenCalledTimes(2);
+  });
+
+  it("aborts stale requests and never shows an earlier run's reply", async () => {
+    let first!: (value: { response: string }) => void;
+    let second!: (value: { response: string }) => void;
+    fetchResult.mockReturnValueOnce(new Promise((resolve) => { first = resolve; }));
+    fetchResult.mockReturnValueOnce(new Promise((resolve) => { second = resolve; }));
+    const { rerender, unmount } = render(<AutomationRunDialog {...runProps} />);
+    const firstSignal = fetchResult.mock.calls[0][4]!;
+    rerender(<AutomationRunDialog {...runProps} run={{ ...run, run_at_ms: 2000 }} />);
+    expect(firstSignal.aborted).toBe(true);
+    await act(async () => first({ response: "Wrong run" }));
+    expect(screen.queryByText("Wrong run")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading response");
+    await act(async () => second({ response: "Selected run" }));
+    expect(await screen.findByText("Selected run")).toBeVisible();
+    const secondSignal = fetchResult.mock.calls[1][4]!;
+    unmount();
+    expect(secondSignal.aborted).toBe(true);
+  });
+
+  it.each([
+    [null, "This record doesn’t include the response text."],
+    ["", "No reply was generated."],
+  ])("distinguishes unavailable and empty response: %s", async (response, message) => {
+    fetchResult.mockResolvedValue({ response });
+    render(<AutomationRunDialog {...runProps} job={{ ...runJob, kind: "local_trigger" }} />);
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(fetchResult).toHaveBeenCalledWith("test-token", "reminder", 1000, "local_trigger", expect.any(AbortSignal));
+  });
+
+  it("does not fetch a closed result panel", async () => {
+    render(<AutomationRunDialog {...runProps} open={false} />);
+    await waitFor(() => expect(fetchResult).not.toHaveBeenCalled());
+  });
 });

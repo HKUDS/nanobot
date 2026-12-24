@@ -6,11 +6,32 @@ import {
   type ChannelFeatureInfo,
   type ProviderModelsResult,
   type SettingsPayloadSnapshot,
+  type SettingsProvider,
 } from "../../client"
 import { DARK, configEditorTheme } from "../../app/theme"
 import { ConfigEditor } from "./config-editor"
 import { decodeChannelValidationResult } from "./drafts"
+import { configColumns, truncateCell } from "./grid"
 import { buildCustomProviderRows, buildSetupConnectRows, buildSetupPresetRows } from "./pages/models-providers"
+import {
+  decodeOAuthAuthorization,
+  filterProviders,
+  formatContextWindow,
+  oauthStatusFromCatalog,
+  parseContextWindow,
+  providerRequestToggles,
+  providerStatusBadge,
+  suggestedPresetName,
+} from "./provider-catalog"
+import {
+  RUNTIME_FIELDS,
+  RUNTIME_GROUPS,
+  decodeSandboxCheck,
+  formatRuntimeFieldValue,
+  isRuntimeFieldVisible,
+  parseRuntimeFieldInput,
+  sandboxCheckNotice,
+} from "./runtime-fields"
 import type { ConfigEditorOptions } from "./types"
 
 const customApis = ["responses", "anthropic_messages", "chat_completions"]
@@ -1197,5 +1218,322 @@ describe("ConfigEditor WebUI-parity flows", () => {
       editor.destroy()
       setup.renderer.destroy()
     }
+  })
+})
+
+describe("config grid alignment", () => {
+  test("aligns ASCII, CJK, and emoji labels into identical value columns", () => {
+    for (const width of [40, 64, 88, 120]) {
+      const cases: Array<[string, string]> = [
+        ["OpenAI", "Configured"],
+        ["智谱清言 GLM", "Available"],
+        ["🚀 Fast Model", "200k"],
+        ["A very long configuration label that exceeds the column budget", "Enabled"],
+      ]
+      const valueCols = cases.map(([label, value]) => {
+        const row = configColumns(label, value, width)
+        expect(Bun.stringWidth(row)).toBeLessThanOrEqual(width)
+        const idx = row.lastIndexOf(value)
+        expect(idx).toBeGreaterThan(0)
+        return Bun.stringWidth(row.slice(0, idx))
+      })
+      expect(new Set(valueCols).size).toBe(1)
+    }
+  })
+
+  test("truncates graphemes cleanly without splitting wide characters", () => {
+    expect(truncateCell("中文测试标题", 7)).toBe("中文测…")
+    expect(Bun.stringWidth(truncateCell("中文测试标题", 7))).toBeLessThanOrEqual(7)
+    expect(truncateCell("abc", 1)).toBe("…")
+  })
+})
+
+function catalogProvider(overrides: Partial<SettingsProvider>): SettingsProvider {
+  return {
+    name: "openai",
+    label: "OpenAI",
+    isCustom: false,
+    configured: false,
+    authType: "api_key",
+    isLocal: false,
+    apiKeyRequired: true,
+    apiBaseRequired: false,
+    apiKeyHint: null,
+    apiBase: null,
+    defaultApiBase: null,
+    endpointChoices: [],
+    connectionTestSupported: true,
+    modelSelectable: true,
+    modelCatalog: "official",
+    requestApis: ["chat_completions"],
+    adapterRequestApis: ["chat_completions"],
+    api: null,
+    providerApiConfigurable: false,
+    supportsOutputLimit: true,
+    codexFastModeSupported: false,
+    codexUltrafastModels: [],
+    advancedFields: [],
+    extraHeaders: null,
+    extraBody: null,
+    extraQuery: null,
+    thinkingStyle: null,
+    region: null,
+    profile: null,
+    useProxy: false,
+    oauthAccount: null,
+    oauthExpiresAt: null,
+    oauthLoginSupported: false,
+    ...overrides,
+  }
+}
+
+describe("provider-catalog", () => {
+  test("ranks popular providers ahead of obscure ones and matches CJK aliases", () => {
+    const list = [
+      catalogProvider({ name: "aihubmix", label: "AIHubMix" }),
+      catalogProvider({ name: "anthropic", label: "Anthropic" }),
+      catalogProvider({ name: "dashscope", label: "DashScope" }),
+      catalogProvider({ name: "openai", label: "OpenAI" }),
+      catalogProvider({ name: "ollama", label: "Ollama", isLocal: true, modelCatalog: "local" }),
+    ]
+    const ordered = filterProviders(list, "", "api").map((p) => p.name)
+    expect(ordered).toEqual(["openai", "anthropic", "dashscope", "aihubmix"])
+    expect(filterProviders(list, "千问", "api").map((p) => p.name)).toEqual(["dashscope"])
+    expect(filterProviders(list, "claude", "api").map((p) => p.name)).toEqual(["anthropic"])
+    expect(filterProviders(list, "本地", "local").map((p) => p.name)).toEqual(["ollama"])
+  })
+
+  test("auto-suggests unique preset names and parses context window shorthands", () => {
+    expect(suggestedPresetName("anthropic/claude-sonnet-4-5", [])).toBe("claude-sonnet-4-5")
+    expect(suggestedPresetName("anthropic/claude-sonnet-4-5", ["claude-sonnet-4-5"])).toBe("claude-sonnet-4-5 2")
+    expect(suggestedPresetName("default", [])).toBe("model")
+    expect(formatContextWindow(200_000)).toBe("200k")
+    expect(formatContextWindow(1_000_000)).toBe("1m")
+    expect(parseContextWindow("200k")).toBe(200_000)
+    expect(parseContextWindow("1.5m")).toBe(1_500_000)
+    expect(parseContextWindow("0")).toBeNull()
+    expect(parseContextWindow("nope")).toBeNull()
+  })
+
+  test("formats OAuth live access statuses and provider request toggles", () => {
+    const codex = catalogProvider({ name: "openai_codex", label: "OpenAI Codex", authType: "oauth", configured: true })
+    expect(providerStatusBadge(codex, "checking")).toEqual({ text: "Checking…", tone: "muted" })
+    expect(providerStatusBadge(codex, "available")).toEqual({ text: "Available", tone: "success" })
+    expect(providerStatusBadge(codex, "signin_required")).toEqual({ text: "Sign in again", tone: "error" })
+    expect(providerStatusBadge(codex, "unreachable")).toEqual({ text: "Network error", tone: "warning" })
+    expect(oauthStatusFromCatalog({
+      status: "available", source: "remote",
+      errorKind: null, models: [], message: null,
+    })).toBe("available")
+    expect(oauthStatusFromCatalog({
+      status: "available", source: "fallback",
+      errorKind: "auth_required", models: [], message: null,
+    })).toBe("signin_required")
+    expect(oauthStatusFromCatalog({
+      status: "available", source: "fallback",
+      errorKind: "unavailable", models: [], message: null,
+    })).toBe("unreachable")
+
+    const toggles = providerRequestToggles(codex)
+    expect(toggles).toHaveLength(1)
+    expect(toggles[0]!.isEnabled(null)).toBe(false)
+    const on = toggles[0]!.apply(null, true)
+    expect(on.extraBody).toEqual({ service_tier: "priority" })
+    expect(toggles[0]!.isEnabled(on.extraBody)).toBe(true)
+    expect(toggles[0]!.apply(on.extraBody, false).extraBody).toEqual({})
+
+    expect(providerRequestToggles(catalogProvider({ name: "openai", providerApiConfigurable: false }))).toEqual([])
+    const [openaiSearch] = providerRequestToggles(catalogProvider({ name: "openai", providerApiConfigurable: true }))
+    expect(openaiSearch!.isEnabled({ tools: [{ type: "web_search_preview" }] })).toBe(true)
+    expect(openaiSearch!.apply(null, true)).toEqual({
+      extraBody: { tools: [{ type: "web_search" }] },
+      forceResponses: true,
+    })
+    expect(openaiSearch!.apply({ tools: [{ type: "web_search_preview" }] }, false)).toEqual({
+      extraBody: {},
+      forceResponses: false,
+    })
+
+    const [grokSearch] = providerRequestToggles(catalogProvider({ name: "xai_grok", authType: "oauth" }))
+    expect(grokSearch!.isEnabled(null)).toBe(true)
+    expect(grokSearch!.apply(null, false)).toEqual({ extraBody: { tools: [] } })
+    expect(grokSearch!.isEnabled({ tools: [] })).toBe(false)
+  })
+
+  test("validates OAuth authorization payloads strictly", () => {
+    expect(decodeOAuthAuthorization({
+      status: "authorization_required",
+      provider: "github_copilot",
+      flow_id: "f1",
+      authorization_url: "https://github.com/login/device",
+      completion_input: "device_code",
+      user_code: "ABCD-1234",
+      expires_in: 900,
+    })).toEqual({
+      provider: "github_copilot",
+      flowId: "f1",
+      authorizationUrl: "https://github.com/login/device",
+      completionInput: "device_code",
+      userCode: "ABCD-1234",
+    })
+    expect(decodeOAuthAuthorization({
+      status: "authorization_required",
+      provider: "openai_codex",
+      flow_id: "f1",
+      authorization_url: "javascript:alert(1)",
+      completion_input: "callback_url",
+    })).toBeNull()
+  })
+})
+
+describe("runtime-fields", () => {
+  test("matches the gateway's editable runtime keys", async () => {
+    const fixture = new URL("../../../../tests/webui/fixtures/runtime-config-keys.json", import.meta.url)
+    const paths: string[] = await Bun.file(fixture).json()
+    expect(RUNTIME_FIELDS.map((field) => field.path).sort()).toEqual(paths.sort())
+  })
+
+  test("covers all WebUI runtime groups and enforces conditional visibility", () => {
+    const groupIds = new Set(RUNTIME_GROUPS.map((g) => g.id))
+    for (const field of RUNTIME_FIELDS) {
+      expect(groupIds.has(field.group)).toBe(true)
+    }
+    const tzField = RUNTIME_FIELDS.find((f) => f.path === "agents.defaults.timezone")!
+    expect(isRuntimeFieldVisible(tzField, { "agents.defaults.timezone_mode": "auto" })).toBe(false)
+    expect(isRuntimeFieldVisible(tzField, { "agents.defaults.timezone_mode": "manual" })).toBe(true)
+
+    const roBinds = RUNTIME_FIELDS.find((f) => f.path === "tools.exec.sandbox_ro_binds")!
+    expect(isRuntimeFieldVisible(roBinds, { "tools.exec.sandbox": "" })).toBe(false)
+    expect(isRuntimeFieldVisible(roBinds, { "tools.exec.sandbox": "bwrap" })).toBe(true)
+  })
+
+  test("formats and strictly parses numeric, nullable, and list runtime inputs", () => {
+    const port = RUNTIME_FIELDS.find((f) => f.path === "gateway.port")!
+    expect(parseRuntimeFieldInput(port, "19000")).toEqual({ ok: true, value: 19000 })
+    expect(parseRuntimeFieldInput(port, "70000").ok).toBe(false)
+    expect(parseRuntimeFieldInput(port, "abc").ok).toBe(false)
+
+    const proxy = RUNTIME_FIELDS.find((f) => f.path === "network.proxy")!
+    expect(parseRuntimeFieldInput(proxy, "   ")).toEqual({ ok: true, value: null })
+    expect(parseRuntimeFieldInput(proxy, "http://127.0.0.1:7890")).toEqual({
+      ok: true,
+      value: "http://127.0.0.1:7890",
+    })
+
+    const ssrf = RUNTIME_FIELDS.find((f) => f.path === "tools.ssrf_whitelist")!
+    expect(parseRuntimeFieldInput(ssrf, "10.0.0.0/8, 192.168.1.1\n127.0.0.1")).toEqual({
+      ok: true,
+      value: ["10.0.0.0/8", "192.168.1.1", "127.0.0.1"],
+    })
+    expect(formatRuntimeFieldValue(ssrf, ["10.0.0.0/8", "127.0.0.1"])).toBe("10.0.0.0/8, 127.0.0.1")
+    expect(formatRuntimeFieldValue(ssrf, ["a", "b", "c"])).toBe("3 items")
+  })
+
+  test("decodes gateway SandboxCheck payloads and rejects phantom legacy fields", () => {
+    const passed = decodeSandboxCheck({
+      sandbox: {
+        state: "passed",
+        reason: "",
+        launcher: "/usr/bin/bwrap",
+        revision: "rev-1",
+        supported_backend: "bwrap",
+      },
+    })
+    expect(passed).toEqual({
+      state: "passed",
+      reason: "",
+      launcher: "/usr/bin/bwrap",
+      revision: "rev-1",
+      supportedBackend: "bwrap",
+    })
+    expect(sandboxCheckNotice(passed)).toEqual({
+      tone: "success",
+      text: "Sandbox check passed (/usr/bin/bwrap)",
+    })
+
+    expect(sandboxCheckNotice(decodeSandboxCheck({
+      sandbox: { state: "disabled", reason: "", launcher: null, revision: "rev-2", supported_backend: "bwrap" },
+    }))).toEqual({
+      tone: "warning",
+      text: "Enable shell execution (tools.exec.enable) to use a sandbox.",
+    })
+
+    expect(sandboxCheckNotice(decodeSandboxCheck({
+      sandbox: { state: "off", reason: "", launcher: null, revision: "rev-3", supported_backend: "bwrap" },
+    }))).toEqual({
+      tone: "warning",
+      text: "Shell sandbox is off.",
+    })
+
+    expect(sandboxCheckNotice(decodeSandboxCheck({
+      sandbox: {
+        state: "unsupported",
+        reason: "platform_unsupported",
+        launcher: null,
+        revision: "rev-4",
+        supported_backend: "seatbelt",
+      },
+    }))).toEqual({
+      tone: "error",
+      text: "Choose macOS Seatbelt (sandbox-exec), which is supported on this gateway.",
+    })
+
+    expect(sandboxCheckNotice(decodeSandboxCheck({
+      sandbox: {
+        state: "unsupported",
+        reason: "platform_unsupported",
+        launcher: null,
+        revision: "rev-5",
+        supported_backend: null,
+      },
+    }))).toEqual({
+      tone: "error",
+      text: "Shell sandboxing is not supported on this gateway's OS.",
+    })
+
+    expect(sandboxCheckNotice(decodeSandboxCheck({
+      sandbox: {
+        state: "unavailable",
+        reason: "launcher_missing",
+        launcher: null,
+        revision: "rev-6",
+        supported_backend: "bwrap",
+      },
+    }))).toEqual({
+      tone: "error",
+      text: "Bubblewrap (bwrap) was not found on the gateway.",
+    })
+
+    expect(sandboxCheckNotice(decodeSandboxCheck({
+      sandbox: {
+        state: "unavailable",
+        reason: "probe_failed",
+        launcher: "/usr/bin/bwrap",
+        revision: "rev-7",
+        supported_backend: "bwrap",
+      },
+    }))).toEqual({
+      tone: "error",
+      text: "Sandbox isolation test failed. Check launcher installation and host limits.",
+    })
+
+    expect(sandboxCheckNotice(decodeSandboxCheck({
+      sandbox: {
+        state: "unavailable",
+        reason: "probe_timeout",
+        launcher: "/usr/bin/bwrap",
+        revision: "rev-8",
+        supported_backend: "bwrap",
+      },
+    }))).toEqual({
+      tone: "error",
+      text: "Sandbox check timed out. Check launcher installation and try again.",
+    })
+
+    expect(decodeSandboxCheck({ sandbox: { ok: true, status: "ready", message: "bwrap sandbox ready" } })).toBeNull()
+    expect(sandboxCheckNotice(null)).toEqual({
+      tone: "error",
+      text: "Unexpected sandbox check response.",
+    })
   })
 })

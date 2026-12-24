@@ -147,8 +147,7 @@ describe("NanobotTui session navigation", () => {
 
         ui.composer.setText("/sessions")
         ui.composer.submit()
-        await waitUntil(() => ui.sessionMenu.visible)
-        await Bun.sleep(120)
+        await waitUntil(() => ui.sessionMenu.visible && ui.status.plainText.includes("2 sessions"))
         expect(ui.status.plainText).toContain("2 sessions")
 
         ui.composer.setText("other")
@@ -1080,18 +1079,38 @@ describe("NanobotTui session navigation", () => {
       app.accept({ event: "attached", chat_id: "chat" })
       await waitUntil(() => ui.ready)
 
-      ui.composer.setText("/sessions")
-      ui.composer.submit()
-      await waitUntil(() => ui.sessionMenu.visible)
-      await s.flush()
-      expect(sessionRequests).toBe(1)
-      expect(sidebarRequests).toBe(1)
-      expect(s.captureCharFrame()).toContain("Release checklist")
-      expect(ui.status.plainText).toBe("2 sessions")
+      const scheduledIntervals: number[] = []
+      const scheduledLongTimeouts: number[] = []
+      const origSetInterval = globalThis.setInterval
+      const origSetTimeout = globalThis.setTimeout
+      globalThis.setInterval = ((...args: Parameters<typeof setInterval>) => {
+        scheduledIntervals.push(Number(args[1] ?? 0))
+        return origSetInterval(...args)
+      }) as typeof setInterval
+      globalThis.setTimeout = ((...args: Parameters<typeof setTimeout>) => {
+        const delay = Number(args[1] ?? 0)
+        if (delay >= 250) scheduledLongTimeouts.push(delay)
+        return origSetTimeout(...args)
+      }) as typeof setTimeout
+      try {
+        ui.composer.setText("/sessions")
+        ui.composer.submit()
+        await waitUntil(() => ui.sessionMenu.visible)
+        await s.flush()
+        expect(sessionRequests).toBe(1)
+        expect(sidebarRequests).toBe(1)
+        expect(s.captureCharFrame()).toContain("Release checklist")
+        expect(ui.status.plainText).toBe("2 sessions")
 
-      await Bun.sleep(1_250)
-      expect(sessionRequests).toBe(1)
-      expect(sidebarRequests).toBe(1)
+        await Bun.sleep(50)
+        expect(scheduledIntervals).toEqual([])
+        expect(scheduledLongTimeouts).toEqual([])
+        expect(sessionRequests).toBe(1)
+        expect(sidebarRequests).toBe(1)
+      } finally {
+        globalThis.setInterval = origSetInterval
+        globalThis.setTimeout = origSetTimeout
+      }
 
       app.accept({
         event: "sidebar_state_updated",

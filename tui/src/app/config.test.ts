@@ -133,8 +133,12 @@ describe("NanobotTui /config and onboarding integration", () => {
       await app.start()
       await setup.mockInput.typeText("/config")
       setup.mockInput.pressEnter()
-      await Bun.sleep(40)
-      await setup.renderOnce()
+      const openDeadline = Date.now() + 1_000
+      while (Date.now() < openDeadline) {
+        await setup.renderOnce()
+        if (setup.captureCharFrame().includes("Configuration   Overview")) break
+        await Bun.sleep(5)
+      }
       expect(setup.captureCharFrame()).toContain("Configuration   Overview")
       expect(setup.captureCharFrame()).toContain("Models & presets")
 
@@ -143,7 +147,7 @@ describe("NanobotTui /config and onboarding integration", () => {
       while (Date.now() < deadline) {
         await setup.renderOnce()
         if (!setup.captureCharFrame().includes("Configuration   Overview")) break
-        await Bun.sleep(10)
+        await Bun.sleep(5)
       }
       expect(setup.captureCharFrame()).not.toContain("Configuration   Overview")
     } finally {

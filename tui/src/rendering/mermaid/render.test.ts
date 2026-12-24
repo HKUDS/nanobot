@@ -1,13 +1,16 @@
 import { describe, expect, spyOn, test } from "bun:test"
 import { NativeImage } from "@opentui/core"
+import * as childProcess from "node:child_process"
 import { existsSync } from "node:fs"
+import { DiagramLayouts, diagramLayoutKey } from "./cache"
+import { macOSFonts } from "./macos-fonts"
 import { renderDiagram } from "./render"
 import { rasterDiagram } from "./raster"
 import { diagramFrame } from "./geometry"
 import { resolveDiagramSvg } from "./svg"
 import { DiagramJobs } from "./jobs"
 import { jsonLines } from "./protocol"
-import { SOURCE_LIMIT, type DiagramInput } from "./types"
+import { SOURCE_LIMIT, type DiagramInput, type DiagramLayout } from "./types"
 
 const input: DiagramInput = {
   source: "graph TD\n A[中文：开始处理长标签] --> B{检查数据}\n B -->|通过| C[完成]",
@@ -41,6 +44,76 @@ test("enforces SVG policy, resolves nested CSS variables, and parses split UTF-8
   const records = []
   for await (const record of jsonLines(stream, 100)) records.push(record)
   expect(records).toEqual([{ label: "中文" }, { width: 9 }])
+})
+
+test("keys layouts by visual inputs, bounds offscreen LRU with visible pins, and isolates resets", () => {
+  const cacheInput: DiagramInput = {
+    source: "graph TD\n A[中文] --> B", width: 800, scale: 1,
+    colors: { foreground: "#111", muted: "#666", surface: "#eee", border: "#888", accent: "#36c" },
+  }
+  const layout = (text: string): DiagramLayout => ({ svg: `<svg>${text}</svg>`, width: 100, height: 50 })
+  const key = diagramLayoutKey(cacheInput)
+  const zoomed: DiagramInput = { ...cacheInput, scale: 4, viewport: { height: 720, cellWidth: 9, cellHeight: 24 } }
+  expect(diagramLayoutKey(zoomed)).toBe(key)
+  expect(diagramLayoutKey({ ...cacheInput, source: "graph TD\n B --> C" })).not.toBe(key)
+  expect(diagramLayoutKey({ ...cacheInput, width: 799 })).not.toBe(key)
+  expect(diagramLayoutKey({ ...cacheInput, colors: { ...cacheInput.colors, foreground: "#eee" } })).not.toBe(key)
+  const font = { path: "font.ttf", postscriptName: "Font" }
+  const withFonts = { ...cacheInput, fonts: { regular: font, bold: font, mono: font } }
+  expect(diagramLayoutKey(withFonts)).not.toBe(key)
+  expect(diagramLayoutKey({ ...withFonts, fonts: { ...withFonts.fonts, bold: { ...font, postscriptName: "Bold" } } })).not.toBe(diagramLayoutKey(withFonts))
+
+  const first = layout("first"), second = layout("second"), third = layout("third")
+  const bounded = new DiagramLayouts(Buffer.byteLength(first.svg) + Buffer.byteLength(second.svg))
+  const a = bounded.store("a", first), b = bounded.store("b", second)
+  expect(() => bounded.store("c", third)).toThrow("Visible diagram layout limit")
+  a.release()
+  b.release()
+  const returned = bounded.acquire("a")!
+  expect(returned.layout).toBe(first)
+  returned.release()
+  const c = bounded.store("c", third)
+  expect(bounded.acquire("b")).toBeNull()
+  const pinned = bounded.acquire("a")!
+  expect(pinned.layout).toBe(first)
+  expect(bounded.retainedBytes).toBe(Buffer.byteLength(first.svg) + Buffer.byteLength(third.svg))
+  pinned.release()
+  pinned.release()
+  c.release()
+
+  const resettable = new DiagramLayouts()
+  const old = resettable.store("diagram", layout("old"))
+  old.release()
+  resettable.clear()
+  const current = resettable.store("diagram", layout("new"))
+  old.release()
+  expect(resettable.acquire("diagram")!.layout).toBe(current.layout)
+  expect(resettable.retainedBytes).toBe(Buffer.byteLength(current.layout.svg))
+  current.release()
+  resettable.clear()
+  expect(resettable.retainedBytes).toBe(0)
+  expect(resettable.acquire("diagram")).toBeNull()
+})
+
+test("macOS font lookup resolves faces and reports unavailable URLs or failed lookups as diagram errors", () => {
+  const regular = { path: "/System/Library/Fonts/STHeiti Light.ttc", postscriptName: "STHeitiSC-Light" }
+  const bold = { path: "/System/Library/Fonts/STHeiti Medium.ttc", postscriptName: "STHeitiSC-Medium" }
+  const lookup = spyOn(childProcess, "execFileSync").mockReturnValue(JSON.stringify([regular, bold]))
+  try {
+    expect(macOSFonts()).toEqual({ regular, bold, mono: regular })
+  } finally { lookup.mockRestore() }
+
+  const missingPath = spyOn(childProcess, "execFileSync").mockReturnValue(JSON.stringify([
+    { postscriptName: "STHeitiSC-Light" }, { postscriptName: "STHeitiSC-Medium" },
+  ]))
+  try {
+    expect(macOSFonts).toThrow("check Heiti SC in macOS Font Book")
+  } finally { missingPath.mockRestore() }
+
+  const failed = spyOn(childProcess, "execFileSync").mockImplementation(() => { throw new Error("lookup timed out") })
+  try {
+    expect(macOSFonts).toThrow("check Heiti SC in macOS Font Book")
+  } finally { failed.mockRestore() }
 })
 
 describe.skipIf(process.platform !== "darwin" && !existsSync(input.fonts!.regular.path))("Native raster integration", () => {
