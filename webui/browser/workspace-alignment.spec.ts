@@ -5,27 +5,34 @@ async function expectAlignedWorkspaceGlyph(page: Page) {
   const workspace = page.getByRole("button", { name: "Switch directory" }).locator('[data-product-icon="workspace"]');
   await expect(workspace).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
-  const attachmentBox = (await attachment.boundingBox())!;
-  const workspaceBox = (await workspace.boundingBox())!;
-  expect(workspaceBox.x).toBeCloseTo(attachmentBox.x, 1);
+  await expect.poll(async () => {
+    const [attachmentBox, workspaceBox] = await Promise.all([attachment.boundingBox(), workspace.boundingBox()]);
+    return attachmentBox && workspaceBox ? Math.abs(workspaceBox.x - attachmentBox.x) : Number.POSITIVE_INFINITY;
+  }).toBeLessThan(0.05);
 }
 
 async function expectPermissionPlacement(page: Page, width: number) {
-  if ([390, 1024, 1280].includes(width)) await expectAlignedWorkspaceGlyph(page);
   const workspace = page.getByRole("button", { name: "Switch directory" });
   const access = page.getByRole("button", { name: "Workspace access mode: Full access" });
   await expect(access).toBeVisible();
-  const surface = (await page.locator(".thread-composer-surface").boundingBox())!;
-  const accessBox = (await access.boundingBox())!;
+  await expect.poll(() => access.evaluate(
+    (element, mobile) => !!element.closest(mobile ? ".thread-composer-meta" : ".thread-composer-footer-primary"),
+    width < 640,
+  )).toBe(true);
+  if ([390, 1024, 1280].includes(width)) await expectAlignedWorkspaceGlyph(page);
+  const [surface, accessBox] = await Promise.all([
+    page.locator(".thread-composer-surface").boundingBox(),
+    access.boundingBox(),
+  ]);
   if (width < 640) {
     const workspaceBox = (await workspace.boundingBox())!;
-    expect(accessBox.y).toBeGreaterThanOrEqual(surface.y + surface.height);
-    expect(Math.abs(accessBox.y + accessBox.height / 2 - workspaceBox.y - workspaceBox.height / 2)).toBeLessThan(1);
-    expect(accessBox.x).toBeGreaterThan(workspaceBox.x + workspaceBox.width);
-    expect(surface.x + surface.width - accessBox.x - accessBox.width).toBeLessThan(16);
+    expect(accessBox!.y).toBeGreaterThanOrEqual(surface!.y + surface!.height);
+    expect(Math.abs(accessBox!.y + accessBox!.height / 2 - workspaceBox.y - workspaceBox.height / 2)).toBeLessThan(1);
+    expect(accessBox!.x).toBeGreaterThan(workspaceBox.x + workspaceBox.width);
+    expect(surface!.x + surface!.width - accessBox!.x - accessBox!.width).toBeLessThan(16);
     expect(await access.evaluate(element => !!element.closest(".thread-composer-meta"))).toBe(true);
   } else {
-    expect(accessBox.y + accessBox.height).toBeLessThanOrEqual(surface.y + surface.height);
+    expect(accessBox!.y + accessBox!.height).toBeLessThanOrEqual(surface!.y + surface!.height);
     expect(await access.evaluate(element => !!element.closest(".thread-composer-footer-primary"))).toBe(true);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
