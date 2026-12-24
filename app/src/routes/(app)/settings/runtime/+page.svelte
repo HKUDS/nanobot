@@ -1,6 +1,7 @@
 <script lang="ts">
   import ChoiceField from '#lib/components/settings/choice-field.svelte'
   import Field from '#lib/components/settings/field.svelte'
+  import ImportDialog from '#lib/components/settings/import-dialog.svelte'
   import RuntimeField from '#lib/components/settings/runtime-field.svelte'
   import Section from '#lib/components/settings/section.svelte'
   import AlertDialog from '#lib/components/ui/alert-dialog.svelte'
@@ -11,6 +12,7 @@
   import { attempt } from '#lib/utils/attempt.js'
 
   const host = getHost()
+  let importing = $state(false)
   const settings = $derived(host().settings)
   const zoned = $derived(
     settings?.runtime_config?.['agents.defaults.timezone_mode'] ===
@@ -166,6 +168,20 @@
     </div>
   </Section>
 
+  {#if host().capabilities.has('webui.profile-import.v1')}
+    <Section>
+      <Field label={m.import_title()} hint={m.import_summary()}>
+        <Button
+          onclick={() => {
+            importing = true
+          }}
+        >
+          {m.import_choose()}
+        </Button>
+      </Field>
+    </Section>
+  {/if}
+
   <Section title={m.runtime_cli()}>
     <RuntimeField
       path="tools.cli_apps.install_timeout"
@@ -183,6 +199,14 @@
       unit={m.field_seconds()}
     />
   </Section>
+{/if}
+
+{#if importing}
+  <ImportDialog
+    onClose={() => {
+      importing = false
+    }}
+  />
 {/if}
 
 <style>

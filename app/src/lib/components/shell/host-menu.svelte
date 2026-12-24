@@ -2,6 +2,7 @@
   import { goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down'
+  import CircleArrowUp from '@lucide/svelte/icons/circle-arrow-up'
   import LogOut from '@lucide/svelte/icons/log-out'
   import MonitorSmartphone from '@lucide/svelte/icons/monitor-smartphone'
   import RotateCw from '@lucide/svelte/icons/rotate-cw'
@@ -27,6 +28,18 @@
       id: 'name',
       label: version ? `${name} · ${version}` : name,
     },
+    ...(host().updates.news
+      ? [
+          {
+            id: 'update',
+            label: m.about_available({
+              version: host().updates.available ?? '',
+            }),
+            icon: CircleArrowUp,
+            onSelect: () => void host().updates.begin(),
+          },
+        ]
+      : []),
     {
       id: 'hosts',
       label: m.nav_hosts(),
@@ -58,6 +71,7 @@
         label={busy ? m.topic_state_running() : undefined}
       />
       <span class="name">{name}</span>
+      {#if host().updates.news}<span class="news"></span>{/if}
       <ChevronsUpDown size={12} aria-hidden="true" />
     </button>
   {/snippet}
@@ -84,6 +98,13 @@
       & > :global(.lucide) {
         color: var(--ink-3);
       }
+    }
+
+    .news {
+      width: 0.375rem;
+      height: 0.375rem;
+      border-radius: 50%;
+      background: var(--ink);
     }
 
     .name {

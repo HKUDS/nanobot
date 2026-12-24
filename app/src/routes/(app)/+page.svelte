@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { afterNavigate } from '$app/navigation'
+  import { afterNavigate, goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import EyeOff from '@lucide/svelte/icons/eye-off'
 
@@ -11,6 +12,7 @@
   import { getHost } from '#lib/state/host.svelte.js'
   import { NEW } from '#lib/state/post.svelte.js'
   import { topicLink } from '#lib/utils/links.js'
+  import { takeReturned } from '#lib/utils/pairing.js'
   import { agoShort } from '#lib/utils/time.js'
 
   const host = getHost()
@@ -36,6 +38,13 @@
    * Links to here can say what the topic is to be about.
    */
   afterNavigate(() => {
+    if (takeReturned(page.url)) {
+      // Another computer lets this one in.
+      void goto(`${resolve('/(app)/settings/hosts')}${page.url.hash}`, {
+        replace: true,
+      })
+      return
+    }
     const asked = page.url.searchParams
     const project = asked.get('project')
     if (asked.has('automation')) draft.automation = true

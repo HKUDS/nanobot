@@ -380,3 +380,15 @@ export type ProviderRow = SettingsPayload['providers'][number]
 export type ProviderEndpoint = NonNullable<
   ProviderRow['endpoint_presets']
 >['choices'][number]
+
+/**
+ * Another nanobot whose data lies on the gateway's computer.
+ */
+export interface LocalProfile {
+  id: string
+  name: string
+  path: string
+  workspace: string
+  chats: number
+  models: boolean
+}

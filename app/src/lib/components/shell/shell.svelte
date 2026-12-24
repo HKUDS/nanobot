@@ -5,6 +5,7 @@
   import { Dialog } from 'bits-ui'
   import type { Snippet } from 'svelte'
 
+  import UpdateDialog from '#lib/components/updates/update-dialog.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getDesk } from '#lib/state/desk.svelte.js'
   import { getHost } from '#lib/state/host.svelte.js'
@@ -18,6 +19,7 @@
   import Palette from './palette.svelte'
   import RestartNotice from './restart-notice.svelte'
   import Sidebar from './sidebar.svelte'
+  import StarPrompt from './star-prompt.svelte'
   import TopicQuestions from './topic-questions.svelte'
 
   interface Props {
@@ -129,6 +131,8 @@
 <Announcer />
 <ConnectionNotice />
 <RestartNotice />
+<StarPrompt />
+<UpdateDialog />
 
 <style>
   @layer components {

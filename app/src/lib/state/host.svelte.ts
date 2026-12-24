@@ -28,9 +28,11 @@ import { Automations } from './automations.svelte.js'
 import { Catalog } from './catalog.svelte.js'
 import { Channels } from './channels.svelte.js'
 import { createCrews } from './crew.svelte.js'
+import { Hosts } from './hosts.svelte.js'
 import { Post } from './post.svelte.js'
 import { Thread } from './thread.svelte.js'
 import { Topics } from './topics.svelte.js'
+import { Updates } from './updates.svelte.js'
 
 /**
  * Topics kept ready, so going back to one is immediate.
@@ -55,6 +57,8 @@ export class Host {
   readonly post: Post
   readonly crews: ClientSubagentTasks
   readonly automations: Automations
+  readonly hosts: Hosts
+  readonly updates: Updates
   status = $state('idle')
   bootstrap = $state.raw<BootstrapResponse>()
   settings = $state.raw<SettingsPayload>()
@@ -73,6 +77,8 @@ export class Host {
     })
     this.crews = createCrews(this.gateway)
     this.automations = new Automations(this.gateway)
+    this.hosts = new Hosts(this.gateway)
+    this.updates = new Updates(this.gateway)
     this.bootstrap = bootstrap
     this.gateway.status.on((status) => {
       this.status = status
@@ -107,10 +113,12 @@ export class Host {
     this.catalog.want()
     void this.loadSettings()
     void this.loadWorkspaces()
+    this.updates.start()
   }
 
   stop() {
     clearTimeout(this.#renewal)
+    this.updates.stop()
     for (const thread of this.#threads.values()) thread.dispose()
     this.gateway.close()
   }
