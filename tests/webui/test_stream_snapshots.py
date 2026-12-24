@@ -184,6 +184,30 @@ async def test_inline_image_and_attachment_share_a_sized_url_live_and_in_history
 
 
 @pytest.mark.asyncio
+async def test_restricted_images_stay_in_the_chat_project_on_replay(history, tmp_path, monkeypatch):
+    gateway, channel = _gateway(history, tmp_path, monkeypatch)
+    project = tmp_path / "project"
+    project.mkdir()
+    Image.new("RGB", (3, 2)).save(project / "diagram.png")
+    Image.new("RGB", (18, 5)).save(tmp_path / "diagram.png")
+    await gateway.workspaces.persist_scope("scoped", default_workspace_scope(project, True))
+    ws = AsyncMock()
+    channel._attach(ws, "scoped")
+    metadata = await history.metadata("scoped", {WEBUI_TURN_METADATA_KEY: "turn-one"})
+    await gateway.transcripts.append_user_message("scoped", "draw it", metadata=metadata)
+    outside = f"![outside](<{(tmp_path / 'diagram.png').as_posix()}>)"
+    await channel.send(OutboundMessage(
+        channel="websocket", chat_id="scoped", content=f"![plot](diagram.png) {outside}", metadata=metadata,
+    ))
+    live = next(event for event in _frames(ws) if event["event"] == "message")
+    thread = await _http_thread(gateway, "scoped")
+    replay = next(event for event in thread["events"] if event["event"] == "message")
+    assert live["text"].startswith("![plot](/api/media/")
+    assert live["text"].endswith(f"#nb-size=3x2) {outside}")
+    assert replay["text"] == live["text"]
+
+
+@pytest.mark.asyncio
 async def test_stream_images_are_signed_before_following_text_without_rewriting_examples(history, tmp_path, monkeypatch):
     gateway, channel = _gateway(history, tmp_path, monkeypatch)
     source = tmp_path / "media" / "generated" / "plot (1).png"

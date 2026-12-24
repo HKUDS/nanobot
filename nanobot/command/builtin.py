@@ -271,7 +271,11 @@ async def cmd_dream_prompt(ctx: CommandContext) -> OutboundMessage:
     display_path = path.relative_to(store.workspace).as_posix()
     args = ctx.args.strip().lower()
     if args == "init":
-        status = "created" if initialize_workspace_prompt(path, store.default_dream_prompt()) else "exists"
+        status = (
+            "created"
+            if initialize_workspace_prompt(path, store.default_dream_prompt(), workspace=store.workspace)
+            else "exists"
+        )
     elif args:
         return command_reply(ctx.msg, command, line("dream.prompt.usage", command=command))
     else:

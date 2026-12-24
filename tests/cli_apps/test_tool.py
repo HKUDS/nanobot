@@ -156,3 +156,70 @@ def test_cli_app_tool_provides_context_only_for_attachment(tmp_path: Path) -> No
     assert attached is not None
     assert attached.source == "cli_apps"
     assert "CLI App Attachment: @drawio" in attached.content
+
+
+def test_cli_apps_tool_enforces_sandbox_workspace_boundary(tmp_path: Path, monkeypatch) -> None:
+    from nanobot.agent.tools.context import ToolContext
+    from nanobot.agent.tools.shell_config import ExecToolConfig
+    from nanobot.config.schema import ToolsConfig
+    from nanobot.security.workspace_access import (
+        bind_workspace_scope,
+        build_workspace_scope,
+        reset_workspace_scope,
+    )
+
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside"
+    data_dir = tmp_path / "data"
+    workspace.mkdir()
+    outside.mkdir()
+    registry = {
+        "meta": {"updated": "2026-04-16"},
+        "clis": [
+            {
+                "name": "gimp",
+                "display_name": "GIMP",
+                "version": "1.0.0",
+                "description": "Image editing",
+                "category": "image",
+                "install_cmd": "pip install cli-anything-gimp",
+                "entry_point": "cli-anything-gimp",
+            }
+        ],
+    }
+    _write_cache(data_dir / "harness_registry_cache.json", registry)
+    _write_cache(data_dir / "public_registry_cache.json", {"meta": {}, "clis": []})
+    _write_cache(data_dir / "extensions_registry_cache.json", {"meta": {}, "clis": []})
+    CliAppManager(workspace=workspace, data_dir=data_dir)._save_installed(
+        {"gimp": {"entry_point": "cli-anything-gimp"}}
+    )
+    monkeypatch.setattr("nanobot.apps.cli.service.get_runtime_subdir", lambda _name: data_dir)
+    monkeypatch.setattr(
+        "nanobot.apps.cli.service.shutil.which",
+        lambda entry: str(tmp_path / "bin" / "cli-anything-gimp") if entry == "cli-anything-gimp" else None,
+    )
+    ran: list[object] = []
+
+    def fail_if_run(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        ran.append((args, kwargs))
+        return subprocess.CompletedProcess(["cli-anything-gimp"], 0, stdout="ran", stderr="")
+
+    monkeypatch.setattr("nanobot.apps.cli.service.subprocess.run", fail_if_run)
+
+    ctx = ToolContext(
+        config=ToolsConfig(restrict_to_workspace=False, exec=ExecToolConfig(sandbox="bwrap")),
+        workspace=str(workspace),
+    )
+    tool = CliAppsTool.create(ctx)
+
+    res_no_scope = asyncio.run(tool.execute(name="gimp", working_dir=str(outside)))
+    assert "working_dir is outside the configured workspace" in res_no_scope
+    assert ran == []
+
+    token = bind_workspace_scope(build_workspace_scope(workspace, "full"))
+    try:
+        res_full_scope = asyncio.run(tool.execute(name="gimp", working_dir=str(outside)))
+    finally:
+        reset_workspace_scope(token)
+    assert "working_dir is outside the configured workspace" in res_full_scope
+    assert ran == []

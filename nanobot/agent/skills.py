@@ -27,6 +27,7 @@ from nanobot.agent.skill_sources import (
 from nanobot.config import paths
 from nanobot.context_sources import record_source
 from nanobot.runtime_context import RuntimeContextBlock
+from nanobot.security import workspace_policy
 
 _SKILL_REFERENCE = re.compile(r"(?<![\w$])\$([A-Za-z0-9_-]+)")
 
@@ -137,6 +138,17 @@ class SkillsLoader:
         with self.snapshot():
             return self._load_skill(name)
 
+    def _source_root(self, source: str) -> Path | None:
+        if source == "workspace":
+            return self.workspace / "skills"
+        if source == "project":
+            return self.project_workspace / ".agents" / "skills"
+        if source == "shared":
+            return self.shared_skills
+        if source == "builtin":
+            return self.builtin_skills
+        return None
+
     def _load_skill(self, name: str, *, for_context: bool = False) -> str | None:
         entries = self._entries()
         resolved = name if name in entries else self._skill_aliases().get(name, name)
@@ -147,7 +159,14 @@ class SkillsLoader:
         if snapshot is not None and resolved in snapshot.documents:
             content = snapshot.documents[resolved]
         else:
-            content, metadata = read_document(Path(entry["path"]))
+            path = Path(entry["path"])
+            root = self._source_root(entry["source"])
+            try:
+                if root is not None and entry["source"] == "workspace":
+                    workspace_policy.require_link_free_within(root, self.workspace, allow_missing=False)
+                content, metadata = read_document(path, root)
+            except (workspace_policy.WorkspaceBoundaryError, OSError, UnicodeError):
+                return None
             if snapshot is not None:
                 snapshot.documents[resolved] = content
                 snapshot.metadata[resolved] = metadata
