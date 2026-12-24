@@ -5,12 +5,21 @@ export const RESTART_STARTED_KEY = "nanobot-webui.restartStartedAt";
 export const RESTART_ROUTE_KEY = "nanobot-webui.restartRoute";
 const RESTART_ROUTE_TTL_MS = 5 * 60 * 1000;
 
+export interface ShellPluginViewTarget {
+  plugin: string;
+  view: string;
+}
+
+const SHELL_PLUGIN_NAME_RE = /^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$/;
+const SHELL_VIEW_ID_RE = /^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$/;
+
 export type ShellView = "overview" | "chat" | "settings" | "apps" | "automations" | "remote";
 export type ShellRoute = {
   view: ShellView;
   activeKey: string | null;
   settingsSection: SettingsSectionKey;
   settingsFocus?: SettingsFocusTarget;
+  pluginView?: ShellPluginViewTarget | null;
   temporary?: boolean;
   landing?: boolean;
 };
@@ -114,7 +123,22 @@ export function readShellRoute(): ShellRoute {
     };
   }
   if (path === "/apps") {
-    return { view: "apps", activeKey, temporary, settingsSection: isAppsSection(settingsSection) ? settingsSection : "apps" };
+    const resolvedSection = isAppsSection(settingsSection) ? settingsSection : "apps";
+    const rawPlugin = params.get("plugin")?.trim() ?? "";
+    const rawView = params.get("view")?.trim() ?? "";
+    const pluginView =
+      resolvedSection === "apps"
+      && SHELL_PLUGIN_NAME_RE.test(rawPlugin)
+      && SHELL_VIEW_ID_RE.test(rawView)
+        ? { plugin: rawPlugin, view: rawView }
+        : null;
+    return {
+      view: "apps",
+      activeKey,
+      temporary,
+      settingsSection: resolvedSection,
+      ...(pluginView ? { pluginView } : {}),
+    };
   }
   if (path === "/automations") {
     return { view: "automations", activeKey, temporary, settingsSection: "automations" };
@@ -176,15 +200,21 @@ function shellRouteHash(route: ShellRoute): string {
     params.set("section", route.settingsSection);
     if (route.settingsFocus) params.set("focus", route.settingsFocus);
   }
-  if (route.view === "apps" && route.settingsSection !== "apps") {
-    params.set("section", route.settingsSection);
+  if (route.view === "apps") {
+    if (route.settingsSection !== "apps") {
+      params.set("section", route.settingsSection);
+    } else if (route.pluginView) {
+      params.set("plugin", route.pluginView.plugin);
+      params.set("view", route.pluginView.view);
+    }
   }
   const query = params.toString();
   return `#/${route.view}${query ? `?${query}` : ""}`;
 }
 
 export function shellRouteKey(route: ShellRoute): string {
-  return `${shellRouteHash(route)}|${route.landing ? "1" : "0"}|${route.activeKey ?? ""}|${route.temporary ? "1" : "0"}|${route.settingsFocus ?? ""}`;
+  const viewKey = route.pluginView ? `${route.pluginView.plugin}/${route.pluginView.view}` : "";
+  return `${shellRouteHash(route)}|${route.landing ? "1" : "0"}|${route.activeKey ?? ""}|${route.temporary ? "1" : "0"}|${route.settingsFocus ?? ""}|${viewKey}`;
 }
 
 export function writeShellRoute(route: ShellRoute, replace = false): void {

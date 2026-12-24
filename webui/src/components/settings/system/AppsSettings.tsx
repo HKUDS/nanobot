@@ -47,6 +47,7 @@ import {
   SettingsSectionTitle,
 } from "@/components/settings/shared/SettingsControls";
 import { AgentPluginDialog } from "@/components/settings/system/AgentPluginDialog";
+import { PluginJobsPanel } from "@/components/settings/system/PluginJobsPanel";
 import { CatalogLogoImage } from "./CatalogLogoImage";
 import {
   McpManagementDialog,
@@ -83,6 +84,13 @@ import { SettingsTextEditor } from "@/components/settings/shared/SettingsTextEdi
 import { useLogoFallback } from "@/hooks/useLogoFallback";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { isGenericRepositoryLogoUrl, logoFallbackUrls } from "@/lib/provider-brand";
+import {
+  getAgentPluginPackageName,
+  hasLegacyEnableControl,
+  isAgentPluginReady,
+  isRuntimeServiceActive,
+  runtimeServiceStatusMeta,
+} from "@/lib/plugin-status";
 import type {
   CliAppInfo,
   CliAppsPayload,
@@ -195,6 +203,8 @@ export function AppsCatalogSettings({
   onSaveCustomMcp,
   onImportMcpConfig,
   onMcpToolsChange,
+  onAuthorizePluginPages,
+  onOpenPluginView,
   onRetryCatalog,
   onRestart,
   isRestarting,
@@ -245,6 +255,12 @@ export function AppsCatalogSettings({
   onSaveCustomMcp: () => void;
   onImportMcpConfig: () => void;
   onMcpToolsChange: (name: string, enabledTools: string[]) => void | Promise<boolean | void>;
+  onAuthorizePluginPages?: (
+    pluginName: string,
+    enabled: boolean,
+    options: { fingerprint?: string; views?: string[]; displayName?: string },
+  ) => void | Promise<boolean | void>;
+  onOpenPluginView?: (pluginName: string, viewId: string) => void;
   onRetryCatalog?: () => void;
   onRestart?: () => void;
   isRestarting?: boolean;
@@ -300,6 +316,31 @@ export function AppsCatalogSettings({
     return rank || appsTitle(left).localeCompare(appsTitle(right));
   });
   const hiddenByReadyFilter = matches.length > items.length;
+  const permittedViews = useMemo(() => {
+    if (filter.kind !== "all" && filter.kind !== "plugins") return [];
+    const out: Array<{
+      preset: McpPresetInfo;
+      packageName: string;
+      viewId: string;
+      viewTitle: string;
+    }> = [];
+    for (const preset of mcpPresets?.presets ?? []) {
+      if (preset.source !== "agent-plugin" || !preset.webui_views?.length) continue;
+      const packageName = getAgentPluginPackageName(preset);
+      for (const view of preset.webui_views) {
+        if (!view.authorized) continue;
+        const text = `${preset.display_name} ${packageName} ${view.title} ${view.id}`.toLowerCase();
+        if (normalizedQuery && !text.includes(normalizedQuery)) continue;
+        out.push({
+          preset,
+          packageName,
+          viewId: view.id,
+          viewTitle: view.title,
+        });
+      }
+    }
+    return out;
+  }, [filter.kind, mcpPresets?.presets, normalizedQuery]);
   const focusedApp = cliFocusName && cliFocusName !== dismissedFocusName
     ? (cliApps?.apps ?? []).find((app) => app.name === cliFocusName && app.installed)
     : null;
@@ -392,6 +433,61 @@ export function AppsCatalogSettings({
           />
         </AnimatedPresencePanel>
 
+        <PluginJobsPanel
+          visible={filter.kind === "all" || filter.kind === "plugins"}
+          searchQuery={normalizedQuery}
+        />
+
+        {permittedViews.length > 0 && onOpenPluginView ? (
+          <section
+            data-testid="apps-permitted-pages"
+            className="rounded-panel bg-settings-surface px-3 py-3 sm:px-4"
+          >
+            <div className="settings-section-heading border-b border-border/45 pb-2">
+              <SettingsSectionTitle>
+                {tx("settings.apps.pagesSection", "App pages")}
+              </SettingsSectionTitle>
+              <span className="text-[12px] tabular-nums text-muted-foreground">
+                <RollingNumber value={permittedViews.length} />
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-x-10 gap-y-1 py-3 xl:grid-cols-2">
+              {permittedViews.map((entry) => (
+                <div
+                  key={`${entry.packageName}:${entry.viewId}`}
+                  className="flex min-w-0 items-center justify-between gap-3 rounded-control px-3 py-2.5 transition-colors settings-hover"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onOpenPluginView(entry.packageName, entry.viewId)}
+                    className="flex min-w-0 flex-1 items-center gap-3 rounded-control text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <McpPresetLogo preset={entry.preset} showBrandLogos={showBrandLogos} />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[14px] font-semibold leading-5 text-foreground">
+                        {entry.viewTitle}
+                      </div>
+                      <div className="mt-0.5 truncate text-[12px] text-muted-foreground">
+                        {entry.preset.display_name}
+                      </div>
+                    </div>
+                  </button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid={`open-plugin-view:${entry.packageName}:${entry.viewId}`}
+                    onClick={() => onOpenPluginView(entry.packageName, entry.viewId)}
+                    className="h-8 shrink-0 rounded-full px-3.5 text-[12px] font-semibold"
+                  >
+                    {tx("settings.apps.openPage", "Open")}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
         <section className="rounded-panel bg-settings-surface px-3 py-3 sm:px-4">
           <div className="settings-section-heading border-b border-border/45 pb-2">
             <SettingsSectionTitle>
@@ -424,6 +520,8 @@ export function AppsCatalogSettings({
                       label: app.display_name,
                     })}
                     onPluginAction={onMcpAction}
+                    onAuthorizePluginPages={onAuthorizePluginPages}
+                    onOpenPluginView={onOpenPluginView}
                   />
                 ) : (
                   <McpAppsCatalogRow t={t} searchQuery={normalizedQuery}
@@ -457,6 +555,8 @@ export function AppsCatalogSettings({
                     onOAuthCallbackUrlChange={onMcpOAuthCallbackUrlChange}
                     onOAuthComplete={onMcpOAuthComplete}
                     onToolsChange={onMcpToolsChange}
+                    onAuthorizePluginPages={onAuthorizePluginPages}
+                    onOpenPluginView={onOpenPluginView}
                   />
                 ),
               )}
@@ -573,6 +673,8 @@ function CliAppsCatalogRow({
   onAction,
   onRequestUninstall,
   onPluginAction,
+  onAuthorizePluginPages,
+  onOpenPluginView,
 }: {
   t: TFunction;
   searchQuery: string;
@@ -585,6 +687,12 @@ function CliAppsCatalogRow({
   onAction: (action: "install" | "update" | "uninstall" | "test", name: string) => void;
   onRequestUninstall: (app: CliAppInfo) => void;
   onPluginAction: (action: "enable" | "disable", name: string) => void;
+  onAuthorizePluginPages?: (
+    pluginName: string,
+    enabled: boolean,
+    options: { fingerprint?: string; views?: string[]; displayName?: string },
+  ) => void | Promise<boolean | void>;
+  onOpenPluginView?: (pluginName: string, viewId: string) => void;
 }) {
   const [pluginOpen, setPluginOpen] = useState(false);
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
@@ -681,6 +789,8 @@ function CliAppsCatalogRow({
           icon={<McpPresetLogo preset={plugin} showBrandLogos={showBrandLogos} compact />}
           onOpenChange={setPluginOpen}
           onAction={onPluginAction}
+          onAuthorizePages={onAuthorizePluginPages}
+          onOpenPage={onOpenPluginView}
         />
       ) : null}
     </article>
@@ -715,6 +825,8 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
   onOAuthCallbackUrlChange,
   onOAuthComplete,
   onToolsChange,
+  onAuthorizePluginPages,
+  onOpenPluginView,
 }: {
   t: TFunction;
   searchQuery: string;
@@ -743,6 +855,12 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
   onOAuthCallbackUrlChange: (value: string) => void;
   onOAuthComplete: () => void;
   onToolsChange: (name: string, enabledTools: string[]) => void | Promise<boolean | void>;
+  onAuthorizePluginPages?: (
+    pluginName: string,
+    enabled: boolean,
+    options: { fingerprint?: string; views?: string[]; displayName?: string },
+  ) => void | Promise<boolean | void>;
+  onOpenPluginView?: (pluginName: string, viewId: string) => void;
 }) {
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   const setManagementOpen = (open: boolean) => onManage(open ? preset.name : null);
@@ -763,25 +881,42 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
   const oauthBusy = hasActionKey(actionKey, `oauth:${preset.name}`);
   const anotherOAuthBusy = hasActionPrefix(actionKey, "oauth:") && !oauthBusy;
   const proxyBusy = hasActionKey(actionKey, `proxy:${preset.name}`);
-  const busy = enableBusy || disableBusy || removeBusy || testBusy || reconnectBusy || toolsBusy || oauthBusy || proxyBusy
-    || hasActionKey(actionKey, `sign_out:${preset.name}`);
   const agentPlugin = preset.source === "agent-plugin";
+  const packageName = getAgentPluginPackageName(preset);
+  const webuiBusy = hasActionKey(actionKey, `webui:${packageName}`);
+  const busy = enableBusy || disableBusy || removeBusy || testBusy || reconnectBusy || toolsBusy || oauthBusy || proxyBusy
+    || webuiBusy || hasActionKey(actionKey, `sign_out:${preset.name}`);
+  const showLegacyEnable = !agentPlugin || hasLegacyEnableControl(preset);
+  const runtimeOnlyOrPagesOnly = agentPlugin && !showLegacyEnable;
+  const runtimeServiceRunning = isRuntimeServiceActive(preset.runtime_service);
+  const firstAuthorizedView = preset.webui_views?.find((item) => item.authorized);
   const toggleable = preset.enabled !== undefined;
   const isOAuth = preset.auth === "oauth";
   const missingFields = preset.required_fields.filter((field) => field.required && !field.configured);
   const hasFields = preset.required_fields.length > 0;
   const needsSetupInput = missingFields.length > 0;
   const configuredInstalled = preset.installed && preset.configured;
-  const readyInstalled = preset.enabled ?? configuredInstalled;
+  const readyInstalled = runtimeOnlyOrPagesOnly
+    ? Boolean(preset.webui_authorized) || runtimeServiceRunning
+    : (preset.enabled ?? configuredInstalled);
   const runtime = toggleable ? undefined : mcpConnectionStatus(preset);
   const runtimeConnecting = runtime === "connecting";
   const runtimeFailed = preset.installed && runtime === "failed";
   const connecting = Boolean(oauthFlow) || (runtimeConnecting && configuredInstalled);
-  const statusLabel = toggleable
-    ? preset.enabled ? tx("settings.values.enabled", "Enabled") : tx("settings.values.disabled", "Disabled")
-    : runtime === "connected"
-      ? tx("connection.open", "Connected")
-      : mcpPresetStatusLabel(preset.status, tx);
+  const runtimeServiceMeta = preset.runtime_service?.declared
+    ? runtimeServiceStatusMeta(preset.runtime_service)
+    : null;
+  const statusLabel = runtimeOnlyOrPagesOnly
+    ? preset.webui_authorized
+      ? tx("settings.values.enabled", "Enabled")
+      : runtimeServiceMeta
+        ? tx(runtimeServiceMeta.labelKey, runtimeServiceMeta.fallback)
+        : tx("settings.values.disabled", "Disabled")
+    : toggleable
+      ? preset.enabled ? tx("settings.values.enabled", "Enabled") : tx("settings.values.disabled", "Disabled")
+      : runtime === "connected"
+        ? tx("connection.open", "Connected")
+        : mcpPresetStatusLabel(preset.status, tx);
   const failureLabel = t("settings.mcp.connectionFailed");
   const description = tx(
     `settings.mcp.presetDescriptions.${preset.name}`,
@@ -888,6 +1023,37 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
             >
               <AppActionsIcon className="h-4 w-4" aria-hidden />
             </AppsActionButton>
+          ) : runtimeOnlyOrPagesOnly ? (
+            preset.webui_authorized && firstAuthorizedView && onOpenPluginView ? (
+              <AppsActionButton
+                ariaLabel={`${tx("settings.apps.openPage", "Open")}: ${firstAuthorizedView.title}`}
+                visibleLabel={tx("settings.apps.openPage", "Open")}
+                busy={webuiBusy}
+                disabled={busy}
+                tone="installed"
+                onClick={() => onOpenPluginView(packageName, firstAuthorizedView.id)}
+              />
+            ) : runtimeServiceRunning ? (
+              <AppsActionButton
+                ariaLabel={`${preset.display_name}: ${tx("settings.apps.runtimeStatusRunning", "Running")}`}
+                visibleLabel={tx("settings.apps.runtimeStatusRunning", "Running")}
+                busy={webuiBusy}
+                disabled={busy}
+                tone="installed"
+                onClick={() => openManagement()}
+              />
+            ) : (
+              <AppsActionButton
+                ariaLabel={t("settings.mcp.manageTitle", {
+                  name: preset.display_name,
+                  defaultValue: "Manage {{name}}",
+                })}
+                visibleLabel={tx("settings.mcp.manage", "Manage")}
+                busy={webuiBusy}
+                disabled={busy}
+                onClick={() => openManagement()}
+              />
+            )
           ) : readyInstalled ? (
             toggleable ? (
               <DropdownMenu>
@@ -1100,6 +1266,8 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
           icon={<McpPresetLogo preset={preset} showBrandLogos={showBrandLogos} compact />}
           onOpenChange={setManagementOpen}
           onAction={onAction}
+          onAuthorizePages={onAuthorizePluginPages}
+          onOpenPage={onOpenPluginView}
         />
       ) : managementOpen ? (
         <McpManagementDialog
@@ -1193,6 +1361,8 @@ function mcpConnectionStatus(preset: McpPresetInfo) {
 }
 
 function mcpPresetReady(preset: McpPresetInfo): boolean {
+  if (preset.source === "agent-plugin") return isAgentPluginReady(preset);
+  if (preset.webui_authorized) return true;
   if (preset.enabled !== undefined) return preset.enabled;
   return preset.installed && preset.configured && mcpConnectionStatus(preset) === "connected";
 }
@@ -1226,6 +1396,8 @@ function appsSearchText(item: AppsCatalogItem): string {
     ...(preset.permissions ?? []),
     ...(preset.plugin_skills ?? []).flatMap((skill) => [skill.name, skill.description]),
     ...(preset.plugin_servers ?? []),
+    ...(preset.webui_views ?? []).flatMap((view) => [view.id, view.title]),
+    preset.runtime_service?.declared ? `runtime background service ${preset.runtime_service.status}` : "",
     preset.note,
     preset.transport,
     preset.source ?? "",

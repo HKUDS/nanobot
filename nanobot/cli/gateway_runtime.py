@@ -1,6 +1,6 @@
 import asyncio
 import signal
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import ExitStack, suppress
 from dataclasses import asdict, replace
 from functools import partial
@@ -46,6 +46,8 @@ from nanobot.config.schema import Config
 from nanobot.gateway.home_endpoints import HomeEndpoints, ListenerSpec, reserve_home_endpoints
 from nanobot.gateway.runtime import GatewayInstance, GatewayRuntime
 from nanobot.installation_lock import installation_access
+from nanobot.plugins.jobs import PluginJobService
+from nanobot.plugins.runtime import RuntimeExtensionManager
 from nanobot.security.network import is_loopback_host
 from nanobot.session.manager import SessionManager
 from nanobot.utils.helpers import sync_workspace_templates
@@ -261,6 +263,24 @@ def _gateway_readiness_payload(channels: Any, *, require_websocket: bool = False
     }
 
 
+def _assemble_runtime_extensions(
+    config: Config,
+    agent: AgentLoop,
+    *,
+    sessions: SessionManager,
+    job_service: PluginJobService | None = None,
+) -> RuntimeExtensionManager:
+    """Create and bind host-authorized runtime extensions; no-op when none enabled."""
+    extensions = RuntimeExtensionManager.from_config(
+        config,
+        sessions=sessions,
+        tools=agent.tools,
+        job_service=job_service,
+    )
+    extensions.bind(agent)
+    return extensions
+
+
 async def _close_gateway_runtime(
     agent: AgentLoop,
     mcp_provider: MCPProvider,
@@ -268,6 +288,8 @@ async def _close_gateway_runtime(
     tasks: list[asyncio.Task[Any]],
     runtime_tasks: asyncio.Future[list[Any]] | None,
     *,
+    runtime_extensions: RuntimeExtensionManager | None = None,
+    plugin_jobs: PluginJobService | None = None,
     task_wait_timeout: float = 15.0,
     close_timeout: float = 15.0,
 ) -> None:
@@ -282,10 +304,13 @@ async def _close_gateway_runtime(
             task.cancel()
     if runtime_tasks is not None and not runtime_tasks.done():
         runtime_tasks.cancel()
-    for label, close in (
-        ("agent", agent.aclose),
-        ("MCP provider", mcp_provider.aclose),
-    ):
+    closers: list[tuple[str, Callable[[], Awaitable[None]]]] = [("agent", agent.aclose)]
+    if plugin_jobs is not None:
+        closers.append(("plugin jobs", plugin_jobs.aclose))
+    if runtime_extensions is not None:
+        closers.append(("runtime extensions", runtime_extensions.aclose))
+    closers.append(("MCP provider", mcp_provider.aclose))
+    for label, close in closers:
         try:
             await asyncio.wait_for(close(), timeout=close_timeout)
         except BaseException as exc:  # noqa: BLE001 - shutdown must proceed
@@ -548,6 +573,20 @@ def _run_claimed_gateway(
         recovery_admission=recovery,
         builtin_assembly=install_goal,
     )
+    plugin_jobs = PluginJobService(
+        workspace=config.workspace_path,
+        sessions=session_manager,
+        subagents=getattr(agent, "subagents", None),
+        config_path=Path(config_path),
+        registered_tool_names=lambda: frozenset(agent.tools.tool_names),
+        default_restrict_to_workspace=config.tools.restrict_to_workspace,
+    )
+    runtime_extensions = _assemble_runtime_extensions(
+        config,
+        agent,
+        sessions=session_manager,
+        job_service=plugin_jobs,
+    )
 
     webui_turn_coordinator = WebuiTurnCoordinator(
         bus=bus,
@@ -644,6 +683,8 @@ def _run_claimed_gateway(
         webui_request_gateway_stop=shutdown_event.set,
         webui_discard_session=agent.discard_session,
         webui_subagent_service=getattr(agent, "subagents", None),
+        webui_runtime_extensions=runtime_extensions,
+        webui_plugin_jobs=plugin_jobs,
         enqueue_if_idle=agent.enqueue_if_idle,
         config_path=Path(config_path),
     )
@@ -814,9 +855,17 @@ def _run_claimed_gateway(
                 try:
                     await bus.admission.wait_until_open()
                     await mcp_provider.connect()
+                    await plugin_jobs.start()
+                    await runtime_extensions.start()
                     await agent.run()
                 finally:
-                    await mcp_provider.aclose()
+                    try:
+                        await plugin_jobs.aclose()
+                    finally:
+                        try:
+                            await runtime_extensions.aclose()
+                        finally:
+                            await mcp_provider.aclose()
 
             async def _monitor_local_clients() -> None:
                 orphaned = await monitor_gateway_clients(
@@ -932,6 +981,8 @@ def _run_claimed_gateway(
                     channels,
                     tasks,
                     runtime_tasks,
+                    runtime_extensions=runtime_extensions,
+                    plugin_jobs=plugin_jobs,
                 )
                 await bus.drain()
             finally:

@@ -19,6 +19,8 @@ from nanobot.agent.plugins import (
     AgentPlugin,
     discover_agent_plugins,
     plugin_mcp_server_name,
+    plugin_runtime_service_state,
+    plugin_webui_view_state,
     set_agent_plugin_enabled,
 )
 from nanobot.agent.tools.mcp_metadata import MCPIcon, MCPRuntimeSnapshot, mcp_connection_target
@@ -29,7 +31,12 @@ from nanobot.config.errors import ConfigLoadError
 from nanobot.config.loader import load_config, resolve_config_env_vars, save_config
 from nanobot.config.network import NetworkConfig
 from nanobot.config.paths import get_runtime_subdir
-from nanobot.config.schema import Config, MCPServerConfig
+from nanobot.config.schema import (
+    Config,
+    MCPServerConfig,
+    PluginRuntimeAuthorizationConfig,
+    PluginWebUIAuthorizationConfig,
+)
 from nanobot.utils.helpers import ensure_dir
 from nanobot.webui.mcp_presets import MCP_PRESETS, McpPreset, McpPresetField
 from nanobot.webui.mentions import MENTION_NAME, mention_rows
@@ -520,7 +527,21 @@ def _custom_payload(
     }
 
 
-def _agent_plugin_payload(plugin: AgentPlugin, configured: Mapping[str, MCPServerConfig]) -> dict[str, Any]:
+def _agent_plugin_payload(
+    plugin: AgentPlugin,
+    configured: Mapping[str, MCPServerConfig],
+    *,
+    webui_authorizations: Mapping[str, PluginWebUIAuthorizationConfig] | None = None,
+    runtime_authorizations: Mapping[str, PluginRuntimeAuthorizationConfig] | None = None,
+    active_runtime_names: frozenset[str] | None = None,
+) -> dict[str, Any]:
+    webui_state = plugin_webui_view_state(plugin, webui_authorizations)
+    runtime_service = plugin_runtime_service_state(
+        plugin,
+        runtime_authorizations,
+        active_runtime_names,
+    )
+    fingerprint = webui_state["fingerprint"] or plugin.fingerprint or ""
     return {
         "name": f"plugin-{plugin.name}",
         "mcp_server_names": [
@@ -539,6 +560,17 @@ def _agent_plugin_payload(plugin: AgentPlugin, configured: Mapping[str, MCPServe
             for skill in plugin.skills
         ],
         "plugin_servers": list(plugin.mcp_servers),
+        **({"plugin_fingerprint": fingerprint} if fingerprint else {}),
+        **(
+            {
+                "webui_views": webui_state["views"],
+                "webui_authorized": webui_state["authorized"],
+                "webui_fingerprint_changed": webui_state["fingerprint_changed"],
+            }
+            if webui_state["views"]
+            else {}
+        ),
+        **({"runtime_service": runtime_service} if runtime_service is not None else {}),
         **({"version": plugin.version} if plugin.version else {}),
         "note": "",
         "install_supported": False,
@@ -561,9 +593,15 @@ def mcp_presets_payload(
     tool_preview: Mapping[str, list[str]] | None = None,
     tool_descriptions: Mapping[str, Mapping[str, str]] | None = None,
     runtime_snapshot: MCPRuntimeSnapshot | None = None,
+    plugin_runtime_snapshot: Callable[[], frozenset[str]] | None = None,
     config_path: Path | None = None,
 ) -> dict[str, Any]:
     config = load_config(config_path) if config_path is not None else load_config()
+    active_runtime_names: frozenset[str] = (
+        plugin_runtime_snapshot()
+        if plugin_runtime_snapshot is not None
+        else frozenset()
+    )
     known = _known_preset_names()
     preset_rows = [
         _preset_payload(preset, config.tools.mcp_servers)
@@ -588,19 +626,39 @@ def mcp_presets_payload(
     existing_names = {str(row["name"]) for row in (*preset_rows, *custom_rows)}
     managed_plugins = CliAppManager(workspace=config.workspace_path).managed_plugin_owners()
     plugin_rows: list[dict[str, Any]] = [
-        _agent_plugin_payload(plugin, config.tools.mcp_servers) | {"managed_by_cli": managed_plugins.get(plugin.root)}
+        _agent_plugin_payload(
+            plugin,
+            config.tools.mcp_servers,
+            webui_authorizations=config.plugins.webui,
+            runtime_authorizations=config.plugins.runtime,
+            active_runtime_names=active_runtime_names,
+        )
+        | {"managed_by_cli": managed_plugins.get(plugin.root)}
         for plugin in discover_agent_plugins(config.workspace_path)
     ]
     plugin_server_icons: dict[str, list[MCPIcon]] = {
         name: [] for row in plugin_rows if row["enabled"] for name in row["mcp_server_names"]
     }
     plugin_rows = [row for row in plugin_rows if row["name"] not in existing_names]
+    def _plugin_row_ready(row: dict[str, Any]) -> bool:
+        has_legacy_components = bool(row.get("plugin_skills") or row.get("plugin_servers"))
+        has_modern_components = bool(row.get("webui_views") or row.get("runtime_service"))
+        if row.get("enabled") and (has_legacy_components or not has_modern_components):
+            return True
+        if row.get("webui_authorized"):
+            return True
+        service = row.get("runtime_service")
+        return (
+            isinstance(service, dict)
+            and cast(dict[str, object], service).get("status") == "running"
+        )
+
     payload: dict[str, Any] = {
         "presets": [*preset_rows, *custom_rows, *plugin_rows],
         "plugin_server_icons": plugin_server_icons,
         "proxy_configured": bool(config.network.proxy),
         "installed_count": len(config.tools.mcp_servers)
-        + sum(int(row["enabled"]) for row in plugin_rows),
+        + sum(int(_plugin_row_ready(row)) for row in plugin_rows),
     }
     if last_action is not None:
         payload["last_action"] = last_action
@@ -1361,6 +1419,7 @@ async def mcp_presets_settings_action(
     reload_mcp: McpReload | None = None,
     apply_mcp_proxy: Callable[[str, str], None] | None = None,
     mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None = None,
+    plugin_runtime_snapshot: Callable[[], frozenset[str]] | None = None,
     config: WebUISettingsConfig | None = None,
 ) -> dict[str, Any]:
     config_path = config.path if config is not None else None
@@ -1368,6 +1427,7 @@ async def mcp_presets_settings_action(
         return await asyncio.to_thread(
             mcp_presets_payload,
             runtime_snapshot=mcp_runtime_snapshot() if mcp_runtime_snapshot is not None else None,
+            plugin_runtime_snapshot=plugin_runtime_snapshot,
             config_path=config_path,
         )
     name = (_query_first(query, "name") or "").strip()
@@ -1391,6 +1451,7 @@ async def mcp_presets_settings_action(
             payload = await asyncio.to_thread(
                 mcp_presets_payload,
                 last_action={"ok": True, "message": f"{plugin.display_name} {verb}."},
+                plugin_runtime_snapshot=plugin_runtime_snapshot,
                 config_path=config_path,
             )
             if reload_mcp is not None:
@@ -1419,6 +1480,7 @@ async def mcp_presets_settings_action(
             last_action=last_action,
             config_path=config_path,
             runtime_snapshot=mcp_runtime_snapshot() if mcp_runtime_snapshot is not None else None,
+            plugin_runtime_snapshot=plugin_runtime_snapshot,
         )
     if action == "test":
         payload = await mcp_presets_test_action(query, config_path=config_path)

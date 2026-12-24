@@ -18,6 +18,7 @@ import { LazyThreadShell as ThreadShell, preloadThreadShell, preloadThreadViewpo
 import { ThreadVisibilityContext } from "@/hooks/useThreadVisibility";
 import { defaultShellRoute, overviewShellRoute, readShellRoute, type ShellRoute } from "@/shell-route";
 import { PaneWorkbench } from "@/components/workbench/PaneWorkbench";
+import { ChatPluginDockHost } from "@/components/plugins/LazyChatPluginDock";
 import type { SubagentHandoffMessage } from "@/components/thread/SubagentTasks";
 import { transitionSession } from "@/components/thread/session-transition";
 import {
@@ -337,7 +338,8 @@ function Shell({
   const {
     searchDestination, composerFocusTarget, consumeComposerFocus, commitNavigation, navigate,
     onOpenSettings, onSettingsIntent, onOpenModelSettings, onInspectImagePreset,
-    onOpenSandboxSettings, onOpenApps, onOpenAutomations, onSettingsSectionChange,
+    onOpenSandboxSettings, onOpenApps, onOpenPluginView, onClosePluginView,
+    onOpenAutomations, onSettingsSectionChange,
   } = useShellNavigation({
     location, remoteConnections, initialRoute: initialRouteRef.current, mobileWorkbench,
     workbenchState, archivedPaneKeys, recordView, preloadRoute: preloadShellRoute,
@@ -396,6 +398,28 @@ function Shell({
   const chatVisible = renderChat && localActive && !managingConnections;
   const renderWorkspaceSurface = (view === "chat" || view === "overview") && !pendingLanding;
   const workspaceSurfaceVisible = renderWorkspaceSurface && localActive && !managingConnections;
+  useEffect(() => {
+    if (!renderWorkspaceSurface) return;
+    const warmThreadModules = () => {
+      preloadThreadShell();
+      preloadThreadViewport();
+      void import("@/components/MarkdownTextRenderer");
+    };
+    if (chatActiveKey) {
+      warmThreadModules();
+      return;
+    }
+    const idleApi = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof idleApi.requestIdleCallback === "function") {
+      const id = idleApi.requestIdleCallback(warmThreadModules, { timeout: 150 });
+      return () => idleApi.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(warmThreadModules, 60);
+    return () => window.clearTimeout(timer);
+  }, [renderWorkspaceSurface, chatActiveKey]);
   const [openingHistoryKey, setOpeningHistoryKey] = useState(() =>
     chatVisible && !remoteConnections?.embeddedManagement && !initialRouteRef.current?.temporary
       && !activeSession && activeKey?.startsWith("websocket:") ? activeKey : null);
@@ -1256,7 +1280,7 @@ function Shell({
           onArchiveSession={(key, archive) => onArchiveMany([key], archive)}
           onDismissNewChat={renderChat && !activeKey && !temporaryChatEnabled && !managingConnections && draftWorkspaceScope !== null ? onDismissNewChat : undefined}
           onOpenSearch={onOpenSessionSearch}
-          onOpenApps={() => (!managingConnections && view === "apps" && settingsInitialSection === "apps" ? onBackToChat() : onOpenApps())}
+          onOpenApps={() => (!managingConnections && view === "apps" && settingsInitialSection === "apps" && !location.pluginView ? onBackToChat() : onOpenApps())}
           onOpenSkills={() => (!managingConnections && view === "apps" && settingsInitialSection === "skills" ? onBackToChat() : onOpenSettings("skills"))}
           onOpenChannels={() => (!managingConnections && view === "apps" && settingsInitialSection === "channels" ? onBackToChat() : onOpenSettings("channels"))}
           onOpenAutomations={() => (!managingConnections && view === "automations" ? onBackToChat() : onOpenAutomations())}
@@ -1538,6 +1562,11 @@ function Shell({
                     />
                   </Suspense>
                 </ThreadVisibilityContext.Provider>
+                <ChatPluginDockHost
+                  theme={theme}
+                  visible={workspaceSurfaceVisible}
+                  layoutKey={`${view}:${chatActiveKey ?? ""}:${renderedWorkbenchLayout}:${renderedWorkbenchPanes.length}:${activeSession?.updatedAt ?? ""}`}
+                />
               </div>}
               {view !== "chat" && view !== "overview" && (
                 <div className="absolute inset-0 flex flex-col">
@@ -1548,8 +1577,12 @@ function Shell({
                     <SettingsView
                       registerExitGuard={registerSettingsExitGuard}
                       themePreference={themePreference}
+                      resolvedTheme={theme}
                       initialSection={settingsInitialSection}
                       focusTarget={settingsFocus}
+                      pluginView={location.pluginView}
+                      onOpenPluginView={onOpenPluginView}
+                      onClosePluginView={onClosePluginView}
                       initialSettings={settingsSnapshot}
                       showSidebar={view === "settings"}
                       mainNavigationExpanded={false}

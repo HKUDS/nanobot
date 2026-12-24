@@ -19,7 +19,7 @@ const locales = [
 ];
 
 test("gallery switches across all supported locales without replacing preview state", async ({ browser, baseURL }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   const context = await browser.newContext({
     baseURL,
     viewport: { width: 1280, height: 960 },

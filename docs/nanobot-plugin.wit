@@ -1,0 +1,138 @@
+package nanobot:plugin@1.0.0;
+
+/// Common opaque correlation and turn scope projected by the host.
+interface types {
+  @since(version = 1.0.0)
+  record turn-scope {
+    turn-id: string,
+    session-key: string,
+    session-generation: option<string>,
+    channel: string,
+    /// Projected only when `nanobot:host/workspace@1` is injected.
+    workspace: option<string>,
+    /// Projected only when `nanobot:host/sender@1` is injected.
+    sender-id: option<string>,
+    /// Projected only when `nanobot:host/direct-actor@1` is injected and verified.
+    direct-actor-key: option<string>,
+  }
+
+  @since(version = 1.0.0)
+  record view-scope {
+    view-id: string,
+    /// Projected only when `nanobot:host/workspace@1` is injected.
+    workspace: option<string>,
+  }
+}
+
+/// Host-provided scope projection capabilities (Cordis `inject` / WIT `import`).
+interface host-workspace {
+  // Marker capability interface: injects `workspace` into turn-scope and view-scope.
+}
+
+interface host-sender {
+  // Marker capability interface: injects sanitized `sender-id` into turn-scope.
+}
+
+interface host-direct-actor {
+  // Marker capability interface: injects HMAC-scoped `direct-actor-key` for verified direct turns.
+}
+
+/// Host-provided background job proposal service (`nanobot:host/jobs@1.0.0`).
+interface host-jobs {
+  @since(version = 1.0.0)
+  record job-proposal {
+    idempotency-key: string,
+    title: string,
+    instructions: string,
+    delay-seconds: option<u32>,
+    ttl-seconds: option<u32>,
+    share-result: option<bool>,
+    requires-session: option<bool>,
+  }
+
+  @since(version = 1.0.0)
+  propose: func(proposal: job-proposal) -> result<string, string>;
+
+  @since(version = 1.0.0)
+  get: func(job-id: string) -> result<string, string>;
+
+  @since(version = 1.0.0)
+  list: func(limit: option<u32>) -> result<string, string>;
+
+  @since(version = 1.0.0)
+  cancel: func(job-id: string) -> result<string, string>;
+}
+
+/// Guest-exported pre-turn context provider (`nanobot:plugin/context@1.0.0`).
+interface context {
+  use types.{turn-scope};
+
+  @since(version = 1.0.0)
+  record context-block {
+    title: option<string>,
+    content: string,
+  }
+
+  @since(version = 1.0.0)
+  provide: func(user-text: string, scope: turn-scope) -> option<list<context-block>>;
+}
+
+/// Guest-exported post-commit turn observer (`nanobot:plugin/events@1.0.0`).
+interface events {
+  use types.{turn-scope};
+
+  @since(version = 1.0.0)
+  record turn-message {
+    message-index: u32,
+    message-id: string,
+    role: string,
+    content: string,
+    timestamp: option<string>,
+    input-id: option<string>,
+  }
+
+  @since(version = 1.0.0)
+  on-turn-persisted: func(messages: list<turn-message>, scope: turn-scope);
+}
+
+/// Guest-exported model tool provider (`nanobot:plugin/tools@1.0.0`).
+interface tools {
+  use types.{turn-scope};
+
+  @since(version = 1.0.0)
+  record tool-descriptor {
+    name: string,
+    description: string,
+    parameters-json: string,
+  }
+
+  @since(version = 1.0.0)
+  record tool-output {
+    content: string,
+    is-error: bool,
+    error-code: option<string>,
+  }
+
+  @since(version = 1.0.0)
+  call: func(name: string, arguments-json: string, scope: turn-scope) -> tool-output;
+}
+
+/// Guest-exported sandboxed WebUI backend (`nanobot:plugin/view@1.0.0`).
+interface view {
+  use types.{view-scope};
+
+  @since(version = 1.0.0)
+  request: func(method: string, params-json: string, scope: view-scope) -> result<string, string>;
+}
+
+world runtime-extension {
+  import host-workspace;
+  import host-sender;
+  import host-direct-actor;
+  import host-jobs;
+
+  export context;
+  export events;
+  export tools;
+  export view;
+}

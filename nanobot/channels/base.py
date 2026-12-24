@@ -10,7 +10,12 @@ from uuid import uuid4
 
 from loguru import logger
 
-from nanobot.bus.events import INBOUND_META_INPUT_ID, InboundMessage, OutboundMessage
+from nanobot.bus.events import (
+    INBOUND_META_INPUT_ID,
+    DirectActorProvenance,
+    InboundMessage,
+    OutboundMessage,
+)
 from nanobot.bus.outbound_events import ProgressEvent, TurnFailureNotice
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.reply_images import ReplyImageStream, prepare_reply_images
@@ -249,6 +254,7 @@ class BaseChannel(ABC):
         session_generation: str | None = None,
         *,
         assign_input_id: bool = True,
+        direct_actor: DirectActorProvenance | None = None,
     ) -> bool:
         permission_id = authorization_id if authorization_id is not None else sender_id
         if not self.is_allowed(permission_id):
@@ -278,6 +284,7 @@ class BaseChannel(ABC):
             session_key_override=session_key,
             session_generation=session_generation,
             require_existing_session=require_existing_session,
+            direct_actor=direct_actor,
         )
 
         await self.bus.publish_inbound(msg)

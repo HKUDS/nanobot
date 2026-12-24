@@ -7,6 +7,7 @@ import { catalogRequestErrorMessage } from "@/components/settings/system/catalog
 import { setNanobotFeatureErrorOwner } from "@/components/settings/system/systemSettingsHelpers";
 import type { SystemSettingsState } from "@/components/settings/system/useSystemSettingsState";
 import {
+  authorizePluginWebuiViews,
   cancelMcpOAuth,
   changeAutomationChat,
   completeMcpOAuth,
@@ -713,6 +714,43 @@ export function createSystemSettingsActions({
     });
   };
 
+  const refreshMcpPresetsCatalog = async () => {
+    state.toolsCatalog.invalidateMcpPresets();
+    try {
+      const refreshed = await fetchMcpPresets(getToken());
+      if (mountedRef.current) setMcpPresets(refreshed);
+    } catch {
+      // Keep current snapshot on transient refresh errors.
+    }
+  };
+
+  const handlePluginWebuiAuthorize = (
+    pluginName: string,
+    enabled: boolean,
+    options: { fingerprint?: string; views?: string[]; displayName?: string } = {},
+  ) => {
+    return withMcpAction(`webui:${pluginName}`, async () => {
+      await authorizePluginWebuiViews(client, {
+        plugin: pluginName,
+        enabled,
+        fingerprint: options.fingerprint,
+        views: options.views,
+      });
+      state.toolsCatalog.invalidateMcpPresets();
+      const refreshed = await fetchMcpPresets(getToken());
+      if (mountedRef.current) {
+        setMcpPresets(refreshed);
+        setMcpMessage(
+          t(
+            enabled ? "settings.apps.pagesGrantedToast" : "settings.apps.pagesRevokedToast",
+            { name: options.displayName || pluginName },
+          ),
+        );
+      }
+      return true;
+    });
+  };
+
   return {
     applyFeatureAction,
     handleAutomationAction,
@@ -727,7 +765,9 @@ export function createSystemSettingsActions({
     handleMcpPresetAction,
     handleMcpToolsChange,
     handleNanobotFeatureAction,
+    handlePluginWebuiAuthorize,
     handleSaveCustomMcp,
     installCapabilities,
+    refreshMcpPresetsCatalog,
   };
 }
