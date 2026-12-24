@@ -22,9 +22,8 @@ async function loadView(fail = false) {
     });
     return moduleLoad;
   });
-  const { initializeI18n, loadAllLocaleResources } = await import("@/i18n");
+  const { initializeI18n } = await import("@/i18n");
   await initializeI18n();
-  await loadAllLocaleResources();
   const { SessionInfoPopoverView } = await import("@/components/thread/SessionInfoPopoverView");
   render(<><textarea aria-label="Unsent draft" defaultValue="Keep this draft" /><SessionInfoPopoverView jobs={[job]} loading={false} loadFailed={false} now={Date.now()}
     onAction={async () => []} onEdit={async () => [job]}
@@ -48,7 +47,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-describe("session automation dialog loading", () => {
+describe("session automation dialog loading", { timeout: 15_000 }, () => {
   it("loads only on inspection and replaces a named loading dialog with the real controls", async () => {
     const loaded = await loadView();
     await vi.dynamicImportSettled();

@@ -1,6 +1,9 @@
 import asyncio
 import inspect
+from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -8,6 +11,7 @@ import pytest
 from agent.session_helpers import make_agent_loop
 from nanobot.agent.context import ContextBuilder, TranscriptInput
 from nanobot.agent.loop import AgentLoop
+from nanobot.agent.runner import AgentRunResult
 from nanobot.agent.tools.base import Tool
 from nanobot.agent.tools.context import (
     RequestContext,
@@ -16,13 +20,25 @@ from nanobot.agent.tools.context import (
     request_context,
     reset_request_context,
 )
-from nanobot.agent.tools.image_generation import ImageGenerationTool, register_image_generation_tool
+from nanobot.agent.tools.cron import CronTool
+from nanobot.agent.tools.image_generation import (
+    ImageGenerationTool,
+    register_image_generation_tool,
+    reload_image_generation_tool,
+)
 from nanobot.agent.tools.registry import ToolRegistry
+from nanobot.agent.tools.web import WebSearchTool
+from nanobot.agent.web_runtime import apply_web_fields
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
+from nanobot.config.loader import load_config, save_config, set_config_path
 from nanobot.config.schema import Config
+from nanobot.cron.service import CronService
 from nanobot.providers.base import LLMResponse, ToolCallRequest
+from nanobot.providers.image_generation import GeneratedImageResponse
 from nanobot.session.turn_continuation import INTERNAL_CONTINUATION_META
+from nanobot.webui.settings_apply import SettingsApplyState
+from nanobot.webui.settings_models import create_provider_settings
 
 
 class _ContextRecordingTool(Tool):
@@ -341,3 +357,327 @@ async def test_process_message_captures_original_text_before_restore(
         )
 
     assert seen == [(expected, runtime)]
+
+
+def test_agent_loop_registers_cron_tool_with_configured_timezone(tmp_path: Path) -> None:
+    bus = MessageBus()
+    provider = MagicMock()
+    provider.get_default_model.return_value = "test-model"
+
+    loop = make_agent_loop(
+        bus=bus,
+        provider=provider,
+        workspace=tmp_path,
+        model="test-model",
+        cron_service=CronService(tmp_path / "cron" / "jobs.json"),
+        timezone="Asia/Shanghai",
+    )
+
+    cron_tool = loop.tools.get("cron")
+
+    assert isinstance(cron_tool, CronTool)
+    assert cron_tool._default_timezone == "Asia/Shanghai"
+
+
+def test_agent_loops_do_not_share_exec_session_managers(tmp_path):
+    def _prov() -> MagicMock:
+        provider = MagicMock()
+        provider.get_default_model.return_value = "test-model"
+        provider.generation = SimpleNamespace(max_tokens=4096, temperature=0.1, reasoning_effort=None)
+        return provider
+
+    loop_a = make_agent_loop(
+        bus=MessageBus(), provider=_prov(), workspace=tmp_path / "a",
+        model="test-model", context_window_tokens=4096,
+    )
+    loop_b = make_agent_loop(
+        bus=MessageBus(), provider=_prov(), workspace=tmp_path / "b",
+        model="test-model", context_window_tokens=4096,
+    )
+
+    exec_a = loop_a.tools.get("exec")
+    stdin_a = loop_a.tools.get("exec_session")
+    list_a = loop_a.tools.get("list_exec_sessions")
+    exec_b = loop_b.tools.get("exec")
+
+    assert exec_a._session_manager is loop_a._exec_session_manager
+    assert stdin_a._manager is loop_a._exec_session_manager
+    assert list_a._manager is loop_a._exec_session_manager
+    assert exec_b._session_manager is loop_b._exec_session_manager
+    assert loop_a._exec_session_manager is not loop_b._exec_session_manager
+
+
+@pytest.mark.asyncio
+async def test_gateway_settings_reach_main_runs_without_retroactive_limits(loop_factory):
+    agent = loop_factory()
+    saved = Config()
+    settings = SettingsApplyState(saved, agent.settings_store.apply_config)
+    apply = partial(settings.file_changed, lambda: saved, AsyncMock())
+    runtime = agent.llm_runtime()
+    result = AgentRunResult(messages=[], final_content="completed work")
+    started, release = asyncio.Event(), asyncio.Event()
+    specs = []
+
+    async def controlled_run(spec):
+        specs.append(spec)
+        if len(specs) == 1:
+            started.set()
+            await release.wait()
+        return result
+
+    other = loop_factory()
+    original_limit = other.settings_store.current.max_tool_iterations
+    agent.settings_store.update(max_tool_iterations=17)
+    saved.agents.defaults.tool_hint_max_length = 12
+    await apply()
+    agent.runner.run = AsyncMock(side_effect=controlled_run)
+    first_run = asyncio.create_task(
+        agent._run_agent_loop(TranscriptInput(history=[], current_message=None), runtime=runtime)
+    )
+    try:
+        await asyncio.wait_for(started.wait(), timeout=10)
+        saved.agents.defaults.max_tool_iterations = 3
+        saved.agents.defaults.max_tool_result_chars = 8
+        saved.agents.defaults.provider_retry_mode = "persistent"
+        saved.gateway.port += 1
+        await apply()
+        assert settings.reasons() == ["gateway.port"]
+        release.set()
+        await first_run
+        await agent._run_agent_loop(TranscriptInput(history=[], current_message=None), runtime=runtime)
+        old, new = specs
+        assert old.max_iterations == 17
+        assert other.settings_store.current.max_tool_iterations == original_limit
+        assert old.provider_retry_mode == "standard"
+        assert (new.max_iterations, new.max_tool_result_chars, new.provider_retry_mode) == (3, 8, "persistent")
+    finally:
+        release.set()
+        await agent.aclose()
+        await other.aclose()
+
+
+@pytest.mark.asyncio
+async def test_web_changes_replace_selected_tools_and_defer_pending_proxy(loop_factory, tmp_path, monkeypatch):
+    active = Config()
+    agent = loop_factory(tools_config=active.tools, network_config=active.network)
+    path = tmp_path / "custom.json"
+    active.network.proxy = "http://active.invalid:2345"
+    settings = SettingsApplyState(active, partial(apply_web_fields, active=active, registry=agent.tools, config_path=path))
+    saved = active.model_copy(deep=True)
+    apply = partial(settings.file_changed, lambda: saved, AsyncMock())
+    saved.tools.web.search.max_results = 2
+    saved.network.proxy = "http://pending.invalid:1234"
+    saved.tools.web.use_proxy = True
+    old_search = agent.tools.get("web_search")
+    old_fetch = agent.tools.get("web_fetch")
+    file_tool = agent.tools.get("read_file")
+    observed = []
+
+    async def search(self, query, n):
+        observed.append((query, n, self.proxy))
+        return "results"
+
+    monkeypatch.setattr(WebSearchTool, "_search_duckduckgo", search)
+    await apply()
+    assert settings.reasons() == ["network.proxy", "tools.web.use_proxy"]
+    assert agent.tools.get("web_fetch") is old_fetch
+    await old_search.execute(query="old")
+    await agent.tools.execute("web_search", {"query": "current"})
+    saved.network.proxy = active.network.proxy
+    await apply()
+    assert settings.reasons() == []
+    await agent.tools.execute("web_search", {"query": "synced"})
+    assert observed == [("old", 5, None), ("current", 2, None), ("synced", 2, "http://active.invalid:2345")]
+    assert agent.tools.get("web_fetch").proxy == "http://active.invalid:2345"
+    saved.tools.web.enable = False
+    await apply()
+    assert not agent.tools.has("web_search") and not agent.tools.has("web_fetch")
+    assert agent.tools.get("read_file") is file_tool
+    await agent.aclose()
+
+
+_PNG_DATA_URL = (
+    "data:image/png;base64,"
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII="
+)
+
+
+class _FakeImageClient:
+    def __init__(self, **kwargs: Any) -> None:
+        pass
+
+    async def generate(self, **kwargs: Any) -> GeneratedImageResponse:
+        return GeneratedImageResponse(images=[_PNG_DATA_URL], content="", raw={})
+
+
+@pytest.mark.asyncio
+async def test_generate_image_does_not_attach_media_to_final_response(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    set_config_path(tmp_path / "config.json")
+    monkeypatch.setattr(
+        "nanobot.agent.tools.image_generation.get_image_gen_provider",
+        lambda name: _FakeImageClient if name == "openrouter" else None,
+    )
+    provider = MagicMock()
+    provider.get_default_model.return_value = "test-model"
+    provider.generation.max_tokens = 4096
+    provider.chat_stream_with_retry = AsyncMock(
+        side_effect=[
+            LLMResponse(
+                content="",
+                finish_reason="tool_calls",
+                tool_calls=[
+                    ToolCallRequest(
+                        id="call_img",
+                        name="generate_image",
+                        arguments={"prompt": "draw a tiny icon"},
+                    )
+                ],
+            ),
+            LLMResponse(content="Done", finish_reason="stop"),
+        ]
+    )
+    config = Config()
+    config.tools.image_generation.enabled = True
+    config.providers.openrouter.api_key = "sk-or-test"
+    tools = ToolRegistry()
+    register_image_generation_tool(config, tools, workspace=tmp_path)
+    loop = make_agent_loop(
+        bus=MessageBus(),
+        provider=provider,
+        workspace=tmp_path,
+        model="test-model",
+        tools_config=config.tools,
+        tool_registry=tools,
+    )
+
+    result = await loop._process_message(
+        InboundMessage(
+            channel="websocket",
+            sender_id="user",
+            chat_id="chat-image",
+            content="draw an icon",
+        )
+    )
+
+    assert result is not None
+    assert result.content == "Done"
+    assert result.media == []
+
+
+async def test_dynamic_image_overrides_reload_without_changing_inflight_client(tmp_path, monkeypatch):
+    config_path = tmp_path / "config.json"
+    monkeypatch.setattr("nanobot.config.loader._current_config_path", tmp_path / "other-instance.json")
+    config = load_config(config_path)
+    name = create_provider_settings(config, {"name": ["Image gateway"], "apiBase": ["https://images.test/v1"]})
+    connection = getattr(config.providers, name)
+    connection.api_key = "named-image-key"
+    connection.extra_headers = {"X-Connection": "image"}
+    connection.extra_body = {"quality": "low"}
+    config.tools.image_generation.enabled = True
+    config.tools.image_generation.provider = name
+    config.tools.image_generation.extra_headers = {"X-Route": "before"}
+    config.tools.image_generation.extra_body = {"watermark": True}
+    save_config(config, config_path)
+    registry = ToolRegistry()
+    register_image_generation_tool(config, registry, workspace=tmp_path)
+    first_tool = registry.get("generate_image")
+    assert isinstance(first_tool, ImageGenerationTool)
+    first = first_tool._provider_client()
+    assert first is not None
+    definitions = registry.get_definitions()
+    config.tools.image_generation.extra_headers = {"X-Route": "after"}
+    config.tools.image_generation.extra_body = {"watermark": False}
+    save_config(config, config_path)
+    result = await reload_image_generation_tool(config_path=config_path, workspace=tmp_path, registry=registry)
+    assert result["requires_restart"] is False
+    second_tool = registry.get("generate_image")
+    assert isinstance(second_tool, ImageGenerationTool)
+    second = second_tool._provider_client()
+    assert second is not None
+    assert first.api_key == second.api_key == "named-image-key"
+    assert first.api_base == second.api_base == "https://images.test/v1"
+    assert first.extra_headers == {"X-Connection": "image", "X-Route": "before"}
+    assert second.extra_headers == {"X-Connection": "image", "X-Route": "after"}
+    assert first.extra_body == {"quality": "low", "watermark": True}
+    assert second.extra_body == {"quality": "low", "watermark": False}
+    assert registry.get_definitions() == definitions
+
+
+@pytest.mark.asyncio
+async def test_image_generation_reload_replaces_and_removes_live_tool(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_path = tmp_path / "config.json"
+    monkeypatch.setattr("nanobot.config.loader._current_config_path", tmp_path / "other-instance.json")
+    config = load_config(config_path)
+    config.providers.openrouter.api_key = "first-key"
+    config.tools.image_generation.enabled = True
+    config.tools.image_generation.provider = "openrouter"
+    config.tools.image_generation.model = "openai/first-image-model"
+    save_config(config, config_path)
+
+    registry = ToolRegistry()
+    assert registry.get_definitions() == []
+    result = await reload_image_generation_tool(config_path=config_path, workspace=tmp_path, registry=registry)
+
+    first_tool = registry.get("generate_image")
+    assert result["requires_restart"] is False
+    assert isinstance(first_tool, ImageGenerationTool)
+    assert first_tool.config.model == "openai/first-image-model"
+    assert first_tool.provider_configs["openrouter"].api_key == "first-key"
+    assert [definition["function"]["name"] for definition in registry.get_definitions()] == [
+        "generate_image"
+    ]
+
+    config = load_config(config_path)
+    config.providers.openrouter.api_key = "second-key"
+    config.tools.image_generation.model = "openai/second-image-model"
+    save_config(config, config_path)
+
+    result = await reload_image_generation_tool(config_path=config_path, workspace=tmp_path, registry=registry)
+    second_tool = registry.get("generate_image")
+    assert result["requires_restart"] is False
+    assert isinstance(second_tool, ImageGenerationTool)
+    assert second_tool is not first_tool
+    assert second_tool.config.model == "openai/second-image-model"
+    assert second_tool.provider_configs["openrouter"].api_key == "second-key"
+
+    config = load_config(config_path)
+    config.tools.image_generation.enabled = False
+    save_config(config, config_path)
+
+    result = await reload_image_generation_tool(config_path=config_path, workspace=tmp_path, registry=registry)
+    assert result["requires_restart"] is False
+    assert not registry.has("generate_image")
+    assert registry.get_definitions() == []
+
+
+@pytest.mark.asyncio
+async def test_image_generation_reload_failure_preserves_live_tool(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_path = tmp_path / "config.json"
+    config = load_config(config_path)
+    config.tools.image_generation.enabled = True
+    config.providers.openrouter.api_key = "working-key"
+    save_config(config, config_path)
+    registry = ToolRegistry()
+    await reload_image_generation_tool(config_path=config_path, workspace=tmp_path, registry=registry)
+    working_tool = registry.get("generate_image")
+    definitions = registry.get_definitions()
+
+    missing_env = "NANOBOT_TEST_IMAGE_RELOAD_KEY"
+    monkeypatch.delenv(missing_env, raising=False)
+    config.providers.openrouter.api_key = f"${{{missing_env}}}"
+    save_config(config, config_path)
+    result = await reload_image_generation_tool(config_path=config_path, workspace=tmp_path, registry=registry)
+
+    assert result["ok"] is False
+    assert result["requires_restart"] is True
+    assert registry.get("generate_image") is working_tool
+    assert registry.get_definitions() == definitions

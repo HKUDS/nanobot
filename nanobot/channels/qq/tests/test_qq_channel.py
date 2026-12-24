@@ -4,7 +4,7 @@ import socket
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -21,8 +21,11 @@ import aiohttp
 import httpx
 
 from nanobot.bus.events import OutboundMessage
+from nanobot.bus.outbound_events import ContextCompactionEvent, outbound_message_for_event
 from nanobot.bus.queue import MessageBus
+from nanobot.channels.manager import ChannelManager
 from nanobot.channels.qq.runtime import QQChannel, QQConfig
+from nanobot.config.schema import Config
 
 
 class _FakeApi:
@@ -359,3 +362,461 @@ async def test_send_media_error_propagation_and_fallback() -> None:
     with pytest.raises(aiohttp.ServerDisconnectedError):
         await ch_net.send(OutboundMessage(channel="qq", chat_id="user1", content="hello", media=[tmp_path2], metadata={"message_id": "msg1"}))
     assert len(ch_net._client.api.c2c_calls) == 0
+
+
+@pytest.mark.asyncio
+async def test_ack_sent_on_c2c_message() -> None:
+    channel = QQChannel(
+        QQConfig(
+            app_id="app",
+            secret="secret",
+            allow_from=["*"],
+            ack_message="⏳ Processing...",
+        ),
+        MessageBus(),
+    )
+    channel._client = _FakeClient()
+
+    data = SimpleNamespace(
+        id="msg1",
+        content="hello",
+        author=SimpleNamespace(user_openid="user1"),
+        attachments=[],
+    )
+    await channel._on_message(data, is_group=False)
+
+    assert len(channel._client.api.c2c_calls) >= 1
+    ack_call = channel._client.api.c2c_calls[0]
+    assert ack_call["content"] == "⏳ Processing..."
+    assert ack_call["openid"] == "user1"
+    assert ack_call["msg_id"] == "msg1"
+    assert ack_call["msg_type"] == 0
+
+    msg = await channel.bus.consume_inbound()
+    assert msg.content == "hello"
+    assert msg.sender_id == "user1"
+
+
+@pytest.mark.asyncio
+async def test_ack_sent_on_group_message() -> None:
+    channel = QQChannel(
+        QQConfig(
+            app_id="app",
+            secret="secret",
+            allow_from=["*"],
+            ack_message="⏳ Processing...",
+        ),
+        MessageBus(),
+    )
+    channel._client = _FakeClient()
+
+    data = SimpleNamespace(
+        id="msg2",
+        content="hello group",
+        group_openid="group123",
+        author=SimpleNamespace(member_openid="user1"),
+        attachments=[],
+    )
+    await channel._on_message(data, is_group=True)
+
+    assert len(channel._client.api.group_calls) >= 1
+    ack_call = channel._client.api.group_calls[0]
+    assert ack_call["content"] == "⏳ Processing..."
+    assert ack_call["group_openid"] == "group123"
+    assert ack_call["msg_id"] == "msg2"
+    assert ack_call["msg_type"] == 0
+
+    msg = await channel.bus.consume_inbound()
+    assert msg.content == "hello group"
+    assert msg.chat_id == "group123"
+
+
+@pytest.mark.asyncio
+async def test_no_ack_when_ack_message_empty() -> None:
+    channel = QQChannel(
+        QQConfig(
+            app_id="app",
+            secret="secret",
+            allow_from=["*"],
+            ack_message="",
+        ),
+        MessageBus(),
+    )
+    channel._client = _FakeClient()
+
+    data = SimpleNamespace(
+        id="msg3",
+        content="hello",
+        author=SimpleNamespace(user_openid="user1"),
+        attachments=[],
+    )
+    await channel._on_message(data, is_group=False)
+
+    assert len(channel._client.api.c2c_calls) == 0
+    assert len(channel._client.api.group_calls) == 0
+
+    msg = await channel.bus.consume_inbound()
+    assert msg.content == "hello"
+
+
+@pytest.mark.asyncio
+async def test_custom_ack_message_text() -> None:
+    custom = "正在处理中，请稍候..."
+    channel = QQChannel(
+        QQConfig(
+            app_id="app",
+            secret="secret",
+            allow_from=["*"],
+            ack_message=custom,
+        ),
+        MessageBus(),
+    )
+    channel._client = _FakeClient()
+
+    data = SimpleNamespace(
+        id="msg4",
+        content="test input",
+        author=SimpleNamespace(user_openid="user1"),
+        attachments=[],
+    )
+    await channel._on_message(data, is_group=False)
+
+    assert len(channel._client.api.c2c_calls) >= 1
+    ack_call = channel._client.api.c2c_calls[0]
+    assert ack_call["content"] == custom
+
+    msg = await channel.bus.consume_inbound()
+    assert msg.content == "test input"
+
+
+def _make_compaction_channel(tmp_path, **config_kwargs) -> QQChannel:
+    config = QQConfig(
+        app_id="test_app", secret="test_secret", media_dir=str(tmp_path), **config_kwargs,
+    )
+    channel = QQChannel(config, MessageBus())
+    channel._client = object()
+    return channel
+
+
+@pytest.mark.asyncio
+async def test_compaction_notices_dropped_by_default(monkeypatch, tmp_path) -> None:
+    channel = _make_compaction_channel(tmp_path)
+    send_text = AsyncMock()
+    monkeypatch.setattr(channel, "_send_text_only", send_text)
+
+    for phase in ("started", "succeeded"):
+        await channel.send(outbound_message_for_event(
+            channel="qq", chat_id="chat",
+            event=ContextCompactionEvent(compaction_id="c1", phase=phase),
+        ))
+
+    send_text.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("notify", [False, True])
+@pytest.mark.parametrize("phase", ["started", "succeeded", "failed", "cancelled"])
+async def test_compaction_notices_sent_when_enabled(monkeypatch, tmp_path, notify, phase) -> None:
+    channel = _make_compaction_channel(tmp_path, show_compaction_notices=True)
+    send_text = AsyncMock()
+    monkeypatch.setattr(channel, "_send_text_only", send_text)
+
+    await channel.send(outbound_message_for_event(
+        channel="qq", chat_id="chat",
+        event=ContextCompactionEvent(compaction_id="c1", phase=phase, notify=notify),
+    ))
+
+    send_text.assert_awaited_once()
+    assert send_text.await_args.kwargs["content"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["started", "succeeded", "failed", "cancelled"])
+async def test_manual_compaction_has_feedback_with_default_config(monkeypatch, tmp_path, phase) -> None:
+    channel = _make_compaction_channel(tmp_path)
+    send_text = AsyncMock()
+    monkeypatch.setattr(channel, "_send_text_only", send_text)
+
+    await channel.send(outbound_message_for_event(
+        channel="qq", chat_id="chat",
+        event=ContextCompactionEvent(compaction_id="manual", phase=phase, notify=True),
+    ))
+
+    send_text.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_ordinary_messages_unaffected(monkeypatch, tmp_path) -> None:
+    channel = _make_compaction_channel(tmp_path)
+    send_text = AsyncMock()
+    monkeypatch.setattr(channel, "_send_text_only", send_text)
+
+    await channel.send(OutboundMessage(channel="qq", chat_id="chat", content="hello"))
+
+    send_text.assert_awaited_once()
+
+
+def test_config_accepts_camel_case_override() -> None:
+    config = QQConfig.model_validate({"appId": "a", "secret": "s", "showCompactionNotices": True})
+    assert config.show_compaction_notices is True
+
+
+@pytest.mark.parametrize("global_value", [False, True])
+@pytest.mark.parametrize("override", [None, False, True])
+@pytest.mark.parametrize("typed", [False, True])
+@pytest.mark.parametrize("legacy_string", [False, True])
+def test_qq_inherits_global_unless_legacy_override_is_explicit(
+    tmp_path, global_value, override, typed, legacy_string,
+):
+    config = Config.model_validate({"channels": {"websocket": {"enabled": False}, "showCompactionNotices": global_value}})
+    manager = ChannelManager(config, MessageBus(), config_path=tmp_path / "config.json")
+    section = {"appId": "a", "secret": "s", "mediaDir": str(tmp_path)}
+    if override is not None:
+        section["showCompactionNotices"] = str(override).lower() if legacy_string else override
+    if typed:
+        section = QQConfig.model_validate(section)
+    channel = manager._build_channel(QQChannel, section)
+    assert channel.show_compaction_notices is (global_value if override is None else override)
+
+
+def _make_reconnect_channel():
+    bus = MessageBus()
+    config = QQConfig(app_id="test_app", secret="test_secret")
+    return QQChannel(config, bus)
+
+
+def _make_reconnect_bot(channel):
+    bot_cls = qq._make_bot_class(channel)
+    bot = bot_cls.__new__(bot_cls)
+    bot._connection = MagicMock()
+    bot._connection.add = MagicMock()
+    bot._ws_backoff = {}
+    bot._ws_retry_at = {}
+    return bot
+
+
+@pytest.mark.asyncio
+async def test_bot_connect_dns_error_accounts_for_sdk_pacing():
+    from botpy.connection import ConnectionSession
+
+    channel = _make_reconnect_channel()
+    bot = _make_reconnect_bot(channel)
+
+    dns_error = aiohttp.ClientConnectorError(
+        connection_key=MagicMock(),
+        os_error=OSError("No address associated with hostname"),
+    )
+
+    clock = 0.0
+    attempt_times = []
+
+    async def fail_connect():
+        attempt_times.append(clock)
+        raise dns_error
+
+    async def advance_clock(delay):
+        nonlocal clock
+        clock += delay
+
+    connection = ConnectionSession(
+        max_async=1,
+        connect=bot.bot_connect,
+        dispatch=MagicMock(),
+        loop=asyncio.get_running_loop(),
+    )
+    bot._connection = connection
+    session = {"session_id": "", "url": "wss://example.com/ws"}
+    connection.add(session)
+
+    with (
+        patch("nanobot.channels.qq.runtime.BotWebSocket") as mock_ws_cls,
+        patch("nanobot.channels.qq.runtime.time.monotonic", side_effect=lambda: clock),
+        patch("asyncio.sleep", side_effect=advance_clock),
+    ):
+        mock_client = MagicMock()
+        mock_client.ws_connect = AsyncMock(side_effect=fail_connect)
+        mock_ws_cls.return_value = mock_client
+
+        for _ in range(3):
+            await connection.multi_run(session_interval=5)
+
+        assert attempt_times == [0, 5, 15]
+        assert bot._ws_backoff[id(session)] == 40
+        assert connection._session_list == [session]
+
+
+@pytest.mark.asyncio
+async def test_bot_connect_dns_error_no_traceback(capsys):
+    channel = _make_reconnect_channel()
+    bot = _make_reconnect_bot(channel)
+
+    dns_error = aiohttp.ClientConnectorError(
+        connection_key=MagicMock(),
+        os_error=OSError("No address associated with hostname"),
+    )
+
+    with (
+        patch("nanobot.channels.qq.runtime.BotWebSocket") as mock_ws_cls,
+        patch("asyncio.sleep", new=AsyncMock()),
+    ):
+        mock_client = MagicMock()
+        mock_client.ws_connect = AsyncMock(side_effect=dns_error)
+        mock_ws_cls.return_value = mock_client
+
+        session = {"session_id": "", "url": "wss://example.com/ws"}
+        await bot.bot_connect(session)
+
+    captured = capsys.readouterr()
+    assert "Traceback" not in captured.out
+    assert "Traceback" not in captured.err
+
+
+@pytest.mark.asyncio
+async def test_bot_connect_connector_error_applies_backoff():
+    channel = _make_reconnect_channel()
+    bot = _make_reconnect_bot(channel)
+
+    connector_error = aiohttp.ClientConnectorError(
+        connection_key=MagicMock(),
+        os_error=ConnectionRefusedError("Connection refused"),
+    )
+
+    with (
+        patch("nanobot.channels.qq.runtime.BotWebSocket") as mock_ws_cls,
+        patch("asyncio.sleep", new=AsyncMock()) as mock_sleep,
+    ):
+        mock_client = MagicMock()
+        mock_client.ws_connect = AsyncMock(side_effect=connector_error)
+        mock_ws_cls.return_value = mock_client
+
+        session = {"session_id": "", "url": "wss://example.com/ws"}
+        await bot.bot_connect(session)
+
+        mock_sleep.assert_not_awaited()
+        assert bot._ws_backoff[id(session)] == 10
+
+
+@pytest.mark.asyncio
+async def test_bot_connect_backoff_doubles_and_caps():
+    from nanobot.channels.qq.runtime import _RECONNECT_BACKOFF_MAX
+
+    channel = _make_reconnect_channel()
+    bot = _make_reconnect_bot(channel)
+
+    dns_error = aiohttp.ClientConnectorError(
+        connection_key=MagicMock(),
+        os_error=OSError("DNS failure"),
+    )
+
+    with (
+        patch("nanobot.channels.qq.runtime.BotWebSocket") as mock_ws_cls,
+        patch("asyncio.sleep", new=AsyncMock()),
+    ):
+        mock_client = MagicMock()
+        mock_client.ws_connect = AsyncMock(side_effect=dns_error)
+        mock_ws_cls.return_value = mock_client
+
+        session = {"session_id": "", "url": "wss://example.com/ws"}
+
+        for expected_backoff in [5, 10, 20, 40, 80, 160, 300, 300]:
+            bot._ws_backoff[id(session)] = expected_backoff
+            bot._ws_retry_at.pop(id(session), None)
+            await bot.bot_connect(session)
+            expected_next = min(expected_backoff * 2, _RECONNECT_BACKOFF_MAX)
+            assert bot._ws_backoff[id(session)] == expected_next
+
+
+@pytest.mark.asyncio
+async def test_bot_connect_success_resets_backoff():
+    channel = _make_reconnect_channel()
+    bot = _make_reconnect_bot(channel)
+    session = {"session_id": "", "url": "wss://example.com/ws"}
+    bot._ws_backoff[id(session)] = 80
+    bot._ws_retry_at[id(session)] = 0.0
+
+    with patch("nanobot.channels.qq.runtime.BotWebSocket") as mock_ws_cls:
+        mock_client = MagicMock()
+        mock_client.ws_connect = AsyncMock()
+        mock_ws_cls.return_value = mock_client
+
+        await bot.bot_connect(session)
+
+        assert id(session) not in bot._ws_backoff
+        assert id(session) not in bot._ws_retry_at
+        bot._connection.add.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_bot_connect_non_network_error_still_requeues():
+    channel = _make_reconnect_channel()
+    channel.logger = MagicMock()
+    bot = _make_reconnect_bot(channel)
+
+    runtime_error = RuntimeError("Unexpected error")
+
+    with (
+        patch("nanobot.channels.qq.runtime.BotWebSocket") as mock_ws_cls,
+        patch("asyncio.sleep", new=AsyncMock()) as mock_sleep,
+    ):
+        mock_client = MagicMock()
+        mock_client.ws_connect = AsyncMock(side_effect=runtime_error)
+        mock_ws_cls.return_value = mock_client
+
+        session = {"session_id": "", "url": "wss://example.com/ws"}
+        await bot.bot_connect(session)
+
+        mock_sleep.assert_not_awaited()
+        bot._connection.add.assert_called_once_with(session)
+        channel.logger.exception.assert_called_once_with(
+            "QQ bot WebSocket error: {}", runtime_error
+        )
+
+
+@pytest.mark.asyncio
+async def test_bot_connect_per_session_backoff_isolated():
+    channel = _make_reconnect_channel()
+    bot = _make_reconnect_bot(channel)
+
+    connector_error = aiohttp.ClientConnectorError(
+        connection_key=MagicMock(),
+        os_error=ConnectionRefusedError("Connection refused"),
+    )
+
+    with (
+        patch("nanobot.channels.qq.runtime.BotWebSocket") as mock_ws_cls,
+        patch("asyncio.sleep", new=AsyncMock()),
+    ):
+        mock_client = MagicMock()
+        mock_client.ws_connect = AsyncMock(side_effect=connector_error)
+        mock_ws_cls.return_value = mock_client
+
+        session_a = {"session_id": "a", "url": "wss://example.com/ws"}
+        session_b = {"session_id": "b", "url": "wss://example.com/ws"}
+
+        await bot.bot_connect(session_a)
+        assert bot._ws_backoff[id(session_a)] == 10
+
+        await bot.bot_connect(session_b)
+        assert bot._ws_backoff[id(session_b)] == 10
+
+        await bot.bot_connect(session_a)
+        assert bot._ws_backoff[id(session_a)] == 20
+
+        assert bot._ws_backoff[id(session_b)] == 10
+
+
+def test_is_network_error_classification():
+    from nanobot.channels.qq.runtime import _is_network_error
+
+    assert _is_network_error(
+        aiohttp.ClientConnectorError(
+            connection_key=MagicMock(),
+            os_error=ConnectionRefusedError(),
+        )
+    )
+    assert _is_network_error(OSError("generic"))
+    assert _is_network_error(ConnectionRefusedError())
+
+    assert not _is_network_error(RuntimeError("not network"))
+    assert not _is_network_error(ValueError("not network"))
+    assert not _is_network_error(Exception("generic"))

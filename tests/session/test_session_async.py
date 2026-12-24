@@ -14,18 +14,18 @@ async def test_followup_routing_initialization_and_conflict_guards(tmp_path, mon
     from nanobot.session.recovery import pending_followups
     from nanobot.session.sqlite_store import SessionConflictError
 
-    for channel in ("cli", "telegram", "system"):
-        case_dir = tmp_path / f"non_ws_{channel}"
-        case_dir.mkdir()
-        manager = SessionManager(case_dir)
+    non_ws_dir = tmp_path / "non_ws"
+    non_ws_dir.mkdir()
+    manager = SessionManager(non_ws_dir)
 
-        def unexpected_transaction(*args, **kwargs):
-            pytest.fail("a non-recoverable follow-up must not access session storage")
+    def unexpected_transaction(*args, **kwargs):
+        pytest.fail("a non-recoverable follow-up must not access session storage")
 
-        with monkeypatch.context() as mp:
-            mp.setattr(manager._store, "transaction", unexpected_transaction)
-            state = manager.state
-            try:
+    with monkeypatch.context() as mp:
+        mp.setattr(manager._store, "transaction", unexpected_transaction)
+        state = manager.state
+        try:
+            for channel in ("cli", "telegram", "system"):
                 assert (
                     await state.queue_followup(
                         f"{channel}:chat",
@@ -33,12 +33,12 @@ async def test_followup_routing_initialization_and_conflict_guards(tmp_path, mon
                     )
                     is None
                 )
-            finally:
-                await state.aclose()
+        finally:
+            await state.aclose()
 
-    init_dir = tmp_path / "init_delete"
-    init_dir.mkdir()
-    state = SessionManager(init_dir).state
+    guards_dir = tmp_path / "guards"
+    guards_dir.mkdir()
+    state = SessionManager(guards_dir).state
     try:
         message = InboundMessage(channel="websocket", sender_id="u", chat_id="a", content="second")
         assert await state.queue_followup("websocket:a", message)
@@ -48,82 +48,67 @@ async def test_followup_routing_initialization_and_conflict_guards(tmp_path, mon
         with pytest.raises(SessionConflictError, match="existing session"):
             await state.queue_followup(session.key, message)
         assert await state.read(session.key) is None
-    finally:
-        await state.aclose()
 
-    gen_dir = tmp_path / "generation_guard"
-    gen_dir.mkdir()
-    state = SessionManager(gen_dir).state
-    try:
-        session = await state.register_transient("websocket:private")
-        message = InboundMessage(
+        transient = await state.register_transient("websocket:private")
+        guarded = InboundMessage(
             channel="websocket",
             sender_id="u",
             chat_id="private",
             content="private",
             require_existing_session=True,
-            session_generation=session.generation,
+            session_generation=transient.generation,
         )
-        await state.discard(session.key)
+        await state.discard(transient.key)
         with pytest.raises(SessionConflictError, match="existing session"):
-            await state.queue_followup(session.key, message)
-        replacement = await state.register_transient(session.key)
+            await state.queue_followup(transient.key, guarded)
+        replacement = await state.register_transient(transient.key)
         with pytest.raises(SessionConflictError, match="replaced session"):
-            await state.queue_followup(session.key, message)
+            await state.queue_followup(transient.key, guarded)
         assert (await state.get(replacement.key)).metadata == {}
     finally:
         await state.aclose()
 
 
 async def test_ordering_barriers_cancellation_and_error_recovery(tmp_path, monkeypatch):
-    d1 = tmp_path / "submission_order"
+    d1 = tmp_path / "ordering"
     d1.mkdir()
     state = SessionManager(d1).state
     try:
-        await state.get("chat:a")
-        await asyncio.gather(*(state.update_metadata("chat:a", {"title": str(i)}) for i in range(50)))
-        assert (await state.get("chat:a")).metadata["title"] == "49"
-    finally:
-        await state.aclose()
+        await state.get("chat:order")
+        await asyncio.gather(*(state.update_metadata("chat:order", {"title": str(i)}) for i in range(50)))
+        assert (await state.get("chat:order")).metadata["title"] == "49"
 
-    d2 = tmp_path / "global_barrier"
-    d2.mkdir()
-    state = SessionManager(d2).state
-    started, release = threading.Event(), threading.Event()
-    order = []
+        started, release = threading.Event(), threading.Event()
+        order = []
 
-    def first():
-        started.set()
-        assert release.wait(5)
-        order.append("first")
+        def first():
+            started.set()
+            assert release.wait(5)
+            order.append("first")
 
-    tasks = [asyncio.create_task(state._execute("chat:a", first))]
-    try:
-        assert await asyncio.to_thread(started.wait, 2)
-        tasks.append(asyncio.create_task(state._execute(None, lambda: order.append("barrier"))))
-        await asyncio.sleep(0)
-        tasks.append(asyncio.create_task(state._execute("chat:b", lambda: order.append("later"))))
-        await asyncio.sleep(0)
-        assert state._admitted == 3
-        assert order == []
-        release.set()
-        await asyncio.gather(*tasks)
-        assert order == ["first", "barrier", "later"]
-    finally:
-        release.set()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        await state.aclose()
+        tasks = [asyncio.create_task(state._execute("chat:a", first))]
+        try:
+            assert await asyncio.to_thread(started.wait, 2)
+            tasks.append(asyncio.create_task(state._execute(None, lambda: order.append("barrier"))))
+            await asyncio.sleep(0)
+            tasks.append(asyncio.create_task(state._execute("chat:b", lambda: order.append("later"))))
+            await asyncio.sleep(0)
+            assert state._admitted == 3
+            assert order == []
+            release.set()
+            await asyncio.gather(*tasks)
+            assert order == ["first", "barrier", "later"]
+        finally:
+            release.set()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
-    d3 = tmp_path / "failed_predecessor"
-    d3.mkdir()
-    state = SessionManager(d3).state
-    order3 = []
-    try:
+        order3 = []
+
         def fail():
             raise ValueError("injected")
 
-        failed = asyncio.create_task(state._execute("chat:a", fail))
-        same_key = asyncio.create_task(state._execute("chat:a", lambda: order3.append("same")))
+        failed = asyncio.create_task(state._execute("chat:fail", fail))
+        same_key = asyncio.create_task(state._execute("chat:fail", lambda: order3.append("same")))
         barrier = asyncio.create_task(state._execute(None, lambda: order3.append("barrier")))
         results = await asyncio.gather(failed, same_key, barrier, return_exceptions=True)
         assert isinstance(results[0], ValueError)
@@ -132,13 +117,7 @@ async def test_ordering_barriers_cancellation_and_error_recovery(tmp_path, monke
         assert state._admitted == 0
         assert state._key_tails == {}
         assert state._global_tail is None
-    finally:
-        await state.aclose()
 
-    d4 = tmp_path / "cancel_before_start"
-    d4.mkdir()
-    state = SessionManager(d4).state
-    try:
         task = asyncio.create_task(state.get("chat:unaccepted"))
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -427,7 +406,7 @@ async def test_header_metadata_peek_isolation_and_lock_separation(tmp_path, monk
     import nanobot.session.state as owner
     from nanobot.session.manager import Session
 
-    d1 = tmp_path / "cached_header"
+    d1 = tmp_path / "header_cases"
     d1.mkdir()
     state = SessionManager(d1).state
     try:
@@ -448,63 +427,53 @@ async def test_header_metadata_peek_isolation_and_lock_separation(tmp_path, monk
         header.metadata["nested"]["value"] = "local edit"
         assert state.peek_metadata("chat:header")["nested"]["value"] == "committed"
         assert len(peek_session(state, "chat:header").messages) == 2
-    finally:
-        await state.aclose()
 
-    d2 = tmp_path / "header_isolation"
-    d2.mkdir()
-    state2 = SessionManager(d2).state
-    try:
-        assert state2.peek_metadata("chat:missing") is None
-        empty = await state2.get_header("chat:empty")
+        assert state.peek_metadata("chat:missing") is None
+        empty = await state.get_header("chat:empty")
         assert empty.messages == [] and empty.persisted
-        assert state2.peek_metadata(empty.key) == {}
+        assert state.peek_metadata(empty.key) == {}
         assert empty._baseline is None
-        await state2.import_messages("chat:history", [{"role": "user", "content": "retained"}])
-        await state2.update_metadata("chat:history", {"custom": {"values": ["saved"]}})
-        await state2.commit_summary(await state2.get("chat:history"), "Saved context", archive_end=1)
-        header2 = await state2.get_header("chat:history")
+        await state.import_messages("chat:history", [{"role": "user", "content": "retained"}])
+        await state.update_metadata("chat:history", {"custom": {"values": ["saved"]}})
+        await state.commit_summary(await state.get("chat:history"), "Saved context", archive_end=1)
+        header2 = await state.get_header("chat:history")
         assert header2.messages == [] and header2._baseline is None
         assert header2.last_archived > 0
         header2.metadata["custom"]["values"].append("header edit")
-        metadata = state2.peek_metadata("chat:history")
+        metadata = state.peek_metadata("chat:history")
         metadata["custom"]["values"].append("peek edit")
-        loaded = await state2.get("chat:history")
+        loaded = await state.get("chat:history")
         assert loaded.generation == header2.generation
         assert loaded.last_archived == header2.last_archived
         assert loaded.messages[0]["content"] == "retained"
         assert loaded.metadata["custom"]["values"] == ["saved"]
-        await state2.register_transient("chat:private")
-        assert state2.peek_metadata("chat:private") == {}
-        await state2.update_metadata("chat:private", {"custom": {"values": ["private"]}})
-        private = state2.peek_metadata("chat:private")
+        await state.register_transient("chat:private")
+        assert state.peek_metadata("chat:private") == {}
+        await state.update_metadata("chat:private", {"custom": {"values": ["private"]}})
+        private = state.peek_metadata("chat:private")
         private["custom"]["values"].append("peek edit")
-        assert state2.peek_metadata("chat:private")["custom"]["values"] == ["private"]
+        assert state.peek_metadata("chat:private")["custom"]["values"] == ["private"]
+
+        await state.import_messages("chat:child", [{"role": "user", "content": "history"}])
+        await state.update_metadata("chat:child", {"title": "committed"})
+        started, release = threading.Event(), threading.Event()
+        deepcopy = owner.deepcopy
+
+        def paused_copy(value):
+            if isinstance(value, Session):
+                started.set()
+                assert release.wait(5)
+            return deepcopy(value)
+
+        with monkeypatch.context() as mp:
+            mp.setattr(owner, "deepcopy", paused_copy)
+            history = asyncio.create_task(asyncio.to_thread(peek_session, state, "chat:child"))
+            try:
+                assert await asyncio.to_thread(started.wait, 2)
+                assert state.peek_metadata("chat:child")["title"] == "committed"
+                assert not history.done()
+            finally:
+                release.set()
+                await history
     finally:
-        await state2.aclose()
-
-    d3 = tmp_path / "lock_separation"
-    d3.mkdir()
-    state3 = SessionManager(d3).state
-    await state3.import_messages("chat:child", [{"role": "user", "content": "history"}])
-    await state3.update_metadata("chat:child", {"title": "committed"})
-    started, release = threading.Event(), threading.Event()
-    deepcopy = owner.deepcopy
-
-    def paused_copy(value):
-        if isinstance(value, Session):
-            started.set()
-            assert release.wait(5)
-        return deepcopy(value)
-
-    with monkeypatch.context() as mp:
-        mp.setattr(owner, "deepcopy", paused_copy)
-        history = asyncio.create_task(asyncio.to_thread(peek_session, state3, "chat:child"))
-        try:
-            assert await asyncio.to_thread(started.wait, 2)
-            assert state3.peek_metadata("chat:child")["title"] == "committed"
-            assert not history.done()
-        finally:
-            release.set()
-            await history
-            await state3.aclose()
+        await state.aclose()

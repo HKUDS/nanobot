@@ -3,8 +3,21 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from nanobot.providers.base import LLMUsage
+from nanobot.session import Session
 from nanobot.session.model_selection import SESSION_LOCAL_PRESET_KEY, SessionModelPreset
 from nanobot.session.recovery import RECOVERY_METADATA_KEY
+from nanobot.utils.helpers import estimate_message_tokens
+from nanobot.webui.session_context import session_context_payload
+from nanobot.webui.session_identity import (
+    WEBUI_SESSION_STORAGE_PREFIX,
+    channel_session_chat_id,
+    channel_session_key,
+    channel_session_title,
+    is_valid_webui_chat_id,
+    is_webui_session_key,
+    webui_chat_id,
+    webui_session_key,
+)
 from nanobot.webui.session_projection import WebUISessionProjection
 
 
@@ -159,3 +172,122 @@ async def test_hydration_yields_during_metadata_read_and_reads_live_turn_on_loop
         events = await task
     assert events[0]["goal_state"] == {"active": False}
     assert events[1]["status"] == "running"
+
+
+def test_webui_session_identity_preserves_persisted_wire_compatibility() -> None:
+    assert WEBUI_SESSION_STORAGE_PREFIX == "websocket:"
+    assert webui_session_key("chat-1") == "websocket:chat-1"
+    assert is_webui_session_key("websocket:chat-1")
+    assert webui_chat_id("websocket:chat-1") == "chat-1"
+    assert webui_chat_id("websocket: chat-1") == " chat-1"
+    assert webui_chat_id("websocket:") is None
+    assert webui_chat_id("telegram:chat-1") is None
+
+
+def test_webui_chat_id_validation_is_protocol_scoped() -> None:
+    assert is_valid_webui_chat_id("chat:branch-2")
+    assert is_valid_webui_chat_id("x" * 64)
+    assert not is_valid_webui_chat_id("x" * 65)
+    assert not is_valid_webui_chat_id("../escape")
+
+
+def test_channel_alias_preserves_distinct_topics_and_named_instances() -> None:
+    keys = (
+        "telegram:-100123:topic:17",
+        "telegram:-100123:topic:18",
+        "discord:-100123:thread:17",
+        "feishu.bot-2:g:研发/一组",
+        "feishu:g:研发/一组",
+    )
+    aliases = {channel_session_chat_id(key) for key in keys}
+    assert None not in aliases and len(aliases) == len(keys)
+    for key in keys:
+        alias = channel_session_chat_id(key)
+        assert alias is not None and not is_valid_webui_chat_id(alias)
+        assert channel_session_key(alias) == key
+    assert channel_session_title(keys[-2]) == channel_session_title(keys[-1]) == "Feishu"
+    assert channel_session_chat_id("websocket:default") is None
+    assert channel_session_chat_id("telegram.unknown:-100123") is None
+
+
+def test_session_context_separates_archive_progress_from_replay() -> None:
+    messages = [
+        {"role": "user", "content": "old question"},
+        {"role": "assistant", "content": "old answer"},
+        {"role": "user", "content": "recent question"},
+        {"role": "assistant", "content": "recent answer"},
+    ]
+    session = Session(
+        key="websocket:context",
+        messages=messages,
+        metadata={
+            "_last_summary": {
+                "text": "The archived conversation settled the old question.",
+                "last_active": "2026-08-13T10:00:00Z",
+            }
+        },
+    )
+
+    session.last_archived = 2
+    replay = session.get_history(max_messages=0, include_runtime_context=False)
+    replay_tokens = sum(estimate_message_tokens(message) for message in replay)
+    summary_tokens = estimate_message_tokens(
+        {"role": "system", "content": "The archived conversation settled the old question."}
+    )
+    payload = session_context_payload(session)
+
+    assert payload == {
+        "schema_version": 1,
+        "session_key": "websocket:context",
+        "total_messages": 4,
+        "archived_messages": 2,
+        "replay_messages": len(replay),
+        "estimated_replay_tokens": replay_tokens,
+        "estimated_summary_tokens": summary_tokens,
+        "estimated_session_tokens": replay_tokens + summary_tokens,
+        "archived_summary": "The archived conversation settled the old question.",
+        "archived_summary_at": "2026-08-13T10:00:00Z",
+        "last_usage": None,
+    }
+
+
+def test_session_context_tolerates_untrusted_summary_metadata() -> None:
+    session = Session(
+        key="websocket:context",
+        messages=[{"role": "user", "content": "hello"}],
+        metadata={"_last_summary": "invalid"},
+    )
+
+    payload = session_context_payload(session)
+
+    assert payload["archived_summary"] is None
+    assert payload["archived_summary_at"] is None
+
+
+def test_session_context_sanitizes_usage_metadata() -> None:
+    usage = LLMUsage.reported(
+        input_tokens=120,
+        output_tokens=8,
+        total_tokens=175,
+        cache_read_tokens=48,
+    ).with_timing(generation_ms=400, ttft_ms=75)
+    session = Session(
+        key="websocket:context",
+        metadata={"_last_usage": usage.to_dict()},
+    )
+
+    payload = session_context_payload(session)
+
+    assert payload["last_usage"] == {
+        "prompt_tokens": 120,
+        "completion_tokens": 8,
+        "total_tokens": 175,
+        "context_tokens": 120,
+        "cached_tokens": 48,
+        "request_count": 1,
+        "estimated_tokens": 0,
+        "generation_ms": 400,
+        "measured_completion_tokens": 8,
+        "ttft_ms": 75,
+        "timed_requests": 1,
+    }

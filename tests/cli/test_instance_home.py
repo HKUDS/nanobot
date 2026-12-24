@@ -76,7 +76,9 @@ def test_home_cli_onboard_status_precedence_bare_and_validation(tmp_path, monkey
     assert instance_home.get_selected_home_path() is None
 
 
-def test_installed_entry_dispatch_and_retired_serve(tmp_path):
+def test_installed_entry_dispatch_and_retired_serve(tmp_path, monkeypatch, capsys):
+    from nanobot.cli import entry
+
     root = Path(__file__).parents[2]
 
     entry_dir = tmp_path / "entry"
@@ -89,26 +91,43 @@ def test_installed_entry_dispatch_and_retired_serve(tmp_path):
         assert result.returncode == 0, f"args={args!r}: {result.stderr}"
     assert (entry_dir / "config.json").is_file()
 
-    for i, legacy_args in enumerate([
-        [],
-        ["--help"],
-        ["--host", "0.0.0.0", "-p", "8900", "-c", "old-config.json"],
-    ]):
+    sub_case = tmp_path / "serve_cli"
+    sub_case.mkdir()
+    sub_instance = sub_case / "old API instance"
+    result = subprocess.run(
+        [
+            sys.executable, "-m", "nanobot", "--home", str(sub_instance),
+            "serve", "--host", "0.0.0.0", "-p", "8900", "-c", "old-config.json",
+        ],
+        cwd=root,
+        env=dict(os.environ, HOME=str(sub_case), USERPROFILE=str(sub_case)),
+        capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
+    )
+    assert result.returncode == 2, result.stderr
+    assert result.stdout == ""
+    assert "'nanobot serve' has been removed" in result.stderr
+    assert "'nanobot webui'" in result.stderr
+    assert "/v1 endpoints have no drop-in replacement" in result.stderr
+    assert "old-config.json" not in result.stderr
+    assert not sub_instance.exists()
+
+    for i, legacy_args in enumerate([[], ["--help"]]):
         case_dir = tmp_path / f"serve_{i}"
         case_dir.mkdir()
         instance = case_dir / "old API instance"
-        result = subprocess.run(
-            [sys.executable, "-m", "nanobot", "--home", str(instance), "serve", *legacy_args],
-            cwd=root,
-            env=dict(os.environ, HOME=str(case_dir), USERPROFILE=str(case_dir)),
-            capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
-        )
-        assert result.returncode == 2, f"legacy_args={legacy_args!r}: {result.stderr}"
-        assert result.stdout == "", f"legacy_args={legacy_args!r}"
-        assert "'nanobot serve' has been removed" in result.stderr, f"legacy_args={legacy_args!r}"
-        assert "'nanobot webui'" in result.stderr, f"legacy_args={legacy_args!r}"
-        assert "/v1 endpoints have no drop-in replacement" in result.stderr, f"legacy_args={legacy_args!r}"
-        assert "old-config.json" not in result.stderr, f"legacy_args={legacy_args!r}"
+        capsys.readouterr()
+        with monkeypatch.context() as mp:
+            mp.setenv("HOME", str(case_dir))
+            mp.setenv("USERPROFILE", str(case_dir))
+            mp.setattr(sys, "argv", ["nanobot", "--home", str(instance), "serve", *legacy_args])
+            with pytest.raises(SystemExit) as exc:
+                entry.main()
+        captured = capsys.readouterr()
+        assert exc.value.code == 2, f"legacy_args={legacy_args!r}: {captured.err}"
+        assert captured.out == "", f"legacy_args={legacy_args!r}"
+        assert "'nanobot serve' has been removed" in captured.err, f"legacy_args={legacy_args!r}"
+        assert "'nanobot webui'" in captured.err, f"legacy_args={legacy_args!r}"
+        assert "/v1 endpoints have no drop-in replacement" in captured.err, f"legacy_args={legacy_args!r}"
         assert not instance.exists(), f"legacy_args={legacy_args!r}"
 
 

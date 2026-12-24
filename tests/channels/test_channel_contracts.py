@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import ast
 import subprocess
 import sys
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from nanobot.bus.events import OutboundMessage
+from nanobot.channels import validation as channel_validation
 from nanobot.channels._setup import channel_setup_spec
 from nanobot.channels.base import BaseChannel
 from nanobot.channels.contracts import (
@@ -462,3 +465,70 @@ def test_feishu_duplicate_app_identity_contracts() -> None:
     assert updated["instances"][1]["appId"] == "cli_same"
     assert updated["instances"][1]["appSecret"] == "secret-b"
     assert updated["instances"][1]["enabled"] is False
+
+
+def test_probe_tcp_connects_to_the_validated_ip(monkeypatch: pytest.MonkeyPatch) -> None:
+    connected: list[tuple[str, int]] = []
+
+    class FakeSocket:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+    monkeypatch.setattr(
+        channel_validation,
+        "resolve_url_target",
+        lambda *_args, **_kwargs: (True, "", ("203.0.113.10",)),
+    )
+    monkeypatch.setattr(
+        channel_validation.socket,
+        "create_connection",
+        lambda target, **_kwargs: connected.append(target) or FakeSocket(),
+    )
+
+    channel_validation.probe_tcp("mail.example.com", 2525)
+
+    assert connected == [("203.0.113.10", 2525)]
+
+
+_REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+_SESSION_IDENTITY_PATH = _REPOSITORY_ROOT / "nanobot" / "webui" / "session_identity.py"
+
+
+def _session_namespace_literal_lines(source: str) -> list[int]:
+    tree = ast.parse(source)
+    ignored = set()
+    for node in ast.walk(tree):
+        annotation = None
+        if isinstance(node, ast.AnnAssign | ast.arg):
+            annotation = node.annotation
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            annotation = node.returns
+        if annotation is not None:
+            ignored.update(ast.walk(annotation))
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+            ignored.add(node.value)
+    return [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and node.value.startswith("websocket:")
+        and node not in ignored
+    ]
+
+
+def test_persisted_webui_session_prefix_has_one_production_owner() -> None:
+    owners = {}
+    for path in (_REPOSITORY_ROOT / "nanobot").rglob("*.py"):
+        if "tests" in path.parts:
+            continue
+        source = path.read_text(encoding="utf-8")
+        if "websocket:" not in source and "socket:" not in source:
+            continue
+        lines = _session_namespace_literal_lines(source)
+        if lines:
+            owners[path.relative_to(_REPOSITORY_ROOT).as_posix()] = lines
+    assert set(owners) == {_SESSION_IDENTITY_PATH.relative_to(_REPOSITORY_ROOT).as_posix()}, owners

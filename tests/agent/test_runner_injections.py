@@ -7,7 +7,13 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from agent.runner_helpers import make_run_spec
-from agent.session_helpers import make_agent_loop, run_session, set_session_policy, visible_message
+from agent.session_helpers import (
+    make_agent_loop,
+    run_session,
+    set_session_policy,
+    stop_loop,
+    visible_message,
+)
 from nanobot.agent.context import TranscriptInput
 from nanobot.agent.session_inbox import SessionInbox
 from nanobot.agent.tools.context import RequestContext
@@ -736,9 +742,7 @@ async def test_inbound_routing_to_pending_queue_admission_and_system_route(tmp_p
         )
         queued_msg = await asyncio.wait_for(pending1.get(), timeout=2)
     finally:
-        loop1.stop()
-        await asyncio.wait_for(run_task1, timeout=2)
-        await loop1.aclose()
+        await stop_loop(loop1, run_task1, timeout=2)
     assert loop1._active_tasks == {}
     assert queued_msg.content == "follow-up"
     assert queued_msg.session_key == "discord:c"
@@ -785,9 +789,7 @@ async def test_inbound_routing_to_pending_queue_admission_and_system_route(tmp_p
         await loop3.bus.publish_inbound(sys_msg)
         queued_sys = await asyncio.wait_for(pending3.get(), timeout=2)
     finally:
-        loop3.stop()
-        await asyncio.wait_for(run_task3, timeout=2)
-        await loop3.aclose()
+        await stop_loop(loop3, run_task3, timeout=2)
     assert queued_sys is sys_msg
     assert loop3._active_tasks == {}
     route_policy.assert_not_called()
@@ -1056,9 +1058,7 @@ async def test_session_inbox_worker_ordering_leftovers_and_burst_logging(tmp_pat
             await asyncio.wait_for(all_processed.wait(), timeout=5)
         finally:
             release_first.set()
-            loop1.stop()
-            await asyncio.wait_for(run_task, timeout=2)
-            await loop1.aclose()
+            await stop_loop(loop1, run_task, timeout=2)
     assert processed == ["initial", *followups]
 
     for log_content in (True, False):
@@ -1121,9 +1121,7 @@ async def test_session_inbox_worker_ordering_leftovers_and_burst_logging(tmp_pat
                     assert "cli:c" not in loop._pending_queues
                 finally:
                     release_first_req.set()
-                    loop.stop()
-                    await asyncio.wait_for(burst_task, timeout=30)
-                    await loop.aclose()
+                    await stop_loop(loop, burst_task, timeout=30)
 
             assert len(captured_messages) == 2
             second_request = "\n".join(

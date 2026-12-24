@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import socketserver
 import threading
 import time
 from collections.abc import Callable
@@ -15,6 +16,16 @@ from nanobot.providers.openai_codex_oauth import (
     OpenAICodexOAuthInputError,
     OpenAICodexOAuthLoginFlow,
 )
+
+
+@pytest.fixture(autouse=True)
+def _fast_http_server_shutdown(monkeypatch: pytest.MonkeyPatch) -> None:
+    orig_serve_forever = socketserver.BaseServer.serve_forever
+
+    def fast_serve_forever(self, poll_interval: float = 0.5) -> None:
+        return orig_serve_forever(self, poll_interval=min(poll_interval, 0.01))
+
+    monkeypatch.setattr(socketserver.BaseServer, "serve_forever", fast_serve_forever)
 
 
 def _start_flow(

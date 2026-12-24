@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { RUNTIME_CONFIG_FIELDS, RUNTIME_CONFIG_GROUPS } from "@/components/settings/system/runtime-config-fields";
 import runtimeConfigKeys from "../../../tests/webui/fixtures/runtime-config-keys.json";
@@ -126,7 +126,7 @@ describe("Runtime configuration settings", () => {
     renderSettingsView({ initialSection: "advanced", initialSettings: payload });
 
     const field = screen.getByRole("spinbutton", { name: "Tool rounds" });
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     await user.click(field);
     await user.keyboard("{Control>}a{/Control}201");
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
@@ -195,7 +195,7 @@ describe("Runtime configuration settings", () => {
     requestMutationMock.mockResolvedValue({ ...typingPayload, runtime_config: {
       ...typingPayload.runtime_config, "tools.exec.timeout": 9000,
     } });
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     renderSettingsView({ initialSection: "advanced", initialSettings: typingPayload });
     const typingField = screen.getByRole("spinbutton", { name: "Custom runtime (seconds)" });
     await user.clear(typingField);

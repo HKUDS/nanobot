@@ -344,7 +344,7 @@ def test_catalog_caching_refresh_concurrency_and_eviction() -> None:
         nonlocal sf_calls
         with calls_lock:
             sf_calls += 1
-        time.sleep(0.05)
+        time.sleep(0.01)
         return (ProviderModelSpec(id="provider/remote", label="Remote"),)
 
     sf_catalog = OAuthModelCatalog(fallback_models=(_fallback_model(),), fetch=fetch_sf)

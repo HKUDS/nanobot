@@ -6,136 +6,167 @@ const shadowStyle = (card: Locator, property: string) => card.evaluate(
   property,
 );
 
-test("plain feedback expires in the short tier while the pending delete stays available", async ({ page }) => {
-  await page.clock.install();
-  await page.goto(`${fixture}stack`);
-  await page.getByRole("button", { name: "Play timing" }).click();
+test("toasts honor top-layer alignment, timing tiers, narrow clipping, hover pause, and modal pause", async ({ context }) => {
+  // 1. Top-layer layering & pane/dialog horizontal alignment (runs before installing fake clock)
+  {
+    const page = await context.newPage();
+    try {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto(`${fixture}layering`);
+      const centerX = async (loc: Locator) => { const b = (await loc.boundingBox())!; return b.x + b.width / 2; };
+      const hitTop = (loc: Locator) => loc.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const h = el as HTMLElement, prev = h.style.pointerEvents;
+        h.style.pointerEvents = "auto";
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        h.style.pointerEvents = prev;
+        return Boolean(hit && (el === hit || el.contains(hit)));
+      });
+      const leftToast = page.locator(".toast-card", { hasText: "Notice left" });
+      const rightToast = page.locator(".toast-card", { hasText: "Notice right" });
+      expect(Math.abs(await centerX(leftToast) - await centerX(page.getByTestId("pane-left")))).toBeLessThanOrEqual(2);
+      expect(Math.abs(await centerX(rightToast) - await centerX(page.getByTestId("pane-right")))).toBeLessThanOrEqual(2);
+      expect(await hitTop(leftToast)).toBe(true);
 
-  const copied = page.locator('[data-toast-tone="success"]');
-  const deletion = page.locator('[data-toast-tone="pending"]');
-  await expect(copied.getByRole("status")).toHaveText("Copied");
-  await expect(deletion.getByText("Research notes")).toBeVisible();
-  expect(await shadowStyle(copied, "animation-duration")).toBe("3s");
-  expect(await shadowStyle(deletion, "animation-duration")).toBe("8s");
-  await page.clock.runFor(2_000);
-  await expect(copied).toBeVisible();
-  await page.clock.runFor(1_001);
-  await expect(copied).toHaveCount(0);
-  await deletion.getByRole("button", { name: "Undo" }).click();
-  await expect(page.getByText("Undo applied")).toBeVisible();
-  await page.clock.runFor(8_001);
-  await expect(page.getByText("Simulated delete committed")).toHaveCount(0);
-});
+      await page.getByRole("button", { name: "Open menu" }).click();
+      await expect(page.getByRole("menu")).toBeVisible();
+      await expect(leftToast).toBeVisible();
 
-test("a long title is clipped on one line without crowding keyboard undo on a narrow screen", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 650 });
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.clock.install();
-  await page.goto(`${fixture}delete&dark&long-title`);
-  await page.getByRole("button", { name: "Play timing" }).click();
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Open dialog" }).click();
+      const dialog = page.getByRole("dialog", { name: "MCP" });
+      const dialogToast = page.locator(".toast-card", { hasText: "Dialog catalog toast" });
+      expect(Math.abs(await centerX(dialogToast) - await centerX(dialog))).toBeLessThanOrEqual(2);
+      expect((await dialogToast.boundingBox())!.y).toBeLessThan((await dialog.boundingBox())!.y);
+      await dialog.getByRole("button", { name: "Notify global" }).click();
+      const globalToast = page.locator(".toast-card", { hasText: "Global error" });
+      expect(await hitTop(globalToast)).toBe(true);
+      await globalToast.getByRole("button", { name: "Retry" }).click();
+      await expect(dialog).toBeVisible();
+    } finally {
+      await page.close();
+    }
+  }
 
-  const card = page.locator('[data-toast-tone="pending"]');
-  const status = card.getByRole("status");
-  const undo = card.getByRole("button", { name: "Undo" });
-  await expect(status).toContainText("Research notes: cross-platform layout and keyboard accessibility verification");
-  await expect(undo).toBeInViewport();
-  const bounds = (await card.boundingBox())!;
-  const content = (await status.boundingBox())!;
-  const button = (await undo.boundingBox())!;
-  expect(bounds.x).toBeGreaterThanOrEqual(12);
-  expect(bounds.x + bounds.width).toBeLessThanOrEqual(308);
-  expect(bounds.height).toBeLessThanOrEqual(44);
-  expect(button.x).toBeGreaterThan(content.x + content.width);
-  expect(content.y + content.height / 2).toBeCloseTo(button.y + button.height / 2);
-  expect(await status.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  // Install fake clock once on the shared context for all timed toast scenarios
+  await context.clock.install();
 
-  await undo.focus();
-  await expect(undo).toBeFocused();
-  await page.clock.runFor(8_001);
-  await undo.press("Enter");
-  await expect(page.getByText("Undo applied")).toBeVisible();
-});
+  // 2. Plain feedback expires in short tier while pending delete stays available
+  {
+    const page = await context.newPage();
+    try {
+      await page.goto(`${fixture}stack`);
+      await page.getByRole("button", { name: "Play timing" }).click();
 
-test("a pending delete waits while hovered and commits after leaving the card", async ({ page }) => {
-  await page.clock.install();
-  await page.goto(`${fixture}delete`);
-  await page.getByRole("button", { name: "Play timing" }).click();
+      const copied = page.locator('[data-toast-tone="success"]');
+      const deletion = page.locator('[data-toast-tone="pending"]');
+      await expect(copied.getByRole("status")).toHaveText("Copied");
+      await expect(deletion.getByText("Research notes")).toBeVisible();
+      expect(await shadowStyle(copied, "animation-duration")).toBe("3s");
+      expect(await shadowStyle(deletion, "animation-duration")).toBe("8s");
+      await context.clock.runFor(2_000);
+      await expect(copied).toBeVisible();
+      await context.clock.runFor(1_001);
+      await expect(copied).toHaveCount(0);
+      await deletion.getByRole("button", { name: "Undo" }).click();
+      await expect(page.getByText("Undo applied")).toBeVisible();
+      await context.clock.runFor(8_001);
+      await expect(page.getByText("Simulated delete committed")).toHaveCount(0);
+    } finally {
+      await page.close();
+    }
+  }
 
-  const undo = page.getByRole("button", { name: "Undo" });
-  const committed = page.getByText("Simulated delete committed");
-  const card = page.locator('[data-toast-tone="pending"]');
-  await undo.hover();
-  await expect.poll(() => shadowStyle(card, "animation-play-state")).toBe("paused");
-  expect(await card.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
-  await page.clock.runFor(8_001);
-  await expect(undo).toBeVisible();
-  await expect(committed).toHaveCount(0);
+  // 3. Long title clipped on one line without crowding keyboard undo on narrow screen
+  {
+    const page = await context.newPage();
+    try {
+      await page.setViewportSize({ width: 320, height: 650 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(`${fixture}delete&dark&long-title`);
+      await page.getByRole("button", { name: "Play timing" }).click();
 
-  await page.getByRole("heading", { name: "Toast fixtures" }).hover();
-  await expect.poll(() => shadowStyle(card, "animation-play-state")).toBe("running");
-  await page.clock.runFor(8_001);
-  await expect(committed).toBeVisible();
-  await expect(undo).toHaveCount(0);
-});
+      const card = page.locator('[data-toast-tone="pending"]');
+      const status = card.getByRole("status");
+      const undo = card.getByRole("button", { name: "Undo" });
+      await expect(status).toContainText("Research notes: cross-platform layout and keyboard accessibility verification");
+      await expect(undo).toBeInViewport();
+      const bounds = (await card.boundingBox())!;
+      const content = (await status.boundingBox())!;
+      const button = (await undo.boundingBox())!;
+      expect(bounds.x).toBeGreaterThanOrEqual(12);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(308);
+      expect(bounds.height).toBeLessThanOrEqual(44);
+      expect(button.x).toBeGreaterThan(content.x + content.width);
+      expect(content.y + content.height / 2).toBeCloseTo(button.y + button.height / 2);
+      expect(await status.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
 
-test("a modal sheet keeps Undo visible on the top layer while pausing its focus-trapped timer", async ({ page }) => {
-  await page.clock.install();
-  await page.goto(`${fixture}delete&modal`);
-  await page.getByRole("button", { name: "Play timing" }).click();
-  const undo = page.getByRole("button", { name: "Undo" });
-  const card = page.locator('[data-toast-tone="pending"]');
-  const committed = page.getByText("Simulated delete committed");
-  await expect(undo).toBeVisible();
-  await page.clock.runFor(3_000);
-  await page.getByRole("button", { name: "Open sheet" }).click();
-  await expect(page.getByRole("dialog", { name: "Navigation sheet" })).toBeVisible();
-  await expect(undo).toBeVisible();
-  await expect.poll(() => shadowStyle(card, "animation-play-state")).toBe("paused");
-  await page.clock.runFor(8_001);
-  await expect(card).toBeVisible();
-  await expect(committed).toHaveCount(0);
+      await undo.focus();
+      await expect(undo).toBeFocused();
+      await context.clock.runFor(8_001);
+      await undo.press("Enter");
+      await expect(page.getByText("Undo applied")).toBeVisible();
+    } finally {
+      await page.close();
+    }
+  }
 
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: "Navigation sheet" })).toHaveCount(0);
-  await expect(undo).toBeVisible();
-  await page.clock.runFor(4_000);
-  await expect(undo).toBeVisible();
-  await page.clock.runFor(1_100);
-  await expect(committed).toBeVisible();
-  await expect(undo).toHaveCount(0);
-});
+  // 4. Pending delete waits while hovered and commits after leaving card
+  {
+    const page = await context.newPage();
+    try {
+      await page.goto(`${fixture}delete`);
+      await page.getByRole("button", { name: "Play timing" }).click();
 
-test("keeps local horizontal alignment per pane/dialog while elevating toasts to the global top layer", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto(`${fixture}layering`);
-  const centerX = async (loc: Locator) => { const b = (await loc.boundingBox())!; return b.x + b.width / 2; };
-  const hitTop = (loc: Locator) => loc.evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    const h = el as HTMLElement, prev = h.style.pointerEvents;
-    h.style.pointerEvents = "auto";
-    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    h.style.pointerEvents = prev;
-    return Boolean(hit && (el === hit || el.contains(hit)));
-  });
-  const leftToast = page.locator(".toast-card", { hasText: "Notice left" });
-  const rightToast = page.locator(".toast-card", { hasText: "Notice right" });
-  expect(Math.abs(await centerX(leftToast) - await centerX(page.getByTestId("pane-left")))).toBeLessThanOrEqual(2);
-  expect(Math.abs(await centerX(rightToast) - await centerX(page.getByTestId("pane-right")))).toBeLessThanOrEqual(2);
-  expect(await hitTop(leftToast)).toBe(true);
+      const undo = page.getByRole("button", { name: "Undo" });
+      const committed = page.getByText("Simulated delete committed");
+      const card = page.locator('[data-toast-tone="pending"]');
+      await undo.hover();
+      await expect.poll(() => shadowStyle(card, "animation-play-state")).toBe("paused");
+      expect(await card.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+      await context.clock.runFor(8_001);
+      await expect(undo).toBeVisible();
+      await expect(committed).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Open menu" }).click();
-  await expect(page.getByRole("menu")).toBeVisible();
-  await expect(leftToast).toBeVisible();
+      await page.getByRole("heading", { name: "Toast fixtures" }).hover();
+      await expect.poll(() => shadowStyle(card, "animation-play-state")).toBe("running");
+      await context.clock.runFor(8_001);
+      await expect(committed).toBeVisible();
+      await expect(undo).toHaveCount(0);
+    } finally {
+      await page.close();
+    }
+  }
 
-  await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Open dialog" }).click();
-  const dialog = page.getByRole("dialog", { name: "MCP" });
-  const dialogToast = page.locator(".toast-card", { hasText: "Dialog catalog toast" });
-  expect(Math.abs(await centerX(dialogToast) - await centerX(dialog))).toBeLessThanOrEqual(2);
-  expect((await dialogToast.boundingBox())!.y).toBeLessThan((await dialog.boundingBox())!.y);
-  await dialog.getByRole("button", { name: "Notify global" }).click();
-  const globalToast = page.locator(".toast-card", { hasText: "Global error" });
-  expect(await hitTop(globalToast)).toBe(true);
-  await globalToast.getByRole("button", { name: "Retry" }).click();
-  await expect(dialog).toBeVisible();
+  // 5. Modal sheet keeps Undo visible on top layer while pausing its focus-trapped timer
+  {
+    const page = await context.newPage();
+    try {
+      await page.goto(`${fixture}delete&modal`);
+      await page.getByRole("button", { name: "Play timing" }).click();
+      const undo = page.getByRole("button", { name: "Undo" });
+      const card = page.locator('[data-toast-tone="pending"]');
+      const committed = page.getByText("Simulated delete committed");
+      await expect(undo).toBeVisible();
+      await context.clock.runFor(3_000);
+      await page.getByRole("button", { name: "Open sheet" }).click();
+      await expect(page.getByRole("dialog", { name: "Navigation sheet" })).toBeVisible();
+      await expect(undo).toBeVisible();
+      await expect.poll(() => shadowStyle(card, "animation-play-state")).toBe("paused");
+      await context.clock.runFor(8_001);
+      await expect(card).toBeVisible();
+      await expect(committed).toHaveCount(0);
+
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog", { name: "Navigation sheet" })).toHaveCount(0);
+      await expect(undo).toBeVisible();
+      await context.clock.runFor(4_000);
+      await expect(undo).toBeVisible();
+      await context.clock.runFor(1_100);
+      await expect(committed).toBeVisible();
+      await expect(undo).toHaveCount(0);
+    } finally {
+      await page.close();
+    }
+  }
 });

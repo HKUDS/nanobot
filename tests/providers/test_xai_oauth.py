@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import queue
+import socketserver
 import threading
 import time
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -33,6 +34,16 @@ from nanobot.providers.xai_oauth import (
 
 def _use_temp_credentials(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     monkeypatch.setattr(xai_oauth, "get_data_dir", lambda: tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def _fast_http_server_shutdown(monkeypatch: pytest.MonkeyPatch) -> None:
+    orig_serve_forever = socketserver.BaseServer.serve_forever
+
+    def fast_serve_forever(self, poll_interval: float = 0.5) -> None:
+        return orig_serve_forever(self, poll_interval=min(poll_interval, 0.01))
+
+    monkeypatch.setattr(socketserver.BaseServer, "serve_forever", fast_serve_forever)
 
 
 def test_oauth_url_endpoint_validation_and_callback_server() -> None:

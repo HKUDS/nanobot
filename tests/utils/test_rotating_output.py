@@ -1,13 +1,23 @@
+import logging
 import os
 import subprocess
 import sys
+from io import StringIO
 from pathlib import Path
 
+from loguru import logger
+from websockets.exceptions import InvalidMessage
+
+from nanobot.utils.log_config import add_console_log_sink
 from nanobot.utils.rotating_output import (
     BACKGROUND_LOG_BACKUP_COUNT_ENV,
     BACKGROUND_LOG_MAX_BYTES_ENV,
     BACKGROUND_LOG_PATH_ENV,
     RotatingTextOutput,
+)
+from nanobot.webui.websocket_logging import (
+    OPENING_HANDSHAKE_FAILED_MESSAGE,
+    WebSocketHandshakeNoiseFilter,
 )
 
 
@@ -129,3 +139,84 @@ def test_background_output_environment_redirects_stdout_and_stderr(tmp_path: Pat
         "stdout line",
         "stderr line",
     ]
+
+
+def test_console_log_sink_includes_context_and_escapes_message_newlines() -> None:
+    output = StringIO()
+    sink = add_console_log_sink(output, level="DEBUG")
+    try:
+        with logger.contextualize(
+            request_id="request-1",
+            turn_id="turn-1",
+            session_key="channel:chat",
+        ):
+            logger.bind(channel="test").info("first line\nsecond line")
+    finally:
+        logger.remove(sink)
+
+    rendered = output.getvalue()
+    assert "request=request-1 turn=turn-1 session=channel:chat" in rendered
+    assert "first line\\nsecond line" in rendered
+    assert "first line\nsecond line" not in rendered
+
+
+def test_console_log_sink_keeps_exception_traceback_multiline() -> None:
+    output = StringIO()
+    sink = add_console_log_sink(output)
+    try:
+        try:
+            raise RuntimeError("broken")
+        except RuntimeError:
+            logger.opt(exception=True).error("operation failed")
+    finally:
+        logger.remove(sink)
+
+    rendered = output.getvalue()
+    assert "operation failed" in rendered
+    assert "RuntimeError: broken" in rendered
+
+
+def _ws_log_record(message: str, exc: BaseException) -> logging.LogRecord:
+    return logging.LogRecord(
+        name="websockets.server",
+        level=logging.ERROR,
+        pathname=__file__,
+        lineno=1,
+        msg=message,
+        args=(),
+        exc_info=(type(exc), exc, exc.__traceback__),
+    )
+
+
+def test_websocket_handshake_noise_filter_suppresses_disconnects() -> None:
+    filter_ = WebSocketHandshakeNoiseFilter()
+    wrapped = RuntimeError("wrapped")
+    wrapped.__cause__ = BrokenPipeError(32, "Broken pipe")
+    empty_handshake = RuntimeError("wrapped")
+    empty_handshake.__cause__ = EOFError("connection closed while reading HTTP request line")
+
+    assert not filter_.filter(_ws_log_record(OPENING_HANDSHAKE_FAILED_MESSAGE, BrokenPipeError()))
+    assert not filter_.filter(_ws_log_record(OPENING_HANDSHAKE_FAILED_MESSAGE, wrapped))
+    assert not filter_.filter(_ws_log_record(OPENING_HANDSHAKE_FAILED_MESSAGE, empty_handshake))
+
+
+def test_websocket_handshake_noise_filter_suppresses_non_get_probes() -> None:
+    filter_ = WebSocketHandshakeNoiseFilter()
+    head_probe = InvalidMessage("did not receive a valid HTTP request")
+    head_probe.__cause__ = ValueError("unsupported HTTP method; expected GET; got HEAD")
+
+    assert not filter_.filter(_ws_log_record(OPENING_HANDSHAKE_FAILED_MESSAGE, head_probe))
+
+
+def test_websocket_handshake_noise_filter_suppresses_malformed_requests() -> None:
+    filter_ = WebSocketHandshakeNoiseFilter()
+    malformed = InvalidMessage("did not receive a valid HTTP request")
+
+    assert not filter_.filter(_ws_log_record(OPENING_HANDSHAKE_FAILED_MESSAGE, malformed))
+
+
+def test_websocket_handshake_noise_filter_keeps_real_errors() -> None:
+    filter_ = WebSocketHandshakeNoiseFilter()
+
+    assert filter_.filter(_ws_log_record(OPENING_HANDSHAKE_FAILED_MESSAGE, RuntimeError("boom")))
+    assert filter_.filter(_ws_log_record("connection handler failed", BrokenPipeError()))

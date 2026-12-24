@@ -600,69 +600,79 @@ class TestWindowsRealExec:
 
     @pytest.mark.asyncio
     async def test_real_windows_cmd_exit_code_and_powershell_utf8(self, tmp_path):
-        cmd_result = await self._execute(command='echo "a & b"', shell="cmd", timeout=10)
-        assert '"a & b"' in cmd_result
-        assert r'\"a & b\"' not in cmd_result
-        assert "Exit code: 0" in cmd_result
-
-        exit_result = await self._execute(command="cmd /c exit 7", timeout=10)
-        assert "Exit code: 7" in exit_result
-
-        utf8_result = await self._execute(
-            working_dir=str(tmp_path), timeout=180,
-            command=(
-                "Write-Output 'file café λ 你好' > marker.txt; "
-                "Write-Output 'café λ 你好'; "
-                "[Console]::Error.WriteLine('warn λ 你好')"
-            ),
-            shell="powershell",
-        )
-        assert "café λ 你好" in utf8_result
-        assert "warn λ 你好" in utf8_result
-        assert "\x00" not in utf8_result
-        assert "Exit code: 0" in utf8_result
-        data = (tmp_path / "marker.txt").read_bytes()
-        assert b"\x00" not in data
-        assert data.decode("utf-8-sig").strip() == "file café λ 你好"
-
         python = sys.executable.replace("'", "''")
-        pipe_result = await self._execute(
-            timeout=180,
-            command=(
-                f"[string][char]0x4F1A | & '{python}' "
-                '-c "import sys; print(sys.stdin.buffer.read().hex())"'
-            ),
-            shell="powershell",
-        )
-        assert "e4bc9a0d0a" in pipe_result
-        assert "Exit code: 0" in pipe_result
 
-        manager = ExecSessionManager()
-        try:
-            session_result = await ExecTool(timeout=180, session_manager=manager).execute(
-                command="Start-Sleep -Milliseconds 1500; Write-Output 'café λ 你好'",
+        async def _check_cmd() -> None:
+            cmd_result = await self._execute(command='echo "a & b"', shell="cmd", timeout=10)
+            assert '"a & b"' in cmd_result
+            assert r'\"a & b\"' not in cmd_result
+            assert "Exit code: 0" in cmd_result
+
+        async def _check_exit_code() -> None:
+            exit_result = await self._execute(command="cmd /c exit 7", timeout=10)
+            assert "Exit code: 7" in exit_result
+
+        async def _check_utf8() -> None:
+            utf8_result = await self._execute(
+                working_dir=str(tmp_path), timeout=180,
+                command=(
+                    "Write-Output 'file café λ 你好' > marker.txt; "
+                    "Write-Output 'café λ 你好'; "
+                    "[Console]::Error.WriteLine('warn λ 你好')"
+                ),
                 shell="powershell",
-                yield_time_ms=1000,
             )
-            if "session_id:" in session_result:
-                session_id = session_result.split("session_id:", 1)[1].splitlines()[0].strip()
-                poll_result = await ExecSessionTool(manager=manager).execute(
-                    session_id=session_id,
-                    input="",
-                    wait_for="café λ 你好",
-                    timeout_ms=120_000,
+            assert "café λ 你好" in utf8_result
+            assert "warn λ 你好" in utf8_result
+            assert "\x00" not in utf8_result
+            assert "Exit code: 0" in utf8_result
+            data = (tmp_path / "marker.txt").read_bytes()
+            assert b"\x00" not in data
+            assert data.decode("utf-8-sig").strip() == "file café λ 你好"
+
+        async def _check_pipe() -> None:
+            pipe_result = await self._execute(
+                timeout=180,
+                command=(
+                    f"[string][char]0x4F1A | & '{python}' "
+                    '-c "import sys; print(sys.stdin.buffer.read().hex())"'
+                ),
+                shell="powershell",
+            )
+            assert "e4bc9a0d0a" in pipe_result
+            assert "Exit code: 0" in pipe_result
+
+        async def _check_session() -> None:
+            manager = ExecSessionManager()
+            try:
+                session_result = await ExecTool(timeout=180, session_manager=manager).execute(
+                    command="Start-Sleep -Milliseconds 350; Write-Output 'café λ 你好'",
+                    shell="powershell",
+                    yield_time_ms=150,
                 )
-                session_result += "\n" + poll_result
-                if "Process running." in poll_result:
-                    final_result = await ExecSessionTool(manager=manager).execute(
+                if "session_id:" in session_result:
+                    session_id = session_result.split("session_id:", 1)[1].splitlines()[0].strip()
+                    poll_result = await ExecSessionTool(manager=manager).execute(
                         session_id=session_id,
                         input="",
-                        timeout_ms=30_000,
+                        wait_for="café λ 你好",
+                        timeout_ms=120_000,
                     )
-                    session_result += "\n" + final_result
-                    assert "Process running." not in final_result
-            assert "café λ 你好" in session_result
-            assert "Exit code: 0" in session_result
-            assert "\x00" not in session_result
-        finally:
-            await manager.close_all()
+                    session_result += "\n" + poll_result
+                    if "Process running." in poll_result:
+                        final_result = await ExecSessionTool(manager=manager).execute(
+                            session_id=session_id,
+                            input="",
+                            timeout_ms=30_000,
+                        )
+                        session_result += "\n" + final_result
+                        assert "Process running." not in final_result
+                assert "café λ 你好" in session_result
+                assert "Exit code: 0" in session_result
+                assert "\x00" not in session_result
+            finally:
+                await manager.close_all()
+
+        await asyncio.gather(
+            _check_cmd(), _check_exit_code(), _check_utf8(), _check_pipe(), _check_session(),
+        )

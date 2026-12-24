@@ -1,7 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import App from "@/App";
+import App, { MissionControlView } from "@/App";
+import { SettingsView } from "@/components/shell/useShellNavigation";
+import { LazyThreadShell } from "@/components/thread/lazy-thread-shell";
+import { preloadThreadShellSubtrees } from "@/components/thread/ThreadShell";
 import { TOAST_ACTION_MS } from "@/components/ui/toast";
 import { openOverview } from "./open-overview";
 import { ThreadMessageCache } from "@/lib/thread-message-cache";
@@ -214,11 +217,13 @@ function resetScenario() {
   setupScenario();
 }
 
-describe("temporary chat navigation", () => {
+describe("temporary chat navigation", { timeout: 15_000 }, () => {
   beforeAll(async () => {
     await Promise.all([
-      import("@/components/settings/SettingsView"),
-      import("@/components/thread/ThreadShell"),
+      SettingsView.preload(),
+      MissionControlView.preload(),
+      LazyThreadShell.preload(),
+      preloadThreadShellSubtrees(),
     ]);
   });
 

@@ -2,10 +2,14 @@ import asyncio
 import copy
 import random
 from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
 from nanobot.events import RetryStatusEvent
+from nanobot.providers.anthropic_provider import AnthropicProvider
+from nanobot.providers.azure_openai_provider import AzureOpenAIProvider
 from nanobot.providers.base import (
     RETRY_AFTER_BUFFER,
     GenerationSettings,
@@ -14,6 +18,8 @@ from nanobot.providers.base import (
     ProviderCallContext,
     ProviderConversationState,
 )
+from nanobot.providers.bedrock_provider import BedrockProvider
+from nanobot.providers.openai_compat_provider import OpenAICompatProvider
 
 
 def assert_local_backoff(delays: list[float], ceilings: tuple[float, ...]) -> None:
@@ -817,3 +823,188 @@ async def test_cancellation_propagates_and_interrupts_retry_wait() -> None:
         await asyncio.gather(task, return_exceptions=True)
     assert provider.calls == 1
     assert statuses == [("waiting", 1)]
+
+
+# --- Retry-After header capture ---
+
+
+def test_openai_compat_error_captures_retry_after_from_headers() -> None:
+    err = Exception("boom")
+    err.doc = None
+    err.response = SimpleNamespace(
+        text='{"error":{"message":"Rate limit exceeded"}}',
+        headers={"Retry-After": "20"},
+    )
+
+    response = OpenAICompatProvider._handle_error(err)
+
+    assert response.retry_after == 20.0
+
+
+def test_azure_openai_error_captures_retry_after_from_headers() -> None:
+    err = Exception("boom")
+    err.body = {"message": "Rate limit exceeded"}
+    err.response = SimpleNamespace(
+        text='{"error":{"message":"Rate limit exceeded"}}',
+        headers={"Retry-After": "20"},
+    )
+
+    response = AzureOpenAIProvider._handle_error(err)
+
+    assert response.retry_after == 20.0
+
+
+def test_anthropic_error_captures_retry_after_from_headers() -> None:
+    err = Exception("boom")
+    err.response = SimpleNamespace(
+        headers={"Retry-After": "20"},
+    )
+
+    response = AnthropicProvider._handle_error(err)
+
+    assert response.retry_after == 20.0
+
+
+# --- SDK retry defaults ---
+
+
+async def test_openai_compat_disables_sdk_retries_by_default() -> None:
+    with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI") as mock_client:
+        provider = OpenAICompatProvider(api_key="sk-test", default_model="gpt-4o")
+        await provider._ensure_client()
+
+    kwargs = mock_client.call_args.kwargs
+    assert kwargs["max_retries"] == 0
+
+
+def test_anthropic_disables_sdk_retries_by_default() -> None:
+    with patch("anthropic.AsyncAnthropic") as mock_client:
+        AnthropicProvider(api_key="sk-test", default_model="claude-sonnet-4-5")
+
+    kwargs = mock_client.call_args.kwargs
+    assert kwargs["max_retries"] == 0
+
+
+def test_anthropic_normalizes_versioned_base_url() -> None:
+    with patch("anthropic.AsyncAnthropic") as mock_client:
+        AnthropicProvider(
+            api_key="sk-test",
+            api_base="https://api.minimax.io/anthropic/v1",
+            default_model="MiniMax-M2.7-highspeed",
+        )
+
+    kwargs = mock_client.call_args.kwargs
+    assert kwargs["base_url"] == "https://api.minimax.io/anthropic"
+
+
+def test_azure_openai_disables_sdk_retries_by_default() -> None:
+    with patch("nanobot.providers.azure_openai_provider.AsyncOpenAI") as mock_client:
+        AzureOpenAIProvider(
+            api_key="sk-test",
+            api_base="https://example.openai.azure.com",
+            default_model="gpt-4.1",
+        )
+
+    kwargs = mock_client.call_args.kwargs
+    assert kwargs["max_retries"] == 0
+
+
+def test_bedrock_disables_sdk_retries_even_with_environment_attempts(monkeypatch) -> None:
+    pytest.importorskip("boto3")
+    monkeypatch.setenv("AWS_MAX_ATTEMPTS", "10")
+    with patch("boto3.Session") as session:
+        BedrockProvider(api_base="http://127.0.0.1:1", region="us-east-1")
+
+    config = session.return_value.client.call_args.kwargs["config"]
+    assert config.retries["total_max_attempts"] == 1
+
+
+# --- Structured error metadata ---
+
+
+def _fake_error_response(
+    *,
+    status_code: int,
+    headers: dict[str, str] | None = None,
+    text: str = "",
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        status_code=status_code,
+        headers=headers or {},
+        text=text,
+    )
+
+
+def test_openai_handle_error_extracts_structured_metadata() -> None:
+    class FakeStatusError(Exception):
+        pass
+
+    err = FakeStatusError("boom")
+    err.status_code = 409
+    err.response = _fake_error_response(
+        status_code=409,
+        headers={"retry-after-ms": "250", "x-should-retry": "false"},
+        text='{"error":{"type":"rate_limit_exceeded","code":"rate_limit_exceeded"}}',
+    )
+    err.body = {"error": {"type": "rate_limit_exceeded", "code": "rate_limit_exceeded"}}
+
+    response = OpenAICompatProvider._handle_error(err)
+
+    assert response.finish_reason == "error"
+    assert response.error_status_code == 409
+    assert response.error_type == "rate_limit_exceeded"
+    assert response.error_code == "rate_limit_exceeded"
+    assert response.error_retry_after_s == 0.25
+    assert response.error_should_retry is False
+
+
+def test_openai_handle_error_marks_timeout_kind() -> None:
+    class FakeTimeoutError(Exception):
+        pass
+
+    response = OpenAICompatProvider._handle_error(FakeTimeoutError("timeout"))
+
+    assert response.finish_reason == "error"
+    assert response.error_kind == "timeout"
+
+
+def test_anthropic_handle_error_extracts_structured_metadata() -> None:
+    class FakeStatusError(Exception):
+        pass
+
+    err = FakeStatusError("boom")
+    err.status_code = 408
+    err.response = _fake_error_response(
+        status_code=408,
+        headers={"retry-after": "1.5", "x-should-retry": "true"},
+    )
+    err.body = {"type": "error", "error": {"type": "rate_limit_error"}}
+
+    response = AnthropicProvider._handle_error(err)
+
+    assert response.finish_reason == "error"
+    assert response.error_status_code == 408
+    assert response.error_type == "rate_limit_error"
+    assert response.error_retry_after_s == 1.5
+    assert response.error_should_retry is True
+
+
+def test_anthropic_handle_error_marks_connection_kind() -> None:
+    class FakeConnectionError(Exception):
+        pass
+
+    response = AnthropicProvider._handle_error(FakeConnectionError("connection"))
+
+    assert response.finish_reason == "error"
+    assert response.error_kind == "connection"
+
+
+@pytest.mark.parametrize("expected, kwargs", [
+    (True, {"error_status_code": 402}),
+    (True, {"error_type": "insufficient_quota"}),
+    (True, {"content": "429 You exceeded your current quota"}),
+    (False, {"error_status_code": 429, "error_type": "rate_limit_exceeded"}),
+])
+def test_is_arrearage_response(expected: bool, kwargs: dict) -> None:
+    response = LLMResponse(finish_reason="error", **{"content": "boom", **kwargs})
+    assert LLMProvider.is_arrearage_response(response) is expected

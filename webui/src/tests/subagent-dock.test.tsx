@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { useContext } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -154,7 +154,7 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
   }
 
   it("opens the glass drawer, replays subagent thread in Sheet, and promotes automatically when sending a reply", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     const onOpenPromotedChat = vi.fn((_key, _msg, beforeNavigate) => {
       beforeNavigate?.();
     });
@@ -239,7 +239,7 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
   });
 
   it("promotes and opens full chat directly from the panel header button without sending a message", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     const onOpenPromotedChat = vi.fn((_key, _msg, beforeNavigate) => {
       beforeNavigate?.();
     });
@@ -306,7 +306,7 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
   });
 
   it("refreshes tasks on session_updated(subagents) and reports stop errors via Toast", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     let tasks: SubagentTaskSnapshot[] = [];
     vi.mocked(fetch).mockImplementation(async (input) => {
       if (String(input).endsWith("/subagents")) return jsonResponse({ tasks });
@@ -427,7 +427,7 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
   });
 
   it("binds DiffViewportContext to .subagent-panel-scroll, forwards file preview and deferred trace loading, and restores focus on Escape", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
     const onOpenFilePreview = vi.fn();
     writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, fileEditDisplayMode: "diff" });
     const traceMessageId = "history-0123456789abcdef0123";

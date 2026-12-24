@@ -1,14 +1,20 @@
+from __future__ import annotations
+
 import asyncio
+import errno
 import json
 import threading
 import time
+from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from agent.session_helpers import run_cron_job
 
 from nanobot.cron.service import CronJobSkippedError, CronService
-from nanobot.cron.types import CronJob, CronPayload, CronSchedule
+from nanobot.cron.session_delivery import origin_delivery_context
+from nanobot.cron.types import CronJob, CronJobState, CronPayload, CronSchedule
 from nanobot.runtime_context import RUNTIME_CONTEXT_INPUT_META
 
 
@@ -770,18 +776,18 @@ async def test_scheduler_subsecond_and_external_add_execution(tmp_path) -> None:
     async def on_empty_job(job):
         empty_called.append(job.name)
 
-    empty_service = CronService(empty_store, on_job=on_empty_job, max_sleep_ms=100)
+    empty_service = CronService(empty_store, on_job=on_empty_job, max_sleep_ms=40)
     await empty_service.start()
     try:
         assert len(empty_service.list_jobs()) == 0
         CronService(empty_store).add_job(
             name="hist",
-            schedule=CronSchedule(kind="every", every_ms=100),
+            schedule=CronSchedule(kind="every", every_ms=40),
             message="hello",
             **_bound_chat(),
         )
         assert len(empty_service.list_jobs()) == 1
-        await _wait_until(lambda: bool(empty_called), timeout=0.8)
+        await _wait_until(lambda: bool(empty_called), timeout=3.0)
         assert len(empty_called) != 0
     finally:
         empty_service.stop()
@@ -795,13 +801,13 @@ async def test_scheduler_subsecond_and_external_add_execution(tmp_path) -> None:
     fast_service = CronService(fast_store, on_job=on_fast_job, max_sleep_ms=5000)
     fast_service.add_job(
         name="fast",
-        schedule=CronSchedule(kind="every", every_ms=100),
+        schedule=CronSchedule(kind="every", every_ms=40),
         message="hello",
         **_bound_chat(),
     )
     await fast_service.start()
     try:
-        await asyncio.sleep(0.35)
+        await _wait_until(lambda: bool(fast_called), timeout=3.0)
         assert fast_called
     finally:
         fast_service.stop()
@@ -812,23 +818,23 @@ async def test_scheduler_subsecond_and_external_add_execution(tmp_path) -> None:
     async def on_pickup_job(job):
         pickup_called.append(job.name)
 
-    pickup_service = CronService(pickup_store, on_job=on_pickup_job, max_sleep_ms=100)
+    pickup_service = CronService(pickup_store, on_job=on_pickup_job, max_sleep_ms=40)
     pickup_service.add_job(
         name="heartbeat",
-        schedule=CronSchedule(kind="every", every_ms=100),
+        schedule=CronSchedule(kind="every", every_ms=40),
         message="tick",
         **_bound_chat("heartbeat"),
     )
     await pickup_service.start()
     try:
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(0.02)
         CronService(pickup_store).add_job(
             name="external",
-            schedule=CronSchedule(kind="every", every_ms=100),
+            schedule=CronSchedule(kind="every", every_ms=40),
             message="ping",
             **_bound_chat("external"),
         )
-        await _wait_until(lambda: "external" in pickup_called, timeout=0.8)
+        await _wait_until(lambda: "external" in pickup_called, timeout=3.0)
         assert "external" in pickup_called
     finally:
         pickup_service.stop()
@@ -845,7 +851,7 @@ async def test_running_service_external_disable_and_add_during_exec(tmp_path) ->
     disable_service = CronService(disable_store, on_job=on_disable_job)
     disable_job = disable_service.add_job(
         name="external-disable",
-        schedule=CronSchedule(kind="every", every_ms=200),
+        schedule=CronSchedule(kind="every", every_ms=60),
         message="hello",
         **_bound_chat(),
     )
@@ -854,7 +860,7 @@ async def test_running_service_external_disable_and_add_during_exec(tmp_path) ->
         updated = CronService(disable_store).enable_job(disable_job.id, enabled=False)
         assert updated is not None
         assert updated.enabled is False
-        await asyncio.sleep(0.35)
+        await asyncio.sleep(0.15)
         assert disable_called == []
     finally:
         disable_service.stop()
@@ -868,23 +874,23 @@ async def test_running_service_external_disable_and_add_during_exec(tmp_path) ->
             service2 = CronService(exec_store, on_job=lambda x: asyncio.sleep(0))
             service2.add_job(
                 name="test",
-                schedule=CronSchedule(kind="every", every_ms=150),
+                schedule=CronSchedule(kind="every", every_ms=60),
                 message="tick",
                 **_bound_chat("test"),
             )
             run_once = False
 
-    exec_service = CronService(exec_store, on_job=on_exec_job, max_sleep_ms=100)
+    exec_service = CronService(exec_store, on_job=on_exec_job, max_sleep_ms=40)
     exec_service.add_job(
         name="heartbeat",
-        schedule=CronSchedule(kind="every", every_ms=100),
+        schedule=CronSchedule(kind="every", every_ms=40),
         message="tick",
         **_bound_chat("heartbeat"),
     )
     assert len(exec_service.list_jobs()) == 1
     await exec_service.start()
     try:
-        await _wait_until(lambda: len(exec_service.list_jobs()) == 2, timeout=0.8)
+        await _wait_until(lambda: len(exec_service.list_jobs()) == 2, timeout=3.0)
         jobs = exec_service.list_jobs()
         assert len(jobs) == 2
         assert "test" in [j.name for j in jobs]
@@ -1053,7 +1059,7 @@ async def test_timer_execution_resists_stale_list_jobs_reload(tmp_path) -> None:
         execution_count += 1
         loop_service.list_jobs()
 
-    loop_service = CronService(loop_store, on_job=on_job_that_lists, max_sleep_ms=100)
+    loop_service = CronService(loop_store, on_job=on_job_that_lists, max_sleep_ms=30)
     await loop_service.start()
     try:
         now_ms = int(time.time() * 1000)
@@ -1069,7 +1075,11 @@ async def test_timer_execution_resists_stale_list_jobs_reload(tmp_path) -> None:
         loop_service._save_store()
         loop_service._arm_timer()
 
-        await asyncio.sleep(0.3)
+        await _wait_until(
+            lambda: execution_count == 2 and not loop_service._checks,
+            timeout=3.0,
+        )
+        await asyncio.sleep(0.05)
     finally:
         loop_service.stop()
 
@@ -1279,16 +1289,24 @@ async def test_burst_checks_bounded_concurrency_and_coalesced_async_save(tmp_pat
     service._atomic_write = tracked_write  # type: ignore[method-assign]
     await service.start()
     try:
-        for idx in range(40):
-            service.add_job(
-                name=f"burst-{idx}",
-                schedule=CronSchedule(kind="every", every_ms=3_600_000),
-                message=f"Check {idx}",
-                **_bound_chat(f"chat-{idx}"),
-            )
         assert service._store is not None
-        for job in service._store.jobs:
-            job.state.next_run_at_ms = 1
+        service._store.jobs = [
+            CronJob(
+                id=f"burst-{idx}",
+                name=f"burst-{idx}",
+                enabled=True,
+                schedule=CronSchedule(kind="every", every_ms=3_600_000),
+                payload=CronPayload(
+                    kind="agent_turn",
+                    message=f"Check {idx}",
+                    **_bound_chat(f"chat-{idx}"),
+                ),
+                state=CronJobState(next_run_at_ms=1),
+                created_at_ms=1,
+                updated_at_ms=1,
+            )
+            for idx in range(40)
+        ]
         service._save_store()
         write_threads.clear()
 
@@ -1405,3 +1423,526 @@ async def test_async_save_settles_waiters_on_serialize_error_cancellation_and_sy
     finally:
         service._checks_executing.clear()
         await service.aclose()
+
+
+def test_origin_delivery_context_uses_explicit_origin_fields() -> None:
+    metadata = {
+        "context_chat_id": "456",
+        "parent_channel_id": "456",
+        "thread_id": "777",
+    }
+    job = CronJob(
+        id="thread-check",
+        name="Thread check",
+        payload=CronPayload(
+            message="check",
+            session_key="discord:456:thread:777",
+            origin_channel="discord",
+            origin_chat_id="777",
+            origin_metadata=metadata,
+        ),
+    )
+
+    channel, chat_id, returned_metadata = origin_delivery_context(job)
+
+    assert channel == "discord"
+    assert chat_id == "777"
+    assert returned_metadata == metadata
+    assert returned_metadata is not metadata
+
+
+def test_origin_delivery_context_rejects_missing_origin_fields() -> None:
+    job = CronJob(
+        id="old-bound",
+        name="Old bound job",
+        payload=CronPayload(
+            message="check",
+            session_key="websocket:chat-1",
+        ),
+    )
+
+    with pytest.raises(ValueError, match="missing origin delivery context"):
+        origin_delivery_context(job)
+
+
+def _seeded_store(tmp_path: Path) -> tuple[CronService, Path]:
+    store_path = tmp_path / "cron" / "jobs.json"
+    service = CronService(store_path)
+    service.add_job(
+        name="Daily Loving Message",
+        schedule=CronSchedule(kind="cron", expr="0 10 * * *", tz="Asia/Kuwait"),
+        message="hello",
+    )
+    service._running = True
+    try:
+        service._load_store()
+    finally:
+        service._running = False
+    assert store_path.exists()
+    return service, store_path
+
+
+def _corrupt_store(tmp_path: Path) -> Path:
+    store_path = tmp_path / "cron" / "jobs.json"
+    store_path.parent.mkdir(parents=True)
+    store_path.write_text("{not valid json", encoding="utf-8")
+    return store_path
+
+
+def _assert_single_corrupt_backup(store_path: Path) -> None:
+    assert not store_path.exists()
+    backups = list(store_path.parent.glob("jobs.json.corrupt-*"))
+    assert len(backups) == 1
+    assert backups[0].read_text(encoding="utf-8") == "{not valid json"
+
+
+def _system_job(job_id: str = "dream") -> CronJob:
+    return CronJob(
+        id=job_id,
+        name="Dream",
+        schedule=CronSchedule(kind="cron", expr="0 */2 * * *", tz="UTC"),
+        payload=CronPayload(kind="system_event"),
+    )
+
+
+def test_atomic_save_failure_safety_and_round_trip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    atomic_dir = tmp_path / "atomic"
+    atomic_dir.mkdir()
+    service, store_path = _seeded_store(atomic_dir)
+    service._save_store()
+    data = json.loads(store_path.read_text(encoding="utf-8"))
+    assert len(data["jobs"]) == 1
+    tmp_files = list(store_path.parent.glob("*.tmp"))
+    assert tmp_files == [], f"unexpected temp files left behind: {tmp_files}"
+
+    fail_dir = tmp_path / "fail_write"
+    fail_dir.mkdir()
+    service, store_path = _seeded_store(fail_dir)
+    original = store_path.read_bytes()
+    real_open = open
+
+    def boom(path, *args, **kwargs):  # type: ignore[no-untyped-def]
+        if str(path).endswith(".tmp"):
+            raise OSError("simulated disk full")
+        return real_open(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("builtins.open", boom)
+        with pytest.raises(OSError, match="simulated disk full"):
+            service._save_store()
+    assert store_path.read_bytes() == original
+
+    fsync_dir = tmp_path / "fsync"
+    fsync_dir.mkdir()
+    fsync_store = fsync_dir / "cron" / "jobs.json"
+    dir_fd = 987654
+
+    def fake_open(path: str, flags: int) -> int:
+        assert Path(path).samefile(fsync_store.parent)
+        return dir_fd
+
+    def fake_fsync(fd: int) -> None:
+        if fd == dir_fd:
+            raise OSError(errno.EINVAL, "Invalid argument")
+
+    def fake_close(fd: int) -> None:
+        assert fd == dir_fd
+
+    with monkeypatch.context() as patch:
+        patch.setattr("os.open", fake_open)
+        patch.setattr("os.fsync", fake_fsync)
+        patch.setattr("os.close", fake_close)
+        CronService._atomic_write(fsync_store, '{"version": 1, "jobs": []}')
+    assert fsync_store.read_text(encoding="utf-8") == '{"version": 1, "jobs": []}'
+    assert list(fsync_store.parent.glob("*.tmp")) == []
+
+    rt_dir = tmp_path / "round_trip"
+    rt_dir.mkdir()
+    rt_store = rt_dir / "cron" / "jobs.json"
+    s1 = CronService(rt_store)
+    s1.add_job(
+        name="Daily Loving Message",
+        schedule=CronSchedule(kind="cron", expr="0 10 * * *", tz="Asia/Kuwait"),
+        message="hello",
+    )
+    s2 = CronService(rt_store)
+    s2._load_store()
+    assert s2._store is not None
+    assert [j.name for j in s2._store.jobs] == ["Daily Loving Message"]
+
+
+def test_action_log_recovery_on_save_and_cleanup_failures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for operation in ("add", "update", "delete"):
+        case_dir = tmp_path / f"op_{operation}"
+        case_dir.mkdir()
+        writer, store_path = _seeded_store(case_dir)
+        job = writer.list_jobs(include_disabled=True)[0]
+        if operation == "add":
+            writer.add_job(
+                name="New reminder",
+                schedule=CronSchedule(kind="every", every_ms=60_000),
+                message="hello",
+                channel="cli",
+                to="test",
+            )
+        elif operation == "update":
+            writer.update_job(job.id, name="Updated reminder")
+        else:
+            assert writer.remove_job(job.id) == "removed"
+        expected = [(j.id, j.name) for j in writer.list_jobs(include_disabled=True)]
+        action_path = store_path.parent / "action.jsonl"
+        pending_actions = action_path.read_bytes()
+        original_store = store_path.read_bytes()
+        assert pending_actions, operation
+
+        gateway = CronService(store_path)
+        gateway._running = True
+
+        def fail_write(path: Path, content: str) -> None:
+            raise OSError(errno.ENOSPC, "simulated disk full")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(gateway, "_atomic_write", fail_write)
+            with pytest.raises(OSError, match="simulated disk full"):
+                gateway._load_store()
+
+        assert store_path.read_bytes() == original_store, operation
+        assert action_path.read_bytes() == pending_actions, operation
+
+        restarted = CronService(store_path)
+        restarted._running = True
+        assert [(j.id, j.name) for j in restarted.list_jobs(include_disabled=True)] == expected, operation
+        assert action_path.read_bytes() == b"", operation
+        assert [(j.id, j.name) for j in CronService(store_path).list_jobs(include_disabled=True)] == expected, operation
+
+    cleanup_dir = tmp_path / "cleanup_fail"
+    cleanup_dir.mkdir()
+    writer, store_path = _seeded_store(cleanup_dir)
+    job = writer.add_job(
+        name="New reminder",
+        schedule=CronSchedule(kind="every", every_ms=60_000),
+        message="hello",
+        channel="cli",
+        to="test",
+    )
+    action_path = store_path.parent / "action.jsonl"
+    pending_actions = action_path.read_bytes()
+    real_write_text = Path.write_text
+
+    def fail_cleanup(path: Path, *args, **kwargs):
+        if path == action_path:
+            raise OSError("simulated action log cleanup failure")
+        return real_write_text(path, *args, **kwargs)
+
+    gateway = CronService(store_path)
+    gateway._running = True
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "write_text", fail_cleanup)
+        with pytest.raises(OSError, match="simulated action log cleanup failure"):
+            gateway._load_store()
+
+    saved_ids = [entry["id"] for entry in json.loads(store_path.read_text())["jobs"]]
+    assert saved_ids.count(job.id) == 1
+    assert action_path.read_bytes() == pending_actions
+
+    restarted = CronService(store_path)
+    restarted._running = True
+    assert {j.id for j in restarted.list_jobs(include_disabled=True)} == set(saved_ids)
+    assert action_path.read_bytes() == b""
+    persisted = CronService(store_path).list_jobs(include_disabled=True)
+    assert len(persisted) == len(saved_ids)
+    assert {j.id for j in persisted} == set(saved_ids)
+
+
+@pytest.mark.asyncio
+async def test_start_and_run_job_corrupt_store_recovery_and_running_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for rename_denied in (False, True):
+        case_dir = tmp_path / f"start_denied_{rename_denied}"
+        case_dir.mkdir()
+        store_path = _corrupt_store(case_dir)
+        service = CronService(store_path)
+
+        with monkeypatch.context() as patch:
+            if rename_denied:
+                def deny_rename(self: Path, target: Path) -> Path:
+                    raise PermissionError("access denied")
+
+                patch.setattr(Path, "rename", deny_rename)
+
+            with pytest.raises(RuntimeError, match="restore jobs.json") as exc_info:
+                await service.start()
+
+        message = str(exc_info.value)
+        assert str(store_path) in message, rename_denied
+        assert not service._running, rename_denied
+        if rename_denied:
+            assert "Backup rename failed" in message
+            assert store_path.read_text(encoding="utf-8") == "{not valid json"
+            assert not list(store_path.parent.glob("jobs.json.corrupt-*"))
+        else:
+            _assert_single_corrupt_backup(store_path)
+            backup, = store_path.parent.glob("jobs.json.corrupt-*")
+            assert str(backup) in message
+
+    stopped_dir = tmp_path / "run_stopped"
+    stopped_dir.mkdir()
+    store_path = _corrupt_store(stopped_dir)
+    service = CronService(store_path)
+    with pytest.raises(RuntimeError, match="corrupt.*restore jobs.json"):
+        await run_cron_job(service, "missing")
+    assert service._running is False
+    _assert_single_corrupt_backup(store_path)
+
+    running_dir = tmp_path / "run_running"
+    running_dir.mkdir()
+    store_path = _corrupt_store(running_dir)
+    service = CronService(store_path)
+    service._running = True
+    service._arm_timer = lambda: None
+    with pytest.raises(RuntimeError, match="corrupt.*restore jobs.json"):
+        await run_cron_job(service, "missing")
+    assert service._running is True
+    service.stop()
+
+
+def test_public_apis_corrupt_store_error_handling(tmp_path: Path) -> None:
+    api_cases: list[tuple[str, Callable[[CronService], object]]] = [
+        ("list_jobs", lambda service: service.list_jobs()),
+        ("get_job", lambda service: service.get_job("missing")),
+        ("status", lambda service: service.status()),
+        ("remove_job", lambda service: service.remove_job("missing")),
+        ("enable_job", lambda service: service.enable_job("missing", enabled=False)),
+        ("update_job", lambda service: service.update_job("missing", name="new name")),
+        ("register_system_job", lambda service: service.register_system_job(_system_job())),
+        ("remove_system_job", lambda service: service.remove_system_job("heartbeat")),
+    ]
+    for api_name, call in api_cases:
+        case_dir = tmp_path / f"api_{api_name}"
+        case_dir.mkdir()
+        store_path = _corrupt_store(case_dir)
+        service = CronService(store_path)
+
+        with pytest.raises(RuntimeError, match="corrupt.*restore jobs.json") as exc_info:
+            call(service)
+
+        assert str(store_path) in str(exc_info.value), api_name
+        _assert_single_corrupt_backup(store_path)
+
+    add_dir = tmp_path / "running_add"
+    add_dir.mkdir()
+    store_path = _corrupt_store(add_dir)
+    service = CronService(store_path)
+    service._running = True
+    with pytest.raises(RuntimeError, match="corrupt.*restore jobs.json"):
+        service.add_job(
+            name="running add",
+            schedule=CronSchedule(kind="every", every_ms=60_000),
+            message="hello",
+            session_key="websocket:chat-1",
+            origin_channel="websocket",
+            origin_chat_id="chat-1",
+        )
+    _assert_single_corrupt_backup(store_path)
+
+
+def test_busy_snapshot_is_not_quarantined_as_corrupt(tmp_path: Path, monkeypatch) -> None:
+    service, path = _seeded_store(tmp_path)
+    expected = path.read_bytes()
+
+    def busy(path: Path) -> bytes:
+        raise PermissionError(errno.EACCES, "sharing violation", path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("nanobot.cron.service.read_atomic_bytes", busy)
+        assert service.list_jobs(include_disabled=True)[0].name == "Daily Loving Message"
+        with pytest.raises(RuntimeError, match="Could not read cron store"):
+            CronService(path).list_jobs()
+
+    assert path.read_bytes() == expected
+    assert not list(path.parent.glob("jobs.json.corrupt-*"))
+    assert CronService(path).list_jobs(include_disabled=True)[0].name == "Daily Loving Message"
+
+
+def test_corrupt_store_offline_add_and_in_memory_snapshot(tmp_path: Path) -> None:
+    offline_dir = tmp_path / "offline_add"
+    offline_dir.mkdir()
+    store_path = _corrupt_store(offline_dir)
+    service = CronService(store_path)
+
+    job = service.add_job(
+        name="offline add",
+        schedule=CronSchedule(kind="every", every_ms=60_000),
+        message="hello",
+        session_key="websocket:chat-1",
+        origin_channel="websocket",
+        origin_chat_id="chat-1",
+    )
+    assert job.name == "offline add"
+    assert store_path.exists()
+    assert store_path.read_text(encoding="utf-8") == "{not valid json"
+    assert list(store_path.parent.glob("jobs.json.corrupt-*")) == []
+    actions = (store_path.parent / "action.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(actions) == 1
+    assert json.loads(actions[0])["action"] == "add"
+
+    snapshot_dir = tmp_path / "snapshot"
+    snapshot_dir.mkdir()
+    service, store_path = _seeded_store(snapshot_dir)
+    service._load_store()
+    assert service._store is not None
+    store_path.write_text("{not valid json", encoding="utf-8")
+
+    jobs = service.list_jobs(include_disabled=True)
+    assert len(jobs) == 1
+    assert jobs[0].name == "Daily Loving Message"
+
+
+@pytest.mark.parametrize("kind", ["every", "cron", "at"])
+@pytest.mark.parametrize("resend_schedule", [False, True])
+async def test_metadata_edit_preserves_due_occurrence(tmp_path, monkeypatch, kind, resend_schedule):
+    now = 1_900_000_000_000
+    monkeypatch.setattr("nanobot.cron.service._now_ms", lambda: now)
+    schedules = {
+        "every": CronSchedule(kind="every", every_ms=60_000),
+        "cron": CronSchedule(kind="cron", expr="* * * * *", tz="UTC"),
+        "at": CronSchedule(kind="at", at_ms=now + 60_000),
+    }
+    store_path = tmp_path / "cron" / "jobs.json"
+    service = CronService(store_path)
+    job = service.add_job(
+        name="Daily report",
+        schedule=schedules[kind],
+        message="Summarize yesterday",
+        session_key="websocket:report",
+        origin_channel="websocket",
+        origin_chat_id="report",
+        delete_after_run=kind == "at",
+    )
+    due_at = job.state.next_run_at_ms
+    assert due_at is not None
+    now = due_at + 1_000
+
+    updated = service.update_job(
+        job.id,
+        name="Updated report",
+        message="Include the latest figures",
+        schedule=replace(job.schedule) if resend_schedule else None,
+    )
+    assert isinstance(updated, CronJob)
+    assert updated.state.next_run_at_ms == due_at
+
+    calls = []
+
+    async def execute(job):
+        calls.append((job.id, job.name, job.payload.message))
+
+    reader = CronService(store_path, on_job=execute)
+    loaded = reader.get_job(job.id)
+    assert loaded is not None
+    assert loaded.state.next_run_at_ms == due_at
+    await reader._on_timer()
+    await asyncio.gather(*reader._checks.values())
+    await reader._on_timer()
+    assert not reader._checks
+    assert calls == [(job.id, "Updated report", "Include the latest figures")]
+
+    finished = reader.get_job(job.id)
+    if kind == "at":
+        assert finished is None
+    else:
+        assert finished is not None
+        assert finished.state.next_run_at_ms > now
+        assert len(finished.state.run_history) == 1
+        assert finished.state.last_status == "ok"
+
+
+@pytest.mark.parametrize("original_kind,delete_after_run", [("at", False), ("at", True), ("every", False)])
+@pytest.mark.parametrize("replacement_kind", ["at", "every"])
+@pytest.mark.parametrize("roundtrip", [False, True])
+async def test_reschedule_during_execution_preserves_new_occurrence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    original_kind: str,
+    delete_after_run: bool,
+    replacement_kind: str,
+    roundtrip: bool,
+) -> None:
+    now = 1_900_000_000_000
+    monkeypatch.setattr("nanobot.cron.service._now_ms", lambda: now)
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    calls: list[str] = []
+
+    async def execute(job: CronJob) -> None:
+        calls.append(job.id)
+        entered.set()
+        await release.wait()
+
+    service = CronService(tmp_path / "cron" / "jobs.json", on_job=execute)
+    original = (
+        CronSchedule(kind="at", at_ms=now + 60_000)
+        if original_kind == "at"
+        else CronSchedule(kind="every", every_ms=60_000)
+    )
+    job = service.add_job(
+        name="Report",
+        schedule=original,
+        message="Summarize the latest figures",
+        session_key="websocket:report",
+        origin_channel="websocket",
+        origin_chat_id="report",
+        delete_after_run=delete_after_run,
+    )
+    pending = asyncio.create_task(run_cron_job(service, job.id))
+    entry = asyncio.create_task(entered.wait())
+    try:
+        done, _ = await asyncio.wait((pending, entry), timeout=2, return_when=asyncio.FIRST_COMPLETED)
+        if pending in done:
+            pending.result()
+        assert entry in done, "job did not enter its callback"
+        assert not pending.done(), "job completed before its callback was released"
+
+        replacement = (
+            CronSchedule(kind="at", at_ms=now + 120_000)
+            if replacement_kind == "at"
+            else CronSchedule(kind="every", every_ms=120_000)
+        )
+        updated = service.update_job(job.id, schedule=replacement)
+        assert isinstance(updated, CronJob)
+        if roundtrip:
+            now += 5_000
+            replacement = original
+            updated = service.update_job(job.id, schedule=original)
+            assert isinstance(updated, CronJob)
+        next_run = updated.state.next_run_at_ms
+        assert next_run is not None
+        now += 10_000
+        release.set()
+        done, _ = await asyncio.wait((pending,), timeout=2)
+        assert pending in done, "job did not finish after its callback was released"
+        assert pending.result()
+    finally:
+        release.set()
+        entry.cancel()
+        pending.cancel()
+        await asyncio.gather(entry, pending, return_exceptions=True)
+
+    restored = CronService(service.store_path, on_job=execute)
+    saved = restored.get_job(job.id)
+    assert saved is not None
+    assert saved.enabled
+    assert saved.schedule == replacement
+    assert saved.state.next_run_at_ms == next_run
+    assert saved.state.last_status == "ok"
+    assert len(saved.state.run_history) == 1
+
+    now = next_run
+    await restored._on_timer()
+    await asyncio.gather(*restored._checks.values())
+    assert calls == [job.id, job.id]

@@ -162,7 +162,7 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
                             and any("Parent ok." in str(ev.get("text", "")) for ev in parent_thread_events)
                         ):
                             break
-                await asyncio.sleep(0.05)
+                await asyncio.sleep(0.005)
 
             assert any("Parent ok." in str(ev.get("text", "")) for ev in parent_thread_events)
             assert not any("[Subagent 'Drafted Summary'" in str(ev.get("text", "")) for ev in parent_thread_events)
@@ -492,7 +492,7 @@ async def test_webui_subagent_trace_detail_route_respects_parent_ownership(
             tasks = await loop.subagents.alist_for_parent(parent_key)
             if tasks and tasks[0]["state"] == "done":
                 break
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(0.005)
         assert len(tasks) == 1 and tasks[0]["state"] == "done"
         task_id = tasks[0]["task_id"]
         child_key = tasks[0]["session_key"]

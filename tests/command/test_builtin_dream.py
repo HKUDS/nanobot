@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
 from types import SimpleNamespace
 
 import pytest
@@ -121,14 +122,14 @@ def _make_ctx(raw: str, git: _FakeGit, *, args: str = "", last_dream_cursor: int
     return CommandContext(msg=msg, session=None, key=msg.session_key, raw=raw, args=args, loop=loop)
 
 
-def _make_dream_ctx(tmp_path) -> tuple[CommandContext, _FakeBus]:
+def _make_dream_ctx(tmp_path, *, sessions: SessionManager | None = None) -> tuple[CommandContext, _FakeBus]:
     msg = InboundMessage(channel="cli", sender_id="u1", chat_id="direct", content="/dream")
     store = _FakeStore(_FakeGit(initialized=False), dream_prompt_result=None)
     bus = _FakeBus()
     loop = SimpleNamespace(
         bus=bus,
         context=SimpleNamespace(memory=store, timezone="UTC"),
-        sessions=_make_sessions(tmp_path),
+        sessions=sessions if sessions is not None else _make_sessions(tmp_path),
     )
     ctx = CommandContext(msg=msg, session=None, key=msg.session_key, raw="/dream", args="", loop=loop)
     return ctx, bus
@@ -140,7 +141,7 @@ def _make_dream_prompt_ctx(tmp_path, raw: str = "/dream-prompt", args: str = "")
     return CommandContext(msg=msg, session=None, key=msg.session_key, raw=raw, args=args, loop=loop)
 
 
-async def _run_dream_command(ctx: CommandContext) -> OutboundMessage:
+async def _run_dream_command(ctx: CommandContext, *, close_sessions: bool = True) -> OutboundMessage:
     before = asyncio.all_tasks()
     ctx.loop.schedule_background = asyncio.create_task
     immediate = await cmd_dream(ctx)
@@ -149,108 +150,115 @@ async def _run_dream_command(ctx: CommandContext) -> OutboundMessage:
     try:
         await asyncio.gather(*(asyncio.all_tasks() - before))
     finally:
-        await ctx.loop.sessions.state.aclose()
+        if close_sessions:
+            await ctx.loop.sessions.state.aclose()
     return immediate
 
 
 @pytest.mark.asyncio
 async def test_dream_no_history_internal_run_and_outcome_versioning(tmp_path) -> None:
-    no_hist_dir = tmp_path / "no_hist"
-    no_hist_dir.mkdir()
-    ctx, bus = _make_dream_ctx(no_hist_dir)
-    ctx.msg.metadata = {"slack": {"thread_ts": "123.456"}}
-    immediate = await _run_dream_command(ctx)
+    shared_sessions = _make_sessions(tmp_path / "shared")
+    try:
+        no_hist_dir = tmp_path / "no_hist"
+        no_hist_dir.mkdir()
+        ctx, bus = _make_dream_ctx(no_hist_dir, sessions=shared_sessions)
+        ctx.msg.metadata = {"slack": {"thread_ts": "123.456"}}
+        immediate = await _run_dream_command(ctx, close_sessions=False)
 
-    assert message_text(immediate) == "Dreaming..."
-    assert immediate.metadata == ctx.msg.metadata
-    assert isinstance(immediate.event, CommandResultEvent)
-    assert immediate.event.command == "/dream" and immediate.event.notification_id is None
-    [completion] = bus.outbound
-    assert completion.metadata == ctx.msg.metadata
-    assert isinstance(completion.event, CommandResultEvent)
-    assert completion.event.command == "/dream"
-    assert completion.event.notification_id and completion.event.notification_id.startswith("command-result:")
-    content = message_text(completion)
-    for snippet in (
-        "Dream has no conversation history to process yet.",
-        "`memory/history.jsonl`",
-        "idle auto-compact",
-        "Dream cursor",
-        "agents.defaults.idleCompactAfterMinutes",
-        "/dream-prompt",
-    ):
-        assert snippet in content
+        assert message_text(immediate) == "Dreaming..."
+        assert immediate.metadata == ctx.msg.metadata
+        assert isinstance(immediate.event, CommandResultEvent)
+        assert immediate.event.command == "/dream" and immediate.event.notification_id is None
+        [completion] = bus.outbound
+        assert completion.metadata == ctx.msg.metadata
+        assert isinstance(completion.event, CommandResultEvent)
+        assert completion.event.command == "/dream"
+        assert completion.event.notification_id and completion.event.notification_id.startswith("command-result:")
+        content = message_text(completion)
+        for snippet in (
+            "Dream has no conversation history to process yet.",
+            "`memory/history.jsonl`",
+            "idle auto-compact",
+            "Dream cursor",
+            "agents.defaults.idleCompactAfterMinutes",
+            "/dream-prompt",
+        ):
+            assert snippet in content
 
-    run_dir = tmp_path / "internal_run"
-    run_dir.mkdir()
-    msg = InboundMessage(channel="feishu", sender_id="u1", chat_id="chat1", content="/dream")
-    store = _FakeStore(_FakeGit(initialized=False), dream_prompt_result=("dream prompt", 123))
-    run_bus = _FakeBus()
-    calls = []
-    progress_sentinel = "private Dream progress sentinel"
+        msg = InboundMessage(channel="feishu", sender_id="u1", chat_id="chat1", content="/dream")
+        store = _FakeStore(_FakeGit(initialized=False), dream_prompt_result=("dream prompt", 123))
+        run_bus = _FakeBus()
+        calls = []
+        progress_sentinel = "private Dream progress sentinel"
 
-    async def process_direct(*args, **kwargs):
-        calls.append((args, kwargs))
-        await kwargs["on_progress"](progress_sentinel)
-        await kwargs["on_progress"](
-            "", tool_events=[{"phase": "start", "name": "apply_patch", "hint": progress_sentinel}],
-        )
-        return OutboundMessage(
-            channel="cli", chat_id="direct", content="done", metadata={"_stop_reason": "completed"},
-        )
-
-    dream_runtime = object()
-    run_loop = SimpleNamespace(
-        bus=run_bus,
-        context=SimpleNamespace(memory=store, timezone="UTC"),
-        sessions=_make_sessions(run_dir),
-        process_direct=process_direct,
-        dream_runtime=lambda: dream_runtime,
-    )
-    run_ctx = CommandContext(msg=msg, session=None, key=msg.session_key, raw="/dream", args="", loop=run_loop)
-    run_immediate = await _run_dream_command(run_ctx)
-    assert message_text(run_immediate) == "Dreaming..."
-    assert (run_immediate.channel, run_immediate.chat_id) == ("feishu", "chat1")
-    assert len(calls) == 1
-    assert calls[0][1]["runtime"] is dream_runtime
-    assert len(run_bus.outbound) == 1
-    assert (run_bus.outbound[0].channel, run_bus.outbound[0].chat_id) == ("feishu", "chat1")
-    assert message_text(run_bus.outbound[0]).startswith("Dream completed")
-    assert progress_sentinel not in message_text(run_bus.outbound[0])
-
-    for completed in (True, False):
-        case_dir = tmp_path / f"outcome_{completed}"
-        case_dir.mkdir()
-        out_ctx, out_bus = _make_dream_ctx(case_dir)
-        mem_store = MemoryStore(out_ctx.loop.sessions.workspace)
-        assert mem_store.git.init()
-        versions = mem_store.git.log()
-        cursor = mem_store.append_history("A confirmed finding")
-
-        async def _pd(prompt, _c=completed, _ms=mem_store, **kwargs):
-            if not _c:
-                _ms.write_memory("A partial update")
+        async def process_direct(*args, **kwargs):
+            calls.append((args, kwargs))
+            await kwargs["on_progress"](progress_sentinel)
+            await kwargs["on_progress"](
+                "", tool_events=[{"phase": "start", "name": "apply_patch", "hint": progress_sentinel}],
+            )
             return OutboundMessage(
-                channel="cli",
-                chat_id="direct",
-                content="done",
-                metadata={"_stop_reason": "completed" if _c else "length"},
+                channel="cli", chat_id="direct", content="done", metadata={"_stop_reason": "completed"},
             )
 
-        out_ctx.loop.context.memory = mem_store
-        out_ctx.loop.process_direct = _pd
-        out_ctx.loop.dream_runtime = lambda: None
-        await _run_dream_command(out_ctx)
+        dream_runtime = object()
+        run_loop = SimpleNamespace(
+            bus=run_bus,
+            context=SimpleNamespace(memory=store, timezone="UTC"),
+            sessions=shared_sessions,
+            process_direct=process_direct,
+            dream_runtime=lambda: dream_runtime,
+        )
+        run_ctx = CommandContext(msg=msg, session=None, key=msg.session_key, raw="/dream", args="", loop=run_loop)
+        run_immediate = await _run_dream_command(run_ctx, close_sessions=False)
+        assert message_text(run_immediate) == "Dreaming..."
+        assert (run_immediate.channel, run_immediate.chat_id) == ("feishu", "chat1")
+        assert len(calls) == 1
+        assert calls[0][1]["runtime"] is dream_runtime
+        assert len(run_bus.outbound) == 1
+        assert (run_bus.outbound[0].channel, run_bus.outbound[0].chat_id) == ("feishu", "chat1")
+        assert message_text(run_bus.outbound[0]).startswith("Dream completed")
+        assert progress_sentinel not in message_text(run_bus.outbound[0])
 
-        if completed:
-            assert "no memory changes" in message_text(out_bus.outbound[0])
-            assert mem_store.get_last_dream_cursor() == cursor
-            assert mem_store.git.log() == versions
-        else:
-            assert "did not complete" in message_text(out_bus.outbound[0])
-            assert mem_store.get_last_dream_cursor() == 0
-            assert mem_store.read_memory() == "A partial update"
-            assert mem_store.git.log()[0] != versions[0]
+        outcome_base = tmp_path / "outcome_base"
+        outcome_base.mkdir()
+        base_store = MemoryStore(outcome_base)
+        assert base_store.git.init()
+        base_versions = base_store.git.log()
+        base_cursor = base_store.append_history("A confirmed finding")
+
+        for completed in (True, False):
+            case_ws = tmp_path / f"outcome_{completed}"
+            shutil.copytree(outcome_base, case_ws)
+            out_ctx, out_bus = _make_dream_ctx(case_ws, sessions=shared_sessions)
+            mem_store = MemoryStore(case_ws)
+
+            async def _pd(prompt, _c=completed, _ms=mem_store, **kwargs):
+                if not _c:
+                    _ms.write_memory("A partial update")
+                return OutboundMessage(
+                    channel="cli",
+                    chat_id="direct",
+                    content="done",
+                    metadata={"_stop_reason": "completed" if _c else "length"},
+                )
+
+            out_ctx.loop.context.memory = mem_store
+            out_ctx.loop.process_direct = _pd
+            out_ctx.loop.dream_runtime = lambda: None
+            await _run_dream_command(out_ctx, close_sessions=False)
+
+            if completed:
+                assert "no memory changes" in message_text(out_bus.outbound[0])
+                assert mem_store.get_last_dream_cursor() == base_cursor
+                assert mem_store.git.log() == base_versions
+            else:
+                assert "did not complete" in message_text(out_bus.outbound[0])
+                assert mem_store.get_last_dream_cursor() == 0
+                assert mem_store.read_memory() == "A partial update"
+                assert mem_store.git.log()[0] != base_versions[0]
+    finally:
+        await shared_sessions.state.aclose()
 
 
 @pytest.mark.asyncio
@@ -405,23 +413,28 @@ async def test_dream_restore_listing_success_and_non_dream_rejection() -> None:
 
 @pytest.mark.asyncio
 async def test_dream_restore_preserves_uncommitted_memory(tmp_path) -> None:
+    base_dir = tmp_path / "base"
+    base_dir.mkdir()
+    base_store = MemoryStore(base_dir)
+    assert base_store.git.init()
+    base_store.wiki_dir.mkdir()
+    base_page = base_store.wiki_dir / "known.md"
+    base_page.write_bytes(b"before\n")
+    base_store.write_memory("before")
+    base_store.set_last_dream_cursor(1)
+    assert base_store.git.auto_commit("dream: before")
+    base_page.write_bytes(b"current\n")
+    base_store.write_memory("current")
+    base_store.set_last_dream_cursor(2)
+    sha = base_store.git.auto_commit("dream: current")
+    assert sha
+    base_store.set_last_dream_cursor(3)
+
     for dirty in ("untracked", "edited", "deleted", "staged", None):
         case_dir = tmp_path / f"dirty_{dirty}"
-        case_dir.mkdir()
+        shutil.copytree(base_dir, case_dir)
         store = MemoryStore(case_dir)
-        assert store.git.init()
-        store.wiki_dir.mkdir()
         page = store.wiki_dir / "known.md"
-        page.write_bytes(b"before\n")
-        store.write_memory("before")
-        store.set_last_dream_cursor(1)
-        assert store.git.auto_commit("dream: before")
-        page.write_bytes(b"current\n")
-        store.write_memory("current")
-        store.set_last_dream_cursor(2)
-        sha = store.git.auto_commit("dream: current")
-        assert sha
-        store.set_last_dream_cursor(3)
 
         draft = store.wiki_dir / "draft.md"
         if dirty == "untracked":

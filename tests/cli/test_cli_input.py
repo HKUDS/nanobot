@@ -2,6 +2,7 @@ import asyncio
 import sys
 from contextlib import nullcontext
 from io import StringIO
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
@@ -9,8 +10,12 @@ from prompt_toolkit.application import create_app_session
 from prompt_toolkit.formatted_text import HTML
 from prompt_toolkit.output.plain_text import PlainTextOutput
 
+from nanobot.bus.outbound_events import ProgressEvent, RetryWaitEvent
 from nanobot.cli import stream as stream_mod
 from nanobot.cli import terminal
+from nanobot.cli.stream import StreamRenderer, ThinkingSpinner
+from nanobot.cli.terminal import SafeFileHistory
+from nanobot.config.schema import AgentDefaults, Config
 
 
 @pytest.fixture(autouse=True)
@@ -245,3 +250,355 @@ def test_response_renderable_and_tty_force_terminal():
             assert stream_mod._make_console()._force_terminal is is_tty
             terminal._render_interactive_ansi(render_fn)
             assert captured["console"]._force_terminal is is_tty
+
+
+class TestSafeFileHistory:
+    def test_surrogate_replaced(self, tmp_path):
+        hist = SafeFileHistory(str(tmp_path / "history"))
+        hist.store_string("hello \udce9 world")
+        entries = list(hist.load_history_strings())
+        assert len(entries) == 1
+        assert "\udce9" not in entries[0]
+        assert "hello" in entries[0]
+        assert "world" in entries[0]
+
+    def test_normal_text_unchanged(self, tmp_path):
+        hist = SafeFileHistory(str(tmp_path / "history"))
+        hist.store_string("normal ascii text")
+        entries = list(hist.load_history_strings())
+        assert entries[0] == "normal ascii text"
+
+    def test_windows_surrogate_pair_round_trips_as_emoji(self, tmp_path):
+        history_path = tmp_path / "history"
+        hist = SafeFileHistory(str(history_path))
+        hist.store_string("hello \ud83d\udc08 nanobot")
+
+        history_path.read_bytes().decode("utf-8")
+        reloaded = SafeFileHistory(str(history_path))
+        assert list(reloaded.load_history_strings()) == ["hello 🐈 nanobot"]
+
+    def test_mixed_unicode_preserved(self, tmp_path):
+        hist = SafeFileHistory(str(tmp_path / "history"))
+        hist.store_string("你好 hello こんにちは 🎉")
+        entries = list(hist.load_history_strings())
+        assert entries[0] == "你好 hello こんにちは 🎉"
+
+    def test_multiple_surrogates(self, tmp_path):
+        hist = SafeFileHistory(str(tmp_path / "history"))
+        hist.store_string("\udce9\udcf1\udcff")
+        entries = list(hist.load_history_strings())
+        assert len(entries) == 1
+        assert not any(char in entries[0] for char in "\udce9\udcf1\udcff")
+
+
+def test_bot_name_and_icon_defaults_preserve_current_branding() -> None:
+    defaults = AgentDefaults()
+
+    assert defaults.bot_name == "nanobot"
+    assert defaults.bot_icon == "🐈"
+
+
+def test_bot_name_and_icon_can_be_overridden_via_config() -> None:
+    config = Config.model_validate(
+        {"agents": {"defaults": {"botName": "mybot", "botIcon": "🤖"}}}
+    )
+
+    assert config.agents.defaults.bot_name == "mybot"
+    assert config.agents.defaults.bot_icon == "🤖"
+
+
+def test_bot_icon_accepts_empty_string_to_omit() -> None:
+    config = Config.model_validate(
+        {"agents": {"defaults": {"botIcon": ""}}}
+    )
+
+    assert config.agents.defaults.bot_icon == ""
+
+
+def test_stream_renderer_propagates_bot_name_to_spinner_text(capsys) -> None:
+    spinner = ThinkingSpinner(bot_name="mybot")
+
+    rendered = spinner._spinner.status
+    assert "mybot is thinking..." in rendered
+
+
+def test_stream_renderer_header_combines_icon_and_name(capsys) -> None:
+    renderer = StreamRenderer(show_spinner=False, bot_name="mybot", bot_icon="🤖")
+    renderer.ensure_header()
+    assert capsys.readouterr().out.splitlines()[-1] == "🤖 mybot"
+
+
+def test_stream_renderer_empty_icon_omits_leading_space(capsys) -> None:
+    renderer = StreamRenderer(show_spinner=False, bot_name="mybot", bot_icon="")
+    renderer.ensure_header()
+    assert capsys.readouterr().out.splitlines()[-1] == "mybot"
+
+
+class TestStreamRefresh:
+    @pytest.fixture(autouse=True)
+    def fixed_arrival_time(self, monkeypatch):
+        monkeypatch.setattr(stream_mod, "_STREAM_REFRESH_INTERVAL", 0.01)
+        with patch.object(stream_mod, "time") as clock:
+            clock.monotonic.return_value = 0.0
+            yield
+
+    @pytest.mark.asyncio
+    async def test_stream_coalesces_burst_and_flushes_during_provider_pause(self):
+        with patch.object(stream_mod, "Live") as live_class, patch.object(stream_mod, "_make_console"):
+            live = live_class.return_value
+            renderer = stream_mod.StreamRenderer(show_spinner=False)
+            await renderer.on_delta("first")
+            live.refresh.assert_called_once()
+            for _ in range(100):
+                await renderer.on_delta(" token")
+            live.update.assert_not_called()
+            await asyncio.sleep(stream_mod._STREAM_REFRESH_INTERVAL * 2)
+            live.update.assert_called_once()
+            assert live.update.call_args.args[0].markup == "first" + " token" * 100
+            assert live.refresh.call_count == 2
+            await renderer.close()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("finish", ["end", "close", "pause"])
+    async def test_pending_refresh_cannot_write_after_stream_teardown(self, finish):
+        with patch.object(stream_mod, "Live") as live_class, patch.object(stream_mod, "_make_console"):
+            live = live_class.return_value
+            renderer = stream_mod.StreamRenderer(show_spinner=False)
+            await renderer.on_delta("first")
+            await renderer.on_delta(" last")
+            handle = renderer._refresh_handle
+            assert handle is not None
+            if finish == "end":
+                with patch.object(renderer, "_render_str", return_value="first last\n"), \
+                     patch.object(stream_mod.sys, "stdout") as output:
+                    await renderer.on_end(resuming=True)
+                    output.write.assert_called_once_with("first last\n")
+                assert renderer._buf == ""
+            elif finish == "close":
+                await renderer.close()
+            else:
+                with renderer.pause_spinner():
+                    pass
+                assert renderer._buf == "first last"
+            assert handle.cancelled()
+            live.reset_mock()
+            await asyncio.sleep(stream_mod._STREAM_REFRESH_INTERVAL * 2)
+            live.update.assert_not_called()
+            live.refresh.assert_not_called()
+            await renderer.close()
+
+    @pytest.mark.asyncio
+    async def test_resuming_after_trace_renders_the_buffered_tail(self):
+        with patch.object(stream_mod, "Live") as live_class, patch.object(stream_mod, "_make_console"):
+            live_class.side_effect = [MagicMock(), MagicMock()]
+            renderer = stream_mod.StreamRenderer(show_spinner=False)
+            await renderer.on_delta("before")
+            await renderer.on_delta(" trace")
+            with renderer.pause_spinner():
+                pass
+            await renderer.on_delta(" after")
+            assert live_class.call_args.args[0].markup == "before trace after"
+            await renderer.close()
+
+
+@pytest.mark.asyncio
+async def test_interactive_retry_wait_is_rendered_as_progress_even_when_progress_disabled():
+    calls: list[tuple[str, object | None]] = []
+    thinking = None
+    channels_config = SimpleNamespace(send_progress=False, send_tool_hints=False)
+    msg = SimpleNamespace(
+        content="Model request failed, retry in 2s (attempt 1).",
+        event=RetryWaitEvent(content="Model request failed, retry in 2s (attempt 1)."),
+        metadata={},
+    )
+
+    async def fake_print(text: str, active_thinking: object | None, renderer=None) -> None:
+        calls.append((text, active_thinking))
+
+    with patch("nanobot.cli.terminal._print_interactive_progress_line", side_effect=fake_print):
+        handled = await terminal._maybe_print_interactive_progress(
+            msg,
+            thinking,
+            channels_config,
+        )
+
+    assert handled is True
+    assert calls == [("Model request failed, retry in 2s (attempt 1).", thinking)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "send_progress",
+    [
+        pytest.param(True, id="displayed_when_show_reasoning_enabled"),
+        pytest.param(False, id="shown_when_send_progress_disabled"),
+    ],
+)
+async def test_reasoning_display_is_independent_of_send_progress(send_progress):
+    calls: list[str] = []
+    channels_config = SimpleNamespace(
+        send_progress=send_progress, send_tool_hints=False, show_reasoning=True,
+    )
+    msg = SimpleNamespace(
+        content="Let me think about this...",
+        event=ProgressEvent(content="Let me think about this...", reasoning=True),
+        metadata={},
+    )
+
+    with patch("nanobot.cli.terminal._print_cli_reasoning", side_effect=lambda t, th, r=None: calls.append(t)):
+        handled = await terminal._maybe_print_interactive_progress(msg, None, channels_config)
+
+    assert handled is True
+    assert calls == ["Let me think about this..."]
+
+
+@pytest.mark.asyncio
+async def test_reasoning_delta_displayed_when_show_reasoning_enabled():
+    calls: list[str] = []
+    channels_config = SimpleNamespace(
+        send_progress=True, send_tool_hints=False, show_reasoning=True,
+    )
+    msg = SimpleNamespace(
+        content="I should search first.",
+        event=ProgressEvent(content="I should search first.", reasoning_delta=True),
+        metadata={},
+    )
+
+    with patch("nanobot.cli.terminal._print_cli_reasoning", side_effect=lambda t, th, r=None: calls.append(t)):
+        handled = await terminal._maybe_print_interactive_progress(msg, None, channels_config)
+
+    assert handled is True
+    assert calls == ["I should search first."]
+
+
+@pytest.mark.asyncio
+async def test_reasoning_delta_buffers_until_sentence_boundary():
+    calls: list[str] = []
+    channels_config = SimpleNamespace(
+        send_progress=True, send_tool_hints=False, show_reasoning=True,
+    )
+    reasoning_buffer = terminal._ReasoningBuffer()
+
+    with patch("nanobot.cli.terminal._print_cli_reasoning", side_effect=lambda t, th, r=None: calls.append(t)):
+        first = await terminal._maybe_print_interactive_progress(
+            SimpleNamespace(
+                content="The",
+                event=ProgressEvent(content="The", reasoning_delta=True),
+                metadata={},
+            ),
+            None,
+            channels_config,
+            reasoning_buffer=reasoning_buffer,
+        )
+        second = await terminal._maybe_print_interactive_progress(
+            SimpleNamespace(
+                content=" user asked.",
+                event=ProgressEvent(content=" user asked.", reasoning_delta=True),
+                metadata={},
+            ),
+            None,
+            channels_config,
+            reasoning_buffer=reasoning_buffer,
+        )
+
+    assert first is True
+    assert second is True
+    assert calls == ["The user asked."]
+
+
+@pytest.mark.asyncio
+async def test_reasoning_end_flushes_buffered_delta():
+    calls: list[str] = []
+    channels_config = SimpleNamespace(
+        send_progress=True, send_tool_hints=False, show_reasoning=True,
+    )
+    reasoning_buffer = terminal._ReasoningBuffer()
+
+    with patch("nanobot.cli.terminal._print_cli_reasoning", side_effect=lambda t, th, r=None: calls.append(t)):
+        delta = await terminal._maybe_print_interactive_progress(
+            SimpleNamespace(
+                content="The user asked",
+                event=ProgressEvent(content="The user asked", reasoning_delta=True),
+                metadata={},
+            ),
+            None,
+            channels_config,
+            reasoning_buffer=reasoning_buffer,
+        )
+        end = await terminal._maybe_print_interactive_progress(
+            SimpleNamespace(
+                content="",
+                event=ProgressEvent(reasoning_end=True),
+                metadata={},
+            ),
+            None,
+            channels_config,
+            reasoning_buffer=reasoning_buffer,
+        )
+
+    assert delta is True
+    assert end is True
+    assert calls == ["The user asked"]
+
+
+@pytest.mark.asyncio
+async def test_reasoning_hidden_when_show_reasoning_disabled():
+    channels_config = SimpleNamespace(
+        send_progress=True, send_tool_hints=False, show_reasoning=False,
+    )
+    msg = SimpleNamespace(
+        content="Let me think about this...",
+        event=ProgressEvent(content="Let me think about this...", reasoning=True),
+        metadata={},
+    )
+
+    with patch("nanobot.cli.terminal._print_cli_reasoning") as mock_reasoning:
+        handled = await terminal._maybe_print_interactive_progress(msg, None, channels_config)
+
+    assert handled is True
+    mock_reasoning.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_non_reasoning_progress_not_affected_by_show_reasoning():
+    calls: list[str] = []
+    channels_config = SimpleNamespace(
+        send_progress=True, send_tool_hints=False, show_reasoning=False,
+    )
+    msg = SimpleNamespace(
+        content="working on it...",
+        event=ProgressEvent(content="working on it..."),
+        metadata={},
+    )
+
+    async def fake_print(text: str, thinking=None, renderer=None):
+        calls.append(text)
+
+    with patch("nanobot.cli.terminal._print_interactive_progress_line", side_effect=fake_print):
+        handled = await terminal._maybe_print_interactive_progress(msg, None, channels_config)
+
+    assert handled is True
+    assert calls == ["working on it..."]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_interactive_structured_tool_hint_uses_cli_length_and_switch(enabled):
+    msg = SimpleNamespace(
+        content="",
+        event=ProgressEvent(tool_hint=True, tool_events=[{
+            "phase": "start", "call_id": "search-1", "name": "web_search",
+            "arguments": {"query": "abcdefghijklmnopqrstuvwxyz"},
+        }]),
+        metadata={},
+    )
+    config = SimpleNamespace(send_tool_hints=enabled, send_progress=False)
+    with patch("nanobot.cli.terminal._print_interactive_progress_line") as print_progress:
+        handled = await terminal._maybe_print_interactive_progress(
+            msg, None, config, tool_hint_max_length=20,
+        )
+    assert handled is True
+    if enabled:
+        print_progress.assert_awaited_once_with('search "abcdefghijklmnopqrs…"', None, None)
+    else:
+        print_progress.assert_not_awaited()

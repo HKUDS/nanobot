@@ -1,12 +1,21 @@
 from __future__ import annotations
 
 import json
+import sys
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
+from nanobot.agent.tools.apply_patch import ApplyPatchTool
 from nanobot.agent.tools.base import Tool, ToolResult
-from nanobot.agent.tools.filesystem import ReadFileTool
+from nanobot.agent.tools.context import ContextAware, RequestContext, request_context
+from nanobot.agent.tools.exec_session import ExecSessionTool, ListExecSessionsTool
+from nanobot.agent.tools.filesystem import ReadFileTool, WriteFileTool
+from nanobot.agent.tools.mcp import MCPToolWrapper
+from nanobot.agent.tools.mcp_metadata import MCPServerInfo
 from nanobot.agent.tools.registry import ToolRegistry, is_tool_error_result
+from nanobot.agent.tools.search import FindFilesTool, GrepTool
+from nanobot.agent.tools.shell import ExecTool
+from nanobot.agent.tools.tool_search_index import ToolSearchIndex
 
 
 class _FakeTool(Tool):
@@ -302,3 +311,178 @@ async def test_registry_execute_validation_and_structured_error_results(tmp_path
         assert error_result.error_code == "sandbox_launcher_missing"
         assert error_result == "Error: real failure" + error_hint
         assert json.dumps({"content": error_result}) == json.dumps({"content": "Error: real failure" + error_hint})
+
+
+class _ContextTool(Tool):
+    name = "legacy_context"
+    description = "External-style tool using the legacy context setter."
+    parameters = {"type": "object", "properties": {}}
+
+    def __init__(self):
+        self.last_ctx = None
+
+    def set_context(self, ctx: RequestContext) -> None:
+        self.last_ctx = ctx
+
+    async def execute(self, **kwargs):
+        return self.last_ctx
+
+
+async def test_registry_injects_request_context_into_legacy_tool() -> None:
+    tool = _ContextTool()
+    assert isinstance(tool, ContextAware)
+    registry = ToolRegistry()
+    registry.register(tool)
+    ctx = RequestContext(channel="test", chat_id="123", session_key="test:123")
+
+    with request_context(ctx):
+        result = await registry.execute(tool.name, {})
+
+    assert result is ctx
+    assert tool.last_ctx is ctx
+
+
+def test_coding_tool_descriptions_steer_editing_priority() -> None:
+    apply_patch = ApplyPatchTool().description.lower()
+    write_file = WriteFileTool().description.lower()
+
+    assert "default tool for code edits" in apply_patch
+    assert "multi-file" in apply_patch
+    assert "without writing files" in ApplyPatchTool().parameters["properties"]["dry_run"]["description"]
+
+    assert "replace an entire file" in write_file
+    assert "prefer apply_patch" in write_file
+
+
+def test_coding_tool_descriptions_steer_discovery() -> None:
+    read_file = ReadFileTool().description.lower()
+    find_files = FindFilesTool().description.lower()
+    grep = GrepTool().description.lower()
+
+    assert "text, images, pdfs, and office documents" in read_file
+    assert "line-numbered" in read_file
+    assert "targeted ranges" in read_file
+    assert len(read_file) < 160
+
+    assert "workspace paths" in find_files
+    assert "relative paths" in find_files
+    assert len(find_files) < 140
+
+    assert "pdf, docx, xlsx, and pptx" in grep
+    assert "five context lines" in grep
+    assert "source locators" in grep
+    assert len(grep) < 150
+
+    read_pages = ReadFileTool().parameters["properties"]["pages"]["description"].lower()
+    grep_pages = GrepTool().parameters["properties"]["pages"]["description"].lower()
+    assert "page number or range" in read_pages
+    assert "page number or range" in grep_pages
+
+
+def test_exec_tool_descriptions_are_concise() -> None:
+    exec_description = ExecTool().description
+    assert exec_description.startswith("Execute a shell command.")
+    assert "timeout" in exec_description
+    assert "max_runtime" in exec_description
+    assert "mutually exclusive" in exec_description
+    assert len(exec_description) < 160
+    assert ExecSessionTool().description == "Manage a session returned by exec."
+    assert ListExecSessionsTool().description == "List active exec sessions."
+
+    exec_parameters = ExecTool().parameters["properties"]
+    assert "default 1000" in exec_parameters["yield_time_ms"]["description"]
+    assert "execution continues" in exec_parameters["yield_time_ms"]["description"]
+    runtime_description = exec_parameters["max_runtime"]["description"].lower()
+    assert "hard" in runtime_description
+    assert "seconds" in runtime_description
+    timeout_description = exec_parameters["timeout"]["description"].lower()
+    assert "alias" in timeout_description
+    assert "max_runtime" in timeout_description
+
+    session_parameters = ExecSessionTool().parameters["properties"]
+    assert set(session_parameters) == {
+        "session_id",
+        "input",
+        "close_stdin",
+        "terminate",
+        "wait_for",
+        "until_exit",
+        "timeout_ms",
+    }
+    assert "within timeout_ms" in session_parameters["until_exit"]["description"]
+    assert "wait_for" in session_parameters["timeout_ms"]["description"]
+    assert "until_exit" in session_parameters["timeout_ms"]["description"]
+
+
+def test_exec_shell_parameter_guidance_matches_platform() -> None:
+    shell_parameter = ExecTool().parameters["properties"]["shell"]["description"].lower()
+    if sys.platform == "win32":
+        assert "omit for powershell" in shell_parameter
+        assert "powershell" in shell_parameter
+        assert "cmd" in shell_parameter
+        assert "bash" not in shell_parameter
+    else:
+        assert "omit for bash" in shell_parameter
+        assert "zsh" in shell_parameter
+        assert "powershell" not in shell_parameter
+        assert "cmd" not in shell_parameter
+
+
+def _indexed_tool(
+    name: str, description: str = "", *, server: str = "Catalog", **properties: object
+) -> MCPToolWrapper:
+    tool = Mock(spec=MCPToolWrapper)
+    tool.name = name
+    tool.server_info = MCPServerInfo(server)
+    tool.description = description
+    tool.parameters = {"type": "object", "properties": properties}
+    return tool
+
+
+def test_tool_search_index_ranking_and_schema_field_matching() -> None:
+    named = _indexed_tool("listHTTPHeaders")
+    described = _indexed_tool("mcp_docs_lookup", "HTTP headers reference")
+    index = ToolSearchIndex([described, _indexed_tool("mcp_git_clone"), named])
+    assert index.search("mcp HTTP headers") == [named.name, described.name]
+    assert index.search("unknown") == []
+
+    snake = _indexed_tool("repo_find_issues")
+    camel = _indexed_tool("repo_findIssues")
+    exact_index = ToolSearchIndex([camel, snake])
+    assert exact_index.search(snake.name, limit=1) == [snake.name]
+    assert exact_index.search(camel.name, limit=0) == []
+
+    address = {"type": "object", "properties": {
+        "postalCode": {"type": "string", "description": "Recipient zipcode"},
+    }}
+    nested_tool = _indexed_tool("mcp_reports_run", filters={"type": "array", "items": address})
+    nested_index = ToolSearchIndex([nested_tool, _indexed_tool("mcp_reports_list")])
+    assert nested_index.search("postal code") == [nested_tool.name]
+    assert nested_index.search("zipcode") == [nested_tool.name]
+
+    cond_tool = _indexed_tool("mcp_shop_quote", mode={"enum": ["delivery", "pickup"]})
+    cond_tool.parameters.update({
+        "if": {"properties": {"mode": {"const": "delivery", "description": "Fulfillment method"}}},
+        "then": {"properties": {"postalCode": {"description": "Recipient zipcode"}}},
+        "else": {"properties": {"lockerId": {"type": "string"}}},
+    })
+    cond_index = ToolSearchIndex([cond_tool])
+    for query in ("mode", "postalCode", "zipcode", "lockerId", "fulfillment"):
+        assert cond_index.search(query) == [cond_tool.name], query
+    assert cond_index.search("pickup") == []
+
+    tools = [_indexed_tool(f"mcp_docs_{verb}") for verb in ("add", "get", "list", "put", "read")]
+    ledger = _indexed_tool("mcp_bank_lookup", "Retrieve the ledger")
+    expected = [ledger.name, "mcp_docs_add", "mcp_docs_get"]
+    for catalog in ([*tools, ledger], [ledger, *reversed(tools)]):
+        assert ToolSearchIndex(catalog).search("docs ledger", limit=3) == expected
+
+    checks = _indexed_tool("lookup_inspection", "Read the customs clearance date for a parcel")
+    near = _indexed_tool("parcel_customs", "Read the parcel tariff category")
+    date = _indexed_tool("date_lookup", "Look up a calendar entry")
+    assert ToolSearchIndex([near, date, checks]).search("parcel customs clearance date")[0] == checks.name
+
+    weather = _indexed_tool("mcp_office_barometer", server="Weather Station")
+    assert ToolSearchIndex([_indexed_tool("mcp_office_calendar"), weather]).search("weather station") == [
+        weather.name
+    ]

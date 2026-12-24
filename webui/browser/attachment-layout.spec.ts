@@ -3,12 +3,8 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const archiveBytes = Buffer.from("504b0506000000000000000000000000000000000000", "hex");
 
-async function openAttachments(page: Page, width = 1024, theme = "light", locale = "en") {
-  await page.setViewportSize({ width, height: 900 });
-  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme === "dark" ? "dark" : "light" });
-  await page.addInitScript((language) => localStorage.setItem("nanobot.locale", language), locale);
-  await page.goto("/browser/fixture.html?case=attachments");
-  await expect(page.getByRole("region", { name: "Assistant mixed attachments" }).locator("img")).toHaveCount(3);
+async function setTheme(page: Page, theme: "light" | "dark") {
+  await page.emulateMedia({ colorScheme: theme });
   await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), theme === "dark");
   expect(await page.locator("html").evaluate((element) => element.classList.contains("dark"))).toBe(theme === "dark");
   const brightness = await page.locator("body").evaluate((element) => {
@@ -17,6 +13,15 @@ async function openAttachments(page: Page, width = 1024, theme = "light", locale
   });
   if (theme === "dark") expect(brightness, "dark theme must render a dark background").toBeLessThan(100);
   else expect(brightness, "light theme must render a light background").toBeGreaterThan(200);
+}
+
+async function openAttachments(page: Page, width = 1024, theme: "light" | "dark" = "light", locale = "en") {
+  await page.setViewportSize({ width, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme });
+  await page.addInitScript((language) => localStorage.setItem("nanobot.locale", language), locale);
+  await page.goto("/browser/fixture.html?case=attachments");
+  await expect(page.getByRole("region", { name: "Assistant mixed attachments" }).locator("img")).toHaveCount(3);
+  await setTheme(page, theme);
 }
 
 async function bounds(locator: Locator) {
@@ -45,25 +50,23 @@ async function expectFileDetails(page: Page, card: Locator, filename: string, wi
   await page.mouse.move(0, 0);
 }
 
-for (const width of [1024, 360]) {
-  test(`mixed attachments stay compact, aligned and readable at ${width}px across themes`, async ({ browser, baseURL }, testInfo) => {
-    test.setTimeout(120_000);
-    for (const theme of ["light", "dark"]) {
-      const context = await browser.newContext({ baseURL });
-      try {
-        const page = await context.newPage();
-        const chinese = width === 360;
-        await page.route("**/fixture/retry.webm", (route) => route.fulfill({ status: 503, body: "Temporarily unavailable" }));
-        await openAttachments(page, width, theme, chinese ? "zh-CN" : "en");
-        await expect(page.getByRole("button", { name: chinese ? "重试" : "Retry", exact: true })).toBeVisible();
-        await expect.poll(() => page.locator("img").evaluateAll((images) => images.every((image) => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0))).toBe(true);
-        const video = page.getByRole("region", { name: "Playable video", exact: true }).locator("video");
-        await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.readyState)).toBeGreaterThanOrEqual(1);
+test("mixed attachments stay compact, aligned, readable, and interactive across widths, themes, forced colors, keyboard, video retry, and lightbox motion", async ({ context }, testInfo) => {
+  test.setTimeout(120_000);
+
+  for (const width of [1024, 360]) {
+    const page = await context.newPage();
+    try {
+      const chinese = width === 360;
+      await page.route("**/fixture/retry.webm", (route) => route.fulfill({ status: 503, body: "Temporarily unavailable" }));
+      await openAttachments(page, width, "light", chinese ? "zh-CN" : "en");
+      await expect(page.getByRole("button", { name: chinese ? "重试" : "Retry", exact: true })).toBeVisible();
+      await expect.poll(() => page.locator("img").evaluateAll((images) => images.every((image) => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0))).toBe(true);
+      const video = page.getByRole("region", { name: "Playable video", exact: true }).locator("video");
+      await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.readyState)).toBeGreaterThanOrEqual(1);
+
+      for (const theme of ["light", "dark"] as const) {
+        if (theme === "dark") await setTheme(page, "dark");
         const suffix = `${width}-${theme}`;
-        await page.screenshot({ path: testInfo.outputPath(`layout-${suffix}.png`), fullPage: true });
-        await testInfo.attach(`attachment layout ${suffix}`, { path: testInfo.outputPath(`layout-${suffix}.png`), contentType: "image/png" });
-        await page.getByRole("region", { name: "Assistant mixed attachments" }).screenshot({ path: testInfo.outputPath(`assistant-three-images-archive-${suffix}.png`) });
-        await testInfo.attach(`three images and ZIP ${suffix}`, { path: testInfo.outputPath(`assistant-three-images-archive-${suffix}.png`), contentType: "image/png" });
 
         for (const role of ["Assistant", "User"]) {
           const region = page.getByRole("region", { name: `${role} mixed attachments`, exact: true });
@@ -154,14 +157,13 @@ for (const width of [1024, 360]) {
           await expect(region.getByRole("link")).toHaveCount(0);
         }
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      } finally {
-        await context.close();
       }
+    } finally {
+      await page.close();
     }
-  });
-}
+  }
 
-test("pending forced colors, keyboard lightbox/download, and video playback/retry recovery work cleanly", async ({ context }, testInfo) => {
+  // Pending forced colors
   {
     const page = await context.newPage();
     try {
@@ -192,6 +194,7 @@ test("pending forced colors, keyboard lightbox/download, and video playback/retr
     }
   }
 
+  // Keyboard lightbox/download + lightbox closing animation across motion preferences
   {
     const page = await context.newPage();
     try {
@@ -208,8 +211,6 @@ test("pending forced colors, keyboard lightbox/download, and video playback/retr
       await page.keyboard.press("End");
       const lightbox = page.getByRole("dialog", { name: "Green study.svg" });
       await expect(lightbox).toBeVisible();
-      await page.screenshot({ path: testInfo.outputPath("lightbox.png") });
-      await testInfo.attach("image lightbox", { path: testInfo.outputPath("lightbox.png"), contentType: "image/png" });
       const viewport = lightbox.getByTestId("image-zoom-viewport");
       await viewport.click();
       await expect(viewport).toHaveCSS("box-shadow", "none");
@@ -240,8 +241,6 @@ test("pending forced colors, keyboard lightbox/download, and video playback/retr
       await expect(downloadLink).toBeFocused();
       expect(await downloadLink.evaluate((element) => element.matches(":focus-visible"))).toBe(true);
       expect(await downloadLink.evaluate((element) => getComputedStyle(element).boxShadow)).not.toBe("none");
-      await page.screenshot({ path: testInfo.outputPath("keyboard-focus.png") });
-      await testInfo.attach("keyboard download focus", { path: testInfo.outputPath("keyboard-focus.png"), contentType: "image/png" });
       const downloadEvent = page.waitForEvent("download");
       await page.keyboard.press("Enter");
       const download = await downloadEvent;
@@ -250,11 +249,36 @@ test("pending forced colors, keyboard lightbox/download, and video playback/retr
       expect((await readFile((await download.path())!)).toString("hex")).toBe(archiveBytes.toString("hex"));
       await download.saveAs(testInfo.outputPath("archive.zip"));
       await expect(page).toHaveURL(/case=attachments$/);
+
+      // Navigated image closes back to its original thumbnail across motion preferences
+      for (const reducedMotion of ["no-preference", "reduce"] as const) {
+        await page.emulateMedia({ reducedMotion });
+        const trigger = page.getByRole("button", { name: "View image: Coral study.svg", exact: true, includeHidden: true });
+        await trigger.click();
+        await page.keyboard.press("ArrowRight");
+        const navLightbox = page.getByRole("dialog", { name: "Blue study.svg" });
+        await navLightbox.getByRole("button", { name: "Zoom in" }).click();
+        const hold = await page.addStyleTag({ content: '[data-state="closed"] { animation-play-state: paused !important; }' });
+        await navLightbox.getByRole("button", { name: "Close image preview", exact: true }).click();
+        if (reducedMotion === "no-preference") {
+          const closing = page.locator('[role="dialog"][data-state="closed"]');
+          await expect(closing.locator('img[alt="Blue study.svg"]')).toBeVisible();
+          await expect(closing.getByText("2 / 3")).toBeVisible();
+          await expect(closing.getByText("150%")).toBeVisible();
+          await expect(trigger).not.toBeFocused();
+          await page.keyboard.press("ArrowRight");
+          await expect(closing.getByText("2 / 3")).toBeVisible();
+        }
+        await hold.evaluate(node => node.parentNode?.removeChild(node));
+        await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+        await expect(trigger).toBeFocused();
+      }
     } finally {
       await page.close();
     }
   }
 
+  // Video playback & retry recovery
   {
     const page = await context.newPage();
     try {
@@ -292,39 +316,6 @@ test("pending forced colors, keyboard lightbox/download, and video playback/retr
       await expect.poll(() => recovered.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(0);
       await expect(retryRegion.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
       await recovered.evaluate((element: HTMLVideoElement) => element.pause());
-      await page.screenshot({ path: testInfo.outputPath("video-recovered.png"), fullPage: true });
-      await testInfo.attach("video retry recovered", { path: testInfo.outputPath("video-recovered.png"), contentType: "image/png" });
-    } finally {
-      await page.close();
-    }
-  }
-});
-
-test("closes the navigated image back to its original thumbnail across motion preferences", async ({ context }) => {
-  for (const reducedMotion of ["no-preference", "reduce"] as const) {
-    const page = await context.newPage();
-    try {
-      await openAttachments(page);
-      await page.emulateMedia({ reducedMotion });
-      const trigger = page.getByRole("button", { name: "View image: Coral study.svg", exact: true, includeHidden: true });
-      await trigger.click();
-      await page.keyboard.press("ArrowRight");
-      const lightbox = page.getByRole("dialog", { name: "Blue study.svg" });
-      await lightbox.getByRole("button", { name: "Zoom in" }).click();
-      const hold = await page.addStyleTag({ content: '[data-state="closed"] { animation-play-state: paused !important; }' });
-      await lightbox.getByRole("button", { name: "Close image preview", exact: true }).click();
-      if (reducedMotion === "no-preference") {
-        const closing = page.locator('[role="dialog"][data-state="closed"]');
-        await expect(closing.locator('img[alt="Blue study.svg"]')).toBeVisible();
-        await expect(closing.getByText("2 / 3")).toBeVisible();
-        await expect(closing.getByText("150%")).toBeVisible();
-        await expect(trigger).not.toBeFocused();
-        await page.keyboard.press("ArrowRight");
-        await expect(closing.getByText("2 / 3")).toBeVisible();
-        await hold.evaluate(node => node.parentNode?.removeChild(node));
-      }
-      await expect(page.locator('[role="dialog"]')).toHaveCount(0);
-      await expect(trigger).toBeFocused();
     } finally {
       await page.close();
     }

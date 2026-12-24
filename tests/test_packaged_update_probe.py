@@ -541,8 +541,35 @@ def test_parallel_lane_failures_deadlines_and_listener_cleanup(tmp_path, monkeyp
     timeout_dir.mkdir()
     capsys.readouterr()
     with monkeypatch.context() as mp:
+        import time
+
         args, root, timings = parallel_controller(timeout_dir, mp, mode="timeout")
-        mp.setattr(probe, "LANE_TIMEOUT", 5)
+        original_popen = probe.subprocess.Popen
+        expired_once = False
+
+        def popen_with_fast_deadline(*popen_args, **popen_kwargs):
+            proc = original_popen(*popen_args, **popen_kwargs)
+            orig_wait = proc.wait
+
+            def wait(timeout=None):
+                nonlocal expired_once
+                if not expired_once and timeout is not None and timeout > 1:
+                    expired_once = True
+                    deadline = time.monotonic() + 15
+                    while not (
+                        (root / "lane-1/listener.json").exists()
+                        and (root / "lane-2/listener.json").exists()
+                    ):
+                        assert time.monotonic() < deadline, "Descendant listeners did not start"
+                        time.sleep(0.02)
+                    return orig_wait(timeout=0.05)
+                return orig_wait(timeout=timeout)
+
+            proc.wait = wait
+            return proc
+
+        mp.setattr(probe, "LANE_TIMEOUT", 15)
+        mp.setattr(probe.subprocess, "Popen", popen_with_fast_deadline)
         with pytest.raises(RuntimeError, match="lane failed"):
             probe.run_parallel(args, root, args.wheel, "0.3.6", digest(args.wheel), list(probe.SCENARIOS), timings)
     ports = tuple(json.loads((root / f"lane-{number}/listener.json").read_text()) for number in (1, 2))

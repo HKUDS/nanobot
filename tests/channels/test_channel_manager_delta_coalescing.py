@@ -7,6 +7,7 @@ import pytest
 
 from nanobot.bus.events import OutboundMessage
 from nanobot.bus.outbound_events import (
+    ContextCompactionEvent,
     ProgressEvent,
     RetryWaitEvent,
     StreamDeltaEvent,
@@ -452,3 +453,360 @@ class TestToolEventDelivery:
         assert sent.event is msg.event
         assert sent.metadata == original.metadata
         assert msg == original
+
+
+class _CompactionMockChannel(BaseChannel):
+    name = "mock"
+    display_name = "Mock"
+
+    def __init__(self, config, bus):
+        super().__init__(config, bus)
+        self._send_mock = AsyncMock()
+
+    async def start(self):  # pragma: no cover - not exercised
+        pass
+
+    async def stop(self):  # pragma: no cover - not exercised
+        pass
+
+    async def send(self, msg):
+        return await self._send_mock(msg)
+
+
+class _ReasoningMockChannel(BaseChannel):
+    name = "mock"
+    display_name = "Mock"
+
+    def __init__(self, config, bus):
+        super().__init__(config, bus)
+        self._send_mock = AsyncMock()
+        self._delta_mock = AsyncMock()
+        self._end_mock = AsyncMock()
+        self._file_edit_mock = AsyncMock()
+        self.received = []
+
+    async def start(self):  # pragma: no cover - not exercised
+        pass
+
+    async def stop(self):  # pragma: no cover - not exercised
+        pass
+
+    async def send(self, msg):
+        await self._send_mock(msg)
+        self.received.append(("send", msg))
+
+    async def send_reasoning_delta(self, chat_id, delta, metadata=None, *, stream_id=None):
+        await self._delta_mock(chat_id, delta, metadata, stream_id=stream_id)
+        self.received.append(("delta", chat_id, delta, metadata, stream_id))
+
+    async def send_reasoning_end(self, chat_id, metadata=None, *, stream_id=None):
+        await self._end_mock(chat_id, metadata, stream_id=stream_id)
+        self.received.append(("end", chat_id, metadata, stream_id))
+
+    async def send_file_edit_events(self, chat_id, edits, metadata=None):
+        return await self._file_edit_mock(chat_id, edits, metadata)
+
+
+@pytest.fixture
+def compaction_manager(tmp_path) -> ChannelManager:
+    config = Config.model_validate({"channels": {"websocket": {"enabled": False}}})
+    mgr = ChannelManager(config, MessageBus(), config_path=tmp_path / "config.json")
+    mgr.channels["mock"] = _CompactionMockChannel({}, mgr.bus)
+    return mgr
+
+
+@pytest.fixture
+def reasoning_manager(tmp_path) -> ChannelManager:
+    config = Config.model_validate({"channels": {"websocket": {"enabled": False}}})
+    mgr = ChannelManager(config, MessageBus(), config_path=tmp_path / "config.json")
+    mgr.channels["mock"] = _ReasoningMockChannel({}, mgr.bus)
+    return mgr
+
+
+@pytest.mark.asyncio
+async def test_dispatch_forwards_all_compaction_phases_before_adapter_filtering(
+    compaction_manager: ChannelManager,
+) -> None:
+    channel = compaction_manager.channels["mock"]
+    channel.send_progress = False
+    channel.show_compaction_notices = False
+    events = [
+        ContextCompactionEvent(compaction_id="auto", phase="started"),
+        ContextCompactionEvent(compaction_id="auto", phase="succeeded"),
+        ContextCompactionEvent(compaction_id="auto-failed", phase="failed"),
+        ContextCompactionEvent(compaction_id="auto-cancelled", phase="cancelled"),
+        ContextCompactionEvent(compaction_id="c1", phase="started", notify=True),
+        ContextCompactionEvent(compaction_id="c1", phase="succeeded", notify=True),
+    ]
+    await compaction_manager.bus.publish_outbound(outbound_message_for_event(
+        channel="mock", chat_id="chat", event=ProgressEvent(content="ordinary progress"),
+    ))
+    messages = [
+        outbound_message_for_event(channel="mock", chat_id="chat", event=event)
+        for event in events
+    ]
+    for msg in messages:
+        await compaction_manager.bus.publish_outbound(msg)
+    final = OutboundMessage(channel="mock", chat_id="chat", content="Final")
+    await compaction_manager.bus.publish_outbound(final)
+    delivered = asyncio.Event()
+
+    def record_send(msg):
+        if (msg.channel, msg.chat_id, msg.content, msg.event) == ("mock", "chat", "Final", None):
+            delivered.set()
+
+    channel._send_mock.side_effect = record_send
+    task = asyncio.create_task(compaction_manager._dispatch_outbound())
+    try:
+        await asyncio.wait_for(delivered.wait(), timeout=2)
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await asyncio.wait_for(task, timeout=2)
+
+    received = [call.args[0] for call in channel._send_mock.await_args_list]
+    assert received == [*messages, final]
+    assert [msg.event for msg in received] == [*events, None]
+    assert [msg.content for msg in received[-3:]] == [
+        "Compressing context…", "Context compacted.", "Final",
+    ]
+    assert not compaction_manager._outbound_tasks
+    assert not compaction_manager._outbound_tails
+
+
+@pytest.mark.parametrize("global_value", [False, True])
+@pytest.mark.parametrize("override", [None, False, True])
+@pytest.mark.parametrize("key", ["show_compaction_notices", "showCompactionNotices"])
+def test_global_notice_policy_and_channel_override(
+    compaction_manager, global_value, override, key,
+):
+    compaction_manager.config.channels.show_compaction_notices = global_value
+    section = {} if override is None else {key: override}
+    channel = compaction_manager._build_channel(_CompactionMockChannel, section)
+    assert channel.show_compaction_notices is (global_value if override is None else override)
+
+
+def test_global_notice_config_round_trip_and_rebuild(compaction_manager):
+    assert Config().channels.show_compaction_notices is False
+    compaction_manager.config = Config.model_validate({"channels": {"showCompactionNotices": True}})
+    compaction_manager.config = Config.model_validate_json(
+        compaction_manager.config.model_dump_json(by_alias=True)
+    )
+    assert compaction_manager._build_channel(_CompactionMockChannel, {}).show_compaction_notices is True
+    compaction_manager.config.channels.show_compaction_notices = False
+    assert compaction_manager._build_channel(_CompactionMockChannel, {}).show_compaction_notices is False
+    assert compaction_manager._build_channel(
+        _CompactionMockChannel, {"showCompactionNotices": True},
+    ).show_compaction_notices
+
+
+def test_websocket_gateway_uses_configured_workspace_restriction(tmp_path, monkeypatch):
+    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        "nanobot.webui.workspaces.read_webui_default_access_mode",
+        lambda: "default",
+    )
+    config = Config.model_validate(
+        {
+            "agents": {"defaults": {"workspace": str(tmp_path)}},
+            "tools": {"restrictToWorkspace": True},
+            "channels": {
+                "websocket": {
+                    "enabled": True,
+                    "websocketRequiresToken": False,
+                },
+            },
+        }
+    )
+
+    mgr = ChannelManager(
+        config, MessageBus(), webui_static_dist=False, config_path=tmp_path / "config.json",
+    )
+    channel = mgr.channels["websocket"]
+
+    scope = channel.gateway.workspaces.default_scope()
+    assert scope.project_path == tmp_path
+    assert scope.restrict_to_workspace is True
+
+
+@pytest.mark.asyncio
+async def test_reasoning_delta_routes_to_send_reasoning_delta(reasoning_manager):
+    channel = reasoning_manager.channels["mock"]
+    msg = outbound_message_for_event(
+        channel="mock",
+        chat_id="c1",
+        event=ProgressEvent(content="step-by-step", reasoning_delta=True, stream_id="r1"),
+    )
+    await reasoning_manager._send_once(channel, msg)
+    channel._delta_mock.assert_awaited_once()
+    args = channel._delta_mock.await_args.args
+    assert args[0] == "c1"
+    assert args[1] == "step-by-step"
+    assert channel._delta_mock.await_args.kwargs["stream_id"] == "r1"
+    channel._send_mock.assert_not_awaited()
+    channel._end_mock.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_reasoning_end_routes_to_send_reasoning_end(reasoning_manager):
+    channel = reasoning_manager.channels["mock"]
+    msg = outbound_message_for_event(
+        channel="mock",
+        chat_id="c1",
+        event=ProgressEvent(reasoning_end=True, stream_id="r1"),
+    )
+    await reasoning_manager._send_once(channel, msg)
+    channel._end_mock.assert_awaited_once()
+    assert channel._end_mock.await_args.kwargs["stream_id"] == "r1"
+    channel._delta_mock.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_one_shot_reasoning_expands_to_delta_plus_end(reasoning_manager):
+    channel = reasoning_manager.channels["mock"]
+    msg = outbound_message_for_event(
+        channel="mock",
+        chat_id="c1",
+        event=ProgressEvent(content="one-shot reasoning", reasoning=True),
+    )
+    await reasoning_manager._send_once(channel, msg)
+    channel._delta_mock.assert_awaited_once()
+    channel._end_mock.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("show_reasoning", [False, True])
+@pytest.mark.parametrize("send_progress", [False, True])
+async def test_dispatch_reasoning_visibility_is_independent_of_progress(
+    reasoning_manager, show_reasoning, send_progress,
+):
+    channel = reasoning_manager.channels["mock"]
+    channel.show_reasoning = show_reasoning
+    channel.send_progress = send_progress
+    events = [
+        ProgressEvent(content="first ", reasoning_delta=True, stream_id="r1"),
+        ProgressEvent(content="second", reasoning_delta=True, stream_id="r1"),
+        ProgressEvent(reasoning_end=True, stream_id="r1"),
+        ProgressEvent(content="one-shot reasoning", reasoning=True, stream_id="r2"),
+        ProgressEvent(content="ordinary progress"),
+    ]
+    messages = [
+        outbound_message_for_event(channel="mock", chat_id="c1", event=event)
+        for event in events
+    ]
+    for msg in messages:
+        await reasoning_manager.bus.publish_outbound(msg)
+
+    final = await _dispatch_through_final(reasoning_manager)
+
+    expected = []
+    if show_reasoning:
+        expected.extend([
+            ("delta", "c1", "first ", messages[0].metadata, "r1"),
+            ("delta", "c1", "second", messages[1].metadata, "r1"),
+            ("end", "c1", messages[2].metadata, "r1"),
+            ("delta", "c1", "one-shot reasoning", messages[3].metadata, "r2"),
+            ("end", "c1", messages[3].metadata, "r2"),
+        ])
+    if send_progress:
+        expected.append(("send", messages[-1]))
+    assert channel.received == [*expected, ("send", final)]
+
+
+@pytest.mark.asyncio
+async def test_dispatch_silently_drops_reasoning_for_unknown_channel(reasoning_manager):
+    await reasoning_manager.bus.publish_outbound(outbound_message_for_event(
+        channel="ghost",
+        chat_id="c1",
+        event=ProgressEvent(content="nobody home", reasoning_delta=True, stream_id="ghost-r1"),
+    ))
+
+    final = await _dispatch_through_final(reasoning_manager)
+
+    channel = reasoning_manager.channels["mock"]
+    assert channel.received == [("send", final)]
+    channel._delta_mock.assert_not_awaited()
+    channel._end_mock.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_base_channel_reasoning_primitives_are_noop_safe():
+
+    class _Plain(BaseChannel):
+        name = "plain"
+        display_name = "Plain"
+
+        async def start(self):  # pragma: no cover
+            pass
+
+        async def stop(self):  # pragma: no cover
+            pass
+
+        async def send(self, msg):  # pragma: no cover
+            pass
+
+    channel = _Plain({}, MessageBus())
+    assert await channel.send_reasoning_delta("c", "x") is None
+    assert await channel.send_reasoning_end("c") is None
+    assert await channel.send_reasoning(
+        OutboundMessage(channel="plain", chat_id="c", content="x", metadata={})
+    ) is None
+
+
+@pytest.mark.asyncio
+async def test_file_edit_events_route_to_channel_capability(reasoning_manager):
+    channel = reasoning_manager.channels["mock"]
+    edits = [{"version": 1, "phase": "start", "path": "src/app.py"}]
+    msg = outbound_message_for_event(
+        channel="mock",
+        chat_id="c1",
+        event=ProgressEvent(file_edit_events=edits),
+    )
+
+    await reasoning_manager._send_once(channel, msg)
+
+    channel._file_edit_mock.assert_awaited_once_with(
+        "c1", edits, msg.metadata
+    )
+    channel._send_mock.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_base_channel_file_edit_events_are_noop_safe():
+    class _Plain(BaseChannel):
+        name = "plain"
+        display_name = "Plain"
+
+        async def start(self):  # pragma: no cover
+            pass
+
+        async def stop(self):  # pragma: no cover
+            pass
+
+        async def send(self, msg):  # pragma: no cover
+            raise AssertionError("file edit events should not call send")
+
+    channel = _Plain({}, MessageBus())
+    assert await channel.send_file_edit_events("c", [{"path": "a.py"}]) is None
+
+
+async def _dispatch_through_final(manager: ChannelManager) -> OutboundMessage:
+    final = OutboundMessage(channel="mock", chat_id="c1", content="Final")
+    delivered = asyncio.Event()
+
+    def record_send(msg):
+        if (msg.channel, msg.chat_id, msg.content, msg.event) == ("mock", "c1", "Final", None):
+            delivered.set()
+
+    manager.channels["mock"]._send_mock.side_effect = record_send
+    await manager.bus.publish_outbound(final)
+    task = asyncio.create_task(manager._dispatch_outbound())
+    try:
+        await asyncio.wait_for(delivered.wait(), timeout=2)
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await asyncio.wait_for(task, timeout=2)
+    assert not manager._outbound_tasks
+    assert not manager._outbound_tails
+    return final
