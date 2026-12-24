@@ -98,10 +98,11 @@ async def test_websocket_does_not_report_running_before_bind_succeeds(monkeypatc
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("listener_exits_first", [False, True])
 async def test_websocket_restarts_only_its_listener_after_serving_socket_is_lost(
-    monkeypatch,
+    boundary_channel, monkeypatch, listener_exits_first,
 ) -> None:
-    channel = _channel()
+    channel = boundary_channel
     first = _FakeServer()
     second = _FakeServer()
     servers = iter((first, second))
@@ -126,6 +127,16 @@ async def test_websocket_restarts_only_its_listener_after_serving_socket_is_lost
         (0.05,),
     )
 
+    started = asyncio.Event()
+
+    async def mutate(*_args):
+        started.set()
+        await asyncio.Event().wait()
+
+    routes = channel.gateway.http.settings_routes
+    close = AsyncMock(wraps=routes.close)
+    monkeypatch.setattr(routes, "close", close)
+    monkeypatch.setattr(channel.gateway.http, "dispatch_webui_mutation", mutate)
     start_task = asyncio.create_task(channel.start())
     try:
         for _ in range(20):
@@ -138,6 +149,19 @@ async def test_websocket_restarts_only_its_listener_after_serving_socket_is_lost
         assert notification.channel == "websocket" and notification.chat_id == "*"
         assert isinstance(notification.event, PairingChanged)
 
+        connection = AsyncMock()
+        channel._webui_connections.add(connection)
+        await channel._dispatch_envelope(connection, "client-1", {
+            "type": "webui_request", "request_id": "run", "action": "automation.run",
+            "payload": {"id": "daily-summary"},
+        })
+        await asyncio.wait_for(started.wait(), timeout=1)
+        commands = channel._commands
+        operation = commands.request_operations["run"].task
+        delivery = commands.request_tasks[connection, "run"]
+        await channel._cleanup_connection(connection)
+        assert not operation.done()
+
         first.socket.open = False
         for _ in range(50):
             if not channel.is_running:
@@ -149,10 +173,26 @@ async def test_websocket_restarts_only_its_listener_after_serving_socket_is_lost
         await asyncio.wait_for(rebound.wait(), timeout=1)
         assert channel.is_running is True
         assert first.closed is True
+        if listener_exits_first:
+            start_task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await start_task
+            assert channel._server_task is None
+        assert not operation.done()
+        close.assert_not_awaited()
     finally:
         await channel.stop()
-        await start_task
+        if not listener_exits_first:
+            await start_task
 
+    assert operation.cancelled()
+    assert delivery.cancelled()
+    assert not commands.request_tasks
+    assert not commands.request_operations
+    assert not commands.request_locks
+    close.assert_awaited_once()
+    await channel.stop()
+    close.assert_awaited_once()
     assert second.closed is True
     await channel.bus.publish(PairingChanged())
     assert channel.bus.outbound_size == 0

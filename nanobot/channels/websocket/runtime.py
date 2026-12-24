@@ -885,9 +885,11 @@ class WebSocketChannel(BaseChannel):
     async def stop(self) -> None:
         await self.gateway.http.remote_instances.close()
         server_task = self._server_task
+        # The listener can exit before stop() while disconnected WebUI requests are still running.
         if (
             not self._running
             and server_task is None
+            and (self._stop_event is None or self._stop_event.is_set())
             and not self._connection_outbound
             and not self._outbound_retire_tasks
         ):
