@@ -10,6 +10,12 @@
 docs/superpowers/
 docs/plans/
 
+app/node_modules/
+app/.svelte-kit/
+app/build/
+app/dist/
+app/coverage/
+app/.vite/
 webui/node_modules/
 webui/dist/
 webui/coverage/
