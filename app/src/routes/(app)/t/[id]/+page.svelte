@@ -2,7 +2,7 @@
   import { page } from '$app/state'
 
   import Page from '#lib/components/shell/page.svelte'
-  import Thread from '#lib/components/thread/thread.svelte'
+  import Conversation from '#lib/components/thread/conversation.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getHost } from '#lib/state/host.svelte.js'
   import { Room, setRoom } from '#lib/state/room.svelte.js'
@@ -15,5 +15,5 @@
 </script>
 
 <Page title={room.topic?.title ?? m.topic_untitled()} bare>
-  {#key room}<Thread />{/key}
+  {#key room}<Conversation />{/key}
 </Page>

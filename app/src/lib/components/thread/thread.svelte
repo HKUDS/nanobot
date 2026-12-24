@@ -16,16 +16,19 @@
      * Space at the end that something else covers.
      */
     inset?: number
+    /**
+     * Whether the last words are in view.
+     */
+    atEnd?: boolean
   }
 
-  let { inset = 0 }: Props = $props()
+  let { inset = 0, atEnd = $bindable(true) }: Props = $props()
 
   const room = getRoom()
   const thread = $derived(room().thread)
 
   const DAY = 86_400_000
 
-  let atEnd = $state(true)
   let view = $state<HTMLElement>()
 
   const end = followEnd((next) => (atEnd = next))
@@ -140,7 +143,7 @@
 
     .turns {
       width: min(100%, 50rem);
-      padding: 0 1rem calc(var(--inset) + 1.5rem) 0;
+      padding: 0 0.75rem calc(var(--inset) + 1.5rem);
       margin-inline: auto;
 
       /* What is far away is not laid out until it comes near. */

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Listing from '#lib/components/agent/listing.svelte'
   import Markdown from '#lib/components/markdown/markdown.svelte'
   import { m } from '#lib/paraglide/messages.js'
   import { getRoom } from '#lib/state/room.svelte.js'
@@ -12,9 +13,13 @@
      * Said on the way, before the answer proper.
      */
     passing?: boolean
+    /**
+     * Printed by a machine, line by line.
+     */
+    code?: boolean
   }
 
-  let { answer, passing = false }: Props = $props()
+  let { answer, passing = false, code = false }: Props = $props()
 
   const room = getRoom()
 
@@ -31,7 +36,13 @@
       {m.answer_from({ name: answer.source.label ?? m.nav_automations() })}
     </p>
   {/if}
-  {#if answer.plain}
+  {#if code}
+    <Listing
+      lines={answer.text.split('\n').map((text) => ({ text }))}
+      copy={answer.text}
+      limit={24}
+    />
+  {:else if answer.plain}
     <p class="plain">{answer.text}</p>
   {:else}
     <Markdown

@@ -1,0 +1,165 @@
+<script lang="ts">
+  import Composer from '#lib/components/composer/composer.svelte'
+  import Button from '#lib/components/ui/button.svelte'
+  import Tooltip from '#lib/components/ui/tooltip.svelte'
+  import { m } from '#lib/paraglide/messages.js'
+  import { seconds as clock } from '#lib/state/clock.svelte.js'
+  import { getRoom } from '#lib/state/room.svelte.js'
+  import type { Turn } from '#lib/state/turn.svelte.js'
+  import type { Activity } from '#lib/types/agent.js'
+  import { percent } from '#lib/utils/number.js'
+  import { sayNow } from '#lib/utils/turn-summary.js'
+
+  import QuoteButton from './quote-button.svelte'
+  import RecoveryNotice from './recovery-notice.svelte'
+  import Thread from './thread.svelte'
+
+  const room = getRoom()
+
+  let dock = $state(0)
+  let area = $state<HTMLElement>()
+  let thread = $state<Thread>()
+  let composer = $state<Composer>()
+  let atEnd = $state(true)
+  let dragging = $state(false)
+
+  const last = $derived(room().thread.last)
+  const activity = $derived(room().running ? activityOf(last) : 'idle')
+  const draft = $derived(room().host.post.draft(room().chatId))
+
+  function activityOf(turn: Turn | undefined): Activity {
+    if (turn?.waiting) return 'waiting'
+    return turn?.currentStep ? 'working' : 'thinking'
+  }
+
+  function carriesFiles({ dataTransfer }: DragEvent): boolean {
+    return dataTransfer?.types.includes('Files') === true
+  }
+
+  function handleDragOver(event: DragEvent) {
+    if (!carriesFiles(event)) return
+    event.preventDefault()
+    dragging = true
+  }
+
+  function handleDragLeave({ relatedTarget }: DragEvent) {
+    dragging = area?.contains(relatedTarget as Node | null) === true
+  }
+
+  function handleDrop(event: DragEvent) {
+    dragging = false
+    if (!carriesFiles(event) || !event.dataTransfer) return
+    event.preventDefault()
+    composer?.addFiles(event.dataTransfer.files)
+  }
+</script>
+
+<div
+  class="conversation"
+  bind:this={area}
+  role="group"
+  aria-label={room().topic?.title ?? m.topic_untitled()}
+  style:--dock="{dock}px"
+  ondragover={handleDragOver}
+  ondragleave={handleDragLeave}
+  ondrop={handleDrop}
+>
+  <Thread bind:this={thread} bind:atEnd inset={dock} />
+
+  {#if !room().quiet}
+    <div class="dock" bind:clientHeight={dock}>
+      <Composer
+        bind:this={composer}
+        chatId={room().chatId}
+        {activity}
+        status={atEnd || !last ? '' : sayNow(last, clock.now)}
+        placeholder={
+          room().thread.empty
+            ? m.compose_placeholder()
+            : m.compose_followup()
+        }
+        onSent={() => thread?.toEnd()}
+      >
+        {#snippet actions()}
+          {const filled = $derived(room().filled)}
+          {#if filled !== undefined}
+            <Tooltip text={m.context_open()}>
+              {#snippet children(props)}
+                <Button
+                  {...props}
+                  variant="ghost"
+                  aria-label={m.context_fill({ share: percent(filled) })}
+                  onclick={() => room().toggle({ type: 'context' })}
+                >
+                  <span class="ui-fact">{percent(filled)}</span>
+                </Button>
+              {/snippet}
+            </Tooltip>
+          {/if}
+        {/snippet}
+      </Composer>
+    </div>
+    <QuoteButton
+      within={area}
+      onQuote={(text) => {
+        draft.quote(text)
+        composer?.focus()
+      }}
+    />
+    <RecoveryNotice />
+  {/if}
+
+  {#if dragging}
+    <div class="drop ui-enter"><p>{m.drop_files()}</p></div>
+  {/if}
+</div>
+
+<style>
+  @layer components {
+    .conversation {
+      position: relative;
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+    }
+
+    .dock {
+      position: absolute;
+      inset: auto 0 0;
+      z-index: 3;
+      width: min(100%, 50rem);
+      padding: 0 0.75rem 0.875rem;
+      margin-inline: auto;
+      pointer-events: none;
+
+      & > :global(*) {
+        pointer-events: auto;
+      }
+
+      /* What scrolls past goes out of sight under it, on a hard edge. */
+      &::before {
+        content: '';
+        position: absolute;
+        inset: auto 0 0;
+        height: 2.5rem;
+        background: var(--plane);
+      }
+    }
+
+    .drop {
+      position: absolute;
+      inset: 0.75rem;
+      z-index: 4;
+      display: grid;
+      place-items: center;
+      border-radius: var(--radius-xl);
+      background: color-mix(in oklab, var(--plane) 88%, transparent);
+      font-size: var(--text-lg);
+      font-weight: 600;
+      pointer-events: none;
+      box-shadow: inset 0 0 0 2px var(--ink);
+    }
+  }
+</style>

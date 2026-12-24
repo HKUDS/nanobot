@@ -1,5 +1,6 @@
 <script lang="ts">
   import { m } from '#lib/paraglide/messages.js'
+  import { isShell } from '#lib/state/post.svelte.js'
   import { preferences } from '#lib/state/preferences.svelte.js'
   import type { Turn } from '#lib/state/turn.svelte.js'
   import type { Block } from '#lib/types/thread.js'
@@ -28,6 +29,10 @@
   const first = $derived(
     turn.blocks[0]?.type === 'input' ? turn.blocks[0] : undefined,
   )
+  /**
+   * The user ran it in the shell, so the reply is what it printed.
+   */
+  const shell = $derived(first ? isShell(first.text) : false)
   const rest = $derived(first ? turn.blocks.slice(1) : turn.blocks)
   const worked = $derived(!turn.ended || rest.some(folds))
 
@@ -63,7 +68,11 @@
             {/each}
           </ol>
         {:else if block.type === 'answer'}
-          <AnswerView answer={block} passing={turn.ended && folds(block)} />
+          <AnswerView
+            answer={block}
+            passing={turn.ended && folds(block)}
+            code={shell}
+          />
         {:else if block.type === 'input'}
           <Question input={block} joined />
         {:else}
@@ -76,13 +85,20 @@
       </div>
     </div>
   {/each}
-  {#if turn.ended}<TurnEnd {turn} {last} />{/if}
+  {#if turn.ended}
+    <div class="end"><TurnEnd {turn} {last} /></div>
+  {/if}
 </article>
 
 <style>
   @layer components {
     .turn {
       padding-block-end: var(--space-4);
+    }
+
+    /* The words may still be flowing in when the turn is over. */
+    .turn:has(:global(.markdown[data-live])) .end {
+      display: none;
     }
 
     ol {

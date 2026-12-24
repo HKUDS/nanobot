@@ -10,6 +10,11 @@ const NEAR = 48
  */
 const EASE = 0.18
 const FAR = 2400
+/**
+ * How long a wheel or a key goes on moving the page after it was used.
+ */
+const HAND_MS = 700
+const HANDS = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const
 
 function canGlide(way: number): boolean {
   return way <= FAR && !prefersReducedMotion.current
@@ -31,6 +36,11 @@ export function followEnd(onChange: (atEnd: boolean) => void): EndFollower {
   let frame = 0
   let then = 0
   let top = 0
+  let touched = -Infinity
+
+  function touch() {
+    touched = performance.now()
+  }
 
   function hold(next: boolean) {
     if (held === next) return
@@ -63,9 +73,11 @@ export function followEnd(onChange: (atEnd: boolean) => void): EndFollower {
 
   function handleScroll() {
     if (!view) return
-    // Up is always the reader: nothing here ever scrolls that way.
-    if (view.scrollTop < top - 1) hold(left(view) < 1)
+    const byHand = performance.now() - touched < HAND_MS
+    // The page also moves up by itself, when something above it folds.
+    if (view.scrollTop < top - 1 && byHand) hold(left(view) < 1)
     else if (left(view) < NEAR) hold(true)
+    else follow()
     top = view.scrollTop
   }
 
@@ -78,10 +90,14 @@ export function followEnd(onChange: (atEnd: boolean) => void): EndFollower {
       resize.observe(node)
       for (const child of node.children) resize.observe(child)
       node.addEventListener('scroll', handleScroll, { passive: true })
+      for (const hand of HANDS) {
+        node.addEventListener(hand, touch, { passive: true })
+      }
       return () => {
         cancelAnimationFrame(frame)
         resize.disconnect()
         node.removeEventListener('scroll', handleScroll)
+        for (const hand of HANDS) node.removeEventListener(hand, touch)
         view = undefined
       }
     },

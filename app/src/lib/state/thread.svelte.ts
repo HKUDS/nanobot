@@ -244,8 +244,23 @@ export class Thread {
     for (const { event, at: when } of this.#heard) {
       this.#tell(turns, event, when)
     }
+    this.#join(turns)
     this.turns = [...turns.values()]
     for (const local of this.#locals) this.#place(local)
+  }
+
+  /**
+   * A message that joined a running turn is stored as one of its own, in
+   * which nothing ever happens. It is shown where it was read.
+   */
+  #join(turns: Map<string, Turn>) {
+    for (const turn of [...turns.values()].toReversed()) {
+      const { host, blocks } = turn
+      if (host && blocks.every(({ type }) => type === 'input')) {
+        host.turn.blocks = host.turn.blocks.toSpliced(host.at, 0, ...blocks)
+        turns.delete(turn.id)
+      }
+    }
   }
 
   /**
@@ -270,6 +285,7 @@ export class Thread {
     const turn = known ?? new Turn(id)
     turn.apply(event, at)
     if (known) return false
+    turn.beginAfter([...turns.values()].at(-1))
     turns.set(id, turn)
     return true
   }

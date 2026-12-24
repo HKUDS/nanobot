@@ -18,6 +18,8 @@ import type { WorkspacesPayload } from '#lib/types/workspaces.js'
 import { messageOf } from '#lib/utils/guard.js'
 
 import type { RunState } from '../../../../packages/client-core/client-run-ledger'
+import { Catalog } from './catalog.svelte.js'
+import { Post } from './post.svelte.js'
 import { Thread } from './thread.svelte.js'
 import { Topics } from './topics.svelte.js'
 
@@ -32,6 +34,8 @@ const KEPT_THREADS = 10
 export class Host {
   readonly gateway: Gateway
   readonly topics: Topics
+  readonly catalog: Catalog
+  readonly post: Post
   status = $state('idle')
   bootstrap = $state.raw<BootstrapResponse>()
   settings = $state.raw<SettingsPayload>()
@@ -43,6 +47,7 @@ export class Host {
   constructor(base: string, secret: string, bootstrap: BootstrapResponse) {
     this.gateway = new Gateway(base, secret, bootstrap)
     this.topics = new Topics(this.gateway)
+    this.catalog = new Catalog(this.gateway.http)
     this.bootstrap = bootstrap
     this.gateway.status.on((status) => {
       this.status = status
@@ -50,6 +55,8 @@ export class Host {
     this.gateway.running.on((chatId) => {
       this.#runs.set(chatId, this.gateway.runs.getSnapshot(chatId))
     })
+    // Only now, so it hears of a run after it was noted above.
+    this.post = new Post(this)
     this.gateway.renewed.on((body) => {
       this.bootstrap = body
       this.#renewLater()
@@ -71,6 +78,7 @@ export class Host {
     this.gateway.connect()
     this.#renewLater()
     void this.topics.load()
+    this.catalog.want()
     void this.loadSettings()
     void this.loadWorkspaces()
   }

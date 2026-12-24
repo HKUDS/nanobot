@@ -18,6 +18,10 @@ export interface ToastInput {
   durationMs?: number
   persistent?: boolean
   action?: ToastAction
+  /**
+   * The user closed it, rather than it going away.
+   */
+  onDismiss?: () => void
 }
 
 export interface ToastRecord {
@@ -27,6 +31,7 @@ export interface ToastRecord {
   tone: ToastTone
   persistent: boolean
   action?: ToastAction
+  onDismiss?: () => void
 }
 
 const DEFAULT_DURATION_MS = 4500
@@ -56,6 +61,7 @@ class ToastStore {
       tone: input.tone ?? 'neutral',
       persistent: input.persistent ?? false,
       action: input.action,
+      onDismiss: input.onDismiss,
     }
   }
 

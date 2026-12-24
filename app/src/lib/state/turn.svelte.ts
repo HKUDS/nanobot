@@ -147,6 +147,12 @@ export class Turn {
    */
   through = 0
 
+  /**
+   * The turn that was still going on when this one began, and how far it
+   * had come.
+   */
+  host: { turn: Turn; at: number } | undefined
+
   readonly #reducers: Reducers = {
     user_message: this.#input.bind(this),
     message: this.#message.bind(this),
@@ -220,6 +226,11 @@ export class Turn {
     }
     return files
   })
+
+  beginAfter(before: Turn | undefined) {
+    if (!before || before.ended) return
+    this.host = { turn: before, at: before.blocks.length }
+  }
 
   apply(event: ThreadEvent, now: number) {
     const seq = event.turn_seq ?? Infinity
@@ -311,6 +322,7 @@ export class Turn {
   #say(event: EventOf<'message'>) {
     const media = mediaOf(event)
     if (!event.text && media.length === 0) return
+    this.#endAside(event)
     if (this.#repeats(event.text, media)) return
     const id = event.projection_id ?? `message:${event.turn_seq}`
     this.add({
@@ -326,6 +338,13 @@ export class Turn {
       source: event.source,
       sources: event.response_sources,
     })
+  }
+
+  /**
+   * The reply to a command is all there will be.
+   */
+  #endAside({ side_channel: aside }: EventOf<'message'>) {
+    if (aside && this.requests.length === 0) this.ended = true
   }
 
   /**

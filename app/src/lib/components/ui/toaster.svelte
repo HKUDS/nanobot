@@ -34,6 +34,11 @@
     if (!item.persistent) toastStore.dismiss(item.id)
   }
 
+  function handleDismiss({ id, onDismiss }: ToastRecord) {
+    toastStore.dismiss(id)
+    onDismiss?.()
+  }
+
   function rise(_node: Element): TransitionConfig {
     return {
       duration: moveMs,
@@ -94,7 +99,7 @@
             size="sm"
             icon
             aria-label={m.ui_dismiss()}
-            onclick={() => toastStore.dismiss(item.id)}
+            onclick={() => handleDismiss(item)}
           >
             <X size={14} aria-hidden="true" />
           </Button>

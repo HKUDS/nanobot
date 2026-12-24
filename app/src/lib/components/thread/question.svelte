@@ -6,6 +6,7 @@
   import CopyButton from '#lib/components/ui/copy-button.svelte'
   import Textarea from '#lib/components/ui/textarea.svelte'
   import { m } from '#lib/paraglide/messages.js'
+  import { isShell } from '#lib/state/post.svelte.js'
   import { getRoom } from '#lib/state/room.svelte.js'
   import type { Delivery, Input } from '#lib/types/thread.js'
   import { attempt } from '#lib/utils/attempt.js'
@@ -134,6 +135,7 @@
       <svelte:element
         this={heading && !joined ? 'h2' : 'p'}
         class="text"
+        data-code={isShell(input.text) || undefined}
         data-clamped={(long && !opened) || undefined}
       >
         {input.text}
@@ -214,6 +216,11 @@
 
       .question[data-pending] & {
         color: var(--ink-3);
+      }
+
+      &[data-code] {
+        font-family: var(--font-mono);
+        font-size: var(--text-sm);
       }
 
       &[data-clamped] {

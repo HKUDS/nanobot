@@ -53,6 +53,16 @@ export class Room {
       this.thread.last?.ended === false,
   )
 
+  /**
+   * How full the context was at the last request, from 0 to 1.
+   */
+  readonly filled = $derived.by(() => {
+    const turn = this.thread.turns.findLast(
+      ({ usage, window }) => usage?.context_tokens && window,
+    )
+    return turn ? turn.usage!.context_tokens! / turn.window! : undefined
+  })
+
   readonly project = $derived.by(
     () => this.topic?.project.path ?? this.host.topics.home,
   )
