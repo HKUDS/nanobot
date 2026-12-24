@@ -840,8 +840,9 @@ class CronService:
             if existing is not None and existing.enabled and existing.schedule == job.schedule
             else None
         )
-        job.state = CronJobState(next_run_at_ms=_resume_next_run(job.schedule, persisted_ms, now))
-        job.created_at_ms = now
+        job.state = existing.state if existing is not None else CronJobState()
+        job.state.next_run_at_ms = _resume_next_run(job.schedule, persisted_ms, now)
+        job.created_at_ms = existing.created_at_ms if existing is not None else now
         job.updated_at_ms = now
         store.jobs = [j for j in store.jobs if j.id != job.id]
         store.jobs.append(job)

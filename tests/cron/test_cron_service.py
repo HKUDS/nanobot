@@ -1946,3 +1946,37 @@ async def test_reschedule_during_execution_preserves_new_occurrence(
     await restored._on_timer()
     await asyncio.gather(*restored._checks.values())
     assert calls == [job.id, job.id]
+
+
+async def test_system_job_keeps_run_state_across_restarts(tmp_path) -> None:
+    store_path = tmp_path / "cron" / "jobs.json"
+
+    async def no_op(_job: CronJob) -> None:
+        return None
+
+    def restart(job: CronJob) -> tuple[CronService, CronJob]:
+        service = CronService(store_path, on_job=no_op)
+        service.register_system_job(job)
+        return service, service.get_job(job.id)
+
+    service, _ = restart(_system_job())
+    await run_cron_job(service, "dream")
+    before = replace(service.get_job("dream"))
+    assert len(before.state.run_history) == 1
+
+    _, after = restart(_system_job())
+    assert after.state.run_history == before.state.run_history
+    assert (after.state.last_run_at_ms, after.state.last_status) == (before.state.last_run_at_ms, "ok")
+    assert after.created_at_ms == before.created_at_ms
+
+    # A new schedule moves the next run but keeps what already happened.
+    moved = _system_job()
+    moved.schedule = CronSchedule(kind="cron", expr="30 */3 * * *", tz="UTC")
+    service, after = restart(moved)
+    assert after.state.run_history == before.state.run_history
+    assert after.state.next_run_at_ms != before.state.next_run_at_ms
+
+    # Disabling Dream still removes the job and its history.
+    assert service.remove_system_job("dream")
+    _, after = restart(_system_job())
+    assert after.state.run_history == []
