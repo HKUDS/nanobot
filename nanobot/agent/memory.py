@@ -666,6 +666,23 @@ def _archive_instruction(count: int) -> dict[str, str]:
     return {"role": "user", "content": prompt}
 
 
+def _counted_anchors(rows: list[dict[str, Any]], last: int, runtime: LLMRuntime) -> list[tuple[int, int]]:
+    anchors = [(0, 0)]
+    if callable(getattr(runtime.provider, "estimate_prompt_tokens", None)):
+        return anchors
+    count = partial(estimate_prompt_tokens_chain, runtime.provider, runtime.model)
+    follower = [{"role": "user", "content": "."}]
+    for i in range(1, last + 1):
+        roles = [row.get("role") for row in rows[i - 1:i + 2]]
+        content = rows[i].get("content")
+        if roles[1] == "user" and roles.count("user") > 1 or not isinstance(content, str) or not content[:1].strip():
+            continue
+        start, counted = anchors[-1]
+        between = ContextGovernor.merge_adjacent_users(rows[start:i])
+        anchors.append((i, counted + count([*between, *follower])[0] - count(follower)[0]))
+    return anchors
+
+
 def _fitting_prefix(
     rows: list[dict[str, Any]], runtime: LLMRuntime, tools: list[dict[str, Any]], budget: int, scale: float = 1.0,
 ) -> int | None:
@@ -688,6 +705,7 @@ def _fitting_prefix(
         if not pending and rows[i + 1].get("role") in ("user", "assistant"):
             ends.append(i + 1)
 
+    anchors: list[tuple[int, int]] = []
     next_end = len(rows)
     for end in reversed(ends):
         group = ContextGovernor.merge_adjacent_users(rows[end:next_end])
@@ -695,10 +713,14 @@ def _fitting_prefix(
         if math.ceil(tokens * scale) > budget:
             return None
         next_end = end
-        prefix = ContextGovernor.merge_adjacent_users(rows[:end])
+        anchors = anchors or _counted_anchors(rows, end, runtime)
+        while anchors[-1][0] > end:
+            anchors.pop()
+        start, counted = anchors[-1]
+        prefix = ContextGovernor.merge_adjacent_users(rows[start:end])
         instruction = _archive_instruction(sum(m["role"] != "system" for m in prefix))
         tokens, _ = estimate_prompt_tokens_chain(runtime.provider, runtime.model, [*prefix, instruction], tools)
-        if math.ceil(tokens * scale) <= budget:
+        if math.ceil((counted + tokens) * scale) <= budget:
             return end
     return None
 
