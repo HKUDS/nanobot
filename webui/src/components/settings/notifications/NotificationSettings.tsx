@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { SettingsGroup, SettingsRow, SettingsSectionTitle } from "@/components/settings/shared/SettingsControls";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import type { LocalPreferences } from "@/lib/local-preferences";
-import { BrowserNotificationSettings } from "./BrowserNotificationSettings";
+import { isManagedDesktopWindow } from "@/lib/runtime";
+import { TaskNotificationSettings } from "./TaskNotificationSettings";
 
 export function NotificationSettings({ localPrefs, onChangeLocalPrefs }: {
   localPrefs: LocalPreferences;
@@ -13,9 +14,9 @@ export function NotificationSettings({ localPrefs, onChangeLocalPrefs }: {
   return (
     <div className="settings-stack">
       <section>
-        <SettingsSectionTitle>{t("settings.notifications.scope")}</SettingsSectionTitle>
+        <SettingsSectionTitle>{t(isManagedDesktopWindow() ? "settings.notifications.appScope" : "settings.notifications.scope")}</SettingsSectionTitle>
         <SettingsGroup>
-          <BrowserNotificationSettings localPrefs={localPrefs} onChangeLocalPrefs={onChangeLocalPrefs} />
+          <TaskNotificationSettings localPrefs={localPrefs} onChangeLocalPrefs={onChangeLocalPrefs} />
           <div className="settings-list-inset" aria-hidden="true">
             <div className="border-t border-border/40" />
           </div>

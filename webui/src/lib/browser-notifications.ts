@@ -1,11 +1,11 @@
 import { readLocalPreferences, writeLocalPreferences } from "./local-preferences";
-import type { TaskNotice } from "./nanobot-client";
+import { bounded, NOTIFICATION_STATUS_EVENT, openNotification, type ShowNotificationOptions } from "./task-notifications";
 
 type NotificationProblem = "insecure" | "unsupported" | "denied" | "revoked" | "dismissed" | "permissionFailed" | "workerUnavailable" | "displayFailed";
 export type NotificationResult = "submitted" | "skipped" | NotificationProblem;
-const TIMEOUT_MS = 5_000;
-export const NOTIFICATION_STATUS_EVENT = "nanobot:notification-status";
-export const NOTIFICATION_OPEN_EVENT = "nanobot:notification-open";
+export function browserPermissionGranted() {
+  return typeof Notification !== "undefined" && Notification.permission === "granted";
+}
 let lastProblem: NotificationProblem | null = null;
 export function lastNotificationProblem() { return lastProblem; }
 
@@ -19,17 +19,32 @@ export function notificationProblem(): NotificationProblem | null {
 
 export function reconcileNotificationPermission(): void {
   const preferences = readLocalPreferences();
-  if (!preferences.browserNotifications || (typeof Notification !== "undefined" && Notification.permission === "granted")) return;
+  if (!preferences.browserNotifications || browserPermissionGranted()) return;
   writeLocalPreferences({ ...preferences, browserNotifications: false });
   lastProblem = typeof Notification === "undefined" ? "unsupported" : "revoked";
   window.dispatchEvent(new Event(NOTIFICATION_STATUS_EVENT));
 }
 
-function bounded<T>(operation: Promise<T>, timeoutMs = TIMEOUT_MS): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = window.setTimeout(() => reject(new Error("Notification timeout")), timeoutMs);
-    operation.then(resolve, reject).finally(() => window.clearTimeout(timer));
-  });
+// Stay subscribed across sign-out and route transitions.
+export function watchBrowserNotifications() {
+  const navigate = (event: MessageEvent) => {
+    const data = event.data;
+    if (event.source && event.source === navigator.serviceWorker.controller
+      && data?.type === "nanobot:notification-click" && typeof data.url === "string") openNotification(data.url);
+  };
+  const refresh = () => {
+    if (readLocalPreferences().browserNotifications && !browserPermissionGranted()) reconcileNotificationPermission();
+    else window.dispatchEvent(new Event(NOTIFICATION_STATUS_EVENT));
+  };
+  reconcileNotificationPermission();
+  window.addEventListener("focus", refresh);
+  document.addEventListener("visibilitychange", refresh);
+  navigator.serviceWorker?.addEventListener("message", navigate);
+  return () => {
+    window.removeEventListener("focus", refresh);
+    document.removeEventListener("visibilitychange", refresh);
+    navigator.serviceWorker?.removeEventListener("message", navigate);
+  };
 }
 
 async function activeWorker(): Promise<ServiceWorker | null> {
@@ -67,32 +82,6 @@ export async function enableBrowserNotifications(): Promise<NotificationProblem 
   const workerProblem = await notificationWorkerProblem();
   if (!workerProblem) lastProblem = null;
   return workerProblem;
-}
-
-export function taskNoticeKey(notice: TaskNotice): string | null {
-  const event = notice.event;
-  if (event.event === "turn_end") {
-    if (event.outcome === "cancelled") return null;
-    return event.turn_id ? JSON.stringify([event.chat_id, event.turn_id, "end"]) : null;
-  }
-  return ["awaiting_user", "failed"].includes(event.status)
-    ? JSON.stringify([event.chat_id, event.recovery_id, event.status]) : null;
-}
-
-export function notificationChatUrl(chatId: string, temporary: boolean, sessionKey = `websocket:${chatId}`): string {
-  return `${window.location.origin}/${temporary ? "#/temporary/" : "#/chat/"}${encodeURIComponent(temporary ? chatId : sessionKey)}`;
-}
-
-interface NotificationPreview {
-  title?: string;
-  body?: string;
-}
-
-interface ShowNotificationOptions {
-  key: string;
-  url: string;
-  test?: boolean;
-  readPreview?: () => NotificationPreview | undefined;
 }
 
 export async function showBrowserNotification(body: string, options: ShowNotificationOptions): Promise<NotificationResult> {

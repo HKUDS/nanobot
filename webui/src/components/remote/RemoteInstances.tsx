@@ -13,7 +13,7 @@ import { useSidebarHostBridge } from "./useSidebarHostBridge";
 import { readPairReturn, subscribePairReturn } from "@/lib/remote-pair-return";
 import { RemoteContext, type HostConnectionState } from "./remote-context";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
-import { NOTIFICATION_OPEN_EVENT } from "@/lib/browser-notifications";
+import { NOTIFICATION_OPEN_EVENT } from "@/lib/task-notifications";
 
 const HostCompatibilityDialog = lazyWithPreload(() =>
   import("./HostCompatibilityDialog").then(({ HostCompatibilityDialog: component }) => ({ default: component })),

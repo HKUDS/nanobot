@@ -859,6 +859,7 @@
     },
     "notifications": {
       "scope": "This browser",
+      "appScope": "This app",
       "revoked": "Notification permission was revoked. Notifications are now off. Allow notifications in this browser’s site settings, then turn them on here.",
       "retry": "Check again",
       "test": "Test notification",
@@ -871,6 +872,17 @@
       "workerUnavailable": "The notification service is not ready. Check again or reload this page.",
       "displayFailed": "The browser could not send the notification. Check site permissions, then try again.",
       "submitted": "Sent to the browser. If nothing appears, check system notifications and Do Not Disturb.",
+      "systemDenied": "Allow notifications for nanobot in your system settings, then check again.",
+      "systemUnavailable": "System notifications are unavailable. Check that your desktop app is up to date and that notifications are available on this device.",
+      "systemUnknown": "This system does not report notification permissions. Send a test to check delivery.",
+      "systemFailed": "Could not complete the request. Check your system notification settings and try again.",
+      "systemPaused": "Could not confirm the change. Notifications are paused in this window. Check the setting and try turning it off again.",
+      "systemTask": {
+        "completed": "Task completed.",
+        "failed": "Task failed.",
+        "interrupted": "Task needs attention."
+      },
+      "systemSubmitted": "Sent to the system. If no notification appears, check Do Not Disturb.",
       "completed": "Task completed. Click to view the result.",
       "failed": "Task failed. Click for details.",
       "interrupted": "Task needs attention. Click to continue."
@@ -939,6 +951,7 @@
       "codeWrap": "Code wrapping",
       "brandLogos": "Brand logos",
       "browserNotifications": "Browser notifications",
+      "systemNotifications": "System notifications",
       "notificationReplyPreview": "Show reply preview",
       "notificationSound": "Completion sound",
       "maxResults": "Result limit",
@@ -973,7 +986,9 @@
     "help": {
       "codeWrap": "Wrap long code lines for easier reading.",
       "browserNotifications": "Get task status notifications while this page is in the background.",
-      "notificationReplyPreview": "Reply text may appear on your lock screen.",
+      "systemNotifications": "Get task updates while nanobot is in the background.",
+      "systemReplyPreview": "The topic title and reply may appear on your lock screen.",
+      "notificationReplyPreview": "Your prompt and the reply may appear on your lock screen.",
       "notificationSound": "Play a chime when a reply ends, even in the background.",
       "jinaReader": "Prefer Jina Reader for reading pages.\n\nUse Jina Reader to read web pages when available.",
       "imageProviderStatus": "Uses credentials saved in Providers.",

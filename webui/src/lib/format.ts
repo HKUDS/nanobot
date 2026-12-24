@@ -30,14 +30,14 @@ export function deriveTitle(preview: string | undefined, fallback: string): stri
   return truncateChatTitle(oneLine);
 }
 
+export function topicTitle(title: string | undefined, override: string | undefined): string | undefined {
+  return override?.trim() || title?.trim();
+}
+
 export function displayTitle(
   session: Pick<ChatSummary, "key" | "title" | "preview">,
   titleOverrides: Record<string, string>,
   fallbackTitle: string,
 ): string {
-  return (
-    titleOverrides[session.key]?.trim()
-    || session.title?.trim()
-    || deriveTitle(session.preview, fallbackTitle)
-  );
+  return topicTitle(session.title, titleOverrides[session.key]) || deriveTitle(session.preview, fallbackTitle);
 }

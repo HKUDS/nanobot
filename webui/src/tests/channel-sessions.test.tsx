@@ -138,6 +138,30 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("keeps the sidebar's first-message fallback out of desktop notifications", async () => {
+  const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("WebKit nanobot-window/overlay-left");
+  const show = vi.fn();
+  vi.stubGlobal("nanobotNotifications", { postMessage: async (request: { action: string }) => {
+    if (request.action === "show") { show(request); return { result: "submitted" }; }
+    return { permission: "granted", enabled: true, preview: true };
+  } });
+  try {
+    const untitled = { ...nativeRow, title: "", preview: "First user question" };
+    catalog[0] = untitled;
+    render(<App />);
+    await screen.findByText("Native answer");
+    expect(screen.getAllByText("First user question").length).toBeGreaterThan(0);
+    act(() => TestSocket.current.open());
+    const turn = { chat_id: NATIVE_ID, turn_id: "complete", stream_id: "answer" };
+    post({ ...turn, event: "delta", turn_seq: 3, text: "Mounted reply." },
+      { ...turn, event: "stream_end", text_from_seq: 3, turn_seq: 4 },
+      { ...turn, event: "turn_end", outcome: "completed" });
+    await waitFor(() => expect(show).toHaveBeenCalledWith(expect.objectContaining({
+      title: "nanobot", body: "Mounted reply.", preview: true,
+    })));
+  } finally { ua.mockRestore(); }
+});
+
 it("opens existing topics and DMs by their full keys from the platform filter, switcher, and search", async () => {
   render(<App />);
   await screen.findByText("Native answer");

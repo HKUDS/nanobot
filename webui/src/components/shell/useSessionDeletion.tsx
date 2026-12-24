@@ -5,6 +5,7 @@ import type { useToast, ToastNotice } from "@/components/ui/toast";
 import { AutomationDeleteToastDetails } from "@/components/AutomationDeleteToastDetails";
 import type { useSessions } from "@/hooks/useSessions";
 import type { FilePreviewStore } from "@/hooks/useFilePreviewState";
+import { forgetTaskNotifications } from "@/components/TaskNotifications";
 import type { ChatSummary, SessionDeleteItem, SessionAutomationJob } from "@/lib/types";
 import type { TFunction } from "i18next";
 import type { WorkbenchTabState } from "@/lib/types";
@@ -177,6 +178,7 @@ export function useSessionDeletion({
               ? await deleteChat(item.key, { confirmedAutomationIds })
               : await deleteChat(item.key);
             if (result.deleted) {
+              forgetTaskNotifications(item.key);
               filePreviewStore.delete(item.key);
               draftStore.delete(item.key);
             } else if (result.blocked_by_automations && result.automations?.length) {

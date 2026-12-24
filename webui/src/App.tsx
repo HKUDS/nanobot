@@ -49,7 +49,7 @@ import {
   type ProjectWorkspaceGroup,
 } from "@/lib/session-intelligence";
 import { deriveTitle } from "@/lib/format";
-import { BrowserNotifications, useBrowserNotificationLifecycle } from "@/components/BrowserNotifications";
+import { TaskNotifications, useBrowserNotificationLifecycle } from "@/components/TaskNotifications";
 import { ClientProvider, useClient } from "@/providers/ClientProvider";
 import { BackgroundProvider } from "@/providers/BackgroundProvider";
 import { useVersionCheck } from "@/providers/VersionCheckProvider";
@@ -186,7 +186,6 @@ export default function App() {
       webuiCapabilities={state.webuiCapabilities}
       allowUpdateFlow={state.runtimeSurface !== "native"}
     >
-      <BrowserNotifications client={state.client} />
       <QueuedGuidanceContext.Provider value={state.queue}>
         <BackgroundProvider><RemoteInstances><ToastProvider><AutomationDeletionProvider><Shell
           runtimeSurface={state.runtimeSurface}
@@ -1221,6 +1220,7 @@ function Shell({
   return (
     <ThemeProvider theme={theme}>
       <ChannelPairingProvider>
+      <TaskNotifications client={client} catalog={sessionsByKey} titleOverrides={sidebarState.title_overrides} />
       <StarPrompt ready={localActive && !managingConnections && !loading && !sidebarStateLoading} />
       <div
         data-workspace-shell=""

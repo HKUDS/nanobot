@@ -6,6 +6,7 @@ import {
   RUNTIME_CONFIG_GROUPS,
 } from "@/components/settings/system/runtime-config-fields";
 import type { SettingsPayload } from "@/lib/types";
+import { isManagedDesktopWindow } from "@/lib/runtime";
 
 export interface SettingsSearchDestination {
   section: SettingsSectionKey;
@@ -118,17 +119,17 @@ const STATIC_SETTING_ENTRIES: readonly StaticSettingEntry[] = [
   },
 
   {
-    id: "notifications:browser",
+    id: "notifications:delivery",
     section: "notifications",
-    labelKey: "settings.rows.browserNotifications",
-    helpKeys: ["settings.help.browserNotifications"],
+    get labelKey() { return isManagedDesktopWindow() ? "settings.rows.systemNotifications" : "settings.rows.browserNotifications"; },
+    get helpKeys() { return [isManagedDesktopWindow() ? "settings.help.systemNotifications" : "settings.help.browserNotifications"]; },
   },
   {
     id: "notifications:reply-preview",
     section: "notifications",
     labelKey: "settings.rows.notificationReplyPreview",
-    helpKeys: ["settings.help.notificationReplyPreview"],
-    fallbackTargetId: "notifications:browser",
+    get helpKeys() { return [isManagedDesktopWindow() ? "settings.help.systemReplyPreview" : "settings.help.notificationReplyPreview"]; },
+    fallbackTargetId: "notifications:delivery",
   },
   {
     id: "notifications:sound",

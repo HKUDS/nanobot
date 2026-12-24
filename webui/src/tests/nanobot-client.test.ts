@@ -850,14 +850,19 @@ describe("NanobotClient", () => {
       const notice = vi.fn();
       client.onTaskNotice(notice);
       client.sendMessage("temporary", "work", undefined, { turnId: "temporary-turn" });
+      expect(client.canOpenTaskNotification("temporary", true)).toBe(true);
       client.discardTemporaryChat("temporary");
+      expect(client.canOpenTaskNotification("temporary", true)).toBe(false);
       socket.fakeMessage({ event: "turn_end", chat_id: "temporary", turn_id: "temporary-turn" });
       expect(notice).not.toHaveBeenCalled();
       client.attach("regular");
       const event = { event: "turn_end", chat_id: "regular", turn_id: "regular-turn" };
       socket.fakeMessage(event);
       expect(notice).toHaveBeenCalledWith({ event, temporary: false });
+      expect(client.canOpenTaskNotification("regular", false)).toBe(true);
+      expect(client.canOpenTaskNotification("regular", false, "websocket:other")).toBe(false);
       client.close();
+      expect(client.canOpenTaskNotification("regular", false)).toBe(false);
       resetScenario();
     }
 
@@ -962,7 +967,7 @@ describe("NanobotClient", () => {
       lastSocket().fakeMessage({ ...broken, event: "stream_end", text_from_seq: 3, turn_seq: 6 });
       expect(client.readTurnReply("away", "turn-2")).toBeUndefined();
       const readMounted = vi.fn((_turnId: string, disconnected?: ReadonlySet<string>) =>
-        disconnected?.has("turn-2\0answer-2") ? undefined : "spliced");
+        disconnected?.has("turn-2\0answer-2") ? undefined : () => "spliced");
       const unsub = client.onTranscript("away", () => {}, readMounted);
       expect(client.readTurnReply("away", "turn-2")).toBeUndefined();
       expect(readMounted).toHaveBeenCalledOnce();

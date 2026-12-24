@@ -20,7 +20,7 @@ import type {
 } from "./types";
 import { WebuiThreadCache } from "./webui-thread-cache";
 import { gatewayScope, type ReloadCache } from "./reload-cache";
-import { pendingTurnReply, replyStreamKey } from "./received-turn-reply";
+import { pendingTurnReply, replyStreamKey, type ReplyReader } from "./received-turn-reply";
 import { GatewayConnection } from "../../../packages/client-core/gateway-connection";
 import { ClientStops } from "../../../packages/client-core/client-stops";
 import { GatewayRequests } from "../../../packages/client-core/gateway-requests";
@@ -234,7 +234,7 @@ export class NanobotClient {
   private chatHandlers = new Map<string, Set<EventHandler>>();
   private transcriptHandlers = new Map<string, {
     handler: EventHandler;
-    readReply?: (turnId: string, disconnectedStreams?: ReadonlySet<string>) => string | undefined;
+    captureReply?: (turnId: string, disconnectedStreams?: ReadonlySet<string>) => ReplyReader | undefined;
     readPrompt?: (turnId: string) => string | undefined;
   }>();
   private pendingInboundByChat = new Map<string, InboundEvent[]>();
@@ -402,6 +402,12 @@ export class NanobotClient {
     };
   }
 
+  /** Temporary chats expire on disconnect; a channel alias can be reassigned. */
+  canOpenTaskNotification(chatId: string, temporary: boolean, sessionKey?: string): boolean {
+    if (this.status !== "open") return false;
+    if (temporary) return this.temporaryChatIds.has(chatId);
+    return this.knownChats.has(chatId) && this.sessionKeyForChat(chatId) === (sessionKey ?? `websocket:${chatId}`);
+  }
   onTaskNotice(handler: (notice: TaskNotice) => void): Unsubscribe {
     this.taskNoticeHandlers.add(handler);
     return () => { this.taskNoticeHandlers.delete(handler); };
@@ -565,10 +571,14 @@ export class NanobotClient {
   }
 
   readTurnReply(chatId: string, turnId: string): string | undefined {
+    return this.captureTurnReply(chatId, turnId)?.();
+  }
+
+  captureTurnReply(chatId: string, turnId: string): ReplyReader | undefined {
     const disconnected = this.disconnectedStreamsByChat.get(chatId);
     const mounted = this.transcriptHandlers.get(chatId);
     return mounted
-      ? mounted.readReply?.(turnId, disconnected)
+      ? mounted.captureReply?.(turnId, disconnected)
       : pendingTurnReply(this.pendingInboundByChat.get(chatId) ?? [], turnId, disconnected);
   }
 
@@ -580,13 +590,13 @@ export class NanobotClient {
   onTranscript(
     chatId: string,
     handler: EventHandler,
-    readReply?: (turnId: string, disconnectedStreams?: ReadonlySet<string>) => string | undefined,
+    captureReply?: (turnId: string, disconnectedStreams?: ReadonlySet<string>) => ReplyReader | undefined,
     readPrompt?: (turnId: string) => string | undefined,
   ): Unsubscribe {
     if (this.transcriptHandlers.has(chatId)) {
       throw new Error(`Transcript already subscribed: ${chatId}`);
     }
-    const subscription = { handler, readReply, readPrompt };
+    const subscription = { handler, captureReply, readPrompt };
     this.transcriptHandlers.set(chatId, subscription);
     const pending = this.pendingInboundByChat.get(chatId);
     this.pendingInboundByChat.delete(chatId);

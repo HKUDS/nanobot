@@ -859,6 +859,7 @@
     },
     "notifications": {
       "scope": "本浏览器",
+      "appScope": "本应用",
       "revoked": "通知权限已撤销，已关闭提醒。请先在浏览器站点设置中允许通知，再在此开启。",
       "retry": "重新检查",
       "test": "测试通知",
@@ -871,6 +872,17 @@
       "workerUnavailable": "通知服务尚未就绪，请重新检查或刷新页面。",
       "displayFailed": "浏览器未能发送通知，请检查本站的通知权限后重试。",
       "submitted": "已发送至浏览器。若未显示，请检查系统通知和勿扰设置。",
+      "systemDenied": "请在系统设置中允许 nanobot 发送通知，然后重新检查。",
+      "systemUnavailable": "系统通知不可用。请确认桌面应用已是最新版，且此设备可使用通知功能。",
+      "systemUnknown": "系统不提供通知权限状态。请发送测试通知，确认能否收到。",
+      "systemFailed": "无法完成请求。请检查系统通知设置后重试。",
+      "systemPaused": "无法确认设置是否已保存。此窗口已暂停发送通知。请检查设置，若开关仍然开启，请再次关闭。",
+      "systemTask": {
+        "completed": "任务已完成。",
+        "failed": "任务失败。",
+        "interrupted": "任务需要处理。"
+      },
+      "systemSubmitted": "已提交给系统。若未显示通知，请检查勿扰设置。",
       "completed": "任务已完成，点击查看结果。",
       "failed": "任务失败，点击查看详情。",
       "interrupted": "任务需要处理，点击继续。"
@@ -939,6 +951,7 @@
       "codeWrap": "代码换行",
       "brandLogos": "品牌图标",
       "browserNotifications": "浏览器通知",
+      "systemNotifications": "系统通知",
       "notificationReplyPreview": "显示回复预览",
       "notificationSound": "完成音效",
       "maxResults": "结果上限",
@@ -973,7 +986,9 @@
     "help": {
       "codeWrap": "长代码自动换行，方便阅读",
       "browserNotifications": "页面在后台时提醒任务状态。",
-      "notificationReplyPreview": "锁屏时也可能显示回复内容。",
+      "systemNotifications": "nanobot 在后台时提醒任务状态。",
+      "systemReplyPreview": "锁屏时可能显示话题名和回复内容。",
+      "notificationReplyPreview": "锁屏时可能显示问题和回复内容。",
       "notificationSound": "回复结束时播放提示音，后台也会播放。",
       "jinaReader": "优先用 Jina Reader 读取网页\n\n读取网页时，优先使用可用的 Jina Reader。",
       "imageProviderStatus": "使用提供商页保存的凭据",

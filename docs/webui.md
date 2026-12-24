@@ -231,7 +231,7 @@ Saving settings does not restart the gateway or disconnect your chat. Run limits
 
 - **Appearance:** Choose **System**, **Light**, or **Dark** theme, pick a reading text size (Small, Standard, Large, or custom 14–28 px), or choose how much activity/diff detail to show.
 - **Settings → Appearance → Style → Custom** accepts PNG, JPEG or WebP images up to 6 MiB each. **Texture** uses one image for both modes or a different one for each, stored in this browser. Like Paper and Sunset, it fades into the margins during conversations. **Wallpaper** fills the window and shares the image, blur and fade settings across the instance. Switching styles keeps both sets of images.
-- **Notifications:** Open **Settings → Notifications** to turn on **Browser notifications** (alerts you when a background task finishes or needs attention; click **Test notification** to verify) and **Completion sound**. Works on localhost or HTTPS (on iPhone/iPad, open from the Home Screen).
+- **Notifications:** In **Settings → Notifications**, turn on **Browser notifications** (HTTPS or localhost; use the Home Screen on iPhone/iPad) or **System notifications** in a supported desktop window. Select **Test notification** to check delivery. [Task notifications](./guides/ai-agent-webui.md#task-notifications) and **Completion sound** have separate switches.
 - **Check for updates:** Open **Settings → About** to check for updates. nanobot does not run automatic background version checks or auto-install updates without your confirmation. See [Updating nanobot](./updating.md).
 
 ## Sharing Access
