@@ -3,10 +3,14 @@
   import { Command } from 'bits-ui'
 
   import { m } from '#lib/paraglide/messages.js'
+  import type { IconComponent } from '#lib/types/ui.js'
+
+  import Glider from './glider.svelte'
 
   export interface CommandOption {
     id: string
     label: string
+    icon?: IconComponent
     keywords?: string[]
     shortcut?: string
     disabled?: boolean
@@ -40,9 +44,7 @@
   {#snippet child({ props })}
     <div {...props} class="command {className}">
       <div class="search">
-        <span class="icon" aria-hidden="true">
-          <Search size={14} />
-        </span>
+        <Search size={16} aria-hidden="true" />
         <Command.Input
           placeholder={placeholder ?? m.ui_command_placeholder()}
         >
@@ -56,53 +58,56 @@
         {#snippet child({ props: listProps })}
           <div {...listProps} class="list">
             <Command.Viewport>
-              <Command.Empty>
-                {#snippet child({ props: emptyProps })}
-                  <div {...emptyProps} class="empty">
-                    {emptyText ?? m.ui_no_results()}
-                  </div>
-                {/snippet}
-              </Command.Empty>
-
-              {#each groups as group, index (group.id)}
-                {#if index > 0}
-                  <Command.Separator>
-                    {#snippet child({ props: sepProps })}
-                      <div {...sepProps} class="separator"></div>
+              {#snippet child({ props: viewportProps })}
+                <div {...viewportProps} class="ui-list">
+                  <Glider target="[data-command-item][data-selected]" />
+                  <Command.Empty>
+                    {#snippet child({ props: emptyProps })}
+                      <div {...emptyProps} class="ui-empty">
+                        {emptyText ?? m.ui_no_results()}
+                      </div>
                     {/snippet}
-                  </Command.Separator>
-                {/if}
-                <Command.Group>
-                  {#if group.heading}
-                    <Command.GroupHeading>
-                      {#snippet child({ props: headingProps })}
-                        <div {...headingProps} class="heading">
-                          {group.heading}
-                        </div>
-                      {/snippet}
-                    </Command.GroupHeading>
-                  {/if}
-                  <Command.GroupItems>
-                    {#each group.items as item (item.id)}
-                      <Command.Item
-                        value={item.label}
-                        keywords={item.keywords}
-                        disabled={item.disabled}
-                        onSelect={item.onSelect}
-                      >
-                        {#snippet child({ props: itemProps })}
-                          <div {...itemProps} class="item">
-                            <span>{item.label}</span>
-                            {#if item.shortcut}
-                              <kbd class="shortcut">{item.shortcut}</kbd>
-                            {/if}
-                          </div>
-                        {/snippet}
-                      </Command.Item>
-                    {/each}
-                  </Command.GroupItems>
-                </Command.Group>
-              {/each}
+                  </Command.Empty>
+
+                  {#each groups as group (group.id)}
+                    <Command.Group>
+                      {#if group.heading}
+                        <Command.GroupHeading>
+                          {#snippet child({ props: headingProps })}
+                            <div {...headingProps} class="ui-heading">
+                              {group.heading}
+                            </div>
+                          {/snippet}
+                        </Command.GroupHeading>
+                      {/if}
+                      <Command.GroupItems>
+                        {#each group.items as item (item.id)}
+                          <Command.Item
+                            value={item.label}
+                            keywords={item.keywords}
+                            disabled={item.disabled}
+                            onSelect={item.onSelect}
+                          >
+                            {#snippet child({ props: itemProps })}
+                              <div {...itemProps} class="item ui-item">
+                                {#if item.icon}
+                                  <item.icon size={16} aria-hidden="true" />
+                                {/if}
+                                <span class="ui-item-label">
+                                  {item.label}
+                                </span>
+                                {#if item.shortcut}
+                                  <kbd class="ui-kbd">{item.shortcut}</kbd>
+                                {/if}
+                              </div>
+                            {/snippet}
+                          </Command.Item>
+                        {/each}
+                      </Command.GroupItems>
+                    </Command.Group>
+                  {/each}
+                </div>
+              {/snippet}
             </Command.Viewport>
           </div>
         {/snippet}
@@ -114,96 +119,47 @@
 <style>
   @layer components {
     .command {
-      display: flex;
-      flex-direction: column;
       width: 100%;
       overflow: hidden;
-      border-radius: var(--radius-lg);
-      border: 1px solid var(--border-default);
-      background: var(--surface-overlay);
-      color: var(--ink-primary);
+      border-radius: var(--radius-xl);
+      background: var(--float);
+      box-shadow: var(--lift-2);
     }
 
     .search {
       display: flex;
       align-items: center;
-      gap: var(--space-2);
-      padding-inline: var(--space-3);
-      border-block-end: 1px solid var(--border-subtle);
-    }
-
-    .icon {
-      display: inline-flex;
-      flex-shrink: 0;
-      color: var(--ink-muted);
+      gap: 0.625rem;
+      padding-inline: 0.75rem;
+      color: var(--ink-3);
     }
 
     .input {
-      width: 100%;
-      height: var(--control-lg);
+      flex: 1;
+      min-width: 0;
+      height: 2.75rem;
       border: none;
-      background: transparent;
-      color: var(--ink-primary);
-      font-size: var(--text-sm);
+      background: none;
+      color: var(--ink);
+      font-size: var(--text-md);
       outline: none;
 
       &::placeholder {
-        color: var(--ink-muted);
+        color: var(--ink-3);
+        opacity: 1;
       }
     }
 
     .list {
-      max-height: 20rem;
+      max-height: 21rem;
       overflow-y: auto;
-      padding: var(--space-1);
-    }
-
-    .empty {
-      padding: var(--space-6) var(--space-3);
-      color: var(--ink-muted);
-      font-size: var(--text-sm);
-      text-align: center;
-    }
-
-    .separator {
-      height: 1px;
-      margin: var(--space-1) 0;
-      background: var(--border-subtle);
-    }
-
-    .heading {
-      padding: var(--space-1) var(--space-2);
-      font-size: var(--text-xs);
-      font-weight: 500;
-      color: var(--ink-muted);
+      scroll-padding-block: var(--space-2);
+      overscroll-behavior: contain;
     }
 
     .item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--space-3);
-      padding: var(--space-2);
-      border-radius: var(--radius-sm);
-      font-size: var(--text-sm);
-      cursor: pointer;
-      user-select: none;
-      outline: none;
-
-      &[data-selected] {
-        background: var(--surface-hover);
-      }
-
-      &[data-disabled] {
-        opacity: 0.45;
-        pointer-events: none;
-      }
-    }
-
-    .shortcut {
-      font-family: var(--font-mono);
-      font-size: var(--text-xs);
-      color: var(--ink-muted);
+      min-height: max(2rem, var(--row));
+      gap: 0.625rem;
     }
   }
 </style>

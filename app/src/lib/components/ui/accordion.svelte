@@ -35,7 +35,7 @@
                       {#snippet child({ props: triggerProps })}
                         <button {...triggerProps} class="trigger">
                           <span>{item.label}</span>
-                          <span class="chevron" aria-hidden="true">
+                          <span class="sign" aria-hidden="true">
                             <ChevronDown size={14} />
                           </span>
                         </button>
@@ -48,7 +48,11 @@
               <Accordion.Content>
                 {#snippet child({ props: contentProps })}
                   <div {...contentProps} class="content">
-                    {@render item.content()}
+                    <div class="inner">
+                      <div class="copy">
+                        {@render item.content()}
+                      </div>
+                    </div>
                   </div>
                 {/snippet}
               </Accordion.Content>
@@ -65,57 +69,72 @@
     .accordion {
       display: flex;
       flex-direction: column;
-      border-block-start: 1px solid var(--border-subtle);
     }
 
     .item {
-      border-block-end: 1px solid var(--border-subtle);
-    }
+      & + & {
+        border-block-start: 1px solid var(--line);
+      }
 
-    .header {
-      display: flex;
+      &[data-disabled] {
+        opacity: 0.4;
+        pointer-events: none;
+      }
     }
 
     .trigger {
       display: flex;
-      flex: 1;
       align-items: center;
       justify-content: space-between;
       gap: var(--space-3);
-      padding-block: var(--space-3);
-      border: none;
-      background: transparent;
-      color: var(--ink-primary);
+      width: 100%;
+      min-height: 2.5rem;
+      border-radius: var(--radius-sm);
       font-size: var(--text-sm);
       font-weight: 500;
       text-align: start;
-      cursor: pointer;
-
-      &:hover:not(:disabled) {
-        color: var(--ink-secondary);
-      }
-
-      &[data-state='open'] .chevron {
-        transform: rotate(180deg);
-      }
-
-      &:disabled {
-        opacity: 0.45;
-        cursor: not-allowed;
-      }
+      cursor: default;
     }
 
-    .chevron {
-      display: inline-flex;
-      flex-shrink: 0;
-      color: var(--ink-muted);
-      transition: transform var(--duration-fast) var(--ease-out);
+    .sign {
+      display: grid;
+      color: var(--ink-3);
+      transition:
+        rotate var(--time-move) var(--glide),
+        color var(--time-tint) linear;
+
+      .trigger:hover & {
+        color: var(--ink);
+      }
+
+      .trigger[data-state='open'] & {
+        rotate: 180deg;
+      }
     }
 
     .content {
-      padding-block-end: var(--space-3);
-      color: var(--ink-secondary);
+      display: grid;
+      grid-template-rows: 1fr;
+      transition:
+        grid-template-rows var(--time-move) var(--glide),
+        opacity 180ms linear;
+
+      &[data-starting-style],
+      &[data-ending-style] {
+        grid-template-rows: 0fr;
+        opacity: 0;
+      }
+    }
+
+    .inner {
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .copy {
+      padding: 0 var(--space-8) var(--space-4) 0;
       font-size: var(--text-sm);
+      color: var(--ink-2);
     }
   }
 </style>

@@ -1,18 +1,22 @@
 <script lang="ts">
   import Check from '@lucide/svelte/icons/check'
-  import ChevronDown from '@lucide/svelte/icons/chevron-down'
+  import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down'
   import { Select } from 'bits-ui'
 
   import { m } from '#lib/paraglide/messages.js'
   import type { OptionItem } from '#lib/types/ui.js'
 
+  import Glider from './glider.svelte'
+
   interface Props {
-    value?: string
-    options: readonly OptionItem[]
-    placeholder?: string
-    disabled?: boolean
-    onValueChange?: (value: string) => void
-    class?: string
+    'value'?: string
+    'options': readonly OptionItem[]
+    'placeholder'?: string
+    'disabled'?: boolean
+    'id'?: string
+    'aria-label'?: string
+    'onValueChange'?: (value: string) => void
+    'class'?: string
   }
 
   let {
@@ -20,13 +24,13 @@
     options,
     placeholder,
     disabled = false,
+    id,
+    'aria-label': ariaLabel,
     onValueChange,
-    class: className = '',
+    'class': className = '',
   }: Props = $props()
 
-  const selectedLabel = $derived(
-    options.find((item) => item.value === value)?.label,
-  )
+  const selected = $derived(options.find((item) => item.value === value))
 </script>
 
 <Select.Root
@@ -36,15 +40,21 @@
   {onValueChange}
   items={[...options]}
 >
-  <Select.Trigger>
+  <Select.Trigger {id}>
     {#snippet child({ props })}
-      <button {...props} class="trigger {className}">
-        <span class="label" data-placeholder={!selectedLabel}>
-          {selectedLabel ?? placeholder ?? m.ui_select_placeholder()}
+      <button
+        {...props}
+        aria-label={ariaLabel}
+        class="trigger {className}"
+        data-empty={!selected || undefined}
+      >
+        {#if selected?.icon}
+          <selected.icon size={16} aria-hidden="true" />
+        {/if}
+        <span class="ui-item-label">
+          {selected?.label ?? placeholder ?? m.ui_select_placeholder()}
         </span>
-        <span class="chevron" aria-hidden="true">
-          <ChevronDown size={14} />
-        </span>
+        <ChevronsUpDown size={14} aria-hidden="true" />
       </button>
     {/snippet}
   </Select.Trigger>
@@ -52,11 +62,12 @@
   <Select.Portal>
     <Select.Content sideOffset={6}>
       {#snippet child({ props, wrapperProps })}
-        <div {...wrapperProps} class="popper">
-          <div {...props} class="content">
+        <div {...wrapperProps}>
+          <div {...props} class="content ui-float">
             <Select.Viewport>
               {#snippet child({ props: viewportProps })}
-                <div {...viewportProps} class="viewport">
+                <div {...viewportProps} class="viewport ui-list">
+                  <Glider target="[data-highlighted]" />
                   {#each options as option (option.value)}
                     <Select.Item
                       value={option.value}
@@ -64,8 +75,11 @@
                       disabled={option.disabled}
                     >
                       {#snippet child({ props: itemProps, selected })}
-                        <div {...itemProps} class="item">
-                          <span class="item-text">{option.label}</span>
+                        <div {...itemProps} class="ui-item">
+                          {#if option.icon}
+                            <option.icon size={16} aria-hidden="true" />
+                          {/if}
+                          <span class="ui-item-label">{option.label}</span>
                           {#if selected}
                             <Check size={14} aria-hidden="true" />
                           {/if}
@@ -88,92 +102,50 @@
     .trigger {
       display: inline-flex;
       align-items: center;
-      justify-content: space-between;
       gap: var(--space-2);
       width: 100%;
       height: var(--control-md);
-      padding-inline: var(--space-3);
+      padding-inline: 0.625rem 0.5rem;
       border-radius: var(--radius-md);
-      border: 1px solid var(--border-default);
-      background: var(--surface-elevated);
-      color: var(--ink-primary);
+      background: var(--well);
+      box-shadow: var(--cut);
       font-size: var(--text-sm);
-      cursor: pointer;
-      transition: border-color var(--duration-fast) var(--ease-out);
+      text-align: start;
+      cursor: default;
+      transition: background-color var(--time-tint) linear;
 
-      &:hover:not(:disabled) {
-        border-color: var(--border-strong);
+      &:hover {
+        background: var(--well-hover);
+      }
+
+      &[data-state='open'] {
+        background: var(--well-press);
+      }
+
+      &[data-empty],
+      & > :global(.lucide) {
+        color: var(--ink-3);
       }
 
       &:disabled {
-        opacity: 0.45;
-        cursor: not-allowed;
+        opacity: 0.4;
+        pointer-events: none;
       }
-    }
 
-    .label {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-
-      &[data-placeholder='true'] {
-        color: var(--ink-muted);
+      /* Matches the text fields beside it. */
+      @media (pointer: coarse) {
+        font-size: 1rem;
       }
-    }
-
-    .chevron {
-      display: inline-flex;
-      flex-shrink: 0;
-      color: var(--ink-muted);
-    }
-
-    .popper {
-      z-index: var(--z-popover);
     }
 
     .content {
-      min-width: var(--bits-select-anchor-width);
-      max-height: 18rem;
+      min-width: max(var(--bits-floating-anchor-width), 9rem);
       overflow: hidden;
-      padding: var(--space-1);
-      border-radius: var(--radius-lg);
-      border: 1px solid var(--border-default);
-      background: var(--surface-overlay);
-      box-shadow: var(--shadow-md);
     }
 
     .viewport {
+      max-height: min(20rem, var(--bits-floating-available-height));
       overflow-y: auto;
-      max-height: 17.5rem;
-    }
-
-    .item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--space-2);
-      padding: var(--space-2);
-      border-radius: var(--radius-sm);
-      color: var(--ink-primary);
-      font-size: var(--text-sm);
-      cursor: pointer;
-      user-select: none;
-      outline: none;
-
-      &[data-highlighted] {
-        background: var(--surface-hover);
-      }
-
-      &[data-disabled] {
-        opacity: 0.45;
-        pointer-events: none;
-      }
-    }
-
-    .item-text {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
     }
   }
 </style>

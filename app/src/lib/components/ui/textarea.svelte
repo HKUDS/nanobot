@@ -52,36 +52,48 @@
   @layer components {
     .textarea {
       width: 100%;
-      min-height: 5rem;
-      padding: var(--space-2) var(--space-3);
+      display: block;
+      min-height: calc(var(--control-md) * 2);
+      max-height: 20rem;
+      padding: 0.375rem 0.625rem;
+      resize: none;
+      field-sizing: content;
+      line-height: var(--line-sm);
+      border: none;
       border-radius: var(--radius-md);
-      border: 1px solid var(--border-default);
-      background: var(--surface-elevated);
-      color: var(--ink-primary);
+      background: var(--well);
+      box-shadow: var(--cut);
       font-size: var(--text-sm);
-      line-height: var(--leading-normal);
-      resize: vertical;
       transition:
-        border-color var(--duration-fast) var(--ease-out),
-        background-color var(--duration-fast) var(--ease-out);
+        background-color var(--time-tint) linear,
+        box-shadow var(--time-tint) linear;
 
       &::placeholder {
-        color: var(--ink-muted);
+        color: var(--ink-3);
+        opacity: 1;
       }
 
-      &:hover:not(:disabled) {
-        border-color: var(--border-strong);
+      &:hover:not(:disabled, :focus, :read-only) {
+        background: var(--well-hover);
       }
 
-      &:focus-visible {
-        border-color: var(--border-focus);
+      &:focus {
         outline: none;
-        box-shadow: 0 0 0 2px var(--accent-soft);
+        box-shadow: 0 0 0 2px var(--focus);
+      }
+
+      &:read-only {
+        color: var(--ink-2);
       }
 
       &:disabled {
-        opacity: 0.5;
-        cursor: not-allowed;
+        opacity: 0.4;
+      }
+
+      /* 16px stops iOS from zooming the page on focus. */
+      @media (pointer: coarse) {
+        font-size: 1rem;
+        line-height: var(--line-lg);
       }
     }
   }

@@ -35,36 +35,35 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: var(--space-1);
+      gap: 0.375rem;
       height: var(--control-md);
-      padding-inline: var(--space-3);
+      padding-inline: 0.625rem;
       border-radius: var(--radius-md);
-      border: 1px solid transparent;
-      background: transparent;
-      color: var(--ink-secondary);
+      color: var(--ink-2);
       font-size: var(--text-sm);
       font-weight: 500;
-      cursor: pointer;
+      line-height: var(--line-sm);
+      white-space: nowrap;
+      cursor: default;
       user-select: none;
       transition:
-        background-color var(--duration-fast) var(--ease-out),
-        color var(--duration-fast) var(--ease-out),
-        border-color var(--duration-fast) var(--ease-out);
+        background-color var(--time-tint) linear,
+        color var(--time-tint) linear;
 
-      &:hover:not(:disabled) {
-        background: var(--surface-hover);
-        color: var(--ink-primary);
+      &:hover {
+        background: var(--hover);
+        color: var(--ink);
       }
 
       &[data-state='on'] {
-        background: var(--accent-soft);
-        border-color: var(--border-default);
-        color: var(--ink-primary);
+        background: var(--well-hover);
+        box-shadow: var(--cut);
+        color: var(--ink);
       }
 
       &:disabled {
-        opacity: 0.45;
-        cursor: not-allowed;
+        opacity: 0.4;
+        pointer-events: none;
       }
     }
   }

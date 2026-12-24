@@ -4,9 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="text-scale" content="scale" />
+    <!-- Layer order must be set before any component stylesheet loads. -->
+    <style>
+      @layer reset, tokens, base, recipes, components;
+    </style>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">
-    <div style="display: contents">%sveltekit.body%</div>
+    <div id="app">%sveltekit.body%</div>
   </body>
 </html>

@@ -1,9 +1,20 @@
 <script lang="ts">
   import Bell from '@lucide/svelte/icons/bell'
+  import Copy from '@lucide/svelte/icons/copy'
+  import Cpu from '@lucide/svelte/icons/cpu'
+  import GitFork from '@lucide/svelte/icons/git-fork'
+  import Lightbulb from '@lucide/svelte/icons/lightbulb'
+  import Monitor from '@lucide/svelte/icons/monitor'
+  import Moon from '@lucide/svelte/icons/moon'
   import MoreHorizontal from '@lucide/svelte/icons/more-horizontal'
+  import Pencil from '@lucide/svelte/icons/pencil'
   import Plus from '@lucide/svelte/icons/plus'
-  import Sparkles from '@lucide/svelte/icons/sparkles'
+  import RotateCw from '@lucide/svelte/icons/rotate-cw'
+  import SquarePen from '@lucide/svelte/icons/square-pen'
+  import Sun from '@lucide/svelte/icons/sun'
+  import Trash2 from '@lucide/svelte/icons/trash-2'
 
+  import NanobotLogo from '#lib/components/brand/nanobot-logo.svelte'
   import Accordion from '#lib/components/ui/accordion.svelte'
   import AlertDialog from '#lib/components/ui/alert-dialog.svelte'
   import Button from '#lib/components/ui/button.svelte'
@@ -18,6 +29,7 @@
   import DropdownMenu from '#lib/components/ui/dropdown-menu.svelte'
   import Input from '#lib/components/ui/input.svelte'
   import Label from '#lib/components/ui/label.svelte'
+  import Meter from '#lib/components/ui/meter.svelte'
   import Popover from '#lib/components/ui/popover.svelte'
   import RadioGroup from '#lib/components/ui/radio-group.svelte'
   import ScrollArea from '#lib/components/ui/scroll-area.svelte'
@@ -41,13 +53,17 @@
     DisclosureItem,
     MenuEntry,
     OptionItem,
+    OverlaySide,
   } from '#lib/types/ui.js'
+  import { applyTheme, type ThemePreference } from '#lib/utils/theme.js'
 
   let theme = $state('system')
   let activeLocale = $state<string>(getLocale())
 
   let textValue = $state('nanobot-workspace')
-  let noteValue = $state('Drafting a clean neutral surface.')
+  let noteValue = $state(
+    'Keep answers short. Ask before touching anything outside the project.',
+  )
   let switchOn = $state(true)
   let switchOff = $state(false)
   let checkA = $state(true)
@@ -72,9 +88,9 @@
   let commandValue = $state('')
 
   const themeOptions: readonly OptionItem[] = [
-    { value: 'system', label: 'System' },
-    { value: 'light', label: 'Light' },
-    { value: 'dark', label: 'Dark' },
+    { value: 'system', label: 'System', icon: Monitor },
+    { value: 'light', label: 'Light', icon: Sun },
+    { value: 'dark', label: 'Dark', icon: Moon },
   ]
 
   const localeOptions: readonly OptionItem[] = locales.map((code) => ({
@@ -136,18 +152,21 @@
     {
       id: 'rename',
       label: 'Rename topic',
+      icon: Pencil,
       shortcut: 'R',
       onSelect: () => notify('Renamed topic', 'info'),
     },
     {
       id: 'fork',
       label: 'Fork from reply',
+      icon: GitFork,
       shortcut: '⌘F',
       onSelect: () => notify('Forked conversation', 'success'),
     },
     {
       id: 'export',
       label: 'Export transcript',
+      icon: Copy,
       disabled: true,
       onSelect: () => notify('Export', 'neutral'),
     },
@@ -155,6 +174,7 @@
     {
       id: 'delete',
       label: 'Delete topic',
+      icon: Trash2,
       shortcut: '⌫',
       tone: 'danger',
       onSelect: () => {
@@ -171,6 +191,7 @@
         {
           id: 'new-chat',
           label: 'New conversation',
+          icon: SquarePen,
           keywords: ['topic', 'create'],
           shortcut: '⌘N',
           onSelect: () => notify('Created new conversation', 'success'),
@@ -178,6 +199,7 @@
         {
           id: 'switch-model',
           label: 'Switch model preset',
+          icon: Cpu,
           keywords: ['llm', 'provider'],
           shortcut: '⌘M',
           onSelect: () => notify('Opened model switcher', 'info'),
@@ -197,6 +219,7 @@
         {
           id: 'restart',
           label: 'Restart gateway',
+          icon: RotateCw,
           keywords: ['reload', 'service'],
           onSelect: () => notify('Gateway restarting…', 'warning'),
         },
@@ -208,6 +231,13 @@
         },
       ],
     },
+  ]
+
+  const tooltipSides: readonly OverlaySide[] = [
+    'top',
+    'right',
+    'bottom',
+    'left',
   ]
 
   const scrollRows = Array.from(
@@ -252,13 +282,9 @@
     },
   ]
 
-  function applyTheme(next: string) {
+  function pickTheme(next: string) {
     theme = next
-    if (next === 'light' || next === 'dark') {
-      document.documentElement.dataset.theme = next
-      return
-    }
-    delete document.documentElement.dataset.theme
+    void applyTheme(next as ThemePreference)
   }
 
   function applyLocale(next: string) {
@@ -308,371 +334,284 @@
 
 {#snippet tabOverview()}
   <p class="muted">
-    Clean neutral container rendered inside a horizontal or vertical tab
-    panel.
+    Topics keep their own history, project folder and model.
   </p>
 {/snippet}
 
 {#snippet tabModels()}
   <p class="muted">
-    Model presets pair a provider, model ID, and optional reasoning
-    controls.
+    A preset pairs a provider with a model and its reasoning effort.
   </p>
 {/snippet}
 
 {#snippet tabChannels()}
   <p class="muted">
-    Channels expose manifest-driven fields, pairing codes, and live checks.
+    Channels bring conversations in from the chat apps you already use.
   </p>
 {/snippet}
 
 {#snippet accordionRuntime()}
-  <p>
-    Python gateway owns execution, persistence, scheduling, and delivery.
-  </p>
+  <p>The gateway keeps running after you close this window.</p>
 {/snippet}
 
 {#snippet accordionSandbox()}
-  <p>
-    Workspace-restricted mode keeps file edits and shell commands scoped.
-  </p>
+  <p>File edits and shell commands stay inside the selected project.</p>
 {/snippet}
 
 <div class="page">
-  <header class="topbar">
-    <div>
-      <h1>UI Primitives Preview</h1>
-      <p class="muted">
-        Temporary showcase for all 25 Tier 1 Svelte 5 + Bits UI components
-        and global CSS tokens.
-      </p>
-    </div>
-
-    <div class="topbar-controls">
+  <header class="top">
+    <NanobotLogo size={24} />
+    <h1>nanobot</h1>
+    <div class="top-controls">
       <ToggleGroup
         value={theme}
         options={themeOptions}
-        onValueChange={applyTheme}
+        onValueChange={pickTheme}
+        aria-label="Theme"
       />
-      <div class="locale-picker">
+      <div class="locale">
         <Select
           value={activeLocale}
           options={localeOptions}
           onValueChange={applyLocale}
+          aria-label="Language"
         />
       </div>
     </div>
   </header>
 
-  <main class="grid">
-    <section class="card">
-      <h2>Button &amp; Toggle</h2>
-      <div class="row">
-        <Button variant="primary">Primary</Button>
-        <Button variant="secondary">Secondary</Button>
-        <Button variant="ghost">Ghost</Button>
-        <Button variant="danger">Danger</Button>
-        <Button variant="secondary" disabled>Disabled</Button>
-        <Button variant="ghost" href="#buttons">Link button</Button>
-      </div>
-      <div class="row">
-        <Button size="sm">Small</Button>
-        <Button size="md">Medium</Button>
-        <Button size="lg">Large</Button>
-        <Button size="icon" aria-label="Add">
-          <Plus size={15} aria-hidden="true" />
-        </Button>
-      </div>
-      <Separator />
-      <div class="row">
-        <Toggle bind:pressed={togglePressed}>
-          <Sparkles size={14} aria-hidden="true" />
-          {togglePressed ? 'Reasoning on' : 'Reasoning off'}
-        </Toggle>
-        <Toggle pressed disabled>Disabled</Toggle>
-        <ToggleGroup bind:value={density} options={densityOptions} />
+  <main class="specimens">
+    <section>
+      <h2>Actions</h2>
+      <div class="stack">
+        <div class="row">
+          <Button variant="primary">Primary</Button>
+          <Button>Secondary</Button>
+          <Button variant="ghost">Ghost</Button>
+          <Button variant="danger">Delete</Button>
+          <Button variant="live">Stop</Button>
+          <Button disabled>Disabled</Button>
+          <Button variant="ghost" href="#top">Link</Button>
+        </div>
+        <div class="row">
+          <Button size="sm">Small</Button>
+          <Button>Medium</Button>
+          <Button size="lg">Large</Button>
+          <Button icon aria-label="Add">
+            <Plus size={16} aria-hidden="true" />
+          </Button>
+          <Toggle bind:pressed={togglePressed}>
+            <Lightbulb size={16} aria-hidden="true" />
+            Reasoning
+          </Toggle>
+        </div>
       </div>
     </section>
 
-    <section class="card">
-      <h2>Input, Textarea, Label &amp; Separator</h2>
+    <section>
+      <h2>Measures</h2>
+      <Meter value={0.38} label="Context used" />
+    </section>
+
+    <section>
+      <h2>Fields</h2>
       <div class="stack">
-        <div class="field">
-          <Label for="preview-input">Workspace name</Label>
-          <Input
-            id="preview-input"
-            bind:value={textValue}
-            placeholder="Enter name…"
-          />
+        <div class="two">
+          <div class="field">
+            <Label for="preview-input">Workspace name</Label>
+            <Input
+              id="preview-input"
+              bind:value={textValue}
+              placeholder="Enter name…"
+            />
+          </div>
+          <div class="field">
+            <Label for="preview-disabled">Disabled</Label>
+            <Input
+              id="preview-disabled"
+              placeholder="Unavailable"
+              disabled
+            />
+          </div>
+          <div class="field">
+            <Label for="preview-select">Channel</Label>
+            <Select
+              id="preview-select"
+              bind:value={selectValue}
+              options={channelOptions}
+            />
+          </div>
+          <div class="field">
+            <Label for="preview-combobox">Model</Label>
+            <Combobox
+              id="preview-combobox"
+              bind:value={modelValue}
+              options={modelOptions}
+            />
+          </div>
         </div>
-        <div class="row">
-          <Input placeholder="Disabled input" disabled />
-          <Input value="Read-only value" readonly />
-        </div>
         <div class="field">
-          <Label for="preview-textarea">System instructions</Label>
+          <Label for="preview-textarea">Instructions</Label>
           <Textarea
             id="preview-textarea"
             bind:value={noteValue}
-            rows={3}
+            rows={2}
             placeholder="Write instructions…"
           />
         </div>
-        <div class="sep-demo">
-          <span>Left</span>
-          <Separator orientation="vertical" />
-          <span>Center</span>
-          <Separator orientation="vertical" />
-          <span>Right</span>
-        </div>
       </div>
     </section>
 
-    <section class="card">
-      <h2>Switch, Checkbox &amp; Slider</h2>
+    <section>
+      <h2>Choices</h2>
       <div class="stack">
-        <div class="row">
-          <label class="inline-check">
-            <Switch bind:checked={switchOn} />
-            <span>Checked ({switchOn ? 'on' : 'off'})</span>
+        <div class="row wide">
+          <label class="check">
+            <Switch bind:checked={switchOn} /> Notifications
           </label>
-          <label class="inline-check">
-            <Switch bind:checked={switchOff} />
-            <span>Unchecked</span>
+          <label class="check">
+            <Switch bind:checked={switchOff} /> Sound
           </label>
-          <label class="inline-check">
-            <Switch checked disabled />
-            <span>Disabled</span>
-          </label>
+          <label class="check"><Switch checked disabled /> Locked</label>
         </div>
-        <Separator />
-        <div class="row">
-          <label class="inline-check">
-            <Checkbox bind:checked={checkA} />
-            <span>Checked</span>
+        <div class="row wide">
+          <label class="check">
+            <Checkbox bind:checked={checkA} /> Skills
           </label>
-          <label class="inline-check">
-            <Checkbox bind:checked={checkB} />
-            <span>Unchecked</span>
+          <label class="check">
+            <Checkbox bind:checked={checkB} /> Memory
           </label>
-          <label class="inline-check">
-            <Checkbox bind:indeterminate={checkMixed} />
-            <span>Indeterminate</span>
+          <label class="check">
+            <Checkbox bind:indeterminate={checkMixed} /> Some
           </label>
-          <label class="inline-check">
-            <Checkbox checked disabled />
-            <span>Disabled</span>
-          </label>
+          <label class="check"><Checkbox checked disabled /> Locked</label>
         </div>
-        <Separator />
-        <div class="field">
-          <Label>Context budget ({sliderValue}%)</Label>
-          <Slider
-            bind:value={sliderValue}
-            min={0}
-            max={100}
-            step={1}
-            aria-label="Context budget"
-          />
-          <Slider value={35} disabled aria-label="Disabled slider" />
-        </div>
-      </div>
-    </section>
-
-    <section class="card">
-      <h2>RadioGroup, Select &amp; Combobox</h2>
-      <div class="stack">
         <RadioGroup bind:value={radioValue} options={accessOptions} />
-        <Separator />
         <RadioGroup
           bind:value={radioInline}
           options={inlineRadioOptions}
           orientation="horizontal"
         />
-        <Separator />
-        <div class="two-col">
-          <div class="field">
-            <Label>Channel (Select)</Label>
-            <Select bind:value={selectValue} options={channelOptions} />
-          </div>
-          <div class="field">
-            <Label>Model (Combobox)</Label>
-            <Combobox bind:value={modelValue} options={modelOptions} />
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="card">
-      <h2>Dialog, AlertDialog &amp; Popover</h2>
-      <div class="row">
-        <Button onclick={() => openDialog('sm')}>Dialog sm</Button>
-        <Button onclick={() => openDialog('md')}>Dialog md</Button>
-        <Button onclick={() => openDialog('lg')}>Dialog lg</Button>
-      </div>
-      <div class="row">
-        <Button onclick={() => (alertOpen = true)}>Alert default</Button>
-        <Button variant="danger" onclick={() => (dangerAlertOpen = true)}>
-          Alert danger
-        </Button>
-        <Popover bind:open={popoverOpen} align="start">
-          {#snippet trigger()}
-            <Button variant="secondary">Open Popover</Button>
-          {/snippet}
-          <div class="stack">
-            <strong>Model options</strong>
-            <p class="muted">
-              Inline controls inside a portaled popover surface.
-            </p>
-            <ToggleGroup bind:value={density} options={densityOptions} />
-          </div>
-        </Popover>
-      </div>
-
-      <Dialog
-        bind:open={dialogOpen}
-        size={dialogSize}
-        title="Configure workspace ({dialogSize})"
-        description="Dialog sizes adapt cleanly to content density."
-      >
+        <ToggleGroup
+          bind:value={density}
+          options={densityOptions}
+          aria-label="Density"
+        />
         <div class="field">
-          <Label for="dialog-path">Project path</Label>
-          <Input id="dialog-path" bind:value={textValue} />
+          <Label>Context budget, {sliderValue}%</Label>
+          <Slider bind:value={sliderValue} aria-label="Context budget" />
         </div>
-        {#snippet footer()}
-          <Button variant="ghost" onclick={() => (dialogOpen = false)}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            onclick={() => {
-              dialogOpen = false
-              notify('Saved dialog changes', 'success')
-            }}
-          >
-            Save
-          </Button>
-        {/snippet}
-      </Dialog>
-
-      <AlertDialog
-        bind:open={alertOpen}
-        title="Restart gateway?"
-        description="Active streams will pause briefly while the service reloads."
-        onConfirm={() => notify('Gateway restarted', 'info')}
-      />
-
-      <AlertDialog
-        bind:open={dangerAlertOpen}
-        tone="danger"
-        title="Delete conversation?"
-        description="This also removes delegated subagents linked to this topic."
-        confirmLabel="Delete"
-        onConfirm={() => notify('Conversation deleted', 'danger')}
-      />
+      </div>
     </section>
 
-    <section class="card">
-      <h2>Menus, Tooltip &amp; Toaster</h2>
-      <div class="row">
-        <DropdownMenu items={menuItems} align="start">
-          {#snippet trigger()}
-            <Button>
-              <MoreHorizontal size={15} aria-hidden="true" />
-              Dropdown menu
-            </Button>
-          {/snippet}
-        </DropdownMenu>
-
-        <Tooltip text="Top tooltip" side="top">
-          <Button variant="ghost">Top</Button>
-        </Tooltip>
-        <Tooltip text="Right tooltip" side="right">
-          <Button variant="ghost">Right</Button>
-        </Tooltip>
-        <Tooltip text="Bottom tooltip" side="bottom">
-          <Button variant="ghost">Bottom</Button>
-        </Tooltip>
-        <Tooltip text="Left tooltip" side="left">
-          <Button variant="ghost">Left</Button>
-        </Tooltip>
-      </div>
-
-      <ContextMenu items={menuItems}>
-        <div class="context-zone">
-          Right-click inside this surface to test ContextMenu
+    <section>
+      <h2>Overlays</h2>
+      <div class="stack">
+        <div class="row">
+          <DropdownMenu items={menuItems} align="start">
+            {#snippet trigger(props)}
+              <Button {...props}>
+                <MoreHorizontal size={16} aria-hidden="true" /> Menu
+              </Button>
+            {/snippet}
+          </DropdownMenu>
+          <Popover bind:open={popoverOpen} align="start">
+            {#snippet trigger(props)}
+              <Button {...props}>Popover</Button>
+            {/snippet}
+            <div class="stack">
+              <Label>Reasoning effort</Label>
+              <ToggleGroup
+                bind:value={radioInline}
+                options={inlineRadioOptions}
+                aria-label="Reasoning effort"
+              />
+            </div>
+          </Popover>
+          <Button onclick={() => openDialog('sm')}>Small dialog</Button>
+          <Button onclick={() => openDialog('md')}>Dialog</Button>
+          <Button onclick={() => openDialog('lg')}>Large dialog</Button>
+          <Button onclick={() => (alertOpen = true)}>Alert</Button>
+          <Button onclick={() => (dangerAlertOpen = true)}>
+            Danger alert
+          </Button>
         </div>
-      </ContextMenu>
+        <div class="row">
+          {#each tooltipSides as side (side)}
+            <Tooltip text="Copy message" shortcut="⌘C" {side}>
+              {#snippet children(props)}
+                <Button {...props} variant="ghost">Tip {side}</Button>
+              {/snippet}
+            </Tooltip>
+          {/each}
+        </div>
+        <ContextMenu items={menuItems}>
+          <div class="context">Right-click here</div>
+        </ContextMenu>
+      </div>
+    </section>
 
-      <Separator />
-
+    <section>
+      <h2>Notices</h2>
       <div class="row">
-        <Button
-          size="sm"
-          onclick={() => notify('Neutral notice', 'neutral')}
-        >
-          <Bell size={13} aria-hidden="true" /> Neutral
+        <Button size="sm" onclick={() => notify('Link copied', 'neutral')}>
+          <Bell size={14} aria-hidden="true" /> Neutral
         </Button>
-        <Button size="sm" onclick={() => notify('Info notice', 'info')}>
+        <Button size="sm" onclick={() => notify('Update ready', 'info')}>
           Info
         </Button>
         <Button size="sm" onclick={() => notify('Saved', 'success')}>
           Success
         </Button>
-        <Button
-          size="sm"
-          onclick={() => notify('Rate limit hit', 'warning')}
-        >
+        <Button size="sm" onclick={() => notify('Slowed down', 'warning')}>
           Warning
         </Button>
-        <Button
-          size="sm"
-          onclick={() => notify('Request failed', 'danger')}
-        >
+        <Button size="sm" onclick={() => notify('Not sent', 'danger')}>
           Danger
         </Button>
-        <Button size="sm" onclick={notifyWithAction}>Undo action</Button>
+        <Button size="sm" onclick={notifyWithAction}>Undo</Button>
         <Button size="sm" onclick={notifyPersistent}>Persistent</Button>
         <Button
           size="sm"
           variant="ghost"
           onclick={() => toastStore.clear()}
         >
-          Clear all
+          Clear
         </Button>
       </div>
     </section>
 
-    <section class="card">
-      <h2>Tabs, Collapsible &amp; Accordion</h2>
-      <Tabs bind:value={tabValue} items={tabItems} />
-      <Separator />
-      <Tabs
-        bind:value={verticalTab}
-        items={verticalTabItems}
-        orientation="vertical"
-      />
-      <Separator />
-      <Collapsible
-        bind:open={collapsibleOpen}
-        label="Reasoning trace (3 steps)"
-      >
-        <p class="muted">
-          Inspected workspace, verified schema, and prepared patch.
-        </p>
-      </Collapsible>
-      <Accordion bind:value={accordionValue} items={accordionItems} />
+    <section>
+      <h2>Structure</h2>
+      <div class="stack">
+        <Tabs bind:value={tabValue} items={tabItems} />
+        <Separator />
+        <Tabs
+          bind:value={verticalTab}
+          items={verticalTabItems}
+          orientation="vertical"
+        />
+        <Collapsible bind:open={collapsibleOpen} label="Worked for 12s">
+          <p>
+            Read the workspace, checked the schema and prepared a patch.
+          </p>
+        </Collapsible>
+        <Accordion bind:value={accordionValue} items={accordionItems} />
+      </div>
     </section>
 
-    <section class="card">
-      <h2>Command &amp; ScrollArea</h2>
+    <section>
+      <h2>Command</h2>
       <Command bind:value={commandValue} groups={commandGroups} />
-      <Separator />
-      <div class="scroll-wrap">
+    </section>
+
+    <section>
+      <h2>Scroll</h2>
+      <div class="scroll">
         <ScrollArea orientation="both" class="scroll-box">
           <div class="scroll-inner">
             {#each scrollRows as line (line)}
-              <div class="scroll-row">{line}</div>
+              <div>{line}</div>
             {/each}
           </div>
         </ScrollArea>
@@ -681,61 +620,105 @@
   </main>
 </div>
 
+<Dialog
+  bind:open={dialogOpen}
+  size={dialogSize}
+  title="Choose a project"
+  description="nanobot works inside this folder for the current topic."
+>
+  <div class="field">
+    <Label for="dialog-path">Project path</Label>
+    <Input id="dialog-path" bind:value={textValue} />
+  </div>
+  {#snippet footer()}
+    <Button variant="ghost" onclick={() => (dialogOpen = false)}>
+      Cancel
+    </Button>
+    <Button
+      variant="primary"
+      onclick={() => {
+        dialogOpen = false
+        notify('Project changed', 'success')
+      }}
+    >
+      Use folder
+    </Button>
+  {/snippet}
+</Dialog>
+
+<AlertDialog
+  bind:open={alertOpen}
+  title="Restart the gateway?"
+  description="Running replies pause and pick up again afterwards."
+  confirmLabel="Restart"
+  onConfirm={() => notify('Gateway restarted', 'info')}
+/>
+
+<AlertDialog
+  bind:open={dangerAlertOpen}
+  tone="danger"
+  title="Delete this topic?"
+  description="Its history and subtasks go with it."
+  confirmLabel="Delete"
+  onConfirm={() => notify('Topic deleted', 'neutral')}
+/>
+
 <style>
   .page {
-    max-width: 74rem;
-    margin-inline: auto;
-    padding: var(--space-6) var(--space-5) var(--space-8);
     display: flex;
     flex-direction: column;
-    gap: var(--space-6);
+    gap: var(--space-4);
+    max-width: 56rem;
+    margin-inline: auto;
+    padding: var(--space-4) var(--space-4) 6rem;
   }
 
-  .topbar {
+  .top {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: var(--space-4);
-    padding-block-end: var(--space-4);
-    border-block-end: 1px solid var(--border-subtle);
+    align-items: center;
+    gap: var(--space-3);
 
     h1 {
-      font-size: 1.25rem;
+      flex: 1;
+      font-size: var(--text-lg);
       font-weight: 600;
-      letter-spacing: -0.01em;
+      letter-spacing: -0.014em;
+      white-space: nowrap;
     }
   }
 
-  .topbar-controls {
+  .top-controls {
     display: flex;
-    align-items: center;
-    gap: var(--space-3);
+    gap: var(--space-2);
   }
 
-  .locale-picker {
-    width: 7rem;
+  .locale {
+    width: 6.5rem;
   }
 
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
-    gap: var(--space-4);
-    align-items: start;
-  }
-
-  .card {
+  .specimens {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
-    padding: var(--space-5);
-    border-radius: var(--radius-xl);
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-elevated);
+    padding-block-start: var(--space-4);
+
+    section {
+      display: grid;
+      grid-template-columns: 8rem minmax(0, 36rem);
+      gap: var(--space-3) var(--space-8);
+      padding-block: var(--space-5);
+
+      @container (width < 40rem) {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
 
     h2 {
-      font-size: var(--text-md);
-      font-weight: 600;
+      font-size: var(--text-sm);
+      font-weight: 500;
+      line-height: var(--control-md);
+      color: var(--ink-3);
     }
   }
 
@@ -744,83 +727,70 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+
+    &.wide {
+      gap: var(--space-3) var(--space-6);
+    }
   }
 
   .stack {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: var(--space-4);
   }
 
   .field {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: 0.375rem;
   }
 
-  .two-col {
+  .two {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-3);
+    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+    gap: var(--space-4);
   }
 
-  .inline-check {
+  .check {
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
     font-size: var(--text-sm);
-    cursor: pointer;
   }
 
-  .sep-demo {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-3);
-    height: 1.25rem;
+  .context {
+    display: grid;
+    place-items: center;
+    height: 5rem;
+    border: 1px dashed var(--edge);
+    border-radius: var(--radius-lg);
     font-size: var(--text-sm);
-    color: var(--ink-secondary);
-  }
-
-  .context-zone {
-    padding: var(--space-5);
-    border-radius: var(--radius-md);
-    border: 1px dashed var(--border-strong);
-    background: var(--surface-subtle);
-    color: var(--ink-secondary);
-    font-size: var(--text-sm);
-    text-align: center;
+    color: var(--ink-3);
     user-select: none;
   }
 
-  .scroll-wrap {
-    height: 10rem;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-subtle);
+  .scroll {
+    height: 11rem;
     overflow: hidden;
-  }
+    border-radius: var(--radius-lg);
+    background: var(--well);
 
-  .scroll-wrap :global(.scroll-box) {
-    height: 100%;
+    & :global(.scroll-box) {
+      height: 100%;
+    }
   }
 
   .scroll-inner {
-    padding: var(--space-2) var(--space-3);
-    min-width: 34rem;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-  }
-
-  .scroll-row {
+    min-width: 44rem;
+    padding: var(--space-4);
     font-family: var(--font-mono);
     font-size: var(--text-xs);
-    color: var(--ink-secondary);
-    white-space: nowrap;
+    line-height: 1.8;
+    color: var(--ink-2);
   }
 
   .muted {
-    color: var(--ink-secondary);
     font-size: var(--text-sm);
+    color: var(--ink-2);
   }
 </style>

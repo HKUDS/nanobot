@@ -60,48 +60,44 @@
       display: flex;
       align-items: center;
       width: 100%;
-      height: 1.25rem;
+      height: 20px;
       touch-action: none;
       user-select: none;
 
       &[data-disabled] {
-        opacity: 0.45;
+        opacity: 0.4;
         pointer-events: none;
       }
     }
 
     .track {
       position: relative;
-      width: 100%;
-      height: 0.25rem;
+      flex: 1;
+      height: 4px;
       overflow: hidden;
-      border-radius: var(--radius-full);
-      background: var(--border-default);
+      border-radius: 2px;
+      background: var(--faint);
     }
 
     .range {
       position: absolute;
       height: 100%;
-      background: var(--accent-solid);
+      background: var(--ink);
     }
 
+    /* The logo's eye. */
     .thumb {
-      display: block;
-      width: 0.9375rem;
-      height: 0.9375rem;
+      position: relative;
+      width: 10px;
+      height: 18px;
       border-radius: var(--radius-full);
-      border: 1px solid var(--border-strong);
-      background: var(--surface-elevated);
-      box-shadow: var(--shadow-sm);
-      cursor: grab;
-      transition: transform var(--duration-fast) var(--ease-out);
+      corner-shape: round;
+      background: var(--ink);
 
-      &:hover {
-        transform: scale(1.08);
-      }
-
-      &:active {
-        cursor: grabbing;
+      &::after {
+        content: '';
+        position: absolute;
+        inset: -6px -12px;
       }
     }
   }

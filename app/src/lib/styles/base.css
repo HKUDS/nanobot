@@ -1,0 +1,53 @@
+*,
+*::before,
+*::after {
+  corner-shape: var(--corner-shape);
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  line-height: var(--line-sm);
+  letter-spacing: -0.006em;
+  color: var(--ink);
+  background: var(--canvas);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Tight tracking hurts full-width scripts. */
+:is(:lang(zh), :lang(ja), :lang(ko)) body {
+  letter-spacing: 0;
+}
+
+/* Everything the page stacks stays below everything that floats over it. */
+#app {
+  min-height: 100%;
+  isolation: isolate;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--selection);
+}
+
+.lucide {
+  flex-shrink: 0;
+  stroke-width: 1.75;
+}
+
+/* A theme change is one cross-fade, not hundreds of separate transitions. */
+:root[data-theme-switching] *,
+:root[data-theme-switching] *::before,
+:root[data-theme-switching] *::after {
+  transition: none !important;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 260ms;
+}

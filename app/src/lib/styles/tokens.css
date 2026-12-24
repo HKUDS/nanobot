@@ -1,0 +1,262 @@
+/*
+ * The logo is folded paper: flat planes, two tones meeting at a hard edge,
+ * light from one side, and two upright eyes. The system borrows only that.
+ *
+ * 1. Margin and column. Facts from the machine (time, duration, line number)
+ *    hang in the margin; content sits in the column. No bubbles, no cards.
+ * 2. The fold. Margin and column meet as two flat tones with a crisp edge,
+ *    always at the same place. No gradients.
+ * 3. The eye. Whatever slides (a switch, a slider) has the logo's eye as its
+ *    thumb. Nothing else is decorated with it.
+ * 4. The console is where you and the agent meet: one solid dark object in
+ *    both themes, with the face in its margin showing what the agent does.
+ * 5. Hard light. Keys have a crisp lower edge and travel 1px when pressed,
+ *    fields are cut in, and only floating things cast a soft shadow.
+ *
+ * Greys have zero chroma: tinted greys read as dirt. Ember means the agent
+ * is running, and nothing else: not sending, not focus, not brand.
+ */
+:root {
+  color-scheme: light dark;
+
+  /* Planes, back to front. */
+  --canvas: light-dark(oklch(0.95 0 0), oklch(0.15 0 0));
+  --plane: light-dark(oklch(1 0 0), oklch(0.19 0 0));
+  --float: light-dark(oklch(1 0 0), oklch(0.245 0 0));
+  --console: light-dark(oklch(0.2 0 0), oklch(0.265 0 0));
+  --console-lit: light-dark(oklch(0.27 0 0), oklch(0.325 0 0));
+  --inverse: light-dark(oklch(0.215 0 0), oklch(0.94 0 0));
+  --inverse-hover: light-dark(oklch(0.32 0 0), oklch(1 0 0));
+  --scrim: light-dark(oklch(0 0 0 / 0.2), oklch(0 0 0 / 0.55));
+
+  /* Keys: solid and raised, for things to press. */
+  --key: light-dark(oklch(1 0 0), oklch(0.285 0 0));
+  --key-hover: light-dark(oklch(0.975 0 0), oklch(0.32 0 0));
+  --key-press: light-dark(oklch(0.94 0 0), oklch(0.26 0 0));
+
+  /* Wells: translucent, so they sit correctly on any plane. */
+  --well: light-dark(oklch(0 0 0 / 0.045), oklch(1 0 0 / 0.065));
+  --well-hover: light-dark(oklch(0 0 0 / 0.07), oklch(1 0 0 / 0.095));
+  --well-press: light-dark(oklch(0 0 0 / 0.1), oklch(1 0 0 / 0.13));
+  --hover: light-dark(oklch(0 0 0 / 0.04), oklch(1 0 0 / 0.06));
+  --selection: light-dark(oklch(0 0 0 / 0.14), oklch(1 0 0 / 0.2));
+
+  /* Lines: rare. `edge` meets 3:1 for controls that need an outline. */
+  --line: light-dark(oklch(0 0 0 / 0.08), oklch(1 0 0 / 0.09));
+  --edge: light-dark(oklch(0 0 0 / 0.47), oklch(1 0 0 / 0.42));
+
+  /* Inks */
+  --ink: light-dark(oklch(0.21 0 0), oklch(0.955 0 0));
+  --ink-2: light-dark(oklch(0.43 0 0), oklch(0.77 0 0));
+  --ink-3: light-dark(oklch(0.49 0 0), oklch(0.67 0 0));
+  --ink-inverse: light-dark(oklch(0.98 0 0), oklch(0.19 0 0));
+
+  /* Ember, from the cat */
+  --ember: light-dark(oklch(0.65 0.165 44), oklch(0.75 0.145 53));
+  --ember-text: light-dark(oklch(0.505 0.14 42), oklch(0.78 0.13 56));
+  --ember-soft: light-dark(
+    oklch(0.65 0.165 44 / 0.11),
+    oklch(0.75 0.145 53 / 0.15)
+  );
+  --ember-soft-hover: light-dark(
+    oklch(0.65 0.165 44 / 0.17),
+    oklch(0.75 0.145 53 / 0.22)
+  );
+
+  /* The part of a bar that is not filled yet. */
+  --faint: light-dark(oklch(0 0 0 / 0.17), oklch(1 0 0 / 0.2));
+
+  --focus: light-dark(oklch(0.56 0 0), oklch(0.7 0 0));
+
+  /* Status. Red leans crimson and amber leans yellow to stay clear of ember. */
+  --success: light-dark(oklch(0.53 0.135 152), oklch(0.79 0.16 152));
+  --success-soft: light-dark(
+    oklch(0.63 0.16 152 / 0.14),
+    oklch(0.79 0.16 152 / 0.16)
+  );
+  --warning: light-dark(oklch(0.52 0.115 82), oklch(0.85 0.15 90));
+  --warning-soft: light-dark(
+    oklch(0.8 0.16 88 / 0.22),
+    oklch(0.85 0.15 90 / 0.15)
+  );
+  --danger: light-dark(oklch(0.54 0.205 18), oklch(0.76 0.145 16));
+  --danger-soft: light-dark(
+    oklch(0.6 0.21 18 / 0.1),
+    oklch(0.7 0.17 16 / 0.18)
+  );
+  --danger-solid: oklch(0.53 0.2 18);
+  --danger-solid-hover: oklch(0.485 0.19 18);
+  --danger-ink: oklch(0.99 0 0);
+  --info: light-dark(oklch(0.52 0.15 252), oklch(0.79 0.115 246));
+  --info-soft: light-dark(
+    oklch(0.6 0.16 252 / 0.12),
+    oklch(0.79 0.115 246 / 0.16)
+  );
+
+  /* Type. Reading size is a user preference; controls never follow it. */
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+  --font-mono:
+    ui-monospace, 'SFMono-Regular', Menlo, Monaco, 'Cascadia Code',
+    Consolas, monospace;
+  --text-fact: 0.6875rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.875rem;
+  --text-lg: 1.0625rem;
+  --reading-size: 0.9375rem;
+  --reading-leading: 1.6;
+
+  /* Line heights are whole pixels, or centred controls land on halves. */
+  --line-xs: 1rem;
+  --line-sm: 1.25rem;
+  --line-lg: 1.5rem;
+
+  /* Space */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-12: 3rem;
+
+  /* The margin that facts hang in. The fold runs just inside its edge. */
+  --margin: 4rem;
+  --hang: 14px;
+  --fold: calc(var(--margin) - var(--hang));
+
+  /* Control heights: even, so even icons centre on whole pixels. */
+  --control-sm: 1.5rem;
+  --control-md: 1.875rem;
+  --control-lg: 2.25rem;
+  --row: 1.75rem;
+  --mark: 16px;
+
+  /*
+   * Corners. Nest them: inner radius = outer radius - padding. Marks under
+   * 20px use `radius-xs` with a plain arc; smoothing only blurs them.
+   */
+  --corner-shape: round;
+  --corner-scale: 1;
+  --radius-xs: 4px;
+  --radius-sm: calc(5px * var(--corner-scale));
+  --radius-md: calc(7px * var(--corner-scale));
+  --radius-lg: calc(10px * var(--corner-scale));
+  --radius-xl: calc(14px * var(--corner-scale));
+  --radius-full: 9999px;
+
+  /*
+   * Elevation is only for things that float or can be pressed. light-dark()
+   * accepts colours, not whole shadows, so it wraps each colour.
+   */
+  --lift-1:
+    inset 0 1px 0 light-dark(transparent, oklch(1 0 0 / 0.08)),
+    0 0 0 1px light-dark(oklch(0 0 0 / 0.07), oklch(0 0 0 / 0.35)),
+    0 1px 0 1px light-dark(oklch(0 0 0 / 0.13), oklch(0 0 0 / 0.5));
+  --lift-solid:
+    inset 0 1px 0 light-dark(oklch(1 0 0 / 0.22), transparent),
+    0 1px 0 light-dark(oklch(0 0 0 / 0.45), oklch(0 0 0 / 0.6));
+  --cut: inset 0 1px 0 light-dark(oklch(0 0 0 / 0.1), oklch(0 0 0 / 0.45));
+  --lift-2:
+    0 0 0 1px light-dark(oklch(0 0 0 / 0.08), oklch(1 0 0 / 0.09)),
+    0 2px 6px -1px light-dark(oklch(0 0 0 / 0.06), oklch(0 0 0 / 0.3)),
+    0 12px 28px -8px light-dark(oklch(0 0 0 / 0.14), oklch(0 0 0 / 0.55));
+  --lift-console:
+    inset 0 1px 0 light-dark(oklch(1 0 0 / 0.16), oklch(1 0 0 / 0.1)),
+    0 1px 0 light-dark(oklch(0 0 0 / 0.5), oklch(0 0 0 / 0.7)),
+    0 16px 32px -12px light-dark(oklch(0 0 0 / 0.32), oklch(0 0 0 / 0.6));
+  --lift-3:
+    0 0 0 1px light-dark(oklch(0 0 0 / 0.08), oklch(1 0 0 / 0.1)),
+    0 8px 20px -6px light-dark(oklch(0 0 0 / 0.1), oklch(0 0 0 / 0.4)),
+    0 32px 64px -20px light-dark(oklch(0 0 0 / 0.28), oklch(0 0 0 / 0.7));
+
+  /* Overlays only. They render outside #app, which is isolated, so a z-index
+     inside the app is local and never competes with these. */
+  --z-overlay: 40;
+  --z-modal: 50;
+  --z-popover: 60;
+  --z-tooltip: 70;
+  --z-toast: 80;
+
+  /*
+   * Motion. `glide` is a critically damped spring: quick to start, no
+   * overshoot. Position and size move; controls never squash or bounce.
+   * Leaving is always quicker than arriving.
+   */
+  --glide: linear(
+    0,
+    0.072,
+    0.219,
+    0.379,
+    0.524,
+    0.644,
+    0.739,
+    0.811,
+    0.865,
+    0.905,
+    0.933,
+    0.953,
+    0.968,
+    0.978,
+    0.985,
+    0.99,
+    0.993,
+    0.995,
+    0.997,
+    0.998,
+    1
+  );
+  --leave: cubic-bezier(0.4, 0, 1, 1);
+  --time-tint: 100ms;
+  --time-leave: 130ms;
+  --time-move: 280ms;
+  --time-settle: 360ms;
+
+  /* Native desktop host window-control insets */
+  --window-controls-top: 0px;
+  --window-controls-left: 0px;
+  --window-controls-right: 0px;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+/* Figma's 60% corner smoothing, fitted to within 0.6% of the radius. */
+@supports (corner-shape: superellipse(1.3)) {
+  :root {
+    --corner-shape: superellipse(1.3);
+    --corner-scale: 1.2;
+  }
+}
+
+@media (width < 40rem) {
+  :root {
+    --margin: 2.75rem;
+  }
+}
+
+/* Fingers need more than pointers do. */
+@media (pointer: coarse) {
+  :root {
+    --control-sm: 2rem;
+    --control-md: 2.5rem;
+    --control-lg: 2.75rem;
+    --row: 2.5rem;
+    --mark: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --time-move: 1ms;
+    --time-settle: 1ms;
+  }
+}

@@ -1,19 +1,23 @@
 <script lang="ts">
   import Check from '@lucide/svelte/icons/check'
-  import ChevronDown from '@lucide/svelte/icons/chevron-down'
+  import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down'
   import { Combobox } from 'bits-ui'
 
   import { m } from '#lib/paraglide/messages.js'
   import type { OptionItem } from '#lib/types/ui.js'
 
+  import Glider from './glider.svelte'
+
   interface Props {
-    value?: string
-    options: readonly OptionItem[]
-    placeholder?: string
-    emptyText?: string
-    disabled?: boolean
-    onValueChange?: (value: string) => void
-    class?: string
+    'value'?: string
+    'options': readonly OptionItem[]
+    'placeholder'?: string
+    'emptyText'?: string
+    'disabled'?: boolean
+    'id'?: string
+    'aria-label'?: string
+    'onValueChange'?: (value: string) => void
+    'class'?: string
   }
 
   let {
@@ -22,62 +26,95 @@
     placeholder,
     emptyText,
     disabled = false,
+    id,
+    'aria-label': ariaLabel,
     onValueChange,
-    class: className = '',
+    'class': className = '',
   }: Props = $props()
 
+  let field = $state<HTMLElement | null>(null)
+  let open = $state(false)
   let query = $state('')
 
-  const filtered = $derived(
-    query.trim() === ''
-      ? options
-      : options.filter((item) =>
-          item.label.toLowerCase().includes(query.trim().toLowerCase()),
-        ),
+  const selectedLabel = $derived(
+    options.find((item) => item.value === value)?.label ?? '',
   )
+  // Shows the selection, and what is being typed while searching.
+  let inputText = $derived(selectedLabel)
 
-  function handleOpenChange(open: boolean) {
-    if (!open) query = ''
+  const filtered = $derived.by(() => {
+    const needle = query.trim().toLowerCase()
+    if (needle === '') return options
+    return options.filter((item) =>
+      item.label.toLowerCase().includes(needle),
+    )
+  })
+
+  // The label is selected while closed, so typing starts a new search.
+  function selectWhenClosed(
+    event: Event & { currentTarget: HTMLInputElement },
+  ) {
+    if (!open) event.currentTarget.select()
+  }
+
+  function handleOpenChange(isOpen: boolean) {
+    if (isOpen) return
+    query = ''
+    inputText = selectedLabel
   }
 </script>
 
 <Combobox.Root
   type="single"
   bind:value
+  bind:open
+  allowDeselect={false}
+  inputValue={inputText}
   {disabled}
   {onValueChange}
-  onOpenChange={handleOpenChange}
+  onOpenChangeComplete={handleOpenChange}
   items={[...options]}
 >
-  <div class="field {className}">
+  <div bind:this={field} class="field {className}">
     <Combobox.Input
+      {id}
       placeholder={placeholder ?? m.ui_search_placeholder()}
+      onfocus={selectWhenClosed}
+      onkeydown={selectWhenClosed}
+      onclick={(event) => {
+        selectWhenClosed(event)
+        open = true
+      }}
       oninput={(event) => {
+        // Pasted and dictated text arrives without a key press.
+        open = true
         query = event.currentTarget.value
+        inputText = query
       }}
     >
       {#snippet child({ props })}
-        <input {...props} class="input" />
+        <input {...props} aria-label={ariaLabel} class="input" />
       {/snippet}
     </Combobox.Input>
 
     <Combobox.Trigger aria-label={m.ui_toggle_options()}>
       {#snippet child({ props })}
         <button {...props} class="trigger">
-          <ChevronDown size={14} aria-hidden="true" />
+          <ChevronsUpDown size={14} aria-hidden="true" />
         </button>
       {/snippet}
     </Combobox.Trigger>
   </div>
 
   <Combobox.Portal>
-    <Combobox.Content sideOffset={6}>
+    <Combobox.Content sideOffset={6} customAnchor={field}>
       {#snippet child({ props, wrapperProps })}
-        <div {...wrapperProps} class="popper">
-          <div {...props} class="content">
+        <div {...wrapperProps}>
+          <div {...props} class="content ui-float">
             <Combobox.Viewport>
               {#snippet child({ props: viewportProps })}
-                <div {...viewportProps} class="viewport">
+                <div {...viewportProps} class="viewport ui-list">
+                  <Glider target="[data-highlighted]" />
                   {#each filtered as option (option.value)}
                     <Combobox.Item
                       value={option.value}
@@ -85,8 +122,11 @@
                       disabled={option.disabled}
                     >
                       {#snippet child({ props: itemProps, selected })}
-                        <div {...itemProps} class="item">
-                          <span class="item-text">{option.label}</span>
+                        <div {...itemProps} class="ui-item">
+                          {#if option.icon}
+                            <option.icon size={16} aria-hidden="true" />
+                          {/if}
+                          <span class="ui-item-label">{option.label}</span>
                           {#if selected}
                             <Check size={14} aria-hidden="true" />
                           {/if}
@@ -94,7 +134,7 @@
                       {/snippet}
                     </Combobox.Item>
                   {:else}
-                    <div class="empty">
+                    <div class="ui-empty">
                       {emptyText ?? m.ui_no_results()}
                     </div>
                   {/each}
@@ -111,116 +151,69 @@
 <style>
   @layer components {
     .field {
-      position: relative;
       display: flex;
       align-items: center;
-      width: 100%;
-    }
-
-    .input {
-      width: 100%;
       height: var(--control-md);
-      padding-inline-start: var(--space-3);
-      padding-inline-end: var(--space-8);
       border-radius: var(--radius-md);
-      border: 1px solid var(--border-default);
-      background: var(--surface-elevated);
-      color: var(--ink-primary);
-      font-size: var(--text-sm);
-      transition: border-color var(--duration-fast) var(--ease-out);
+      background: var(--well);
+      box-shadow: var(--cut);
+      transition:
+        background-color var(--time-tint) linear,
+        box-shadow var(--time-tint) linear;
 
-      &::placeholder {
-        color: var(--ink-muted);
+      &:hover:not(:focus-within) {
+        background: var(--well-hover);
       }
 
-      &:hover:not(:disabled) {
-        border-color: var(--border-strong);
+      &:focus-within {
+        box-shadow: 0 0 0 2px var(--focus);
       }
 
-      &:focus-visible {
-        border-color: var(--border-focus);
-        outline: none;
-        box-shadow: 0 0 0 2px var(--accent-soft);
-      }
-
-      &:disabled {
-        opacity: 0.45;
-        cursor: not-allowed;
-      }
-    }
-
-    .trigger {
-      position: absolute;
-      inset-inline-end: 0;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: var(--control-md);
-      height: var(--control-md);
-      border: none;
-      background: transparent;
-      color: var(--ink-muted);
-      cursor: pointer;
-
-      &:hover {
-        color: var(--ink-primary);
-      }
-    }
-
-    .popper {
-      z-index: var(--z-popover);
-    }
-
-    .content {
-      min-width: var(--bits-combobox-anchor-width);
-      max-height: 18rem;
-      overflow: hidden;
-      padding: var(--space-1);
-      border-radius: var(--radius-lg);
-      border: 1px solid var(--border-default);
-      background: var(--surface-overlay);
-      box-shadow: var(--shadow-md);
-    }
-
-    .viewport {
-      overflow-y: auto;
-      max-height: 17.5rem;
-    }
-
-    .item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--space-2);
-      padding: var(--space-2);
-      border-radius: var(--radius-sm);
-      color: var(--ink-primary);
-      font-size: var(--text-sm);
-      cursor: pointer;
-      user-select: none;
-      outline: none;
-
-      &[data-highlighted] {
-        background: var(--surface-hover);
-      }
-
-      &[data-disabled] {
-        opacity: 0.45;
+      &:has(:disabled) {
+        opacity: 0.4;
         pointer-events: none;
       }
     }
 
-    .item-text {
-      overflow: hidden;
+    .input {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      padding-inline: 0.625rem 0;
+      border: none;
+      background: none;
+      font-size: var(--text-sm);
       text-overflow: ellipsis;
-      white-space: nowrap;
+      outline: none;
+
+      &::placeholder {
+        color: var(--ink-3);
+        opacity: 1;
+      }
+
+      @media (pointer: coarse) {
+        font-size: 1rem;
+      }
     }
 
-    .empty {
-      padding: var(--space-3) var(--space-2);
-      color: var(--ink-muted);
-      font-size: var(--text-xs);
-      text-align: center;
+    .trigger {
+      display: grid;
+      place-items: center;
+      width: 2rem;
+      height: 100%;
+      color: var(--ink-3);
+      cursor: default;
+      outline: none;
+    }
+
+    .content {
+      min-width: max(var(--bits-floating-anchor-width), 9rem);
+      overflow: hidden;
+    }
+
+    .viewport {
+      max-height: min(20rem, var(--bits-floating-available-height));
+      overflow-y: auto;
     }
   }
 </style>

@@ -1,0 +1,207 @@
+/* Facts: exact values from the machine, never prose. */
+.ui-fact {
+  font-family: var(--font-mono);
+  font-size: var(--text-fact);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-xs);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  color: var(--ink-3);
+}
+
+/* One row of margin and column. */
+.ui-margin {
+  display: grid;
+  grid-template-columns: var(--margin) minmax(0, 1fr);
+
+  & > .ui-fact:first-child {
+    padding-inline-end: 0.75rem;
+    text-align: end;
+  }
+}
+
+/* Unfolds to the height of its one child. Pair with `inert` when closed. */
+.ui-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--time-settle) var(--glide),
+    opacity 160ms linear;
+
+  & > * {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  &[data-open] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+}
+
+/* Shared by every surface that floats and every row that lives in one. */
+
+.ui-float {
+  /* Set here, not on the wrapper: Bits UI copies this value to the wrapper
+     as an inline style, which beats any class there. */
+  z-index: var(--z-popover);
+  border-radius: var(--radius-lg);
+  background: var(--float);
+  color: var(--ink);
+  box-shadow: var(--lift-2);
+  outline: none;
+  transform-origin: var(--bits-floating-transform-origin, center);
+  transition:
+    opacity var(--time-tint) linear,
+    scale var(--time-move) var(--glide),
+    translate var(--time-move) var(--glide);
+
+  &[data-starting-style] {
+    opacity: 0;
+    scale: 0.97;
+  }
+
+  &[data-ending-style] {
+    opacity: 0;
+    scale: 0.985;
+    transition:
+      opacity var(--time-leave) var(--leave),
+      scale var(--time-leave) var(--leave);
+  }
+}
+
+.ui-list {
+  --glider-fill: var(--hover);
+  --glider-radius: calc(var(--radius-lg) - 0.25rem);
+  position: relative;
+  padding: 0.25rem;
+}
+
+.ui-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--row);
+  padding: 0.25rem 0.5rem;
+  border-radius: calc(var(--radius-lg) - 0.25rem);
+  font-size: var(--text-sm);
+  line-height: var(--line-sm);
+  cursor: default;
+  user-select: none;
+  outline: none;
+
+  & > .lucide:first-child {
+    color: var(--ink-3);
+  }
+
+  &[data-disabled] {
+    opacity: 0.4;
+    pointer-events: none;
+  }
+
+  &[data-tone='danger'],
+  &[data-tone='danger'] > .lucide:first-child {
+    color: var(--danger);
+  }
+}
+
+.ui-item-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-heading {
+  position: relative;
+  padding: 0.375rem 0.5rem 0.125rem;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.ui-rule {
+  height: 1px;
+  margin: 0.25rem 0.5rem;
+  background: var(--line);
+}
+
+.ui-kbd {
+  margin-inline-start: var(--space-4);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}
+
+.ui-empty {
+  padding: var(--space-6) var(--space-4);
+  font-size: var(--text-sm);
+  text-align: center;
+  color: var(--ink-3);
+}
+
+.ui-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  background: var(--scrim);
+  transition: opacity 200ms linear;
+
+  &[data-starting-style],
+  &[data-ending-style] {
+    opacity: 0;
+  }
+
+  &[data-ending-style] {
+    transition-duration: var(--time-leave);
+  }
+}
+
+.ui-modal {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  flex-direction: column;
+  width: min(var(--modal-width, 30rem), calc(100vw - var(--space-6)));
+  height: fit-content;
+  max-height: calc(100dvh - var(--space-8));
+  margin: auto;
+  border-radius: var(--radius-xl);
+  background: var(--float);
+  color: var(--ink);
+  box-shadow: var(--lift-3);
+  outline: none;
+  transition:
+    opacity 160ms linear,
+    scale var(--time-settle) var(--glide),
+    translate var(--time-settle) var(--glide);
+
+  &[data-starting-style] {
+    opacity: 0;
+    scale: 0.975;
+    translate: 0 0.375rem;
+  }
+
+  &[data-ending-style] {
+    opacity: 0;
+    scale: 0.99;
+    transition:
+      opacity var(--time-leave) var(--leave),
+      scale var(--time-leave) var(--leave);
+  }
+
+  /* Thumb reach: modals rest at the bottom on small screens. */
+  @media (width < 40rem) {
+    margin-block-end: var(--space-3);
+
+    &[data-starting-style] {
+      scale: 1;
+      translate: 0 3rem;
+    }
+  }
+}

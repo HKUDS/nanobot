@@ -28,12 +28,8 @@
       {#each options as option (option.value)}
         <label class="option" data-disabled={option.disabled || disabled}>
           <RadioGroup.Item value={option.value} disabled={option.disabled}>
-            {#snippet child({ props: itemProps, checked })}
-              <button {...itemProps} class="item">
-                {#if checked}
-                  <span class="dot"></span>
-                {/if}
-              </button>
+            {#snippet child({ props: itemProps })}
+              <button {...itemProps} class="item"></button>
             {/snippet}
           </RadioGroup.Item>
           <span class="copy">
@@ -53,12 +49,11 @@
     .group {
       display: flex;
       flex-direction: column;
-      gap: var(--space-2);
+      gap: var(--space-1);
+      margin-inline: -0.5rem;
 
       &[data-orientation='horizontal'] {
-        flex-direction: row;
-        flex-wrap: wrap;
-        gap: var(--space-4);
+        flex-flow: row wrap;
       }
     }
 
@@ -66,56 +61,52 @@
       display: inline-flex;
       align-items: flex-start;
       gap: var(--space-2);
-      cursor: pointer;
+      padding: 0.25rem 0.5rem;
+      border-radius: var(--radius-md);
+      cursor: default;
 
       &[data-disabled='true'] {
-        opacity: 0.45;
-        cursor: not-allowed;
+        opacity: 0.4;
+        pointer-events: none;
       }
     }
 
+    /* One ring: selecting closes it in around the centre. */
     .item {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 1.0625rem;
-      height: 1.0625rem;
-      margin-block-start: 2px;
-      padding: 0;
-      border-radius: var(--radius-full);
-      border: 1px solid var(--border-strong);
-      background: var(--surface-elevated);
-      cursor: inherit;
       flex-shrink: 0;
-      transition: border-color var(--duration-fast) var(--ease-out);
-
-      &[data-state='checked'] {
-        border-color: var(--accent-solid);
-      }
-    }
-
-    .dot {
-      width: 0.5rem;
-      height: 0.5rem;
+      width: var(--mark);
+      height: var(--mark);
+      margin-block: calc((var(--line-sm) - var(--mark)) / 2);
       border-radius: var(--radius-full);
-      background: var(--accent-solid);
+      corner-shape: round;
+      box-shadow: inset 0 0 0 1px var(--edge);
+      cursor: inherit;
+      transition: box-shadow 180ms var(--glide);
+
+      .option:hover & {
+        box-shadow: inset 0 0 0 1px var(--ink-3);
+      }
+
+      .option &[data-state='checked'] {
+        box-shadow: inset 0 0 0 calc(var(--mark) / 2 - 3px) var(--inverse);
+      }
     }
 
     .copy {
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      min-width: 0;
     }
 
     .label {
       font-size: var(--text-sm);
-      font-weight: 500;
-      color: var(--ink-primary);
+      line-height: var(--line-sm);
     }
 
     .desc {
       font-size: var(--text-xs);
-      color: var(--ink-secondary);
+      line-height: var(--line-xs);
+      color: var(--ink-3);
     }
   }
 </style>

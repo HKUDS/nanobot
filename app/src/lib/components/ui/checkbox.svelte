@@ -1,6 +1,4 @@
 <script lang="ts">
-  import Check from '@lucide/svelte/icons/check'
-  import Minus from '@lucide/svelte/icons/minus'
   import { Checkbox } from 'bits-ui'
 
   interface Props {
@@ -31,44 +29,79 @@
   {disabled}
   {onCheckedChange}
 >
-  {#snippet child({ props, checked: isChecked, indeterminate: isMixed })}
+  {#snippet child({ props })}
     <button {...props} aria-label={ariaLabel} class="checkbox {className}">
-      {#if isMixed}
-        <Minus size={12} strokeWidth={2.5} aria-hidden="true" />
-      {:else if isChecked}
-        <Check size={12} strokeWidth={2.5} aria-hidden="true" />
-      {/if}
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path class="tick" pathLength="1" d="M4.25 8.25 7 11 11.75 5.25" />
+        <path class="dash" pathLength="1" d="M4.5 8h7" />
+      </svg>
     </button>
   {/snippet}
 </Checkbox.Root>
 
 <style>
   @layer components {
+    /* Whole pixels and a plain arc: at this size smoothing is only blur. */
     .checkbox {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 1.0625rem;
-      height: 1.0625rem;
-      padding: 0;
+      position: relative;
+      flex-shrink: 0;
+      width: var(--mark);
+      height: var(--mark);
       border-radius: var(--radius-xs);
-      border: 1px solid var(--border-strong);
-      background: var(--surface-elevated);
-      color: var(--accent-ink);
-      cursor: pointer;
+      corner-shape: round;
+      box-shadow: inset 0 0 0 1px var(--edge);
+      color: var(--ink-inverse);
+      cursor: default;
       transition:
-        background-color var(--duration-fast) var(--ease-out),
-        border-color var(--duration-fast) var(--ease-out);
+        background-color var(--time-tint) linear,
+        box-shadow var(--time-tint) linear;
+
+      /* Comfortable target around a small mark. */
+      &::after {
+        content: '';
+        position: absolute;
+        inset: -8px;
+      }
+
+      &:hover {
+        box-shadow: inset 0 0 0 1px var(--ink-3);
+      }
+
+      &:active {
+        background: var(--well-hover);
+      }
 
       &[data-state='checked'],
       &[data-state='indeterminate'] {
-        background: var(--accent-solid);
-        border-color: var(--accent-solid);
+        background: var(--inverse);
+        box-shadow: none;
       }
 
       &:disabled {
-        opacity: 0.45;
-        cursor: not-allowed;
+        opacity: 0.4;
+      }
+    }
+
+    svg {
+      display: block;
+      width: var(--mark);
+      height: var(--mark);
+    }
+
+    path {
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-dasharray: 1 1.4;
+      stroke-dashoffset: 1.2;
+      transition: stroke-dashoffset var(--time-leave) var(--leave);
+
+      .checkbox[data-state='checked'] &.tick,
+      .checkbox[data-state='indeterminate'] &.dash {
+        stroke-dashoffset: 0;
+        transition: stroke-dashoffset 200ms var(--glide);
       }
     }
   }

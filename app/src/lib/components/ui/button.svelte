@@ -5,12 +5,19 @@
     HTMLButtonAttributes,
   } from 'svelte/elements'
 
-  type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
-  type ButtonSize = 'sm' | 'md' | 'lg' | 'icon'
+  /**
+   * `live` acts on an agent that is running now, such as Stop.
+   */
+  type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'live' | 'danger'
+  type ButtonSize = 'sm' | 'md' | 'lg'
 
   interface SharedProps {
     variant?: ButtonVariant
     size?: ButtonSize
+    /**
+     * Square, for a single icon. Needs an aria-label.
+     */
+    icon?: boolean
     disabled?: boolean
     class?: string
     children?: Snippet
@@ -29,6 +36,7 @@
   let {
     variant = 'secondary',
     size = 'md',
+    icon = false,
     disabled = false,
     href,
     class: className = '',
@@ -46,6 +54,7 @@
     class="button {className}"
     data-variant={variant}
     data-size={size}
+    data-icon={icon || undefined}
   >
     {@render children?.()}
   </a>
@@ -57,6 +66,7 @@
     class="button {className}"
     data-variant={variant}
     data-size={size}
+    data-icon={icon || undefined}
   >
     {@render children?.()}
   </button>
@@ -65,88 +75,111 @@
 <style>
   @layer components {
     .button {
+      --height: var(--control-md);
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: var(--space-2);
-      height: var(--control-md);
-      padding-inline: var(--space-3);
+      gap: 0.375rem;
+      height: var(--height);
+      padding-inline: 0.75rem;
       border-radius: var(--radius-md);
-      border: 1px solid transparent;
       font-size: var(--text-sm);
       font-weight: 500;
-      line-height: 1;
+      line-height: var(--line-sm);
       text-decoration: none;
       white-space: nowrap;
-      cursor: pointer;
+      cursor: default;
       user-select: none;
       transition:
-        background-color var(--duration-fast) var(--ease-out),
-        border-color var(--duration-fast) var(--ease-out),
-        color var(--duration-fast) var(--ease-out);
+        background-color var(--time-tint) linear,
+        color var(--time-tint) linear,
+        opacity var(--time-tint) linear;
+
+      &:active {
+        translate: 0 1px;
+      }
 
       &:disabled,
       &[aria-disabled='true'] {
-        opacity: 0.45;
-        cursor: not-allowed;
+        opacity: 0.4;
         pointer-events: none;
       }
 
       &[data-size='sm'] {
-        height: var(--control-sm);
-        padding-inline: var(--space-2);
-        font-size: var(--text-xs);
+        --height: var(--control-sm);
+        gap: 0.25rem;
+        padding-inline: 0.5rem;
         border-radius: var(--radius-sm);
+        font-size: var(--text-xs);
+        line-height: var(--line-xs);
       }
 
       &[data-size='lg'] {
-        height: var(--control-lg);
-        padding-inline: var(--space-4);
-        font-size: var(--text-md);
+        --height: var(--control-lg);
+        padding-inline: 1rem;
       }
 
-      &[data-size='icon'] {
-        width: var(--control-md);
+      &[data-icon] {
+        width: var(--height);
         padding-inline: 0;
       }
 
       &[data-variant='primary'] {
-        background: var(--accent-solid);
-        color: var(--accent-ink);
+        background: var(--inverse);
+        color: var(--ink-inverse);
+        box-shadow: var(--lift-solid);
 
         &:hover {
-          background: var(--accent-solid-hover);
+          background: var(--inverse-hover);
         }
       }
 
       &[data-variant='secondary'] {
-        background: var(--surface-elevated);
-        border-color: var(--border-default);
-        color: var(--ink-primary);
-        box-shadow: var(--shadow-sm);
+        background: var(--key);
+        box-shadow: var(--lift-1);
 
         &:hover {
-          background: var(--surface-subtle);
-          border-color: var(--border-strong);
+          background: var(--key-hover);
+        }
+
+        /* Pressed flush: the lower edge disappears. */
+        &:active,
+        &[data-state='open'] {
+          background: var(--key-press);
+          box-shadow: 0 0 0 1px var(--line);
         }
       }
 
       &[data-variant='ghost'] {
-        background: transparent;
-        color: var(--ink-secondary);
+        color: var(--ink-2);
 
         &:hover {
-          background: var(--surface-hover);
-          color: var(--ink-primary);
+          background: var(--hover);
+          color: var(--ink);
+        }
+
+        &:active,
+        &[data-state='open'] {
+          background: var(--well-hover);
+          color: var(--ink);
+        }
+      }
+
+      &[data-variant='live'] {
+        background: var(--ember-soft);
+        color: var(--ember-text);
+
+        &:hover {
+          background: var(--ember-soft-hover);
         }
       }
 
       &[data-variant='danger'] {
-        background: var(--status-danger);
-        color: var(--status-danger-ink);
+        background: var(--danger-solid);
+        color: var(--danger-ink);
 
         &:hover {
-          background: var(--status-danger-hover);
+          background: var(--danger-solid-hover);
         }
       }
     }

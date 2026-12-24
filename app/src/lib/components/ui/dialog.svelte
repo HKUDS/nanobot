@@ -4,6 +4,9 @@
   import type { Snippet } from 'svelte'
 
   import { m } from '#lib/paraglide/messages.js'
+  import type { TriggerSnippet } from '#lib/types/ui.js'
+
+  import Button from './button.svelte'
 
   type DialogSize = 'sm' | 'md' | 'lg'
 
@@ -13,7 +16,7 @@
     description?: string
     size?: DialogSize
     onOpenChange?: (open: boolean) => void
-    trigger?: Snippet
+    trigger?: TriggerSnippet
     footer?: Snippet
     children?: Snippet
     class?: string
@@ -36,9 +39,7 @@
   {#if trigger}
     <Dialog.Trigger>
       {#snippet child({ props })}
-        <span {...props} class="trigger">
-          {@render trigger()}
-        </span>
+        {@render trigger(props)}
       {/snippet}
     </Dialog.Trigger>
   {/if}
@@ -46,13 +47,17 @@
   <Dialog.Portal>
     <Dialog.Overlay>
       {#snippet child({ props })}
-        <div {...props} class="overlay"></div>
+        <div {...props} class="ui-overlay"></div>
       {/snippet}
     </Dialog.Overlay>
 
     <Dialog.Content>
       {#snippet child({ props })}
-        <div {...props} class="content {className}" data-size={size}>
+        <div
+          {...props}
+          class="dialog ui-modal {className}"
+          data-size={size}
+        >
           <div class="header">
             <div class="headings">
               {#if title}
@@ -70,11 +75,17 @@
                 </Dialog.Description>
               {/if}
             </div>
-            <Dialog.Close aria-label={m.ui_close()}>
+            <Dialog.Close>
               {#snippet child({ props: closeProps })}
-                <button {...closeProps} class="close">
+                <Button
+                  {...closeProps}
+                  variant="ghost"
+                  size="sm"
+                  icon
+                  aria-label={m.ui_close()}
+                >
                   <X size={16} aria-hidden="true" />
-                </button>
+                </Button>
               {/snippet}
             </Dialog.Close>
           </div>
@@ -96,42 +107,15 @@
 
 <style>
   @layer components {
-    .trigger {
-      display: inline-flex;
-    }
-
-    .overlay {
-      position: fixed;
-      inset: 0;
-      z-index: var(--z-overlay);
-      background: var(--surface-backdrop);
-      backdrop-filter: blur(2px);
-    }
-
-    .content {
-      position: fixed;
-      inset-block-start: 50%;
-      inset-inline-start: 50%;
-      transform: translate(-50%, -50%);
-      z-index: var(--z-modal);
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-4);
-      width: min(32rem, calc(100vw - var(--space-8)));
-      max-height: calc(100dvh - var(--space-8));
-      padding: var(--space-5);
-      border-radius: var(--radius-xl);
-      border: 1px solid var(--border-default);
-      background: var(--surface-overlay);
-      color: var(--ink-primary);
-      box-shadow: var(--shadow-lg);
+    .dialog {
+      --modal-width: 32rem;
 
       &[data-size='sm'] {
-        width: min(24rem, calc(100vw - var(--space-8)));
+        --modal-width: 24rem;
       }
 
       &[data-size='lg'] {
-        width: min(44rem, calc(100vw - var(--space-8)));
+        --modal-width: 46rem;
       }
     }
 
@@ -140,6 +124,7 @@
       align-items: flex-start;
       justify-content: space-between;
       gap: var(--space-3);
+      padding: var(--space-5) var(--space-4) 0 var(--space-5);
     }
 
     .headings {
@@ -151,43 +136,26 @@
     .title {
       font-size: var(--text-lg);
       font-weight: 600;
-      line-height: var(--leading-tight);
+      line-height: var(--line-sm);
+      letter-spacing: -0.014em;
     }
 
     .desc {
       font-size: var(--text-sm);
-      color: var(--ink-secondary);
-    }
-
-    .close {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 1.75rem;
-      height: 1.75rem;
-      border: none;
-      border-radius: var(--radius-sm);
-      background: transparent;
-      color: var(--ink-muted);
-      cursor: pointer;
-      flex-shrink: 0;
-
-      &:hover {
-        background: var(--surface-hover);
-        color: var(--ink-primary);
-      }
+      color: var(--ink-2);
     }
 
     .body {
-      overflow-y: auto;
       min-height: 0;
+      padding: var(--space-4) var(--space-5) var(--space-5);
+      overflow-y: auto;
     }
 
     .footer {
       display: flex;
-      align-items: center;
       justify-content: flex-end;
       gap: var(--space-2);
+      padding: 0 var(--space-5) var(--space-5);
     }
   }
 </style>

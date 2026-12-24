@@ -1,62 +1,108 @@
 <script lang="ts">
+  import CircleAlert from '@lucide/svelte/icons/circle-alert'
+  import CircleCheck from '@lucide/svelte/icons/circle-check'
+  import Info from '@lucide/svelte/icons/info'
+  import TriangleAlert from '@lucide/svelte/icons/triangle-alert'
   import X from '@lucide/svelte/icons/x'
   import { Portal } from 'bits-ui'
+  import { flip } from 'svelte/animate'
+  import { cubicIn, expoOut } from 'svelte/easing'
+  import { prefersReducedMotion } from 'svelte/motion'
+  import type { TransitionConfig } from 'svelte/transition'
 
   import { m } from '#lib/paraglide/messages.js'
-  import { toastStore, type ToastRecord } from '#lib/state/toast.svelte.js'
+  import {
+    toastStore,
+    type ToastRecord,
+    type ToastTone,
+  } from '#lib/state/toast.svelte.js'
+  import type { IconComponent } from '#lib/types/ui.js'
+
+  import Button from './button.svelte'
+
+  const icons: Record<Exclude<ToastTone, 'neutral'>, IconComponent> = {
+    info: Info,
+    success: CircleCheck,
+    warning: TriangleAlert,
+    danger: CircleAlert,
+  }
+
+  const moveMs = $derived(prefersReducedMotion.current ? 0 : 420)
 
   function handleAction(item: ToastRecord) {
     item.action?.onClick()
     if (!item.persistent) toastStore.dismiss(item.id)
   }
+
+  function rise(_node: Element): TransitionConfig {
+    return {
+      duration: moveMs,
+      easing: expoOut,
+      css: (t, u) =>
+        `opacity: ${Math.min(1, t * 1.6)}; translate: 0 ${u * 1}rem; scale: ${0.98 + t * 0.02}`,
+    }
+  }
+
+  function sink(_node: Element): TransitionConfig {
+    return {
+      duration: 150,
+      easing: cubicIn,
+      css: (t) => `opacity: ${t}; scale: ${0.98 + t * 0.02}`,
+    }
+  }
 </script>
 
-{#if toastStore.items.length > 0}
-  <Portal>
-    <section
-      class="toaster"
-      aria-live="polite"
-      aria-relevant="additions text"
-    >
-      {#each toastStore.items as item (item.id)}
-        <div
-          class="toast"
-          data-tone={item.tone}
-          role={item.tone === 'danger' ? 'alert' : 'status'}
-        >
-          <div class="body">
-            <p class="title">{item.title}</p>
-            {#if item.description}
-              <p class="desc">{item.description}</p>
-            {/if}
-          </div>
+{#snippet toneIcon(Icon: IconComponent)}
+  <Icon size={16} aria-hidden="true" />
+{/snippet}
 
-          <div class="actions">
-            {#if item.action}
-              <button
-                type="button"
-                class="action"
-                onclick={() => handleAction(item)}
-              >
-                {item.action.label}
-              </button>
-            {/if}
-            {#if !item.persistent}
-              <button
-                type="button"
-                class="close"
-                aria-label={m.ui_dismiss()}
-                onclick={() => toastStore.dismiss(item.id)}
-              >
-                <X size={14} aria-hidden="true" />
-              </button>
-            {/if}
-          </div>
+<Portal>
+  <section
+    class="toaster"
+    aria-live="polite"
+    aria-relevant="additions text"
+  >
+    {#each toastStore.items as item (item.id)}
+      <div
+        class="toast"
+        data-tone={item.tone}
+        role={item.tone === 'danger' ? 'alert' : 'status'}
+        in:rise
+        out:sink
+        animate:flip={{ duration: moveMs, easing: expoOut }}
+      >
+        {#if item.tone !== 'neutral'}
+          <span class="icon">
+            {@render toneIcon(icons[item.tone])}
+          </span>
+        {/if}
+        <div class="body">
+          <p class="title">{item.title}</p>
+          {#if item.description}
+            <p class="desc">{item.description}</p>
+          {/if}
         </div>
-      {/each}
-    </section>
-  </Portal>
-{/if}
+
+        {#if item.action}
+          <Button size="sm" onclick={() => handleAction(item)}>
+            {item.action.label}
+          </Button>
+        {/if}
+        {#if !item.persistent}
+          <Button
+            variant="ghost"
+            size="sm"
+            icon
+            aria-label={m.ui_dismiss()}
+            onclick={() => toastStore.dismiss(item.id)}
+          >
+            <X size={14} aria-hidden="true" />
+          </Button>
+        {/if}
+      </div>
+    {/each}
+  </section>
+</Portal>
 
 <style>
   @layer components {
@@ -68,112 +114,59 @@
       display: flex;
       flex-direction: column;
       gap: var(--space-2);
-      width: min(24rem, calc(100vw - var(--space-8)));
+      width: min(22rem, calc(100vw - var(--space-8)));
       pointer-events: none;
     }
 
     .toast {
-      pointer-events: auto;
       display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: var(--space-3);
-      padding: var(--space-3) var(--space-4);
+      align-items: center;
+      gap: var(--space-2);
+      padding: 0.625rem 0.625rem 0.625rem 0.75rem;
       border-radius: var(--radius-lg);
-      border: 1px solid var(--border-default);
-      background: var(--surface-overlay);
-      color: var(--ink-primary);
-      box-shadow: var(--shadow-md);
+      background: var(--float);
+      box-shadow: var(--lift-2);
       font-size: var(--text-sm);
+      line-height: var(--line-sm);
+      pointer-events: auto;
+    }
 
-      &[data-tone='info'] {
-        border-color: color-mix(
-          in oklab,
-          var(--status-info) 38%,
-          var(--border-default)
-        );
+    .icon {
+      align-self: flex-start;
+      display: grid;
+      height: var(--line-sm);
+      place-items: center;
+
+      [data-tone='info'] & {
+        color: var(--info);
       }
 
-      &[data-tone='success'] {
-        border-color: color-mix(
-          in oklab,
-          var(--status-success) 38%,
-          var(--border-default)
-        );
+      [data-tone='success'] & {
+        color: var(--success);
       }
 
-      &[data-tone='warning'] {
-        border-color: color-mix(
-          in oklab,
-          var(--status-warning) 42%,
-          var(--border-default)
-        );
+      [data-tone='warning'] & {
+        color: var(--warning);
       }
 
-      &[data-tone='danger'] {
-        border-color: color-mix(
-          in oklab,
-          var(--status-danger) 45%,
-          var(--border-default)
-        );
+      [data-tone='danger'] & {
+        color: var(--danger);
       }
     }
 
     .body {
       display: flex;
+      flex: 1;
       flex-direction: column;
-      gap: 2px;
       min-width: 0;
     }
 
     .title {
-      font-weight: 550;
-      line-height: var(--leading-tight);
+      font-weight: 500;
     }
 
     .desc {
-      color: var(--ink-secondary);
-      line-height: var(--leading-normal);
-    }
-
-    .actions {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--space-1);
-      flex-shrink: 0;
-    }
-
-    .action {
-      padding: var(--space-1) var(--space-2);
-      border: 1px solid var(--border-default);
-      border-radius: var(--radius-sm);
-      background: var(--surface-subtle);
-      color: var(--ink-primary);
-      font-size: var(--text-xs);
-      font-weight: 500;
-      cursor: pointer;
-
-      &:hover {
-        background: var(--surface-hover);
-      }
-    }
-
-    .close {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 1.5rem;
-      height: 1.5rem;
-      border: none;
-      border-radius: var(--radius-sm);
-      background: transparent;
-      color: var(--ink-muted);
-      cursor: pointer;
-
-      &:hover {
-        background: var(--surface-hover);
-        color: var(--ink-primary);
-      }
+      color: var(--ink-2);
     }
   }
 </style>

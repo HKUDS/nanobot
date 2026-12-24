@@ -28,14 +28,14 @@
       <Collapsible.Trigger>
         {#snippet child({ props: triggerProps })}
           <button {...triggerProps} class="trigger">
-            <span class="chevron" aria-hidden="true">
-              <ChevronRight size={14} />
-            </span>
             {#if trigger}
               {@render trigger()}
             {:else if label}
               <span>{label}</span>
             {/if}
+            <span class="chevron" aria-hidden="true">
+              <ChevronRight size={14} />
+            </span>
           </button>
         {/snippet}
       </Collapsible.Trigger>
@@ -43,7 +43,9 @@
       <Collapsible.Content>
         {#snippet child({ props: contentProps })}
           <div {...contentProps} class="content">
-            {@render children?.()}
+            <div class="inner">
+              {@render children?.()}
+            </div>
           </div>
         {/snippet}
       </Collapsible.Content>
@@ -53,52 +55,62 @@
 
 <style>
   @layer components {
-    .collapsible {
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-1);
-    }
-
     .trigger {
       display: inline-flex;
       align-items: center;
-      gap: var(--space-2);
-      padding: var(--space-1) var(--space-2);
-      border: none;
+      gap: 0.25rem;
+      min-height: var(--control-sm);
+      margin-inline-start: -0.375rem;
+      padding-inline: 0.375rem;
       border-radius: var(--radius-sm);
-      background: transparent;
-      color: var(--ink-secondary);
+      color: var(--ink-3);
       font-size: var(--text-sm);
-      font-weight: 500;
-      cursor: pointer;
-      width: fit-content;
+      cursor: default;
       transition:
-        background-color var(--duration-fast) var(--ease-out),
-        color var(--duration-fast) var(--ease-out);
+        background-color var(--time-tint) linear,
+        color var(--time-tint) linear;
 
-      &:hover:not(:disabled) {
-        background: var(--surface-hover);
-        color: var(--ink-primary);
-      }
-
-      &[data-state='open'] .chevron {
-        transform: rotate(90deg);
+      &:hover {
+        background: var(--hover);
+        color: var(--ink);
       }
 
       &:disabled {
-        opacity: 0.45;
-        cursor: not-allowed;
+        opacity: 0.4;
+        pointer-events: none;
       }
     }
 
     .chevron {
-      display: inline-flex;
-      flex-shrink: 0;
-      transition: transform var(--duration-fast) var(--ease-out);
+      display: grid;
+      color: var(--ink-3);
+      transition: rotate var(--time-move) var(--glide);
+
+      .trigger[data-state='open'] & {
+        rotate: 90deg;
+      }
     }
 
+    /* Grid rows animate to the natural height, even while content grows. */
     .content {
-      padding-inline-start: var(--space-5);
+      display: grid;
+      grid-template-rows: 1fr;
+      transition:
+        grid-template-rows var(--time-move) var(--glide),
+        opacity 180ms linear;
+
+      &[data-starting-style],
+      &[data-ending-style] {
+        grid-template-rows: 0fr;
+        opacity: 0;
+      }
+    }
+
+    .inner {
+      min-height: 0;
+      overflow: hidden;
+      font-size: var(--text-sm);
+      color: var(--ink-2);
     }
   }
 </style>

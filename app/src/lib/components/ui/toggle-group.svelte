@@ -3,12 +3,15 @@
 
   import type { OptionItem } from '#lib/types/ui.js'
 
+  import Glider from './glider.svelte'
+
   interface Props {
-    value?: string
-    options: readonly OptionItem[]
-    disabled?: boolean
-    onValueChange?: (value: string) => void
-    class?: string
+    'value'?: string
+    'options': readonly OptionItem[]
+    'disabled'?: boolean
+    'onValueChange'?: (value: string) => void
+    'aria-label'?: string
+    'class'?: string
   }
 
   let {
@@ -16,17 +19,22 @@
     options,
     disabled = false,
     onValueChange,
-    class: className = '',
+    'aria-label': ariaLabel,
+    'class': className = '',
   }: Props = $props()
 </script>
 
 <ToggleGroup.Root type="single" bind:value {disabled} {onValueChange}>
   {#snippet child({ props })}
-    <div {...props} class="group {className}">
+    <div {...props} aria-label={ariaLabel} class="group {className}">
+      <Glider target="[data-state='on']" />
       {#each options as option (option.value)}
         <ToggleGroup.Item value={option.value} disabled={option.disabled}>
           {#snippet child({ props: itemProps })}
             <button {...itemProps} class="item">
+              {#if option.icon}
+                <option.icon size={14} aria-hidden="true" />
+              {/if}
               {option.label}
             </button>
           {/snippet}
@@ -39,46 +47,43 @@
 <style>
   @layer components {
     .group {
+      --glider-fill: var(--key);
+      --glider-lift: var(--lift-1);
+      --glider-radius: calc(var(--radius-md) - 2px);
+      --glider-time: var(--time-move);
+      position: relative;
       display: inline-flex;
-      align-items: center;
-      gap: 2px;
+      width: fit-content;
       padding: 2px;
       border-radius: var(--radius-md);
-      border: 1px solid var(--border-subtle);
-      background: var(--surface-subtle);
+      background: var(--well);
     }
 
     .item {
+      position: relative;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      height: calc(var(--control-sm) - 2px);
-      padding-inline: var(--space-3);
-      border: none;
+      gap: 0.375rem;
+      height: calc(var(--control-md) - 4px);
+      padding-inline: 0.625rem;
       border-radius: calc(var(--radius-md) - 2px);
-      background: transparent;
-      color: var(--ink-secondary);
-      font-size: var(--text-xs);
+      color: var(--ink-2);
+      font-size: var(--text-sm);
       font-weight: 500;
-      cursor: pointer;
-      transition:
-        background-color var(--duration-fast) var(--ease-out),
-        color var(--duration-fast) var(--ease-out),
-        box-shadow var(--duration-fast) var(--ease-out);
+      line-height: var(--line-sm);
+      white-space: nowrap;
+      cursor: default;
+      transition: color var(--time-tint) linear;
 
-      &:hover:not(:disabled) {
-        color: var(--ink-primary);
-      }
-
+      &:hover,
       &[data-state='on'] {
-        background: var(--surface-elevated);
-        color: var(--ink-primary);
-        box-shadow: var(--shadow-sm);
+        color: var(--ink);
       }
 
       &:disabled {
-        opacity: 0.45;
-        cursor: not-allowed;
+        opacity: 0.4;
+        pointer-events: none;
       }
     }
   }

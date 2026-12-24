@@ -2,14 +2,18 @@
   import { Popover } from 'bits-ui'
   import type { Snippet } from 'svelte'
 
-  import type { OverlayAlign, OverlaySide } from '#lib/types/ui.js'
+  import type {
+    OverlayAlign,
+    OverlaySide,
+    TriggerSnippet,
+  } from '#lib/types/ui.js'
 
   interface Props {
     open?: boolean
     side?: OverlaySide
     align?: OverlayAlign
     onOpenChange?: (open: boolean) => void
-    trigger: Snippet
+    trigger: TriggerSnippet
     children?: Snippet
     class?: string
   }
@@ -28,17 +32,15 @@
 <Popover.Root bind:open {onOpenChange}>
   <Popover.Trigger>
     {#snippet child({ props })}
-      <span {...props} class="trigger">
-        {@render trigger()}
-      </span>
+      {@render trigger(props)}
     {/snippet}
   </Popover.Trigger>
 
   <Popover.Portal>
-    <Popover.Content {side} {align} sideOffset={6}>
+    <Popover.Content {side} {align} sideOffset={6} collisionPadding={12}>
       {#snippet child({ props, wrapperProps })}
-        <div {...wrapperProps} class="popper">
-          <div {...props} class="content {className}">
+        <div {...wrapperProps}>
+          <div {...props} class="popover ui-float {className}">
             {@render children?.()}
           </div>
         </div>
@@ -49,24 +51,12 @@
 
 <style>
   @layer components {
-    .trigger {
-      display: inline-flex;
-    }
-
-    .popper {
-      z-index: var(--z-popover);
-    }
-
-    .content {
-      min-width: 14rem;
-      max-width: calc(100vw - var(--space-8));
-      padding: var(--space-3);
-      border-radius: var(--radius-lg);
-      border: 1px solid var(--border-default);
-      background: var(--surface-overlay);
-      color: var(--ink-primary);
-      box-shadow: var(--shadow-md);
-      outline: none;
+    .popover {
+      width: max-content;
+      min-width: 12rem;
+      max-width: min(22rem, var(--bits-floating-available-width));
+      padding: var(--space-4);
+      font-size: var(--text-sm);
     }
   }
 </style>

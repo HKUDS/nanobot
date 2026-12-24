@@ -20,16 +20,15 @@
   @layer components {
     .separator {
       flex-shrink: 0;
-      background: var(--border-subtle);
+      align-self: stretch;
+      background: var(--line);
 
       &[data-orientation='horizontal'] {
-        width: 100%;
         height: 1px;
       }
 
       &[data-orientation='vertical'] {
         width: 1px;
-        height: 100%;
       }
     }
   }

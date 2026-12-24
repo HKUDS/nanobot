@@ -22,13 +22,9 @@
 <style>
   @layer components {
     .label {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--space-1);
       font-size: var(--text-sm);
       font-weight: 500;
-      line-height: var(--leading-tight);
-      color: var(--ink-primary);
+      line-height: var(--line-sm);
       user-select: none;
     }
   }

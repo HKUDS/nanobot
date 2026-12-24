@@ -73,31 +73,46 @@
 
     .bar {
       display: flex;
-      padding: 2px;
+      padding: 0.1875rem;
       touch-action: none;
       user-select: none;
-      transition: opacity var(--duration-fast) var(--ease-out);
 
       &[data-orientation='vertical'] {
-        width: 0.5rem;
-        height: 100%;
+        width: 0.75rem;
+        justify-content: flex-end;
       }
 
       &[data-orientation='horizontal'] {
-        height: 0.5rem;
-        width: 100%;
+        height: 0.75rem;
         flex-direction: column;
+        justify-content: flex-end;
       }
     }
 
     .thumb {
       position: relative;
-      flex: 1;
       border-radius: var(--radius-full);
-      background: var(--border-strong);
+      corner-shape: round;
+      background: var(--well-press);
+      transition:
+        background-color var(--time-tint) linear,
+        width var(--time-move) var(--glide),
+        height var(--time-move) var(--glide);
 
-      &:hover {
-        background: var(--ink-muted);
+      .bar[data-orientation='vertical'] & {
+        width: 0.25rem;
+      }
+
+      .bar[data-orientation='horizontal'] & {
+        height: 0.25rem;
+      }
+
+      .bar:is(:hover, :active) & {
+        background: var(--edge);
+      }
+
+      .bar[data-orientation='vertical']:is(:hover, :active) & {
+        width: 0.4375rem;
       }
     }
   }

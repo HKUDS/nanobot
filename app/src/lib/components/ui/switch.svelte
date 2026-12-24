@@ -37,41 +37,48 @@
     .switch {
       position: relative;
       display: inline-flex;
+      flex-shrink: 0;
       align-items: center;
-      width: 2.25rem;
-      height: 1.25rem;
+      width: calc(var(--mark) * 2 - 4px);
+      height: var(--mark);
       padding: 2px;
-      border-radius: var(--radius-full);
-      border: 1px solid var(--border-default);
-      background: var(--surface-subtle);
-      cursor: pointer;
-      transition:
-        background-color var(--duration-fast) var(--ease-out),
-        border-color var(--duration-fast) var(--ease-out);
+      border-radius: 5px;
+      corner-shape: round;
+      background: var(--edge);
+      cursor: default;
+      transition: background-color 160ms linear;
+
+      &::after {
+        content: '';
+        position: absolute;
+        inset: -8px;
+      }
 
       &[data-state='checked'] {
-        background: var(--accent-solid);
-        border-color: var(--accent-solid);
+        background: var(--inverse);
       }
 
       &:disabled {
-        opacity: 0.45;
-        cursor: not-allowed;
+        opacity: 0.4;
       }
     }
 
+    /* The logo's eye: it looks one way or the other. */
     .thumb {
-      display: block;
-      width: 0.9375rem;
-      height: 0.9375rem;
+      width: calc(var(--mark) / 2);
+      height: calc(var(--mark) - 4px);
+      margin-inline: 2px;
       border-radius: var(--radius-full);
-      background: var(--surface-elevated);
-      box-shadow: var(--shadow-sm);
-      transition: transform var(--duration-fast) var(--ease-out);
+      corner-shape: round;
+      background: oklch(1 0 0);
+      transition:
+        translate 200ms var(--glide),
+        background-color 160ms linear;
 
       &[data-state='checked'] {
-        transform: translateX(1rem);
-        background: var(--accent-ink);
+        /* Track, less its padding, the thumb and the thumb's margins. */
+        translate: calc(var(--mark) * 1.5 - 12px);
+        background: var(--ink-inverse);
       }
     }
   }

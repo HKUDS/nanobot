@@ -1,33 +1,34 @@
 <script lang="ts">
   import { Tooltip } from 'bits-ui'
-  import type { Snippet } from 'svelte'
 
-  import type { OverlaySide } from '#lib/types/ui.js'
+  import type { OverlaySide, TriggerSnippet } from '#lib/types/ui.js'
 
   interface Props {
     text: string
+    shortcut?: string
     side?: OverlaySide
-    children: Snippet
+    children: TriggerSnippet
   }
 
-  let { text, side = 'top', children }: Props = $props()
+  let { text, shortcut, side = 'top', children }: Props = $props()
 </script>
 
 <Tooltip.Root>
   <Tooltip.Trigger>
     {#snippet child({ props })}
-      <span {...props} class="trigger">
-        {@render children()}
-      </span>
+      {@render children(props)}
     {/snippet}
   </Tooltip.Trigger>
 
   <Tooltip.Portal>
-    <Tooltip.Content {side} sideOffset={6}>
+    <Tooltip.Content {side} sideOffset={6} collisionPadding={8}>
       {#snippet child({ props, wrapperProps })}
-        <div {...wrapperProps} class="popper">
-          <div {...props} class="content">
+        <div {...wrapperProps}>
+          <div {...props} class="tooltip ui-float">
             {text}
+            {#if shortcut}
+              <kbd>{shortcut}</kbd>
+            {/if}
           </div>
         </div>
       {/snippet}
@@ -37,24 +38,24 @@
 
 <style>
   @layer components {
-    .trigger {
-      display: inline-flex;
-    }
-
-    .popper {
+    .tooltip {
       z-index: var(--z-tooltip);
+      display: flex;
+      gap: var(--space-2);
+      max-width: 18rem;
+      padding: 0.25rem 0.5rem;
+      border-radius: var(--radius-sm);
+      font-size: var(--text-xs);
+      background: var(--inverse);
+      box-shadow: none;
+      color: var(--ink-inverse);
+      line-height: var(--line-xs);
+      pointer-events: none;
     }
 
-    .content {
-      max-width: 18rem;
-      padding: var(--space-1) var(--space-2);
-      border-radius: var(--radius-sm);
-      background: var(--accent-solid);
-      color: var(--accent-ink);
-      font-size: var(--text-xs);
-      line-height: var(--leading-tight);
-      box-shadow: var(--shadow-sm);
-      pointer-events: none;
+    kbd {
+      font-family: var(--font-sans);
+      opacity: 0.65;
     }
   }
 </style>

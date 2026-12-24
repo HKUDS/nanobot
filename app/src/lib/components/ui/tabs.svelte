@@ -3,6 +3,8 @@
 
   import type { DisclosureItem } from '#lib/types/ui.js'
 
+  import Glider from './glider.svelte'
+
   interface Props {
     value?: string
     items: readonly DisclosureItem[]
@@ -26,6 +28,7 @@
       <Tabs.List>
         {#snippet child({ props: listProps })}
           <div {...listProps} class="list">
+            <Glider target="[data-state='active']" />
             {#each items as item (item.value)}
               <Tabs.Trigger value={item.value} disabled={item.disabled}>
                 {#snippet child({ props: triggerProps })}
@@ -61,63 +64,65 @@
 
       &[data-orientation='vertical'] {
         flex-direction: row;
-        align-items: flex-start;
+        gap: var(--space-5);
       }
     }
 
     .list {
-      display: inline-flex;
-      align-items: center;
+      --glider-fill: var(--well-hover);
+      --glider-time: var(--time-move);
+      position: relative;
+      display: flex;
       gap: 2px;
-      padding: 2px;
-      border-radius: var(--radius-md);
-      border: 1px solid var(--border-subtle);
-      background: var(--surface-subtle);
       width: fit-content;
 
       &[data-orientation='vertical'] {
         flex-direction: column;
-        align-items: stretch;
+        flex-shrink: 0;
+        min-width: 8rem;
       }
     }
 
     .trigger {
+      position: relative;
       display: inline-flex;
       align-items: center;
-      justify-content: center;
-      height: var(--control-sm);
-      padding-inline: var(--space-3);
-      border: none;
-      border-radius: calc(var(--radius-md) - 2px);
-      background: transparent;
-      color: var(--ink-secondary);
+      height: var(--row);
+      padding-inline: 0.625rem;
+      border-radius: var(--radius-md);
+      color: var(--ink-2);
       font-size: var(--text-sm);
       font-weight: 500;
-      cursor: pointer;
-      transition:
-        background-color var(--duration-fast) var(--ease-out),
-        color var(--duration-fast) var(--ease-out);
+      line-height: var(--line-sm);
+      white-space: nowrap;
+      cursor: default;
+      transition: color var(--time-tint) linear;
 
-      &:hover:not(:disabled) {
-        color: var(--ink-primary);
-      }
-
+      &:hover,
       &[data-state='active'] {
-        background: var(--surface-elevated);
-        color: var(--ink-primary);
-        box-shadow: var(--shadow-sm);
+        color: var(--ink);
       }
 
       &:disabled {
-        opacity: 0.45;
-        cursor: not-allowed;
+        opacity: 0.4;
+        pointer-events: none;
       }
     }
 
     .content {
-      min-width: 0;
       flex: 1;
-      outline: none;
+      min-width: 0;
+
+      &[data-state='active'] {
+        animation: settle var(--time-move) var(--glide);
+      }
+    }
+
+    @keyframes settle {
+      from {
+        opacity: 0;
+        translate: 0 0.25rem;
+      }
     }
   }
 </style>

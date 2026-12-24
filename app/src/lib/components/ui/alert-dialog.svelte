@@ -3,6 +3,9 @@
   import type { Snippet } from 'svelte'
 
   import { m } from '#lib/paraglide/messages.js'
+  import type { TriggerSnippet } from '#lib/types/ui.js'
+
+  import Button from './button.svelte'
 
   interface Props {
     open?: boolean
@@ -12,7 +15,7 @@
     confirmLabel?: string
     tone?: 'default' | 'danger'
     onConfirm?: () => void
-    trigger?: Snippet
+    trigger?: TriggerSnippet
     children?: Snippet
   }
 
@@ -38,9 +41,7 @@
   {#if trigger}
     <AlertDialog.Trigger>
       {#snippet child({ props })}
-        <span {...props} class="trigger">
-          {@render trigger()}
-        </span>
+        {@render trigger(props)}
       {/snippet}
     </AlertDialog.Trigger>
   {/if}
@@ -48,13 +49,13 @@
   <AlertDialog.Portal>
     <AlertDialog.Overlay>
       {#snippet child({ props })}
-        <div {...props} class="overlay"></div>
+        <div {...props} class="ui-overlay"></div>
       {/snippet}
     </AlertDialog.Overlay>
 
     <AlertDialog.Content>
       {#snippet child({ props })}
-        <div {...props} class="content">
+        <div {...props} class="alert ui-modal">
           <div class="headings">
             <AlertDialog.Title>
               {#snippet child({ props: titleProps })}
@@ -79,16 +80,19 @@
           <div class="actions">
             <AlertDialog.Cancel>
               {#snippet child({ props: cancelProps })}
-                <button {...cancelProps} class="cancel">
+                <Button {...cancelProps}>
                   {cancelLabel ?? m.ui_cancel()}
-                </button>
+                </Button>
               {/snippet}
             </AlertDialog.Cancel>
             <AlertDialog.Action onclick={handleConfirm}>
               {#snippet child({ props: actionProps })}
-                <button {...actionProps} class="confirm" data-tone={tone}>
+                <Button
+                  {...actionProps}
+                  variant={tone === 'danger' ? 'danger' : 'primary'}
+                >
                   {confirmLabel ?? m.ui_confirm()}
-                </button>
+                </Button>
               {/snippet}
             </AlertDialog.Action>
           </div>
@@ -100,102 +104,44 @@
 
 <style>
   @layer components {
-    .trigger {
-      display: inline-flex;
-    }
-
-    .overlay {
-      position: fixed;
-      inset: 0;
-      z-index: var(--z-overlay);
-      background: var(--surface-backdrop);
-      backdrop-filter: blur(2px);
-    }
-
-    .content {
-      position: fixed;
-      inset-block-start: 50%;
-      inset-inline-start: 50%;
-      transform: translate(-50%, -50%);
-      z-index: var(--z-modal);
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-4);
-      width: min(26rem, calc(100vw - var(--space-8)));
+    .alert {
+      --modal-width: 25rem;
+      gap: var(--space-5);
       padding: var(--space-5);
-      border-radius: var(--radius-xl);
-      border: 1px solid var(--border-default);
-      background: var(--surface-overlay);
-      color: var(--ink-primary);
-      box-shadow: var(--shadow-lg);
     }
 
     .headings {
       display: flex;
       flex-direction: column;
       gap: var(--space-1);
+      text-wrap: pretty;
     }
 
     .title {
       font-size: var(--text-lg);
       font-weight: 600;
-      line-height: var(--leading-tight);
+      line-height: var(--line-sm);
+      letter-spacing: -0.014em;
     }
 
     .desc {
       font-size: var(--text-sm);
-      color: var(--ink-secondary);
+      color: var(--ink-2);
+    }
+
+    .body {
+      min-height: 0;
+      overflow-y: auto;
     }
 
     .actions {
       display: flex;
-      align-items: center;
       justify-content: flex-end;
       gap: var(--space-2);
-    }
 
-    .cancel,
-    .confirm {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      height: var(--control-md);
-      padding-inline: var(--space-3);
-      border-radius: var(--radius-md);
-      font-size: var(--text-sm);
-      font-weight: 500;
-      cursor: pointer;
-      transition:
-        background-color var(--duration-fast) var(--ease-out),
-        border-color var(--duration-fast) var(--ease-out);
-    }
-
-    .cancel {
-      border: 1px solid var(--border-default);
-      background: var(--surface-elevated);
-      color: var(--ink-primary);
-
-      &:hover {
-        background: var(--surface-subtle);
-      }
-    }
-
-    .confirm {
-      border: 1px solid transparent;
-      background: var(--accent-solid);
-      color: var(--accent-ink);
-
-      &:hover {
-        background: var(--accent-solid-hover);
-      }
-
-      &[data-tone='danger'] {
-        background: var(--status-danger);
-        color: var(--status-danger-ink);
-
-        &:hover {
-          background: var(--status-danger-hover);
-        }
+      @media (width < 40rem) {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
       }
     }
   }
