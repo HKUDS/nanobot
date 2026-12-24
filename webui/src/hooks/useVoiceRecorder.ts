@@ -313,8 +313,9 @@ export function useVoiceRecorder({
   }, [stopRecordingWhenReady]);
 
   useEffect(() => {
-    if (disabled) cancelPress();
-  }, [cancelPress, disabled]);
+    // An active hold still needs endPress to stop the recording.
+    if (disabled) clearTimer(holdTimerRef);
+  }, [disabled]);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
