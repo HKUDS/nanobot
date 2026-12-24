@@ -148,7 +148,7 @@ def rewrite_local_markdown_images(
 ) -> str:
     """Rewrite allowed Markdown destinations to signed WebUI media URLs."""
     def resolve_url(raw_url: str) -> str | None:
-        resolved = local_media_path(raw_url, workspace_path, media_dir, video=True)
+        resolved = local_media_path(raw_url, workspace_path, media_dir, video=True, local_path_schemes=("sandbox",))
         if resolved is None:
             return None
         signed = sign_path(resolved)

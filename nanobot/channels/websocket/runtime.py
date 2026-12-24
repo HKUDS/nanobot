@@ -409,6 +409,7 @@ class WebSocketChannel(BaseChannel):
         self._outbound = WebUIOutboundDelivery(
             self,
             media=gateway.media,
+            scope_for_session=gateway.workspaces.scope_for_session_key,
             transcripts=gateway.transcripts,
             temporary_chats=gateway.temporary_chats,
             session_projection=gateway.session_projection,

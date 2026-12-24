@@ -267,6 +267,7 @@ class TestDispatchOutboundWithCoalescing:
         (root / "link.png").symlink_to(outside)
         example = f"`![example]({outside})` ![remote](https://example.org/cat.png)"
         chunks = [f"{example}\n!", "[cat](<", str(image), ">)", f"![](<{image}>)", f"![blocked]({root / 'link.png'})"]
+        chunks.append(f" ![only in WebUI](<sandbox:{image.as_posix()}>)")
         answer = OutboundMessage(
             channel="mock", chat_id="chat1", content="".join(chunks), metadata={"response_input_ids": ["i"]},
             event=StreamedResponseEvent() if streaming else None,
@@ -281,7 +282,7 @@ class TestDispatchOutboundWithCoalescing:
         sent = channel._send_mock.await_args.args[0]
         assert sent.media == [str(image)]
         streamed = "".join(call.args[1] for call in channel._send_delta_mock.await_args_list)
-        assert streamed + sent.content == f"{example}\nblocked"
+        assert streamed + sent.content == f"{example}\nblocked only in WebUI"
         assert answer.content == "".join(chunks) and not answer.media
 
 

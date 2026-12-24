@@ -116,11 +116,19 @@ def project_markdown_images(
     return "".join(parts)
 
 
-def local_media_path(url: str, workspace: Path, media_dir: Path | None, *, video: bool = False) -> Path | None:
-    """Resolve inline media only within the active workspace or the instance's media store."""
-    if not url or url.startswith(("/api/media/", "#")):
-        return None
+def local_media_path(
+    url: str, workspace: Path, media_dir: Path | None, *,
+    video: bool = False, local_path_schemes: tuple[str, ...] = (),
+) -> Path | None:
+    """Resolve allowed local media. Opted-in URI schemes may wrap an absolute path."""
     try:
+        scheme, separator, target = url.partition(":")
+        if separator and scheme.lower() in local_path_schemes:
+            if target.startswith("//") or not Path(target).is_absolute():
+                return None
+            url = target
+        if not url or url.startswith(("/api/media/", "#")):
+            return None
         parsed = urlsplit(url)
         if parsed.netloc or parsed.query or parsed.fragment:
             return None

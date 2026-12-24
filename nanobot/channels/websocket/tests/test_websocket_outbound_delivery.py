@@ -488,7 +488,7 @@ async def test_history_recipient_snapshot_and_shell_output_rendering(
         connection = _RecordingConnection()
         channel._attach(cast(Any, connection), chat)
         with monkeypatch.context() as mp:
-            mp.setattr(channel.gateway.media, "rewrite_local_markdown_images", lambda _text: rewritten)
+            mp.setattr(channel.gateway.media, "rewrite_local_markdown_images", lambda _text, *, workspace_path: rewritten)
             message = await history.message(
                 channel="websocket", chat_id=chat, content=output,
                 metadata={"render_as": "text", INBOUND_META_USER_SHELL: user_shell},

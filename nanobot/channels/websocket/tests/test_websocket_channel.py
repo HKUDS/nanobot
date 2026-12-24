@@ -2699,6 +2699,7 @@ async def test_send_delta_streaming_merging_source_metadata_and_image_rewrites(
     for chat, chunks in (
         ("chat-img-chunked", ["![Diagram](", f"<{generated.as_posix()}>)", ""]),
         ("chat-img-inline", ["![Diagram](diagram.png)"]),
+        ("chat-img-sandbox", ["![Diagram](<sand", f"box:{generated.as_posix()}>)", ""]),
     ):
         ws = AsyncMock()
         img_channel._attach(ws, chat)
@@ -2715,6 +2716,45 @@ async def test_send_delta_streaming_merging_source_metadata_and_image_rewrites(
             assert event["event"] == "stream_end"
             assert event["text"].startswith("![Diagram](/api/media/")
         assert live["text"] != replay["text"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True], ids=["message", "stream_end"])
+async def test_live_and_replayed_markdown_images_use_the_selected_project(history, tmp_path, streaming) -> None:
+    from urllib.parse import quote
+
+    from websockets.http11 import Request
+
+    from nanobot.security.workspace_access import default_workspace_scope
+
+    workspace = tmp_path / "default"
+    project = tmp_path / "selected"
+    workspace.mkdir()
+    project.mkdir()
+    image = project / "diagram.png"
+    image.write_bytes(b"\x89PNG\r\n\x1a\nimage")
+    bus = MagicMock()
+    gateway = _basic_handler(bus, workspace_path=workspace, session_manager=history.sessions)
+    channel = WebSocketChannel({"enabled": True, "allowFrom": ["*"], "streaming": True}, bus, gateway=gateway)
+    chat = "selected-project"
+    await gateway.workspaces.persist_scope(chat, default_workspace_scope(project, True))
+    socket = AsyncMock()
+    channel._attach(socket, chat)
+    markdown = f"![Plain](<{image.as_posix()}>) ![Sandbox](<sandbox:{image.as_posix()}>)"
+    if streaming:
+        await history.stream(channel, "send_delta", chat, markdown, stream_id="image", stream_end=True)
+    else:
+        await channel.send(await history.message(channel="websocket", chat_id=chat, content=markdown))
+    live = _sent_ws_payloads(socket)[-1]
+
+    key = quote(f"websocket:{chat}", safe="")
+    token = gateway.tokens.issue_api_token(60)
+    request = Request(f"/api/sessions/{key}/webui-thread", Headers({"Authorization": f"Bearer {token}"}))
+    response = await gateway.http._handle_webui_thread_get_async(request, key)
+    assert response.status_code == 200
+    replay, = _thread_conversation_events(json.loads(response.body))
+    assert replay["content"].count("/api/media/") == 2
+    assert live["text"] == replay["content"]
 
 
 @pytest.mark.asyncio

@@ -49,6 +49,7 @@ def _delivery(history, tmp_path) -> tuple[WebUIOutboundDelivery, _RecordingTrans
     outbound = WebUIOutboundDelivery(
         transport,
         media=gateway.media,
+        scope_for_session=gateway.workspaces.scope_for_session_key,
         transcripts=gateway.transcripts,
         temporary_chats=gateway.temporary_chats,
         session_projection=gateway.session_projection,

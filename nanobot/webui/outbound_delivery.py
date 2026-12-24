@@ -89,6 +89,7 @@ from nanobot.webui.transcript import (
 if TYPE_CHECKING:
     from websockets.asyncio.server import ServerConnection
 
+    from nanobot.security.workspace_access import WorkspaceScope
     from nanobot.webui.active_dialogue_feed import ActiveDialogueFeed
 
 
@@ -143,6 +144,7 @@ class WebUIOutboundDelivery:
         transport: WebUIOutboundTransport,
         *,
         media: WebUIMediaGateway,
+        scope_for_session: Callable[[str], WorkspaceScope],
         transcripts: WebUITranscriptRecorder,
         temporary_chats: WebUITemporaryChats,
         session_projection: WebUISessionProjection,
@@ -152,6 +154,7 @@ class WebUIOutboundDelivery:
         self._transport = transport
         self._history_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
         self._media = media
+        self._scope_for_session = scope_for_session
         self._transcripts = transcripts
         self._temporary_chats = temporary_chats
         self._session_projection = session_projection
@@ -593,10 +596,15 @@ class WebUIOutboundDelivery:
             chat_id, persisted=persisted, metadata=metadata, phase=phase,
         )
 
-    async def _rewrite_markdown_images(self, text: str) -> str:
+    async def _rewrite_markdown_images(self, chat_id: str, text: str) -> str:
         if "![" not in text:
-            return self._media.rewrite_local_markdown_images(text)
-        return await asyncio.to_thread(self._media.rewrite_local_markdown_images, text)
+            return text
+
+        def rewrite() -> str:
+            scope = self._scope_for_session(webui_display_session_key(chat_id))
+            return self._media.rewrite_local_markdown_images(text, workspace_path=scope.project_path)
+
+        return await asyncio.to_thread(rewrite)
 
     async def _message_payload(self, msg: OutboundMessage, progress: ProgressEvent | None) -> dict[str, Any]:
         text = msg.content
@@ -606,7 +614,7 @@ class WebUIOutboundDelivery:
         )
         payload: MessageWirePayload = {
             "event": "message", "chat_id": msg.chat_id,
-            "text": text if literal else await self._rewrite_markdown_images(text),
+            "text": text if literal else await self._rewrite_markdown_images(msg.chat_id, text),
         }
         if literal:
             payload["render_as"] = "text"
@@ -716,7 +724,7 @@ class WebUIOutboundDelivery:
                 buffered.chunks.append(delta)
             # Persist source Markdown so a restarted gateway can sign the images again.
             completed_text = "".join(buffered.chunks)
-            rewritten = await self._rewrite_markdown_images(completed_text)
+            rewritten = await self._rewrite_markdown_images(chat_id, completed_text)
             if delta or rewritten != completed_text:
                 payload["text"] = rewritten
         else:
