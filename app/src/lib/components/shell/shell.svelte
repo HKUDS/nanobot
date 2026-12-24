@@ -13,8 +13,10 @@
   import { pressed } from '#lib/utils/keys.js'
   import { topicLink } from '#lib/utils/links.js'
 
+  import Announcer from './announcer.svelte'
   import ConnectionNotice from './connection-notice.svelte'
   import Palette from './palette.svelte'
+  import RestartNotice from './restart-notice.svelte'
   import Sidebar from './sidebar.svelte'
   import TopicQuestions from './topic-questions.svelte'
 
@@ -88,6 +90,7 @@
   class="shell"
   data-sidebar={open || undefined}
   style:--sidebar="{preferences.all.sidebarWidth}px"
+  style:--reading-size="{preferences.all.readingSize / 16}rem"
 >
   <div class="aside" inert={!open}>
     <Sidebar />
@@ -123,7 +126,9 @@
 
 <Palette />
 <TopicQuestions />
+<Announcer />
 <ConnectionNotice />
+<RestartNotice />
 
 <style>
   @layer components {

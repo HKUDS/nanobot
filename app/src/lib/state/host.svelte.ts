@@ -13,7 +13,10 @@ import { fetchSettings } from '#lib/api/settings.js'
 import { threadPath } from '#lib/api/thread.js'
 import { fetchWorkspaces } from '#lib/api/workspaces.js'
 import type { BootstrapResponse } from '#lib/types/bootstrap.js'
-import type { SettingsPayload } from '#lib/types/settings.js'
+import type {
+  RuntimeConfigValue,
+  SettingsPayload,
+} from '#lib/types/settings.js'
 import type { WorkspacesPayload } from '#lib/types/workspaces.js'
 import { messageOf } from '#lib/utils/guard.js'
 
@@ -42,6 +45,7 @@ export class Host {
   status = $state('idle')
   bootstrap = $state.raw<BootstrapResponse>()
   settings = $state.raw<SettingsPayload>()
+  restarting = $state(false)
   workspaces = $state.raw<WorkspacesPayload>()
   readonly #runs = new SvelteMap<string, RunState>()
   readonly #threads = new Map<string, Thread>()
@@ -55,6 +59,7 @@ export class Host {
     this.bootstrap = bootstrap
     this.gateway.status.on((status) => {
       this.status = status
+      this.#comeBack(status)
     })
     this.gateway.running.on((chatId) => {
       this.#runs.set(chatId, this.gateway.runs.getSnapshot(chatId))
@@ -95,6 +100,47 @@ export class Host {
 
   async loadSettings() {
     this.settings = await fetchSettings(this.gateway.http)
+  }
+
+  /**
+   * Changes a setting. The gateway answers with how everything stands now.
+   */
+  async change(action: string, payload: Record<string, unknown> = {}) {
+    const next = await this.gateway.mutate<SettingsPayload>(
+      `settings.${action}`,
+      payload,
+    )
+    this.settings = { ...this.settings, ...next }
+  }
+
+  setRuntime(path: string, value: RuntimeConfigValue): Promise<void> {
+    return this.change('runtime_config.update', {
+      values: { [path]: value },
+    })
+  }
+
+  /**
+   * Starts the gateway over. It says nothing once it is on its way, so what
+   * counts is whether the connection comes back.
+   */
+  async restart() {
+    this.restarting = true
+    try {
+      const chatId =
+        this.topics.open.at(0)?.chatId ??
+        (await this.gateway.createTemporaryChat())
+      await this.gateway.command(chatId, '/restart')
+    } catch (error) {
+      if (!this.online) return
+      this.restarting = false
+      throw error
+    }
+  }
+
+  #comeBack(status: string) {
+    if (status !== 'open' || !this.settings) return
+    this.restarting = false
+    void this.loadSettings()
   }
 
   async loadWorkspaces() {
