@@ -306,13 +306,13 @@ async def test_cold_webui_turn_loads_one_replay_window(tmp_path, monkeypatch, ar
         await loop.aclose()
 
 
-@pytest.mark.parametrize(("boundary", "gateway_shutdown"), [
-    ("awaiting_tools", False), ("tools_completed", False), ("final_response", False),
-    ("awaiting_tools", True), ("tools_completed", True), ("final_response", True),
-    ("completed", False),
+@pytest.mark.parametrize(("boundary", "gateway_shutdown", "second_id"), [
+    ("awaiting_tools", False, "B"), ("tools_completed", False, "B"), ("final_response", False, "B"),
+    ("awaiting_tools", True, "B"), ("tools_completed", True, "B"), ("final_response", True, "B"),
+    ("completed", False, "B"), ("completed", False, "A"), ("final_response", False, "A"),
 ])
 async def test_multiround_recovery_keeps_completed_work_and_consumed_followup(
-    tmp_path, monkeypatch, boundary, gateway_shutdown,
+    tmp_path, monkeypatch, boundary, gateway_shutdown, second_id,
 ):
     from nanobot.session.recovery import pending_followups
 
@@ -323,7 +323,7 @@ async def test_multiround_recovery_keeps_completed_work_and_consumed_followup(
     requests = []
     responses = iter([
         LLMResponse(content=None, tool_calls=[ToolCallRequest("A", "read_file", {"path": "A.txt"})]),
-        LLMResponse(content=None, tool_calls=[ToolCallRequest("B", "read_file", {"path": "B.txt"})]),
+        LLMResponse(content=None, tool_calls=[ToolCallRequest(second_id, "read_file", {"path": "B.txt"})]),
         LLMResponse(content="Both results received."),
         LLMResponse(content="Continued without repeating work."),
     ])
@@ -374,6 +374,9 @@ async def test_multiround_recovery_keeps_completed_work_and_consumed_followup(
         release_first.set()
         if boundary == "completed":
             await asyncio.gather(*loop._active_tasks[request.session_key])
+            assert [(row["tool_call_id"], row["content"]) for row in requests[2] if row["role"] == "tool"] == [
+                ("A", "result for A.txt"), (second_id, "result for B.txt"),
+            ]
         else:
             await asyncio.wait_for(reached.wait(), 5)
             if gateway_shutdown:
@@ -391,7 +394,7 @@ async def test_multiround_recovery_keeps_completed_work_and_consumed_followup(
         await recovery.scan()
         stored = await sessions.state.get(request.session_key)
         tools = [row for row in stored.messages if row["role"] == "tool"]
-        assert [row["tool_call_id"] for row in tools] == ["A", "B"]
+        assert [row["tool_call_id"] for row in tools] == ["A", second_id]
         assert tools[0]["content"] == "result for A.txt"
         if boundary == "awaiting_tools":
             assert tools[1]["_recovery_interrupted"] is True
@@ -404,7 +407,7 @@ async def test_multiround_recovery_keeps_completed_work_and_consumed_followup(
         assert pending_followups(stored) == []
         assert resumed.bus.inbound.empty()
         calls = [call["id"] for row in stored.messages for call in row.get("tool_calls", [])]
-        assert calls == ["A", "B"]
+        assert calls == ["A", second_id]
         if boundary in {"final_response", "completed"}:
             assert stored.messages[-1]["content"] == "Both results received."
         if gateway_shutdown and boundary in {"awaiting_tools", "tools_completed"}:
@@ -413,7 +416,7 @@ async def test_multiround_recovery_keeps_completed_work_and_consumed_followup(
             await recovery.handle_action("continue", {"chat_id": "chat", "recovery_id": state["recovery_id"]})
             await resumed._dispatch_one(resumed.bus.inbound.get_nowait(), asyncio.Queue())
             history = requests[-1]
-            assert [row["tool_call_id"] for row in history if row["role"] == "tool"] == ["A", "B"]
+            assert [row["tool_call_id"] for row in history if row["role"] == "tool"] == ["A", second_id]
         assert attempts == ["A.txt", "B.txt"]
     finally:
         await resumed.aclose()
