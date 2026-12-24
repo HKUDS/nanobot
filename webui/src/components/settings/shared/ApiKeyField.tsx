@@ -1,15 +1,14 @@
-import type { InputHTMLAttributes } from "react";
-import { AnimatePresence, m } from "motion/react";
-import { Eye, EyeOff, Pencil } from "@/icons";
+import type { InputHTMLAttributes, Ref } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { BLUR_MORPH_TRANSITION } from "@/components/ui/motion-presets";
-import { BlurMorph, useMotionAllowed } from "@/components/ui/motion-primitives";
+import { SavedSecret } from "@/components/settings/SavedSecret";
+import { BlurMorph } from "@/components/ui/motion-primitives";
+import { SecretInput } from "@/components/ui/secret-input";
 import { cn } from "@/lib/utils";
 
-export function ApiKeyField({ value, hint, visible, onChange, onToggle, onEdit, className, ...inputProps }: {
+export function ApiKeyField({
+  value, hint, visible, onChange, onToggle, onEdit, className, editLabel, inputRef, ...inputProps
+}: {
   value: string;
   hint?: string | null;
   visible: boolean;
@@ -17,57 +16,25 @@ export function ApiKeyField({ value, hint, visible, onChange, onToggle, onEdit, 
   onToggle: () => void;
   onEdit?: () => void;
   className?: string;
-} & Pick<InputHTMLAttributes<HTMLInputElement>, "aria-label" | "autoComplete" | "autoCapitalize" | "autoCorrect" | "spellCheck">) {
+  editLabel?: string;
+  inputRef?: Ref<HTMLInputElement>;
+} & Pick<InputHTMLAttributes<HTMLInputElement>, "id" | "aria-label" | "autoComplete" | "autoCapitalize" | "autoCorrect" | "spellCheck">) {
   const { t } = useTranslation();
-  const motionAllowed = useMotionAllowed();
-  const Icon = onEdit ? Pencil : visible ? EyeOff : Eye;
-  const iconKey = onEdit ? "edit" : visible ? "visible" : "hidden";
-  const maskedClass = "flex h-9 items-center rounded-full glass-control border ps-4 pe-11 text-[13px] text-muted-foreground";
-  const maskedText = hint ?? t("settings.byok.configuredKeyHint");
-  const inputField = (
-    <Input type={visible ? "text" : "password"} value={value}
-      onChange={(event) => onChange(event.target.value)}
-      placeholder={t(hint ? "settings.byok.apiKeyConfiguredPlaceholder" : "settings.byok.apiKeyPlaceholder")}
-      {...inputProps}
-      className="h-9 rounded-full pr-11 text-[13px]" />
-  );
   return (
     <div className={cn("relative", className)}>
-      {motionAllowed ? (
-        <AnimatePresence mode="popLayout" initial={false}>
-          {onEdit ? (
-            <m.div
-              key="masked"
-              initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
-              animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-              exit={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
-              transition={BLUR_MORPH_TRANSITION}
-              className={maskedClass}
-            >
-              {maskedText}
-            </m.div>
-          ) : (
-            <m.div
-              key="editing"
-              initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
-              animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-              exit={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
-              transition={BLUR_MORPH_TRANSITION}
-            >
-              {inputField}
-            </m.div>
-          )}
-        </AnimatePresence>
-      ) : onEdit ? (
-        <div className={maskedClass}>{maskedText}</div>
-      ) : inputField}
-      <Button type="button" variant="ghost" size="icon" onClick={onEdit ?? onToggle}
-        aria-label={t(onEdit ? "settings.actions.edit" : visible ? "settings.byok.hideApiKey" : "settings.byok.showApiKey")}
-        className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 rounded-full text-muted-foreground hover:text-foreground">
-        <BlurMorph contentKey={iconKey} variant="icon">
-          <Icon className="h-3.5 w-3.5" aria-hidden />
-        </BlurMorph>
-      </Button>
+      <BlurMorph contentKey={onEdit ? "masked" : "editing"} variant="block">
+        {onEdit ? (
+          <SavedSecret hint={hint ?? t("settings.byok.configuredKeyHint")}
+            editLabel={editLabel ?? t("settings.actions.edit")} onEdit={onEdit} />
+        ) : (
+          <SecretInput ref={inputRef} value={value} visible={visible} onToggle={onToggle}
+            toggleLabel={t(visible ? "settings.byok.hideApiKey" : "settings.byok.showApiKey")}
+            onChange={(event) => onChange(event.target.value)}
+            placeholder={t(hint ? "settings.byok.apiKeyConfiguredPlaceholder" : "settings.byok.apiKeyPlaceholder")}
+            {...inputProps}
+            className="h-9 rounded-full ps-4 pe-11 text-[13px]" />
+        )}
+      </BlurMorph>
     </div>
   );
 }

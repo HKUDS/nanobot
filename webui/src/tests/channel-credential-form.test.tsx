@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -167,6 +168,36 @@ describe("CredentialForm", () => {
 
     document.getElementById("channel-field-channels-matrix-groupPolicy")?.focus();
     expect(firstRadio).toHaveFocus();
+  });
+
+  it("keeps saved hints out of drafts and preserves blur and visibility", async () => {
+    const key = "channels.matrix.password";
+    const onFieldBlur = vi.fn();
+    const onSubmit = vi.fn();
+    function Editor() {
+      const [value, setValue] = useState("");
+      const [visible, setVisible] = useState(false);
+      return <form onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
+        <CredentialForm fields={[fields[0]!]} values={{ [key]: value }}
+          configuredFields={new Set([key])} visibleSecrets={{ [key]: visible }}
+          onChange={(_, draft) => setValue(draft)} onFieldBlur={onFieldBlur}
+          onToggleSecret={() => setVisible((current) => !current)} />
+      </form>;
+    }
+    const user = userEvent.setup();
+    render(<Editor />);
+    const input = screen.getByLabelText("Password");
+    expect(input).toHaveValue("");
+    expect(input).toHaveAttribute("placeholder", "Saved secret");
+    await user.type(input, "replacement");
+    await user.click(screen.getByRole("button", { name: "Show secret" }));
+    expect(input).toHaveAttribute("type", "text");
+    expect(input).toHaveValue("replacement");
+    expect(onFieldBlur).toHaveBeenCalledWith(key);
+    expect(onSubmit).toHaveBeenCalledTimes(0);
+    await user.clear(input);
+    expect(screen.queryByRole("button", { name: "Hide secret" })).toBeNull();
+    expect(input).toHaveAttribute("placeholder", "Saved secret");
   });
 
   it("associates secret field errors and submits null only when explicitly cleared", () => {

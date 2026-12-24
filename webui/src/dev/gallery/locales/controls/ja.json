@@ -30,6 +30,17 @@
     "required": "プロジェクト名を入力してください。",
     "disabledName": "無効化された名前の入力欄"
   },
+  "secretInput": {
+    "title": "キー入力",
+    "description": "フォームを送信せずにキーの表示を切り替えます。",
+    "options": "呼び出し側で value と visible を制御します。showToggle を false にするとボタンを非表示にできます。",
+    "submissions": "送信回数：{{count}}"
+  },
+  "savedSecret": {
+    "title": "保存済みのキー",
+    "description": "マスクしたキーと編集ボタンを表示します。",
+    "options": "hint は表示専用です。onEdit で新しいキー用の空の入力欄を開きます。"
+  },
   "textarea": {
     "title": "複数行入力",
     "description": "共通のフォーカス表示を使う複数行テキスト。",

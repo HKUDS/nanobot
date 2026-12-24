@@ -30,6 +30,17 @@
     "required": "Nhập tên dự án.",
     "disabledName": "Ô tên bị vô hiệu hóa"
   },
+  "secretInput": {
+    "title": "Nhập khóa",
+    "description": "Hiện hoặc ẩn khóa mà không gửi biểu mẫu.",
+    "options": "Thành phần gọi kiểm soát value và visible. Đặt showToggle thành false để ẩn nút.",
+    "submissions": "Số lần gửi: {{count}}"
+  },
+  "savedSecret": {
+    "title": "Khóa đã lưu",
+    "description": "Hiển thị khóa đã che và nút chỉnh sửa.",
+    "options": "hint chỉ dùng để hiển thị. onEdit mở ô trống để nhập khóa mới."
+  },
   "textarea": {
     "title": "Ô nhập nhiều dòng",
     "description": "Văn bản nhiều dòng với kiểu hiển thị tiêu điểm dùng chung.",

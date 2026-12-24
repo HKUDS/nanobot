@@ -30,6 +30,17 @@
     "required": "יש להזין שם פרויקט.",
     "disabledName": "שדה שם לא זמין"
   },
+  "secretInput": {
+    "title": "הזנת מפתח",
+    "description": "הצגה או הסתרה של המפתח בלי לשלוח את הטופס.",
+    "options": "רכיב האב שולט ב־value וב־visible. כדי להסתיר את הכפתור יש להגדיר את showToggle כ־false.",
+    "submissions": "מספר שליחות: {{count}}"
+  },
+  "savedSecret": {
+    "title": "מפתח שמור",
+    "description": "הצגת מפתח מוסווה וכפתור עריכה.",
+    "options": "hint מיועד לתצוגה בלבד. onEdit פותח שדה ריק להזנת מפתח חדש."
+  },
   "textarea": {
     "title": "שדות טקסט מרובי שורות",
     "description": "שדה שמאפשר להקליד כמה שורות, עם אותו סימון מיקוד כמו בשאר השדות.",

@@ -30,6 +30,17 @@
     "required": "请输入项目名称。",
     "disabledName": "禁用的名称输入框"
   },
+  "secretInput": {
+    "title": "密钥输入",
+    "description": "显示或隐藏密钥，不提交表单。",
+    "options": "由调用方控制 value 和 visible。将 showToggle 设为 false 可隐藏按钮。",
+    "submissions": "已提交 {{count}} 次"
+  },
+  "savedSecret": {
+    "title": "已存密钥",
+    "description": "显示掩码和编辑按钮。",
+    "options": "hint 仅供显示。onEdit 打开空白输入框，供用户输入新密钥。"
+  },
   "textarea": {
     "title": "多行输入",
     "description": "采用共用焦点样式的多行文本框。",

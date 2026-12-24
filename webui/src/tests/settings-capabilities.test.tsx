@@ -520,7 +520,8 @@ describe("Settings capabilities", () => {
     renderSettingsView({ initialSection: "browser", initialSettings: racePayload });
     const credential = screen.getByText("old-key").parentElement!;
     fireEvent.click(within(credential).getByRole("button", { name: "Edit" }));
-    const raceKey = credential.querySelector("input")!;
+    const raceKey = screen.getByLabelText("API key", { selector: "input" });
+    expect(raceKey).toHaveValue("");
     fireEvent.focus(raceKey);
     fireEvent.change(raceKey, { target: { value: "first-key" } });
     fireEvent.blur(raceKey);
@@ -731,7 +732,8 @@ describe("Settings capabilities", () => {
     await act(async () => {});
     expect(requestMutationMock).not.toHaveBeenCalled();
 
-    const keyInput = credential.querySelector("input")!;
+    const keyInput = screen.getByLabelText("API key", { selector: "input" });
+    expect(keyInput).toHaveValue("");
     expect(keyInput).toHaveAttribute("placeholder", "Enter API key");
     fireEvent.focus(keyInput);
     fireEvent.blur(keyInput);

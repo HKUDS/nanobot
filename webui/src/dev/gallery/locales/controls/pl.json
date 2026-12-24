@@ -30,6 +30,17 @@
     "required": "Wpisz nazwę projektu.",
     "disabledName": "Nieaktywne pole nazwy"
   },
+  "secretInput": {
+    "title": "Wprowadzanie klucza",
+    "description": "Pokaż lub ukryj klucz bez wysyłania formularza.",
+    "options": "Komponent nadrzędny steruje value i visible. Aby ukryć przycisk, ustaw showToggle na false.",
+    "submissions": "Liczba wysłanych formularzy: {{count}}"
+  },
+  "savedSecret": {
+    "title": "Zapisany klucz",
+    "description": "Wyświetla zamaskowany klucz i przycisk edycji.",
+    "options": "hint służy tylko do wyświetlania. onEdit otwiera puste pole na nowy klucz."
+  },
   "textarea": {
     "title": "Wielowierszowe pola tekstowe",
     "description": "Pole na kilka wierszy tekstu ze standardowym wyróżnieniem po uzyskaniu fokusu.",

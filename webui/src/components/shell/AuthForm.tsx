@@ -1,9 +1,9 @@
 import { lazy, Suspense, useRef, useState } from "react";
-import { ArrowRight, CircleHelp, Eye, EyeOff } from "@/icons";
+import { ArrowRight, CircleHelp } from "@/icons";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Trans, useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { HoverHint } from "@/components/ui/hover-hint";
 
@@ -130,44 +130,30 @@ export function AuthForm({ onSecret, sessionExpired = false }: {
           </div>
           <form onSubmit={handleSubmit} className="mt-8">
             <label htmlFor="webui-access-password" className="sr-only">{passwordLabel}</label>
-            <div className="relative">
-              <Input
-                ref={inputRef}
-                id="webui-access-password"
-                name="webui-access-password"
-                type={passwordVisible ? "text" : "password"}
-                autoComplete="current-password"
-                placeholder={passwordLabel}
-                value={value}
-                onChange={(e) => {
-                  setValue(e.target.value);
-                  setValidationError(null);
-                }}
-                readOnly={submitting}
-                aria-invalid={validationError ? true : undefined}
-                aria-describedby={validationError ? "webui-auth-error" : undefined}
-                className="h-12 rounded-full border-border bg-background/85 ps-4 pe-14 text-base"
-                autoFocus
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                disabled={submitting}
-                aria-label={t(
-                  passwordVisible ? "app.auth.hidePassword" : "app.auth.showPassword",
-                )}
-                aria-controls="webui-access-password"
-                onClick={() => setPasswordVisible((visible) => !visible)}
-                className="absolute end-0.5 top-1/2 h-11 w-11 -translate-y-1/2 rounded-full text-muted-foreground hover:text-foreground"
-              >
-                {passwordVisible ? (
-                  <EyeOff className="h-4 w-4" aria-hidden />
-                ) : (
-                  <Eye className="h-4 w-4" aria-hidden />
-                )}
-              </Button>
-            </div>
+            <SecretInput
+              ref={inputRef}
+              id="webui-access-password"
+              name="webui-access-password"
+              visible={passwordVisible}
+              autoComplete="current-password"
+              placeholder={passwordLabel}
+              value={value}
+              onChange={(e) => {
+                setValue(e.target.value);
+                setValidationError(null);
+              }}
+              readOnly={submitting}
+              aria-invalid={validationError ? true : undefined}
+              aria-describedby={validationError ? "webui-auth-error" : undefined}
+              className="h-12 rounded-full border-border bg-background/85 ps-4 pe-14 text-base"
+              autoFocus
+              toggleDisabled={submitting}
+              toggleLabel={t(passwordVisible ? "app.auth.hidePassword" : "app.auth.showPassword")}
+              toggleControls="webui-access-password"
+              onToggle={() => setPasswordVisible((visible) => !visible)}
+              iconClassName="h-4 w-4"
+              toggleClassName="absolute end-0.5 top-1/2 h-11 w-11 -translate-y-1/2 rounded-full text-muted-foreground hover:text-foreground"
+            />
             <div className="mt-2 grid px-4 text-[13px] leading-5 text-destructive">
               <span aria-hidden="true" className="invisible col-start-1 row-start-1">{requiredMessage}</span>
               <span aria-hidden="true" className="invisible col-start-1 row-start-1">{invalidMessage}</span>
