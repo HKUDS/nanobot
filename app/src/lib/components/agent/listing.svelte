@@ -1,5 +1,10 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte'
+
+  import CopyButton from '#lib/components/ui/copy-button.svelte'
   import { m } from '#lib/paraglide/messages.js'
+  import { preferences } from '#lib/state/preferences.svelte.js'
+  import { highlighter } from '#lib/state/renderers.svelte.js'
   import type { ListingLine } from '#lib/types/agent.js'
 
   interface Props {
@@ -14,6 +19,23 @@
     added?: number
     deleted?: number
     lines: readonly ListingLine[]
+    /**
+     * A language, or the ending of a file name.
+     */
+    language?: string
+    /**
+     * Lets the whole be copied, as this text.
+     */
+    copy?: string
+    /**
+     * Show at most so many lines until asked for the rest.
+     */
+    limit?: number
+    /**
+     * Lines are still being written.
+     */
+    live?: boolean
+    tools?: Snippet
     class?: string
   }
 
@@ -22,10 +44,32 @@
     fact,
     added,
     deleted,
-    lines,
+    lines: allLines,
+    language = '',
+    copy,
+    limit = Infinity,
+    live = false,
+    tools,
     class: className = '',
   }: Props = $props()
 
+  /**
+   * A few lines more are not worth asking for.
+   */
+  const SPARE = 6
+
+  let all = $state(false)
+
+  const cut = $derived(!all && allLines.length > limit + SPARE)
+  const lines = $derived(cut ? allLines.slice(0, limit) : allLines)
+  const painted = $derived(
+    language
+      ? highlighter.current?.(
+          lines.map(({ text }) => text),
+          language,
+        )
+      : undefined,
+  )
   const spoken = $derived({
     add: m.agent_line_added(),
     remove: m.agent_line_removed(),
@@ -37,7 +81,12 @@
   Code, diffs and command output are one thing: exact lines, set on the page
   with their numbers in the margin. Nothing is boxed.
 -->
-<figure class="listing {className}" data-pointing={pointing || undefined}>
+<figure
+  class="listing {className}"
+  data-pointing={pointing || undefined}
+  data-live={live || undefined}
+  data-wrap={preferences.all.codeWrap || undefined}
+>
   {#if title !== undefined}
     <figcaption>
       <span class="title">{title}</span>
@@ -50,43 +99,74 @@
       {#if fact}
         <span class="ui-fact">{fact}</span>
       {/if}
+      <span class="tools">
+        {@render tools?.()}
+        {#if copy !== undefined}<CopyButton text={copy} />{/if}
+      </span>
     </figcaption>
   {/if}
-  <div class="side" aria-hidden="true">
+  <div class="lines" role="presentation">
     {#each lines as line, index (index)}
-      <span class="note ui-fact" data-kind={line.kind}>
-        {line.kind === 'command' ? '$' : line.number}
-      </span>
+      <div class="line" data-kind={line.kind}>
+        <span class="note ui-fact" aria-hidden="true">
+          {line.kind === 'command' ? '$' : line.number}
+        </span>
+        <span class="text">
+          {#if line.kind === 'add' || line.kind === 'remove'}
+            <span class="ui-spoken">{spoken[line.kind]}:</span>
+          {/if}
+          <!-- Escaped where it is painted. -->
+          {#if painted?.[index]}
+            {@html painted[index]}
+          {:else}
+            {line.text || ' '}
+          {/if}
+        </span>
+      </div>
     {/each}
   </div>
-  <div class="scroll">
-    <div class="lines">
-      {#each lines as line, index (index)}
-        <div class="line" data-kind={line.kind}>
-          {#if line.kind === 'add' || line.kind === 'remove'}
-            <span class="spoken">{spoken[line.kind]}:</span>
-          {/if}{line.text || ' '}
-        </div>
-      {/each}
-    </div>
-  </div>
+  {#if cut}
+    <button type="button" class="rest" onclick={() => (all = true)}>
+      {m.agent_listing_rest({ count: allLines.length - lines.length })}
+    </button>
+  {/if}
 </figure>
 
 <style>
   @layer components {
     .listing {
-      display: grid;
-      grid-template-columns: var(--fold) minmax(0, 1fr);
+      --code-text: light-dark(oklch(0.47 0.1 152), oklch(0.8 0.1 152));
+      --code-value: light-dark(oklch(0.48 0.12 252), oklch(0.79 0.1 246));
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
       margin: 0;
     }
 
     figcaption {
       display: flex;
-      grid-column: 2;
-      align-items: baseline;
+      align-items: center;
       gap: var(--space-2);
       min-width: 0;
-      padding: 0 0 0.375rem var(--hang);
+      min-height: 1.625rem;
+      padding-inline-start: var(--margin);
+    }
+
+    .tools {
+      display: flex;
+      gap: 0.125rem;
+      align-items: center;
+      margin-inline-start: auto;
+      opacity: 0;
+      transition: opacity var(--time-tint) linear;
+
+      .listing:is(:hover, :focus-within) & {
+        opacity: 1;
+      }
+
+      @media (hover: none) {
+        opacity: 1;
+      }
     }
 
     .title {
@@ -108,82 +188,123 @@
       color: var(--danger);
     }
 
-    /* The margin is its own plane, one tone off, and meets the code in a fold. */
-    .side {
-      display: flex;
-      flex-direction: column;
-      background: var(--well);
-      user-select: none;
-    }
-
-    .note {
-      height: var(--line-sm);
-      padding-inline-end: 0.5rem;
-      line-height: var(--line-sm);
-      text-align: end;
-      white-space: pre;
-    }
-
-    .scroll {
-      min-width: 0;
-      overflow-x: auto;
-      scrollbar-width: none;
-    }
-
+    /* The margin is its own plane, one tone off, and meets the code in a
+       fold. It stays put when long lines are scrolled. */
     .lines {
-      width: max-content;
-      min-width: 100%;
+      overflow-x: auto;
       font-family: var(--font-mono);
       font-size: var(--text-xs);
       line-height: var(--line-sm);
       tab-size: 4;
+      scrollbar-width: none;
     }
 
     .line {
-      position: relative;
-      height: var(--line-sm);
-      padding-inline: var(--hang) 0.75rem;
-      white-space: pre;
+      display: grid;
+      grid-template-columns: var(--fold) minmax(0, 1fr);
+      width: max-content;
+      min-width: 100%;
+
+      .listing[data-wrap] & {
+        width: auto;
+      }
 
       .listing[data-pointing] & {
         color: var(--ink-3);
       }
+
+      .listing[data-live] &:last-child {
+        animation: ui-enter 260ms linear;
+      }
+    }
+
+    .note {
+      position: sticky;
+      inset-inline-start: 0;
+      z-index: 1;
+      padding-inline-end: 0.5rem;
+      background: linear-gradient(var(--well) 0 0) var(--plane);
+      line-height: var(--line-sm);
+      text-align: end;
+      white-space: pre;
+      user-select: none;
+    }
+
+    .text {
+      position: relative;
+      min-height: var(--line-sm);
+      padding-inline: var(--hang) 0.75rem;
+      white-space: pre;
+
+      .listing[data-wrap] & {
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+      }
+
+      & > :global(i) {
+        font-style: normal;
+      }
+
+      & > :global([data-code='word']) {
+        font-weight: 650;
+      }
+
+      & > :global([data-code='note']) {
+        color: var(--ink-3);
+      }
+
+      & > :global([data-code='text']) {
+        color: var(--code-text);
+      }
+
+      & > :global([data-code='value']) {
+        color: var(--code-value);
+      }
+    }
+
+    .rest {
+      align-self: start;
+      margin-inline-start: var(--margin);
+      padding-block: 0.375rem;
+      font-size: var(--text-xs);
+      font-weight: 500;
+      color: var(--ink-3);
+
+      &:hover {
+        color: var(--ink);
+      }
     }
 
     /* A strip runs through both planes and folds with them. */
-    .line[data-kind='add'] {
+    .line[data-kind='add'] > .text {
       background: var(--success-soft);
     }
 
-    .line[data-kind='remove'] {
+    .line[data-kind='remove'] > .text {
       background: var(--danger-soft);
     }
 
-    .note[data-kind='add'] {
-      background: color-mix(
-        in oklab,
-        var(--success-soft),
-        var(--success) 9%
-      );
+    .line[data-kind='add'] > .note {
+      background: color-mix(in oklab, var(--plane), var(--success) 20%);
       color: color-mix(in oklab, var(--success) 70%, var(--ink));
     }
 
-    .note[data-kind='remove'] {
-      background: color-mix(in oklab, var(--danger-soft), var(--danger) 9%);
+    .line[data-kind='remove'] > .note {
+      background: color-mix(in oklab, var(--plane), var(--danger) 18%);
       color: color-mix(in oklab, var(--danger) 70%, var(--ink));
     }
 
-    .line::before {
+    .text::before {
       position: absolute;
       inset-inline-start: 4px;
     }
 
-    .line[data-kind='add']::before {
+    .line[data-kind='add'] > .text::before {
       content: '+' / '';
       color: var(--success);
     }
 
-    .line[data-kind='remove']::before {
+    .line[data-kind='remove'] > .text::before {
       content: '−' / '';
       color: var(--danger);
     }
@@ -195,19 +316,11 @@
     .listing[data-pointing] .line[data-kind='mark'] {
       font-weight: 600;
       color: var(--ink);
-    }
 
-    .note[data-kind='mark'] {
-      font-weight: 700;
-      color: var(--ink);
-    }
-
-    .spoken {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
+      & > .note {
+        font-weight: 700;
+        color: var(--ink);
+      }
     }
   }
 </style>

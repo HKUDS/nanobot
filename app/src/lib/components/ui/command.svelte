@@ -1,6 +1,7 @@
 <script lang="ts">
   import Search from '@lucide/svelte/icons/search'
   import { Command } from 'bits-ui'
+  import type { Snippet } from 'svelte'
 
   import { m } from '#lib/paraglide/messages.js'
   import type { IconComponent } from '#lib/types/ui.js'
@@ -10,6 +11,10 @@
   export interface CommandOption {
     id: string
     label: string
+    /**
+     * More about it, quieter, on the same line.
+     */
+    detail?: string
     icon?: IconComponent
     keywords?: string[]
     shortcut?: string
@@ -20,6 +25,10 @@
   export interface CommandGroupEntry {
     id: string
     heading?: string
+    /**
+     * The items already answer the search, so all of them are shown.
+     */
+    found?: boolean
     items: readonly CommandOption[]
   }
 
@@ -28,6 +37,11 @@
     placeholder?: string
     emptyText?: string
     value?: string
+    search?: string
+    /**
+     * Beside the search field, such as what is being looked through.
+     */
+    aside?: Snippet
     class?: string
   }
 
@@ -36,6 +50,8 @@
     placeholder,
     emptyText,
     value = $bindable(''),
+    search = $bindable(''),
+    aside,
     class: className = '',
   }: Props = $props()
 </script>
@@ -46,12 +62,14 @@
       <div class="search">
         <Search size={16} aria-hidden="true" />
         <Command.Input
+          bind:value={search}
           placeholder={placeholder ?? m.ui_command_placeholder()}
         >
           {#snippet child({ props: inputProps })}
             <input {...inputProps} class="input" />
           {/snippet}
         </Command.Input>
+        {@render aside?.()}
       </div>
 
       <Command.List>
@@ -70,7 +88,10 @@
                   </Command.Empty>
 
                   {#each groups as group (group.id)}
-                    <Command.Group>
+                    <Command.Group
+                      value={group.id}
+                      forceMount={group.found}
+                    >
                       {#if group.heading}
                         <Command.GroupHeading>
                           {#snippet child({ props: headingProps })}
@@ -83,8 +104,12 @@
                       <Command.GroupItems>
                         {#each group.items as item (item.id)}
                           <Command.Item
-                            value={item.label}
-                            keywords={item.keywords}
+                            value={item.id}
+                            keywords={[
+                              item.label,
+                              ...(item.keywords ?? []),
+                            ]}
+                            forceMount={group.found}
                             disabled={item.disabled}
                             onSelect={item.onSelect}
                           >
@@ -95,6 +120,11 @@
                                 {/if}
                                 <span class="ui-item-label">
                                   {item.label}
+                                  {#if item.detail}
+                                    <span class="detail">
+                                      {item.detail}
+                                    </span>
+                                  {/if}
                                 </span>
                                 {#if item.shortcut}
                                   <kbd class="ui-kbd">{item.shortcut}</kbd>
@@ -131,6 +161,11 @@
       align-items: center;
       gap: 0.625rem;
       padding-inline: 0.75rem;
+      color: var(--ink-3);
+    }
+
+    .detail {
+      margin-inline-start: 0.375rem;
       color: var(--ink-3);
     }
 

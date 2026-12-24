@@ -36,9 +36,25 @@ export type MenuEntry =
       label: string
       icon?: IconComponent
       shortcut?: string
+      /**
+       * An exact value at the end of the row.
+       */
+      fact?: string
+      /**
+       * Given for one of several choices: whether it is the current one.
+       */
+      checked?: boolean
       tone?: 'default' | 'danger'
       disabled?: boolean
       onSelect: () => void
+    }
+  | {
+      type: 'menu'
+      id: string
+      label: string
+      icon?: IconComponent
+      fact?: string
+      items: readonly MenuEntry[]
     }
   | {
       type: 'label'

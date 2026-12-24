@@ -17,10 +17,10 @@
         "bits-ui": "^2.24.3",
         "katex": "^0.19.1",
         "limn-hl": "^0.10.2",
-        "markstream-svelte": "^2.0.41",
         "oxfmt": "^0.84.0",
         "oxlint": "^1.99.0",
         "oxlint-tsgolint": "^7.1.2000",
+        "stream-markdown-parser": "^1.2.39",
         "svelte": "^5.63.0",
         "svelte-check": "^4.8.2",
         "typescript": "^7.1.2",
@@ -434,10 +434,6 @@
     "markdown-it-task-checkbox": ["markdown-it-task-checkbox@1.0.6", "", {}, "sha512-7pxkHuvqTOu3iwVGmDPeYjQg+AIS9VQxzyLP9JCg9lBjgPAJXGEkChK6A2iFuj3tS0GV3HG2u5AMNhcQqwxpJw=="],
 
     "markdown-it-ts": ["markdown-it-ts@1.1.8", "", { "dependencies": { "entities": "^8.0.0", "linkify-it": "^6.1.0", "mdurl": "^2.1.0", "punycode.js": "^2.3.1" } }, "sha512-8QVim/mINOfv8eE6OT97aM7WYyo+G2P/hAr0tujwEGnAYztG6cJQ0X5B6PqtnjsXjRqDxtQWjWdvrn1DPbgGAw=="],
-
-    "markstream-core": ["markstream-core@2.0.41", "", {}, "sha512-0csiITJSx2kCijBVvOnK5L2ZHxBTTbbugGoBswlelkaSF1KwA7t5pRYc6J1kARrShP1riMOmmyGI6QB8VRFiuQ=="],
-
-    "markstream-svelte": ["markstream-svelte@2.0.41", "", { "dependencies": { "@floating-ui/dom": "^1.8.0", "markstream-core": "2.0.41", "stream-markdown-parser": "1.2.39" }, "peerDependencies": { "@antv/infographic": "^0.2.3", "@d2lang/d2": ">=0.1.33", "katex": ">=0.16.22", "mermaid": ">=11", "stream-diffs": ">=0.0.5", "svelte": ">=5 <6" }, "optionalPeers": ["@antv/infographic", "@d2lang/d2", "katex", "mermaid", "stream-diffs"] }, "sha512-7DPh22q4MVOfOC1MPqZ4iAPnrHA9l3+UcES1P9JsG41YWXVzVrOaTVMKDb1UcWB4+l2ATgqBgUuOfYlrdZx27Q=="],
 
     "mdurl": ["mdurl@2.1.0", "", {}, "sha512-1+HBaOx0zi/dQWht8rNv9MYf9qqpqL/kxI0hXImU6Y547zM6Sni8BQibt7ifgMcYtQg41ao3Ivd6cnSM86inpg=="],
 

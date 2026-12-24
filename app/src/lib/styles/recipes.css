@@ -205,3 +205,34 @@
     }
   }
 }
+
+/* Comes into focus where it stands. For things that arrive, never for ones
+   that only changed. */
+.ui-enter {
+  animation: ui-enter var(--time-settle) var(--glide) backwards;
+  animation-delay: var(--enter-delay, 0ms);
+}
+
+@keyframes ui-enter {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+    translate: 0 0.375rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-enter {
+    animation: none;
+  }
+}
+
+/* Read aloud, never seen. */
+.ui-spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

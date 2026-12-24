@@ -15,6 +15,7 @@
     confirmLabel?: string
     tone?: 'default' | 'danger'
     onConfirm?: () => void
+    onOpenChange?: (open: boolean) => void
     trigger?: TriggerSnippet
     children?: Snippet
   }
@@ -27,6 +28,7 @@
     confirmLabel,
     tone = 'default',
     onConfirm,
+    onOpenChange,
     trigger,
     children,
   }: Props = $props()
@@ -37,7 +39,7 @@
   }
 </script>
 
-<AlertDialog.Root bind:open>
+<AlertDialog.Root bind:open {onOpenChange}>
   {#if trigger}
     <AlertDialog.Trigger>
       {#snippet child({ props })}
