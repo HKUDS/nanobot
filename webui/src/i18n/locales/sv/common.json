@@ -2008,6 +2008,7 @@
     "status": {
       "active": "Pågår",
       "idle": "Vilande",
+      "waiting_user": "Väntar på svar",
       "blocked": "Blockerade",
       "completed": "Slutförda",
       "failed": "Misslyckade",

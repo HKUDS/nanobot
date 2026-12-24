@@ -2008,6 +2008,7 @@
     "status": {
       "active": "실행 중",
       "idle": "대기 중",
+      "waiting_user": "답변 대기 중",
       "blocked": "차단됨",
       "completed": "완료됨",
       "failed": "실패",

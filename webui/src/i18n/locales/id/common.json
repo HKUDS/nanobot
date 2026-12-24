@@ -2008,6 +2008,7 @@
     "status": {
       "active": "Berjalan",
       "idle": "Siaga",
+      "waiting_user": "Menunggu balasan",
       "blocked": "Terhambat",
       "completed": "Selesai",
       "failed": "Gagal",

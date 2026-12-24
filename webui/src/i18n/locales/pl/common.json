@@ -2010,6 +2010,7 @@
     "status": {
       "active": "W toku",
       "idle": "Bezczynne",
+      "waiting_user": "Oczekują na odpowiedź",
       "blocked": "Zablokowane",
       "completed": "Ukończone",
       "failed": "Nieudane",

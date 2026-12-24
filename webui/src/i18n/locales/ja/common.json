@@ -2008,6 +2008,7 @@
     "status": {
       "active": "実行中",
       "idle": "待機中",
+      "waiting_user": "返信待ち",
       "blocked": "ブロック中",
       "completed": "完了",
       "failed": "失敗",

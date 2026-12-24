@@ -7,7 +7,7 @@ import pytest
 
 from nanobot.bus.events import INBOUND_META_TURN_ID, InboundMessage
 from nanobot.session import sqlite_store
-from nanobot.session.agent_tasks import AgentTask
+from nanobot.session.agent_tasks import AgentTask, UserQuestion
 from nanobot.session.display_history import HistoryFact, HistoryKind
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.state import SessionState
@@ -95,6 +95,39 @@ async def test_task_run_compare_and_swap_rejects_duplicates_and_stale_results(st
     assert await state.save_agent_task(replace(current, status="cancelled"), expected_run_id=current.run_id)
     stored, = await state.agent_tasks()
     assert replace(stored, updated_at="") == replace(current, status="cancelled")
+
+
+async def test_question_claim_compares_both_run_and_status(state):
+    task = await _task(state)
+    assert await state.save_agent_task(task)
+    waiting = replace(task, status="waiting_user", question=UserQuestion("预算？", ("300", "329")))
+    assert await state.save_agent_task(waiting, expected_run_id="r1", expected_status="active")
+    # Neither a normal follow-up nor a duplicate completion can consume the pending question.
+    assert not await state.save_agent_task(replace(task, run_id="bypass"), expected_run_id="r1")
+    assert not await state.save_agent_task(waiting, expected_run_id="r1", expected_status="active")
+    claims = await asyncio.gather(*(
+        state.save_agent_task(replace(task, run_id=run), expected_run_id="r1", expected_status="waiting_user")
+        for run in ("r2", "r3")
+    ))
+    assert claims.count(True) == 1
+    current, = await state.agent_tasks()
+    assert current.question is None and current.run_id != "r1"
+    assert await state.save_agent_task(replace(waiting, run_id=current.run_id), expected_run_id=current.run_id)
+    assert await state.cancel_agent_questions(task.source_key, "stale") == 0
+    assert await state.cancel_agent_questions(task.source_key, task.source_generation) == 1
+    assert not await state.save_agent_task(
+        replace(task, run_id="late"), expected_run_id=current.run_id, expected_status="waiting_user",
+    )
+    cancelled, = await state.agent_tasks()
+    assert cancelled.status == "cancelled" and cancelled.question is None
+
+
+async def test_work_replacement_invalidates_waiting_question(state):
+    task = await _task(state)
+    assert await state.save_agent_task(replace(task, status="waiting_user", question=UserQuestion("Which?")))
+    await state.reset(task.session_key)
+    retired, = await state.agent_tasks()
+    assert retired.status == "interrupted" and retired.question is None
 
 
 async def test_both_endpoints_must_be_current_and_persistent(state):

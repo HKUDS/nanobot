@@ -2008,6 +2008,7 @@
     "status": {
       "active": "Đang chạy",
       "idle": "Đang chờ",
+      "waiting_user": "Chờ trả lời",
       "blocked": "Bị chặn",
       "completed": "Hoàn tất",
       "failed": "Thất bại",

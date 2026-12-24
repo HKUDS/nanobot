@@ -158,7 +158,7 @@ def _create_schema_v6(db: sqlite3.Connection) -> None:
 
 _SCHEMA_MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _create_schema_v1, _create_schema_v2, _create_schema_v3, _create_schema_v4, _create_schema_v5,
-    _create_schema_v6, sqlite_archive.migrate_v7, agent_tasks.migrate_v8,
+    _create_schema_v6, sqlite_archive.migrate_v7, agent_tasks.migrate_v8, agent_tasks.migrate_v9,
 )
 
 

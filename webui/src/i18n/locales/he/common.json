@@ -2009,6 +2009,7 @@
     "status": {
       "active": "בביצוע",
       "idle": "בהמתנה",
+      "waiting_user": "ממתינות לתשובה",
       "blocked": "חסומות",
       "completed": "הושלמו",
       "failed": "נכשלו",

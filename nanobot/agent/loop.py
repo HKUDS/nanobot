@@ -53,6 +53,7 @@ from nanobot.agent.tools.context import (
 )
 from nanobot.agent.tools.exec_session import ExecSessionManager
 from nanobot.agent.tools.file_state import FileStateStore, bind_file_states, reset_file_states
+from nanobot.agent.tools.question import assignment_tools
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.agent.tools.tool_search import mcp_server_directory, tool_view
 from nanobot.agent.turn_delivery import (
@@ -107,6 +108,7 @@ from nanobot.security.workspace_access import (
     reset_workspace_scope,
 )
 from nanobot.session import turn_continuation, turn_persistence
+from nanobot.session.agent_tasks import UserQuestion
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META, internal_continuation_meta
 from nanobot.session.image_attachments import persist_user_image_blocks
 from nanobot.session.keys import is_internal_session
@@ -195,6 +197,7 @@ class TurnContext:
     final_content: str | None = None
     all_messages: list[dict[str, Any]] = field(default_factory=list)
     stop_reason: str = ""
+    question: UserQuestion | None = None
     execution_failure: str | None = None
     failure_error_kind: str | None = None
     failure_message: str | None = None
@@ -1115,7 +1118,9 @@ class AgentLoop:
             await self.sessions.state.acknowledge_followups(key, journaled_followup_ids)
         exec_cancelled = await self._exec_session_manager.terminate_by_owner(key)
         sub_cancelled = await self.subagents.cancel_by_parent(key)
-        assigned = await self.named_agents.tasks.cancel_by_parent(key)
+        assigned = await self.named_agents.tasks.cancel_by_parent(
+            key, journal_session.generation if journal_session else None,
+        )
         return cancelled + exec_cancelled + sub_cancelled + assigned
 
     async def discard_session(self, key: str) -> None:
@@ -1468,6 +1473,7 @@ class AgentLoop:
             if ctx.commit_session and not ctx.ephemeral and ctx.msg.sender_id == "agent":
                 await self.named_agents.tasks.finish(
                     ctx.msg, ctx.session.metadata.get("agent_status", "failed"), ctx.failure_message or ctx.final_content,
+                    question=ctx.question,
                 )
             self.subagents.complete_turn(
                 ctx.msg,
@@ -1578,6 +1584,8 @@ class AgentLoop:
                 ctx.tools = ctx.tools.excluding(frozenset(profile.disabled_tools))
             if session.metadata.get("agent_home"):
                 ctx.tools = coordinator_tools(ctx.tools, self.named_agents)
+            elif self.named_agents.tasks.current(msg):
+                ctx.tools = assignment_tools(ctx.tools)
 
         if ctx.kind is TurnKind.SYSTEM:
             logger.info("Processing system message from {}", msg.sender_id)
@@ -1642,11 +1650,11 @@ class AgentLoop:
         command_matched = self.commands.command_name(raw) is not None
         receipt = None
         if (self._running and not ctx.ephemeral and ctx.commit_session and ctx.original_user_text
-                and ctx.tools and ctx.tools.has("agents") and self.named_agents.is_mention(ctx.msg)):
+                and ctx.tools and ctx.tools.has("agents") and self.named_agents.is_direct_request(ctx.msg)):
             scope = ctx.agent_scope or await self._resolve_workspace_scope(
                 channel=ctx.delivery.route.channel, message_metadata=ctx.msg.metadata, session=session,
             )
-            receipt = await self.named_agents.mention(ctx.msg, session, scope)
+            receipt = await self.named_agents.direct_request(ctx.msg, session, scope)
         result = (ctx.delivery.user_response(receipt, streamed=False) if receipt is not None
                   else await self.commands.dispatch(cmd_ctx))
         if isinstance(result, CommandExpansion):
@@ -1773,6 +1781,7 @@ class AgentLoop:
         if not ctx.ephemeral and result.usage is not None:
             ctx.session.metadata["_archive_input_digest"] = result.archive_input_digest
         ctx.stop_reason = result.stop_reason
+        ctx.question = result.question
         ctx.execution_failure = result.terminal_failure
         ctx.failure_error_kind = result.failure_error_kind
         ctx.failure_message = result.error
