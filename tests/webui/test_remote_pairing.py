@@ -295,7 +295,9 @@ assert remote_pairing.PairStore
 
 
 def test_bridge_streaming_and_guard_rejections(tmp_path):
-    for idx, command in enumerate(["echo MUST-NOT-EXECUTE", "nanobot-remote-bridge-v2"]):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def run_stream_case(idx: int, command: str) -> None:
         case_dir = tmp_path / f"stream_{idx}"
         listener = socket.socket()
         listener.bind(("127.0.0.1", 0))
@@ -328,7 +330,7 @@ def test_bridge_streaming_and_guard_rejections(tmp_path):
         prefix = remote_ssh._BRIDGE_READY if command == "nanobot-remote-bridge-v2" else b""
         assert result.stdout == prefix + b"received:hello-webui", command
 
-    for reason in ["expired", "revoked", "missing", "another-device"]:
+    def run_guard_case(reason: str) -> None:
         case_dir = tmp_path / f"guard_{reason}"
         target = case_dir / ".ssh" / "nanobot-remote" / "device"
         target.mkdir(parents=True)
@@ -349,6 +351,14 @@ def test_bridge_streaming_and_guard_rejections(tmp_path):
         assert result.returncode == 1, reason
         assert not result.stdout, reason
         assert b"Permission denied" in result.stderr, reason
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futures = [
+            *(pool.submit(run_stream_case, idx, cmd) for idx, cmd in enumerate(["echo MUST-NOT-EXECUTE", "nanobot-remote-bridge-v2"])),
+            *(pool.submit(run_guard_case, reason) for reason in ["expired", "revoked", "missing", "another-device"]),
+        ]
+        for fut in futures:
+            fut.result()
 
 
 async def test_api_pair_lifecycle_and_failed_forget_recovery(tmp_path, monkeypatch):

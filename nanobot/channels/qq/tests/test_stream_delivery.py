@@ -12,9 +12,10 @@ from nanobot.bus.runtime_events import RuntimeEventContext, TurnCompleted
 from nanobot.channels.manager import ChannelManager
 from nanobot.channels.qq import streaming
 from nanobot.channels.qq.runtime import QQ_AVAILABLE, QQChannel, QQConfig
+from nanobot.channels.qq.streaming import ReplyStream, UnconfirmedDeliveryError
 from nanobot.config.schema import Config
 
-pytestmark = pytest.mark.skipif(not QQ_AVAILABLE, reason="requires qq-botpy")
+_REQUIRES_BOTPY = pytest.mark.skipif(not QQ_AVAILABLE, reason="requires qq-botpy")
 
 
 @pytest.fixture
@@ -59,6 +60,7 @@ def deliver(channel, tmp_path):
     return send
 
 
+@_REQUIRES_BOTPY
 async def test_streaming_default_and_opt_out(channel):
     assert QQChannel.default_config()["streaming"] is True
     assert (await inbound(channel)).metadata["_wants_stream"] is True
@@ -66,6 +68,7 @@ async def test_streaming_default_and_opt_out(channel):
     assert "_wants_stream" not in (await inbound(channel, "disabled")).metadata
 
 
+@_REQUIRES_BOTPY
 @pytest.mark.parametrize("request_args", [
     pytest.param({"guild_dm": True}, id="guild-dm"),
     pytest.param({"text": "/help"}, id="command"),
@@ -86,6 +89,7 @@ async def test_ordinary_reply_uses_complete_text(channel, deliver, request_args)
     assert api.post_c2c_message.await_args.kwargs["content"] == "Hello"
 
 
+@_REQUIRES_BOTPY
 async def test_direct_stream_and_canonical_final_once(channel, deliver):
     await deliver(await inbound(channel), StreamDeltaEvent("A", "s"),
                   StreamEndEvent(resuming=True, merge_next=True, stream_id="s"),
@@ -100,6 +104,7 @@ async def test_direct_stream_and_canonical_final_once(channel, deliver):
     assert not channel._streams
 
 
+@_REQUIRES_BOTPY
 async def test_tool_boundary_flushes_pending_text_without_mixing_turns(channel, deliver, monkeypatch):
     monkeypatch.setattr(streaming, "INTERVAL", 0.05)
     one, two = await inbound(channel, "one"), await inbound(channel, "two")
@@ -115,6 +120,7 @@ async def test_tool_boundary_flushes_pending_text_without_mixing_turns(channel, 
     assert not channel._streams
 
 
+@_REQUIRES_BOTPY
 @pytest.mark.parametrize("failure,partial", [
     ("auth", False), ("auth", True), ("connect", False), ("connect", True), ("length", True),
 ])
@@ -150,6 +156,7 @@ async def test_only_unsent_text_and_media_fall_back(channel, deliver, tmp_path, 
     assert channel._send_media.await_args.kwargs["media_ref"] == str(image)
 
 
+@_REQUIRES_BOTPY
 @pytest.mark.parametrize("status", [403, 500, 200])
 async def test_manager_never_retries_uncertain_frames_or_repeats_final(channel, deliver, status):
     post = channel._http.post
@@ -166,6 +173,7 @@ async def test_manager_never_retries_uncertain_frames_or_repeats_final(channel, 
         regular.assert_not_awaited()
 
 
+@_REQUIRES_BOTPY
 async def test_cancel_closes_only_visible_prefix_in_fifo_order(channel, deliver, monkeypatch):
     monkeypatch.setattr(streaming, "INTERVAL", 0.1)
     msg = await inbound(channel)
@@ -182,6 +190,7 @@ async def test_cancel_closes_only_visible_prefix_in_fifo_order(channel, deliver,
     channel._client.api.post_c2c_message.assert_not_awaited()
 
 
+@_REQUIRES_BOTPY
 @pytest.mark.parametrize("group", [False, True])
 async def test_agent_to_dispatcher_confirms_one_bubble(channel, tmp_path, group):
     from agent.session_helpers import make_agent_loop, run_session
@@ -222,3 +231,126 @@ async def test_agent_to_dispatcher_confirms_one_bubble(channel, tmp_path, group)
         assert [f["content_raw"] for f in frames(channel) if f["input_state"] == 10] == ["Hello"]
     channel._client.api.post_c2c_message.assert_not_awaited()
     assert not channel._streams
+
+
+_STREAM_OK = (200, {"id": "bubble"})
+
+
+def _reply_stream(post, age=0):
+    return ReplyStream("request", 7, asyncio.get_running_loop().time() - age, post, "s")
+
+
+async def test_coalesced_frames_are_cumulative_and_finish_with_canonical_text():
+    post = AsyncMock(return_value=_STREAM_OK)
+    stream = _reply_stream(post)
+    await stream.append(" Hello ")
+    await stream.append("there")
+    assert post.await_count == 1
+    assert await stream.finish("Hello there!") == ""
+    first, last = [call.args[0] for call in post.await_args_list]
+    assert first == {
+        "input_mode": "replace", "input_state": 1, "content_type": "markdown",
+        "content_raw": "Hello", "msg_id": "request", "event_id": "request",
+        "msg_seq": 7, "index": 0,
+    }
+    assert last == {**first, "content_raw": "Hello there!", "input_state": 10,
+                    "stream_msg_id": "bubble", "index": 1}
+
+
+@pytest.mark.parametrize("responses", [
+    [TimeoutError()], [(500, {})], [(200, {})], [(200, {"id": " "})], [(408, {})],
+    [_STREAM_OK, (400, {})], [_STREAM_OK, (200, {"id": "other"})], [_STREAM_OK, TimeoutError()],
+])
+async def test_unconfirmed_first_or_closing_frame_forbids_replay(responses, monkeypatch):
+    monkeypatch.setattr(streaming, "INTERVAL", 0)
+    post = AsyncMock(side_effect=responses)
+    stream = _reply_stream(post)
+    await stream.append("hello")
+    if len(responses) == 1:
+        await stream.append(" again")
+    with pytest.raises(UnconfirmedDeliveryError):
+        await stream.finish("hello again")
+    assert post.await_count == len(responses)
+
+
+async def test_throttled_text_reaches_qq_even_when_provider_pauses(monkeypatch):
+    monkeypatch.setattr(streaming, "INTERVAL", 0.02)
+    post = AsyncMock(return_value=_STREAM_OK)
+    stream = _reply_stream(post)
+    await stream.append("A")
+    await stream.append("B")
+    await stream.append("C")
+    async with asyncio.timeout(1):
+        while post.await_count < 2:
+            await asyncio.sleep(0.01)
+    assert [call.args[0]["content_raw"] for call in post.await_args_list] == ["A", "ABC"]
+    assert await stream.finish("ABCD") == ""
+    assert post.await_count == 3
+
+
+async def test_only_definite_initial_rejection_or_unopened_stream_allows_fallback():
+    post = AsyncMock(return_value=(403, {}))
+    for stream in [_reply_stream(post), _reply_stream(post, age=streaming.OPEN_BEFORE)]:
+        await stream.append("a")
+        await stream.append("b")
+        assert await stream.finish("ab") == "ab"
+    post.assert_awaited_once()
+
+
+async def test_never_rewrite_accepted_prefix(monkeypatch):
+    monkeypatch.setattr(streaming, "INTERVAL", 0)
+    post = AsyncMock(return_value=_STREAM_OK)
+    stream = _reply_stream(post)
+    await stream.append("accepted")
+    with pytest.raises(UnconfirmedDeliveryError):
+        await stream.finish("different")
+    assert post.await_args.args[0]["content_raw"] == "accepted"
+
+
+async def test_guard_closes_before_slow_final_and_returns_only_suffix(monkeypatch):
+    monkeypatch.setattr(streaming, "SEAL_AT", 0)
+    monkeypatch.setattr(streaming, "INTERVAL", 0)
+    post = AsyncMock(return_value=_STREAM_OK)
+    stream = _reply_stream(post)
+    await stream.append("a")
+    async with asyncio.timeout(1):
+        while post.await_count < 2:
+            await asyncio.sleep(0)
+    assert post.await_args.args[0]["input_state"] == 10
+    await stream.append("b")
+    assert await stream.finish("abc") == "bc"
+    assert post.await_count == 2
+
+
+async def test_cancelled_post_is_uncertain():
+    async def interrupted(frame):
+        raise asyncio.CancelledError
+
+    stream = _reply_stream(interrupted)
+    with pytest.raises(asyncio.CancelledError):
+        await stream.append("a")
+    with pytest.raises(UnconfirmedDeliveryError):
+        await stream.finish("ab")
+
+
+async def test_bounded_prefix_returns_exact_tail_once(monkeypatch):
+    monkeypatch.setattr(streaming, "INTERVAL", 0)
+    monkeypatch.setattr(streaming, "MAX_CHARS", 4)
+    post = AsyncMock(return_value=_STREAM_OK)
+    stream = _reply_stream(post)
+    await stream.append("a")
+    await stream.append("bcdef")
+    assert await stream.finish("abcdef") == "ef"
+    frames = [call.args[0] for call in post.await_args_list]
+    assert [frame["content_raw"] for frame in frames] == ["a", "abcd", "abcd"]
+    assert [frame["index"] for frame in frames] == [0, 1, 2]
+
+
+async def test_seal_racing_final_sends_one_closing_frame(monkeypatch):
+    monkeypatch.setattr(streaming, "INTERVAL", 0)
+    post = AsyncMock(return_value=_STREAM_OK)
+    stream = _reply_stream(post)
+    await stream.append("a")
+    _, tail = await asyncio.gather(stream.finish(), stream.finish("abc"))
+    assert stream.visible + tail == "abc"
+    assert post.await_count == 2

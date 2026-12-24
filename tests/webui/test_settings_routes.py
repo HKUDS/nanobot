@@ -980,6 +980,11 @@ async def test_version_check_route_contract_auth_channel_status_and_owner(
         }}
         with monkeypatch.context() as mp:
             mp.setattr("nanobot.webui.settings_routes.check_for_update", AsyncMock(return_value=result))
+            mp.setattr(
+                settings_system,
+                "inspect_update_installation",
+                MagicMock(return_value=SimpleNamespace(owner="pip", records={})),
+            )
             request = SimpleNamespace(path="/api/settings/version-check", headers=Headers())
             router = _router()
             assert (await router.dispatch(None, request, request.path)).status_code == 409, state
